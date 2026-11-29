@@ -17,39 +17,39 @@ DOMAIN = b"agentj:upgrade-held-phone-say:v1\x00"
 MAX_AGE = phone_update.LEASE
 
 
-def ordinary_phone_page(page, device):
+def ordinary_phone_page(page, device, *, opening=False):
     if not page or page.get("form") or page.get("silent"):
         return False
     source = page["src"]
     text = source.get("text")
     return (source.get("k") == "phone" and source.get("dev") == device
             and source.get("source_kind") == "phone" and source.get("source_role") == "owner"
-            and isinstance(text, str) and text.strip() and not text.lstrip().startswith(("/", "／", "!"))
+            and isinstance(text, str) and text.strip() and (opening or not text.lstrip().startswith(("/", "／", "!")))
             and not any(key in source for key in ("att", "quote", "term", "form"))
             and not page["reply"].get("part"))
 
 
-def _page_coordinates(hist, page, device):
-    if hist.on and ordinary_phone_page(page, device):
+def _page_coordinates(hist, page, device, *, opening=False):
+    if hist.on and ordinary_phone_page(page, device, opening=opening):
         stamp = page.get("ts")
         if type(stamp) is int and stamp > 0:
             return hist.epoch, stamp
     return None
 
 
-def bind_reply_page(host, send, page):
+def bind_reply_page(host, send, page, *, opening=False):
     """Pin the original store before queueing, so a live history reload cannot reuse its page number."""
     if host.hist.get(send.turn) is not page:
         return
-    proof = _page_coordinates(host.hist, page, send.device)
+    proof = _page_coordinates(host.hist, page, send.device, opening=opening)
     if proof is not None:
-        send.restart_page = (weakref.ref(host.hist), proof)
+        setattr(send, "goal_plan_page" if opening else "restart_page", (weakref.ref(host.hist), proof))
 
 
-def reply_page_coordinates(host, send):
-    bound = getattr(send, "restart_page", None)
+def reply_page_coordinates(host, send, *, opening=False):
+    bound = getattr(send, "goal_plan_page" if opening else "restart_page", None)
     if bound and bound[0]() is host.hist:
-        current = _page_coordinates(host.hist, host.hist.get(send.turn), send.device)
+        current = _page_coordinates(host.hist, host.hist.get(send.turn), send.device, opening=opening)
         if current == bound[1]:
             return current
     return None

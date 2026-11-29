@@ -178,8 +178,8 @@ class GoalNotNative(unittest.TestCase):
 
     def test_serve_rewrites_the_agents_copy_only(self):
         src = Path(shared.__file__).with_name("serve.py").read_text()
-        i = src.index("goal_mod.start_note(gc[1]")
-        self.assertIn("text = goal_mod.agent_words(gc[1]", src[i:i + 400])
+        i = src.index("goal_mod.start_note(goal_words")
+        self.assertIn("text = goal_mod.agent_words(goal_words", src[i:i + 400])
 
     def _transcript(self, rows):
         d = tempfile.mkdtemp(prefix="p198g-")

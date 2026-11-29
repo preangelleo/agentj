@@ -46,6 +46,7 @@ export function paint(p, options){
  const hostTyped=src.source_trust==='host'||src.source_trust==='host_read';
  const devicePlaza=verifiedPlazaForward(p);
  const suspect=!hostTyped&&(src.suspicious===true||src.verified!==true),quoted=quotedMaterial(src);
+ const goalPlan=p.envelope_verified===true&&p.host_tool===true&&p.tool==='agentj goal'&&e.action===p.tool;
  if(key!==p.id){key=p.id;el('details541').open=false;}
  for(const id of detailIds){const n=el(id);if(!homes.has(id)){const mark=document.createComment('541 details home');n.before(mark);homes.set(id,mark);}el('details541').append(n);}
  el('details541').hidden=false;
@@ -61,9 +62,10 @@ export function paint(p, options){
  // @ix appr.source
  source.disabled=outside||!src.message_id;
  source.onclick=async()=>{if(!source.disabled){options.fold();await options.locate(src);}};
- const action=el('action541');action.hidden=false;action.textContent=stepReason(e,p);
- if(e.plan?.display){action.append(text('span','scope541','\n'+((lang()==='en'&&e.plan.display_en)||e.plan.display)));}
- el('sheetTitle').textContent=stepTitle(e,t('p336.faTitle'),p);
+ const action=el('action541');action.hidden=false;action.textContent=goalPlan?'':stepReason(e,p);
+ if(goalPlan)action.append(text('span','scope541',String(e.details||'')));
+ else if(e.plan?.display){action.append(text('span','scope541','\n'+((lang()==='en'&&e.plan.display_en)||e.plan.display)));}
+ el('sheetTitle').textContent=goalPlan?(lang()==='en'?'Confirm plan':'确认执行计划'):stepTitle(e,t('p336.faTitle'),p);
  if(friendsTellCard(e,p))el('apprAllowLbl').textContent=lang()==='en'?'Verify · send once':'验证并仅发送这一次';
  el('apprAllow').setAttribute('aria-label',friendsTellCard(e,p)?el('apprAllowLbl').textContent:t('r.appr.allowAria'));
  el('askText').textContent=options.actionable===false?'':t('p541.wait');el('askTags').hidden=true;el('cmdToggle').hidden=true;el('goalInfo').hidden=true;

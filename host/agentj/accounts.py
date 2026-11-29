@@ -644,7 +644,7 @@ def phone_view(host) -> dict:
 
 
 # ------------------------------------------------------------------ switch / rename / remove (worker threads)
-def switch_sync(root, h: str, ref) -> dict:
+def switch_sync(root, h: str, ref, *, expected=None) -> dict:
     """→ {ok, why?, conflict?, same?, from?, to?, name?}. Claude: the target's token into the service env file + this
     process's env (login = the key removed). Codex: the live auth.json back into its own slot, the target's in."""
     from . import auth_rescue
@@ -654,6 +654,8 @@ def switch_sync(root, h: str, ref) -> dict:
         if it is None:
             return {"ok": False, "why": "not_found"}
         hd = d["harness"][h]
+        if expected is not None and [hd["active"], hd.get("switched")] != expected:
+            return {"ok": False, "why": "account_changed"}
         if hd["active"] == it["id"]:
             if h == "codex":
                 cur = _codex_current(codex_home())

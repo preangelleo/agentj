@@ -369,20 +369,23 @@ class Consumers(unittest.IsolatedAsyncioTestCase):
         import tempfile
         from unittest.mock import Mock, AsyncMock
         from test_l1 import _host, _state, _ready, Phone
-        for src, owner in ((p.phone(), True), (p.terminal(), True), (None, False), (p.system(), False)):
-            with self.subTest(source=src), tempfile.TemporaryDirectory() as td:
-                h = _host(_state(td), [])
-                h.agent = NS(kind='codex', status='idle', submit=Mock())
-                h._setup_round_trip, h._model_set_flush = AsyncMock(), AsyncMock()
-                h.speaker_note, h.onboarding_note = lambda *_: '', lambda: ''
-                h.skill_turn_note, h._meeting_text = lambda *_: '', lambda _s, text, _a: text
-                h.goals.owner_asked = Mock()
-                s = _ready(h, Phone(h.st))
-                s.provenance = src
-                send = await h._accept(s, '/goal finish the report', None)
-                self.assertEqual(h.goals.owner_asked.call_count, int(owner))
-                self.assertEqual(send.source, src)
-                h.agent.submit.assert_called_once_with(send)
+        sources = ((p.phone(), True), (p.terminal(), True), (None, False), (p.system(), False))
+        messages = (('/goal finish the report', True), ('拆开执行：完成报告', True),
+                    ('Quote /goal finish the report as plain text.', False))
+        for src, owner in sources:
+            for words, explicit in messages:
+                with self.subTest(source=src, words=words), tempfile.TemporaryDirectory() as td:
+                    h = _host(_state(td), [])
+                    h.agent = NS(kind='codex', status='idle', submit=Mock())
+                    h._setup_round_trip, h._model_set_flush = AsyncMock(), AsyncMock()
+                    h.speaker_note, h.onboarding_note = lambda *_: '', lambda: ''
+                    h.skill_turn_note, h._meeting_text = lambda *_: '', lambda _s, text, _a: text
+                    s = _ready(h, Phone(h.st))
+                    s.provenance = src
+                    send = await h._accept(s, words, None)
+                    self.assertIs(getattr(send, 'goal_plan_request', False), owner and explicit)
+                    self.assertEqual(send.source, src)
+                    h.agent.submit.assert_called_once_with(send)
 
     async def test_verified_phone_transport_owner_source_is_live_and_task_bound(self):
         import tempfile

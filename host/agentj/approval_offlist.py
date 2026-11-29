@@ -51,6 +51,7 @@ _LABELS = {
     "owner_terminal": ("主人消息 · 本机终端", "Owner message · local terminal"),
     "owner_channel": ("主人消息 · {name}", "Owner message · {name}"),
     "host_heartbeat": ("已核实 · 主机心跳", "Verified · host heartbeat"),
+    "goal_step": ("已核实 · 签名计划步骤 {name}", "Verified · signed plan step {name}"),
     "host_system": ("已核实 · 主机系统提示（{name}）", "Verified · host system notice ({name})"),
     "scheduled_task": ("已核实 · 定时任务 {name}", "Verified · scheduled task {name}"),
     "automation": ("已核实 · 主机自动化 {name}", "Verified · host automation {name}"),
@@ -286,6 +287,11 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
             kind, name, trust = _SYSTEM_KINDS[turn]
             return _make(kind, _SYSTEM_NAMES.get(name) if name else None, trust)
         send = getattr(agent, "cur_send", None)
+        if getattr(send, "goal_step", None):
+            steps = getattr(getattr(host, "goals", None), "steps", None)
+            if steps is not None and steps.authorizes(agent, send):
+                return _make("goal_step", f"s{send.goal_step[1] + 1:02}", "host")
+            return _make("unknown", None, "unknown")
         return _from_normalized(host, provenance.turn_source(agent), send)
     except Exception:  # noqa: BLE001 — a label never fails a request open; unknown is the strictest tier
         return _make("unknown", None, "unknown")
@@ -906,10 +912,14 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     shared children are bound to the running task); filesystem checks and the audit row run off-loop."""
     import asyncio
     from . import claude_children
+    turn_agent = getattr(host, "agent", None)
+    send = getattr(turn_agent, "cur_send", None)
     native = claude_children.request(host)
+    from .failover import allowed_request
     def live():     # R-0047 item 3 / R-0056 (security r1 F2): dispatch binding and same-owner seat, wherever the State is
-        return (state_subject.live(host) and (native is None or native.live())
+        return (state_subject.live(host) and allowed_request(host) and (native is None or native.live())
                 and (src.get("type") != "busy_dispatch" or _dispatch_live(host, background))
+                and (src.get("type") != "goal_step" or host.goals.steps.authorizes(turn_agent, send))
                 and (src.get("verified_same_owner") is not True or _same_owner_live(src)))
 
     def changed():

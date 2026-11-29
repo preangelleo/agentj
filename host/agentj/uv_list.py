@@ -530,7 +530,7 @@ def fingerprint_command(tool, tool_input, *, cwd=None, env=None, host=None):
 # runtime fingerprint cards or refusals, regardless of dispatch provenance; other off-list safety rules still apply.
 # R-0047 item 3 (chairman 11-18 「不免卡花钱」): a busy dispatch an owner turn made (approval_offlist type busy_dispatch,
 # trust host) takes this card too, never fingerprint_headless; a non-owner dispatch's trust keeps it refused off-list.
-FINGERPRINT_SOURCES = frozenset({'owner_remote', 'owner_terminal', 'owner_channel', 'busy_dispatch', 'host_heartbeat'})
+FINGERPRINT_SOURCES = frozenset({'owner_remote', 'owner_terminal', 'owner_channel', 'busy_dispatch', 'host_heartbeat', 'goal_step'})
 
 
 def required(tool, tool_input=None, *, cwd=None, env=None):
@@ -554,7 +554,7 @@ def required(tool, tool_input=None, *, cwd=None, env=None):
 STATE_FILES = (
     'config.json', 'settings.json', 'devices.json', 'removed.json', 'approver.json',
     'host_x25519.key', 'host_ed25519.key', 'cloud.json', 'estop.json',
-    'owner-hosts.json', 'owner-hosts.revision', 'functions.json',
+    'owner-hosts.json', 'owner-hosts.revision', 'functions.json', 'goal.json',
     'approval-operation-once.sqlite3', 'approval-operation-once.sqlite3-wal',
     'approval-operation-once.sqlite3-shm',
 )

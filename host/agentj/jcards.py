@@ -839,7 +839,7 @@ def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0) ->
         acts = d.get("itemActions", [])
         safe = [{**it, "id": it["id"] if privacy.redact(it["id"]) == it["id"] else f"i{n + 1}"}
                 for n, it in enumerate(items)]   # redacted before anything uses it: the display AND the button message
-        res["items"] = [{**it, "acts": [_act(c, a, lang, root, it) for a in acts]} for it in safe]
+        res["items"] = [{**it, "acts": [] if it.get("managed") else [_act(c, a, lang, root, it) for a in acts]} for it in safe]
     if cut:
         res["cut"] = True
     return res

@@ -177,6 +177,18 @@ def _digest(p: str) -> tuple[str, int] | None:
         os.close(fd)
 
 
+def file_evidence(wf_dir, rel, contains, since_ns, limit) -> dict | None:
+    """The one-off goal verifier pins a bounded regular file and checks its approved content."""
+    from .acceptance import read_regular
+    try:
+        raw, info = read_regular(wf_dir, rel, limit)
+    except (OSError, ValueError):
+        return None
+    if info.st_nlink != 1 or info.st_mtime_ns < since_ns or contains.encode() not in raw:
+        return None
+    return {"path": rel, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}
+
+
 def fingerprint(wf_dir: str, rels) -> list[dict]:
     out = []
     for rel in dict.fromkeys(r for r in rels if isinstance(r, str)):

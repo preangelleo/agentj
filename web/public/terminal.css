@@ -57,6 +57,12 @@
   /* The terminal’s page has no visible quota line. Its local sheet joins the page at the visual viewport edge. */
   .term>.term-sheetwrap{background:transparent}
   .term>.term-sheetwrap>.term-sheet{width:100%;background:var(--term-page-bg);border:0}
+  /* Keep the approval's scrollport inside the rounded card on a short screen. */
+  .term>.term-sheetwrap:is([data-kind="confirm"],[data-kind="agent"],[data-kind="sudo"])>.term-sheet{
+    border-block:var(--approval-sheet-inset) solid transparent;
+    padding:0 var(--approval-sheet-inset) max(var(--sp-1),env(safe-area-inset-bottom,0px));
+    scroll-padding-inline:var(--approval-sheet-inset);
+  }
 }
 .term-sheet>*{margin:0}
 .term-sheet [hidden]{display:none}

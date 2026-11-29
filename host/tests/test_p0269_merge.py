@@ -44,7 +44,7 @@ class DaemonActiveDesktopTurn(unittest.IsolatedAsyncioTestCase):
         env = patch.dict(os.environ, {'CODEX_HOME': str(self.home)})
         env.start()
         self.addCleanup(env.stop)
-        self.host = Mock()
+        self.host = Mock(failover=None)
         self.host.peers.xfer.broker.drain = AsyncMock(return_value=None)
         self.host.st.agent_session.return_value = SID
         self.host.lang, self.host.preferences, self.host.asks = 'zh', None, {}

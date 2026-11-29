@@ -294,6 +294,12 @@ def phone_items(raw: bytes | None, lang: str, now: dt.datetime | None = None, ro
     indexed = [(item, row) for i, row in enumerate(rows[:cards.ITEMS_MAX]) if (item := normalize(row, i))]
     items = [item for item, _ in indexed]
     meta = {id(item): _phone_meta(row, item) for item, row in indexed if isinstance(row, dict)}
+    if root is not None:
+        from . import goal, goal_steps
+        from .state import State
+        steps = goal_steps.todo_rows(goal.load(State(root)), lang)
+        items.extend(steps)
+        meta.update((id(item), {"managed": True}) for item in steps)
     references = dependencies(root, items) if root is not None else []
     by_id = {x['id']: x for x in [*references, *items]}
     out = []

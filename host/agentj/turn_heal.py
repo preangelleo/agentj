@@ -339,7 +339,9 @@ class TurnHeal:
             asking = asking or f.get("asking", True) or (f.get("live", True) and f["idle"] < DEAD_IDLE)
         else:
             # an adapter that never reported an event (shared Claude reads a transcript) is never judged by silence
-            ev = getattr(a, "event_at", None) if getattr(a, "ever_touched", False) is True else None
+            track = getattr(getattr(self.h, "failover", None), "current", None)
+            current = track and track["agent"] is a and track["send"] is getattr(a, "cur_send", None)
+            ev = getattr(a, "event_at", None) if getattr(a, "ever_touched", False) is True or current else None
             idle = now_m - ev if isinstance(ev, (int, float)) else None
             p = getattr(a, "proc", None)
             alive = p is not None and getattr(p, "returncode", 0) is None
@@ -352,8 +354,12 @@ class TurnHeal:
     async def tick(self):
         if self.healing:
             return
+        failover = getattr(self.h, "failover", None)
+        tracked = getattr(failover, "current", None)
         self.state = await asyncio.to_thread(self.measure)
         self._refresh_pages()
+        if failover is not None and await failover.tick(self.state if failover.current is tracked else {}):
+            return
         if not self.state.get("stuck") or self.h.stopped():
             return
         if time.monotonic() - self.last_auto < COOLDOWN or self.healed_turn == getattr(self.h, "turn_t0", None):

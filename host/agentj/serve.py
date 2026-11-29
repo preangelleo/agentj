@@ -797,6 +797,8 @@ class Host:
         from .heartbeat import Heartbeat
         self.heartbeat = Heartbeat(self)        # P156: wakes the main Agent after an idle spell (heartbeat.py)
         from .quota_resume import Resumer
+        from .failover import Desk as Failover
+        self.failover = Failover(self)
         self.quota_resume = Resumer(self)       # P314: a turn stopped by a used-up usage limit continues after the reset
         from .imessage import IMessage
         self.imessage = IMessage(self)          # P274: macOS read-only iMessage assistant (off by default)
@@ -3006,6 +3008,18 @@ class Host:
                 elif cmd == "status_push":          # P306 `agentj doctor --reconnect`, links fine: re-send the status anyway
                     self.push_status()
                     await self._ctl_send(w, {"ok": True, "agent_status": self.eff_status()})
+                elif cmd == "harness_failover_config":
+                    from . import failover
+                    trusted = (puid == os.getuid() and ctl_auth.refusal(pid, os.getpid(), self._agent_pids()) is None
+                               and ctl_auth.has_tty(pid))
+                    await self._ctl_send(w, await asyncio.to_thread(failover.controls_request, self, req, trusted))
+                elif cmd == "harness_failover_ready":
+                    from . import failover
+                    job = req.get("job")
+                    ready = (puid == os.getuid() and isinstance(job, str)
+                             and ctl_auth.refusal(pid, os.getpid(), self._agent_pids()) is None
+                             and failover.ready(self, job))
+                    await self._ctl_send(w, {"ok": True, "ready": ready})
                 elif cmd == "harness_hello":        # P155: after a harness switch / roll-back — a fixed host turn, no free text
                     await self._ctl_send(w, self.harness_hello(req))
                 elif cmd == "harness_handoff":      # P289: switch.md before a harness switch
@@ -5432,12 +5446,16 @@ class Host:
         from . import usage as usage_mod
         self.turn_acc = usage_mod.Turn(self.agent.kind if self.agent else None, self._quota_pct())
         self.cur_turn, self.cur_failed = (send.turn if send is not None else None), False
+        if (desk := getattr(self, "failover", None)) is not None:
+            desk.start(send)
         if getattr(send, 'device', None) == 'same-owner':
             self.hist_update(send.turn, text='', end='open')  # the queue/working status is not the Agent's answer
+        if getattr(send, "goal_step", None):
+            return
         # P282: the Agent took this say off the queue (a shared Codex may need ~1 min before turn/start): no longer "queued"
         if send is not None and isinstance(getattr(send, "sid", None), str) and not any(
                 getattr(send, k, None) for k in ("heartbeat_key", "bot_handoff_id", "official_notice_id", "quota_resume_id",
-                                                 "auto_notify", "hook_notice", "compact_resume")):
+                                                 "auto_notify", "hook_notice", "compact_resume", "failover_job")):
             self._post(self._send_device, send.device, {"t": "say_state", "sid": send.sid, "s": "taken"})
 
     def _foreign_seen(self, value=None) -> bool:
@@ -5525,6 +5543,8 @@ class Host:
                 switch_report.watch(self, page["src"]["switch_resume_job"])
             self.media_later(self.cur_turn)
             _rcpt_turn(self, self.cur_turn)             # P313
+        if (desk := getattr(self, "failover", None)) is not None:
+            desk.end(self.cur_failed, halted)
         if self.telegram and self.cur_turn is not None:
             self.telegram.completed(self.hist.get(self.cur_turn))
         if self.mail and self.cur_turn is not None:      # P170: the reply goes back by e-mail, same thread
@@ -7342,6 +7362,8 @@ class Host:
             return
         self.st.log("slash", cmd=cmd.name, result=res.kind)
         self.activity("slash", cmd=cmd.name, result=res.kind, by=cmd.by)
+        if cmd.name == "compact" and res.kind == "ok" and getattr(self, "goals", None):
+            self.goals.steps.recover(self.agent)
         if cmd.name in ("compact", "clear", "new", "reset") and res.kind == "ok":
             hb = getattr(self, "heartbeat", None)  # P156
             if hb is not None:
@@ -7360,6 +7382,11 @@ class Host:
 
     def queue_dropped(self, item, why: str = "stopped") -> None:
 
+        if getattr(item, "goal_step", None):
+            self.goals.steps.dropped(item)
+            item.state = "cancelled"
+            self.hist_update(item.turn, end="stopped")
+            return
         if getattr(item, "heartbeat_key", None) or getattr(item, "background_done_ids", None) \
                 or getattr(item, "quota_resume_id", None) or getattr(item, "auto_notify", None) or getattr(item, "hook_notice", None) \
                 or getattr(item, "compact_resume", None):
@@ -7444,7 +7471,20 @@ class Host:
         if name == "goal" and goal_mod.host_cmd(arg):   # P158: answered here, also while stopped / without an Agent
             self.st.log("slash_in", cid=s.cid, device=s.device, cmd="goal")
             turn = self.cmd_turn(s, "goal", arg)
-            res = self.goal_cmd(goal_mod.host_cmd(arg), "phone:" + s.device)
+            what = goal_mod.host_cmd(arg)
+            if what in ("resume", "verify"):
+                if not provenance.is_owner(getattr(s, "provenance", None)):
+                    res = slash.Result(pick(self.lang, "需主人发起。", "The owner must request this."), "error")
+                else:
+                    async def recover_goal():
+                        ok = await self.goals.steps.retry(self.agent, verify=what == "verify")
+                        text = (pick(self.lang, "已从同一计划继续。", "Continuing the same plan.") if ok else
+                                pick(self.lang, "没有可继续的步骤，请查看 /goal status。", "No step continued. Check /goal status."))
+                        self.cmd_card("goal", slash.Result(text, "ok" if ok else "info"), by, turn)
+                    self._bg(recover_goal(), "goal_resume")
+                    return turn
+            else:
+                res = self.goal_cmd(what, "phone:" + s.device)
             self.st.log("slash", cmd="goal", result=res.kind)
             self.activity("slash", cmd="goal", result=res.kind, by=by)
             self.cmd_card("goal", res, by, turn)
@@ -7661,6 +7701,8 @@ class Host:
     async def stop_turn(self, by: str, answered: bool = True) -> "slash.Result":
 
         busy, note = False, None
+        if (desk := getattr(self, "failover", None)) is not None:
+            desk.cancel()
         if self.agent:
             self.agent.halt_quiet, self.agent.halt_note = answered, None
             try:
@@ -8545,11 +8587,16 @@ class Host:
             send.onboarding_note += await self.key_import_note()
         send.onboarding_note += self.skill_turn_note(s, text)   # P426 #181: skill use + "save it as a skill?" (once)
         gc = slash.parse(text) if not blobs and agent_text is None else None
-        if gc and gc[0] == "goal" and gc[1] and not goal_mod.host_cmd(gc[1]):   # P158: `/goal <what>` → the Agent proposes
-            if provenance.is_owner(getattr(s, "provenance", None)):
-                self.goals.owner_asked()       # P336: only the owner's own /goal may start without the opening card
-            send.onboarding_note += goal_mod.start_note(gc[1], card_lang(self.lang))
-            text = goal_mod.agent_words(gc[1], card_lang(self.lang))     # P198: never Claude Code's own /goal
+        from . import goal_steps
+        goal_words = goal_steps.request_words(text, gc) if not blobs and agent_text is None else None
+        if goal_words:
+            if provenance.is_owner(origin):
+                send.goal_plan_request = True
+                if getattr(send, "phone_binding", None) is not None:
+                    from . import upgrade_messages
+                    upgrade_messages.bind_reply_page(self, send, turn, opening=True)
+                send.onboarding_note += goal_mod.start_note(goal_words, card_lang(self.lang))
+            text = goal_mod.agent_words(goal_words, card_lang(self.lang))
         elif gc and gc[0] == "learn":                    # P204: `/learn [note]` → the Agent distils a skill
             from . import learn as learn_mod
             text = learn_mod.agent_words(gc[1], card_lang(self.lang))
@@ -8980,8 +9027,13 @@ class Host:
         if getattr(send, 'heartbeat_key', None):
             self.st.log("heartbeat_delivery", outcome="delivered")
             return
+        if getattr(send, 'goal_step', None):
+            return
         if getattr(send, 'compact_resume', None):      # #0303: compactprep.resume — no phone, no attachments
             self.st.log("compact_resume_delivery", outcome="delivered")
+            return
+        if getattr(send, "failover_job", None):
+            self.st.log("harness_failover_delivery", result="delivered")
             return
         if getattr(send, 'quota_resume_id', None):     # P314: no phone, no attachments
             self.st.log("quota_resume_delivery", outcome="delivered")
@@ -9037,8 +9089,13 @@ class Host:
         if getattr(send, 'heartbeat_key', None):
             self.st.log("heartbeat_delivery", outcome="uncertain")
             return
+        if getattr(send, 'goal_step', None):
+            return
         if getattr(send, 'compact_resume', None):      # #0303: never replayed
             self.st.log("compact_resume_delivery", outcome="uncertain")
+            return
+        if getattr(send, "failover_job", None):
+            self.st.log("harness_failover_delivery", result="uncertain")
             return
         if getattr(send, 'quota_resume_id', None):     # P314: never replayed
             self.st.log("quota_resume_delivery", outcome="uncertain")
@@ -9797,6 +9854,10 @@ class Host:
         jobs.append(asyncio.create_task(self.scheduler.loop()))
         jobs.append(asyncio.create_task(self.event_loop()))
         jobs.append(asyncio.create_task(self.heartbeat.loop()))
+        try:
+            self.goals.steps.recover(self.agent)
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            self.st.log("goal_recovery_failed", reason=type(err).__name__)
         self.quota_resume.start()                 # P314: re-arm the waiting continues (at most once each)
         jobs.append(asyncio.create_task(self.imessage.loop()))   # P274: idle unless macOS + imessage.enabled
         jobs.append(asyncio.create_task(self.goals.loop()))     # P158: deadline / unpaired phone ends the goal

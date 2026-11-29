@@ -267,8 +267,8 @@ HEARTBEAT_LINE["en"] += "Standing watchlist: heartbeat prompt file (agentj heart
 
 # P158 (0.20.0): goal mode. Host line; core hashes unchanged.
 GOAL_LINE = {
-    "zh": '目标模式：主人发 `/goal <要做成什么>`（或说「我去睡了，把这件事做完」）时按 agentj-goal 技能写提案（目标、验收、截止、按类带上限的危险动作），运行 `agentj goal propose --file <json>` 全放行档或「设了目标就不弹窗」返回 active 即开工；其它档走开工卡；被拒的不可逆步骤不要重试，先做其它独立部分。新会话、压缩或心跳醒来先 `agentj goal status`，有进行中的目标就接着做。\n',
-    "en": 'Goal mode: when the owner sends `/goal <what to finish>` (or says "finish this while I sleep"), follow the agentj-goal skill: a proposal (goal, acceptance, deadline, the dangerous actions by kind with limits) and `agentj goal propose --file <json>` — full-access or "Goal mode: no cards" returns active — start; other modes use the opening card. Never retry a refused irreversible step; carry on with the independent parts. A new session, a compaction or a heartbeat first runs `agentj goal status` and continues a running goal.\n',
+    "zh": '目标模式：主人发 `/goal <目标>` 或「拆开执行：…」时，按 agentj-goal 技能提交分步计划（`agentj goal propose --file <json>`）。签名后由 Agent J 逐步派发。只做当前步，产物须真实可验。有副作用的动作照常审批。用 `agentj goal status` 查看进度。\n',
+    "en": 'Goal mode: when the owner sends `/goal <goal>` or 「拆开执行：…」, follow agentj-goal and propose a step plan with `agentj goal propose --file <json>`. After approval, Agent J dispatches each step. Work only on the current step and leave real evidence. Ordinary action approvals apply. See `agentj goal status`.\n',
 }
 
 # P394 (#130, Leo 10-19 「所有的商用的 AgentJ 他必须把待办事项记到这个用户也能看到的这个 cards 里边……每次自然醒来的时候也要看一下这个

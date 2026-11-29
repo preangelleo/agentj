@@ -24,7 +24,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import approval_offlist, delete_redirect, uv_list  # noqa: E402
+from agentj import approval_offlist, compose, delete_redirect, provenance, uv_list  # noqa: E402
 
 import test_p552_approval_signer as p552  # noqa: E402
 
@@ -120,7 +120,8 @@ class Irreversible(FakeHome):
         self.assertEqual([k for k in uv_list.IRREVERSIBLE if k.startswith("rm")], ["rm -r <home|/|/home>"])
         # R-0047 item 3 (chairman 11-18): an owner-made busy dispatch's money / irreversible call takes this card too.
         self.assertEqual(uv_list.FINGERPRINT_SOURCES,
-                         frozenset({"owner_remote", "owner_terminal", "owner_channel", "busy_dispatch", "host_heartbeat"}))
+                         frozenset({"owner_remote", "owner_terminal", "owner_channel", "busy_dispatch",
+                                    "host_heartbeat", "goal_step"}))
 
 
 class NativeDelete(unittest.TestCase):
@@ -205,6 +206,26 @@ class OffList(FakeHome, p552.Fixture):
                 self.assertEqual(len(cards), 1, (src["type"], c))
                 self.assertTrue(cards[0].get("passkey_required"), c)
                 self.assertNotEqual(res["behavior"], "allow", c)          # nobody answered the card
+
+    def test_goal_step_fingerprint_requires_live_step_authority(self):
+        p552.passkey_on(self.st, self.s.pub)
+        send = compose.Send("goal", "goal-step", 1, source=provenance.system())
+        send.goal_step = ("signed-plan", 2)
+        self.host.agent.cur_send = send
+        cmd = "sqlite3 app.db 'DROP TABLE users'"
+        authority = self.host.goals.steps
+        n = len(self.cards())
+        with mock.patch.object(authority, "authorizes", return_value=True) as live:
+            result = self.ask(cmd, tool="Bash", _harness_permission=True)
+            live.assert_called_with(self.host.agent, send)
+        cards = self.cards()[n:]
+        self.assertEqual(len(cards), 1)
+        self.assertTrue(cards[0].get("passkey_required"))
+        self.assertEqual(result["behavior"], "deny")  # nobody signed the write
+        with mock.patch.object(authority, "authorizes", return_value=False):
+            result = self.ask(cmd, tool="Bash", _harness_permission=True)
+        self.assertEqual(self.cards()[n:], cards)
+        self.assertEqual(result["behavior"], "deny")
 
     def test_same_charge_main_thread_cards_headless_runs(self):
         # 董事长 11-11 定: the same charge command — main thread: fingerprint card; headless / automation: no card, no

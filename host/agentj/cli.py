@@ -2035,6 +2035,9 @@ def cmd_agent(a) -> None:
             sys.exit(switch_harness.cli(a, st, _lang(st)))
     st = State()
     _need_init(st)
+    if a.mode == "failover":
+        from . import failover
+        sys.exit(failover.cli(st, a))
     if a.mode in ("claude", "codex", "opencode", "kimi", "qwen", "dsh"):
         if a.mode in ("kimi", "qwen", "dsh") and getattr(a, "session_mode", None) == "shared":
             sys.exit(f"✗ {AGENT_LABEL[a.mode]} 只支持独立会话（--independent）/ {AGENT_LABEL[a.mode]} runs independent sessions only")
@@ -3917,7 +3920,7 @@ def main(argv=None) -> None:
                                       "detect = 本机有哪些可用 / which agents are usable here；"
                                       "switch <claude|codex|opencode|kimi|qwen|dsh> = 先无头探测、能用才切，失败自动切回 / probe first, switch only if it works, switch back on failure；"
                                       "route = 按本机实测推荐 AI 路线（用不了 Claude Code / Codex 时：中国大陆首推火山方舟 Coding Plan、先买 Lite，香港 / 海外推荐 Kimi，已有某一家就继续用）/ recommend an AI route from what works here (without Claude Code / Codex: Volcano Ark Coding Plan, Lite first, in mainland China; Kimi in Hong Kong / overseas; keep a plan you already have)")
-    ag.add_argument("mode", nargs="?", choices=["claude", "codex", "opencode", "kimi", "qwen", "dsh", "off", "reset", "restart", "status", "detect", "switch", "route"], default="status",
+    ag.add_argument("mode", nargs="?", choices=["claude", "codex", "opencode", "kimi", "qwen", "dsh", "off", "reset", "restart", "status", "detect", "switch", "route", "failover"], default="status",
                     help="detect = 本机有哪些可用（不需要 init；只看是否安装、登录文件是否存在）/ which agents are usable here "
                          "(no init needed; checks only what is installed and whether login files exist)")
     ag.add_argument("target", nargs="?", choices=["claude", "codex", "opencode", "kimi", "qwen", "dsh"],
@@ -3933,6 +3936,9 @@ def main(argv=None) -> None:
                     "switch even if the current harness would fail the check on the way back (then --undo returns)")
     ag.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     ag.add_argument("--job", help=argparse.SUPPRESS)
+    ag.add_argument("--failover-job", action="store_true", help=argparse.SUPPRESS)
+    from . import failover
+    failover.add_arguments(ag)
     ag.add_argument("--json", action="store_true", help="detect 的机器可读输出 / machine-readable detect output")
     ag.add_argument("--dir", help="Agent 的工作目录（默认当前目录）")
     ag.add_argument("--region", choices=["mainland-cn", "global"],

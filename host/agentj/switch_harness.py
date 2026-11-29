@@ -773,7 +773,8 @@ def job_argv(spec: dict) -> list[str]:
         return service.agentj_argv() + ["agent", "switch", "--worker", "--scan", "--job", spec["job"]]
     return service.agentj_argv() + ["agent", "switch"] + (["--undo"] if spec.get("undo") else [spec["target"]]) \
         + ["--worker", "--job", spec["job"]] + (["--model", spec["model"]] if spec.get("model") and not spec.get("undo") else []) \
-        + (["--dry-run"] if spec.get("dry_run") else []) + (["--force"] if spec.get("force") else [])
+        + (["--dry-run"] if spec.get("dry_run") else []) + (["--force"] if spec.get("force") else []) \
+        + (["--failover-job"] if spec.get("auto") else [])
 
 
 class HostRefused(Exception):
@@ -841,7 +842,7 @@ def _admit(st, kind: str) -> dict | None:
     return None
 
 
-def host_job(st, req, launch_job=None, *, after=None, live=None, origin=None) -> dict:
+def host_job(st, req, launch_job=None, *, after=None, live=None, origin=None, auto=None) -> dict:
     """P339: serve launches the job for any caller (a fenced one cannot reach launchd / systemd). Blocking: in a thread."""
     spec, err = check_spec(req)
     if err:
@@ -871,11 +872,17 @@ def host_job(st, req, launch_job=None, *, after=None, live=None, origin=None) ->
         job = spec["job"] = os.urandom(8).hex()
         if spec["kind"] == "switch":
             try:
+                if auto is not None:
+                    from . import failover
+                    if auto.get("target") != spec.get("target") or not failover.still_enabled(st, auto):
+                        return {"ok": False, "error": "stale_job"}
+                    failover.save(st, {**auto, "job": job})
+                    spec["auto"] = True
                 switch_report.bind(st, job, origin)
             except OSError:
                 return {"ok":False,"error":"launch_failed"}
             write_receipt(st, {"status": "probing", "target": spec["target"] or (_previous(st) or {}).get("kind"),
-                               "from": current_kind(st), "job": job, **first})
+                               "from": current_kind(st), "job": job, **({"auto": True} if spec.get("auto") else {}), **first})
         try:
             launch_job(st, job_argv(spec), purpose="switch", extra_env={"AGENTJ_JOB_AT": str(int(time.time()))})
         except Exception as e:  # noqa: BLE001
@@ -1025,12 +1032,14 @@ def _raw_agent(st) -> dict | None:
     return dict(a) if isinstance(a, dict) else None
 
 
-def _restore(st, raw: dict) -> None:
+def _restore(st, raw: dict, *, expected=None) -> None:
     """The previous `agent` entry back (model, effort of that harness). 0372 F1: never wider than the entry stored now —
     an `--undo` or a rollback keeps isolation on and docker off unless they are already off / on."""
     from .state import _write_private
     with st.config_lock():
         cfg = st.config()
+        if expected is not None and cfg.get("agent") != expected:
+            raise ValueError("config_changed")
         cfg["agent"] = st.narrowed(cfg.get("agent"), raw)
         _write_private(st.config_path, json.dumps(cfg, indent=1, ensure_ascii=False).encode())
 
@@ -1059,11 +1068,12 @@ def _lang_of(st) -> str:
         return "zh"
 
 
-def _apply(st, target: str, directory: str, model, effort, raw: dict, opencode_binary=None) -> None:
+def _apply(st, target: str, directory: str, model, effort, raw: dict, opencode_binary=None, *, expect_current=False) -> None:
     """The new agent entry: same folder / isolation / docker; that harness's own model and effort. 0372: `raw` was read
     when the job started — `narrow` re-reads the entry at the write, so a narrowing made meanwhile is kept."""
     st.set_agent_config(target, directory, model, fence=raw.get("fence") is not False,
                         docker=raw.get("docker") is True, effort=effort, record_root=False, narrow=True,
+                        **({"expected": raw} if expect_current else {}),
                         **({"opencode_binary":opencode_binary} if opencode_binary is not None else {}))
 
 
@@ -1209,11 +1219,15 @@ def _probe_model(st, kind: str, raw: dict | None):
 
 def worker(st, target: str | None, model: str | None = None, *, job: str | None = None, dry_run: bool = False, probe=None,
            ctl=None, restart=None, ready=None, status=None, sleep=time.sleep, clock=time.monotonic,
-           force: bool = False, undo: bool = False, start=None) -> int:
+           force: bool = False, undo: bool = False, start=None, auto_job: bool = False) -> int:
     ctl = ctl or _Ctl(st)
     if start is None:               # an injected gate probe is a test: no real app-server unless a start probe is injected too
         start = start_probe if probe is None else (lambda *a, **k: None)
     restart = restart or service.restart
+    if auto_job:
+        from . import failover
+        return failover.worker(st, target, job, ctl=ctl, restart=restart, probe=probe, status=status,
+                               ready_override=ready, sleep=sleep, clock=clock, start=start)
     prev = st.agent_config()
     raw = _raw_agent(st)
     version, extra = None, {}
@@ -1692,6 +1706,7 @@ def _job(a, st) -> int:
         if getattr(a, "scan", False):
             return scan_worker(st, getattr(a, "job", None))
         return worker(st, getattr(a, "target", None), a.model, job=getattr(a, "job", None),
-                      dry_run=getattr(a, "dry_run", False), force=getattr(a, "force", False), undo=getattr(a, "undo", False))
+                      dry_run=getattr(a, "dry_run", False), force=getattr(a, "force", False), undo=getattr(a, "undo", False),
+                      **({"auto_job": True} if getattr(a, "failover_job", False) else {}))
     finally:
         cleanup_job(st)

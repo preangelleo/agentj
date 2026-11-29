@@ -566,6 +566,10 @@ class Resumer:
             self.drop(scope, "stopped")
             return "stopped"
         if scope == "main":
+            from . import failover
+            if failover.pending_quota(self.host.st):
+                self.drop(scope, "failover")
+                return "failover"
             if self.busy():
                 self.drop(scope, "busy")
                 return "busy"
@@ -632,6 +636,8 @@ def main_hit(agent, harness: str, text=None, rate: dict | None = None) -> None:
     if r is None:
         return
     send = getattr(agent, "cur_send", None)
+    if getattr(send, "goal_step", None):
+        return  # a generic handover cannot replay a signed plan step
     from . import provenance    # P570: only an owner / host turn resumes
     if not (provenance.is_owner(provenance.turn_source(agent)) or provenance.unattended_turn(agent) == "system"):
         return host.st.log("quota_resume", result="skipped_source", agent=harness)

@@ -296,7 +296,7 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
           link.setAttribute('aria-label', label); link.title = label;
           link.append(icon(kind)); actions.append(link);
         }
-        for (const op of ['edit', 'delete']) {
+        for (const op of it.managed ? [] : ['edit', 'delete']) {
           const b = button('', async () => {
             if (op === 'delete' && !await confirmSheet(t('p386.delete'), it.text, t('p386.delete'))) return;
             const save = async text => {

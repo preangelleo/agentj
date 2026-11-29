@@ -204,8 +204,11 @@ def _retry_display_matches(tool, cwd, inp, summary):
 
 async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
               receipt=None, only=None, host_card=False, settings_session=None, bounded_context=None, harness_permission=False, task_actions=None, task_target=None, native_context=None, settings_context=None, front=None, background=None, order_owner=False):
-    from . import claude_children, host_turns
+    from . import claude_children, goal_steps, host_turns
     child_request = claude_children.request(host)
+    step_agent = host.agent
+    request_send = goal_steps.request_step(host, background=background, settings=settings_context, child=child_request)
+    goal_step = getattr(request_send, "goal_step", None)
     try:
         state_subject = StateSubject.capture(host)
     except (OSError, ValueError, TypeError, KeyError):
@@ -234,6 +237,9 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         return {'behavior': 'deny', 'reason': 'session_changed'}
     if native_context is not None and (not isinstance(native_context, (NativeContext, PermissionContext)) or not native_context.live(host)):
         return {'behavior':'deny', 'reason':'native_context_changed', 'message':'Native session context changed; no operation executed.'}
+    from .failover import allowed_request
+    if not allowed_request(host):
+        return {'behavior': 'deny', 'reason': 'authority_changed', 'message': 'Continuation authority expired.'}
     cwd = native_context.cwd if native_context is not None else (getattr(host, 'agent_cfg', None) or {}).get('dir')
     from .claude_auto_retry import RetryContext
     retry = type(native_context) is RetryContext
@@ -286,6 +292,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
             elif headless_src is None:
                 headless_src = typed      # one reading of the source for the seam and the off-list answer below
     def refused(reason, message):
+        if goal_step:
+            host.goals.steps.mark_approval(step_agent, request_send, denied=True)
         if not state_subject.live(host):
             return {'behavior':'deny', 'reason':'state_authority_changed',
                     'message':'Controller state changed; no operation confirmed.'}
@@ -340,7 +348,9 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         'cwd':os.path.realpath(cwd) if cwd else None,
         'native_session':native_context.session if native_context else None,
         'native_process':getattr(native_context.process,'pid',None) if native_context else None})
-    resumed = None if retry or child_request is not None or completion else take_resume(host,tool,inp,uv,resume_context,settings_session)
+    from . import goal
+    goal_card = tool == goal.TOOL and host_card and not harness_permission
+    resumed = None if goal_card or goal_step or retry or child_request is not None or completion else take_resume(host,tool,inp,uv,resume_context,settings_session)
     if resumed is not None:
         if isinstance(receipt,dict):
             receipt.update(reason='request_continuation',approval_card_shown=False)
@@ -349,7 +359,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     # own explicit cards; a native request may only name AskUserQuestion) + legacy exact-action plans. Anything
     # else never opens a card from any source: answered here, audited, with the reason when refused.
     from . import approval_offlist
-    listed = bool(uv) or task_actions is not None or tool in (approval_offlist.NATIVE_CARDS if harness_permission
+    listed = goal_card or bool(uv) or task_actions is not None or tool in (approval_offlist.NATIVE_CARDS if harness_permission
                                                               else approval_offlist.CARD_LIST)
     if not listed and (harness_permission or tool not in policy_registry.HOST_TOOLS):
         return await approval_offlist.answer(host, tool, inp, cwd, receipt=receipt, settings_context=settings_context,
@@ -372,7 +382,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     # Only concrete Host executors own these historical display/proof strings.
     # Native tool parameters may contain a model-authored summary: always show
     # their actual canonical arguments instead of trusting that field.
-    host_summary = (not harness_permission and tool in ('agentj mail workflow-grant','agentj automation grant','agentj secret grant','AuthRescue','AgentJBoundedPlan',
+    host_summary = goal_card or (not harness_permission and tool in ('agentj mail workflow-grant','agentj automation grant','agentj secret grant','AuthRescue','AgentJBoundedPlan',
                                                  'agentj google youtube upload')
                     and isinstance(inp.get('summary'),str))
     # Privacy scanning is awaited I/O. Pin the request's real subject before
@@ -385,9 +395,10 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     request_origin = None if settings_context else copy.deepcopy(approval_review.snapshot(host))
     request_typed = approval_offlist.source(host, settings_context=settings_context, background=background)
     def subject_live():
-        return (state_subject.live(host) and not host.stopped() and not host.stopping.is_set()
+        return (state_subject.live(host) and not host.stopped() and not host.stopping.is_set() and allowed_request(host)
                 and (child_request is None or child_request.live())
                 and (gone is None or not gone.done())
+                and (not goal_step or host.goals.steps.authorizes(step_agent, request_send))
                 and (native_context is None or native_context.live(host))
                 and (settings_context.live(host) if settings_context else
                      host.agent is request_agent and str(host.hist.epoch) == request_epoch
@@ -408,7 +419,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
             from .owner_grant import typed_plan_display
             display = typed_plan_display(inp, display)
         safe_input = display(inp)
-        if retry and safe_input != inp:
+        if (goal_card or retry) and safe_input != inp:
             return refused('invalid_display', 'Cannot show the exact tool input safely.')
         raw_summary = safe_input['summary'] if host_summary else tool + '\n' + (('Working directory: '+cwd+'\n') if native_context else '') + approval_review.canonical(safe_input)
     except OSError as exc:
@@ -441,6 +452,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         # Freeze the exact complete wire text before either signature digest.
         # bind must not project it again or truncate executable input details.
         summary = approval_review.display_text(summary, display)
+        if goal_card and summary != inp["summary"]:
+            return refused('invalid_display', 'Cannot display the exact goal plan safely.')
         if retry and not _retry_display_matches(tool, cwd, inp, summary):
             return refused('invalid_display', 'Cannot show the exact tool input safely.')
     except OSError as exc:
@@ -481,6 +494,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
                          typed=request_typed)
     a.review_live_authority = request_authority
     a.review_request_source = approval_review.digest(request_origin) if request_origin is not None else approval_review.digest(approval_review.snapshot(host))
+    if goal_step and not goal_card:
+        host.goals.steps.mark_approval(request_agent, request_send)
     host.asks[rid] = a
     base = dict(rid=rid, agent=getattr(host.agent,'kind','?'), tool=tool,
                 input_sha256=isha, shown_sha256=digest, cats=[])
@@ -509,7 +524,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
             decision,did,sk,sig = 'deny',None,None,None
             reason = 'agent_gone'
         elif a.review_pause in done and not a.fut.done():
-            if child_request is None:
+            if child_request is None and not (goal_card or goal_step):
                 return host._park(a,base,summary,host._park_key(tool,isha),None,why='question')
             decision,did,sk,sig = 'deny',None,None,None
             reason = 'authority_changed'
@@ -563,6 +578,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     host.status_changed()
     if isinstance(receipt,dict):
         receipt.update(reason=reason,approval_card_shown=None)
+    if goal_step and not goal_card and decision != "allow":
+        host.goals.steps.mark_approval(request_agent, request_send, denied=True)
     if decision == 'allow':
         if a.settings_session is not None:
             from . import auth_settings_uv

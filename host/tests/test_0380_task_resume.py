@@ -20,6 +20,7 @@ JOB = "a" * 16
 class Journeys(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory()
+        self.hosts = []
         self.addAsyncCleanup(self.cleanup, tmp)
         self.path = Path(tmp.name)
         self.work = self.path / "work"
@@ -35,12 +36,16 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(patcher.stop)
 
     async def cleanup(self, tmp):
+        # Paired ingress writes the auto-update activity stamp in its own worker thread.
+        phone_touches = [task for host in self.hosts if (task := getattr(host, "_touching", None)) is not None]
+        await asyncio.gather(*phone_touches)
         await diskq.aflush()
         tmp.cleanup()
 
     def boot(self, kind="claude"):
         frames = []
         host = _host(self.st, frames)
+        self.hosts.append(host)
         host.lang = "en"
         host.agent = _Agent()
         host.agent.kind = kind

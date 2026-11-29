@@ -595,15 +595,23 @@ class Agent:
                 if not notices.active(self.host.st, s.official_notice_id):
                     self.host.official_pending.pop(s.official_notice_id, None)
                     raise Withdrawn()
+            if getattr(s, "recovery_checkpoint", False) and s.state not in ("pending", "cancelled"):
+                raise Withdrawn()                  # never call a one-use guard again on a native retry
+            prepare = getattr(s, "delivery_prepare", None)
+            if s.state == "pending" and prepare is not None and not await prepare():
+                s.state = "cancelled"
+                raise Withdrawn()
             guard = getattr(s, 'delivery_allowed', None)
             if s.state == "cancelled" or (callable(guard) and not guard()):
                 s.state = "cancelled"
                 raise Withdrawn()
-            if getattr(s, "recovery_checkpoint", False) and s.state != "pending":
-                raise Withdrawn()                  # this restored intent has exactly one native attempt
             if s.state == "delivered":          # a retry of the same message after the process died
+                if hasattr(s, "failover_deliveries"):
+                    s.failover_deliveries += 1
                 return await fn()
             s.state = "delivering"
+            if getattr(getattr(self.host, "failover", None), "current", None):
+                s.failover_deliveries = 1 + getattr(s, "failover_deliveries", 0)
             try:
                 r = await fn()
             except BaseException:
@@ -1639,6 +1647,15 @@ class ClaudeAgent(Agent):
                                      "Agent J 这一轮没有正常完成" + (f"：{clean(r, 300)}" if isinstance(r, str) and r else "。"))
                     from . import quota_resume
                     if quota_resume.claude_limit(r):
+                        desk = getattr(self.host, "failover", None)
+                        rate = self.turn_rate or {}
+                        if (desk and desk.current and desk.current["send"] is self.cur_send
+                                and rate.get("status") == "rejected" and rate.get("rateLimitType") in ("five_hour", "seven_day")):
+                            desk.quota(self, {"at": quota_resume.reset_time("claude", rate=rate)})
+                            if (getattr(self, "_restart_result", None) is ev
+                                    and getattr(self.cur_send, "failover_deliveries", 0) == 1
+                                    and ev.get("is_error") is True):
+                                self.cur_send.failover_rejected = True
                         with contextlib.suppress(Exception):
                             quota_resume.main_hit(self, "claude", r, self.turn_rate)
             if (report_open and self.capture is None and not self.halting and not ev.get("is_error")

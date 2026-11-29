@@ -1085,6 +1085,9 @@ class CodexAgent(Agent):
                 # may have side effects; never submit another turn on its behalf.
                 self.rate_retry = False
                 self._quota_completed = info in ("usageLimitExceeded", "usage_limit_reached")
+                desk = getattr(self.host, "failover", None)
+                if self._quota_completed and desk:
+                    desk.quota(self, {"at": None})
                 self.fail_notice(why)
             if self.turn_done:
                 self.turn_done.set()
@@ -1521,6 +1524,13 @@ class CodexAgent(Agent):
                     await self._kill(self.proc)
             if not self.halting:
                 if isinstance(e, RPCError) and quota_refresh.rejected(e):
+                    desk = getattr(self.host, "failover", None)
+                    if desk and desk.current and desk.current["send"] is self.cur_send and method == "turn/start":
+                        from . import quota_resume
+                        desk.quota(self, {"at": quota_resume.reset_time("codex", meters=quota_resume.host_meters(self.host, "codex"))})
+                        if (not self._quota_evidence and not self.turn_id and not self.turn_status
+                                and getattr(self.cur_send, "failover_deliveries", 0) == 1):
+                            self.cur_send.failover_rejected = True
                     quota_refresh.offer_phone(self)
                 self.fail_notice(f"Codex 没有接这条消息（{clean(str(e), 4000) or type(e).__name__}）。")
             return

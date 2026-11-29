@@ -91,7 +91,7 @@ for line in sys.stdin:
 @unittest.skipUnless(sys.platform == "linux" and shutil.which("bwrap"), "Linux harness process and bwrap")
 class PhoneLogin(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        tmp = tempfile.TemporaryDirectory(prefix="owner-login-")
+        tmp = tempfile.TemporaryDirectory(prefix="aj-pl-")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.events = []

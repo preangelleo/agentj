@@ -48,7 +48,7 @@ def _repair(st):
 def transition(host):
     """Current transition observed by serve. A stale detached job is never a release signal."""
     switch = switch_receipt(host.st)
-    if switch.get("status") in ("waiting", "switching"):
+    if switch.get("status") in ("waiting", "switching") or (switch.get("status") == "probing" and switch.get("auto") is True):
         return ["switch", switch["job"], switch["from"], switch["target"]]
     agent = getattr(host, "agent", None)
     if agent is not None and getattr(agent, "status", None) == "compacting":

@@ -721,7 +721,7 @@ class State:
 
     def set_agent_config(self, kind: str | None, directory: str | None = None, model: str | None = None,
                          fence: bool = True, docker: bool = False, effort: str | None = None, record_root: bool = True, opencode_binary=None,
-                         narrow: bool = False) -> None:
+                         narrow: bool = False, expected: dict | None = None) -> None:
         entry = None
         if kind is not None:
             if kind not in self.AGENT_KINDS:
@@ -755,6 +755,8 @@ class State:
                     self._pending_agent_dir = None
         with self.config_lock():
             cfg = self.config()
+            if expected is not None and cfg.get("agent") != expected:
+                raise ValueError("config_changed")
             if entry is None:
                 cfg.pop("agent", None)
             else:

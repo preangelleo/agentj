@@ -4558,12 +4558,29 @@ details.fixcmd>summary{min-height:44px;display:flex;align-items:center;cursor:po
   max-height:var(--popup-height);
   top:auto;left:0;right:auto;bottom:calc(100dvh - var(--popup-top) - var(--popup-height));
   width:100vw;max-width:100vw;transform:none;border-radius:28px 28px 0 0;background:var(--popup-grow-background,var(--water-color));color:var(--ink);box-shadow:none;
+  --aj-approval-command-tool-color:var(--lotion);--aj-approval-command-tool-background:var(--noir);
   /* 0.30.6 (#0304 QA): the grown sheet is position:fixed, so menu.css's `#stage>.sheet{max-height:calc(100% - …)}` resolved
      against the whole viewport while the bottom sits on the reading area's floor — a tall card (five friend actions) rose past
      the screen top and 收起 went under the header. Cap = from its bottom edge up to the sheet ceiling (fit.js --ui-sheet-ceil),
      never above the reading area top or the status-bar safe area; the rest scrolls inside. */
   max-height:max(44px,calc(var(--popup-top) + var(--popup-height) - max(var(--popup-top),var(--ui-sheet-ceil,0px),env(safe-area-inset-top,0px))));
 }
+#sheet.aj-shared-popup[data-popup-system="grow"][data-popup-context="settings"]{
+  border-inline:0;
+  outline:1px solid var(--line);
+  outline-offset:-1px;
+}
+/* The border stays outside each approval scrollport when padding would scroll away. */
+:root{--approval-sheet-inset:calc(var(--ui-space-content) + var(--sp-1))}
+#sheet.aj-shared-popup[data-popup-system="grow"],
+:is(#elev,#sout).aj-shared-popup[data-popup-system="grow"]>.box{
+  border-block:var(--approval-sheet-inset) solid transparent;
+  padding:0 var(--approval-sheet-inset);
+  scroll-padding-inline:var(--approval-sheet-inset);
+}
+:is(#elev.approval-special541,#sout).aj-shared-popup[data-popup-system="grow"]>.box{padding-block-end:var(--sp-1)}
+#sout[data-popup-system="grow"] .elev-kicker{color:var(--lotion)}
+#sheet[data-popup-system="grow"] .approval-source572{color:var(--lotion)}
 /* The quota rule is the common floor; neither the card nor its veil covers the input area. */
 body[data-sheet="1"] .scrim{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
 .fr-owner-details,.pkp-details{margin-top:var(--sp-3);text-align:left}
@@ -4760,6 +4777,12 @@ body:has(:is(.gdlg,.ajmodal,#confirm).aj-shared-popup[data-popup-system="center"
 .cp-host>span:where([data-aj-owner="aj-host-provenance"]){flex:1;min-width:0}
 .cp-host>.sheetacts{flex:none}
 :is(.gdlg,.ajmodal,#confirm).aj-shared-popup>:is(.sq,.box){padding-top:calc(var(--ui-space-section) + var(--ui-space-section))}
+/* Keep the existing title inset on the standalone growth cards and reserve the scrolling edges. */
+:is(#lqr,#pkp,#confirm).aj-shared-popup[data-popup-system="grow"]>.box{
+  border-block:var(--approval-sheet-inset) solid transparent;
+  padding-block-start:calc(2 * var(--ui-space-section) - var(--approval-sheet-inset));
+  padding-block-end:0;
+}
 .elev .elev-hide{top:var(--ui-space-section);right:var(--ui-space-content)}
 .elev .elev-kicker{padding-right:calc(var(--ui-tap) + var(--ui-space-control));min-height:calc(var(--ui-space-section) + var(--sp-2));display:flex;align-items:center}
 .elev .elev-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ui-space-control)}
@@ -4799,9 +4822,6 @@ body:has(:is(.gdlg,.ajmodal,#confirm).aj-shared-popup[data-popup-system="center"
   --aj-action-primary-background:var(--lotion);--aj-action-primary-color:var(--noir);
   --aj-action-primary-border-color:var(--lotion);
 }
-#sheet.auth-approval[data-popup-system="grow"]{
-  --aj-approval-command-tool-color:var(--lotion);--aj-approval-command-tool-background:var(--noir)
-}
 #elev.secret .elev-input{background:var(--noir);caret-color:var(--lotion)}
 #elev.secret .elev-input::placeholder{color:var(--lotion)}
 #elev.secret :is(.elev-bad,.elev-err){color:var(--lotion);border-left:3px solid var(--peachy-feeling);border-radius:var(--r-sm);padding-left:var(--sp-2)}
@@ -4831,7 +4851,6 @@ body:has(#elev.secret:not([hidden])) #tools{visibility:hidden}
 .elev .cc-in>.cc-btn{width:var(--ui-tap);height:var(--ui-tap);top:var(--sp-2);right:var(--sp-2);border-radius:var(--r-md)}
 /* Keep the existing secret actions reachable on a short portrait display. */
 @media(max-width:600px){
-  #elev.secret.aj-shared-popup[data-popup-system="grow"]>.box{padding-block:var(--ui-space-control) var(--sp-2)}
   #elev.secret .elev-hide{top:var(--ui-space-control)}
   #elev.secret .elev-kicker{min-height:var(--ui-space-content)}
   #elev.secret .elev-input{margin-top:var(--sp-1)}
@@ -4857,12 +4876,9 @@ body:has(#elev.secret:not([hidden])) #tools{visibility:hidden}
 }
 #sheet[data-youtube-upload][data-popup-system="grow"]{
   --surface:rgb(from var(--sooty) r g b / .25);
-  --aj-approval-command-tool-color:var(--lotion);
-  --aj-approval-command-tool-background:var(--noir);
 }
 #elev[data-sudo].aj-shared-popup[data-popup-system="grow"]>.box{
   --text:var(--lotion);--text-muted:var(--lotion);--accent:var(--lotion);--c-danger:var(--lotion);
-  padding-block:var(--ui-space-content) var(--sp-3);
 }
 #elev[data-sudo] .elev-input{caret-color:var(--lotion)}
 #elev[data-sudo] .elev-input::placeholder{color:var(--lotion)}
@@ -4886,6 +4902,16 @@ body:has(#elev.secret:not([hidden])) #tools{visibility:hidden}
 #sheet.auth-approval[data-popup-context="settings"] .elev-hide{background:var(--lotion);color:var(--noir);border:0}
 /* The sealed card's heading uses the existing dialog-title typography; lh keeps its fold centered as that font scales. */
 .approval-special541.ajmodal.dlgcard .special-fold541.elev-hide{font:600 var(--dlg-fs-title)/1.3 var(--font-title);top:calc(2 * var(--ui-space-section) + .5lh - 22px)}
+:is(#elev,#sout).aj-shared-popup[data-popup-system="grow"] .elev-hide{
+  top:0;right:var(--approval-sheet-inset)
+}
+#elev.aj-shared-popup[data-popup-system="grow"]>.box>h2,
+:is(#elev,#sout).approval-special541.aj-shared-popup[data-popup-system="grow"]>.box>h2{
+  overflow-wrap:anywhere;padding-inline-end:calc(var(--ui-tap) + var(--sp-2))
+}
+:is(#elev,#sout).approval-special541.aj-shared-popup[data-popup-system="grow"]>.box>h2{
+  margin-block-start:max(0px,calc((var(--ui-tap) - 1.3 * var(--dlg-fs-title)) / 2))
+}
 
 /* Owner queue uses the share slot. Active approvals and native interrupts retain their controls. */
 .rmbar:has(#ownerQueueBtn:not([hidden])) #webReportBtn{display:none}

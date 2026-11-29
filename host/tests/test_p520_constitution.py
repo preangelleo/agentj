@@ -44,10 +44,13 @@ class Constitution520(unittest.TestCase):
         ):
             self.assertIn(marker, (main_identity.DATA / f'core.{lang}.md').read_text())
 
+    def test_goal_plan_confirmation_has_no_action_grant(self):
+        self.assertIn('有副作用的动作照常审批', main_identity.GOAL_LINE['zh'])
+        self.assertIn('Ordinary action approvals apply', main_identity.GOAL_LINE['en'])
+
     def test_host_lines_do_not_reintroduce_ordinary_waits(self):
         rules = (
             (main_identity.MAIL_LINE, '全放行档其它非 UV', 'in full-access mode other non-UV sends'),
-            (main_identity.GOAL_LINE, '全放行档或', 'full-access or'),
             (main_identity.BROWSER_LINE, '只有 UV 等手机批准', 'only UV waits for phone approval'),
             (main_identity.REPLY_LINE, '非全放行档只为', 'only outside full-access mode'),
             (main_identity.REPLY_LINE_CLAUDE, '全放行非UV自动', 'only outside full-access mode'),

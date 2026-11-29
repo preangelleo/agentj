@@ -1,6 +1,6 @@
 ---
 name: agentj-goal
-description: Goal mode — the owner sends `/goal <what to finish, maybe by when>` (「/goal 今晚把 X 做完」「我去睡了，把这件事做完」「开个目标」「目标模式」, "/goal", "finish this while I sleep", "goal mode"), or asks how goal mode works / what it approved / why something is waiting. You write ONE opening card with every dangerous action the goal needs, the owner signs once on the phone (no card when the owner switched on 「设了目标就不弹窗」), then you work toward the goal without bothering them; `agentj goal status|progress|done|stop`.
+description: Signed one-off plans via /goal or 「拆开执行」, and legacy Goal mode — the owner sends `/goal <what to finish, maybe by when>` (「/goal 今晚把 X 做完」「我去睡了，把这件事做完」「开个目标」「目标模式」, "/goal", "finish this while I sleep", "goal mode"), or asks how goal mode works / what it approved / why something is waiting. You write ONE opening card with every dangerous action the goal needs, the owner signs once on the phone (no card when the owner switched on 「设了目标就不弹窗」), then you work toward the goal without bothering them; `agentj goal status|progress|done|stop`.
 ---
 
 默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
@@ -10,6 +10,25 @@ Delegate by default; follow explicit owner requests to work personally. Verify a
 
 **For the owner, in one sentence:** 「把要做的事和你愿意放行的动作一次说清，我就能在你睡觉、开会的时候把它做完。」
 / "Tell me once what to finish and which actions you allow, and I can finish it while you sleep or sit in a meeting."
+
+## One-off execution plan
+
+When the owner sends `/goal <task>` or starts a request with 「拆开执行：」, the Host dispatches the steps after the owner signs the existing opening card. The current conversation turn is for planning. Read enough to propose a plan, write one JSON file, and run `agentj goal propose --file <json>`. Wait for the next Host-dispatched step after `active`.
+
+```json
+{"goal":"核对输入并整理交付清单","deadline":"90m","steps":[
+  {"title":"核对输入","acceptance":"输入校验退出码为 0","output":"reports/input-check.txt","contains":"exit_code=0","idempotent":true},
+  {"title":"生成交付清单","acceptance":"清单包含已核对的附件数量","output":"reports/delivery.tsv","contains":"verified_attachment_count","idempotent":true}
+]}
+```
+
+- Use 2–12 linear steps. Agent J assigns their IDs. Describe each deliverable and the text that will establish its acceptance. Choose a distinct regular file under `reports/` for each step. The file must be at most 1 MiB. Use actual check output or an observed result as evidence.
+- Omit top-level `grants` and `acceptance`. Use `idempotent: false` for sends, publishes, payments and other operations whose repetition could change the result. The opening card confirms the plan. Each operation remains subject to its ordinary approval.
+- Execute only the step dispatched by the Host. Keep the earlier evidence files intact. The Host fingerprints each accepted file and checks it again before later steps. It finishes the goal when every step passes.
+- See the steps in the existing To-do card or run `agentj goal status`. On restart or compaction the Host resumes from the first failed or changed step. `/goal resume` can also continue a failed safe step. If an operation may already have taken effect, check the actual result. Use `/goal verify` to confirm an operation that took effect and has matching evidence, or `/goal resume` to confirm it needs a fresh attempt. Both decisions use the existing confirmation card.
+- A file check verifies the file and its contents. For external actions, use evidence from the actual destination. When resuming, any write that requires ordinary approval gets a fresh request.
+
+The sections below describe the older goal workflow, which still applies to goals created without a one-off plan.
 
 ## 1. Start: one opening card
 The owner's `/goal …` message arrives with a hidden 〔Agent J 系统提示〕 asking for a proposal. Do this before any work:

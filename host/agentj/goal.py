@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -114,7 +115,7 @@ def parse_deadline(v, now: float) -> float:
         at = d.timestamp()
     else:
         raise GoalError("shape", "deadline: 8h / 90m / an ISO time with its offset")
-    if at <= now + 60:
+    if not math.isfinite(at) or at <= now + 60:
         raise GoalError("shape", "deadline: at least a minute from now")
     return min(at, now + MAX_HOURS * 3600)
 
@@ -124,7 +125,7 @@ def validate(prop, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     if not isinstance(prop, dict):
         raise GoalError("shape", "one JSON object")
-    unknown = set(prop) - {"goal", "acceptance", "deadline", "grants", "lang", "escape_after"}
+    unknown = set(prop) - {"goal", "acceptance", "deadline", "grants", "lang", "escape_after", "steps"}
     if unknown:
         raise GoalError("shape", "unknown keys: " + ", ".join(sorted(unknown))[:200])
     goal = _text(prop.get("goal"), 500, "goal")
@@ -148,6 +149,11 @@ def validate(prop, now: float | None = None) -> dict:
     out = check_grants(prop.get("grants") or [], MAX_GRANTS)
     from .taskspec import secret_like
     norm = {"goal": goal, "acceptance": acc, "deadline": parse_deadline(prop.get("deadline"), now), "grants": out}
+    if "steps" in prop:
+        from . import goal_steps
+        if out or acc:
+            raise GoalError("shape", "stepped goals use step acceptance and per-action approvals")
+        norm["steps"] = goal_steps.normalize(prop["steps"])
     if 'escape_after' in prop:
         value = prop['escape_after']
         if type(value) is not int or not 60 <= value <= 86400:
@@ -248,6 +254,12 @@ def card_text(g: dict, lang: str = "zh") -> str:
     if 'escape_after' in g:
         lines.append('escape_after: ' + str(g['escape_after']) + 's')
     lines.append(("Until: " if en else "截止：") + _when(g["deadline"]))
+    if g.get("steps"):
+        lines.pop(0)
+        from .goal_steps import step_lines
+        lines += step_lines(g, en)
+        lines.append("Actions still use their ordinary approvals." if en else "执行动作仍走原有审批。")
+        return "\n".join(lines)
     if g["grants"]:
         lines.append("Pre-approved (no card while the goal runs):" if en else "预先放行（目标期内不再弹卡，全部记日志）：")
         for x in g["grants"]:
@@ -262,7 +274,7 @@ def card_text(g: dict, lang: str = "zh") -> str:
 
 
 def digest(g: dict) -> str:
-    return hashlib.sha256(json.dumps({k: g[k] for k in ("goal", "acceptance", "deadline", "grants", "escape_after") if k in g}, sort_keys=True,
+    return hashlib.sha256(json.dumps({k: g[k] for k in ("goal", "acceptance", "deadline", "grants", "escape_after", "steps") if k in g}, sort_keys=True,
                                      ensure_ascii=False).encode()).hexdigest()
 
 
@@ -295,7 +307,8 @@ def is_live(st, d: dict | None, now: float | None = None) -> bool:
     if (time.time() if now is None else now) >= float(d.get("deadline") or 0):
         return False
     grant = d.get("grant") or {}
-    return sk_sha(st.sign_key(str(grant.get("device")))) == grant.get("sk_sha")
+    key_hash = sk_sha(st.sign_key(str(grant.get("device"))))
+    return (not d.get("steps") or key_hash is not None) and key_hash == grant.get("sk_sha")
 
 
 # ------------------------------------------------------------------ the action's text, working folder, delete targets
@@ -1212,13 +1225,11 @@ def native_goal_active(transcript) -> bool:
 def start_note(arg: str, lang: str = "zh") -> str:
     """Appended (hidden) to the owner's `/goal …` message for the main Agent."""
     if lang == "en":
-        return ("\n\n[Agent J system note, not the owner's words] The owner started goal mode with the message above. Read the "
-                "agentj-goal skill now: write the proposal (goal, acceptance, deadline, and every dangerous action you expect, by "
-                "category with limits) and run `agentj goal propose --file <json>` — ONE card on the phone. Start the work after "
-                "the owner signs it (`agentj goal status`).")
-    return ("\n\n〔Agent J 系统提示，不是主人说的话〕主人用上面这条消息启动了目标模式。现在读 agentj-goal 技能：写好提案（目标、验收、截止、"
-            "预计会用到的危险动作按类逐项列出并带上限），运行 `agentj goal propose --file <json>`，手机上只出一张卡。主人签名后再开工"
-            "（`agentj goal status` 查看）。")
+        return ("\n\n[Agent J system note] The owner requested a one-off step plan. Read the one-off section of "
+                "agentj-goal and run `agentj goal propose --file <json>` with steps. This turn is for planning. "
+                "After the owner signs, Agent J dispatches each step in its own turn.")
+    return ("\n\n〔Agent J 系统提示〕主人要求拆开执行一次性任务。请读 agentj-goal 技能的分步任务小节，"
+            "用 `agentj goal propose --file <json>` 提交带 steps 的计划。本轮只规划。主人签名后，Agent J 逐步派发。")
 
 
 def status_text(st, d: dict | None, lang: str = "zh", now: float | None = None) -> str:
@@ -1238,6 +1249,9 @@ def status_text(st, d: dict | None, lang: str = "zh", now: float | None = None) 
               f" · waiting for you {len(d.get('blocked') or [])}" if en else
               f"按授权放行 {c.get('granted', 0)} 次 · 低风险静默 {c.get('low', 0)} 次 · 10 秒自动批准 {c.get('auto', 0)} 次 · "
               f"等你决定 {len(d.get('blocked') or [])} 件")]
+    if d.get("steps"):
+        from .goal_steps import todo_rows
+        lines.extend(f"{row['text']} · {row['note']}" for row in todo_rows(d, lang))
     if d.get("milestones"):
         lines.append(("Latest: " if en else "最新进度：") + d["milestones"][-1]["text"])
     lines += blocked_lines(d, en)
@@ -1343,6 +1357,9 @@ def heartbeat_line(st, lang: str = "zh") -> str:
     d = load(st)
     if not is_live(st, d):
         return ""
+    if d.get("steps"):
+        return ("[Agent J is dispatching the signed goal step by step. Check `agentj goal status` for progress.]" if lang == "en"
+                else "〔Agent J 正按签过的计划逐步派发。用 `agentj goal status` 查看进度。〕")
     if lang == "en":
         return f"[goal running until {_when(d['deadline'])}] {d['goal']} — run `agentj goal status` and keep going."
     return f"〔目标进行中，截止 {_when(d['deadline'])}〕{d['goal']}——先运行 `agentj goal status`，接着推进。"
@@ -1374,7 +1391,9 @@ class Goals:
     """The one goal of this host: proposal → signed card → active → ended (+ the result card)."""
 
     def __init__(self, host):
+        from .goal_steps import Runner
         self.host = host
+        self.steps = Runner(self)
         self.waiting: str | None = None          # id of a proposal whose card is open
         self.owner_at: float | None = None       # P336: when the owner's own `/goal <what>` arrived (monotonic)
 
@@ -1514,7 +1533,7 @@ class Goals:
         ok = []
 
         def f(d):
-            if gid is not None and d.get("id") != gid:
+            if d.get("steps") or (gid is not None and d.get("id") != gid):
                 return
             have = d.setdefault("grants", [])
             if len(have) + len(grants) > MAX_ALL_GRANTS:
@@ -1562,6 +1581,16 @@ class Goals:
         return d
 
     # ---------------------------------------------------------- the opening card
+    async def plan_card(self, gid, plan_digest, text):
+        if self.waiting:
+            return {}
+        self.waiting = gid
+        try:
+            return await self.host.ask(TOOL, {"goal": gid, "digest": plan_digest, "summary": text},
+                                       batch=False, grant_info=True, _host_card=True)
+        finally:
+            self.waiting = None
+
     async def propose(self, prop, wait: bool = True) -> dict:
         from . import application_ingress
         h = self.host
@@ -1571,18 +1600,50 @@ class Goals:
             raise GoalError("active", "a goal is already running: `agentj goal stop` first, or finish it")
         if self.waiting:
             raise GoalError("pending", "a goal request is already waiting")
+        from . import goal_steps, provenance
         g = validate(prop)
+        agent = getattr(h, "agent", None)
+        send = getattr(agent, "cur_send", None)
+        stepped = goal_steps.intent(send)
+        if stepped and getattr(send, "goal_plan_asked", False):
+            raise GoalError("changed", "this planning turn already opened its goal")
+        if stepped != bool(g.get("steps")):
+            raise GoalError("shape", "include steps for the owner's explicit planning request" if stepped else
+                            "start a stepped goal with /goal or 拆开执行")
         gid = new_id()
         text = card_text(g, self.lang())
-        answer = await h.ask(TOOL, {"goal": gid, "digest": digest(g), "card": text}, batch=False, grant_info=True)
+        dg = digest(g)
+        root = goal_steps.directory(agent)
+        work_root = goal_steps.root_identity(root)
+        if stepped:
+            if not provenance.is_owner(getattr(send, "source", None)) or not application_ingress.allowed(h) or work_root is None:
+                raise GoalError("source", "a live owner turn and working directory are required")
+            send.goal_plan_asked = True
+            answer = await self.plan_card(gid, dg, text)
+        else:
+            answer = await h.ask(TOOL, {"goal": gid, "digest": dg, "card": text}, batch=False, grant_info=True)
         if answer.get('behavior') != 'allow' or not application_ingress.allowed(h):
             return refusal_result(answer, gid, h.stopped())
-        # A proposed work plan is task state, not an approval-policy grant.
-        d = {"v": 1, "id": gid, **g, "state": "active", "digest": digest(g),
+        d = {"v": 1, "id": gid, **g, "state": "active", "digest": dg,
              "proposed_at": int(time.time()), "started": int(time.time()),
              "proposed_grants": g.get('grants', []), "grants": [],
              "counts": {}, "used": {}, "blocked": [], "milestones": []}
+        if stepped:
+            info = answer.get("grant_info") or {}
+            if (h.agent is not agent or agent.cur_send is not send or getattr(send, "goal_plan_created", False)
+                    or not info.get("sign_pub") or self.st.sign_key(info["device"]) != info["sign_pub"]
+                    or work_root != goal_steps.root_identity(root) or time.time() >= g["deadline"]):
+                raise GoalError("changed", "the opening plan is no longer current")
+            d["grant"] = {"rid": info["rid"], "device": info["device"], "sk_sha": sk_sha(info["sign_pub"])}
+            d["opening"] = {"lang": self.lang(), "envelope": info.get("envelope")}
+            from . import upgrade_messages
+            if (page := upgrade_messages.reply_page_coordinates(h, send, opening=True)) is not None:
+                d["opening"]["request_page"] = [send.turn, *page, send.device]
+            goal_steps.open_state(d, work_root)
         save(self.st, d)
+        if stepped:
+            send.goal_plan_created = True
+            self.steps.drive(agent)
         self.st.log("goal_start", id=gid, actor=application_ingress.actor(h), how='application')
         h.activity("goal_start", text=g['goal'][:120], grants=0)
         h.emit("goal_start", id=gid)
@@ -1628,6 +1689,8 @@ class Goals:
         d = self.current()
         if d is None:
             raise GoalError("no_goal", "no goal is running")
+        if d.get("steps"):
+            raise GoalError("shape", "stepped goals use ordinary action approvals")
         if self.waiting:
             raise GoalError("pending", "a goal card is already waiting on the phone")
         norm = check_grants(grants, MAX_GRANTS)
@@ -1690,7 +1753,7 @@ class Goals:
                 return {"result": "status", "state": live["state"] if live else "none",
                         "text": status_text(self.st, live, self.lang()),
                         **({"goal": {k: live.get(k) for k in ("id", "goal", "acceptance", "deadline", "grants", "counts", "used",
-                                                              "blocked", "milestones")}} if live else {})}
+                                                              "blocked", "milestones", "steps")}} if live else {})}
             if t == "goal_stop":
                 d = self.end("stopped", by=str(req.get("by") or "agent")[:16])
                 return {"result": "ended" if d else "none"}
@@ -1707,6 +1770,8 @@ class Goals:
                     from . import acceptance
                     import asyncio
                     before = self.current()
+                    if before.get("steps"):
+                        raise GoalError("acceptance_failed", "the Host finishes a stepped goal when its evidence passes")
                     items = before.get('acceptance') or []
                     if any(isinstance(a, dict) and a.get('check') for a in items):
                         agent = getattr(self.host, 'agent', None)
@@ -1734,7 +1799,7 @@ class Goals:
 # ------------------------------------------------------------------ phone `/goal` (status / stop answered by the host)
 def host_cmd(arg: str) -> str | None:
     a = (arg or "").strip().lower()
-    return {"": "status", "status": "status", "stop": "stop", "状态": "status", "停止": "stop", "结束": "stop"}.get(a)
+    return {"": "status", "status": "status", "stop": "stop", "状态": "status", "停止": "stop", "结束": "stop", "resume": "resume", "verify": "verify"}.get(a)
 
 
 # ------------------------------------------------------------------ CLI (runs as the Agent, usually inside the fence)

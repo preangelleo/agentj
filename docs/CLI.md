@@ -334,19 +334,22 @@ agentj agent --help
 
 ```text
 usage: agentj agent [-h] [--probe] [--dry-run] [--wait WAIT] [--result]
-                    [--scan] [--undo] [--force] [--json] [--dir DIR]
-                    [--region {mainland-cn,global}] [--base-url BASE_URL]
-                    [--model MODEL] [--preset {ark}]
+                    [--scan] [--undo] [--force] [--quota] [--errors ERRORS]
+                    [--timeout-minutes TIMEOUT_MINUTES] [--return-on-reset]
+                    [--off] [--claude-backup SLOT] [--claude-to {codex}]
+                    [--codex-backup SLOT] [--codex-to {claude}] [--json]
+                    [--dir DIR] [--region {mainland-cn,global}]
+                    [--base-url BASE_URL] [--model MODEL] [--preset {ark}]
                     [--plan {agent,coding,payg}] [--unfenced] [--allow-docker]
                     [--shared | --independent]
-                    [{claude,codex,opencode,kimi,qwen,dsh,off,reset,restart,status,detect,switch,route}]
+                    [{claude,codex,opencode,kimi,qwen,dsh,off,reset,restart,status,detect,switch,route,failover}]
                     [{claude,codex,opencode,kimi,qwen,dsh}]
 ```
 
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `mode` | `"status"` | false | `claude`, `codex`, `opencode`, `kimi`, `qwen`, `dsh`, `off`, `reset`, `restart`, `status`, `detect`, `switch`, `route` | `detect = 本机有哪些可用（不需要 init；只看是否安装、登录文件是否存在）/ which agents are usable here (no init needed; checks only what is installed and whether login files exist)` |
+| `mode` | `"status"` | false | `claude`, `codex`, `opencode`, `kimi`, `qwen`, `dsh`, `off`, `reset`, `restart`, `status`, `detect`, `switch`, `route`, `failover` | `detect = 本机有哪些可用（不需要 init；只看是否安装、登录文件是否存在）/ which agents are usable here (no init needed; checks only what is installed and whether login files exist)` |
 | `target` | `null` | false | `claude`, `codex`, `opencode`, `kimi`, `qwen`, `dsh` | `the harness to switch to; with detect --probe: probe only this one` |
 | `--probe` | `false` | false | — | `detect: verify one tool-free model call using existing login (≤ 60 s each); no native output is returned` |
 | `--dry-run` | `false` | false | — | `only check whether it can switch` |
@@ -357,6 +360,16 @@ usage: agentj agent [-h] [--probe] [--dry-run] [--wait WAIT] [--result]
 | `--force` | `false` | false | — | `switch even if the current harness would fail the check on the way back (then --undo returns)` |
 | `--worker` | `false` | false | — | `internal option (hidden from --help)` |
 | `--job` | `null` | false | — | `internal option (hidden from --help)` |
+| `--failover-job` | `false` | false | — | `internal option (hidden from --help)` |
+| `--quota` | `false` | false | — | `failover: switch on exhausted subscription quota` |
+| `--errors` | `null` | false | — | `failover: threshold of consecutive failed owner turns (2–20)` |
+| `--timeout-minutes` | `null` | false | — | `failover: minutes without native activity (1–60)` |
+| `--return-on-reset` | `false` | false | — | `failover: return after verified quota reset and idle` |
+| `--off` | `false` | false | — | `failover: disable automatic switching` |
+| `--claude-backup` | `null` | false | — | `failover: ID from agentj account list --json` |
+| `--claude-to` | `null` | false | `codex` | `failover: fallback harness when the selected account is unavailable` |
+| `--codex-backup` | `null` | false | — | `failover: ID from agentj account list --json` |
+| `--codex-to` | `null` | false | `claude` | `failover: fallback harness when the selected account is unavailable` |
 | `--json` | `false` | false | — | `machine-readable detect output` |
 | `--dir` | `null` | false | — | `Agent 的工作目录（默认当前目录）` |
 | `--region` | `null` | false | `mainland-cn`, `global` | `kimi: which Kimi site the membership was bought on (a kimi.com key works on both api.kimi.com and api.kimi.ai)` |
@@ -8771,19 +8784,22 @@ agentj agent --help
 
 ```text
 usage: agentj agent [-h] [--probe] [--dry-run] [--wait WAIT] [--result]
-                    [--scan] [--undo] [--force] [--json] [--dir DIR]
-                    [--region {mainland-cn,global}] [--base-url BASE_URL]
-                    [--model MODEL] [--preset {ark}]
+                    [--scan] [--undo] [--force] [--quota] [--errors ERRORS]
+                    [--timeout-minutes TIMEOUT_MINUTES] [--return-on-reset]
+                    [--off] [--claude-backup SLOT] [--claude-to {codex}]
+                    [--codex-backup SLOT] [--codex-to {claude}] [--json]
+                    [--dir DIR] [--region {mainland-cn,global}]
+                    [--base-url BASE_URL] [--model MODEL] [--preset {ark}]
                     [--plan {agent,coding,payg}] [--unfenced] [--allow-docker]
                     [--shared | --independent]
-                    [{claude,codex,opencode,kimi,qwen,dsh,off,reset,restart,status,detect,switch,route}]
+                    [{claude,codex,opencode,kimi,qwen,dsh,off,reset,restart,status,detect,switch,route,failover}]
                     [{claude,codex,opencode,kimi,qwen,dsh}]
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `mode` | `"status"` | false | `claude`, `codex`, `opencode`, `kimi`, `qwen`, `dsh`, `off`, `reset`, `restart`, `status`, `detect`, `switch`, `route` | `detect = 本机有哪些可用（不需要 init；只看是否安装、登录文件是否存在）/ which agents are usable here (no init needed; checks only what is installed and whether login files exist)` |
+| `mode` | `"status"` | false | `claude`, `codex`, `opencode`, `kimi`, `qwen`, `dsh`, `off`, `reset`, `restart`, `status`, `detect`, `switch`, `route`, `failover` | `detect = 本机有哪些可用（不需要 init；只看是否安装、登录文件是否存在）/ which agents are usable here (no init needed; checks only what is installed and whether login files exist)` |
 | `target` | `null` | false | `claude`, `codex`, `opencode`, `kimi`, `qwen`, `dsh` | `switch：要切到的 harness；detect --probe：只探测这一个（可加 --model）` |
 | `--probe` | `false` | false | — | `detect: verify one tool-free model call using existing login (≤ 60 s each); no native output is returned` |
 | `--dry-run` | `false` | false | — | `switch：只检查能不能切，不切` |
@@ -8794,6 +8810,16 @@ usage: agentj agent [-h] [--probe] [--dry-run] [--wait WAIT] [--result]
 | `--force` | `false` | false | — | `switch：原来那个在后台过不了检查也照样切（之后用 --undo 切回）` |
 | `--worker` | `false` | false | — | `内部参数（--help 隐藏）` |
 | `--job` | `null` | false | — | `内部参数（--help 隐藏）` |
+| `--failover-job` | `false` | false | — | `内部参数（--help 隐藏）` |
+| `--quota` | `false` | false | — | `failover: switch on exhausted subscription quota` |
+| `--errors` | `null` | false | — | `failover: threshold of consecutive failed owner turns (2–20)` |
+| `--timeout-minutes` | `null` | false | — | `failover: minutes without native activity (1–60)` |
+| `--return-on-reset` | `false` | false | — | `failover: return after verified quota reset and idle` |
+| `--off` | `false` | false | — | `failover: disable automatic switching` |
+| `--claude-backup` | `null` | false | — | `failover: ID from agentj account list --json` |
+| `--claude-to` | `null` | false | `codex` | `failover: fallback harness when the selected account is unavailable` |
+| `--codex-backup` | `null` | false | — | `failover: ID from agentj account list --json` |
+| `--codex-to` | `null` | false | `claude` | `failover: fallback harness when the selected account is unavailable` |
 | `--json` | `false` | false | — | `detect 的机器可读输出` |
 | `--dir` | `null` | false | — | `Agent 的工作目录（默认当前目录）` |
 | `--region` | `null` | false | `mainland-cn`, `global` | `kimi：Kimi 会员在哪个站买的 —— mainland-cn = kimi.com（默认）· global = kimi.ai；kimi.com 的 key 在 api.kimi.com 和 api.kimi.ai 都能用` |

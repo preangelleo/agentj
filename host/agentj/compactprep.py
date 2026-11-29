@@ -318,6 +318,9 @@ async def compacted(agent, prev_at: float | None = None, auto: bool = False) -> 
     ctx = _ctx(agent)
     r["ctx_at"] = ctx[0] if ctx else None
     save(st, d)
+    goals = getattr(agent.host, "goals", None)
+    if auto and goals is not None:
+        goals.steps.recover(agent)
     _log(agent, "compacted", result="auto" if auto else "ok", status="note" if r["note"] else "no_note")
 
 
@@ -377,6 +380,9 @@ def resume(agent) -> bool:
             return False
         st = host.st
         d, r = record(st, key)
+        goals = getattr(host, "goals", None)
+        if goals is not None and (goal := goals.current()) and goal.get("steps"):
+            return False  # the signed checkpoint is the only continuation of this plan
         if not r.get("note") or not probe(agent.cfg["dir"], FILE):
             return False                           # nothing written before the compaction: nothing to read
         import secrets
@@ -431,7 +437,8 @@ def decorate(agent, send) -> str:
     text = getattr(send, "text", send) if not isinstance(send, str) else send
     # A completion retry cannot borrow the next owner turn's handover.
     if (not isinstance(text, str) or getattr(send, "official_notice_id", None)
-            or getattr(send, "background_status_only", False) or not applies(agent)):
+            or getattr(send, "background_status_only", False) or getattr(send, "goal_step", None)
+            or not applies(agent)):
         return text
     key = session_key(agent)
     if key is None:

@@ -1219,7 +1219,12 @@ class SharedClaudeAgent(Agent):
                     self.compact_handoff = None
                     trigger = str(event.get("trigger") or "")[:16] or self.compact_trigger
                     self.compact_trigger = None
-                    self._schedule_recover("compact", has, trigger)
+                    goals = getattr(self.host, "goals", None)
+                    if goals is not None and goals.steps.current(self):
+                        self.recover_at = handoff.now()
+                        goals.steps.recover(self)
+                    else:
+                        self._schedule_recover("compact", has, trigger)
             elif name == "SessionStart" and event.get("source") == "clear" and handoff.mtime(handoff.CLEAR) is not None:
                 self._schedule_recover("clear", True)
         if (name == "UserPromptSubmit" or (name == "SessionStart" and event.get("source") == "clear")) and not event.get("agent_id"):
@@ -3549,7 +3554,9 @@ class SharedClaudeAgent(Agent):
         q = getattr(self.q, "_queue", None)
         nxt = q[0] if q else None
         from .switch_harness import HelloSend, HandoffSend
-        if isinstance(nxt, (HelloSend, HandoffSend)):
+        if (isinstance(nxt, (HelloSend, HandoffSend))
+                or any(getattr(send, flag, None) for send in (getattr(self, "cur_send", None), nxt)
+                       for flag in ("goal_step", "goal_plan_request"))):
             return
         if getattr(nxt, "sid", None) is None or self.halting or not self.session:
             return
