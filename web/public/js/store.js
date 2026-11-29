@@ -293,20 +293,77 @@ async function readKey(k) {
   try { return await Promise.race([dbGet(k), new Promise((_, rej) => { timer = setTimeout(() => rej(new StorageError('read-timeout')), READ_MS); })]); }
   finally { clearTimeout(timer); }
 }
-async function loadDeviceKey() {
+/** The stored device key → the key, or null when BOTH reads completed and found nothing. A read that timed out or failed
+ *  rejects as it is (unknown); a record that is present but unusable rejects with StorageError('device-unusable'), whose
+ *  `seen` holds the two records exactly as read (resetDeviceIdentity deletes only those). Never writes. */
+async function storedDeviceKey() {
   const w = await readKey('device2');
   let unusable = null;
   if (w !== undefined) {
     try {
       if (!(w && w.v === 2 && w.kek && w.ct && w.iv && w.pub)) throw new Error('shape');
-      return (devKey = { priv: await unwrapDevice(w), pub: new Uint8Array(w.pub) });
-    } catch (e) { unusable = e; }                      // there, but it does not unwrap: kept as it is, never replaced
+      return { priv: await unwrapDevice(w), pub: new Uint8Array(w.pub) };
+    } catch (e) {
+      // 0.30.84 security review L1: a browser that cannot do X25519 right now is not a broken key — rethrow so the page shows
+      // error.noCrypto and never offers the reset (another browser version could still use this key).
+      if (e && e.name === 'NotSupportedError') throw e;
+      unusable = e;                                    // there, but it does not unwrap: kept as it is, never replaced
+    }
   }
   const d = await readKey('device');
-  if (d && d.priv && d.pub) return (devKey = { priv: d.priv, pub: new Uint8Array(d.pub) });
-  // A new key only when BOTH reads completed and found nothing. A record that is present but unusable stays (this attempt
-  // fails; nothing is written): whether to give such a browser a new identity is the owner's call, not a silent overwrite.
-  if (w !== undefined || d !== undefined) throw new StorageError('device-unusable', unusable);
+  if (d && d.priv && d.pub) return { priv: d.priv, pub: new Uint8Array(d.pub) };
+  // A record that is present but unusable stays (this attempt fails; nothing is written): whether to give such a browser a
+  // new identity is the owner's call (resetDeviceIdentity below, after an explicit confirmation), never a silent overwrite.
+  if (w !== undefined || d !== undefined) { const e = new StorageError('device-unusable', unusable); e.seen = { w, d }; throw e; }
+  return null;
+}
+// A record's identity for the compare-and-delete below: its public half and wrapped bytes (a structured clone is a new object
+// on every read; a key minted since has another public key). CryptoKeys inside are not compared — the bytes beside them are.
+const hex = (v) => Array.isArray(v) ? v.join(',') : (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) ? Array.from(new Uint8Array(v.buffer ?? v, v.byteOffset ?? 0, v.byteLength), (b) => b.toString(16).padStart(2, '0')).join('') : null;
+const recId = (r) => r === undefined ? 'absent' : r === null || typeof r !== 'object' ? 'value:' + typeof r + ':' + String(r)
+  : JSON.stringify([Object.keys(r).sort(), r.v ?? null, hex(r.pub), hex(r.ct), hex(r.iv), !!r.priv, !!r.kek]);
+/** 0.30.84 M4 (chairman 2026-11-22): the owner confirmed 「重置本机密钥」 on the error page. Only in the definitive
+ *  present-but-unusable state, checked again here: a usable key, no record, a read that timed out / failed, or the memory-only
+ *  page refuses (rejects) and deletes nothing. The delete is one compare-and-delete transaction: this page's database (P545:
+ *  this seat's own) loses device2 / device / sign / host only while device2 / device are still exactly the records found
+ *  unusable — another tab that reset first, or paired since, makes this one refuse. Sealed drafts / queue, their key and the
+ *  install id stay. The paired marker is cleared, so the reloaded page opens as an unpaired browser. */
+export async function resetDeviceIdentity() {
+  if (storageFailed) throw new StorageError('reset-refused');
+  while (devKeyBarrier) await devKeyBarrier;
+  let release;
+  const barrier = new Promise((res) => { release = res; });
+  devKeyBarrier = barrier;                            // this tab's deviceKey() callers wait for the outcome
+  try {
+    if (devKeyFlight) await devKeyFlight.catch(() => {});
+    let seen = null;
+    try { await storedDeviceKey(); } catch (e) {
+      if (!isStorageError(e) || e.why !== 'device-unusable') throw e;
+      seen = e.seen;
+    }
+    if (!seen) throw new StorageError('reset-refused');   // usable, or no record at all: nothing to reset
+    const done = await kv('readwrite', (st) => {
+      const out = { result: false }, a = st.get('device2'), b = st.get('device');
+      b.onsuccess = () => {                           // requests answer in order: both reads are in, the transaction is open
+        if (recId(a.result) !== recId(seen.w) || recId(b.result) !== recId(seen.d)) return;
+        for (const k of ['device2', 'device', 'sign', 'host']) st.delete(k);
+        out.result = true;
+      };
+      return out;
+    });
+    if (!done) throw new StorageError('reset-refused');
+    devKey = null; signKp = undefined;
+    markPaired(false);
+    return true;
+  } finally {
+    if (devKeyBarrier === barrier) devKeyBarrier = null;
+    release();
+  }
+}
+async function loadDeviceKey() {
+  const have = await storedDeviceKey();
+  if (have) return (devKey = have);
+  // A new key only when BOTH reads completed and found nothing.
   if (await x25519Persists()) {
     const kp = await generateKeypair(false);          // extractable: false — the private key never leaves WebCrypto
     await dbPut('device', { priv: kp.priv, pub: kp.pub });

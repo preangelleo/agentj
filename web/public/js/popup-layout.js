@@ -1,5 +1,5 @@
 // Presentation only: growth sheets join the visible page or chat quota. Floating dialogs stay centered in Noir.
-let lastFrame=null,lastWidth=0;
+let lastFrame=null,lastWidth=0;const GUTTER=20;   // 0.30.84 r2 (chairman 11-29): a floating card keeps ≥ 20 px to every viewport edge (test/p0384-edges.mjs)
 const nativeGrowTokens=new WeakMap();
 const $=id=>document.getElementById(id);
 const visible=n=>n&&!n.hidden&&(n.id==='sheet'?document.body.dataset.sheet==='1':n.tagName==='DIALOG'?n.open:n.getClientRects().length>0&&getComputedStyle(n).visibility!=='hidden');
@@ -8,7 +8,7 @@ export function layoutPopups(roots) {
  if(r?.width>1)lastWidth=r.width;
  if(s?.width>1&&s.height>1)lastFrame={top:s.top,left:s.left,width:s.width,bottom:s.bottom};
  const frame=lastFrame||{top:Math.max(edgeTop,document.querySelector('.top')?.getBoundingClientRect().bottom||60),left:0,width:innerWidth,bottom:edgeBottom-16};
- const top=Math.max(edgeTop,frame.top),bottom=Math.min(edgeBottom,frame.bottom,c?.height>1&&c.top>top?c.top:edgeBottom),height=Math.max(44,bottom-top),width=Math.min(lastWidth||frame.width-32,frame.width);
+ const top=Math.max(edgeTop,frame.top),bottom=Math.min(edgeBottom,frame.bottom,c?.height>1&&c.top>top?c.top:edgeBottom),height=Math.max(44,bottom-top),width=Math.min(lastWidth||frame.width-2*GUTTER,frame.width-2*GUTTER);
  const settingsPage=$('settings'),settings=settingsPage&&!settingsPage.hidden;
  const settingsFrame=settings?settingsPage.getBoundingClientRect():null;
  const settingsFill=settings?getComputedStyle(settingsPage).backgroundColor:null;
@@ -47,7 +47,7 @@ export function layoutPopups(roots) {
   const growBottom=settingsFrame?Math.min(edgeBottom,settingsFrame.bottom):quota?.height>0?Math.min(edgeBottom,quota.top):bottom;
   const cardHeight=grow?Math.max(44,growBottom-top):height;
   const settingCenter=settings&&!grow,viewLeft=vv?.offsetLeft||0,viewWidth=vv?.width||innerWidth;
-  const geometry=settingCenter?{top:edgeTop,left:viewLeft,width:viewWidth,height:edgeBottom-edgeTop,cardWidth:Math.min(30*parseFloat(getComputedStyle(document.documentElement).fontSize),viewWidth-32),center:(edgeTop+edgeBottom)/2}:{top,left:grow?0:frame.left,width:grow?innerWidth:frame.width,height:cardHeight,cardWidth:grow?innerWidth:width,cardLeft:grow?0:frame.left+(frame.width-width)/2,center:top+height/2};
+  const geometry=settingCenter?{top:edgeTop,left:viewLeft,width:viewWidth,height:edgeBottom-edgeTop,cardWidth:Math.min(30*parseFloat(getComputedStyle(document.documentElement).fontSize),viewWidth-2*GUTTER),center:(edgeTop+edgeBottom)/2}:{top,left:grow?0:frame.left,width:grow?innerWidth:frame.width,height:cardHeight,cardWidth:grow?innerWidth:width,cardLeft:grow?0:frame.left+(frame.width-width)/2,center:top+height/2};
   if(settingCenter)geometry.cardLeft=viewLeft+(viewWidth-geometry.cardWidth)/2;
   for(const[k,v]of Object.entries(geometry)){const prop='--popup-'+k.replace(/[A-Z]/g,m=>'-'+m.toLowerCase()),value=v+'px';if(root.style.getPropertyValue(prop)!==value)root.style.setProperty(prop,value);}
   // ontop's fixed approval stays in the browser top layer, but must not inherit

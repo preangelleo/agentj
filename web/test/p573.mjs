@@ -34,7 +34,7 @@ const MD = {
 3. 隐私判断仍走云端审阅，本地只做第一道筛。
 
 - 安装包增加约 12 MB
-- 详见 [调研方法](https://example.com/method)
+- 详见 [调研方法](https://chenguang-books.cn/method)
 
 \`\`\`bash
 agentj check --local --threshold 0.95
@@ -56,7 +56,7 @@ The owner's words: when a user has no official API key, a local model of a few h
 3. Privacy calls stay with the cloud reviewer; the local model is the first sieve.
 
 - The install grows by about 12 MB
-- See [the method](https://example.com/method)
+- See [the method](https://chenguang-books.cn/method)
 
 \`\`\`bash
 agentj check --local --threshold 0.95
@@ -134,7 +134,7 @@ try {
     if (TAG === 'after') {
       check(r.rd && r.file && !r.mview, `${sfx}: the .md opens in the reply reader (file mode), not the viewer`);
       check(await ev(p, `document.getElementById('rdFileName').textContent`) === name, `${sfx}: header = the file name`);
-      check(await ev(p, `!!document.querySelector('#rdWords table') && !!document.querySelector('#rdWords .codeblock') && !!document.querySelector('#rdWords a[href^="https://example.com"]')`), `${sfx}: same md.js rendering (table, code block, link)`);
+      check(await ev(p, `!!document.querySelector('#rdWords table') && !!document.querySelector('#rdWords .codeblock') && !!document.querySelector('#rdWords a[href^="https://chenguang-books.cn"]')`), `${sfx}: same md.js rendering (table, code block, link)`);
       const hd = await ev(p, `(() => { const b = document.getElementById('rdfDl').getBoundingClientRect(); return { w: b.width, h: b.height, right: innerWidth - b.right, text: document.getElementById('rdfDl').textContent.replace(/[!\\s]/g, '') }; })()`);
       check(hd.w >= 44 && hd.h >= 44 && hd.right < 24 && hd.text === '', `${sfx}: 下载 is an icon (44 px target) in the top-right corner, no text`);
       const toolbarSelection = await ev(p, `(() => { const n = document.getElementById('rdFileActs'), s = getComputedStyle(n); return { owner: n.getAttribute('data-aj-owner'), userSelect: s.userSelect, webkitUserSelect: s.webkitUserSelect }; })()`);

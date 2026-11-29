@@ -20,10 +20,10 @@ v=json.load(sys.stdin);old=passkey.verify_registration(v['old'],bytes([1])*32);n
 f=passkey.approval_fields(v['newer']['replace_fa']);assert f['id']==old['id'];passkey.verify_assertion(old,f,passkey.replacement_offer_challenge(bytes([2])*32,old))`],{input:JSON.stringify(vectors),env:{...process.env,AGENTJ_TEST_PASSKEY_ORIGIN:new URL(web.url).origin}});
   checks.push(lang+': browser attestation + old-credential UV replacement verified by real host');
   await evaluate(p,`import('./js/session.js').then(s=>s.peer.mailuv1=true)`);
-  const target={kind:'mail_test',before:{address:'fixture@example.com',smtp:{host:'smtp.example.com',port:465,security:'ssl'}}};
+  const target={kind:'mail_test',before:{address:'wangxiaoming@acme-studio.cn',smtp:{host:'smtp.acme-studio.cn',port:465,security:'ssl'}}};
   let valid=0;
   fake.st.onApp=async(c,m,send)=>{
-   if(m.t==='policy_prepare'){await send({t:'policy_ready',r:m.r,n:'a'.repeat(32),target,level:'uv',summary:'SMTP smtp.example.com:465'});return true;}
+   if(m.t==='policy_prepare'){await send({t:'policy_ready',r:m.r,n:'a'.repeat(32),target,level:'uv',summary:'SMTP smtp.acme-studio.cn:465'});return true;}
    return false;
   };
   await evaluate(p,`import('./js/controls.js').then(c=>{window.mailUV=null;c.signed('host_write',{kind:'mail_test'},{}).then(x=>window.mailUV=x,e=>window.mailUV={why:e.message});})`);
@@ -32,7 +32,7 @@ f=passkey.approval_fields(v['newer']['replace_fa']);assert f['id']==old['id'];pa
   await sleep(6300); // let the missing-passkey toast dismiss before the next native gesture
   // A server-issued exact target is signed only after confirmation + real virtual UV.
   fake.st.onApp=async(c,m,send)=>{
-   if(m.t==='policy_prepare'){await send({t:'policy_ready',r:m.r,n:'b'.repeat(32),target,level:'uv',summary:'SMTP smtp.example.com:465',fa:vectors.newer.id,fa_ch:'AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM'});return true;}
+   if(m.t==='policy_prepare'){await send({t:'policy_ready',r:m.r,n:'b'.repeat(32),target,level:'uv',summary:'SMTP smtp.acme-studio.cn:465',fa:vectors.newer.id,fa_ch:'AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM'});return true;}
    if(m.t==='p503_verify'){assert.equal(await fake.verifyControl(c,'host_write',m,target),true);valid++;await send({t:'p503_ok',r:m.r});return true;}
    return false;
   };
@@ -51,7 +51,7 @@ v=json.load(sys.stdin);old=passkey.verify_registration(v['old'],bytes([2])*32);p
    fake.st.onApp=async(c,m,send)=>{
     if(m.t==='policy_prepare') {
      if(failure==='offline') {await send({t:'offline',r:m.r});return true;}
-     await send({t:'policy_ready',r:m.r,n:'c'.repeat(32),target,level:'uv',summary:'SMTP smtp.example.com:465',
+     await send({t:'policy_ready',r:m.r,n:'c'.repeat(32),target,level:'uv',summary:'SMTP smtp.acme-studio.cn:465',
        ...(failure==='no_passkey'?{}:{fa:vectors.newer.id,fa_ch:'AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM'})});return true;
     }
     return false;
@@ -73,7 +73,7 @@ v=json.load(sys.stdin);old=passkey.verify_registration(v['old'],bytes([2])*32);p
   let answers=0;fake.st.onApp=async(c,m)=>{if(m.t==='elev_answer'){answers++;return true;}return false;};
   for(const kind of ['sudo','secret']) {
    const card={id:'d'.repeat(32),n:'e'.repeat(32),kind,epk:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',ttl:120,passkey_required:true,
-    ...(kind==='sudo'?{cmd:'printf fixture',why:'fixture',effect:'fixture'}:{name:'FIXTURE',purpose:'fixture',dest:'env:fixture#FIXTURE'})};
+    ...(kind==='sudo'?{cmd:'systemctl restart nginx',why:'网站改完配置要重启',effect:'重启 nginx'}:{name:'OPENAI_API_KEY',purpose:'给写作助手用',dest:'env:writer#OPENAI_API_KEY'})};
    await evaluate(p,`import('./js/elevate.js').then(e=>e.add(${JSON.stringify(card)}))`);await sleep(100);
    await evaluate(p,"document.getElementById('elev-input').value='synthetic-password';document.getElementById('elev-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))");await sleep(100);assert.equal(answers,0);
    writeFileSync(new URL(`blocked-${kind}-${lang}.png`,out),await shoot(p,''));await evaluate(p,"import('./js/elevate.js').then(e=>e.clear())");

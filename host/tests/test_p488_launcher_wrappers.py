@@ -4,6 +4,7 @@ systemd-run --user are judged by their inner command in classify, harness_keeps 
 past the cap fails closed. The #469 roster-dispatch shapes keep exactly their old verdict (rules == {cred.service})."""
 import _hermetic  # noqa: F401
 import json
+from pathlib import Path
 import unittest
 
 from agentj import confirm_tier, danger, policy_registry as pr
@@ -78,7 +79,15 @@ class Launchers(unittest.TestCase):
             self.assertIsNone(confirm_tier.harness_keeps("Bash", {"command": cmd}))
             # 1125/1140 ordinary-owner dispatch no longer opens an approval;
             # the dangerous inner-command controls above still require UV.
-            self.assertEqual(pr.main_requirement("Bash", {"command": cmd}), "allow")
+            # Pure classifier fixture: this child's declared context is /tmp/ws,
+            # not the unittest runner's installed Host source directory.
+            self.assertEqual(pr.main_requirement("Bash", {"command": cmd}, cwd="/tmp/ws"), "allow")
+        # 0.30.84 M5 negative: the same roster shape still needs UV when its write lands in the protected Host
+        # package, judged against the caller's cwd (fail closed even though systemd-run names another directory).
+        host_dir = str(Path(__file__).resolve().parents[1])
+        protected = today.replace(".jarvis/run-x.log", "agentj/run-x.py")
+        self.assertEqual(pr.main_requirement("Bash", {"command": protected}, cwd=host_dir), "uv")
+        self.assertEqual(pr.main_requirement("Bash", {"command": today}, cwd=host_dir), "allow")   # an unprotected log path stays ordinary
 
 
 if __name__ == "__main__":

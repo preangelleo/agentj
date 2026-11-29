@@ -9,8 +9,9 @@ import {createHash} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const require=createRequire(import.meta.url);
-const {chromium}=require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright');
+const {chromium}=guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const OUT=new URL('../../../reports/qa/p260/',import.meta.url);mkdirSync(OUT,{recursive:true});
 const temp=mkdtempSync(join(tmpdir(),'p260-'));
 let web,fake,browser;const results=[];

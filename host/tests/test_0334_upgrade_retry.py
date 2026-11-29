@@ -1214,7 +1214,11 @@ def _install_verify_block(path):
 
 def _digests():
     out = {}
-    for f, name in (("auto_update.py", "download"), ("auto_update.py", "cached_wheel"), ("auto_update.py", "_cached_wheel"),
+    for f, name in (("auto_update.py", "download"), ("auto_update.py", "_fresh_download_url"),
+                    ("auto_update.py", "_header_values"), ("auto_update.py", "_declared_download_length"),
+                    ("auto_update.py", "_identity_download"), ("auto_update.py", "_read_download"),
+                    ("auto_update.py", "_read_download_suffix"), ("auto_update.py", "cached_wheel"),
+                    ("auto_update.py", "_cached_wheel"),
                     ("auto_update.py", "_store"), ("auto_update.py", "signed_cached_bytes"),
                     ("auto_update.py", "signed_cached_wheel"), ("auto_update.py", "installed_wheel_bytes"),
                     ("auto_update.py", "installed_wheel"),
@@ -1228,7 +1232,14 @@ def _digests():
 
 class VerificationUntouched(unittest.TestCase):
     PINS = {
-        "auto_update.py:download": "36550d260b87a8a8128c92938e3d6a50c8e2349f716acde03d0ef6f04e8e3dc6",
+        # ADR-0384: security-reviewed transport change and the checks factored out of download.
+        "auto_update.py:download": "6593654a862842a307523837d70ff5e49af79bea6e5339f800624343b23a14fa",
+        "auto_update.py:_fresh_download_url": "c67468b4fa725b60ea6e5250125c40d13d49d0ae73163453845270d39a8b682f",
+        "auto_update.py:_header_values": "18a92d3b6d5c8737bb6d1ecd0019e240208892478b871829ccfa15fc8980c6ae",
+        "auto_update.py:_declared_download_length": "53380d05bf9d6360884d7374ce6a01fd3b677c2056ffac3060dfa230f941024b",
+        "auto_update.py:_identity_download": "b6b879a50d1dae5b47d7420c3e98568b4cdbb3dcaaf99845a4098849d651e8c1",
+        "auto_update.py:_read_download": "2a7b662ac958131d81bf24a783837f6871c0c22665f0a07b2c5403e469c40229",
+        "auto_update.py:_read_download_suffix": "9d35feed2a677177c56a26abc86ebc14ebc7308e715b82bec831726fd4bbe3d4",
         "auto_update.py:cached_wheel": "f5a84ec1ca179ac51bb2f22657a4e17bb01cb071c7c6eabe1b3e3b27fd6eba43",
         "auto_update.py:_cached_wheel": "e8bd72a278a2e41f119ddbaa0137af9c63856350b237bfcf3f3415b620d5300f",
         "auto_update.py:_store": "abab52912bec5ae7109f537a08e7539fd5426447df3cfc0b23c1b8a6cd0a38dc",

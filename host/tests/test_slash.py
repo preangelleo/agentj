@@ -686,7 +686,11 @@ class OpenCodeChain(_Chain):
             self.assertTrue(ctx["text"].startswith("上下文 8.1k / 200.0k（4%）"), ctx["text"])
             n0 = len(c["msgs"]())
             comp = await c["cmd"]("compact")
-            self.assertTrue(comp["text"].startswith("已压缩：8.1k → 694 tokens"), comp["text"])
+            # fix/compact-queue-1129: the fake's summary:true message carries the summarizer's tokens, not the new usage —
+            # OpenCode reports the usage as unknown until the next reply, never an old or summarizer number.
+            head = comp["text"].splitlines()[0]
+            self.assertRegex(head, r"^已压缩（[0-9.]+ 秒）。新的上下文用量要等下一条回复后才能读到。$", comp["text"])
+            self.assertNotIn("→", comp["text"]); self.assertNotIn("694", comp["text"]); self.assertNotIn("8.1k", comp["text"])
             await asyncio.sleep(0.5)
             self.assertFalse(any("SUMMARY" in m["text"] for m in c["msgs"]()[n0:]), "the summary is not a reply")
             cost = await c["cmd"]("cost")

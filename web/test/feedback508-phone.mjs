@@ -5,7 +5,8 @@ import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out=process.env.OLARES_RUN_OUT || 'reports/qa/508/phone';mkdirSync(out,{recursive:true});
 const web=await startWebServer(),fake=await startFakeHost(),browser=await pw.webkit.launch(),rows=[];
 const stubs=()=>{

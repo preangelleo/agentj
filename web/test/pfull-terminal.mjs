@@ -386,7 +386,7 @@ export async function runP0269Term({ B, web, fake, out = OUT }) {
         const type=async text=>{await evaluate(p, `document.querySelector('#term-xt .xterm-helper-textarea').focus()`);await p.send('Input.insertText',{text});await key(p,'Enter',{text:'\r'});};
         const plain=()=>realOutput.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,' ').replace(/\s+/g,' ');
         const until=async text=>{for(let i=0;i<100&&!realOutput.includes(text)&&!plain().includes(text);i++)await sleep(50);check(realOutput.includes(text)||plain().includes(text),'real PTY '+text+' '+tag);};
-        await until('fixture$');
+        await until('acme-studio$');
         if(!nvimOnly) {
         await type("read -p 'Continue? [y/n] ' answer; printf 'ANSWER=%s\\n' \"$answer\"");
         await until('Continue?');await type('y');await until('ANSWER=y');
@@ -401,7 +401,7 @@ export async function runP0269Term({ B, web, fake, out = OUT }) {
         await type('nvim --clean -n scratch.txt');await sleep(1000);
         check(!realOutput.includes('E1568') && !await evaluate(p, `document.querySelector('#term-xt .xterm-rows').textContent.includes('E1568')`),'real nvim remote PTY has no E1568 before screenshot '+tag);
         await evaluate(p, `document.getElementById('term-xkeys').scrollLeft=0`);await save(nvimOnly?'pty-real-nvim-remote-env':'pty-real-nvim');
-        await p.send('Input.insertText',{text:'iNATIVE_EDITOR'});realOutput='';await key(p,'Escape');await p.send('Input.insertText',{text:':wq'});await key(p,'Enter',{text:'\r'});await until('written');await until('fixture$');
+        await p.send('Input.insertText',{text:'iNATIVE_EDITOR'});realOutput='';await key(p,'Escape');await p.send('Input.insertText',{text:':wq'});await key(p,'Enter',{text:'\r'});await until('written');await until('acme-studio$');
         await type('cat scratch.txt');await until('NATIVE_EDITOR');
         if(!nvimOnly) {
         realOutput='';await type('top -d 1');await until('Tasks:');await p.send('Input.insertText',{text:'q'});await sleep(300);

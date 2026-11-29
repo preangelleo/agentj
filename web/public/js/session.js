@@ -313,7 +313,7 @@ async function hostUp(s) {
   try { dev = await deviceKey(); } catch (e) {
     // N-W2: the device key could not be read just now (unknown — never a new key). A resume is tried again on the ladder;
     // nothing about the pairing changes. A pairing or a restore in progress ends as a protocol failure, as before.
-    if (!isStorageError(e) || s.mode !== 'resume') throw e;
+    if (!isStorageError(e) || e.why === 'device-unusable' || s.mode !== 'resume') throw e;   // unusable: the page's own screen (onProtocolFail → 重置本机密钥)
     if (s !== sess) return;
     dropped('error');
     closeSession();

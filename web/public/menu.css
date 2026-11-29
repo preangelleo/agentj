@@ -40,7 +40,6 @@
   --ui-ease:var(--ease);
   /* palette entries this page uses that brand/palette.css does not carry (leo-palette.json names, same hex) */
   --milky-waves:#71bbde;               /* Heavy blue — the accent (the retired Assassin's successor) */
-  --strawberry-field:#f7827e;          /* Heavy red — danger on a dark surface */
   --lama:#dbb293;                      /* Heavy brown (P302 「Agent J」 card fill until P393 #132 made it Noir + Lotion) */
   /* P340 (owner 10-16: 「logo 和底色相同……heavy 的颜色上字体不能用黑色，要用我们指定的白色」): the action fill is ONE pair.
      The fill is the logo green, so the robot mark (whose body IS that green) never stands on it bare: it gets a Lotion disc
@@ -63,7 +62,7 @@
   --menu-muted:color-mix(in srgb,var(--menu-text) 72%,transparent);        /* notes (≥ 7:1 on Noir and Sooty) */
   --menu-chip:color-mix(in srgb,var(--menu-text) 9%,transparent);          /* filled icon buttons, code, hover */
   --menu-press:color-mix(in srgb,var(--menu-text) 14%,transparent);
-  --menu-danger:var(--strawberry-field);
+  --menu-danger:var(--c-peachy-feeling);   /* 0.30.84 r2: the one danger accent (no red); ≥ 4.5:1 on Noir and Sooty */
   --menu-on-accent:var(--c-noir);     /* text / knob on an accent fill */
   --menu-head-h:64px;                  /* header bar (56 on a phone) */
   --menu-row-1:64px;                   /* level-1 entry: icon + title + one-line note (Settings rows) */
@@ -90,7 +89,7 @@
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
-  --danger:var(--menu-danger); --danger-bg:transparent;
+  --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
   --callout-info:color-mix(in srgb,var(--menu-accent) 18%,var(--menu-bg)); --callout-note:color-mix(in srgb,var(--c-banana-republic) 16%,var(--menu-bg));
   --callout-warm:color-mix(in srgb,var(--c-peachy-feeling) 18%,var(--menu-bg)); --callout-fg:var(--menu-text);
@@ -106,7 +105,7 @@
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
-  --danger:var(--menu-danger); --danger-bg:transparent;
+  --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
   --callout-info:color-mix(in srgb,var(--menu-accent) 18%,var(--menu-bg)); --callout-note:color-mix(in srgb,var(--c-banana-republic) 16%,var(--menu-bg));
   --callout-warm:color-mix(in srgb,var(--c-peachy-feeling) 18%,var(--menu-bg)); --callout-fg:var(--menu-text);
@@ -122,7 +121,7 @@
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
-  --danger:var(--menu-danger); --danger-bg:transparent;
+  --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
   --callout-info:color-mix(in srgb,var(--menu-accent) 18%,var(--menu-bg)); --callout-note:color-mix(in srgb,var(--c-banana-republic) 16%,var(--menu-bg));
   --callout-warm:color-mix(in srgb,var(--c-peachy-feeling) 18%,var(--menu-bg)); --callout-fg:var(--menu-text);
@@ -138,7 +137,7 @@
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
-  --danger:var(--menu-danger); --danger-bg:transparent;
+  --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
   --callout-info:color-mix(in srgb,var(--menu-accent) 18%,var(--menu-bg)); --callout-note:color-mix(in srgb,var(--c-banana-republic) 16%,var(--menu-bg));
   --callout-warm:color-mix(in srgb,var(--c-peachy-feeling) 18%,var(--menu-bg)); --callout-fg:var(--menu-text);
@@ -154,7 +153,7 @@
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
-  --danger:var(--menu-danger); --danger-bg:transparent;
+  --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
   --callout-info:color-mix(in srgb,var(--menu-accent) 18%,var(--menu-bg)); --callout-note:color-mix(in srgb,var(--c-banana-republic) 16%,var(--menu-bg));
   --callout-warm:color-mix(in srgb,var(--c-peachy-feeling) 18%,var(--menu-bg)); --callout-fg:var(--menu-text);
@@ -170,7 +169,7 @@
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
-  --danger:var(--menu-danger); --danger-bg:transparent;
+  --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
   --callout-info:color-mix(in srgb,var(--menu-accent) 18%,var(--menu-bg)); --callout-note:color-mix(in srgb,var(--c-banana-republic) 16%,var(--menu-bg));
   --callout-warm:color-mix(in srgb,var(--c-peachy-feeling) 18%,var(--menu-bg)); --callout-fg:var(--menu-text);
@@ -186,7 +185,7 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
-  --danger:var(--menu-danger); --danger-bg:transparent;
+  --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
   --callout-info:color-mix(in srgb,var(--menu-accent) 18%,var(--menu-bg)); --callout-note:color-mix(in srgb,var(--c-banana-republic) 16%,var(--menu-bg));
   --callout-warm:color-mix(in srgb,var(--c-peachy-feeling) 18%,var(--menu-bg)); --callout-fg:var(--menu-text);
@@ -852,7 +851,7 @@ html:lang(en) #settings .setnav small>.setnote-part{white-space:break-spaces}
 }
 @media (max-width:899px){ #settings .setside .mi{display:none} }
 
-/* ---- buttons: ONE shape (pill, 44 px, 24 px sides); primary = Lotion fill, secondary = outline, danger = red outline -- */
+/* ---- buttons: ONE shape (pill, 44 px, 24 px sides); primary = Lotion fill, secondary = outline, danger = Peachy fill -- */
 :is(.menupage,#settings,.ajpages) .aj-action{min-height:var(--aj-action-min-height,var(--ui-btn-h));padding:var(--aj-action-padding,0 var(--ui-btn-px));border-radius:var(--aj-action-border-radius,var(--ui-radius-pill));font:var(--aj-action-font,500 var(--ui-fs-body)/1.2 var(--font-body))}
 /* #577 aj-icon-action: independent equal initial contract. */
 :is(.menupage,#settings,.ajpages) .aj-icon-action{min-height:var(--aj-icon-action-min-height,var(--ui-btn-h));padding:var(--aj-icon-action-padding,0 var(--ui-btn-px));border-radius:var(--aj-icon-action-border-radius,var(--ui-radius-pill));font:var(--aj-icon-action-font,500 var(--ui-fs-body)/1.2 var(--font-body))}
@@ -881,12 +880,12 @@ html:lang(en) #settings .setnav small>.setnote-part{white-space:break-spaces}
 /* #577 aj-navigation-action: independent equal initial contract. */
 :is(.menupage,#settings,.ajpages) .aj-navigation-action--primary:hover{background:var(--aj-navigation-action-primary-hover-background,var(--c-salt));border-color:var(--aj-navigation-action-primary-hover-border-color,var(--c-salt));color:var(--aj-navigation-action-primary-hover-color,var(--menu-bg))}
 
-:is(.menupage,#settings,.ajpages) .aj-action--danger{background:var(--aj-action-danger-background,transparent);color:var(--aj-action-danger-color,var(--menu-danger));border-color:var(--aj-action-danger-border-color,var(--menu-danger))}
+:is(.menupage,#settings,.ajpages) .aj-action--danger{background:var(--aj-action-danger-background,var(--menu-danger));color:var(--aj-action-danger-color,var(--danger-fg));border-color:var(--aj-action-danger-border-color,var(--menu-danger))}
 /* #577 aj-icon-action: independent equal initial contract. */
-:is(.menupage,#settings,.ajpages) .aj-icon-action--danger{background:var(--aj-icon-action-danger-background,transparent);color:var(--aj-icon-action-danger-color,var(--menu-danger));border-color:var(--aj-icon-action-danger-border-color,var(--menu-danger))}
+:is(.menupage,#settings,.ajpages) .aj-icon-action--danger{background:var(--aj-icon-action-danger-background,var(--menu-danger));color:var(--aj-icon-action-danger-color,var(--danger-fg));border-color:var(--aj-icon-action-danger-border-color,var(--menu-danger))}
 
 /* #577 aj-navigation-action: independent equal initial contract. */
-:is(.menupage,#settings,.ajpages) .aj-navigation-action--danger{background:var(--aj-navigation-action-danger-background,transparent);color:var(--aj-navigation-action-danger-color,var(--menu-danger));border-color:var(--aj-navigation-action-danger-border-color,var(--menu-danger))}
+:is(.menupage,#settings,.ajpages) .aj-navigation-action--danger{background:var(--aj-navigation-action-danger-background,var(--menu-danger));color:var(--aj-navigation-action-danger-color,var(--danger-fg));border-color:var(--aj-navigation-action-danger-border-color,var(--menu-danger))}
 
 :is(.menupage,#settings,.ajpages) .aj-action--danger:hover{background:var(--aj-action-danger-hover-background,var(--menu-danger));color:var(--aj-action-danger-hover-color,var(--menu-on-accent))}
 /* Pairing actions on the Settings page use Lotion and Peachy fills. */
@@ -1024,7 +1023,11 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 #confirm[data-kind="sxf"] ol.sxf-list{counter-reset:sxf}
 #confirm[data-kind="sxf"] ol.sxf-list li{counter-increment:sxf;padding-left:1.4em}
 #confirm[data-kind="sxf"] ol.sxf-list li::before{content:counter(sxf) ".";left:0}
-.ajconfirm .confirm-row .aj-action{min-height:var(--aj-action-min-height,48px);border-radius:var(--aj-action-border-radius,var(--ui-radius-pill));border:var(--aj-action-border,1.5px solid currentColor);background:var(--aj-action-background,none);color:var(--aj-action-color,inherit)}
+/* 0.30.84 r2 (chairman 11-29: solid Lotion or Noir buttons only, never an outline): on the Noir card both actions are solid
+   Lotion with Noir words and no ring, as the 0.30.83 Settings approval / passkey sheets; the decision reads by its weight and
+   its place (right, focused), a destructive one by its Peachy fill. The grown sheet keeps its own Noir + Lotion-ring pair. */
+.ajconfirm .confirm-row .aj-action{min-height:var(--aj-action-min-height,48px);border-radius:var(--aj-action-border-radius,var(--ui-radius-pill));border:var(--aj-action-border,0);background:var(--aj-action-background,var(--dfg));color:var(--aj-action-color,var(--dbg))}
+.ajconfirm .confirm-row .aj-action:is(.aj-action--primary,.aj-action--danger){font-weight:700}
 /* #577 aj-icon-action: independent equal initial contract. */
 .ajconfirm .confirm-row .aj-icon-action{min-height:var(--aj-icon-action-min-height,48px);border-radius:var(--aj-icon-action-border-radius,var(--ui-radius-pill));;background:var(--aj-icon-action-background,none);color:var(--aj-icon-action-color,inherit)}
 /* Explicit border contract; other icon actions stay frameless. */
@@ -1040,12 +1043,12 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 /* #577 aj-navigation-action: independent equal initial contract. */
 .ajconfirm .confirm-row .aj-navigation-action--primary{background:var(--aj-navigation-action-primary-background,var(--dfg));color:var(--aj-navigation-action-primary-color,var(--dbg));border-color:var(--aj-navigation-action-primary-border-color,var(--dfg))}
 
-.ajconfirm .confirm-row .aj-action--danger{background:var(--aj-action-danger-background,var(--strawberry-field));color:var(--aj-action-danger-color,var(--c-sooty));border-color:var(--aj-action-danger-border-color,var(--strawberry-field))}
+.ajconfirm .confirm-row .aj-action--danger{background:var(--aj-action-danger-background,var(--c-peachy-feeling));color:var(--aj-action-danger-color,var(--danger-fg));border-color:var(--aj-action-danger-border-color,var(--c-peachy-feeling))}
 /* #577 aj-icon-action: independent equal initial contract. */
-.ajconfirm .confirm-row .aj-icon-action--danger{background:var(--aj-icon-action-danger-background,var(--strawberry-field));color:var(--aj-icon-action-danger-color,var(--c-sooty));border-color:var(--aj-icon-action-danger-border-color,var(--strawberry-field))}
+.ajconfirm .confirm-row .aj-icon-action--danger{background:var(--aj-icon-action-danger-background,var(--c-peachy-feeling));color:var(--aj-icon-action-danger-color,var(--danger-fg));border-color:var(--aj-icon-action-danger-border-color,var(--c-peachy-feeling))}
 
 /* #577 aj-navigation-action: independent equal initial contract. */
-.ajconfirm .confirm-row .aj-navigation-action--danger{background:var(--aj-navigation-action-danger-background,var(--strawberry-field));color:var(--aj-navigation-action-danger-color,var(--c-sooty));border-color:var(--aj-navigation-action-danger-border-color,var(--strawberry-field))}
+.ajconfirm .confirm-row .aj-navigation-action--danger{background:var(--aj-navigation-action-danger-background,var(--c-peachy-feeling));color:var(--aj-navigation-action-danger-color,var(--danger-fg));border-color:var(--aj-navigation-action-danger-border-color,var(--c-peachy-feeling))}
 
 .ajconfirm .confirm-row .aj-action:focus-visible{outline:var(--aj-action-focus-visible-outline,2px solid var(--dfg));outline-offset:var(--aj-action-focus-visible-outline-offset,3px)}
 /* #577 aj-icon-action: independent equal initial contract. */
@@ -1621,8 +1624,8 @@ body:not([data-view="chat"]) #set-actions .bulb{display:flex}
 #settings #rs-restart[data-state="ok"] .aj-navigation-action{color:var(--aj-navigation-action-color,var(--c-sooty));border-color:var(--aj-navigation-action-border-color,var(--c-sooty))}
 
 
-/* P392: palette Emerald Oasis / Strawberry Red; dot remains visible in the fixed header. */
-.setconnection{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.3;max-width:160px;color:var(--c-strawberry-field)}
+/* P392: palette Emerald Oasis / Peachy Feeling (0.30.84 r2: no red); dot remains visible in the fixed header. */
+.setconnection{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.3;max-width:160px;color:var(--c-peachy-feeling)}
 .setconnection::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;flex-shrink:0}
 .setconnection[data-online="true"]{color:var(--menu-text,var(--c-lotion))}   /* 0.30.6 fix1: a light theme repaints the header (colors.menu) — Lotion words vanished on it */
 .setconnection[data-online="true"]::before{background:var(--c-shield)}   /* P393: the dot keeps the green; 12 px words on Noir need 4.5:1 (Shield is 4.3) */
@@ -1797,12 +1800,12 @@ body[data-assist] .menupage{padding-bottom:calc(env(safe-area-inset-bottom,0px) 
 .asfeed__st[data-state="queued"]{color:var(--c-banana-republic)}
 .asfeed__st[data-state="running"]{color:var(--c-milky-waves)}
 .asfeed__st[data-state="done"]{color:var(--c-snowy-mint)}
-.asfeed__st[data-state="refused"]{color:var(--c-strawberry-field)}
+.asfeed__st[data-state="refused"]{color:var(--c-peachy-feeling)}
 .asfeed__st[data-state="stopped"]{color:var(--c-elephant)}
 .asfeed__time{color:var(--c-elephant)}
 .asfeed__text{font:500 calc(15px*var(--fz,1))/1.5 var(--font-body);white-space:pre-wrap;overflow-wrap:anywhere}
 .asfeed__item[data-state="stopped"] .asfeed__why{color:var(--c-elephant)}
-.asfeed__why{font:400 calc(13px*var(--fz,1))/1.45 var(--font-body);color:var(--c-strawberry-field)}
+.asfeed__why{font:400 calc(13px*var(--fz,1))/1.45 var(--font-body);color:var(--c-peachy-feeling)}
 .asfeed__out{padding-top:var(--sp-2);border-top:1px dashed color-mix(in srgb,var(--c-lotion) 22%,transparent)}
 .asfeed__out>*{margin:0}
 .asfeed__lab{font:600 calc(12px*var(--fz,1))/1.3 var(--font-body);color:var(--c-elephant)}

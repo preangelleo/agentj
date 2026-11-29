@@ -31,7 +31,7 @@ import VERSION from './version.js';
 import {probeEnvironment, publicPhoneLink} from './js/phone-env.js';
 import { t, lang, fillText, plain, applyStatic, onLang } from './js/t.js';
 import { el, toast, toastOff, toastAction, executionToast, notify, noticeSheet, confirmSheet, closeConfirm, reloadStoppedNotice } from './js/ui.js';
-import { dbGet, dbPut, dbDel, deviceKey, signKey, wipeLocal, installId, markPaired, wasPaired, askPersist, adoptRootStore, rootHost, markRootMoved, dropRootPairing, copyToSeat, isStorageError } from './js/store.js';
+import { dbGet, dbPut, dbDel, deviceKey, signKey, wipeLocal, installId, markPaired, wasPaired, askPersist, adoptRootStore, rootHost, markRootMoved, dropRootPairing, copyToSeat, isStorageError, resetDeviceIdentity } from './js/store.js';
 import * as seats from './js/seats.js';         // P545 (§40): m.agentj.app/<seat id> — this seat's own page
 import { b64u, unb64u } from './proto/wire.js';
 import * as session from './js/session.js';
@@ -451,6 +451,7 @@ session.configure({
   onRestoreFailed: pkFailed,
   onProtocolFail(wasPair, e) {
     if (e && e.name === 'NotSupportedError') return fatal('error.noCrypto');
+    if (keyUnusable(e)) return fatalKey();
     setStatus('error', 'st.error');
     showError(wasPair ? 'error.pairBad' : 'error.dataBad', wasPair ? 'error.back' : 'error.reconnect', wasPair ? 'idle' : 'resume');
   },
@@ -711,6 +712,26 @@ function fatal(key) {
   session.closeSession();
   setStatus('error', 'st.unusable');
   showError(key, 'error.retry', 'reload');
+}
+// 0.30.84 M4 (chairman 2026-11-22): the device key record is there but cannot be used (store.js StorageError
+// 'device-unusable' — never a timeout, never a failed read). Reloading cannot mend it, so the error page's one button becomes
+// 「重置本机密钥」 (the same #retry, no new element): only after the owner confirms in the shared confirm sheet does
+// store.resetDeviceIdentity() re-check and delete this page's broken key and pairing record; the page then loads again as an
+// unpaired browser (the normal pairing screen). Cancel changes nothing.
+const keyUnusable = (e) => isStorageError(e) && e.why === 'device-unusable';
+function fatalKey() {
+  session.closeSession();
+  setStatus('error', 'st.unusable');
+  showError('error.keyBad', 'error.keyReset', 'keyreset');
+}
+async function onKeyReset() {
+  if (!await confirmSheet(t('error.keyResetTitle'), t('error.keyResetText'), t('error.keyResetYes'))) return;
+  try { await resetDeviceIdentity(); } catch (e) {
+    // refused because the state is no longer "present but unusable" (another tab reset or paired first): the reload shows
+    // what is there now; a read that failed or timed out: nothing was deleted, say so and stay
+    if (!(isStorageError(e) && e.why === 'reset-refused')) { toast(t('fr.ask.failed'), 5000, 'error'); return; }
+  }
+  reloadGuard('key.reset', {manual:true});
 }
 // N-W1 (audit 2026-11-22): the pairing screen only when the read COMPLETED and found no approved pairing. A read that failed
 // or timed out (StorageError) says nothing about the pairing: the page stays where it is and the reconnect ladder tries
@@ -1726,6 +1747,7 @@ function wire() {
   $('repair').addEventListener('click', forgetHost);   // keeps the device key
   $('retry').addEventListener('click', () => {
     const a = $('retry').dataset.action;
+    if (a === 'keyreset') { onKeyReset().catch(() => {}); return; }
     if (a === 'resume') resume(); else if (a === 'reload') reloadGuard('retry.manual', {manual:true}); else showIdle();
   });
   addEventListener('hashchange', () => {             // a QR opened while this page is already open
@@ -1784,6 +1806,7 @@ async function main() {
   if (!globalThis.crypto?.subtle || !globalThis.WebSocket) return fatal('error.missing');
   if ('serviceWorker' in navigator && window.isSecureContext) push.registration().catch(() => {});
   try { await bootRead(deviceKey); } catch (e) {
+    if (keyUnusable(e)) return fatalKey();
     return fatal(e && e.name === 'NotSupportedError' ? 'error.noCrypto' : 'error.noStore');
   }
   await api.initSign();

@@ -12,8 +12,8 @@ for lang in ('zh', 'en'):
     words = ['测试文件', '测试资源', '测试报告', '示例商品'] if zh else ['test file', 'test resource', 'test report', 'sample item']
     steps = [og.secret_step('DEMO_KEY', 'spare', 'work')]
     for cat, word, limit in zip(('delete','spend','send','price'), words,
-            ({'paths':['/tmp/agentj-p574-demo.txt']}, {'exact':'demo-pay --order fixture-order'},
-             {'match':['demo-send --report fixture']}, {'exact':'demo-price --sku fixture --value 12'})):
+            ({'paths':['/tmp/agentj-p574-demo.txt']}, {'exact':'demo-pay --order A1024'},
+             {'match':['demo-send --report weekly']}, {'exact':'demo-price --sku tea-gift --value 12'})):
         steps.append(og.grant_step('spare', {'cat':cat,'what':word,'max':1, **limit}))
     with patch.object(og.secrets, 'token_hex', return_value='0' * 32):
         otg = og.build('work', {'work':'工作主机' if zh else 'Work host','spare':'备用主机' if zh else 'Spare host'},

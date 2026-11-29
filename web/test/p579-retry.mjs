@@ -3,7 +3,8 @@ import {writeFileSync,mkdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const {chromium}=await import(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const {chromium}=guardPlaywright(await import(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs'));
 const out=resolve(process.env.P579_RETRY_OUT||'reports/qa/p579/retry');mkdirSync(out,{recursive:true});
 const web=await startWebServer(),fake=await startFakeHost(),b=await chromium.launch({executablePath:'/usr/bin/chromium'});
 const results=[];
@@ -14,7 +15,7 @@ try {for(const lang of ['zh','en']){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(fake.newPairing(web.url+'?lang='+lang));await page.waitForFunction(()=>window.__ajState==='awaiting-approval');await fake.approve();await page.waitForFunction(()=>window.__ajState==='ready');
  await page.evaluate(()=>{document.querySelector('#phone-env-dismiss')?.click();document.querySelector('#a2hs-ok')?.click();});
- await fake.send({t:'status',s:'idle',agent:'claude',name:'Fixture'});
+ await fake.send({t:'status',s:'idle',agent:'claude',name:'王小明的电脑'});
  await fake.send({t:'models',models:[{id:'opus',name:'Opus 5.5',efforts:['medium']},{id:'sonnet',name:'Sonnet 5',efforts:['medium']}],default:{model:'opus',effort:'medium'},effort:'medium'});
  await fake.send({t:'meter',model:'opus',model_name:'Opus 5.5',effort:'medium',ctx:{used:40,max:100},h5:{pct:30,reset:0},week:{pct:55,reset:0},at:0});
  await page.waitForFunction(()=>document.getElementById('metaModel').textContent==='Opus 5.5');

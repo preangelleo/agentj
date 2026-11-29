@@ -169,6 +169,7 @@ def drop_controls(host, old, items=(), why="restart") -> int:
         if cmd.cancelled or cmd.name not in ("compact", "clear"):
             continue
         cmd.cancelled = True
+        cmd.cancel_why = why
         page = host.hist.get(cmd.turn) if cmd.turn is not None else None
         if page and page.get("end") == "open":
             _finish_control(host, cmd.turn, cmd.name, cmd.native_started, why)

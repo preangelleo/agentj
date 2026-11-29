@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parityRecorder } from '../../parity/lib.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
 const require = createRequire(import.meta.url);
 // P417: e2e_parity runs every suite under a throw-away HOME, where Playwright's default browser cache (~/.cache/ms-playwright)
@@ -27,7 +28,7 @@ if (!process.env.PLAYWRIGHT_BROWSERS_PATH) {
   const own = join(userInfo().homedir, '.cache/ms-playwright');
   if (existsSync(own)) { process.env.PLAYWRIGHT_BROWSERS_PATH = own; process.env.PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS ||= '1'; }
 }
-const { chromium, webkit, devices } = require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const { chromium, webkit, devices } = guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const ti = process.argv.indexOf('--tree');
 const TREE = ti > 0 ? process.argv[ti + 1].replace(/\/?$/, '/') : ROOT;

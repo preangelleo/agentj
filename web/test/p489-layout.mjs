@@ -7,7 +7,8 @@ import {startWebServer} from './serve.mjs';
 import {startLocalRelay} from '../../relay/test/local_relay.mjs';
 import {HostProc} from '../../tests/lib/host.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const tmp=mkdtempSync('/tmp/p489-diag-'),out='reports/qa/p489/on0254/diag';mkdirSync(out,{recursive:true});mkdirSync(join(tmp,'home'));mkdirSync(join(tmp,'work'));mkdirSync(join(tmp,'state'));
 const web=await startWebServer(),relay=await startLocalRelay(),browser=await pw.webkit.launch();
 const host=new HostProc({relay:relay.url,web:web.url,stateDir:join(tmp,'state'),sessionMode:null,env:{HOME:join(tmp,'home'),XDG_CONFIG_HOME:join(tmp,'config'),AJ_PYTHON:process.env.AJ_PYTHON||resolve('host/.venv/bin/python'),AGENTJ_SETUP_AGENTS:'0',AGENTJ_TEST:'1'}});

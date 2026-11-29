@@ -18,7 +18,7 @@ import { launch, newPage, navigate, waitFor, waitState, evaluate, shoot, key, sl
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const OUT = process.env.P393_NEWS_OUT || ROOT + 'reports/qa/p393/';
 const $ = (id) => `document.getElementById('${id}')`;
-const SEAT = 'seat.person@example.com';                       // never a real account name in a shot
+const SEAT = 'lihua@acme-studio.cn';                       // never a real account name in a shot
 const SAMPLE = 'https://agentj.app/account/news/sample';
 const NEED = { ok: true, on: false, need_email: true, queued: null, seats: 500, sample_url: SAMPLE };
 const L = {

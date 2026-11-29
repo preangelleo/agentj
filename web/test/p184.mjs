@@ -20,7 +20,7 @@ import { launch, newPage, navigate, waitFor, waitState, evaluate, shoot, sleep }
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const OUT = join(ROOT, 'reports/qa/p184/screens');
 const $ = (id) => `document.getElementById('${id}')`;
-const OWNER = 'leo@corp.example';
+const OWNER = 'leo@acme-studio.cn';
 const BOOK = [
   { id: 'c000000000001', name: '张三', nicks: ['张总'], emails: [{ v: 'zhangsan@hongyuan.cn', label: 'work' }], phones: [], send_count: 5, last_sent_at: 300, letter: 'Z' },
   { id: 'c000000000002', name: '李四', nicks: [], emails: [{ v: 'lisi@163.com', label: '' }, { v: 'li4@corp.cn', label: 'work' }], phones: [], send_count: 9, last_sent_at: 100, letter: 'L' },

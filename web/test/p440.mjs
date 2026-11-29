@@ -27,7 +27,7 @@ try {
    await waitFor(p,`document.getElementById('elev-run')?.hidden===false`);
    await check('elev-run','collapsed');await screenshot('sudo-collapsed');
    await evaluate(p,`document.getElementById('elev-run-main').click()`);
-   await fake.send({t:'elev_out',id,seq:1,text:'Backup checked\n'+('Safe fixture output\n'.repeat(25))});
+   await fake.send({t:'elev_out',id,seq:1,text:'Backup checked\n'+('Copied report.pdf to /srv/backup\n'.repeat(25))});
    await waitFor(p,`document.getElementById('elev-run-panel').hidden===false`);
    await check('elev-run','expanded');await screenshot('sudo-expanded');
    await fake.send({t:'elev_done',id,result:'done',code:0,tail:'Backup checked\nAll files present\n'});
@@ -73,7 +73,7 @@ try {
     await screenshot('reader-safe-areas');
     await evaluate(p, `import('./js/settings.js').then(m=>m.open())`);
     const askId='c'.repeat(32);
-    await fake.ask({t:'ask',id:askId,tool:'Bash',summary:'echo safe-fixture',ttl:120,cat:['read']});
+    await fake.ask({t:'ask',id:askId,tool:'Bash',summary:'ls ~/Documents',ttl:120,cat:['read']});
     await waitFor(p, `document.body.dataset.sheet==='1'&&document.getElementById('settings').hidden&&document.body.dataset.reader!=='1'`);
     assert.equal(await evaluate(p, `document.getElementById('sheet').parentElement.id`),'stage');
     assert.equal(await evaluate(p, `getComputedStyle(document.getElementById('deck')).filter`),'blur(1.5px)');

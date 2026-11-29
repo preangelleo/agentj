@@ -58,19 +58,19 @@ html:not([data-theme="light"]) .aj-navigation-action--primary:hover{background:v
 /* #577 aj-navigation-action: independent equal initial contract. */
 .aj-navigation-action--quiet:hover{background:var(--aj-navigation-action-quiet-hover-background,var(--surface-2));border-color:var(--aj-navigation-action-quiet-hover-border-color,var(--surface-2)); }
 
-.aj-action--danger {background:var(--aj-action-danger-background,var(--danger-bg));color:var(--aj-action-danger-color,var(--danger));border-color:var(--aj-action-danger-border-color,var(--danger-line, var(--danger))); }
+.aj-action--danger {background:var(--aj-action-danger-background,var(--danger-bg));color:var(--aj-action-danger-color,var(--danger-fg,var(--danger)));border-color:var(--aj-action-danger-border-color,var(--danger-line, var(--danger))); }
 /* #577 aj-icon-action: independent equal initial contract. */
-.aj-icon-action--danger{background:var(--aj-icon-action-danger-background,var(--danger-bg));color:var(--aj-icon-action-danger-color,var(--danger));border-color:var(--aj-icon-action-danger-border-color,var(--danger-line, var(--danger))); }
+.aj-icon-action--danger{background:var(--aj-icon-action-danger-background,var(--danger-bg));color:var(--aj-icon-action-danger-color,var(--danger-fg,var(--danger)));border-color:var(--aj-icon-action-danger-border-color,var(--danger-line, var(--danger))); }
 
 /* #577 aj-navigation-action: independent equal initial contract. */
-.aj-navigation-action--danger{background:var(--aj-navigation-action-danger-background,var(--danger-bg));color:var(--aj-navigation-action-danger-color,var(--danger));border-color:var(--aj-navigation-action-danger-border-color,var(--danger-line, var(--danger))); }
+.aj-navigation-action--danger{background:var(--aj-navigation-action-danger-background,var(--danger-bg));color:var(--aj-navigation-action-danger-color,var(--danger-fg,var(--danger)));border-color:var(--aj-navigation-action-danger-border-color,var(--danger-line, var(--danger))); }
 
-.aj-action--danger:hover {background:var(--aj-action-danger-hover-background,var(--danger));color:var(--aj-action-danger-hover-color,var(--bg)); }
+.aj-action--danger:hover {background:var(--aj-action-danger-hover-background,var(--danger));color:var(--aj-action-danger-hover-color,var(--danger-fg,var(--bg))); }
 /* #577 aj-icon-action: independent equal initial contract. */
-.aj-icon-action--danger:hover{background:var(--aj-icon-action-danger-hover-background,var(--danger));color:var(--aj-icon-action-danger-hover-color,var(--bg)); }
+.aj-icon-action--danger:hover{background:var(--aj-icon-action-danger-hover-background,var(--danger));color:var(--aj-icon-action-danger-hover-color,var(--danger-fg,var(--bg))); }
 
 /* #577 aj-navigation-action: independent equal initial contract. */
-.aj-navigation-action--danger:hover{background:var(--aj-navigation-action-danger-hover-background,var(--danger));color:var(--aj-navigation-action-danger-hover-color,var(--bg)); }
+.aj-navigation-action--danger:hover{background:var(--aj-navigation-action-danger-hover-background,var(--danger));color:var(--aj-navigation-action-danger-hover-color,var(--danger-fg,var(--bg))); }
 
 .aj-action--sm {padding:var(--aj-action-sm-padding,0 var(--sp-4));font-size:var(--aj-action-sm-font-size,var(--fs-sm)); }
 /* #577 aj-icon-action: independent equal initial contract. */

@@ -5,7 +5,8 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out='reports/qa/p458',web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 const checks=[],pictures=[];
 try{for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const which of ['before','after']){
@@ -16,7 +17,7 @@ try{for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const 
  await p.route('**/*',async r=>{const u=new URL(r.request().url());if(!['127.0.0.1','localhost'].includes(u.hostname))return r.abort();if(which==='before'&&(u.pathname.endsWith('.css')||u.pathname==='/js/copycode.js'))return r.fulfill({status:200,contentType:u.pathname.endsWith('.css')?'text/css':'text/javascript',body:execFileSync('git',['show','e77d2e0d1:web/public'+u.pathname],{encoding:'utf8'})});return r.continue()});
  fake.reset();fake.setUp(true);await p.goto(fake.newPairing(web.url+'?lang='+lang));await p.waitForFunction(()=>window.__ajState==='awaiting-approval');await fake.approve();await p.waitForFunction(()=>window.__ajState==='ready');
  await p.evaluate(theme=>{document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click();document.documentElement.dataset.theme=theme;Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{}}});const st=document.createElement('style');st.textContent='*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}';document.head.append(st)},theme);
- await fake.addTurn({k:'phone',text:'P458 fixture'},'P458 response fixture.');await p.waitForFunction(()=>document.getElementById('words').textContent.includes('response fixture'));
+ await fake.addTurn({k:'phone',text:'帮我看一下这段代码'},'好的，已经看过了。');await p.waitForFunction(()=>document.getElementById('words').textContent.includes('已经看过了'));
  const shot=async name=>{await p.waitForTimeout(80);const file=`390-${lang}-${theme}-${name}.png`;await p.screenshot({path:`${out}/${which}/${file}`});if(which==='after')pictures.push(file)};
  await p.locator('#copyReply').hover();await p.locator('#copyReply').click();await p.waitForFunction(()=>document.getElementById('copyReply').dataset.done==='1');await shot('copy-click-hover');
  if(which==='after'){assert.equal(await p.locator('#copyReply .cc-result').count(),0);assert.equal(await p.locator('#copyReply .cc-ok').count(),1);assert.equal(await p.locator('#toast').evaluate(e=>e.classList.contains('on')),false)}

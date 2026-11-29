@@ -9,8 +9,9 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const require = createRequire(import.meta.url);
-const pw = require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw = guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const OUT = fileURLToPath(new URL('../../../reports/qa/p205/', import.meta.url)); mkdirSync(OUT, { recursive: true });
 const web = await startWebServer(), fake = await startFakeHost();
 const B = await pw.webkit.launch();

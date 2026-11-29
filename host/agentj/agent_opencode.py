@@ -2279,6 +2279,10 @@ class OpenCodeAgent(Agent):
         for m in reversed(msgs if st == 200 and isinstance(msgs, list) else []):
             info = m.get("info") if isinstance(m, dict) else None
             if isinstance(info, dict) and info.get("role") == "assistant":
+                if info.get("summary") is True:
+                    # fix/compact-queue-1129: the summary's tokens are the summarizer's input (the old context), not the
+                    # new usage; keep the model, leave the usage unknown until the next reply.
+                    return {k: v for k, v in info.items() if k != "tokens"}
                 return info
         return {}
 
@@ -2337,7 +2341,7 @@ class OpenCodeAgent(Agent):
         took = slash.secs((time.monotonic() - t0) * 1000)
         if isinstance(before, int) and isinstance(after, int):
             return Result(f"已压缩：{slash.tokens(before)} → {slash.tokens(after)} tokens{took}")
-        return Result(f"已压缩{took}。")
+        return Result(f"已压缩{took}。" + ("新的上下文用量要等下一条回复后才能读到。" if after is None else ""))
 
     async def cmd_context(self, arg: str) -> Result:
         if not self.host.st.agent_session(self.kind):

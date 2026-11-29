@@ -21,7 +21,7 @@ try {
    const registration=await evaluate(p,`import('./js/faceid.js').then(f=>f.register(new Uint8Array(32).fill(1),{relayIndex:2,channel:'AAAAAAAAAAAAAAAAAAAAAA',hostPub:new Uint8Array(32)}))`);
    const labels=await evaluate(p,`import('./js/t.js').then(({t})=>({normal:t('p336.faTitle'),yes:t('p336.faYes'),sandbox:t('ask.sandboxTitle'),sandboxYes:t('ask.sandboxOnce')}))`);
    for(const [index,tool] of ['agentj data','agentj report script','SandboxOnce'].entries()) {
-    const id=String(index+1).repeat(32),summary='Destination: approved.example\nCredits: 2\n'+('x'.repeat(2100))+'\nTAIL-FINAL-ARGUMENT';
+    const id=String(index+1).repeat(32),summary='Destination: chenguang-books.cn\nCredits: 2\n'+('x'.repeat(2100))+'\nTAIL-FINAL-ARGUMENT';
     await fake.ask({id,tool,summary,ttl:120,passkey_required:true,fa:registration.id,fa_ch:Buffer.alloc(32,5).toString('base64url')});
     await waitFor(p,`document.body.dataset.sheet==='1' && !document.getElementById('apprAllow').hidden`);
     const sandbox=tool==='SandboxOnce';

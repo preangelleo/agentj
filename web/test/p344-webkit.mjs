@@ -6,7 +6,8 @@ import { mkdirSync } from 'node:fs';
 import { parityRecorder } from '../../parity/lib.mjs';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
-const { webkit, devices } = createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const { webkit, devices } = guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out = new URL('../../reports/qa/p344/', import.meta.url); mkdirSync(out, { recursive: true });
 const rec = parityRecorder('web/test/p344-webkit.mjs');
 let web, fake, browser, ok = false;

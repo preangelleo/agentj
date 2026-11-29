@@ -82,7 +82,7 @@ class BoundCompact(Compact):
         await self.queue()
         cmd = self.agent.q.get_nowait()
         self.agent.cur_send = None
-        with patch.object(S.time, 'monotonic', return_value=time.monotonic()+301):
+        with patch.object(S.time, 'monotonic', return_value=time.monotonic()+S.AUTH_TTL+1):
             self.assertEqual(S.guard(self.agent, cmd).kind, 'refused')
 
     async def test_changed_handoff_content_cancels_even_if_mtime_is_preserved(self):

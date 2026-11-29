@@ -191,12 +191,10 @@ class Messages(unittest.TestCase):
              "_anthropic_blocks": r["anthropic_blocks"], "_anthropic_model": self.p.name}
         _, same = anthropic.messages([{"role": "user", "content": "x"}, m], self.p)
         self.assertEqual(same[1]["content"], blocks, "unchanged, signature included")
-        strict = replace(self.p, model="claude-fable-5-2")
-        _, safe = anthropic.messages([{"role": "user", "content": "x"}, m], strict)
-        self.assertEqual([b["type"] for b in safe[1]["content"]], ["text", "tool_use"])
-        strict_mythos = replace(self.p, model="claude-mythos-5-2")
-        _, safe = anthropic.messages([{"role": "user", "content": "x"}, m], strict_mythos)
-        self.assertNotIn("thinking", json.dumps(safe))
+        for strict in ("claude-fable-5-2", "claude-mythos-5-2"):      # 0.30.84: preserved thinking, sent back verbatim
+            sp = replace(self.p, model=strict)
+            _, kept = anthropic.messages([{"role": "user", "content": "x"}, dict(m, _anthropic_model=sp.name)], sp)
+            self.assertEqual(kept[1]["content"], blocks, strict)
         _, other = anthropic.messages([{"role": "user", "content": "x"}, m], replace(self.p, model="claude-haiku-5-5"))
         self.assertNotIn("sig-1", json.dumps(other))
         self.assertEqual(other[1]["content"][-1]["type"], "tool_use")

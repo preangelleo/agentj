@@ -360,7 +360,7 @@ Agent ("send me the SS link"). Ordinary replies hide passwords, so the Agent sen
 - Copy text with "Copy", save a file with "Download file". Tap "Done" when finished and it is cleared from the page
   (automatically after 2 minutes too); the chat keeps a single "picked up" line.
 - It can be picked up once within 10 minutes; tap "Not needed" if you don't want it.
-- If this phone hasn't set up Face ID yet, tap "Set up Face ID" on the card first.
+- If this device hasn't set up Face ID yet, tap "Set up Face ID" on the card first.
 - The card goes only to your own paired phones. Telegram, groups and friends still can't get these secrets.
 
 ### Start card (long tasks)

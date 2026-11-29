@@ -22,7 +22,7 @@ try{for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const 
  const p=await newPage(B,width,width===390?844:900,theme,{touch:width===390,allow:[web.url,fake.relay+'/']});
  try{
   await navigate(p,fake.newPairing(web.url+'?lang='+lang));await waitState(p,'awaiting-approval');await fake.approve();await waitState(p,'ready');
-  await fake.send({t:'status',s:'idle',agent:'opencode',name:'QA placeholder'});await evaluate(p,`document.getElementById('a2hs-ok')?.click();document.getElementById('phone-env-dismiss')?.click();true`);
+  await fake.send({t:'status',s:'idle',agent:'opencode',name:'Acme Studio'});await evaluate(p,`document.getElementById('a2hs-ok')?.click();document.getElementById('phone-env-dismiss')?.click();true`);
   for(const kind of ['slow','failed']){
    const text=notices[lang][kind];await fake.addTurn({k:'sys'},text);
    await waitFor(p,`document.getElementById('words').textContent.includes(${JSON.stringify(kind==='slow'?'30':lang==='zh'?'未能启动':'did not start')})`);

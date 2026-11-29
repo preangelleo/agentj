@@ -24,8 +24,9 @@ import { startWebServer } from './serve.mjs';
 import { keysHandler } from './p352-fixture.mjs';
 import { startFakeHost, sampleFriends } from './fakehost.mjs';
 import { approvalEnvelopeDigest, b64u } from '../../protocol/wire.js';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
-const { webkit, devices } = createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const { webkit, devices } = guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const OUT = resolve(process.env.P0374_OUT || 'reports/qa/p0374'), TAG = process.env.P0374_TAG || 'after';
 const ONLY = (process.env.P0374_ONLY || '').split(',').filter(Boolean), SHOTS = process.env.P0374_SHOTS === '1';
 const SPECS = JSON.parse(readFileSync(new URL('./fixtures/p212-specs.json', import.meta.url), 'utf8'));

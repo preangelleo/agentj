@@ -1,17 +1,17 @@
 {
   "current": {
-    "version": "0.30.83",
+    "version": "0.30.84",
     "paths": [
-      "app.b94ab333d5540502babec0cbebe108d97213ab6b5c1b2581594cf87fc88df366.css.gz",
-      "brand/base.ebfa46e0d35c2e332d54462652ca244d800d14a739ba29aec7411ea1912bf511.css.gz",
-      "js/locale-en.4dab3f5270ef3507eac026d010718c08867bcaec3de60d52af750291820cf020.js",
-      "js/locale-zh.81b7bc74686048b065ac26228267bcba1fb4d6675ead09abc7eabb0ebf281971.js"
+      "app.7d0c9387935e77e86a8e09d159540f5bf28c8868591ffc3b105f53b7aa777230.css.gz",
+      "brand/base.b673a446b1d49a091f866fb004014cc3aebf576d6130ada9706d5ec5789e2048.css.gz",
+      "js/locale-en.321594f5f1192bfaed62ef8d183c77268784aa4a6ea56eb7fa244010a64f3a35.js",
+      "js/locale-zh.24442b7201c935de5f467da96f03384380dd5b7c10a75f60de9c0f9a0bbd14de.js"
     ]
   },
   "previous": {
-    "version": "0.30.82",
+    "version": "0.30.83",
     "paths": [
-      "app.d83aafcbfef1b1bdc2047058765b8f60bc6e7c621694da8717ab5c6dfd5ae539.css.gz",
+      "app.b94ab333d5540502babec0cbebe108d97213ab6b5c1b2581594cf87fc88df366.css.gz",
       "brand/base.ebfa46e0d35c2e332d54462652ca244d800d14a739ba29aec7411ea1912bf511.css.gz",
       "js/locale-en.4dab3f5270ef3507eac026d010718c08867bcaec3de60d52af750291820cf020.js",
       "js/locale-zh.81b7bc74686048b065ac26228267bcba1fb4d6675ead09abc7eabb0ebf281971.js"

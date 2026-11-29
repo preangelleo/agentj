@@ -14,8 +14,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const require = createRequire(import.meta.url);
-const pw = require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw = guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const ENGINE = process.argv[2] || 'chromium';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const OUT = process.env.AJ_P349_SHOTS || join(ROOT, 'reports/qa/p349');

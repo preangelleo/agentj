@@ -88,7 +88,7 @@ const WORK_LABEL = realpathSync(WORK).replace(homedir(), '~');
 const VAULT = mkdtempSync(join(SCRATCH, 'vault-'));
 mkdirSync(join(VAULT, '.obsidian')); mkdirSync(join(VAULT, 'Projects'));
 writeFileSync(join(VAULT, 'Inbox.md'), '# Inbox\n\n- call the bank\n- key ' + 'AKIA' + 'Q3EGRKX7' + 'PLM2VN4B' + '\n');
-writeFileSync(join(VAULT, 'Projects/Plan.md'), 'Ship **cards** this week, with a very long unbroken address https://example.com/' + 'a'.repeat(120) + '\n');
+writeFileSync(join(VAULT, 'Projects/Plan.md'), 'Ship **cards** this week, with a very long unbroken address https://acme-studio.cn/' + 'a'.repeat(120) + '\n');
 mkdirSync(OUT, { recursive: true });
 const rec = parityRecorder('web/test/p432.mjs');
 const web = await startWebServer({ port: 0, relayCsp: 'ws://127.0.0.1:*' }), fake = await startFakeHost(), B = await launch();

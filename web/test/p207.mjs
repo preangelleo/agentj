@@ -34,9 +34,9 @@ const esc = (p) => p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Esc
 const ok = (v, label) => { assert.ok(v, label); checks++; };
 const SLOT0 = 'c000000000000';
 const BOOK = () => [
-  { id: SLOT0, slot: 0, name: '王董', nicks: [], emails: [{ v: 'boss@corp.example', label: '' }], phones: [], letter: 'W' },
-  { id: 'c1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', name: '李雷', nicks: ['Lei'], emails: [{ v: 'lei@friend.example', label: 'work' }], phones: [{ v: '+86 138 0000 0001', label: '' }], letter: 'L', send_count: 3 },
-  { id: 'c2a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', name: 'Han Meimei', nicks: [], emails: [{ v: 'han@friend.example', label: '' }], phones: [], letter: 'H' },
+  { id: SLOT0, slot: 0, name: '王董', nicks: [], emails: [{ v: 'boss@acme-studio.cn', label: '' }], phones: [], letter: 'W' },
+  { id: 'c1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', name: '李雷', nicks: ['Lei'], emails: [{ v: 'lei@chenguang-books.cn', label: 'work' }], phones: [{ v: '+86 138 0000 0001', label: '' }], letter: 'L', send_count: 3 },
+  { id: 'c2a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', name: 'Han Meimei', nicks: [], emails: [{ v: 'han@chenguang-books.cn', label: '' }], phones: [], letter: 'H' },
   { id: 'c3a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', name: '张伟', nicks: [], emails: [], phones: [{ v: '+86 139 0000 0002', label: 'mobile' }], letter: 'Z' },
 ];
 
@@ -56,7 +56,7 @@ async function paired({ w = 1440, h = 900, scheme = 'dark', lang = 'zh' } = {}) 
     if (m.t === 'ct_list') {
       const q = (m.q || '').toLowerCase();
       const list = q ? book.filter((x) => JSON.stringify(x).toLowerCase().includes(q)) : book;
-      await res({ contacts: list, count: list.length, me: ['boss@corp.example'], owner: book[0], mail: { ready: true } });
+      await res({ contacts: list, count: list.length, me: ['boss@acme-studio.cn'], owner: book[0], mail: { ready: true } });
     } else if (m.t === 'ct_save') {
       if (m.id) { const x = book.find((b) => b.id === m.id); Object.assign(x, m.contact); await res({ result: 'updated', contact: x }); }
       else { const x = { id: 'c9' + String(book.length).padStart(30, '0'), letter: 'N', ...m.contact }; book.push(x); await res({ result: 'added', contact: x }); }
@@ -278,16 +278,16 @@ try {
           const before = fake.st.ctl ? fake.st.ctl.length : 0;
           await click(p, '#ctm-list li[data-id="c1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6"] .ctm-allow'); await sleep(600);
           const a = (fake.st.ctl || []).slice(before).find((m) => m.t === 'mail_allow');
-          ok(a && a.addr === 'lei@friend.example' && a.role === 'guest' && a.sigOk === true, 'signed mail_allow ' + JSON.stringify(a));
+          ok(a && a.addr === 'lei@chenguang-books.cn' && a.role === 'guest' && a.sigOk === true, 'signed mail_allow ' + JSON.stringify(a));
           // add
           await click(p, '#ctm-add'); await sleep(300);
           ok(await ev(p, `!document.getElementById('ctmEdit').hidden`), 'edit dialog open');
           await ev(p, `(() => { const set = (id, v) => { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
-            set('ctm-e-name', '韩梅梅'); set('ctm-e-email', 'mm@friend.example'); set('ctm-e-phone', ''); })()`);
+            set('ctm-e-name', '韩梅梅'); set('ctm-e-email', 'mm@chenguang-books.cn'); set('ctm-e-phone', ''); })()`);
           await save(p, 'zh-phone-contacts-edit');
           await click(p, '#ctm-e-save'); await sleep(500);
           const sv = fake.st.got.filter((m) => m.t === 'ct_save').at(-1);
-          ok(sv && !sv.id && sv.contact.name === '韩梅梅' && sv.contact.emails[0].v === 'mm@friend.example', 'ct_save add ' + JSON.stringify(sv));
+          ok(sv && !sv.id && sv.contact.name === '韩梅梅' && sv.contact.emails[0].v === 'mm@chenguang-books.cn', 'ct_save add ' + JSON.stringify(sv));
           // edit
           await click(p, '#ctm-list li[data-id="c2a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6"] .ctm-main'); await sleep(300);
           await ev(p, `(() => { const i = document.getElementById('ctm-e-name'); i.value = '韩梅梅 Han'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);

@@ -12,9 +12,10 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
 const require = createRequire(import.meta.url);
-const { chromium, webkit, devices } = require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const { chromium, webkit, devices } = guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const OUT = ROOT + 'reports/qa/p200/';
 mkdirSync(OUT, { recursive: true });

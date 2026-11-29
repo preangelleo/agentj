@@ -328,7 +328,7 @@ Ubuntu 24.04 还会检查 AppArmor 对用户命名空间的限制，并实际试
 AI 安装Agent J 主机端程序 `agentj`，装的是固定的一个版本：
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.30.83#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.30.84#subdirectory=host"
 agentj doctor
 ```
 
@@ -408,9 +408,13 @@ agentj service install
 
 配对之前，Agent J 主机上的 Agent J 要在运行（第 10 步）。
 
-4. 经账户页批准的配对不需要终端六位码，等手机连上即可。
+1. 在手机上打开 https://m.agentj.app ，加到主屏幕，再从主屏幕图标打开。页面上方显示「还没配对」。
+2. 在账户页找到这台Agent J 主机的席位卡，点「添加遥控器」。每次发起配对、每次批准，都要重新用通行密钥确认一次。账户页也可以在另一台设备上打开。
+3. 在手机上点「扫二维码」，扫账户页上的二维码。需要的话，在账户页点「复制配对链接」，粘贴到主屏幕图标里「或者粘贴配对链接」下面的框里。不要粘贴到和 AI 的对话里。
+4. 账户页会自动显示等待配对的遥控器和六位确认码。和手机上的核对一致后，点「批准」。批准后手机就连上了。
 
 Agent J 主机离线或账户页添加遥控器已关闭时（`agentj pair --check` 会告诉你），用本机备选：运行 `agentj pair`（或 `agentj pair --link`），在那台Agent J 主机上输入手机六位码和遥控器配对密码（还没设会先请你设一个）。
+配对链接就是配对密钥：只能用一次，5 分钟内有效。不要通过微信、群聊或邮件发送，也不要发给任何 AI。
 
 ### 第 12 步：在手机上试一试
 

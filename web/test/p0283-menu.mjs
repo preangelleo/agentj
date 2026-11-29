@@ -5,7 +5,8 @@ import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const require=createRequire(import.meta.url),pw=require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/qa571-pw/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const require=createRequire(import.meta.url),pw=guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/qa571-pw/node_modules/playwright'));
 const phase=process.env.P0283_MENU_PHASE||'after',out=process.env.P0283_MENU_OUT||'reports/qa/p0283-menu';mkdirSync(out,{recursive:true});
 const web=await startWebServer({...(process.env.P0283_MENU_PUBLIC?{publicDir:process.env.P0283_MENU_PUBLIC}:{})}),fake=await startFakeHost(),rows=[];
 const FX=JSON.parse(readFileSync('host/tests/fixtures/p360_cards.json'));const WF=JSON.parse(readFileSync('host/tests/fixtures/p244_wf.json'));

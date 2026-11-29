@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(prefix='agentj-pty-') as home:
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(home)
-        os.execve('/bin/bash', ['bash', '--noprofile', '--norc', '-i'], {'HOME':home,'PATH':'/usr/bin:/bin','TERM':'xterm-256color','COLORTERM':'truecolor','NVIM_NOTTYFAST':'1','LANG':'C.UTF-8','PS1':'fixture$ ','CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC':'1','DISABLE_AUTOUPDATER':'1'})
+        os.execve('/bin/bash', ['bash', '--noprofile', '--norc', '-i'], {'HOME':home,'PATH':'/usr/bin:/bin','TERM':'xterm-256color','COLORTERM':'truecolor','NVIM_NOTTYFAST':'1','LANG':'C.UTF-8','PS1':'acme-studio$ ','CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC':'1','DISABLE_AUTOUPDATER':'1'})
     dec = codecs.getincrementaldecoder('utf-8')('replace')
     pending = b''
     try:

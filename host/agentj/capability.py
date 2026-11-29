@@ -1447,6 +1447,11 @@ class Capabilities:
                 from . import self_compact, shared_hook
                 pid, _uid = shared_hook.peer_pid(sock)
                 res = await self_compact.enqueue(self.host, req, pid)
+            elif req.get("t") == "self_compact_status":
+                # fix/compact-queue-1129: read-only; numbers and reason codes of this host's compactions, no text.
+                from . import compact_status
+                res = compact_status.status(self.host) if req == {"t": "self_compact_status"} else \
+                    {"result": "refused", "why": "shape", "detail": "no arguments"}
             elif req.get('t') in ('capability_pause', 'capability_resume'):
                 from . import capability_pause, shared_hook
                 pid, _uid = shared_hook.peer_pid(sock)
@@ -1687,6 +1692,13 @@ def cmd_capability(a) -> int:
             return _print(result or {'result':'unavailable','why':'no_serve'}, a.json)
         code, detail = report_check(wf, b, brief_raw(wf), a.verdict)
         return _print({"result": code, "detail": detail}, a.json)
+    if sub == "compact" and getattr(a, "action", None) == "status":
+        res = client({"t": "self_compact_status"}) or {"result": "unavailable", "why": "no_serve",
+            "detail": "Agent J 未连接，读不到压缩状态；先运行 agentj doctor --reconnect。 / Agent J is unreachable; run agentj doctor --reconnect."}
+        if a.json:
+            return _print(res, True)
+        print(res.get("detail") or res.get("result"))
+        return 0 if res.get("result") == "ok" else 1
     if sub == "compact":
         res = client({"t": "self_compact"}) or {"result": "refused", "why": "no_serve",
             "detail": "Agent J 未连接；交接保留，先运行 agentj doctor --reconnect。 / Agent J is unreachable; keep the handoff and run agentj doctor --reconnect."}
@@ -1749,7 +1761,8 @@ def add_parser(sub) -> None:
             x.add_argument("--key", required=True)
         if command == "event-history":
             x.add_argument("--after", default="")
-    x = ps.add_parser("compact", help="写好交接后给本主会话排入压缩 / queue compaction for this main conversation after writing its handoff")
+    x = ps.add_parser("compact", help="写好交接后给本主会话排入压缩；status 查看最近一次压缩 / queue compaction after writing the handoff; status shows the last one")
+    x.add_argument("action", nargs="?", choices=["status"], help="status：最近一次排队/执行/取消/拒绝及前后上下文用量 / last queue, run, cancel or refusal with context before and after")
     x.add_argument("--json", action="store_true")
     x = ps.add_parser("list", help="能力清单（不重新检查）/ the inventory")
     x.add_argument("--json", action="store_true")

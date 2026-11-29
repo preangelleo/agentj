@@ -32,7 +32,7 @@ const rec=parityRecorder('web/test/p407_bots.mjs');let passed=false;
 const browser=await launch(),out=new URL('../../../reports/qa/p407/browser/',import.meta.url);mkdirSync(out,{recursive:true});let checks=0;
 try{
  const p=await newPage(browser,390,844,'light',{allow:[url]});await navigate(p,url);await waitFor(p,'window.api');
- await evaluate(p,`api.configure({handoff_email:true,limits:{max_chars:20,per_minute:2},widget:{queue_merge:true,quick_replies:['Warranty']},welcome:'Welcome to shop',link_domains:['example.com']})`);
+ await evaluate(p,`api.configure({handoff_email:true,limits:{max_chars:20,per_minute:2},widget:{queue_merge:true,quick_replies:['Warranty']},welcome:'Welcome to shop',link_domains:['acme-studio.cn']})`);
  const submit=t=>evaluate(p,`document.getElementById('message').value=${JSON.stringify(t)};document.getElementById('send').click()`);
  await submit('first');await waitFor(p,'out.length===1');await submit('one');await submit('two');
  assert.deepEqual(await evaluate(p,'api.draft().pending'),['one','two']);assert.equal(await evaluate(p,"document.getElementById('queue').hidden"),false);checks++;
@@ -40,15 +40,15 @@ try{
  await submit('later');await evaluate(p,'api.ack()');await waitFor(p,"document.getElementById('queue').textContent.includes('s')");assert.equal(await evaluate(p,'out.length'),2);checks++;
  await evaluate(p,"document.getElementById('withdraw').click()");assert.equal(await evaluate(p,"document.getElementById('message').value"),'later');assert.equal(await evaluate(p,'api.draft().pending.length'),0);checks++;
  await submit('123456789012345678901');assert.equal(await evaluate(p,'out.length'),2);assert.match(await evaluate(p,"document.getElementById('status').textContent"),/too long/);checks++;
- await evaluate(p,"api.show('AI','<img src=x onerror=alert(1)> [good](https://example.com/doc) [bad](https://evil.example/doc) ```sh\\nsudo rm file\\n```')");
- assert.equal(await evaluate(p,"document.querySelectorAll('#messages img').length"),0);assert.equal(await evaluate(p,"document.querySelectorAll('#messages a').length"),1);assert.equal(await evaluate(p,"document.querySelector('#messages a').hostname"),'example.com');assert.equal(await evaluate(p,"document.querySelectorAll('#messages details pre').length"),1);checks++;
+ await evaluate(p,"api.show('AI','<img src=x onerror=alert(1)> [good](https://acme-studio.cn/doc) [bad](https://free-prizes.top/doc) ```sh\\nsudo rm file\\n```')");
+ assert.equal(await evaluate(p,"document.querySelectorAll('#messages img').length"),0);assert.equal(await evaluate(p,"document.querySelectorAll('#messages a').length"),1);assert.equal(await evaluate(p,"document.querySelector('#messages a').hostname"),'acme-studio.cn');assert.equal(await evaluate(p,"document.querySelectorAll('#messages details pre').length"),1);checks++;
  writeFileSync(new URL('queue-390.png',out),await shoot(p));
  // A server-side minute refusal requeues the same text, then merges with later text.
  await evaluate(p,"document.getElementById('message').value='again';api.ready()");await submit('again');await evaluate(p,'api.ready()');await waitFor(p,'out.length===3');await evaluate(p,"api.ack({status:'queued',retry_after:60})");await submit('more');assert.deepEqual(await evaluate(p,'api.draft().pending'),['again','more']);checks++;
  await evaluate(p,'api.ready()');await waitFor(p,'out.length===4');assert.equal(await evaluate(p,'out[3].text'),'again\n\nmore');checks++;
  await evaluate(p,'api.ack()');
- await evaluate(p,`document.getElementById('email').value='visitor@example.com';Array.from(document.querySelectorAll('button')).find(b=>b.textContent.startsWith('Request email')).click()`);
- await waitFor(p,`out.some(o=>o.t==='email_contact')`);assert.equal(await evaluate(p,`out.find(o=>o.t==='email_contact').email`),'visitor@example.com');checks++;
+ await evaluate(p,`document.getElementById('email').value='zhangwei@chenguang-books.cn';Array.from(document.querySelectorAll('button')).find(b=>b.textContent.startsWith('Request email')).click()`);
+ await waitFor(p,`out.some(o=>o.t==='email_contact')`);assert.equal(await evaluate(p,`out.find(o=>o.t==='email_contact').email`),'zhangwei@chenguang-books.cn');checks++;
  await evaluate(p,'api.ack()');await evaluate(p,`document.querySelector('[aria-label="Email code / 邮箱验证码"]').value='123456';Array.from(document.querySelectorAll('button')).find(b=>b.textContent.startsWith('Verify email')).click()`);
  await waitFor(p,`out.some(o=>o.t==='email_verify')`);assert.equal(await evaluate(p,`out.find(o=>o.t==='email_verify').code`),'123456');checks++;
  assert.deepEqual(p.problems,[]);assert.deepEqual(p.offsite,[]);

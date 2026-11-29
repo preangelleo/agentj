@@ -36,8 +36,8 @@ const results = [];
 const check = (v, label) => { assert.ok(v, label); checks++; results.push(label); };
 const RUNS = [[390, 844, 'dark', 'zh'], [390, 844, 'light', 'zh'], [1440, 900, 'dark', 'zh'], [1440, 900, 'light', 'zh'], [390, 844, 'dark', 'en'], [1440, 900, 'light', 'en']];
 const BOOK = [
-  { id: 'c0a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', slot: 0, name: '王董', nicks: [], emails: [{ v: 'boss@corp.example', label: '' }], phones: [], letter: 'W' },
-  { id: 'c1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', name: '李雷', nicks: ['Lei'], emails: [{ v: 'lei@friend.example', label: 'work' }], phones: [], letter: 'L' },
+  { id: 'c0a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', slot: 0, name: '王董', nicks: [], emails: [{ v: 'boss@acme-studio.cn', label: '' }], phones: [], letter: 'W' },
+  { id: 'c1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', name: '李雷', nicks: ['Lei'], emails: [{ v: 'lei@chenguang-books.cn', label: 'work' }], phones: [], letter: 'L' },
   { id: 'c3a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', name: '张伟', nicks: [], emails: [], phones: [{ v: '+86 139 0000 0002', label: 'mobile' }], letter: 'Z' },
 ];
 const type = (sel, text) => `(() => { const i = document.querySelector(${q(sel)}); i.value = ${q(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`;
@@ -82,7 +82,7 @@ try {
         fake.st.got.push(m);
         if (m.t !== 'ct_list') return reply('ct_res', { ok: true });
         const s = (m.q || '').toLowerCase(), list = s ? BOOK.filter((x) => JSON.stringify(x).toLowerCase().includes(s)) : BOOK;
-        return reply('ct_res', { ok: true, contacts: list, count: list.length, me: ['boss@corp.example'], owner: BOOK[0], mail: { ready: true } });
+        return reply('ct_res', { ok: true, contacts: list, count: list.length, me: ['boss@acme-studio.cn'], owner: BOOK[0], mail: { ready: true } });
       }
       return false;
     };

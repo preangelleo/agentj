@@ -2,7 +2,8 @@
 import {createRequire} from 'node:module';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-const require=createRequire(import.meta.url),{webkit}=require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const require=createRequire(import.meta.url),{webkit}=guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const read=f=>readFileSync(new URL('../public/'+f,import.meta.url),'utf8');
 const css=[read('brand/palette.css'),read('app.css')].join('\n').replace(/env\(safe-area-inset-bottom(?:,0px)?\)/g,'34px').replace(/env\(safe-area-inset-top(?:,0px)?\)/g,'47px');
 const out=new URL('../../../reports/qa/p384/web/',import.meta.url);mkdirSync(out,{recursive:true});

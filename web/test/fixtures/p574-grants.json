@@ -41,11 +41,11 @@
           "host": "spare",
           "what": "测试资源",
           "match": [
-            "demo-pay --order fixture-order"
+            "demo-pay --order A1024"
           ],
           "paths": [],
           "max": 1,
-          "exact": "demo-pay --order fixture-order"
+          "exact": "demo-pay --order A1024"
         },
         {
           "i": 3,
@@ -53,7 +53,7 @@
           "host": "spare",
           "what": "测试报告",
           "match": [
-            "demo-send --report fixture"
+            "demo-send --report weekly"
           ],
           "paths": [],
           "max": 1
@@ -64,16 +64,16 @@
           "host": "spare",
           "what": "示例商品",
           "match": [
-            "demo-price --sku fixture --value 12"
+            "demo-price --sku tea-gift --value 12"
           ],
           "paths": [],
           "max": 1,
-          "exact": "demo-price --sku fixture --value 12"
+          "exact": "demo-price --sku tea-gift --value 12"
         }
       ],
-      "tid": "d0aee81f0887498622792a897564a71b"
+      "tid": "4693564847f4c274abf85c8a6ecd73f6"
     },
-    "summary": "同主人任务授权：部署示例\n理由：完成这次测试任务\n发起：「工作主机」· 签一次，24 小时内有效，其它主机不再弹卡\n1. 密钥 DEMO_KEY：从「备用主机」→「工作主机」，存到 对方默认位置\n2. 在「备用主机」上删除：测试文件 · 限：/tmp/agentj-p574-demo.txt（最多 1 次）\n3. 在「备用主机」上花钱：测试资源 · 限：demo-pay --order fixture-order，demo-pay --order fixture-order（最多 1 次）\n4. 在「备用主机」上对外发送：测试报告 · 限：demo-send --report fixture（最多 1 次）\n5. 在「备用主机」上改价：示例商品 · 限：demo-price --sku fixture --value 12，demo-price --sku fixture --value 12（最多 1 次）\n编号 d0aee81f0887498622792a897564a71b\n不是你发起的？点拒绝，并到好友页删除该好友。"
+    "summary": "同主人任务授权：部署示例\n理由：完成这次测试任务\n发起：「工作主机」· 签一次，24 小时内有效，其它主机不再弹卡\n1. 密钥 DEMO_KEY：从「备用主机」→「工作主机」，存到 对方默认位置\n2. 在「备用主机」上删除：测试文件 · 限：/tmp/agentj-p574-demo.txt（最多 1 次）\n3. 在「备用主机」上花钱：测试资源 · 限：demo-pay --order A1024，demo-pay --order A1024（最多 1 次）\n4. 在「备用主机」上对外发送：测试报告 · 限：demo-send --report weekly（最多 1 次）\n5. 在「备用主机」上改价：示例商品 · 限：demo-price --sku tea-gift --value 12，demo-price --sku tea-gift --value 12（最多 1 次）\n编号 4693564847f4c274abf85c8a6ecd73f6\n不是你发起的？点拒绝，并到好友页删除该好友。"
   },
   "en": {
     "tool": "agentj secret grant",
@@ -117,11 +117,11 @@
           "host": "spare",
           "what": "test resource",
           "match": [
-            "demo-pay --order fixture-order"
+            "demo-pay --order A1024"
           ],
           "paths": [],
           "max": 1,
-          "exact": "demo-pay --order fixture-order"
+          "exact": "demo-pay --order A1024"
         },
         {
           "i": 3,
@@ -129,7 +129,7 @@
           "host": "spare",
           "what": "test report",
           "match": [
-            "demo-send --report fixture"
+            "demo-send --report weekly"
           ],
           "paths": [],
           "max": 1
@@ -140,15 +140,15 @@
           "host": "spare",
           "what": "sample item",
           "match": [
-            "demo-price --sku fixture --value 12"
+            "demo-price --sku tea-gift --value 12"
           ],
           "paths": [],
           "max": 1,
-          "exact": "demo-price --sku fixture --value 12"
+          "exact": "demo-price --sku tea-gift --value 12"
         }
       ],
-      "tid": "6f63c1f8e00dffa0abfa7c5546408578"
+      "tid": "9bef305f3f08618b7f19574e1f418abc"
     },
-    "summary": "Same-owner task grant: Deploy sample\nWhy: Complete this test task\nStarted on “Work host” · one signature, valid 24 h; the other hosts ask no more\n1. Key DEMO_KEY: from “Spare host” → “Work host”, saved to its default place\n2. On “Spare host” — Delete: test file · only: /tmp/agentj-p574-demo.txt (at most 1)\n3. On “Spare host” — Spend: test resource · only: demo-pay --order fixture-order，demo-pay --order fixture-order (at most 1)\n4. On “Spare host” — Send out: test report · only: demo-send --report fixture (at most 1)\n5. On “Spare host” — Change prices: sample item · only: demo-price --sku fixture --value 12，demo-price --sku fixture --value 12 (at most 1)\nGrant 6f63c1f8e00dffa0abfa7c5546408578\nNot you? Deny, then remove this friend on the friends page."
+    "summary": "Same-owner task grant: Deploy sample\nWhy: Complete this test task\nStarted on “Work host” · one signature, valid 24 h; the other hosts ask no more\n1. Key DEMO_KEY: from “Spare host” → “Work host”, saved to its default place\n2. On “Spare host” — Delete: test file · only: /tmp/agentj-p574-demo.txt (at most 1)\n3. On “Spare host” — Spend: test resource · only: demo-pay --order A1024，demo-pay --order A1024 (at most 1)\n4. On “Spare host” — Send out: test report · only: demo-send --report weekly (at most 1)\n5. On “Spare host” — Change prices: sample item · only: demo-price --sku tea-gift --value 12，demo-price --sku tea-gift --value 12 (at most 1)\nGrant 9bef305f3f08618b7f19574e1f418abc\nNot you? Deny, then remove this friend on the friends page."
   }
 }

@@ -7,7 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const base='e8c22f9b0',out='reports/qa/p472',combined=JSON.parse(readFileSync('web/public/version.json')).combined;
 const baseline=JSON.parse(readFileSync(out+'/live-baseline.json'));assert.ok(baseline.rows.length===2&&baseline.rows.every(r=>r.matchesBase));
 mkdirSync(out+'/screens',{recursive:true});

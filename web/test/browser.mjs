@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { withShotGuard } from './owner-shot-guard.mjs';   // owner shots: no Fixture / example.com in the picture
 
 export const CHROMIUM = process.env.CHROMIUM || '/usr/bin/chromium';
 
@@ -20,7 +21,7 @@ export function cdp(wsUrl) {
   const ready = new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   return {
     ready,
-    send: (method, params = {}) => new Promise((res, rej) => { const i = ++id; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); }),
+    send: withShotGuard((method, params = {}) => new Promise((res, rej) => { const i = ++id; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); })),   // 0.30.84: placeholder words fail the capture
     on: (fn) => listeners.push(fn),
     waitFor: (method, ms = 15000) => new Promise((res, rej) => {
       const t = setTimeout(() => rej(new Error(`timeout waiting for ${method}`)), ms);

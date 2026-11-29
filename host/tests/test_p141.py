@@ -112,6 +112,8 @@ class Redirects(unittest.TestCase):
 
     def test_manual_and_automatic_paths_use_secure_opener(self):
         class Response:
+            headers = {}
+
             def __enter__(self): return self
             def __exit__(self, *args): pass
             def read(self, n): return b'__version__ = "9.8.7a1"'

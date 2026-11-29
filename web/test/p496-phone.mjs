@@ -6,7 +6,8 @@ import {execFileSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const baseline=process.argv.includes('--baseline'),out=`reports/qa/p496/microphone/${baseline?'before':'after'}`,temp=mkdtempSync('/tmp/p496-base-');mkdirSync(out,{recursive:true});
 if(baseline)execFileSync('tar',['-x','-C',temp],{input:execFileSync('git',['archive','d3ca5aed3','web/public'],{maxBuffer:100e6})});
 const web=await startWebServer(baseline?{publicDir:temp+'/web/public'}:{}),fake=await startFakeHost(),browser=await pw.webkit.launch(),rows=[];

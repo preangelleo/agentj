@@ -6,12 +6,13 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const {chromium}=await import(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const {chromium}=guardPlaywright(await import(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs'));
 const OUT='reports/qa/p272';mkdirSync(OUT,{recursive:true});
 const web=await startWebServer({port:0,relayCsp:'ws://127.0.0.1:*'}), fake=await startFakeHost();
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required','--mute-audio']});
 let checks=0;const check=(a,b)=>{assert.ok(a,b);checks++;};
-const bytes=Buffer.from('# P272 file\nSafe fixture.\n'),mid='T'.repeat(22);
+const bytes=Buffer.from('# P272 file\nSafe sample.\n'),mid='T'.repeat(22);
 const file={mid,name:'REPORT.md',mime:'text/markdown',kind:'file',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),ref:'out/REPORT.md'};
 let receipts=[],release=null,result={ok:true};
 try {

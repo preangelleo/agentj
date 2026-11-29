@@ -31,7 +31,7 @@ try {
   fake.st.onApp=async(c,m,send)=>{
    const reply=async(t,v)=>{await send({t,r:m.r,...v});return true;};
    if(m.t==='jcard_list')return reply('jcard_items',{cards:['notes','todo','automation'].map(id=>({id,name:{zh:id==='notes'?'记事本':id,en:id},on:true,official:true,accent:'windstorm'}))});
-   if(m.t==='jcard_get')return reply('jcard_get',{ok:true,id:m.id,noteFields:stage==='after'&&m.id==='notes',template:m.id==='todo'?'checklist':m.id,entries:notes,items:m.id==='todo'?[{id:'t1',text:'A task',done:false}]:[{id:'a1',name:'Local automation',description:'Only a fixture',source:'agentj'}],actions:[],revision:'rev'});
+   if(m.t==='jcard_get')return reply('jcard_get',{ok:true,id:m.id,noteFields:stage==='after'&&m.id==='notes',template:m.id==='todo'?'checklist':m.id,entries:notes,items:m.id==='todo'?[{id:'t1',text:'A task',done:false}]:[{id:'a1',name:'Local automation',description:'每周一 9:00 整理周报',source:'agentj'}],actions:[],revision:'rev'});
    if(m.t==='jcard_note'){
     mutations.push(m);
     if(m.op==='edit')notes=notes.map(it=>it.id===m.entry?{...it,...m}:it);

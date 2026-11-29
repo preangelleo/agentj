@@ -7,7 +7,8 @@ import {join} from 'node:path';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
 import {demo,sections} from './p477-fixture.mjs';
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const base=process.env.P477_BASE||'35f064643',out='reports/qa/p477',combined=JSON.parse(readFileSync('web/public/version.json')).combined;
 mkdirSync(out+'/screens',{recursive:true});
 const temp=mkdtempSync(join(tmpdir(),'p477-base-'));execFileSync('tar',['-x','-C',temp],{input:execFileSync('git',['archive',base,'web/public'],{maxBuffer:100*1024*1024})});

@@ -8,12 +8,13 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const {chromium}=await import(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const {chromium}=guardPlaywright(await import(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs'));
 const OUT='reports/qa/p273';mkdirSync(OUT,{recursive:true});
 const web=await startWebServer({port:0,relayCsp:'ws://127.0.0.1:*'}), fake=await startFakeHost();
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--autoplay-policy=no-user-gesture-required','--mute-audio']});
 let checks=0;const check=(a,b)=>{assert.ok(a,b);checks++;};
-const bytes=Buffer.from('# P273 file\nSafe fixture.\n'),mid='R'.repeat(22);
+const bytes=Buffer.from('# P273 file\nSafe sample.\n'),mid='R'.repeat(22);
 const file={mid,name:'REPORT.md',mime:'text/markdown',kind:'file',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),ref:'out/REPORT.md'};
 const LONG={zh:'长回复：周报全文\n\n'+Array.from({length:40},(_,i)=>`第 ${i+1} 段：这是一段用来测试长时间阅读的文字，滚动时页眉和页脚都不动。`).join('\n\n'),
             en:'Long reply: the weekly report\n\n'+Array.from({length:40},(_,i)=>`Paragraph ${i+1}: text for long reading; the header and the footer stay put while it scrolls.`).join('\n\n')};
@@ -25,7 +26,7 @@ const shots=[];
 async function setup(lang,{width,height,mobile,scheme}){
   fake.reset();fake.st.tgfwd=true;fake.st.extraCaps=['contacts','tgfile'];fake.st.autoReply=false;
   fake.st.onApp=async(c,m,send)=>{
-    if(m.t==='ct_list'){await send({t:'ct_res',r:m.r,ok:true,contacts:[],me:['owner@example.com'],mail:{ready:true}});return true;}
+    if(m.t==='ct_list'){await send({t:'ct_res',r:m.r,ok:true,contacts:[],me:['owner@acme-studio.cn'],mail:{ready:true}});return true;}
     if(m.t==='media_get'){await send({t:'media_chunk',mid,o:0,d:bytes.toString('base64url'),last:true});return true;}
     return false;
   };
@@ -35,7 +36,7 @@ async function setup(lang,{width,height,mobile,scheme}){
   await page.goto(fake.newPairing(web.url+'?lang='+lang));await page.waitForFunction(()=>window.__ajState==='awaiting-approval');await fake.approve();await page.waitForFunction(()=>window.__ajState==='ready');
   await page.evaluate(()=>document.querySelector('#phone-env-dismiss')?.click());
   await fake.send({t:'status',s:'idle',name:'Agent J',agent:'claude'});
-  const add=async(text,q)=>{await fake.addTurn({k:'phone',dev:'other',text:q||'fixture'},text);await page.waitForFunction(tx=>document.querySelector('#words').textContent.includes(tx),text.split('\n')[0]);};
+  const add=async(text,q)=>{await fake.addTurn({k:'phone',dev:'other',text:q||'王小明：帮我看看这份文件'},text);await page.waitForFunction(tx=>document.querySelector('#words').textContent.includes(tx),text.split('\n')[0]);};
   await add(LONG[lang]);await add(SHORT[lang]);await add(ATT[lang]);
   await fake.updateTurn(fake.st.turns.at(-1).id,{media:[file]});
   await page.waitForSelector('.mcard');

@@ -721,10 +721,18 @@ class OpenCodeV2Agent(OpenCodeAgent):
             msgs = await self._messages()
         except (OSError, HTTPError, AttributeError, asyncio.TimeoutError):
             return {}
+        compacted = False
         for m in msgs:                                   # newest first
+            if isinstance(m, dict) and m.get("type") == "compaction":
+                # fix/compact-queue-1129: after a compaction the newest assistant still carries the pre-compaction
+                # usage (M1 11-29: 95.5k shown after it shrank to ~37k). Unknown until the next reply measures it.
+                compacted = True
             if isinstance(m, dict) and m.get("type") == "assistant" and isinstance(m.get("tokens"), dict):
                 mod = m.get("model") if isinstance(m.get("model"), dict) else {}
-                return {"role": "assistant", "tokens": m["tokens"], "providerID": mod.get("providerID"), "modelID": mod.get("id")}
+                info = {"role": "assistant", "tokens": m["tokens"], "providerID": mod.get("providerID"), "modelID": mod.get("id")}
+                if compacted:
+                    info.pop("tokens")
+                return info
         return {}
 
     @staticmethod
@@ -765,7 +773,7 @@ class OpenCodeV2Agent(OpenCodeAgent):
         after = self._ctx(await self._last_assistant())
         if isinstance(before, int) and isinstance(after, int) and after != before:
             return Result(f"已压缩：{slash.tokens(before)} → {slash.tokens(after)} tokens{took}")
-        return Result(f"已压缩{took}。")
+        return Result(f"已压缩{took}。" + ("新的上下文用量要等下一条回复后才能读到。" if after is None else ""))
 
     async def cmd_cost(self, arg: str) -> Result:
         if not self.host.st.agent_session(self.kind):

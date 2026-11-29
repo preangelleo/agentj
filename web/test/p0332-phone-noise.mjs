@@ -7,7 +7,7 @@ import {startFakeHost} from './fakehost.mjs';
 import {launch,newPage,navigate,waitState,waitFor,evaluate,shoot,sleep,tap} from './browser.mjs';
 const out=join(process.env.OLARES_RUN_OUT || 'reports/qa/p0332','phone');mkdirSync(out,{recursive:true});
 const web=await startWebServer(),fake=await startFakeHost(),browser=await launch(),results=[];
-const src=(kind,role='owner')=>({k:kind==='terminal'?'host':kind,source_kind:kind,source_role:role,text:'Fixture input '+kind});
+const src=(kind,role='owner')=>({k:kind==='terminal'?'host':kind,source_kind:kind,source_role:role,text:'李华发来的消息 '+kind});
 async function click(p,selector){
  await evaluate(p,`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'})`);
  await waitFor(p,`(()=>{const e=document.querySelector(${JSON.stringify(selector)}),r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.width>0&&r.height>0&&!!hit&&e.contains(hit)})()`);
@@ -87,7 +87,7 @@ try{
     const t=await fake.addTurn(src(kind),'','done',{queued:true,held:'pending',waited_s:20});
     await waitFor(p,`!!document.querySelector('#ownerQueueBtn:not([hidden])')`);
     await click(p,'#ownerQueueBtn');
-    await waitFor(p,`document.querySelector('#ownerQueueDialog[open] li')?.textContent.includes(${JSON.stringify('Fixture input '+kind)})`);
+    await waitFor(p,`document.querySelector('#ownerQueueDialog[open] li')?.textContent.includes(${JSON.stringify('李华发来的消息 '+kind)})`);
     assert.equal(await evaluate(p,`document.querySelector('#ownerQueueStop').textContent`),label,kind);
     assert.equal(await evaluate(p,`document.querySelectorAll('#ownerQueueList li').length`),1,kind);
     assert.doesNotMatch(await evaluate(p,`document.getElementById('words').textContent`),new RegExp(sentence),kind);

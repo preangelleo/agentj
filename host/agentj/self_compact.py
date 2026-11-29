@@ -15,7 +15,7 @@ import stat
 import os
 import time
 from types import SimpleNamespace
-from . import compactprep, handoff, provenance, shared_hook
+from . import compact_status, compactprep, handoff, provenance, shared_hook
 from .agent import Cmd
 from .slash import Result
 
@@ -26,14 +26,45 @@ TEXT = {
  'not_ready': ('当前会话还没有可核实的输入连接；交接保留，请在 Agent J 网页重新连接会话后再试。', 'This conversation has no verifiable input connection yet. Keep the handoff and reconnect the conversation in the Agent J web app, then retry.'),
  'caller': ('无法确认请求来自当前主会话；没有压缩任何会话。', 'The caller could not be verified as the current main conversation; nothing was compacted.'),
  'source': ('这次压缩请求缺少有效的会话授权，没有执行压缩。', 'This compaction request has no valid conversation authorization; nothing was compacted.'),
- 'handoff': ('请先按 agentj-handoff 写好本轮交接，再请求自行压缩。', 'Write this turn’s handoff with agentj-handoff before requesting compaction.'),
+ 'handoff': ('请先按 agentj-handoff 写好交接，再请求自行压缩。', 'Write the handoff with agentj-handoff before requesting compaction.'),
  'stopped': ('Agent J 已急停，没有排入压缩。', 'Agent J is stopped; no compaction was queued.'),
  'stale': ('会话已更换，或交接已不再新鲜；这次自行压缩已取消，请重新写交接后再试。', 'The conversation changed or its handoff is no longer fresh. This compaction was cancelled; update the handoff and retry.'),
 }
+# fix/compact-queue-1129: name the one thing to fix, so the Agent fixes it once instead of rewriting a valid handoff.
+HANDOFF = {
+ 'missing': ('没有找到交接 {path}（或为空、不是普通文件）。写好后再运行一次。', 'No handoff at {path} (missing, empty or not a regular file). Write it, then run this once more.'),
+ 'used': ('{path}（写于 {at}）已被 {last} 的压缩用过。合并之后的进展再运行一次；格式没问题。', '{path} (written {at}) was used by the {last} compaction. Merge what happened since, then run this once more; the format is fine.'),
+ 'old': ('{path} 写于 {at}，超过 15 分钟。合并最新进展再运行一次；格式没问题。', '{path} was written at {at}, over 15 minutes ago. Merge the latest progress, then run this once more; the format is fine.'),
+ 'too_large': ('{path} 超过 1 MB，精简后再运行一次。', '{path} is over 1 MB. Shorten it, then run this once more.'),
+}
+STALE = {'session': ('会话已更换', 'the conversation changed'), 'expired': ('排队授权已过期', 'the queued authorization expired'),
+ 'handoff_changed': ('排队后交接被改动，请再运行一次 compact', 'the handoff changed after queueing; run compact again'),
+ 'turn': ('排队后又插入了一轮不经队列的对话', 'another turn ran outside the queue after queueing')}
 
 
 def detail(host, why):
     return TEXT[why][1 if getattr(host, 'lang', 'zh') == 'en' else 0]
+
+
+def _hm(t):
+    return time.strftime('%H:%M', time.localtime(t)) if t else '?'
+
+
+def handoff_detail(host, agent, code):
+    if agent.cfg.get('session_mode') == 'shared' and agent.kind == 'claude':
+        path, at = handoff.shown(handoff.path(handoff.COMPACT)), handoff.mtime(handoff.COMPACT)
+    else:
+        path, p = compactprep.handover_path(agent), compactprep.probe(agent.cfg.get('dir', ''), compactprep.FILE)
+        at = p and p[0]
+    key = compactprep.session_key(agent)
+    last = compactprep.load(agent.host.st).get(key, {}).get('at') if key else None
+    return HANDOFF[code][getattr(host, 'lang', 'zh') == 'en'].format(path=path, at=_hm(at), last=_hm(last))
+
+
+def stale_detail(host, why):
+    en = getattr(host, 'lang', 'zh') == 'en'
+    reason = STALE.get(why, (why, why))[en]
+    return TEXT['stale'][en] + (f' Reason: {reason}.' if en else f'原因：{reason}。')
 
 
 def marker(agent):
@@ -53,19 +84,60 @@ def roots(agent):
     return {v for v in values if type(v) is int and v>1}
 
 
-def fresh(agent):
-    send = getattr(agent, 'cur_send', None)
-    created = getattr(send, 'created', None)
-    since = time.time() - (time.monotonic()-created) if isinstance(created, (int,float)) else None
+def handoff_problem(agent, at_run: bool = False) -> str | None:
+    """None, or why the handoff cannot back this compaction: missing / used (by the last compaction) / old (> FRESH at
+    queue time) / too_large. fix/compact-queue-1129: an unused handoff from the previous turn is accepted (M1 11-29: the
+    "this turn only" rule cost a whole turn rewriting a valid one); its bytes are still bound at queue time."""
     cfg = getattr(agent, 'cfg', {})
+    now = time.time()
     if cfg.get('session_mode') == 'shared' and agent.kind == 'claude':
-        return handoff.fresh(since)
+        m = handoff.mtime(handoff.COMPACT)
+        if m is None or m > now + 60:
+            return 'missing'
+        done = getattr(agent, 'compacted_at', None)
+        if done is not None and m <= done:
+            return 'used'
+        if done is None and not at_run:     # unknown last compaction (serve restart): only this turn's handoff counts
+            created = getattr(getattr(agent, 'cur_send', None), 'created', None)
+            if isinstance(created, (int, float)) and m < time.time() - (time.monotonic() - created) - 1:
+                return 'used'
+        if not at_run and now - m > compactprep.FRESH:
+            return 'old'
+        return None if handoff_binding(agent) is not None else 'too_large'
     probe = compactprep.probe(cfg.get('dir', ''), compactprep.FILE)
-    if not probe or time.time()-probe[0] > compactprep.FRESH or probe[0] > time.time()+1:
-        return False
+    if not probe or probe[0] > now + 1:
+        return 'missing'
+    if probe[1] > compactprep.READ_MAX:
+        return 'too_large'
     key = compactprep.session_key(agent)
     last = compactprep.load(agent.host.st).get(key, {}).get('at', 0) if key else 0
-    return probe[0] > last and (since is None or probe[0] >= since-1)
+    if not probe[0] > (last or 0):
+        return 'used'
+    if not at_run and now - probe[0] > compactprep.FRESH:
+        return 'old'
+    return None
+
+
+def fresh(agent):
+    return handoff_problem(agent) is None
+
+
+REQUIRED = ('1', '2', '5', '6')     # agentj-handoff: sections 1, 2, 5 and 6 are required; the others may be dropped
+
+
+def missing_sections(agent) -> list[str]:
+    """Advisory only, never a refusal: required `## N.` sections absent from the handoff."""
+    if agent.cfg.get('session_mode') == 'shared' and agent.kind == 'claude':
+        try:
+            with open(handoff.path(handoff.COMPACT), 'rb', opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as fh:
+                data = fh.read(compactprep.READ_MAX) if stat.S_ISREG(os.fstat(fh.fileno()).st_mode) else b''
+        except OSError:
+            return []
+    else:
+        data = compactprep.read(agent.cfg.get('dir', ''), compactprep.FILE)
+    import re
+    have = set(re.findall(r'(?m)^#{2,3}\s*(\d)\s*[.、．)]', (data or b'').decode('utf-8', 'replace')))
+    return [n for n in REQUIRED if n not in have] if data else []
 
 
 _UNKNOWN = object()
@@ -117,7 +189,7 @@ def owner_channel(src):
     return src['role'] == 'owner' and src['kind'] in ('phone', 'terminal')
 
 
-AUTH_TTL = 300.0
+AUTH_TTL = 1800.0    # fix/compact-queue-1129: was 300 s; a long turn after queueing expired it silently (same bound as heartbeat INVITE_TTL)
 _ABSENT = object()
 
 
@@ -128,7 +200,7 @@ def handoff_binding(agent):
         return probe if probe and probe[1] <= compactprep.READ_MAX else None
     try:
         p = handoff.path(handoff.COMPACT)
-        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0))
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0))
         with os.fdopen(fd, 'rb') as f:
             st = os.fstat(f.fileno())
             if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or not 0 < st.st_size <= compactprep.READ_MAX:
@@ -152,19 +224,32 @@ def guard(agent, cmd):
         return None
     auth = getattr(agent, '_self_compact_authorization', None)
     if auth is None or auth.cmd is not cmd:
+        compact_status.event(agent.host, 'cancelled', why='unauthorized')
         return Result(detail(agent.host, 'source'), 'refused')
     agent._self_compact_authorization = None  # one attempt, including failed validation
-    if (agent.host.agent is not agent or marker(agent) != auth.marker
-            or time.monotonic() > auth.deadline or origin_binding(agent) != auth.origin
-            or handoff_binding(agent) != auth.handoff or not fresh(agent)):
-        agent.host.st.log('self_compact', result='stale')
-        return Result(detail(agent.host, 'stale'), 'refused')
+    why = None
+    if agent.host.agent is not agent or not marker(agent) or marker(agent)[:4] != auth.marker[:4]:
+        why = 'session'
+    elif time.monotonic() > auth.deadline:
+        why = 'expired'
+    elif handoff_binding(agent) != auth.handoff:
+        why = 'handoff_changed'
+    elif handoff_problem(agent, at_run=True):
+        why = 'handoff_' + handoff_problem(agent, at_run=True)
+    elif marker(agent) != auth.marker or origin_binding(agent) != auth.origin:
+        why = 'turn'
+    if why:
+        agent.host.st.log('self_compact', result='stale', why=why)
+        compact_status.event(agent.host, 'cancelled', why=why)
+        return Result(stale_detail(agent.host, why), 'refused')
     if agent.host.stopped():
+        compact_status.event(agent.host, 'cancelled', why='stopped')
         return Result(detail(agent.host, 'stopped'), 'refused')
     if auth.invite is not None:
         from .heartbeat import session_key
         hb = getattr(agent.host, 'heartbeat', None)
         if hb is None or not hb.take_invite(auth.invite, session_key(agent)):
+            compact_status.event(agent.host, 'cancelled', why='invite')
             return Result(detail(agent.host, 'stale'), 'refused')
         return None
     # Authorize the captured request, not the now-idle source resolver. An unrelated
@@ -176,14 +261,16 @@ def guard(agent, cmd):
             or data.get('self_compact_source') != auth.source
             or any(not owner_channel(src) for src in retained)
             or provenance.untrusted_turn(actor) or provenance.delegated_turn(actor)):
+        compact_status.event(agent.host, 'cancelled', why='source')
         return Result(detail(agent.host, 'source'), 'refused')
     return None
 
 
 async def enqueue(host, req, pid):
-    def refused(why):
-        host.st.log('self_compact', result=why)
-        return {'result':'refused', 'why':why, 'detail':detail(host, why)}
+    def refused(why, text=None, **extra):
+        host.st.log('self_compact', result=why, **({'reason': extra['reason']} if 'reason' in extra else {}))
+        compact_status.event(host, 'refused', why=why, reason=extra.get('reason'))
+        return {'result':'refused', 'why':why, 'detail':text or detail(host, why), **extra}
     if req != {'t':'self_compact'}:
         return refused('shape')
     agent = getattr(host, 'agent', None)
@@ -204,27 +291,49 @@ async def enqueue(host, req, pid):
     invite = heartbeat_invite(host, agent)
     if invite is None and (not owner_channel(src) or provenance.untrusted_turn(agent) or provenance.delegated_turn(agent)):
         return refused('source')
-    if not fresh(agent):
-        return refused('handoff')
+    problem = handoff_problem(agent)
+    if problem:
+        return refused('handoff', handoff_detail(host, agent, problem), reason=problem)
+    binding = handoff_binding(agent)
+    if binding is None:
+        return refused('handoff', handoff_detail(host, agent, 'missing'), reason='missing')
+    missing = missing_sections(agent)
+    hint = {'handoff_missing_sections': missing} if missing else {}
     pending = [x for x in list(agent.q._queue) if isinstance(x, Cmd) and x.name=='compact' and not x.cancelled]
+    held = getattr(agent, '_self_compact_authorization', None)
     if pending:
-        return {'result':'queued', 'detail':detail(host, 'queued')}
+        # fix/compact-queue-1129: a second request in the same turn (e.g. after completing the handoff) re-binds the queued
+        # command to the handoff as it is now, after every check above passed again. Before, it answered "queued" while
+        # the queued command still carried the old bytes and was refused at run time as stale.
+        cmd = pending[0]
+        if held is not None and held.cmd is cmd and held.invite is None and invite is None \
+                and getattr(agent, 'cur_send', None) is held.send and provenance.normalize(src) == held.source \
+                and (held.send is not None or (marker(agent), origin_binding(agent)) == (held.marker, held.origin)):
+            held.handoff, held.origin, held.marker = binding, origin_binding(agent), marker(agent)
+            held.deadline = time.monotonic() + AUTH_TTL
+            host.st.log('self_compact', result='requeued')
+            compact_status.event(host, 'queued', by='owner', rebind=True)
+        return {'result':'queued', 'detail':detail(host, 'queued'), **hint}
     turn = host.cmd_turn(None, 'compact')
     data = {'self_compact':marker(agent), 'self_compact_source':provenance.normalize(src)}
     if invite is not None:
         data['self_compact_invite'] = invite
     cmd = Cmd('compact', '', 'Agent J', turn, data=data)
-    binding = handoff_binding(agent)
-    if binding is None:
-        return refused('handoff')
     agent._self_compact_authorization = SimpleNamespace(cmd=cmd, marker=marker(agent),
         deadline=time.monotonic()+AUTH_TTL, origin=origin_binding(agent), handoff=binding,
         source=provenance.normalize(src), send=getattr(agent, 'cur_send', None), invite=invite)
     auth = agent._self_compact_authorization
+    loop = asyncio.get_running_loop()
     def expire():
-        if getattr(agent, '_self_compact_authorization', None) is auth:
-            agent._self_compact_authorization = None
-    asyncio.get_running_loop().call_later(AUTH_TTL, expire)
+        if getattr(agent, '_self_compact_authorization', None) is not auth:
+            return
+        left = auth.deadline - time.monotonic()
+        if left > 0.01:                     # re-bound by a second request in the same turn
+            loop.call_later(left, expire)
+            return
+        agent._self_compact_authorization = None
+    loop.call_later(AUTH_TTL, expire)
     agent.submit(cmd)
     host.st.log('self_compact', result='queued', **({'by': 'heartbeat'} if invite is not None else {}))
-    return {'result':'queued', 'detail':detail(host, 'queued')}
+    compact_status.event(host, 'queued', by='heartbeat' if invite is not None else 'owner')
+    return {'result':'queued', 'detail':detail(host, 'queued'), **hint}

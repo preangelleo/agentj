@@ -59,4 +59,5 @@ def expire_queued(agent, cmd) -> asyncio.TimerHandle:
         if not cmd.started and not cmd.cancelled:
             agent.host.cmd_done(cmd, unavailable(agent))
             cmd.cancelled = True
+            cmd.cancel_why = "queue_timeout"
     return asyncio.get_running_loop().call_later(QUEUE_WAIT, expire)

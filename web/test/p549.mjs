@@ -14,7 +14,7 @@ import { b64u } from '../../protocol/wire.js';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const OUT = join(ROOT, 'reports/qa/p549');
 const $ = (id) => `document.getElementById('${id}')`;
-const OWNER = 'owner.p549@example.com';
+const OWNER = 'wangxiaoming@acme-studio.cn';
 const hex = () => randomBytes(16).toString('hex');
 // the topmost element at a control's centre is the control (or inside it): nothing covers it
 const onTop = (id) => `(()=>{const b=${$(id)};if(!b||!b.getClientRects().length)return false;const r=b.getBoundingClientRect();
@@ -50,7 +50,7 @@ try {
       // 1 · an approval card arrives while the forward dialog is open: on top, focused, Esc closes the card first
       await open();
       const askId = hex();
-      await fake.ask({ id: askId, tool: 'agentj mail send', summary: lang === 'zh' ? '发邮件给：friend@example.com' : 'Mail to: friend@example.com', ttl: 120, cat: ['send'] });
+      await fake.ask({ id: askId, tool: 'agentj mail send', summary: lang === 'zh' ? '发邮件给：lihua@chenguang-books.cn' : 'Mail to: lihua@chenguang-books.cn', ttl: 120, cat: ['send'] });
       await waitFor(p, `document.body.dataset.sheet==='1'`);
       await waitFor(p, onTop('apprAllow'));
       check(await evaluate(p, onTop('apprAllow')), 'approval allow button is not covered by the dialog');

@@ -23,11 +23,11 @@ try{
  const p=await newPage(B,390,844,'light',{allow:[dash.appOrigin]});
  await p.send('WebAuthn.enable');await p.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
  await navigate(p,dash.appUrl);await waitFor(p,`!!document.getElementById('email')`);
- await ev(p,`document.getElementById('email').value='qa-placeholder@example.invalid';document.getElementById('send').click();true`);
+ await ev(p,`document.getElementById('email').value='wangxiaoming@acme-studio.cn';document.getElementById('send').click();true`);
  await waitFor(p,`!document.getElementById('code-box').hidden`);
- await ev(p,`document.getElementById('code').value=${JSON.stringify(dash.lastCode('qa-placeholder@example.invalid'))};document.getElementById('verify').click();true`);
+ await ev(p,`document.getElementById('code').value=${JSON.stringify(dash.lastCode('wangxiaoming@acme-studio.cn'))};document.getElementById('verify').click();true`);
  await waitFor(p,`!!document.getElementById('first')&&!document.getElementById('first-passkey-box').hidden`,15000);await click(p,'#first');
- await waitFor(p,`!document.getElementById('company-create-box').hidden`,15000);await ev(p,`document.getElementById('tname').value='QA placeholder';document.getElementById('company-create').click();true`);
+ await waitFor(p,`!document.getElementById('company-create-box').hidden`,15000);await ev(p,`document.getElementById('tname').value='Acme Studio';document.getElementById('company-create').click();true`);
  await waitFor(p,`!!document.querySelector('#companies .company')`,15000);
  const tenant=dash.db.raw.prepare('SELECT id,slug FROM tenants').get();dash.db.raw.prepare('UPDATE tenants SET comp_seats=1 WHERE id=?').run(tenant.id);
  await navigate(p,dash.appUrl);
@@ -45,8 +45,8 @@ try{
   const links=await ev(p,`[...document.querySelectorAll('a[href="https://agentj.app/docs/install"]')].map(a=>({text:a.textContent,target:a.target,rel:a.rel,head:!!a.closest('header'),gap:getComputedStyle(a.parentElement).gap}))`);
   for(const a of links){assert.equal(a.text,lang==='zh'?'安装指南':'Installation guide');assert.equal(a.target,'_blank');assert.match(a.rel,/noopener/);assert.match(a.rel,/noreferrer/);}
   assert.ok(links.some(x=>x.head));assert.ok(links.some(x=>!x.head));
-  // The screenshot uses unmistakable placeholders for generated synthetic setup materials and account identity.
-  await ev(p,`document.querySelectorAll('code,.co-id').forEach(n=>n.textContent='QA_PLACEHOLDER');document.querySelectorAll('input').forEach(n=>{if(n.value.includes('@'))n.value='QA_PLACEHOLDER'});document.querySelectorAll('*').forEach(n=>{if(n.children.length===0)n.textContent=n.textContent.replaceAll('qa-placeholder@example.invalid','QA_PLACEHOLDER').replaceAll(${JSON.stringify(tenant.slug)},'QA_PLACEHOLDER')});window.scrollTo({top:0,behavior:'instant'});true`);
+  // The screenshot uses readable sample values for generated synthetic setup materials and account identity.
+  await ev(p,`document.querySelectorAll('code,.co-id').forEach(n=>n.textContent='K7P2-9QXM');document.querySelectorAll('input').forEach(n=>{if(n.value.includes('@'))n.value='wangxiaoming@acme-studio.cn'});document.querySelectorAll('*').forEach(n=>{if(n.children.length===0)n.textContent=n.textContent.replaceAll('wangxiaoming@acme-studio.cn','wangxiaoming@acme-studio.cn').replaceAll(${JSON.stringify(tenant.slug)},'K7P2-9QXM')});window.scrollTo({top:0,behavior:'instant'});true`);
   await shot(p,`account-header-${lang}-${theme}-${w}`);
   await ev(p,`document.querySelectorAll('a[href="https://agentj.app/docs/install"]')[1].scrollIntoView({block:'center',behavior:'instant'});true`);
   results.push({surface:'account',lang,theme,w,...await audit(p,lang,theme),links});await shot(p,`account-${lang}-${theme}-${w}`);
@@ -72,17 +72,17 @@ try{
   fake.reset();fake.setUp(true);fake.st.prefs={appearance:{language:lang,theme}};
   const q=await newPage(B,w,w===390?844:900,theme,{touch:w===390,allow:[web.url,fake.relay+'/']});
   try{await navigate(q,fake.newPairing(web.url+'?lang='+lang));await waitState(q,'awaiting-approval');await fake.approve();await waitState(q,'ready');
-   await fake.send({t:'status',s:'idle',agent:'claude',name:'QA placeholder'});
+   await fake.send({t:'status',s:'idle',agent:'claude',name:'Acme Studio'});
    await ev(q,`document.getElementById('a2hs-ok')?.click();document.getElementById('phone-env-dismiss')?.click();true`);
-   const msg=(lang==='zh'?'Telegram 配对码（测试占位）':'Telegram pairing code (test placeholder)')+'\n\n```text\nQA_PLACEHOLDER\n```\n\n```text\n/start QA_PLACEHOLDER\n```\n\nhttps://t.me/qa_placeholder_bot?start=QA_PLACEHOLDER\n\n```sh\nagentj reload\n```\n\n```sh\nagentj session resume QA_PLACEHOLDER\n```';
+   const msg=(lang==='zh'?'Telegram 配对码（示例）':'Telegram pairing code (sample)')+'\n\n```text\nK7P2-9QXM\n```\n\n```text\n/start K7P2-9QXM\n```\n\nhttps://t.me/acme_studio_bot?start=K7P2-9QXM\n\n```sh\nagentj reload\n```\n\n```sh\nagentj session resume K7P2-9QXM\n```';
    await fake.addTurn({k:'sys',text:''},msg);await waitFor(q,`document.querySelectorAll('pre').length>=4`);
    const pres=await ev(q,`[...document.querySelectorAll('#words pre')].map(x=>x.textContent)`);
-   assert.deepEqual(pres.map(x=>x.trim()),['QA_PLACEHOLDER','/start QA_PLACEHOLDER','agentj reload','agentj session resume QA_PLACEHOLDER']);
+   assert.deepEqual(pres.map(x=>x.trim()),['K7P2-9QXM','/start K7P2-9QXM','agentj reload','agentj session resume K7P2-9QXM']);
    for(let i=0;i<4;i++){await ev(q,`document.querySelectorAll('#words .copy')[${i}].click();true`);await waitFor(q,`navigator.clipboard.readText().then(x=>x.trim()===${JSON.stringify(pres[i].trim())})`);}
    const a=await ev(q,`(()=>{let a=document.querySelector('a[href^="https://t.me/"]');return a&&{target:a.target,rel:a.rel,href:a.href}})()`);assert.ok(a);assert.equal(a.target,'_blank');assert.match(a.rel,/noopener/);
    results.push({surface:'system',lang,theme,w,copy:4,cmdCopies:1,...await audit(q,lang,theme),link:a});await shot(q,`system-${lang}-${theme}-${w}`);
    await ev(q,`document.getElementById('main').scrollTo({top:document.getElementById('main').scrollHeight,behavior:'instant'});true`);await shot(q,`system-recovery-${lang}-${theme}-${w}`);
-   await fake.addTurn({k:'cmd',text:'/recovery'},msg);await waitFor(q,`document.getElementById('omText').textContent==='/recovery'`);await copy(q,'#words .copy','QA_PLACEHOLDER');await shot(q,`command-${lang}-${theme}-${w}`);
+   await fake.addTurn({k:'cmd',text:'/recovery'},msg);await waitFor(q,`document.getElementById('omText').textContent==='/recovery'`);await copy(q,'#words .copy','K7P2-9QXM');await shot(q,`command-${lang}-${theme}-${w}`);
    await click(q,'#setBtn');await waitFor(q,`!!document.getElementById('rs-restart-go')`);assert.equal(await ev(q,`document.getElementById('rs-restart-go').textContent`),lang==='zh'?'重启服务':'Restart service');await key(q,'Escape');
   }finally{await q.dispose();}
  }

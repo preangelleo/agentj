@@ -7,7 +7,8 @@ import {createRequire} from 'node:module';
 import {startWebServer,PUBLIC_DIR} from './serve.mjs';
 import {parityRecorder} from '../../parity/lib.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const {chromium}=process.env.PLAYWRIGHT_MODULE ? await import(process.env.PLAYWRIGHT_MODULE) : createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const {chromium}=process.env.PLAYWRIGHT_MODULE ? await import(process.env.PLAYWRIGHT_MODULE) : guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out=process.env.P422_OUT||fileURLToPath(new URL('../../../reports/qa/p422/',import.meta.url));mkdirSync(out,{recursive:true});
 const rec=parityRecorder('web/test/p422.mjs');
 const web=await startWebServer(),fake=await startFakeHost();

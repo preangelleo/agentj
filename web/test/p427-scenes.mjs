@@ -6,7 +6,8 @@ import { homedir } from 'node:os';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
 import { launch } from './browser.mjs';
-const { chromium } = await import(process.env.P427_PLAYWRIGHT || `${homedir()}/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs`);
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const { chromium } = guardPlaywright(await import(process.env.P427_PLAYWRIGHT || `${homedir()}/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs`));
 const out=fileURLToPath(new URL('../../site/content/docs/57-scenes/',import.meta.url));
 const evidence=fileURLToPath(new URL('../../../reports/qa/p427/',import.meta.url));
 mkdirSync(evidence,{recursive:true});

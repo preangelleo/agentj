@@ -1,5 +1,7 @@
 // P132: every main page has a header, including ordinary proactive reports without the owner's input.
-// 0332/0335 route completed loop/task replies through the existing /background history. Main pages
+// 0332/0335 route completed loop/task replies through the existing /background history; silent ones add no chat page,
+// light no unread and never leave the history dialog, ordinary completed ones are read in chat and in /background under
+// their original turn id (0.30.84 M2, from 2d4d24dd83). Main pages
 // keep the source card's place and size, its page capsule, both corner double-taps and the new-message flash; on the newest
 // page a new page takes the owner there, while paging history only the capsule flashes. Real page + local fake host.
 import assert from 'node:assert/strict';
@@ -27,10 +29,37 @@ async function click(p,selector){
  await p.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
  await p.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
 }
+async function openHistoryTurn(p,entry,id,reply){
+ const row=`#silentList details[data-id="${id}"]`;
+ await click(p,'#slashBtn');
+ await waitFor(p,`!${$('menu')}.hidden && ${$(entry)}`);
+ await click(p,`#${entry}`);
+ await waitFor(p,`!${$('silent')}.hidden && document.querySelector('${row}')?.textContent.includes(${JSON.stringify(reply)})`);
+ return row;
+}
+async function checkHistoryReply(p,row,reply,via){
+ if(!await evaluate(p,`document.querySelector('${row}').open`))await click(p,`${row} summary`);
+ assert.equal(await evaluate(p,`document.querySelector('${row}').open`),true,via+' exact turn expanded');
+ const body=`document.querySelector('${row} .rep:not(.pre)')`;
+ assert.equal(await evaluate(p,`${body}.getClientRects().length>0`),true,via+' reply visible');
+ assert.ok(await evaluate(p,`${body}.textContent.includes(${JSON.stringify(reply)})`),via+' reply matches under its original turn id');
+ await closeHistory(p);
+}
+async function closeHistory(p){
+ await evaluate(p,`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+ await waitFor(p,`${$('silent')}.hidden`);
+ if(!await evaluate(p,`${$('menu')}.hidden`))await click(p,'#menuClose');
+ await waitFor(p,`${$('menu')}.hidden`);
+}
+// Silent words exist only inside the history dialog: nowhere else in the DOM (text or attributes), nor the tab title.
+const leaksOutsideHistory=(p,text)=>evaluate(p,`(()=>{const T=${JSON.stringify(text)},b=document.body.cloneNode(true);b.querySelector('#silent')?.remove();
+ return b.textContent.includes(T)||b.innerHTML.includes(T)||document.title.includes(T)})()`);
 const L={
  zh:{ask:i=>`帮我看一下第 ${i} 件事。`,ans:i=>`第 ${i} 件事已经处理好了。`,loop:'定时检查：服务都正常，没有新的告警。',task:'后台任务跑完了：日志已整理到报告里。',
+     doneLoop:'定时巡检完成：磁盘还剩 41%，一切正常。',doneTask:'后台整理完成：周报草稿放在文档里了。',
      report:'早上好，昨晚的三件事都做完了。',late:'又一条：备份也完成了。',labels:['定时检查','后台任务完成','Agent J - Wren 主动汇报'],none:'Agent J 主机提示',flash:/有新消息/},
  en:{ask:i=>`Please check item ${i}.`,ans:i=>`Item ${i} is done.`,loop:'Scheduled check: all services are fine, no new alerts.',task:'The background task finished: logs are in the report.',
+     doneLoop:'Scheduled sweep finished: disk is at 41% free, all fine.',doneTask:'Background cleanup finished: the weekly draft is in the docs.',
      report:'Good morning — all three things from last night are done.',late:'One more: the backup finished too.',labels:['Scheduled check','Background task finished','Agent J - Wren reporting in'],none:'Agent J host notice',flash:/New message/},
 };
 export const CASES={a:'a) every page has a header card with page number and corner gestures',b:'b) on the newest page a new page takes the owner there',
@@ -67,8 +96,15 @@ export async function runP132({B,web,fake,out='reports/qa/p132',rec=parityRecord
     await click(p,`#silentList details[data-id="${t.id}"] summary`);
     assert.equal(await evaluate(p,`document.querySelector('#silentList details[data-id="${t.id}"]').open`),true,via+' exact turn expanded');
     assert.equal(await evaluate(p,`document.querySelector('#silentList details[data-id="${t.id}"] .rep').getClientRects().length>0`),true,via+' reply visible');
-    await evaluate(p,`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
-    await waitFor(p,`${$('silent')}.hidden`);
+    assert.ok(await evaluate(p,`document.querySelector('#silentList details[data-id="${t.id}"] .rep:not(.pre)').textContent.includes(${JSON.stringify(reply)})`),via+' silent reply readable under its own turn id');
+    await closeHistory(p);
+    // M2: the silent words stay inside the history dialog; the chat page and its capsule never carry them
+    assert.equal(await leaksOutsideHistory(p,reply),false,via+' silent reply never shows up in chat');
+    assert.equal(await pg(p),'2 / 2',via+' still no main page after closing history');
+    assert.equal(await evaluate(p,`${$('pgCorner')}.dataset.unread`),'0',via+' still no unread after closing history');
+    // the silent history (🔕) lists the same turn under the same id
+    await checkHistoryReply(p,await openHistoryTurn(p,'silentEntry',t.id,reply),reply,via+' silent history');
+    assert.equal(await leaksOutsideHistory(p,reply),false,via+' silent reply stays inside history after 🔕');
    }
    await fake.addTurn({k:'agent',text:''},s.report);
    await waitFor(p,`${$('pg')}.textContent==='3 / 3'`);
@@ -80,6 +116,7 @@ export async function runP132({B,web,fake,out='reports/qa/p132',rec=parityRecord
    seen=[];
    for(let n=5;n>=1;n--){
     if(n<5){await evaluate(p,`${$('pgPrev')}.click()`);await waitFor(p,`${$('pg')}.textContent==='${n} / 5'`);}
+    for(const r of [s.loop,s.task])assert.equal(await leaksOutsideHistory(p,r),false,'silent reply absent from chat page '+n);
     seen.push(await evaluate(p,`({pg:${$('pg')}.textContent,hidden:${$('om')}.hidden,header:${$('om')}.dataset.header,sourceDetail:${$('om')}.dataset.sourceDetail,label:${$('omLabel')}.textContent,text:${$('omText')}.textContent,more:getComputedStyle(${$('omMore')}).visibility})`));
    }
    assert.deepEqual(seen.map(x=>x.pg),['5 / 5','4 / 5','3 / 5','2 / 5','1 / 5'],'page numbers are continuous across pages with and without input');
@@ -131,6 +168,21 @@ export async function runP132({B,web,fake,out='reports/qa/p132',rec=parityRecord
    // silent turns stay silent: no page, no flash, no move
    await fake.addTurn({k:'agent',text:'',via:'loop'},'〔不回群〕');await sleep(300);
    assert.equal(await pg(p),'9 / 9');assert.equal(await evaluate(p,`${$('pgCorner')}.dataset.unread`),'0');
+   // M2: an ordinary completed loop reply and background-task receipt are each a chat page AND a /background row
+   // under the same original turn id; they are not silent, so the 🔕 silent history does not list them.
+   for(const [via,reply,page] of [['loop',s.doneLoop,10],['task',s.doneTask,11]]){
+    const t=await fake.addTurn({k:'agent',text:'',via},reply);
+    await waitFor(p,`${$('pg')}.textContent==='${page} / ${page}' && ${$('words')}.textContent.trim()===${JSON.stringify(reply)}`);
+    assert.equal(await evaluate(p,`${$('pgCorner')}.dataset.unread`),'0',via+' on the newest page: taken there, no stale unread');
+    assert.equal(await evaluate(p,`${$('om')}.hidden`),false,via+' chat page has its header card');
+    await checkHistoryReply(p,await openHistoryTurn(p,'backgroundCommandEntry',t.id,reply),reply,via+' /background');
+    assert.equal(await pg(p),`${page} / ${page}`,via+' opening /background leaves the chat page');
+    assert.equal(await evaluate(p,`${$('words')}.textContent.trim()`),reply,via+' chat still reads the reply after /background');
+    await click(p,'#slashBtn');await waitFor(p,`!${$('menu')}.hidden && ${$('silentEntry')}`);await click(p,'#silentEntry');
+    await waitFor(p,`!${$('silent')}.hidden`);
+    assert.equal(await evaluate(p,`!!document.querySelector('#silentList details[data-id="${t.id}"]')`),false,via+' ordinary report is not in the silent history');
+    await closeHistory(p);
+   }
    });
    assert.deepEqual(p.problems,[]);assert.deepEqual(p.offsite,[]);
    results[lang+'-'+theme]={result:'pass',pages:seen};console.log('PASS P132 '+lang+'-'+theme);

@@ -16,7 +16,7 @@ try{for(const width of [390,1280])for(const lang of ['zh','en']){
   if(m.t==='jcard_list')return reply('jcard_items',{cards:['notes','todo'].map(id=>({id,name:{zh:id,en:id},on:true,official:true,accent:'windstorm',plus:id==='notes'?'agentj-add-note':'agentj-add-todo'}))});
   if(m.t==='jcard_get')return reply('jcard_get',{ok:true,id:m.id,template:m.id==='notes'?'notes':'checklist',entries:notes,items:todos,todo:m.id==='todo'?{counts:{}}:undefined,revision:'rev'});
   if(m.t==='jcard_note'){
-   mutations.push(m);if(m.text==='secret-fixture')return reply('jcard_note',{ok:false,why:'looks_like_a_secret'});
+   mutations.push(m);if(m.text==='邮箱登录密码记在这里')return reply('jcard_note',{ok:false,why:'looks_like_a_secret'});
    if(m.id==='notes'){if(m.op==='add')notes.unshift({id:'new',text:m.text});if(m.op==='edit')notes=notes.map(x=>x.id===m.entry?{...x,text:m.text}:x);if(m.op==='delete')notes=notes.filter(x=>x.id!==m.entry);}
    return reply('jcard_note',{ok:true,id:m.id,item:{id:'t2'}});
   }return false;
@@ -51,8 +51,8 @@ try{for(const width of [390,1280])for(const lang of ['zh','en']){
    await ev(p,`import('./js/five-pages.js').then(m=>m.openTarget('${id}'))`);await waitFor(p,`document.querySelector('.jc-body[data-card=${id}] .jc-action')`);
    await ev(p,"document.querySelector('.jc-action[data-act=add]').click()");await waitFor(p,"document.querySelector('dialog[open] textarea')");
    if(id==='notes') {
-    await ev(p,"document.querySelector('.jc-dialog[open] textarea').value='secret-fixture'");await key(p,'Enter',{code:'Enter',meta:true});await sleep(150);
-    check(await ev(p,"document.querySelector('dialog[open] textarea').value==='secret-fixture'"),'refused save retains draft');
+    await ev(p,"document.querySelector('.jc-dialog[open] textarea').value='邮箱登录密码记在这里'");await key(p,'Enter',{code:'Enter',meta:true});await sleep(150);
+    check(await ev(p,"document.querySelector('dialog[open] textarea').value==='邮箱登录密码记在这里'"),'refused save retains draft');
    }
    writeFileSync(out+`dialog-${id}-${width}-${lang}.png`,await shoot(p));
    await ev(p,"document.querySelector('.jc-dialog[open] textarea').value='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:async()=> 'clipboard memo'}});document.querySelector('.jc-dialog[open] button').click()");await sleep(30);

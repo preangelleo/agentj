@@ -25,8 +25,9 @@ import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
-const pw = createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw = guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out = process.env.P593_OUT || 'reports/qa/p593-r4';
 const publicDir = process.env.P593_PUBLIC || undefined;           // main reproduction: serve another public/
 const reloads = Number(process.env.P593_RELOADS || 12);

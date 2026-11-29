@@ -22,7 +22,7 @@ const OUT = new URL('../../../reports/qa/p190/screens/', import.meta.url).pathna
 mkdirSync(OUT, { recursive: true });
 const PY = new URL('../../host/.venv/bin/python', import.meta.url).pathname;
 const SHARED_PY = process.env.AJ_TEST_PYTHON;
-const TEXT = 'https://example.com/menu?table=12 · 扫到的文字';
+const TEXT = 'https://chenguang-cafe.cn/menu?table=12 · 扫到的文字';
 const rec = parityRecorder('web/test/p190.mjs');
 const tmp = mkdtempSync(join(tmpdir(), 'aj-p190-'));
 let failed = 0;
@@ -86,7 +86,7 @@ try {
     const before = sent();
     await ev(p, `document.getElementById('input').value = ''; document.getElementById('scanBtn').click()`);
     await waitFor(p, `document.body.dataset.view === 'scan' && document.body.dataset.scan === 'any'`, 6000);
-    await waitFor(p, `document.getElementById('input').value.includes('example.com/menu')`, 20000);
+    await waitFor(p, `document.getElementById('input').value.includes('chenguang-cafe.cn/menu')`, 20000);
     assert.equal(await ev(p, `document.body.dataset.view`), 'chat', 'back on the chat');
     assert.equal(await ev(p, `document.getElementById('input').value`), TEXT, 'the text verbatim');
     assert.match(await ev(p, `document.getElementById('toast').textContent`), /输入框/);
@@ -107,8 +107,8 @@ try {
     await sleep(650);
     assert.equal(await ev(p, `document.getElementById('tCamera').dataset.held`), '1', 'held state shows');
     await ev(p, `(() => { const b = document.getElementById('tCamera'); b.dispatchEvent(new PointerEvent('pointerup', {bubbles:true})); b.click(); return true; })()`);
-    await waitFor(p, `document.body.dataset.scan === 'any' || document.getElementById('input').value.includes('example.com')`, 6000);
-    await waitFor(p, `document.getElementById('input').value.includes('example.com/menu')`, 20000);
+    await waitFor(p, `document.body.dataset.scan === 'any' || document.getElementById('input').value.includes('chenguang-cafe.cn')`, 6000);
+    await waitFor(p, `document.getElementById('input').value.includes('chenguang-cafe.cn/menu')`, 20000);
     // dragging off the button cancels a hold
     await ev(p, `document.getElementById('input').value = ''`);
     await ev(p, `document.getElementById('tCamera').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true, button:0}))`);

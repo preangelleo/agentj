@@ -6,8 +6,9 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { startFakeHost } from './fakehost.mjs';
 import { startWebServer } from './serve.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
-const playwright = createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || 'playwright');
+const playwright = guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || 'playwright'));
 const source = process.env.PAGE_COUNTER_PUBLIC_DIR;
 const label = process.env.PAGE_COUNTER_LABEL || 'candidate';
 const out = resolve(process.env.PAGE_COUNTER_OUT || 'reports/qa/page-counter-touch', label);

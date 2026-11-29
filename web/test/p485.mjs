@@ -6,7 +6,8 @@ import {createHash} from 'node:crypto';
 import {mkdirSync,readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const fixedNow=Date.now(),captureControl=process.argv.includes('--capture-control');let controlRun=0;
 const base='4c6bb4942',approved='c97096e917',integration='519f95a0fcc4a238801e8da428320cfba4b58864',out=process.env.P485_OUT||'reports/qa/p485',rows=[],snapshots=new Map(),approvedSnapshots=new Map(),presence=new Map(),controlText=new Map(),referenceControls=new Map(),versionReceipts=[];
 const ids=['quoteDlgDel','quoteDlgJump','ctm-e-del','ctm-e-save','phone-env-copy','rv-refresh','set-refresh','mail-add','rm-add','rm-copy'];

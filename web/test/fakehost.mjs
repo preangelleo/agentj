@@ -311,7 +311,7 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
       (st.mailMsgs = st.mailMsgs || []).push(m);
       const v = st.mail = st.mail || { config: { enabled: false, preset: '', address: '', username: '', imap: { host: '', port: 993, security: 'ssl' },
         smtp: { host: '', port: 465, security: 'ssl' }, poll_minutes: 5, auth: 'standard', auth_servid: '', allow: [], reply_per_hour: 20 },
-      has_password: false, last_check: null, last_ok: null, error: null, today: {}, blocked: [{ addr: 'stranger@else.example', why: 'not_allowed', at: 1 }],
+      has_password: false, last_check: null, last_ok: null, error: null, today: {}, blocked: [{ addr: 'zhao.qiang@unknown-mail.cn', why: 'not_allowed', at: 1 }],
       auth_sample: null, presets: [
         { id: 'qq', name: 'QQ 邮箱', imap: { host: 'imap.qq.com', port: 993, security: 'ssl' }, smtp: { host: 'smtp.qq.com', port: 465, security: 'ssl' }, domains: ['qq.com'], note: '网页版 QQ 邮箱 → 设置 → 账号 → 开启 IMAP/SMTP 服务 → 生成授权码。' },
         { id: '163', name: '网易 163 邮箱', imap: { host: 'imap.163.com', port: 993, security: 'ssl' }, smtp: { host: 'smtp.163.com', port: 465, security: 'ssl' }, domains: ['163.com'], note: '设置 → POP3/SMTP/IMAP → 新增授权密码。' },

@@ -6,7 +6,8 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const baseline=process.argv.includes('--baseline'),out='reports/qa/p459m/'+(baseline?'final-red':'final');
 mkdirSync(out,{recursive:true});
 const failures=[],finalMatrix=[],snapshots={},fallbackChecks=[];let contrast;

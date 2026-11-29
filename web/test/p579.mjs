@@ -4,7 +4,8 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const {chromium}=await import(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const {chromium}=guardPlaywright(await import(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs'));
 const out=resolve(process.env.P579_OUT||'reports/qa/p579');mkdirSync(out,{recursive:true});
 const phase=process.env.P579_PHASE||'after',capture=process.env.P579_CAPTURE==='1';
 const web=await startWebServer(process.env.P579_PUBLIC?{publicDir:resolve(process.env.P579_PUBLIC)}:{}),fake=await startFakeHost();

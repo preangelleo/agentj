@@ -43,12 +43,12 @@ export async function runP194() {
       const s = S[lang];
       fake.reset();
       const got = [];
-      const host = { owner: { id: SLOT0, slot: 0, name: '王董', nicks: [], emails: [{ v: 'boss@corp.example', label: '' }], phones: [], letter: 'W' } };
+      const host = { owner: { id: SLOT0, slot: 0, name: '王董', nicks: [], emails: [{ v: 'boss@acme-studio.cn', label: '' }], phones: [], letter: 'W' } };
       fake.st.caps = ['contacts'];
       fake.st.onApp = async (c, m, send) => {
         if (!/^ct_/.test(m.t)) return false;
         got.push(m);
-        if (m.t === 'ct_list') await send({ t: 'ct_res', r: m.r, ok: true, contacts: [host.owner], count: 1, me: ['boss@corp.example'], owner: host.owner, mail: { ready: true } });
+        if (m.t === 'ct_list') await send({ t: 'ct_res', r: m.r, ok: true, contacts: [host.owner], count: 1, me: ['boss@acme-studio.cn'], owner: host.owner, mail: { ready: true } });
         else if (m.t === 'ct_save') await send({ t: 'ct_res', r: m.r, ok: true, result: 'updated', contact: { ...host.owner, emails: m.contact.emails } });
         return true;
       };
@@ -63,8 +63,8 @@ export async function runP194() {
 
         await step('a', async () => {
           const id = 'ef'.repeat(16), n = 'n1';
-          await fake.send({ t: 'ct_card', id, n, mode: 'owner', contact: { emails: [{ v: 'leo.alt@corp.example', label: '' }] }, base: null, why: '', ttl: 600 });
-          await waitFor(p, `!!${$('ctCard')} && !${$('ctCard')}.hidden && ${$('ct-f-emails-0')}?.value==='leo.alt@corp.example'`);
+          await fake.send({ t: 'ct_card', id, n, mode: 'owner', contact: { emails: [{ v: 'leo.alt@acme-studio.cn', label: '' }] }, base: null, why: '', ttl: 600 });
+          await waitFor(p, `!!${$('ctCard')} && !${$('ctCard')}.hidden && ${$('ct-f-emails-0')}?.value==='leo.alt@acme-studio.cn'`);
           check(await evaluate(p, `${$('ctCard-title')}.textContent`) === s.title, 'owner card title');
           check(await evaluate(p, `${$('ctCard-no')}.textContent`) === s.skip, '跳过');
           check(await evaluate(p, `!${$('ct-f-nick')} && !${$('ct-f-org')} && !${$('ct-f-note')} && !document.querySelector('.ct-multi[data-k=addresses]')`), 'only name, e-mail, phone');
@@ -79,10 +79,10 @@ export async function runP194() {
           await tapEl(p, '#ctCard-save');
           await waitFor(p, `${$('ctCard-note')}.textContent.includes(${JSON.stringify(s.need)})`);
           check(!got.some((m) => m.t === 'ct_card_answer'), 'a phone alone is not enough for slot 0');
-          await evaluate(p, `${$('ct-f-name')}.value='王董'; ${$('ct-f-emails-0')}.value='leo@corp.example'`);
+          await evaluate(p, `${$('ct-f-name')}.value='王董'; ${$('ct-f-emails-0')}.value='leo@acme-studio.cn'`);
           await tapEl(p, '#ctCard-save'); await sleep(200);
           const a = last('ct_card_answer');
-          check(a && a.id === id && a.ok === true && a.contact.emails[0].v === 'leo@corp.example' && a.contact.phones[0].v === '13800001111', 'answer ' + JSON.stringify(a));
+          check(a && a.id === id && a.ok === true && a.contact.emails[0].v === 'leo@acme-studio.cn' && a.contact.phones[0].v === '13800001111', 'answer ' + JSON.stringify(a));
           await fake.send({ t: 'ct_card_done', id, result: 'saved' });
           await waitFor(p, `${$('ctCard')}.hidden`);
           const id2 = 'fe'.repeat(16);
@@ -101,19 +101,19 @@ export async function runP194() {
           await evaluate(p, `${$('set-owner-nav')}.scrollIntoView()`);
           await save('owner-settings-row');
           await tapEl(p, '#set-owner-nav');
-          await waitFor(p, `!${$('ctCard')}.hidden && ${$('ct-f-emails-0')}?.value==='boss@corp.example' && ${$('ct-f-name')}.value==='王董'`);
+          await waitFor(p, `!${$('ctCard')}.hidden && ${$('ct-f-emails-0')}?.value==='boss@acme-studio.cn' && ${$('ct-f-name')}.value==='王董'`);
           check(true, 'local card filled from slot 0');
           await save('owner-settings-card');
           await esc(p); await sleep(200);
           check(!got.some((m) => m.t === 'ct_save'), 'Esc = 跳过, nothing saved');
           await waitFor(p, `${$('ctCard')}.hidden`);
           await tapEl(p, '#set-owner-nav');
-          await waitFor(p, `!${$('ctCard')}.hidden && ${$('ct-f-emails-0')}?.value==='boss@corp.example'`);
-          await evaluate(p, `${$('ct-f-emails-0')}.value='chair@corp.example'`);
+          await waitFor(p, `!${$('ctCard')}.hidden && ${$('ct-f-emails-0')}?.value==='boss@acme-studio.cn'`);
+          await evaluate(p, `${$('ct-f-emails-0')}.value='chair@acme-studio.cn'`);
           await tapEl(p, '#ctCard-save');
           await waitFor(p, `${$('ctCard')}.hidden && ${$('toast')}.textContent.includes(${JSON.stringify(s.saved)})`);
           const sv = last('ct_save');
-          check(sv && sv.id === SLOT0 && sv.contact.emails[0].v === 'chair@corp.example', 'ct_save slot 0 ' + JSON.stringify(sv));
+          check(sv && sv.id === SLOT0 && sv.contact.emails[0].v === 'chair@acme-studio.cn', 'ct_save slot 0 ' + JSON.stringify(sv));
           await esc(p); await waitFor(p, `${$('settings')}.hidden`);
         });
       } catch (e) { console.error('page problems:', p.problems, await evaluate(p, 'document.body.dataset.uiError||""').catch(()=>'')); throw e; } finally { await p.dispose(); }

@@ -70,7 +70,7 @@ test('#323 ④: on Android / HarmonyOS the words are fingerprint or face (0284 c
     const s = T.t(k);
     assert.doesNotMatch(s, /Face ID/, k + ': ' + s);
   }
-  assert.equal(T.t('pk.askTitle'), '用指纹或面容记住这台手机？');
+  assert.equal(T.t('pk.askTitle'), '用指纹或面容记住这台设备？');
   assert.match(T.t('pkp.setupHere'), /^在本机设置指纹或面容（需另一台批准）$/);
   LANG('en');
   assert.doesNotMatch(T.t('p550.pkReg.proof'), /Face ID/);

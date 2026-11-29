@@ -47,7 +47,7 @@ test('t(): Face ID becomes the platform label on Android / Mac / Windows / Linux
   assert.equal(T.t('phoneEnv.setup'), '设置 Face ID/Touch ID');
   T.setTextOs('android');
   assert.equal(T.t('phoneEnv.setup'), '设置指纹或面容');
-  assert.equal(T.t('pk.askTitle'), '用指纹或面容记住这台手机？');
+  assert.equal(T.t('pk.askTitle'), '用指纹或面容记住这台设备？');
   assert.equal(T.t('p352.needFaceId', { device: 'X' }).split('指纹或面容').length, 2, 'the "Face ID / Touch ID" pair collapses to one label');
   T.setTextOs('mac');
   assert.equal(T.t('p352.needFaceId', { device: 'X' }).split('Touch ID').length, 2);

@@ -12,7 +12,8 @@ import {createHash,randomBytes,webcrypto} from 'node:crypto';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
 import {fileAAD,fileNonce,fileGetMessage} from '../public/js/private-transfer.js';
-const require=createRequire(import.meta.url),pw=require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/qa571-pw/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const require=createRequire(import.meta.url),pw=guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/qa571-pw/node_modules/playwright'));
 const engine=process.env.P578_ENGINE||'webkit',out=process.env.P578_DOWNLOAD_OUT||'reports/qa/p578-web/'+engine;mkdirSync(out,{recursive:true});
 const tmp=mkdtempSync(join(tmpdir(),'aj-578-tls-')),keyPath=join(tmp,'fixture.key'),certPath=join(tmp,'fixture.crt');
 const cert=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-subj','/CN=localhost','-days','1','-addext','subjectAltName=DNS:localhost,IP:127.0.0.1'],{stdio:'ignore'});assert.equal(cert.status,0);

@@ -15,7 +15,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from . import bg, compactprep, danger, fence, humane, slash, main_identity
+from . import bg, compact_status, compactprep, danger, fence, humane, slash, main_identity
 from .slash import Result
 from .envcompat import getenv
 from .text import clean, clean_line, text_units, pick
@@ -52,6 +52,7 @@ class Cmd:
     started: bool = False           # acquired the turn lock; queue deadline can no longer cancel it
     native_started: bool = False
     workflow_wait: bool = False     # eligible for withdrawal while waiting for the scheduler lock
+    cancel_why: str | None = None   # fix/compact-queue-1129: who withdrew it (compact status), never shown raw
 
 
 UNCERTAIN = object()        # Agent.deliver: fn's answer "maybe delivered" (e.g. a 5xx after the request was sent, P33-X08)
@@ -716,11 +717,15 @@ class Agent:
                 continue
             if isinstance(text, Cmd):
                 if text.cancelled:
+                    if text.name == "compact":
+                        compact_status.event(self.host, "cancelled", why=getattr(text, "cancel_why", None) or "withdrawn")
                     if self.q.empty() and self.status == "working":
                         self.set_status("down" if self.is_down() else "idle")
                     continue
                 async with self._command_lock(text):
                     if text.cancelled:
+                        if text.name == "compact":
+                            compact_status.event(self.host, "cancelled", why=getattr(text, "cancel_why", None) or "withdrawn")
                         if self.q.empty() and self.status == "working":
                             self.set_status("down" if self.is_down() else "idle")
                         continue
@@ -743,7 +748,11 @@ class Agent:
                         from . import self_compact
                         res = self_compact.guard(self, text)
                         if res is None:
+                            if text.name == "compact":       # fix/compact-queue-1129: `capability compact status`
+                                compact_status.event(self.host, "started", self_compact=bool((text.data or {}).get("self_compact")))
                             res = await command_queries.execute(self, text.name, text.arg) if command_queries.applies(self) else await self.command(text.name, text.arg)
+                            if text.name == "compact":
+                                compact_status.event(self.host, "done", result=getattr(res, "kind", None))
                     except asyncio.CancelledError:
                         raise
                     except Exception as e:  # noqa: BLE001 — a command bug costs one card, never serve

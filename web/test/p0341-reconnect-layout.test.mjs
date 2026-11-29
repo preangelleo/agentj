@@ -9,6 +9,7 @@ import {userInfo} from 'node:os';
 import {join} from 'node:path';
 import {startFakeHost} from './fakehost.mjs';
 import {startWebServer} from './serve.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
 const out = process.env.AJ_RECONNECT_SHOTS || join(process.env.AJ_SHOTS || 'reports/qa', 'p0341-reconnect');
 // The gate supplies an isolated HOME, but uses the same installed WebKit as the release runner.
@@ -16,8 +17,8 @@ const installedBrowsers = join(userInfo().homedir, '.cache/ms-playwright');
 if (!process.env.PLAYWRIGHT_BROWSERS_PATH && existsSync(installedBrowsers)) {
   process.env.PLAYWRIGHT_BROWSERS_PATH = installedBrowsers;
 }
-const {webkit, devices} = createRequire(import.meta.url)(
-  process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const {webkit, devices} = guardPlaywright(createRequire(import.meta.url)(
+  process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 
 function measure(stress) {
   const row = document.querySelector('#connRow');

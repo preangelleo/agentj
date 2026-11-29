@@ -15,8 +15,9 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
-const pw = createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw = guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const baseline = process.argv.includes('--baseline'), BASE = process.env.P0308_BASE || 'ffd7ca9b9d';
 const out = join(process.env.OLARES_RUN_OUT || 'reports/qa/p0308-mic', baseline ? 'before' : 'after');
 mkdirSync(out, {recursive: true});

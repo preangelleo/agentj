@@ -6,7 +6,8 @@ import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)(process.env.P463_PLAYWRIGHT || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)(process.env.P463_PLAYWRIGHT || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out='reports/qa/p463',base=process.env.P463_BASE || 'e96cc19ae',results=[],unchanged=new Map(),heights=new Map();
 const web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 try{for(const width of [390,1280])for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const which of ['before','after']){

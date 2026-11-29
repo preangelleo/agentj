@@ -7,9 +7,10 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
 const require = createRequire(import.meta.url);
-const pw = require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw = guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const engine = process.env.AJ_FILENAME_ENGINE || 'chromium';
 const publicDir = process.env.AJ_FILENAME_PUBLIC;
 const evidence = process.env.AJ_FILENAME_SCREENSHOTS;

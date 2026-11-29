@@ -5,7 +5,8 @@ import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {parityRecorder} from '../../parity/lib.mjs';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out=process.env.P464_OUT||'reports/qa/p464/matrix';mkdirSync(out,{recursive:true});
 const rec=parityRecorder('web/test/p464-matrix.mjs');
 const web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});

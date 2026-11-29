@@ -5,7 +5,8 @@ import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {startWebServer} from './serve.mjs';import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out='reports/qa/p489/replay';mkdirSync(out,{recursive:true});
 if(process.argv.includes('--audit')){
  const r=JSON.parse(readFileSync(out+'/results.json'));writeFileSync(out+'/results-original-audit.json',JSON.stringify(r,null,2)+'\n');r.failures=[];

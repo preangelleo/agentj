@@ -14,7 +14,8 @@ const historicalStyles=new Set(execFileSync('git',['ls-tree','-r','--name-only',
 import {fileURLToPath} from 'node:url';
 import {mkdirSync,mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const shipped=p=>execFileSync('git',['show','d3ca5aed3:web/public/'+p],{encoding:'utf8'});
 const view=s=>s.replace(/<!-- P500:[^>]*-->\n/g,'').replace(/(<meta name="apple-mobile-web-app-status-bar-style" content=")[^"]+/, '$1INSTALL_STYLE');
 assert.equal(view(execFileSync('git',['show','850e08209:web/public/index.html'],{encoding:'utf8'})),view(shipped('index.html')),'only install style/comment changes in served view markup');

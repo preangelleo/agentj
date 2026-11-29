@@ -5,7 +5,8 @@ import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const baseline=process.argv.includes('--baseline'),out='reports/qa/p472/status'+(baseline?'-baseline':'');mkdirSync(out,{recursive:true});
 const web=await startWebServer(),fake=await startFakeHost(),browser=await pw.webkit.launch();
 const rows=[],failures=[],combined=JSON.parse(readFileSync('web/public/version.json')).combined;

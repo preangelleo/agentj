@@ -8,6 +8,7 @@ import contextlib
 import errno
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from . import __version__, activity, controls, minisign, preferences, update, release_notes
 
@@ -412,42 +414,116 @@ def _start_scheduled_install(st, request, target):
 
 
 # #475: a slow or flaky link (a paid macOS host: download_failed after 30 s) gets a longer read timeout and a bounded
-# same-URL retry with backoff. Only transport failures retry; 4xx answers, a refused redirect or an oversized artifact do not.
+# transport retry with backoff. Permanent HTTP refusals, unsafe redirects and oversized downloads do not retry.
 DOWNLOAD_TIMEOUT = 90
 DOWNLOAD_TRIES = 3
 DOWNLOAD_BACKOFF = (3, 10)
 
 
 def _transient(e):
-    import http.client
-    import urllib.error
     if isinstance(e, urllib.error.HTTPError):
         return e.code >= 500 or e.code in (408, 429)
     return isinstance(e, (OSError, http.client.HTTPException))
 
 
-def download(url, limit, *, sleep=time.sleep, opener=None):
-    req = urllib.request.Request(url, headers={'User-Agent': 'agentj-upgrade/1'})
-    for attempt in range(1, DOWNLOAD_TRIES + 1):
-        try:
-            with (opener or update.open_download)(req, timeout=DOWNLOAD_TIMEOUT) as r:
-                data = r.read(limit + 1)
-                expected = r.headers.get('Content-Length') if getattr(r, 'headers', None) else None
-                if expected is not None and expected.isdecimal():
-                    if len(data) > limit:
-                        raise ValueError('artifact_too_large')
-                    if len(data) < int(expected):
-                        import http.client
-                        raise http.client.IncompleteRead(data, int(expected) - len(data))
-            break
-        except Exception as e:  # noqa: BLE001 — re-raised unchanged; only the attempt count is attached
-            if attempt == DOWNLOAD_TRIES or not _transient(e):
-                e.download_attempts = attempt
-                raise
-            sleep(DOWNLOAD_BACKOFF[attempt - 1])
+def _fresh_download_url(url):
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    nonce = 'r=' + secrets.token_hex(8)
+    query = parts.query + '&' + nonce if parts.query else nonce
+    return parts._replace(query=query).geturl()
+
+
+def _header_values(headers, name):
+    if hasattr(headers, 'get_all'):
+        return headers.get_all(name, [])
+    return [headers[name]] if name in headers else []
+
+
+def _declared_download_length(values):
+    if len(values) == 1 and re.fullmatch(r'[0-9]+', values[0]):
+        # The size cap is below 10**19. Bound integer parsing even for an invalid giant length.
+        return int((values[0].lstrip('0') or '0')[:20])
+    return None
+
+
+def _identity_download(headers):
+    encoding = _header_values(headers, 'Content-Encoding')
+    return not encoding or (len(encoding) == 1 and encoding[0].lower() == 'identity')
+
+
+def _read_download(response, limit, expected):
+    if expected is not None and expected > limit:
+        raise ValueError('artifact_too_large')
+    data = response.read(limit + 1)
     if len(data) > limit:
         raise ValueError('artifact_too_large')
+    if expected is not None and len(data) < expected:
+        raise http.client.IncompleteRead(data, expected - len(data))
     return data
+
+
+def _read_download_suffix(response, prior, headers, lengths):
+    if prior is None:
+        raise http.client.IncompleteRead(b'')  # A full GET cannot be satisfied by an unsolicited partial response.
+    partial, total, etag, source = prior
+    offset = len(partial)
+    remaining = total - offset
+    if (getattr(response, 'url', None) != source or not _identity_download(headers)
+            or _header_values(headers, 'ETag') != [etag]
+            or _header_values(headers, 'Content-Range') != [f'bytes {offset}-{total - 1}/{total}']
+            or (lengths and (_declared_download_length(lengths) != remaining
+                             or _header_values(headers, 'Transfer-Encoding')))):
+        raise http.client.IncompleteRead(b'', remaining)
+    return partial + _read_download(response, remaining, remaining)
+
+
+def download(url, limit, *, sleep=time.sleep, opener=None):
+    # Only wheels can be resumed. Their assembled bytes still have to pass the release checks below.
+    from urllib.parse import urlsplit
+    wheel = urlsplit(url).path.endswith('.whl')
+    resume = None
+    saw_truncation = False
+    for attempt in range(1, DOWNLOAD_TRIES + 1):
+        headers = {'User-Agent': 'agentj-upgrade/1', 'Accept-Encoding': 'identity'}
+        # Reserve the last slot for a complete revalidation whenever a wheel download was cut short.
+        fresh = wheel and saw_truncation and attempt == DOWNLOAD_TRIES
+        req = urllib.request.Request(_fresh_download_url(url) if fresh else url, headers=headers)
+        prior, resume = (None if fresh else resume), None
+        if fresh:
+            req.add_header('Cache-Control', 'no-cache')
+        elif prior is not None:
+            req.add_header('Range', f'bytes={len(prior[0])}-')
+            req.add_header('If-Range', prior[2])
+        try:
+            with (opener or update.open_download)(req, timeout=DOWNLOAD_TIMEOUT) as response:
+                headers = getattr(response, 'headers', None) or {}
+                lengths = _header_values(headers, 'Content-Length')
+                status = getattr(response, 'status', 200)
+                if status == 206:
+                    return _read_download_suffix(response, prior, headers, lengths)
+                # A 200 response to If-Range is a complete replacement, even if the validator changed.
+                prior = None
+                expected = _declared_download_length(lengths)
+                try:
+                    return _read_download(response, limit, expected)
+                except http.client.IncompleteRead as e:
+                    etags = _header_values(headers, 'ETag')
+                    source = getattr(response, 'url', None)
+                    if (wheel and status == 200 and source and expected is not None and 0 < len(e.partial) < expected <= limit
+                            and not _header_values(headers, 'Transfer-Encoding') and _identity_download(headers)
+                            and len(etags) == 1 and re.fullmatch(r'"[\x21\x23-\x7e\x80-\xff]{0,256}"', etags[0])):
+                        resume = (e.partial, expected, etags[0], source)
+                    raise
+        except Exception as e:  # noqa: BLE001 — re-raised unchanged; only the attempt count is attached
+            rejected_range = prior is not None and isinstance(e, urllib.error.HTTPError) and e.code == 416
+            if attempt == DOWNLOAD_TRIES or not (rejected_range or _transient(e)):
+                e.download_attempts = attempt
+                raise
+            if rejected_range:
+                e.close()  # The intermediary refused our Range; the reserved attempt reads the whole wheel.
+            saw_truncation |= isinstance(e, http.client.IncompleteRead)
+            sleep(DOWNLOAD_BACKOFF[attempt - 1])
 
 
 def cached_wheel(st, version, *, fetch=download, require_signature=True, fallback=None, path_kind=None):

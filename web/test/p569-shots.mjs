@@ -16,9 +16,10 @@ import { resolve } from 'node:path';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
 import { boot, quote, unquote, notices, clearNotices, sentQuote, openSettings, dashboardServer, HERE } from './p569_scene.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
 const require = createRequire(import.meta.url);
-const pw = require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw = guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const chromiumOpts = { executablePath: process.env.CHROMIUM || '/usr/bin/chromium' };
 const ENGINES = ['chromium', 'webkit'], LANGS = ['zh', 'en'];
 const VIEWS = [[390, 844, 'light'], [390, 844, 'dark'], [1440, 900, 'light']];

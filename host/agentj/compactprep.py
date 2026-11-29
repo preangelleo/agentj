@@ -114,25 +114,35 @@ def ensure_dir(workdir: str) -> bool:
         return False
 
 
-def probe(workdir: str, key: str) -> tuple | None:
-    """(mtime, size, sha256) of the handover, or None (missing, empty, a link, not a regular file, not ours)."""
+def _open(workdir: str, key: str) -> tuple | None:
+    """(stat, first READ_MAX bytes) of our regular handover file, through the inbox's no-follow chain; else None."""
     try:
         with inbox.dot_dir(workdir, create=False) as d:
             hd = inbox._open_dir(DIR, d, False)
             try:
-                fd = os.open(key + ".md", os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), dir_fd=hd)
+                fd = os.open(key + ".md", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0), dir_fd=hd)
             finally:
                 os.close(hd)
             with os.fdopen(fd, "rb") as f:
                 s = os.fstat(f.fileno())
-                if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid() or s.st_size <= 0:
+                if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid():
                     return None
-                data = f.read(READ_MAX)
-        if not data.strip():
-            return None
-        return s.st_mtime, s.st_size, hashlib.sha256(data).hexdigest()
+                return s, f.read(READ_MAX)
     except (OSError, inbox.Unsafe):          # missing, a link (ELOOP), not a directory, not ours: not a handover
         return None
+
+
+def probe(workdir: str, key: str) -> tuple | None:
+    """(mtime, size, sha256) of the handover, or None (missing, empty, a link, not a regular file, not ours)."""
+    r = _open(workdir, key)
+    if not r or r[0].st_size <= 0 or not r[1].strip():
+        return None
+    return r[0].st_mtime, r[0].st_size, hashlib.sha256(r[1]).hexdigest()
+
+
+def read(workdir: str, key: str) -> bytes | None:
+    r = _open(workdir, key)
+    return r and r[1]
 
 
 # ------------------------------------------------------------------ state

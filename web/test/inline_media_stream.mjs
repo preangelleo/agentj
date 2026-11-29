@@ -16,7 +16,7 @@ function png(){
  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n','latin1'),chunk('IHDR',h),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
 }
 const bytes=png(), mids=['A','B','C','D'].map(c=>c.repeat(22));
-const refs=['/srv/fixture/a.png','~/fixture/b.png','/srv/fixture/c.png','~/fixture/d.png'];
+const refs=['/srv/photos/a.png','~/Pictures/b.png','/srv/photos/c.png','~/Pictures/d.png'];
 const text=refs.map((r,i)=>`${i<2?'!':''}[Preview ${i+1}](${r})`).join('\n\n');
 const items=refs.map((ref,i)=>({mid:mids[i],name:ref.split('/').pop(),ref,mime:'image/png',kind:'image',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}));
 const web=await startWebServer({port:0,relayCsp:'ws://127.0.0.1:*'}),fake=await startFakeHost(),B=await launch();
@@ -41,7 +41,7 @@ try{
    assert.ok(pending.every(s=>s.state==='wait'&&!s.text.includes('](')&&s.links===0),'all four complete references have non-clickable preparing notes');
    assert.equal(requests,0,'no path/URL fetch while waiting for metadata');
    // A half reference remains ordinary text; no media read is invented by the UI.
-   await fake.updateTurn(turn.id,{reply:{text:text+'\n\n![Partial](~/fixture/half'}});
+   await fake.updateTurn(turn.id,{reply:{text:text+'\n\n![Partial](~/Pictures/half'}});
    await waitFor(p,`document.getElementById('words').textContent.includes('half')`);
    assert.equal(await evaluate(p,`document.querySelectorAll('#words .mslot').length`),4);
    assert.equal(requests,0);
@@ -65,14 +65,14 @@ try{
    await waitFor(p,`document.querySelectorAll('#words .mslot[data-mid]').length===3`);
    assert.equal(await evaluate(p,`document.querySelectorAll('#words .mcard').length+document.querySelectorAll('#mstrip .mcard').length`),3);
    // A page with metadata still absent reports delay, then accepts metadata later without a stale timer overwriting it.
-   const late=await fake.addTurn({k:'phone',text:'Delayed preview'},'[Delayed](~/fixture/a.png)','open');
+   const late=await fake.addTurn({k:'phone',text:'Delayed preview'},'[Delayed](~/Pictures/a.png)','open');
    await waitFor(p,`document.querySelector('#words .mslot')?.dataset.unsent==='wait'`);
    await sleep(6200);
    await waitFor(p,`document.querySelector('#words .mslot')?.dataset.unsent==='1'`);
    const delayed=await evaluate(p,`document.querySelector('#words .mslot').textContent`);
    assert.ok(delayed&&!delayed.includes(']('));
    writeFileSync(`${out}/after-${tag}-delayed.png`,await shoot(p));
-   await fake.updateTurn(late.id,{media:[{...items[0],ref:'~/fixture/a.png'}]});
+   await fake.updateTurn(late.id,{media:[{...items[0],ref:'~/Pictures/a.png'}]});
    await waitFor(p,`!!document.querySelector('#words .mslot[data-mid] img')`);
    assert.equal(await evaluate(p,`document.querySelector('#words .mslot .mskip')===null`),true);
    assert.deepEqual(p.problems,[]);assert.deepEqual(p.offsite,[]);

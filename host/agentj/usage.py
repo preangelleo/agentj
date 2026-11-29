@@ -27,7 +27,7 @@ import time
 _LOG = logging.getLogger(__name__)
 _WARNED_PRICE_MODELS: set[str] = set()
 
-PRICES_CHECKED = "2026-11-24"
+PRICES_CHECKED = "2026-11-29"
 PRICES = {
     # Anthropic first-party list prices. cw = 5-minute cache write (1.25 × input).
     # Anthropic Fable 5.2 pricing, verified 2026-11-22. Cache writes in this table use the 5-minute TTL.
@@ -46,9 +46,12 @@ PRICES = {
     "claude-sonnet-4-6": {"in": 3.0, "out": 15.0, "cr": 0.3, "cw": 3.75},
     "claude-haiku-5-5": {"in": 0.1, "out": 0.5, "cr": 0.01, "cw": 0.125},
     "claude-haiku-4-5": {"in": 1.0, "out": 5.0, "cr": 0.1, "cw": 1.25},
-    # OpenAI Standard tier, short context, 30-minute cache write; read 2026-11-24 from
-    # https://developers.openai.com/api/docs/pricing
+    # OpenAI, short context (<=272K), 30-minute cache write; read 2026-11-29 from
+    # https://developers.openai.com/api/docs/pricing. `<model>:<tier>` = the Codex thread's serviceTier (agent_codex);
+    # a tier without its own row gets no estimate. No Ultrafast price is listed for terra.
     "gpt-6.1-sol": {"in": 2.0, "out": 10.0, "cr": 0.10, "cw": 2.50},
+    "gpt-6.1-sol:ultrafast": {"in": 12.0, "out": 60.0, "cr": 0.60, "cw": 15.0},
+    "gpt-6.1-terra": {"in": 1.0, "out": 5.0, "cr": 0.05, "cw": 1.25},
 }
 PRICE_KEYS = ("in", "out", "cr", "cw")
 TOKEN_KEYS = ("i", "o", "cr", "cw")

@@ -4,8 +4,9 @@ import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';import {startFakeHost} from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const frozenHash=execFileSync(process.execPath,['web/build.mjs','--print-hash'],{encoding:'utf8'}).trim();
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'),out='reports/qa/p470/platforms';mkdirSync(out,{recursive:true});
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright')),out='reports/qa/p470/platforms';mkdirSync(out,{recursive:true});
 const web=await startWebServer(),fake=await startFakeHost(),b=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});const wk=await pw.webkit.launch();const results=[];
 try{for(const device of ['android','desktop','safari','crios','standalone'])for(const scheme of ['light','dark']){
  const ios=['safari','crios','standalone'].includes(device);
@@ -16,7 +17,7 @@ try{for(const device of ['android','desktop','safari','crios','standalone'])for(
  const p=await ctx.newPage();let before=false;
  await p.route('**/*',async r=>{const u=new URL(r.request().url());if(!['127.0.0.1','localhost'].includes(u.hostname))return r.abort();if(before&&u.pathname.endsWith('.css'))return r.fulfill({contentType:'text/css',body:execFileSync('git',['show','08e49f18a:web/public'+u.pathname],{encoding:'utf8'})});return r.continue()});
  fake.reset();fake.setUp(true);await p.goto(fake.newPairing(web.url+'?lang=en'));await p.waitForFunction(()=>window.__ajState==='awaiting-approval');await fake.approve();await p.waitForFunction(()=>window.__ajState==='ready');
- await p.evaluate(()=>{document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click();document.getElementById('input').value='P470 stable fixture';});
+ await p.evaluate(()=>{document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click();document.getElementById('input').value='明天上午十点和李华开会';});
  for(const editor of [false,true]){
   await p.evaluate(async open=>{const m=await import('./js/fsedit.js');open?m.open():m.close();document.activeElement?.blur()},editor);
   const imgs=[];

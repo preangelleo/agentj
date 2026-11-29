@@ -105,6 +105,46 @@ class TurnField(unittest.TestCase):
         self.assertNotIn("usd_est", u)
 
 
+class PriceRows(unittest.TestCase):
+    """0.30.84: OpenAI rows read 2026-11-29 (developers.openai.com/api/docs/pricing, short context, 30-minute cache write)."""
+    M = {"i": 1_000_000, "o": 1_000_000, "cr": 1_000_000, "cw": 1_000_000}
+
+    def est(self, model):
+        t = usage.Turn("codex")
+        t.put("codex:t1", dict(self.M), None, model)
+        return t.finish().get("usd_est")
+
+    def test_terra_and_sol_standard(self):
+        self.assertEqual(usage.PRICES["gpt-6.1-terra"], {"in": 1.0, "out": 5.0, "cr": 0.05, "cw": 1.25})
+        self.assertEqual(self.est("gpt-6.1-terra"), 7.30)
+        self.assertEqual(self.est("gpt-6.1-sol"), 14.60)
+
+    def test_ultrafast_is_its_own_row_and_terra_has_none(self):
+        self.assertEqual(usage.PRICES["gpt-6.1-sol:ultrafast"], {"in": 12.0, "out": 60.0, "cr": 0.60, "cw": 15.0})
+        self.assertEqual(self.est("gpt-6.1-sol:ultrafast"), 87.60)
+        # The page lists no Ultrafast price for terra: no estimate at all, never the Standard row.
+        self.assertIsNone(self.est("gpt-6.1-terra:ultrafast"))
+        self.assertIsNone(self.est("gpt-6.1-sol:priority"), "Fast tier has no row: no Standard-price underestimate")
+
+    def test_codex_turn_names_the_tier_codex_resolved(self):
+        """thread/start|resume `serviceTier` is the tier Codex really uses (it drops a tier the model's catalog lacks)."""
+        from agentj.agent_codex import CodexAgent
+        seen = {}
+        for tier, want in (("ultrafast", "gpt-6.1-sol:ultrafast"), ("priority", "gpt-6.1-sol:priority"),
+                           (None, "gpt-6.1-sol"), ("default", "gpt-6.1-sol"), ("bad tier!", "gpt-6.1-sol")):
+            a = CodexAgent.__new__(CodexAgent)
+            host = SimpleNamespace(turn_use=Mock(), agent_phase=Mock())
+            a.host, a.cfg, a.kind, a.tid, a.research, a.persist = host, {}, "codex", "th1", False, True
+            a.items, a.turn_done, a.thread = {}, None, {"serviceTier": tier}
+            a.cur_model = lambda: "gpt-6.1-sol"
+            a.meter = Mock()
+            a.context_metadata, a.proc = None, None
+            a._on_note("turn/started", {"threadId": "th1", "turn": {"id": "t1"}})
+            a._on_note("thread/tokenUsage/updated", {"threadId": "th1", "tokenUsage": {"total": CODEX, "last": CODEX}})
+            seen[tier] = host.turn_use.call_args.args[3]
+            self.assertEqual(seen[tier], want, tier)
+
+
 class NeverMoney(unittest.TestCase):
     """The estimate reaches the page and the local log line, and nothing that adds dollars up."""
 

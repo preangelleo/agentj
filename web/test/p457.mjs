@@ -5,8 +5,9 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {generateKeyPairSync} from 'node:crypto';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const require=createRequire(import.meta.url);
-const pw=require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw=guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const tag=process.env.P457_TAG||'after',check=tag==='after',out=`reports/qa/p457/${tag}`;
 mkdirSync(out,{recursive:true});
 const web=await startWebServer(process.env.P457_PUBLIC_DIR?{publicDir:process.env.P457_PUBLIC_DIR}:{}),fake=await startFakeHost();
@@ -32,7 +33,7 @@ try {
  await p.waitForTimeout(500);console.log(await p.evaluate(()=>({state:window.__ajState,secure:isSecureContext,crypto:!!crypto.subtle,text:document.getElementById('status')?.textContent})));await p.waitForFunction(()=>window.__ajState==='awaiting-approval');await fake.approve();await p.waitForFunction(()=>window.__ajState==='ready');
  await p.evaluate(theme=>{document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click();document.documentElement.dataset.theme=theme},theme);
  await fake.send({t:'status',s:'idle',agent:'claude',name:'Agent J'});
- await fake.addTurn({k:'phone',dev:'fixture',text:lang==='zh'?'测试消息：图标保持线条外观。':'Test message: keep line icons.'},lang==='zh'?'已收到。工具栏与附件栏保持透明。':'Received. Toolbars keep transparent backgrounds.');
+ await fake.addTurn({k:'phone',dev:'iphone',text:lang==='zh'?'测试消息：图标保持线条外观。':'Test message: keep line icons.'},lang==='zh'?'已收到。工具栏与附件栏保持透明。':'Received. Toolbars keep transparent backgrounds.');
  await p.waitForFunction(()=>!document.getElementById('om').hidden&&document.getElementById('words').textContent.includes('。')||document.getElementById('words').textContent.includes('Received'));
  await p.evaluate(()=>{document.getElementById('mailBtn').hidden=false;document.getElementById('cardPlus').hidden=false;document.getElementById('fwdBtn').dataset.tg='1';document.activeElement.blur()});
  await p.waitForTimeout(300);
@@ -94,7 +95,7 @@ try {
  await p.waitForFunction(()=>document.getElementById('elev-allow')?.getClientRects().length>0);
  await p.screenshot({path:`${out}/${key}-sudo.png`});
  await p.evaluate(()=>import('./js/elevate.js').then(m=>m.done({id:'a'.repeat(32),result:'denied'})));
- await fake.ask({id:'c'.repeat(32),tool:'Bash',summary:'echo safe fixture',ttl:600,cat:['read']});await p.waitForFunction(()=>document.body.dataset.sheet==='1');
+ await fake.ask({id:'c'.repeat(32),tool:'Bash',summary:'ls ~/Documents',ttl:600,cat:['read']});await p.waitForFunction(()=>document.body.dataset.sheet==='1');
  await p.screenshot({path:`${out}/${key}-approval.png`});
  console.log('checked '+tag+' '+key);
  }finally{await ctx.close()}

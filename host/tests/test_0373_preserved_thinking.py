@@ -423,5 +423,28 @@ class SwitchAndBack(Case):
         self.assertNotIn('"thinking"', json.dumps(self.sess.load()))
 
 
+class Fable52Preserved(Case):
+    """0.30.84: Fable / Mythos 5.2 preserved thinking — every earlier assistant turn's thinking goes back verbatim (signature
+    included), inside a tool round and in later turns. 0.30.26's blanket drop for these two models is gone; a changed prefix
+    is still handled by the stale / compact records and the `bound` recovery above, for every model alike."""
+
+    def test_thinking_comes_back_inside_the_tool_round_and_in_the_next_turn(self):
+        for model in ("anthropic/claude-fable-5-2", "anthropic/claude-mythos-5-2"):
+            with self.subTest(model):
+                self.bodies, self.sess = [], Session(self.d / (model.rsplit("/", 1)[-1] + ".jsonl"))
+                p = replace(presets.resolve(model, environ={}), context=30000)
+
+                def script(n, body):
+                    if n == 1:
+                        return 200, reply([think("f0"), use(0)], "tool_use")
+                    return 200, reply([think(f"f{n - 1}"), {"type": "text", "text": "done"}])
+                self.assertEqual(asyncio.run(self.loop(script, preset=p).run("list"))["text"], "done")
+                self.assertEqual(sigs(self.bodies[1]), ["f0"], "the tool round's own thinking goes back with its tool_use")
+                asyncio.run(self.loop(script, preset=p).run("and then"))
+                self.assertEqual(sigs(self.bodies[2]), ["f0", "f1"], "the earlier turns' thinking, in order")
+                sent = [b for m in self.bodies[2]["messages"] if m["role"] == "assistant" for b in m["content"]]
+                self.assertEqual(sent[0], think("f0"), "verbatim: type, text and signature")
+
+
 if __name__ == "__main__":
     unittest.main()

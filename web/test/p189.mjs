@@ -19,7 +19,7 @@ import { launch, newPage, navigate, waitFor, waitState, evaluate, shoot, sleep }
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const OUT = join(ROOT, 'reports/qa/p189/screens');
 const $ = (id) => `document.getElementById('${id}')`;
-const OWNER = 'leo@corp.example';
+const OWNER = 'leo@acme-studio.cn';
 const S = { zh: { icon: '转发到邮箱', turn: '你的提问和这条回复', reply: '这条回复', noInput: '不带我的提问', skip: '超过单封邮件的附件上限' },
   en: { icon: 'Forward by e-mail', turn: 'Your message and this reply', reply: 'This reply', noInput: 'Leave out my message', skip: 'attachment limit of one mail' } };
 export const CASES = { a: 'reply-bar-mail', b: 'reply-mail-turn', c: 'reply-mail-noinput', d: 'file-card-mail' };

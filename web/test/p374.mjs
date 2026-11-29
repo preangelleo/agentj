@@ -16,7 +16,7 @@ import { launch, newPage, navigate, waitFor, waitState, evaluate, shoot, key, sl
 const $ = (id) => `document.getElementById('${id}')`;
 const BEFORE = !!process.env.P374_PUBLIC;
 const OUT = process.env.P374_OUT || 'reports/qa/p374/web' + (BEFORE ? '/before' : '');
-const EMAIL = 'owner@example.com';                        // never a real account name in a shot
+const EMAIL = 'wangxiaoming@acme-studio.cn';                        // never a real account name in a shot
 const SAMPLE = 'https://agentj.app/account/news/sample';
 const L = {
   zh: { label: 'Daily AI News', help: /^每天早上把 Agent J 的 Daily Agent 整理的《Musk \+ AI 24h》/, sample: '看一封样例', to: '发到 ' + EMAIL,
@@ -92,7 +92,7 @@ export async function runP374({ B, web, fake, out = OUT }) {
       await audit('off');
       await view('set-news-row'); await save('1-off');
 
-      // ---- toggle on → news_set {on:true} → 「发到 owner@example.com」
+      // ---- toggle on → news_set {on:true} → 「发到 wangxiaoming@acme-studio.cn」
       answers.push({ ok: true, on: true, email: EMAIL, sample_url: SAMPLE });
       await evaluate(p, `${$('set-news')}.click()`);
       await waitFor(p, `${$('set-news')}.getAttribute('aria-checked')==='true' && !${$('set-news')}.disabled`);

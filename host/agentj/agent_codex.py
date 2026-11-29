@@ -754,7 +754,7 @@ class CodexAgent(Agent):
             main_identity.audit(self.cfg, self.kind, self.host.st, th["id"])
         self.tid = th["id"]
         self.thread = {k: res.get(k) for k in ("model", "sandbox", "approvalPolicy", "approvalsReviewer", "cwd",
-                                               "reasoningEffort")}
+                                               "reasoningEffort", "serviceTier")}
         if isinstance(th.get("modelProvider"), str):                     # P309: which service this thread talks to
             self.thread["modelProvider"] = th["modelProvider"]
         self.thread_at = time.time()
@@ -1099,7 +1099,9 @@ class CodexAgent(Agent):
                 if getattr(self, "use_base", None) is None:
                     self.use_base = use_mod.sub_tokens(measured, use_mod.tokens_codex(self.usage.get("last")))
                 self.use_total, self.use_tid = measured, self.tid
-                self.use_put("codex:" + str(self.turn_id or ""), use_mod.sub_tokens(measured, self.use_base), None, self.cur_model())
+                m, tier = self.cur_model(), self.thread.get("serviceTier")    # the tier Codex resolved, priced apart
+                m = m + ":" + tier if m and isinstance(tier, str) and tier.isalpha() and tier != "default" else m
+                self.use_put("codex:" + str(self.turn_id or ""), use_mod.sub_tokens(measured, self.use_base), None, m)
             from .heartbeat_check import sample
             total, last = self.usage.get('total') or {}, self.usage.get('last') or {}
             hb = getattr(getattr(self, 'host', None), 'heartbeat', None)

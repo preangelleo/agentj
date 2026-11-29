@@ -11,8 +11,9 @@ const cssHash=s=>createHash('sha256').update(s).digest('hex');
 const historicalStyles=new Set(execFileSync('git',['ls-tree','-r','--name-only','c97096e917','--','web/public'],{encoding:'utf8'}).trim().split('\n').filter(p=>p.endsWith('.css')).map(p=>'/'+p.slice('web/public/'.length)));
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';import {startFakeHost} from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const frozenHash=execFileSync(process.execPath,['web/build.mjs','--print-hash'],{encoding:'utf8'}).trim();
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'),out=process.env.P488_PLATFORM_OUT||'reports/qa/p488/platforms';mkdirSync(out,{recursive:true});
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright')),out=process.env.P488_PLATFORM_OUT||'reports/qa/p488/platforms';mkdirSync(out,{recursive:true});
 const web=await startWebServer(),fake=await startFakeHost(),b=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});const wk=await pw.webkit.launch();const results=[];
 try{for(const device of ['android','desktop'])for(const scheme of ['light','dark']){
  const ios=['safari','crios','standalone'].includes(device);
@@ -23,7 +24,7 @@ try{for(const device of ['android','desktop'])for(const scheme of ['light','dark
  const p=await ctx.newPage();let before=false;
  await p.route('**/*',async r=>{const u=new URL(r.request().url());if(!['127.0.0.1','localhost'].includes(u.hostname))return r.abort();if(u.pathname.endsWith('.css')){const historical=before&&historicalStyles.has(u.pathname),response=historical?null:await r.fetch(),body=historical?execFileSync('git',['show','c97096e917:web/public'+u.pathname],{encoding:'utf8'}):await response.text();cssSourceReceipts.push({device,scheme,mode:before?'before':'after',path:u.pathname,source:historical?'c97096e917':'selected-tree',sha256:cssHash(body)});return historical?r.fulfill({contentType:'text/css',body}):r.fulfill({response,body});}return r.continue()});
  fake.reset();fake.setUp(true);await p.goto(fake.newPairing(web.url+'?lang=en'));await p.waitForFunction(()=>window.__ajState==='awaiting-approval');await fake.approve();await p.waitForFunction(()=>window.__ajState==='ready');
- await p.evaluate(()=>{document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click();document.getElementById('input').value='P488 stable fixture';});
+ await p.evaluate(()=>{document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click();document.getElementById('input').value='明天上午十点和李华开会';});
  for(const editor of [false,true]){
   await p.evaluate(async open=>{const m=await import('./js/fsedit.js');open?m.open():m.close();document.activeElement?.blur()},editor);
   const imgs=[];

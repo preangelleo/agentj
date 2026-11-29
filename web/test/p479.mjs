@@ -8,7 +8,8 @@ import {join} from 'node:path';
 import {generateKeyPairSync} from 'node:crypto';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const fixed=new Date('2026-10-22T09:43:00Z').getTime();Date.now=()=>fixed;
 const base='d6545fb98',out=process.env.P479_SMOKE?'reports/qa/p479/smoke':'reports/qa/p479',rows=[],failures=[];
 mkdirSync(out+'/screens',{recursive:true});

@@ -7333,6 +7333,7 @@ class Host:
                     and (isinstance(self.agent, SharedClaudeAgent) or cmd.workflow_wait)
                     and not cmd.native_started and not cmd.cancelled):
                 cmd.cancelled = True
+                cmd.cancel_why = "owner_cancelled"
                 self.hist_update(turn, text=pick(self.lang, "已取消，未发送控制。", "Cancelled; control not sent."), end="stopped", card={})
                 self.st.log("shared_control_cancel", cmd=cmd.name, device=s.device)
                 return True
@@ -7403,6 +7404,7 @@ class Host:
             self._post(self._send_device, item.device, {"t": "say_state", "sid": item.sid, "s": "cancelled", "why": why})
         elif isinstance(item, agents.Cmd):
             item.cancelled = True
+            item.cancel_why = why
             if item.name == "model_set":
                 self.model_set_done(item, "stopped")
             else:
@@ -9251,6 +9253,9 @@ class Host:
             if self.meter_state.get(k) != v:
                 self.meter_state[k] = v
                 changed = True
+                if k == 'ctx' and v:
+                    from . import compact_status
+                    compact_status.meter(self)       # fix/compact-queue-1129: the first reading after a compaction
         if not changed:
             return
         try:

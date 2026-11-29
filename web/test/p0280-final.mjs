@@ -22,7 +22,7 @@ async function states(p,id){
 async function click(p,id){const pt=await evaluate(p,`(()=>{const r=document.getElementById(${JSON.stringify(id)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await p.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...pt});await p.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...pt});}
 try{for(const width of [390,834,1440])for(const theme of ['light','dark']){
  fake.reset();fake.st.autoReply=false;fake.st.extraCaps=['mq5'];fake.st.prefs={appearance:{language:'zh',theme}};
- const refs=[];for(let i=0;i<4;i++)refs.push(await fake.addTurn({k:'phone',dev:'other',text:`Fixture ${i}`},`第 ${i+1} 条摘要，长引用不会撑高折叠行。`.repeat(10)));
+ const refs=[];for(let i=0;i<4;i++)refs.push(await fake.addTurn({k:'phone',dev:'other',text:`第 ${i+1} 件事：整理客户名单`},`第 ${i+1} 条摘要，长引用不会撑高折叠行。`.repeat(10)));
  const q=x=>({id:x.id,who:'Agent J',ts:x.ts,text:x.reply.text});
  await fake.addTurn({k:'phone',dev:'other',text:'四条引用均应保留，可展开查看。',quote:{...q(refs[0]),more:refs.slice(1).map(q)}},Array.from({length:60},(_,i)=>`阅读段落 ${i+1}：保留当前位置和阅读模式。`).join('\n\n'));
  const p=await newPage(B,width,900,theme,{allow:[web.url,fake.relay+'/']});

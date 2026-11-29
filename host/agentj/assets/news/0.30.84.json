@@ -1,0 +1,110 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.30.84",
+ "items": [
+  {
+   "zh": {
+    "what": "排队中的压缩不会被新消息取消。在主机运行 agentj capability compact status 可查看最近一次压缩是否执行，以及压缩前后的上下文用量。",
+    "action": "在主机运行 agentj capability compact status 可查看最近一次压缩是否执行，以及压缩前后的上下文用量。"
+   },
+   "en": {
+    "what": "A queued compaction is no longer cancelled by a new message. Run agentj capability compact status on the host to see whether the last compaction ran and the context usage before and after.",
+    "action": "Run agentj capability compact status on the host to see whether the last compaction ran and the context usage before and after."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "官网新增 Olares 从开箱到配对的图文指南，见 agentj.app/docs/olares-setup/。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "A new Olares guide walks from unboxing to pairing: agentj.app/docs/olares-setup/.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "用量估算支持 GPT-6.1 Terra。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Usage estimates cover GPT-6.1 Terra.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "升级包下载中断时会续传，最后一次仍会整包重取并照常验签。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "An interrupted upgrade download resumes, and the last attempt still fetches the whole package and verifies its signature.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "网页里保存的设备密钥损坏时，错误页提供「重置本机密钥」，确认后重新配对。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When the device key saved in the browser is damaged, the error page offers Reset this device's key and pairing again after you confirm.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "确认框按钮改为实底，危险操作改用暖橙色；手机上弹窗和按钮离屏幕边缘至少 20 像素。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Confirmation buttons are solid, destructive actions use a warm orange, and on phones dialogs and buttons keep at least 20 px from the screen edges.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "内置助手使用 Fable 5.2 时会原样保留上一轮的思考内容。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The built-in assistant keeps the previous turn's thinking unchanged when it uses Fable 5.2.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "中文安装文档第 11 步补齐了配对的前三项。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Step 11 of the Chinese install guide now lists all pairing steps.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

@@ -10,9 +10,10 @@ import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
 const require = createRequire(import.meta.url);
-const pw = require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw = guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const [pub, tag, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const web = await startWebServer({ port: 0, relayCsp: 'ws://127.0.0.1:*', publicDir: pub });

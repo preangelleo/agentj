@@ -16,6 +16,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { publicVisualCrypto } from './visual-crypto.mjs';
 import { requireTool,resolveTool } from './dependencies.mjs';
+import { guardPlaywright } from '../owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const {
   values: options
 } = parseArgs({
@@ -119,7 +120,7 @@ const {
 } = await import(pathToFileURL(resolve(FIXTURE_ROOT, 'web/test/fakehost.mjs')));
 const {
   chromium
-} = requireTool('playwright');
+} = guardPlaywright(requireTool('playwright'));
 const source = resolve(options.source),
   out = resolve(options.out);
 mkdirSync(out, {

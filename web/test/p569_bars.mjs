@@ -38,7 +38,7 @@ const EXPECT = {
     'elev-run': 'rgb(98, 152, 135)',
     'elev-run-ask': 'rgb(217, 119, 87)',
     'elev-run-ok': 'rgb(98, 152, 135)',
-    'elev-run-fail': 'rgb(162, 59, 42)',
+    'elev-run-fail': 'rgb(217, 119, 87)',   // 0.30.84 r2: danger = Peachy (no red)
     'danger-cmd': 'rgb(250, 249, 245)',
     'setup-act': 'rgb(98, 152, 135)',
     'fp-mention': 'rgb(113, 187, 222)',
@@ -48,7 +48,7 @@ const EXPECT = {
     'term-origin': 'rgb(113, 187, 222)',
     'term-warn': 'rgb(217, 119, 87)',
     'sug-selected': 'rgb(113, 187, 222)',
-    'rsmode': 'rgb(247, 130, 126)',
+    'rsmode': 'rgb(217, 119, 87)',   // 0.30.84 r2: danger = Peachy (no red)
     'dashd-msg': 'rgb(98, 152, 135)',
     'dashd-msgerr': 'rgb(247, 130, 126)',
     'dashd-pinned': 'rgb(98, 152, 135)',
@@ -76,7 +76,7 @@ const EXPECT = {
     'elev-run': 'rgb(98, 152, 135)',
     'elev-run-ask': 'rgb(217, 119, 87)',
     'elev-run-ok': 'rgb(98, 152, 135)',
-    'elev-run-fail': 'rgb(162, 59, 42)',
+    'elev-run-fail': 'rgb(217, 119, 87)',   // 0.30.84 r2: danger = Peachy (no red)
     'danger-cmd': 'rgb(250, 249, 245)',
     'setup-act': 'rgb(98, 152, 135)',
     'fp-mention': 'rgb(113, 187, 222)',
@@ -86,7 +86,7 @@ const EXPECT = {
     'term-origin': 'rgb(113, 187, 222)',
     'term-warn': 'rgb(217, 119, 87)',
     'sug-selected': 'rgb(113, 187, 222)',
-    'rsmode': 'rgb(247, 130, 126)',
+    'rsmode': 'rgb(217, 119, 87)',   // 0.30.84 r2: danger = Peachy (no red)
     'dashd-msg': 'rgb(98, 152, 135)',
     'dashd-msgerr': 'rgb(247, 130, 126)',
     'dashd-pinned': 'rgb(98, 152, 135)',

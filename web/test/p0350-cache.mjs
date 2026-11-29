@@ -10,8 +10,9 @@ import {dictionaries, manifest, sourceFiles} from '../build.mjs';
 import {addCacheAssets, cachePath} from '../build-cache.mjs';
 import {freezePreview} from '../preview-bundle.mjs';
 import {handle, previewBundle, PREVIEW_BOOTSTRAP} from '../worker.ts';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
-const pw=createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw=guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const temp=mkdtempSync(join(tmpdir(),'aj-cache-release-')), result={releases:[], journeys:[]};
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const root=resolve(process.env.P0350_OUT || 'reports/qa/p0350-cache');

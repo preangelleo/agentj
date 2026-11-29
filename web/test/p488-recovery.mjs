@@ -1,6 +1,7 @@
 // P488: real viewport wiring, synthetic keyboard/pan/resume; no physical iOS claim.
 import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {execFileSync} from 'node:child_process';import {mkdirSync,writeFileSync} from 'node:fs';import {startWebServer} from './serve.mjs';import {startFakeHost} from './fakehost.mjs';
-const pw=createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'),out='reports/qa/p488/recovery',rows=[],failures=[];mkdirSync(out,{recursive:true});
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright')),out='reports/qa/p488/recovery',rows=[],failures=[];mkdirSync(out,{recursive:true});
 const web=await startWebServer(),fake=await startFakeHost(),browser=await pw.webkit.launch();
 try{for(const mode of ['safari','standalone']){
  const ctx=await browser.newContext({...pw.devices['iPhone 15'],viewport:{width:393,height:852},deviceScaleFactor:1,serviceWorkers:'block'});

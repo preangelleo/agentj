@@ -18,7 +18,7 @@ try {
  for(const lang of ['zh','en']) for(const [width,scheme] of [[390,'dark'],[1440,'light']]) {
   fake.reset();const p=await newPage(B,width,844,scheme,{touch:true,allow:[web.url,fake.relay+'/']});
   const shot=async name=>{if(lang==='zh'&&width===390)writeFileSync(new URL(name+'.png',out),await shoot(p,''));};
-  let v=host("c=mail.apply_preset(mail.blank_config(),'qq','old@example.com');print(json.dumps({'config':c,'presets':mail.preset_list(v),'has_password':False,'today':{}}))",lang);
+  let v=host("c=mail.apply_preset(mail.blank_config(),'qq','wangxiaoming@acme-studio.cn');print(json.dumps({'config':c,'presets':mail.preset_list(v),'has_password':False,'today':{}}))",lang);
   let pending=null,card=null,registered,pk;let fail=false,failSave=false,offers=0,keys=0,sets=0,answers=0;const seq=[];
   fake.st.onApp=async(c,m,send)=>{
    if(m.t==='policy_prepare') {

@@ -44,7 +44,7 @@ try {
    await show({kind:'info',text:'这是一条说明，完整内容显示在居中圆角通知卡内。'});await check('square',{center:true});
    await show({kind:'warn',text:'备份检查已完成，请检查结果。'});await check('reply-result',{reply:true});
    const epk=generateKeyPairSync('x25519').publicKey.export({format:'jwk'}).x;
-   await fake.send({t:'elev',id:'a'.repeat(32),kind:'sudo',n:'b'.repeat(32),epk,ttl:120,tries:3,cmd:'mkdir -p /var/lib/agentj-workspaces/fixture',why:'创建工作目录',effect:'创建测试目录',passkey_required:true,fa:'c'.repeat(22),fa_s:'local'});
+   await fake.send({t:'elev',id:'a'.repeat(32),kind:'sudo',n:'b'.repeat(32),epk,ttl:120,tries:3,cmd:'mkdir -p /var/lib/agentj-workspaces/acme-studio',why:'创建工作目录',effect:'创建测试目录',passkey_required:true,fa:'c'.repeat(22),fa_s:'local'});
    await waitFor(p,`!!document.getElementById('elev')&&!document.getElementById('elev').hidden`);
    await show({kind:'warn',text:'命令已执行，但管理员密码没有保存。下次仍需输入密码。'});await check('sudo-remember-result',{center:true,modal:true});
    await show({kind:'info',text:'已完成'});await check('modal-circle',{center:true,modal:true});

@@ -27,8 +27,8 @@ const out = new URL('../../../reports/qa/p0306/mail-servid-toggle/', import.meta
 const web = await startWebServer(); web.url = web.url.replace('127.0.0.1', 'localhost'); origin = new URL(web.url).origin;
 const fake = await startFakeHost(), B = await launch(), checks = [];
 const hex = () => Buffer.from(webcrypto.getRandomValues(new Uint8Array(16))).toString('hex');
-const gmail = host(`print(json.dumps(mail.apply_preset(mail.blank_config(),'gmail','owner@example.com')))`, null);
-const custom = {...gmail, preset:'custom', imap:{host:'imap.example.com', port:993, security:'ssl'}, smtp:{host:'smtp.example.com', port:465, security:'ssl'}};
+const gmail = host(`print(json.dumps(mail.apply_preset(mail.blank_config(),'gmail','wangxiaoming@acme-studio.cn')))`, null);
+const custom = {...gmail, preset:'custom', imap:{host:'imap.acme-studio.cn', port:993, security:'ssl'}, smtp:{host:'smtp.acme-studio.cn', port:465, security:'ssl'}};
 const outlook = {...custom, imap:{host:'outlook.office365.com', port:993, security:'ssl'}};
 const box = `(()=>{const b=document.getElementById('mail-trusted-check'),r=document.getElementById('mail-trusted-status').getBoundingClientRect();return {checked:b.checked,disabled:b.disabled,how:document.getElementById('mail-trusted-how').textContent,pinned:document.getElementById('mail-pinned').textContent,gmail:document.getElementById('mail-gmail-pinned').hidden?'':document.getElementById('mail-gmail-pinned').textContent,h:r.height,overflow:document.documentElement.scrollWidth>innerWidth+1}})()`;
 try {
@@ -131,7 +131,7 @@ try {
 
       // 6. Custom (complete sample) and Outlook: never a tick from mail content; a custom pin can still be cleared.
       for (const [name, cfg, seen, want] of [
-        ['custom', custom, {checked:5, with_results:5, servid:'sender.example.net'}, lang === 'zh' ? '暂时不能在手机上固定' : "can't be pinned from the phone"],
+        ['custom', custom, {checked:5, with_results:5, servid:'mx.chenguang-books.cn'}, lang === 'zh' ? '暂时不能在手机上固定' : "can't be pinned from the phone"],
         ['outlook', outlook, null, 'Outlook']]) {
         v = host(VIEW, {cfg, seen, lang}); await open();
         r = await evaluate(p, box);
@@ -140,7 +140,7 @@ try {
         assert.equal(await evaluate(p, `document.getElementById('confirm').hidden`), true, name + ': no sheet');
         await shot(`5-${name}`);
       }
-      v = host(VIEW, {cfg:{...custom, auth_servid:'mail.example.com'}, source:'manual', lang}); await open();
+      v = host(VIEW, {cfg:{...custom, auth_servid:'mail.acme-studio.cn'}, source:'manual', lang}); await open();
       r = await evaluate(p, box); assert.deepEqual([r.checked, r.disabled], [true, false], 'manual custom pin can be cleared');
       assert.equal(sets.length, 2);
       assert.deepEqual(p.problems, []); assert.deepEqual(p.offsite, []);

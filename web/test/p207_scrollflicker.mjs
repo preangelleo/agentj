@@ -42,10 +42,11 @@ import { inflateSync, deflateSync, crc32 } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
 process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY ||= '1';
 const require = createRequire(import.meta.url);
-const pw = require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw = guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const OUT = ROOT + 'agentjarvis/reports/qa/p207/flicker/';
 mkdirSync(OUT, { recursive: true });

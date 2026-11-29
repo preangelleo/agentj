@@ -11,7 +11,8 @@ import {createRequire} from 'node:module';
 import {mkdirSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-const {webkit, devices} = createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const {webkit, devices} = guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out = new URL('../../../reports/qa/p346/', import.meta.url); mkdirSync(out, {recursive: true});
 const WORDS = '这是转写出来的文字';
 const LABELS = {zh: ['取消录音', '结束录音', '说完直接发送'], en: ['Cancel recording', 'End recording', 'Stop and send']};

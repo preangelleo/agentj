@@ -9,8 +9,9 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {randomBytes,createHash} from 'node:crypto';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const rec=parityRecorder('web/test/p273_scrollbars.mjs');let ok=false;
-const {chromium}=await import(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs');
+const {chromium}=guardPlaywright(await import(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs'));
 const OUT='reports/qa/p273';mkdirSync(OUT,{recursive:true});
 const web=await startWebServer({port:0,relayCsp:'ws://127.0.0.1:*'}), fake=await startFakeHost();
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,ignoreDefaultArgs:['--hide-scrollbars']});
@@ -39,7 +40,7 @@ try {
  for(const [tag,vp] of [['desktop1280',{width:1280,height:900,mobile:false}],['phone390',{width:390,height:844,mobile:true}]]){
   fake.reset();fake.st.extraCaps=['contacts','tgfile'];fake.st.autoReply=false;
   fake.st.onApp=async(c,m,send)=>{
-   if(m.t==='ct_list'){await send({t:'ct_res',r:m.r,ok:true,contacts:Array.from({length:30},(_,i)=>({id:'c'+i,name:'Contact '+i,emails:['c'+i+'@example.com']})),me:['owner@example.com'],mail:{ready:true}});return true;}
+   if(m.t==='ct_list'){await send({t:'ct_res',r:m.r,ok:true,contacts:Array.from({length:30},(_,i)=>({id:'c'+i,name:'Contact '+i,emails:['c'+i+'@acme-studio.cn']})),me:['owner@acme-studio.cn'],mail:{ready:true}});return true;}
    if(m.t==='media_get'){await send({t:'media_chunk',mid,o:0,d:MD.toString('base64url'),last:true});return true;}
    return false;
   };

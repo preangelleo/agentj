@@ -10,6 +10,7 @@ model (thinking must accompany its tool_use; another model gets ordinary text + 
 offered; any block type we did not ask for fails the reply closed, like a truncated stream or a tool_use cut by max_tokens.
 
 0.30.73: thinking is tied to system, tools and every earlier message; what follows a change is removed (session.py).
+0.30.84: Fable/Mythos 5.2 too (preserved thinking: earlier turns' blocks go back verbatim); no per-model blanket drop.
 """
 from __future__ import annotations
 
@@ -50,19 +51,8 @@ def unthink(msgs: list[dict], start: int = 0) -> int:
     return n
 
 
-def _strict_thinking_model(preset) -> bool:
-    """Fable/Mythos 5.2 reject replayed thinking after any prompt mutation."""
-    model = str(getattr(preset, "model", "")).lower()
-    return model.startswith(("claude-fable-5-2", "claude-mythos-5-2"))
-
-
 def messages(msgs: list[dict], preset, drop_thinking: bool = False) -> tuple[str, list[dict]]:
     """(system text, Messages-API messages). Consecutive same-role turns are merged; the first turn is a user turn."""
-    # We cannot prove that a compacted/reconstructed history retained the exact
-    # prefix, tools, and earlier messages. These models require that proof, so
-    # omit replayed reasoning rather than send a request that deterministically
-    # fails with HTTP 400. Newly generated thinking remains fully supported.
-    drop_thinking = drop_thinking or _strict_thinking_model(preset)
     system, out = [], []
 
     def push(role, blocks):

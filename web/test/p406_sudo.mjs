@@ -95,7 +95,7 @@ for(const [lang,theme,width] of combos){
   await waitFor(p,`document.getElementById('elev-run-panel').hidden===false && document.getElementById('elev-run-out').textContent.includes('restoring 1/3')`);
   await fake.send({t:'elev_out',id:A,text:'token <redacted>\nrestoring 2/3\n'});
   await waitFor(p,`document.getElementById('elev-run-out').textContent.includes('restoring 2/3')`);
-  assert.match(await txt('elev-run-note'),zh?/只有这台手机能看到/:/only this phone sees it/);
+  assert.match(await txt('elev-run-note'),zh?/只有这台设备能看到/:/only this device sees it/);
   writeFileSync(`${out}/web-${lang}-${theme}-${width}-output.png`,await shoot(p,''));
   await key(p,'Escape');
   await waitFor(p,`document.getElementById('elev-run-panel').hidden===true && ${strip('running')}`);

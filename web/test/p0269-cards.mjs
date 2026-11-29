@@ -158,7 +158,7 @@ try {
 
       // 3 · the approval card (was a sheet rising from the bottom of the stage over a scrim)
       const aid = hex(16);
-      await fake.ask({ id: aid, tool: 'Bash', summary: 'agentj mail send --to new-partner@example.com --subject "Weekly brief"', ttl: 120, reason: '',
+      await fake.ask({ id: aid, tool: 'Bash', summary: 'agentj mail send --to li.hua@chenguang-books.cn --subject "Weekly brief"', ttl: 120, reason: '',
         cls: 'new_recipient', why_scope: L('这个地址以前没发过，发出去就收不回。', 'You have never written to this address, and a sent mail cannot be recalled.') });
       await waitFor(p, `document.body.dataset.sheet==='1'`); await sleep(500);
       if (CHECK) {
@@ -190,7 +190,7 @@ try {
       // 5b · security r7: the owner card the Agent pre-filled (host `proposed: "agent"`) warns above the fields; without it, nothing
       for (const proposed of [true, false]) {
         const cid = hex(16);
-        await fake.send({ t: 'ct_card', id: cid, n: hex(8), mode: 'owner', contact: { emails: [{ v: 'owner-guess@example.com', label: '' }] }, base: null,
+        await fake.send({ t: 'ct_card', id: cid, n: hex(8), mode: 'owner', contact: { emails: [{ v: 'wangxiaoming@acme-studio.cn', label: '' }] }, base: null,
           why: '', ttl: 600, ...(proposed ? { proposed: 'agent' } : {}) });
         await waitFor(p, `!!document.getElementById('ctCard')&&!document.getElementById('ctCard').hidden`); await sleep(300);
         const warn = await ev(p, `(()=>{const n=document.getElementById('ctCard-proposed');return n&&!n.hidden&&n.getClientRects().length?n.textContent:''})()`);

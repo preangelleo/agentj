@@ -4,8 +4,9 @@ import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const require=createRequire(import.meta.url);
-const {chromium,webkit}=require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright');
+const {chromium,webkit}=guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const OUT='reports/qa/p251';mkdirSync(OUT,{recursive:true});
 const manifest=JSON.parse(readFileSync('web/public/version.json'));
 const next='99.0.0a1';

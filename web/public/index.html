@@ -97,8 +97,8 @@
 <script src="js/boot.js"></script>
 <link rel="preload" href="brand/fonts/ubuntu-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="brand/palette.css">
-<link rel="stylesheet" href="brand/base.css?rev=ebfa46e0d35c2e332d54462652ca244d800d14a739ba29aec7411ea1912bf511">
-<link rel="stylesheet" href="app.css?rev=b94ab333d5540502babec0cbebe108d97213ab6b5c1b2581594cf87fc88df366">
+<link rel="stylesheet" href="brand/base.css?rev=b673a446b1d49a091f866fb004014cc3aebf576d6130ada9706d5ec5789e2048">
+<link rel="stylesheet" href="app.css?rev=7d0c9387935e77e86a8e09d159540f5bf28c8868591ffc3b105f53b7aa777230">
 <link rel="stylesheet" href="menu.css">
 <script src="brand/ui.js" defer></script>
 <link rel="stylesheet" href="five-pages.css">
@@ -631,9 +631,9 @@
         <img src="brand/img/shield-256.png?v=2f7e6841" width="96" height="96" alt="">
         <div class="aj-lang pair__lang" data-aj-lang-switch>中文 / EN</div>
       </div>
-      <p id="pair-wiped" class="note" role="status" data-i18n="pair.wiped" hidden data-aj-owner="aj-pairing" data-aj-page-copy>这个浏览器清掉了本机保存的配对数据（比如无痕浏览的标签页关掉了，或者浏览器清理了网站数据）。Agent J 主机没有移除这台手机。在Agent J 主机上运行 agentj pair，重新配对一次就好；iPhone 上别用无痕浏览，最好添加到主屏幕，从图标打开。</p>
+      <p id="pair-wiped" class="note" role="status" data-i18n="pair.wiped" hidden data-aj-owner="aj-pairing" data-aj-page-copy>这个浏览器清掉了本机保存的配对数据（比如无痕浏览的标签页关掉了，或者浏览器清理了网站数据）。Agent J 主机没有移除这台设备。在Agent J 主机上运行 agentj pair，重新配对一次就好；iPhone 上别用无痕浏览，最好添加到主屏幕，从图标打开。</p>
       <p id="pair-rv" class="note" role="status" data-i18n="rv.needPaired" hidden data-aj-owner="aj-pairing" data-aj-page-copy>这是另一台设备的配对码，要用已经配对好的 Agent J 来扫：打开它，点右上角的扫码图标。</p>
-      <p id="pair-friends" class="note" role="status" data-i18n="fr.unpaired" hidden data-aj-owner="aj-pairing" data-aj-page-copy>好友页要在已经配对的手机或浏览器上打开。先在下面配对这台手机，配好后会自动打开好友页。</p>
+      <p id="pair-friends" class="note" role="status" data-i18n="fr.unpaired" hidden data-aj-owner="aj-pairing" data-aj-page-copy>好友页要在已经配对的手机或浏览器上打开。先在下面配对这台设备，配好后会自动打开好友页。</p>
       <h1 data-i18n="pair.title" data-aj-owner="aj-pairing">连上你的Agent J 主机</h1>
       <p class="lead" data-i18n="pair.lead" data-aj-owner="aj-pairing" data-aj-page-copy>Agent 在你的Agent J 主机上干活，这台设备就是它的遥控器。不用注册登录：下面的方法任选一种，配好一次，以后打开就能用。</p>
       <!-- P545 (§40): the seats this browser has opened — each link opens that seat's own page (m.agentj.app/<seat id>) -->
@@ -808,12 +808,12 @@
 
     <section id="revoked-view" class="aj-flow view state-view" hidden>
       <img src="brand/img/status/logo-offline.png" width="72" height="72" alt="">
-      <h1 id="revoked-title" data-i18n="revoked.title" data-aj-owner="aj-recovery">这台手机已被Agent J 主机移除</h1>
-      <p id="revoked-lead" class="lead" data-i18n="revoked.lead" data-aj-owner="aj-recovery" data-aj-page-copy>Agent J 主机不再认这台手机。要继续用，先在Agent J 主机上运行 agentj pair，再重新配对。</p>
+      <h1 id="revoked-title" data-i18n="revoked.title" data-aj-owner="aj-recovery">这台设备已被Agent J 主机移除</h1>
+      <p id="revoked-lead" class="lead" data-i18n="revoked.lead" data-aj-owner="aj-recovery" data-aj-page-copy>Agent J 主机不再认这台设备。要继续用，先在Agent J 主机上运行 agentj pair，再重新配对。</p>
       <!-- 0.30.7 (preview-frset): Safari and the Home Screen app are two remotes on iOS and push each other out; said once (js/twoid.js) -->
       <div id="revoked-twoid" class="twoid" role="note" hidden data-aj-owner="aj-recovery"><p class="twoid__t" data-i18n="p0307.twoid.title" data-aj-owner="aj-recovery" data-aj-page-copy>检查配对记录</p>
         <p class="small" data-i18n="p0307.twoid.text" data-aj-owner="aj-recovery" data-aj-page-copy>Safari 和主屏幕图标打开的 Agent J 可能使用不同的配对身份。如果你没有切换入口，请在 Agent J 主机上核对已配对的遥控器。</p></div>
-      <p id="revoked-draft" class="small" data-i18n="revoked.draft" hidden data-aj-owner="aj-recovery" data-aj-page-copy>没发出去的草稿、输入记录和加密它们的密钥，都已从这台手机上删除。</p>
+      <p id="revoked-draft" class="small" data-i18n="revoked.draft" hidden data-aj-owner="aj-recovery" data-aj-page-copy>没发出去的草稿、输入记录和加密它们的密钥，都已从这台设备上删除。</p>
       <div class="ajrow">
         <button type="button" id="takeover-pk" class="aj-action aj-action--primary aj-action--block" data-i18n="revoked.takeoverPk" hidden data-aj-owner="aj-action">用 Face ID/Touch ID 继续</button>
         <button type="button" id="repair" class="aj-action aj-action--block" data-i18n="revoked.btn" data-aj-owner="aj-action">重新配对</button></div>
@@ -843,7 +843,7 @@
         <div class="panel__head"><img src="brand/img/shield-64.png?v=68bd0f93" width="40" height="40" alt=""></div>
         <ul>
           <li data-i18n="badge.p1">手机和Agent J 主机之间的内容是加密的，我们的服务器看不懂。</li>
-          <li data-i18n="badge.p3">草稿和发过的话只存在这台手机上，而且是加密存的；朗读用手机自己的语音，分享走手机自己的分享面板。</li>
+          <li data-i18n="badge.p3">草稿和发过的话只存在这台设备上，而且是加密存的；朗读用手机自己的语音，分享走手机自己的分享面板。</li>
         </ul>
         <p class="small" data-i18n="badge.hash">本页的版本号（用来核对网页有没有被改过）：</p>
         <p><code id="version-hash" class="hash" data-cc="inline" data-aj-owner="aj-menu">—</code></p>
@@ -907,7 +907,7 @@
             <!-- P547 (PASSKEY-SEAT-MODEL §3): move this seat to a new Agent J host from the remote. js/seatxfer.js (hidden until the host answers seat_xfer_state) -->
             <button type="button" id="set-seat-xfer" class="setnav" hidden data-aj-owner="aj-settings"><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="9" height="6.5" rx="1.5"/><rect x="12.5" y="13.5" width="9" height="6.5" rx="1.5"/><path d="M7 13v2.5a2 2 0 0 0 2 2h1M8.5 15.5l2 2-2 2"/></svg><span><b data-i18n="sxf.row">转移席位到另一台 Agent J 主机</b><small data-i18n="sxf.rowNote" data-aj-owner="aj-settings">换新的 Agent J 主机时用：席位和遥控器都跟过去。</small><small id="set-seat-xfer-state" class="sxf-state" hidden data-aj-owner="aj-settings"></small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
             <div class="setacts" id="set-seat-xfer-acts" hidden><button type="button" id="set-seat-xfer-cancel" class="aj-action aj-action--sm" data-i18n="sxf.cancelBtn" data-aj-owner="aj-action" data-aj-action-context="dialog">撤销</button></div>
-            <p class="setnote" data-i18n="set.computerNote">这台手机一次只配对一台Agent J 主机。给 Agent 改名：在Agent J 主机上运行 agentj name &lt;新名字&gt;。你所有的 Agent 都能在<a class="hint__link" data-aj-owner="aj-prose" href="https://agentj.app/account/" target="_blank" rel="noopener noreferrer">账号后台</a>看到。</p>
+            <p class="setnote" data-i18n="set.computerNote">这台设备一次只配对一台Agent J 主机。给 Agent 改名：在Agent J 主机上运行 agentj name &lt;新名字&gt;。你所有的 Agent 都能在<a class="hint__link" data-aj-owner="aj-prose" href="https://agentj.app/account/" target="_blank" rel="noopener noreferrer">账号后台</a>看到。</p>
             <p class="setlinks"><a href="https://agentj.app/account/" target="_blank" rel="noopener" data-i18n="set.computerSeats" data-aj-owner="aj-settings">在账号后台查看所有 Agent</a></p>
             <div class="setacts">
               <button type="button" id="scan-repair" class="aj-action aj-action--sm" data-i18n="set.rescan" hidden data-aj-owner="aj-action" data-aj-action-context="dialog">重新扫码配对</button>
@@ -973,7 +973,7 @@
             <!-- P360: Agent J Cards — official cards (default off) and the owner's own; the sub-page is js/jcards.js renderSettings -->
             <button type="button" id="set-cards-nav" class="setnav" hidden data-keywords="cards 卡片 记事本 待办 notebook todo wallet" data-aj-owner="aj-settings"><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="9" width="18" height="12" rx="2.5"/><path d="M5 9V7.5A2.5 2.5 0 0 1 7.5 5h9A2.5 2.5 0 0 1 19 7.5V9M7 5V4M17 5V4"/></svg><span><b data-i18n="p360.nav">Cards 卡片</b><small data-i18n="p360.navNote" data-aj-owner="aj-settings">左上角菜单里第 6 张起的卡片：记事本、待办，或者让 Agent 给你做一张。</small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
             <!-- P365: hosts that know `agentj notify` (settable lists notify.enabled); the sub-page is js/notify.js -->
-            <button type="button" id="set-notify-nav" class="setnav" hidden data-keywords="notify automation script 脚本 通知 自动化" data-aj-owner="aj-settings"><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/><path d="M3 9.5a9 9 0 0 1 2-4.5M21 9.5a9 9 0 0 0-2-4.5"/></svg><span><b data-i18n="p365.nav">自动化消息</b><small data-aj-owner="aj-settings"><span class="setnote-part" data-i18n="p468c.notifySource">你自己的脚本和定时任务</span><span class="setnote-part" data-i18n="p468c.notifyTarget">发到这台手机的消息。</span></small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+            <button type="button" id="set-notify-nav" class="setnav" hidden data-keywords="notify automation script 脚本 通知 自动化" data-aj-owner="aj-settings"><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/><path d="M3 9.5a9 9 0 0 1 2-4.5M21 9.5a9 9 0 0 0-2-4.5"/></svg><span><b data-i18n="p365.nav">自动化消息</b><small data-aj-owner="aj-settings"><span class="setnote-part" data-i18n="p468c.notifySource">你自己的脚本和定时任务</span><span class="setnote-part" data-i18n="p468c.notifyTarget">发到这台设备的消息。</span></small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
             <!-- P366: 设置 → Webhook — external services tell the Agent (js/webhooks.js, AGENTJ-HOOKS-SPEC §8.3) -->
             <button type="button" id="set-local-files-nav" class="setnav" data-paired data-aj-owner="aj-settings"><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.5h7.4A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><path d="M12 10.5v6M9.5 14l2.5 2.5 2.5-2.5"/></svg><span><b data-i18n="p478.nav">本机文件访问</b><small data-i18n="p478.note" data-aj-owner="aj-settings">管理允许导入的文件夹和到期时间。撤销只影响以后的导入，已复制的文件会保留。</small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
             <button type="button" id="set-hooks-nav" class="setnav" data-keywords="webhook 回调 callback stripe github 告警 alert" data-aj-owner="aj-settings"><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="6.5" r="2.5"/><circle cx="6" cy="17" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="M10.8 8.7L7.3 14.8M13.2 8.7l3.5 6.1M8.5 17h7"/></svg><span><b data-i18n="p366.nav">Webhook</b><small data-i18n="p366.navNote" data-aj-owner="aj-settings">外部服务做完事或出了问题，直接通知 Agent。</small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -1056,7 +1056,7 @@
                 <button class="setstep" type="button" id="set-font-plus" data-i18n-attr="aria-label=set.fontPlus,title=set.fontPlus" aria-label="字大一号" title="字大一号" data-aj-owner="aj-settings-control"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
                 <button type="button" id="set-font-reset" class="setlink" data-i18n="set.fontReset" data-aj-owner="aj-settings">恢复默认</button>
               </div>
-              <p class="setnote" data-i18n="set.fontNote">只改回复卡片里的字，只存在这台手机上。</p>
+              <p class="setnote" data-i18n="set.fontNote">只改回复卡片里的字，只存在这台设备上。</p>
               <span class="setsamplelab" aria-hidden="true" data-i18n="set.fontSampleLab">预览</span>
               <p class="setsample" id="set-font-sample" aria-hidden="true" data-i18n="set.fontSample">这是回复卡片里文字的大小，按 − / + 调整看效果。</p>
             </div>
@@ -1068,11 +1068,11 @@
                 <output id="set-sfx-val" aria-live="polite">15%</output>
                 <button type="button" id="set-sfx-test" class="setlink" data-i18n="set.sfxTest" data-aj-owner="aj-settings">试听</button>
               </div>
-              <p class="setnote" data-i18n="set.sfxNote">所有提示音共用这一个音量：发消息时「嗖」的那一声、状态切换提示音和全部完成提示音。它跟着手机的媒体音量走，不是铃声音量，所以调低铃声没用；嫌响就在这里调小，拉到最左就全部静音。只存在这台手机上。</p>
+              <p class="setnote" data-i18n="set.sfxNote">所有提示音共用这一个音量：发消息时「嗖」的那一声、状态切换提示音和全部完成提示音。它跟着手机的媒体音量走，不是铃声音量，所以调低铃声没用；嫌响就在这里调小，拉到最左就全部静音。只存在这台设备上。</p>
             </div>
             <div class="setrow cuehead" id="set-cues">
               <span class="setlab" data-i18n="cue.gState">状态切换提示音</span>
-              <p class="setnote" data-i18n="cue.gStateNote">整页底色一变就响一声短促的提示音，不用抬头看也知道 Agent 到了哪一步。不想听哪个就关掉哪个，只存在这台手机上。页面在后台时不出声。</p>
+              <p class="setnote" data-i18n="cue.gStateNote">整页底色一变就响一声短促的提示音，不用抬头看也知道 Agent 到了哪一步。不想听哪个就关掉哪个，只存在这台设备上。页面在后台时不出声。</p>
             </div>
             <div class="setrow cuerow" data-cue="idle">
               <span class="setlab" id="set-cue-idle-lab" data-i18n="cue.idle">变绿：做完了</span>
@@ -1210,7 +1210,7 @@
               <span class="setlab" data-i18n="p336.goal">设了目标就不弹窗</span>
               <button type="button" role="switch" aria-checked="false" class="setswitch" id="set-gnc" data-i18n-attr="aria-label=p336.goal" aria-label="设了目标就不弹窗" data-aj-owner="aj-settings-control"></button>
               <div class="setunsigned" id="set-gnc-unsigned" hidden><p class="setnote setunsigned__why" id="set-gnc-unsigned-why" role="status"></p><button type="button" class="aj-action" id="set-gnc-resign" data-i18n="p552.resign" data-aj-owner="aj-action" data-aj-action-context="dialog">用本机重新确认</button></div>
-              <p class="setnote" data-i18n="p336.goalNote">关（默认）：/goal 开工前先弹一张总卡，你签一次，目标里就按授权去做。开：设了目标就直接开工、过程中不弹卡（仍全部记录，最后照样出结果卡）；疑似被攻击、动密码或密钥、花钱仍然问你。只认打开它的这台手机。</p>
+              <p class="setnote" data-i18n="p336.goalNote">关（默认）：/goal 开工前先弹一张总卡，你签一次，目标里就按授权去做。开：设了目标就直接开工、过程中不弹卡（仍全部记录，最后照样出结果卡）；疑似被攻击、动密码或密钥、花钱仍然问你。只认打开它的这台设备。</p>
             </div>
             <div class="setrow" data-paired>
               <span class="setlab" data-i18n="set.risk">高风险提醒</span>
@@ -1482,7 +1482,7 @@
       <div id="set-imessage" class="setsub setmail setimsg" hidden>
         <div class="setsub__in">
           <section class="setcard">
-            <p class="setnote" data-i18n="imsg.intro">Agent J 定时看一眼这台 Mac 上新的 iMessage 和短信，验证码、快递、银行、行程、家人的消息推到这台手机，垃圾和骗人的短信挡掉。它只读：不会回复、不标已读、不改「信息」里的任何东西。</p>
+            <p class="setnote" data-i18n="imsg.intro">Agent J 定时看一眼这台 Mac 上新的 iMessage 和短信，验证码、快递、银行、行程、家人的消息推到这台设备，垃圾和骗人的短信挡掉。它只读：不会回复、不标已读、不改「信息」里的任何东西。</p>
             <div class="setrow">
               <span class="setlab" data-i18n="imsg.onLab">iMessage 助手</span>
               <button type="button" id="imsg-on" class="tgl" role="switch" aria-checked="false" data-i18n-attr="aria-label=imsg.onLab" aria-label="iMessage 助手" data-aj-owner="aj-channel"><i></i></button>
@@ -1538,7 +1538,7 @@
       <div id="set-notify" class="setsub setmail setntf" hidden>
         <div class="setsub__in">
           <section class="setcard">
-            <p class="setnote" data-i18n="p365.intro">你 Agent J 主机上的脚本和定时任务可以把一条消息连同文件发到这台手机。只有在这里登记过、开关打开的才能发。</p>
+            <p class="setnote" data-i18n="p365.intro">你 Agent J 主机上的脚本和定时任务可以把一条消息连同文件发到这台设备。只有在这里登记过、开关打开的才能发。</p>
             <div class="setrow">
               <span class="setlab" data-i18n="p365.onLab">允许自动化往这里发消息</span>
               <button type="button" id="ntf-on" class="tgl" role="switch" aria-checked="true" data-i18n-attr="aria-label=p365.onLab" aria-label="允许自动化往这里发消息" data-aj-owner="aj-channel"><i></i></button>

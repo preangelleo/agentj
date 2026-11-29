@@ -22,11 +22,11 @@ try{for(const theme of ['light','dark'])for(const lang of ['zh','en'])for(const 
   fake.reset();fake.st.prefs={appearance:{language:lang,theme},voice:{speak_replies:false,wake_enabled:false},agent:{session_mode:'shared'}};
   await navigate(p,fake.newPairing(web.url+'?lang='+lang));await waitState(p,'awaiting-approval');await fake.approve();await waitState(p,'ready');
   await evaluate(p,`document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click();document.documentElement.dataset.theme=${q(theme)};`);
-  await fake.addTurn({k:'phone',text:'P461 local send check'},'Choose: [Send](reply:Fixture answer)');
+  await fake.addTurn({k:'phone',text:'P461 local send check'},'Choose: [Send](reply:好的就这么办)');
   await waitFor(p,`document.querySelector('#words .rbtn')`);
   await evaluate(p,`document.querySelector('#words .rbtn').click()`);
   await waitFor(p,`document.getElementById('toast').classList.contains('on')`);
-  check(fake.st.says.some(m=>m.text==='Fixture answer'),tag+' actual Noise say received');
+  check(fake.st.says.some(m=>m.text==='好的就这么办'),tag+' actual Noise say received');
   const sent=await evaluate(p,`(()=>{const n=document.getElementById('toast'),r=n.getBoundingClientRect();return {text:n.textContent,shape:n.classList.contains('circle')?'circle':n.classList.contains('square')?'square':'rect',cx:r.x+r.width/2,cy:r.y+r.height/2};})()`);
   if(phase==='after'){check(sent.text===(lang==='zh'?'已发送':'Sent'),tag+' single sent status');check(sent.shape==='circle',tag+' sent circle');check(Math.abs(sent.cx-195)<2&&Math.abs(sent.cy-422)<2,tag+' sent centred');}
   writeFileSync(`${out}/${tag}-send.png`,await shoot(p));

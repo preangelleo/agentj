@@ -32,7 +32,7 @@ const J = JSON.stringify;
 let checks = 0;
 const check = (v, label) => { if (!CHECK) return; assert.ok(v, label); checks++; };
 const hex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
-const OWNER = 'owner@corp.example';
+const OWNER = 'owner@acme-studio.cn';
 const PREFS = { appearance: { language: 'zh', theme: 'system' }, voice: { speak_replies: false, wake_enabled: false }, agent: { high_risk_warnings: false, session_mode: 'independent' } };
 
 // topmost: the element at the centre of `sel` (and of `inner`, when given) is inside `sel`

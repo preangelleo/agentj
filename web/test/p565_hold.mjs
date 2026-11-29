@@ -22,8 +22,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
 import { parityRecorder } from '../../parity/lib.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
-const pw = createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+const pw = guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const OUT = resolve(process.env.P565_OUT || 'reports/qa/p565/hold');
 mkdirSync(OUT, { recursive: true });
 const ENGINES = (process.env.P565_ENGINES || 'chromium,webkit').split(',');

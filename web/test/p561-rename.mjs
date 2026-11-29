@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
 import { launch, newPage, evaluate as ev, navigate, waitFor, waitState, shoot, key, sleep } from './browser.mjs';
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
 const before = process.argv.includes('before');
 const out = resolve(process.env.P561_RENAME_OUT || 'reports/qa/p561-rename', before ? 'before' : 'after');
@@ -156,7 +157,7 @@ console.log(`P561 rename (Chromium) ${before ? 'baseline recorded' : checks + ' 
 let wkFailed = 0, wkChecks = 0;
 if (!before && process.env.AJ_P561_WEBKIT !== '0') {
   const require = createRequire(import.meta.url);
-  const { webkit } = require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright');
+  const { webkit } = guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
   const web2 = await startWebServer({ port: 0, relayCsp: 'ws://127.0.0.1:*' });
   const fake2 = await startFakeHost();
   const wb = await webkit.launch();

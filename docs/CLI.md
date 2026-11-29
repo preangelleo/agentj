@@ -1795,7 +1795,7 @@ usage: agentj capability check [-h] [--id ID] [--json]
 ### agentj capability compact
 
 ```text
-queue compaction for this main conversation after writing its handoff
+queue compaction after writing the handoff; status shows the last one
 ```
 
 ```bash
@@ -1803,12 +1803,13 @@ agentj capability compact --help
 ```
 
 ```text
-usage: agentj capability compact [-h] [--json]
+usage: agentj capability compact [-h] [--json] [{status}]
 ```
 
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `action` | `null` | false | `status` | `last queue, run, cancel or refusal with context before and after` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj capability digest
@@ -10245,7 +10246,7 @@ usage: agentj capability check [-h] [--id ID] [--json]
 ### agentj capability compact
 
 ```text
-写好交接后给本主会话排入压缩
+写好交接后给本主会话排入压缩；status 查看最近一次压缩
 ```
 
 ```bash
@@ -10253,12 +10254,13 @@ agentj capability compact --help
 ```
 
 ```text
-usage: agentj capability compact [-h] [--json]
+usage: agentj capability compact [-h] [--json] [{status}]
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `action` | `null` | false | `status` | `status：最近一次排队/执行/取消/拒绝及前后上下文用量` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj capability digest

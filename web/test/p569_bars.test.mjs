@@ -131,7 +131,7 @@ test('P569: the bars keep their colours', () => {
     ['app.css', '.elev-run', 'var(--state)'],
     ['app.css', '.elev-run[data-state="ask"]', 'var(--c-peachy-feeling)'],
     ['app.css', '.elev-run[data-state="done"][data-ok="1"]', 'var(--emerald-oasis)'],
-    ['app.css', '.elev-run[data-state="done"][data-ok="0"]', 'var(--c-danger,#c0392b)'],
+    ['app.css', '.elev-run[data-state="done"][data-ok="0"]', 'var(--c-danger)'],
     ['app.css', '.omq', 'rgba(20,20,20,.55)'],
     ['app.css', '.qbar', 'var(--qc,var(--src-leo))'],
     ['app.css', '.qc', 'var(--qc,var(--src-leo))'],

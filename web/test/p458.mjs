@@ -8,7 +8,8 @@ import {generateKeyPairSync} from 'node:crypto';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
 import {contrast} from '../public/js/palette-color.js';
-const require=createRequire(import.meta.url),pw=require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright');
+import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
+const require=createRequire(import.meta.url),pw=guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out='reports/qa/p458', baselineRef='718b90b57^';
 for(const d of ['baseline','after'])mkdirSync(`${out}/${d}`,{recursive:true});
 const oldCss=new Map();let mode='baseline';
@@ -32,10 +33,10 @@ try {for(const lang of ['zh','en'])for(const theme of ['light','dark']){
  mode='baseline';fake.reset();fake.st.caps=['wf1','jcards1'];fake.setUp(true);
  await p.goto(fake.newPairing(web.url+'?lang='+lang));await p.waitForFunction(()=>window.__ajState==='awaiting-approval');await fake.approve();await p.waitForFunction(()=>window.__ajState==='ready');
  await p.evaluate(theme=>{document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click();document.documentElement.dataset.theme=theme},theme);
- await fake.addTurn({k:'phone',dev:'fixture',text:'P458 fixture'},'Selectable message.\n\n```text\ncopy this code\n```');
+ await fake.addTurn({k:'phone',dev:'iphone',text:'帮我看一下这段代码'},'Selectable message.\n\n```text\ncopy this code\n```');
  await p.waitForFunction(()=>document.getElementById('words').textContent.includes('Selectable'));
  await fake.send({t:'status',s:'working',agent:'claude',name:'Agent J'});
- await fake.send({t:'busy',by:'Agent J',load:0.6,tasks:[{id:'p458',who:'P458',kind:'temp',label:'Local screenshot fixture',c:1,since:Math.floor(Date.now()/1000)}]});
+ await fake.send({t:'busy',by:'Agent J',load:0.6,tasks:[{id:'p458',who:'P458',kind:'temp',label:'整理本周照片',c:1,since:Math.floor(Date.now()/1000)}]});
  await p.waitForFunction(()=>!document.getElementById('busyDots').hidden);
  await p.evaluate(()=>{document.getElementById('om').dataset.unread='1';document.getElementById('omUnread').dataset.n='2';document.getElementById('omUnreadN').textContent='2';document.getElementById('omUnread').setAttribute('aria-disabled','false');document.getElementById('mailBtn').hidden=false;document.getElementById('cardPlus').hidden=false});
  const cdp=await ctx.newCDPSession(p);await cdp.send('DOM.enable');await cdp.send('CSS.enable');
@@ -108,7 +109,7 @@ try {for(const lang of ['zh','en'])for(const theme of ['light','dark']){
  await fake.send({t:'elev',id:'a'.repeat(32),kind:'sudo',n:'b'.repeat(32),epk,ttl:600,tries:3,cmd:'systemctl status backup',why:'Check backup',effect:'Read status'});
  await p.waitForFunction(()=>document.getElementById('elev-allow')?.getClientRects().length>0);await audit('sudo',true);
  await p.evaluate(()=>import('./js/elevate.js').then(m=>m.done({id:'a'.repeat(32),result:'denied'})));
- await fake.ask({id:'c'.repeat(32),tool:'Bash',summary:'echo safe fixture',ttl:600,cat:['read']});await p.waitForFunction(()=>document.body.dataset.sheet==='1');await audit('permission',true);
+ await fake.ask({id:'c'.repeat(32),tool:'Bash',summary:'ls ~/Documents',ttl:600,cat:['read']});await p.waitForFunction(()=>document.body.dataset.sheet==='1');await audit('permission',true);
  await fake.send({t:'ask_done',id:'c'.repeat(32),result:'denied'});
  // P457 retained empty-unread behavior is an explicit baseline exception.
  await p.evaluate(()=>document.getElementById('om').dataset.unread='0');
