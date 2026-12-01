@@ -18,7 +18,7 @@ does (the text of the message):
     ASK: <json questions>  item/tool/requestUserInput; replies "ANSWERS: <the answers it got>"   (PROTOCOL §10.7)
     FORM                   mcpServer/elicitation/request; replies "FORM: <the answer>"
     AUTOCOMPACT [legacy]   Codex's own compaction inside the turn (contextCompaction item, meter → 5000; `legacy` adds
-                           thread/compacted too), then "ECHO: …"     (P59)
+                           thread/compacted too), then "ECHO: …"     (P59); `AUTOCOMPACT SLEEP: <s>` then works on like SLEEP (0385)
     SAYSEQ: a ;; b         one agentMessage per piece; all but the last phase "commentary" (P351)
     HANG                   0.26.10 #484: the turn starts and never ends — turn/interrupt is acknowledged and ignored (only
                            ending the process ends it)
@@ -276,6 +276,13 @@ def run_turn(tid, turn, text):
             note("item/completed", {"item": {"type": "contextCompaction", "id": "ac1"}, "threadId": tid, "turnId": turn})
             if legacy:
                 note("thread/compacted", {"threadId": tid, "turnId": turn})
+            if text.startswith("AUTOCOMPACT SLEEP: "):   # 0385: compacted, then the turn keeps working (steerable, as SLEEP)
+                t0 = time.time()
+                while time.time() - t0 < float(text[19:]) and not STATE["interrupt"]:
+                    while STATE["steer"]:
+                        say(tid, turn, "STEERED: " + STATE["steer"].pop(0))
+                    time.sleep(0.05)
+                status = "interrupted" if STATE["interrupt"] else status
             say(tid, turn, "ECHO: " + text)
             return                                    # no usage(): the meter stays at the compacted figure
         elif text.startswith("[agentj 定时任务"):        # a scheduled task: its prompt lines RUN: / SAY:

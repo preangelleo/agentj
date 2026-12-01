@@ -51,12 +51,15 @@ MIN_CEILING = 4096          # smaller numbers in that test are counts, not byte 
 # RULING-0381-core-budget-jarvis-20261128.md authorizes the exact fallback after one slimming pass.
 # 0.30.83 automatic harness failover and stepwise execution measured 4,828,751 B on 6034c09b6f.
 # Jarvis approved raising the P118 cap from 4,809,589 B to 4,845,135 B, with 16 KiB headroom.
+# 0.30.85: the signed 0.30.84 core was 4,836,864 B; l0-budgets on 04d82e2f0a measured 4,848,813 B.
+# Deferring Gemini media recovers 10,175 B. Retain the P118 cap of 4,845,135 B and add 4 KiB to P114
+# for the measured browser allocation growth from paired Ego Lite profile consent.
 WIDER = {'combined bounded allocations': 4595969,   # P0269_BUDGET_WAIVER
          'P170 e-mail channel allocation (+ P206 A mail expect) is bounded': 44175,   # P0306_BUDGET_WAIVER
-         'P114 browser package allocation is bounded': 70000,                          # Approved for 0.30.76 browser backends and bundled skill
+         'P114 browser package allocation is bounded': 74096,                          # 0.30.85 paired Ego profile consent, +4 KiB to the named cap
          'P155 harness-switch allocation (+ P282 + P312) is bounded': 42352,           # P0369_BUDGET_WAIVER
          # the label is the first 120 characters of the test message
-         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 4845135}   # 0.30.83 measured core + 16 KiB
+         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 4845135}   # 0.30.85 named cap
 
 
 def judge(measured: int, ceiling: int, strict: bool, label: str = '') -> str:

@@ -93,10 +93,22 @@ VENDORS={
  'minimax':('MiniMax（按量付费）','MiniMax (pay as you go)','https://api.minimaxi.com/v1','chat','MiniMax-M2','BOT_MINIMAX_API_KEY','https://platform.minimaxi.com/'),
  'openrouter':('OpenRouter','OpenRouter','https://openrouter.ai/api/v1','chat','deepseek/deepseek-chat','BOT_OPENROUTER_API_KEY','https://openrouter.ai/keys'),
  'agentsrelay':('AgentsRelay','AgentsRelay','https://agentsrelay.net/v1','chat','gpt-5-mini','BOT_AGENTSRELAY_API_KEY','https://agentsrelay.net/'),
- 'openai':('OpenAI','OpenAI','https://api.openai.com/v1','chat','gpt-5-mini','BOT_OPENAI_API_KEY','https://platform.openai.com/api-keys'),
+ 'openai':('OpenAI','OpenAI','https://api.openai.com/v1','responses','gpt-6.1-terra','BOT_OPENAI_API_KEY','https://platform.openai.com/api-keys'),
  'anthropic':('Anthropic（Claude）','Anthropic (Claude)','https://api.anthropic.com/v1','anthropic','claude-haiku-5-5','BOT_ANTHROPIC_API_KEY','https://console.anthropic.com/settings/keys'),
 }
 OTHER_KEY='BOT_MODEL_KEY'
+
+def vendor_route(vendor, model):
+    """Return the model and API for the selected preset, including saved OpenAI defaults."""
+    _, _, _, api, default, _, _ = VENDORS[vendor]
+    model = model or default
+    if vendor == 'openai':
+        if model in ('gpt-5-mini', 'gpt-5-mini-2025-08-07'):
+            model = default
+        # Terra tools require Responses. Other OpenAI models keep their existing chat route.
+        if model != default:
+            api = 'chat'
+    return model, api
 
 def vendor_key(own):
     """The secret-card name of a bot's own key: the chosen provider's, else BOT_MODEL_KEY."""
@@ -167,6 +179,8 @@ def invoke(p,messages,tools=None,max_output=800,transport=request_json):
         calls=[{'id':x['id'],'name':x['name'],'args':x['input']} for x in v.get('content',[]) if x.get('type')=='tool_use']
     elif p.api=='responses':
         body={'model':p.model,'input':messages,'max_output_tokens':max_output,'store':False}
+        if p.name=='openai' and p.base_url==VENDORS['openai'][2] and p.model==VENDORS['openai'][4] and p.thinking=='off':
+            body['reasoning']={'effort':'none'}
         if tools:body['tools']=[{'type':'function',**t['function']} for t in tools]
         v=transport(p.base_url+'/responses','POST',body,{'Authorization':'Bearer '+p.key},timeout=30)
         text=''.join(y.get('text','') for x in v.get('output',[]) if x.get('type')=='message' for y in x.get('content',[]) if y.get('type')=='output_text')
@@ -217,4 +231,5 @@ def resolve_backup(store,bid,entry):
     vendor=entry['vendor'];v=VENDORS[vendor]
     try:key=provider_profiles.secure_read(store.secrets(bid)/v[5],8192).decode().strip()
     except (OSError,ValueError,UnicodeError):raise BotError('key_provider_required') from None
-    return _valid(v[2],entry['model'],v[3],key,vendor)
+    model, api = vendor_route(vendor, entry['model'])
+    return _valid(v[2],model,api,key,vendor)

@@ -345,7 +345,10 @@ if (typeof document !== 'undefined') addEventListener('keydown', (e) => {
 /** Two-step confirmation for every write (and /clear): → true / false. `danger` = a destructive yes (unbind, unpair);
  *  `no` = an optional label for the other button (P182). */
 const pkOff = () => { const b = el('confirm-pk'); if (b) { b.hidden = true; b.replaceChildren(); } };
-export function confirmSheet(title, text, yes, danger = false, no, details = '', presentation = 'center') {
+let activeConfirm = null;
+export function confirmSheet(title, text, yes, danger = false, no, details = '', presentation = 'center', onAnswer = null) {
+  // An incoming confirmation may take the shared surface. The old one is dismissed, never answered.
+  activeConfirm?.dismiss();
   return new Promise((resolve) => {
     el('confirm-title').textContent = title; fillText(el('confirm-text'), text);   /* P292: `agentj pair` in the text → code + ⧉ */ el('confirm-yes').textContent = yes;
     const raw = el('confirm-details'); raw.open = false; raw.hidden = !details;
@@ -359,9 +362,11 @@ export function confirmSheet(title, text, yes, danger = false, no, details = '',
     box.dataset.popupKind = presentation;
     box.hidden = false; box.dataset.modalOpen = '1';
     el('confirm-yes').focus();
-    const done = (v) => { if (no) noBtn.textContent = noWas; box.hidden = true; raw.open = false; el('confirm-raw').textContent = ''; pkOff(); delete box.dataset.modalOpen; el('confirm-yes').onclick = null; el('confirm-no').onclick = null; if(opener?.isConnected&&!opener.closest('[hidden]')) opener.focus({preventScroll:true}); resolve(v); };
-    el('confirm-yes').onclick = () => done(true);
-    el('confirm-no').onclick = () => done(false);
+    const done = (v) => { activeConfirm = null; if (no) noBtn.textContent = noWas; box.hidden = true; raw.open = false; el('confirm-raw').textContent = ''; pkOff(); delete box.dataset.modalOpen; el('confirm-yes').onclick = null; el('confirm-no').onclick = null; if(opener?.isConnected&&!opener.closest('[hidden]')) opener.focus({preventScroll:true}); resolve(v); };
+    const answer = (v) => { try { onAnswer?.(v); } finally { done(v); } };
+    activeConfirm = { dismiss: () => done(false), onAnswer };
+    el('confirm-yes').onclick = () => answer(true);
+    el('confirm-no').onclick = () => answer(false);
   });
 }
 /** Pure information never requires acknowledgement. Long explanations wrap in the centred rounded square. */
@@ -370,7 +375,9 @@ export function noticeSheet(title, text) {
   return Promise.resolve();
 }
 export const confirmOpen = () => !el('confirm').hidden;
-export function closeConfirm() { if (!el('confirm').hidden) el('confirm-no').click(); }
+export function closeConfirm(expectedAnswer) {
+  if (!el('confirm').hidden && (!expectedAnswer || activeConfirm?.onAnswer === expectedAnswer)) activeConfirm?.dismiss();
+}
 
 export function human(n) {
   return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB';

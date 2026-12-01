@@ -14,6 +14,9 @@ import uuid
 
 role, args = sys.argv[1], sys.argv[2:]
 home = os.environ.get("HOME", "")
+claude_home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude")
+codex_home = os.environ.get("CODEX_HOME") or os.path.join(home, ".codex")
+xdg_config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
 
 
 def mode():
@@ -56,7 +59,11 @@ rec = {"t": "start", "at": time.time(), "argv": args, "env": dict(os.environ), "
        "state": peek(m["state"]) if m.get("state") else None,
        "claude_md": peek(os.path.join(home, ".claude", "CLAUDE.md")),
        "codex_agents": peek(os.path.join(home, ".codex", "AGENTS.md")),
+       "configured_instructions": [peek(os.path.join(claude_home, "CLAUDE.md")),
+                                   peek(os.path.join(codex_home, "AGENTS.md")),
+                                   peek(os.path.join(codex_home, "AGENTS.override.md"))],
        "skills": peek(os.path.join(home, ".agents", "skills")),
+       "configured_oc_conf": peek(os.path.join(xdg_config, "opencode")),
        "oc_conf": peek(os.path.join(home, ".config", "opencode"))}
 if role == "codex":
     for a in args:

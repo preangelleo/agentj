@@ -76,6 +76,8 @@ RESULTS_KEEP = 100
 
 
 REQUEST_WAIT = 100
+SECRET_SOURCE_DETAIL = ("无法核实此命令属于主人当前回合，未发送密钥卡 / "
+                        "Agent J could not verify that this command belongs to the owner's current turn, so no secret card was sent")
 MAX_SECRET_KEYS = 8
 NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 _ID = re.compile(r"[0-9a-f]{32}")
@@ -1655,7 +1657,7 @@ class Elevator:
             owner = approval_review.snapshot(self.host) or {}
             agent = self.host.agent
             if owner.get('verified') is not True or owner.get('suspicious'):
-                return {'result': 'refused', 'why': 'secret_source'}
+                return {'result': 'refused', 'why': 'secret_source', 'detail': SECRET_SOURCE_DETAIL}
             try:
                 c['_batch_input'] = await asyncio.to_thread(self._destination_binding, c['dest_spec'])
             except (Refused, OSError, UnicodeError, approval_special.AuthorityChanged):
@@ -2632,6 +2634,7 @@ class Elevator:
         origin_token = None
         app_scope = None
         chat_source = None
+        chat_proof = fallback_proof = 'not_checked'
         uid = None
         try:
             sock = w.get_extra_info("socket")
@@ -2659,12 +2662,17 @@ class Elevator:
                     await approval_material.observe_phone_delivery(self.host, peer)
                 if req['t'] == 'secret' and uid == os.getuid():
                     from . import approval_material
-                    chat_source = await asyncio.to_thread(approval_material.verified_phone_chat, self.host, peer)
+                    chat_source, chat_proof = await asyncio.to_thread(
+                        approval_material.probe_secret_source, approval_material.verified_phone_chat, self.host, peer)
                 if req['t'] == 'secret_out' and uid == os.getuid():
                     incoming_origin = await asyncio.to_thread(approval_material.pickup_caller_origin, self.host, peer)
+                elif chat_source:
+                    incoming_origin = chat_source[1]
+                elif req['t'] == 'secret' and uid == os.getuid():
+                    incoming_origin, fallback_proof = await asyncio.to_thread(
+                        approval_material.probe_secret_source, bounded_plan.caller_origin, self.host, peer)
                 else:
-                    incoming_origin = (chat_source[1] if chat_source else
-                                       await asyncio.to_thread(bounded_plan.caller_origin, self.host, peer))
+                    incoming_origin = await asyncio.to_thread(bounded_plan.caller_origin, self.host, peer)
                 agent_pids = self.host._agent_pids()
                 caller = ctl_auth.refusal(peer, os.getpid(), agent_pids) if incoming_origin is None else None
                 if incoming_origin is None and caller is None and ctl_auth.has_tty(peer):
@@ -2694,8 +2702,14 @@ class Elevator:
             if isinstance(req, dict) and req.get("t") == "browser":
                 from . import browser
 
-                res = await asyncio.to_thread(browser.execute, req, self.st)
-                if res.get("result") in ("confirm_on_phone", "existing_found"):
+                action = req.get("action")
+                if action == "connect":
+                    res = await self.host.browser_profile.connect()
+                else:
+                    res = await asyncio.to_thread(browser.execute, req, self.st)
+                if action == "disable" and res.get("ok"):
+                    self.host.browser_profile.close("disabled")
+                if action != "connect" and res.get("result") in ("confirm_on_phone", "existing_found"):
                     await self._p131_offer()
                 w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
                 await w.drain()
@@ -3074,7 +3088,10 @@ class Elevator:
                     verified = origin.get('verified') is True and not origin.get('suspicious')
                     known_agent = caller == 'agent'
                     if not verified and (spec.get('keys') or origin or known_agent or caller == 'terminal'):
-                        raise Refused('secret_source', '请在已配对手机的当前对话里重新发起 / Request the card from the current paired phone conversation')
+                        with contextlib.suppress(Exception):
+                            self.st.log('secret_source_refused', code=chat_proof, outcome=fallback_proof,
+                                        status='source_untrusted' if origin else 'source_missing')
+                        raise Refused('secret_source', SECRET_SOURCE_DETAIL)
                     existing = []
                     if req.get('replace') is not True:
                         keys = tuple(k for k in _dest_keys(spec) if not self._last_check_failed(k if spec.get('keys') else card['name']))

@@ -49,8 +49,8 @@ class BrowserBackendSites(TestCase):
             status = browser_sites.summary(self.st)[0]
             self.assertEqual((status["status"], status["checked_at"]), ("unknown", None))
 
-    def test_connect_proposal_needs_the_existing_owner_action(self):
-        from agentj import first_run
+    def test_connect_proposal_does_not_enable_legacy_ed_only_adoption(self):
+        from agentj import browser_ego, first_run
         with (patch.object(browser, "backend", return_value="ego-lite"),
               patch.object(browser, "runtime", return_value=None),
               patch("agentj.browser_ego.resolve_profile", return_value=("chosen", None)) as resolve,
@@ -63,22 +63,15 @@ class BrowserBackendSites(TestCase):
 
             self.assertEqual(browser.execute({"action": "connect"}, self.st)["result"], "confirm_on_phone")
             bind.assert_not_called()
-            self.assertEqual(browser.confirm_adopt(self.st, "")["reason"], "no_offer")
+            self.assertEqual(browser.confirm_adopt(self.st, "")["reason"], "passkey_required")
             rec["items"]["browser"].update(reason="ego_profile_offer")
             rec["browser_source"] = browser.source(self.st)
             first_run._save(self.st, rec)
-            signed = first_run.mark(self.st, "browser", "adopt_browser", rec["revision"], "fixture-decision")
-            self.assertTrue(signed["ok"])
-            self.assertNotIn("ego_offer", signed["action"])
-            self.assertNotIn("ego_offer", signed["browser_source"])
-            self.assertEqual(browser.confirm_adopt(self.st, "superseded-decision")["reason"], "no_offer")
-            resolve.return_value = ("replacement", None)
-            self.assertEqual(browser.confirm_adopt(self.st, "fixture-decision")["reason"], "browser_profile_changed")
+            with self.assertRaisesRegex(first_run.SetupError, "passkey_required"):
+                first_run.mark(self.st, "browser", "adopt_browser", rec["revision"], "fixture-decision")
+            self.assertEqual(browser.confirm_adopt(self.st, "fixture-decision")["reason"], "passkey_required")
             bind.assert_not_called()
-            resolve.return_value = ("chosen", None)
-            self.assertTrue(browser.confirm_adopt(self.st, "fixture-decision")["ok"])
-            self.assertEqual(browser.confirm_adopt(self.st, "fixture-decision")["reason"], "no_offer")
-            bind.assert_called_once_with(self.st, "chosen")
+            self.assertIsNone(browser_ego.binding_id(self.st))
 
     def test_replaced_ego_offer_invalidates_the_phone_snapshot_revision(self):
         from agentj import first_run

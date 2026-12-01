@@ -27,13 +27,15 @@ import time
 _LOG = logging.getLogger(__name__)
 _WARNED_PRICE_MODELS: set[str] = set()
 
-PRICES_CHECKED = "2026-11-29"
+PRICES_CHECKED = "2026-12-01"
 PRICES = {
     # Anthropic first-party list prices. cw = 5-minute cache write (1.25 × input).
     # Anthropic Fable 5.2 pricing, verified 2026-11-22. Cache writes in this table use the 5-minute TTL.
     "claude-fable-5-2": {"in": 8.0, "out": 40.0, "cr": 0.2, "cw": 10.0},
     "claude-fable-5-2-fast": {"in": 16.0, "out": 80.0, "cr": 0.4, "cw": 20.0},
     "claude-mythos-5-2": {"in": 8.0, "out": 40.0, "cr": 0.2, "cw": 10.0},
+    # https://platform.claude.com/docs/en/build-with-claude/fast-mode#pricing
+    "claude-mythos-5-2-fast": {"in": 16.0, "out": 80.0, "cr": 0.4, "cw": 20.0},
     "claude-fable-5-1": {"in": 10.0, "out": 50.0, "cr": 0.25, "cw": 12.5},
     "claude-fable-5": {"in": 10.0, "out": 50.0, "cr": 1.0, "cw": 12.5},
     "claude-opus-5-5": {"in": 4.0, "out": 20.0, "cr": 0.2, "cw": 5.0},
@@ -46,9 +48,8 @@ PRICES = {
     "claude-sonnet-4-6": {"in": 3.0, "out": 15.0, "cr": 0.3, "cw": 3.75},
     "claude-haiku-5-5": {"in": 0.1, "out": 0.5, "cr": 0.01, "cw": 0.125},
     "claude-haiku-4-5": {"in": 1.0, "out": 5.0, "cr": 0.1, "cw": 1.25},
-    # OpenAI, short context (<=272K), 30-minute cache write; read 2026-11-29 from
-    # https://developers.openai.com/api/docs/pricing. `<model>:<tier>` = the Codex thread's serviceTier (agent_codex);
-    # a tier without its own row gets no estimate. No Ultrafast price is listed for terra.
+    # OpenAI, short context (<=272K), 30-minute cache write. `<model>:<tier>` uses Codex serviceTier;
+    # only documented tiers receive estimates. https://developers.openai.com/api/docs/pricing#ultrafast
     "gpt-6.1-sol": {"in": 2.0, "out": 10.0, "cr": 0.10, "cw": 2.50},
     "gpt-6.1-sol:ultrafast": {"in": 12.0, "out": 60.0, "cr": 0.60, "cw": 15.0},
     "gpt-6.1-terra": {"in": 1.0, "out": 5.0, "cr": 0.05, "cw": 1.25},

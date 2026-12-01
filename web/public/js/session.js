@@ -177,22 +177,24 @@ async function onFrame(s, data) {
     endGen(s);
     s.hs = null; s.recv = recv;
     const g = s.gen = { send, live: true, chain: Promise.resolve() };
+    const caps = globalThis.PublicKeyCredential && typeof globalThis.navigator?.credentials?.get === 'function'
+      ? [...CLIENT_CAPS, 'bprof1'] : CLIENT_CAPS;
     // hello is the first thing on the new generation's chain: nothing else can be queued on it before this line
     if (s.mode === 'pair') {
       s.phase = 'approval';
-      await sendOn(s, g, { t: 'hello', caps: CLIENT_CAPS }, MAX_JSON);
+      await sendOn(s, g, { t: 'hello', caps }, MAX_JSON);
       H.onSas(await safetyCode(h));
     } else if (s.mode === 'restore') {
       // F20 (§12): hello, then the passkey assertion — the host answers pk_ok + ready, or pk_fail + close
       s.phase = 'pk-wait';
-      await sendOn(s, g, { t: 'hello', caps: CLIENT_CAPS, ...H.helloExtra(), ...rcField() }, MAX_JSON);
+      await sendOn(s, g, { t: 'hello', caps, ...H.helloExtra(), ...rcField() }, MAX_JSON);
       const pk = { t: 'pk_restore', ...s.ctx.pk };
       try { pk.iid = await installId(s.ctx.channel); } catch { /* no storage: the record simply keeps no install hash */ }
       await sendOn(s, g, pk, MAX_JSON);
     } else {
       s.phase = 'ready-wait';
       // the host replays what this page has not seen: §8 since (old hosts), §10.5 hist (p33 hosts)
-      await sendOn(s, g, { t: 'hello', caps: CLIENT_CAPS, ...H.helloExtra(), ...rcField() }, MAX_JSON);
+      await sendOn(s, g, { t: 'hello', caps, ...H.helloExtra(), ...rcField() }, MAX_JSON);
     }
     return;
   }

@@ -18,6 +18,24 @@ TTL, KEEP = 600, 128
 PREFIX = 'AGENTJ-MATERIAL-REF: '
 REF = re.compile(r'am_[A-Za-z0-9_-]{32}')
 CAPTURE = contextvars.ContextVar('agentj_support_read_capture', default=None)
+_SECRET_PROBE = contextvars.ContextVar('agentj_secret_source_probe', default=None)
+
+
+def probe_secret_source(proof, host, peer):
+    """Run the existing proof and collect its first fixed diagnostic code in this worker context."""
+    first = []
+    token = _SECRET_PROBE.set(first)
+    try:
+        result = proof(host, peer)
+        return result, 'proved' if result is not None else first[0] if first else 'unverified'
+    finally:
+        _SECRET_PROBE.reset(token)
+
+
+def _source_failure(code):
+    first = _SECRET_PROBE.get()
+    if first is not None and not first:
+        first.append(code)
 
 
 def _hash(text):
@@ -232,8 +250,11 @@ def _anchor_tainted(host, agent, anchor_born):
         # clears only on its own SubagentStop; overflow only with a new session generation.
         nested, generation = getattr(agent, 'bg_nested', None), (session.get('pid'), session.get('procStart'))
         current = getattr(agent, 'bg_nested_gen', generation) == generation
-        if (getattr(agent, 'bg_overflow', None) == generation
-                or (current and isinstance(nested, dict) and {'unseen', 'unresolved'} & set(nested.values()))):
+        if getattr(agent, 'bg_overflow', None) == generation:
+            _source_failure('background_inventory_overflow')
+            return True
+        if current and isinstance(nested, dict) and {'unseen', 'unresolved'} & set(nested.values()):
+            _source_failure('background_origin_unresolved')
             return True
     if (isinstance(session, dict) and isinstance(clean, tuple) and len(clean) == 3
             and clean[:2] == (session.get('pid'), session.get('procStart')) and isinstance(clean[2], (int, float))
@@ -241,7 +262,10 @@ def _anchor_tainted(host, agent, anchor_born):
         since = max(since, clean[2])      # Claude Code reported nothing in-process running here at that instant
     overlapped = ((floor is None or since < floor + margin)
                   or any(end is None or end + margin >= since for _, end in spans))
-    return overlapped and _harness_leftovers(host, agent)
+    tainted = overlapped and _harness_leftovers(host, agent)
+    if tainted:
+        _source_failure('background_nonowner_overlap')
+    return tainted
 
 
 def _owned_process(process, pid):
@@ -286,7 +310,7 @@ def _direct_scope(host, peer, *, secret_input=False):
         pid = session.get('pid')
         if getattr(agent, 'phone_turn', False):
             if not getattr(agent, 'phone_seen', False):
-                return None  # queued owner input is not the native turn currently executing
+                return _source_failure('native_delivery_unproven')
             source, created = getattr(send, 'approval_origin', None), getattr(send, 'created', None)
         else:
             desktop = True
@@ -305,7 +329,7 @@ def _direct_scope(host, peer, *, secret_input=False):
         return None
     if isinstance(session, dict):
         if str(session.get('procStart')) != row[2]:
-            return None
+            return _source_failure('anchor_generation_changed')
     else:
         pins = getattr(getattr(host, 'busy', None), 'context', {})
         board_pin = any(value.get('pid') == pid and value.get('proc_start') == row[2]
@@ -336,7 +360,10 @@ def _direct_scope(host, peer, *, secret_input=False):
     # R-0052: Send.created is the QUEUE time; the turn starts when this Send became cur_send (serve.agent_turn_start
     # stamps it, host-held). No stamp / another Send's stamp proves nothing → ambiguous (`unknown_agent`: refused as a
     # caller, and still the stricter material-receipt outcome, never a silent None).
-    ambiguous = (not desktop and stamp is None) or _anchor_tainted(host, agent, int(row[2]) / busy_launch.HZ)
+    missing_stamp = not desktop and stamp is None
+    if missing_stamp:
+        _source_failure('turn_stamp_missing')
+    ambiguous = missing_stamp or _anchor_tainted(host, agent, int(row[2]) / busy_launch.HZ)
     # A namespace init may adopt children. Only a host-recorded process generation with wholly
     # known owner-only history can identify it as the persistent root, even on an empty busy board.
     anchor_born = int(row[2]) / busy_launch.HZ
@@ -355,10 +382,15 @@ def _direct_scope(host, peer, *, secret_input=False):
         # harness itself; the peer and every other child still need fresh, non-guest process generations.
         fenced_harness = (secret_input and current != peer and branch[0] == pid and not desktop
                           and not isinstance(session, dict) and child_pin and clean_generation and _fence_init(pid, current))
-        ambiguous |= (born < began and not fenced_harness) or application_ingress._guest_born(host, born)
+        if born < began and not fenced_harness:
+            _source_failure('lineage_predates_turn')
+            ambiguous = True
+        elif application_ingress._guest_born(host, born):
+            _source_failure('lineage_nonowner_span')
+            ambiguous = True
         current = branch[0]
     if current != pid or peer not in table:
-        return None
+        return _source_failure('lineage_unavailable')
     return {'kind': 'unknown_agent' if ambiguous or not seen else 'desktop' if desktop else 'agent',
             'desktop': desktop, 'desktop_turn': getattr(host, 'desktop_turn', None),
             'agent': agent, 'send': send, 'anchor': (pid, row[2]),
@@ -378,7 +410,7 @@ def _darwin_scope(host, peer):
         return _darwin_owned_scope(host, agent, send, peer)
     desktop = not getattr(agent, 'phone_turn', False)
     if not desktop and not getattr(agent, 'phone_seen', False):
-        return None
+        return _source_failure('native_delivery_unproven')
     source = (host.__dict__.get('_approval_origins', {}).get(getattr(host, 'desktop_turn', None)) if desktop
               else getattr(send, 'approval_origin', None))
     try:
@@ -387,13 +419,15 @@ def _darwin_scope(host, peer):
         return None
     anchor = session.get('pid')
     row = darwin_row(anchor)
-    if _root(source) is None or str(host.hist.epoch) != str(source.get('session')) or not start_matches(session.get('procStart'), row):
-        return None
+    if _root(source) is None or str(host.hist.epoch) != str(source.get('session')):
+        return _source_failure('source_record_unavailable')
+    if not start_matches(session.get('procStart'), row):
+        return _source_failure('anchor_generation_changed')
     began = time.time() - (time.monotonic() - created)
     if not desktop:
         stamp = _turn_began(host, send)       # R-0052 r0 F1: the turn start, not the queue time (Send.created)
         if stamp is None:
-            return None
+            return _source_failure('turn_stamp_missing')
         began = max(began, stamp)
     chain = _darwin_chain(host, agent, peer, anchor, row, began)
     if chain is None:
@@ -421,8 +455,12 @@ def _darwin_chain(host, agent, peer, anchor, row, began):
         if current in {p for p, _ in chain}:
             return None
         child = darwin_row(current)
-        if not child or child[1] < began or application_ingress._guest_born(host, child[1]):
-            return None
+        if not child:
+            return _source_failure('lineage_unavailable')
+        if child[1] < began:
+            return _source_failure('lineage_predates_turn')
+        if application_ingress._guest_born(host, child[1]):
+            return _source_failure('lineage_nonowner_span')
         chain.append((current, child))
         current = child[0]
     if current != anchor or not chain or darwin_row(anchor) != row or any(darwin_row(p) != v for p, v in reversed(chain)):
@@ -709,8 +747,10 @@ def snapshot(host, source):
 def verified_caller_origin(host, peer):
     """Existing fixed brokers use the same live kernel/root proof; no mutable latest-owner fallback."""
     scope = _direct_scope(host, peer)
-    if scope is None or scope['kind'] == 'unknown_agent' or not _scope_live(host, scope, peer):
-        return None
+    if scope is None or scope['kind'] == 'unknown_agent':
+        return _source_failure('scope_unproven')
+    if not _scope_live(host, scope, peer):
+        return _source_failure('scope_changed')
     source = copy.deepcopy(scope['origin'])
     resolved = snapshot(host, source)
     return resolved if resolved is not None else source
@@ -780,20 +820,22 @@ def verified_phone_chat(host, peer):
 
 def _verified_phone_chat(host, peer, pairing_live):
     scope = _direct_scope(host, peer, secret_input=True)
-    if scope is None or scope['kind'] != 'agent' or not _scope_live(host, scope, peer):
-        return None
+    if scope is None or scope['kind'] != 'agent':
+        return _source_failure('scope_unproven')
+    if not _scope_live(host, scope, peer):
+        return _source_failure('scope_changed')
     original = scope['origin']
     turn = getattr(scope['send'], 'turn', None)
     if type(turn) is not int or original != host.__dict__.get('_approval_origins', {}).get(turn):
-        return None
+        return _source_failure('source_record_unavailable')
     origin = snapshot(host, original) or original
     if (origin.get('channel') != 'phone' or origin.get('verified') is not True or origin.get('suspicious')
             or origin.get('message_id') != turn or str(origin.get('session')) != str(host.hist.epoch)):
-        return None
+        return _source_failure('source_not_verified_phone')
     agent = scope['agent']
     if (not phone_main_live(agent) or not pairing_live(host, scope['send'])
             or getattr(scope['send'], 'state', None) in ('cancelled', 'failed')):
-        return None
+        return _source_failure('phone_scope_inactive')
     return agent, copy.deepcopy(origin)
 
 

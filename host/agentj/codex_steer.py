@@ -85,9 +85,12 @@ async def steer(a, send) -> bool:
             if send.state != "pending" or (callable(guard) and not guard()):
                 return False
             send.state = "delivering"
+            from . import compactprep
+            note = compactprep.due_note(a)    # 0385: the turn compacted by itself — the recovery line goes in first
+            text = note + "\n" + send.text if note else send.text
             try:
                 await a.call("turn/steer", {"threadId": tid, "expectedTurnId": turn_id,
-                                            "input": [{"type": "text", "text": send.text, "text_elements": []}]}, STEER_WAIT)
+                                            "input": [{"type": "text", "text": text, "text_elements": []}]}, STEER_WAIT)
             except Exception as e:  # noqa: BLE001
                 from .agent_codex import RPCError
                 if isinstance(e, RPCError) or (isinstance(e, ConnectionError) and str(e) == NOT_RUNNING):
@@ -101,7 +104,11 @@ async def steer(a, send) -> bool:
                 # never re-sent; the owner is told it may or may not have landed
                 send.state = "uncertain"
                 result = "timeout" if isinstance(e, asyncio.TimeoutError) else "uncertain"
+                if note:
+                    compactprep.take_note(a)      # written: never offered a second time
                 return UNCERTAIN
+            if note:
+                compactprep.take_note(a)
             send.state, send.steered = "delivered", turn_id
             a.said, a.last_note = False, time.monotonic()     # P282's quiet tail waits for the reply to this input too
             return True

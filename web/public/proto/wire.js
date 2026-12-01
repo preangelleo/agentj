@@ -154,7 +154,7 @@ export const CONTROL_ACTIONS = ['native_scheduler_control', 'heartbeat_write', '
   'auth_rescue',                                                            // 0.26.9 (#464): the chat's 重新登录 — login / code / cancel
   'assist_grant', 'assist_revoke', 'assist_term_grant',                                          // 0.26.9 (#468, CONTRACT §B2): official remote assist
   'owner_hosts_set', 'budget_set', 'upgrade_decision',
-  'browser_grant', 'browser_grant_revoke'];                                  // creator account lease and revocation
+  'browser_grant', 'browser_grant_revoke', 'browser_profile_decide'];
 /** The text whose SHA-256 a control signature covers (the target, with the content hash the phone saw). */
 export function controlObject(action, o) {
   if (action === 'fr_report_reply') return `${o.resend === true ? 'resend\n' : ''}${o.id}\n${o.text}`;
@@ -163,6 +163,7 @@ export function controlObject(action, o) {
   if (action === 'host_write' || action === 'heartbeat_write' || action === 'owner_hosts_set') return canonicalJson(o);
   if (['bots_write', 'mail_fwd', 'private_file_get', 'private_file_revoke', 'main_thread_interrupt'].includes(action)) return canonicalJson(o.request);
   if (['upgrade_decision', 'browser_grant', 'browser_grant_revoke'].includes(action)) return canonicalJson(o);
+  if (action === 'browser_profile_decide') return `${o.id}\n${o.scope}\n${o.decision}`;
   if (action === 'update') return 'latest';
   if (action === 'cards_get') return 'cards';
   if (action === 'pair_new') return 'start';

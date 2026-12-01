@@ -92,6 +92,7 @@ import { parseHostMoved, movedRecord, movedAt, moveKey, stayedHere, withStay } f
 import * as bots from './js/bots.js';
 import * as friends from './js/friends.js';    // §17.7: /friends + the friend cards
 import * as setupcard from './js/setup.js';   // P115: the first-run checklist card
+import * as browserProfile from './js/browser-profile-card.js';
 import * as devRename from './js/dev-rename.js';   // P179: long-press the source label → rename this remote
 import * as mainThread from './js/main-thread.js';
 import * as busy from './js/busy.js';         // P150 (§22): 「在办事项」 dots + the centred dialog
@@ -372,6 +373,7 @@ function onHostGone() {
   longtask.clear();                                   // 0.18: the host re-sends open opening cards after ready
   clearSpecialApprovals();
   logincard.clear();
+  browserProfile.clear();
   wechat.reset();                                  // P114: the host re-sends open sign-in cards after ready
   helpcard.clear();                                   // P411: … and open screen-help cards
   assistTerminal.gone();
@@ -466,7 +468,7 @@ api.onState((m) => relay.onSayState(m));
 controls.configure({ faceId: settings.faceIdStep, show, estopChanged: () => { relay.onEstop(); rerender(); rescue.onEstopChange(); }, friends: () => friends.refresh(), bots: () => bots.refresh() });
 setkeys.configure();
 bots.configure({openPanel:controls.openPanel});
-setupcard.configure({ openPanel: controls.openPanel, view: () => view });   // P131: the checklist page + chat banner
+setupcard.configure({ openPanel: controls.openPanel, view: () => view, syncCards: () => cardsync.sync(true) });
 friends.configure({ openPanel: controls.openPanel, leave: () => leavePage(), agentName: () => displayAgentName(), foldCard: (id, quiet) => relay.foldEnded(id, quiet) });
 api.configureKeyCards({ open: elevate.openSecret, reopen: elevate.reopenSecret });
 elevate.configure({ onSecretSaved: keys.saved, recover: () => cardsync.sync() }); // P392: no circular module dependency
@@ -563,6 +565,8 @@ function onApp(m) {
     case 'seat_xfer_state': seatxfer.onState(m); return;   // P547: the transfer code was issued / revoked / used
     case 'host_moved': hostMoved(m).catch(() => {}); return;    // P547: the seat moved to a new Agent J host
     case 'setup_card': setupcard.card(m); return;     // P115: the first-run checklist (host snapshot)
+    case 'browser_profile_card': browserProfile.add(m); return;
+    case 'browser_profile_done': browserProfile.done(m); return;
     case 'devs': case 'dev_pending': case 'dev_pair_end': if (m.t === 'devs') noteRemotes(m); if (!rvpair.onRemotes(m)) settings.onRemotes(m); return;   // P171 (§24) · P190 (§27)
     case 'secret_out': secretout.add(m); return;       // F32 (§18): a pickup card (no value)
     case 'secret_out_val': secretout.value(m); pkhandin.answered('sout:' + m.id); return; // the value, after Face ID, to this session only
@@ -706,6 +710,7 @@ async function forgetLocal() {
   wechat.reset();
   helpcard.clear();
   setupcard.clear();
+  browserProfile.clear();
   await wipeLocal();
 }
 function fatal(key) {
@@ -992,10 +997,7 @@ async function offerPasskey(m) {
   await updHost((c) => c && { ...c, pkAsked: true });
   const name = agentName ?? DEFAULT_NAME;
   const tag = await pkTag(h.channel);
-  const no = $('confirm-no');
-  no.dataset.i18n = 'pk.later'; no.textContent = t('pk.later');
-  let yes;
-  try { yes = await confirmSheet(t('pk.askTitle'), t('pk.askText'), t('pk.save'), false, undefined, '', 'grow'); } finally { no.dataset.i18n = 'sheet.cancel'; no.textContent = t('sheet.cancel'); }
+  const yes = await confirmSheet(t('pk.askTitle'), t('pk.askText'), t('pk.save'), false, t('pk.later'), '', 'grow');
   if (!yes) return;
   let reg;
   // cancelled / refused by the system (iPhone: no iCloud Keychain → no passkey can be saved): nothing changes; say why once

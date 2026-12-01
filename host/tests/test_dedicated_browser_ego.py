@@ -144,7 +144,7 @@ class EgoBrowserTest(unittest.TestCase):
             self.assertEqual(ego.setup(object())["reason"], "ego_profile_required")
         invoke.assert_not_called()
 
-    def test_install_hints_delegate_to_agent_and_keep_phone_confirmation(self):
+    def test_install_hints_delegate_to_agent_and_require_a_remote_with_passkey(self):
         for reason in ("ego_install", "ego_wsl_interop"):
             with self.subTest(reason=reason), patch.object(ego, "_state", return_value=(None, reason, False)):
                 hint = ego.setup(object())["hint"]
@@ -152,7 +152,7 @@ class EgoBrowserTest(unittest.TestCase):
                 self.assertIn("https://lite.ego.app/", hint)
                 self.assertIn("agentj browser connect", hint)
                 self.assertNotIn("agentj browser setup", hint)
-                self.assertIn("paired phone", hint)
+                self.assertIn("remote with a passkey", hint)
 
     def test_connect_binds_only_exact_owner_selected_profile_and_does_not_echo_it(self):
         with tempfile.TemporaryDirectory() as folder:

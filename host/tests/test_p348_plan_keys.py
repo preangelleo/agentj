@@ -241,6 +241,56 @@ class BotVendors(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((p.base_url, p.model, p.api, p.key, p.name), ("https://api.deepseek.com/v1", "deepseek-chat", "chat", PAYG, "deepseek"))
         self.assertNotIn(PAYG, json.dumps(p.public()))
 
+    def test_openai_bot_default_and_retired_model_use_terra_responses(self):
+        from agentj.provider_profiles import atomic
+
+        for saved_model in (None, "gpt-5-mini", "gpt-5-mini-2025-08-07"):
+            with self.subTest(saved_model=saved_model):
+                own = {"vendor": "openai", "daily_tokens": 100}
+                if saved_model:
+                    own["model"] = saved_model
+                raw = {"slug": "openai-support", "provider": {"source": "own"}, "own_model": own}
+                if saved_model:
+                    bid = "f" * 32
+                    self.s.db.execute("INSERT OR REPLACE INTO bots(id,config) VALUES (?,?)", (bid, json.dumps(raw)))
+                else:
+                    bid = self.s.create(raw)["id"]
+                atomic(self.s.secrets(bid) / "BOT_OPENAI_API_KEY", PAYG.encode())
+                p = bp.resolve_bot(self.s, bid, "codex")
+                self.assertEqual((p.name, p.model, p.api), ("openai", "gpt-6.1-terra", "responses"))
+                seen = []
+                tools = [{"function": {"name": "lookup", "description": "Look up an order", "parameters": {"type": "object"}}}]
+                raw_response = {"output": [{"type": "function_call", "call_id": "call-1", "name": "lookup", "arguments": "{}"}],
+                                "usage": {"total_tokens": 9}}
+                result = bp.invoke(p, [{"role": "user", "content": "hi"}], tools,
+                                   transport=lambda *a, **kw: seen.append(a[:3]) or raw_response)
+                endpoint, method, body = seen[0]
+                self.assertEqual((endpoint, method), ("https://api.openai.com/v1/responses", "POST"))
+                self.assertEqual((body["model"], body["store"], body["tools"][0]["type"]), ("gpt-6.1-terra", False, "function"))
+                self.assertEqual(body["reasoning"], {"effort": "none"})
+                self.assertEqual((result.usage, result.tools), (9, [{"id": "call-1", "name": "lookup", "args": {}}]))
+
+    def test_openai_backup_migrates_but_other_provider_and_model_do_not(self):
+        from agentj.provider_profiles import atomic
+
+        raw = {"slug": "backup-support", "provider": {"source": "own"},
+               "own_model": {"vendor": "openai", "model": "gpt-4.1-mini", "daily_tokens": 100}}
+        bid = self.s.create(raw)["id"]
+        atomic(self.s.secrets(bid) / "BOT_OPENAI_API_KEY", PAYG.encode())
+        atomic(self.s.secrets(bid) / "BOT_AGENTSRELAY_API_KEY", PAYG.encode())
+        primary = bp.resolve_bot(self.s, bid, "codex")
+        backup = bp.resolve_backup(self.s, bid, {"vendor": "openai", "model": "gpt-5-mini"})
+        relay = bp.resolve_backup(self.s, bid, {"vendor": "agentsrelay", "model": "gpt-5-mini"})
+        self.assertEqual((primary.model, primary.api), ("gpt-4.1-mini", "chat"))
+        self.assertEqual((backup.model, backup.api), ("gpt-6.1-terra", "responses"))
+        self.assertEqual((relay.model, relay.api), ("gpt-5-mini", "chat"))
+
+    def test_custom_profile_named_openai_does_not_inherit_direct_api_options(self):
+        provider = bp.Provider("https://custom.example/v1", "gpt-6.1-terra", "responses", PAYG, "openai")
+        seen = []
+        bp.invoke(provider, [{"role": "user", "content": "hi"}], transport=lambda *a, **kw: seen.append(a[2]) or {})
+        self.assertNotIn("reasoning", seen[0])
+
     async def test_secret_card_names_the_provider(self):
         from unittest.mock import AsyncMock
         from agentj.bots.owner import Manager

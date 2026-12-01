@@ -290,6 +290,8 @@ class RemotePair:
         h=self.host
         if getattr(h,'_unbinding_all',False): self.reply(q,{'status':'denied'}); return
         h._unbinding_all=True; mutation=None
+        if hasattr(h, "browser_profile"):
+            h.browser_profile.close("changed")
         try:
             try:
                 mutation=asyncio.create_task(asyncio.to_thread(h.st.remove_all_devices,q['target']['devices'],max(self.now_ms(),q['created_at']+1)))

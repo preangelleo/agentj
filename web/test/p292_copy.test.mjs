@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cachePath } from '../build-cache.mjs';
 
 const PUB = fileURLToPath(new URL('../public/', import.meta.url));
 const BUILT = /^(brand|proto|vendor)\//;                                // build copies (never edited here)
@@ -78,6 +79,16 @@ test('P292: every code / pre the page makes goes through the copy component (or 
   const bad = [], exempt = [];
   for (const r of files) {
     const s = readFileSync(join(PUB, r), 'utf8');
+    // The cache builder emits data-only locale modules. Validate their shape before
+    // excluding literal text such as "/start <code>" from the element-creation scan.
+    if (r.startsWith('js/locale-') && cachePath.test(r)) {
+      const data = /^export default (.+);\s*$/s.exec(s);
+      assert.ok(data, r + ' exports a plain dictionary');
+      const dictionary = JSON.parse(data[1]);
+      assert.ok(dictionary && !Array.isArray(dictionary) && typeof dictionary === 'object' &&
+        Object.values(dictionary).every(value => typeof value === 'string'), r + ' contains only localized strings');
+      continue;
+    }
     const res = r.endsWith('.html') ? scanHtml(s) : scanJs(s);
     for (const b of res.bad) bad.push(`${r}:${b.line}  ${b.text}`);
     for (const e of res.exempt) exempt.push(`${r}:${e.line}  ${e.text}`);

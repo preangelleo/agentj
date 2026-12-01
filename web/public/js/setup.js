@@ -4,7 +4,7 @@
 //   open the sign-in page on the computer → a signed `setup_mark` (agentjarvis-control-v1 over item, choice, revision — a
 //   stale revision comes back `changed` and the page re-reads); "Check" → `setup_get` with check:true (a read-only re-probe:
 //   the owner's word is a request to check, never proof). Nothing but the ✕ flag below is stored here; no secrets, QR codes or links ever appear.
-//   The Ego Lite installation request is ordinary chat. Binding its profile still takes a signed checklist choice.
+//   The Ego Lite installation request is ordinary chat. Its dedicated profile uses the same UV card from chat or this page.
 // P131 (Leo 10-11): it never covers the chat. A host snapshot only shows a thin banner above the chat (「首次准备 3/12 · 继续」);
 // the checklist is its own page (banner or menu → page, ← back to chat). The banner's ✕ / the page's 「收起清单」 closes it at
 // once (`setup_close`: every page hides it and it no longer comes back by itself); the menu reopens it (`setup_get` open).
@@ -16,19 +16,12 @@ import { estop, signedWrite, whyText } from './controls.js';
 import { t, lang, onLang } from './t.js';
 import { mk, toast, pageCopy } from './ui.js';
 import { keysSet, newSid, say } from './api.js';
+import * as browserProfile from './browser-profile-card.js';
 
 const pick = (o) => (o && typeof o === 'object' ? String((lang() === 'en' ? o.en : o.zh) ?? '') : '');
 // The checklist already owns the bilingual Ego Lite copy.
-const EGO_INSTALL = {
-  where: { zh: "发给 Agent", en: "Ask your Agent" },
-  state: { zh: "待准备", en: "Setup needed" },
-  fact: { zh: "Agent J 需要 Ego Lite 才能使用专用浏览器（Windows 版为测试版）。", en: "Agent J needs Ego Lite for its dedicated browser (Windows beta)." },
-  button: { zh: "让 Agent 帮我装", en: "Ask Agent to install" },
-  prompt: { zh: "请帮我装 Ego Lite，并带我完成专用浏览器设置。", en: "Please install Ego Lite for me and guide me through setting up the dedicated browser." },
-  sent: { zh: "已请 Agent 帮你安装", en: "Asked Agent to install" },
-  sticky: { zh: "可以在手机上让 Agent 帮你安装和连接浏览器，网站登录和系统授权按提示在 Agent J 主机上完成。",
-    en: "Ask your Agent from your phone to install and connect the browser. Follow the prompts on the Agent J host for website sign-ins and system permissions." },
-};
+const EGO_INSTALL = 'setup.ego.install';
+const EGO_RETRY = 'setup.ego.retry';
 
 const GROUPS = ['core', 'machine', 'browser', 'google', 'privacy', 'optional'];
 const WHERE = ['auto', 'local', 'phone'];
@@ -36,9 +29,10 @@ const STATES = ['verified', 'pending', 'waiting_local', 'attention', 'deferred',
 const NEXT = ['install_browser', 'adopt_browser', 'open_login', 'check'];
 const stateText = (s) => (STATES.includes(s) ? t('setup.st.' + s) : String(s));
 const el = (id) => document.getElementById(id);
-let H = { openPanel: () => {}, view: () => null };
+let H = { openPanel: () => {}, view: () => null, syncCards: () => Promise.resolve(false) };
 let initialization = [], installing = false;
 let S = null, busy = false, wired = false, pendingClose = false;
+let emptyMessage = 'setup.offline';
 const HIDE_KEY = 'aj.setup.hidden';
 const expanded = new Set();
 function hiddenHere() { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } }
@@ -49,6 +43,12 @@ export function configure(hooks) { H = { ...H, ...hooks }; }
 function valid(m) {
   return m && Number.isInteger(m.revision) && m.revision > 0 && Array.isArray(m.items) && m.items.length <= 64 &&
     m.items.every((i) => i && typeof i.id === 'string' && /^[a-z]{2,20}$/.test(i.id)) && m.counts && typeof m.counts === 'object';
+}
+
+function takeSnapshot(m) {
+  if (!valid(m) || (S && m.revision < S.revision)) return false;
+  S = m;
+  return true;
 }
 
 function wire() {
@@ -67,27 +67,26 @@ export function card(m) {
     initialization = [...initialization.filter(c => !incoming.some(n => n.name === c.name)), ...incoming].slice(-25);
     wire(); render(); return;
   }
-  if (!valid(m)) return;
-  if (S && m.revision < S.revision) return;           // an older snapshot never replaces a newer one
-  S = m;
+  if (!takeSnapshot(m)) return;
   wire();
   if (pendingClose && !S.closed && isReady()) { pendingClose = false; sendClose(); S = { ...S, closed: true }; }
   render();
 }
 
-export function clear() { expanded.clear(); initialization = []; installing = false; S = null; busy = false; pendingClose = false; render(); }
+export function clear() { expanded.clear(); initialization = []; installing = false; S = null; busy = false; pendingClose = false; emptyMessage = 'setup.offline'; render(); }
 export const isOpen = () => H.view() === 'setup';
 
 /** The page: from the banner (already have the snapshot) or the menu (reopen: a closed checklist shows again). */
 export async function open(reopen) {
   wire();
   if (reopen) hideHere(false);                        // the owner's own tap: this device shows it again
+  emptyMessage = isReady() ? 'mem.loading' : 'setup.offline';
   H.openPanel('setup');
   render();
   if (!isReady()) { if (!S) toast(t('setup.offline'), 3000); return; }
   const m = await ask1({ t: 'setup_get', check: false, ...(reopen ? { open: true } : {}) }, 'setup_card', 30000);
-  if (m && m.t === 'setup_card' && valid(m)) { S = m; pendingClose = false; }
-  else if (m && m.t === 'setup_card' && m.result === 'needs_setup') { S = null; }
+  if (takeSnapshot(m)) pendingClose = false;
+  emptyMessage = m?.result === 'needs_setup' ? 'setup.needsSetup' : 'setup.unreachable';
   render();
 }
 
@@ -118,22 +117,31 @@ async function mark(item, choice) {
   render();
 }
 
-async function askEgoInstall() {
+async function askAgent(request) {
   if (busy) return;
   if (estop.on) { toast(t('r.say.stopped'), 3200); return; }
   busy = true; render();
   try {
-    const result = await say({ sid: newSid(), text: pick(EGO_INSTALL.prompt) });
+    const result = await say({ sid: newSid(), text: t(request + '.prompt') });
     if (!result.ok) {
       const key = 'r.say.err.' + result.why;
       const error = result.why === 'stopped' ? t('r.say.stopped') : t(key);
       toast(error === key ? t('r.say.err.other') : error, 3000);
       return;
     }
-    toast(pick(EGO_INSTALL.sent), 2200);
+    toast(t(request + '.sent'), 2200);
     if (H.view() === 'setup') H.openPanel('chat');
   } finally {
     busy = false; render();
+  }
+}
+
+async function openEgoConsent(id) {
+  if (!isReady()) { toast(t('setup.offline'), 4000); return; }
+  if (await browserProfile.open(id)) return;
+  await H.syncCards();
+  if (isOpen() && S?.browser_source?.offer_id === id && !await browserProfile.open(id)) {
+    toast(browserProfile.needKey(), 4000);
   }
 }
 
@@ -157,8 +165,8 @@ export async function refresh(check, item) {
   if (mic) req.perm = { mic };
   const m = await ask1(req, 'setup_card', 90000);
   busy = false;
-  if (m && m.t === 'setup_card' && valid(m)) { S = m; }
-  else if (m && m.t === 'setup_card' && m.result === 'needs_setup') toast(t('setup.needsSetup'), 4000);
+  if (m && m.t === 'setup_card' && valid(m)) takeSnapshot(m);
+  else if (m && m.t === 'setup_card' && m.result === 'needs_setup' && !S) toast(t('setup.needsSetup'), 4000);
   else if (m && m.t !== 'setup_card') toast(t('setup.unreachable'), 3000);
   render();
 }
@@ -170,17 +178,20 @@ function renderBanner() {
   const show = !!S && !S.closed && !hiddenHere();
   b.hidden = !(show || initialization.length > 0 && !hiddenHere());
   if (b.hidden) return;
-  if (!S) { const label = el('setup-banner-open'); if (label) label.textContent = lang() === 'en' ? 'Package preparation · Continue' : '包初始化清单 · 继续'; return; }
+  if (!S) { const label = el('setup-banner-open'); if (label) label.textContent = t('setup.installLane.banner'); return; }
   const p = S.progress && Number.isInteger(S.progress.total) ? S.progress : { done: S.counts.verified, total: S.items.length };
   el('setup-banner-open').textContent = S.remote_ready ? t('setup.bannerReady') : t('setup.banner', { d: p.done, n: p.total });
 }
 
 // ---------------------------------------------------------------- the page
 const needsEgoInstall = (i) => i.id === 'browser' && i.reason === 'ego_profile_required';
+const hasEgoOffer = (i) => i.id === 'browser' && i.reason === 'ego_profile_offer';
+const needsEgoRetry = (i) => i.id === 'browser' && i.reason === 'ego_profile_retry';
 
 function whereTag(i) {
   if (i.state === 'unsupported') return t('setup.where.unsupported');
-  if (needsEgoInstall(i)) return pick(EGO_INSTALL.where);
+  if (needsEgoInstall(i)) return t(EGO_INSTALL + '.where');
+  if (hasEgoOffer(i) || needsEgoRetry(i)) return t(EGO_RETRY + '.where');
   const w = ['browser', 'phone', 'exit', 'google'].includes(i.id) ? 'phone' : i.where;   // placement follows the actual owner action, not a legacy state name
   return t('setup.where.' + (WHERE.includes(w) ? w : 'local'));
 }
@@ -200,7 +211,7 @@ function actionNote() {
   const port = S.browser_source?.port ?? '';
   if (a.state === 'running') return t('setup.act.running.' + a.choice);
   if (a.state === 'failed') return t('setup.act.failed', { why: String(a.reason || a.result || '') });
-  if (a.result === 'connected') return lang() === 'en' ? 'Ego Lite is connected.' : 'Ego Lite 已连接。';
+  if (a.result === 'connected') return t('setup.installLane.egoConnected');
   if (a.choice === 'open_login') {
     if (a.adopted) return t(a.raised ? 'setup.act.openedAdopted' : 'setup.act.openedAdoptedNoRaise', { port });
     return t(a.raised ? 'setup.act.opened' : 'setup.act.openedNoRaise');
@@ -210,16 +221,15 @@ function actionNote() {
 
 function nextButtons(row, i) {
   if (needsEgoInstall(i)) {
-    row.append(btn('aj-action--primary', pick(EGO_INSTALL.button), askEgoInstall, 'setup-ask-ego-install'));
+    row.append(btn('aj-action--primary', t(EGO_INSTALL + '.button'), () => askAgent(EGO_INSTALL), 'setup-ask-ego-install'));
     return true;
   }
   const ex = i.explain;
-  const list = (ex && Array.isArray(ex.next) ? ex.next : []).filter((n) => NEXT.includes(n));
+  const list = (ex && Array.isArray(ex.next) ? ex.next : []).filter((n) =>
+    NEXT.includes(n) && !(n === 'adopt_browser' && S.browser_source?.backend === 'ego-lite'));
   list.forEach((n, k) => {
     const cls = k === 0 ? 'aj-action--primary' : '';
     if (n === 'check') row.append(btn(cls, t('setup.check'), () => refresh(true, i.id), 'setup-check'));
-    else if (n === 'adopt_browser' && i.reason === 'ego_profile_offer')
-      row.append(btn(cls, lang() === 'en' ? 'Use Ego Lite' : '使用 Ego Lite', () => mark(i.id, n), 'setup-adopt-browser'));
     else row.append(btn(cls, t('setup.next.' + n), () => mark(i.id, n), 'setup-' + n.replace('_', '-')));
   });
   return list.length > 0;
@@ -228,8 +238,13 @@ function nextButtons(row, i) {
 function actions(box, i, inline = false) {
   const row = mk('div', 'ajrow setup-actions');
   const optional = i.need !== 'required';
+  const egoConsent = hasEgoOffer(i) || needsEgoRetry(i);
   const unused = () => row.append(btn('', t('setup.unused'), () => mark(i.id, 'unused'), 'setup-unused'));
-  if (i.id === 'exit') {
+  if (egoConsent) {
+    const id = S.browser_source?.offer_id;
+    if (hasEgoOffer(i) && id) row.append(btn('aj-action--primary', browserProfile.title(), () => openEgoConsent(id), 'setup-adopt-browser'));
+    else row.append(btn('aj-action--primary', t(EGO_RETRY + '.button'), () => askAgent(EGO_RETRY), 'setup-ego-retry'));
+  } else if (i.id === 'exit') {
     if (S.exit_armed) {
       box.appendChild(pageCopy(mk('p', 'setup-note', t('setup.exitNote'), 'aj-setup')));
       row.append(btn('aj-action--primary', t('setup.exitSent'), () => refresh(true, 'exit'), 'setup-check'));
@@ -249,7 +264,7 @@ function actions(box, i, inline = false) {
     if (optional) unused();
   }
   if (inline && !['exit', 'browser'].includes(i.id) && i.choice === 'undecided' && !row.querySelector('#setup-use')) row.prepend(btn('aj-action--primary', t('setup.use'), () => mark(i.id, 'selected'), 'setup-use'));
-  if (i.id !== 'exit' && (inline || i.state !== 'deferred')) row.append(btn('aj-action--quiet', t('setup.later'), () => mark(i.id, 'later'), 'setup-later'));
+  if (!egoConsent && i.id !== 'exit' && (inline || i.state !== 'deferred')) row.append(btn('aj-action--quiet', t('setup.later'), () => mark(i.id, 'later'), 'setup-later'));
   if (inline) for (const b of row.querySelectorAll('[id]')) b.id += '-' + i.id;
   row.dataset.item = i.id;
   box.appendChild(row);
@@ -257,7 +272,7 @@ function actions(box, i, inline = false) {
 
 function instructions(box, i, current = false) {
   if (needsEgoInstall(i)) {
-    const fact = pageCopy(mk('p', 'setup-fact', pick(EGO_INSTALL.fact), 'aj-setup'));
+    const fact = pageCopy(mk('p', 'setup-fact', t(EGO_INSTALL + '.fact'), 'aj-setup'));
     if (current) fact.id = 'setup-fact';
     box.append(fact);
     return;
@@ -286,7 +301,8 @@ function overview(box) {
     for (const i of rows) {
       const li = mk('li', 'setup-row');
       const st = i.choice === 'unused' ? t('setup.st.unused')
-        : needsEgoInstall(i) ? pick(EGO_INSTALL.state)
+        : needsEgoInstall(i) ? t(EGO_INSTALL + '.state')
+        : hasEgoOffer(i) ? t('setup.installLane.egoPending')
         : i.choice === 'undecided' && i.state !== 'verified' && i.state !== 'not_applicable'
           ? t('setup.st.undecided') + (i.state === 'unsupported' ? ' · ' + stateText('unsupported') : '')
           : stateText(i.state);
@@ -321,25 +337,25 @@ async function runInstall() {
   const target = { item: 'harness', op: 'ai.install', params: { cli: 'opencode', source: 'official' }, rev: S.revision };
   try {
     const r = await signedWrite('setup_run', target, { t: 'setup_run', ...target });
-    toast(r.ok ? (lang() === 'en' ? 'OpenCode installed. Retry your switch.' : 'OpenCode 已安装，请重新切换。') : whyText(r.why), 5000);
+    toast(r.ok ? t('setup.installLane.openCodeInstalled') : whyText(r.why), 5000);
   } finally { installing = false; render(); }
 }
 
 function preparation(box) {
   for (const c of initialization) {
     const section = mk('section', 'setup-all');
-    section.append(mk('h3', '', c.name + (lang() === 'en' ? ' · Package preparation' : ' · 包初始化'), 'aj-setup'));
+    section.append(mk('h3', '', c.name + (t('setup.installLane.packagePreparation')), 'aj-setup'));
     for (const row of c.rows) {
-      const status = { ready: '已就绪 / Ready', missing: '缺失 / Missing', degraded: '将降级 / Degraded' }[row?.status];
+      const status = { ready: 'setup.installLane.status.ready', missing: 'setup.installLane.status.missing', degraded: 'setup.installLane.status.degraded' }[row?.status];
       if (!status || typeof row.stage !== 'string') continue;
-      section.append(pageCopy(mk('p', '', row.stage.slice(0, 300) + ' · ' + status, 'aj-setup')));
+      section.append(pageCopy(mk('p', '', row.stage.slice(0, 300) + ' · ' + t(status), 'aj-setup')));
       if (row.status !== 'ready') section.append(pageCopy(mk('p', 'setup-note', String(row.if_missing || '').slice(0, 300) + ' · ' + String(row.degrade || '').slice(0, 300), 'aj-setup')));
     }
-    section.append(pageCopy(mk('p', 'setup-note', lang() === 'en' ? 'Local presence only. Cloud, accounts, manual steps and configuration remain unverified.' : '仅本机存在性事实；云端、账号、人工步骤和配置仍待确认。', 'aj-setup')));
+    section.append(pageCopy(mk('p', 'setup-note', t('setup.installLane.localFact'), 'aj-setup')));
     if (Array.isArray(c.config) && c.config.length) section.append(pageCopy(mk('p', '', 'Config: ' + c.config.slice(0, 24).map(String).join(', '), 'aj-setup')));
     for (const key of (Array.isArray(c.key_requests) ? c.key_requests.slice(0, 24) : [])) {
       if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(key?.name || '')) continue;
-      section.append(btn('', (lang() === 'en' ? 'Key card: ' : '填写密钥：') + key.name, async () => {
+      section.append(btn('', (t('setup.installLane.keyCard')) + key.name, async () => {
         const r = await keysSet(key.name); if (!r?.ok) toast(whyText(r?.why), 4000);
       }));
     }
@@ -347,13 +363,13 @@ function preparation(box) {
   }
   if (S) {
     const section = mk('section', 'setup-all');
-    section.append(pageCopy(mk('p', 'setup-note', installing ? (lang() === 'en' ? 'Installing OpenCode · official download, integrity check and native verification…' : '正在安装 OpenCode · 官方下载、完整性校验和本机验证…') : (lang() === 'en' ? 'OpenCode official native installer · no Node.js required' : 'OpenCode 官方独立安装 · 无需 Node.js'), 'aj-setup')));
+    section.append(pageCopy(mk('p', 'setup-note', installing ? (t('setup.installLane.openCodeProgress')) : (t('setup.installLane.openCodeFact')), 'aj-setup')));
     if (installing) {
-      const cancel = mk('button', 'aj-action', lang() === 'en' ? 'Cancel installation' : '取消安装', 'aj-action');
+      const cancel = mk('button', 'aj-action', t('setup.installLane.openCodeCancel'), 'aj-action');
       cancel.type = 'button';
       cancel.addEventListener('click', () => signedWrite('setup_cancel', {}, { t: 'setup_cancel' }));
       section.append(cancel);
-    } else section.append(btn('aj-action--primary', lang() === 'en' ? 'Install OpenCode' : '安装 OpenCode', runInstall));
+    } else section.append(btn('aj-action--primary', t('setup.installLane.openCodeInstall'), runInstall));
     box.append(section);
   }
 }
@@ -363,12 +379,15 @@ function renderPage() {
   if (!box) return;
   const sticky = el('setup-sticky');
   if (sticky) {
-    sticky.textContent = S?.browser_source?.backend === 'ego-lite'
-      ? pick(EGO_INSTALL.sticky) : t('setup.sticky');
+    sticky.textContent = S?.browser_source?.backend === 'ego-lite' ? t(EGO_INSTALL + '.sticky') : t('setup.sticky');
   }
   box.replaceChildren();
   preparation(box);
-  if (!S) { box.appendChild(pageCopy(mk('p', 'setup-note', t('setup.needsSetup'), 'aj-setup'))); return; }
+  if (!S) {
+    delete box.dataset.revision;
+    box.appendChild(pageCopy(mk('p', 'setup-note', t(emptyMessage), 'aj-setup')));
+    return;
+  }
   const cur = S.items.find((i) => i.id === S.current);
   const kicker = S.remote_ready ? t('setup.kickerReady') : t('setup.kicker', { g: S.group, n: GROUPS.length });
   box.append(pageCopy(mk('p', 'setup-kicker', kicker, 'aj-setup')));
@@ -385,7 +404,7 @@ function renderPage() {
     if (un.length) box.appendChild(pageCopy(mk('p', 'setup-note', t('setup.notEnabled', { list: un.join(lang() === 'en' ? ', ' : '、') }), 'aj-setup')));
   } else if (cur) {
     const ego = needsEgoInstall(cur);
-    const state = ego ? pick(EGO_INSTALL.state) : stateText(cur.state);
+    const state = ego ? t(EGO_INSTALL + '.state') : stateText(cur.state);
     const where = pageCopy(mk('p', 'setup-where', whereTag(cur) + ' · ' + state, 'aj-setup')); where.id = 'setup-where';
     box.append(where);
     instructions(box, { ...cur, explain: null }, true);

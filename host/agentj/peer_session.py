@@ -262,16 +262,16 @@ def clean_env(kind: str, base=None, preferences=None, extra_keep=()) -> dict:
 
 
 def hidden_paths(env) -> tuple[list[str], list[str]]:
-    """(files, dirs) a harness would load into the model's context by itself: the owner's global instructions, skills,
-    agents, commands and OpenCode's config folder. Real paths, existing only."""
+    """Private instructions and tools in both default and configured harness roots. Real paths, existing only."""
     home = env.get("HOME") or os.path.expanduser("~")
-    claude = env.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude")
-    codex = _codex_home(env)
-    files = [os.path.join(claude, "CLAUDE.md"), os.path.join(codex, "AGENTS.md"), os.path.join(codex, "AGENTS.override.md"),
-             os.path.join(home, ".agents", "AGENTS.md")]
-    dirs = [os.path.join(claude, d) for d in ("skills", "agents", "commands", "rules", "output-styles")]
-    dirs += [os.path.join(home, ".agents", "skills"), os.path.join(codex, "skills"), os.path.join(codex, "prompts"),
-             os.path.join(codex, "memories"), _opencode_conf_dir(env)]
+    files = [os.path.join(home, ".agents", "AGENTS.md")]
+    dirs = [os.path.join(home, ".agents", "skills"), os.path.join(home, ".config", "opencode"), _opencode_conf_dir(env)]
+    for claude in filter(None, (os.path.join(home, ".claude"), env.get("CLAUDE_CONFIG_DIR"))):
+        files.append(os.path.join(claude, "CLAUDE.md"))
+        dirs.extend(os.path.join(claude, d) for d in ("skills", "agents", "commands", "rules", "output-styles"))
+    for codex in filter(None, (os.path.join(home, ".codex"), env.get("CODEX_HOME"))):
+        files.extend(os.path.join(codex, f) for f in ("AGENTS.md", "AGENTS.override.md"))
+        dirs.extend(os.path.join(codex, d) for d in ("skills", "prompts", "memories"))
     fo, do = [], []
     for f in files:
         r = os.path.realpath(f)

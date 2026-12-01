@@ -499,6 +499,15 @@ class Agent:
             present(text)
         self.q.put_nowait(text)
 
+    def submit_first(self, item) -> None:
+        """0385: a host turn that must reach the harness before anything already waiting (the compaction recovery prompt
+        goes ahead of an owner message sent while the compaction ran). Never steered; same presentation as submit."""
+        present = getattr(self.host, "queue_pending", None)
+        if callable(present) and not self.cfg.get("_workflow_ceo"):
+            present(item)
+        self.q.put_nowait(item)
+        self.q._queue.rotate(1)        # the item just appended moves to the head; a waiting getter takes it the same
+
     def start(self) -> None:
         self.task = asyncio.create_task(self.run())
 

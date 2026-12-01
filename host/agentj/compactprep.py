@@ -375,7 +375,8 @@ async def proactive(agent) -> bool:
 def resume(agent) -> bool:
     """#0303 (chairman 11-09 15:3x): after the owner's /compact (phone, Telegram, self-compact) the handover pointer used to
     wait for the NEXT message (decorate) while the Agent sat idle. Queue it now as one host turn (system provenance, its own
-    page, after this command): the note moves from the record into that turn, so decorate never adds it twice. The queue is
+    page, after this command and — 0385 — AHEAD of anything already waiting, e.g. the owner's message sent while the
+    compaction ran): the note moves from the record into that turn, so decorate never adds it twice. The queue is
     in-process; a turn that fails or is uncertain is not replayed (as every host send). True = queued."""
     host = agent.host
     try:
@@ -405,7 +406,8 @@ def resume(agent) -> bool:
         s = Send("compact", secrets.token_urlsafe(16), page["id"], text=text, by="compact_resume")
         s.source = provenance.system()
         s.compact_resume = True
-        submit(s)
+        first = getattr(agent, "submit_first", None)
+        (first if callable(first) else submit)(s)     # 0385: ahead of the owner's message sent during the compaction
     except Exception as e:  # noqa: BLE001 — the compaction itself already succeeded; the note stays for the next message
         _log(agent, "compact_resume", result="error", why=type(e).__name__)
         return False
@@ -439,6 +441,33 @@ def _ctx(agent):
     c = context_snapshot.current(agent.host)
     return (c['used'], c['max']) if isinstance(c, dict) and isinstance(c.get('used'), (int, float)) \
         and isinstance(c.get('max'), (int, float)) and c['max'] > 0 else None
+
+
+def due_note(agent) -> str | None:
+    """0385: the "read the handover" line still owed to the harness after a compaction, or None. Read only (a Codex steer
+    puts it in front of the owner's words and spends it with take_note only once the steer was written)."""
+    try:
+        key = session_key(agent) if applies(agent) else None
+        r = load(agent.host.st).get(key) if key is not None else None
+        if not isinstance(r, dict) or not r.get("note") or not probe(agent.cfg["dir"], FILE):
+            return None
+        return NOTE[lang(agent)].format(path=r["note"])
+    except Exception:  # noqa: BLE001 — the steer itself never raises (codex_steer.steer)
+        return None
+
+
+def take_note(agent) -> None:
+    try:
+        key = session_key(agent)
+        if key is None:
+            return
+        d, r = record(agent.host.st, key)
+        if r.get("note"):
+            r["note"] = None
+            save(agent.host.st, d)
+            _log(agent, "compact_note", result="note", via="steer")
+    except Exception:  # noqa: BLE001 — the line was written; at worst the next message repeats it once
+        pass
 
 
 def decorate(agent, send) -> str:

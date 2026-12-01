@@ -36,7 +36,7 @@ test('setup card renders host snapshot and signs owner choices', async () => {
   // every string the card shows is in both dictionaries with the same placeholders
   const zh = JSON.parse(readFileSync(new URL('../i18n/web.zh.json', import.meta.url), 'utf8'));
   const en = JSON.parse(readFileSync(new URL('../i18n/web.en.json', import.meta.url), 'utf8'));
-  const get = (d, k) => k.split('.').reduce((o, p) => (o ? o[p] : undefined), d);
+  const get = (d, k) => d[k] ?? k.split('.').reduce((o, p) => o?.[p], d);
   const ph = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
   const keys = [...SRC.matchAll(/t\('(setup\.[\w.]+)'/g)].map((m) => m[1]).filter((k) => !k.endsWith('.'));
   for (const s of ['verified', 'pending', 'waiting_local', 'attention', 'deferred', 'unsupported', 'not_applicable', 'stale']) keys.push('setup.st.' + s);

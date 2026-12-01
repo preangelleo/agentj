@@ -86,11 +86,13 @@ def config(raw):
     if not isinstance(tg,dict) or not {'enabled'}<=set(tg)<={'enabled','owner_bot'} or any(type(v) is not bool for v in tg.values()):raise BotError('invalid_telegram')
     own=out['own_model']
     if own is not None:
-        from .provider import _valid,coding_plan,VENDORS
+        from .provider import _valid,coding_plan,VENDORS,vendor_route
         if not isinstance(own,dict) or set(own)-{'base_url','model','daily_tokens','api','vendor'}:raise BotError('invalid_own_model')
         if own.get('vendor') not in (None,'other',*VENDORS):raise BotError('invalid_own_model')
         if own.get('vendor') in VENDORS:   # P348: a preset fixes endpoint and API shape; model defaults to its cheap one
-            v=VENDORS[own['vendor']];own=out['own_model']={**own,'base_url':v[2],'api':v[3],'model':own.get('model') or v[4]}
+            v=VENDORS[own['vendor']]
+            model, api = vendor_route(own['vendor'], own.get('model'))
+            own=out['own_model']={**own,'base_url':v[2],'api':api,'model':model}
         if not {'base_url','model','daily_tokens'}<=set(own):raise BotError('invalid_own_model')
         if own.get('api','chat') not in ('chat','responses') and not (own.get('vendor')=='anthropic' and own['api']=='anthropic'):raise BotError('invalid_own_model')
         _valid(own['base_url'],own['model'],'chat','validation','own')

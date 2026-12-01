@@ -2,7 +2,7 @@
   "schema": 2,
   "authority": "component-ownership.json + current explicit HTML + verified dynamic constructors; no ID prefix inference",
   "sourceHashes": {
-    "public/index.html": "0361647c328a2a8682acc6c61444d40d79b3dbe117aa6c596d7b2771d4c37e28",
+    "public/index.html": "2a34df9027b5c009090d1a575c778c626179a06b6dcf7cd3dc3bd58d564ca096",
     "component-ownership.json": "b96f04cba4ccd13ae8ee8598dce96f2c5799d49c7ff3bd696d76ddb1cc0a9bc0",
     "public/js/relay.js": "7c61e73acdb9c0bdce59be74355eff535ab4a3f1a3796e01530d91a1fa65f305"
   },

@@ -17,7 +17,7 @@ first normally run in the background. The owner can request `open` or host sign-
 desktop. Closing a window leaves it closed during background checks. Finish or cancel an active QR card before switching
 to host sign-in.
 
-- On Mac or Windows (beta), use the `agentj-ego-lite` skill for the first seat. Follow its official installer and profile setup steps after the owner asks. Run `agentj browser connect` and wait for **Use Ego Lite** confirmation from the paired phone before browser work.
+- On Mac or Windows (beta), use the `agentj-ego-lite` skill for the first seat. Follow its official installer and profile setup steps after the owner asks. Run `agentj browser connect` and wait for the owner to verify their identity on the **Use Ego Lite** card on a paired remote with an enrolled passkey.
 - On Linux, use Chrome or Chromium from a system package. If the package needs administrator permission, use
   `agentj sudo --why '安装浏览器 / install browser' -- <package manager command>` and let the owner approve on the phone.
   Run `agentj browser setup --json` after installation. Keep the browser sandbox enabled.

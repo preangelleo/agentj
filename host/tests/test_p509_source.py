@@ -247,6 +247,11 @@ class Consumers(unittest.IsolatedAsyncioTestCase):
                    _mark_untrusted=Mock(), untrusted=lambda: not p.is_owner(src), deliver=AsyncMock())
             with self.subTest(source=src), patch('agentj.compactprep.decorate', return_value='hello'):
                 await SharedClaudeAgent._merge_queued(a)
+                if src == p.system():
+                    self.assertIs(q.get_nowait(), nxt)
+                    a.deliver.assert_not_called()
+                    a._mark_untrusted.assert_not_called()
+                    continue
                 self.assertEqual(a.pending_source, p.normalize(src))
                 self.assertEqual(a._mark_untrusted.call_count, int(not owner))
 

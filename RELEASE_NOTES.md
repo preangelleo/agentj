@@ -1,5 +1,5 @@
-# Agent J v0.30.84
+# Agent J v0.30.85
 
-Queued compaction survives new messages and reports status; Olares guide; resumable downloads; damaged device keys can be reset; solid buttons, 20 px edges.
+Ego Lite profile consent on paired remotes; separate Host notices for shared Claude; dedicated Mythos 5.2 fast pricing.
 
-排队压缩不再被新消息取消并可查看状态；新增 Olares 指南；下载中断可续传；损坏的设备密钥可重置；按钮实底、去掉红色、四边留白 20 像素。
+Ego Lite 资料在已配对遥控器上确认；共享 Claude 的主机通知单独排队；用量估算区分 Mythos 5.2 快速档。

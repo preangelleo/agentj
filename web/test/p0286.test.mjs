@@ -182,14 +182,24 @@ test('0340 cold live turn before the first history snapshot must not redefine th
  assert.equal(run('hist.firstId'),1);
  assert.equal(run('olderLeft()'),true);
 });
-test('0340 cold history head of background activity finds an owner card before declaring the page ready', async()=>{
+test('0340 cold history head of hidden background activity finds an owner card before declaring the page ready', async()=>{
  const calls=[];
  const run=setup(async q=>{
    calls.push(q);
    return {epoch:1,first_id:1,count:51,turns:q.before ? [turn(1,'yesterday')] :
-     Array.from({length:50},(_,i)=>({id:i+2,source:{k:'agent',via:'background_done'},reply:'finished',end:'done'}))};
+     Array.from({length:50},(_,i)=>({id:i+2,source:{k:'agent',via:'background_done'},reply:'',silent:true,end:'done'}))};
  });
  await run('refreshNewest()');
  assert.equal(run('pages().at(-1).reply'),'yesterday');
  assert.equal(calls.length,2);
+});
+test('a completed main Agent report remains visible when a cold page loads only background results', async()=>{
+ const calls=[];
+ const run=setup(async q=>{
+   calls.push(q);
+   return {epoch:1,first_id:1,count:2,turns:[{id:2,source:{k:'agent',via:'background_done'},reply:'finished',end:'done'}]};
+ });
+ await run('refreshNewest()');
+ assert.equal(run('pages().at(-1).reply'),'finished');
+ assert.equal(calls.length,1);
 });

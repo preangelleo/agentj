@@ -1039,27 +1039,7 @@ def adopt(st: State, endpoint, dry_run: bool = False, sites=None, _cdp=None) -> 
 def confirm_adopt(st: State, decision_ref: str) -> dict:
     """Re-probe after signed adoption. Stop only the owned service and preserve its profile."""
     if backend() == "ego-lite":
-        from . import browser_ego, first_run
-        with start_lock(st):
-            path = _ego_offer_path(st)
-            pending = _ego_offer(st)
-            if not decision_ref or not pending:
-                return {"ok": False, "reason": "no_offer"}
-            profile, reason = browser_ego.resolve_profile(st, "Agent J")
-            if profile != pending["profile"]:
-                return {"ok": False, "reason": reason or "browser_profile_changed"}
-            with first_run._lock(st):
-                rec = first_run.read(st) or {}
-                row = rec.get("items", {}).get("browser") or {}
-                action = rec.get("action") or {}
-                if (row.get("owner_decision_ref") != decision_ref[:64] or action.get("state") != "running"
-                        or action.get("item") != "browser" or action.get("choice") != "adopt_browser"
-                        or action.get("ego_offer") != pending["id"]):
-                    return {"ok": False, "reason": "no_offer"}
-                browser_ego.bind_profile(st, profile)
-                path.unlink(missing_ok=True)
-            st.log("browser_ego_connected")
-            return {"ok": True, "result": "connected", "backend": "ego-lite"}
+        return {"ok": False, "reason": "passkey_required"}
     if backend() != "system-cdp":
         return {"ok": False, "reason": "adopt_unsupported", "hint": HINTS["adopt_unsupported"]}
     o = offer(st)
@@ -1110,12 +1090,13 @@ def _ego_offer_path(st: State) -> pathlib.Path:
 
 def _ego_offer(st: State) -> dict | None:
     rec = _read_json(_ego_offer_path(st))
-    if isinstance(rec, dict) and isinstance(rec.get("profile"), str) and isinstance(rec.get("id"), str):
+    if isinstance(rec, dict) and isinstance(rec.get("profile"), str) and isinstance(rec.get("id"), str) \
+            and re.fullmatch(r"[0-9a-f]{32}", rec["id"]):
         return rec
     return None
 
 
-def propose_ego(st: State) -> dict:
+def propose_ego(st: State, current_id: str | None = None) -> dict:
     from . import browser_ego
     if backend() != "ego-lite":
         return {"ok": False, "reason": "unsupported"}
@@ -1128,13 +1109,9 @@ def propose_ego(st: State) -> dict:
         if not profile:
             return {"ok": False, "reason": reason, "hint": browser_ego.HINTS.get(reason, "")}
         offer = _ego_offer(st)
-        if not offer or offer["profile"] != profile:
+        if not offer or offer["id"] != current_id or offer["profile"] != profile:
             _write_json(st, _ego_offer_path(st), {"profile": profile, "id": secrets.token_hex(16)})
-    return {
-        "ok": True, "result": "confirm_on_phone",
-        "note": "请在已配对手机的首次准备清单中确认使用 Ego Lite 的 Agent J 浏览器资料。 / "
-                "Confirm the Agent J profile in Ego Lite from the setup checklist on your paired phone.",
-    }
+    return {"ok": True, "result": "confirm_on_phone"}
 
 
 def source(st: State) -> dict:
@@ -1502,6 +1479,10 @@ def _ask(req: dict, local_ok: bool = True) -> dict:
     from . import elevate
     st = State()
     res = elevate.client_request(st, {"t": "browser", **req})
+    if res.get("result") == "unavailable" and req.get("action") == "connect":
+        return {**res, "ok": False, "card": "offline",
+                "note": "Agent J 主机服务离线。服务恢复后再运行 agentj browser connect，已绑指纹的遥控器才会弹卡。 / "
+                        "The Agent J host service is offline. Run agentj browser connect when it is back to show a card on remotes with a passkey."}
     if res.get("result") == "unavailable" and local_ok:
         return execute(req, st)
     return res

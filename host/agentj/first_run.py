@@ -416,9 +416,12 @@ def run_checks(st, rec: dict, only: list[str] | None = None, serve: dict | None 
             rec.pop("ai_route", None)
     if isinstance(ctx.get("browser_source"), dict):
         source = ctx["browser_source"]
-        if (rec.get("browser_source") or {}).get("ego_offer") != source.get("ego_offer"):
+        previous = rec.get("browser_source") or {}
+        if previous.get("ego_offer") != source.get("ego_offer"):
             rec["revision"] += 1
         rec["browser_source"] = {k: source[k] for k in ("kind", "port", "running", "backend", "ego_offer") if k in source}
+        if source.get("ego_offer") and previous.get("offer_id") == source["ego_offer"]:
+            rec["browser_source"]["offer_id"] = previous["offer_id"]
     return rec
 
 
@@ -487,6 +490,8 @@ FACT = {
                                "work and nothing else gets installed."),
     "ego_profile_offer": ("同意后，Agent J 会使用 Ego Lite 里名为 Agent J 的浏览器资料，其中可能已有网站登录。",
                           "If you agree, Agent J will use the profile named Agent J in Ego Lite and any website sign-ins it contains."),
+    "ego_profile_retry": ("这条申请需要重新发起。请让 Agent J 再运行 agentj browser connect。",
+                          "This request needs to be renewed. Ask Agent J to run agentj browser connect again."),
     "adopted_not_running": ("没通过：你登记的浏览器（端口 {port}）现在没在运行。请在Agent J 主机上把它打开，再点「检查」；Agent J 不会替你启动或关闭它。",
                             "Not passed: the browser you registered (port {port}) is not running. Start it on the Agent J host, "
                             "then tap Check; Agent J never starts or stops it."),
@@ -606,6 +611,13 @@ def snapshot(rec: dict) -> dict:
     """What the card and `--json` show: no secrets, no paths, no device ids — titles, choices, states and reason words."""
     ready, block = remote_ready(rec)
     cur = current(rec)
+    src = rec.get("browser_source")
+    if isinstance(src, dict) and src.get("ego_offer"):
+        # An explicit new request is visible even if the owner previously chose
+        # Later or Don't use. Those choices only change after approval.
+        reason = "ego_profile_offer" if src.get("offer_id") else "ego_profile_retry"
+        rec = {**rec, "items": {**rec["items"], "browser": {
+            **rec["items"]["browser"], "choice": "undecided", "state": "waiting_local", "reason": reason}}}
     items = []
     for iid, group, need, where, deps, zh, en, hzh, hen in ITEMS:
         row = rec["items"][iid]
@@ -615,14 +627,13 @@ def snapshot(rec: dict) -> dict:
                       "reason": row["reason"], "checked_at": row["checked_at"], "explain": explain(rec, iid),
                       "required": need == "required", "guide": iid in GUIDE})
     gi = GROUPS.index(BY_ID[cur][1]) + 1 if cur else len(GROUPS)
-    src = rec.get("browser_source")
     action = rec.get("action")
     return {"revision": rec["revision"], "items": items, "current": cur, "counts": counts(rec), "group": gi,
             "groups": [{"id": g, "title": {"zh": GROUP_TITLE[g][0], "en": GROUP_TITLE[g][1]}} for g in GROUPS],
             "remote_ready": ready, "blocking": block, "exit_armed": bool(rec["exit"].get("armed_at")) and
             _now() - int(rec["exit"]["armed_at"]) <= EXIT_WINDOW, "updated_at": rec["updated_at"],
             "closed": rec.get("closed", False), "progress": progress(rec),
-            "browser_source": {k: src[k] for k in ("kind", "port", "running", "backend") if k in src} if isinstance(src, dict) else None,
+            "browser_source": {k: src[k] for k in ("kind", "port", "running", "backend", "offer_id") if k in src} if isinstance(src, dict) else None,
             "action": {k: v for k, v in action.items() if k != "ego_offer"} if isinstance(action, dict) else None}
 
 
@@ -662,6 +673,39 @@ def status_(st) -> dict:
     if rec is None:
         return {"ok": True, "result": "needs_setup", "next": "agentj setup checklist --resume --json"}
     return {"ok": True, "result": "ready" if remote_ready(rec)[0] else "in_progress", **snapshot(rec)}
+
+
+def sync_ego_offer(st, live_id: str | None, *, authorized: bool = False) -> dict | None:
+    """Project a recorded Ego request, or refresh the browser row after it ends."""
+    from . import browser, browser_ego
+
+    if browser.backend() != "ego-lite":
+        return None
+    with _lock(st):
+        rec = read(st)
+        previous = (rec or {}).get("browser_source") or {}
+        pending = browser._ego_offer(st) if browser.settings(st)["enabled"] else None
+        if pending and browser_ego.binding_id(st) == pending["profile"]:
+            pending = None   # recovered after binding succeeded but offer cleanup did not
+        offer_id = pending["id"] if pending else None
+        active_id = live_id if live_id == offer_id else None
+        if not authorized and previous.get("ego_offer") == offer_id and previous.get("offer_id") == active_id:
+            return None
+        rec = rec or _blank(st)
+        if authorized:
+            row = rec["items"]["browser"]
+            row.update(choice="selected", state="pending", reason=None)
+            rec["action"] = {"item": "browser", "choice": "adopt_browser", "state": "done", "at": _now(), "result": "connected"}
+        run_checks(st, rec, ["browser"])
+        if pending:
+            rec["browser_source"] = {"kind": "offer", "backend": "ego-lite", "ego_offer": offer_id}
+            if active_id:
+                rec["browser_source"]["offer_id"] = active_id
+        elif rec.get("browser_source") is None or rec["browser_source"].get("kind") == "offer":
+            rec["browser_source"] = {"kind": "own" if authorized else "none", "backend": "ego-lite"}
+        rec["revision"] += 1
+        _save(st, rec)
+        return snapshot(rec)
 
 
 def resume(st, serve: dict | None = None) -> dict:
@@ -737,19 +781,14 @@ def mark(st, item: str, choice: str, revision: int, decision_ref: str, serve: di
             if (choice in ("install_browser", "adopt_browser") and item != "browser") or \
                     (choice == "open_login" and item not in SITE_ITEMS):
                 raise SetupError("invalid")
-            ego_offer = None
             if choice == "adopt_browser":
                 from . import browser
                 if browser.backend() == "ego-lite":
-                    ego_offer = (rec.get("browser_source") or {}).get("ego_offer")
-                    if row.get("reason") != "ego_profile_offer" or not ego_offer:
-                        raise SetupError("invalid")
+                    raise SetupError("passkey_required")
             row["choice"] = "selected"
             if row["state"] == "deferred":
                 row["state"] = "pending"
             rec["action"] = {"item": item, "choice": choice, "state": "running", "at": _now()}
-            if ego_offer:
-                rec["action"]["ego_offer"] = ego_offer
         row["owner_decision_ref"] = decision_ref[:64]
         if choice not in ("later",) + ACTIONS:
             run_checks(st, rec, [item], serve=serve)

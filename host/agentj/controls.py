@@ -68,6 +68,7 @@ ACTIONS += ("mail_fwd", "private_file_get", "private_file_revoke", "main_thread_
 ACTIONS += ("owner_hosts_set",)  # feedback400: paired owner SSH table, every change + UV
 ACTIONS += ("setup_run", "setup_cancel")  # isolated fixed-schema installation namespace
 ACTIONS += ("native_scheduler_control", "upgrade_decision", "browser_grant", "browser_grant_revoke")
+ACTIONS += ("browser_profile_decide",)
 TS_SKEW_MS = 120_000
 NONCE_KEEP_S = 600
 _NONCE = re.compile(r"[0-9a-f]{32}")
@@ -193,6 +194,8 @@ def object_text(action: str, obj: dict) -> str:
         return f"{obj['item']}\n{obj['choice']}\n{int(obj['rev'])}"
     if action in ("upgrade_decision", "browser_grant", "browser_grant_revoke"):
         return canonical_json(obj)
+    if action == "browser_profile_decide":
+        return "\n".join(obj[k] for k in ("id", "scope", "decision"))
     if action == "update":
         return "latest"
     if action == "seat_transfer":    # P547: object {} — issue a seat transfer code (+ this remote's Face ID)

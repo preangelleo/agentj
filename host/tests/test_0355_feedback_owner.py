@@ -18,7 +18,7 @@ from test_feedback import DRAFT
 from test_inline_media_stream import PNG
 from test_l1 import Phone, _host, _ready, _state
 
-from agentj import application_ingress, approval_material, compose, privacy, privacy_host, provenance, shared, shared_turn_origin, support
+from agentj import application_ingress, approval_material, compose, diskq, privacy, privacy_host, provenance, shared, shared_turn_origin, support
 from agentj.browser_login import RequestPhone
 from agentj.peer_origin import _stat
 
@@ -150,6 +150,124 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
 
     async def command(self, *argv):
         return await self.native_exec(argv)
+
+    async def secret_request(self):
+        request = {"t": "secret", "name": "TEST_REMOTE_CARD", "dest": "env:fixture.env#TEST_REMOTE_CARD",
+                   "purpose": "Synthetic remote card",
+                   "verify_url": "https://example.invalid/check", "verify_header": "x-test-key: {value}",
+                   "cwd": str(self.root), "wait": 0.1}
+        code, output, err = await self.native_exec({
+            "python": "import json, sys; from agentj.elevate import client_request; "
+                      "from agentj.state import State; "
+                      "print(json.dumps(client_request(State(), json.loads(sys.argv[1]), timeout=5)))",
+            "arg": json.dumps(request),
+        })
+        self.assertEqual(code, 0, err)
+        return json.loads(output)
+
+    def note_safari_delivery(self, *, record_id=True):
+        self.native_record(record_id=record_id, prompt_id="remote-prompt")
+        transcript = self.agent.transcript
+        item = json.loads(transcript.read_text())
+        msg = item["message"]
+        msg["content"] = shared_turn_origin.NATIVE_PEER_PREFIX + msg["content"] + shared_turn_origin.NATIVE_PEER_SUFFIX
+        transcript.write_text(json.dumps(item) + "\n")
+        self.agent.read_transcript()
+
+    async def test_safari_remote_secret_card_reaches_both_enrolled_remotes(self):
+        from test_f17 import enroll
+
+        self.remote.name = "Synthetic macOS Safari"
+        enroll(self.st, self.phone)
+        second = _ready(self.host, Phone(self.st, name="Another enrolled remote", with_passkey=True), cid=12)
+        second.p33 = True
+        second.sign_pub = self.st.sign_key(second.device)
+        await self.begin()
+        self.note_safari_delivery()
+        self.assertTrue(self.agent.phone_seen)
+        result = await self.secret_request()
+        self.assertEqual(result["result"], "pending", result)
+        self.assertEqual({cid for cid, obj in self.events if obj.get("t") == "elev" and obj.get("id") == result["id"]},
+                         {self.remote.cid, second.cid})
+
+    async def secret_source_events(self):
+        self.assertTrue(await asyncio.to_thread(diskq.flush))
+        rows = [json.loads(line) for line in self.st.log_path.read_text().splitlines()]
+        return [{k: v for k, v in row.items() if k != "ts"} for row in rows if row["ev"] == "secret_source_refused"]
+
+    def note_main_background(self):
+        self.agent._note_background("PostToolUse", {"tool_name": "Bash", "tool_response": {"backgroundTaskId": "fixture-shell"}})
+        self.assertEqual(self.agent.bg_live, {"fixture-shell": "shell"})
+
+    async def test_main_background_alone_keeps_foreground_secret_proof(self):
+        from test_f17 import enroll
+
+        enroll(self.st, self.phone)
+        await self.begin()
+        self.note_main_background()
+        await self.begin()
+        self.note_safari_delivery()
+        self.assertTrue(self.agent.phone_seen)
+        self.assertEqual((await self.secret_request())["result"], "pending")
+        self.assertEqual(await self.secret_source_events(), [])
+
+    async def test_main_background_with_nonowner_overlap_refuses_foreground_secret(self):
+        from test_f17 import enroll
+
+        enroll(self.st, self.phone)
+        application_ingress.open_span(self.host)
+        application_ingress.close_span(self.host)
+        await self.begin()
+        self.note_main_background()
+        await self.begin()
+        self.note_safari_delivery()
+        self.assertTrue(self.agent.phone_seen)
+        result = await self.secret_request()
+        self.assertEqual((result["result"], result["why"]), ("refused", "secret_source"))
+        self.assertFalse(self.host.elevate.cards)
+        self.assertEqual(await self.secret_source_events(), [
+            {"ev": "secret_source_refused", "code": "background_nonowner_overlap",
+             "outcome": "background_nonowner_overlap", "status": "source_missing"},
+        ])
+
+    async def test_safari_secret_refusal_describes_unverified_current_caller(self):
+        self.remote.name = "Synthetic macOS Safari"
+        await self.begin()
+        self.note_safari_delivery()
+        self.assertTrue(self.agent.phone_seen)
+        # This generation has an unresolved prior native child. Even a fresh
+        # CLI descendant cannot establish main-turn authority in that state.
+        self.agent._bg_unresolved(["prior-native-child"])
+        result = await self.secret_request()
+        self.assertEqual((result["result"], result["why"]), ("refused", "secret_source"), result)
+        self.assertIn("无法核实此命令属于主人当前回合", result["detail"])
+        self.assertNotIn("手机", result["detail"])
+        self.assertFalse(self.host.elevate.cards)
+        self.assertEqual(await self.secret_source_events(), [
+            {"ev": "secret_source_refused", "code": "background_origin_unresolved",
+             "outcome": "background_origin_unresolved", "status": "source_missing"},
+        ])
+
+    async def test_safari_secret_missing_native_record_nonce_stays_refused(self):
+        self.remote.name = "Synthetic macOS Safari"
+        await self.begin()
+        self.note_safari_delivery(record_id=False)
+        self.assertFalse(self.agent.phone_seen)
+        result = await self.secret_request()
+        self.assertEqual((result["result"], result["why"]), ("refused", "secret_source"), result)
+        self.assertFalse(self.host.elevate.cards)
+        self.assertEqual(await self.secret_source_events(), [
+            {"ev": "secret_source_refused", "code": "native_delivery_unproven",
+             "outcome": "native_delivery_unproven", "status": "source_missing"},
+        ])
+
+    async def test_delegated_native_secret_request_stays_refused(self):
+        await self.begin(source=provenance.normalize("same_owner"))
+        self.native_record(prompt_id="delegated-prompt")
+        self.agent.read_transcript()
+        result = await self.secret_request()
+        self.assertEqual((result["result"], result["why"]), ("refused", "secret_source"), result)
+        self.assertFalse(self.host.elevate.cards)
 
     def pending_prompt(self, prompt_id="synthetic-prompt"):
         att = self.agent.native_request

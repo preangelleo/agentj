@@ -4932,7 +4932,7 @@ body:has(#elev.secret:not([hidden])) #tools{visibility:hidden}
 /* Owner queue uses the share slot. Active approvals and native interrupts retain their controls. */
 .rmbar:has(#ownerQueueBtn:not([hidden])) #webReportBtn{display:none}
 .rmbar:has(#ownerQueueBtn:not([hidden])) #main-thread-interrupt{margin-left:-4px}
-.rmbar #ownerQueueBtn{position:relative;visibility:visible;color:var(--sooty)}
+.rmbar #ownerQueueBtn{position:relative;visibility:visible;color:var(--noir)}
 #ownerQueueBtn .disc{fill:var(--lotion)}
 #ownerQueueBtn svg svg{width:26px;height:24px;overflow:hidden}
 #ownerQueueBtn .queuePulse{animation:aj-reply-action-queue-pulse 1.7s linear infinite}

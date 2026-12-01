@@ -3554,9 +3554,14 @@ class SharedClaudeAgent(Agent):
         q = getattr(self.q, "_queue", None)
         nxt = q[0] if q else None
         from .switch_harness import HelloSend, HandoffSend
+        # A notice must get its own native turn. In particular, an unverified
+        # completion has unknown provenance and must stay separate too.
         if (isinstance(nxt, (HelloSend, HandoffSend))
-                or any(getattr(send, flag, None) for send in (getattr(self, "cur_send", None), nxt)
-                       for flag in ("goal_step", "goal_plan_request"))):
+                or any(provenance.normalize(getattr(send, "source", None))["kind"] in ("system", "automation")
+                       or getattr(send, "background_done_ids", None)
+                       or getattr(send, "goal_step", None)
+                       or getattr(send, "goal_plan_request", None)
+                       for send in (getattr(self, "cur_send", None), nxt))):
             return
         if getattr(nxt, "sid", None) is None or self.halting or not self.session:
             return

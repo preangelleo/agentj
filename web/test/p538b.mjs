@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // Font family names below are installed Linux stand-ins, never the literal Chrome UI label ‘Custom’.
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {launch,newPage,navigate,evaluate,shoot,sleep} from './browser.mjs';
+import {launch,newPage,navigate,waitFor,evaluate,shoot,sleep} from './browser.mjs';
 import {startWebServer} from './serve.mjs';
 const out=resolve(process.env.P538B_OUT||'reports/qa/538b-web');mkdirSync(out,{recursive:true});
 const phase=process.env.P538B_PHASE||'after', rows=[];
@@ -15,6 +15,8 @@ try {
    await page.send('Page.setFontFamilies',{fontFamilies:{standard:'Liberation Serif',serif:'Liberation Serif',sansSerif:'Liberation Sans',fixed:'Liberation Mono'}});
    await page.send('Page.setFontSizes',{fontSizes:{standard:size,fixed:10}});
    await navigate(page,server.url);
+   // Startup selects the pairing view asynchronously. Paint the fixture only after it finishes.
+   await waitFor(page, `window.__ajState === "idle" && !document.querySelector("#pair-view").hidden`);
    await evaluate(page,`(async()=>{document.body.dataset.view='chat';document.body.dataset.conn='on';document.body.dataset.status='idle';document.querySelector('#om').hidden=false;document.querySelector('#words').className='words';document.querySelector('#words').textContent='聊天正文 ABC / Reply text. 这是一段用于比较字体的测试回复。';document.querySelector('.omtxt').textContent='输入卡 ABC / Input card';document.querySelector('#input').placeholder='输入 ABC';await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()`);
    // CDP platform glyphs only exist after a rendered frame, not merely fonts.ready.
    // Capture before querying: screenshot waits for the compositor to consume the fixture DOM.

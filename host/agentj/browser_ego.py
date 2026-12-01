@@ -31,21 +31,22 @@ DOWNLOAD = "https://lite.ego.app/"
 HINTS = {
     "ego_install": (
         "可以直接让 Agent 代装 Ego Lite。Agent 会从 https://lite.ego.app/ 下载官方安装包，在你同意后协助安装和准备浏览器资料，"
-        "再运行 agentj browser connect，请你在已配对的手机上确认。 / "
+        "再运行 agentj browser connect，请你在已绑指纹的遥控器上确认弹出的卡片。 / "
         "Ask your Agent to install Ego Lite. It will download the official installer from https://lite.ego.app/, "
-        "help with installation and profile setup after you agree, then run agentj browser connect for you to confirm on your paired phone."
+        "help with installation and profile setup after you agree, then run agentj browser connect. Confirm the card on a remote with a passkey."
     ),
     "ego_not_running": (
-        "请在 Agent J 主机上打开 Ego Lite，再让 Agent 运行 agentj browser check。 / "
-        "Open Ego Lite on the computer and ask your Agent to run agentj browser check again."
+        "请在 Agent J 主机上打开 Ego Lite。若 Ego Lite 提示重启以加载资料，请在它的窗口点 Relaunch，然后让 Agent 重试。 / "
+        "Open Ego Lite on the Agent J host. If Ego Lite asks to relaunch to load your profile, select Relaunch in its window, "
+        "then ask your Agent to retry."
     ),
     "ego_instance": (
         "Ego Lite 目前只供本机第一个 Agent J 席位使用。 / "
         "Ego Lite is available to the first Agent J instance on this computer."
     ),
     "ego_profile_required": (
-        "请在 Ego Lite 中准备名为 Agent J 的浏览器资料，再让 Agent 运行 agentj browser connect。请在已配对的手机上确认。 / "
-        "Prepare a profile named Agent J in Ego Lite, then ask your Agent to run agentj browser connect. Confirm on your paired phone."
+        "请在 Ego Lite 中准备名为 Agent J 的浏览器资料，再让 Agent 运行 agentj browser connect。请在已绑指纹的遥控器上确认弹出的卡片。 / "
+        "Prepare a profile named Agent J in Ego Lite, then ask your Agent to run agentj browser connect. Confirm the card on a remote with a passkey."
     ),
     "ego_profile_unknown": (
         "Ego Lite 需要一份唯一名为 Agent J 的浏览器资料。准备好后，让 Agent 重试 agentj browser connect。 / "
@@ -53,9 +54,9 @@ HINTS = {
     ),
     "ego_wsl_interop": (
         "可以直接让 Agent 代装 Ego Lite 测试版（https://lite.ego.app/），并协助检查 WSL 互操作和 Program Files 中的厂商签名。"
-        "准备好后 Agent 会运行 agentj browser connect，请你在已配对的手机上确认。 / "
+        "准备好后 Agent 会运行 agentj browser connect，请你在已绑指纹的遥控器上确认弹出的卡片。 / "
         "Ask your Agent to install the Ego Lite beta (https://lite.ego.app/) and help check WSL interop and the signed CLI under Program Files. "
-        "Once ready, your Agent will run agentj browser connect for you to confirm on your paired phone."
+        "Once ready, your Agent will run agentj browser connect. Confirm the card on a remote with a passkey."
     ),
 }
 _REPLY = b"AGENTJ_EGO "

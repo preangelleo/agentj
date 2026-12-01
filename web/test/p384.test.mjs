@@ -19,5 +19,9 @@ for(const [name,ua,platform,touch] of [['Android','Android','Linux armv8l',5],['
 });
 test('Android installed splash remains Sooty',()=>assert.deepEqual(launch('Android','Linux',5,false,true).colors,['#141414','#141414']));
 test('boot follows the Apple meta before CSS so its first-frame override exists',()=>{
- const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');assert.ok(html.indexOf('apple-mobile-web-app-status-bar-style')<html.indexOf('src="js/boot.js"'));assert.ok(html.indexOf('src="js/boot.js"')<html.indexOf('href="app.css"'));
+ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+ const apple=html.indexOf('name="apple-mobile-web-app-status-bar-style"');
+ const boot=html.indexOf('src="js/boot.js"');
+ const css=html.search(/href="app\.css(?:\?rev=[a-f0-9]{64})?"/);
+ assert.ok(apple>=0 && apple<boot && boot<css, 'Apple meta, boot script and stylesheet appear in that order');
 });

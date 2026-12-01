@@ -69,6 +69,10 @@ async function start(lang, theme, width, caps = ['queuedrop1']){
   const ids = [];
   for (const [i, kind] of ['phone', 'terminal', 'phone'].entries()) ids.push((await fake.addTurn(owner(kind, W.rows[i]), '', 'open', {queued: true})).id);
   await waitFor(p, `document.querySelector('#ownerQueueBtn:not([hidden]) .queueCount')?.textContent==='3'`);
+  if (!BEFORE) {
+    const stroke = await evaluate(p, `getComputedStyle(document.querySelector('#ownerQueueBtn .queuePulse')).stroke`);
+    assert.equal(stroke, 'rgb(44, 43, 38)', `the owner queue heartbeat uses Noir in ${theme} theme`);
+  }
   return {p, W, ids, running: fake.st.turns[0].id};
 }
 const geometry = p => evaluate(p, `(()=>{const d=document.querySelector('#ownerQueueDialog').getBoundingClientRect(),box=e=>{const r=e.getBoundingClientRect();return{w:r.width,h:r.height,l:r.left,r:r.right,t:r.top,b:r.bottom}};

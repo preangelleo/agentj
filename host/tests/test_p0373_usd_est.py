@@ -126,6 +126,11 @@ class PriceRows(unittest.TestCase):
         self.assertIsNone(self.est("gpt-6.1-terra:ultrafast"))
         self.assertIsNone(self.est("gpt-6.1-sol:priority"), "Fast tier has no row: no Standard-price underestimate")
 
+    def test_mythos_fast_uses_its_own_rates(self):
+        self.assertEqual(usage.PRICES["claude-mythos-5-2-fast"], {"in": 16.0, "out": 80.0, "cr": 0.4, "cw": 20.0})
+        self.assertEqual(self.est("anthropic/claude-mythos-5-2-fast"), 116.40)
+        self.assertEqual(self.est("claude-mythos-5-2"), 58.20)
+
     def test_codex_turn_names_the_tier_codex_resolved(self):
         """thread/start|resume `serviceTier` is the tier Codex really uses (it drops a tier the model's catalog lacks)."""
         from agentj.agent_codex import CodexAgent

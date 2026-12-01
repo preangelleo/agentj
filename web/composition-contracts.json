@@ -1287,18 +1287,18 @@
     "styles/05-composition-layout.css": "48a0f2d6bb2e599a19ab5904606212932ccaaae29f1dacd67a68e8eb92e790ae",
     "styles/19-hero.css": "0e945eb51f97b7e117d24d9af66b7ad7ceffa79428321770972e46f9a1d8fa3b",
     "styles/20-composition-rhythm.css": "eef8954791dbdfd0a29e02de76a7ff35c08f091f3d45b208496f52c1558eb56d",
-    "public/index.html": "0361647c328a2a8682acc6c61444d40d79b3dbe117aa6c596d7b2771d4c37e28",
+    "public/index.html": "2a34df9027b5c009090d1a575c778c626179a06b6dcf7cd3dc3bd58d564ca096",
     "public/js/elevate.js": "ad599bbd8f9fff87964bf34809248a8ae8e73a37328de197ed1023eb0a88e370",
     "public/js/relay.js": "7c61e73acdb9c0bdce59be74355eff535ab4a3f1a3796e01530d91a1fa65f305",
     "public/js/bots.js": "29752fd99e8be638ae0827a93a63bb8e35d9121223a65922cb9eb41edbe9b11a",
     "public/js/controls.js": "9d5390820561605b234716c20949ecf5f71232b7afca8853562cc7097a2ebbf8",
     "public/js/friends.js": "ab5daa2333a0acc4444d855a88ff40a476f328e9ac7ac03c9bfa4d6bfde9bf73",
     "public/js/version-notice.js": "d0aeaca668dfef979c09ec05a25d3cc5196511825dba68cfe579ebbc54ba1b95",
-    "public/js/ui.js": "3931ccf877149de037cb7cc27bd58b0cd2ed84ec9437e46503559103c43c6d3c",
+    "public/js/ui.js": "80e868341e4df4782963d3a4c65c491c8b60021477b08bdfda313c5d31b370de",
     "public/js/copycode.js": "1f37adefc4fe9d30825e6e345ff93cbd71ffd56804564888891f2db17bbb63db",
     "public/js/bang.js": "7d6af4c80e22f5d3957a97baddd5a20b0f3d677e56be57313d742c6351d39d6a",
     "public/js/md.js": "5044739a3aa23886e9d16f275c7e72f909b7e0e5f1c01a8d59f5362b41e31d1f",
-    "public/js/cardplace.js": "341df6edcc7afbf39101fa012cfd870f8d55c086d94dae4f02a9d5b2ae7c1e20",
-    "public/app.css": "7d0c9387935e77e86a8e09d159540f5bf28c8868591ffc3b105f53b7aa777230"
+    "public/js/cardplace.js": "9c3c917902b4049fa85c8984e36aedf39b628b1bc63664826024fd38be59e7f1",
+    "public/app.css": "22070794daf61b6452b1fbe82fd913ac11837fda29023da97533b7ed72570480"
   }
 }

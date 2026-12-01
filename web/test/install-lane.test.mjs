@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import words from '../public/i18n.js';
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync, rmSync, mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -12,8 +13,10 @@ if (!vm.SourceTextModule) {
     const home=mkdtempSync(join(tmpdir(),'aj-install-lane-'));
     try {
       const xdg=join(home,'xdg'); mkdirSync(xdg);
+      const env = {...process.env, HOME:home, XDG_CONFIG_HOME:xdg};
+      delete env.NODE_TEST_CONTEXT;
       const child=spawnSync(process.execPath,['--experimental-vm-modules',new URL(import.meta.url).pathname],{
-        encoding:'utf8',env:{...process.env,HOME:home,XDG_CONFIG_HOME:xdg},timeout:30000,
+        encoding:'utf8',env,timeout:30000,
       });
       assert.equal(child.status,0,`VM-enabled test failed: ${child.error || ''}\n${child.stdout}\n${child.stderr}`);
       const output=child.stdout+child.stderr;
@@ -38,7 +41,8 @@ async function fixture() {
   const deps={
     './session.js':{ask1:async()=>null,isReady:()=>true,sendApp:()=>{},randHex:()=> 'a'.repeat(16)},
     './controls.js':{estop:{on:false},signedWrite:async(action,target,extra)=>{writes.push({action,target,extra}); if(action==='setup_run')return new Promise(r=>{finish=r;}); return {ok:true};},whyText:String},
-    './t.js':{t:k=>k,lang:()=> 'en',onLang:()=>{}},
+    './t.js':{t:k=>words.en[k] ?? k,lang:()=> 'en',onLang:()=>{}},
+    './browser-profile-card.js':{open:()=>assert.fail('installation must not open an Ego Lite consent card')},
     './ui.js':{mk:(...args)=>new Element(...args),toast:()=>{},pageCopy:e=>e},
     './api.js':{say:()=>assert.fail('preparation must not send owner chat'),newSid:()=>assert.fail('preparation must not allocate a chat send'),keysSet:async name=>{keys.push(name);return {ok:true};}},
   };

@@ -270,6 +270,7 @@ class Session:
     card_receipt: bool = False
     ask_receipt: bool = False
     special_receipt: bool = False
+    bprof1: bool = False            # the remote can display and answer the dedicated profile card
     question_probes: dict[str, tuple] = field(default_factory=dict)
 
 
@@ -759,6 +760,8 @@ class Host:
         from .forms import FormService
         self.forms = FormService(self)
         self.elevate = elevate.Elevator(self)   # F17: admin password / secret cards (PROTOCOL §11)
+        from .browser_profile import Desk as BrowserProfileDesk
+        self.browser_profile = BrowserProfileDesk(self)
         from .auth_rescue import Rescue
         self.auth_rescue = Rescue(self)          # P258: AI 登录救援 (subscription login expired → re-login from the phone)
         from .assist import Assist
@@ -1478,6 +1481,7 @@ class Host:
             s.card_receipt = s.p33 and "card_receipt1" in caps[:16]
             s.ask_receipt = s.card_receipt and "card_ask_receipt1" in caps[:16]
             s.special_receipt = s.card_receipt and "card_special_receipt1" in caps[:16]
+            s.bprof1 = s.p33 and "bprof1" in caps[:16]
             s.rc = _reconnect_reason(obj.get("rc"))
             h = obj.get("hist")
             if s.p33 and isinstance(h, dict) and type(h.get("epoch")) is int and type(h.get("last")) is int:
@@ -1677,6 +1681,8 @@ class Host:
             self._bg(self.install_runner.on_phone(s, obj), "install_assist")
         elif t in ("setup_get", "setup_mark", "setup_close"):   # P115 / P131: the first-run checklist (first_run.py)
             await self.on_setup(s, t, obj)
+        elif t == "browser_profile_decide":
+            await self.browser_profile.decide(s, obj)
         elif t in ("reset", "rescue_do"):   # P332 (§33): signed; allowed during an e-stop (repairs connectivity only)
             if s.p33:
                 await self.reset_desk.on_phone(s, t, obj)
@@ -3610,6 +3616,8 @@ class Host:
                 await self.send_app(s, m)
         if s.p33 and self._upg_live():            # P203: the open upgrade confirmation card comes back on reconnect
             await self.send_app(s, self._upg_msg())
+        if (browser_profile := self.browser_profile.message(s)) is not None:
+            await self.send_app(s, browser_profile)
         if getattr(self, "external_channels", None) is not None:
             for m in self.external_channels.open_messages(s):
                 await self.send_app(s, m)
@@ -3854,6 +3862,8 @@ class Host:
                 else:
                     preferences.save_good(self.st,candidate)
                 self.preferences = candidate
+                if preferences.get(candidate, "browser.enabled", True) is False:
+                    self.browser_profile.close("disabled")
                 self.ask_ttl = min(ASK_TTL, preferences.get(candidate, "approval.timeout"))
                 self.config_problem = None
                 self._approvals_hot(old, candidate)
@@ -5581,6 +5591,8 @@ class Host:
             out += self.wechat.open_messages(s)
         out += self.elevate.all_open_msgs(s)
         out += self.capabilities.open_msgs(s)
+        if (browser_profile := self.browser_profile.message(s)) is not None:
+            out.append(browser_profile)
         return out
 
     async def on_cards_get(self, s: Session, obj: dict) -> None:
@@ -6667,6 +6679,7 @@ class Host:
 
         rec = controls.set_estop(self.st, True, by)
         self.estop = {**rec, "by_name": name}
+        self.browser_profile.close("stopped")
         self.st.log("estop", status="on", device=by.split(":", 1)[1] if by.startswith("phone:") else None)
         from .core import enabled as core_enabled
         if core_enabled():
@@ -6997,6 +7010,7 @@ class Host:
             report = {"mic": perm.get("mic")} if perm and perm.get("mic") in ("granted", "denied", "prompt") else None
             item = obj.get("item") if isinstance(obj.get("item"), str) and obj.get("item") in first_run.BY_ID else None
             try:
+                await asyncio.to_thread(first_run.sync_ego_offer, self.st, self.browser_profile.live_id())
                 if obj.get("check") is True:
                     res = await asyncio.to_thread(first_run.check, self.st, [item] if item else None, self.setup_serve(), report,
                                                   bool(item))

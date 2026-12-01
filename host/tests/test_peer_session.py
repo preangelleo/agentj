@@ -69,7 +69,8 @@ class FakeHarness(unittest.TestCase):
         bindir.mkdir()
         env = {"HOME": str(self.home), "MY_API_KEY": "k-" + "x" * 20, "SOME_TOKEN": "t" * 20, "DB_PASSWORD": "p" * 16,
                "FOO_PLAIN": "bar", "ANTHROPIC_API_KEY": "sk-ant-test-" + "y" * 20, "LANG": "C.UTF-8",
-               "XDG_CONFIG_HOME": str(self.home / ".config")}
+               "XDG_CONFIG_HOME": str(self.home / ".config"), "CLAUDE_CONFIG_DIR": str(self.home / ".claude"),
+               "CODEX_HOME": str(self.home / ".codex")}
         for kind in ("claude", "codex", "opencode"):
             # P591 materializes absent unit roots in a readonly parent view: existing siblings stay writable.
             # Prepare the fake's log, retaining real bubblewrap and every hidden-state/environment assertion.
@@ -180,6 +181,38 @@ class FakeHarness(unittest.TestCase):
         self.assertEqual(a2[:2], ["exec", "resume"])
         self.assertEqual(a2[-2:], [r.session_id, "-"])
         self.assertNotIn("ANTHROPIC_API_KEY", self.starts("codex")[0]["env"])
+
+    def test_default_and_configured_harness_roots_hide_owner_instructions(self):
+        claude = self.home / "configured-claude"
+        codex = self.home / "configured-codex"
+        xdg = self.home / "configured-xdg"
+        claude.mkdir()
+        codex.mkdir()
+        (xdg / "opencode").mkdir(parents=True)
+        for path in (claude / "CLAUDE.md", codex / "AGENTS.md", codex / "AGENTS.override.md"):
+            path.write_text("OWNER-INSTRUCTIONS-FIXTURE")
+        (codex / "config.toml").write_text('model="test-selected-model"\n')
+        (xdg / "opencode" / "opencode.json").write_text(json.dumps({"model": "fixture/selected", "instructions": ["fixture.md"]}))
+        config = {"CLAUDE_CONFIG_DIR": str(claude), "CODEX_HOME": str(codex), "XDG_CONFIG_HOME": str(xdg)}
+        with mock.patch.dict(os.environ, config):
+            for kind in ("claude", "codex", "opencode"):
+                with self.subTest(harness=kind):
+                    session = PeerSessions(Host(self.st, kind), self.store)
+                    result = self.turn(session)
+                    self.assertEqual((result.decision, result.error), ("reply", None))
+                    record = self.starts(kind)[0]
+                    self.check_common(kind, record)
+                    self.assertEqual(record["configured_instructions"], ["", "", ""])
+                    self.assertEqual(record["configured_oc_conf"], [])
+                    self.assertEqual(record["env"]["CLAUDE_CONFIG_DIR"], str(claude))
+                    self.assertEqual(record["env"]["CODEX_HOME"], str(codex))
+                    self.assertEqual(record["env"]["XDG_CONFIG_HOME"], str(xdg))
+                    if kind == "codex":
+                        argv = record["argv"]
+                        self.assertEqual(argv[argv.index("-m") + 1], "test-selected-model")
+                    if kind == "opencode":
+                        projection = json.loads(record["env"]["OPENCODE_CONFIG_CONTENT"])
+                        self.assertEqual((projection["model"], projection["instructions"]), ("fixture/selected", []))
 
     def test_opencode(self):
         ps = PeerSessions(Host(self.st, "opencode"), self.store)

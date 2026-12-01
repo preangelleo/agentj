@@ -78,6 +78,19 @@
       ]
     },
     {
+      "path": "js/cardplace.js",
+      "line": 198,
+      "sourceSha256": "9c3c917902b4049fa85c8984e36aedf39b628b1bc63664826024fd38be59e7f1",
+      "kind": "finite-layout-vars",
+      "purpose": "The approved Ego Lite messages use the existing centered confirmation surface. The independently checked four geometry keys are unchanged.",
+      "tokenNames": [
+        "--host-stage-height",
+        "--host-stage-left",
+        "--host-stage-top",
+        "--host-stage-width"
+      ]
+    },
+    {
       "path": "js/popup-layout.js",
       "line": 31,
       "sourceSha256": "dfeb292b30cf1b350283624fdabddbe7ed241ee1f13f717b83842bf7afd27ae5",

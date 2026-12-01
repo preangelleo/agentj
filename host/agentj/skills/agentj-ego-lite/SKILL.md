@@ -15,15 +15,15 @@ Use Ego Lite for the first seat on macOS and Windows (beta). On Windows, Ego Lit
 1. On explicit request, download the host's installer from https://lite.ego.app/ if needed. Before installation, verify the app in the macOS disk image with `codesign --verify --deep --strict` and Gatekeeper (Citro Team ID `JGQLC6YQYJ`), or verify the Windows installer's Authenticode status is `Valid` and publisher is `CITRO LABS PTE. LIMITED`. Stop if verification fails.
 2. With the owner's installation confirmation, install and open the verified app. Guide the owner through local prompts one at a time using existing system approvals. Have them create a profile named exactly `Agent J`, or select and import their intended Chrome profile, rename it to `Agent J` and verify the site account.
 3. Ask the owner to turn off **Help improve ego(lite)’s features and performance** under **Settings → Profile → Citro Labs services** before connecting. This setting covers telemetry that can include task and page content.
-4. Run `agentj browser connect` yourself. Ask the owner to confirm **Use Ego Lite** in the first-run checklist on their paired phone. Wait for `agentj browser status --json` to show `ready` with backend `ego-lite`. If the binding is missing, repeat connect and wait for confirmation.
+4. Run `agentj browser connect` yourself. If Ego Lite shows **Relaunch the browser to load your profile data**, ask the owner to click **Relaunch** in that prompt to load the profile, then retry `agentj browser connect`. The **Use Ego Lite** card appears in the chat on online paired remotes with an enrolled passkey, including phones and desktop browsers. Ask the owner to verify their identity on one of those remotes to authorize only the dedicated `Agent J` profile. If they miss the card, open **Settings → Agent tools → First-run checklist** on the remote. Wait for `agentj browser status --json` to show `ready` with backend `ego-lite`.
 
-主人开口后按需从官网代下载，先校验系统签名和上面的厂商身份，通过后请主人确认安装。由 Agent 安装并打开浏览器，遇到系统授权时逐步请主人在本机处理。引导主人创建名为 `Agent J` 的资料，或选择要导入的 Chrome 资料，导入后改名并核对网站账号。请主人关闭「产品改进」开关。Agent 自己运行 `agentj browser connect`，请主人在已配对手机上点「使用 Ego Lite」，再检查连接状态。
+主人开口后按需从官网代下载，先校验系统签名和上面的厂商身份，通过后请主人确认安装。由 Agent 安装并打开浏览器，遇到系统授权时逐步请主人在本机处理。引导主人创建名为 `Agent J` 的资料，或选择要导入的 Chrome 资料，导入后改名并核对网站账号。请主人关闭「产品改进」开关。Agent 自己运行 `agentj browser connect`。如果 Ego Lite 显示**Relaunch the browser to load your profile data**，请主人在该提示上点**Relaunch**加载资料，然后重试 `agentj browser connect`。在线的已绑指纹遥控器（手机或电脑浏览器）会在对话里弹出「使用 Ego Lite」确认卡。请主人任选一台验证本人，只授权这份 `Agent J` 专用资料。没看到卡时，可在遥控器打开「设置 → Agent 的功能 → 首次准备清单」。用 `agentj browser status --json` 确认状态是 `ready`、后端是 `ego-lite`。
 
 ## Use Ego Lite through Agent J
 
 After the owner confirms the dedicated profile, use the `agentj browser` commands. Run `agentj browser open <url>` to show a page on the computer for the owner. Use `check` and `login` for sign-in. If a site action needs a control these commands do not offer, ask the owner to do it on the computer.
 
-主人在已配对手机上确认专用资料后，Agent 通过 `agentj browser` 打开网页、检查登录或发起登录。Ego Lite 的原生脚本由主人在本机终端自行运行。
+主人在已绑指纹的遥控器上确认专用资料后，Agent 通过 `agentj browser` 打开网页、检查登录或发起登录。Ego Lite 的原生脚本由主人在本机终端自行运行。
 
 ## Page API reference for the owner's local terminal
 

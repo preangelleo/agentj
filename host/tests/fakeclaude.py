@@ -22,7 +22,10 @@ FAKE_CLAUDE_USER_SETTINGS (a settings.json path: permissions.allow, e.g. "Bash(r
   /cost                  → a synthetic "Total cost: $0.0123 …" + result local_command "cost"
   /fake-skill            → "SKILL fake-skill ran" (a skill named in init.skills)
   FAKE_CLAUDE_SCRIPT     (optional env: a JSON file {"<message>": {"sleep": s, "reply": "<text>"}}) → that reply after that
-                           sleep, for a message listed there (screenshots that need a real-looking answer)
+                           sleep, for a message listed there (screenshots that need a real-looking answer); 0385 keys:
+                           "__log_inputs__": true logs {"input": <text>} per user message, "__ctl_delay__": s delays the
+                           get_context_usage answer
+  AUTOCOMPACT            → Claude Code's own compaction inside the turn (compact_boundary trigger auto), "ECHO: AUTOCOMPACT"
   SAYSEQ: a ;; b         → one assistant text message per piece (P351)
   anything else          → "ECHO: <text>"
 Every turn ends with a rate_limit_event before its result (what /usage shows).
@@ -188,6 +191,8 @@ def control(ev):
             f.write(json.dumps({"control": st}) + "\n")
     r = {"subtype": "success", "request_id": ev.get("request_id")}
     if st == "get_context_usage":
+        if SCRIPT.get("__ctl_delay__"):          # 0385: the context reading takes a while (a busy Claude Code)
+            time.sleep(float(SCRIPT["__ctl_delay__"]))
         r["response"] = {"categories": [{"name": "System prompt", "tokens": 6396, "kind": "used"},
                                         {"name": "Messages", "tokens": 2648, "kind": "used"},
                                         {"name": "Free space", "tokens": 179239, "kind": "free"}],
@@ -230,6 +235,9 @@ for line in sys.stdin:
         control(ev)
         continue
     text = ev["message"]["content"]
+    if log and SCRIPT.get("__log_inputs__") is True:   # 0385: every user message as received, in arrival order
+        with open(log, "a") as f:
+            f.write(json.dumps({"input": text}, ensure_ascii=False) + "\n")
     init()
     if isinstance(text, str) and ("（Agent J：" in text or "(Agent J: " in text) and not text.startswith("[agentj:"):
         text = p57_notes(text, note_log)
@@ -277,6 +285,12 @@ for line in sys.stdin:
             say("DENIED: " + ans["message"])
     elif text.startswith("RUN: "):
         say(run_one(text[5:]))
+    elif text == "AUTOCOMPACT":                     # 0385: Claude Code compacts by itself inside this turn
+        out({"type": "system", "subtype": "status", "status": "compacting", "session_id": sid})
+        out({"type": "system", "subtype": "status", "status": None, "compact_result": "success", "session_id": sid})
+        out({"type": "system", "subtype": "compact_boundary", "session_id": sid, "compact_metadata": {
+            "trigger": "auto", "pre_tokens": 190000, "post_tokens": 9000, "duration_ms": 900}})
+        say("ECHO: AUTOCOMPACT")
     elif text.startswith("RUNSEQ: "):
         for step in text[8:].split(" ;; "):
             if step.startswith("@sleep "):

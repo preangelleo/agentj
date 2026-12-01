@@ -24,7 +24,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import browser, browser_sites as bs, first_run, serve  # noqa: E402
+from agentj import browser, browser_sites as bs, elevate, first_run, serve  # noqa: E402
 
 from test_l1 import Phone, _host, _state  # noqa: E402
 from test_p115 import fake_probes, sign  # noqa: E402
@@ -398,6 +398,42 @@ class ServeP131(unittest.TestCase):
 
     def got(self, t, r=None):
         return [o for _, o in self.sent if o["t"] == t and (r is None or o.get("r") == r)]
+
+    def test_connect_offer_is_visible_on_hosts_with_and_without_a_checklist(self):
+        async def go(st, has_checklist):
+            sent = []
+            phone = Phone(st, "macOS Chrome")
+            host = _host(st, sent)
+            session = serve.Session(cid=11, state="ready", device=phone.did, name="macOS Chrome", pub=phone.pub, p33=True)
+            host.sessions[11] = session
+            with (
+                mock.patch.object(browser, "backend", return_value="ego-lite"),
+                mock.patch.object(browser, "runtime", return_value=None),
+                mock.patch("agentj.browser_ego.resolve_profile", return_value=("fixture-profile-id", None)),
+            ):
+                if has_checklist:
+                    first_run._save(st, first_run._blank(st))
+                else:
+                    await host._app(session, {"t": "setup_get", "r": "before", "open": True})
+                    self.assertEqual(sent[-1][1]["result"], "needs_setup")
+                    self.assertFalse(first_run.path(st).exists())
+                await host.elevate.start()
+                try:
+                    offer = await asyncio.to_thread(elevate.client_request, st, {"t": "browser", "action": "connect"}, 4)
+                    self.assertEqual(offer["result"], "confirm_on_phone")
+                    await host._app(session, {"t": "setup_get", "r": "opened", "open": True})
+                    snapshot = next(msg for _, msg in sent if msg.get("r") == "opened")
+                    row = next((i for i in snapshot.get("items", []) if i["id"] == "browser"), None)
+                    self.assertIsNotNone(row, f"browser row missing from {snapshot.get('result')}")
+                    self.assertEqual(row["reason"], "ego_profile_offer")
+                    self.assertIn("adopt_browser", row["explain"]["next"])
+                    self.assertNotIn("fixture-profile-id", json.dumps(snapshot))
+                finally:
+                    await host.elevate.stop()
+
+        for has_checklist in (True, False):
+            with self.subTest(has_checklist=has_checklist), tempfile.TemporaryDirectory() as directory:
+                asyncio.run(go(_state(directory), has_checklist))
 
     def test_close_reopen_and_action_over_the_session(self):
         ph = Phone(self.st, "网页 · iOS Safari")

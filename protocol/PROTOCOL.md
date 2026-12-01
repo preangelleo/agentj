@@ -1821,6 +1821,9 @@ scheduled run (§10 tasks). Code: `agentj/compactprep.py`, `agentj/recall.py`.
   "(Agent J: the handover written before the compaction is at <path>; read it first, run agentj card todo due for what is due, then carry on.)" (P394) — once, and only if
   the file still exists. The phone's page shows the user's own text (§10.5 `src.text` is never changed).
 - OpenCode: the host re-reads the context meter right after `summarize` (§10.10 `ctx`), so the water level drops at once.
+- Order (0.30.85): after the owner's `/compact` the host's own recovery turn (that line, system source) runs FIRST, ahead of
+  any message that waited behind the compaction; those follow in arrival order, each once. A Codex owner message steered
+  into a turn that compacted by itself carries the line in front, like a queued one.
 
 ### 15.3 Context reminder
 - When a user turn starts with the meter's `ctx.used / ctx.max > 0.5` (§10.10, the water level) and this conversation has
@@ -2242,6 +2245,21 @@ sign-in check of its sites in the browser Agent J uses (own tabs, closed). eleva
 `<state>/google/` with its own GOG_HOME; presence-only detection of the owner's gog/gcloud/gws; purposes with minimum scopes;
 `registry` = P86-shaped entries (`google-cli` + one `credential` row per purpose, never `ready` before the 0.18.1 authorization
 adapter). No token, code, callback URL, client JSON or e-mail crosses this socket or any frame.
+
+**0.30.85 dedicated Ego Lite profile consent.** Paired remotes advertise `bprof1`. The host sends
+`browser_profile_card {id, scope, ttl_ms, fa, fa_ch}` over E2E to each eligible online remote with a registered
+passkey and a device signing key. Reconnect and `cards_get` return the same still-live card. The checklist uses
+`browser_source.offer_id` to refer to that same card. A legacy proposal has no live card ID and must be requested again.
+
+`browser_profile_decide {r,id,scope,decision,n,ts,sig,fa?}` signs the control-v1 object
+`id \n scope \n decision`. The decision is `allow` or `deny`. The scope hashes the backend, random request ID and
+host-only profile ID as a canonical JSON array. Allow additionally requires this remote's WebAuthn UV with the
+existing elevate challenge over the channel, device, request ID, kind `browser_profile_decide`, request ID and scope.
+The host re-resolves the unique profile named Agent J and verifies the live pairing, request, expiry, backend and
+browser enablement immediately before binding. Success, rejection or invalidation publishes `browser_profile_done
+{id,result}`. Requests expire after 300 seconds and never survive a host restart as actionable cards. Ego Lite refuses
+`setup_mark(browser,adopt_browser)`; Linux loopback CDP uses the existing checklist path.
+
 ### P129 reconnect diagnostics, quiet phone reconnect, Telegram status line (additive)
 
 - **Resume hello `rc`** (device → host, optional, diagnostics only): `{"why":"load"|"close"|"hb"|"host"|"error"|"ticket",
