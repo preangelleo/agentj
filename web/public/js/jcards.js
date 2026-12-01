@@ -6,12 +6,13 @@ import {todoItems, todoPage, TODO_BATCH, todoClosed} from './todo-view.js';
 // button into a chat message — shown in full on the official confirm card, sent only on the owner's tap (or put in the
 // message box as a draft). No card code runs here, no card can style the confirm card, only display preferences are stored on the phone.
 import {drawCalendar} from './calendar.js';
+import {drawFitness} from './jcard-fitness.js';
 import {ask1, peer, isReady, textMax} from './session.js';
 import {RelayMD} from './md.js';
 import {t, lang, both} from './t.js';
 import {confirmSheet, toast} from './ui.js';
 import {sysWhen, cronText, nativeSchedulerControl, agentjTaskTarget, setTask} from './controls.js';
-import {cardColor, setColors, resetColors} from './jcard-color.js';
+import {cardColor, cardHomeColor, cardSwatch, setColors, resetColors} from './jcard-color.js';
 import * as PF from './pagefind.js';
 import {mountPalette,resetPalettes} from './palette.js';
 import {save as saveMedia, readTextMedia, readsAsText} from './media.js';
@@ -27,6 +28,7 @@ const todoViews = new WeakMap(), todoLimits = new Map();
 const learningOriginal = new Set();
 export const available = () => !!peer.jcards1;
 export const cards = () => list || [];
+export const catalogReady = () => list !== null;
 export const namedCards = () => [...system, ...deck()];
 /** The cards the deck shows after the five system cards (switched on, in the computer's order). */
 export const deck = () => cards().filter((c) => c.on);
@@ -62,7 +64,7 @@ export function refresh() {
   if (!available() || !isReady()) return Promise.resolve(cards());
   if (busy) return busy;
   const e = epoch;
-  busy = ask1({ t: 'jcard_list', lang: lang(), learning: true }, 'jcard_items', 15000).then((m) => {
+  busy = ask1({ t: 'jcard_list', lang: lang(), learning: true, fitness: true }, 'jcard_items', 15000).then((m) => {
     busy = null;
     if (e !== epoch || !Array.isArray(m.cards)) return cards();
     const before = JSON.stringify([system, list]);
@@ -75,7 +77,7 @@ export function refresh() {
   return busy;
 }
 
-/** jcard_set: the switch saves on the host. Plaza cards and downloadable courses require the reviewed jcard_perm digest. */
+/** jcard_set: the switch saves on the host. Plaza cards and downloadable courses require the current jcard_perm digest. */
 export async function setOn(id, on, seen) {
   const c = cards().find((x) => x.id === id);
   const generation = epoch;
@@ -194,6 +196,15 @@ function drawLearning(box, initial, id, live, hooks, cardTitle) {
     if (result.ok && result.id === id && result.learning?.entry) {
       paint(result.learning, focus ? focusKey : '');
       hooks.drawn?.();
+      if (op === 'mark' && fields.done && result.learning.done) {
+        // The painted Next action uses the acknowledged position and revision.
+        const next = wrap.querySelector('[data-learn-op=next]');
+        if (next.disabled) status.textContent = t('learning.finishedLast');
+        else {
+          if (focus) next.focus({ preventScroll: true });
+          next.click();
+        }
+      }
       return;
     }
     // Never resubmit a write automatically. Read the new revision after a concurrent change.
@@ -424,6 +435,7 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
   body.replaceChildren();
   const box = node('section', undefined, 'jc-body' + (c ? ' jc-accent-' + c.accent : ''));
   box.dataset.card = id; box.dataset.template = m.template || c?.template || ''; box.dataset.anchor = 'top';
+  cardHomeColor(box,id);
   body.append(box);
   if (!m.ok) { box.append(node('p', t(PROBLEM[m.why] || (m.t === 'offline' || m.t === 'timeout' ? 'p360.offline' : 'p360.gone')), 'jc-note')); return; }
   if(id==='todo'&&m.todo?.capacity?.near_limit)box.append(node('p',t('p0287.todo.nearLimit'),'jc-note'));
@@ -434,6 +446,8 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
     box.append(mountPalette().element);
   } else if (m.template === 'learning' && m.learning?.entry) {
     drawLearning(box, m.learning, id, () => e === view && box.isConnected && document.body.dataset.fivePage === 'card', hooks, nameOf(c));
+  } else if (m.template === 'fitness' && m.fitness) {
+    drawFitness(box, m.fitness, id, () => e === view && box.isConnected && document.body.dataset.fivePage === 'card', icon);
   } else if (m.template === 'notes' && Array.isArray(m.entries)) {
     const stack = node('div', undefined, 'jc-notes jc-stack');
     for (const it of m.entries) {
@@ -867,6 +881,7 @@ async function files(box, id, hooks, live) {
 export function renderSettings(hooks) {
   const box = document.getElementById('set-cards-list');
   if (!box) return;
+  const generation = epoch;
   box.replaceChildren();
   const groups = [['p360.official', cards().filter((c) => c.official)], ['p360.mine', cards().filter((c) => !c.official)]];
   for (const [title, rows] of groups) {
@@ -875,39 +890,55 @@ export function renderSettings(hooks) {
     for (const c of rows) {
       const row = node('div', undefined, 'setrow jc-setrow'); row.dataset.card = c.id;
       const ic = node('span', undefined, 'jc-dot jc-accent-' + c.accent); ic.append(icon(c.icon, 'jc-dot-icon'));
+      cardSwatch(ic, c.id);
       const lab = node('span', undefined, 'setlab jc-setlab'); lab.append(node('b', nameOf(c)), node('small', pick(c.desc)));
-      if (c.src === 'plaza') lab.append(node('small', t('p432.p.from'), 'jc-src'));
       const sw = button('', null, 'tgl'); sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(!!c.on)); sw.setAttribute('aria-label', nameOf(c)); sw.append(node('i'));
+      const live = () => epoch === generation && sw.isConnected && !!row.getClientRects().length;
+      const protectedSwitch = !c.on && (c.src === 'plaza' || c.downloads === true);
+      const disclosure = protectedSwitch ? node('small', '', 'jc-src') : null;
+      let reviewedDigest = null;
+      async function showReview() {
+        reviewedDigest = null;
+        disclosure.hidden = false;
+        disclosure.textContent = t('p360.loading');
+        const answer = await ask1({ t: 'jcard_perm', id: c.id, lang: lang() }, 'jcard_perm', 15000);
+        if (!live()) return;
+        if (!answer.ok || answer.id !== c.id || !/^[0-9a-f]{16}$/.test(answer.digest)
+            || typeof answer.text !== 'string' || !answer.text.trim()) {
+          disclosure.textContent = t('p360.setFailed');
+          return;
+        }
+        disclosure.textContent = [t('p432.p.title', {name: nameOf(c)}), answer.text, t('p432.p.switchConfirm')].join('\n');
+        reviewedDigest = answer.digest;
+      }
       sw.onclick = async () => {
         const on = sw.getAttribute('aria-checked') !== 'true';
+        if (!live() || sw.disabled) return;
         const downloads = on && c.downloads === true;
-        const generation = epoch;
-        const live = () => epoch === generation && sw.isConnected;
         sw.disabled = true;
         try {
-          let seen = null;
-          if (on && (c.src === 'plaza' || downloads)) {
-            const pr = await ask1({ t: 'jcard_perm', id: c.id, lang: lang() }, 'jcard_perm', 15000);
-            if (!live()) return;
-            if (!pr.ok) { hooks.note(t('p360.setFailed')); return; }
-            const ask = confirmSheet(t('p432.p.title', { name: nameOf(c) }), pr.text, t('p432.p.enable'));
-            const shown = document.getElementById('confirm-text'), dialog = document.getElementById('confirm');
-            if (shown) shown.textContent = String(pr.text || '');
-            if (dialog) dialog.dataset.kind = 'jcard';
-            const yes = await ask;
-            if (dialog?.dataset.kind === 'jcard') delete dialog.dataset.kind;
-            if (!yes || !live()) return;
-            seen = pr.digest;
+          if (protectedSwitch && !reviewedDigest) {
+            // A first tap reveals the terms but does not write or start a download.
+            await showReview();
+            return;
           }
           if (!downloads) sw.setAttribute('aria-checked', String(on));
-          const ok = await setOn(c.id, on, seen);
+          const ok = await setOn(c.id, on, on ? reviewedDigest : null);
           if (!live()) return;
           sw.setAttribute('aria-checked', String(ok ? on : !on));
-          if (!ok) hooks.note(t('p360.setFailed'));
+          if (!ok) {
+            hooks.note(t('p360.setFailed'));
+            // A changed digest needs a newly displayed review and a new owner tap.
+            if (protectedSwitch) await showReview();
+          }
         } finally {
           sw.disabled = false;
         }
       };
+      if (disclosure) {
+        disclosure.hidden = true;
+        lab.append(disclosure);
+      }
       row.append(ic, lab, sw); box.append(row);
     }
   }

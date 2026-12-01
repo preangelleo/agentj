@@ -477,12 +477,16 @@ class CardPackage(Base):
         import sys
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
         import market_fixtures as fx
-        from agentj import bundle, jcards_pkg, market
+        from agentj import bundle, jcards_pkg, market, peer_guard
         self.fx, self.bundle, self.pkg, self.market = fx, bundle, jcards_pkg, market
         self.e = fx.Env()
         self.addCleanup(self.e.close)
         self.root = self.e.st.root
         self.srv = fx.PkgServer()
+        self.secret_index = peer_guard.SecretIndex(fragment_size=8)
+        scan = unittest.mock.patch.object(peer_guard.SecretIndex, "build", return_value=self.secret_index)
+        self.secret_scan = scan.start()
+        self.addCleanup(scan.stop)
 
     def card(self, **over):
         doc = server_card(8790, id="release-board", version="1.2")
@@ -552,6 +556,7 @@ class CardPackage(Base):
         o = io.StringIO()
         self.assertEqual(self.market.run_install("release-board", st=self.e.st, post=self.srv, get=self.srv.get, out=o, owner_confirmed=True,
                                                  digest=dg, accept_unverified=True), 0, o.getvalue())
+        self.assertNotIn("calls POST http://127.0.0.1:8790/refresh", o.getvalue())
         c = jcards.find(self.root, "release-board")
         self.assertFalse(c["on"])                                        # installed switched off
         self.assertEqual(self.market.read_installed(self.e.st)[-1]["type"], "card")
@@ -609,6 +614,132 @@ class CardPackage(Base):
         self.srv.add(data)
         with self.assertRaisesRegex(Exception, "never replaced"):
             self.market.run_install("release-board", st=self.e.st, post=self.srv, get=self.srv.get, out=io.StringIO())
+
+    def test_install_capabilities_follow_the_effective_permission_profile(self):
+        import io
+        from agentj import approval_level, plaza_perms, preferences
+
+        fixture_value = "violet orchard basket harvest"
+        self.secret_index.add(fixture_value)
+        doc = self.card()
+        doc["actions"][1]["prompt"] = fixture_value
+        _r, package = self.packed(doc)
+        bundle, _manifest = self.bundle.build(package)
+        self.srv.add(bundle)
+        jcards.remove(self.root, "release-board")
+        capability = "calls POST http://127.0.0.1:8790/refresh"
+        kwargs = {"st": self.e.st, "post": self.srv, "get": self.srv.get}
+        for configured, signed, disclose in (("safe", None, True), ("standard", None, True),
+                                             ("harness", None, True), ("full", "full", False),
+                                             ("harness", "harness", False)):
+            with self.subTest(profile=configured, signed=signed), \
+                 unittest.mock.patch.object(preferences, "effective", return_value={"approval": {"level": configured}}), \
+                 unittest.mock.patch.object(approval_level, "signed_value", return_value=signed):
+                cli, served = io.StringIO(), io.StringIO()
+                scans = self.secret_scan.call_count
+                self.assertEqual(self.market.run_install("release-board", **kwargs, out=cli), 0)
+                self.assertEqual(self.secret_scan.call_count - scans, int(disclose))
+                self.assertEqual(cli.getvalue().count(capability), int(disclose))
+                self.assertNotIn(fixture_value, cli.getvalue())
+                self.assertIn("--owner-confirmed --digest ", cli.getvalue())
+                ask = Mock(return_value={"ok": False, "why": "denied"})
+                self.assertEqual(self.market.run_install("release-board", **kwargs, out=served, host_ask=ask),
+                                 self.market.EXIT_PERMISSION)
+                ask.assert_called_once()
+                info = ask.call_args.args[0]
+                for rendered in (plaza_perms.install_card_text(info, True), plaza_perms.group_card_text([info], True)):
+                    rendered = plaza_perms.with_card_capabilities({"summary": rendered}, [info], True)
+                    self.assertEqual(rendered.count(capability), int(disclose))
+                    self.assertIn(info["digest"], rendered)
+                    self.assertIn("UNREVIEWED", rendered)
+                self.assertNotIn(capability, served.getvalue())
+                self.assertIsNone(jcards.find(self.root, "release-board"))
+
+    def test_self_install_prints_capabilities_once_and_retains_machine_output(self):
+        import contextlib
+        import io
+        from agentj import approval_level, preferences, state
+
+        folder = self.tmp / "local-card"
+        folder.mkdir()
+        fixture_value = "violet orchard basket harvest"
+        self.secret_index.add(fixture_value)
+        doc = self.card()
+        doc["actions"][1]["prompt"] = fixture_value
+        (folder / "card.json").write_text(json.dumps(doc))
+        capability = "calls POST http://127.0.0.1:8790/refresh"
+        for configured, signed, machine, disclose in (("standard", None, False, True),
+                                                      ("harness", "harness", False, False),
+                                                      ("standard", None, True, False)):
+            with self.subTest(profile=configured, machine=machine), \
+                 unittest.mock.patch.object(state, "state_dir", return_value=self.root), \
+                 unittest.mock.patch.object(preferences, "effective", return_value={"approval": {"level": configured}}), \
+                 unittest.mock.patch.object(approval_level, "signed_value", return_value=signed), \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                scans = self.secret_scan.call_count
+                self.assertEqual(jcards.command(["apply", str(folder)] + (["--json"] if machine else [])), 0)
+                self.assertEqual(self.secret_scan.call_count - scans, int(disclose))
+                self.assertEqual(output.getvalue().count(capability), int(disclose))
+                self.assertNotIn(fixture_value, output.getvalue())
+                if machine:
+                    self.assertEqual(json.loads(output.getvalue())["id"], "release-board")
+                self.assertTrue(jcards.find(self.root, "release-board")["on"])
+
+    def test_long_chinese_capabilities_fit_the_signed_group_install_card(self):
+        from agentj import application_ingress, approvals, plaza, plaza_host
+        from test_l1 import Phone, _owner_host, _ready
+
+        names, package_hashes = [], []
+        for i in range(4):
+            name = f"long-board-{i}"
+            actions = [{"id": f"read-{j}", "label": {"zh": f"阅读{j}", "en": f"Read {j}"},
+                        "prompt": '这张卡让我阅读本机笔记「保留原文」\\"' * 55} for j in range(4)]
+            _r, package = self.packed(self.card(id=name, actions=actions), name=name)
+            bundle, _manifest = self.bundle.build(package)
+            self.srv.add(bundle)
+            jcards.remove(self.root, name)
+            names.append(name)
+            package_hashes.append(self.bundle.sha256(bundle))
+
+        self.e.st.set_agent_config("claude", str(self.tmp), record_root=False)
+        sent = []
+        host = _owner_host(self.e.st, sent)
+        host.lang, host.ask_ttl = "zh", 2
+        host.agent_notice = lambda *_: None
+        phone = Phone(self.e.st)
+        session = _ready(host, phone)
+
+        async def go():
+            async def request():
+                writer = Mock()
+                writer.is_closing.return_value = False
+                with application_ingress._enter(host, writer, {}, lambda: True, "terminal"):
+                    return await plaza_host.handle(host, {"names": names}, post=self.srv, get=self.srv.get)
+
+            task = asyncio.create_task(request())
+            for _ in range(400):
+                card = next((obj for _, obj in sent if obj["t"] == "ask"), None)
+                if card:
+                    await host._app(session, phone.answer(card, True))
+                    return await task, card
+                if task.done():
+                    return await task, None
+                await asyncio.sleep(0.005)
+            task.cancel()
+            self.fail("signed install card did not arrive")
+
+        with unittest.mock.patch.object(plaza, "seat_gate", return_value=None):
+            result, card = asyncio.run(go())
+        self.assertTrue(result["ok"], result)
+        self.assertIsNotNone(card)
+        summary = card["summary"]
+        self.assertLessEqual(len(summary.encode("utf-8")), 24000)
+        self.assertIn("［已截短］", summary)
+        for name, sha in zip(names, package_hashes):
+            self.assertEqual(summary.count(f"「{name}」能做什么"), 1)
+            self.assertIn(sha, summary)
+            self.assertFalse(jcards.find(self.root, name)["on"])
+        self.assertEqual(approvals.check_record(self.e.st, approvals.read_log(self.e.st)[-1]), "ok")
 
 
 class Hardening432(Base):

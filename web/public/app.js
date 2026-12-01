@@ -15,6 +15,7 @@ import {longPress} from './js/longpress.js';
 import { capturePage } from './js/pageshot.js';
 import * as shotcopy from './js/shotcopy.js';   // P340 #27: the screenshot also goes to the clipboard
 import * as fivePages from './js/five-pages.js';
+import { fitnessNotice } from './js/jcard-fitness.js';
 import * as search from './js/search.js';
 import * as pagefind from './js/pagefind.js';   // P363 (#70): the magnifier searches the page on screen
 import { describeDevice } from './js/device-label.js';
@@ -528,6 +529,7 @@ function onApp(m) {
     case 'pair_ev': settings.onPairEv(m); return;    // P153 (§3.3): how the pairing this remote opened went
     case 'bots_tool_request': bots.toolRequest(m); return;
     case 'bots_proposal': bots.proposal(m); return;
+    case 'jcard_fitness_notice': fitnessNotice(m); return;
     case 'jcard_open': fivePages.pushOpen(m.id, m.at); return;   // P360 (§34): `agentj card open` — go to that card / place
     case 'roster_bind_offer': rosterbind.offer(m).catch(() => {}); return;
     case 'roster_bind_res': { const g = rosterbind.grantWaiting(); rosterbind.result(m); if (m.ok === true) { snap.retryPairingPreparation(); if (g) relay.clearRefusal(g); } return; }

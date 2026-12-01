@@ -1,55 +1,84 @@
 // P386 user-layer colors: host configuration survives upgrades, never local storage.
-import {ask1} from './session.js';
+import {ask1, hostId} from './session.js';
+import {DefaultCardColors, TERMINAL_COLOR_ID} from './jcard-default-colors.js';
+import {valid, contrast as ratio} from './palette-color.js';
 import {t} from './t.js';
 import {mountPalette} from './palette.js';
 import {registerLayer} from './layers.js';
 import {onTheme} from './theme.js';
 registerLayer({element:()=>document.querySelector('.jc-dialog[open]'),open:()=>!!document.querySelector('.jc-dialog[open]'),close:()=>document.querySelector('.jc-dialog[open]')?.dispatchEvent(new Event('cancel',{cancelable:true})),rank:80});
-let colors={},generation=0;
+let colors={},generation=0,owner,defaults;
+function assigned() {
+ const current=hostId();
+ if(!defaults || current!==owner) {
+  owner=current;
+  defaults=new DefaultCardColors(owner);
+ }
+ return defaults;
+}
+function applyCard(el) {
+ const id=el.dataset.colorCard, explicit=colors[id];
+ const custom=valid(explicit);
+ const fill=custom ? explicit : assigned().get(el.dataset.colorDefault || id);
+ el.toggleAttribute('data-default-fill',!custom && !!fill && id!=='agentj');
+ apply(el,fill,custom ? undefined : LOTION);
+}
+function refreshSurfaces() {
+ for(const el of document.querySelectorAll('[data-color-card]')) applyCard(el);
+ for(const el of document.querySelectorAll('[data-color-home]')) applyHome(el);
+}
 export function resetColors(){generation++;document.querySelector('.jc-color-dialog')?.dispatchEvent(new Event('cancel',{cancelable:true}));setColors({});}
 export function setColors(value) {
  colors=value&&typeof value==='object'?value:{};
- for(const el of document.querySelectorAll('[data-color-card]')) apply(el,colors[el.dataset.colorCard]);
- const deck=document.querySelector('#five-menu:not([hidden]) > .fp-menu-deck');
- if(deck) paintDeckColors(deck);
+ refreshSurfaces();
 }
-onTheme(()=>setColors(colors));
-const valid=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
-function luminance(hex) { const a=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*a[0]+.7152*a[1]+.0722*a[2]; }
-// P448 supersedes P393/P412's low-contrast colour exception for card buttons.
-// Keep the owner's fill; use Lotion only when it reaches the strict 4.5:1 floor, otherwise Sooty.
+onTheme(refreshSurfaces);
+export function prepareDefaultColors(ids, knownIds, complete) {
+ const swatches=knownIds.filter(id=>id!==TERMINAL_COLOR_ID);
+ assigned().assign(ids,knownIds,{...colors,[TERMINAL_COLOR_ID]:colors.terminal},complete,swatches);
+ refreshSurfaces();
+}
+export function cardSwatch(el,id) {
+ el.dataset.colorCard=id;
+ applyCard(el);
+}
+function applyHome(el) {
+ const id=el.dataset.colorHome;
+ const fill=valid(colors[id]) ? undefined : assigned().get(id);
+ el.toggleAttribute('data-default-fill',!!fill);
+ if(!fill) {
+  el.style.removeProperty('background-color');
+  el.style.removeProperty('color');
+  el.style.removeProperty('border-top-color');
+  el.style.removeProperty('--jc-fill');
+  el.style.removeProperty('--jc-ink');
+  return;
+ }
+ el.style.backgroundColor=fill;
+ el.style.borderTopColor=fill;
+ el.style.color=LOTION;
+ // The inner actions need a separate surface on the coloured card.
+ el.style.setProperty('--jc-fill','var(--menu-panel-button-bg)');
+ el.style.setProperty('--jc-ink','var(--menu-panel-button-fg)');
+}
+export function cardHomeColor(el,id) {
+ el.dataset.colorHome=id;
+ applyHome(el);
+}
+// P448's 4.5:1 ink preference still applies to custom fills and picker previews.
+// Keep the owner's fill and use Sooty when Lotion falls below that threshold.
 const LOTION='#faf9f5',SOOTY='#141414',SYSTEM=['#629887','#6a9bcc','#827dbd','#d97757','#2c2b26'];
-const ratio=(a,b)=>{const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
-export const FLOOR=4.5; // P448: card buttons obey the same strict label floor as every control.
+export const FLOOR=4.5;
 export function ink(hex) { const l=ratio(LOTION,hex);return l>=FLOOR?{color:LOTION,ratio:l}:{color:SOOTY,ratio:ratio(SOOTY,hex)}; }
 function applyInk(el,color) {
  el.style.color=color;
  el.style.setProperty('--jc-ink',color);
 }
-function apply(el,color) { if(!valid(color)){el.style.removeProperty('background-color');el.style.removeProperty('color');el.style.removeProperty('--jc-ink');return;}el.style.backgroundColor=color;applyInk(el,ink(color).color); }
+function apply(el,color,labelColor) { if(!valid(color)){el.style.removeProperty('background-color');el.style.removeProperty('color');el.style.removeProperty('--jc-ink');return;}el.style.backgroundColor=color;applyInk(el,labelColor ?? ink(color).color); }
 function rgbHex(value) {
  const channels=value.match(/[0-9.]+/g);
  if(!channels || channels.length<3 || (channels.length===4 && Number(channels[3])<1)) return null;
  return '#'+channels.slice(0,3).map(x=>Math.round(Number(x)).toString(16).padStart(2,'0')).join('');
-}
-const MILKY_WAVES='#71bbde';
-const DECK_FILLS=[...SYSTEM.slice(0,3),MILKY_WAVES]; // Emerald Oasis, Windstorm, Magic Carpet and Milky Waves.
-/** Resolve the visible order after defaults and saved colours have been applied. */
-export function paintDeckColors(deck) {
- const cards=[...deck.children];
- const canvas=rgbHex(getComputedStyle(deck.parentElement).backgroundColor);
- const preferred=cards.map(el=>rgbHex(getComputedStyle(el).backgroundColor));
- let previous;
- for(const [i, card] of cards.entries()) {
-  let fill=preferred[i];
-  if(!fill || fill===previous || (card.dataset.card && fill===canvas)) {
-   // Four palette choices leave one even when the canvas and both neighbours each rule out a colour.
-   fill=DECK_FILLS.find(color=>color!==canvas && color!==previous && color!==preferred[i+1]);
-   card.style.backgroundColor=fill;
-   applyInk(card,fill===MILKY_WAVES?SOOTY:LOTION); // Factory deck inks, including readable dark ink on the light blue fallback.
-  }
-  previous=fill;
- }
 }
 // P412 #177 (「应该像一个完整的调色板……可以选择任意颜色，当然也可以输入 HEX value」): hue / saturation / value ⇄ #rrggbb
 export function hsv(hex) { const [r,g,b]=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255),M=Math.max(r,g,b),d=M-Math.min(r,g,b);let h=0;if(d)h=M===r?((g-b)/d+6)%6:M===g?(b-r)/d+2:(r-g)/d+4;return {h:h*60,s:M?d/M:0,v:M}; }
@@ -60,8 +89,10 @@ function node(tag,text,cls) { const el=document.createElement(tag);if(text!==und
 function button(text,fn,cls) { const b=node('button',text,cls);b.type='button';b.onclick=fn;return b; }
 /** Hidden geometric hot spot within the card, with no extra visible control. */
 // @ix app.card_color
-export function cardColor(el,id) {
- el.dataset.colorCard=id;apply(el,colors[id]);let timer=null,start=null,suppress=false;
+export function cardColor(el,id,defaultId=id) {
+ el.dataset.colorCard=id;
+ if(defaultId!==id) el.dataset.colorDefault=defaultId;
+ applyCard(el);let timer=null,start=null,suppress=false;
  const cancel=()=>{clearTimeout(timer);timer=null;};
  el.addEventListener('pointerdown',e=>{suppress=false;const r=el.getBoundingClientRect(),x=e.clientX-(r.right-26),y=e.clientY-(r.top+26);if(e.button!==0||x*x+y*y>26*26)return;start=[e.clientX,e.clientY];cancel();timer=setTimeout(()=>{suppress=true;setTimeout(()=>{suppress=false;},700);open(id,el);},600);});
  el.addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>10)cancel();});

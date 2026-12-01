@@ -48,7 +48,7 @@ export const CARDS = Object.freeze({
                    why: 'the page\'s own 「我升级了 · 刷新」 notice about this web page (P150), not a card from the Agent J host; it never takes focus' },
   offline:       { place: 'exception', surface: '#connDlg, #session-help', msgs: [], was: 'rows under the header (#514 #connection-help, #514b #session-help)',
                    why: 'the page\'s own connection notices (0.30.6, chairman 11-10 12:14: offline after 10 s down, session not attached), not cards from the Agent J host; centred, never take focus' },
-  notice:        { place: 'reply', surface: '#toast', msgs: ['auto', 'approval_resign', 'owner_grant_notice'], was: 'reply notice slot (P440 rect); short status = centred circle (P461, not a card)' },
+  notice:        { place: 'reply', surface: '#toast', msgs: ['auto', 'approval_resign', 'owner_grant_notice', 'jcard_fitness_notice'], was: 'reply notice slot (P440 rect); short status = centred circle (P461, not a card)' },
   banner:        { place: 'reply', surface: '#setup-banner, #qr-banner, #rescue-banner, #estop-banner, #grant-bar, #ar-renew, #shared-status, #version-later, #share-notice, #assist-banner',
                    msgs: ['setup_card', 'quota_resume', 'rescue', 'ark_plan', 'reset_done', 'estop_state', 'grant', 'grant_end', 'assist_state', 'assist_notice'], was: 'reply notice slot (P440)' },
   usage: { place: 'reply', surface: '#useBox', msgs: ['meter'], was: 'usage details in the existing reply header' },

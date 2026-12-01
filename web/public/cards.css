@@ -56,6 +56,15 @@
 /* ---- one card's page (inside #five-page: Noir menu canvas, Lotion text — the theme's menu colours repaint it) */
 .jc-body{--menu-button-bg:var(--menu-panel-button-bg);--menu-button-fg:var(--menu-panel-button-fg);border-top:6px solid var(--jc-fill,var(--menu-accent));background:var(--menu-panel);color:var(--menu-text);border-radius:16px;
   padding:var(--ui-space-content);line-height:var(--ui-leading,1.5)}
+/* The coloured card keeps Lotion ink and dark nested panels on either canvas. */
+.jc-body[data-default-fill]{
+  --menu-bg:var(--c-noir);--menu-panel:var(--c-sooty);--menu-text:var(--c-lotion);
+  --menu-accent:var(--milky-waves);--menu-on-accent:var(--c-noir);
+  --menu-line:color-mix(in srgb,var(--c-lotion) 30%,transparent);
+  --menu-muted:color-mix(in srgb,var(--c-lotion) 92%,transparent);
+  --menu-chip:color-mix(in srgb,var(--c-lotion) 12%,transparent);
+  --menu-panel-button-bg:var(--c-lotion);--menu-panel-button-fg:var(--c-noir);
+}
 .jc-note{margin:0 0 var(--ui-space-control);color:var(--menu-muted,inherit)}
 .jc-notes{margin:0 0 var(--ui-space-content)}
 .jc-list{list-style:none;margin:0 0 var(--ui-space-content);padding:0}
@@ -109,6 +118,7 @@
 .jc-setlab{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .jc-setlab b{font-weight:600}
 .jc-setlab small{color:var(--menu-muted,inherit);font-size:13px;line-height:1.4;font-weight:400}
+.jc-setlab .jc-src{white-space:pre-line;overflow-wrap:anywhere}
 #set-cards .imsg-assist{margin-top:var(--ui-space-content)}
 .jc-dot{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--jc-fill);color:var(--jc-ink)}
 .jc-dot-icon{width:24px;height:24px}
@@ -155,8 +165,7 @@ dialog.jc-cal-dialog.aj-shared-popup[data-editor-host]:has(> #fsEd){
 
 /* P432: the Files card's path and rows; the Obsidian card's vault line */
 .jc-crumbs{display:flex;flex-wrap:wrap;gap:var(--ui-space-btn);margin:0 0 var(--ui-space-control)}.jc-crumb{max-width:100%;overflow-wrap:anywhere}.jc-file{gap:var(--ui-space-btn)}.jc-file .jc-when{flex:none;opacity:.75}.jc-file-dl svg{width:20px;height:20px}.jc-vault{overflow-wrap:anywhere}
-.jc-src{display:block;opacity:.75}
-#confirm[data-kind="jcard"] #confirm-text{white-space:pre-line;text-align:left}   /* P432: a plaza card's permission summary, one line each */
+.jc-body[data-default-fill] :is(.jc-item[data-status="cancelled"] .jc-text,.jc-file .jc-when){opacity:.8}
 
 /* P463: todo reuses notes .jc-entry-icon + icon('edit'/'delete') (44px target, 21px SVG).
    Only placement differs: reserve the metadata's right edge, never the full-width text/note. */
@@ -407,7 +416,9 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 .jc-learning-section .codeblock .bar{position:absolute;inset:0 0 auto auto;min-height:0;padding:0}
 .jc-learning-section .codeblock .copy{color:inherit;margin:0}
 .jc-learning-section .codeblock pre{margin-inline-end:44px;padding:var(--ui-space-control) var(--ui-space-content)}
-.jc-learning-section .codeblock pre code{color:inherit}
+.jc-learning-section .codeblock pre code{
+  width:auto;color:inherit;white-space:pre-wrap;overflow-wrap:anywhere
+}
 .jc-learning-breakdown{margin-top:var(--sp-1)}
 .jc-learning-breakdown table{width:min(100%,30rem);text-align:left}
 .jc-learning-breakdown :is(th,td){padding-block:var(--sp-1)}
@@ -438,3 +449,111 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 .jc-learning-due,.jc-learning-status{margin:var(--sp-2) 0;color:var(--menu-text)}
 .jc-learning-due:empty{display:none}
 .jc-learning-status:empty{margin:0}
+
+/* Fitness shares the Wallet reading canvas and the text editor's visual viewport. */
+:root[data-theme="light"]:has(body[data-five-page="card"] .jc-body[data-template="fitness"]):not(:has(#settings:not([hidden]),#five-menu:not([hidden]),#five-detail:not([hidden]))){
+  --menu-bg:var(--c-lotion);--menu-panel:var(--c-lotion);--menu-text:var(--c-sooty);
+  --menu-accent:var(--c-noir);--menu-on-accent:var(--c-lotion);
+  --menu-line:var(--c-last-straw)
+}
+.jc-body[data-template="fitness"]{
+  max-width:min(var(--menu-narrow),calc(100vw - 40px));margin-inline:auto;padding:0;border:0;background:transparent
+}
+.jc-fitness{display:grid;gap:var(--ui-space-content)}
+.jc-fitness-section{
+  display:grid;gap:var(--ui-space-control);min-width:0;
+  padding:var(--ui-space-content);border:1px solid var(--menu-line);border-radius:var(--ui-radius-control);
+  background:var(--c-noir);color:var(--c-lotion)
+}
+.jc-fitness-section[data-fitness-section="progress"]{background:var(--c-peek-a-blue);color:var(--c-sooty)}
+.jc-fitness-section[data-fitness-section="history"]{background:var(--c-sooty)}
+[data-theme="light"] .jc-fitness-section{color:var(--c-sooty)}
+[data-theme="light"] .jc-fitness-section[data-fitness-section="today"]{background:var(--c-mellow-marrow)}
+[data-theme="light"] .jc-fitness-section[data-fitness-section="history"]{background:var(--c-salt)}
+.jc-fitness :is(h2,p),.jc-fitness-dialog :is(h2,p){margin:0}
+.jc-fitness h2,.jc-fitness-dialog h2{font-size:var(--menu-title-3);font-weight:700}
+.jc-fitness-today,.jc-fitness-summary,.jc-fitness-history-row{
+  display:flex;align-items:center;justify-content:space-between;gap:var(--ui-space-control)
+}
+.jc-fitness-today{align-items:flex-start}
+.jc-fitness-today strong,.jc-fitness-progress{font-size:var(--menu-title-2);font-weight:700;overflow-wrap:anywhere}
+.jc-fitness-history-row+ .jc-fitness-history-row{padding-top:var(--ui-space-control);border-top:1px solid var(--menu-line)}
+.jc-fitness-record-link{
+  position:relative;flex:1;display:grid;justify-items:start;align-content:center;min-width:0;min-height:var(--ui-tap);
+  padding:var(--sp-1) var(--ui-space-section) var(--sp-1) 0;border:0;
+  background:transparent;color:inherit;text-align:start;font:inherit;overflow-wrap:anywhere;cursor:pointer
+}
+.jc-fitness-record-link::after{
+  content:"";position:absolute;inset-inline-end:var(--sp-2);inset-block-start:calc(50% - 4px);
+  inline-size:8px;block-size:8px;border:solid currentColor;border-width:1px 1px 0 0;transform:rotate(45deg)
+}
+.jc-fitness-record-link:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.jc-fitness-template-row{padding-top:var(--ui-space-control);border-top:1px solid var(--c-black-mana)}
+.jc-fitness-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ui-space-btn)}
+.jc-fitness .jc-fitness-action,.jc-fitness-dialog .jc-fitness-action{
+  flex:none;min-inline-size:var(--ui-tap);min-block-size:var(--ui-tap);margin:0;
+  padding:var(--ui-space-line) var(--ui-space-control);border:0;
+  background:var(--c-lotion);color:var(--c-noir);white-space:normal;overflow-wrap:anywhere
+}
+[data-theme="light"] .jc-fitness .jc-fitness-action,
+.jc-fitness-section[data-fitness-section="progress"] .jc-fitness-action{background:var(--c-noir);color:var(--c-lotion)}
+.jc-fitness .jc-fitness-primary{min-inline-size:7rem;min-block-size:calc(var(--ui-tap) + var(--sp-1));font-weight:700}
+.jc-fitness .jc-fitness-action.jc-fitness-secondary{
+  background:var(--c-lotion);color:var(--c-noir);border:0;font-weight:500
+}
+.jc-fitness .jc-fitness-action.jc-fitness-delete{background:var(--c-peachy-feeling);color:var(--c-noir)}
+.jc-fitness-dialog .jc-fitness-action.aj-action--danger{background:var(--c-peachy-feeling);color:var(--c-noir)}
+.jc-fitness .jc-fitness-delete{
+  display:grid;place-items:center;box-sizing:border-box;inline-size:var(--ui-tap);padding:0
+}
+.jc-fitness-delete svg{width:20px;height:20px}
+.jc-fitness .jc-fitness-action:focus-visible,.jc-fitness-dialog .jc-fitness-action:focus-visible{
+  outline:2px solid currentColor;outline-offset:-4px
+}
+.jc-fitness-today label,.jc-fitness-fields>label{display:grid;gap:var(--sp-1);min-inline-size:0}
+.jc-fitness-control{
+  box-sizing:border-box;min-width:0;max-width:100%;min-height:var(--ui-tap);
+  padding:0 var(--ui-space-control);border:1px solid var(--c-black-mana);
+  border-radius:var(--ui-radius-control);background:var(--menu-bg);color:inherit;font:inherit
+}
+.jc-fitness-today select.jc-fitness-control{
+  background-color:var(--c-noir);color:var(--c-lotion);color-scheme:dark;
+  --aj-wallet-native-background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%)
+}
+.jc-fitness-meta,.jc-fitness-status,.jc-fitness-advisory{font-size:var(--ui-fs-small);overflow-wrap:anywhere}
+:is(.jc-fitness-status,.jc-fitness-advisory):empty{display:none}
+.jc-fitness-status,.jc-fitness-advisory{
+  padding:var(--ui-space-line) var(--ui-space-control);border-radius:var(--ui-radius-control);
+  background:var(--c-peachy-feeling);color:var(--c-noir)
+}
+.jc-fitness-reading p{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Only the fitness accessory changes the existing shared editor's field order. */
+#fsEd:has(>.jc-fitness-dialog) .fshd{padding-inline:max(var(--rg),20px)}
+#fsEd:has(>.jc-fitness-dialog) .fsft{order:3;padding-inline:max(var(--rg),20px)}
+#fsEd:has(>.jc-fitness-dialog) .fspos{visibility:hidden}
+#fsEd:has(>.jc-fitness-dialog:not([data-use-text])) #fsText{display:none}
+#fsEd:has(>.jc-fitness-dialog:not([data-use-text])) .fsft{margin-top:auto}
+#fsEd:has(>.jc-fitness-dialog[data-use-text]) #fsText{
+  order:2;flex:1;box-sizing:border-box;min-block-size:5rem;
+  width:min(calc(100% - 2 * max(var(--rg),20px)),var(--menu-narrow));margin:var(--ui-space-control) auto 0;
+  padding:var(--ui-space-control);border:1px solid var(--c-black-mana);border-radius:var(--ui-radius-control)
+}
+#fsEd:has(>.jc-fitness-dialog){overflow-y:auto}
+.jc-fitness-dialog{
+  order:1;box-sizing:border-box;width:min(calc(100% - 2 * max(var(--rg),20px)),var(--menu-narrow));
+  margin-inline:auto;padding-block:var(--ui-space-control);color-scheme:dark
+}
+.jc-fitness-dialog h2{margin-bottom:var(--ui-space-content)}
+.jc-fitness-fields{display:grid;gap:var(--ui-space-control)}
+.jc-fitness-fields .jc-fitness-control{width:100%;background:var(--c-sooty)}
+.jc-fitness-days{min-inline-size:0;margin:0;padding:0;border:0}
+.jc-fitness-days legend{margin-bottom:var(--sp-1);padding:0}
+.jc-fitness-days>div{display:flex;flex-wrap:wrap;gap:var(--ui-space-btn)}
+.jc-fitness-days label,.jc-fitness-fields .jc-fitness-check{
+  display:inline-flex;align-items:center;gap:var(--sp-2);min-height:var(--ui-tap);cursor:pointer
+}
+.jc-fitness-days label{padding:0 var(--sp-2);border:1px solid var(--c-black-mana);border-radius:var(--ui-radius-control)}
+.jc-fitness-days label:has(.jc-fitness-checkbox:checked){background:var(--c-lotion);color:var(--c-noir)}
+.jc-fitness-checkbox{margin:0;width:18px;height:18px;accent-color:currentColor}
+.jc-fitness-dialog .jc-fitness-action,.jc-fitness-dialog .jc-fitness-status:not(:empty){margin-top:var(--ui-space-content)}

@@ -329,16 +329,16 @@ try {
         await evaluate(p, "import('./js/jcards.js').then(m=>m.refresh())");
         const sw = '[data-card=download-learning] [role=switch]';
         await waitFor(p, `!!document.querySelector(${q(sw)})`);
+        await evaluate(p, `document.querySelector(${q(sw)}).scrollIntoView({block:'center',behavior:'instant'})`);
+        await waitFor(p, `document.querySelector(${q(sw)})?.matches('[aria-checked="false"]:not(:disabled)')`);
+        assert.equal(switches.length, 0, 'opening settings alone sends no download request');
         await click(p, sw);
-        await textIs(p, '#confirm-text', review.text);
-        assert.equal(switches.length, 0, 'review comes before any download request');
-        await click(p, '#confirm-no');
-        await waitFor(p, "document.getElementById('confirm').hidden");
-        assert.equal(switches.length, 0, 'cancelling sends no download request');
+        await waitFor(p, `document.querySelector('[data-card=download-learning] .jc-src')?.textContent.includes(${q(review.text)})
+          && document.querySelector(${q(sw)})?.matches('[aria-checked="false"]:not(:disabled)')`);
+        assert.equal(switches.length, 0, 'visible terms alone cannot download');
         await click(p, sw);
-        await textIs(p, '#confirm-text', review.text);
-        await click(p, '#confirm-yes');
         await waitFor(p, `document.querySelector(${q(sw)})?.getAttribute('aria-checked')==='true'`);
+        assert.equal(await evaluate(p, "document.getElementById('confirm').hidden"), true);
         assert.equal(switches.length, 1);
         assert.equal(switches[0].seen, review.digest);
       }
@@ -347,3 +347,6 @@ try {
     } finally { await p.dispose(); }
   }
 } finally { await browser.close(); await fake.stop(); await web.stop(); }
+
+// Keep the real-touch checks in the existing learning-card-phone gate.
+if (!pack && !process.env.LEARNING_WEB_PUBLIC_DIR) await import('./learning-card-autoadvance.mjs');

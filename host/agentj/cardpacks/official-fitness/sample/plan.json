@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "goal": 2,
+  "scenes": [
+    {"id": "weekday", "minutes": 10, "project": {"zh": "散步", "en": "Walking"}},
+    {"id": "weekend", "minutes": 30, "project": {"zh": "户外活动", "en": "Outdoor activity"}},
+    {"id": "travel", "minutes": 10, "project": {"zh": "无器械活动", "en": "Activity without equipment"}}
+  ]
+}

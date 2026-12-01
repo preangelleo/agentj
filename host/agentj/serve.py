@@ -254,6 +254,7 @@ class Session:
     sign_pub: bytes = b""         # the device's Ed25519 approval key from the pairing msg1 (PROTOCOL §8)
     fg: bool = True               # the page is visible (device "vis"); no push while a visible session is ready
     p33: bool = False             # the device announced capability "p33" in its hello (PROTOCOL §10.0)
+    fitness_cards: bool = False   # the ready device requested fitness cards in its catalogue
     lt1: bool = False             # 0.18 (ADR-A193): the page renders long-task cards (lt_card / lt_caps)
     hist: dict | None = None      # its hello's {"epoch", "last"}: where its history pages stop (§10.5)
     iid: str = ""                 # 0.15.1: the browser install's per-host id from the pairing msg1 (same browser → replace)
@@ -914,7 +915,8 @@ class Host:
         await self._notify_close(cid)
         self.st.log("close", cid=cid, device=s.device if s else None, reason=reason)
 
-    async def send_app(self, s: Session, obj: dict, *, _already_locked: bool = False) -> bool:
+    async def send_app(self, s: Session, obj: dict, *, _already_locked: bool = False,
+                       _fitness_notice: tuple | None = None) -> bool:
 
         file_message = obj
         file_key = obj.get('t') == 'private_file_res' and any(k in obj for k in ('key', 'nonce_prefix'))
@@ -942,6 +944,9 @@ class Host:
         def special_delivery_live():
             if guarded_terminal and (terminal.writer_epoch != writer_epoch or not desk.pty_writer_live(terminal, s)):
                 return False
+            if obj.get("t") == "jcard_fitness_notice":
+                from . import jcards_fitness
+                return jcards_fitness.foreground_live(self, s)
             if obj.get('t') == 'login_qr':
                 return bool(login_card and self.elevate.login._visible(login_card, s))
             if obj.get('t') == 'login_qr_err' and obj.get('op') in ('request', 'refresh'):
@@ -968,6 +973,12 @@ class Host:
             async def __aexit__(self, *args): return False
         lock = _HeldLock() if _already_locked else self.send_lock
         async with lock:  # nonce order == wire order
+            if obj.get("t") == "jcard_fitness_notice":
+                if _fitness_notice is None:
+                    return False
+                from . import jcards_fitness
+                if not await asyncio.to_thread(jcards_fitness.notice_live, self, s, *_fitness_notice):
+                    return False
             if obj.get("t") == "login_qr":
                 login_card = self.elevate.login.claim_delivery(s, obj)
                 if login_card and login_card.get("restricted"):
@@ -2939,6 +2950,10 @@ class Host:
                     await self._ctl_send(w, owner_hosts.handle_commands(self, req))
                 elif cmd == "status":
                     from . import service_runtime
+                    auth = {}
+                    if req.get("claude_task_auth") is True and puid == os.getuid():
+                        from . import claude_task_auth
+                        auth["claude_task_auth"] = await asyncio.to_thread(claude_task_auth.inspect, self)
                     await self._ctl_send(w, {"environment": service_runtime.snapshot(), "ok": True, "version": update.__version__, "relay_up": self.relay_up, "relay_state": self.relay_state(), "channel": self.channel,
                                              "relay_last": None if self.relay_up else self.relay_last,   # P317: the host leg's stuck point
                                              "identity_ok": self.identity_ok,
@@ -2964,7 +2979,7 @@ class Host:
                                              "mail": self.mail.status_view() if self.mail is not None else None,
                                              "seat": self.seat.view(),
                                              "agent_observe": self._observe_view(),
-                                             "sessions": [{"device": s.device, "name": s.name, "state": s.state}
+                                             **auth, "sessions": [{"device": s.device, "name": s.name, "state": s.state}
                                                           for s in self.sessions.values() if s.state != "new"]})
                 elif cmd == "provider_model":
                     from . import slash as provider_slash
@@ -7182,8 +7197,13 @@ class Host:
         cid, on = obj.get("id"), obj.get("on")
         try:                            # whatever an Agent left under agentperm/cards, the phone gets an answer, never a closed session
             if t == "jcard_list":
+                s.fitness_cards = getattr(s, "p33", False) and obj.get("fitness") is True
                 res = {"t": "jcard_items", **await asyncio.to_thread(
-                    jcards.phone_list, self.st.root, lang, include_learning=obj.get("learning") is True)}
+                    jcards.phone_list, self.st.root, lang, include_learning=obj.get("learning") is True,
+                    include_fitness=s.fitness_cards)}
+            elif t == "jcard_fitness" or (t == "jcard_get" and cid == jcards.FITNESS_ID):
+                from . import jcards_fitness
+                res = {"t": t, **await jcards_fitness.phone(self, s, t, obj, lang)}
             elif t == "jcard_get":
                 card_options = ({"automation_page": obj.get("automation_page", 0)} if cid == "automation"
                                 else {"learning_device": s.device})
@@ -7255,7 +7275,7 @@ class Host:
         except Exception as e:  # noqa: BLE001
             self.st.log("jcard_failed", device=s.device, reason=type(e).__name__)
             res = {"jcard_list": {"t": "jcard_items", "cards": []}, "jcard_get": {"t": "jcard_get", "ok": False, "why": "not_found"}}.get(
-                t, {"t": t if t in ("jcard_note", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm", "jcard_learning") else "jcard_res", "ok": False, "id": None, "on": None})
+                t, {"t": t if t in ("jcard_note", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm", "jcard_learning", "jcard_fitness") else "jcard_res", "ok": False, "id": None, "on": None})
             ok = False
         if res is not None:
             return await self.send_app(s, {**res, "r": r})
@@ -9664,11 +9684,16 @@ class Host:
             self.st.log("scratch_leftover_removed", result=len(gone))
 
     async def sweep_loop(self) -> None:
+        from . import jcards_fitness
 
         last_retain = last_voice = 0.0
         while True:
             with contextlib.suppress(Exception):
                 self.uploads.sweep()
+            try:
+                await jcards_fitness.reminder_tick(self)
+            except Exception as exc:  # noqa: BLE001 — keep the ordinary host sweeps available
+                self.st.log("fitness_reminder_failed", reason=type(exc).__name__)
             if (time.monotonic() - last_voice > VOICE_EVERY or not last_voice) and self.agent_cfg:
                 last_voice = time.monotonic()
                 with contextlib.suppress(Exception):

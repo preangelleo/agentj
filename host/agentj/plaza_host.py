@@ -170,9 +170,19 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
         early = "queue_full"
     if early:
         return _refuse(host, first, early, market)
+    from .action_policy import display_normalizer
     from .peer_guard import SecretIndex
-    index = await asyncio.to_thread(SecretIndex.build, workdir=(getattr(host, "agent_cfg", None) or {}).get("dir") or None,
-                                    fragment_size=8)
+    en = (getattr(host, "lang", "zh") or "zh").startswith("en")
+    workdir = (getattr(host, "agent_cfg", None) or {}).get("dir") or None
+
+    def review_display():
+        index = SecretIndex.build(workdir=workdir, fragment_size=8)
+        try:
+            return index, display_normalizer(lang="en" if en else "zh", index=index)
+        except OSError:
+            return index, None
+
+    index, display = await asyncio.to_thread(review_display)
     # Do not reject an indexed workspace before checking the package: a skill may
     # install elsewhere. Keep the raw request entirely host-private on a hit.
     private_workspace = bool(spec["workspace"] and _path_hit(index, spec["workspace"]))
@@ -198,7 +208,6 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
     slots = _gate(host)
     infos, waits, card, pre, changed = {}, {}, {}, {}, asyncio.Event()
     bufs = {n: io.StringIO() for n in todo}
-    en = (getattr(host, "lang", "zh") or "zh").startswith("en")
 
     def soon(fn, *a):
         try:
@@ -278,7 +287,7 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
         ready = [n for n in todo if n in infos and not futs[n].done()]
         if ready:
             card.update(await _card(host, [infos[n] for n in ready], group,
-                                    [(n, futs[n].result()) for n in todo if futs[n].done()], gate, index, emit, en))
+                                    [(n, futs[n].result()) for n in todo if futs[n].done()], gate, index, emit, en, display=display))
             for n in ready:                       # the card's signed tool_input binds every name / sha256 / digest
                 waits[n].set_result({k: card[k] for k in ("ok", "rid", "device", "why", "inherited", "parent_grant") if k in card})
         rcs = {n: await futs[n] for n in todo}
@@ -427,7 +436,7 @@ def _group_text(host, row: dict) -> str:
     return _say(host, "group_done", n=len(ok), ok="、".join(ok) or "—", m=len(row["bad"]), bad="、".join(row["bad"]))
 
 
-async def _card(host, infos: list, group: bool, before: list, gate: dict, index, emit, en: bool) -> dict:
+async def _card(host, infos: list, group: bool, before: list, gate: dict, index, emit, en: bool, *, display=None) -> dict:
     """ONE signed card for the packages that reached it (one package, not a group: the full #428 card)."""
     from . import plaza_perms
     from .privacy import owner_text
@@ -452,6 +461,8 @@ async def _card(host, infos: list, group: bool, before: list, gate: dict, index,
                            target_displays=[_private_target(i, index, en) if i.get("private_target") else None for i in infos]))
         tool_input = {"summary": text, "packages": pk, "group_sha256": gsha,
                       "items": [{"kind": x["kind"], "name": x["name"]} for i in infos for x in i.get("extra") or []][:plaza_perms.MAX_ITEMS]}
+    if display is not None and any(i.get("card_capabilities") for i in infos):
+        tool_input["summary"] = plaza_perms.with_card_capabilities(tool_input, infos, en, index, display)
     host.st.log("plaza_request_card", name=infos[0]["name"], n=len(tool_input["items"]), packages=len(infos),
                 certified=all(p["certified"] for p in pk))
     label = infos[0]["name"] if not group else f"{len(infos)} packages"

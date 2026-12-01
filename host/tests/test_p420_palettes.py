@@ -24,7 +24,7 @@ class Palettes(unittest.TestCase):
         return jpalettes.request(self.root, {"op": "save", "palette": row})
 
     def test_default_off_card_and_switch(self):
-        rows = jcards.phone_list(self.root)["cards"]
+        rows = jcards.phone_list(self.root, include_learning=True, include_fitness=True)["cards"]
         card = next(c for c in rows if c["id"] == "official-palette")
         self.assertFalse(card["on"])
         self.assertFalse(jcards.phone_get(self.root, "official-palette")["ok"])
@@ -32,7 +32,8 @@ class Palettes(unittest.TestCase):
         self.assertEqual(jcards.phone_get(self.root, "official-palette")["template"], "palette")
         self.assertTrue(jcards.set_on(self.root, "official-palette", False))
         self.assertFalse(jcards.find(self.root, "official-palette")["on"])
-        self.assertEqual({c["id"] for c in rows if not c["on"]}, {"official-palette", "files", "obsidian", "tang-song-learning", "english-word-learning"})
+        self.assertEqual({c["id"] for c in rows if not c["on"]},
+                         {"official-palette", "files", "obsidian", "tang-song-learning", "english-word-learning", "official-fitness"})
         self.assertTrue(all(c["on"] for c in rows if c["id"] in ("notes", "todo", "automation", "calendar")))
 
     def test_existing_owner_palette_card_is_not_shadowed(self):

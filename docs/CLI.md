@@ -2291,7 +2291,7 @@ usage: agentj card export [-h] [--json] which dest
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `which` | `null` | true | — | `learning card ID or official card: notes · todo · automation · calendar · official-palette · files · obsidian · tang-song-learning · english-word-learning` |
+| `which` | `null` | true | — | `learning card ID or official card: notes · todo · automation · calendar · official-palette · files · obsidian · tang-song-learning · english-word-learning · official-fitness` |
 | `dest` | `null` | true | — | `a new, empty folder` |
 | `--json` | `false` | false | — | `machine-readable output` |
 

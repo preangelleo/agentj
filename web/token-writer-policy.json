@@ -67,6 +67,19 @@
     {
       "path": "js/cardplace.js",
       "line": 198,
+      "sourceSha256": "143f893d4bb92b450b25e8823407a58b2fe3f4741733c4d69166184598996641",
+      "kind": "finite-layout-vars",
+      "purpose": "Fitness reminders use the existing notice surface. The finite viewport setter and its four checked keys are unchanged.",
+      "tokenNames": [
+        "--host-stage-height",
+        "--host-stage-left",
+        "--host-stage-top",
+        "--host-stage-width"
+      ]
+    },
+    {
+      "path": "js/cardplace.js",
+      "line": 198,
       "sourceSha256": "341df6edcc7afbf39101fa012cfd870f8d55c086d94dae4f02a9d5b2ae7c1e20",
       "kind": "finite-layout-vars",
       "purpose": "Owner-approved0e858 finite viewport geometry; host badge owner and existing sheet action placement changed only metadata/placement, while the exact four finite geometry keys remain independently source-derived.",

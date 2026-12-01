@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "official-fitness",
+  "version": "1.0.0",
+  "name": {"zh": "健身卡", "en": "Fitness"},
+  "description": {"zh": "设定周计划，记录练习，查看本周进度。", "en": "Set a weekly plan, log activity, and see your progress."},
+  "icon": "bolt",
+  "accent": "emerald-oasis",
+  "template": "fitness",
+  "plus": "agentj-cards",
+  "data": {"file": "plan.json"}
+}

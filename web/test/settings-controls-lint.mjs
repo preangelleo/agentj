@@ -23,6 +23,7 @@ try {
   try {
    await navigate(p,fake.newPairing(web.url));await waitState(p,'awaiting-approval');await fake.approve();await waitState(p,'ready');
    await fake.send({t:'preferences',v:{voice:{asr:{mode:'custom',base_url:'https://example.invalid/v1',model:'test',key_env:'',hotwords:['Agent J']}}},host:{version:'0.26.12',settable:['voice.asr.mode']}});
+   await evaluate(p,`import('./js/settings.js').then(m => m.applyThemeLocal(${JSON.stringify(theme)}))`);
    await evaluate(p,`document.getElementById('setBtn').click()`);await sleep(200);
    // Visit real renderers so dynamic controls join the same all-DOM class lint.
    for(const sub of (SEARCH_ONLY?['mail','auth','main']:['main','mail','auth','accts','files','imessage','cards','notify','hooks','contacts','ios','remotes','main'])) {
@@ -63,6 +64,8 @@ try {
    assert.equal(await evaluate(p,`document.getElementById('set-asr-hotwords').value`),draft,'saving preserves multiline hotwords');
    assert.deepEqual(await evaluate(p,`import('./js/asr-settings.js').then(m=>m.readAsr().hotwords)`),['Agent J','Olares'],'the ASR save reads both lines from the shared editor');
    const r=await audit(p);results.push({width,theme,sub:'asr-custom',...r});
+   const appliedTheme=await evaluate(p, `({name:document.documentElement.dataset.theme,depth:getComputedStyle(document.documentElement).getPropertyValue('--deep').trim()})`);
+   assert.deepEqual(appliedTheme, {name:theme,depth:theme==='dark'?'28%':'0%'}, 'capture uses the requested page theme');
    writeFileSync(join(OUT,`${theme}-${width}-asr.png`),await shoot(p,''));
    // The same lint rejects both regressions, including a dynamically appended control.
    await evaluate(p,`document.getElementById('set-asr').insertAdjacentHTML('beforeend','<button id="p517-negative">bad</button>')`);

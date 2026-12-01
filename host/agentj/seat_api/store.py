@@ -25,6 +25,7 @@ EVENT_FIELDS=('event_id','account_id','seat_id','endpoint_uuid','key_id','reques
 COLUMNS={'api_endpoints':[('epoch','INTEGER NOT NULL DEFAULT 1'),('workflow','TEXT'),('contract',"TEXT NOT NULL DEFAULT '{}'"),('public_spec','INTEGER NOT NULL DEFAULT 0'),('state',"TEXT NOT NULL DEFAULT 'active'")],
          'api_keys':[('issuer','TEXT')],'api_requests':[('started','INTEGER'),('callback','TEXT'),('authority','TEXT')],
          'api_deliveries':[('authority','TEXT')]}
+CALLBACK_WIRE_PREFIX = 'ajwhsec_'
 class Store:
     def __init__(self,bots,profile_metadata=None,workflow_root=None,seat_id=''):
         self.bots=bots;self.db=bots.db;self.profile_metadata=profile_metadata;self.seat_id=seat_id
@@ -374,7 +375,7 @@ class Store:
         elif recipient is not None:raise BotError('invalid_callback')
         cid=secrets.token_hex(16);secret=secrets.token_bytes(32)
         self.db.execute('INSERT INTO api_callbacks VALUES(?,?,?,?,?,?,1)',(cid,eid,kind,url,secret,recipient))
-        return {'id':cid,'secret':'ajwhsec_'+secret.hex()}
+        return {"id": cid, "secret": f"{CALLBACK_WIRE_PREFIX}{secret.hex()}"}
     def delete_callback(self,cid):
         with self.bots.transaction():
             self.db.execute('DELETE FROM api_callbacks WHERE id=?',(ident(cid),))

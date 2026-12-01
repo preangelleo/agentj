@@ -440,10 +440,11 @@
         "jc-calendar",
         "jc-file",
         "jc-todo-",
-        "jc-learning"
+        "jc-learning",
+        "jc-fitness"
       ],
       "cssEvidence": "`cards.css:22`、`:105`、`:120`、`:137`、`:141`",
-      "consumers": "jcards、日历、todo、notes、Files、Obsidian 和学习卡；统一钱包框架，内部编辑动作应各有语义slot"
+      "consumers": "jcards、日历、todo、notes、Files、Obsidian、学习卡和健身卡；统一钱包框架，内部编辑动作应各有语义slot"
     },
     {
       "id": "component-33",
@@ -2852,6 +2853,75 @@
       "aj-wallet"
     ],
     "jc-file-dl": [
+      "aj-wallet"
+    ],
+    "jc-fitness": [
+      "aj-wallet"
+    ],
+    "jc-fitness-action": [
+      "aj-wallet"
+    ],
+    "jc-fitness-actions": [
+      "aj-wallet"
+    ],
+    "jc-fitness-advisory": [
+      "aj-wallet"
+    ],
+    "jc-fitness-check": [
+      "aj-wallet"
+    ],
+    "jc-fitness-checkbox": [
+      "aj-wallet"
+    ],
+    "jc-fitness-control": [
+      "aj-wallet"
+    ],
+    "jc-fitness-days": [
+      "aj-wallet"
+    ],
+    "jc-fitness-dialog": [
+      "aj-wallet"
+    ],
+    "jc-fitness-fields": [
+      "aj-wallet"
+    ],
+    "jc-fitness-history-row": [
+      "aj-wallet"
+    ],
+    "jc-fitness-meta": [
+      "aj-wallet"
+    ],
+    "jc-fitness-progress": [
+      "aj-wallet"
+    ],
+    "jc-fitness-reading": [
+      "aj-wallet"
+    ],
+    "jc-fitness-section": [
+      "aj-wallet"
+    ],
+    "jc-fitness-status": [
+      "aj-wallet"
+    ],
+    "jc-fitness-summary": [
+      "aj-wallet"
+    ],
+    "jc-fitness-today": [
+      "aj-wallet"
+    ],
+    "jc-fitness-delete": [
+      "aj-wallet"
+    ],
+    "jc-fitness-primary": [
+      "aj-wallet"
+    ],
+    "jc-fitness-record-link": [
+      "aj-wallet"
+    ],
+    "jc-fitness-secondary": [
+      "aj-wallet"
+    ],
+    "jc-fitness-template-row": [
       "aj-wallet"
     ],
     "jc-filter": [

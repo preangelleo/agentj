@@ -60,11 +60,11 @@ To change a note, tap its @ and say what to change, then send; Agent J edits the
 
 ## Learning cards {#learning}
 
-Enable Tang and Song Poetry in Settings → Agent features → Cards. Confirm the download, then open it from the logo menu. Your host fetches 30 poems from a pinned version of chinese-poetry on GitHub. Each poem credits the source and licence. The first three include reviewed notes. Turn on English Words in the same settings to study the five lessons bundled with the host.
+In Settings → Agent features → Cards, tap the Tang and Song Poetry switch to show the download source and SHA-256. After reviewing those details, tap the switch again to turn it on. Once verification finishes, open it from the logo menu. Your host fetches 30 poems from a pinned version of chinese-poetry on GitHub. Each poem credits the source and licence. The first three include reviewed notes. Turn on English Words in the same settings to study the five lessons bundled with the host.
 
 The poetry card opens in Simplified Chinese. Choose Traditional original under Sources to see the original character forms. Commentary and the glossary follow your selection, and Copy uses the text on screen.
 
-Go back, go forward or jump by number. You can mark a poem as learned or undo the mark. Progress is saved per card and paired remote. If you turn on daily reminders, the card shows one when you open it with poems left and none marked learned that day.
+Go back, go forward or jump by number. Marking a lesson learned advances to the next one. You can undo a learned mark. English examples wrap on the card and you can copy the full text. Progress is saved per card and paired remote. If you turn on daily reminders, the card shows one when you open it with poems left and none marked learned that day.
 
 ### Make a learning card {#learning-create}
 
@@ -76,9 +76,13 @@ Check the format with `agentj card schema --learning`. Run `agentj card validate
 
 ### Use a public source and request commentary {#learning-sources}
 
-Use `learningSources` to pin a GitHub repo, commit, JSON path and SHA-256, with field mappings, credit and licence. Use `remote` to select source records. The exported poetry card shows the complete mapping. The host downloads after you confirm and enables the card after verification. Plaza packs carry the configuration and bundled samples.
+Use `learningSources` to pin a GitHub repo, commit, JSON path and SHA-256, with field mappings, credit and licence. Use `remote` to select source records. The exported poetry card shows the complete mapping. Tap the switch to reveal the source and SHA-256, and tap again after reviewing them. The host then downloads the data and enables the card once verification succeeds. Plaza packs carry the configuration and bundled samples.
 
 Set `"learningAnnotations": true`, then tap **Ask Agent to explain** on a lesson without notes. Confirm the request to your Agent for that poem’s interpretation, background, anecdotes and glossary. The text stays intact. Reopen the lesson after your Agent saves its notes on the host.
+
+## Fitness {#fitness}
+
+Enable Fitness in the same settings. Set a weekly plan, log a workout and its duration, and see your progress for the week. You can share and import a plan template. Your workout records stay on your host.
 
 ## A colour easter egg {#colour}
 

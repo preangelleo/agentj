@@ -607,7 +607,11 @@ function showSub(v, add = false) {
   if (v === 'accts') accounts.load();     // #427
   if (v === 'contacts') ctmanage.open();   // P207
   if (v === 'imessage') imsg.load();       // P274
-  if (v === 'cards') { jcards.renderSettings(cardHooks); jcards.refresh().then(() => { if (sub === 'cards') jcards.renderSettings(cardHooks); }); }   // P360
+  if (v === 'cards') {
+    jcards.renderSettings(cardHooks);
+    // The card subscription repaints changed rows. An unchanged reply must leave an active review in place.
+    jcards.refresh();
+  }
   if (v === 'notify') ntf.load();          // P365
   if (v === 'files') localFiles.load();
   if (v === 'hooks') webhooks.show(el('hooks-box'));   // P366

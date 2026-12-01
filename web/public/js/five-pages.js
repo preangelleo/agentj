@@ -1,4 +1,5 @@
-import {cardColor, paintDeckColors} from './jcard-color.js';
+import {cardColor, prepareDefaultColors} from './jcard-color.js';
+import {TERMINAL_COLOR_ID} from './jcard-default-colors.js';
 import {focusDraft} from './composer-focus.js';
 // P244: in-memory, read-only catalogue over the existing paired Noise session. DOM only; no HTML parser or persistence.
 import {request, done, peer, isReady, ask1} from './session.js';
@@ -73,24 +74,34 @@ export function go(page,folder,at){
 }
 export function toggleMenu(){if(!$('five-menu'))return;const e=$('five-menu');if(!e.hidden){closeMenu();return;}place();buildDeck(true);refresh();}
 // P360: rebuilt in place when the computer's card list changes while the menu is open (focus stays on the same card)
+function deckGroups() {
+ const system=names(), tail=system.filter(([id])=>id==='friends'||id==='bots');
+ return [system.filter(([id])=>id!=='friends'&&id!=='bots'),jc.deck(),tail];
+}
 function buildDeck(focus){const e=$('five-menu'),was=document.activeElement?.closest?.('.fp-menu-card'),key=was&&(was.dataset.page||'card:'+was.dataset.card);
  e.replaceChildren();const deck=node('div',undefined,'fp-menu-deck');
  // Preserve the 0.27.1 deck before appending later navigation entries.
- const base=names().filter(([id])=>id!=='friends'&&id!=='bots'),tail=names().filter(([id])=>id==='friends'||id==='bots');
+ const [base,mine,tail]=deckGroups();
  const notes={chat:'p244.fivepages6',workflows:'p244.fivepages7',skills:'p244.fivepages8',memory:'p244.fivepages9',agentj:'p244.fivepages10',terminal:'terminal.cardNote',friends:'p0280.friendsNote',bots:'p0280.botsNote'};
- const addSystem=([key,title],i,accent=i)=>{
-  const b=button('',()=>go(key),'fp-menu-card fp-dark-'+accent);b.dataset.page=key;b.style.setProperty('--fp-i',String(i));cardColor(b,key);
+ seedDeckColors(base,mine,tail);
+ const addSystem=([key,title],i)=>{
+  const b=button('',()=>go(key),'fp-menu-card'+(key==='agentj'?' fp-dark-4':''));b.dataset.page=key;b.style.setProperty('--fp-i',String(i));cardColor(b,key,systemColorId(key));
   const head=node('div',undefined,'fp-menu-head');
   if(key==='agentj'){const img=node('img');img.src='assets/five-robot.png';img.alt='';head.append(img);}else head.append(globalIcon(key));
   head.append(node('span',[current===key&&t('p244.fivepages5'),menuCount(key)].filter(Boolean).join(' · '),'fp-current'));
   b.append(head,node('h2',title),node('p',t(notes[key])));deck.append(b);
  };
- base.forEach((entry,i)=>addSystem(entry,i,entry[0]==='terminal'?1:i)); // Terminal shares the workflow card's default Windstorm.
- const mine=jc.deck();mine.forEach((c,j)=>deck.append(jc.deckCard(c,base.length+j,()=>go('card',c.id))));
+ base.forEach(addSystem);
+ mine.forEach((c,j)=>deck.append(jc.deckCard(c,base.length+j,()=>go('card',c.id))));
  // Friends and customer service are independent filled cards; customer service is last.
- tail.forEach((entry,j)=>addSystem(entry,base.length+mine.length+j,j));
+ tail.forEach((entry,j)=>addSystem(entry,base.length+mine.length+j));
  const count=base.length+mine.length+tail.length;deck.style.setProperty('--fp-n',String(count));deck.dataset.n=String(count);
- keyHints(deck);deck.onclick=ev=>{if(ev.target===deck)closeMenu();};e.append(deck);e.hidden=false;paintDeckColors(deck);const back=key&&[...deck.children].find(b=>(b.dataset.page||'card:'+b.dataset.card)===key);if(focus||back)(back||deck.querySelector('button')).focus({preventScroll:!focus});arm();
+ keyHints(deck);deck.onclick=ev=>{if(ev.target===deck)closeMenu();};e.append(deck);e.hidden=false;const back=key&&[...deck.children].find(b=>(b.dataset.page||'card:'+b.dataset.card)===key);if(focus||back)(back||deck.querySelector('button')).focus({preventScroll:!focus});arm();
+}
+const systemColorId=id=>id==='terminal'?TERMINAL_COLOR_ID:id;
+function seedDeckColors(base,mine,tail) {
+ const ids=[...base.map(([id])=>systemColorId(id)),...mine.map(c=>c.id),...tail.map(([id])=>id)];
+ prepareDefaultColors(ids,[TERMINAL_COLOR_ID,...jc.cards().map(c=>c.id)],jc.catalogReady() || (isReady() && !jc.available()));
 }
 // P412 #176: the cards' keys (cardkeys.js). The title shows its letter underlined; a Chinese title, or a digit, gets a small
 // key chip instead (hidden on touch-only screens). Again on the open card, or Esc, goes back to the chat.
@@ -331,7 +342,11 @@ export function init(h){H=h;$('cardPlus')?.addEventListener('click',plusCard);
  // the + follows the view (body data-view / data-five-page), the three five surfaces and the computer's capability
  const mo=window.MutationObserver&&new MutationObserver(syncPlus);mo?.observe(document.body,{attributes:true,attributeFilter:['data-view','data-five-page','data-conn']});
  // 搜索 on the card wall searches the chat: the wall steps aside first
- $('srchBtn')?.addEventListener('click',()=>{if($('five-menu')&&!$('five-menu').hidden)go('chat');},true);jc.onChange(()=>{syncPlus();if($('five-menu')&&!$('five-menu').hidden)buildDeck(false);});const page=node('section');page.id='five-page';page.hidden=true;const head=node('header',undefined,'fp-header');head.append(iconButton('back',t('p299.back'),()=>go('chat')));const title=node('h1');title.id='five-title';head.append(title,iconButton('reload',t('p299.reload'),refresh));const body=node('div');body.id='five-body';
+ $('srchBtn')?.addEventListener('click',()=>{if($('five-menu')&&!$('five-menu').hidden)go('chat');},true);jc.onChange(()=>{
+  syncPlus();
+  if($('five-menu')&&!$('five-menu').hidden)buildDeck(false);
+  else seedDeckColors(...deckGroups());
+ });const page=node('section');page.id='five-page';page.hidden=true;const head=node('header',undefined,'fp-header');head.append(iconButton('back',t('p299.back'),()=>go('chat')));const title=node('h1');title.id='five-title';head.append(title,iconButton('reload',t('p299.reload'),refresh));const body=node('div');body.id='five-body';
  const stick=node('div',undefined,'fp-sticky'),bar=node('div',undefined,'fp-bar');bar.id='five-bar';bar.hidden=true;const fbox=PF.field('five-find','p363.findWf');fbox.querySelector('input').addEventListener('input',e=>{findQ=e.target.value;if(current==='card'){page.scrollTop=0;cardFind();return;}render();page.scrollTop=0;});stick.append(head,bar,fbox);page.append(stick,body);
  if(window.ResizeObserver)new ResizeObserver(()=>page.style.setProperty('--fp-sticky-h',Math.round(stick.getBoundingClientRect().height)+'px')).observe(stick);
  const menu=node('section');menu.id='five-menu';menu.hidden=true;menu.setAttribute('role','dialog');menu.setAttribute('aria-label',t('p244.fivepages42'));menu.onclick=e=>{if(e.target===menu)closeMenu();};

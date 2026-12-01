@@ -11,6 +11,7 @@ Protocol/history detail: agentjarvis/ARCHITECTURE.md, P0261 source notes / auth_
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import json
 import os
@@ -1112,6 +1113,7 @@ class Rescue:
         self.credential_stamp = None
         self.health_generation = 0
         self.invalid_health = False
+        self.claude_task_warning = None
         self.pending_login = None              # 0269-login: (hit, monotonic) → the next notice page gets 「重新登录」
         from .login_flow import Login
         self.login = Login(self)
@@ -2041,6 +2043,34 @@ class Rescue:
         bg = getattr(self.host, "_bg", None)
         self.health_task = bg(run(), "auth_health") if bg else asyncio.create_task(run())
 
+    async def _warn_claude_task_login(self) -> None:
+        from . import claude_task_auth as auth
+        if self.flow and self.flow.get("kind") == "claude" and self.flow.get("stage") not in ("done", "failed"):
+            return
+        agent = getattr(self.host, "agent", None)
+        generation = self.health_generation
+        evidence = await asyncio.to_thread(auth.inspect, self.host)
+        if generation != self.health_generation or agent is not getattr(self.host, "agent", None):
+            return
+        background, main = auth.codes(evidence)
+        if evidence is not None and (background == "unverified" or (background == "missing" and main == "unobserved")):
+            return
+        if not auth.actionable(background, main):
+            self.claude_task_warning = None
+            return
+        key = background, main if background == "missing" else ""
+        if self.claude_task_warning == key:
+            return
+        lang = self.lang()
+        # An advisory for the background store must not consume the main turn's pending login card.
+        self.host.agent_notice(auth.summary(background, main, lang) + " " + auth.ACTION[int(lang == "en")], login={})
+        self.claude_task_warning = key
+        with contextlib.suppress(Exception):
+            self.host.st.log("claude_task_auth_warn", agent="claude", reason=background, status=main)
+        if push := getattr(self.host, "push_notify", None):
+            with contextlib.suppress(Exception):
+                push("security")
+
     async def health_daily(self, today: date | None = None, force: bool = False) -> dict:
         """Once a day: one tool-free call per signed-in harness. login → the rescue alert at once (dot + push);
         balance → the top-up hint; rate limit / a network failure → recorded only. A pass clears a stale login dot.
@@ -2053,6 +2083,8 @@ class Rescue:
         h["day"] = day
         meta["health"] = h
         write_meta(self.host.st, meta)
+        with contextlib.suppress(Exception):  # A passive advisory cannot interrupt the existing daily health checks.
+            await self._warn_claude_task_login()
         out = {}
         for kind in await asyncio.to_thread(health_targets):
             if self.flow and self.flow.get("kind") == kind and self.flow.get("stage") not in ("done", "failed"):

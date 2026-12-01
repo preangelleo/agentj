@@ -17,7 +17,7 @@
     "author": {"type": "string", "minLength": 1, "maxLength": 40},
     "icon": {"enum": ["note", "checklist", "calendar", "folder", "board", "book", "star", "bolt"], "description": "a built-in line icon (phase 1 takes no image files)"},
     "accent": {"enum": ["emerald-oasis", "windstorm", "magic-carpet", "peachy-feeling", "noir"], "description": "the deck card's fill, from Leo's closed palette; no custom colours"},
-    "template": {"enum": ["notes", "checklist", "learning"]},
+    "template": {"enum": ["notes", "checklist", "learning", "fitness"]},
     "unit_label": {
       "description": "The noun used in the progress counter. A short shared label or a zh/en pair.",
       "oneOf": [
@@ -41,7 +41,7 @@
       "additionalProperties": false,
       "oneOf": [{"required": ["file"]}, {"required": ["get"]}],
       "properties": {
-        "file": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "one file name; notes (.md / .txt) and checklist (.json) read cards-data, learning (.json) reads the versioned sample/ curriculum"},
+        "file": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "one file name; notes (.md / .txt) and checklist (.json) read cards-data, learning and fitness (.json) read a versioned sample/ file"},
         "get": {"type": "string", "maxLength": 200, "pattern": "^/([A-Za-z0-9._~-]{1,64}/?){0,16}$", "description": "P432, instead of file: GET http://127.0.0.1:<server.port><get> (needs server); no query, no .."},
         "maxBytes": {"type": "integer", "minimum": 1024, "description": "notes/checklist: default 65536, up to 262144; learning: default 262144, up to 1048576"}
       }
@@ -81,6 +81,16 @@
     "not": {"anyOf": [{"required": ["learningSources"]}, {"required": ["learningAnnotations"]}, {"required": ["learningScript"]}, {"required": ["unit_label"]}]},
     "properties": {"data": {"properties": {"maxBytes": {"maximum": 262144, "default": 65536}}}}
   },
+  "allOf": [{
+    "if": {"properties": {"template": {"const": "fitness"}}},
+    "then": {
+      "properties": {
+        "id": {"const": "official-fitness"},
+        "data": {"required": ["file"], "properties": {"file": {"pattern": "\\.([jJ][sS][oO][nN])$"}}}
+      },
+      "not": {"anyOf": [{"required": ["server"]}, {"required": ["actions"]}, {"required": ["itemActions"]}, {"required": ["links"]}, {"required": ["anchors"]}]}
+    }
+  }],
   "$defs": {
     "sourceKey": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"},
     "learningSource": {

@@ -1,5 +1,5 @@
 {
-  "version": "0.30.86",
-  "zh": "唐诗宋词和英语单词学习卡开放给所有席位。卡片可全屏编辑和阅读，准备清单首次打开即显示，设置分区增加留白。",
-  "en": "Poetry and English Words cards are available to every seat. Cards open full screen, the setup checklist opens populated, and Settings sections have more space."
+  "version": "0.30.87",
+  "zh": "新增健身卡。学习卡标记后自动翻页，英语例句可换行。卡片采用低饱和配色，设置开关旁可核对权限和下载来源。",
+  "en": "Fitness joins Cards. Learning cards auto-advance, English examples wrap, and default colours are muted. Check card permissions and sources in Settings."
 }

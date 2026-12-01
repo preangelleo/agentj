@@ -302,7 +302,7 @@ class Phone(Base):
 
     def test_list_carries_no_paths_or_prompts(self):
         jcards.apply(self.root, self.folder(mine()))
-        rows = jcards.phone_list(self.root)["cards"]
+        rows = jcards.phone_list(self.root, include_fitness=True)["cards"]
         self.assertEqual([r["id"] for r in rows], [*jcards.OFFICIAL, "reading-list"])
         public_fields = {"id", "name", "desc", "icon", "accent", "template", "official", "on", "plus", "aliases"}
         for row in rows:
@@ -500,8 +500,8 @@ class Serve(Base):
         return h
 
     def test_handler_list_get_set(self):
-        h, s = self.host(), SimpleNamespace(device="d1")
-        asyncio.run(h.on_jcard(s, "jcard_list", {"r": "r1", "learning": True}))
+        h, s = self.host(), SimpleNamespace(device="d1", p33=True)
+        asyncio.run(h.on_jcard(s, "jcard_list", {"r": "r1", "learning": True, "fitness": True}))
         m = h.send_app.call_args.args[1]
         self.assertEqual((m["t"], m["r"], len(m["cards"])), ("jcard_items", "r1", len(jcards.OFFICIAL)))
         asyncio.run(h.on_jcard(s, "jcard_set", {"r": "r2", "id": "todo", "on": True}))

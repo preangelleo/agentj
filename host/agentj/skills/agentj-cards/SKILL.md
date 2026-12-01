@@ -54,12 +54,18 @@ opening the lesson again. Progress, downloaded data and generated commentary sta
 `agentj card annotate <id> <lesson> --file <file>` 保存含 `lessonRevision` 和 `sections` 的 JSON。
 重新打开条目可查看，下载缓存和生成的解读留在主机。
 
+## Fitness / 健身卡
+
+Enable the bundled `official-fitness` card in Settings → Cards. Use its plan and template controls on the paired remote.
+Share only the template JSON. The host keeps each remote's check-ins private.
+在设置的卡片列表开启 `official-fitness`。在已配对遥控器上编辑计划、导入或分享模板。打卡记录按遥控器私存在主机。
+
 ## The loop (notes and checklist)
 0. If the owner has not said what the card should show, ask first in one short message: what is on it, which buttons,
    notes-like (one Markdown file) or a list with items (checklist)? Offer two concrete ideas, wait for the answer.
 1. `agentj card list` — what exists, which are on, where each data file is.
 2. Start from a copy: `agentj card export notes ~/agentj-cards/<short-name>` (or `todo` for a list). Change `id`
-   (2–32 lower-case letters, digits, -; not an official id: notes, todo, official-palette, obsidian, calendar, files, automation, tang-song-learning, english-word-learning; no agentj- / official-
+   (2–32 lower-case letters, digits, -; not an official id: notes, todo, official-palette, obsidian, calendar, files, automation, tang-song-learning, english-word-learning, official-fitness; no agentj- / official-
    prefix) and `name` (zh ≤ 12, en ≤ 24), `description` (zh ≤ 60, en ≤ 120). Replace inherited `aliases` with this card's own names (optional, ≤12 unique plain strings, each ≤40 characters).
 3. Make only the changes asked for. Prefer a stack of small cards (one record per card); this is a recommendation,
    not a requirement when another layout fits better. Every new custom card **must have its own management skill**:

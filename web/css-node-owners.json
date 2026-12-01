@@ -3,7 +3,7 @@
   "authority": "component-ownership.json + current explicit HTML + verified dynamic constructors; no ID prefix inference",
   "sourceHashes": {
     "public/index.html": "2a518388aad51ccff45e4a3de74c7080852f75fa677e40cfad1a4cf7495f1904",
-    "component-ownership.json": "c994547e77958efe91d92cd3a68e4632cdb2f424c77a5f8e6e031cded32776c1",
+    "component-ownership.json": "ed5a1141adc63a09a4754ff8cea30dc8cdbc81eac0bb6315fa6b108f9f3f71a0",
     "public/js/relay.js": "d59a396c7f731013a8a5b70169050a53549379dbef4e00cef76f63335b116231"
   },
   "idOwners": {

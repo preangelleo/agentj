@@ -1,0 +1,9 @@
+Agent J default card palette
+
+The fixed sRGB values in js/jcard-default-palette.js were generated offline
+with iwanthue 2.0.0 (MIT metadata in the published npm package), from Sciences
+Po médialab, Mathieu Jacomy and Guillaume Plique.
+
+The fixed values are the only generator outputs shipped here. The generator
+source and dependencies are used offline. The package is named iwanthue on
+the npm registry.

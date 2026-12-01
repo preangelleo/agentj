@@ -563,10 +563,58 @@ def verify_text(info: dict, en: bool, short: bool = False) -> str:
     return f"Self-test: {e}" if en else f"自检：{zh}"
 
 
+def with_card_capabilities(tool_input, infos, en, index=None, display=None):
+    """Append optional text within the existing signed approval's canonical JSON budget."""
+    from . import approval_review
+
+    lang = "en" if en else "zh"
+    shown = Hider(en, index)
+    summaries = []
+    for info in infos:
+        text = info.get("card_capabilities", {}).get(lang)
+        if text:
+            name = info["name"]
+            heading = f"What {name} can do:" if en else f"「{name}」能做什么："
+            summaries.append((heading, shown.block(text) if shown.hits(text) else text))
+    if not summaries:
+        return tool_input["summary"]
+    canonical = approval_review.canonical
+    quoted_bytes = lambda text: len(canonical(text).encode("utf-8")) - 2  # JSON string quotes
+    # Match list_approval's wire projection and leave room for redaction in its fresh inventory.
+    prefix = CARD_TOOL + "\n"
+    available = 22000 - len((prefix + canonical(tool_input)).encode("utf-8"))
+    available -= sum(quoted_bytes(f"\n{heading}\n") for heading, _ in summaries)
+    limit = available // len(summaries)
+    suffix = "\n[truncated]" if en else "\n［已截短］"
+    suffix_bytes = quoted_bytes(suffix)
+    if limit < suffix_bytes:
+        return tool_input["summary"]
+    # Protect against an indexed secret split across otherwise innocuous capability fields.
+    combined = "\n".join(part for entry in summaries for part in entry)
+    if shown.hits(combined):
+        summaries = [(heading, shown.block(text)) for heading, text in summaries]
+    out = [tool_input["summary"]]
+    for heading, text in summaries:
+        if quoted_bytes(text) > limit:
+            # Safe text has no control characters other than newline and tab. JSON
+            # can at most double its byte count through escapes.
+            text = text.encode("utf-8")[:(limit - suffix_bytes) // 2].decode("utf-8", "ignore") + suffix
+        out.extend((heading, text))
+    result = "\n".join(out)
+    if display is not None:
+        try:
+            projected = prefix + canonical(display({**tool_input, "summary": result}))
+            if max(len(projected.encode("utf-8")), len(display(projected).encode("utf-8"))) > 24000:
+                return tool_input["summary"]
+        except (OSError, ValueError, TypeError, RecursionError):
+            return tool_input["summary"]
+    return result
+
+
 def install_card_text(info: dict, en: bool, index=None, *, target_display=None) -> str:
     """#428: the ONE card of a host-run install (`agentj plaza request`). Built by serve from what it fetched and checked itself:
     name, version, signature, publisher, every permission (+ the part beyond what the Agent may do), audit findings, target.
-    Package text never enters it; paths are clamped. Allow = Agent J installs exactly this (sha256 + digest below)."""
+    Card capabilities are projected from the checked manifest. Paths are clamped. Allow binds the SHA-256 and digest."""
     from .plaza_audit import rule_text
     from .text import clean_line
     name, ver, pub, shown = info["name"], info["version"], info["publisher"], Hider(en, index)
@@ -591,15 +639,16 @@ def install_card_text(info: dict, en: bool, index=None, *, target_display=None) 
         fp = pub.get("short") or _fp_text(None, en)
         seen = ("same as before" if en else "与上次相同") if pub.get("known") else ("first seen here" if en else "首次见到")
         out.append(f"Publisher: {fp} ({seen})" if en else f"发布方：{fp}（{seen}）")
-    out.append(("All permissions: " if en else "全部权限：") + describe(info["perm"]))
     extra = info.get("extra") or []
-    if extra:
-        out.append("Beyond what your Agent may do now:" if en else "超出你现在允许 Agent 做的：")
-        if info.get("under"):
-            out.append("(the package declares less than its content shows)" if en else "（包声明的少于实际内容）")
-        out += ["• " + item_text(i)[1 if en else 0] for i in extra[:MAX_ITEMS]]
-    else:
-        out.append("All within what your Agent may do now." if en else "都在你的 Agent 现在允许的范围内。")
+    if info["type"] != "card":
+        out.append(("All permissions: " if en else "全部权限：") + describe(info["perm"]))
+        if extra:
+            out.append("Beyond what your Agent may do now:" if en else "超出你现在允许 Agent 做的：")
+            if info.get("under"):
+                out.append("(the package declares less than its content shows)" if en else "（包声明的少于实际内容）")
+            out += ["• " + item_text(i)[1 if en else 0] for i in extra[:MAX_ITEMS]]
+        else:
+            out.append("All within what your Agent may do now." if en else "都在你的 Agent 现在允许的范围内。")
     audit = info.get("audit") or []
     if audit:
         out.append("Static audit:" if en else "静态审计：")
@@ -663,7 +712,8 @@ def install_card_text(info: dict, en: bool, index=None, *, target_display=None) 
 def group_card_text(infos: list, en: bool, index=None, failed=(), gsha: str = "", *, target_displays=None) -> str:
     """#437: ONE card for `agentj plaza request a b c` — two lines per package (kind name version · signature · publisher /
     beyond-the-Agent permissions · audit blocks · self-test · target) + its digest, the packages that failed before the card
-    (name + fixed reason), and the group SHA-256 binding each name / version / sha256 / digest. Package text never enters."""
+    (name + fixed reason), and the group SHA-256 binding each name / version / sha256 / digest. Card capabilities come from
+    checked card manifests."""
     from .text import clean_line
     shown = Hider(en, index)
     k = {"skill": ("技能", "skill"), "workflow": ("工作流", "workflow"), "card": ("卡片", "card")}
@@ -689,7 +739,8 @@ def group_card_text(infos: list, en: bool, index=None, failed=(), gsha: str = ""
                else shown(str(i["target"]), 160, path=True))
         kd = k.get(i["type"], ("包", "package"))[1 if en else 0]
         out.append(f"{n}. {kd} {i['name']} {i['version']} · {sig} · {pubt}")
-        out.append("   " + (f"beyond your Agent: {ex} · audit blocks {blk} · " if en else f"超出权限：{ex} · 审计拦截 {blk} · ")
+        permissions = (f"beyond your Agent: {ex} · " if en else f"超出权限：{ex} · ") if i["type"] != "card" else ""
+        out.append("   " + permissions + (f"audit blocks {blk} · " if en else f"审计拦截 {blk} · ")
                    + verify_text(i, en, short=True) + ((f" · uv prepares Python ≥ 3.{i['python_prep']['want'][1]}" if en else f" · 用 uv 准备 Python ≥ 3.{i['python_prep']['want'][1]}")
                       if i.get("python_prep") else "")
                    + " · " + (f"to ({i['harness']}): {tgt}" if en else f"装到（{i['harness']}）：{tgt}")

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { evaluate, launch, navigate, newPage, rect, shoot, tap, waitFor, waitState } from './browser.mjs';
 import { startFakeHost } from './fakehost.mjs';
 import { startWebServer } from './serve.mjs';
+import { DEFAULT_CARD_PALETTE } from '../public/js/jcard-default-palette.js';
 
 const hostDir = fileURLToPath(new URL('../../host/', import.meta.url));
 const localPython = join(hostDir, '.venv/bin/python');
@@ -203,6 +204,14 @@ async function settingsCatalogue(browser, web, fake) {
       assert.deepEqual(learningIds.filter(id => painted.ids.includes(id)), expected, `${seat.name} ${seat.version} official learning cards`);
       assert.deepEqual(learningIds.filter(id => painted.all.includes(id)), expected);
       for (const id of expected) assert.equal(painted.titles[id], learningNames[id]);
+      const iconFills = await evaluate(page, `Object.fromEntries(${q(expected)}.map(id => {
+        const rgb = getComputedStyle(document.querySelector('${list} [data-card='+id+'] .jc-dot')).backgroundColor;
+        const fill = '#' + rgb.match(/\\d+/g).slice(0, 3)
+          .map(value => Number(value).toString(16).padStart(2, '0')).join('');
+        return [id, fill];
+      }))`);
+      assert.ok(Object.values(iconFills).every(fill => DEFAULT_CARD_PALETTE.includes(fill)), `${scheme} learning card swatches are assigned`);
+      assert.equal(new Set(Object.values(iconFills)).size, expected.length, `${scheme} learning cards use separate swatches`);
       assert.equal(new Set(painted.all).size, painted.all.length, 'each card has one Settings row');
       assert.deepEqual(page.problems, []);
       assert.deepEqual(page.offsite, []);
@@ -217,7 +226,7 @@ async function settingsCatalogue(browser, web, fake) {
         writeFileSync(join(out, `${seat.name}-settings-cards-390-${scheme}.png`), await shoot(page));
       }
       console.log('LEARNING_SETTINGS ' + q({ seat: seat.name, hostVersion: seat.version, webVersion, scheme, settingsGap,
-        canvas: painted.canvas, official: painted.ids }));
+        canvas: painted.canvas, official: painted.ids, iconFills }));
     } finally {
       await page.dispose();
     }
@@ -276,16 +285,17 @@ try {
   await click(second, '#set-cards-nav');
   await evaluate(second, "import('./js/jcards.js').then(m=>m.refresh())");
   const sw = '[data-card=source-reading] [role=switch]';
+  await waitFor(second, `!!document.querySelector(${q(sw)})`);
+  await evaluate(second, `document.querySelector(${q(sw)}).scrollIntoView({block:'center',behavior:'instant'})`);
+  await waitFor(second, `document.querySelector(${q(sw)})?.matches('[aria-checked="false"]:not(:disabled)')`);
   await waitFor(second, `document.querySelector(${q(sw)})?.getAttribute('aria-checked')==='false'`);
-  const reviewed = "document.getElementById('confirm-text')?.textContent.includes('公版选读库') && document.getElementById('confirm-text').textContent.includes('Public Domain')";
   await click(second, sw);
-  await waitFor(second, reviewed);
-  await click(second, '#confirm-no');
-  assert.equal(downloads.length, 0);
+  await waitFor(second, `document.querySelector('[data-card=source-reading] .jc-src')?.textContent.includes('SHA-256:')
+    && document.querySelector(${q(sw)})?.matches('[aria-checked="false"]:not(:disabled)')`);
+  assert.equal(downloads.length, 0, 'review alone cannot download');
   await click(second, sw);
-  await waitFor(second, reviewed);
-  await click(second, '#confirm-yes');
   await waitFor(second, `document.querySelector(${q(sw)})?.getAttribute('aria-checked')==='true'`);
+  assert.equal(await evaluate(second, "document.getElementById('confirm').hidden"), true);
   assert.equal(downloads.length, 1);
   assert.match(downloads[0].seen, /^[0-9a-f]{16}$/);
   assert.equal(downloads[0].count, 1);
@@ -295,7 +305,7 @@ try {
   assert.ok(await evaluate(second, "!document.querySelector('[data-learn-op=script]')"));
   assert.deepEqual(second.problems, []);
   await second.dispose();
-  console.log('PASS paired Chromium + real card handlers: reading scripts, remote isolation, reviewed download, pinned lesson');
+  console.log('PASS paired Chromium + real card handlers: reading scripts, remote isolation, dialog-free download, pinned lesson');
   await settingsCatalogue(browser, web, fake);
 } finally {
   if (browser) await browser.close();

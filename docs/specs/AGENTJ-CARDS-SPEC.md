@@ -39,8 +39,8 @@ lessons remain and the learner has yet to mark a lesson as learned on the host's
 
 The paired session identifies the learner. The host keeps state per paired remote and card, outside the installed curriculum, and checks
 the revision before writing. No request chooses another learner or a file path. Lesson IDs carry progress through reordering. Export and Plaza
-packages carry the manifest and course data only. The Plaza installation record binds the curriculum hash and the ordinary enable review
-still applies. Source links use the card link checks and open on the remote after its usual confirmation.
+packages carry the manifest and course data only. The Plaza installation record binds the curriculum hash.
+Source links use the card link checks and open on the remote after its usual confirmation.
 
 A Learning manifest may set `learningScript:"t2s"`. The host supplies `learning.simplified:{body,sections:[{title,text}]}` as a reading
 variant generated with the bundled OpenCC character mapping. The original text stays in `learning.entry`. When the host supplies
@@ -48,17 +48,31 @@ this reading variant, the remote shows it by default and uses the selected varia
 without the setting use the original text. The remote keeps its selection per card for the active host connection. The curriculum and
 progress revision stay independent of that display choice.
 
-Source-backed Learning cards advertise `downloads:true` in `jcard_items` and start switched off after apply. Before enabling one,
-a paired remote reads the standard `jcard_perm` summary, which includes the source location, credit and licence. On confirmation it
-passes the returned digest as `seen` in `jcard_set`. In the absence of a cache matching the installed manifest and curriculum,
-the host downloads and verifies the pinned public JSON files only after that review. The download uses fixed HTTPS
+Source-backed Learning cards advertise `downloads:true` in `jcard_items` and start switched off after apply. When the owner
+enables one in Settings, the paired remote fetches `jcard_perm` and passes the returned digest as `seen` in `jcard_set`.
+In the absence of a cache matching the installed manifest and curriculum, the host verifies the enable request before downloading
+and verifying the pinned public JSON files. The download uses fixed HTTPS
 `raw.githubusercontent.com`, the declared commit and file SHA-256, with one shared 12-second deadline and a 2 MiB limit per source.
-Failed review, download, or validation leaves the card off. The verified course cache remains on the host. Packages retain source references.
+Failed digest, download, or validation checks leave the card off. The verified course cache remains on the host. Packages retain source references.
 
 When `learningAnnotations` is enabled and the current lesson lacks both authored sections and matching generated sections,
 the response sets `learning.annotate:true` and includes `annotationRevision`. The remote shows the proposed Agent request for confirmation
 and sends it through the standard chat flow. `jcard_learning` remains the progress and reminder channel. The host displays generated
 sections only for the matching lesson revision. The optional localized `learning.unit_label` is a display string.
+
+**Fitness V0** uses `id:"official-fitness"` and `template:"fitness"` in `jcard_items`. A p33 renderer sends `"fitness":true` in `jcard_list` to receive
+the card. `jcard_get` returns `fitness:{revision,plan,scenes,today,current,upcoming,week,records,due,publicTemplate}`. Dates, the weekly
+boundary and reminder times use the host clock. Weekday numbers follow ISO (Monday is 1). Progress describes self-reported entries.
+
+| Dir | Body | Notes |
+|---|---|---|
+| device → host | `{"t":"jcard_fitness","r","id","lang"?,"op","revision",…}` | `plan` accepts goal, days, time and reminders. `start` accepts scene. `reschedule` accepts the new local date and time. `skip` marks the occurrence as rest. `record` accepts project, minutes, note and scene. `delete` accepts the entry ID. `reset` clears personal card data. `import` accepts a public template. |
+| host → device | `{"t":"jcard_fitness","r","ok","id","template"?,"fitness"?,"why"?}` | Success returns the same snapshot as `jcard_get`. On `conflict`, read the current revision with `jcard_get`. |
+| host → device | `{"t":"jcard_fitness_notice","id","kind"}` | The host sends an opted-in `session` or `weekly` notice to the matching connected, foreground paired remote. The notice contains the card ID and kind. |
+
+The host selects private data by the authenticated remote and card ID. A public template contains a schema version, weekly goal and
+scene defaults. An import requires the receiving remote to confirm its own schedule and reminders. The template excludes private
+schedules, reminder consent, self-reported records and notes. Fitness operations use the paired card channel. Other approval rules continue to govern agent actions.
 
 P519 adds optional `cards[].aliases:[string…]` (≤12 unique single-line names, each ≤40 characters) and
 `system:[{id,name:{zh,en},aliases:[string…]}]` to `jcard_items`. Both `name` languages always participate in Agent-prose
@@ -142,17 +156,18 @@ read one level at a time with O_NOFOLLOW, nothing hidden on the way (never `.obs
 (never sent); the Agent edits the vault on the host.
 
 **P432 — cards from the plaza** (package type `card`, PLAZA_PACKAGES §1 / §8). `agentj plaza install` puts such a card in the
-deck **switched off** and records its source — and later the digest the owner approved — in `<state>/cards/plaza.json`
+deck **switched off** and records its source and, on enable, the accepted digest in `<state>/cards/plaza.json`
 (outside agentperm: an Agent inside the fence can neither forge a reviewed record nor switch a plaza card on by editing the
 switches; a plaza card counts as on only while the approved digest matches the card as it is now); `jcard_items` marks it
 `"src":"plaza"`. Author strings in the summary are one quoted line each.
-Before switching it on the page asks for its permission summary and shows it word for word on the confirm card:
+When the owner turns it on in Settings, the remote gets the digest with `jcard_perm` and sends it with `jcard_set`.
+Third-party card capability descriptions appear during installation under non-Full-access profiles.
 
 | direction | message | notes |
 |---|---|---|
-| device → host | `{"t":"jcard_perm","r","id","lang"?}` | the owner's own (non-official) cards only |
+| device → host | `{"t":"jcard_perm","r","id","lang"?}` | owner cards and source-backed Learning cards |
 | host → device | `{"t":"jcard_perm","r","ok","id","text","digest"}` | `text` = the data source (file or server GET), every button's whole message template or server call, links, the server's `repo @ ref`, the plaza name / version / review state; `digest` = 16 hex of SHA-256 over the language-independent summary |
-| device → host | `{"t":"jcard_set","r","id","on":true,"seen":<digest>}` | a plaza card goes on only when `seen` equals the digest of the card as installed now (a changed card needs a new reading); `agentj card on` refuses it (`review`) |
+| device → host | `{"t":"jcard_set","r","id","on":true,"seen":<digest>}` | a plaza card goes on only when `seen` equals the digest of the card as installed now and the installed card matches its Plaza record. `agentj card on` refuses it (`review`) |
 
 `agentj card pack <id> <folder>` builds the package from the owner's card (sample only, never the data folder) after the
 preflight (only README + card/card.json + card/sample/, a valid card, a server pinned to `server.repo` + 40-hex `server.ref`,

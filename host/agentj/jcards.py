@@ -2,7 +2,7 @@
 agentjarvis/docs/specs/AGENTJ-CARDS-SPEC.md, PROTOCOL §34).
 
 A card is one folder with `card.json` (schema cardpacks/card.schema.json, also https://agentj.app/schema/agentj-card-1.json).
-The manifest names a built-in template (`notes`, `checklist`, `learning`), one data file and a few buttons. The page
+The manifest names a built-in template (`notes`, `checklist`, `learning`, `fitness`), one data file and a few buttons. The page
 draws the template from the host's data.
 Everything is computed here; the phone is the remote control:
 
@@ -43,16 +43,17 @@ PKG = pathlib.Path(__file__).resolve().parent / "cardpacks"
 SCHEMA_PATH = PKG / "card.schema.json"
 SCHEMA_ID = "https://agentj.app/schema/agentj-card-1.json"
 CAP = "jcards1"
-PHONE_TYPES = ("jcard_list", "jcard_get", "jcard_set", "jcard_note", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm", "jcard_learning")
+PHONE_TYPES = ("jcard_list", "jcard_get", "jcard_set", "jcard_note", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm", "jcard_learning", "jcard_fitness")
 SUBCOMMANDS = ("list", "validate", "apply", "on", "off", "remove", "export", "open", "note", "todo", "cal", "automation", "files", "obsidian", "pack", "rollback", "schema", "annotate")
 ENGLISH_LEARNING = "english-word-learning"
-OFFICIAL = ("notes", "todo", "automation", "calendar", "official-palette", "files", "obsidian", "tang-song-learning", ENGLISH_LEARNING)
-DEFAULT_OFF = ("official-palette", "files", "obsidian", "tang-song-learning", ENGLISH_LEARNING)
+FITNESS_ID = "official-fitness"
+OFFICIAL = ("notes", "todo", "automation", "calendar", "official-palette", "files", "obsidian", "tang-song-learning", ENGLISH_LEARNING, FITNESS_ID)
+DEFAULT_OFF = ("official-palette", "files", "obsidian", "tang-song-learning", ENGLISH_LEARNING, FITNESS_ID)
 PLANNED = ()
 SYSTEM = ("chat", "workflows", "skills", "memory", "agentj", "friends", "bots")   # built-in same-origin pages in the official logo-card registry
 PAGE_IDS = ("cards", "settings")         # the card wall and Settings: page names, never a card id (card/<id> must stay unambiguous)
 RESERVED_PREFIX = ("agentj-", "official-")
-TEMPLATES = {"notes": ("md", "txt"), "checklist": ("json",), "learning": ("json",)}
+TEMPLATES = {"notes": ("md", "txt"), "checklist": ("json",), "learning": ("json",), "fitness": ("json",)}
 ICONS = ("note", "checklist", "calendar", "folder", "board", "book", "star", "bolt")
 # the deck card's fill (the system cards' five, from Leo's closed palette) → the ink the cards CSS writes on it. A card names
 # the fill, never the ink.
@@ -324,7 +325,7 @@ def check(doc, official: bool = False) -> list:
             elif DENY_RE.search(f):
                 errs.append(_m("credential", "data.file", "data.file 的名字像密钥文件，卡片不能读", "data.file looks like a credential file; a card never reads one"))
             elif tpl in TEMPLATES and (f.rsplit(".", 1)[-1].lower() not in TEMPLATES[tpl]
-                                       or (tpl == "learning" and "." not in f)):
+                                       or (tpl in ("learning", "fitness") and "." not in f)):
                 errs.append(_m("data", "data.file", f"模板 {tpl} 读 ." + " / .".join(TEMPLATES[tpl]) + " 文件",
                                f"template {tpl} reads a ." + " / .".join(TEMPLATES[tpl]) + " file"))
             _default, maximum = data_limits(tpl)
@@ -334,6 +335,13 @@ def check(doc, official: bool = False) -> list:
     if tpl == "learning" and ("server" in doc or not isinstance(data, dict) or "file" not in data):
         errs.append(_m("data", "data", "学习卡使用 sample/ 中的本地 JSON 课程文件",
                        "learning cards use a local JSON curriculum in sample/"))
+    if tpl == "fitness":
+        if not official or cid != FITNESS_ID:
+            errs.append(_m("template", "template", "健身卡由 Agent J 内置，分享模板请在卡片中导入",
+                           "Fitness is bundled with Agent J. Import shared plans inside the card."))
+        if any(key in doc for key in ("server", "actions", "itemActions", "links", "anchors")) or not isinstance(data, dict) or "file" not in data:
+            errs.append(_m("data", "data", "健身卡只使用 sample/ 中的 JSON 模板",
+                           "Fitness uses a local JSON template in sample/."))
     if "unit_label" in doc:
         unit = doc["unit_label"]
         if tpl != "learning":
@@ -416,6 +424,12 @@ def load(folder, *, validate_sample=True, legacy_id=None) -> tuple[dict | None, 
         error = _learning_sample_error(doc, jcards_learning.sample_in(folder, doc))
         if error:
             errs.append(error)
+    if validate_sample and not errs and template == "fitness":
+        from . import jcards_fitness
+        try:
+            jcards_fitness.read_sample(doc, folder)
+        except (OSError, ValueError, RecursionError):
+            errs.append(_m("fitness_data", "sample/" + want, "健身卡模板数据无效", "Invalid fitness template data"))
     return doc, errs
 
 
@@ -530,7 +544,13 @@ def set_on(root, cid: str, on: bool, seen: str | None = None, *, egress=None) ->
         reviewed = egress if seen == jcards_pkg.digest(c["doc"]) else None
         if not jcards_learning.prepare(root, c, reviewed):
             return False
-    if on and c["official"] and c["doc"]["template"] != "learning" and c["doc"]["data"].get("file"):   # first switch-on: the sample data, so the card is never blank
+    if on and c["doc"]["template"] == "fitness":
+        from . import jcards_fitness
+        try:
+            jcards_fitness.read_sample(c["doc"], c["dir"])
+        except (OSError, ValueError, RecursionError):
+            return False
+    if on and c["official"] and c["doc"]["template"] not in ("learning", "fitness") and c["doc"]["data"].get("file"):   # first switch-on: the sample data, so the card is never blank
         _seed(root, cid, c["doc"], _read_file(c["dir"] / "sample" / c["doc"]["data"]["file"], DATA_MAX))
     s = switches(root)
     s[cid] = bool(on)
@@ -568,7 +588,7 @@ def cards(root) -> list:
                 # Keep the previously installed course manifest and its revision byte-identical.
                 doc = {**doc, "aliases": ["英语单词卡", "English vocabulary"]}
             on = s.get(cid, cid not in DEFAULT_OFF)
-            if on and cid not in s and doc["template"] != "learning":  # on by default, never switched: the sample once, so it is never blank
+            if on and cid not in s and doc["template"] not in ("learning", "fitness"):  # on by default, never switched: the sample once, so it is never blank
                 _seed(root, cid, doc, _read_file(official_dir(cid) / "sample" / doc["data"]["file"], DATA_MAX))
             out.append({"id": cid, "doc": doc, "official": True, "on": on, "dir": official_dir(cid)})
     mine = []
@@ -823,7 +843,7 @@ def data_where(root, card: dict) -> str:
     if "get" in d:
         from . import jcards_server
         return jcards_server.where(card["doc"], d["get"]).split(" ", 1)[1]
-    if card["doc"]["template"] == "learning":
+    if card["doc"]["template"] in ("learning", "fitness"):
         return _short(card["dir"] / "sample" / d["file"])
     return _short(data_dir(root, card["id"]) / d["file"])
 
@@ -867,13 +887,14 @@ def _items(raw: bytes) -> tuple[list, str | None]:
     return out, None
 
 
-def phone_list(root, lang: str = "zh", *, include_learning=True) -> dict:
+def phone_list(root, lang: str = "zh", *, include_learning=True, include_fitness=False) -> dict:
     """§34 jcard_items: what Settings → Cards and the deck draw. Names / descriptions in both languages (the phone picks)."""
     from . import jcards_pkg
     rows, plaza = [], jcards_pkg.sources(root)
     for c in cards(root):
         d = c["doc"]
-        if d["template"] == "learning" and not include_learning:
+        if (d["template"] == "learning" and not include_learning
+                or d["template"] == "fitness" and not include_fitness):
             continue
         rows.append({"id": c["id"], "name": d["name"], "aliases": d.get("aliases", []), "desc": d["description"], "icon": d["icon"], "accent": d["accent"],
                      "template": d["template"], "official": c["official"], "on": c["on"], "plus": d.get("plus") or PLUS_DEFAULT,
@@ -893,7 +914,7 @@ def _act(c: dict, a: dict, lang: str, root, item: dict | None = None) -> dict:
             **({"draft": True} if a.get("draft") else {})}
 
 
-def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0, *, learning_device=None) -> dict:
+def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0, *, learning_device=None, fitness_device=None) -> dict:
     """§34 jcard_get: one card's data, read now, plus every button with its finished chat message."""
     from . import privacy
     lang = lang if lang in ("zh", "en") else "zh"
@@ -916,6 +937,9 @@ def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0, *,
     if cid == "automation":
         from . import jcards_data
         return {"ok": True, "id": cid, "template": "automation", **jcards_data.automation_page(root, agent_cfg, lang, automation_page), "actions": [], "links": [], "anchors": [], "plus": "agentj-automation"}
+    if d["template"] == "fitness":
+        from . import jcards_fitness
+        return {"actions": [], "anchors": [], "links": [], **jcards_fitness.view(root, c, fitness_device, lang=lang)}
     res = {"ok": True, "id": c["id"], "template": d["template"], "path": data_where(root, c),
            "actions": [_act(c, a, lang, root) for a in d.get("actions", [])],
            "plus": d.get("plus") or PLUS_DEFAULT,
@@ -1127,7 +1151,7 @@ def command(args: list) -> int:
             print(json.dumps(r, ensure_ascii=False))
         elif r["ok"]:
             print(f"✓ → {r['dest']}（下一步 agentj plaza publish {r['dest']}）/ next: agentj plaza publish" if a.cmd == "pack"
-                  else f"✓ {a.id} v{r['version']} 回来了，关着：主人在手机上看过摘要再打开 / back, switched off")
+                  else f"✓ {a.id} v{r['version']} 回来了，关着 / back, switched off")
         else:
             print(f"✗ {r['why']}" + "".join("\n  " + p for p in r.get("problems", [])))
         return 0 if r["ok"] else 1
@@ -1195,13 +1219,22 @@ def command(args: list) -> int:
         if out:
             out(r)
         elif r["ok"]:
-            status = ("已装好。在手机设置中审阅并下载内容 / Installed. Review and download in phone Settings"
+            status = ("已装好。在手机设置中打开并下载内容 / Installed. Turn on in phone Settings to download the content"
                       if r.get("on") is False else "已装上，手机点左上角 logo 就能看到 / on the phone now (tap the logo)")
             print(f"✓ {r['id']} {status}"
                   + (f"；旧版休眠为 {r['dormant']} / the old version sleeps as {r['dormant']}" if r.get("dormant") else ""))
             card = find(root, r["id"])
             path = data_where(root, card) if card and card["doc"]["template"] == "learning" else _short(data_dir(root, r["id"])) + "/"
             print(f"  数据文件 / data file: {path}")
+            if card:
+                from . import jcards_pkg, plaza
+                from .state import State
+
+                caps = jcards_pkg.install_capabilities(State(root), card["doc"])
+                if caps:
+                    print("这张卡能做什么 / What the card can do")
+                    for summary in caps.values():
+                        print("\n".join(plaza._text_lines(summary)))
         else:
             print("\n".join(_say(e) for e in r["errors"]))
             print("✗ 没装上，什么都没改 / not applied; nothing was changed")
@@ -1210,7 +1243,7 @@ def command(args: list) -> int:
         ok = set_on(root, a.id, a.cmd == "on")
         if not ok and a.cmd == "on" and find(root, a.id):   # P432: a plaza card — the owner turns it on from the phone
             print(json.dumps({"ok": False, "id": a.id, "why": "review"}) if js else
-                  "✗ 这是广场卡：主人在手机 设置 → Cards 看过权限摘要再打开 / a plaza card: the owner turns it on in Settings → Cards after reading its summary")
+                  "✗ 请在手机设置的卡片页面打开 / turn this card on in Settings → Cards on the phone")
             return 1
         if out:
             out({"ok": ok, "id": a.id, "on": a.cmd == "on"})

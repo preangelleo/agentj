@@ -201,16 +201,15 @@ Audit kinds: `pkg_published`, `pkg_rejected`, `pkg_imported`, `pkg_certified`, `
   包装的，不替换」), and moves the old folder to `<state dir>/plaza/backups/<name>-<UTC ts>/` (0700) — never inside a skills root
   or the workspace.
   `requires.skills` are listed for the Owner (install each with its own yes), not pulled silently. Automations are never enabled.
+- Card (P432) → the owner's phone deck (`<state>/agentperm/cards/active/<id>/`), **switched off**. The install step shows
+  its capability summary under non-Full-access profiles, including its data source, buttons, links, and server source.
+  The owner turns it on in Settings → Cards. `jcard_set` requires the digest from `jcard_perm`. A card ID that this package
+  did not install is never replaced. `--replace` installs a new version and the old one sleeps. `agentj card rollback <id>`
+  restores it. Agent J leaves the card server for the owner to install and run. No `--harness` / `--param` / `--sign-as` / `--workspace`.
 - Exit codes: 0 ok / previewed · 1 error · 2 a privacy layer or the static audit (§12) flagged it · 3 layer 2 unavailable ·
-  4 digest mismatch · 6 the owner did not allow the extra permissions (§13) · 5 signature invalid (also: any integrity failure of a package listed official / certified, a reserved name without the
-  card (P432) → the owner's phone deck (`<state>/agentperm/cards/active/<id>/`), **switched off**: the preview shows the card's
-  permission summary (data source, every button's whole message or server call, links, the server's repository + commit); the
-  owner turns it on in Settings → Cards after reading the same summary (`jcard_perm`, bound by its digest); a card id that this
-  package did not install is never replaced; `--replace` = a new version (the old one sleeps, `agentj card rollback <id>`). The
-  card's server is never fetched or run by agentj. No `--harness` / `--param` / `--sign-as` / `--workspace`.
-- Exit codes: 0 ok / previewed · 1 error · 2 a privacy layer flagged it · 3 layer 2 unavailable · 4 digest mismatch ·
-  5 signature invalid (also: any integrity failure of a package listed official / certified, a reserved name without the
-  official signature, an unsigned copy of a package installed signed — §10).
+  4 digest mismatch · 5 signature invalid (also: any integrity failure of a package listed official / certified, a reserved
+  name without the official signature, an unsigned copy of a package installed signed — §10) ·
+  6 the owner did not allow the extra permissions (§13).
 
 ## 9. Server implementation notes (`dashboard/src/packages.ts`, 2026-10-03) — additions to and deviations from §1–§7
 Everything above holds; these fill gaps or tighten it (the host and the page rely on them).

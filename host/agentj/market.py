@@ -2380,7 +2380,7 @@ def _perm_refusal(name: str, res, items: bool = True, publisher: bool = False, a
 
 def _install_card(st, m, files, sha, certified, downgrade, *, name, version, replace, accept_unverified, owner_confirmed, digest,
                   post, out, pubr=None, findings=(), audit_blk=(), perm_call=None, host_ask=None, _host_live=None) -> int:
-    """P432: a card package → the owner's deck, switched OFF until the owner reads its permission summary on the phone."""
+    """P432: a card package → the owner's deck, switched OFF until enabled in Settings."""
     from . import jcards, jcards_pkg
     pubr = pubr or {"known": True, "changed": False, "prev": None, "fp": None}
     probs = jcards_pkg.preflight(files)
@@ -2394,6 +2394,8 @@ def _install_card(st, m, files, sha, certified, downgrade, *, name, version, rep
     if have and not mine:
         raise PlazaError(f"这台 Agent J 主机上已有一张 id 为 {cid} 的卡，不是从这个包装的，不覆盖 / a card {cid} exists here that this package did not install: never replaced")
     dg = install_digest(sha, pathlib.Path(target), "card", {}, {"replace": bool(replace)})
+    caps = (jcards_pkg.install_capabilities(st, doc, signed_card=host_ask is not None)
+            if host_ask is not None or not owner_confirmed else {})
     if host_ask is not None:
         owner_confirmed, digest = True, dg
     if not owner_confirmed:
@@ -2404,10 +2406,9 @@ def _install_card(st, m, files, sha, certified, downgrade, *, name, version, rep
                          *market_guard.publisher_lines(pubr, certified),
                          *market_guard.audit_lines(findings, certified),
                          f"{META}标题 title:", *_t(m["title_zh"]), *_t(m["title_en"]),
-                         f"{META}这张卡能做什么 what the card can do（权限摘要 / permission summary）:",
-                         *_t(jcards_pkg.summary_text(doc, "zh", None)), *_t(jcards_pkg.summary_text(doc, "en", None)),
+                         *([f"{META}这张卡能做什么 / What the card can do", *_t(caps["zh"]), *_t(caps["en"])] if caps else []),
                          f"{META}装到 target: 手机卡片 {target}" + ("（已装过，--replace 换新版，旧版休眠可回滚 / installed: --replace puts the old one to sleep）" if have else ""),
-                         f"{META}装上后先关着：主人在手机 设置 → Cards 看过权限摘要再打开 / installed switched OFF: the owner reads the summary on the phone, then turns it on",
+                         f"{META}装上后先关着，可在手机设置中打开 / installed switched OFF: open it in phone Settings",
                          FENCE_CLOSE]), file=out)
         if not certified:
             print("这是待审核的社群卡：没有 Agent J 官方签名。确认时必须加 --accept-unverified / an UNVERIFIED community card: the confirm needs --accept-unverified", file=out)
@@ -2430,7 +2431,8 @@ def _install_card(st, m, files, sha, certified, downgrade, *, name, version, rep
         res = host_ask({"name": m["name"], "version": m["version"], "type": "card", "sha256": sha, "digest": dg,
                         "certified": certified, "publisher": pubr, "perm": plaza_perms.EMPTY, "extra": [], "under": False,
                         "audit": [{k: f[k] for k in ("rule", "path", "line", "level")} for f in list(findings)[:30]],
-                        "target": target, "harness": "card", "replace": bool(have and replace), "verify": None}) \
+                        "target": target, "harness": "card", "replace": bool(have and replace), "verify": None,
+                        **({"card_capabilities": caps} if caps else {})}) \
             if host_ask is not None else plaza_perms.ask_owner(
                 st, m["name"], m["version"], sha, [], call=perm_call,
                 publisher={"prev": pubr["prev"], "new": pubr["fp"]} if pubr["changed"] else None, audit=audit_blk or None)
@@ -2455,7 +2457,7 @@ def _install_card(st, m, files, sha, certified, downgrade, *, name, version, rep
     print(f"已安装 / installed: {m['name']} {m['version']} → {target}（关着 / switched off）" + (f"；旧版休眠为 {r['dormant']}，回滚 agentj card rollback {cid} / the old one sleeps: agentj card rollback {cid}" if r.get("dormant") else ""), file=out)
     if not pubr["known"] or pub_grant:
         market_guard.record_publisher(st, m["name"], pubr["fp"])
-    print("告诉你的人：在手机 设置 → Cards 找到它，看过权限摘要再打开 / tell your human: Settings → Cards, read the summary, then switch it on", file=out)
+    print("在手机设置的卡片页面打开 / turn it on in Settings → Cards on the phone", file=out)
     srv = doc.get("server") if isinstance(doc.get("server"), dict) else None
     if srv:
         print(f"它的本机服务没装：源码 {srv['repo']} @ {srv['ref']}，端口 {srv['port']}；按你的人的意思再装 / its local service is NOT installed "

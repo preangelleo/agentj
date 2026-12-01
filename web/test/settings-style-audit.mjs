@@ -31,18 +31,38 @@ export function auditSettings(root = document.getElementById('settings')) {
     else ok = e.classList.contains('aj-input') || (e.classList.contains('rmcode') && !!e.closest('.rmadd'));
     if (!ok) errors.push(`shared-component: ${ident(e)}`);
     const cs = getComputedStyle(e);
-    if (visible(e) && e.matches('.aj-input,.aj-select,.aj-textarea,.aj-action,.aj-icon-action') && parseFloat(cs.borderRadius) <= 0) errors.push(`square-control: ${ident(e)}`);
-    controls.push({id:ident(e),component:e.className,visible:visible(e),radius:cs.borderRadius});
+    const rendered = !!e.getClientRects().length && cs.visibility !== 'hidden';
+    if (rendered && e.matches('.aj-input,.aj-select,.aj-textarea,.aj-action,.aj-icon-action') && parseFloat(cs.borderRadius) <= 0) errors.push(`square-control: ${ident(e)}`);
+    controls.push({id:ident(e),component:e.className,visible:rendered,radius:cs.borderRadius});
   }
-  for (const h of root.querySelectorAll('h3,h4,.setg')) {
+  // Resolve the actual inherited token for every visible heading in one layout pass.
+  // Remove the probes before measuring the real heading and seam geometry.
+  const sections = [...root.querySelectorAll('h3,h4,.setg')].map(heading => {
+    const probe = visible(heading) ? document.createElement('span') : null;
+    if (probe) probe.style.cssText = 'position:absolute;visibility:hidden;width:var(--space-section);height:0';
+    return {heading, probe, token: 0};
+  });
+  for (const {heading, probe} of sections) if (probe) heading.append(probe);
+  try {
+    for (const section of sections) if (section.probe) section.token = section.probe.getBoundingClientRect().width;
+  } finally {
+    for (const {probe} of sections) probe?.remove();
+  }
+  const seamsByCard = new Map();
+  for (const {heading: h, probe, token} of sections) {
     if (!h.classList.contains('setg') && !(h.classList.contains('rstitle') && h.closest('.rscard'))) errors.push(`section-component: ${ident(h)}`);
-    if (!visible(h)) continue;
-    const card = h.closest('.rscard,.setcard') || root;
-    const hr = h.getBoundingClientRect();
-    const probe = document.createElement('span'); probe.style.cssText='position:absolute;visibility:hidden;width:var(--space-section);height:0'; h.append(probe);
-    const token = probe.getBoundingClientRect().width; probe.remove();
+    if (!probe) continue;
     if (!Number.isFinite(token) || token < 24) errors.push(`section-token: ${ident(h)} ${token}px < 24px`);
-    const seams = [...card.querySelectorAll('*')].filter(e => visible(e) && !e.contains(h) && (e.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING) && getComputedStyle(e).borderBottomStyle === 'dashed').map(e => e.getBoundingClientRect().bottom);
+    const card = h.closest('.rscard,.setcard') || root;
+    if (!seamsByCard.has(card)) {
+      seamsByCard.set(card, [...card.querySelectorAll('*')].filter(e => {
+        if (!e.getClientRects().length) return false;
+        const style = getComputedStyle(e);
+        return style.visibility !== 'hidden' && style.borderBottomStyle === 'dashed';
+      }));
+    }
+    const hr = h.getBoundingClientRect();
+    const seams = seamsByCard.get(card).filter(e => !e.contains(h) && (e.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING)).map(e => e.getBoundingClientRect().bottom);
     const gap = seams.length ? hr.top - seams.at(-1) : null;
     if (gap !== null && gap + 0.001 < token) errors.push(`section-seam: ${ident(h)} ${gap}px < ${token}px`);
     headings.push({id:ident(h),gap,minimum:token});

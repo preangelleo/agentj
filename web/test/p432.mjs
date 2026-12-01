@@ -8,8 +8,8 @@
 // key-holding file is refused, @ puts the path in the message box without sending. The official Obsidian card set up as
 // the agentj-obsidian skill does it (`agentj card obsidian vault / pick`, then on): one small card per picked note, a key in
 // a note hidden, a linked note refused, @ drafts `/agentj-obsidian @<note>` without sending. A card installed from the
-// plaza (jcards_pkg.install): Settings → Cards marks it, switching it on shows its whole permission summary first; cancel
-// leaves it off, 打开 / Turn on switches it on with the summary's digest (the real jcards.set_on checks it).
+// plaza (jcards_pkg.install) starts off. Settings → Cards switches it on and off directly;
+// the real jcards.set_on still checks the version digest before enabling.
 // Own headless Chromium (never :9222); 390 px touch emulation is not a physical-device claim. Shots → reports/qa/p432/.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -110,6 +110,7 @@ try {
       const applied = JSON.parse(py(state, `import sys; from agentj import jcards; sys.exit(jcards.command(['apply', ${q(folder)}, '--json']))`));
       check(applied.ok, 'agentj card apply a server card ' + tag);
 
+      const switches = [];
       fake.reset(); fake.st.caps = ['jcards1'];
       fake.st.prefs = { appearance: { language: lang, theme: scheme }, voice: { speak_replies: false, wake_enabled: false }, agent: { session_mode: 'shared' } };
       fake.st.onApp = async (c, m, send) => {
@@ -124,7 +125,7 @@ try {
           return true;
         }
         if (m.t === 'jcard_perm') { await send({ t: 'jcard_perm', r: m.r, ...host(state, `(lambda c: {'ok': True, 'id': c['id'], 'text': __import__('agentj.jcards_pkg').jcards_pkg.summary_text(c['doc'], ${q(L2)}, __import__('agentj.jcards_pkg').jcards_pkg.source(R, c['id'], c['doc'])), 'digest': __import__('agentj.jcards_pkg').jcards_pkg.digest(c['doc'])})(jcards.find(R, ${q(m.id)}))`) }); return true; }
-        if (m.t === 'jcard_set') { const ok = host(state, `jcards.set_on(R, ${q(m.id)}, ${m.on ? 'True' : 'False'}, ${q(m.seen ?? null).replace('null', 'None')})`); await send({ t: 'jcard_res', r: m.r, ok, id: ok ? m.id : null, on: ok ? m.on : null }); return true; }
+        if (m.t === 'jcard_set') { switches.push({ id: m.id, on: m.on, seen: m.seen }); const ok = host(state, `jcards.set_on(R, ${q(m.id)}, ${m.on ? 'True' : 'False'}, ${q(m.seen ?? null).replace('null', 'None')})`); await send({ t: 'jcard_res', r: m.r, ok, id: ok ? m.id : null, on: ok ? m.on : null }); return true; }
         if (m.t === 'jcard_call') { await send({ t: 'jcard_call', r: m.r, ...host(state, `jcards_server.call(R, ${q(m.id)}, ${q(m.act)}, ${q(m.item ?? null).replace('null', 'None')}, ${q(L2)})`) }); return true; }
         return false;
       };
@@ -193,7 +194,7 @@ try {
         await click(p, '.jc-obsidian[data-item=o2] .jc-auto-at');
         await waitFor(p, "document.querySelector('#input').value.startsWith('/agentj-obsidian')");
         check(await ev(p, "document.querySelector('#input').value==='/agentj-obsidian @Projects/Plan.md '") && fake.st.says.length === n1, '@ drafts the edit, nothing sent ' + tag);
-        // a card from the plaza: off, marked, summary first
+        // A plaza card starts off, keeps its version check, and toggles directly.
         const shared = { schemaVersion: 1, id: 'shared-notes', version: '1', name: { zh: '分享的笔记', en: 'Shared notes' }, description: { zh: '别人分享的卡', en: 'A shared card' },
           icon: 'note', accent: 'noir', template: 'notes', data: { file: 'n.md' }, actions: [{ id: 'tidy', label: { zh: '整理', en: 'Tidy' }, prompt: { zh: '帮我整理 {{card.name}}', en: 'Tidy {{card.name}}' } }] };
         py(state, `import json, pathlib; from agentj import jcards_pkg; R = pathlib.Path(${q(state)}); print(json.dumps(jcards_pkg.install(R, {'README.md': b'# shared', 'card/card.json': ${q(JSON.stringify(shared))}.encode(), 'card/sample/n.md': b'- hello'}, {'name': 'shared-notes', 'version': '1.0.0', 'sha256': 'a' * 64, 'certified': False})))`);
@@ -201,20 +202,27 @@ try {
         await ev(p, "document.getElementById('settings').hidden && document.getElementById('setBtn').click()");
         await waitFor(p, "!document.getElementById('settings').hidden && !document.getElementById('set-cards-nav').hidden");
         await click(p, '#set-cards-nav');
-        await waitFor(p, "document.querySelector('#set-cards-list .jc-setrow[data-card=shared-notes]')");
-        check(await ev(p, "(()=>{const r=document.querySelector('#set-cards-list .jc-setrow[data-card=shared-notes]');return r.querySelector('.tgl').getAttribute('aria-checked')==='false'&&!!r.querySelector('.jc-src');})()"), 'plaza card: off and marked ' + tag);
-        await click(p, '#set-cards-list .jc-setrow[data-card=shared-notes] .tgl'); await waitFor(p, "!document.getElementById('confirm').hidden");
-        const sum = await ev(p, "document.getElementById('confirm-text').textContent");
-        check(sum.includes(lang === 'zh' ? '来自广场：shared-notes v1.0.0' : 'From the plaza: shared-notes v1.0.0') && sum.includes(lang === 'zh' ? '「帮我整理 {{card.name}}」' : '「Tidy {{card.name}}」') && sum.includes('n.md'), 'summary shown word for word ' + tag);
-        check(await ev(p, "getComputedStyle(document.getElementById('confirm-text')).whiteSpace==='pre-line'"), 'summary one line each ' + tag);
-        writeFileSync(join(OUT, `plaza-summary-${tag}.png`), await shoot(p));
-        await click(p, '#confirm-no'); await sleep(300);
-        check(!host(state, "jcards.find(R, 'shared-notes')['on']") && await ev(p, "document.querySelector('#set-cards-list .jc-setrow[data-card=shared-notes] .tgl').getAttribute('aria-checked')==='false'"), 'cancel: stays off ' + tag);
-        check(await ev(p, "document.getElementById('confirm').dataset.kind!=='jcard'"), 'confirm card back to normal ' + tag);
-        await click(p, '#set-cards-list .jc-setrow[data-card=shared-notes] .tgl'); await waitFor(p, "!document.getElementById('confirm').hidden");
-        await click(p, '#confirm-yes');
-        await waitFor(p, "document.querySelector('#set-cards-list .jc-setrow[data-card=shared-notes] .tgl').getAttribute('aria-checked')==='true'");
-        check(host(state, "jcards.find(R, 'shared-notes')['on']") === true, 'turned on with the digest ' + tag);
+        const sw = '#set-cards-list .jc-setrow[data-card=shared-notes] .tgl';
+        const readyOn = (on) => `document.querySelector(${q(sw)})?.matches('[aria-checked="${on}"]:not(:disabled)')`;
+        await ev(p, `document.querySelector(${q(sw)}).scrollIntoView({block:'center',behavior:'instant'})`);
+        await waitFor(p, readyOn(false));
+        check(host(state, "jcards.set_on(R, 'shared-notes', True, 'stale')") === false, 'host rejects an incorrect digest ' + tag);
+        await click(p, sw);
+        await waitFor(p, `!!document.querySelector('[data-card=shared-notes] .jc-src')?.textContent.includes(${q(shared.data.file)}) && (${readyOn(false)})`);
+        check(!host(state, "jcards.find(R, 'shared-notes')['on']"), 'legacy Plaza review does not enable the card ' + tag);
+        for (const on of [true, false]) {
+          await click(p, sw);
+          await waitFor(p, readyOn(on));
+          check(await ev(p, "document.getElementById('confirm').hidden"), `plaza switch ${on}: no dialog ${tag}`);
+          check(host(state, "jcards.find(R, 'shared-notes')['on']") === on, `plaza switch ${on}: saved on host ${tag}`);
+        }
+        const digest = host(state, "__import__('agentj.jcards_pkg').jcards_pkg.digest(jcards.find(R, 'shared-notes')['doc'])");
+        assert.deepEqual(switches.filter((m) => m.id === 'shared-notes'), [
+          { id: 'shared-notes', on: true, seen: digest },
+          { id: 'shared-notes', on: false, seen: undefined }
+        ]);
+        await ev(p, `document.querySelector(${q(sw)}).scrollIntoView({ block: 'center' })`);
+        writeFileSync(join(OUT, `plaza-settings-${tag}.png`), await shoot(p));
         check(p.problems.length === 0, 'no console errors ' + tag + ': ' + p.problems.join('|'));
       } finally { await p.dispose(); }
     } finally { rmSync(state, { recursive: true, force: true }); }

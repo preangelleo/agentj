@@ -10,13 +10,12 @@
 (Leo: 「关键点达标就允许发出去」) run by pack, publish and install: only those files, a valid card, a card server pinned to a
 GitHub commit (Leo Q2), a sample that renders with its template and holds no key, every button message renders under its
 label. `install` (from `agentj plaza install`, after the signature / SHA-256 / owner checks of market.py) applies the card
-**switched off** and records where it came from in `<state>/cards/plaza.json`; the phone shows the permission
-summary (`summary`: the data source, every button's whole message or server call, links, the server's repository and
-commit) and switches it on only with that summary's digest (`jcard_perm` → `jcard_set seen`). P432 security review: the
-source records and the digest the owner approved live in `<state>/cards/plaza.json` (not `agentperm`) — so an Agent inside
+**switched off** and records where it came from in `<state>/cards/plaza.json`. The capability summary appears at install
+unless signed full access is in force. The phone switches it on only with the matching digest (`jcard_perm` → `jcard_set seen`).
+P432 security review: the source records and accepted digest live in `<state>/cards/plaza.json` (not `agentperm`) — so an Agent inside
 the fence can neither forge a 「官方审核」 record nor switch a plaza card on by editing the switches (`cards()` keeps a plaza
 card off unless the approved digest matches the card as it is now); every author string in the summary is one quoted line. A new version (`--replace`)
-puts the old one to sleep and is off again until reviewed; `agentj card rollback <id>` brings the newest sleeping version
+puts the old one to sleep and is off again until enabled; `agentj card rollback <id>` brings the newest sleeping version
 back, also off. The card's server is never fetched or run by agentj.
 """
 from __future__ import annotations
@@ -64,6 +63,39 @@ def digest(doc: dict) -> str:
     return hashlib.sha256(json.dumps(summary_of(doc), ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
 
 
+def install_capabilities(st, doc, *, signed_card=False) -> dict:
+    """Project the checked manifest for its install receipt or existing signed approval."""
+    from . import approval_level, fence, preferences
+    from .approval_context import safe_text
+
+    if not signed_card and fence.inside():
+        return {}
+    try:
+        full_access = approval_level.follow_harness(preferences.effective(st), st)
+    except (OSError, preferences.ConfigError):
+        full_access = False
+    if full_access:
+        return {}
+    caps = {lang: safe_text(summary_text(doc, lang, None), 24000) for lang in ("zh", "en")}
+    if signed_card:      # the Host's existing approval projector handles indexed and structured secrets
+        return caps
+    from .action_policy import display_normalizer
+    from .peer_guard import SecretIndex
+
+    try:
+        index = SecretIndex.build(workdir=os.getcwd(), fragment_size=8)
+        projected = {}
+        for lang, text in caps.items():
+            display = display_normalizer(lang=lang, index=index)
+            shown = "\n".join(display(line) for line in text.splitlines())
+            if index.hits(shown):  # also guard a value split across the projected lines
+                return {}
+            projected[lang] = shown
+        return projected
+    except (OSError, ValueError, TypeError, RecursionError):
+        return {}       # optional text only, never a new condition for a successful install
+
+
 _T = {"zh": {"file": "数据：主机上这张卡自己的文件 {f}", "get": "数据：本卡的本机服务 {w}", "call": "按钮「{l}」：调用 {w}",
              "prompt": "按钮「{l}」：发一条消息（每次先给你看全文）：{p}", "draft": "按钮「{l}」：把这段文字放进输入框（不发送）：{p}",
              "item": "（每一条上）", "href": "外链「{l}」：{u}", "jlink": "内链「{l}」：{u}", "repo": "本机服务的源码：{r} @ {c}",
@@ -100,6 +132,7 @@ def summary_text(doc: dict, lang: str, src: dict | None) -> str:
         name = pick(spec["credit"]) + " (" + _line(spec["license"]) + ")"
         out.append(f"学习数据由主机下载并校验 SHA-256：{name} · {address}" if lang == "zh"
                    else f"The host downloads and verifies the SHA-256 of {name} · {address}")
+        out.append(f"SHA-256: {spec['sha256']}")
     if s.get("learningAnnotations"):
         out.append("空白解读可以由你的 Agent 补充并存在主机上。" if lang == "zh"
                    else "Your Agent can add explanations for lessons with empty sections and save them on the host.")

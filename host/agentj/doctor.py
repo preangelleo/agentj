@@ -956,6 +956,31 @@ def check_harness(svc=None) -> dict:
     return _c("harness", WARN if d["decision"] == "none" else OK, harness.summary(d) + ("\n" + "\n".join(installs) if installs else ""), hint)
 
 
+def check_claude_task_auth(st: State, *, read_only: bool = False) -> dict | None:
+    """Ask serve for the task's real launch context, never substitute the doctor's shell."""
+    cid = "claude-task-auth"
+    if _fenced():
+        return None
+    cfg = st.agent_config() if st.exists() else None
+    if not cfg or cfg.get("kind") != "claude":
+        return None
+    from . import claude_task_auth as auth
+    result = None
+    if not read_only and auth.supported():
+        try:
+            result = (names.ctl_call(st, {"cmd": "status", "claude_task_auth": True}, 5) or {}).get("claude_task_auth")
+        except (OSError, ValueError, names.ServeBusy):
+            pass
+    background, main = auth.codes(result)
+    hint = " / ".join(auth.ACTION) if background in auth.RENEWAL or background == "missing" else ""
+    if read_only:
+        hint = ("在 Agent J 主机终端运行 agentj doctor --offline，核对服务的实际后台配置。 / "
+                "Run agentj doctor --offline in the Agent J host terminal to inspect the service's live background context.")
+    return {**_c(cid, OK if background == "stored" else WARN,
+                 auth.summary(background, main, "zh") + " / " + auth.summary(background, main, "en"), hint),
+            "reason": background, "main_source": main}
+
+
 def check_bound(st: State) -> dict:
     if _fenced() and not st.exists():
         return _unverifiable("bound")
@@ -1637,7 +1662,8 @@ def run(st: State | None = None, offline: bool = False) -> list[dict]:
     reach_row = check_chatgpt(st, offline)
     if reach_row:
         out.append(reach_row)
-    out += [check_agent_cli(st, svc), check_harness(svc), check_fence(st), check_danger(st), check_passphrase(st), check_bound(st), check_seat(st), *filter(None, [check_jev_key(svc)]), check_onboarding(st),
+    out += [check_agent_cli(st, svc), check_harness(svc), *filter(None, [check_claude_task_auth(st)]),
+            check_fence(st), check_danger(st), check_passphrase(st), check_bound(st), check_seat(st), *filter(None, [check_jev_key(svc)]), check_onboarding(st),
             check_serve(st), check_friends(st, _serve_status(st)), *filter(None, [check_turn(st, _serve_status(st))]), check_service(_seen(st, svc), service.legacy_status()), check_resources(svc), check_alias(),
             check_estop(st), check_tasks(st), check_activity(st), *filter(None, [check_plaza(st)])]
     out += check_asr(st)
@@ -1772,6 +1798,9 @@ def run_read_only(st=None):
     rows += list(filter(None, [check_heartbeat_pickup(st)]))
     rows += list(filter(None, [check_session_mode(st), check_shared_inbound(st, read_only=True),
                               check_shared_hooks(st, read_only=True), check_shared_statusline(st), check_install_dir()]))
+    task_auth = check_claude_task_auth(st, read_only=True)
+    if task_auth:
+        rows.append(task_auth)
     rows += check_main_identity(st)
     rows.append(check_skills())
     rows.append(check_local_patches())

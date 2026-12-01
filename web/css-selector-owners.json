@@ -1413,6 +1413,12 @@
       "purpose": "Active learning card light-theme tokens, also used by the existing card page header."
     },
     {
+      "file": "public/cards.css",
+      "selector": ":root[data-theme=\"light\"]:has(body[data-five-page=\"card\"] .jc-body[data-template=\"fitness\"]):not(:has(#settings:not([hidden]),#five-menu:not([hidden]),#five-detail:not([hidden])))",
+      "owner": "aj-wallet",
+      "purpose": "The active fitness card and its Wallet header share the light reading canvas."
+    },
+    {
       "file": "public/app.css",
       "selector": "#sheet #apprBtns+.pkassist",
       "owner": "aj-passkey",
@@ -1531,7 +1537,7 @@
   ],
   "source6ProducerBindings": {
     "public/index.html": "2a518388aad51ccff45e4a3de74c7080852f75fa677e40cfad1a4cf7495f1904",
-    "public/app.js": "3a1b281564a2e2d84a9195bf79a67a2e17215644f0d30250b1639658861aa2fe",
+    "public/app.js": "e60a17e59560898fb03eb870f4383b86394cb075b177e80ed878a980de4e988f",
     "public/js/sendvol.js": "79eba168a4e860f1a17d0a2bc1054d1feff32f9549edfe349cc9609802360e80",
     "public/app.css": "ca12742a6a006ebff111cf70fdb0d8b03d0f52f52d661a252485f0311241af80",
     "public/js/relay.js": "d59a396c7f731013a8a5b70169050a53549379dbef4e00cef76f63335b116231",
