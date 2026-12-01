@@ -11,7 +11,7 @@
 //   cards-mention     @ in the message box offers the owner's cards (chip 「@记事本」, the text carries card/<id>); in messages
 //                     `@名`, `card/<id>#<anchor>` and a `card/<id>` code span are links; two cards with one name → a chooser
 //   cards-notes       記事本 page: the notes drawn from the host's text, two buttons (P415: the official notes / to-do cards no
-//                     longer draw the host's 「记一条 / 帮我整理」 actions): add (data-act=add) → the direct-save dialog, nothing goes
+//                     longer draw the host's 「记一条 / 帮我整理」 actions): add (data-act=add) → the direct-save editor, nothing goes
 //                     to the Agent, Esc closes it; collaborate (data-act=collaborate) → `/agentj-add-note ` in the message box,
 //                     nothing sent
 //   cards-todo        待办 page: 4 rows, done ones struck through; tap a row → confirm shows the whole message → 取消 sends nothing;
@@ -122,12 +122,12 @@ export async function runP360() {
         check(await ev(p, `[...document.querySelectorAll('.jc-actions .jc-action')].map(b=>b.dataset.act).join()==='add,collaborate'`), `notes: add + collaborate (P415) ${name}`);
         const before = fake.st.says.length;
         await click(p, '.jc-action[data-act="add"]');
-        await waitFor(p, `!!document.querySelector('.jc-dialog[open] textarea')`);
-        check(fake.st.says.length === before && await ev(p, `document.getElementById('confirm').hidden`), `notes: add opens the direct-save dialog, nothing to the Agent (P415) ${name}`);
+        await waitFor(p, `!!document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText')`);
+        check(fake.st.says.length === before && await ev(p, `document.getElementById('confirm').hidden`), `notes: add opens the direct-save editor, nothing to the Agent (P415) ${name}`);
         writeFileSync(join(OUT, `confirm-${name}.png`), await shoot(p, ''));
         await key(p, 'Escape', { code: 'Escape' });
-        await waitFor(p, `!document.querySelector('.jc-dialog')`);
-        check(fake.st.says.length === before && await ev(p, `!document.getElementById('five-page').hidden`), `notes: Esc closes the dialog, nothing sent, stays (P415) ${name}`);
+        await waitFor(p, `document.getElementById('fsEd').hidden`);
+        check(fake.st.says.length === before && await ev(p, `!document.getElementById('five-page').hidden`), `notes: Esc closes the editor, nothing sent, stays (P415) ${name}`);
         await click(p, '.jc-action[data-act="collaborate"]'); await sleep(300);
         check(await ev(p, `document.getElementById('input').value==='/agentj-add-note '`) && fake.st.says.length === before, `notes: collaborate is a /agentj-add-note draft, nothing sent (P415) ${name}`);
         await ev(p, `(()=>{const i=document.getElementById('input');i.value='';i.dispatchEvent(new Event('input'));})()`);
@@ -158,10 +158,10 @@ export async function runP360() {
         await openMenu(p, DECK); await click(p, '.jc-card[data-card="todo"]');
         await waitFor(p, `!!document.querySelector('.jc-body[data-card="todo"] .jc-action[data-act="add"]')`);
         const n2 = fake.st.says.length;
-        await click(p, '.jc-action[data-act="add"]'); await waitFor(p, `!!document.querySelector('.jc-dialog[open] textarea')`);
+        await click(p, '.jc-action[data-act="add"]'); await waitFor(p, `!!document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText')`);
         await key(p, 'Escape', { code: 'Escape' });
-        await waitFor(p, `!document.querySelector('.jc-dialog')`);
-        check(fake.st.says.length === n2, `todo: add opens the direct-save dialog, Esc closes, nothing sent (P415) ${name}`);
+        await waitFor(p, `document.getElementById('fsEd').hidden`);
+        check(fake.st.says.length === n2, `todo: add opens the direct-save editor, Esc closes, nothing sent (P415) ${name}`);
         await click(p, '.jc-action[data-act="collaborate"]'); await sleep(300);
         check(await ev(p, `document.getElementById('input').value==='/agentj-add-todo '`) && fake.st.says.length === n2, `todo: collaborate is a /agentj-add-todo draft, nothing sent (P415) ${name}`);
         await ev(p, `(()=>{const i=document.getElementById('input');i.value='';i.dispatchEvent(new Event('input'));})()`);
@@ -205,11 +205,11 @@ export async function runP360() {
           check(await plusOf() === want, `plus: card ${cid} → its plus ${want} ${name}`);
           if (cid === 'todo' && lang === 'zh') writeFileSync(join(OUT, `plus-card-${w}-${scheme}.png`), await shoot(p, ''));
           if (cid === 'reading-list') { await tapPlus(want); continue; }
-          // P415: on the official notes / to-do card the + saves directly (the same dialog as add), no draft, nothing sent
+          // P415: on the official notes / to-do card the + saves directly (the same editor as add), no draft, nothing sent
           const n = fake.st.says.length;
-          await click(p, '#cardPlus'); await waitFor(p, `!!document.querySelector('.jc-dialog[open] textarea')`);
-          await key(p, 'Escape', { code: 'Escape' }); await waitFor(p, `!document.querySelector('.jc-dialog')`);
-          check(fake.st.says.length === n && await ev(p, `document.getElementById('input').value===''`), `plus: official ${cid} + opens the direct-save dialog, Esc closes, nothing sent (P415) ${name}`);
+          await click(p, '#cardPlus'); await waitFor(p, `!!document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText')`);
+          await key(p, 'Escape', { code: 'Escape' }); await waitFor(p, `document.getElementById('fsEd').hidden`);
+          check(fake.st.says.length === n && await ev(p, `document.getElementById('input').value===''`), `plus: official ${cid} + opens the direct-save editor, Esc closes, nothing sent (P415) ${name}`);
         }
         await clearInput();
       });

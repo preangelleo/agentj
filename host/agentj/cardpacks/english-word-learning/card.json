@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "english-word-learning",
+  "version": "1.0.0",
+  "name": {
+    "zh": "英语单词",
+    "en": "English Words"
+  },
+  "description": {
+    "zh": "五个常用词，配例句、用法和搭配。",
+    "en": "Five everyday words with examples and usage."
+  },
+  "author": "Agent J",
+  "icon": "book",
+  "accent": "noir",
+  "template": "learning",
+  "unit_label": { "zh": "词", "en": "word" },
+  "data": {
+    "file": "words.json"
+  },
+  "plus": "agentj-cards"
+}

@@ -134,6 +134,44 @@ class Support(unittest.TestCase):
         self.assertIn("NOT SENT", out)
         self.assertNotIn(OR_KEY, json.dumps(jev.seen), "Jev only sees the layer-1 text")
 
+    def test_browser_fault_includes_only_recent_browser_failure_event_names(self):
+        self.st.log("browser_setup_failed")
+        events = ("browser_start_failed", "browser_exited", "browser_service_failed",
+                  "browser_start_failed", "browser_exited")
+        for event in events:
+            self.st.log(event, detail="fixture-incident-detail", path="/fixture/owner/browser-profile")
+        self.st.log("browser_fixture_private")
+        self.st.log("host_diagnostics_failed")
+        api = FakeAPI(self.st)
+        review = FakeJev()
+        for fault in ("other unexpected-result", "other unexpected-result at:browser.py"):
+            rc = support.run_send("question", "product-fault " + fault, ch=self.chan(api),
+                                  env={"OPENROUTER_API_KEY": OR_KEY}, transport=review,
+                                  identity=(HOST, USER), out=io.StringIO())
+            self.assertEqual(rc, support.EXIT_PENDING)
+        self.assertEqual(len(api.sent), 2)
+        generic, browser = (item["body"] for item in api.sent)
+        self.assertIn("Related host.log events: host_diagnostics_failed", generic.splitlines())
+        self.assertNotIn("browser_start_failed", generic)
+        self.assertIn("Recent browser failure or exit events in host.log: " + ", ".join(events),
+                      browser.splitlines())
+        self.assertNotIn("attach", api.sent[1])
+        reviewed = json.dumps(review.seen, ensure_ascii=False)
+        for omitted in ("fixture-incident-detail", "/fixture/owner/browser-profile",
+                        "browser_fixture_private", "browser_setup_failed"):
+            self.assertNotIn(omitted, browser)
+            self.assertNotIn(omitted, reviewed)
+
+    def test_browser_fault_marks_no_matching_event_even_with_other_host_events(self):
+        self.st.log("host_diagnostics_failed")
+        api = FakeAPI(self.st)
+        rc = support.run_send("question", "product-fault other unexpected-result at:browser.py", ch=self.chan(api),
+                              env={"OPENROUTER_API_KEY": OR_KEY}, transport=FakeJev(),
+                              identity=(HOST, USER), out=io.StringIO())
+        self.assertEqual(rc, support.EXIT_PENDING)
+        self.assertIn("Recent browser failure or exit events in host.log: none matched",
+                      api.sent[0]["body"].splitlines())
+
     def test_layer2_ok_or_unavailable_sends_after_local_rules(self):
         api = FakeAPI(self.st, [answered("ok")])
         rc, out = self.run_send(api, env={"OPENROUTER_API_KEY": OR_KEY}, transport=FakeJev(0.1))

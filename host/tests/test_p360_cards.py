@@ -64,7 +64,9 @@ class Manifest(Base):
         self.assertEqual(props["icon"]["enum"], list(jcards.ICONS))
         self.assertEqual(props["accent"]["enum"], list(jcards.ACCENTS))
         self.assertEqual(props["template"]["enum"], list(jcards.TEMPLATES))
-        self.assertEqual(props["data"]["properties"]["maxBytes"]["maximum"], jcards.DATA_MAX)
+        self.assertEqual(schema["else"]["properties"]["data"]["properties"]["maxBytes"]["maximum"], jcards.DATA_MAX)
+        self.assertEqual(schema["then"]["properties"]["data"]["properties"]["maxBytes"]["maximum"],
+                         jcards.data_limits("learning")[1])
         self.assertEqual(props["actions"]["maxItems"], jcards.ACTIONS_MAX)
         self.assertEqual(props["itemActions"]["maxItems"], jcards.ITEM_ACTIONS_MAX)
         self.assertEqual(props["links"]["maxItems"], jcards.LINKS_MAX)
@@ -302,7 +304,13 @@ class Phone(Base):
         jcards.apply(self.root, self.folder(mine()))
         rows = jcards.phone_list(self.root)["cards"]
         self.assertEqual([r["id"] for r in rows], [*jcards.OFFICIAL, "reading-list"])
-        self.assertEqual({k for r in rows for k in r}, {"id", "name", "desc", "icon", "accent", "template", "official", "on", "plus", "aliases"})
+        public_fields = {"id", "name", "desc", "icon", "accent", "template", "official", "on", "plus", "aliases"}
+        for row in rows:
+            manifest = jcards.find(self.root, row["id"])["doc"]
+            external = bool(manifest.get("learningSources"))
+            self.assertEqual(set(row), public_fields | ({"downloads"} if external else set()))
+            if external:
+                self.assertIs(row["downloads"], True)
         plus = {r["id"]: r["plus"] for r in rows}
         self.assertEqual({k: plus[k] for k in ("notes", "todo", "automation", "reading-list")}, {"notes": "agentj-add-note", "todo": "agentj-add-todo", "automation": "agentj-automation", "reading-list": "agentj-add-todo"})
         bare = mine(id="no-plus")
@@ -328,7 +336,7 @@ class Phone(Base):
             {"id": "t4", "text": "等 Leo 拍板第二期开不开放网页卡", "done": False}]}, ensure_ascii=False))
         def norm(o):
             return json.loads(json.dumps(o, ensure_ascii=False).replace(str(self.root), "~/.local/state/agentj"))
-        got = {"list": norm(jcards.phone_list(self.root)),
+        got = {"list": norm(jcards.phone_list(self.root, include_learning=False)),
                "get": {lang: {cid: norm(jcards.phone_get(self.root, cid, lang)) for cid in ("notes", "todo", "reading-list")} for lang in ("zh", "en")}}
         if os.environ.get("P360_WRITE_FIXTURE"):
             FIXTURE.write_text(json.dumps(got, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -397,11 +405,11 @@ class Hardening(Base):
         jcards.apply(self.root, self.folder(mine(id="peer")))          # active/peer exists → the next apply moves it
         act = jcards.home(self.root) / "active"
         orig = jcards.parse
-        def swap(raw, official=False):
+        def swap(raw, official=False, **options):
             if act.is_dir() and not act.is_symlink():
                 os.rename(act, self.tmp / "moved-active")
                 act.symlink_to(self.root, target_is_directory=True)
-            return orig(raw, official)
+            return orig(raw, official, **options)
         with unittest.mock.patch.object(jcards, "parse", swap):
             r = jcards.apply(self.root, self.folder(mine(id="peer", version="2"), name="v2"))
         self.assertFalse(r["ok"])
@@ -493,7 +501,7 @@ class Serve(Base):
 
     def test_handler_list_get_set(self):
         h, s = self.host(), SimpleNamespace(device="d1")
-        asyncio.run(h.on_jcard(s, "jcard_list", {"r": "r1"}))
+        asyncio.run(h.on_jcard(s, "jcard_list", {"r": "r1", "learning": True}))
         m = h.send_app.call_args.args[1]
         self.assertEqual((m["t"], m["r"], len(m["cards"])), ("jcard_items", "r1", len(jcards.OFFICIAL)))
         asyncio.run(h.on_jcard(s, "jcard_set", {"r": "r2", "id": "todo", "on": True}))

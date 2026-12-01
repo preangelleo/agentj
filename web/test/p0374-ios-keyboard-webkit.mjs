@@ -37,6 +37,7 @@ mkdirSync(OUT, { recursive: true });
 // iPhone 13 / 14 (390 × 844) with the keyboard + its bar (380 px) · iPhone Air (420 × 912; the owner's shot: 444 px gone)
 const PHONE = { w: 390, h: 844, kb: 380 }, AIR = { w: 420, h: 912, kb: 444 }, DESKTOP = { w: 1440, h: 960, kb: 0 };
 const NARROW = { w: 320, h: 568, kb: 290 };
+const NOTE_EDITOR = '#fsEd:not([hidden])[data-card-editor], .jc-dialog[open]';
 const FIELD = 'input:not([type=button]):not([type=submit]):not([type=reset]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not([type=hidden]),textarea,[contenteditable="true"]';
 
 function initScript() {
@@ -233,7 +234,7 @@ async function noteShot(p, state) {
     mask.textContent = '键盘（模拟）';
     mask.style.cssText = 'position:fixed;inset:auto 0 0;margin:0;width:auto;box-sizing:border-box;display:grid;place-items:center;background:#2b2a27;color:#faf9f5;border:0;border-top:1px solid #6f6e68;font:600 16px sans-serif;pointer-events:none';
     mask.style.height = innerHeight - visualViewport.height + 'px';
-    document.querySelector('.jc-dialog[open]').append(mask);
+    document.querySelector('#fsEd:not([hidden])[data-card-editor], .jc-dialog[open]').append(mask);
     mask.showPopover();
   });
   try {
@@ -243,7 +244,45 @@ async function noteShot(p, state) {
   }
 }
 
+async function noteFullscreenLayout(p, dialog, field, state) {
+  const placement = await measure(p, field);
+  const layout = await dialog.evaluate(el => {
+    const rect = node => node.getBoundingClientRect().toJSON();
+    const actions = ['fsExit', 'fsClear', 'fsSlash', 'fsSend'].map(id => {
+      const button = el.querySelector('#' + id);
+      const box = rect(button), css = getComputedStyle(button);
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return { ...box, name: button.getAttribute('aria-label'), fill: css.backgroundColor, ink: css.color,
+        opacity: Number(css.opacity), enabled: !button.disabled, hit: hit === button || button.contains(hit) };
+    });
+    const { offsetLeft, offsetTop, width, height } = visualViewport;
+    return { actions, bounds: rect(el), viewport: { left: offsetLeft, top: offsetTop, width, height },
+      fill: getComputedStyle(el).backgroundColor, theme: document.documentElement.dataset.theme };
+  });
+  const { actions, bounds, viewport } = layout;
+  const labels = p.language === 'zh' ? ['取消', '导入文本', '粘贴', '保存'] : ['Cancel', 'Import text', 'Paste', 'Save'];
+  const left = viewport.left, top = viewport.top, right = left + viewport.width, bottom = top + viewport.height;
+  const sameRow = (a, b) => Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 1;
+  const [exit, importText, paste, save] = actions;
+  const corners = sameRow(exit, importText) && sameRow(paste, save) && exit.right < importText.left && paste.right < save.left
+    && Math.max(exit.bottom, importText.bottom) < Math.min(paste.top, save.top);
+  const hitTargets = actions.every(a => a.enabled && a.width >= 44 && a.height >= 44 && a.hit
+    && a.left >= left - 0.5 && a.right <= right + 0.5 && a.top >= top - 0.5 && a.bottom <= bottom + 0.5);
+  const noir = 'rgb(44, 43, 38)', lotion = 'rgb(250, 249, 245)';
+  const solidColors = actions.every(a => a.opacity === 1 && a.fill === lotion && a.ink === noir);
+  const viewportPlacement = ['top', 'left', 'width', 'height'].every(k => Math.abs(bounds[k] - viewport[k]) <= 1)
+    && bottom - save.bottom >= 0 && bottom - save.bottom <= 32;
+  const copy = actions.map(a => a.name).join('|') === labels.join('|');
+  const ok = layout.theme === p.theme && placement.inside && placement.focused && !placement.cover.length
+    && layout.fill === noir && corners && hitTargets && solidColors && copy && viewportPlacement;
+  const name = `notebook-add-${p.geo.w}-${p.language}-${p.theme}-${state}`;
+  rows.push({ case: name, field: placement.id, ok, ...placement, ...layout, corners, hitTargets, solidColors, copy, viewportPlacement });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name} · field ${placement.rect} in ${placement.view}; corners ${corners}, hit targets ${hitTargets}, solid colors ${solidColors}, viewport ${viewportPlacement}`);
+  return ok;
+}
+
 async function noteSheetLayout(p, dialog, field, state) {
+  if (await dialog.evaluate(el => el.id === 'fsEd')) return noteFullscreenLayout(p, dialog, field, state);
   const m = await measure(p, field);
   const layout = await dialog.evaluate(el => {
     const rect = node => {
@@ -307,7 +346,7 @@ async function notebookAdd(p) {
     (await import('./js/five-pages.js')).openTarget('notes');
   });
   const zh = p.language === 'zh', trigger = '.jc-body[data-card=notes] [data-act=add]';
-  const dialog = p.locator('.jc-dialog[open]'), title = dialog.locator('input[type=text]'), content = dialog.locator('textarea');
+  const dialog = p.locator(NOTE_EDITOR), title = dialog.locator('input[type=text]'), content = dialog.locator('textarea');
   const save = dialog.getByRole('button', { name: zh ? '保存' : 'Save', exact: true });
   const paste = dialog.getByRole('button', { name: zh ? '粘贴' : 'Paste', exact: true });
   const cancel = dialog.getByRole('button', { name: zh ? '取消' : 'Cancel', exact: true });
@@ -362,13 +401,13 @@ async function notebookAdd(p) {
     configurable: true, value: { readText: async () => 'Clipboard text' },
   }));
   await activate(paste);
-  await p.waitForFunction(() => document.querySelector('.jc-dialog textarea').value === 'Clipboard text');
+  await p.waitForFunction(() => document.querySelector('#fsEd:not([hidden])[data-card-editor] textarea, .jc-dialog[open] textarea').value === 'Clipboard text');
   const [picker] = await Promise.all([
     p.waitForEvent('filechooser'),
     activate(dialog.getByRole('button', { name: zh ? '导入文本' : 'Import text', exact: true })),
   ]);
   await picker.setFiles({ name: 'memo.txt', mimeType: 'text/plain', buffer: Buffer.from('\n导入样文') });
-  await p.waitForFunction(() => document.querySelector('.jc-dialog textarea').value === 'Clipboard text\n导入样文');
+  await p.waitForFunction(() => document.querySelector('#fsEd:not([hidden])[data-card-editor] textarea, .jc-dialog[open] textarea').value === 'Clipboard text\n导入样文');
   await activate(cancel);
   await dialog.waitFor({ state: 'detached', timeout: 6000 }).catch(error => {
     throw new Error('Cancel left the dialog open', { cause: error });
@@ -768,9 +807,10 @@ const CASES = {
       (await import('./js/five-pages.js')).openTarget('notes');
     });
     await press(p, '[data-note-op=edit]');
-    await waitField(p, '.jc-dialog[open][data-note-fields="1"] input[type=text]');
-    await waitField(p, '.jc-dialog[open][data-note-fields="1"] textarea');
-    await sweep(p, 'notebook-editor', '.jc-dialog[open]', { min: 2 });
+    const panel = p.locator(NOTE_EDITOR);
+    await panel.locator('input[type=text]').waitFor();
+    await panel.locator('textarea').waitFor();
+    await sweep(p, 'notebook-editor', `:is(${NOTE_EDITOR})`, { min: 2 });
   },
   'notebook-add': notebookAdd,
   'settings-owner-hosts': async (p) => {

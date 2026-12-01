@@ -28,6 +28,9 @@ class BrowserProfile(unittest.IsolatedAsyncioTestCase):
         self.profile = "fixture-agent-j-profile"
         self.enterContext(patch.object(browser, "backend", return_value="ego-lite"))
         self.enterContext(patch.object(browser, "runtime", side_effect=self.runtime))
+        transport = {"backend": "ego-lite", "cli": "fixture-cli", "runtime_id": ("fixture-cli", "fixture-pid")}
+        self.enterContext(patch.object(browser_ego, "_transport", return_value=(transport, None, True)))
+        self.enterContext(patch.object(browser_ego, "_invoke", return_value=self.profile))
         self.resolve = self.enterContext(patch.object(browser_ego, "resolve_profile", return_value=(self.profile, None)))
         self.bind = self.enterContext(patch.object(browser_ego, "bind_profile", wraps=browser_ego.bind_profile))
         await self.host.elevate.start()
@@ -75,7 +78,92 @@ class BrowserProfile(unittest.IsolatedAsyncioTestCase):
     def assertion(self, device, card, **kw):
         return device.auth.assert_(wire.unb64u(card["fa_ch"]), b"0", nonce=b"0", **kw)
 
+    async def open_settings(self):
+        await self.host._app(self.s_desktop, {"t": "setup_get", "r": "settingsopen", "open": True})
+        return next(msg for _, msg in reversed(self.sent) if msg.get("r") == "settingsopen")
+
+    async def test_settings_opens_fresh_checklist_and_requests_ego_consent_from_existing_row(self):
+        self.assertFalse(first_run.path(self.st).exists())
+        self.assertIsNone(browser._ego_offer(self.st))
+        snap = await self.open_settings()
+        self.assertNotEqual(snap["result"], "needs_setup", "Settings must give the owner a usable checklist")
+        self.assertEqual({row["id"] for row in snap["items"]}, set(first_run.BY_ID))
+        row = next(row for row in snap["items"] if row["id"] == "browser")
+        self.assertEqual(row["reason"], "ego_profile_unapproved")
+        self.assertIn("request_ego_profile", row["explain"]["next"])
+        self.assertEqual(self.cards(), {})
+        self.bind.assert_not_called()
+        self.assertIsNone(browser._ego_offer(self.st))
+
+        target = {"item": "browser", "choice": "request_ego_profile", "rev": snap["revision"]}
+        unsigned = await self.submit(self.s_desktop, {"t": "setup_mark", "r": "unsigned1", **target})
+        self.assertFalse(unsigned["ok"])
+        self.assertIsNone(browser._ego_offer(self.st))
+        request = sign_setup(self.desktop, target, {"t": "setup_mark", "r": "request01"})
+        self.assertTrue((await self.submit(self.s_desktop, request))["ok"])
+        card = self.cards()[1]
+        self.bind.assert_not_called()
+        approved = self.answer(self.desktop, card, fa=self.assertion(self.desktop, card))
+        self.assertTrue((await self.submit(self.s_desktop, approved))["ok"])
+        self.bind.assert_called_once_with(self.st, self.profile)
+        row = next(row for row in first_run.status_(self.st)["items"] if row["id"] == "browser")
+        self.assertEqual(row["state"], "verified")
+
+    async def test_old_install_hint_refreshes_without_losing_closed_checklist_choices(self):
+        rec = first_run._blank(self.st)
+        rec["items"]["mail"]["choice"] = "unused"
+        rec["items"]["browser"].update(state="waiting_local", reason="ego_profile_required")
+        rec["closed"] = True
+        first_run._save(self.st, rec)
+        opened = await self.open_settings()
+        rows = {row["id"]: row for row in opened["items"]}
+        self.assertFalse(opened["closed"])
+        self.assertEqual(rows["mail"]["choice"], "unused")
+        self.assertEqual(rows["browser"]["reason"], "ego_profile_unapproved")
+        self.assertIsNone(browser._ego_offer(self.st))
+
+    async def test_closed_checklist_invalidates_a_waiting_signed_ego_request(self):
+        snap = await self.open_settings()
+        target = {"item": "browser", "choice": "request_ego_profile", "rev": snap["revision"]}
+        request = sign_setup(self.desktop, target, {"t": "setup_mark", "r": "request01"})
+        async with self.host.browser_profile.lock:
+            waiting = asyncio.create_task(self.submit(self.s_desktop, request))
+            await asyncio.sleep(0)
+            await asyncio.to_thread(first_run.close, self.st)
+        self.assertEqual((await waiting)["why"], "changed")
+        self.resolve.assert_not_called()
+        self.assertIsNone(browser._ego_offer(self.st))
+        self.assertEqual(self.cards(), {})
+
+    async def test_revoked_request_during_probe_cannot_replace_an_existing_offer(self):
+        await self.connect()
+        initial = browser._ego_offer(self.st)
+        snap = await self.open_settings()
+        target = {"item": "browser", "choice": "request_ego_profile", "rev": snap["revision"]}
+        request = sign_setup(self.desktop, target, {"t": "setup_mark", "r": "request01"})
+        entered, continuing = threading.Event(), threading.Event()
+
+        def resolve(st, name):
+            entered.set()
+            if not continuing.wait(3):
+                raise AssertionError("profile probe was not released")
+            return "replacement-profile", None
+
+        self.resolve.side_effect = resolve
+        waiting = asyncio.create_task(self.submit(self.s_desktop, request))
+        try:
+            self.assertTrue(await asyncio.to_thread(entered.wait, 3))
+            self.assertTrue(await asyncio.to_thread(self.st.remove_device, self.s_desktop.device))
+        finally:
+            continuing.set()
+        self.assertEqual((await waiting)["why"], "not_paired")
+        self.assertEqual(browser._ego_offer(self.st), initial)
+        self.assertEqual(self.host.browser_profile.live_id(), initial["id"])
+        self.assertEqual(self.cards()[2]["id"], initial["id"])
+        self.bind.assert_not_called()
+
     async def test_connect_fans_out_and_binds_once_after_current_device_uv(self):
+        self.assertFalse(first_run.path(self.st).exists())
         request = await self.connect()
         self.assertEqual((request["result"], request["card"]), ("confirm_on_phone", "sent"))
         cards = self.cards()

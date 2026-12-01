@@ -307,7 +307,7 @@
       "selector": ".ct-sorts button",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "12fe32c455ea98cdfd9b10464f82be27f36c2e9ab1113ac6b3280417ad0fa0e3",
+      "bodySha256": "d3c419a6add727b1346ffba426790c8a945e85ba3fd65dc8e324e9cf4a5ccd49",
       "scopeIds": [
         "ct-sorts"
       ]
@@ -318,7 +318,7 @@
       "selector": ".ct-sorts button[aria-selected=\"true\"]",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "6d7826d7619bdf383a5ce024348a50c6f828584fc3432b1cdb7322a6f0d0e39b",
+      "bodySha256": "d24e379b55d0b76436a5db0a2a8f14d9fd78a4f60e50c66cc211462a9185be8f",
       "scopeIds": [
         "ct-sorts"
       ]
@@ -406,7 +406,7 @@
       "selector": ".reply-component button",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "69441352b10d6c223eebfbd6dc55dff96f7eded3248e5e99c6b689b91111ac45",
+      "bodySha256": "9d1f54bada253d9d5735b9fb332da427e0e45a32201678a5a768350c6d389ec1",
       "scopeIds": [
         "reply-component"
       ]
@@ -528,7 +528,7 @@
       "selector": ".busy-tabs button",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "4ba287bbed817c0423d7ed454918c4f42dac2559c6eb8fb441a66c517047ee84",
+      "bodySha256": "96e258e6318acd71ea253dbf2b9338587e80c39510ef22d5ba82852249cda422",
       "scopeIds": [
         "busy-tabs"
       ]
@@ -561,7 +561,7 @@
       "selector": ".hotask button",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "53255a95171fef1cf4664b849a5914c771fa05784aab8746c735caf38543bc5c",
+      "bodySha256": "3cc0aadba4dc6b1ea33bdb976c35b35aacce75ac47f82901887b858ceffa5258",
       "scopeIds": [
         "hotask"
       ]
@@ -998,7 +998,7 @@
       "selector": ".ast__banner button",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "a01681c8b2925a1dd88daf7a31c997eb7cc4e464527b3857e753b7e2586339d1",
+      "bodySha256": "3dfd80337538155254cbb9191b106a670b1b71038aba0d1d61c2127a7743425b",
       "scopeIds": [
         "ast-banner-actions"
       ]

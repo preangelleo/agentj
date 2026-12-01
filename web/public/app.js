@@ -439,6 +439,7 @@ session.configure({
     rescue.onReady();                                 // P332: rescue mode on / off; a repair that dropped the link and came back
     if (!session.peer.rescue) {                       // P332: the rescue watchdog answers nothing else — ask it nothing else
       fivePages.refresh();
+      setupcard.onReady();
       setTimeout(() => cardsync.sync(true), 1200);    // P203: after the host's own replay — fills gaps, drops cards that ended
     }
     // P189: the file cards' 「转发到邮箱」 icon (P183, mailfwd.js) opens P184's dialog — only on a host with `contacts`
@@ -1852,7 +1853,8 @@ async function main() {
     bang: bang.take,                                // P414 (§37.12): 「!」 lines go to the web terminal
     termCard: bang.paintCard,
   });
-  fivePages.init({ chat: () => controls.openPanel('chat'), memory: () => controls.openPanel('mem'), insert: relay.insertText, send: () => $('send').click() });
+  fivePages.init({ chat: () => controls.openPanel('chat'), memory: () => controls.openPanel('mem'), insert: relay.insertText, send: () => $('send').click(),
+    sayReviewedLearning: relay.sayReviewedLearning });
   let host;
   try { host = await bootRead(() => dbGet('host')); } catch { return fatal('error.noStore'); }   // N-W1: unknown is not "deleted"
   // 0.15.1: the browser deleted this phone's pairing (Safari private tab closed, site data cleared, …) — say so, not "removed"

@@ -31,6 +31,7 @@ STATES = ("pending", "waiting_local", "verified", "attention", "deferred", "unsu
 MARKS = ("selected", "unused", "later", "start_exit",
          "install_browser", "adopt_browser", "open_login")     # P131: owner actions (the host performs them after the mark)
 ACTIONS = MARKS[4:]
+REQUEST_EGO = "request_ego_profile"
 
 # The 30 items (P92 INVENTORY.md / inventory.json). need: required | conditional | optional. where: auto | local | phone.
 # Titles and the one-line "what you do" are the card's text; the Agent explains more in chat.
@@ -490,8 +491,15 @@ FACT = {
                                "work and nothing else gets installed."),
     "ego_profile_offer": ("同意后，Agent J 会使用 Ego Lite 里名为 Agent J 的浏览器资料，其中可能已有网站登录。",
                           "If you agree, Agent J will use the profile named Agent J in Ego Lite and any website sign-ins it contains."),
-    "ego_profile_retry": ("这条申请需要重新发起。请让 Agent J 再运行 agentj browser connect。",
-                          "This request needs to be renewed. Ask Agent J to run agentj browser connect again."),
+    "ego_profile_retry": ("这条申请已失效。可在这里重新申请。", "This request has expired. You can request it again here."),
+    "ego_profile_unapproved": ("Agent J 尚未获准使用 Ego Lite 的浏览器资料。可在这里申请并用通行密钥确认。",
+                               "Agent J does not have permission to use the Ego Lite profile yet. Request access here and confirm with a passkey."),
+    "ego_not_running": ("Ego Lite 尚未打开。请在 Agent J 主机上打开它，再点「检查」。",
+                        "Ego Lite isn't open. Open it on the Agent J host, then tap Check."),
+    "ego_profile_unknown": ("未找到已授权且名为 Agent J 的资料。请在 Ego Lite 中检查资料名，刷新后可重新授权。",
+                            "The approved profile named Agent J was not found. Check the profile name in Ego Lite, then refresh to authorize it again."),
+    "ego_unreachable": ("Ego Lite 已打开，但 Agent J 无法连接。请重启 Ego Lite，再点「检查」。",
+                        "Ego Lite is open, but Agent J can't connect to it. Restart Ego Lite, then tap Check."),
     "adopted_not_running": ("没通过：你登记的浏览器（端口 {port}）现在没在运行。请在Agent J 主机上把它打开，再点「检查」；Agent J 不会替你启动或关闭它。",
                             "Not passed: the browser you registered (port {port}) is not running. Start it on the Agent J host, "
                             "then tap Check; Agent J never starts or stops it."),
@@ -536,6 +544,8 @@ FACT = {
 # reason → the next steps the card offers (besides "I won't use this" / "Later", which the card adds by itself)
 NEXT = {"browser_not_installed": ["install_browser"], "existing_browser_found": ["adopt_browser", "install_browser"],
         "ego_profile_offer": ["adopt_browser"], "ego_profile_required": ["check"],
+        "ego_profile_unapproved": [REQUEST_EGO], "ego_profile_retry": [REQUEST_EGO],
+        "ego_not_running": ["check"], "ego_profile_unknown": [REQUEST_EGO, "check"], "ego_unreachable": ["check"],
         "browser_not_running": ["install_browser"], "adopted_not_running": ["check"],
         "site_not_added": ["check", "open_login"], "site_signin_required": ["open_login", "check"],
         "site_check_stale": ["check"], "site_check_needed": ["check", "open_login"]}
@@ -873,18 +883,36 @@ def close(st) -> dict:
     return {"ok": True, "result": "closed", **snapshot(rec)}
 
 
-def reopen(st) -> dict:
+def reopen(st, *, start: bool = False, serve: dict | None = None) -> dict:
     """The menu's 「首次准备清单」: show it again (and let it come back on reconnect for the next 6 h)."""
     with _lock(st):
         rec = read(st)
         if rec is None:
-            return {"ok": True, "result": "needs_setup", "next": "agentj setup checklist --resume --json"}
-        if rec.get("closed"):
-            rec["closed"] = False
-            rec["resumed_at"] = _now()
+            if not start:
+                return {"ok": True, "result": "needs_setup", "next": "agentj setup checklist --resume --json"}
+            rec = _blank(st)
+            run_checks(st, rec, serve=serve)
             rec["revision"] += 1
             _save(st, rec)
+        else:
+            was_closed = rec.get("closed")
+            # Older journals used this one code for both missing and unapproved Ego Lite.
+            refresh_ego = start and rec["items"]["browser"]["reason"] == "ego_profile_required"
+            if was_closed:
+                rec["closed"] = False
+                rec["resumed_at"] = _now()
+                rec["revision"] += 1
+            if refresh_ego:
+                run_checks(st, rec, ["browser"], serve=serve)
+            if was_closed or refresh_ego:
+                _save(st, rec)
     return {"ok": True, "result": "ready" if remote_ready(rec)[0] else "in_progress", **snapshot(rec)}
+
+
+def validate_ego_request(st, revision: int) -> None:
+    rec = read(st)
+    if not rec or rec.get("closed") or rec["revision"] != revision:
+        raise SetupError("changed")
 
 
 def doctor_row(st) -> tuple[str, str, str]:

@@ -80,16 +80,16 @@ try {
     assert.equal(await ev(p,'navigator.clipboard.readText()'),content);checks++;
     await ev(p,"document.querySelectorAll('[data-note-op=copy]')[1].click()");await sleep(50);
     assert.equal(await ev(p,'navigator.clipboard.readText()'),'No title');checks++;
-    await ev(p,"document.querySelector('[data-note-op=edit]').click()");await waitFor(p,"document.querySelector('.jc-dialog[open] input')");
-    assert.equal(await ev(p,"document.querySelector('.jc-dialog input').value"),'香港地址 / Hong Kong address');checks++;
-    assert.equal(await ev(p,"document.querySelector('.jc-dialog textarea').value"),content);checks++;
+    await ev(p,"document.querySelector('[data-note-op=edit]').click()");await waitFor(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) input[type=text]')");
+    assert.equal(await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) input[type=text]').value"),'香港地址 / Hong Kong address');checks++;
+    assert.equal(await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value"),content);checks++;
     writeFileSync(join(out,`after-edit-${tag}.png`),await shoot(p));
-    await ev(p,"document.querySelector('.jc-dialog input').value='';document.querySelector('.jc-dialog textarea').value='  changed\\nbody  '");
-    await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"!document.querySelector('.jc-dialog')");
+    await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) input[type=text]').value='';document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='  changed\\nbody  '");
+    await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"document.getElementById('fsEd').hidden");
     assert.equal(mutations.at(-1).title,'');assert.equal(mutations.at(-1).date,'2026-10-22');assert.equal(mutations.at(-1).text,'  changed\nbody  ');checks+=3;
     await waitFor(p,"document.querySelector('.jc-entry .fp-prose')?.textContent.includes('changed') && !!document.querySelector('[data-act=add]')");
-    await ev(p,"document.querySelector('[data-act=add]').click()");await waitFor(p,"document.querySelector('.jc-dialog input')");
-    await ev(p,"document.querySelector('.jc-dialog textarea').value='Only content'");await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"!document.querySelector('.jc-dialog')");
+    await ev(p,"document.querySelector('[data-act=add]').click()");await waitFor(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) input[type=text]')");
+    await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='Only content'");await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"document.getElementById('fsEd').hidden");
     assert.equal(mutations.at(-1).text,'Only content');assert.equal(mutations.at(-1).title,'');checks+=2;
    }
    check(p.problems.length===0,p.problems.join('\n'));

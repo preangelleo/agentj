@@ -1892,6 +1892,9 @@ class Elevator:
             return
         sk = self.st.sign_key(s.device)
         ok = obj["ok"]
+        from . import approval_trace
+        # The specialized answer signs the elevate-v1 message even under a v2 review envelope.
+        approval_trace.receipt(self.st, rid, s.device, "allow" if ok else "deny", 1, "accepted")
         if c["kind"] == "secret":
             self.st.log("elev_delivery", id=c["id"], kind="secret", result="answered")
         ct_sha = hashlib.sha256(wire.unb64u(obj["ct"])).hexdigest() if ok and "ct" in obj else None
@@ -2321,7 +2324,11 @@ class Elevator:
         if ok and c["kind"] == "secret" and c.get("button_only") and "fa" not in obj:
             return None
 
-        return self._check_passkey(s, c, obj) if ok else None
+        why = self._check_passkey(s, c, obj) if ok else None
+        if why:
+            from . import approval_trace
+            approval_trace.receipt(self.st, c["id"], s.device, "allow", 1, "refused")
+        return why
 
     def _check_passkey(self, s, c: dict, obj: dict) -> str | None:
 

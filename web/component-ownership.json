@@ -439,10 +439,11 @@
         "jc-entry",
         "jc-calendar",
         "jc-file",
-        "jc-todo-"
+        "jc-todo-",
+        "jc-learning"
       ],
       "cssEvidence": "`cards.css:22`、`:105`、`:120`、`:137`、`:141`",
-      "consumers": "jcards、日历、todo、notes、Files和Obsidian；统一钱包框架，内部编辑动作应各有语义slot"
+      "consumers": "jcards、日历、todo、notes、Files、Obsidian 和学习卡；统一钱包框架，内部编辑动作应各有语义slot"
     },
     {
       "id": "component-33",

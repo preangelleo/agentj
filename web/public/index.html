@@ -98,7 +98,7 @@
 <link rel="preload" href="brand/fonts/ubuntu-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="brand/palette.css">
 <link rel="stylesheet" href="brand/base.css?rev=b673a446b1d49a091f866fb004014cc3aebf576d6130ada9706d5ec5789e2048">
-<link rel="stylesheet" href="app.css?rev=22070794daf61b6452b1fbe82fd913ac11837fda29023da97533b7ed72570480">
+<link rel="stylesheet" href="app.css?rev=ca12742a6a006ebff111cf70fdb0d8b03d0f52f52d661a252485f0311241af80">
 <link rel="stylesheet" href="menu.css">
 <script src="brand/ui.js" defer></script>
 <link rel="stylesheet" href="five-pages.css">
@@ -752,7 +752,7 @@
     <!-- P131: the first-run checklist page (js/setup.js) — opened from the chat banner or the menu, never by itself -->
     <section id="setup-view" class="aj-flow view sub" hidden>
       <div class="sub-head menuhead"><button type="button" class="menuicon back" data-back data-i18n-attr="aria-label=fr.back,title=fr.back" aria-label="返回" title="返回" data-aj-owner="aj-setup"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 data-i18n="setup.page" data-aj-owner="aj-setup">首次准备清单</h1>
-        <button type="button" id="setup-close" class="aj-action setup-x" data-i18n="setup.closeList" data-aj-owner="aj-action">✕ 收起清单</button></div>
+        <button type="button" id="setup-close" class="aj-action aj-action--primary setup-x" data-i18n="setup.closeList" data-aj-owner="aj-action">✕ 收起清单</button></div>
       <p id="setup-sticky" class="setup-sticky" data-i18n="setup.sticky" data-aj-owner="aj-setup" data-aj-page-copy>每项都可以点开处理。选择、安装和检查可在手机上完成；只有登录网站或系统授权等明确标出的步骤才需要到 Agent J 主机。</p>
       <div id="setup-main" class="setup-main" aria-live="polite"></div>
     </section>
@@ -901,7 +901,7 @@
               <svg class="mi" data-icon="finger" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4M14 13.12c0 2.38 0 6.38-1 8.88M17.29 21.02c.12-.6.43-2.3.5-3.02M2 12a10 10 0 0 1 18-6M2 16h.01M21.8 16c.2-2 .131-5.354 0-6M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2M8.65 22c.21-.66.45-1.32.57-2M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
               <span class="pkrow__txt"><b class="setlab" id="set-pk-state" data-i18n="p539.pk.st.unknown">本机{bio}：未确认</b><small id="set-pk-sub" data-aj-owner="aj-settings"></small><small class="pkrow__note" id="set-pk-note" hidden data-aj-owner="aj-settings"></small></span>
               <button type="button" id="set-pk-setup" class="aj-action aj-action--sm" data-i18n="p539.pk.setup" data-aj-owner="aj-action" data-aj-action-context="dialog">在本机设置</button>
-              <span class="pkrow__acts" id="set-pk-acts" hidden><button type="button" id="set-pk-test" class="aj-action aj-action--sm" data-i18n="p566.pk.test" data-aj-owner="aj-action" data-aj-action-context="dialog">测试一下</button><button type="button" id="set-pk-reset" class="aj-action aj-action--sm" data-i18n="p561.pk.reset" data-aj-owner="aj-action" data-aj-action-context="dialog">重新设置</button></span>
+              <span class="pkrow__acts" id="set-pk-acts" hidden><button type="button" id="set-pk-test" class="aj-action aj-action--primary aj-action--sm" data-i18n="p566.pk.test" data-aj-owner="aj-action" data-aj-action-context="dialog">测试一下</button><button type="button" id="set-pk-reset" class="aj-action aj-action--primary aj-action--sm" data-i18n="p561.pk.reset" data-aj-owner="aj-action" data-aj-action-context="dialog">重新设置</button></span>
             </div>
             <button type="button" id="setup-faceid" class="setnav" hidden data-aj-owner="aj-settings"><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9.5v1M15 9.5v1M12 9.5V13h-1M9.5 16a3.5 3.5 0 0 0 5 0"/></svg><span><b data-i18n="phoneEnv.setup">设置 Face ID</b><small data-aj-owner="aj-settings"><span class="setnote-part" data-i18n="p468c.faceRisk">危险操作前用 </span><span class="setnote-part" data-i18n="p468c.faceBio">Face ID </span><span class="setnote-part" data-i18n="p468c.faceConfirm">确认是你本人。</span><span class="setnote-part" data-i18n="p468c.faceDevice">每台设备各自设置自己的 </span><span class="setnote-part" data-i18n="p468c.faceMethod">Face ID / 指纹。</span></small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
             <!-- P547 (PASSKEY-SEAT-MODEL §3): move this seat to a new Agent J host from the remote. js/seatxfer.js (hidden until the host answers seat_xfer_state) -->
@@ -1547,8 +1547,13 @@
             <p class="setnote mailmsg" id="ntf-msg" role="status" aria-live="polite"></p>
             <h3 class="setg" data-i18n="p365.gScripts" data-aj-owner="aj-settings">你的脚本</h3>
             <div id="ntf-autos" class="ntflist aj-card-stack-list" data-aj-card-stack></div>
-            <p class="setnote" id="ntf-autos-empty" data-i18n="p365.empty" hidden>还没有登记的自动化。在 Agent J 主机的终端运行 agentj notify --allow &lt;名字&gt; 登记；脚本用 agentj notify --from &lt;名字&gt; --text … 发消息。没登记或开关关着的会被拒绝，不会弹窗问你。</p>
-            <p class="setnote" id="ntf-how" data-i18n="p365.how" hidden>登记新的：在 Agent J 主机的终端运行 agentj notify --allow &lt;名字&gt;；脚本用 agentj notify --from &lt;名字&gt; --text … 发消息。没登记或开关关着的会被拒绝，不会弹窗问你。</p>
+            <form class="setrow" id="ntf-register-form" hidden>
+              <label for="ntf-register-name" class="setlab setfieldwide" data-i18n="p0386.notify.name" data-aj-owner="aj-settings">脚本中 --from 后面的名字</label>
+              <input type="text" id="ntf-register-name" class="aj-input" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" required data-aj-owner="aj-settings">
+              <button type="submit" id="ntf-register" class="aj-action aj-action--primary" data-i18n="p0386.notify.allow" data-aj-owner="aj-action" data-aj-action-context="dialog">登记并允许</button>
+            </form>
+            <p class="setnote" id="ntf-autos-empty" data-i18n="p0386.notify.empty" hidden>还没有登记的脚本。在上面输入名字后点「登记并允许」。脚本用 agentj notify --from &lt;名字&gt; --text … 发消息。也可以在 Agent J 主机的终端用 agentj notify --allow &lt;名字&gt; 登记。</p>
+            <p class="setnote" id="ntf-how" data-i18n="p0386.notify.how" hidden>添加脚本时，输入名字并点「登记并允许」。脚本用 agentj notify --from &lt;名字&gt; --text … 发消息。Agent J 会拒绝未登记或已关闭的脚本发来的消息。</p>
             <h3 class="setg" id="ntf-tasks-h" data-i18n="p365.gTasks" data-aj-owner="aj-settings">定时任务</h3>
             <div id="ntf-tasks" class="ntflist aj-card-stack-list" data-aj-card-stack></div>
             <p class="setnote" data-i18n="p365.agentNote">每条消息主 Agent 也会看到；它没有要补充的就不说话。</p>

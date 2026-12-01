@@ -28,6 +28,7 @@ import {pasteRoute, CLIP_TEXT_MAX} from './paste-route.js';
 import { termKey, backslashEnter, killed, forget as forgetKill } from './termkeys.js';   // P412 (#174)
 import * as fsed from './fsedit.js';   // P412 (#174): the full-screen editor
 import { bindReaderSwipe } from './reader-swipe.js';
+import { cardReading, closeCardReading, configureCardReader, copyReading, hideReaderSurface, readerOpen as rdOpen, renderTextPreview, showReaderSurface } from './fullscreen-reader.js';
 import { DOUBLE_MS as RD_DTAP_MS, TAP_MS as RD_TAP_MS, TAP_PX as RD_TAP_PX, PAIR_PX as RD_PAIR_PX } from './file-gestures.js';
 import {onChange as onCardsChange, refresh as refreshCards} from './jcards.js';
 import { linkify, cardKeys, commandLinks } from './five-pages.js';
@@ -2433,6 +2434,7 @@ async function jumpToTurn(id){
 const SEL_IDLE_MS = 450, EXCERPT_MAX = 2000;
 let selPtr = false, selTimer = 0, selLast = null, selPending = null;
 function wordsSelection(full = false){
+  if (cardReading()) return null;   // A card document is never an excerpt of the chat turn.
   const s = document.getSelection ? document.getSelection() : null;
   if (!s || !s.rangeCount || s.isCollapsed) return null;
   const w = rdOpen() ? el("rdWords") : el("words");     // P286: selecting in the full-screen reader quotes too
@@ -2635,7 +2637,6 @@ var RD_SIZES = [14, 16, 18, 20, 24, 28, 32], RD_MIN = 14, RD_MAX = 32, RD_DEFAUL
 var rdFs = RD_DEFAULT, rdAt = null, rdGuard = -1e9, rdMuteUntil = 0, rdPushed = false, rdSkipPop = false, rdPinch = null, rdPinchAt = -1e9, rdPtr = "";
 try{ const v = Number(localStorage.getItem(RD_KEY)); if (v >= RD_MIN && v <= RD_MAX) rdFs = Math.round(v); }catch(_){}
 function rdSave(){ try{ localStorage.setItem(RD_KEY, String(rdFs)); }catch(_){} }
-function rdOpen(){ return !el("rd").hidden; }
 function rdSetFs(v, save){
   v = Math.min(RD_MAX, Math.max(RD_MIN, Math.round(v)));
   const sc = el("rdScroll"), max = sc.scrollHeight - sc.clientHeight, at = max > 0 ? sc.scrollTop / max : 0;
@@ -2664,8 +2665,7 @@ function openReader(){
   enhanceReplySurface(el("rdWords"),p,true);                 // P59 (ADR-A164): local pictures / files in place, not their Markdown
   rdHead();
   if (document.activeElement === input) input.blur();
-  const rd = el("rd");
-  rd.hidden = false; rd.dataset.modalOpen = "1"; document.body.dataset.reader = "1";
+  showReaderSurface();
   rdSetFs(rdFs, false);
   const sc = el("rdScroll"), m2 = sc.scrollHeight - sc.clientHeight;
   sc.scrollTop = max > 0 && m2 > 0 ? mainEl.scrollTop / max * m2 : 0;
@@ -2680,7 +2680,7 @@ function rdBounce(dir){
   toast(t(dir < 0 ? 'r.rd.first' : 'r.rd.last'), 1400);
 }
 async function rdPage(dir){
-  if (!rdOpen() || rdPaging) return;
+  if (!rdOpen() || rdPaging || cardReading()) return;
   if (rdAt?.file){ rdFileStep(dir); return; }   // P573: a file steps to the reply's previous / next file (P196's order)
   rdPaging = true;
   try {
@@ -2698,7 +2698,7 @@ async function rdPage(dir){
 // P273: the header's corners in the reader — double tap the Agent / time = the first reply, double tap the page number =
 // the newest, the unread badge = the first unread. Each lands on a page that has words (empty pages are stepped over).
 async function rdJump(where){
-  if (!rdOpen() || rdPaging || rdAt?.file) return;
+  if (!rdOpen() || rdPaging || rdAt?.file || cardReading()) return;
   rdPaging = true;
   try {
     const before = rdAt?.key;
@@ -2745,6 +2745,7 @@ function rdSync(){
 // Speak, Telegram and e-mail stay; the book leaves.
 const RD_ACTS = [["readBtn", "rdReadBtn"], ["speakBtn", "rdSpeakBtn"], ["fwdBtn", "rdFwdBtn"], ["mailBtn", "rdMailBtn"],
                  ["copyReply", "rdCopyBtn"], ["replyBtn", "rdReplyBtn"]];
+let rdMirrorCopy = () => {};
 const RD_MIRROR = ["disabled", "hidden", "data-state", "data-tg", "data-wx", "aria-label", "title"];
 function rdBuildActs(){
   const box = el("rdActs"), pairs = [];
@@ -2756,14 +2757,17 @@ function rdBuildActs(){
     if (src !== "readBtn") pairs.push([s, b]);
   }
   const copy = (s, b) => {
+    if (b.id === 'rdCopyBtn' && cardReading()) return;
     for (const a of RD_MIRROR){ const v = s.getAttribute(a); if (v === null) b.removeAttribute(a); else b.setAttribute(a, v); }
     if (s.id === "fwdBtn" && !b.querySelector(".gwx")) b.append(glyph("wechat", "g gwx"));
     b.classList.toggle("on", s.classList.contains("on"));
   };
   const mo = new MutationObserver(rs => { for (const r of rs){ const m = pairs.find(x => x[0] === r.target); if (m) copy(m[0], m[1]); } });
+  rdMirrorCopy = () => copy(el('copyReply'), el('rdCopyBtn'));
   for (const [s, b] of pairs){ copy(s, b); mo.observe(s, {attributes: true, attributeFilter: [...RD_MIRROR, "class"]}); }
 }
 async function rdCopy(){
+  if (cardReading()) return copyReading();
   const at = rdAt;
   const tx = at?.file ? at.file.f.text : currentPage().reply || "";
   const ok = await copyOut(tx, t('r.copy.reply'), el(at?.file ? 'rdfCopy' : 'rdCopyBtn'));
@@ -2799,10 +2803,9 @@ function closeReader(fromPop){
   if (rdAt?.file?.back){ rdFileBack(fromPop); return; }   // P573: a file opened from the reply reader → that reply again
   rdGuard = performance.now(); rdPinch = null;
   rdFsPop(false);
+  if (cardReading()) { closeCardReading(); rdMirrorCopy(); return; }
   if (rdAt?.file) rdFilePaint(false);
-  const rd = el("rd");
-  rd.hidden = true; delete rd.dataset.modalOpen; delete document.body.dataset.reader;
-  el("rdWords").replaceChildren();
+  hideReaderSurface();
   clearReaderMedia();
   if (rdAt && rdAt.key === shownKey){ mainEl.scrollTop = rdAt.scroll; stick = atBottom(); paintMore(); }
   rdAt = null;
@@ -2913,14 +2916,8 @@ async function rdFileStep(dir){
   if (next.isConnected) next.scrollIntoView?.({block: 'nearest'});
 }
 function rdFileFill(f){
-  const w = el("rdWords");
-  if (f.kind === "markdown") fill(w, f.text, false, false);
-  else if (f.kind === "code") fill(w, "```" + (f.lang || "") + "\n" + f.text.replace(/\n$/, "") + "\n```", false, true);
-  else {                                           // plain text / a log: its own line breaks, never reflowed into one line
-    w.replaceChildren();
-    for (const para of f.text.replace(/\n+$/, "").split(/\n\s*\n/)){ const n = document.createElement("p"); n.className = "rdftext"; n.textContent = para; w.appendChild(n); }
-  }
-  if (f.cut){ const n = document.createElement("p"); n.className = "mpvnote"; n.textContent = t('media.pv.more'); w.appendChild(n); }
+  const root = el("rdWords");
+  renderTextPreview(root, f, (text, code) => fill(root, text, false, !!code));
 }
 function openFileReader(f){
   const was = rdOpen(), prev = rdAt;
@@ -2932,10 +2929,9 @@ function openFileReader(f){
   rdAt = {key: shownKey, scroll: was && prev ? prev.scroll : mainEl.scrollTop, text: null, file: {f, back, pushed}};
   rdFileFill(f);
   rdFilePaint(true);
-  const rd = el("rd");
   if (!was){
     if (document.activeElement === input) input.blur();
-    rd.hidden = false; rd.dataset.modalOpen = "1"; document.body.dataset.reader = "1";
+    showReaderSurface();
     rdSetFs(rdFs, false);
     try{ history.pushState({ajReader: 1}, ""); rdPushed = true; }catch(_){ rdPushed = false; }
   } else if (back && !pushed){
@@ -3767,6 +3763,7 @@ const saySwitch = () => sayWords(SWITCH_CMD, t('p238.sent'));
 // P368: a one-tap answer in the reply = the owner typing those words and tapping Send (same signed say)
 // P398 (#154): a tap on an older page = a reply to it (the same reply_to / excerpt as 回复), 「回复 #N」 on both sides
 const sayReply = (words, p = null) => sayWords(words, t('p368.sent', {say: words}), p && Number.isInteger(p.id) ? p.id : null);
+export const sayReviewedLearning = text => sayWords(text, t('learning.asked'));
 // #584: a code block's 「执行」 on a phone (and 「问 Agent」 under its result) — an owner message quoting that reply
 configureRun({say: (text, id) => sayWords(text, t('p584.sent'), Number.isInteger(id) ? id : null), agent: () => (C && C.agentName ? C.agentName() : 'Agent')});
 async function sayWords(text, done, replyTo = null){
@@ -5328,6 +5325,7 @@ export function forgetLocal(){
   outbox.wipe();
   for (const l of held.values()) for (const a of l) if (a.url){ URL.revokeObjectURL(a.url); a.url = null; }
   held.clear();
+  if (cardReading()) closeReader();
   forgetMedia();                                     // F21: fetched files and their object URLs (§13)
   forgetForms();                                     // P212: typed answers, picked files, the Deep Dive page
   search.clearAll(false);                            // P188: the search pages (their sealed copy goes with wipeLocal)
@@ -5366,12 +5364,13 @@ export function init(ctx){
   el("sheet").hidden = true;
   input = el("input"); mainEl = el("main"); deck = el("deck"); tray = el("tray"); menu = el("menu"); menuList = el("menuList"); sug = el("sug"); mic = el("mic");
   for(const [id,close,fallback,rank,trap] of [
-    ['rd',closeReader,'readBtn',45,true],['cam',closeCam,'tCamera',50,true],
+    ['cam',closeCam,'tCamera',50,true],
     ['keys',escKeys,'keysBtn',40,true],   // @ix keys.search_close (P344: Esc clears + closes the sheet's search first)
     ['silent',closeSilent,'input',40,true],   // P356: P344 had put this entry inside the comment above — the silent panel lost its layer
     ['menu',closeMenu,'slashBtn',30,true],['sug',()=>{sugDismissed=input.value;closeSug();},'input',25,false],
     ['qbar',cancelReply,'input',5,false]
   ])registerLayer({element:()=>el(id),open:()=>!el(id).hidden,close,fallback:()=>{const node=el(fallback);return node&&!node.closest('[hidden]')?node:(id==='keys'?el('setBtn'):input);},rank,trap});
+  registerLayer({element:()=>el('rd'),open:rdOpen,close:closeReader,trigger:()=>cardReading()?.trigger,fallback:()=>el('readBtn'),rank:45});
   registerLayer({element:()=>el('om'),open:()=>el('om').classList.contains('open'),close:()=>setOm(false),fallback:()=>el('omMore'),rank:4,trap:false});
   // P188: 搜索聊天记录 — above the command list and the shortcuts; Esc / × close it, the 🔍 gets the focus back
   registerLayer({element:()=>el('srch'),open:search.isOpen,close:search.close,fallback:()=>el('srchBtn'),rank:42,trap:true});
@@ -5403,7 +5402,7 @@ export function init(ctx){
   el("words").addEventListener("click", copyCodeClick);
   el("words").addEventListener("click", () => { if (wordsSrc === NO_ECHO_SRC) refreshNewest(); });   // P135: 「点此刷新」
   el("rdWords").addEventListener("click", copyCodeClick);
-  el("rdWords").addEventListener("click",e=>{if(rdOpen()&&!rdAt?.file&&e.target.closest("button.fp-link,button.rtag,.slash-command-link,.term-command,#reopen541"))queueMicrotask(()=>{if(rdOpen()&&!rdAt?.file)closeReader();});},true);
+  el("rdWords").addEventListener("click",e=>{if(rdOpen()&&!cardReading()&&!rdAt?.file&&e.target.closest("button.fp-link,button.rtag,.slash-command-link,.term-command,#reopen541"))queueMicrotask(()=>{if(rdOpen()&&!cardReading()&&!rdAt?.file)closeReader();});},true);
   for (const id of ["words", "rdWords"]) el(id).addEventListener("cc:copied", copiedNote);   // P292: the inline code's 「已拷贝」
 
   addEventListener('approval541-locate',e=>approvalOptions().locate(e.detail));
@@ -5554,10 +5553,21 @@ export function init(ctx){
   el("mailBtn").addEventListener("click", mailTap);   // @ix card.mail
 
   // reader
-  bindReaderSwipe(el('rdScroll'), {open: rdOpen, step: rdPage}); // @ix read.prev read.next
+  configureCardReader({
+    close:closeReader,
+    open() {
+      rdGuard = performance.now();
+      rdMuteUntil = rdGuard + 600;
+      getSelection()?.removeAllRanges();
+      // Same Markdown presentation upgrades, without the chat's slash links or turn actions.
+      upgradeWords(el("rdWords"));
+      rdSetFs(rdFs, false);
+    },
+  });
+  bindReaderSwipe(el('rdScroll'), {open: () => rdOpen() && !cardReading(), step: rdPage}); // @ix read.prev read.next
   addEventListener("popstate", () => {
     if (rdSkipPop){ rdSkipPop = false; return; }
-    if (rdOpen()){ if (!rdAt?.file?.back) rdPushed = false; closeReader(true); }   // P573: Back from a file → its reply
+    if (rdOpen() && !cardReading()){ if (!rdAt?.file?.back) rdPushed = false; closeReader(true); }   // P573: Back from a file → its reply
   });
   document.addEventListener("pointerdown", e => { rdPtr = e.pointerType || ""; }, true);
   dblTap(el("rm"), rdTarget, openReader);   // @ix card.reader
@@ -6189,13 +6199,15 @@ export function init(ctx){
       const horizontal = e.key === "ArrowLeft" || e.key === "ArrowRight", selected = getSelection();
       if (horizontal && (e.shiftKey || (selected && !selected.isCollapsed))) return; // selection keeps native arrows
       const sc = el("rdScroll"), rstep = Math.max(40, Math.round(sc.clientHeight * 0.25)), rscreen = Math.max(40, Math.round(sc.clientHeight * 0.9));
-      const f = {f: () => closeReader(), "+": () => rdStep(1), "=": () => rdStep(1), "-": () => rdStep(-1), "_": () => rdStep(-1),
-                 g: () => rdJump("last"), G: () => rdJump("first"), u: () => rdJump("unread"), y: rdCopy, r: rdReply,   // @ix read.first read.last read.first_unread read.copy read.reply
-                 l: () => { if (!rdAt?.file) el("rdSpeakBtn").click(); }, t: () => el(rdAt?.file ? "rdfTg" : "rdFwdBtn").click(),
-                 e: () => { const b = el(rdAt?.file ? "rdfMail" : "rdMailBtn"); if (!b.hidden) b.click(); },   // @ix read.speak read.forward read.mail
-                 ArrowLeft: () => rdPage(-1), ArrowRight: () => rdPage(1),
-                 ArrowUp: () => sc.scrollBy(0, -rstep), ArrowDown: () => sc.scrollBy(0, rstep),
-                 " ": () => sc.scrollBy(0, e.shiftKey ? -rscreen : rscreen)}[e.key];
+      if (cardReading() && e.key === " " && tg.closest?.("button,a,summary")) return;
+      const common = {f: () => closeReader(), "+": () => rdStep(1), "=": () => rdStep(1), "-": () => rdStep(-1), "_": () => rdStep(-1),
+                      y: rdCopy, ArrowUp: () => sc.scrollBy(0, -rstep), ArrowDown: () => sc.scrollBy(0, rstep),
+                      " ": () => sc.scrollBy(0, e.shiftKey ? -rscreen : rscreen)};
+      const replyKeys = {g: () => rdJump("last"), G: () => rdJump("first"), u: () => rdJump("unread"), r: rdReply,   // @ix read.first read.last read.first_unread read.copy read.reply
+                         l: () => { if (!rdAt?.file) el("rdSpeakBtn").click(); }, t: () => el(rdAt?.file ? "rdfTg" : "rdFwdBtn").click(),
+                         e: () => { const b = el(rdAt?.file ? "rdfMail" : "rdMailBtn"); if (!b.hidden) b.click(); },   // @ix read.speak read.forward read.mail
+                         ArrowLeft: () => rdPage(-1), ArrowRight: () => rdPage(1)};
+      const f = common[e.key] || (!cardReading() && replyKeys[e.key]);
       if (f){ e.preventDefault(); f(); }
       return;
     }

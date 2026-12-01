@@ -57,13 +57,15 @@ test('#577 real DOM ownership rejects missing, unknown and cross-family appearan
     const readerEnd=relay.search(/\n(?:async\s+)?function rdCopy\(\)\s*\{/);
     assert.ok(readerEnd>relay.indexOf('const RD_ACTS ='),'actual reader constructor ends at the complete sync/async copy declaration');
     const readerConstructor=relay.slice(relay.indexOf('const RD_ACTS ='),readerEnd);
-    await page.eval(`{const el=id=>document.getElementById(id);const glyph=()=>document.createElement('span');${readerConstructor};rdBuildActs();}`);
+    await page.eval(`{const el=id=>document.getElementById(id);const glyph=()=>document.createElement('span');const cardReading=()=>!!el('rd').dataset.cardReader;${readerConstructor};rdBuildActs();}`);
     const cloneOwners=await page.eval(`Array.from(document.querySelector('#rdActs').children,b=>({id:b.id,owner:b.dataset.ajOwner}))`);
     assert.equal(cloneOwners.length,6,'actual reader constructor creates all six original footer actions');
     assert.ok(cloneOwners.every(b=>b.owner==='aj-reader'),'cloning reply business state does not clone its visual owner');
     await page.eval(`document.getElementById('speakBtn').setAttribute('disabled','');document.getElementById('speakBtn').setAttribute('data-state','playing');`);
     const mirrored=await page.eval(`({disabled:document.getElementById('rdSpeakBtn').disabled,state:document.getElementById('rdSpeakBtn').getAttribute('data-state'),owner:document.getElementById('rdSpeakBtn').dataset.ajOwner})`);
     assert.deepEqual(mirrored,{disabled:true,state:'playing',owner:'aj-reader'},'real MutationObserver still mirrors business state and preserves reader ownership');
+    await page.eval(`document.getElementById('rd').dataset.cardReader='1';document.getElementById('rdCopyBtn').disabled=false;document.getElementById('copyReply').disabled=true;`);
+    assert.equal(await page.eval(`document.getElementById('rdCopyBtn').disabled`),false,'chat mirroring cannot disable a visible card copy action');
     assert.deepEqual((await page.eval(ownershipAuditSource)).semanticFailures,[]);
     await page.close();
   } finally { await browser.close(); }

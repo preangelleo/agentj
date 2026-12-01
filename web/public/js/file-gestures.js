@@ -1,13 +1,12 @@
 // The reply reader and file cards share these bounds (interactions: double-tap).
 export const DOUBLE_MS = 300, TAP_MS = 350, TAP_PX = 10, PAIR_PX = 32;
 /** Only the file surface owns the gesture; actions and long presses keep their owners. */
-export function fileDoubleTap(card, open, now = () => performance.now()) {
+export function fileDoubleTap(card, open, now = () => performance.now(), eligible = target => !target.closest('button,a,input,[role=link]')) {
   let down = null, last = null, touchAt = -Infinity;
-  const eligible = e => !e.target.closest('button,a,input,[role=link]');
   const clear = () => { down = last = null; };
   card.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse') return;
-    if (!e.isPrimary || !eligible(e)) { clear(); return; }
+    if (!e.isPrimary || !eligible(e.target)) { clear(); return; }
     down = { id:e.pointerId, x:e.clientX, y:e.clientY, t:now() };
   });
   card.addEventListener('pointercancel', clear);
@@ -19,14 +18,14 @@ export function fileDoubleTap(card, open, now = () => performance.now()) {
       last=null; touchAt=t; e.preventDefault(); e.stopPropagation(); open();
     } else last={t,x:e.clientX,y:e.clientY};
   });
-  card.addEventListener('mousedown', e => { if (e.detail >= 2 && eligible(e)) e.preventDefault(); });
+  card.addEventListener('mousedown', e => { if (e.detail >= 2 && eligible(e.target)) e.preventDefault(); });
   card.addEventListener('dblclick', e => {
-    if (!eligible(e)) return;
+    if (!eligible(e.target)) return;
     e.preventDefault(); e.stopPropagation();
     if (now()-touchAt > 700) open();
   });
   // Compatibility click after the second touch must not toggle the inline video.
   card.addEventListener('click', e => {
-    if (now()-touchAt < 700 && eligible(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    if (now()-touchAt < 700 && eligible(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 }

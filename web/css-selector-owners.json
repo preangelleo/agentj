@@ -1407,6 +1407,12 @@
       "purpose": "Only the active To-do page light-theme menu tokens; uses the approved palette and preserves other menu surfaces."
     },
     {
+      "file": "public/cards.css",
+      "selector": ":root[data-theme=\"light\"]:has(body[data-five-page=\"card\"] .jc-body[data-template=\"learning\"]):not(:has(#settings:not([hidden]),#five-menu:not([hidden]),#five-detail:not([hidden])))",
+      "owner": "aj-wallet",
+      "purpose": "Active learning card light-theme tokens, also used by the existing card page header."
+    },
+    {
       "file": "public/app.css",
       "selector": "#sheet #apprBtns+.pkassist",
       "owner": "aj-passkey",
@@ -1499,15 +1505,37 @@
           "purpose": "static aj-card-stack-list[data-aj-card-stack] container"
         }
       ]
+    },
+    {
+      "file": "public/cards.css",
+      "selector": "[data-reader-surface]",
+      "owner": "aj-reader",
+      "purpose": "Pointer feedback on an existing full-screen reader entry; its inline content and owning card remain unchanged.",
+      "evidence": {
+        "source": "public/cards.css",
+        "line": 80,
+        "decision": "0386 cards fullscreen reuse; shared reader launcher affordance"
+      }
+    },
+    {
+      "file": "public/cards.css",
+      "selector": "[data-reader-surface]:focus-visible",
+      "owner": "aj-reader",
+      "purpose": "Keyboard indication on existing content that opens the shared reader.",
+      "evidence": {
+        "source": "public/cards.css",
+        "line": 81,
+        "decision": "0386 cards fullscreen reuse; shared reader launcher affordance"
+      }
     }
   ],
   "source6ProducerBindings": {
-    "public/index.html": "2a34df9027b5c009090d1a575c778c626179a06b6dcf7cd3dc3bd58d564ca096",
-    "public/app.js": "464ae61224de8314a3fa2cc2a5506af5a922937010995f52567165d39aa0c418",
+    "public/index.html": "2a518388aad51ccff45e4a3de74c7080852f75fa677e40cfad1a4cf7495f1904",
+    "public/app.js": "3a1b281564a2e2d84a9195bf79a67a2e17215644f0d30250b1639658861aa2fe",
     "public/js/sendvol.js": "79eba168a4e860f1a17d0a2bc1054d1feff32f9549edfe349cc9609802360e80",
-    "public/app.css": "22070794daf61b6452b1fbe82fd913ac11837fda29023da97533b7ed72570480",
-    "public/js/relay.js": "7c61e73acdb9c0bdce59be74355eff535ab4a3f1a3796e01530d91a1fa65f305",
-    "public/menu.css": "23cb5403215e68d2da9c44d46a0bbbc6ec65877c0e5ac6d27ef09b05254a2b6a",
+    "public/app.css": "ca12742a6a006ebff111cf70fdb0d8b03d0f52f52d661a252485f0311241af80",
+    "public/js/relay.js": "d59a396c7f731013a8a5b70169050a53549379dbef4e00cef76f63335b116231",
+    "public/menu.css": "ae6986be7bf80f3868718f74a7fa80d522847b4418ce32cf43d487a993a68036",
     "public/js/md.js": "5044739a3aa23886e9d16f275c7e72f909b7e0e5f1c01a8d59f5362b41e31d1f",
     "public/js/render.js": "7ad1676b626ce53c0cef3d4b3f4a33317d8dd5857f59aceea3bb2ffccec921fe",
     "public/js/longtask.js": "6bef8993727fd0ccea003553980609f7d70af5d73cdbe87f42240dc82d335f36",

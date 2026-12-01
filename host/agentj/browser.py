@@ -1096,32 +1096,47 @@ def _ego_offer(st: State) -> dict | None:
     return None
 
 
-def propose_ego(st: State, current_id: str | None = None) -> dict:
+def probe_ego_offer(st: State) -> tuple[dict, str | None]:
+    """Resolve the exact candidate profile without creating or changing an offer."""
     from . import browser_ego
     if backend() != "ego-lite":
-        return {"ok": False, "reason": "unsupported"}
+        return {"ok": False, "reason": "unsupported"}, None
     if not settings(st)["enabled"]:
-        return {"ok": False, "reason": "disabled"}
-    with start_lock(st):
-        if runtime(st):
-            return {"ok": True, "result": "already"}
-        profile, reason = browser_ego.resolve_profile(st, "Agent J")
-        if not profile:
-            return {"ok": False, "reason": reason, "hint": browser_ego.HINTS.get(reason, "")}
-        offer = _ego_offer(st)
-        if not offer or offer["id"] != current_id or offer["profile"] != profile:
-            _write_json(st, _ego_offer_path(st), {"profile": profile, "id": secrets.token_hex(16)})
-    return {"ok": True, "result": "confirm_on_phone"}
+        return {"ok": False, "reason": "disabled"}, None
+    if runtime(st):
+        return {"ok": True, "result": "already"}, None
+    profile, reason = browser_ego.resolve_profile(st, "Agent J")
+    if not profile:
+        return {"ok": False, "reason": reason, "hint": browser_ego.HINTS.get(reason, "")}, None
+    return {"ok": True, "result": "confirm_on_phone"}, profile
 
 
-def source(st: State) -> dict:
+def _record_ego_offer(st: State, profile: str, current_id: str | None) -> dict:
+    """Store a resolved offer. The caller holds start_lock."""
+    offer = _ego_offer(st)
+    if not offer or offer["id"] != current_id or offer["profile"] != profile:
+        offer = {"profile": profile, "id": secrets.token_hex(16)}
+        _write_json(st, _ego_offer_path(st), offer)
+    return offer
+
+
+def propose_ego(st: State, current_id: str | None = None) -> dict:
+    result, profile = probe_ego_offer(st)
+    if profile:
+        with start_lock(st):
+            _record_ego_offer(st, profile, current_id)
+    return result
+
+
+def source(st: State, *, ego_ready: bool | None = None) -> dict:
     """What the checklist shows: whose browser Agent J uses. kind: adopted | own | offer | none."""
     kind = backend()
     if kind == "ego-lite":
         pending = _ego_offer(st)
         if pending:
             return {"kind": "offer", "backend": kind, "ego_offer": pending["id"]}
-        return {"kind": "own" if runtime(st) else "none", "backend": kind}
+        ready = bool(runtime(st)) if ego_ready is None else ego_ready
+        return {"kind": "own" if ready else "none", "backend": kind}
     if kind != "system-cdp":
         return {"kind": "none"}
     ad = adopted(st)
@@ -1424,7 +1439,8 @@ def execute(req: dict, st: State | None = None) -> dict:
     """The host side of `agentj browser …` (serve's elevate.sock, or directly when serve is not running)."""
     st = st or State()
     a = req.get("action")
-    w = wake(st) if a in CDP_ACTIONS and not (a == "check" and req.get("if_stale")) else None        # P418 (#183 ⑤)
+    w = wake(st) if a in CDP_ACTIONS and (a == "endpoint" or backend() != "ego-lite") \
+        and not (a == "check" and req.get("if_stale")) else None
     result = _woke(_execute(a, req, st), w)
     if a == "check" and not req.get("if_stale") and result.get("ok"):
         note = _migration_notice(st)
@@ -1544,8 +1560,9 @@ def cmd(a) -> int:
             print(json.dumps(res, ensure_ascii=False))
         else:
             display = res.get("display") if res.get("result") in ("sent", "pending") else None
-            msg = LOGIN_MSG.get(display) or LOGIN_MSG.get(res.get("reason")) or LOGIN_MSG.get(res.get("why")) or LOGIN_MSG.get(
-                res.get("result"), res.get("detail") or res.get("why") or "")
+            msg = LOGIN_MSG.get(display) or LOGIN_MSG.get(res.get("reason")) or LOGIN_MSG.get(res.get("why"))
+            if not msg:
+                msg = res.get("hint") or LOGIN_MSG.get(res.get("result"), res.get("detail") or res.get("why") or "")
             print(f"BROWSER_LOGIN: {res.get('result')} {res.get('id', '')} — " + msg.format(ttl=res.get("ttl", ""), site=a.site))
         return 0 if res.get("result") in ("sent", "done", "already", "host_login") else 75 if res.get("result") == "pending" else 125
     if act == "sites":

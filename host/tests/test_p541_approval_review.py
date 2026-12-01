@@ -11,7 +11,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agentj import approval_review as review, approvals, approval_jev, approval_level, provenance, wire
+from agentj import approval_review as review, approvals, approval_jev, approval_level, diskq, provenance, wire
 from agentj.serve import Host
 from test_l1 import _state, _ready
 from _p541_device import _owner_host, Phone
@@ -36,6 +36,8 @@ class Review(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(_config_env.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        # Later Ask cleanups run first. Drain queued host.log receipts before removing their fixture root.
+        self.addAsyncCleanup(diskq.aflush)
         self.st = _state(self.tmp.name)
         work = pathlib.Path(self.tmp.name) / 'work';work.mkdir()
         self.st.set_agent_config('claude', str(work))

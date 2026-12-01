@@ -75,8 +75,8 @@ test('P563 追加 3: the full-screen ✓ submits the field\'s form, whatever els
   const ed = read('../public/js/text-editor.js'), fs = read('../public/js/fsedit.js');
   assert.match(ed, /export const saveForm = \(input\) => input\.form \|\| null;/);
   assert.doesNotMatch(ed, /soleForm/);
-  // ✓ is labelled Save in every text editor (no caller overrides the bottom-right corner)
-  assert.match(fs, /bottomRight:\{label:composer\.t\('p537\.save'\),icon:'✓',action:\(\{save\}\)=>save\(\)\}/);
+  // Settings keep the original Save label and text check mark. Cards use the same save action and the line glyph.
+  assert.match(fs, /bottomRight:\{label:composer\.t\('p537\.save'\),icon:opts\.history \? glyph\('ok'\) : '✓',action:\(\{save\}\)=>save\(\)\}/);
   const dict = read('../public/i18n.js');   // the built dictionary the page reads (zh block, then en)
   assert.deepEqual([...dict.matchAll(/"p537\.save": "([^"]+)"/g)].map((m) => m[1]), ['保存', 'Save']);
 });

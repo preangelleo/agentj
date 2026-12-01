@@ -168,7 +168,7 @@ test('#350 WrongSeatKey reads as such (nothing marked)', async () => {
 // ---------------------------------------------------------------- #346: Settings 「测试一下」 · 「重新设置」
 test('#346 「已设好」 has 测试一下 + 重新设置 (no unpairing); 测试一下 only with a host check challenge', async () => {
   const html = read('../public/index.html'), app = read('../public/app.js');
-  assert.match(html, /<span class="pkrow__acts" id="set-pk-acts" hidden><button type="button" id="set-pk-test" class="aj-action aj-action--sm" data-i18n="p566\.pk\.test">测试一下<\/button><button type="button" id="set-pk-reset" class="aj-action aj-action--sm" data-i18n="p561\.pk\.reset">重新设置<\/button><\/span>/);
+  assert.match(html, /<span class="pkrow__acts" id="set-pk-acts" hidden><button type="button" id="set-pk-test" class="aj-action aj-action--primary aj-action--sm" data-i18n="p566\.pk\.test">测试一下<\/button><button type="button" id="set-pk-reset" class="aj-action aj-action--primary aj-action--sm" data-i18n="p561\.pk\.reset">重新设置<\/button><\/span>/);
   assert.match(app, /\$\('set-pk-test'\)\.addEventListener\('click', \(\) => testFaceId\(\)\);/);
   assert.match(app, /\$\('set-pk-reset'\)\.addEventListener\('click', \(\) => \{ setupFaceId\(\)\.catch\(\(\) => \{\}\); \}\);/);
   assert.match(app, /const chk = \(s === 'unknown' \|\| s === 'local'\) && typeof m\.fa === 'string'/);

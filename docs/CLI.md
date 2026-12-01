@@ -582,7 +582,7 @@ agentj approvals --help
 
 ```text
 usage: agentj approvals [-h] [--verify] [--json] [--last LAST]
-                        [--interruptions]
+                        [--interruptions | --card ID]
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -592,6 +592,7 @@ usage: agentj approvals [-h] [--verify] [--json] [--last LAST]
 | `--json` | `false` | false | — | `` |
 | `--last` | `0` | false | — | `只看最后 N 条` |
 | `--interruptions` | `false` | false | — | `昨天和今天每个任务弹了几张卡、问了主人几次（只有数字，晨报用）/ cards and questions per task, counts only` |
+| `--card` | `null` | false | — | `show local approval events for an exact card ID` |
 
 ### agentj ask
 
@@ -2154,12 +2155,33 @@ agentj card --help
 
 ```text
 usage: agentj card [-h]
-                   {list,validate,apply,on,off,remove,export,open,note,todo,cal,automation,files,obsidian,pack,rollback,schema} ...
+                   {list,validate,apply,on,off,remove,export,open,note,todo,cal,automation,files,obsidian,pack,rollback,schema,annotate} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
+
+### agentj card annotate
+
+```text
+inspect a lesson or save local commentary
+```
+
+```bash
+agentj card annotate --help
+```
+
+```text
+usage: agentj card annotate [-h] [--file FILE] id lesson
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `id` | `null` | true | — | `learning card ID` |
+| `lesson` | `null` | true | — | `lesson ID` |
+| `--file` | `null` | false | — | `commentary JSON file` |
 
 ### agentj card apply
 
@@ -2255,7 +2277,7 @@ usage: agentj card cal [-h] [--entry ENTRY] [--revision REVISION]
 ### agentj card export
 
 ```text
-copy an official card to start from
+copy an official card or learning card
 ```
 
 ```bash
@@ -2269,7 +2291,7 @@ usage: agentj card export [-h] [--json] which dest
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `which` | `null` | true | — | `an official card: notes · todo · automation · calendar · official-palette · files · obsidian` |
+| `which` | `null` | true | — | `learning card ID or official card: notes · todo · automation · calendar · official-palette · files · obsidian · tang-song-learning · english-word-learning` |
 | `dest` | `null` | true | — | `a new, empty folder` |
 | `--json` | `false` | false | — | `machine-readable output` |
 
@@ -2496,13 +2518,14 @@ agentj card schema --help
 ```
 
 ```text
-usage: agentj card schema [-h] [--path]
+usage: agentj card schema [-h] [--path] [--learning]
 ```
 
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `--path` | `false` | false | — | `only its path` |
+| `--learning` | `false` | false | — | `print the learning curriculum schema` |
 
 ### agentj card todo
 
@@ -9033,7 +9056,7 @@ agentj approvals --help
 
 ```text
 usage: agentj approvals [-h] [--verify] [--json] [--last LAST]
-                        [--interruptions]
+                        [--interruptions | --card ID]
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -9043,6 +9066,7 @@ usage: agentj approvals [-h] [--verify] [--json] [--last LAST]
 | `--json` | `false` | false | — | `` |
 | `--last` | `0` | false | — | `只看最后 N 条` |
 | `--interruptions` | `false` | false | — | `昨天和今天每个任务弹了几张卡、问了主人几次（只有数字，晨报用）/ cards and questions per task, counts only` |
+| `--card` | `null` | false | — | `按完整卡号查询本机流水` |
 
 ### agentj ask
 
@@ -10605,12 +10629,33 @@ agentj card --help
 
 ```text
 usage: agentj card [-h]
-                   {list,validate,apply,on,off,remove,export,open,note,todo,cal,automation,files,obsidian,pack,rollback,schema} ...
+                   {list,validate,apply,on,off,remove,export,open,note,todo,cal,automation,files,obsidian,pack,rollback,schema,annotate} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
+
+### agentj card annotate
+
+```text
+查看学习条目或保存本机解读
+```
+
+```bash
+agentj card annotate --help
+```
+
+```text
+usage: agentj card annotate [-h] [--file FILE] id lesson
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `id` | `null` | true | — | `学习卡 ID` |
+| `lesson` | `null` | true | — | `条目 ID` |
+| `--file` | `null` | false | — | `lessonRevision + sections 的 JSON 文件` |
 
 ### agentj card apply
 
@@ -10706,7 +10751,7 @@ usage: agentj card cal [-h] [--entry ENTRY] [--revision REVISION]
 ### agentj card export
 
 ```text
-把官方卡复制出来当模板
+复制官方卡或学习卡作为模板
 ```
 
 ```bash
@@ -10720,7 +10765,7 @@ usage: agentj card export [-h] [--json] which dest
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `which` | `null` | true | — | `官方卡` |
+| `which` | `null` | true | — | `学习卡 ID 或官方卡` |
 | `dest` | `null` | true | — | `新的空文件夹` |
 | `--json` | `false` | false | — | `机器可读输出` |
 
@@ -10947,13 +10992,14 @@ agentj card schema --help
 ```
 
 ```text
-usage: agentj card schema [-h] [--path]
+usage: agentj card schema [-h] [--path] [--learning]
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `--path` | `false` | false | — | `只打印文件路径` |
+| `--learning` | `false` | false | — | `打印学习课程的 JSON Schema` |
 
 ### agentj card todo
 

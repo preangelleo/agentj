@@ -1,0 +1,812 @@
+{
+  "schemaVersion": 1,
+  "lessons": [
+    {
+      "id": "spring-dawn",
+      "title": "春晓",
+      "subtitle": "唐 · 孟浩然",
+      "remote": {
+        "source": "tang",
+        "index": 17,
+        "title": "春曉",
+        "corrections": [
+          {
+            "from": "曉，",
+            "to": "曉，\n"
+          },
+          {
+            "from": "聲，",
+            "to": "聲，\n"
+          }
+        ]
+      },
+      "sections": [
+        {
+          "title": "解读",
+          "text": "春天睡得沉，一觉醒来才发觉天已经亮了。先听见到处鸟叫，才想起昨晚的风雨：那些花落了多少？"
+        },
+        {
+          "title": "创作背景",
+          "text": "背景不详。宋代《文苑英华》已经收录此诗，第三句另作「欲知昨夜风」。清代《唐诗三百首》采用今天常见的「夜来风雨声」。"
+        },
+        {
+          "title": "轶事与版本",
+          "text": "《文苑英华》在末句的「知」字下注另作「无」。本卡随底本写「知多少」，听来像一句自问。"
+        },
+        {
+          "title": "逐字拆解",
+          "text": "春｜春天\n眠｜睡\n不｜没有\n覺｜察觉\n曉｜天亮\n處處｜到处\n聞｜听见\n啼｜鸣叫\n鳥｜鸟儿\n夜來｜昨夜\n風雨｜刮风下雨\n聲｜响动\n花｜花朵\n落｜落下\n知｜知道\n多少｜有几许"
+        }
+      ],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E6%98%A5%E6%9B%89_(%E5%AD%9F%E6%B5%A9%E7%84%B6)?oldid=11123475"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "《文苑英华》卷一五七",
+          "url": "https://zh.wikisource.org/wiki/%E6%96%87%E8%8B%91%E8%8B%B1%E8%8F%AF/%E5%8D%B70157"
+        }
+      ]
+    },
+    {
+      "id": "quiet-night",
+      "title": "静夜思",
+      "subtitle": "唐 · 李白",
+      "remote": {
+        "source": "tang",
+        "index": 10,
+        "title": "靜夜思",
+        "corrections": [
+          {
+            "from": "光，",
+            "to": "光，\n"
+          },
+          {
+            "from": "霜，",
+            "to": "霜。"
+          },
+          {
+            "from": "月，",
+            "to": "月，\n"
+          }
+        ]
+      },
+      "sections": [
+        {
+          "title": "解读",
+          "text": "看见床前一片白，恍惚以为是霜。抬头才看见月亮，低下头又想起家乡。情绪藏在抬头和低头两个动作里。"
+        },
+        {
+          "title": "创作背景",
+          "text": "背景不详。现存传本的写法并不一致。《静夜思》的校记并列《李太白全集》和《唐诗三百首》等版本，本卡使用清代选本流传的「明月光」「望明月」。"
+        },
+        {
+          "title": "轶事与版本",
+          "text": "诗页并列不同传本，有「床前看月光」「举头望山月」的写法。本卡采用该页所列《唐诗三百首》的字句。"
+        },
+        {
+          "title": "逐字拆解",
+          "text": "床前｜床的前面\n明｜明亮\n月光｜月亮的光\n疑｜疑心、以为\n是｜就是\n地上｜地面\n霜｜凝结的白霜\n舉｜抬起\n頭｜头\n望｜望见\n明月｜明亮的月亮\n低｜低下\n頭｜头\n思｜思念\n故鄉｜家乡"
+        }
+      ],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E9%9D%9C%E5%A4%9C%E6%80%9D?oldid=13721771"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        }
+      ]
+    },
+    {
+      "id": "red-beans",
+      "title": "相思",
+      "subtitle": "唐 · 王维",
+      "remote": {
+        "source": "tang",
+        "index": 3,
+        "title": "相思",
+        "corrections": [
+          {
+            "from": "國，",
+            "to": "國，\n"
+          },
+          {
+            "from": "擷，",
+            "to": "擷，\n"
+          }
+        ]
+      },
+      "sections": [
+        {
+          "title": "解读",
+          "text": "南方的红豆树又要发新枝了。诗人劝对方多采些红豆，因为一看到它，就容易想起彼此。"
+        },
+        {
+          "title": "创作背景",
+          "text": "背景不详。晚唐《云溪友议》记载李龟年曾在湘中宴席上唱过这首诗的异文。这个记载能说明诗曾被传唱，写诗时王维身在何处、赠给谁仍无从确定。"
+        },
+        {
+          "title": "轶事与版本",
+          "text": "《云溪友议》记李龟年在湘中唱过异文，把「春来」唱成「秋来」。本卡沿社区底本的「春來」。"
+        },
+        {
+          "title": "逐字拆解",
+          "text": "紅豆｜红色的豆形种子\n生｜生长\n南國｜南方\n春來｜春天来了\n發｜萌发、长出\n幾｜几条\n枝｜枝条\n願｜希望\n君｜你\n多｜多一些\n采擷｜采摘\n此｜这个\n物｜东西\n最｜最能引起\n相思｜彼此牵挂"
+        }
+      ],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E7%9B%B8%E6%80%9D?oldid=2450604"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "范摅《云溪友议》卷中",
+          "url": "https://zh.wikisource.org/wiki/%E9%9B%B2%E6%BA%AA%E5%8F%8B%E8%AD%B0/%E5%8D%B7%E4%B8%AD"
+        }
+      ]
+    },
+    {
+      "id": "snow-river",
+      "title": "江雪",
+      "subtitle": "唐 · 柳宗元",
+      "remote": {
+        "source": "tang",
+        "index": 19,
+        "title": "江雪"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E6%B1%9F%E9%9B%AA?oldid=2315191"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        }
+      ]
+    },
+    {
+      "id": "palace",
+      "title": "行宫",
+      "subtitle": "唐 · 元稹",
+      "remote": {
+        "source": "tang",
+        "index": 0,
+        "title": "行宮"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E8%A1%8C%E5%AE%AE?oldid=1982370"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        }
+      ]
+    },
+    {
+      "id": "oriole",
+      "title": "春怨",
+      "subtitle": "唐 · 金昌绪",
+      "remote": {
+        "source": "tang",
+        "index": 18,
+        "title": "春怨"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E6%98%A5%E6%80%A8_(%E9%87%91%E6%98%8C%E7%B7%92)?oldid=1981953"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        }
+      ]
+    },
+    {
+      "id": "invite-liu",
+      "title": "问刘十九",
+      "subtitle": "唐 · 白居易",
+      "remote": {
+        "source": "tang",
+        "index": 8,
+        "title": "問劉十九"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%95%8F%E5%8A%89%E5%8D%81%E4%B9%9D?oldid=1982858"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        }
+      ]
+    },
+    {
+      "id": "deer-enclosure",
+      "title": "鹿柴",
+      "subtitle": "唐 · 王维",
+      "remote": {
+        "source": "tang",
+        "index": 5,
+        "title": "鹿柴"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E9%B9%BF%E6%9F%B4_(%E7%8E%8B%E7%B6%AD)?oldid=12232893"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "王维《辋川集》",
+          "url": "https://zh.wikisource.org/wiki/%E8%BC%9E%E5%B7%9D%E9%9B%86_(%E7%8E%8B%E7%B6%AD)#%E9%B9%BF%E6%9F%B4"
+        },
+        {
+          "title": "裴迪《辋川集》",
+          "url": "https://zh.wikisource.org/wiki/%E8%BC%9E%E5%B7%9D%E9%9B%86_(%E8%A3%B4%E8%BF%AA)#%E9%B9%BF%E6%9F%B4"
+        }
+      ]
+    },
+    {
+      "id": "bamboo-lodge",
+      "title": "竹里馆",
+      "subtitle": "唐 · 王维",
+      "remote": {
+        "source": "tang",
+        "index": 6,
+        "title": "竹裏館"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E7%AB%B9%E9%87%8C%E9%A4%A8_(%E7%8E%8B%E7%B6%AD)?oldid=2328978"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "王维《辋川集》",
+          "url": "https://zh.wikisource.org/wiki/%E8%BC%9E%E5%B7%9D%E9%9B%86_(%E7%8E%8B%E7%B6%AD)#%E7%AB%B9%E9%87%8C%E9%A4%A8"
+        },
+        {
+          "title": "裴迪《辋川集》",
+          "url": "https://zh.wikisource.org/wiki/%E8%BC%9E%E5%B7%9D%E9%9B%86_(%E8%A3%B4%E8%BF%AA)#%E7%AB%B9%E9%87%8C%E9%A4%A8"
+        }
+      ]
+    },
+    {
+      "id": "moor-jiande",
+      "title": "宿建德江",
+      "subtitle": "唐 · 孟浩然",
+      "remote": {
+        "source": "tang",
+        "index": 16,
+        "title": "宿建德江"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%BF%E5%BB%BA%E5%BE%B7%E6%B1%9F?oldid=1981947"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        }
+      ]
+    },
+    {
+      "id": "see-lingche",
+      "title": "送灵澈",
+      "subtitle": "唐 · 刘长卿",
+      "remote": {
+        "source": "tang",
+        "index": 25,
+        "title": "送靈澈上人",
+        "corrections": [
+          {
+            "from": "。(斜陽 一作：夕陽)",
+            "to": "。"
+          }
+        ]
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E9%80%81%E9%9D%88%E6%BE%88?oldid=1981927"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        }
+      ]
+    },
+    {
+      "id": "red-letter",
+      "title": "清平乐·红笺小字",
+      "subtitle": "宋 · 晏殊",
+      "remote": {
+        "source": "song",
+        "index": 162,
+        "title": "清平乐"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与词题",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%8B%E8%A9%9E%E4%B8%89%E7%99%BE%E9%A6%96?oldid=12827569#%E6%B8%85%E5%B9%B3%E6%A8%82%EF%BC%88%E6%99%8F%E6%AE%8A%EF%BC%89"
+        }
+      ]
+    },
+    {
+      "id": "return-home",
+      "title": "回乡偶书",
+      "subtitle": "唐 · 贺知章",
+      "remote": {
+        "source": "tang",
+        "index": 70,
+        "title": "回鄉偶書·其一"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%9B%9E%E9%84%89%E5%81%B6%E6%9B%B8_(%E5%B0%91%E5%B0%8F%E9%9B%A2%E5%AE%B6%E8%80%81%E5%A4%A7%E5%9B%9E)?oldid=12232674"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "《新唐书》卷一九六 贺知章传",
+          "url": "https://zh.wikisource.org/wiki/%E6%96%B0%E5%94%90%E6%9B%B8/%E5%8D%B7196#%E8%B3%80%E7%9F%A5%E7%AB%A0"
+        }
+      ]
+    },
+    {
+      "id": "wei-farewell",
+      "title": "渭城曲",
+      "subtitle": "唐 · 王维",
+      "remote": {
+        "source": "tang",
+        "index": 281,
+        "title": "渭城曲",
+        "corrections": [
+          {
+            "from": "。(一作：客舍依依楊柳春)",
+            "to": "。"
+          }
+        ]
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E6%B8%AD%E5%9F%8E%E6%9B%B2?oldid=1981863"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        }
+      ]
+    },
+    {
+      "id": "new-song",
+      "title": "浣溪沙·一曲新词酒一杯",
+      "subtitle": "宋 · 晏殊",
+      "remote": {
+        "source": "song",
+        "index": 159,
+        "title": "浣溪沙"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与词题",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%8B%E8%A9%9E%E4%B8%89%E7%99%BE%E9%A6%96?oldid=12827569#%E6%B5%A3%E6%BA%AA%E6%B2%99%EF%BC%88%E6%99%8F%E6%AE%8A%EF%BC%89"
+        }
+      ]
+    },
+    {
+      "id": "down-jiangling",
+      "title": "下江陵",
+      "subtitle": "唐 · 李白",
+      "remote": {
+        "source": "tang",
+        "index": 39,
+        "title": "早發白帝城"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E4%B8%8B%E6%B1%9F%E9%99%B5?oldid=12232697"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "《旧唐书》卷一九〇下 李白、杜甫传",
+          "url": "https://zh.wikisource.org/wiki/%E8%88%8A%E5%94%90%E6%9B%B8/%E5%8D%B7190%E4%B8%8B"
+        }
+      ]
+    },
+    {
+      "id": "maple-mooring",
+      "title": "枫桥夜泊",
+      "subtitle": "唐 · 张继",
+      "remote": {
+        "source": "tang",
+        "index": 67,
+        "title": "楓橋夜泊"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E6%A5%93%E6%A9%8B%E5%A4%9C%E6%B3%8A?oldid=12915042"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "欧阳修《六一诗话》",
+          "url": "https://zh.wikisource.org/wiki/%E5%85%AD%E4%B8%80%E8%A9%A9%E8%A9%B1_(%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC)"
+        }
+      ]
+    },
+    {
+      "id": "zhongnan-snow",
+      "title": "终南望馀雪",
+      "subtitle": "唐 · 祖咏",
+      "remote": {
+        "source": "tang",
+        "index": 21,
+        "title": "終南望餘雪"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E7%B5%82%E5%8D%97%E6%9C%9B%E9%A4%98%E9%9B%AA?oldid=1982642"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "《全唐诗》卷一三一",
+          "url": "https://zh.wikisource.org/wiki/%E5%85%A8%E5%94%90%E8%A9%A9/%E5%8D%B7131#%E7%B5%82%E5%8D%97%E6%9C%9B%E9%A4%98%E9%9B%AA"
+        }
+      ]
+    },
+    {
+      "id": "west-lake",
+      "title": "采桑子·群芳过后西湖好",
+      "subtitle": "宋 · 欧阳修",
+      "remote": {
+        "source": "song",
+        "index": 169,
+        "title": "采桑子"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与词题",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%8B%E8%A9%9E%E4%B8%89%E7%99%BE%E9%A6%96?oldid=12827569#%E9%87%87%E6%A1%91%E5%AD%90%EF%BC%88%E6%AD%90%E9%99%BD%E4%BF%AE%EF%BC%89"
+        },
+        {
+          "title": "欧阳修《六一词》",
+          "url": "https://zh.wikisource.org/wiki/%E5%85%AD%E4%B8%80%E8%A9%9E"
+        },
+        {
+          "title": "欧阳修《西湖念语》",
+          "url": "https://zh.wikisource.org/zh-hant/%E6%AD%90%E9%99%BD%E4%BF%AE%E9%9B%86/%E5%8D%B7133#%E3%80%96%E6%A8%82%E8%AA%9E%E4%B8%83%E9%A6%96%C2%B7%E8%A5%BF%E6%B9%96%E5%BF%B5%E8%AA%9E%E3%80%97"
+        }
+      ]
+    },
+    {
+      "id": "lotus-tower",
+      "title": "芙蓉楼送辛渐",
+      "subtitle": "唐 · 王昌龄",
+      "remote": {
+        "source": "tang",
+        "index": 29,
+        "title": "芙蓉樓送辛漸"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E8%8A%99%E8%93%89%E6%A8%93%E9%80%81%E8%BE%9B%E6%BC%B8_(%E5%AF%92%E9%9B%A8%E9%80%A3%E5%A4%A9%E5%A4%9C%E5%85%A5%E6%B9%96)?oldid=12232776"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "《全唐诗》卷一四三",
+          "url": "https://zh.wikisource.org/wiki/%E5%85%A8%E5%94%90%E8%A9%A9/%E5%8D%B7143"
+        }
+      ]
+    },
+    {
+      "id": "plum-blossom",
+      "title": "卜算子·咏梅",
+      "subtitle": "宋 · 陆游",
+      "remote": {
+        "source": "song",
+        "index": 13,
+        "title": "卜算子"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与词题",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%8B%E8%A9%9E%E4%B8%89%E7%99%BE%E9%A6%96?oldid=12827569#%E5%8D%9C%E7%AE%97%E5%AD%90%EF%BC%88%E9%99%B8%E6%B8%B8%EF%BC%89"
+        }
+      ]
+    },
+    {
+      "id": "frontier-pass",
+      "title": "出塞",
+      "subtitle": "唐 · 王昌龄",
+      "remote": {
+        "source": "tang",
+        "index": 277,
+        "title": "出塞·秦時明月漢時關"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%87%BA%E5%A1%9E_(%E7%A7%A6%E6%99%82%E6%98%8E%E6%9C%88%E6%BC%A2%E6%99%82%E9%97%9C)?oldid=12807587"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "《全唐诗》卷一四三",
+          "url": "https://zh.wikisource.org/wiki/%E5%85%A8%E5%94%90%E8%A9%A9/%E5%8D%B7143"
+        }
+      ]
+    },
+    {
+      "id": "look-at-tai",
+      "title": "望岳",
+      "subtitle": "唐 · 杜甫",
+      "remote": {
+        "source": "tang",
+        "index": 226,
+        "title": "望嶽",
+        "corrections": [
+          {
+            "from": "。( 曾 通：層)",
+            "to": "。"
+          }
+        ]
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E6%9C%9B%E5%B6%BD_(%E5%B2%B1%E5%AE%97%E5%A4%AB%E5%A6%82%E4%BD%95)?oldid=2369154"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "杜甫同题诸篇",
+          "url": "https://zh.wikisource.org/wiki/%E6%9C%9B%E5%B6%BD"
+        }
+      ]
+    },
+    {
+      "id": "spring-view",
+      "title": "春望",
+      "subtitle": "唐 · 杜甫",
+      "remote": {
+        "source": "tang",
+        "index": 116,
+        "title": "春望"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与校记",
+          "url": "https://zh.wikisource.org/zh-hans/%E6%98%A5%E6%9C%9B?oldid=12925424"
+        },
+        {
+          "title": "《唐诗三百首》目录",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%94%90%E8%A9%A9%E4%B8%89%E7%99%BE%E9%A6%96?oldid=7911040"
+        },
+        {
+          "title": "《旧唐书》卷一九〇下 杜甫传",
+          "url": "https://www.hanyuguoxue.com/zh-hant/book/jiutangshu/190-3"
+        },
+        {
+          "title": "人教版《春望》题注",
+          "url": "https://dev98.oa.henanyuexue.com/static/szjc-resources/pdf/a/y/1/8.pdf"
+        }
+      ]
+    },
+    {
+      "id": "chrysanthemum",
+      "title": "醉花阴·薄雾浓云愁永昼",
+      "subtitle": "宋 · 李清照",
+      "remote": {
+        "source": "song",
+        "index": 201,
+        "title": "醉花阴",
+        "corrections": [
+          {
+            "from": "把洒",
+            "to": "把酒"
+          }
+        ]
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与词题",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%8B%E8%A9%9E%E4%B8%89%E7%99%BE%E9%A6%96?oldid=12827569#%E9%86%89%E8%8A%B1%E9%99%B0%EF%BC%88%E6%9D%8E%E6%B8%85%E7%85%A7%EF%BC%89"
+        },
+        {
+          "title": "陶渊明《饮酒》其五",
+          "url": "https://zh.wikisource.org/wiki/%E9%99%B6%E6%B7%B5%E6%98%8E%E9%9B%86/%E5%8D%B7%E4%BA%8C#%E5%85%B6%E4%BA%94"
+        }
+      ]
+    },
+    {
+      "id": "walk-in-rain",
+      "title": "定风波·莫听穿林打叶声",
+      "subtitle": "宋 · 苏轼",
+      "remote": {
+        "source": "song",
+        "index": 40,
+        "title": "定风波"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与词题",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%8B%E8%A9%9E%E4%B8%89%E7%99%BE%E9%A6%96?oldid=12827569#%E5%AE%9A%E9%A2%A8%E6%B3%A2%EF%BC%88%E8%98%87%E8%BB%BE%EF%BC%89"
+        },
+        {
+          "title": "苏轼《游沙湖》",
+          "url": "https://zh.wikisource.org/wiki/%E9%81%8A%E6%B2%99%E6%B9%96"
+        },
+        {
+          "title": "《宋史》卷三三八 苏轼传",
+          "url": "https://zh.wikisource.org/wiki/%E5%AE%8B%E5%8F%B2/%E5%8D%B7338#%E8%98%87%E8%BB%BE"
+        }
+      ]
+    },
+    {
+      "id": "lantern-night",
+      "title": "青玉案·元夕",
+      "subtitle": "宋 · 辛弃疾",
+      "remote": {
+        "source": "song",
+        "index": 214,
+        "title": "青玉案"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与词题",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%8B%E8%A9%9E%E4%B8%89%E7%99%BE%E9%A6%96?oldid=12827569#%E9%9D%92%E7%8E%89%E6%A1%88_%28%E8%BE%9B%E6%A3%84%E7%96%BE%29"
+        }
+      ]
+    },
+    {
+      "id": "moon-toast",
+      "title": "水调歌头·明月几时有",
+      "subtitle": "宋 · 苏轼",
+      "remote": {
+        "source": "song",
+        "index": 38,
+        "title": "水调歌头"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与词题",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%8B%E8%A9%9E%E4%B8%89%E7%99%BE%E9%A6%96?oldid=12827569#%E6%B0%B4%E8%AA%BF%E6%AD%8C%E9%A0%AD%EF%BC%88%E8%98%87%E8%BB%BE%EF%BC%89"
+        },
+        {
+          "title": "《宋史》卷三三八 苏轼传",
+          "url": "https://zh.wikisource.org/wiki/%E5%AE%8B%E5%8F%B2/%E5%8D%B7338#%E8%98%87%E8%BB%BE"
+        },
+        {
+          "title": "傅藻《东坡纪年录》",
+          "url": "https://www.shidianguji.com/zh/book/SBCK204/chapter/SBCK204_5"
+        }
+      ]
+    },
+    {
+      "id": "dream-of-home",
+      "title": "江城子·乙卯正月二十日夜记梦",
+      "subtitle": "宋 · 苏轼",
+      "remote": {
+        "source": "song",
+        "index": 44,
+        "title": "江神子・江城子"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与词题",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%8B%E8%A9%9E%E4%B8%89%E7%99%BE%E9%A6%96?oldid=12827569#%E6%B1%9F%E5%9F%8E%E5%AD%90%EF%BC%88%E8%98%87%E8%BB%BE%EF%BC%89"
+        },
+        {
+          "title": "苏轼《亡妻王氏墓志铭》",
+          "url": "https://zh.wikisource.org/wiki/%E4%BA%A1%E5%A6%BB%E7%8E%8B%E6%B0%8F%E5%A2%93%E8%AA%8C%E9%8A%98"
+        },
+        {
+          "title": "《宋史》卷三三八 苏轼传",
+          "url": "https://zh.wikisource.org/wiki/%E5%AE%8B%E5%8F%B2/%E5%8D%B7338#%E8%98%87%E8%BB%BE"
+        },
+        {
+          "title": "傅藻《东坡纪年录》",
+          "url": "https://www.shidianguji.com/zh/book/SBCK204/chapter/SBCK204_5"
+        }
+      ]
+    },
+    {
+      "id": "beigu-tower",
+      "title": "永遇乐·京口北固亭怀古",
+      "subtitle": "宋 · 辛弃疾",
+      "remote": {
+        "source": "song",
+        "index": 60,
+        "title": "永遇乐"
+      },
+      "sections": [],
+      "sources": [
+        {
+          "title": "原文与词题",
+          "url": "https://zh.wikisource.org/zh-hans/%E5%AE%8B%E8%A9%9E%E4%B8%89%E7%99%BE%E9%A6%96?oldid=12827569#%E6%B0%B8%E9%81%87%E6%A8%82%EF%BC%88%E8%BE%9B%E6%A3%84%E7%96%BE%EF%BC%89"
+        },
+        {
+          "title": "《宋史》卷四〇一 辛弃疾传",
+          "url": "https://zh.wikisource.org/wiki/%E5%AE%8B%E5%8F%B2_(%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC)/%E5%8D%B7401"
+        },
+        {
+          "title": "《史记·廉颇蔺相如列传》",
+          "url": "https://zh.wikisource.org/wiki/%E5%8F%B2%E8%A8%98/%E5%8D%B7081"
+        }
+      ]
+    }
+  ]
+}

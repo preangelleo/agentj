@@ -471,7 +471,7 @@ function paintMode() {
 const FIX = {
   repair: { id: 'rs-repair', title: 'p585.repair.title', note: 'p585.repair.note', go: 'p585.repair.go', primary: true },
   deep_repair: { id: 'rs-deep-repair', title: 'p0304.deep.title', note: 'p0304.deep.note', go: 'p0304.deep.go', confirm: 'p0304.deep.confirm' },
-  stop_hard: { id: 'rs-stop', title: 'p585.stop.title', note: 'p585.stop.note', go: 'p585.stop.title', confirm: 'p585.stop.confirm' },
+  stop_hard: { id: 'rs-stop', title: 'p585.stop.title', note: 'p585.stop.note', go: 'p585.stop.title', confirm: 'p585.stop.confirm', primary: true },
   restart_session: { id: 'rs-session', title: 'p435.session', note: 'p435.sessionNote', go: 'p435.session', confirm: 'p435.sessionConfirm' },
   restart: { id: 'rs-restart', title: 'p385.restart.go', note: 'p385.restart.note', go: 'p385.restart.go', confirm: 'p585.restart.confirm' },
   new_chat: { id: 'rs-newchat', title: 'p585.new.title', note: 'p585.new.note', go: 'p585.new.title', confirm: 'p585.new.confirm' },

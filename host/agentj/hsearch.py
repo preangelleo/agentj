@@ -98,8 +98,13 @@ T2S = (
 _TABLE = {ord(T2S[i]): T2S[i + 1] for i in range(0, len(T2S) - 1, 2)}
 
 
+def simplified(text: str) -> str:
+    """Convert Traditional characters with the OpenCC table and preserve other text exactly."""
+    return text.translate(_TABLE)
+
+
 def fold(s) -> str:
-    return unicodedata.normalize("NFKC", s if isinstance(s, str) else "").lower().translate(_TABLE)
+    return simplified(unicodedata.normalize("NFKC", s if isinstance(s, str) else "").lower())
 
 
 def terms(q) -> list[str]:

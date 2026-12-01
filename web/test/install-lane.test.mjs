@@ -39,7 +39,12 @@ async function fixture() {
   const writes=[], keys=[]; let finish;
   const context=vm.createContext({ console, document:{getElementById:id=>nodes[id]||null}, localStorage:{getItem:()=>null}, navigator:{}, Date });
   const deps={
-    './session.js':{ask1:async()=>null,isReady:()=>true,sendApp:()=>{},randHex:()=> 'a'.repeat(16)},
+    './session.js':{ask1:async()=>null,isReady:()=>true,peer:{rescue:false},sendApp:()=>{},randHex:()=> 'a'.repeat(16)},
+    './browser-profile-card.js':{
+      title:()=>assert.fail('preparation must not render a browser consent action'),
+      needKey:()=>assert.fail('preparation must not request a browser passkey'),
+      open:async()=>assert.fail('preparation must not open a browser consent card'),
+    },
     './controls.js':{estop:{on:false},signedWrite:async(action,target,extra)=>{writes.push({action,target,extra}); if(action==='setup_run')return new Promise(r=>{finish=r;}); return {ok:true};},whyText:String},
     './t.js':{t:k=>words.en[k] ?? k,lang:()=> 'en',onLang:()=>{}},
     './browser-profile-card.js':{open:()=>assert.fail('installation must not open an Ego Lite consent card')},

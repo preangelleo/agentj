@@ -41,10 +41,12 @@ test('592: the helper submits once, respects a disabled 保存, and marks the bu
   assert.equal(saved, 1); assert.equal(prevented, 2, 'the chord is consumed while saving; a plain Enter is not');
 });
 
-test('592: every card form uses the one helper (calendar, notes/to-do editor, contacts) — no private copies', () => {
+test('592: card forms and fullscreen editor share their respective save handler — no private copies', () => {
   const calendar = read('../public/js/calendar.js'), cards = read('../public/js/jcards.js'), ct = read('../public/js/ctmanage.js');
   assert.match(calendar, /attachCardSaveShortcut\(form,\(\)=>form\.requestSubmit\(\),save,'aj-wallet-calendar'\)/);
-  assert.match(cards, /attachCardSaveShortcut\(dialog,submit,ok,'aj-wallet'\)/);
+  assert.match(cards, /import \{[^}]*openText[^}]*\} from '\.\/fsedit\.js'/);
+  assert.match(cards, /return openText\(\{/);
+  assert.match(read('../public/js/fsedit.js'), /e\.key === 'Enter' && \(e\.metaKey \|\| e\.ctrlKey\).*?corner\('bottomRight', send\)/, 'the editor shortcut belongs to the primary action');
   assert.doesNotMatch(cards, /e\.key==='Enter'&&\(e\.metaKey\|\|e\.ctrlKey\)/, 'the P415 inline handler is replaced, not doubled');
   assert.match(ct, /attachCardSaveShortcut\(el\('ctm-form'\), \(\) => el\('ctm-form'\)\.requestSubmit\(\), el\('ctm-e-save'\), 'aj-contacts'\)/);
 });

@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "lessons": [
+    {
+      "id": "notice",
+      "title": "Notice",
+      "subtitle": "/ˈnoʊtɪs/ · verb",
+      "body": "Did you notice the date on the invitation?",
+      "sections": [
+        {
+          "title": "Meaning",
+          "text": "To see, hear, or become aware of something."
+        },
+        {
+          "title": "Usage",
+          "text": "We often use notice + a noun, or notice + that + a clause."
+        },
+        {
+          "title": "Common patterns",
+          "text": "notice the difference · notice that it is late"
+        }
+      ]
+    },
+    {
+      "id": "remind",
+      "title": "Remind",
+      "subtitle": "/rɪˈmaɪnd/ · verb",
+      "body": "Could you remind me to bring my notebook?",
+      "sections": [
+        {
+          "title": "Meaning",
+          "text": "To help someone remember something."
+        },
+        {
+          "title": "Usage",
+          "text": "Use remind someone to do something or remind someone of something."
+        },
+        {
+          "title": "Common patterns",
+          "text": "remind me to call · remind me of home"
+        }
+      ]
+    },
+    {
+      "id": "borrow",
+      "title": "Borrow",
+      "subtitle": "/ˈbɑːroʊ/ · verb",
+      "body": "Can I borrow your pen for a minute?",
+      "sections": [
+        {
+          "title": "Meaning",
+          "text": "To take and use something for a while, then give it back."
+        },
+        {
+          "title": "Usage",
+          "text": "The person who receives something borrows it from someone. The person who gives it lends it."
+        },
+        {
+          "title": "Common patterns",
+          "text": "borrow a book from the library"
+        }
+      ]
+    },
+    {
+      "id": "instead",
+      "title": "Instead",
+      "subtitle": "/ɪnˈsted/ · adverb",
+      "body": "The bus was late, so we walked instead.",
+      "sections": [
+        {
+          "title": "Meaning",
+          "text": "As another choice or in place of something else."
+        },
+        {
+          "title": "Usage",
+          "text": "Use instead on its own or instead of + a noun or -ing form."
+        },
+        {
+          "title": "Common patterns",
+          "text": "walk instead · instead of waiting"
+        }
+      ]
+    },
+    {
+      "id": "although",
+      "title": "Although",
+      "subtitle": "/ɔːlˈðoʊ/ · conjunction",
+      "body": "Although it was raining, we kept walking.",
+      "sections": [
+        {
+          "title": "Meaning",
+          "text": "Introduces a fact that makes the next part surprising."
+        },
+        {
+          "title": "Usage",
+          "text": "In this pattern use although for the first clause and then state what happened."
+        },
+        {
+          "title": "Common patterns",
+          "text": "although it was late · although we were tired"
+        }
+      ]
+    }
+  ]
+}

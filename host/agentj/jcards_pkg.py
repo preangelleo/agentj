@@ -55,7 +55,9 @@ def summary_of(doc: dict) -> dict:
             "data": {"file": d["file"]} if "file" in d else {"get": jcards_server.where(doc, d["get"])},
             "buttons": [btn(a) for a in doc.get("actions", [])], "itemButtons": [btn(a) for a in doc.get("itemActions", [])],
             "links": [{"label": x["label"], **({"href": x["href"]} if "href" in x else {"jlink": x["jlink"]})} for x in doc.get("links", [])],
-            "server": {"port": srv["port"], "routes": srv.get("routes", []), "repo": srv.get("repo"), "ref": srv.get("ref")} if srv else None}
+            "server": {"port": srv["port"], "routes": srv.get("routes", []), "repo": srv.get("repo"), "ref": srv.get("ref")} if srv else None,
+            **({"learningSources": doc["learningSources"]} if doc.get("learningSources") else {}),
+            **({"learningAnnotations": True} if doc.get("learningAnnotations") else {})}
 
 
 def digest(doc: dict) -> str:
@@ -92,6 +94,18 @@ def summary_text(doc: dict, lang: str, src: dict | None) -> str:
                 out.append(T["call"].format(l=pick(b["label"]), w=b["call"]) + tail)   # where: built by the host from checked fields
             else:
                 out.append(T["draft" if b["draft"] else "prompt"].format(l=pick(b["label"]), p=pick(b["prompt"])) + tail)
+    for spec in s.get("learningSources", []):
+        from . import jcards_learning_sources
+        address = jcards_learning_sources.HOST + "/" + spec["repo"] + "/" + spec["commit"] + "/" + spec["path"]
+        name = pick(spec["credit"]) + " (" + _line(spec["license"]) + ")"
+        out.append(f"学习数据由主机下载并校验 SHA-256：{name} · {address}" if lang == "zh"
+                   else f"The host downloads and verifies the SHA-256 of {name} · {address}")
+    if s.get("learningAnnotations"):
+        out.append("空白解读可以由你的 Agent 补充并存在主机上。" if lang == "zh"
+                   else "Your Agent can add explanations for lessons with empty sections and save them on the host.")
+    if s["template"] == "learning":
+        out.append("学习进度和每日提醒设置存在主机上，只供这台遥控器使用。" if lang == "zh"
+                   else "Learning progress and reminder settings stay on the host for this remote.")
     if not s["buttons"] and not s["itemButtons"]:
         out.append(T["none"])
     for x in s["links"]:
@@ -160,6 +174,11 @@ def approve(root, cid: str, doc: dict) -> bool:
         rec = next((r for r in reversed(allrows.get(cid) or []) if r.get("card_sha") == sha), None)
         if rec is None:
             return False
+        if doc["template"] == "learning":
+            from . import jcards_learning
+            _, sample = jcards_learning.installed(root, {"id": cid, "doc": doc, "official": False})
+            if sample is None or rec.get("sample_sha") != hashlib.sha256(sample).hexdigest():
+                return False
         rec["approved"] = digest(doc)
         _save_sources(root, allrows)
     return True
@@ -207,11 +226,15 @@ def preflight(files: dict) -> list:
             items, bad = jcards._items(sample)
             if bad:
                 probs.append("the checklist sample is not valid JSON items")
-        else:
+        elif doc["template"] == "notes":
             try:
                 sample.decode("utf-8")
             except UnicodeDecodeError:
                 probs.append("the notes sample is not UTF-8 text")
+    if doc["template"] == "learning":
+        error = jcards._learning_sample_error(doc, sample)
+        if error:
+            probs.append(f"{error['path']}: {error['en']}")
     card = {"id": doc["id"], "doc": doc}
     for lang in ("zh", "en"):
         for a in doc.get("actions", []) + doc.get("itemActions", []):
@@ -236,12 +259,16 @@ def pack(root, cid: str, dest) -> dict:
     if dest.exists() and any(dest.iterdir()):
         return {"ok": False, "why": "not_empty"}
     doc = c["doc"]
-    files = {"card/card.json": jcards._read_file(c["dir"] / "card.json", jcards.MANIFEST_MAX) or b""}
     want = doc["data"].get("file")
-    if want:
-        sample = jcards._read_file(c["dir"] / "sample" / want, jcards.DATA_MAX)
-        if sample is not None:
-            files[f"card/sample/{want}"] = sample
+    if doc["template"] == "learning":
+        from . import jcards_learning
+        manifest, sample = jcards_learning.installed(root, c)
+    else:
+        manifest = jcards._read_file(c["dir"] / "card.json", jcards.MANIFEST_MAX)
+        sample = jcards._read_file(c["dir"] / "sample" / want, jcards.DATA_MAX) if want else None
+    files = {"card/card.json": manifest or b""}
+    if sample is not None:
+        files[f"card/sample/{want}"] = sample
     pick = lambda v, lang: v.get(lang) or v.get("en") or v.get("zh")  # noqa: E731
     files["README.md"] = ("# " + pick(doc["name"], "en") + " / " + pick(doc["name"], "zh") + "\n\n" + pick(doc["description"], "en") + "\n\n"
                           + pick(doc["description"], "zh") + "\n\n## What it can do / 能做什么\n\n" + summary_text(doc, "en", None) + "\n\n"
@@ -281,8 +308,11 @@ def install(root, files: dict, src: dict) -> dict:
         with _locked(root):
             allrows = sources(root)
             rows = [{k: v for k, v in x.items() if k != "approved"} for x in allrows.get(doc["id"], []) if x.get("card_sha") != _card_sha(doc)]
-            rows.append({"name": src["name"], "version": src["version"], "sha256": src["sha256"], "certified": bool(src.get("certified")),
-                         "card_sha": _card_sha(doc)})
+            row = {"name": src["name"], "version": src["version"], "sha256": src["sha256"], "certified": bool(src.get("certified")),
+                   "card_sha": _card_sha(doc)}
+            if doc["template"] == "learning":
+                row["sample_sha"] = hashlib.sha256(files[f"card/sample/{doc['data']['file']}"]).hexdigest()
+            rows.append(row)
             allrows[doc["id"]] = rows[-SOURCES_KEEP:]
             _save_sources(root, allrows)
     return r
@@ -301,15 +331,25 @@ def rollback(root, cid: str) -> dict:
                     nfd = os.open(n, jcards._DIRFLAGS, dir_fd=dfd)
                     try:
                         raw, cut = jcards._read_fd(os.open("card.json", os.O_RDONLY | jcards._NOFOLLOW | getattr(os, "O_NONBLOCK", 0), dir_fd=nfd), jcards.MANIFEST_MAX)
+                        doc, errs = jcards.parse(None if cut else raw, legacy_id=cid)
+                        if doc and not errs and doc["template"] == "learning":
+                            from . import jcards_learning
+                            sample = jcards_learning.sample_at(nfd, doc)
+                            err = jcards._learning_sample_error(doc, sample)
+                            if err:
+                                errs.append(err)
                     finally:
                         os.close(nfd)
                 except OSError:
                     continue
-                doc, errs = jcards.parse(None if cut else raw)
                 if doc and not errs and doc["id"] == cid:
                     slept = jcards._sleep_name(dfd, cid)     # current → dormant, then the chosen one back; prune last
                     os.replace(cid, slept, src_dir_fd=afd, dst_dir_fd=dfd)
-                    os.replace(n, cid, src_dir_fd=dfd, dst_dir_fd=afd)
+                    try:
+                        os.replace(n, cid, src_dir_fd=dfd, dst_dir_fd=afd)
+                    except OSError:
+                        os.replace(slept, cid, src_dir_fd=dfd, dst_dir_fd=afd)
+                        raise
                     jcards._prune(dfd)
                     break
             else:

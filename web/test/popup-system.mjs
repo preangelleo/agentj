@@ -5,9 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { approvalEnvelopeDigest } from '../../protocol/wire.js';
 import { foreground } from './lotion-foreground.mjs';
+import { assertComposerToolbar } from './composer-tools.mjs';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
-import { launch, newPage, navigate, waitState, waitFor, evaluate, sleep, shoot, rect } from './browser.mjs';
+import { launch, newPage, navigate, waitState, waitFor, evaluate, key as pressKey, sleep, shoot, rect } from './browser.mjs';
 
 const expected = JSON.parse(readFileSync(new URL('popup-system-baseline.json', import.meta.url)));
 const audit = process.argv.includes('--audit');
@@ -55,7 +56,10 @@ const producers = Object.fromEntries(readdirSync(fileURLToPath(producerDirectory
     const markers = source.match(/\.showModal\(\)|\.showPopover\(\)|\.setAttribute\(['"]aria-modal['"],\s*['"]true['"]\)|\bmk\(['"]div['"],\s*['"](?:ajmodal|gdlg)[^'"]*['"]/g);
     return markers ? [[name, markers.map(marker => marker.replace(/\s+/g, ' ')).sort()]] : [];
   }));
-if (!audit) assert.deepEqual(producers, expected.producers, 'new overlay producer needs a popup fixture');
+// 0.30.86 routes the notebook through the existing #fsEd static root.
+const activeProducers = { ...expected.producers };
+delete activeProducers['jcards.js'];
+if (!audit) assert.deepEqual(producers, activeProducers, 'new overlay producer needs a popup fixture');
 const open = selector => `(() => {
   const root = document.querySelector(${JSON.stringify(selector)});
   if (root.matches('dialog')) root.showModal(); else root.hidden = false;
@@ -145,6 +149,8 @@ const expectedActions = new Map([
   ['settings-secret', ['elev-allow', 'elev-deny']],
   ['settings-device-passkey', ['confirm-no', 'confirm-yes']],
 ]);
+// popup-buttons-two-styles covers popup actions. The owner's #tools composer row
+// retains its signed transparent/dashed appearance and has its own browser check.
 const solidAction = ({ fill, ink, image, borderless }, panelFill) =>
   image === 'none' && (fill === lotion && ink === noir && (panelFill !== noir || borderless)
     || fill === noir && ink === lotion && panelFill !== noir);
@@ -176,8 +182,16 @@ async function verify(page, scenario, selector, expectedShape, context = 'chat')
     if (strictScenarios.has(scenario) && sample.ink !== lotion) issues.push('panel-ink');
     if (expectedActions.get(scenario)?.some(id => !sample.buttons.some(button => button.id === id))) issues.push('missing-action');
     if (strictScenarios.has(scenario)) {
-      if (sample.buttons.some(button => button.fill === sample.fill)) issues.push('button-matches-surface');
-      if (sample.buttons.some(button => !solidAction(button, sample.fill))) issues.push('button-fill');
+      const notebookHandle = scenario === 'notebook-editor' && expectedShape === 'full';
+      const actions = notebookHandle ? sample.buttons.filter(button => button.id !== 'fsGrab') : sample.buttons;
+      if (actions.some(button => button.fill === sample.fill)) issues.push('button-matches-surface');
+      if (actions.some(button => !solidAction(button, sample.fill))) issues.push('button-fill');
+      if (notebookHandle) {
+        // The established pull-down handle has its own transparent hit target and visible grip.
+        const grab = sample.buttons.find(button => button.id === 'fsGrab');
+        const gripWidth = await evaluate(page, "document.querySelector('#fsGrab span').getBoundingClientRect().width");
+        if (!grab || grab.fill !== '0,0,0,0' || !grab.borderless || gripWidth !== 40) issues.push('notebook-grip');
+      }
     }
     if (sample.surroundingButtons.some(button => !pageAction(button))) issues.push('page-button-fill');
     if (scenario === 'recording-cancel') {
@@ -271,7 +285,7 @@ async function sendApproval(page, youtube, settings = false) {
   await waitFor(page, "document.body.dataset.sheet === '0'");
 }
 
-async function variants(page, width) {
+async function variants(page, width, notebookWrites) {
   await sendApproval(page, false);
   if (!audit) await sendApproval(page, true);
   await host.send({ t: 'elev', ...payload, kind: 'sudo', cmd: 'sudo /usr/bin/true', why: '隔离测试', effect: '无实际操作' });
@@ -342,9 +356,31 @@ async function variants(page, width) {
   await evaluate(page, "location.hash='file=abcdefabcdefabcdefabcdefabcdefab'");
   await verify(page, 'private-file-locator', '#private-file-locator', 'center');
   await evaluate(page, "document.querySelector('#private-file-locator button').click();location.hash=''");
-  await inModule(page, 'jcards', "void m.directAdd('notes',{nav:()=>{}})");
-  await verify(page, 'notebook-editor', 'dialog[data-note-sheet]', width === 390 ? 'grow' : 'center');
-  await evaluate(page, "document.querySelector('dialog[data-note-sheet] .jc-note-cancel').click()");
+  const openNotebook = "void m.directAdd('notes',{nav:anchor=>window.popupNotebookAnchor=anchor})";
+  await inModule(page, 'jcards', openNotebook);
+  if (audit && producers['jcards.js']?.includes('.showModal()')) {
+    await verify(page, 'notebook-editor', 'dialog[data-note-sheet]', width === 390 ? 'grow' : 'center');
+    await evaluate(page, "document.querySelector('dialog[data-note-sheet] .jc-note-cancel').click()");
+  } else {
+    const selector = '#fsEd[data-card-editor]';
+    await verify(page, 'notebook-editor', selector, 'full');
+    for (const id of ['fsExit', 'fsClear', 'fsSlash', 'fsSend']) {
+      assert.ok(rows.at(-1).buttons.some(button => button.id === id), `notebook action ${id} is visible`);
+    }
+    await waitFor(page, "document.activeElement.id === 'fsText'");
+    await pressKey(page, 'x');
+    assert.equal(await evaluate(page, "document.getElementById('fsText').value"), 'x');
+    await pressKey(page, 'Escape');
+    await waitFor(page, "document.getElementById('fsEd').hidden && !history.state?.ajCardOverlay");
+    assert.deepEqual(notebookWrites, [], 'Escape discards the notebook draft');
+    await inModule(page, 'jcards', openNotebook);
+    await waitFor(page, "document.activeElement.id === 'fsText' && !document.getElementById('fsEd').hidden");
+    assert.equal(await evaluate(page, "document.getElementById('fsText').value"), '', 'reopening starts a fresh draft');
+    await pressKey(page, 'y');
+    await pressKey(page, 'Enter', { ctrl: true });
+    await waitFor(page, "document.getElementById('fsEd').hidden && window.popupNotebookAnchor === 'card/notes#latest'");
+    assert.deepEqual(notebookWrites, [{ id: 'notes', op: 'add', text: 'y' }], 'Ctrl+Enter saves precisely one notebook entry');
+  }
   await inModule(page, 'settings', "m.open('main')");
   await scene('wechat-settings', '#wechat-panel', 'center', 'wechat', 'm.show()', 'm.reset()', 'settings');
   await scene('seat-transfer', '#sxf', 'center', 'seatxfer',
@@ -382,6 +418,7 @@ async function variants(page, width) {
 
 try {
   for (const [width, height] of dimensions) for (const theme of ['light', 'dark']) {
+    const notebookWrites = [];
     host.reset();
     host.st.prefs = { appearance: { language: 'zh', theme } };
     host.st.caps = ['contacts'];
@@ -400,6 +437,12 @@ try {
         await send({ t:'jcard_get', r:message.r, id:message.id, ok:true, noteFields:true, template:'notes', entries:[] });
         return true;
       }
+      if (message.t === 'jcard_note') {
+        const { id, op, text } = message;
+        notebookWrites.push({ id, op, text });
+        await send({ t:'jcard_note', r:message.r, id, ok:true });
+        return true;
+      }
       return false;
     };
     const page = await newPage(browser, width, height, theme, { touch: width < 500, allow: [url, host.relay + '/'] });
@@ -411,8 +454,12 @@ try {
       await evaluate(page, "for(const id of ['phone-env-dismiss','a2hs-ok','confirm-no']){const b=document.getElementById(id);if(b?.offsetParent)b.click()}");
       await inModule(page, 'settings', `m.applyThemeLocal('${theme}')`);
       await host.send({ t: 'status', s: 'idle', name: 'Agent J' });
+      if (!audit) {
+        await waitFor(page, "document.body.dataset.status === 'idle' && document.querySelector('#tools').checkVisibility()");
+        await assertComposerToolbar(page, width, `popup gate ${width}-${theme}`);
+      }
       await staticAudit(page);
-      await variants(page, width);
+      await variants(page, width, notebookWrites);
       if (!audit) {
         const receipt = '正在确认任务有没有交到新助手手里，先别重发。';
         await host.addTurn({ k:'phone', dev:host.devs.at(-1).id, name:'你', text:'切换助手' }, receipt);

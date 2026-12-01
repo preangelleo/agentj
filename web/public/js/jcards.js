@@ -6,21 +6,25 @@ import {todoItems, todoPage, TODO_BATCH, todoClosed} from './todo-view.js';
 // button into a chat message — shown in full on the official confirm card, sent only on the owner's tap (or put in the
 // message box as a draft). No card code runs here, no card can style the confirm card, only display preferences are stored on the phone.
 import {drawCalendar} from './calendar.js';
-import {ask1, peer, isReady} from './session.js';
+import {ask1, peer, isReady, textMax} from './session.js';
 import {RelayMD} from './md.js';
-import {t, lang} from './t.js';
+import {t, lang, both} from './t.js';
 import {confirmSheet, toast} from './ui.js';
 import {sysWhen, cronText, nativeSchedulerControl, agentjTaskTarget, setTask} from './controls.js';
 import {cardColor, setColors, resetColors} from './jcard-color.js';
 import * as PF from './pagefind.js';
 import {mountPalette,resetPalettes} from './palette.js';
-import {save as saveMedia} from './media.js';
-import { attachCardSaveShortcut } from './card-form.js';
+import {save as saveMedia, readTextMedia, readsAsText} from './media.js';
+import {dismissCardEditor, openText} from './fsedit.js';
+import {bindReading, dismissCardReading, openReading} from './fullscreen-reader.js';
+import {glyph} from './icons.js';
+import { DOUBLE_MS, fileDoubleTap } from './file-gestures.js';
 
 let system = [], list = null, busy = null, epoch = 0, view = 0;
 const subs = [];
 let todoScroll = null;
 const todoViews = new WeakMap(), todoLimits = new Map();
+const learningOriginal = new Set();
 export const available = () => !!peer.jcards1;
 export const cards = () => list || [];
 export const namedCards = () => [...system, ...deck()];
@@ -28,7 +32,7 @@ export const namedCards = () => [...system, ...deck()];
 export const deck = () => cards().filter((c) => c.on);
 export const nameOf = (c) => pick(c && c.name);
 export function onChange(fn) { subs.push(fn); }
-export function clear() { todoScroll?.abort(); todoScroll = null; todoLimits.clear(); hideDoneChoice = undefined; filterOf.clear(); resetPalettes(); system = []; list = null; busy = null; epoch++; view++; resetColors(); for(const d of document.querySelectorAll('.jc-dialog'))d.dispatchEvent(new Event('cancel',{cancelable:true})); }
+export function clear() { dismissCardEditor(); dismissCardReading(); todoScroll?.abort(); todoScroll = null; todoLimits.clear(); learningOriginal.clear(); hideDoneChoice = undefined; filterOf.clear(); resetPalettes(); system = []; list = null; busy = null; epoch++; view++; resetColors(); for(const d of document.querySelectorAll('.jc-dialog'))d.dispatchEvent(new Event('cancel',{cancelable:true})); }
 // P360 (every card has a unique internal URL): a card's address is its id — card/<id>[#<anchor>] (the name may
 // repeat). ID / ANCHOR mirror host jcards.ID_RE / ANCHOR_RE.
 export const ID = /^[a-z][a-z0-9-]{1,31}$/, ANCHOR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -58,7 +62,7 @@ export function refresh() {
   if (!available() || !isReady()) return Promise.resolve(cards());
   if (busy) return busy;
   const e = epoch;
-  busy = ask1({ t: 'jcard_list', lang: lang() }, 'jcard_items', 15000).then((m) => {
+  busy = ask1({ t: 'jcard_list', lang: lang(), learning: true }, 'jcard_items', 15000).then((m) => {
     busy = null;
     if (e !== epoch || !Array.isArray(m.cards)) return cards();
     const before = JSON.stringify([system, list]);
@@ -71,13 +75,14 @@ export function refresh() {
   return busy;
 }
 
-/** jcard_set: one card's switch (Settings → Cards). → true when the computer saved it. P432: a plaza card goes on only with
- *  `seen` = the digest of the permission summary the owner just read (jcard_perm). */
+/** jcard_set: the switch saves on the host. Plaza cards and downloadable courses require the reviewed jcard_perm digest. */
 export async function setOn(id, on, seen) {
-  const m = await ask1({ t: 'jcard_set', id, on, ...(seen ? { seen } : {}) }, 'jcard_res', 15000);
-  if (!m.ok) return false;
   const c = cards().find((x) => x.id === id);
-  if (c) { c.on = on; changed(); }
+  const generation = epoch;
+  const m = await ask1({ t: 'jcard_set', id, on, ...(seen ? { seen } : {}) }, 'jcard_res', on && c?.downloads === true ? 25000 : 15000);
+  if (epoch !== generation || !m.ok) return false;
+  const current = cards().find((x) => x.id === id);
+  if (current) { current.on = on; changed(); }
   return true;
 }
 
@@ -111,6 +116,7 @@ export function icon(key, cls = 'fp-line-icon') {
 /** One deck card (the menu builds the five system cards itself). `i` = its place in the deck (5, 6, …). */
 export function deckCard(c, i, open) {
   const b = button('', open, 'fp-menu-card jc-card jc-accent-' + (/^[a-z-]{2,32}$/.test(c.accent) ? c.accent : 'noir'));
+  if (c.template === 'learning') b.classList.add('jc-learning-card');
   b.dataset.card = c.id; b.style.setProperty('--fp-i', String(i));
   const head = node('div', undefined, 'fp-menu-head jc-head');
   head.append(icon(c.icon, 'fp-line-icon jc-icon'));
@@ -129,7 +135,7 @@ Object.assign(PROBLEM, { not_set: 'p432.o.notSet', no_vault: 'p432.o.noVault', n
 function place(box, at, m) {
   if (at === 'latest') return box.querySelector('.jc-entry') || [...box.querySelectorAll('.jc-item')].at(-1) || box;
   if (!at || !ANCHOR.test(at)) return null;
-  const block = (b) => b === 'top' ? box : b === 'content' ? box.querySelector('.jc-notes,.jc-list') : box.querySelector(b === 'actions' ? '.jc-actions' : '.jc-links');
+  const block = (b) => b === 'top' ? box : b === 'content' ? box.querySelector('.jc-notes,.jc-list,[data-anchor="content"]') : box.querySelector(b === 'actions' ? '.jc-actions,.jc-learning-nav' : '.jc-links');
   if (at === 'top' || at === 'actions' || at === 'links') return block(at);
   const a = (Array.isArray(m.anchors) ? m.anchors : []).find((x) => x && x.id === at);
   if (a && a.block) return block(a.block);
@@ -166,6 +172,246 @@ async function web(href) {
   if (await ask) window.open(u.href, '_blank', 'noopener,noreferrer');
 }
 
+/** Lesson controls write only the requesting remote's progress. The host returns the current lesson and revision. */
+function drawLearning(box, initial, id, live, hooks, cardTitle) {
+  const wrap = node('div', undefined, 'jc-learning');
+  const status = node('p', '', 'jc-learning-status');
+  status.setAttribute('role', 'status');
+  box.append(status, wrap);
+  let current = initial, pending = false;
+
+  async function change(op, fields, target) {
+    if (!live() || pending) return;
+    const focus = document.activeElement === target;
+    const focusKey = target.dataset.learnOp;
+    const controls = [...wrap.querySelectorAll('button:not(:disabled), input:not(:disabled)')];
+    pending = true;
+    status.textContent = '';
+    for (const n of controls) n.disabled = true;
+    const result = await ask1({ t: 'jcard_learning', id, lang: lang(), op, revision: current.revision, ...fields }, 'jcard_learning', 15000);
+    if (!live()) return;
+    pending = false;
+    if (result.ok && result.id === id && result.learning?.entry) {
+      paint(result.learning, focus ? focusKey : '');
+      hooks.drawn?.();
+      return;
+    }
+    // Never resubmit a write automatically. Read the new revision after a concurrent change.
+    if (result.why === 'conflict') {
+      pending = true;
+      const fresh = await ask1({ t: 'jcard_get', id, lang: lang() }, 'jcard_get', 15000);
+      if (!live()) return;
+      pending = false;
+      if (fresh.ok && fresh.id === id && fresh.learning?.entry) {
+        paint(fresh.learning, focus ? focusKey : '');
+        hooks.drawn?.();
+        status.textContent = t('learning.conflict');
+        return;
+      }
+    }
+    for (const n of controls) n.disabled = false;
+    if (target.type === 'checkbox') target.checked = current.reminder;
+    if (focus) target.focus({ preventScroll: true });
+    status.textContent = t(PROBLEM[result.why] || 'learning.saveFailed');
+  }
+
+  function paint(progress, focusKey) {
+    current = progress;
+    const { entry, position, total, completed, today, done, reminder, due } = progress;
+    const simplified = progress.simplified;
+    const hasScripts = typeof simplified?.body === 'string' && Array.isArray(simplified.sections);
+    const showOriginal = learningOriginal.has(id);
+    const reading = hasScripts && !showOriginal ? simplified : entry;
+    const unit = pick(progress.unit_label) || t('learning.defaultUnit');
+    const summary = node('div', undefined, 'jc-learning-progress');
+    summary.append(
+      node('p', t('learning.progress', { position, total, completed, unit })),
+      node('p', today === null ? t('learning.todayEmpty') : t('learning.today', { today, unit }), 'jc-learning-today')
+    );
+    const nav = node('div', undefined, 'jc-learning-nav');
+    const action = (key, fn) => {
+      const b = button(t('learning.' + key, { unit }), event => fn(event.currentTarget), 'fp-action jc-learning-button');
+      b.dataset.learnOp = key;
+      return b;
+    };
+    const previous = action('previous', b => change('jump', { number: position - 1 }, b));
+    previous.disabled = position <= 1;
+    const next = action('next', b => change('jump', { number: position + 1 }, b));
+    next.disabled = position >= total;
+    const mark = action('mark', b => change('mark', { entry: entry.id, done: !done }, b));
+    mark.dataset.done = String(done);
+    if (done) mark.textContent = t('learning.unmark');
+    nav.append(previous, next, mark);
+    const jump = node('form', undefined, 'jc-learning-jump');
+    const number = node('input');
+    number.type = 'number';
+    number.inputMode = 'numeric';
+    number.min = '1';
+    number.max = String(total);
+    number.step = '1';
+    number.required = true;
+    number.placeholder = String(position);
+    const label = node('label', t('learning.number'));
+    label.append(number);
+    const go = node('button', t('learning.jump'), 'fp-action jc-learning-button');
+    go.type = 'submit';
+    go.dataset.learnOp = 'jump';
+    jump.append(label, go);
+    jump.onsubmit = event => {
+      event.preventDefault();
+      if (!jump.reportValidity() || !Number.isInteger(number.valueAsNumber)) return;
+      change('jump', { number: number.valueAsNumber }, go);
+    };
+
+    const lesson = node('article', undefined, 'jc-learning-lesson');
+    lesson.dataset.anchor = 'content';
+    const original = learningBody(reading.body, 'jc-learning-section');
+    const copyTemplate = original.querySelector('.copy').cloneNode(true);
+    const reader = { title: cardTitle || entry.title,
+      render: root => renderLearningReading(root, entry, reading, copyTemplate.cloneNode(true)) };
+    const trigger = button(entry.title, () => openReading({ ...reader, trigger }), 'jc-learning-title');
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-controls', 'rd');
+    trigger.title = t('r.rd.aria');
+    const title = node('h2');
+    title.append(trigger);
+    lesson.append(title);
+    if (entry.subtitle) lesson.append(node('p', entry.subtitle, 'jc-learning-subtitle'));
+    lesson.append(original);
+    if (progress.annotate === true && /^[0-9a-f]{64}$/.test(progress.annotationRevision) && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(entry.id)) {
+      const data = JSON.stringify({ title: entry.title, body: entry.body, sources: entry.sources || [] });
+      const command = `agentj card annotate ${id} ${entry.id} --file`;
+      const format = JSON.stringify({ lessonRevision: progress.annotationRevision, sections: [{ title: '…', text: '…' }] });
+      const prompt = t('learning.annotatePrompt', { command, format, data });
+      if (prompt.length <= textMax()) {
+        const annotation = action('annotate', target => run({ prompt }, {
+          say: text => { if (live() && target.isConnected) hooks.sayReviewedLearning(text); }
+        }, id));
+        annotation.classList.add('jc-learning-annotation');
+        lesson.append(annotation);
+      }
+    }
+    for (const section of reading.sections) lesson.append(learningSection(section));
+    if (entry.sources?.length || hasScripts) {
+      const sources = learningSources(entry.sources);
+      if (hasScripts) {
+        const script = button(t(showOriginal ? 'learning.simplifiedScript' : 'learning.originalScript'), () => {
+          if (!live() || pending) return;
+          if (showOriginal) learningOriginal.delete(id);
+          else learningOriginal.add(id);
+          paint(progress, 'script');
+          hooks.drawn?.();
+        }, 'jc-link jc-link-in');
+        script.dataset.learnOp = 'script';
+        sources.querySelector('.jc-links').append(script);
+      }
+      lesson.append(sources);
+    }
+    bindReading(lesson, { ...reader, trigger });
+    const reminderRow = node('label', t('learning.reminder'), 'jc-learning-reminder');
+    const check = node('input');
+    check.type = 'checkbox';
+    check.checked = reminder;
+    check.dataset.learnOp = 'reminder';
+    check.onchange = () => change('reminder', { enabled: check.checked }, check);
+    reminderRow.prepend(check);
+    wrap.replaceChildren(summary, node('p', due ? t('learning.due', { unit }) : '', 'jc-learning-due'), nav, jump, lesson, reminderRow);
+    if (focusKey) (wrap.querySelector(`[data-learn-op="${focusKey}"]:not(:disabled)`) || trigger).focus({ preventScroll: true });
+  }
+
+  paint(initial, '');
+}
+
+function learningBody(body, cls) {
+  const original = node('section', undefined, cls);
+  original.append(node('h3', t('learning.body')), RelayMD.toDOM([{ tag: 'pre', code: body }], document));
+  const copy = original.querySelector('.codeblock .copy');
+  copy.addEventListener('click', () => copyButton(body, copy));
+  return original;
+}
+
+function learningSection(section, fullscreen = false) {
+  const item = node('section', undefined, fullscreen ? undefined : 'jc-learning-section');
+  const glossary = breakdownTable(section);
+  item.append(node('h3', section.title));
+  if (glossary) {
+    const wrap = node('div', undefined, fullscreen ? 'tablewrap' : 'fp-prose jc-learning-breakdown');
+    wrap.append(glossary);
+    item.append(wrap);
+  } else item.append(fullscreen ? learningMarkdown(section.text) : node('p', section.text));
+  return item;
+}
+
+function learningMarkdown(text) {
+  const prose = RelayMD.toDOM(RelayMD.parse(text), document);
+  // Course data cannot become chat actions or on-device file references.
+  for (const ref of prose.querySelectorAll('.rlink,.rcmd,.mslot')) ref.replaceWith(...ref.childNodes);
+  for (const link of prose.querySelectorAll('a[href]')) {
+    const href = link.getAttribute('href');
+    // The full destination appears in the same confirmation used by source buttons.
+    // Keep it out of href so native menu/auxiliary navigation cannot skip that step.
+    for (const attr of ['href', 'target', 'rel']) link.removeAttribute(attr);
+    link.setAttribute('role', 'link');
+    link.tabIndex = 0;
+    link.onclick = () => web(href);
+    link.onkeydown = event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      link.click();
+    };
+  }
+  for (const host of prose.querySelectorAll('.lhost')) host.remove();
+  return prose;
+}
+
+function learningSources(entries = []) {
+  const sources = node('section', undefined, 'jc-learning-sources');
+  const links = node('div', undefined, 'jc-links');
+  sources.append(node('h3', t('learning.sources')), links);
+  for (const source of entries) {
+    const link = button('', () => web(source.url), 'jc-link jc-link-web');
+    link.append(node('span', source.title), icon('out', 'jc-link-icon'));
+    links.append(link);
+  }
+  return sources;
+}
+
+function renderLearningReading(root, entry, reading, copy) {
+  const lesson = node('article', undefined, 'jc-learning-reader');
+  lesson.append(node('h1', entry.title));
+  if (entry.subtitle) lesson.append(node('p', entry.subtitle, 'jc-learning-reading-subtitle'));
+  const body = node('div', undefined, 'jc-learning-reading-body');
+  copy.title = t('ar.copy');
+  copy.setAttribute('aria-label', copy.title);
+  copy.addEventListener('click', event => {
+    event.stopPropagation(); // The reader's delegated CodeBlock handler owns only buttons inside a CodeBlock.
+    copyButton(reading.body, copy);
+  });
+  body.append(node('p', reading.body), copy);
+  lesson.append(body);
+  for (const section of reading.sections) lesson.append(learningSection(section, true));
+  if (entry.sources?.length) lesson.append(learningSources(entry.sources));
+  root.replaceChildren(lesson);
+}
+
+// Use the reader's existing two-column table for legacy and generated glossary rows.
+function breakdownTable(section) {
+  if (!both('learning.breakdownTitle').includes(section.title)) return null;
+  const rows = section.text.split(/[；\n]/u).map(line => line.split('｜').map(cell => cell.trim()));
+  if (!rows.every(row => row.length === 2 && row.every(Boolean))) return null;
+  const table = node('table');
+  const body = node('tbody');
+  for (const [term, definition] of rows) {
+    const row = node('tr');
+    const heading = node('th', term);
+    heading.scope = 'row';
+    row.append(heading, node('td', definition));
+    body.append(row);
+  }
+  table.append(body);
+  return table;
+}
+
 /** Draws card `id` into `body` (the five-pages page). hooks: { title(text), say(text), draft(text), nav(jlink), at? }. */
 export async function render(body, id, hooks, {automationPage = 0} = {}) {
   todoScroll?.abort(); todoScroll = null;
@@ -177,7 +423,7 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
   if (e !== view || !body.isConnected) return;
   body.replaceChildren();
   const box = node('section', undefined, 'jc-body' + (c ? ' jc-accent-' + c.accent : ''));
-  box.dataset.card = id; box.dataset.template = m.template || ''; box.dataset.anchor = 'top';
+  box.dataset.card = id; box.dataset.template = m.template || c?.template || ''; box.dataset.anchor = 'top';
   body.append(box);
   if (!m.ok) { box.append(node('p', t(PROBLEM[m.why] || (m.t === 'offline' || m.t === 'timeout' ? 'p360.offline' : 'p360.gone')), 'jc-note')); return; }
   if(id==='todo'&&m.todo?.capacity?.near_limit)box.append(node('p',t('p0287.todo.nearLimit'),'jc-note'));
@@ -186,6 +432,8 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
     drawCalendar(box,m,hooks,()=>render(body,id,hooks));
   } else if (m.template === 'palette') {
     box.append(mountPalette().element);
+  } else if (m.template === 'learning' && m.learning?.entry) {
+    drawLearning(box, m.learning, id, () => e === view && box.isConnected && document.body.dataset.fivePage === 'card', hooks, nameOf(c));
   } else if (m.template === 'notes' && Array.isArray(m.entries)) {
     const stack = node('div', undefined, 'jc-notes jc-stack');
     for (const it of m.entries) {
@@ -195,14 +443,34 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
         const b = button('', async () => {
           if (op === 'copy') { await copyButton(it.text, b); return; }
           const fields = id === 'notes' && c?.official && m.noteFields === true;
-          const text = op === 'edit' ? await editNote(it.text, undefined, t('p386.edit'), fields ? it : null) : undefined;
-          if (op === 'edit' && text === null) return;
-          if (op === 'delete' && !await confirmSheet(t('p386.delete'), it.text, t('p386.delete'))) return;
-          if (e !== view || !body.isConnected) return;
-          b.disabled = true;
-          const result = await ask1({t:'jcard_note',id,entry:it.id,revision:m.revision,op,...(op==='edit'?(fields?text:{text}):{})},'jcard_note',15000);
-          if (e !== view || !body.isConnected) return;
-          if (result.ok) render(body,id,hooks); else if (result.why === 'conflict' || result.why === 'changed') { const expected=view+1; await render(body,id,hooks); if(view===expected&&body.isConnected)body.prepend(node('p',t('p386.changed'),'jc-note')); } else { b.disabled=false; const error=node('p',t(result.why==='looks_like_a_secret'?'p415.secret':result.why==='changed'?'p386.changed':'p386.failed'),'jc-note'); entry.append(error); }
+          let refresh = null;
+          const save = async (text, trigger) => {
+            if (e !== view || !body.isConnected) return false;
+            const result = await ask1({t:'jcard_note', id, entry:it.id, revision:m.revision, op, ...(op === 'edit' ? (fields ? text : {text}) : {})}, 'jcard_note', 15000);
+            if (e !== view || !body.isConnected) return false;
+            if (result.ok || ['conflict', 'changed'].includes(result.why)) {
+              refresh = async () => {
+                if (e !== view || !body.isConnected) return;
+                const expected = view + 1;
+                await render(body, id, hooks);
+                if (!result.ok && view === expected && body.isConnected)
+                  body.prepend(node('p', t('p386.changed'), 'jc-note'));
+              };
+              return true;
+            }
+            const error = t(result.why === 'looks_like_a_secret' ? 'p415.secret' : 'p386.failed');
+            if (op === 'edit') toast(error);
+            else { trigger.disabled = false; entry.append(node('p', error, 'jc-note')); }
+            return false;
+          };
+          if (op === 'edit') {
+            editNote(it.text, text => save(text, b), {
+              trigger:b, fields:fields ? it : null, onSaved:() => refresh?.(),
+            });
+          } else if (await confirmSheet(t('p386.delete'), it.text, t('p386.delete'))) {
+            b.disabled = true;
+            if (await save(undefined, b)) await refresh?.();
+          }
         }, 'jc-entry-icon');
         if (op === 'edit' && it.editable === false) b.disabled = true;
         b.setAttribute('aria-label', t('p386.'+op)); b.title=t('p386.'+op); b.dataset.noteOp=op; b.append(icon(key)); acts.append(b);
@@ -213,7 +481,9 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
         if(it.date) { const date=node('time',String(it.date),'jc-note-date'); date.dateTime=String(it.date); entry.append(date); }
         entry.append(acts);
       } else entry.append(acts,prose);
-      RAW.set(entry,String(it.text)); stack.append(entry);
+      const text = String(it.text || '');
+      if (text.trim()) bindReading(prose, {title:it.title || nameOf(c), text});
+      RAW.set(entry,text); stack.append(entry);
     }
     box.append(stack);
   } else if (m.template === 'automation' && Array.isArray(m.items)) {
@@ -231,7 +501,7 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
       const row=node('article',undefined,'jc-entry jc-automation'); row.dataset.item=it.id;
       row.append(node('h2',it.name));
       const at=button('@',()=>hooks.draft(String(it.prompt||'/agentj-automation @'+it.name)+' '),'jc-auto-at'); at.setAttribute('aria-label',t('p386.ask',{name:it.name})); row.append(at);
-      const fields=node('dl'); for(const key of ['schedule','repeat','next','harness','model','description','source','scope','owner','execution','last','last_result','visibility']) { let value=it[key]; if(Array.isArray(value))value=sysWhen(value); else if(key==='schedule' && value) { let when=it.when; if(!when && typeof value==='string' && value.startsWith('[')){try{when=JSON.parse(value);}catch{}} value=Array.isArray(when)?sysWhen(when):cronText(value); } if((key==='next'||key==='last') && typeof value==='number') { const date=new Date(value>1e14?value/1000:value>1e11?value:value*1000); value=Number.isFinite(date.getTime())?date.toLocaleString(lang()==='zh'?'zh-CN':'en-GB'):null; } fields.append(node('dt',({scope:t('p0280.scheduler.scope'),owner:t('p0280.scheduler.owner'),execution:t('p0280.scheduler.execution'),last:t('p0280.scheduler.last'),last_result:t('p0280.scheduler.last_result'),visibility:t('p0280.scheduler.visibility')})[key]||t('p386.'+key)),node('dd',value===0?'0':value||t('p386.unknown'))); } row.append(fields);
+      const fields=node('dl'); for(const key of ['schedule','repeat','next','harness','model','description','source','scope','owner','execution','last','last_result','visibility']) { let value=it[key]; if(Array.isArray(value))value=sysWhen(value); else if(key==='schedule' && value) { let when=it.when; if(!when && typeof value==='string' && value.startsWith('[')){try{when=JSON.parse(value);}catch{}} value=Array.isArray(when)?sysWhen(when):cronText(value); } if((key==='next'||key==='last') && typeof value==='number') { const date=new Date(value>1e14?value/1000:value>1e11?value:value*1000); value=Number.isFinite(date.getTime())?date.toLocaleString(lang()==='zh'?'zh-CN':'en-GB'):null; } const desc = node('dd',value===0?'0':value||t('p386.unknown')); if (['description','last_result'].includes(key) && typeof value === 'string' && value.trim()) bindReading(desc, {title:it.name, text:value}); fields.append(node('dt',({scope:t('p0280.scheduler.scope'),owner:t('p0280.scheduler.owner'),execution:t('p0280.scheduler.execution'),last:t('p0280.scheduler.last'),last_result:t('p0280.scheduler.last_result'),visibility:t('p0280.scheduler.visibility')})[key]||t('p386.'+key)),desc); } row.append(fields);
       const control=it.control, task=agentjTaskTarget(it);
       if(control?.supported && control.target && (it.source==='agentj' ? task : control.target.kind!=='agentj-task')) {
         const target=structuredClone(control.target), snapshot=JSON.stringify(target), v=view;
@@ -258,6 +528,7 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
       if (it.problem) entry.append(node('p', t(it.problem === 'gone' ? 'p432.o.gone' : 'p360.refused'), 'jc-note'));
       const prose = node('div', undefined, 'fp-prose'); prose.append(RelayMD.toDOM(RelayMD.parse(String(it.text || '')), document)); entry.append(prose);
       if (it.cut) entry.append(node('p', t('p360.cut'), 'jc-note'));
+      if (!it.problem && String(it.text || '').trim()) bindReading(prose, {title:String(it.title || nameOf(c)), text:String(it.text), trailing:it.cut ? t('p360.cut') : ''});
       RAW.set(entry, String(it.text || '') + ' ' + String(it.path || '')); stack.append(entry);
     }
     box.append(stack);
@@ -266,6 +537,7 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
   } else if (m.template === 'notes' && m.text) {
     const prose = node('div', undefined, 'fp-prose jc-notes');
     prose.append(RelayMD.toDOM(RelayMD.parse(String(m.text)), document));
+    bindReading(prose, {title:nameOf(c), text:String(m.text), trailing:m.cut ? t('p360.cut') : ''});
     box.append(prose);
   } else if (m.template === 'checklist' && Array.isArray(m.items) && (m.items.length || m.todo)) {
     const todo = !!(m.todo && typeof m.todo === 'object');
@@ -306,12 +578,20 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
               if (!r.ok) { toast(t(r.why === 'too_large' ? 'p0287.todo.tooLarge' : r.why === 'looks_like_a_secret' ? 'p415.secret' : r.why === 'conflict' ? 'p386.changed' : 'p386.failed')); return false; }
               render(body,id,hooks); return true;
             };
-            if (op === 'edit') editNote(it.text, save); else await save();
+            if (op === 'edit') editNote(it.text, save, {trigger:b}); else await save();
           }, 'jc-entry-icon');
           if (op === 'edit' && it.editable === false) b.disabled = true;
           b.setAttribute('aria-label', t('p386.' + op)); b.title = t('p386.' + op);
           b.dataset.todoOp = op; b.append(icon(op)); actions.append(b);
         }
+      }
+      const note = main.querySelector('.jc-todo-note');
+      if (note) {
+        main.after(note);
+        bindReading(note, {title:String(it.text || nameOf(c)), text:String(it.note)});
+      } else if (String(it.text || '').length > 200 || String(it.text || '').includes('\n')) {
+        // Keep the existing toggle on its row. A long title gets the same reading gesture.
+        enableRowReading(main, {title:nameOf(c), text:String(it.text)}, acts[0] ? () => run(acts[0], hooks, id, it.id, again) : null);
       }
       for (const a of acts.slice(1)) li.append(button(a.label, () => run(a, hooks, id, it.id, again), 'jc-chip'));
       return li;
@@ -436,6 +716,30 @@ function mountTodo(box, ul, items, id, makeItem, hooks, live) {
   }, {passive:true,signal:todoScroll.signal});
   return {box,search(q) { const next=String(q||''); if(next!==query)limit=TODO_BATCH; query=next; paint(); return {n:query?filtered.length:0,unit:'entry'}; }};
 }
+function enableRowReading(row, options, toggle) {
+  const text = row.querySelector('.jc-text');
+  if (!text) return;
+  if (row.disabled) {
+    row.disabled = false;
+    row.onclick = () => openReading({...options, trigger:row});
+    return;
+  }
+  let timer = 0;
+  row.onclick = event => {
+    if (!event.detail || !text.contains(event.target)) { toggle?.(); return; }
+    clearTimeout(timer);
+    if (event.detail < 2) timer = setTimeout(() => { if (row.isConnected) toggle?.(); }, DOUBLE_MS + 20);
+  };
+  const read = () => { clearTimeout(timer); openReading({...options, trigger:row}); };
+  fileDoubleTap(text, read, undefined, () => true);
+  text.dataset.readerSurface = '1';
+  row.setAttribute('aria-keyshortcuts', 'Alt+Enter');
+  row.addEventListener('keydown', event => {
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'Enter') {
+      event.preventDefault(); event.stopPropagation(); read();
+    }
+  });
+}
 function when(c, kind) {
   if (!c || typeof c !== 'object') return '';
   let v = String(c.text || '');
@@ -514,16 +818,33 @@ async function files(box, id, hooks, live) {
     for (const f of r.entries) {
       const rel = (r.path ? r.path + '/' : '') + f.name, li = node('li', undefined, 'jc-item jc-file');
       li.dataset.item = f.name; li.dataset.kind = f.kind;
-      const main = button('', f.kind === 'dir' ? () => go(r.root, rel) : null, 'jc-row');
+      const item = () => ask1({t:'jcard_file', id, root:r.root, path:rel}, 'jcard_file', 15000);
+      const readable = f.kind !== 'dir' && f.dl && readsAsText(f);
+      const main = button('', f.kind === 'dir' ? () => go(r.root, rel) : readable ? async () => {
+        main.disabled = true;
+        try {
+          const x = await item();
+          if (!live() || !main.isConnected) return;
+          if (!x.ok || !x.item) { toast(t(FWHY[x.why] || 'p432.f.gone')); return; }
+          const file = await readTextMedia(x.item);
+          if (file && live() && main.isConnected) openReading({...file, trigger:main});
+        } catch (error) {
+          if (live() && main.isConnected) toast(t(error?.why === 'sha' ? 'media.shaBad' : 'media.pv.fail'));
+        } finally { main.disabled = false; }
+      } : null, 'jc-row');
       main.append(icon(f.kind === 'dir' ? 'folder' : 'note', 'jc-check'), node('span', f.name, 'jc-text'));
-      if (f.kind !== 'dir') { main.disabled = true; main.append(node('small', kb(Number(f.bytes) || 0), 'jc-when')); }
+      if (f.kind !== 'dir') {
+        main.disabled = !readable;
+        main.append(node('small', kb(Number(f.bytes) || 0), 'jc-when'));
+        if (readable) main.setAttribute('aria-label', t('media.act.preview') + ' · ' + f.name);
+      }
       li.append(main);
       if (f.kind !== 'dir') {
         const at = button('@', () => hooks.draft(atPath(r.label + '/' + f.name)), 'jc-chip jc-file-at'); at.setAttribute('aria-label', t('p432.f.at', { name: f.name })); li.append(at);
         if (f.dl) {
           const dl = button('', async () => {
             dl.disabled = true;
-            const x = await ask1({ t: 'jcard_file', id, root: r.root, path: rel }, 'jcard_file', 15000);
+            const x = await item();
             dl.disabled = false;
             if (!x.ok || !x.item) { toast(t(FWHY[x.why] || 'p432.f.gone'), 2600); return; }
             saveMedia(x.item);
@@ -559,23 +880,33 @@ export function renderSettings(hooks) {
       const sw = button('', null, 'tgl'); sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(!!c.on)); sw.setAttribute('aria-label', nameOf(c)); sw.append(node('i'));
       sw.onclick = async () => {
         const on = sw.getAttribute('aria-checked') !== 'true';
-        let seen = null;
-        if (on && c.src === 'plaza') {   // P432: a card from the plaza — its permission summary first, word for word
-          const pr = await ask1({ t: 'jcard_perm', id: c.id, lang: lang() }, 'jcard_perm', 15000);
-          if (!pr.ok) { hooks.note(t('p360.setFailed')); return; }
-          const ask = confirmSheet(t('p432.p.title', { name: nameOf(c) }), pr.text, t('p432.p.enable'));
-          const shown = document.getElementById('confirm-text'), box = document.getElementById('confirm');
-          if (shown) shown.textContent = String(pr.text || '');
-          if (box) box.dataset.kind = 'jcard';
-          const yes = await ask;
-          if (box && box.dataset.kind === 'jcard') delete box.dataset.kind;
-          if (!yes) return;
-          seen = pr.digest;
+        const downloads = on && c.downloads === true;
+        const generation = epoch;
+        const live = () => epoch === generation && sw.isConnected;
+        sw.disabled = true;
+        try {
+          let seen = null;
+          if (on && (c.src === 'plaza' || downloads)) {
+            const pr = await ask1({ t: 'jcard_perm', id: c.id, lang: lang() }, 'jcard_perm', 15000);
+            if (!live()) return;
+            if (!pr.ok) { hooks.note(t('p360.setFailed')); return; }
+            const ask = confirmSheet(t('p432.p.title', { name: nameOf(c) }), pr.text, t('p432.p.enable'));
+            const shown = document.getElementById('confirm-text'), dialog = document.getElementById('confirm');
+            if (shown) shown.textContent = String(pr.text || '');
+            if (dialog) dialog.dataset.kind = 'jcard';
+            const yes = await ask;
+            if (dialog?.dataset.kind === 'jcard') delete dialog.dataset.kind;
+            if (!yes || !live()) return;
+            seen = pr.digest;
+          }
+          if (!downloads) sw.setAttribute('aria-checked', String(on));
+          const ok = await setOn(c.id, on, seen);
+          if (!live()) return;
+          sw.setAttribute('aria-checked', String(ok ? on : !on));
+          if (!ok) hooks.note(t('p360.setFailed'));
+        } finally {
+          sw.disabled = false;
         }
-        sw.setAttribute('aria-checked', String(on)); sw.disabled = true;
-        const ok = await setOn(c.id, on, seen);
-        sw.disabled = false;
-        if (!ok) { sw.setAttribute('aria-checked', String(!on)); hooks.note(t('p360.setFailed')); }
       };
       row.append(ic, lab, sw); box.append(row);
     }
@@ -584,66 +915,80 @@ export function renderSettings(hooks) {
 
 // P415: owner edits remain local until an explicit save on the paired card channel.
 export async function directAdd(id, hooks) {
-  const generation = epoch;
+  const generation = epoch, trigger = document.activeElement;
   const snapshot = id === 'notes' ? await ask1({t:'jcard_get',id,lang:lang()},'jcard_get',15000) : null;
-  if(generation !== epoch) return null;
-  if(id === 'notes' && !snapshot?.ok) { toast(t('p386.failed')); return null; }
+  if (generation !== epoch || !trigger?.isConnected) return null;
+  if (id === 'notes' && !snapshot?.ok) { toast(t('p386.failed')); return null; }
   const fields = id === 'notes' && snapshot.noteFields === true;
+  let anchor = '';
   return editNote('', async text => {
     if (generation !== epoch) return false;
     const r = await ask1({t:'jcard_note', id, op:'add', ...(fields?text:{text})}, 'jcard_note', 15000);
     if (generation !== epoch) return false;
     if (!r.ok) { toast(t(r.why === 'too_large' ? 'p0287.todo.tooLarge' : r.why === 'looks_like_a_secret' ? 'p415.secret' : 'p386.failed')); return false; }
-    toast(t('p415.saved')); hooks.nav('card/' + id + (id === 'notes' ? '#latest' : '#' + r.item.id)); return true;
-  }, t(id === 'notes' ? 'p415.addNote' : 'p415.addTodo'), fields ? {title:''} : null, id === 'notes');
+    anchor = id === 'notes' ? 'latest' : r.item.id;
+    return true;
+  }, {
+    title:t(id === 'notes' ? 'p415.addNote' : 'p415.addTodo'),
+    trigger, fields:fields ? {title:''} : null, importText:id === 'notes',
+    onSaved() {
+      if (generation !== epoch) return;
+      toast(t('p415.saved')); hooks.nav('card/' + id + '#' + anchor);
+    },
+  });
 }
-function editNote(value, save, label = t('p386.edit'), fields = null, importText = false) {
-  return new Promise(resolve=>{
-    const opener=document.activeElement, dialog=node('dialog',undefined,'jc-dialog'), title=node('h2',label), input=node('textarea'); input.value=value; input.setAttribute('aria-label',label); input.maxLength=16000;
-    const actionClass = importText ? 'aj-dialog-action' : 'fp-action';
-    if (importText) {
-      dialog.dataset.noteSheet = '1';
-      dialog.setAttribute('aria-label', label);
-      input.autofocus = true;
-      input.rows = 6;
-    }
-    const focusInput = () => input.focus({ preventScroll: importText });
-    let titleInput=null;
-    if(fields) {
-      dialog.dataset.noteFields='1';
-      titleInput=node('input'); titleInput.type='text'; titleInput.value=fields.title||''; titleInput.maxLength=1024;
-      titleInput.setAttribute('aria-label',t('p474.title')); titleInput.placeholder=t('p474.title');
-      input.setAttribute('aria-label',t('p474.content')); input.placeholder=t('p474.content');
-    }
-    const result=()=>fields?{text:input.value,title:titleInput.value,...(fields.date?{date:fields.date}:{})}:input.value;
-    let busy=false, closed=false, reading=false;
-    const done=v=>{if(closed)return;closed=true;dialog.close();dialog.remove();if(opener?.isConnected)opener.focus({preventScroll:true});resolve(v);};
-    const submit=async()=>{if(busy||reading||!input.value.trim())return;busy=true;ok.disabled=true;try{if(!save||await save(result()))done(result());}finally{busy=false;ok.disabled=false;}};
-    const ok = button(t('p386.save'), submit, importText ? 'aj-dialog-action aj-dialog-action--primary' : actionClass);
-    const cancel = button(t('p386.cancel'), () => { done(null); }, importText ? 'aj-dialog-action jc-note-cancel' : actionClass);
-    const clip=button(t('p415.paste'),async()=>{try{const text=await navigator.clipboard.readText();if(dialog.isConnected&&text)input.setRangeText(text,input.selectionStart,input.selectionEnd,'end');focusInput();}catch{toast(t('p415.pasteHelp'));}},actionClass);
-    dialog.append(title,...(titleInput?[titleInput]:[]),input,clip,cancel,ok);
-    if (importText) {
-      const picker=node('input'); picker.type='file'; picker.accept='.txt,text/plain'; picker.hidden=true;
-      const load=async files=>{
-        if(busy||reading)return;
-        if(files.length!==1){toast(t('p167.type'));return;}
-        reading=true;ok.disabled=true;
-        try {
-          const text=await readNoteTextFile(files[0]);
-          const merged=input.value.slice(0,input.selectionStart)+text+input.value.slice(input.selectionEnd);
-          if(new TextEncoder().encode(merged).length>NOTE_FILE_MAX || merged.length>input.maxLength)throw new Error('size');
-          if(!closed){input.setRangeText(text,input.selectionStart,input.selectionEnd,'end');focusInput();}
-        } catch(e){if(!closed)toast(t('p167.'+(['type','size','utf8','secret'].includes(e.message)?e.message:'read')));}
-        finally{reading=false;ok.disabled=false;picker.value='';}
-      };
-      picker.onchange=()=>load([...picker.files]);
-      clip.after(button(t('p167.choose'),()=>picker.click(),actionClass));dialog.append(picker);
-      dialog.addEventListener('paste',e=>{const files=[...(e.clipboardData?.files||[])];if(files.length){e.preventDefault();e.stopPropagation();load(files);}});
-    }
-
-    dialog.addEventListener('cancel',e=>{e.preventDefault();done(null);});
-    const saveKey=attachCardSaveShortcut(dialog,submit,ok,'aj-wallet');if(saveKey)dialog.append(saveKey);   // P415 ⌘/Ctrl+Enter, now the shared P592 helper (+ the hint)
-    document.body.append(dialog);dialog.showModal();focusInput();
+function editNote(value, save, {title = t('p386.edit'), trigger, fields = null, importText = false, onSaved} = {}) {
+  let titleInput = null;
+  if (fields) {
+    titleInput = document.createElement('input');
+    titleInput.setAttribute('data-aj-owner', 'aj-editor');
+    titleInput.type = 'text'; titleInput.value = fields.title || ''; titleInput.maxLength = 1024;
+    titleInput.setAttribute('aria-label', t('p474.title'));
+    titleInput.placeholder = t('p474.title');
+  }
+  let reading = false, picker = null, onPaste;
+  const corners = {
+    bottomLeft: {label:t('p415.paste'), icon:glyph('copy'), async action(editor) {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text && !editor.insert(text) && editor.active()) toast(t('p167.size'));
+        editor.focus();
+      } catch { if (editor.active()) toast(t('p415.pasteHelp')); }
+    }},
+  };
+  if (importText) {
+    picker = document.createElement('input');
+    picker.setAttribute('data-aj-owner', 'aj-editor');
+    picker.type = 'file'; picker.accept = '.txt,text/plain'; picker.hidden = true;
+    const load = async (editor, files) => {
+      if (reading || !editor.active()) return;
+      if (files.length !== 1) { toast(t('p167.type')); return; }
+      reading = true;
+      try {
+        const text = await readNoteTextFile(files[0]);
+        if (editor.active() && !editor.insert(text, NOTE_FILE_MAX)) throw new Error('size');
+        editor.focus();
+      } catch (error) {
+        if (editor.active()) toast(t('p167.' + (['type','size','utf8','secret'].includes(error.message) ? error.message : 'read')));
+      } finally { reading = false; picker.value = ''; }
+    };
+    let pendingEditor;
+    corners.topRight = {label:t('p167.choose'), icon:glyph('file'), action(editor) { pendingEditor = editor; picker.click(); }};
+    picker.onchange = () => { if (pendingEditor) load(pendingEditor, [...picker.files]); };
+    onPaste = (event, editor) => {
+      const files = [...(event.clipboardData?.files || [])];
+      if (!files.length) return;
+      event.preventDefault(); event.stopPropagation(); load(editor, files);
+    };
+  }
+  return openText({
+    title, value, trigger, corners, onPaste, maxLength:16000, focus:true, history:true,
+    headerField:titleInput, accessory:picker,
+    label:fields ? t('p474.content') : title, placeholder:fields ? t('p474.content') : '',
+    async save(text) {
+      if (reading || !text.trim()) return false;
+      return save(fields ? {text, title:titleInput.value, ...(fields.date ? {date:fields.date} : {})} : text);
+    },
+    onClose(outcome) { if (outcome.saved) onSaved?.(); },
   });
 }

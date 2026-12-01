@@ -13,12 +13,10 @@ from . import browser, browser_ego, controls, first_run, passkey, preferences, w
 ACTION = "browser_profile_decide"
 TTL = 300
 NOTE = {
-    "sent": "已向在线、已绑指纹且支持此卡的遥控器发送「使用 Ego Lite」确认卡。在当前对话确认，或从首次准备清单打开。 / "
-            "A Use Ego Lite card was sent to online, compatible remotes with a passkey. Confirm it in the current conversation. "
-            "The same request is available in the First-run checklist.",
-    "no_eligible_remote": "暂无可用的已绑指纹遥控器。请打开一台已绑指纹的遥控器，确认弹出的「使用 Ego Lite」卡。也可在首次准备清单打开。 / "
-                          "No eligible remote is online. Open a remote with a passkey to confirm the Use Ego Lite card, "
-                          "or open the request in the First-run checklist.",
+    "sent": "已发「使用 Ego Lite」卡。请在已绑指纹的遥控器对话或首次准备清单确认。 / "
+            "Confirm the Use Ego Lite card in chat or First-run checklist on a remote with a passkey.",
+    "no_eligible_remote": "暂无可用的遥控器在线。请打开一台已绑指纹且支持此卡的遥控器。 / "
+                          "No eligible remote is online. Open a compatible remote with a passkey.",
 }
 
 
@@ -113,9 +111,36 @@ class Desk:
         if snap:
             self.host.push_setup(snap)
 
-    async def connect(self) -> dict:
+    def _request_refusal(self, initiator, revision):
+        if initiator is None:
+            return None
+        if not self.host._paired_live(initiator) or not initiator.bprof1:
+            return "not_paired"
+        try:
+            first_run.validate_ego_request(self.host.st, revision)
+        except first_run.SetupError as e:
+            return e.reason
+        return None
+
+    def _record_offer(self, profile, prior_id, generation, cancel_epoch, initiator, revision):
+        st = self.host.st
+        journal = first_run._lock(st) if initiator is not None else contextlib.nullcontext()
+        with journal, browser.start_lock(st), st.config_lock(), st.devices_lock():
+            if self.stopped():
+                return None, "stopped"
+            if not self.enabled() or cancel_epoch != self.cancel_epoch or self.safety_generation() != generation:
+                return None, "request_cancelled"
+            why = self._request_refusal(initiator, revision)
+            if why:
+                return None, why
+            return browser._record_ego_offer(st, profile, prior_id), None
+
+    async def connect(self, initiator=None, revision=None) -> dict:
         h = self.host
         async with self.lock:
+            why = await asyncio.to_thread(self._request_refusal, initiator, revision) if initiator is not None else None
+            if why:
+                return {"ok": False, "reason": why}
             if self.stopped():
                 return {"ok": False, "reason": "stopped"}
             if not self.enabled():
@@ -125,17 +150,20 @@ class Desk:
                 return {"ok": False, "reason": "request_cancelled"}
             prior_id = self.live_id()
             cancel_epoch = self.cancel_epoch
-            result = await asyncio.to_thread(browser.propose_ego, h.st, prior_id)
-            if result.get("result") != "confirm_on_phone":
+            result, profile = await asyncio.to_thread(browser.probe_ego_offer, h.st)
+            if not profile:
                 return result
-            record = browser._ego_offer(h.st)
-            if self.stopped():
-                return {"ok": False, "reason": "stopped"}
+            record, why = await asyncio.to_thread(self._record_offer, profile, prior_id, generation, cancel_epoch, initiator, revision)
+            if why:
+                return {"ok": False, "reason": why}
             if (not self.enabled() or cancel_epoch != self.cancel_epoch
                     or self.safety_generation() != generation):
                 return {"ok": False, "reason": "request_cancelled"}
-            if not record:
-                return {"ok": False, "reason": "changed"}
+            if self.stopped():
+                return {"ok": False, "reason": "stopped"}
+            why = self._request_refusal(initiator, revision)
+            if why:
+                return {"ok": False, "reason": why}
             if self.live_id() != record["id"]:
                 if record["id"] == prior_id:
                     return {"ok": False, "reason": "expired"}
@@ -152,7 +180,7 @@ class Desk:
                     sent = bool(await h.send_app(session, message)) or sent
             await self.refresh()
             state = "sent" if sent else "no_eligible_remote"
-            return {**result, "card": state, "note": NOTE[state]}
+            return {**result, "card": state, "note": NOTE[state], "offer_id": record["id"]}
 
     def _commit(self, session, keys, offer, target, profile, obj, uv) -> str:
         st = self.host.st

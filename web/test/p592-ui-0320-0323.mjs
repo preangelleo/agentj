@@ -2,7 +2,7 @@
 // P592 (chairman INCOMING-0320 / 0321 / 0323): real client + fake host. Five surfaces, 390 + 1440 × zh / en × light / dark:
 //   contact  — Settings → 通讯录 → 新增联系人: 取消 and 保存 the same size, 保存 in Lotion with Sooty text (0320)
 //   calendar — the calendar card's add editor; Ctrl/Cmd+Enter saves (0321)
-//   notes    — the notes / to-do editor: the same chord through the same helper, with the hint (0321)
+//   notes    — the notes / to-do editor: the same chord saves from the shared full-screen editor (0321)
 //   sudo     — the admin-password card, then the host refusing it because the context changed (0323 ⑥)
 //   approval — a v2 approval card, then `answer_refused authority_changed` (0323 ⑥): put away at once, never left tappable
 // P592_PHASE=before only captures (run it against an older public/ via P592_PUBLIC); after also asserts the behaviour.
@@ -122,7 +122,9 @@ async function calendar(w, lang, theme, tag) {
       if (w < 500) check(hint === '', 'phone shows no keyboard hint ' + tag);
       else check(/Enter/.test(hint), 'desktop shows the shortcut beside 保存 ' + tag + ' ' + hint);
       // a multi-line note keeps plain Enter as a newline
-      await ev(p, `document.querySelector('.jc-cal-dialog [name=note]').focus()`);
+      await click(p, '.jc-cal-dialog [data-edit-note]');
+      await waitFor(p, "document.querySelector('#fsEd:not([hidden])[data-card-editor] #fsText')");
+      await ev(p, "document.getElementById('fsText').focus()");
       await key(p, 'Enter', { keyCode: 13, text: '\r' });
       await sleep(200); check(ops.length === 0, 'plain Enter in the note does not save ' + tag);
       await key(p, 'Enter', { ctrl: true, keyCode: 13 });
@@ -148,13 +150,15 @@ async function notes(w, lang, theme, tag) {
     await ev(p, "import('./js/jcards.js').then(m=>m.refresh())");
     await ev(p, "import('./js/five-pages.js').then(m=>m.openTarget('notes'))");
     await waitFor(p, "document.querySelector('.jc-body[data-card=notes] .jc-action')");
-    await ev(p, "document.querySelector('.jc-action[data-act=add]').click()"); await waitFor(p, "document.querySelector('.jc-dialog[open] textarea')");
-    await ev(p, `document.querySelector('.jc-dialog[open] textarea').value = ${q(lang === 'zh' ? '下周一和 Agent J 复盘' : 'Review with Agent J on Monday')}; document.activeElement?.blur()`);
+    await click(p, '.jc-action[data-act=add]');
+    const editor = AFTER ? '#fsEd:not([hidden])[data-card-editor] #fsText' : '#fsEd:not([hidden]) #fsText, .jc-dialog[open] textarea';
+    await waitFor(p, `document.querySelector(${q(editor)})`);
+    await ev(p, `document.querySelector(${q(editor)}).value = ${q(lang === 'zh' ? '下周一和 Agent J 复盘' : 'Review with Agent J on Monday')}; document.activeElement?.blur()`);
     await save(p, tag, 'notes');
     if (AFTER) {
-      await ev(p, "document.querySelector('.jc-dialog[open] textarea').focus()");
+      await ev(p, "document.getElementById('fsText').focus()");
       await key(p, 'Enter', { ctrl: true, keyCode: 13 });
-      await waitFor(p, "!document.querySelector('.jc-dialog')", 4000);
+      await waitFor(p, "document.getElementById('fsEd').hidden", 4000);
       check(ops.length === 1 && ops[0].op === 'add', 'Ctrl+Enter saved the note ' + tag);
     }
   } finally { await p.dispose?.(); }

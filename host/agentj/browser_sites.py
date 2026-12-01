@@ -22,7 +22,7 @@ import re
 import time
 from urllib.parse import urlsplit
 
-from . import browser
+from . import browser, browser_ego
 from .browser_cdp import CDP, CDPError, present
 from .state import State
 
@@ -331,12 +331,12 @@ def check(st: State, sites=None, if_stale: bool = False, reason: str = "manual",
     now = time.time()
     if if_stale:
         ids = [s for s in ids if _stale(d["sites"][s], now) or d["sites"][s].get("status") != "logged_in"]
-    rt = browser.runtime(st) if _cdp is None else {"ws": "fake"}
+    rt, blocked = connection(st) if _cdp is None else ({"ws": "fake"}, None)
     profile = _ego_profile_ref(rt.get("profile_id")) if rt and rt.get("backend") == "ego-lite" else _profile_ref(st)
     results = {}
     if not rt:
         for s in ids:
-            results[s] = ("unavailable", "no_browser")
+            results[s] = ("unavailable", blocked or "no_browser")
     else:
         with _lock(st, "profile.lock"):
             cdp = _cdp or _connect(rt)
@@ -364,7 +364,18 @@ def check(st: State, sites=None, if_stale: bool = False, reason: str = "manual",
             return {"ok": False, "reason": "browser_profile_changed"}
         changed = _record(st, load(st), results, reason, profile)
     st.log("browser_check", n=len(results), by=reason)
-    return {"ok": True, "checked": len(results), "changed": changed, "sites": summary(st)}
+    return {"ok": True, "checked": len(results), "changed": changed, "sites": summary(st),
+            **(ego_failure(blocked) if blocked else {})}
+
+
+def connection(st: State, *, visible: bool = False) -> tuple[dict | None, str | None]:
+    if browser.backend() == "ego-lite":
+        return browser_ego.runtime_with_reason(st)
+    return (browser.visible_runtime(st) if visible else browser.runtime(st)), None
+
+
+def ego_failure(reason: str) -> dict:
+    return {"ok": False, "reason": reason, "hint": browser_ego.HINTS.get(reason, "")}
 
 
 def _connect(rt: dict):
@@ -374,25 +385,29 @@ def _connect(rt: dict):
     return CDP(rt["ws"])
 
 
-def _open_ego(rt: dict, url: str) -> bool:
-    from .browser_ego import host_open
+def _open_ego(st: State, rt: dict, url: str) -> dict | None:
     try:
-        host_open(rt, url)
+        browser_ego.host_open(rt, url)
     except (CDPError, OSError):
-        return False
-    return True
+        _, blocked = browser_ego.runtime_with_reason(st)
+        return ego_failure(blocked) if blocked else {"ok": False, "reason": "open_failed",
+            "hint": "已连接 Ego Lite，但未能打开页面。 / Ego Lite is connected, but could not open the page."}
+    return None
 
 
 def open_url(st: State, url) -> dict:
     """Open a page in a visible tab of Agent J's browser (the owner signs in there on the Agent J host)."""
     if not isinstance(url, str) or not re.fullmatch(r"https?://[^\s]{1,2000}", url):
         return {"ok": False, "reason": "shape", "detail": "an http(s) URL"}
-    rt = browser.visible_runtime(st)
+    rt, blocked = connection(st, visible=True)
     if not rt:
+        if blocked:
+            return ego_failure(blocked)
         return {"ok": False, "reason": "not_running", "hint": browser.HINTS["not_running"]}
     if rt.get("backend") == "ego-lite":
-        if not _open_ego(rt, url):
-            return {"ok": False, "reason": "open_failed"}
+        failure = _open_ego(st, rt, url)
+        if failure:
+            return failure
     else:
         with CDP(rt["ws"]) as cdp:
             cdp.new_tab(url, background=False)
@@ -445,8 +460,10 @@ def open_login(st: State, item: str, _cdp=None) -> dict:
     ids = ensure_item_sites(st, item)
     if not ids:
         return {"ok": False, "reason": "shape"}
-    rt = browser.visible_runtime(st) if _cdp is None else {"ws": "fake", "pid": None, "headless": False}
+    rt, blocked = connection(st, visible=True) if _cdp is None else ({"ws": "fake", "pid": None, "headless": False}, None)
     if not rt:
+        if blocked:
+            return ego_failure(blocked)
         return {"ok": False, "reason": "not_running"}
     if rt.get("headless"):
         return {"ok": False, "reason": "headless"}
@@ -454,8 +471,9 @@ def open_login(st: State, item: str, _cdp=None) -> dict:
     sid = next((s for s in ids if d.get(s, {}).get("status") != "logged_in"), ids[0])
     url = templates()[sid]["login_url"]
     if _cdp is None and rt.get("backend") == "ego-lite":
-        if not _open_ego(rt, url):
-            return {"ok": False, "reason": "open_failed"}
+        failure = _open_ego(st, rt, url)
+        if failure:
+            return failure
         raised = {"ok": False, "method": "ego-lite"}
         st.log("browser_open_login", site=sid, raised=False, method="ego-lite")
         return {"ok": True, "result": "opened", "site": sid, "raised": raised, "adopted": False}
@@ -484,12 +502,11 @@ def _iso(ts) -> str | None:
     return _dt.datetime.fromtimestamp(ts).astimezone().isoformat(timespec="seconds") if ts else None
 
 
-def registry(st: State, *, now: float | None = None) -> list[dict]:
+def registry(st: State, *, now: float | None = None, runtime_ready: bool | None = None) -> list[dict]:
     """One `browser` entry for the runtime plus one per site (P86 closed schema; no new enums, credential_name null)."""
     now = time.time() if now is None else now
     enabled = browser.settings(st)["enabled"]
-    rt = browser.runtime(st) if enabled else None
-    rt_ok = bool(rt)
+    rt_ok = enabled and (bool(browser.runtime(st)) if runtime_ready is None else runtime_ready)
     man_digest = browser.manifest_digest()
     entries = [{
         "id": "browser-runtime", "kind": "browser", "title": {"zh": "专用浏览器", "en": "Dedicated browser"},
@@ -535,8 +552,13 @@ def first_run_probe(st: State, item: str, ctx: dict) -> tuple[str, str | None]:
     """Trusted first-run adapter: existing local evidence only; never download, log in or start a site check.
     P131: says WHICH browser is missing — an adopted one that is off, one already running here that could be adopted, or
     Agent J's own not installed / not running; a site item waits (pending) while the browser itself is the problem."""
-    if "browser_evidence" not in ctx:ctx["browser_evidence"] = {e["id"]: e for e in registry(st)}
-    if "browser_source" not in ctx:ctx["browser_source"] = browser.source(st)
+    if "browser_evidence" not in ctx:
+        ready = None
+        if browser.backend() == "ego-lite":
+            rt, ctx["browser_reason"] = browser_ego.runtime_with_reason(st)
+            ready = bool(rt)
+        ctx["browser_evidence"] = {e["id"]: e for e in registry(st, runtime_ready=ready)}
+        ctx["browser_source"] = browser.source(st, ego_ready=ready)
     entries, src = ctx["browser_evidence"], ctx["browser_source"]
     if entries["browser-runtime"]["status"] != "ready":
         if not browser.settings(st)["enabled"]:
@@ -548,7 +570,12 @@ def first_run_probe(st: State, item: str, ctx: dict) -> tuple[str, str | None]:
         if src["kind"] == "offer":
             return "waiting_local", "ego_profile_offer" if src.get("backend") == "ego-lite" else "existing_browser_found"
         if src.get("backend") == "ego-lite":
-            return "waiting_local", "ego_profile_required"
+            reason = ctx.get("browser_reason")
+            if reason in ("ego_install", "ego_wsl_interop"):
+                return "waiting_local", "ego_profile_required"
+            if reason == "ego_profile_required":
+                return "waiting_local", "ego_profile_unapproved"
+            return "attention", reason
         if src["kind"] == "none" and not browser.installed(st):
             return "waiting_local", "browser_not_installed"
         return "attention", "browser_not_running"

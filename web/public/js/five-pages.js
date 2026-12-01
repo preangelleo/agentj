@@ -1,4 +1,4 @@
-import {cardColor} from './jcard-color.js';
+import {cardColor, paintDeckColors} from './jcard-color.js';
 import {focusDraft} from './composer-focus.js';
 // P244: in-memory, read-only catalogue over the existing paired Noise session. DOM only; no HTML parser or persistence.
 import {request, done, peer, isReady, ask1} from './session.js';
@@ -8,6 +8,7 @@ import {mentions as busyMentions} from './busy.js';   // 0.26.9 #430: a backgrou
 import {fitAbove} from './fit.js';
 import {settleRobots} from './robot-color.js';
 import {RelayMD} from './md.js';
+import { bindReading, cardReading, dismissCardReading } from './fullscreen-reader.js';
 import {t, lang, onLang} from './t.js';
 import * as jc from './jcards.js';   // P360: Agent J Cards — deck cards 6+ and their pages
 import * as PF from './pagefind.js';
@@ -46,7 +47,7 @@ function icon(key){const ns='http://www.w3.org/2000/svg',s=document.createElemen
 }
 function iconButton(key,label,fn){const b=button('',fn,'fp-back menuicon');b.setAttribute('aria-label',label);b.title=label;b.append(icon(key));return b;}
 function robot(r,working=false){const n=node('span',undefined,'fp-robot');n.dataset.r=String(r||0);n.style.backgroundPositionY=`-${(r||0)*24}px`;if(working)n.classList.add('working');return n;}
-export function clear(){composer?.clear();jc.clear();epoch++;clearTimeout(timer);pic=null;busy=false;selected=null;closeDetail();closeMenu();go('chat');}
+export function clear(){dismissCardReading();composer?.clear();jc.clear();epoch++;clearTimeout(timer);pic=null;busy=false;selected=null;closeDetail();closeMenu();go('chat');}
 export function refresh(){
  syncPlus();if(H&&isReady())jc.refresh();
  if(current==='card'&&$('five-menu').hidden){render();return;}
@@ -65,7 +66,7 @@ export function refresh(){
  if(!r){busy=false;return;} timer=setTimeout(()=>finish(true),15000);
 }
 export function go(page,folder,at){
- if(!H)return;if(page==='friends'||page==='bots'){closeMenu();if(page==='friends')friendsCard.open('list');else supportCard.open();return;}if(page==='terminal'){closeMenu();terminalCard.enter();return;}if(page!==current||folder)dropFind();current=page;selected=folder||null;anchor=at||null;pinned=page==='workflows'&&folder||null;pinScroll=!!pinned;closeMenu();closeDetail();
+ if(!H)return;dismissCardReading();if(page==='friends'||page==='bots'){closeMenu();if(page==='friends')friendsCard.open('list');else supportCard.open();return;}if(page==='terminal'){closeMenu();terminalCard.enter();return;}if(page!==current||folder)dropFind();current=page;selected=folder||null;anchor=at||null;pinned=page==='workflows'&&folder||null;pinScroll=!!pinned;closeMenu();closeDetail();
  $('srchBtn')?.setAttribute('aria-label',t(page==='chat'?'r.find.btn':'p363.find'));
  $('five-page').hidden=page==='chat';document.body.dataset.fivePage=page;place();$('five-page').scrollTop=0;
  if(page==='chat'){H.chat();arm();return;}H.chat();render();if(page!=='card')refresh();arm();
@@ -84,12 +85,12 @@ function buildDeck(focus){const e=$('five-menu'),was=document.activeElement?.clo
   head.append(node('span',[current===key&&t('p244.fivepages5'),menuCount(key)].filter(Boolean).join(' · '),'fp-current'));
   b.append(head,node('h2',title),node('p',t(notes[key])));deck.append(b);
  };
- base.forEach((entry,i)=>addSystem(entry,i));
+ base.forEach((entry,i)=>addSystem(entry,i,entry[0]==='terminal'?1:i)); // Terminal shares the workflow card's default Windstorm.
  const mine=jc.deck();mine.forEach((c,j)=>deck.append(jc.deckCard(c,base.length+j,()=>go('card',c.id))));
  // Friends and customer service are independent filled cards; customer service is last.
  tail.forEach((entry,j)=>addSystem(entry,base.length+mine.length+j,j));
  const count=base.length+mine.length+tail.length;deck.style.setProperty('--fp-n',String(count));deck.dataset.n=String(count);
- keyHints(deck);deck.onclick=ev=>{if(ev.target===deck)closeMenu();};e.append(deck);e.hidden=false;const back=key&&[...deck.children].find(b=>(b.dataset.page||'card:'+b.dataset.card)===key);if(focus||back)(back||deck.querySelector('button')).focus({preventScroll:!focus});arm();
+ keyHints(deck);deck.onclick=ev=>{if(ev.target===deck)closeMenu();};e.append(deck);e.hidden=false;paintDeckColors(deck);const back=key&&[...deck.children].find(b=>(b.dataset.page||'card:'+b.dataset.card)===key);if(focus||back)(back||deck.querySelector('button')).focus({preventScroll:!focus});arm();
 }
 // P412 #176: the cards' keys (cardkeys.js). The title shows its letter underlined; a Chinese title, or a digit, gets a small
 // key chip instead (hidden on touch-only screens). Again on the open card, or Esc, goes back to the chat.
@@ -114,6 +115,7 @@ const globalIcon=icon;
 // After one tap (this page) or once the host sees a registered workflow (org.ready, every device), it reads 「复查」.
 const STARTERS=['llm-wiki','script-article-writing','ebook-writing'];let orgUsed=false;
 function say(text){go('chat');H.insert(text);H.send();}
+function sayReviewedLearning(text){go('chat');return H.sayReviewedLearning(text);}
 // P308: the button also says how many companies have only a CEO (org.nostaff); such a card carries 「只有 CEO，还没有员工」.
 function orgBar(){const review=orgUsed||!!pic.org?.ready,box=node('div',undefined,'fp-org'),n=pic.org?.nostaff|0,label=t(review?'p276.review':'p276.setup');
  const b=button(n?t('p308.count',{label,n}):label,()=>{orgUsed=true;say(t(review?'p276.reviewPrompt':'p276.setupPrompt'));},'fp-action fp-secondary');b.dataset.org=review?'review':'setup';
@@ -148,7 +150,7 @@ function closeFind(){const b=$('five-find');if(!b)return false;const was=!b.hidd
 function dropFind(){findQ='';const b=$('five-find');if(!b)return;b.hidden=true;b.querySelector('input').value='';PF.say(b,'');}
 export const findOpen=()=>!!$('five-find')&&!$('five-find').hidden&&!$('five-page').hidden;
 function renderNow(){shown=0;const body=$('five-body'),bar=$('five-bar');body.replaceChildren();bar.replaceChildren();bar.hidden=true;$('five-title').textContent=names().find(x=>x[0]===current)?.[1]||'';
- if(current==='card'){jc.render(body,selected,{title:x=>{$('five-title').textContent=x;},drawn:()=>{if(findQ.trim())cardFind();},say,draft:x=>{go('chat');H.insert(x);},nav:openJlink,at:anchor});anchor=null;return;}   // P360
+ if(current==='card'){jc.render(body,selected,{title:x=>{$('five-title').textContent=x;},drawn:()=>{if(findQ.trim())cardFind();},say,sayReviewedLearning,draft:x=>{go('chat');H.insert(x);},nav:openJlink,at:anchor});anchor=null;return;}   // P360
  if(!pic){empty(isReady()&&!peer.wf1?t('p244.fivepages11'):t('p244.fivepages12'));return;}
  if(current==='workflows'){
   body.append(node('p',`${pic.root_name} · ${pic.counts.wdb} ${t('p244.fivepages13')} · ${pic.counts.busy} ${t('p244.fivepages14')}`,'fp-meta'),orgBar());
@@ -234,7 +236,7 @@ const sysNames=()=>names().map(x=>x[1]);
 export function openTarget(id,at){if(!H||typeof id!=='string')return;const a=typeof at==='string'&&jc.ANCHOR.test(at)?at:null;
  if(id==='cards'){go('chat');if($('five-menu').hidden)toggleMenu();return;}if(SYS.includes(id)){go(id);return;}if(jc.ID.test(id))go('card',id,a);}
 // the computer's push (`agentj card open`): never while the owner is reading a confirmation, or is in Settings / another view
-export function pushOpen(id,at){const c=$('confirm'),st=$('settings');if((c&&!c.hidden)||(st&&!st.hidden)||document.querySelector('.jc-dialog[open]')||document.body.dataset.view!=='chat')return;openTarget(id,at);}
+export function pushOpen(id,at){const c=$('confirm'),st=$('settings');if((c&&!c.hidden)||(st&&!st.hidden)||cardReading()||$('fsEd')?.hidden===false||document.querySelector('.jc-dialog[open]')||document.body.dataset.view!=='chat')return;openTarget(id,at);}
 export function openJlink(s){s=String(s||'');if(!jc.JLINK.test(s))return;const i0=s.indexOf('/'),k=s.slice(0,i0),v=s.slice(i0+1);
  if(k==='page')return openTarget(v);if(k==='card'){const [id,at]=v.split('#');return openTarget(id,at);}if(k==='workflow')return go('workflows',v);
  if(k==='skill'){const sk=pic?.skills.find(x=>x.name===v||x.aliases?.includes(v));if(sk)skill(sk);else go('skills');return;}
@@ -251,21 +253,28 @@ async function skillAct(type,name,c){for(const b of c.querySelectorAll('.fp-skil
 const shipped=(s,k)=>{if(s.scope!=='bundled')return '';const key=`p299.${k}.${s.name}`,v=t(key);return v===key?'':v;};
 const skillLine=s=>(lang()==='zh'&&s.desc_zh)||shipped(s,'sk')||s.desc;
 const bare=text=>String(text||'').replace(/^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)\r?\n/,'');
-function prose(m){const body=node('div',undefined,'fp-prose');if(!m.ok){body.append(node('p',t('p244.fivepages32')));return body;}
- body.append(RelayMD.toDOM(RelayMD.parse(bare(m.text)),document));linkify(body);if(m.cut)body.append(node('p',t('p244.fivepages33')));return body;}
+function prose(m,title){const body=node('div',undefined,'fp-prose');if(!m.ok){body.append(node('p',t('p244.fivepages32')));return body;}
+ const text=bare(m.text), draw=root=>{
+  root.append(RelayMD.toDOM(RelayMD.parse(text),document));
+  linkify(root);
+  if(m.cut)root.append(node('p',t('p244.fivepages33')));
+ };
+ draw(body);
+ if(text.trim())bindReading(body,{title,text,render:draw});
+ return body;}
 function sheet(){const box=$('five-detail');box.replaceChildren();const bar=node('div',undefined,'fp-detail-bar');bar.append(iconButton('back',t('p299.back'),closeDetail));box.append(bar);box.scrollTop=0;box.hidden=false;arm();return box;}
-async function detail(req,name,action){const e=epoch,box=sheet();box.append(node('p',name,'fp-file-name'));const wait=node('p',t('p244.fivepages31'),'fp-meta');box.append(wait);const m=await ask1(req,req.t,15000);if(e!==epoch||box.hidden)return;
- wait.replaceWith(prose(m));if(m.ok&&action)box.append(button(action.title,action.fn));else box.append(button(t('p244.fivepages34'),closeDetail));
+async function detail(req,name,action){dismissCardReading();const e=epoch,box=sheet();box.append(node('p',name,'fp-file-name'));const wait=node('p',t('p244.fivepages31'),'fp-meta');box.append(wait);const m=await ask1(req,req.t,15000);if(e!==epoch||box.hidden)return;
+ wait.replaceWith(prose(m,name));if(m.ok&&action)box.append(button(action.title,action.fn));else box.append(button(t('p244.fivepages34'),closeDetail));
 }
 function doc(folder,name,core=false){detail({t:'wf_doc',folder,name},name,core?null:{title:t('p244.fivepages35'),fn:()=>{go('chat');H.insert(`${t('p244.fivepages36')}${folder?folder+'/':''}documentation/${name}`);H.send();}});}
-async function skill(s){const e=epoch,box=sheet(),zh=lang()==='zh';box.append(node('h2','/'+s.name+(s.aliases?.length?' · '+s.aliases.join(' / '):''),'fp-detail-title'));
+async function skill(s){dismissCardReading();const e=epoch,box=sheet(),zh=lang()==='zh';box.append(node('h2','/'+s.name+(s.aliases?.length?' · '+s.aliases.join(' / '):''),'fp-detail-title'));
  const sum=node('section',undefined,'fp-summary');sum.append(node('p',skillLine(s),'fp-lead'));
  const use=node('p',undefined,'fp-use');use.append(node('b',t('p299.use')),document.createTextNode((zh&&s.use_zh)||shipped(s,'su')||t('p299.useAny',{cmd:'/'+s.name})));sum.append(use);
  sum.append(node('p',t('p244.fivepages38')+(s.folder||(s.scope==='bundled'?t('p244.fivepages39'):t('p244.fivepages40'))),'fp-meta'),node('p',t('p244.fivepages41')+'/'+s.name+(s.aliases?.length?' · '+s.aliases.map(a=>'/'+a).join(' · '):''),'fp-meta'));
  health(sum,s,false);
  box.append(sum,button(t('p244.fivepages37'),()=>{go('chat');H.insert('/'+s.name+' ');}));
  const raw=node('details',undefined,'fp-raw'),sm=node('summary',t('p299.raw'));const wait=node('p',t('p244.fivepages31'),'fp-meta');raw.append(sm,wait);box.append(raw);
- const m=await ask1({t:'skill_get',id:s.id},'skill_get',15000);if(e!==epoch||box.hidden)return;wait.replaceWith(prose(m));}
+ const m=await ask1({t:'skill_get',id:s.id},'skill_get',15000);if(e!==epoch||box.hidden)return;wait.replaceWith(prose(m,'/'+s.name));}
 // P406 #163: a picked @ token gets exactly one space after it (an existing one is reused), the caret after that space
 function putToken(input,text,start){const end=input.selectionStart,sp=/^[ \u00a0]/.test(input.value.slice(end));input.setRangeText(sp?text:text+' ',start,end,'end');if(sp)input.setSelectionRange(input.selectionEnd+1,input.selectionEnd+1);input.dispatchEvent(new Event('input'));focusDraft(input);}
 function insertCard(m,replace){go('chat');const input=$('input');if(replace)putToken(input,m.text,replace.start);else H.insert(m.text+' ');composer?.paint(true);}

@@ -25,6 +25,7 @@ EVENTS = {
     'agent': ('agent_mode_reset', 'host_diagnostics_failed'),
     'other': ('host_diagnostics_failed',),
 }
+BROWSER_FAILURE_EVENTS = ('browser_setup_failed', 'browser_service_failed', 'browser_start_failed', 'browser_exited')
 SYMPTOMS = ('invalid-config', 'unavailable', 'timeout', 'stalled', 'unexpected-result', 'startup-failed')
 REPAIRS = {
     'config-default': 'Invalid setting in config.json5: restored the packaged default and verified the affected operation.',
@@ -40,7 +41,7 @@ CAUSES = ('invalid-value', 'stale-state', 'missing-check', 'timeout', 'version-m
 CHANGES = ('restore-default', 'reset-state', 'validate-input', 'retry-transient-error', 'adjust-timeout', 'update-format')
 
 
-def _events(st, component):
+def _events(st, event_names):
     try:
         with st.log_path.open('rb') as f:
             f.seek(max(0, f.seek(0, os.SEEK_END) - 32768))
@@ -53,7 +54,7 @@ def _events(st, component):
             row = json.loads(line)
         except (ValueError, UnicodeError, RecursionError):
             continue
-        if isinstance(row, dict) and row.get('ev') in EVENTS[component]:
+        if isinstance(row, dict) and row.get('ev') in event_names:
             result.append(row['ev'])
     return result[-5:]
 
@@ -78,12 +79,15 @@ def enabled(st, component=None):
 
 
 def message(st, component, symptom, target, repair=None, cause=None, change=None):
-    events = _events(st, component)
+    browser_fault = component == 'other' and target == 'browser.py'
+    event_label = 'Recent browser failure or exit events in host.log: ' if browser_fault else 'Related host.log events: '
+    events = _events(st, BROWSER_FAILURE_EVENTS if browser_fault else EVENTS[component])
+    absent = 'none matched' if browser_fault else 'none recorded'
     system = platform.system()
     body = '\n'.join(['Agent J product fault' if not repair else 'Agent J repair follow-up',
                       'Component: ' + component, 'Symptom: ' + symptom, 'Agent J: ' + __version__,
                       'System: ' + (system if system in ('Linux','Darwin','Windows') else 'other'),
-                      'Related host.log events: ' + (', '.join(events) or 'none recorded')])
+                      event_label + (', '.join(events) or absent)])
     if target:
         body += '\nProduct setting or file: ' + target
     if repair:

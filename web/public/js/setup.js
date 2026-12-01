@@ -11,7 +11,7 @@
 // Every row says where it is done; a row that is not done shows the host's fact / effect / next step (`explain`).
 // P131 追加2 (Leo 10-11 09:31 「关闭后还在反复弹」): ✕ on this device is permanent for this device (localStorage "aj.setup.hidden"):
 // no snapshot, revision, check, resume or restart brings the banner back here — only the owner's own menu tap reopens it.
-import { ask1, isReady, sendApp, randHex } from './session.js';
+import { ask1, isReady, peer, sendApp, randHex } from './session.js';
 import { estop, signedWrite, whyText } from './controls.js';
 import { t, lang, onLang } from './t.js';
 import { mk, toast, pageCopy } from './ui.js';
@@ -26,13 +26,14 @@ const EGO_RETRY = 'setup.ego.retry';
 const GROUPS = ['core', 'machine', 'browser', 'google', 'privacy', 'optional'];
 const WHERE = ['auto', 'local', 'phone'];
 const STATES = ['verified', 'pending', 'waiting_local', 'attention', 'deferred', 'unsupported', 'not_applicable', 'stale'];
+const EGO_REQUEST = 'request_ego_profile';
 const NEXT = ['install_browser', 'adopt_browser', 'open_login', 'check'];
 const stateText = (s) => (STATES.includes(s) ? t('setup.st.' + s) : String(s));
 const el = (id) => document.getElementById(id);
 let H = { openPanel: () => {}, view: () => null, syncCards: () => Promise.resolve(false) };
 let initialization = [], installing = false;
 let S = null, busy = false, wired = false, pendingClose = false;
-let emptyMessage = 'setup.offline';
+let emptyMessage = 'setup.offline', pendingOpen = null;
 const HIDE_KEY = 'aj.setup.hidden';
 const expanded = new Set();
 function hiddenHere() { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } }
@@ -73,27 +74,51 @@ export function card(m) {
   render();
 }
 
-export function clear() { expanded.clear(); initialization = []; installing = false; S = null; busy = false; pendingClose = false; emptyMessage = 'setup.offline'; render(); }
+export function clear() { expanded.clear(); initialization = []; installing = false; S = null; busy = false; pendingClose = false; pendingOpen = null; emptyMessage = 'setup.offline'; render(); }
 export const isOpen = () => H.view() === 'setup';
 
 /** The page: from the banner (already have the snapshot) or the menu (reopen: a closed checklist shows again). */
 export async function open(reopen) {
   wire();
   if (reopen) hideHere(false);                        // the owner's own tap: this device shows it again
-  emptyMessage = isReady() ? 'mem.loading' : 'setup.offline';
+  pendingClose = pendingClose && !reopen;
+  const request = { t: 'setup_get', check: false, ...(reopen ? { open: true } : {}) };
+  pendingOpen = request;
+  const connected = isReady() && !peer.rescue;
+  emptyMessage = connected ? 'mem.loading' : 'setup.offline';
   H.openPanel('setup');
   render();
-  if (!isReady()) { if (!S) toast(t('setup.offline'), 3000); return; }
-  const m = await ask1({ t: 'setup_get', check: false, ...(reopen ? { open: true } : {}) }, 'setup_card', 30000);
-  if (takeSnapshot(m)) pendingClose = false;
-  emptyMessage = m?.result === 'needs_setup' ? 'setup.needsSetup' : 'setup.unreachable';
+  if (!connected) { if (!S) toast(t('setup.offline'), 3000); return; }
+  await loadOpen(request);
+}
+
+async function loadOpen(request) {
+  const m = await ask1(request, 'setup_card', 30000);
+  if (pendingOpen !== request) return;
+  if (m?.t === 'offline') {
+    emptyMessage = 'setup.offline';
+  } else {
+    pendingOpen = null;
+    if (takeSnapshot(m)) pendingClose = false;
+    emptyMessage = m?.result === 'needs_setup' ? 'setup.legacyNeedsSetup' : 'setup.unreachable';
+  }
   render();
+}
+
+export function onReady() {
+  if (!isOpen() || pendingClose) { pendingOpen = null; return; }
+  if (!pendingOpen) return;
+  pendingOpen = { ...pendingOpen };                    // an earlier generation's reply cannot replace this one
+  emptyMessage = 'mem.loading';
+  render();
+  void loadOpen(pendingOpen);
 }
 
 function sendClose() { sendApp({ t: 'setup_close', r: randHex(8) }); }
 
 /** ✕: hidden at once on this page; the host hides it everywhere and stops showing it by itself. Offline: sent on reconnect. */
 export function closeList() {
+  pendingOpen = null;
   hideHere(true);
   if (S) S = { ...S, closed: true };
   if (isReady()) sendClose(); else pendingClose = true;
@@ -112,7 +137,10 @@ async function mark(item, choice) {
   busy = false;
   if (!r.ok) {
     if (r.why === 'changed') await refresh(false);
-    else toast(t('setup.notSaved', { why: whyText(r.why) }), 4000);
+    else if (choice === EGO_REQUEST && r.why === 'no_passkey') toast(browserProfile.needKey(), 4000);
+    else toast(pick(r.hint) || t('setup.notSaved', { why: whyText(r.why) }), 4000);
+  } else if (choice === EGO_REQUEST && typeof r.offer_id === 'string') {
+    await openEgoConsent(r.offer_id);
   }
   render();
 }
@@ -166,7 +194,7 @@ export async function refresh(check, item) {
   const m = await ask1(req, 'setup_card', 90000);
   busy = false;
   if (m && m.t === 'setup_card' && valid(m)) takeSnapshot(m);
-  else if (m && m.t === 'setup_card' && m.result === 'needs_setup' && !S) toast(t('setup.needsSetup'), 4000);
+  else if (m && m.t === 'setup_card' && m.result === 'needs_setup' && !S) toast(t('setup.legacyNeedsSetup'), 4000);
   else if (m && m.t !== 'setup_card') toast(t('setup.unreachable'), 3000);
   render();
 }
@@ -187,11 +215,14 @@ function renderBanner() {
 const needsEgoInstall = (i) => i.id === 'browser' && i.reason === 'ego_profile_required';
 const hasEgoOffer = (i) => i.id === 'browser' && i.reason === 'ego_profile_offer';
 const needsEgoRetry = (i) => i.id === 'browser' && i.reason === 'ego_profile_retry';
+const needsEgoRequest = (i) => i.id === 'browser' && Array.isArray(i.explain?.next) && i.explain.next.includes(EGO_REQUEST);
+const needsEgoHost = (i) => i.id === 'browser' && ['ego_not_running', 'ego_profile_unknown', 'ego_unreachable'].includes(i.reason);
 
 function whereTag(i) {
   if (i.state === 'unsupported') return t('setup.where.unsupported');
   if (needsEgoInstall(i)) return t(EGO_INSTALL + '.where');
-  if (hasEgoOffer(i) || needsEgoRetry(i)) return t(EGO_RETRY + '.where');
+  if (needsEgoHost(i)) return t('setup.where.local');
+  if (hasEgoOffer(i) || needsEgoRetry(i) || needsEgoRequest(i)) return t(EGO_RETRY + '.where');
   const w = ['browser', 'phone', 'exit', 'google'].includes(i.id) ? 'phone' : i.where;   // placement follows the actual owner action, not a legacy state name
   return t('setup.where.' + (WHERE.includes(w) ? w : 'local'));
 }
@@ -238,12 +269,16 @@ function nextButtons(row, i) {
 function actions(box, i, inline = false) {
   const row = mk('div', 'ajrow setup-actions');
   const optional = i.need !== 'required';
-  const egoConsent = hasEgoOffer(i) || needsEgoRetry(i);
+  const egoConsent = hasEgoOffer(i) || needsEgoRetry(i) || needsEgoRequest(i);
   const unused = () => row.append(btn('', t('setup.unused'), () => mark(i.id, 'unused'), 'setup-unused'));
   if (egoConsent) {
     const id = S.browser_source?.offer_id;
     if (hasEgoOffer(i) && id) row.append(btn('aj-action--primary', browserProfile.title(), () => openEgoConsent(id), 'setup-adopt-browser'));
-    else row.append(btn('aj-action--primary', t(EGO_RETRY + '.button'), () => askAgent(EGO_RETRY), 'setup-ego-retry'));
+    else if (needsEgoRequest(i)) {
+      row.append(btn('aj-action--primary', browserProfile.title(), () => mark(i.id, EGO_REQUEST), 'setup-adopt-browser'));
+      if (i.explain.next.includes('check')) nextButtons(row, i);
+      if (!needsEgoRetry(i) && optional) unused();
+    } else row.append(btn('aj-action--primary', t(EGO_RETRY + '.button'), () => askAgent(EGO_RETRY), 'setup-ego-retry'));
   } else if (i.id === 'exit') {
     if (S.exit_armed) {
       box.appendChild(pageCopy(mk('p', 'setup-note', t('setup.exitNote'), 'aj-setup')));

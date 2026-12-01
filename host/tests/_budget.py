@@ -59,7 +59,7 @@ WIDER = {'combined bounded allocations': 4595969,   # P0269_BUDGET_WAIVER
          'P114 browser package allocation is bounded': 74096,                          # 0.30.85 paired Ego profile consent, +4 KiB to the named cap
          'P155 harness-switch allocation (+ P282 + P312) is bounded': 42352,           # P0369_BUDGET_WAIVER
          # the label is the first 120 characters of the test message
-         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 4845135}   # 0.30.85 named cap
+         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 4875416}   # 0.30.86: measured 4,867,224 B + 8 KiB
 
 
 def judge(measured: int, ceiling: int, strict: bool, label: str = '') -> str:

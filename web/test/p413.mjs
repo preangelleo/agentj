@@ -47,8 +47,11 @@ for(const width of [390,1440])for(const lang of ['zh','en'])for(const theme of [
   check(operations.length===0,'ESC no save '+tag);
   await click(p,'.jc-cal-grid button[aria-pressed=true]');await waitFor(p,"document.querySelector('.jc-cal-dialog[open]')");await set('title',lang==='zh'?'与 Agent J 共同安排':'Plan with Agent J');
   const selected=await ev(p,"document.querySelector('.jc-cal-dialog [name=start]').value");
-  const endDate=new Date(selected+'T12:00:00');endDate.setDate(endDate.getDate()+1);const end=endDate.toISOString().slice(0,10);await set('end',end);await set('note','Notes <script>alert(1)</script>');await set('reminder','15');await submit();await waitFor(p,"!document.querySelector('.jc-cal-dialog')&&document.querySelector('.jc-calendar .jc-entry')");
-  check(operations.length===1&&operations[0].op==='add'&&operations[0].event.reminder===15,'direct save '+tag);
+  const endDate=new Date(selected+'T12:00:00');endDate.setDate(endDate.getDate()+1);const end=endDate.toISOString().slice(0,10);await set('end',end);await set('reminder','15');
+  await click(p,'.jc-cal-dialog [data-edit-note]');await waitFor(p,"!document.querySelector('#fsEd').hidden");
+  await ev(p,"document.querySelector('#fsText').value='Notes <script>alert(1)</script>'");
+  await click(p,'#fsSend');await waitFor(p,"!document.querySelector('.jc-cal-dialog')&&document.querySelector('.jc-calendar .jc-entry')");
+  check(operations.length===1&&operations[0].op==='add'&&operations[0].event.reminder===15&&operations[0].event.note==='Notes <script>alert(1)</script>','direct save '+tag);
   check(await ev(p,"!document.querySelector('.jc-calendar script')"),'text only notes '+tag);
   writeFileSync(join(OUT,'calendar-'+tag+'.png'),await shoot(p));
   await click(p,'.jc-entry-actions button:first-child');await waitFor(p,"document.querySelector('.jc-cal-dialog[open]')");await set('title','Edited event');await submit();await waitFor(p,"!document.querySelector('.jc-cal-dialog')&&document.querySelector('.jc-entry h3')?.textContent==='Edited event'");check(operations.at(-1).op==='edit','edit '+tag);

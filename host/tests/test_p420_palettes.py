@@ -32,7 +32,7 @@ class Palettes(unittest.TestCase):
         self.assertEqual(jcards.phone_get(self.root, "official-palette")["template"], "palette")
         self.assertTrue(jcards.set_on(self.root, "official-palette", False))
         self.assertFalse(jcards.find(self.root, "official-palette")["on"])
-        self.assertEqual({c["id"] for c in rows if not c["on"]}, {"official-palette", "files", "obsidian"})
+        self.assertEqual({c["id"] for c in rows if not c["on"]}, {"official-palette", "files", "obsidian", "tang-song-learning", "english-word-learning"})
         self.assertTrue(all(c["on"] for c in rows if c["id"] in ("notes", "todo", "automation", "calendar")))
 
     def test_existing_owner_palette_card_is_not_shadowed(self):

@@ -451,7 +451,7 @@ def renewal_live(host, ask):
 
 
 async def on_phone(host, s, obj):
-    from . import wire
+    from . import approval_trace, list_approval, wire
     rid, op = obj.get('id'), obj.get('op')
     special = host.__dict__.get('_approval_special', {}).get(rid) if isinstance(rid, str) else None
     if special is not None:
@@ -461,7 +461,14 @@ async def on_phone(host, s, obj):
     submitted_event = obj.get('event_id')
     if op == 'renew' and isinstance(submitted_event, str) and re.fullmatch(r'[A-Za-z0-9_-]{16,80}', submitted_event):
         result['event_id'] = submitted_event
+    verified = False
+
+    def observed(outcome):
+        if verified and list_approval.state_live(host, ask):
+            approval_trace.receipt(host.st, rid, s.device, op, 2, outcome, revision=obj.get('revision'))
+
     async def refuse(why):
+        observed('expired' if why == 'expired' else 'refused')
         await host.send_app(s, {**result, 'why': why})
     if ask is None:
         ask = host.__dict__.get('_approval_finished', {}).get(rid)
@@ -479,6 +486,7 @@ async def on_phone(host, s, obj):
         return await refuse('shape')
     if not key or not verify(key, signature, message):
         return await refuse('bad_signature')
+    verified = True
     eid = obj['event_id']
     seen = host.__dict__.setdefault('_approval_review_events', {})
     event_key = (s.device, eid)
@@ -489,6 +497,7 @@ async def on_phone(host, s, obj):
         replay = {**prior}
         if 'ask' in replay:
             replay['ask'] = host._ask_msg(ask, s)
+        observed('replayed')
         return await host.send_app(s, replay)
     if obj.get('revision') != ask.review_revision or obj.get('envelope_sha256') != ask.envelope_digest:
         return await refuse('stale_revision')
@@ -534,6 +543,7 @@ async def on_phone(host, s, obj):
     seen[event_key] = result
     while len(seen) > 256:
         seen.pop(next(iter(seen)))
+    observed('accepted')
     host.st.log('approval_review', id=rid, op=op, device=s.device, revision=ask.review_revision)
     await host.send_app(s, result)
 

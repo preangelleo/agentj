@@ -5,6 +5,8 @@
 // re-checked here — #rrggbb only, PNG signature + the exact pixel sizes of the host's rules — and anything else is dropped.
 // Images become blob: URLs (CSP img-src blob:); the old ones are revoked. Locked whatever a theme says: pairing, safety
 // code, security, offline, removed screens, the 网页版 badge, the menu's shield line, the home-screen icon, fonts.
+import { contrast } from './palette-color.js';
+
 export const FACTORY = ['robots', 'dots'];
 export const FRAMES = 13;
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -93,6 +95,10 @@ export function applyTheme(m) {
   for (const u of urls) URL.revokeObjectURL(u);
   urls = [];
   for (const [k, v] of Object.entries(s.colors)) prop(k, v);
+  const lightSurface = (hex) => hex && contrast(hex, '#2c2b26') > contrast(hex, '#faf9f5');
+  root.toggleAttribute('data-menu-canvas-light', !!lightSurface(s.colors['--menu-bg']));
+  root.toggleAttribute('data-menu-panel-light', !!lightSurface(s.colors['--menu-panel']));
+  root.toggleAttribute('data-dialog-surface-light', !!lightSurface(s.colors['--dlg-bg']));
   const orb = document.getElementById('orb');
   logoUrl = s.logo ? image(s.logo.png, (w, h) => w === h && SQUARE.includes(w)) : null;
   singleLogo = !!s.logo && !s.logo.states;

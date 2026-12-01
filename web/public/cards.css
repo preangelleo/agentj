@@ -26,8 +26,8 @@
   width:min(calc(100vw - 2 * var(--fp-left,var(--rg,16px))),var(--jc-card-w));height:var(--jc-card-h);
   top:calc(var(--jc-deck-pad) + var(--fp-i) * var(--jc-peek));padding:0;border-radius:20px}
 
-.fp-menu-card.jc-card{background:var(--jc-fill);color:var(--jc-ink)}
-.fp-menu-card.jc-accent-noir{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c-lotion) 32%,transparent)}   /* Noir on the Noir canvas keeps an edge */
+.fp-menu-card.jc-card{background:var(--jc-fill,var(--c-noir));color:var(--jc-ink,var(--c-lotion))}
+.fp-menu-card.jc-accent-noir:not(.jc-learning-card){box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c-lotion) 32%,transparent)}
 /* the title strip: icon · title · (the system cards' count) in one row, centred in the peek */
 .fp-menu-card .fp-menu-head{position:absolute;left:20px;right:20px;top:calc((var(--jc-peek) - 28px) / 2);height:28px;
   display:flex;align-items:center;justify-content:flex-start;gap:12px}
@@ -54,7 +54,7 @@
 .top .plusbtn:not([hidden])~.scanbtn{margin-left:0}
 
 /* ---- one card's page (inside #five-page: Noir menu canvas, Lotion text — the theme's menu colours repaint it) */
-.jc-body{border-top:6px solid var(--jc-fill,var(--menu-accent));background:var(--menu-panel);color:var(--menu-text);border-radius:16px;
+.jc-body{--menu-button-bg:var(--menu-panel-button-bg);--menu-button-fg:var(--menu-panel-button-fg);border-top:6px solid var(--jc-fill,var(--menu-accent));background:var(--menu-panel);color:var(--menu-text);border-radius:16px;
   padding:var(--ui-space-content);line-height:var(--ui-leading,1.5)}
 .jc-note{margin:0 0 var(--ui-space-control);color:var(--menu-muted,inherit)}
 .jc-notes{margin:0 0 var(--ui-space-content)}
@@ -67,7 +67,7 @@
 .jc-text{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .jc-item[data-done="1"] .jc-text{text-decoration:line-through;color:var(--menu-muted,inherit)}
 .jc-item[data-done="1"] .jc-check{color:var(--menu-accent)}
-.jc-chip{flex:none;min-height:44px;padding:0 var(--ui-space-control);border:1px solid var(--menu-line);border-radius:22px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.jc-chip{flex:none;min-height:44px;padding:0 var(--ui-space-control);border:1px solid transparent;border-radius:22px;background:var(--menu-button-bg);color:var(--menu-button-fg);font:inherit;cursor:pointer}
 /* P394 the To-do card: owner filter, owner / state tags, a due mark (peachy edge + tag), the start / end line */
 .jc-filter{display:flex;flex-wrap:wrap;gap:var(--ui-space-btn);margin:0 0 var(--ui-space-control)}
 .jc-filter-chip[aria-pressed="true"]{background:var(--jc-fill,var(--menu-accent));color:var(--jc-ink,var(--menu-on-accent));border-color:transparent;font-weight:600}
@@ -76,6 +76,9 @@
 .jc-todo-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;color:var(--menu-muted,inherit)}
 .jc-when{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .jc-todo-note{font-size:13px;color:var(--menu-muted,inherit);overflow-wrap:anywhere}
+.jc-item>.jc-todo-note{display:block;margin-inline-start:calc(24px + var(--ui-space-control));padding-block:4px}
+[data-reader-surface]{touch-action:manipulation;cursor:pointer}
+[data-reader-surface]:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 .jc-tag{display:inline-block;padding:0 8px;border:1px solid var(--menu-line);border-radius:10px;line-height:20px}
 .jc-tag-agent{border-color:var(--jc-fill,var(--menu-accent))}
 .jc-flag{border-color:transparent;background:var(--menu-chip,rgba(127,127,127,.18));color:var(--menu-text)}
@@ -85,7 +88,7 @@
 .jc-item[data-status="cancelled"] .jc-text{opacity:.7}
 .jc-actions{display:flex;flex-wrap:wrap;gap:var(--ui-space-btn);margin:0 0 var(--ui-space-control)}
 .jc-actions .jc-action{margin:0;background:var(--jc-fill,var(--menu-accent));color:var(--jc-ink,var(--menu-on-accent))}
-.jc-actions .jc-action[data-draft]{background:transparent;color:inherit;border:1.5px solid currentColor}
+.jc-actions .jc-action[data-draft]{background:var(--menu-button-bg);color:var(--menu-button-fg);border:1.5px solid transparent}
 .jc-path{margin:0;font-size:13px;overflow-wrap:anywhere}
 /* links: an internal link reads like the five pages' links (a chip), a web link carries ↗ and opens only after the address */
 .jc-links{display:flex;flex-wrap:wrap;gap:var(--ui-space-btn);margin:0 0 var(--ui-space-control)}
@@ -128,6 +131,13 @@
 
 /* P413: month grid and native direct-save editor; inherit the official card typography. */
 .jc-calendar{width:100%;color:#faf9f5}.jc-cal-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}.jc-cal-nav h2,.jc-cal-nav h3{flex:1;margin:0;font-size:1.1rem}.jc-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}.jc-cal-grid button{min-width:0;min-height:44px;padding:4px;font:inherit;color:#faf9f5;background:#2c2b26;border:1px solid transparent;border-radius:8px}.jc-cal-grid button[aria-pressed=true]{border-color:#faf9f5;background:#456a5e}.jc-cal-grid button[data-out=true]{opacity:.55}.jc-cal-weekday{text-align:center;font-size:.8rem;padding:8px 0}.jc-cal-dialog form{display:grid;gap:12px}.jc-cal-dialog label{display:grid;gap:6px}.jc-cal-dialog input,.jc-cal-dialog textarea{box-sizing:border-box;width:100%;font:inherit;min-height:44px}.jc-cal-dialog input[type=checkbox]{width:24px;min-height:24px}.jc-cal-dialog{max-height:85dvh;overflow:auto}.jc-calendar .jc-entry{overflow-wrap:anywhere}.jc-calendar .jc-entry-actions{position:static;display:flex;justify-content:flex-end;gap:8px}.jc-calendar .fp-action{min-height:44px}
+/* A native calendar modal owns the top layer. Fill it while its shared multiline editor is open. */
+dialog.jc-cal-dialog.aj-shared-popup[data-editor-host]:has(> #fsEd){
+  inset:0;width:100%;max-width:none;height:100%;max-height:none;padding:0;
+  overflow:visible;border-radius:0;transform:none
+}
+.jc-cal-dialog[data-editor-host]>form{display:none}
+
 
 .jc-cal-dialog h2{margin:0 0 6px}.jc-cal-dialog form{gap:8px}.jc-cal-dialog label{margin:0}.jc-cal-footer{display:flex;gap:8px;position:sticky;bottom:0;padding:8px 0;background:#2c2b26}.jc-cal-footer button{flex:1;min-height:44px;margin:0}
 
@@ -308,6 +318,7 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 :root[data-theme="light"]:has(body[data-five-page="card"] .jc-body[data-card="todo"]):not(:has(#settings:not([hidden]),#five-menu:not([hidden]),#five-detail:not([hidden]))){
   --menu-bg:var(--c-lotion);--menu-panel:var(--c-salt);--menu-text:var(--c-sooty);
   --menu-accent:var(--c-noir);--menu-on-accent:var(--c-lotion);
+  --menu-panel-button-bg:var(--c-noir);--menu-panel-button-fg:var(--c-lotion);
 }
 
 /* Card-gap contract: ordinary card lists own sibling separation; decks keep their geometry. */
@@ -324,16 +335,17 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
   margin-block: 0;
 }
 
-/* Settings keeps its existing two-column desktop masonry contract. */
-.setcards.aj-card-stack-list[data-aj-card-stack] { display: block; }
+/* Main Settings sections use the page inset as their minimum vertical separation. */
+.setcards.aj-card-stack-list[data-aj-card-stack] { gap: var(--settings-section-gap); }
 @media (min-width: 60rem) {
   .setcards.aj-card-stack-list[data-aj-card-stack] {
+    display: block;
     columns: 2 26rem;
     column-gap: var(--space-section);
   }
   .setcards.aj-card-stack-list[data-aj-card-stack] > .setcard {
     break-inside: avoid;
-    margin-bottom: var(--ui-space-card-stack);
+    margin-bottom: var(--settings-section-gap);
   }
 }
 
@@ -347,3 +359,82 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 /* P592 (chairman 0321): the ⌘/Ctrl+Enter hint beside 保存 in the card editors (computers only; card-form.js) */
 .jc-dialog .aj-save-key{display:inline-block;margin:0;vertical-align:middle;font-size:13px;line-height:1.4;color:var(--c-dust-of-the-moon)}
 .jc-cal-footer{flex-wrap:wrap}.jc-cal-footer .aj-save-key{flex:1 0 100%;margin:0;text-align:right}
+
+/* Learning uses the same Wallet panel and the same light canvas as the To-do card. */
+:root[data-theme="light"]:has(body[data-five-page="card"] .jc-body[data-template="learning"]):not(:has(#settings:not([hidden]),#five-menu:not([hidden]),#five-detail:not([hidden]))){
+  --menu-bg:var(--c-lotion);--menu-panel:var(--c-salt);--menu-text:var(--c-sooty);
+  --menu-accent:var(--c-noir);--menu-on-accent:var(--c-lotion);
+  --menu-line:var(--c-last-straw);
+}
+.jc-body[data-template="learning"]{
+  max-width:var(--menu-narrow);margin-inline:auto;border:1px solid var(--menu-line)
+}
+.jc-learning-progress,.jc-learning-jump label{
+  display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-btn)
+}
+.jc-learning-progress{justify-content:space-between}
+.jc-learning-progress p{margin:0;color:var(--menu-muted)}
+.jc-learning-nav,.jc-learning-jump{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--ui-space-btn);
+  align-items:center;max-width:30rem;margin-top:var(--ui-space-control)
+}
+.jc-learning-button{
+  min-inline-size:0;margin:0;background:var(--menu-chip);color:var(--menu-text);
+  white-space:normal;overflow-wrap:anywhere
+}
+.jc-learning-nav{align-items:stretch}
+.jc-learning-jump label{grid-column:span 2;flex-wrap:nowrap}
+.jc-learning-button{padding:var(--ui-space-btn)}
+.jc-learning [data-learn-op="mark"]{background:var(--menu-text);color:var(--menu-bg)}
+.jc-learning-button:disabled{opacity:.5;cursor:default}
+.jc-learning :is(.jc-learning-button,.jc-learning-title,.jc-link,input):focus-visible{outline:2px solid var(--menu-text);outline-offset:3px}
+.jc-learning-jump input{
+  box-sizing:border-box;flex:1;min-width:0;min-height:44px;padding:0 var(--ui-space-btn);
+  border:1px solid var(--menu-line);border-radius:var(--ui-radius-control);
+  font:inherit;color:inherit;background:var(--menu-bg)
+}
+.jc-learning-lesson{margin-top:var(--ui-space-section);overflow-wrap:anywhere}
+.jc-learning-lesson h2{margin:0;font-size:var(--menu-title-2)}
+.jc-learning-title{width:100%;min-height:44px;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}
+.jc-learning-lesson h3{margin:0;font-size:var(--menu-title-3)}
+.jc-learning-subtitle{margin:var(--sp-1) 0 0;color:var(--menu-muted)}
+.jc-learning .jc-learning-annotation{margin-top:var(--ui-space-control)}
+.jc-learning-section,.jc-learning-sources{margin-top:var(--ui-space-content)}
+.jc-learning-section>p{margin:var(--sp-1) 0 0;white-space:pre-wrap}
+.jc-learning-section .codeblock{
+  margin:var(--sp-2) 0 0;background:var(--menu-bg);color:var(--menu-text)
+}
+.jc-learning-section .codeblock .bar{position:absolute;inset:0 0 auto auto;min-height:0;padding:0}
+.jc-learning-section .codeblock .copy{color:inherit;margin:0}
+.jc-learning-section .codeblock pre{margin-inline-end:44px;padding:var(--ui-space-control) var(--ui-space-content)}
+.jc-learning-section .codeblock pre code{color:inherit}
+.jc-learning-breakdown{margin-top:var(--sp-1)}
+.jc-learning-breakdown table{width:min(100%,30rem);text-align:left}
+.jc-learning-breakdown :is(th,td){padding-block:var(--sp-1)}
+.jc-learning-breakdown th{width:24%}
+.jc-learning-sources .jc-links{margin:var(--sp-2) 0 0}
+.jc-learning-sources .jc-link{
+  max-width:100%;border:0;background:var(--c-lotion);color:var(--c-sooty);
+  text-align:left;text-decoration:none;white-space:normal;overflow-wrap:anywhere
+}
+[data-theme="light"] .jc-learning-lesson .jc-learning-sources .jc-link{background:var(--c-noir);color:var(--c-lotion)}
+/* The learning reader keeps the same footer clearance as the fixed footer's 44px controls and 12px spacing. */
+.rdsc:has(.jc-learning-reader){padding-bottom:calc(56px + env(safe-area-inset-bottom,0px))}
+.jc-learning-reader>h1{margin-top:0}
+.jc-learning-reading-subtitle{color:var(--dlg-muted);font-size:.9em}
+.jc-learning-reading-body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:var(--sp-2);margin-bottom:.7em}
+.jc-learning-reading-body>p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.jc-learning-reading-body>.copy{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--c-lotion);color:var(--c-noir)}
+.jc-learning-reading-body>.copy>svg{width:18px;height:18px;pointer-events:none}
+.jc-learning-reading-body>.copy:not(.cc-feedback) .cc-ok{display:none}
+.jc-learning-reading-body>.copy.cc-feedback>.cc-result{bottom:auto;top:50%;left:auto;right:calc(100% + 4px);transform:translateY(-50%)}
+.jc-learning-reader a[role="link"]{cursor:pointer;word-break:normal;overflow-wrap:break-word}
+.jc-learning-reader .jc-learning-sources .jc-link{color:var(--c-noir)}
+.jc-learning-reminder{
+  display:flex;align-items:center;gap:var(--sp-2);width:fit-content;min-height:44px;
+  margin-top:var(--ui-space-content);cursor:pointer
+}
+.jc-learning-reminder input{width:18px;height:18px;margin:0;accent-color:var(--menu-text)}
+.jc-learning-due,.jc-learning-status{margin:var(--sp-2) 0;color:var(--menu-text)}
+.jc-learning-due:empty{display:none}
+.jc-learning-status:empty{margin:0}

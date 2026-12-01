@@ -41,8 +41,8 @@
   font:600 .9375rem/1 var(--font-body);cursor:pointer}
 .term-keys{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
 .term-keys::-webkit-scrollbar{display:none}
-.term-key{flex:none;min-width:44px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(250,249,245,.32);background:#2c2b26;
-  color:#faf9f5;font:500 15px/1 var(--font-mono);cursor:pointer}
+.term-key{flex:none;min-width:44px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid transparent;background:var(--c-lotion);
+  color:var(--c-noir);font:500 15px/1 var(--font-mono);cursor:pointer}
 .term button:disabled{opacity:.5;cursor:default}
 .term button:focus-visible,.term input:focus-visible,.term-out:focus-visible{outline:2px solid #71bbde;outline-offset:2px}
 /* the page's one sheet: intro · the login card · a confirm · sudo · end? */
@@ -98,16 +98,14 @@
   display:grid;place-items:start center;padding-top:7px;cursor:grab;touch-action:none;z-index:1;-webkit-tap-highlight-color:transparent}
 .term-grab span{display:block;width:40px;height:5px;border-radius:3px;background:rgba(250,249,245,.35)}
 .term-grab:hover span,.term-grab:focus-visible span{background:rgba(250,249,245,.62)}
-.term-exit{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:12px;border:1px solid rgba(250,249,245,.22);
-  background:none;color:#faf9f5;cursor:pointer}
+.term-exit{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:12px;border:1px solid transparent;
+  background:var(--c-lotion);color:var(--c-noir);cursor:pointer}
 .term-exit svg{width:22px;height:22px}
-.term-exit:hover{background:rgba(250,249,245,.08)}
 .term-grab[hidden],.term-exit[hidden],.term-tools[hidden],.term-gochip[hidden],.term-gonote[hidden]{display:none}
 .term-tools{display:flex;flex-wrap:wrap;gap:8px}
-.term-tool{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid rgba(250,249,245,.32);background:none;color:#faf9f5;
+.term-tool{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid transparent;background:var(--c-lotion);color:var(--c-noir);
   font:600 .875rem/1 var(--font-body);cursor:pointer}
-.term-tool:hover{background:rgba(250,249,245,.08)}
-.term-gochip{min-height:44px;padding:8px 14px;border-radius:12px;border:1px dashed #71bbde;background:rgba(113,187,222,.12);color:#faf9f5;
+.term-gochip{min-height:44px;padding:8px 14px;border-radius:12px;border:1px dashed #71bbde;background:var(--c-lotion);color:var(--c-noir);
   font:500 .875rem/1.45 var(--font-mono);text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer}
 /* the chip above the message box while the session runs collapsed: the terminal's own colours in both themes */
 .termchip{flex:none;position:relative;z-index:2;display:flex;align-items:center;gap:8px;margin:8px var(--rg,16px) 0;padding:4px 4px 4px 14px;
@@ -118,8 +116,8 @@
 .termchip-text svg{flex:none;width:18px;height:18px}
 .termchip-text span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .termchip[data-run="1"] .termchip-text span{font-family:var(--font-mono)}
-.termchip-btn{flex:none;min-height:44px;min-width:56px;padding:0 14px;border-radius:999px;border:1px solid rgba(250,249,245,.45);background:none;
-  color:#faf9f5;font:600 .875rem/1 var(--font-body);cursor:pointer}
+.termchip-btn{flex:none;min-height:44px;min-width:56px;padding:0 14px;border-radius:999px;border:1px solid transparent;background:var(--c-lotion);
+  color:var(--c-noir);font:600 .875rem/1 var(--font-body);cursor:pointer}
 .termchip-open{background:#faf9f5;color:#141414;border-color:#faf9f5}
 .termchip-btn:focus-visible{outline:2px solid #71bbde;outline-offset:2px}
 /* P539: the terminal sheet uses the existing passkey help and retry controls. */
@@ -140,5 +138,5 @@
 .term[data-mode="pty"][data-phase="ready"] .term-xkeys[data-touch="1"]{display:flex}
 @media (max-width:760px){.term[data-mode="pty"][data-phase="ready"] .term-xkeys{display:flex}}
 .term-xkey{padding:0 10px;font-size:14px}
-.term-xkey[aria-pressed="true"]{border-color:#71bbde;background:rgba(113,187,222,.2);box-shadow:inset 0 0 0 1px #71bbde}
+.term-xkey[aria-pressed="true"]{border-color:var(--c-noir);box-shadow:inset 0 0 0 2px #71bbde}
 .term[data-mode="pty"] .term-bottom{gap:6px;padding-top:6px}

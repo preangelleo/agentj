@@ -105,9 +105,10 @@ _writing: set[str] = set()                      # paths someone (log thread / an
 _lthread: threading.Thread | None = None
 
 
-def append(path: pathlib.Path, line: bytes) -> None:
+def append(path: pathlib.Path, line: bytes, *, wait: bool = True) -> None:
     """O_APPEND a line (host.log). On the loop: queued for the log thread (never written here); off the loop: written by the
-    caller after every line still queued for that file — so lines never overtake each other inside this process."""
+    caller after every line still queued for that file — so lines never overtake each other inside this process.
+    An observational receipt can set wait=False to return after enqueueing, even when the disk is healthy."""
     global _buffer_until
     key = str(path)
     if not on_loop():
@@ -126,7 +127,7 @@ def append(path: pathlib.Path, line: bytes) -> None:
         _pbytes[key] = size
         _start_log_thread()
         _lcv.notify_all()
-        if time.monotonic() < _buffer_until:
+        if not wait or time.monotonic() < _buffer_until:
             return
         if _lcv.wait_for(lambda: _done.get(key, 0) >= n, LOOP_WAIT):
             return

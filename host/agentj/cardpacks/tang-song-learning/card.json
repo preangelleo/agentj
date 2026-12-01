@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "tang-song-learning",
+  "version": "1.0.0",
+  "name": {
+    "zh": "唐诗宋词",
+    "en": "Tang and Song Poetry"
+  },
+  "description": {
+    "zh": "从唐诗宋词名篇读起。原文可复制，按自己的进度学。",
+    "en": "Read classic Tang poems and Song lyrics at your own pace."
+  },
+  "author": "Agent J",
+  "icon": "book",
+  "accent": "noir",
+  "template": "learning",
+  "data": {
+    "file": "lessons.json"
+  },
+  "plus": "agentj-cards",
+  "unit_label": {
+    "zh": "首",
+    "en": "poem"
+  },
+  "learningAnnotations": true,
+  "learningScript": "t2s",
+  "learningSources": [
+    {
+      "id": "tang",
+      "repo": "chinese-poetry/chinese-poetry",
+      "commit": "b8594f81a89752241442f2ce267d6f66f96704ee",
+      "path": "蒙学/tangshisanbaishou.json",
+      "sha256": "8423b65d938d0327e369972e790549b42609fa7ac4a2a72df59f4cb5a49c08f8",
+      "items": [
+        "content",
+        "*",
+        "content",
+        "*"
+      ],
+      "fields": {
+        "title": "chapter",
+        "subtitle": "author",
+        "body": "paragraphs"
+      },
+      "credit": "chinese-poetry · © 2016 JackeyGao",
+      "license": "MIT"
+    },
+    {
+      "id": "song",
+      "repo": "chinese-poetry/chinese-poetry",
+      "commit": "b8594f81a89752241442f2ce267d6f66f96704ee",
+      "path": "宋词/宋词三百首.json",
+      "sha256": "ca5d74f7fdb9d5a6acc22a7c8b4395228cad4bb8be53df44c19ba83ab6983b20",
+      "items": [
+        "*"
+      ],
+      "fields": {
+        "title": "rhythmic",
+        "subtitle": "author",
+        "body": "paragraphs"
+      },
+      "credit": "chinese-poetry · © 2016 JackeyGao",
+      "license": "MIT"
+    }
+  ],
+  "aliases": [
+    "古诗词",
+    "唐诗三百首",
+    "Tang poems"
+  ]
+}

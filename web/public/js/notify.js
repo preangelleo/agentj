@@ -96,6 +96,9 @@ export function render() {
     toggle: () => set(a.id, !a.allow),
     remove: () => remove(a.id),
   })));
+  P.el('ntf-register-form').hidden = !list;
+  P.el('ntf-register-name').disabled = busy;
+  P.el('ntf-register').disabled = busy;
   P.el('ntf-autos-empty').hidden = !list || autos.length > 0;
   P.el('ntf-how').hidden = !list || autos.length === 0;
   P.el('ntf-tasks-h').hidden = tasks.length === 0;
@@ -141,6 +144,15 @@ export async function remove(id) {
 export function configure(hooks) {
   P = { ...P, ...hooks };
   const master = P.el('ntf-on');
+  P.el('ntf-register-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!list || busy) return;
+    const field = P.el('ntf-register-name');
+    const name = field.value.trim();
+    if (!NAME.test(name) || name.startsWith(TASK_PREFIX)) { say(t('p365.whyShape')); return; }
+    if (list.automations.some(row => row.id === name)) { say(t('p0386.notify.duplicate')); return; }
+    if (await set(name, true)) field.value = '';
+  });
   master.addEventListener('click', () => {
     const next = master.getAttribute('aria-checked') !== 'true';
     master.setAttribute('aria-checked', String(next));

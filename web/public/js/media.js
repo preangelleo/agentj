@@ -26,6 +26,7 @@ import { tgForwardFile } from './api.js';
 import { canMailForward, mailForward } from './mailfwd.js';
 import { renderDoc } from './preview.js';
 import { glyph } from './icons.js';
+import { renderTextPreview } from './fullscreen-reader.js';
 import { unb64u } from '../proto/wire.js';
 
 import { CHUNK, WINDOW, EAGER, LRU_MAX, MAX_ITEMS, CAPS, WHYS, HTML_CSP, sanitize, sandboxAttrs, FRAME_NOBAR, normRef, internalMediaRef, matchSlot, placeSlots, blobType, autoLoad, previewKind, codeLang, PREVIEW, fileNameParts } from './mediawire.js';
@@ -560,14 +561,27 @@ function show(m, c, body, blob) {
 let docReader = null;
 export function setDocReader(fn) { docReader = typeof fn === 'function' ? fn : null; }
 const READ_KINDS = new Set(['markdown', 'text', 'code']);
-async function readInReader(m, c, blob, kind) {
+export const readsAsText = item => !/\.svg$/i.test(item?.name || '') && READ_KINDS.has(previewKind(item));
+
+async function textPreview(m, blob, kind) {
   const cut = blob.size > PREVIEW.TEXT_MAX;
-  const text = new TextDecoder('utf-8', { fatal: false }).decode(await (cut ? blob.slice(0, PREVIEW.TEXT_MAX) : blob).arrayBuffer());
+  const bytes = await (cut ? blob.slice(0, PREVIEW.TEXT_MAX) : blob).arrayBuffer();
+  return {name:m.name, text:new TextDecoder().decode(bytes), cut, kind, lang:codeLang(m.name)};
+}
+
+/** A card file uses the same verified media bytes, text limit and reader rendering as a reply file. */
+export async function readTextMedia(m) {
+  if (!readsAsText(m)) return null;
+  const file = await textPreview(m, await fetchMedia(m), previewKind(m));
+  return {title:file.name, text:file.text, render:root => renderTextPreview(root, file)};
+}
+async function readInReader(m, c, blob, kind) {
+  const file = await textPreview(m, blob, kind);
   if (want !== c) return;
   if (viewerOpen()) { const pushed = viewerPushed; closeViewer(); want = c; if (pushed) await afterPop(); }   // ← / → from the viewer: its Back lands first
   if (want !== c) return;
   want = null;
-  docReader({ name: m.name, text, cut, kind, lang: codeLang(m.name), card: c });
+  docReader({...file, card:c});
 }
 // history.back() is asynchronous: the next layer pushes its own entry only after the pop (or 300 ms), never before it
 export const afterPop = () => new Promise((r) => { const t = setTimeout(r, 300); addEventListener('popstate', () => { clearTimeout(t); setTimeout(r, 0); }, { once: true }); });

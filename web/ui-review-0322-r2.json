@@ -25,7 +25,7 @@
   "retained_manifest": "deferred/0.30.22/manifest.json",
   "active": {
     "web/public/app.css": {
-      "sha256": "22070794daf61b6452b1fbe82fd913ac11837fda29023da97533b7ed72570480",
+      "sha256": "ca12742a6a006ebff111cf70fdb0d8b03d0f52f52d661a252485f0311241af80",
       "approved": [
         "r3_final_decision",
         "0.30.24_owner_ruling",
@@ -34,7 +34,9 @@
         "0.30.26_P593_R-0001_r4",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
-        "0.30.85_scope_review"
+        "0.30.85_scope_review",
+        "APPROVAL-0386-integrate-1201.md",
+        ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
         "baseline_sha256": "ef95e81977d25f7c13aa49c0a99175d2a1735bcc8edbeb452e7fb3ed11b7006c",
@@ -48,12 +50,14 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "59ea7db068b933e9ec26cff3424da2bbec44122444b6e717f170839e84501795",
+      "sha256": "930003ddda97c9671b00136551550f217b389e5cbfcb525068331f62a83a4de1",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
-        "0.30.85_scope_review"
+        "0.30.85_scope_review",
+        "0.30.86_learning_card_owner_preview",
+        "APPROVAL-0386-integrate-1201.md"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -67,13 +71,15 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "2a34df9027b5c009090d1a575c778c626179a06b6dcf7cd3dc3bd58d564ca096",
+      "sha256": "2a518388aad51ccff45e4a3de74c7080852f75fa677e40cfad1a4cf7495f1904",
       "approved": [
         "r3_final_decision",
         "0.30.24_owner_ruling",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
-        "0.30.85_scope_review"
+        "0.30.85_scope_review",
+        "APPROVAL-0386-integrate-1201.md",
+        ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
         "baseline_sha256": "cffad83d1d8fe46bb1908ecb53446667877d47ea8029e46e8eae0b09a6b3803c",
@@ -128,10 +134,11 @@
       ]
     },
     "web/public/menu.css": {
-      "sha256": "23cb5403215e68d2da9c44d46a0bbbc6ec65877c0e5ac6d27ef09b05254a2b6a",
+      "sha256": "ae6986be7bf80f3868718f74a7fa80d522847b4418ce32cf43d487a993a68036",
       "approved": [
         "r3_final_decision",
-        "0.30.84_signed_baseline_and_0.30.85_L0_repairs"
+        "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
+        "APPROVAL-0386-integrate-1201.md"
       ],
       "propagation": {
         "baseline_sha256": "ac0f38d6cfb4f1a521d7c3c152bd6e524c253fa6dd41cac5be1f7437ff4a3794",
@@ -139,12 +146,14 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "1f72a4f97c1e34e2b1e9d01b56a571711eb313d942fcf17ae16971c73f3cca4e",
+      "sha256": "e1a18aa820a9c72eea52fb4b70c64fd7a2a0f1637c48d3de804d332d39ca4529",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
-        "0.30.85_scope_review"
+        "0.30.85_scope_review",
+        "0.30.86_learning_card_owner_preview",
+        "APPROVAL-0386-integrate-1201.md"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -158,12 +167,14 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "c5968fcc9a997ed1f0c55693f056ae26bfecf246133db18e223d1eef1e2b0a5d",
+      "sha256": "8366dee93b9d4327e98c534dc792163cfed1dc8fbb0e34c18fb56b487e164461",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
-        "0.30.85_scope_review"
+        "0.30.85_scope_review",
+        "0.30.86_learning_card_owner_preview",
+        "APPROVAL-0386-integrate-1201.md"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -177,12 +188,14 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "f254ddb9632486f18a4ffa9ea721fcc316676ea5595dfe4bd1f83dad765c7666",
+      "sha256": "dfcf827351641bda004bae139abf7f62b513fd17594627af695a4b1569642c0a",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
-        "0.30.85_scope_review"
+        "0.30.85_scope_review",
+        "0.30.86_learning_card_owner_preview",
+        "APPROVAL-0386-integrate-1201.md"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -196,12 +209,14 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "6b20e5ec212886b884bee3f5d3e24a96e23d4fedb01a75daed0001b22221ca73",
+      "sha256": "070b9670c817cce9956dd61b2c6dc4a3c8cc6bb677160cafa472aabb73727b95",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
-        "0.30.85_scope_review"
+        "0.30.85_scope_review",
+        "0.30.86_learning_card_owner_preview",
+        "APPROVAL-0386-integrate-1201.md"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",
@@ -267,16 +282,18 @@
       ]
     },
     "web/public/js/fsedit.js": {
-      "sha256": "802058cb263436c4bb6f71f0166a6179cbdeec2ce18cf1d52c19f9ca08f252f6",
+      "sha256": "8835583328c198547911a4fdec818d354dcb96c5876d00511761f7472a7a4bdb",
       "approved": [
-        "r3_final_decision"
+        "r3_final_decision",
+        "APPROVAL-0386-integrate-1201.md"
       ]
     },
     "web/public/js/media.js": {
-      "sha256": "fbad0a1305f237f418a60d911bb2ec2a897539703efe87e011acf2a3f52a0114",
+      "sha256": "2766780db9a6db099ffc682922ae07e97a95a8c68ad7ef64842842a6d194dba7",
       "approved": [
         "r3_final_decision",
-        "0.30.84_signed_baseline_and_0.30.85_L0_repairs"
+        "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
+        "APPROVAL-0386-integrate-1201.md"
       ]
     },
     "web/public/js/popup-layout.js": {
@@ -287,9 +304,10 @@
       ]
     },
     "web/public/js/rescue.js": {
-      "sha256": "7f2fd322715d4140f3ec9b40ac763811cb2b9c43d999797772fdcb57b684ac4c",
+      "sha256": "eae10b53f50fd334a8f8cd93a0f5c23829b9ad914ae9b0c0706996f588a76632",
       "approved": [
-        "r3_final_decision"
+        "r3_final_decision",
+        "APPROVAL-0386-integrate-1201.md"
       ]
     },
     "web/public/js/rvpair.js": {

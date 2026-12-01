@@ -25,7 +25,7 @@ test('a card page searches its own records, in place', () => {
   const jc = read('public/js/jcards.js'), fp = read('public/js/five-pages.js');
   assert.match(jc, /export function filter\(body, q\)/);
   assert.match(jc, /querySelectorAll\('\.jc-entry, \.jc-item'\)/, 'notes, automations and checklist rows are the units');
-  assert.match(jc, /RAW\.set\(entry,String\(it\.text\)\)/, 'a note is matched on its own text too');
+  assert.match(jc, /const text = String\(it\.text \|\| ''\);[\s\S]*?RAW\.set\(entry,text\)/, 'a note is matched on the same raw text which opens in the reader');
   assert.match(jc, /if \(hooks\.drawn\) hooks\.drawn\(\)/, 'a re-drawn card is searched again');
   assert.match(fp, /if\(current==='card'\)\{page\.scrollTop=0;cardFind\(\);return;\}/, 'typing never fetches the card again');
   assert.match(fp, /if\(current==='card'\)return;/, 'render() no longer says 没找到 before the records arrive');

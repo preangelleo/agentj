@@ -389,7 +389,7 @@ async def on_phone(host, s, t: str, obj: dict) -> None:
         if not isinstance(rid, str) or not NAME_RE.fullmatch(rid) or (allow is not None and type(allow) is not bool) or (
                 allow is None and rid.startswith(TASK_PREFIX)):
             return await host.send_app(s, {"t": "notify_list", "r": r, "ok": False, "why": "shape"})
-        res = await host.set_pref("notify.automations", with_switch(host.preferences, rid, allow))
+        res = await host.set_pref("notify.automations", update=lambda prefs: with_switch(prefs, rid, allow))
         host.st.log("notify_switch", device=s.device, status="on" if allow else "off" if allow is False else "forget")
         if not res.get("ok"):
             return await host.send_app(s, {"t": "notify_list", "r": r, "ok": False, "why": "rejected"})

@@ -4115,7 +4115,7 @@ class Host:
         if not from_account:
             self.reporter.trigger("language")
 
-    async def set_pref(self, key: str, value, ack=None, language_at=None, asr_phone=False) -> dict:
+    async def set_pref(self, key: str, value=None, ack=None, language_at=None, asr_phone=False, *, update=None) -> dict:
 
         import fcntl
         fd = os.open(self.st.root / "preferences.lock", os.O_RDWR | os.O_CREAT, 0o600)
@@ -4134,9 +4134,13 @@ class Host:
             try:
                 preferences.ensure()
                 try:
-                    raw, _ = preferences.read()
+                    raw, doc = preferences.read()
+                    if update is not None:
+                        value = update(preferences.validate(doc))
                     newraw = preferences.edit(raw, key, value)
                 except preferences.ConfigError:
+                    if update is not None:
+                        raise
                     from . import support_config_fault
                     newraw = support_config_fault.repair_default(self, key, value)
                     if newraw is None:
@@ -6310,24 +6314,30 @@ class Host:
             a = _held_channel
         else:
             a = self.asks.get(rid) if isinstance(rid,str) else None
-        from . import list_approval
+        from . import approval_trace, list_approval
         if a is None or a.fut.done():
             # Repeat only a known unavailable outcome to the paired device. A missing id
             # after restart (or another remote's successful decision) proves no outcome.
             finished = self.__dict__.get('_approval_finished', {}).get(rid) if isinstance(rid, str) else None
             if (_held_channel is None and finished is not None and self._paired_live(s)
                     and finished.only in (None, s.device) and list_approval.state_live(self, finished)):
+                approval_trace.observe_answer(self, finished, s, obj,
+                    "expired" if finished.review_state == "expired" else "closed")
                 terminal = list_approval.unavailable_receipt(self, finished)
                 if terminal is not None:
                     await self.send_app(s, terminal)
             return
         if getattr(a, 'list_model', False) and list_approval.waiter_unavailable(a):
+            if a.only in (None, s.device):
+                approval_trace.observe_answer(self, a, s, obj, "expired" if time.monotonic() >= a.deadline else "closed")
             return  # the request waiter owns and broadcasts its terminal result
         if not list_approval.state_live(self, a):
             list_approval.state_changed(self, a)
             return await self.send_app(s, {"t":"answer_refused", "id":a.rid, "why":"state_authority_changed"})
         if not isinstance(ok, bool) or not isinstance(sig, str) or not isinstance(batch, bool) \
                 or time.monotonic() > a.deadline:
+            if a.only in (None, s.device):
+                approval_trace.observe_answer(self, a, s, obj, "expired" if time.monotonic() >= a.deadline else "refused")
             await self._answer_refused(s, a, "shape_or_late")
             return
         if a.only and a.only != s.device:
@@ -6366,14 +6376,17 @@ class Host:
             allowed_fields |= {"approval_v", "revision", "envelope_sha256"}
             if (not hasattr(a, "envelope") or type(obj.get("revision")) is not int or obj.get("revision") != a.review_revision
                     or obj.get("envelope_sha256") != a.envelope_digest):
+                approval_trace.observe_answer(self, a, s, obj, "refused")
                 return await self._answer_refused(s, a, "approval_context")
             display_digest = a.envelope_digest
         elif answer_v is not None:
             return await self._answer_refused(s, a, "approval_version")
         if answer_v is None and (getattr(a, "review_v2_only", False) or batch or picks):
+            approval_trace.observe_answer(self, a, s, obj, "refused")
             return await self._answer_refused(s, a, "client_update_required")
         if hasattr(a, "envelope"):
             if a.review_state != "pending":
+                approval_trace.observe_answer(self, a, s, obj, "refused")
                 return await self._answer_refused(s, a, "stale_envelope")
             source = a.envelope["source"]
             if ok and not getattr(a, "list_model", False) and (source.get("verified") is not True or source.get("suspicious") is True):
@@ -6383,8 +6396,17 @@ class Host:
         if not sk or not approvals.verify(sk, sigb, self.channel, s.device, rid, decision, display_digest, scope, picks, task_scope=a.task_scope, approval_v=answer_v):
             await self._answer_refused(s, a, "no_key" if not sk else "bad_signature")
             return
+        def observed(result):
+            if list_approval.state_live(self, a):
+                approval_trace.receipt(self.st, a.rid, s.device, decision, answer_v or 1, result,
+                                       revision=obj.get("revision") if answer_v == 2 else None)
+
+        async def refuse_verified(reason):
+            observed("refused")
+            return await self._answer_refused(s, a, reason)
+
         if a.tool == pair_card.TOOL and not s.pair1:
-            await self._answer_refused(s, a, "no_pair1")   # only a page that showed the card
+            await refuse_verified("no_pair1")   # only a page that showed the card
             return
         pk = self.st.passkey_of_device(s.device) if ok and (a.require_passkey or a.pk_if_any) else None
         if ok and (a.require_passkey or (a.pk_if_any and pk)):
@@ -6401,7 +6423,7 @@ class Host:
                 from . import auth_settings_uv
                 auth_settings_uv.clear(self, s)
                 a.pk_fail = True
-                await self._answer_refused(s, a, "passkey_required")
+                await refuse_verified("passkey_required")
                 return
             if a.settings_session is s:
                 a.settings_uv_at = time.monotonic()
@@ -6412,12 +6434,12 @@ class Host:
         if not ok:
             auth_settings_uv.clear(self, s)
         if getattr(a, "decision_pending", False):
-            return await self._answer_refused(s, a, "decision_pending")
+            return await refuse_verified("decision_pending")
         a.decision_pending = True
         review_bound = hasattr(a, 'envelope')
         if not review_bound and not self._native_ask_live(a):
             a.decision_pending = False
-            return await self._answer_refused(s, a, 'authority_changed')
+            return await refuse_verified('authority_changed')
         answer_task = self._task_id() if _held_channel is None else None
         answer_source = approval_review.digest(approval_review.snapshot(self)) if _held_channel is None else None
         from .list_approval import SettingsContext
@@ -6430,7 +6452,7 @@ class Host:
         if (review_bound and not getattr(a, "review_event", None)
                 and (answer_live_authority != a.review_live_authority or (settings_bound and not settings_live()))):
             a.decision_pending = False
-            return await self._answer_refused(s, a, "authority_changed")
+            return await refuse_verified("authority_changed")
         reserved_here, ledger = False, None
         try:
             if answer_v == 2 and ok and getattr(a, "bounded_plan", None) is None and not getattr(a, "tg_plan_only", False):
@@ -6441,9 +6463,9 @@ class Host:
                 try:
                     reserved = await asyncio.to_thread(ledger.reserve, a.operation_once_key, a.rid)
                 except (ValueError, OSError):
-                    return await self._answer_refused(s, a, "operation_ledger_unavailable")
+                    return await refuse_verified("operation_ledger_unavailable")
                 if not reserved:
-                    return await self._answer_refused(s, a, "operation_already_consumed")
+                    return await refuse_verified("operation_already_consumed")
                 reserved_here = True   # P0: a refusal below releases it, else every retry reads operation_already_consumed
             if not list_approval.state_live(self, a):
                 list_approval.state_changed(self, a)
@@ -6468,8 +6490,9 @@ class Host:
                     except (ValueError, OSError):
                         pass
                 if unavailable:
+                    observed("expired" if time.monotonic() >= a.deadline else "closed")
                     return  # do not resend an actionable card while its terminal result is on the way
-                return await self._answer_refused(s, a, "authority_changed")
+                return await refuse_verified("authority_changed")
             a.answer_v, a.answer_digest = answer_v, display_digest
             if hasattr(a, "envelope") and not ok:
                 if answer_v == 2:
@@ -6480,14 +6503,16 @@ class Host:
                     try:
                         await asyncio.to_thread(ledger.finish,a.operation_once_key,a.rid,'denied')
                     except (ValueError, OSError):
-                        return await self._answer_refused(s, a, 'operation_ledger_unavailable')
+                        return await refuse_verified('operation_ledger_unavailable')
                     if a.fut.done() or (getattr(a, 'list_model', False) and list_approval.waiter_unavailable(a)):
+                        observed("expired" if time.monotonic() >= a.deadline else "closed")
                         return
                 a.review_state = "denied"
                 approval_review.submit_event(self, a, "deny", secrets.token_hex(16), device=s.device)
             a.allow_add = list(picks or [])
             if _held_channel is not None:
                 a._held_verified = (self,s.device,sk,sigb,display_digest)
+            observed("accepted")
             a.fut.set_result((decision, s.device, sk, sigb))
         finally:
             a.decision_pending = False
@@ -7014,15 +7039,17 @@ class Host:
                 if obj.get("check") is True:
                     res = await asyncio.to_thread(first_run.check, self.st, [item] if item else None, self.setup_serve(), report,
                                                   bool(item))
-                elif obj.get("open") is True:     # P131: the menu's 「首次准备清单」 reopens a closed checklist
-                    res = await asyncio.to_thread(first_run.reopen, self.st)
+                elif obj.get("open") is True and self._paired_live(s):     # Explicit paired Settings tap.
+                    res = await asyncio.to_thread(first_run.reopen, self.st, start=True, serve=self.setup_serve())
                 else:
                     res = await asyncio.to_thread(first_run.status_, self.st)
             except (first_run.SetupError, OSError) as e:
                 res = {"ok": False, "why": getattr(e, "reason", "io")}
             return await self.send_app(s, {"t": "setup_card", "r": r, "show": False, **{k: v for k, v in res.items() if k != "r"}})
         target = {"item": obj.get("item"), "choice": obj.get("choice"), "rev": obj.get("rev")}
-        if not (isinstance(target["item"], str) and target["item"] in first_run.BY_ID and target["choice"] in first_run.MARKS
+        ego_request = target["item"] == "browser" and target["choice"] == first_run.REQUEST_EGO
+        if not (isinstance(target["item"], str) and target["item"] in first_run.BY_ID
+                and (target["choice"] in first_run.MARKS or ego_request)
                 and type(target["rev"]) is int and target["rev"] > 0):
             return await self._ctl_res(s, r, "setup_mark", False, why="shape")
         why = controls.check(self.st, self.nonces, self.channel, s.device, obj, "setup_mark", target)
@@ -7030,10 +7057,21 @@ class Host:
             self.st.log("control_refused", device=s.device, action="setup_mark", reason=why)
             controls.log(self.st, action="setup_mark", device=s.device, result="refused:" + why)
             return await self._ctl_res(s, r, "setup_mark", False, why=why)
-        result, snap = "ok", None
+        result, snap, detail = "ok", None, {}
         try:
-            snap = await asyncio.to_thread(first_run.mark, self.st, target["item"], target["choice"], target["rev"],
-                                           obj["n"], self.setup_serve())
+            if ego_request:
+                offer = await self.browser_profile.connect(initiator=s, revision=target["rev"])
+                if not offer.get("ok"):
+                    result = offer.get("reason") or "failed"
+                    if offer.get("hint"):
+                        detail["hint"] = offer["hint"]
+                elif offer.get("card") == "no_eligible_remote":
+                    result = "no_passkey"
+                elif offer.get("offer_id"):
+                    detail["offer_id"] = offer["offer_id"]
+            else:
+                snap = await asyncio.to_thread(first_run.mark, self.st, target["item"], target["choice"], target["rev"],
+                                               obj["n"], self.setup_serve())
         except first_run.SetupError as e:
             result = e.reason
         except OSError:
@@ -7042,7 +7080,9 @@ class Host:
         controls.log(self.st, action="setup_mark", device=s.device, result=result, obj=target, sig=obj.get("sig"),
                      n=obj.get("n"), ts=obj.get("ts"))
         self.activity("setup_mark", by=s.name or s.device, id=target["item"], text=target["choice"])
-        await self._ctl_res(s, r, "setup_mark", result == "ok", **({} if result == "ok" else {"why": result}))
+        if result != "ok":
+            detail["why"] = result
+        await self._ctl_res(s, r, "setup_mark", result == "ok", **detail)
         if snap:
             self.push_setup(snap, show=True)
         if result == "ok" and target["choice"] in first_run.ACTIONS:   # P131: install / adopt / open-and-sign-in
@@ -7142,9 +7182,22 @@ class Host:
         cid, on = obj.get("id"), obj.get("on")
         try:                            # whatever an Agent left under agentperm/cards, the phone gets an answer, never a closed session
             if t == "jcard_list":
-                res = {"t": "jcard_items", **await asyncio.to_thread(jcards.phone_list, self.st.root, lang)}
+                res = {"t": "jcard_items", **await asyncio.to_thread(
+                    jcards.phone_list, self.st.root, lang, include_learning=obj.get("learning") is True)}
             elif t == "jcard_get":
-                res = {"t": "jcard_get", **await asyncio.to_thread(jcards.phone_get, self.st.root, cid, lang, self.agent_cfg, automation_page=obj.get("automation_page", 0))}
+                card_options = ({"automation_page": obj.get("automation_page", 0)} if cid == "automation"
+                                else {"learning_device": s.device})
+                res = {"t": "jcard_get", **await asyncio.to_thread(
+                    jcards.phone_get, self.st.root, cid, lang, self.agent_cfg, **card_options)}
+            elif t == "jcard_learning":
+                from . import jcards_learning
+
+                def eligible():
+                    return not self.stopped() and self.st.is_allowed(s.pub)
+
+                res = {"t": t, **await asyncio.to_thread(jcards_learning.change, self.st.root, cid, s.device, obj,
+                                                        eligible=eligible, lang=lang)}
+                self.st.log(t, device=s.device, status="ok" if res.get("ok") else "refused")
             elif t == "jcard_cal":
                 from . import jcards_cal_remote
                 res = {"t": t, **await jcards_cal_remote.phone(self, obj)}
@@ -7186,19 +7239,23 @@ class Host:
             elif t == "jcard_perm":     # P432: a plaza card's permission summary (the owner reads it before switching it on)
                 from . import jcards_pkg
                 c = await asyncio.to_thread(jcards.find, self.st.root, cid)
-                if not c or c["official"]:
+                if not c or (c["official"] and not c["doc"].get("learningSources")):
                     res = {"t": t, "ok": False, "id": None, "why": "not_found"}
                 else:
                     src = await asyncio.to_thread(jcards_pkg.source, self.st.root, cid, c["doc"])
                     res = {"t": t, "ok": True, "id": cid, "text": jcards_pkg.summary_text(c["doc"], lang, src), "digest": jcards_pkg.digest(c["doc"])}
             else:
                 seen = obj.get("seen") if isinstance(obj.get("seen"), str) else None
-                ok = isinstance(cid, str) and type(on) is bool and await asyncio.to_thread(jcards.set_on, self.st.root, cid, on, seen)
+                def download_allowed():
+                    return not self.stopped() and self.st.is_allowed(s.pub)
+
+                ok = isinstance(cid, str) and type(on) is bool and await asyncio.to_thread(
+                    jcards.set_on, self.st.root, cid, on, seen, egress=download_allowed)
                 res = None
         except Exception as e:  # noqa: BLE001
             self.st.log("jcard_failed", device=s.device, reason=type(e).__name__)
             res = {"jcard_list": {"t": "jcard_items", "cards": []}, "jcard_get": {"t": "jcard_get", "ok": False, "why": "not_found"}}.get(
-                t, {"t": t if t in ("jcard_note", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm") else "jcard_res", "ok": False, "id": None, "on": None})
+                t, {"t": t if t in ("jcard_note", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm", "jcard_learning") else "jcard_res", "ok": False, "id": None, "on": None})
             ok = False
         if res is not None:
             return await self.send_app(s, {**res, "r": r})

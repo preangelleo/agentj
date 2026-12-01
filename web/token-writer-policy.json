@@ -20,8 +20,8 @@
     },
     {
       "path": "js/theme.js",
-      "line": 85,
-      "sourceSha256": "c76c4f6552c712107c00ea1dde45fd4d570e0d48646aa2effbd1dad60518cf6e",
+      "line": 87,
+      "sourceSha256": "083b0d8c0d2bccaa045972fab335734424260ff16812d2656ed800d7e0e5f005",
       "kind": "finite-theme-vars",
       "purpose": "prop(k,v) is reached only by sanitize color maps, send mask and bounded0..8 dot palette generators; source checks actual finite producer map.",
       "tokenNames": [

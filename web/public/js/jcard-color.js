@@ -3,10 +3,17 @@ import {ask1} from './session.js';
 import {t} from './t.js';
 import {mountPalette} from './palette.js';
 import {registerLayer} from './layers.js';
+import {onTheme} from './theme.js';
 registerLayer({element:()=>document.querySelector('.jc-dialog[open]'),open:()=>!!document.querySelector('.jc-dialog[open]'),close:()=>document.querySelector('.jc-dialog[open]')?.dispatchEvent(new Event('cancel',{cancelable:true})),rank:80});
 let colors={},generation=0;
 export function resetColors(){generation++;document.querySelector('.jc-color-dialog')?.dispatchEvent(new Event('cancel',{cancelable:true}));setColors({});}
-export function setColors(value) { colors=value&&typeof value==='object'?value:{}; for(const el of document.querySelectorAll('[data-color-card]')) apply(el,colors[el.dataset.colorCard]); }
+export function setColors(value) {
+ colors=value&&typeof value==='object'?value:{};
+ for(const el of document.querySelectorAll('[data-color-card]')) apply(el,colors[el.dataset.colorCard]);
+ const deck=document.querySelector('#five-menu:not([hidden]) > .fp-menu-deck');
+ if(deck) paintDeckColors(deck);
+}
+onTheme(()=>setColors(colors));
 const valid=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
 function luminance(hex) { const a=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*a[0]+.7152*a[1]+.0722*a[2]; }
 // P448 supersedes P393/P412's low-contrast colour exception for card buttons.
@@ -15,7 +22,35 @@ const LOTION='#faf9f5',SOOTY='#141414',SYSTEM=['#629887','#6a9bcc','#827dbd','#d
 const ratio=(a,b)=>{const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
 export const FLOOR=4.5; // P448: card buttons obey the same strict label floor as every control.
 export function ink(hex) { const l=ratio(LOTION,hex);return l>=FLOOR?{color:LOTION,ratio:l}:{color:SOOTY,ratio:ratio(SOOTY,hex)}; }
-function apply(el,color) { if(!valid(color)){el.style.removeProperty('background-color');el.style.removeProperty('color');el.style.removeProperty('--jc-ink');return;}const c=ink(color).color;el.style.backgroundColor=color;el.style.color=c;el.style.setProperty('--jc-ink',c); }
+function applyInk(el,color) {
+ el.style.color=color;
+ el.style.setProperty('--jc-ink',color);
+}
+function apply(el,color) { if(!valid(color)){el.style.removeProperty('background-color');el.style.removeProperty('color');el.style.removeProperty('--jc-ink');return;}el.style.backgroundColor=color;applyInk(el,ink(color).color); }
+function rgbHex(value) {
+ const channels=value.match(/[0-9.]+/g);
+ if(!channels || channels.length<3 || (channels.length===4 && Number(channels[3])<1)) return null;
+ return '#'+channels.slice(0,3).map(x=>Math.round(Number(x)).toString(16).padStart(2,'0')).join('');
+}
+const MILKY_WAVES='#71bbde';
+const DECK_FILLS=[...SYSTEM.slice(0,3),MILKY_WAVES]; // Emerald Oasis, Windstorm, Magic Carpet and Milky Waves.
+/** Resolve the visible order after defaults and saved colours have been applied. */
+export function paintDeckColors(deck) {
+ const cards=[...deck.children];
+ const canvas=rgbHex(getComputedStyle(deck.parentElement).backgroundColor);
+ const preferred=cards.map(el=>rgbHex(getComputedStyle(el).backgroundColor));
+ let previous;
+ for(const [i, card] of cards.entries()) {
+  let fill=preferred[i];
+  if(!fill || fill===previous || (card.dataset.card && fill===canvas)) {
+   // Four palette choices leave one even when the canvas and both neighbours each rule out a colour.
+   fill=DECK_FILLS.find(color=>color!==canvas && color!==previous && color!==preferred[i+1]);
+   card.style.backgroundColor=fill;
+   applyInk(card,fill===MILKY_WAVES?SOOTY:LOTION); // Factory deck inks, including readable dark ink on the light blue fallback.
+  }
+  previous=fill;
+ }
+}
 // P412 #177 (「应该像一个完整的调色板……可以选择任意颜色，当然也可以输入 HEX value」): hue / saturation / value ⇄ #rrggbb
 export function hsv(hex) { const [r,g,b]=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255),M=Math.max(r,g,b),d=M-Math.min(r,g,b);let h=0;if(d)h=M===r?((g-b)/d+6)%6:M===g?(b-r)/d+2:(r-g)/d+4;return {h:h*60,s:M?d/M:0,v:M}; }
 export function fromHsv(h,s,v) { const f=n=>{const k=(n+h/60)%6;return v-v*s*Math.max(0,Math.min(k,4-k,1));};return '#'+[5,3,1].map(n=>Math.round(f(n)*255).toString(16).padStart(2,'0')).join(''); }
@@ -39,7 +74,6 @@ function open(id,source) {
  const opened=generation;
  const dialog=node('dialog',undefined,'jc-dialog jc-color-dialog'), title=node('h2',t('p386.color')), close=button('×',()=>finish(), 'jc-dialog-close');close.setAttribute('aria-label',t('p386.cancel'));
  let current=colors[id]||getComputedStyle(source).backgroundColor,saving=false;
- const rgbHex=v=>{const a=v.match(/[0-9.]+/g);return a&&a.length>=3&&!(a.length===4&&Number(a[3])===0)?'#'+a.slice(0,3).map(x=>Math.round(Number(x)).toString(16).padStart(2,'0')).join(''):null;};
  if(!valid(current))current=rgbHex(current)||'#cacadb';
  let {h,s:sat,v:val}=hsv(current);
  // the saturation / value square (drag, tap, arrow keys; Shift = bigger steps) and the hue bar under it

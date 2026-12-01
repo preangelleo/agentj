@@ -26,7 +26,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import controls, first_run, google, main_identity, onboarding, serve, wire  # noqa: E402
+from agentj import browser, controls, first_run, google, main_identity, onboarding, serve, wire  # noqa: E402
 
 from test_l1 import Phone, _host, _state  # noqa: E402
 
@@ -352,7 +352,8 @@ class Checklist(unittest.TestCase):
             self.assertIsNone(first_run.phone_round_trip(self.st, "phone"))
 
     def test_adapter_registry_and_unsupported_rows(self):
-        res = first_run.resume(self.st)
+        with mock.patch.object(browser, "installed", return_value=None):
+            res = first_run.resume(self.st)
         rows = {i["id"]: i for i in res["items"]}
         self.assertEqual((rows["browser"]["state"], rows["browser"]["reason"]), ("waiting_local", "browser_not_installed"))
         self.assertEqual((rows["gmail"]["state"], rows["gmail"]["reason"]), ("pending", "needs_browser"),

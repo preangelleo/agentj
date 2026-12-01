@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentj.app/schema/agentj-learning-1.json",
+  "title": "Agent J learning curriculum",
+  "description": "The ordered, versioned learning file named by card.json and placed in sample/. Each lesson id must be unique and stable across edits. Agent J also verifies URLs, credential-shaped IDs, text controls and UTF-8 byte limits at runtime.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "lessons"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "lessons": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 512,
+      "items": {"$ref": "#/$defs/lesson"}
+    }
+  },
+  "$defs": {
+    "title": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S"},
+    "lesson": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "sections"],
+      "oneOf": [{"required": ["body"]}, {"required": ["remote"]}],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
+        "title": {"$ref": "#/$defs/title"},
+        "subtitle": {"type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S"},
+        "body": {"type": "string", "minLength": 1, "maxLength": 8000, "pattern": "\\S", "description": "Plain text for the copyable code block. LF and tab allowed."},
+        "remote": {
+          "type": "object", "additionalProperties": false, "required": ["source", "index"],
+          "properties": {
+            "source": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "description": "A source id declared in card.json."},
+            "index": {"type": "integer", "minimum": 0, "maximum": 19999},
+            "title": {"$ref": "#/$defs/title", "description": "Expected exact source title when different from the display title."},
+            "corrections": {
+              "type": "array", "maxItems": 12,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["from", "to"],
+                "properties": {
+                  "from": {"type": "string", "minLength": 1, "maxLength": 1000, "description": "Must occur exactly once in the pinned source text."},
+                  "to": {"type": "string", "minLength": 1, "maxLength": 1000}
+                }
+              }
+            }
+          }
+        },
+        "sections": {
+          "type": "array", "maxItems": 12,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["title", "text"],
+            "properties": {
+              "title": {"$ref": "#/$defs/title"},
+              "text": {"type": "string", "minLength": 1, "maxLength": 6000, "pattern": "\\S"}
+            }
+          }
+        },
+        "sources": {
+          "type": "array", "maxItems": 8,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["title", "url"],
+            "properties": {
+              "title": {"$ref": "#/$defs/title"},
+              "url": {"type": "string", "maxLength": 512, "pattern": "^https?://[^\\s@/?#]+([/?#][^\\s]*)?$"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -3,6 +3,9 @@ import {ask1} from './session.js';
 import {t,locale} from './t.js';
 import {attach,setFlash,flashLine,syncStrip,conflictList,tags,undoText} from './calsync.js';
 import {attachCardSaveShortcut} from './card-form.js';   // P592 (0321): ⌘/Ctrl+Enter = 保存, shared with every card form
+import { close as closeText, forget as forgetText, openText } from './fsedit.js';
+import { bindReading } from './fullscreen-reader.js';
+import { toast } from './ui.js';
 const n=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;e.setAttribute('data-aj-owner', 'aj-wallet-calendar'); return e;};
 const b=(text,fn)=>{const e=n('button',text,'fp-action');e.type='button';e.onclick=fn;return e;};
 export const dayKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -39,17 +42,53 @@ export function drawCalendar(box,m,hooks,reload){
   start.required=true;
   all.onchange=()=>{for(const input of [start,end]){const value=input.value;input.type=all.checked?'date':'datetime-local';input.value=all.checked?value.slice(0,10):(value.slice(0,10)||date)+'T09:00';}};
   const reminder=field('reminder','number',it?.reminder??'');reminder.min='0';reminder.max='40320';reminder.step='1';
-  const note=field('note','textarea',it?.note||'');note.maxLength=1000;
+  let note = it?.note || '';
+  const noteLabel = n('label', t('p413.note'));
+  const noteEdit = n('button', note || t('p537.edit'), 'fp-action text-editor-field');
+  noteEdit.type = 'button';
+  noteEdit.dataset.editNote = '1';
+  noteEdit.setAttribute('aria-label', t('p413.note'));
+  noteLabel.append(noteEdit); form.append(noteLabel);
   const message=n('p',undefined,'jc-note');message.setAttribute('role','status');form.append(message);
   const close=()=>{dialog.close();dialog.remove();},cancel=b(t('p413.cancel'),close),save=n('button',t('p413.save'),'fp-action');save.type='submit';
   const footer=n('div',undefined,'jc-cal-footer');footer.append(cancel,save);form.append(footer);dialog.append(form);document.body.append(dialog);
-  dialog.addEventListener('cancel',e=>{e.preventDefault();close();});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-  form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity())return;
-   const event={title:title.value,all_day:all.checked,start:all.checked?start.value:new Date(start.value).toISOString(),note:note.value,source:it?.source||'owner',reminder:reminder.value===''?null:Number(reminder.value)};
-   if(end.value)event.end=all.checked?end.value:new Date(end.value).toISOString();
-   save.disabled=true;
-   const ok=await modify(it?'edit':'add',event,it?.id);
-   if(ok)close();else{save.disabled=false;message.textContent=error.textContent;}
+  dialog.addEventListener('cancel', e => {
+    e.preventDefault();
+    if (dialog.dataset.editorHost) closeText();
+    else close();
+  });
+  dialog.addEventListener('close', () => {
+    if (dialog.dataset.editorHost) forgetText();
+    dialog.remove();
+  }, {once:true});
+  const submit = async text => {
+    if (save.disabled || !box.isConnected) return false;
+    const event = {title:title.value, all_day:all.checked, start:all.checked?start.value:new Date(start.value).toISOString(),
+      note:text, source:it?.source||'owner', reminder:reminder.value===''?null:Number(reminder.value)};
+    if(end.value)event.end=all.checked?end.value:new Date(end.value).toISOString();
+    save.disabled=true;
+    const ok=await modify(it?'edit':'add',event,it?.id);
+    if (!ok) { save.disabled=false; message.textContent=error.textContent; }
+    return ok;
+  };
+  form.onsubmit = async e => { e.preventDefault(); if(form.reportValidity() && await submit(note)) close(); };
+  noteEdit.onclick = () => {
+    let submitted = false, invalid = false;
+    openText({
+      value:note, title:t('p413.note'), trigger:noteEdit, parent:dialog, maxLength:1000, focus:true, history:true,
+      async save(text) {
+        invalid = !form.checkValidity();
+        if (invalid) { note = text; noteEdit.textContent = note || t('p537.edit'); return true; }
+        submitted = await submit(text);
+        if (!submitted) toast(message.textContent || t('p413.failed'));
+        return submitted;
+      },
+      onClose() {
+        if (noteEdit.isConnected) noteEdit.focus({preventScroll:true});
+        if (submitted && dialog.isConnected) close();
+        else if (invalid && dialog.isConnected) form.reportValidity();
+      },
+    });
   };
   const hint=attachCardSaveShortcut(form,()=>form.requestSubmit(),save,'aj-wallet-calendar');if(hint)footer.append(hint);   // inside the sticky footer, under 保存
   dialog.showModal();title.focus();
@@ -76,7 +115,12 @@ export function drawCalendar(box,m,hooks,reload){
   for(const it of events){
    const row=n('article',undefined,'jc-entry');row.dataset.item=it.id;
    row.append(n('h3',it.title),n('p',it.all_day?t('p413.allDay'):new Date(it.start).toLocaleString(locale())+' – '+new Date(it.end).toLocaleString(locale())));
-   if(it.note)row.append(n('p',it.note));if(it.source)row.append(n('p',it.source,'fp-meta'));const tag=tags(it,m.subscriptions);if(tag)row.append(tag);
+   if(it.note) {
+    const note = n('p', it.note);
+    bindReading(note, {title:it.title, text:it.note});
+    row.append(note);
+   }
+   if(it.source)row.append(n('p',it.source,'fp-meta'));const tag=tags(it,m.subscriptions);if(tag)row.append(tag);
    if(it.reminder!==null&&it.reminder!==undefined)row.append(n('p',t('p413.reminderValue',{minutes:it.reminder}),'fp-meta'));
    if(it.readonly){row.append(n('p',t('p413.readonly'),'fp-meta'));if(it.source?.startsWith('card/todo#'))row.append(b(t('p413.openTodo'),()=>hooks.nav(it.source)));}
    else{const actions=n('div',undefined,'jc-entry-actions');actions.append(b(t('p413.edit'),()=>editor(it,key)),b(t('p413.delete'),()=>{

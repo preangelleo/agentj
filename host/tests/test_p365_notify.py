@@ -380,6 +380,22 @@ class ControlSocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((sent[-1]["t"], sent[-1]["enabled"], sent[-1]["tasks"]), ("notify_list", True, []))
 
 
+    async def test_remote_registration_preserves_changes_in_latest_preferences(self):
+        await self.allow("known-source")
+        raw, _ = self.p.read()
+        # Another writer committed while this Host's cached view was stale.
+        self.p.path().write_text(self.p.edit(raw, "notify.automations",
+                                            [{"id": "known-source", "allow": False},
+                                             {"id": "another-source", "allow": True}]))
+        self.assertTrue(notify.switch(self.host.preferences, "known-source"))
+        self.host.send_app = AsyncMock(return_value=True)
+        session = type("S", (), {"device": "d1"})()
+        await notify.on_phone(self.host, session, "notify_set",
+                              {"r": "reg", "id": "remote-source", "allow": True})
+        self.assertEqual({row["id"]: row["allow"] for row in notify.rows(self.host.preferences)},
+                         {"known-source": False, "another-source": True, "remote-source": True})
+
+
 class Cli(unittest.TestCase):
     def run_cli(self, *args, env=None):
         e = {**os.environ, **(env or {})}

@@ -280,13 +280,15 @@ class LoginCards:
         if restricted and (site != CHANNELS or rec.get("template") != CHANNELS
                            or not self._restricted_owner(owner, old, source_live)):
             return {"result": "refused", "why": "owner_phone_required", "detail": browser.CHANNELS_OWNER_HINT}
-        rt = await asyncio.to_thread(browser.runtime, self.st)
+        rt, blocked = await asyncio.to_thread(bs.connection, self.st)
         # Another request may have issued a card while the browser was opening.
         old = next((c for c in self.cards.values() if c["site"] == site), None)
         if restricted and (not self._restricted_owner(owner, old, source_live)
                            or (source_live is not None and not source_live())):
             return {"result": "gone"}
         if not rt:
+            if blocked:
+                return {"result": "no_browser", **bs.ego_failure(blocked)}
             return {"result": "no_browser", "reason": "browser_unavailable"}
         refresh = req.get("refresh") is True or (old is not None and old["deadline"] - time.monotonic() <= 10)
         if site in self.opening:
@@ -331,6 +333,11 @@ class LoginCards:
         try:
             got = await asyncio.to_thread(self._open_and_capture, rt, site, t, refresh, old)
         except CDPError:
+            if rt.get("backend") == "ego-lite":
+                _, blocked = await asyncio.to_thread(bs.connection, self.st)
+                if blocked:
+                    self.st.log("login_qr_failed", site=site, reason=blocked)
+                    return {"result": "no_browser", **bs.ego_failure(blocked)}
             self.st.log("login_qr_failed", site=site, reason="browser_unavailable")
             return {"result": "failed", "why": "browser", "reason": "browser_unavailable"}
         challenge = await asyncio.to_thread(_challenge_digest, got["png"]) if restricted and got.get("state") == "qr" else None
@@ -837,15 +844,23 @@ class LoginCards:
 async def daily_loop(host, every: float = 60.0) -> None:
     """Check sites daily. Notify once on sign-out outside quiet hours."""
     st = host.st
+    reported = {}
     while True:
         await asyncio.sleep(every)
         with contextlib.suppress(Exception):
-            if not browser.settings(st)["enabled"] or not bs.load(st)["sites"] or not bs.daily_due(st):
+            now = _dt.datetime.now().astimezone()
+            if not browser.settings(st)["enabled"] or not bs.load(st)["sites"] or not bs.daily_due(st, now):
                 continue
-            if not await asyncio.to_thread(browser.runtime, st):
+            rt, blocked = await asyncio.to_thread(bs.connection, st)
+            res = await asyncio.to_thread(bs.check, st, None, False, "daily") if rt else {}
+            if rt and rt.get("backend") == "ego-lite" and not res.get("ok"):
+                blocked = res.get("reason", "check_failed")
+            if blocked and reported.get(blocked) != now.date():
+                st.log("browser_daily_blocked", reason=blocked)
+                reported[blocked] = now.date()
+            if not rt or blocked:
                 continue
-            res = await asyncio.to_thread(bs.check, st, None, False, "daily")
-            bs.daily_done(st)
+            bs.daily_done(st, now)
             lost = [c for c in res.get("changed", []) if c["to"] == "auth_required"]
             if lost and not quiet():
                 await notify_lost(host, lost)

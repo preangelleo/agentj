@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agentj.app/schema/agentj-card-1.json",
-  "title": "Agent J card (card.json, schemaVersion 1 — phase 1: template cards)",
+  "title": "Agent J card (card.json, schemaVersion 1 — template cards)",
   "description": "One card in the phone's logo menu, from card 6 on. Checked by `agentj card validate` (this schema plus the rules it cannot say: reserved ids, credential-looking file names, prompt variables, folder contents). Spec: https://agentj.app/docs/cards/.",
   "type": "object",
   "additionalProperties": false,
@@ -17,15 +17,33 @@
     "author": {"type": "string", "minLength": 1, "maxLength": 40},
     "icon": {"enum": ["note", "checklist", "calendar", "folder", "board", "book", "star", "bolt"], "description": "a built-in line icon (phase 1 takes no image files)"},
     "accent": {"enum": ["emerald-oasis", "windstorm", "magic-carpet", "peachy-feeling", "noir"], "description": "the deck card's fill, from Leo's closed palette; no custom colours"},
-    "template": {"enum": ["notes", "checklist"]},
+    "template": {"enum": ["notes", "checklist", "learning"]},
+    "unit_label": {
+      "description": "The noun used in the progress counter. A short shared label or a zh/en pair.",
+      "oneOf": [
+        {"type": "string", "minLength": 1, "maxLength": 20, "pattern": "\\S"},
+        {"type": "object", "required": ["zh", "en"], "additionalProperties": false,
+         "properties": {
+           "zh": {"type": "string", "minLength": 1, "maxLength": 8, "pattern": "\\S"},
+           "en": {"type": "string", "minLength": 1, "maxLength": 20, "pattern": "\\S"}
+         }}
+      ]
+    },
+    "learningScript": {"const": "t2s", "description": "Offer a Simplified Chinese reading alongside the original lesson text."},
+    "learningAnnotations": {"type": "boolean", "description": "Allow this card's Agent to store explanations for lessons with no authored sections."},
+    "learningSources": {
+      "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/learningSource"},
+      "description": "Sources fetched by the host only on reviewed first enable. Each address is built at raw.githubusercontent.com."
+    },
     "data": {
       "type": "object",
       "additionalProperties": false,
       "oneOf": [{"required": ["file"]}, {"required": ["get"]}],
       "properties": {
-        "file": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "one file name in <state>/agentperm/cards-data/<id>/; notes: .md / .txt, checklist: .json"},
+        "file": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "one file name; notes (.md / .txt) and checklist (.json) read cards-data, learning (.json) reads the versioned sample/ curriculum"},
         "get": {"type": "string", "maxLength": 200, "pattern": "^/([A-Za-z0-9._~-]{1,64}/?){0,16}$", "description": "P432, instead of file: GET http://127.0.0.1:<server.port><get> (needs server); no query, no .."},
-        "maxBytes": {"type": "integer", "minimum": 1024, "maximum": 262144, "default": 65536}
+        "maxBytes": {"type": "integer", "minimum": 1024, "description": "notes/checklist: default 65536, up to 262144; learning: default 262144, up to 1048576"}
       }
     },
     "actions": {"type": "array", "maxItems": 4, "items": {"$ref": "#/$defs/action"}, "description": "buttons under the card; variables {{card.name}} {{data.path}}"},
@@ -49,7 +67,40 @@
       }
     }
   },
+  "if": {"properties": {"template": {"const": "learning"}}},
+  "then": {
+    "not": {"anyOf": [{"required": ["server"]}, {"required": ["itemActions"]}]},
+    "properties": {
+      "data": {
+        "required": ["file"],
+        "properties": {"file": {"pattern": "\\.([jJ][sS][oO][nN])$"}, "maxBytes": {"maximum": 1048576, "default": 262144}}
+      }
+    }
+  },
+  "else": {
+    "not": {"anyOf": [{"required": ["learningSources"]}, {"required": ["learningAnnotations"]}, {"required": ["learningScript"]}, {"required": ["unit_label"]}]},
+    "properties": {"data": {"properties": {"maxBytes": {"maximum": 262144, "default": 65536}}}}
+  },
   "$defs": {
+    "sourceKey": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"},
+    "learningSource": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "repo", "commit", "path", "sha256", "items", "fields", "credit", "license"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
+        "repo": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "path": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Repository-relative JSON path, no dot segments, percent escapes, query, or fragment."},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "items": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"anyOf": [{"const": "*"}, {"$ref": "#/$defs/sourceKey"}]}},
+        "fields": {
+          "type": "object", "additionalProperties": false, "required": ["title", "body"],
+          "properties": {"title": {"$ref": "#/$defs/sourceKey"}, "subtitle": {"$ref": "#/$defs/sourceKey"}, "body": {"$ref": "#/$defs/sourceKey"}}
+        },
+        "credit": {"type": "string", "minLength": 1, "maxLength": 80},
+        "license": {"type": "string", "minLength": 1, "maxLength": 32}
+      }
+    },
     "text": {
       "type": "object",
       "additionalProperties": false,

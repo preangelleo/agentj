@@ -24,7 +24,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import browser, browser_sites as bs, elevate, first_run, serve  # noqa: E402
+from agentj import browser, browser_sites as bs, elevate, first_run, provenance, serve  # noqa: E402
 
 from test_l1 import Phone, _host, _state  # noqa: E402
 from test_p115 import fake_probes, sign  # noqa: E402
@@ -399,12 +399,34 @@ class ServeP131(unittest.TestCase):
     def got(self, t, r=None):
         return [o for _, o in self.sent if o["t"] == t and (r is None or o.get("r") == r)]
 
+    def test_first_settings_open_exposes_existing_linux_browser_adoption(self):
+        phone = Phone(self.st, "iOS Safari")
+        host = _host(self.st, self.sent)
+        session = serve.Session(cid=11, state="ready", device=phone.did, name="iOS Safari",
+                                pub=phone.pub, p33=True, provenance=provenance.phone())
+        host.sessions[11] = session
+
+        async def run():
+            with (mock.patch.object(browser, "backend", return_value="system-cdp"),
+                  mock.patch.object(browser, "runtime", return_value=None),
+                  mock.patch.object(browser, "detect_existing", return_value=[{"port": 9222, "product": "Chrome"}])):
+                await host._app(session, {"t": "setup_get", "r": "go", "open": True})
+
+        self.assertFalse(first_run.path(self.st).exists())
+        asyncio.run(run())
+        snap = self.got("setup_card", "go")[0]
+        self.assertEqual(snap["browser_source"], {"kind": "offer", "port": 9222})
+        row = next(i for i in snap["items"] if i["id"] == "browser")
+        self.assertIn("adopt_browser", row["explain"]["next"])
+        self.assertIsNone(browser.adopted(self.st))
+
     def test_connect_offer_is_visible_on_hosts_with_and_without_a_checklist(self):
         async def go(st, has_checklist):
             sent = []
             phone = Phone(st, "macOS Chrome")
             host = _host(st, sent)
-            session = serve.Session(cid=11, state="ready", device=phone.did, name="macOS Chrome", pub=phone.pub, p33=True)
+            session = serve.Session(cid=11, state="ready", device=phone.did, name="macOS Chrome", pub=phone.pub,
+                                    p33=True, provenance=provenance.phone())
             host.sessions[11] = session
             with (
                 mock.patch.object(browser, "backend", return_value="ego-lite"),
@@ -414,7 +436,7 @@ class ServeP131(unittest.TestCase):
                 if has_checklist:
                     first_run._save(st, first_run._blank(st))
                 else:
-                    await host._app(session, {"t": "setup_get", "r": "before", "open": True})
+                    await host._app(session, {"t": "setup_get", "r": "before"})
                     self.assertEqual(sent[-1][1]["result"], "needs_setup")
                     self.assertFalse(first_run.path(st).exists())
                 await host.elevate.start()
@@ -438,7 +460,8 @@ class ServeP131(unittest.TestCase):
     def test_close_reopen_and_action_over_the_session(self):
         ph = Phone(self.st, "网页 · iOS Safari")
         host = _host(self.st, self.sent)
-        s = serve.Session(cid=11, state="ready", device=ph.did, name="网页 · iOS Safari", pub=ph.pub)
+        s = serve.Session(cid=11, state="ready", device=ph.did, name="网页 · iOS Safari", pub=ph.pub,
+                          provenance=provenance.phone())
         host.sessions[11] = s
 
         async def go():

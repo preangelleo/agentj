@@ -49,21 +49,21 @@ try{for(const width of [390,1280])for(const lang of ['zh','en']){
   await ev(p,"import('./js/jcards.js').then(m=>m.refresh())");
   for(const id of ['notes','todo']){
    await ev(p,`import('./js/five-pages.js').then(m=>m.openTarget('${id}'))`);await waitFor(p,`document.querySelector('.jc-body[data-card=${id}] .jc-action')`);
-   await ev(p,"document.querySelector('.jc-action[data-act=add]').click()");await waitFor(p,"document.querySelector('dialog[open] textarea')");
+   await ev(p,"document.querySelector('.jc-action[data-act=add]').click()");await waitFor(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText')");
    if(id==='notes') {
-    await ev(p,"document.querySelector('.jc-dialog[open] textarea').value='邮箱登录密码记在这里'");await key(p,'Enter',{code:'Enter',meta:true});await sleep(150);
-    check(await ev(p,"document.querySelector('dialog[open] textarea').value==='邮箱登录密码记在这里'"),'refused save retains draft');
+    await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='邮箱登录密码记在这里'");await key(p,'Enter',{code:'Enter',meta:true});await sleep(150);
+    check(await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value==='邮箱登录密码记在这里'"),'refused save retains draft');
    }
    writeFileSync(out+`dialog-${id}-${width}-${lang}.png`,await shoot(p));
-   await ev(p,"document.querySelector('.jc-dialog[open] textarea').value='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:async()=> 'clipboard memo'}});document.querySelector('.jc-dialog[open] button').click()");await sleep(30);
-   check(await ev(p,"document.querySelector('.jc-dialog[open] textarea').value==='clipboard memo'"),'one tap clipboard');
-   await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"!document.querySelector('.jc-dialog')");
+   await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:async()=> 'clipboard memo'}});document.querySelector('#fsEd #fsSlash').click()");await sleep(30);
+   check(await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value==='clipboard memo'"),'one tap clipboard');
+   await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"document.getElementById('fsEd').hidden");
    check(mutations.at(-1).op==='add'&&mutations.at(-1).id===id,'direct add channel');check(fake.st.says.length===3,'no agent message for direct save');
    await sleep(100);await ev(p,`import('./js/five-pages.js').then(m=>m.openTarget('${id}'))`);await sleep(150);
-   await ev(p,"document.getElementById('cardPlus').click()");await waitFor(p,"document.querySelector('.jc-dialog[open]')");await key(p,'Escape',{code:'Escape'});await waitFor(p,"!document.querySelector('.jc-dialog')");checks++;
+   await ev(p,"document.getElementById('cardPlus').click()");await waitFor(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden])')");await key(p,'Escape',{code:'Escape'});await waitFor(p,"document.getElementById('fsEd').hidden");checks++;
    const sel=id==='notes'?'[data-note-op=edit]':'[data-todo-op=edit]';
-   await ev(p,`document.querySelector('${sel}').click()`);await waitFor(p,"document.querySelector('.jc-dialog textarea')");
-   await ev(p,"document.querySelector('.jc-dialog textarea').value='Edited directly'");await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"!document.querySelector('.jc-dialog')");
+   await ev(p,`document.querySelector('${sel}').click()`);await waitFor(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText')");
+   await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='Edited directly'");await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"document.getElementById('fsEd').hidden");
    check(mutations.at(-1).op==='edit'&&mutations.at(-1).revision==='rev','direct edit with revision');await sleep(150);
    await ev(p,`document.querySelector('${id==='notes'?'[data-note-op=delete]':'[data-todo-op=delete]'}').click()`);await waitFor(p,"!document.getElementById('confirm').hidden");await ev(p,"document.getElementById('confirm-yes').click()");await sleep(150);
    check(mutations.at(-1).op==='delete','direct confirmed delete');

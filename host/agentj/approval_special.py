@@ -143,9 +143,18 @@ class Adapter:
         await self.host._send_ready(lambda session: self.render(session) if self.visible(session) else None)
 
     async def on_phone(self, session, obj):
+        from . import approval_trace
+        state = self.host.st
         op, eid = obj.get('op'), obj.get('event_id')
         result = {'t': 'approval_review_result', 'id': self.rid, 'op': op, 'ok': False}
+        verified = False
+
+        def observed(outcome):
+            if verified and self.host.st is state:
+                approval_trace.receipt(state, self.rid, session.device, op, 2, outcome, revision=obj.get('revision'))
+
         async def refuse(reason):
+            observed('expired' if reason == 'expired' else 'refused')
             await self.host.send_app(session, {**result, 'why': reason})
         if not self.visible(session):
             return await refuse('wrong_remote')
@@ -160,8 +169,10 @@ class Adapter:
             return await refuse('shape')
         if not key or not review.verify(key, signature, message):
             return await refuse('bad_signature')
+        verified = True
         event_key = (session.device, eid)
         if event_key in self.events:
+            observed('replayed')
             return await self.host.send_app(session, self.events[event_key])
         if obj.get('revision') != self.review_revision or obj.get('envelope_sha256') != self.digest:
             return await refuse('stale_revision')
@@ -187,6 +198,7 @@ class Adapter:
             self.review_device = session.device
             if context_ok:      # security review S2: an out-of-context deny only closes the card; no event into today's history
                 self.denied()
+            observed('accepted')
             self.finish('declined' if self.tool == 'SecretPickup' else 'denied')
             result.update(ok=True, event_id=eid, state='denied')
         elif op == 'question':
@@ -214,6 +226,8 @@ class Adapter:
         self.events[event_key] = result
         while len(self.events) > 128:
             self.events.pop(next(iter(self.events)))
+        if op != 'deny':
+            observed('accepted')
         self.host.st.log('approval_review', id=self.rid, op=op, device=session.device,
                          revision=self.review_revision)
         await self.host.send_app(session, result)

@@ -2233,7 +2233,7 @@ The Agent's socket (`elevate.sock`): `{"t":"setup","op":"status"|"resume"|"check
 | message | signed | effect |
 |---|---|---|
 | `{"t":"setup_close","r"}` | no (it only hides; approves nothing) | `closed:true` (revision +1): the answer plus a `show:false` push to every ready remote hide the banner at once; no re-show on reconnect until reopened. Logged (`setup_close`) |
-| `setup_get` + `"open":true` | no | the menu's reopen: `closed:false`, `resumed_at` now (answers the snapshot) |
+| `setup_get` + `"open":true` | no | opens Settings' checklist for a live paired remote. On 0.30.86 and later an untouched host creates the checklist from local checks and replies with the existing snapshot. Reopening a closed checklist sets `closed:false` and refreshes `resumed_at`. |
 | `setup_mark` choices `install_browser` · `adopt_browser` (item `browser`) · `open_login` (website items) | §8, same object | owner actions: the mark records `action {item, choice, state:"running"}` and sets the choice `selected`; the host then performs it (install Agent J's browser with `own`; adopt the browser already running on 127.0.0.1; open the sign-in page in a foreground tab and raise the window) and pushes the snapshot with `action.state` `done`/`failed` (+ `raised`, `adopted`, `port`, `reason`) |
 
 Snapshot additions: per item `explain {fact{zh,en}, effect{zh,en}, next[]}` (`next` ⊂ install_browser · adopt_browser ·
@@ -2259,6 +2259,12 @@ The host re-resolves the unique profile named Agent J and verifies the live pair
 browser enablement immediately before binding. Success, rejection or invalidation publishes `browser_profile_done
 {id,result}`. Requests expire after 300 seconds and never survive a host restart as actionable cards. Ego Lite refuses
 `setup_mark(browser,adopt_browser)`; Linux loopback CDP uses the existing checklist path.
+
+**0.30.86 checklist request.** The existing browser row can offer `request_ego_profile` in `explain.next`.
+It sends the same §8 signed `setup_mark` with item `browser`, choice `request_ego_profile` and the displayed
+revision. The host checks the current revision and live pairing before requesting the normal Ego Lite card.
+A successful `ctl_res` may include an `offer_id` for that card. Approval continues through
+`browser_profile_decide` with a fresh passkey check on the approving remote.
 
 ### P129 reconnect diagnostics, quiet phone reconnect, Telegram status line (additive)
 
@@ -3255,6 +3261,41 @@ Messages (p33 sessions of a paired, ready device; answered to the asking session
 | host → device | `{"t":"jcard_color","r","ok","id"?,"color"?,"why"?}` | saved under `agentperm/cards/colors.json`, separately from card packs |
 | host → device | `{"t":"jcard_open","id","at"?}` | pushed to every ready p33 device: open that card (or the page `chat` · `workflows` · `skills` · `memory` · `agentj` · `cards`) and scroll to `at`; navigation only. Sent when `agentj card open <id> [--at <anchor>]` asks serve on the Agent-facing `agentperm/elevate.sock` (reachable inside the fence; `{"t":"jcard_open","id","at"?}` → `{"ok","delivered"}` / `{"ok":false,"why"}`); serve checks again (a switched-on card or a page; `at` `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`), pushes at most once per 2 s (`too_soon`) and logs `jcard_open` (the id only). The page ignores it while a confirm card or Settings is open; `cards` opens the wall (never toggles it) |
 
+**Learning cards (0.30.86)** use `template:"learning"` in `jcard_items`. Remotes that render the template add `"learning":true`
+to `jcard_list`. The host leaves Learning cards out of the registry response to remotes that omit this field. A successful `jcard_get` includes
+`learning:{total,position,completed,today,done,reminder,due,revision,unit_label?,annotate,annotationRevision?,simplified?,entry:{id,title,subtitle,body,sections:[{title,text}],sources:[{title,url}]}}`.
+Only the current lesson is sent. `position` and `today` are one-based. `today` is null if no current lesson was selected or marked on the host's local date.
+`completed` is a count in the current curriculum and `done` describes the current lesson. `reminder` starts off. When enabled, `due` signals that
+lessons remain and the learner has yet to mark a lesson as learned on the host's local date. It is shown inside the card.
+
+| Dir | Body | Notes |
+|---|---|---|
+| device → host | `{"t":"jcard_learning","r","id","lang"?,"op","revision","number"?,"entry"?,"done"?,"enabled"?}` | `op:"jump"` uses the one-based `number`. `op:"mark"` uses the current lesson ID in `entry` and explicit Boolean `done`. `op:"reminder"` uses Boolean `enabled`. |
+| host → device | `{"t":"jcard_learning","r","ok","id","template"?,"learning"?,"why"?}` | Success returns the same snapshot as above. A stale revision returns `conflict`. Fetch again with `jcard_get`. |
+
+The paired session identifies the learner. The host keeps state per paired remote and card, outside the installed curriculum, and checks
+the revision before writing. No request chooses another learner or a file path. Lesson IDs carry progress through reordering. Export and Plaza
+packages carry the manifest and course data only. The Plaza installation record binds the curriculum hash and the ordinary enable review
+still applies. Source links use the card link checks and open on the remote after its usual confirmation.
+
+A Learning manifest may set `learningScript:"t2s"`. The host supplies `learning.simplified:{body,sections:[{title,text}]}` as a reading
+variant generated with the bundled OpenCC character mapping. The original text stays in `learning.entry`. When the host supplies
+this reading variant, the remote shows it by default and uses the selected variant for the body, commentary, glossary and Copy. Courses
+without the setting use the original text. The remote keeps its selection per card for the active host connection. The curriculum and
+progress revision stay independent of that display choice.
+
+Source-backed Learning cards advertise `downloads:true` in `jcard_items` and start switched off after apply. Before enabling one,
+a paired remote reads the standard `jcard_perm` summary, which includes the source location, credit and licence. On confirmation it
+passes the returned digest as `seen` in `jcard_set`. In the absence of a cache matching the installed manifest and curriculum,
+the host downloads and verifies the pinned public JSON files only after that review. The download uses fixed HTTPS
+`raw.githubusercontent.com`, the declared commit and file SHA-256, with one shared 12-second deadline and a 2 MiB limit per source.
+Failed review, download, or validation leaves the card off. The verified course cache remains on the host. Packages retain source references.
+
+When `learningAnnotations` is enabled and the current lesson lacks both authored sections and matching generated sections,
+the response sets `learning.annotate:true` and includes `annotationRevision`. The remote shows the proposed Agent request for confirmation
+and sends it through the standard chat flow. `jcard_learning` remains the progress and reminder channel. The host displays generated
+sections only for the matching lesson revision. The optional localized `learning.unit_label` is a display string.
+
 P519 adds optional `cards[].aliases:[string…]` (≤12 unique single-line names, each ≤40 characters) and
 `system:[{id,name:{zh,en},aliases:[string…]}]` to `jcard_items`. Both `name` languages always participate in Agent-prose
 card-name links; the page filters switched-off ordinary cards, uses longest-first matching and links each card once.
@@ -3357,8 +3398,8 @@ version (the old one sleeps; off again); `agentj card rollback <id>` brings the 
 P386 colour UI: ≥44px invisible circular area at the deck card's upper-right, held with finger or mouse; no mark or icon.
 B2 hue ring, palette tones and HEX/RGB fields; Escape closes. The UI chooses Noir/Lotion ink and refuses a colour below
 4.5:1 contrast. Defaults remain Leo palette values; explicit owner overrides survive upgrade and resetting removes only
-the override. Card creation recommends one-record-per-card stacks, requires a management skill per new custom card,
-and checks slash routing, long-text wrapping, spacing, Escape and post-add focus (skill contract, not schema migration).
+the override. Card creation recommends one-record-per-card stacks, requires a management skill per new custom notes or checklist card,
+and checks slash routing, long-text wrapping, spacing, Escape and post-add focus. Learning cards use built-in controls and the configuration flow above.
 
 ## 35. 电脑上的命令 — 「执行」 next to a Settings command (P361; the number is provisional until the merge)
 

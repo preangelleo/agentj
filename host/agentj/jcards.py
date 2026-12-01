@@ -2,18 +2,19 @@
 agentjarvis/docs/specs/AGENTJ-CARDS-SPEC.md, PROTOCOL §34).
 
 A card is one folder with `card.json` (schema cardpacks/card.schema.json, also https://agentj.app/schema/agentj-card-1.json).
-Phase 1 opens **template cards only**: the manifest names one of the built-in templates (`notes`, `checklist`), one data
-file and a few buttons; there is no card code at all — the page draws the template from the data this computer reads.
+The manifest names a built-in template (`notes`, `checklist`, `learning`), one data file and a few buttons. The page
+draws the template from the host's data.
 Everything is computed here; the phone is the remote control:
 
 - data: one file under <state>/agentperm/cards-data/<id>/ (a plain name, no path, no symlink, no credential-looking name,
   ≤ maxBytes); read on request, notes and items pass privacy.redact, a checklist is parsed and bounded. serve writes it
-  only once: the sample, created (never over data) when an official card is first switched on.
+  only once: the sample, created (never over data) when an official card is first switched on. Learning instead reads the
+  versioned sample and uses host-private paired-remote progress managed by jcards_learning.
 - buttons only ever become a **chat message the owner confirms on the phone** (or a draft in the message box): the host
   renders each prompt from the manifest with whitelisted variables, quoted and cut, behind a 「来自卡片」 label. A card
   has no other way to act — no command, no approval, no network, no credential (the manifest has no field for one).
 - switches: <state>/agentperm/cards/state.json `{"on": {id: bool}}` — every card defaults on (P393 #129: official cards too,
-  palette is the explicit default-off exception (#178). The owner turns them off; a switch the owner never touched follows the default), the five system pages are never switches.
+  default-off exceptions are listed in DEFAULT_OFF). The owner can change the switch; the five system pages stay built in.
 
 Storage: official cards ship read-only in cardpacks/<id>/ (card.json + sample/); the owner's cards are applied to
 <state>/agentperm/cards/active/<id>/ (the previous version of the same id sleeps in dormant/<when>-<id>/, newest
@@ -30,6 +31,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import stat
 import sys
@@ -41,15 +43,16 @@ PKG = pathlib.Path(__file__).resolve().parent / "cardpacks"
 SCHEMA_PATH = PKG / "card.schema.json"
 SCHEMA_ID = "https://agentj.app/schema/agentj-card-1.json"
 CAP = "jcards1"
-PHONE_TYPES = ("jcard_list", "jcard_get", "jcard_set", "jcard_note", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm")
-SUBCOMMANDS = ("list", "validate", "apply", "on", "off", "remove", "export", "open", "note", "todo", "cal", "automation", "files", "obsidian", "pack", "rollback", "schema")
-OFFICIAL = ("notes", "todo", "automation", "calendar", "official-palette", "files", "obsidian")
-DEFAULT_OFF = ("official-palette", "files", "obsidian")
+PHONE_TYPES = ("jcard_list", "jcard_get", "jcard_set", "jcard_note", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm", "jcard_learning")
+SUBCOMMANDS = ("list", "validate", "apply", "on", "off", "remove", "export", "open", "note", "todo", "cal", "automation", "files", "obsidian", "pack", "rollback", "schema", "annotate")
+ENGLISH_LEARNING = "english-word-learning"
+OFFICIAL = ("notes", "todo", "automation", "calendar", "official-palette", "files", "obsidian", "tang-song-learning", ENGLISH_LEARNING)
+DEFAULT_OFF = ("official-palette", "files", "obsidian", "tang-song-learning", ENGLISH_LEARNING)
 PLANNED = ()
 SYSTEM = ("chat", "workflows", "skills", "memory", "agentj", "friends", "bots")   # built-in same-origin pages in the official logo-card registry
 PAGE_IDS = ("cards", "settings")         # the card wall and Settings: page names, never a card id (card/<id> must stay unambiguous)
 RESERVED_PREFIX = ("agentj-", "official-")
-TEMPLATES = {"notes": ("md", "txt"), "checklist": ("json",)}
+TEMPLATES = {"notes": ("md", "txt"), "checklist": ("json",), "learning": ("json",)}
 ICONS = ("note", "checklist", "calendar", "folder", "board", "book", "star", "bolt")
 # the deck card's fill (the system cards' five, from Leo's closed palette) → the ink the cards CSS writes on it. A card names
 # the fill, never the ink.
@@ -76,7 +79,7 @@ ITEMS_MAX, ITEM_TEXT_MAX, ITEM_VAR_MAX = 200, 300, 200
 USER_MAX = 100                            # the deck has no count limit; this only bounds one list message
 DORMANT_KEEP = 20
 TOP_KEYS = {"$schema", "schemaVersion", "id", "version", "name", "description", "author", "icon", "accent", "template",
-            "data", "actions", "itemActions", "plus", "links", "anchors", "server", "aliases"}
+            "data", "actions", "itemActions", "plus", "links", "anchors", "server", "aliases", "learningSources", "learningAnnotations", "learningScript", "unit_label"}
 REQUIRED = ("schemaVersion", "id", "version", "name", "description", "icon", "accent", "template", "data")
 LABEL = {"zh": "〔来自卡片：{name}〕", "en": "[From card: {name}] "}
 DONE_WORD = {"zh": ("未完成", "已完成"), "en": ("open", "done")}
@@ -320,12 +323,38 @@ def check(doc, official: bool = False) -> list:
                                "data.file is one file name (no folder): letters, digits, . _ -"))
             elif DENY_RE.search(f):
                 errs.append(_m("credential", "data.file", "data.file 的名字像密钥文件，卡片不能读", "data.file looks like a credential file; a card never reads one"))
-            elif tpl in TEMPLATES and f.rsplit(".", 1)[-1].lower() not in TEMPLATES[tpl]:
+            elif tpl in TEMPLATES and (f.rsplit(".", 1)[-1].lower() not in TEMPLATES[tpl]
+                                       or (tpl == "learning" and "." not in f)):
                 errs.append(_m("data", "data.file", f"模板 {tpl} 读 ." + " / .".join(TEMPLATES[tpl]) + " 文件",
                                f"template {tpl} reads a ." + " / .".join(TEMPLATES[tpl]) + " file"))
-            mb = data.get("maxBytes", DATA_DEFAULT)
-            if type(mb) is not int or not 1024 <= mb <= DATA_MAX:
-                errs.append(_m("data", "data.maxBytes", f"data.maxBytes 在 1024 到 {DATA_MAX} 之间", f"data.maxBytes is 1024 … {DATA_MAX}"))
+            _default, maximum = data_limits(tpl)
+            mb = data.get("maxBytes", _default)
+            if type(mb) is not int or not 1024 <= mb <= maximum:
+                errs.append(_m("data", "data.maxBytes", f"data.maxBytes 在 1024 到 {maximum} 之间", f"data.maxBytes is 1024 … {maximum}"))
+    if tpl == "learning" and ("server" in doc or not isinstance(data, dict) or "file" not in data):
+        errs.append(_m("data", "data", "学习卡使用 sample/ 中的本地 JSON 课程文件",
+                       "learning cards use a local JSON curriculum in sample/"))
+    if "unit_label" in doc:
+        unit = doc["unit_label"]
+        if tpl != "learning":
+            errs.append(_m("text", "unit_label", "只有学习卡可设计量单位", "only learning cards can set a unit label"))
+        elif isinstance(unit, str):
+            from . import jcards_learning
+            if not jcards_learning._text(unit, LABEL_MAX["en"]):
+                errs.append(_m("text", "unit_label", "计量单位须为 1 到 20 个字的短标签", "unit_label must be a 1–20 character label"))
+        else:
+            _text2(doc, "unit_label", LABEL_MAX, errs, "unit_label")
+    if "learningScript" in doc and (tpl != "learning" or doc["learningScript"] != "t2s"):
+        errs.append(_m("learning_script", "learningScript", "只有学习卡可设 learningScript，并且固定写成 t2s",
+                       "learningScript must be t2s and is available only on learning cards"))
+    if "learningAnnotations" in doc and (tpl != "learning" or type(doc["learningAnnotations"]) is not bool):
+        errs.append(_m("learning_annotations", "learningAnnotations", "只有学习卡可设 learningAnnotations 开关",
+                       "learningAnnotations is a boolean on learning cards only"))
+    if "learningSources" in doc:
+        from . import jcards_learning_sources
+        if tpl != "learning" or not jcards_learning_sources.valid_specs(doc["learningSources"]):
+            errs.append(_m("learning_sources", "learningSources", "外部课程源须为学习卡的固定提交和哈希，请检查来源与字段映射",
+                           "learningSources needs pinned GitHub JSON sources with SHA-256 and fixed field maps"))
     _actions(doc, "actions", ACTIONS_MAX, CARD_VARS, errs)
     if "itemActions" in doc and tpl != "checklist":
         errs.append(_m("actions", "itemActions", "只有 checklist 模板有逐条按钮", "only the checklist template has item buttons"))
@@ -337,7 +366,7 @@ def check(doc, official: bool = False) -> list:
     return errs
 
 
-def parse(raw: bytes | None, official: bool = False) -> tuple[dict | None, list]:
+def parse(raw: bytes | None, official: bool = False, *, legacy_id: str | None = None) -> tuple[dict | None, list]:
     """card.json bytes → (doc, errors)."""
     if raw is None:
         return None, [_m("size", "card.json", f"card.json 读不了：不是普通文件、是链接，或超过 {MANIFEST_MAX // 1024} KiB",
@@ -346,31 +375,57 @@ def parse(raw: bytes | None, official: bool = False) -> tuple[dict | None, list]
         doc = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
         return None, [_m("json", "card.json", f"card.json 不是合法 JSON：{e}", f"card.json is not valid JSON: {e}")]
-    return doc, check(doc, official)
+    # A formerly available ID can still identify an existing private course. Its
+    # registry row and all source/access checks continue to treat it as an owner card.
+    legacy = legacy_id == ENGLISH_LEARNING and isinstance(doc, dict) and doc.get("id") == legacy_id
+    return doc, check(doc, official or legacy)
 
 
-def load(folder) -> tuple[dict | None, list]:
+def data_limits(template) -> tuple[int, int]:
+    if template == "learning":
+        from . import jcards_learning
+        return jcards_learning.DEFAULT_BYTES, jcards_learning.MAX_BYTES
+    return DATA_DEFAULT, DATA_MAX
+
+
+def load(folder, *, validate_sample=True, legacy_id=None) -> tuple[dict | None, list]:
     """card.json of a folder → (doc, errors). Also refuses anything but card.json, README.md and sample/<data file>."""
     folder = pathlib.Path(folder)
     p = folder / "card.json"
     if not os.path.lexists(p):
         return None, [_m("missing", "card.json", f"{folder} 里没有 card.json", f"no card.json in {folder}")]
-    doc, errs = parse(_read_file(p, MANIFEST_MAX), official=folder.resolve().parent == PKG.resolve())
+    doc, errs = parse(_read_file(p, MANIFEST_MAX), official=folder.resolve().parent == PKG.resolve(), legacy_id=legacy_id)
     if doc is None:
         return None, errs
     want = doc.get("data", {}).get("file") if isinstance(doc, dict) and isinstance(doc.get("data"), dict) else None
+    template = doc.get("template") if isinstance(doc, dict) else None
+    _default, maximum = data_limits(template)
     for x in sorted(folder.iterdir()):
         if x.name in ("card.json", "README.md"):
             continue
         if x.name == "sample" and x.is_dir() and not x.is_symlink():
             for y in x.iterdir():
-                if y.name != want or y.is_symlink() or not y.is_file() or y.stat().st_size > DATA_MAX:
-                    errs.append(_m("extra", f"sample/{y.name}", f"sample/ 里只能放数据文件 {want}（样例，≤ {DATA_MAX // 1024} KiB）",
-                                   f"sample/ holds only the data file {want} (a sample, ≤ {DATA_MAX // 1024} KiB)"))
+                if y.name != want or y.is_symlink() or not y.is_file() or y.stat().st_size > maximum:
+                    errs.append(_m("extra", f"sample/{y.name}", f"sample/ 里只能放数据文件 {want}（样例，≤ {maximum // 1024} KiB）",
+                                   f"sample/ holds only the data file {want} (a sample, ≤ {maximum // 1024} KiB)"))
             continue
         errs.append(_m("extra", x.name, f"{x.name}：模板卡只有 card.json、README.md 和 sample/（第一期不收代码和网页）",
                        f"{x.name}: a template card is card.json, README.md and sample/ only (phase 1 takes no code or pages)"))
+    if validate_sample and not errs and template == "learning":
+        from . import jcards_learning
+        error = _learning_sample_error(doc, jcards_learning.sample_in(folder, doc))
+        if error:
+            errs.append(error)
     return doc, errs
+
+
+def _learning_sample_error(doc, sample) -> dict | None:
+    from . import jcards_learning
+    _, why = jcards_learning.parse(sample, doc)
+    if why:
+        return _m("learning_data", "sample/" + doc["data"]["file"],
+                  "学习课程数据校验失败，按下方的字段或行数提示检查", why)
+    return None
 
 
 # ---------------------------------------------------------------- storage
@@ -456,9 +511,12 @@ def _save_switches(root, s: dict) -> None:
     _write_json(root, ("cards",), "state.json", {"on": s})
 
 
-def set_on(root, cid: str, on: bool, seen: str | None = None) -> bool:
+def set_on(root, cid: str, on: bool, seen: str | None = None, *, egress=None) -> bool:
     c = find(root, cid)
     if not c:
+        return False
+    downloads = on and bool(c["doc"].get("learningSources"))
+    if downloads and egress is not None and not egress():
         return False
     if on and not c["official"]:              # P432: a plaza card goes on only with the digest of the summary the owner read
         from . import jcards_pkg
@@ -467,10 +525,17 @@ def set_on(root, cid: str, on: bool, seen: str | None = None) -> bool:
                 return False
             if not jcards_pkg.approve(root, cid, c["doc"]):   # outside agentperm: the switch alone never turns a plaza card on
                 return False
-    if on and c["official"] and c["doc"]["data"].get("file"):   # first switch-on: the sample data, so the card is never blank
+    if downloads:
+        from . import jcards_learning, jcards_pkg
+        reviewed = egress if seen == jcards_pkg.digest(c["doc"]) else None
+        if not jcards_learning.prepare(root, c, reviewed):
+            return False
+    if on and c["official"] and c["doc"]["template"] != "learning" and c["doc"]["data"].get("file"):   # first switch-on: the sample data, so the card is never blank
         _seed(root, cid, c["doc"], _read_file(c["dir"] / "sample" / c["doc"]["data"]["file"], DATA_MAX))
     s = switches(root)
     s[cid] = bool(on)
+    if downloads and egress is not None and not egress():  # paired eligibility also holds for a populated local cache
+        return False
     try:
         _save_switches(root, s)
     except OSError:                           # a link on the way (or a full disk): not saved, and said so
@@ -482,15 +547,28 @@ def official_dir(cid: str) -> pathlib.Path:
     return PKG / cid
 
 
+def _bundled_english_copy(root, folder_fd, raw, doc):
+    from . import jcards_learning, jcards_pkg
+
+    folder = official_dir(ENGLISH_LEARNING)
+    if raw != _read_file(folder / "card.json", MANIFEST_MAX) or jcards_pkg.source(root, ENGLISH_LEARNING):
+        return False
+    sample = jcards_learning.sample_at(folder_fd, doc)
+    return sample is not None and sample == jcards_learning.sample_in(folder, doc)
+
+
 def cards(root) -> list:
     """Every card this computer knows, in deck order: official (notes, todo) then the owner's own by apply time.
     → [{id, doc, official, on, dir}] — a broken user card is left out (the deck never shows half a card)."""
     s, out = switches(root), []
     for cid in OFFICIAL:
-        doc, errs = load(official_dir(cid))
+        doc, errs = load(official_dir(cid), validate_sample=False)
         if doc and not errs:
+            if cid == ENGLISH_LEARNING and not doc.get("aliases"):
+                # Keep the previously installed course manifest and its revision byte-identical.
+                doc = {**doc, "aliases": ["英语单词卡", "English vocabulary"]}
             on = s.get(cid, cid not in DEFAULT_OFF)
-            if on and cid not in s:               # on by default, never switched: the sample once, so it is never blank
+            if on and cid not in s and doc["template"] != "learning":  # on by default, never switched: the sample once, so it is never blank
                 _seed(root, cid, doc, _read_file(official_dir(cid) / "sample" / doc["data"]["file"], DATA_MAX))
             out.append({"id": cid, "doc": doc, "official": True, "on": on, "dir": official_dir(cid)})
     mine = []
@@ -504,11 +582,14 @@ def cards(root) -> list:
                     try:
                         when = os.fstat(cfd).st_mtime
                         raw, cut = _read_fd(os.open("card.json", os.O_RDONLY | _NOFOLLOW | getattr(os, "O_NONBLOCK", 0), dir_fd=cfd), MANIFEST_MAX)
+                        doc, errs = parse(None if cut else raw, legacy_id=name)
+                        if not doc or errs or doc["id"] != name:
+                            continue
+                        if name == ENGLISH_LEARNING and name in OFFICIAL and _bundled_english_copy(root, cfd, raw, doc):
+                            continue  # the packaged bytes are identical, and the switch and progress already use this ID
                     finally:
                         os.close(cfd)
-                    doc, errs = parse(None if cut else raw)
-                    if doc and not errs and doc["id"] == name:
-                        mine.append((when, name, doc))
+                    mine.append((when, name, doc))
                 except (OSError, ValueError, TypeError):
                     continue
     except OSError:
@@ -516,7 +597,9 @@ def cards(root) -> list:
     from . import jcards_pkg
     plaza = jcards_pkg.sources(root) if mine else {}
     for _t, cid, doc in sorted(mine)[:USER_MAX]:
-        on = s.get(cid, True) and (cid not in plaza or jcards_pkg.approved(root, cid, doc, plaza))   # P432: plaza = approved digest
+        if cid == ENGLISH_LEARNING:
+            out = [card for card in out if card["id"] != cid]
+        on = s.get(cid, not doc.get("learningSources")) and (cid not in plaza or jcards_pkg.approved(root, cid, doc, plaza))   # P432: plaza = approved digest
         out.append({"id": cid, "doc": doc, "official": False, "on": on, "dir": home(root) / "active" / cid})
     return out
 
@@ -553,7 +636,7 @@ def _prune(dfd: int) -> None:
         shutil.rmtree(n, dir_fd=dfd, ignore_errors=True)
 
 
-def _put_to_sleep(afd: int, dfd: int, cid: str) -> str | None:
+def _put_to_sleep(afd: int, dfd: int, cid: str, *, prune=True) -> str | None:
     """active/<cid> (whatever it is — a planted link moves as a link, nothing is followed) → dormant/<when>-<cid>."""
     try:
         os.lstat(cid, dir_fd=afd)
@@ -561,7 +644,8 @@ def _put_to_sleep(afd: int, dfd: int, cid: str) -> str | None:
         return None
     name = _sleep_name(dfd, cid)
     os.replace(cid, name, src_dir_fd=afd, dst_dir_fd=dfd)
-    _prune(dfd)
+    if prune:
+        _prune(dfd)
     return name
 
 
@@ -594,47 +678,72 @@ def apply(root, folder, on: bool = True) -> dict:
     fd opened without following links, so a link planted under agentperm can never redirect a write or a move."""
     folder = pathlib.Path(folder).expanduser()
     doc, errs = load(folder)
+    legacy_id = None
+    if isinstance(doc, dict) and doc.get("id") == ENGLISH_LEARNING and any(err["code"] == "reserved" for err in errs):
+        existing = find(root, ENGLISH_LEARNING)
+        if existing and not existing["official"]:
+            legacy_id = ENGLISH_LEARNING
+            doc, errs = load(folder, legacy_id=legacy_id)
     if errs or doc is None:
         return {"ok": False, "errors": errs}
     if folder.resolve().parent == PKG.resolve():
         return {"ok": False, "errors": [_m("official", "", "官方卡片不用 apply，在手机 设置 → Cards 打开就行（或 agentj card on <id>）",
                                            "official cards are not applied: switch them on in Settings → Cards (or agentj card on <id>)")]}
     manifest = _read_file(folder / "card.json", MANIFEST_MAX)
-    doc2, errs2 = parse(manifest)
+    doc2, errs2 = parse(manifest, legacy_id=legacy_id)
     sample_path = folder / "sample" / (doc["data"].get("file") or "-")
-    sample = _read_file(sample_path, DATA_MAX) if doc["data"].get("file") and os.path.lexists(sample_path) else None
+    learning = doc["template"] == "learning"
+    if learning:
+        from . import jcards_learning
+        sample = jcards_learning.sample_in(folder, doc)
+        error = _learning_sample_error(doc, sample)
+        if error:
+            return {"ok": False, "errors": [error]}
+    else:
+        sample = _read_file(sample_path, DATA_MAX) if doc["data"].get("file") and os.path.lexists(sample_path) else None
     if errs2 or doc2 != doc or (doc["data"].get("file") and os.path.lexists(sample_path) and sample is None):
         return {"ok": False, "errors": errs2 or [_m("changed", "", "文件在检查时变了（或样例是链接），再试一次",
                                                   "the folder changed while checking (or the sample is a link); try again")]}
-    cid, stage = doc["id"], f".stage-{os.getpid()}"
+    cid, stage = doc["id"], f".stage-{os.getpid()}-{secrets.token_hex(8)}"
     try:
         with _dirfd(root, ("cards",), create=True) as hfd, _dirfd(root, ("cards", "active"), create=True) as afd, \
                 _dirfd(root, ("cards", "dormant"), create=True) as dfd:
-            shutil.rmtree(stage, dir_fd=hfd, ignore_errors=True)
             os.mkdir(stage, 0o700, dir_fd=hfd)
-            sfd = os.open(stage, _DIRFLAGS, dir_fd=hfd)
             try:
-                _write_at(sfd, "card.json", manifest)
-                if sample is not None:
-                    os.mkdir("sample", 0o700, dir_fd=sfd)
-                    xfd = os.open("sample", _DIRFLAGS, dir_fd=sfd)
-                    try:
-                        _write_at(xfd, doc["data"]["file"], sample)
-                    finally:
-                        os.close(xfd)
+                sfd = os.open(stage, _DIRFLAGS, dir_fd=hfd)
+                try:
+                    _write_at(sfd, "card.json", manifest)
+                    if sample is not None:
+                        os.mkdir("sample", 0o700, dir_fd=sfd)
+                        xfd = os.open("sample", _DIRFLAGS, dir_fd=sfd)
+                        try:
+                            _write_at(xfd, doc["data"]["file"], sample)
+                        finally:
+                            os.close(xfd)
+                finally:
+                    os.close(sfd)
+                dormant = _put_to_sleep(afd, dfd, cid, prune=False)
+                try:
+                    os.replace(stage, cid, src_dir_fd=hfd, dst_dir_fd=afd)
+                except OSError:
+                    if dormant:
+                        os.replace(dormant, cid, src_dir_fd=dfd, dst_dir_fd=afd)
+                    raise
+                if dormant:
+                    _prune(dfd)
             finally:
-                os.close(sfd)
-            dormant = _put_to_sleep(afd, dfd, cid)
-            os.replace(stage, cid, src_dir_fd=hfd, dst_dir_fd=afd)
+                shutil.rmtree(stage, dir_fd=hfd, ignore_errors=True)
     except OSError as e:
         return {"ok": False, "errors": [_m("link", "agentperm/cards", f"装不上：{e.strerror}（卡片目录里有链接或权限不对）",
                                            f"cannot apply: {e.strerror} (a link or wrong permissions under the cards folder)")]}
-    _seed(root, cid, doc, sample)
+    if not learning:
+        _seed(root, cid, doc, sample)
     s = switches(root)
-    s[cid] = bool(on)                         # P432: a plaza card arrives switched off
+    s[cid] = bool(on and not doc.get("learningSources"))  # Plaza installs and unreviewed downloads arrive off.
     with contextlib.suppress(OSError):        # a user card is on by default anyway (switches() falls back to on)
         _save_switches(root, s)
-    return {"ok": True, "id": cid, **({"dormant": dormant} if dormant else {})}
+    return {"ok": True, "id": cid, **({"dormant": dormant} if dormant else {}),
+            **({"on": False} if doc.get("learningSources") else {})}
 
 
 def remove(root, cid: str) -> dict:
@@ -653,14 +762,25 @@ def remove(root, cid: str) -> dict:
     return {"ok": True, "id": cid, "dormant": name} if name else {"ok": False, "why": "not_found"}
 
 
-def export(cid: str, dest) -> dict:
-    """An official card (card.json + sample/) into a new, empty folder — the starting point for the owner's own card."""
-    if cid not in OFFICIAL:
+def export(cid: str, dest, *, root=None) -> dict:
+    """Copy an official card or an installed learning curriculum to a new, empty folder."""
+    card = find(root, cid) if root is not None and (cid not in OFFICIAL or cid == ENGLISH_LEARNING) else None
+    custom = card is not None and not card["official"]
+    if (custom and card["doc"]["template"] != "learning") or (not card and cid not in OFFICIAL):
         return {"ok": False, "why": "not_official"}
     dest = pathlib.Path(dest).expanduser()
     if dest.exists() and any(dest.iterdir()):
         return {"ok": False, "why": "not_empty"}
-    shutil.copytree(official_dir(cid), dest, dirs_exist_ok=True)
+    if not custom:
+        shutil.copytree(official_dir(cid), dest, dirs_exist_ok=True)
+    else:
+        from . import jcards_learning
+        manifest, sample = jcards_learning.installed(root, card)
+        if manifest is None or _learning_sample_error(card["doc"], sample):
+            return {"ok": False, "why": "bad_data"}
+        (dest / "sample").mkdir(parents=True)
+        (dest / "card.json").write_bytes(manifest)
+        (dest / "sample" / card["doc"]["data"]["file"]).write_bytes(sample)
     return {"ok": True, "dest": str(dest)}
 
 
@@ -703,6 +823,8 @@ def data_where(root, card: dict) -> str:
     if "get" in d:
         from . import jcards_server
         return jcards_server.where(card["doc"], d["get"]).split(" ", 1)[1]
+    if card["doc"]["template"] == "learning":
+        return _short(card["dir"] / "sample" / d["file"])
     return _short(data_dir(root, card["id"]) / d["file"])
 
 
@@ -745,15 +867,18 @@ def _items(raw: bytes) -> tuple[list, str | None]:
     return out, None
 
 
-def phone_list(root, lang: str = "zh") -> dict:
+def phone_list(root, lang: str = "zh", *, include_learning=True) -> dict:
     """§34 jcard_items: what Settings → Cards and the deck draw. Names / descriptions in both languages (the phone picks)."""
     from . import jcards_pkg
     rows, plaza = [], jcards_pkg.sources(root)
     for c in cards(root):
         d = c["doc"]
+        if d["template"] == "learning" and not include_learning:
+            continue
         rows.append({"id": c["id"], "name": d["name"], "aliases": d.get("aliases", []), "desc": d["description"], "icon": d["icon"], "accent": d["accent"],
                      "template": d["template"], "official": c["official"], "on": c["on"], "plus": d.get("plus") or PLUS_DEFAULT,
-                     **({"src": "plaza"} if not c["official"] and c["id"] in plaza else {})})
+                     **({"src": "plaza"} if not c["official"] and c["id"] in plaza else {}),
+                     **({"downloads": True} if d.get("learningSources") else {})})
     from . import jcards_data
     return {"cards": rows, "system": json.loads((PKG / "system-cards.json").read_text(encoding="utf-8")), "colors": jcards_data.colors(root)}
 
@@ -768,7 +893,7 @@ def _act(c: dict, a: dict, lang: str, root, item: dict | None = None) -> dict:
             **({"draft": True} if a.get("draft") else {})}
 
 
-def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0) -> dict:
+def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0, *, learning_device=None) -> dict:
     """§34 jcard_get: one card's data, read now, plus every button with its finished chat message."""
     from . import privacy
     lang = lang if lang in ("zh", "en") else "zh"
@@ -798,6 +923,9 @@ def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0) ->
                      for a in d.get("links", [])],
            "anchors": [{"id": a["id"], "label": _pick(a["label"], lang), **({"block": a["block"]} if "block" in a else {"heading": a["heading"]})}
                        for a in d.get("anchors", [])]}
+    if d["template"] == "learning":
+        from . import jcards_learning
+        return {**res, **jcards_learning.view(root, c, learning_device, lang=lang)}
     if cid == "notes" and c["official"]:
         from . import jcards_notes
         result = jcards_notes.change(root, c)
@@ -915,8 +1043,8 @@ def parser() -> argparse.ArgumentParser:
         x = ps.add_parser(name, help=h)
         x.add_argument("id", help="卡片 id（agentj card list）/ a card id (agentj card list)")
         x.add_argument("--json", action="store_true", help="机器可读输出 / machine-readable output")
-    x = ps.add_parser("export", help="把官方卡复制出来当模板 / copy an official card to start from")
-    x.add_argument("which", help="官方卡 / an official card: " + " · ".join(OFFICIAL))
+    x = ps.add_parser("export", help="复制官方卡或学习卡作为模板 / copy an official card or learning card")
+    x.add_argument("which", help="学习卡 ID 或官方卡 / learning card ID or official card: " + " · ".join(OFFICIAL))
     x.add_argument("dest", help="新的空文件夹 / a new, empty folder")
     x.add_argument("--json", action="store_true", help="机器可读输出 / machine-readable output")
     x = ps.add_parser("open", help="让手机打开一张卡（或卡里的一个位置），只导航 / make the phone open a card (or a place in it); navigation only")
@@ -970,6 +1098,9 @@ def parser() -> argparse.ArgumentParser:
     x.add_argument("--json", action="store_true", help="机器可读输出 / machine-readable output")
     x = ps.add_parser("schema", help="打印 card.json 的 JSON Schema / print the schema")
     x.add_argument("--path", action="store_true", help="只打印文件路径 / only its path")
+    x.add_argument("--learning", action="store_true", help="打印学习课程的 JSON Schema / print the learning curriculum schema")
+    from . import jcards_learning_annotations
+    jcards_learning_annotations.register(ps)
     return p
 
 
@@ -978,6 +1109,9 @@ def command(args: list) -> int:
     a = parser().parse_args(args)
     root, js = state_dir(), getattr(a, "json", False)
     out = (lambda o: print(json.dumps(o, ensure_ascii=False))) if js else None
+    if a.cmd == "annotate":
+        from . import jcards_learning_annotations
+        return jcards_learning_annotations.command(a, root)
     if a.cmd == "automation":
         from . import jcards_data
         from .state import State
@@ -1020,7 +1154,12 @@ def command(args: list) -> int:
         print(json.dumps(r, ensure_ascii=False))
         return 0 if r.get("ok") else 1
     if a.cmd == "schema":
-        print(str(SCHEMA_PATH) if a.path else SCHEMA_PATH.read_text(encoding="utf-8"), end="\n" if a.path else "")
+        if a.learning:
+            from . import jcards_learning
+            path = jcards_learning.SCHEMA_PATH
+        else:
+            path = SCHEMA_PATH
+        print(str(path) if a.path else path.read_text(encoding="utf-8"), end="\n" if a.path else "")
         return 0
     if a.cmd == "open":
         r = open_card(root, a.id, a.at)
@@ -1056,9 +1195,13 @@ def command(args: list) -> int:
         if out:
             out(r)
         elif r["ok"]:
-            print(f"✓ {r['id']} 已装上，手机点左上角 logo 就能看到 / on the phone now (tap the logo)"
+            status = ("已装好。在手机设置中审阅并下载内容 / Installed. Review and download in phone Settings"
+                      if r.get("on") is False else "已装上，手机点左上角 logo 就能看到 / on the phone now (tap the logo)")
+            print(f"✓ {r['id']} {status}"
                   + (f"；旧版休眠为 {r['dormant']} / the old version sleeps as {r['dormant']}" if r.get("dormant") else ""))
-            print(f"  数据文件 / data file: {_short(data_dir(root, r['id']))}/")
+            card = find(root, r["id"])
+            path = data_where(root, card) if card and card["doc"]["template"] == "learning" else _short(data_dir(root, r["id"])) + "/"
+            print(f"  数据文件 / data file: {path}")
         else:
             print("\n".join(_say(e) for e in r["errors"]))
             print("✗ 没装上，什么都没改 / not applied; nothing was changed")
@@ -1081,7 +1224,7 @@ def command(args: list) -> int:
         else:
             print(f"✓ {a.id} 已拿掉，数据留在原处 / removed; its data stays" if r["ok"] else f"✗ 没有这张卡 / no such card: {a.id}")
         return 0 if r["ok"] else 1
-    r = export(a.which, a.dest)
+    r = export(a.which, a.dest, root=root)
     if out:
         out(r)
     else:

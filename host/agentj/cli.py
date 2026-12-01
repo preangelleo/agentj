@@ -2248,6 +2248,23 @@ def cmd_approvals(a) -> None:
         return
     try:
         _need_init(st)
+        if card := getattr(a, "card", None):
+            from . import approval_trace
+            rows = approval_trace.lookup(st, card)
+            if a.json:
+                print(json.dumps({"id": card, "events": rows}))
+            elif rows:
+                print(f"确认卡 / Approval card {card}")
+                for row in rows:
+                    stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(row["at"]))
+                    if "receipt" in row:
+                        revision = f" r{row['revision']}" if "revision" in row else ""
+                        print(f"{stamp}  {row['action']} · {row['device']} · v{row['version']}{revision} · {row['receipt']}")
+                    else:
+                        print(f"{stamp}  结果 / Result · {row['final']}")
+            else:
+                print("本机日志里没有这张卡的记录。 / No retained local records for this card.")
+            return
         every = approvals.read_log(st)
     except PermissionError:
         raise SystemExit("无法在 AI 沙箱里读取审批记录。请在 Agent J 主机的终端运行 `agentj approvals --last 10 --json`；"
@@ -3979,8 +3996,18 @@ def main(argv=None) -> None:
     ap.add_argument("--verify", action="store_true", help="逐条核对设备签名")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--last", type=int, default=0, help="只看最后 N 条")
-    ap.add_argument("--interruptions", action="store_true",
-                    help="昨天和今天每个任务弹了几张卡、问了主人几次（只有数字，晨报用）/ cards and questions per task, counts only")
+    ap_modes = ap.add_mutually_exclusive_group()
+    ap_modes.add_argument("--interruptions", action="store_true",
+                          help="昨天和今天每个任务弹了几张卡、问了主人几次（只有数字，晨报用）/ cards and questions per task, counts only")
+
+    def approval_card_id(value):
+        from . import approval_trace
+        if not approval_trace.card_id(value):
+            raise argparse.ArgumentTypeError("无效卡号 / invalid card ID")
+        return value
+
+    ap_modes.add_argument("--card", metavar="ID", type=approval_card_id,
+                          help="按完整卡号查询本机流水 / show local approval events for an exact card ID")
     ap.set_defaults(fn=cmd_approvals)
     bp = sub.add_parser("budget", help="主人的日 / 月花钱预算：查看；终端只能调低或清除，提高要在手机上 Face ID / the owner's budget")
     bsub = bp.add_subparsers(dest="op", required=True)

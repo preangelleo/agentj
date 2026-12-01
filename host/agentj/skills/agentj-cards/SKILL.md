@@ -9,17 +9,57 @@ Delegate by default; follow explicit owner requests to work personally. Verify a
 For the official To-do, Calendar and Notebook cards, read three-card-protocol.md first: record the agent's plan, link dispatch and verified completion, review all open work daily, and do not promise punctual reminders.
 管理官方待办、日程和记事本前，先读 three-card-protocol.md：让主人看到 Agent 计划，关联派单与验收，天天复核全部未关闭事项，不承诺准点提醒。
 
-A card = one folder with `card.json` (+ `sample/<data file>`). Schema: `agentj card schema`; spec:
-`https://agentj.app/docs/cards/`. **Phase 1 opens template cards only**: no code, no web page, no image —
-the phone draws one of two built-in templates from one data file on this computer. You do all the work here; the
-phone only shows the data and turns a button into a chat message the owner confirms.
+A card is a folder with `card.json` and, where the template uses one, `sample/<data file>`. See `agentj card schema`
+and `https://agentj.app/docs/cards/`. Pick a built-in template. It uses card configuration and data files.
 
-## The loop (always this order)
+## Learning cards / 学习卡
+
+For a course, export `tang-song-learning` or an installed Learning card into a new folder. Change the card ID, name,
+description and aliases when making a new course. Keep `"template": "learning"`. Set `data.file` to the course JSON
+file name. Write the course in `sample/<data.file>`. The schema is `agentj card schema --learning`. The `lessons` array
+gives the order. Keep each lesson's ID when revising or reordering the same course. Put copyable text in `body`,
+write explanations under `sections`, and cite sources under `sources` when available. Set `unit_label` for a custom
+counting unit, such as `{"zh":"词","en":"word"}`. Remove inherited `learningSources` for a course with all texts inline.
+
+Validate and apply the folder after editing. A Learning card uses built-in navigation, completion marks and an
+optional in-card reminder. Two JSON files suffice. Manage the curriculum by editing the exported folder and
+reapplying the same card ID. Prepare the card for sharing with `agentj card pack`. Progress and reminder settings stay on the host.
+
+做课程时，导出 `tang-song-learning` 或已安装的学习卡。新课程换卡片 ID、名称、简介和别名，使用 `learning`
+模板，把课程放在 `sample/<data.file>`。按顺序填写 `lessons`，修订或重排课程时保留各课 ID。用
+`agentj card schema --learning` 查格式，编辑后先校验，再应用。更新同一门课时保持卡片 ID 不变。学习卡只需两份
+JSON 配置，翻页、标记和卡内提醒由模板提供。用 `unit_label` 设置计数单位，例如 `{"zh":"词","en":"word"}`。
+全部自写正文时，删除继承的 `learningSources`。打包分享课程，个人进度和提醒设置留在主机。
+
+For public source data, declare a pinned GitHub JSON source with `learningSources` in the manifest. Use a
+`remote` reference in each lesson that draws from it. See both schemas and the Cards guide. A source-backed card
+starts off after apply. The owner reviews the source and confirms on the paired remote before the host downloads it.
+
+When the owner confirms an on-demand commentary request for a card with `learningAnnotations: true`, use
+`agentj card annotate <id> <lesson>` to inspect the text and its revision if accessible. If the owner request
+contains the source text and revision, use that snapshot, including when isolation hides the downloaded cache.
+Keep the supplied source text verbatim. For poetry, cite sources for the author's location, circumstances and reason
+for writing. If these are unknown, say so and give a verifiable detail about how the poem circulated. Cite anecdotes,
+identify legends, and put one glossary entry per line in source order. Save a JSON object with `lessonRevision` and
+`sections` using `agentj card annotate <id> <lesson> --file <file>`. A successful save becomes visible after
+opening the lesson again. Progress, downloaded data and generated commentary stay on the host.
+
+公开课程源在清单用 `learningSources` 固定 GitHub JSON 的提交与文件哈希，对应课程用 `remote` 引用。
+应用后先关闭。主人在已配对的遥控器核对并确认，主机才下载。
+
+收到主人确认发出的按需解读请求后，用 `agentj card annotate <id> <lesson>` 读取条目和版本。若请求提供了原文
+和版本，用其中的快照，隔离使下载缓存不可读时也一样。保留原文。依据出处说明诗词作者当时的地点、处境和
+创作缘由。查不到时写「背景不详」，补一句有据可查的流传情况。轶事注明出处，传闻明说。逐字拆解按正文顺序，
+每行一组「字词｜释义」。用
+`agentj card annotate <id> <lesson> --file <file>` 保存含 `lessonRevision` 和 `sections` 的 JSON。
+重新打开条目可查看，下载缓存和生成的解读留在主机。
+
+## The loop (notes and checklist)
 0. If the owner has not said what the card should show, ask first in one short message: what is on it, which buttons,
    notes-like (one Markdown file) or a list with items (checklist)? Offer two concrete ideas, wait for the answer.
 1. `agentj card list` — what exists, which are on, where each data file is.
 2. Start from a copy: `agentj card export notes ~/agentj-cards/<short-name>` (or `todo` for a list). Change `id`
-   (2–32 lower-case letters, digits, -; not an official id: notes, todo, official-palette, obsidian, calendar, files, automation; no agentj- / official-
+   (2–32 lower-case letters, digits, -; not an official id: notes, todo, official-palette, obsidian, calendar, files, automation, tang-song-learning, english-word-learning; no agentj- / official-
    prefix) and `name` (zh ≤ 12, en ≤ 24), `description` (zh ≤ 60, en ≤ 120). Replace inherited `aliases` with this card's own names (optional, ≤12 unique plain strings, each ≤40 characters).
 3. Make only the changes asked for. Prefer a stack of small cards (one record per card); this is a recommendation,
    not a requirement when another layout fits better. Every new custom card **must have its own management skill**:
@@ -35,19 +75,20 @@ phone only shows the data and turns a button into a chat message the owner confi
    test Chinese/English and light/dark. On a successful add, the management skill must call
    `agentj card open <id> --at latest` (or `--at <new-item-id>`), then give a short linked acknowledgement. If navigation
    fails, report that separately — never repeat the write just to navigate. A draft is never sent without the owner.
-Switch: `agentj card on|off <id>` (the owner also has Settings → Cards; Notes/To-do/Automation start on; official-palette starts off). Remove:
+Switch: `agentj card on|off <id>` (the owner also has Settings → Cards; Notes/To-do/Automation start on; official-palette, tang-song-learning and english-word-learning start off). Remove:
 `agentj card remove <id>` (the data folder stays). Never edit files under the state folder's `cards/` by hand.
 
 ## card.json
 | Field | Rules |
 |---|---|
-| `template` | `notes` (one Markdown / text file; entries appear as small cards) or `checklist` (JSON `{"items":[{"id","text","done"}]}`, ≤ 200 items) |
-| `data` | `{"file": "<one file name>", "maxBytes"?: 1024…262144}` — only a name, it lives in `<state>/agentperm/cards-data/<id>/`; notes: .md/.txt, checklist: .json; never a credential-looking name |
+| `template` | `notes` (one Markdown / text file; entries appear as small cards), `checklist` (JSON `{"items":[{"id","text","done"}]}`, ≤ 200 items), or `learning` (ordered lessons in a JSON file) |
+| `data` | `{"file": "<one file name>", "maxBytes"?: 1024…262144}` — only a name, it lives in `<state>/agentperm/cards-data/<id>/`; notes: .md/.txt, checklist: .json; never a credential-looking name. For `learning`, courses are read from the installed `sample/<data.file>`, with up to 1048576 bytes when configured. |
+| `unit_label` | Learning progress unit. Use a short string (up to 20 characters) or `{zh,en}` (zh up to 8, en up to 20). |
 | `icon` | one of note · checklist · calendar · folder · board · book · star · bolt (built-in line icons) |
 | `accent` | the deck card's fill, one of emerald-oasis · windstorm · magic-carpet · peachy-feeling · noir (the ink is picked for you) |
 | `actions` | ≤ 4 buttons `{id, label {zh ≤ 8, en ≤ 20}, prompt, draft?}`; prompt ≤ 2000 chars; use a management-skill slash command, never `{{data.path}}` in owner-facing text |
 | `itemActions` | checklist only, ≤ 2 per item; also `{{item.id}}` `{{item.text}}` (arrives quoted 「…」, one line, cut) `{{item.done}}` |
-| `plus` | the header's **+** on this card's page: one slash skill (no /) the phone puts in the message box — official: notes → agentj-add-note, todo → agentj-add-todo; for a new custom card, required by this workflow and set to its management skill |
+| `plus` | the header's **+** on this card's page: one slash skill (no /) the phone puts in the message box — official: notes → agentj-add-note, todo → agentj-add-todo; for new custom notes/checklist cards, set to the management skill |
 | `links` | ≤ 6 `{id, label, href}` (a web page, http/https only, no user:password@ or token-like parameter; the phone shows the address before opening a new tab) or `{id, label, jlink}` (opens inside Agent J, below) |
 | `anchors` | ≤ 20 named places `{id, label, block: top·content·actions·links}` or (notes) `{id, label, heading: "<heading text>"}`; every card also has top · actions · links, a checklist's item ids are anchors too |
 `draft: true` = the text goes into the message box for the owner to finish (e.g. 「记一条：」); otherwise the phone shows
@@ -76,7 +117,7 @@ Route new buttons through the card's management skill. For a legacy button, reso
 phone never reads half a file; keep the template's format (checklist: valid JSON, same item ids). After a successful addition, open the card at the new entry as above. Other changes appear when the card is refreshed. Then answer in one or two sentences.
 
 ## A card with its own server (data or buttons from a local program)
-When the data lives in a program you run here, give the card `"server": {"port": <1024–65535>, "routes": [{"id", "path"}]}`,
+For notes or checklist data in a program you run here, give the card `"server": {"port": <1024–65535>, "routes": [{"id", "path"}]}`,
 `"data": {"get": "/path"}` (instead of `file`) and buttons `{"id", "label", "call": "<route id>"}` (instead of `prompt`).
 Only serve asks `http://127.0.0.1:<port><path>` (GET data, POST a button; body `{card, action, item?, lang}`); the server
 must answer 200 **with the header `X-AgentJ-Card: <card id>`** (else nothing is shown) — also to `OPTIONS <route>`, which

@@ -897,9 +897,13 @@ class State:
                   "mode", "types", "server", "bound",   # #420: a refused Codex elicitation's mode / field types / MCP server name / bound (no values)
                   "harness", "op", "name_hash",   # #427: account add / use / rename / remove (name as sha256 8 hex, never a token)
                   "into", "uncertain", "outcome", "day",
-                  "source_type", "trust", "card"}   # 0.30.7 ADR-0307-offlist: typed source word (enum), trust tier, card shown (bool)   # w2-sec R3-6: msg_steered's target turn id + uncertain flag; bot_handoff outcome word; #0304 inbox day folder
+                  "source_type", "trust", "card", "signed_revision"}   # 0.30.7 ADR-0307-offlist: typed source word (enum), trust tier, card shown (bool)   # w2-sec R3-6: msg_steered's target turn id + uncertain flag; bot_handoff outcome word; #0304 inbox day folder
 
     def log(self, ev: str, **kw) -> None:
         from .diagnostic_log import record
         rec = {"ts": int(time.time()), **record(ev, kw, self.LOG_FIELDS)}
-        diskq.append(self.log_path, (json.dumps(rec, ensure_ascii=False) + "\n").encode())   # P142: buffered on the loop
+        line = (json.dumps(rec, ensure_ascii=False) + "\n").encode()
+        if ev == "approval_trace":
+            diskq.append(self.log_path, line, wait=False)  # Never delay a decision at its deadline.
+        else:
+            diskq.append(self.log_path, line)   # P142: buffered on the loop

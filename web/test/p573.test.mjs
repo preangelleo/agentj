@@ -48,7 +48,10 @@ test('file reader: ← / → step through the same reply\'s files (the viewer\'s
   assert.match(f, /fileNeighbour\(c, dir\)/);
   assert.match(f, /if \(!readsInReader\(next\)\)\{[^]*closeReader\(\); if \(pushed\) await afterPop\(\);/);
   assert.match(relay, /if \(rdAt\?\.file\)\{ rdFileStep\(dir\); return; \}/);
-  assert.match(fnOf(relay, 'rdFileFill'), /n\.className = "rdftext"/, 'plain text keeps its line breaks');
+  const shared = read('../public/js/fullscreen-reader.js');
+  assert.match(relay, /import \{[^}]*renderTextPreview[^}]*\} from '\.\/fullscreen-reader\.js'/, 'the reply path imports the shared renderer');
+  assert.match(fnOf(relay, 'rdFileFill'), /renderTextPreview\(root, f, \(text, code\) => fill\(root, text, false, !!code\)\)/, 'reply files retain the chat Markdown fill');
+  assert.match(shared, /p\.className = 'rdftext';\s*p\.textContent = part;/, 'plain text keeps its line breaks');
 });
 test('file reader: the card is looked up live by media id; no × in its header', () => {
   const f = fnOf(relay, 'rdFileCard');

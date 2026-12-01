@@ -30,33 +30,33 @@ BACKEND = "ego-lite"
 DOWNLOAD = "https://lite.ego.app/"
 HINTS = {
     "ego_install": (
-        "可以直接让 Agent 代装 Ego Lite。Agent 会从 https://lite.ego.app/ 下载官方安装包，在你同意后协助安装和准备浏览器资料，"
-        "再运行 agentj browser connect，请你在已绑指纹的遥控器上确认弹出的卡片。 / "
-        "Ask your Agent to install Ego Lite. It will download the official installer from https://lite.ego.app/, "
-        "help with installation and profile setup after you agree, then run agentj browser connect. Confirm the card on a remote with a passkey."
+        "可以直接让 Agent 代装 Ego Lite（https://lite.ego.app/）。确认官方安装后，Agent 会运行 agentj browser connect，请在已绑指纹的遥控器上确认。 / "
+        "Ask your Agent to install Ego Lite from https://lite.ego.app/. Approve installation, then confirm its connection on a remote with a passkey."
     ),
     "ego_not_running": (
-        "请在 Agent J 主机上打开 Ego Lite。若 Ego Lite 提示重启以加载资料，请在它的窗口点 Relaunch，然后让 Agent 重试。 / "
-        "Open Ego Lite on the Agent J host. If Ego Lite asks to relaunch to load your profile, select Relaunch in its window, "
+        "Ego Lite 尚未打开。请在 Agent J 主机上打开它；若提示重启以加载资料，请在它的窗口点 Relaunch，然后重试。 / "
+        "Ego Lite isn't open. Open it on the Agent J host. If it asks to relaunch to load your profile, select Relaunch in its window, "
         "then ask your Agent to retry."
+    ),
+    "ego_unreachable": (
+        "Ego Lite 已打开，但 Agent J 无法连接。请重启 Ego Lite 后重试。 / "
+        "Ego Lite is open, but Agent J can't connect to it. Restart Ego Lite and try again."
     ),
     "ego_instance": (
         "Ego Lite 目前只供本机第一个 Agent J 席位使用。 / "
         "Ego Lite is available to the first Agent J instance on this computer."
     ),
     "ego_profile_required": (
-        "请在 Ego Lite 中准备名为 Agent J 的浏览器资料，再让 Agent 运行 agentj browser connect。请在已绑指纹的遥控器上确认弹出的卡片。 / "
-        "Prepare a profile named Agent J in Ego Lite, then ask your Agent to run agentj browser connect. Confirm the card on a remote with a passkey."
+        "Agent J 尚未授权使用 Ego Lite 的浏览器资料。打开设置中的首次准备清单，或运行 agentj browser connect，并用通行密钥确认。 / "
+        "Agent J has no approved Ego Lite profile. Use the First-run checklist in Settings or run agentj browser connect, then confirm with a passkey."
     ),
     "ego_profile_unknown": (
-        "Ego Lite 需要一份唯一名为 Agent J 的浏览器资料。准备好后，让 Agent 重试 agentj browser connect。 / "
-        "Ego Lite needs exactly one profile named Agent J. When it is ready, ask your Agent to retry agentj browser connect."
+        "未找到所需的 Ego Lite 浏览器资料。请确认只有一份名为 Agent J 的资料，再重新申请。 / "
+        "The required Ego Lite profile was not found. Make sure exactly one profile is named Agent J and request access again."
     ),
     "ego_wsl_interop": (
-        "可以直接让 Agent 代装 Ego Lite 测试版（https://lite.ego.app/），并协助检查 WSL 互操作和 Program Files 中的厂商签名。"
-        "准备好后 Agent 会运行 agentj browser connect，请你在已绑指纹的遥控器上确认弹出的卡片。 / "
-        "Ask your Agent to install the Ego Lite beta (https://lite.ego.app/) and help check WSL interop and the signed CLI under Program Files. "
-        "Once ready, your Agent will run agentj browser connect. Confirm the card on a remote with a passkey."
+        "可以直接让 Agent 代装 Ego Lite 测试版（https://lite.ego.app/）并检查 WSL 互操作和厂商签名。Agent 会运行 agentj browser connect，请在已绑指纹的遥控器上确认。 / "
+        "Ask your Agent to install the Ego Lite beta from https://lite.ego.app/ and check WSL interop and the signed CLI. Confirm on a remote with a passkey."
     ),
 }
 _REPLY = b"AGENTJ_EGO "
@@ -254,15 +254,17 @@ def binding_id(st) -> str | None:
 def resolve_profile(st, profile_name: str) -> tuple[str | None, str | None]:
     """Resolve the exact profile name without returning any other profile metadata."""
     rt, reason, _ = _transport(st)
-    if not rt:
-        return None, reason
+    return _profile_named(rt, profile_name) if rt else (None, reason)
+
+
+def _profile_named(rt, profile_name: str) -> tuple[str | None, str | None]:
     try:
         ident = _invoke(rt["cli"], f"""
             const matches = (await profiles()).filter(p => p.name === {_json(profile_name)});
             return matches.length === 1 ? matches[0].id : null;
         """)
     except CDPError:
-        return None, "ego_not_running"
+        return None, "ego_unreachable"
     if not _valid_id(ident):
         return None, "ego_profile_unknown"
     return ident, None
@@ -286,17 +288,19 @@ def _state(st) -> tuple[dict | None, str | None, bool]:
     profile = binding_id(st)
     if not profile:
         return None, "ego_profile_required", installed
-    try:
-        exists = _invoke(rt["cli"], f"return (await profiles()).filter(p => p.id === {_json(profile)}).length === 1;")
-    except CDPError:
-        return None, "ego_not_running", installed
-    if exists is not True:
-        return None, "ego_profile_required", installed
+    current, reason = _profile_named(rt, "Agent J")
+    if current != profile:
+        return None, reason or "ego_profile_unknown", installed
     return {**rt, "profile_id": profile, "runtime_id": (*rt["runtime_id"], profile)}, None, installed
 
 
 def runtime(st) -> dict | None:
     return _state(st)[0]
+
+
+def runtime_with_reason(st) -> tuple[dict | None, str | None]:
+    rt, reason, _ = _state(st)
+    return rt, reason
 
 
 def status(st) -> dict:

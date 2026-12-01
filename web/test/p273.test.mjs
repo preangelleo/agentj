@@ -79,15 +79,16 @@ test('reader footer = the reply card icons, card order, 回复 last; copy exits 
 test('reader copy closes only its successful current instance', async () => {
   const js = readFileSync(join(PUB, 'js/relay.js'), 'utf8');
   const source = js.match(/async function rdCopy\(\)\{[\s\S]*?\n\}/)[0];
-  for (const scenario of ['success','failure','different-reader','already-closed','file']) {
+  for (const scenario of ['success','failure','different-reader','already-closed','file','card']) {
     let settle, closes=0, open=true;
     const current={key:'first',...(scenario==='file'?{file:{f:{text:'file body'}}}:{})};
     const writes=[];
-    const ctx={rdAt:current,currentPage:()=>({reply:'reply body'}),t:k=>k,el:id=>id,
+    const ctx={rdAt:current,cardReading:()=>scenario==='card',copyReading:()=>{writes.push({text:'card body',button:'rdCopyBtn'});return Promise.resolve(true);},currentPage:()=>({reply:'reply body'}),t:k=>k,el:id=>id,
       rdOpen:()=>open,closeReader:()=>{closes++;open=false;},
       copyOut:(text,label,button)=>{writes.push({text,button});return new Promise(resolve=>settle=resolve);}};
     vm.createContext(ctx);vm.runInContext(source,ctx);
     const pending=ctx.rdCopy();assert.equal(closes,0,'do not leave before the write settles');
+    if(scenario==='card'){await pending;assert.equal(closes,0);assert.deepEqual(writes,[{text:'card body',button:'rdCopyBtn'}]);continue;}
     if(scenario==='different-reader')ctx.rdAt={key:'second'};
     if(scenario==='already-closed')open=false;
     settle(scenario!=='failure');await pending;

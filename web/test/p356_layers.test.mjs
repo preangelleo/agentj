@@ -6,11 +6,12 @@ import { readFileSync } from 'node:fs';
 
 const src = readFileSync(new URL('../public/js/relay.js', import.meta.url), 'utf8');
 
-test('the registerLayer table keeps all seven layers outside comments', () => {
+test('the six chat layers and independently configured reader are outside comments', () => {
   const at = src.indexOf('for(const [id,close,fallback,rank,trap] of [');
   assert.ok(at > 0, 'the layer table');
   const table = src.slice(at, src.indexOf('])registerLayer(', at));
   const code = table.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
   const ids = [...code.matchAll(/\['(\w+)',/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ['rd', 'cam', 'keys', 'silent', 'menu', 'sug', 'qbar']);
+  assert.deepEqual(ids, ['cam', 'keys', 'silent', 'menu', 'sug', 'qbar']);
+  assert.match(src, /^  registerLayer\(\{element:\(\)=>el\('rd'\),open:rdOpen,close:closeReader,trigger:\(\)=>cardReading\(\)\?\.trigger,fallback:\(\)=>el\('readBtn'\),rank:45\}\);$/m);
 });

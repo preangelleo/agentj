@@ -1,0 +1,97 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.30.86",
+ "items": [
+  {
+   "zh": {
+    "what": "所有席位都可启用唐诗宋词学习卡，菜单自动区分相邻卡片的底色。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Every seat can enable the Tang and Song Poetry learning card, and adjacent cards use distinct menu colors.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "记事本和待办使用聊天的全屏编辑器，学习卡等长文使用同一个全屏阅读器。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Notes and To-do use chat's full-screen editor. Longer text on Learning and other cards opens in the shared full-screen reader.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "在主机终端可按卡号查询签名审批流水。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Look up signed approval history by card ID in the host terminal.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "首次准备清单直接显示准备项，浏览器行可申请使用 Ego Lite。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The first-run checklist opens with its preparation items and offers Ego Lite consent from the browser row.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "设置分区增加留白，遥控器的相关按钮使用实底。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Settings sections have more space, and the affected remote buttons use solid fills.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "浏览器连接说明区分授权、进程、资料和连接问题。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Browser connection guidance distinguishes consent, process, profile, and connectivity issues.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "自动故障上报补充浏览器失败事件，客服回复增加内部措辞检查。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Automatic reports include browser failure events, and support replies are checked for staff-only wording.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

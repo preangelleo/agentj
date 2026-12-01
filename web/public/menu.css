@@ -63,6 +63,8 @@
   --menu-chip:color-mix(in srgb,var(--menu-text) 9%,transparent);          /* filled icon buttons, code, hover */
   --menu-press:color-mix(in srgb,var(--menu-text) 14%,transparent);
   --menu-danger:var(--c-peachy-feeling);   /* 0.30.84 r2: the one danger accent (no red); ≥ 4.5:1 on Noir and Sooty */
+  --menu-canvas-button-bg:var(--c-lotion);--menu-canvas-button-fg:var(--c-noir);
+  --menu-panel-button-bg:var(--c-lotion);--menu-panel-button-fg:var(--c-noir);
   --menu-on-accent:var(--c-noir);     /* text / knob on an accent fill */
   --menu-head-h:64px;                  /* header bar (56 on a phone) */
   --menu-row-1:64px;                   /* level-1 entry: icon + title + one-line note (Settings rows) */
@@ -78,7 +80,9 @@
 }
 @media (max-width:599px){ :root{ --menu-head-h:56px; --menu-pad:var(--ui-space-content); --menu-gap:var(--ui-space-content); } }
 /* 「这个网页版有多安全」 is locked (theme.schema.json x-agentj-locked): the factory menu colours whatever a theme says */
-#badge-panel{--menu-bg:var(--c-noir);--menu-panel:var(--c-sooty);--menu-text:var(--c-lotion);--menu-accent:var(--milky-waves);
+#badge-panel{--menu-bg:var(--c-noir);--menu-panel:var(--c-sooty);
+  --menu-canvas-button-bg:var(--c-lotion);--menu-canvas-button-fg:var(--c-noir);
+  --menu-panel-button-bg:var(--c-lotion);--menu-panel-button-fg:var(--c-noir);--menu-text:var(--c-lotion);--menu-accent:var(--milky-waves);
   --menu-line:color-mix(in srgb,var(--menu-text) 16%,transparent);--menu-muted:color-mix(in srgb,var(--menu-text) 72%,transparent);
   --menu-chip:color-mix(in srgb,var(--menu-text) 9%,transparent);--menu-press:color-mix(in srgb,var(--menu-text) 14%,transparent)}
 
@@ -88,6 +92,7 @@
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
@@ -104,6 +109,7 @@
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --menu-button-bg:var(--menu-panel-button-bg);--menu-button-fg:var(--menu-panel-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
@@ -120,6 +126,7 @@
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
@@ -136,6 +143,7 @@
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
@@ -152,6 +160,7 @@
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
@@ -168,6 +177,7 @@
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
@@ -184,6 +194,7 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
   --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
   --accent:var(--menu-accent); --focus:var(--menu-accent); --code-bg:var(--menu-chip);
@@ -197,6 +208,11 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 
 body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="models"],[data-view="friends"],[data-view="bots"],[data-view="setup"]),
 body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="models"],[data-view="friends"],[data-view="bots"],[data-view="setup"]) .ajpages{background:var(--menu-bg)}
+
+/* Host themes can set the canvas and panel to opposite lightness. */
+:root[data-menu-canvas-light]{--menu-canvas-button-bg:var(--c-noir);--menu-canvas-button-fg:var(--c-lotion)}
+:root[data-menu-panel-light]{--menu-panel-button-bg:var(--c-noir);--menu-panel-button-fg:var(--c-lotion)}
+.menucard{--menu-button-bg:var(--menu-panel-button-bg);--menu-button-fg:var(--menu-panel-button-fg)}
 
 /* ---- the page shell: full screen over everything, follows the visual viewport (keyboard) ---------------------------- */
 .menupage{position:fixed;left:0;right:0;top:var(--vvtop,0px);height:var(--vvh,100dvh);z-index:46;display:flex;flex-direction:column;
@@ -254,14 +270,14 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 .hotsheet .menulist button>i{position:absolute;right:var(--menu-pad);top:50%;transform:translateY(-50%);font:600 var(--ui-fs-small)/1 var(--font-body);font-style:normal;color:var(--c-shield)}
 .hotsheet .menulist .hotreset>b{font-family:var(--font-body);font-weight:600}
 .hotsheet .hotnone{margin:0;padding:var(--ui-space-content) var(--menu-pad);color:var(--menu-muted)}
-.hotask{flex:none;padding:var(--ui-space-control) var(--ui-space-content) var(--ui-space-content);border-top:1px solid var(--menu-line);background:var(--menu-panel);
+.hotask{--menu-button-bg:var(--menu-panel-button-bg);--menu-button-fg:var(--menu-panel-button-fg);flex:none;padding:var(--ui-space-control) var(--ui-space-content) var(--ui-space-content);border-top:1px solid var(--menu-line);background:var(--menu-panel);
   animation:aj-menu-sheet-in var(--ui-dur) var(--ui-ease) both}
 .hotask[hidden]{display:none}
 .hotask p{margin:0}
 .hotask .t{font:600 var(--ui-fs-body)/1.4 var(--font-body);color:var(--menu-text)}
 .hotask .w{margin-top:2px;color:var(--menu-muted)}
 .hotask .row{display:flex;gap:var(--sp-2);justify-content:flex-end;margin-top:var(--ui-space-control)}
-.hotask button{min-height:44px;padding:0 18px;border-radius:var(--ui-radius-pill);border:1px solid var(--menu-line);background:none;color:var(--menu-text);
+.hotask button{min-height:44px;padding:0 18px;border-radius:var(--ui-radius-pill);border:1px solid transparent;background:var(--menu-button-bg);color:var(--menu-button-fg);
   font:600 var(--ui-fs-body)/1 var(--font-body);cursor:pointer}
 .hotask button.yes{background:var(--ui-action-bg);border-color:var(--ui-action-bg);color:var(--ui-action-fg)}
 .hotask button:disabled{opacity:.45;cursor:default}
@@ -825,7 +841,7 @@ kbd.setesc{background:var(--menu-chip);border-color:var(--menu-line);color:var(-
 
 /* ---- panels and group labels ------------------------------------------------------------------------------------- */
 .menucard{padding:var(--menu-pad);border:1px solid var(--menu-line);border-radius:var(--ui-radius-panel);background:var(--menu-panel);color:var(--menu-text)}
-#settings .setcard{padding:var(--menu-pad);border:1px solid var(--menu-line);border-radius:var(--ui-radius-panel);background:var(--menu-panel);color:var(--menu-text)}
+#settings .setcard{--menu-button-bg:var(--menu-panel-button-bg);--menu-button-fg:var(--menu-panel-button-fg);padding:var(--menu-pad);border:1px solid var(--menu-line);border-radius:var(--ui-radius-panel);background:var(--menu-panel);color:var(--menu-text)}
 
 .menucard>.setg,.menucard>h3.setg{margin:0 0 var(--sp-2)}
 #settings .setg,.menupage .setg{color:var(--menu-muted);font:600 var(--ui-fs-caption)/1.4 var(--font-body);letter-spacing:.06em;text-transform:uppercase}
@@ -851,7 +867,7 @@ html:lang(en) #settings .setnav small>.setnote-part{white-space:break-spaces}
 }
 @media (max-width:899px){ #settings .setside .mi{display:none} }
 
-/* ---- buttons: ONE shape (pill, 44 px, 24 px sides); primary = Lotion fill, secondary = outline, danger = Peachy fill -- */
+/* ---- buttons: ONE shape (pill, 44 px, 24 px sides); standard actions = a solid contrast pair, danger = Peachy fill -- */
 :is(.menupage,#settings,.ajpages) .aj-action{min-height:var(--aj-action-min-height,var(--ui-btn-h));padding:var(--aj-action-padding,0 var(--ui-btn-px));border-radius:var(--aj-action-border-radius,var(--ui-radius-pill));font:var(--aj-action-font,500 var(--ui-fs-body)/1.2 var(--font-body))}
 /* #577 aj-icon-action: independent equal initial contract. */
 :is(.menupage,#settings,.ajpages) .aj-icon-action{min-height:var(--aj-icon-action-min-height,var(--ui-btn-h));padding:var(--aj-icon-action-padding,0 var(--ui-btn-px));border-radius:var(--aj-icon-action-border-radius,var(--ui-radius-pill));font:var(--aj-icon-action-font,500 var(--ui-fs-body)/1.2 var(--font-body))}
@@ -866,12 +882,23 @@ html:lang(en) #settings .setnav small>.setnote-part{white-space:break-spaces}
 /* #577 aj-navigation-action: independent equal initial contract. */
 :is(.menupage,#settings,.ajpages) .aj-navigation-action--sm{padding:var(--aj-navigation-action-sm-padding,0 var(--sp-4));font-size:var(--aj-navigation-action-sm-font-size,var(--ui-fs-small))}
 
-:is(.menupage,#settings,.ajpages) .aj-action:not(.aj-action--primary):not(.aj-action--danger):not(.aj-action--quiet):hover{background:var(--aj-action-quiet-hover-background,var(--menu-chip));border-color:var(--aj-action-quiet-hover-border-color,var(--menu-text))}
-/* #577 aj-icon-action: independent equal initial contract. */
-:is(.menupage,#settings,.ajpages) .aj-icon-action:not(.aj-icon-action--primary):not(.aj-icon-action--danger):not(.aj-icon-action--quiet):hover{background:var(--aj-icon-action-quiet-hover-background,var(--menu-chip));border-color:var(--aj-icon-action-quiet-hover-border-color,var(--menu-text))}
+:where(.menupage,.cmdsheet,#settings,.ajpages,#sug,#five-page,#five-detail) .aj-action:not(:where(.aj-action--primary,.aj-action--danger,.aj-action--quiet)){
+  background:var(--aj-action-background,var(--menu-button-bg,var(--quiet-bg)));color:var(--aj-action-color,var(--menu-button-fg,var(--quiet-fg)));border-color:var(--menu-button-bg,var(--quiet-border));
+}
+:where(.menupage,.cmdsheet,#settings,.ajpages,#sug,#five-page,#five-detail) .aj-icon-action--framed:not(:where(.aj-icon-action--primary,.aj-icon-action--danger,.aj-icon-action--quiet)){
+  background:var(--aj-icon-action-background,var(--menu-button-bg,var(--quiet-bg)));color:var(--aj-icon-action-color,var(--menu-button-fg,var(--quiet-fg)));border-color:var(--menu-button-bg,var(--quiet-border));
+}
+:where(.menupage,.cmdsheet,#settings,.ajpages,#sug,#five-page,#five-detail) .aj-navigation-action:not(:where(.aj-navigation-action--primary,.aj-navigation-action--danger,.aj-navigation-action--quiet)){
+  background:var(--aj-navigation-action-background,var(--menu-button-bg,var(--quiet-bg)));color:var(--aj-navigation-action-color,var(--menu-button-fg,var(--quiet-fg)));border-color:var(--menu-button-bg,var(--quiet-border));
+}
 
-/* #577 aj-navigation-action: independent equal initial contract. */
-:is(.menupage,#settings,.ajpages) .aj-navigation-action:not(.aj-navigation-action--primary):not(.aj-navigation-action--danger):not(.aj-navigation-action--quiet):hover{background:var(--aj-navigation-action-quiet-hover-background,var(--menu-chip));border-color:var(--aj-navigation-action-quiet-hover-border-color,var(--menu-text))}
+/* Frameless icon actions still use their existing hover feedback. */
+:is(.menupage,#settings,.ajpages) .aj-icon-action:not(.aj-icon-action--framed,.aj-icon-action--primary,.aj-icon-action--danger,.aj-icon-action--quiet):hover{background:var(--aj-icon-action-quiet-hover-background,var(--menu-chip));border-color:var(--aj-icon-action-quiet-hover-border-color,var(--menu-text))}
+
+/* Solid actions retain the same fill on hover; keyboard outline is separate. */
+:where(.menupage,.cmdsheet,#settings,.ajpages,#sug,#five-page,#five-detail) .aj-action:not(:where(.aj-action--primary,.aj-action--danger,.aj-action--quiet)):hover{border-color:var(--menu-button-bg,var(--text-muted))}
+:where(.menupage,.cmdsheet,#settings,.ajpages,#sug,#five-page,#five-detail) .aj-icon-action--framed:not(:where(.aj-icon-action--primary,.aj-icon-action--danger,.aj-icon-action--quiet)):hover{border-color:var(--menu-button-bg,var(--text-muted))}
+:where(.menupage,.cmdsheet,#settings,.ajpages,#sug,#five-page,#five-detail) .aj-navigation-action:not(:where(.aj-navigation-action--primary,.aj-navigation-action--danger,.aj-navigation-action--quiet)):hover{border-color:var(--menu-button-bg,var(--text-muted))}
 
 :is(.menupage,#settings,.ajpages) .aj-action--primary:hover{background:var(--aj-action-primary-hover-background,var(--c-salt));border-color:var(--aj-action-primary-hover-border-color,var(--c-salt));color:var(--aj-action-primary-hover-color,var(--menu-bg))}
 /* #577 aj-icon-action: independent equal initial contract. */
@@ -888,6 +915,16 @@ html:lang(en) #settings .setnav small>.setnote-part{white-space:break-spaces}
 :is(.menupage,#settings,.ajpages) .aj-navigation-action--danger{background:var(--aj-navigation-action-danger-background,var(--menu-danger));color:var(--aj-navigation-action-danger-color,var(--danger-fg));border-color:var(--aj-navigation-action-danger-border-color,var(--menu-danger))}
 
 :is(.menupage,#settings,.ajpages) .aj-action--danger:hover{background:var(--aj-action-danger-hover-background,var(--menu-danger));color:var(--aj-action-danger-hover-color,var(--menu-on-accent))}
+/* Settings and checklist primary controls contrast with their actual panel or canvas. */
+:is(#set-pk-test,#set-pk-reset,#rs-stop-go).aj-action--primary,
+#setup-view .aj-action--primary{
+  --aj-action-primary-background:var(--menu-button-bg);
+  --aj-action-primary-color:var(--menu-button-fg);
+  --aj-action-primary-border-color:var(--aj-action-primary-background);
+  --aj-action-primary-hover-background:var(--aj-action-primary-background);
+  --aj-action-primary-hover-color:var(--aj-action-primary-color);
+  --aj-action-primary-hover-border-color:var(--aj-action-primary-background);
+}
 /* Pairing actions on the Settings page use Lotion and Peachy fills. */
 #settings #scan-repair.aj-action{background:var(--lotion);color:var(--noir);border:0}
 #settings #unpair.aj-action{background:var(--danger-bg);color:var(--danger-fg);border:0}
@@ -897,9 +934,9 @@ html:lang(en) #settings .setnav small>.setnote-part{white-space:break-spaces}
 /* #577 aj-navigation-action: independent equal initial contract. */
 :is(.menupage,#settings,.ajpages) .aj-navigation-action--danger:hover{background:var(--aj-navigation-action-danger-hover-background,var(--menu-danger));color:var(--aj-navigation-action-danger-hover-color,var(--menu-on-accent))}
 
-#settings .setcopy,#settings button.setval.setwide{min-height:var(--ui-btn-h);border-radius:var(--ui-radius-pill);background:transparent;
-  border:1px solid var(--quiet-border);color:var(--menu-text)}
-#settings .setcopy:hover,#settings button.setval.setwide:hover{background:var(--menu-chip);border-color:var(--menu-text)}
+#settings .setcopy,#settings button.setval.setwide{min-height:var(--ui-btn-h);border-radius:var(--ui-radius-pill);background:var(--menu-button-bg);
+  border:1px solid transparent;color:var(--menu-button-fg)}
+#settings .text-editor-field.aj-input{background:var(--menu-button-bg);color:var(--menu-button-fg);border-color:transparent}
 #settings .setlinks a,#settings .setlink{color:var(--menu-text)}
 /* filled icon buttons inside rows (text size −/+, mute): the header's icon button with the chip fill */
 #settings .fontstep>.setstep{width:var(--ui-icon-btn);height:var(--ui-icon-btn);
@@ -1030,11 +1067,11 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 .ajconfirm .confirm-row .aj-action:is(.aj-action--primary,.aj-action--danger){font-weight:700}
 /* #577 aj-icon-action: independent equal initial contract. */
 .ajconfirm .confirm-row .aj-icon-action{min-height:var(--aj-icon-action-min-height,48px);border-radius:var(--aj-icon-action-border-radius,var(--ui-radius-pill));;background:var(--aj-icon-action-background,none);color:var(--aj-icon-action-color,inherit)}
-/* Explicit border contract; other icon actions stay frameless. */
-.ajconfirm .confirm-row .aj-icon-action--framed{border:var(--aj-icon-action-border,1.5px solid currentColor);}
+/* Explicit fill for framed icons; other icon actions stay frameless. */
+.ajconfirm .confirm-row .aj-icon-action--framed{border:var(--aj-icon-action-border,1.5px solid transparent);background:var(--aj-icon-action-background,var(--dialog-button-bg));color:var(--aj-icon-action-color,var(--dialog-button-fg));}
 
 /* #577 aj-navigation-action: independent equal initial contract. */
-.ajconfirm .confirm-row .aj-navigation-action{min-height:var(--aj-navigation-action-min-height,48px);border-radius:var(--aj-navigation-action-border-radius,var(--ui-radius-pill));border:var(--aj-navigation-action-border,1.5px solid currentColor);background:var(--aj-navigation-action-background,none);color:var(--aj-navigation-action-color,inherit)}
+.ajconfirm .confirm-row .aj-navigation-action{min-height:var(--aj-navigation-action-min-height,48px);border-radius:var(--aj-navigation-action-border-radius,var(--ui-radius-pill));border:var(--aj-navigation-action-border,1.5px solid transparent);background:var(--aj-navigation-action-background,var(--dialog-button-bg));color:var(--aj-navigation-action-color,var(--dialog-button-fg))}
 
 .ajconfirm .confirm-row .aj-action--primary{background:var(--aj-action-primary-background,var(--dfg));color:var(--aj-action-primary-color,var(--dbg));border-color:var(--aj-action-primary-border-color,var(--dfg))}
 /* #577 aj-icon-action: independent equal initial contract. */
@@ -1446,12 +1483,12 @@ body:not([data-view="chat"]) #set-actions .bulb{display:flex}
   --menu-muted:var(--c-lotion);--menu-line:color-mix(in srgb,var(--c-lotion) 40%,transparent);--menu-text:var(--c-lotion);
   --primary-bg:var(--c-sooty);--primary-fg:var(--c-lotion);--text:var(--c-lotion);--quiet-border:var(--c-lotion);--border:var(--c-lotion);
   --code-bg:color-mix(in srgb,var(--c-sooty) 20%,transparent);--menu-chip:color-mix(in srgb,var(--c-sooty) 20%,transparent)}
-#settings .rscard[data-state="ok"] .aj-action:not(.aj-action--primary){background:var(--aj-action-primary-background,transparent);color:var(--aj-action-primary-color,var(--c-lotion));border-color:var(--aj-action-primary-border-color,var(--c-lotion))}
+#settings .rscard[data-state="ok"] .aj-action:not(.aj-action--primary){background:var(--aj-action-background,var(--c-noir));color:var(--aj-action-color,var(--c-lotion));border-color:var(--aj-action-border-color,var(--c-noir))}
 /* #577 aj-icon-action: independent equal initial contract. */
-#settings .rscard[data-state="ok"] .aj-icon-action:not(.aj-icon-action--primary){background:var(--aj-icon-action-primary-background,transparent);color:var(--aj-icon-action-primary-color,var(--c-lotion));border-color:var(--aj-icon-action-primary-border-color,var(--c-lotion))}
+#settings .rscard[data-state="ok"] .aj-icon-action:not(.aj-icon-action--primary){background:var(--aj-icon-action-background,var(--c-noir));color:var(--aj-icon-action-color,var(--c-lotion));border-color:var(--aj-icon-action-border-color,var(--c-noir))}
 
 /* #577 aj-navigation-action: independent equal initial contract. */
-#settings .rscard[data-state="ok"] .aj-navigation-action:not(.aj-navigation-action--primary){background:var(--aj-navigation-action-primary-background,transparent);color:var(--aj-navigation-action-primary-color,var(--c-lotion));border-color:var(--aj-navigation-action-primary-border-color,var(--c-lotion))}
+#settings .rscard[data-state="ok"] .aj-navigation-action:not(.aj-navigation-action--primary){background:var(--aj-navigation-action-background,var(--c-noir));color:var(--aj-navigation-action-color,var(--c-lotion));border-color:var(--aj-navigation-action-border-color,var(--c-noir))}
 
 #settings .rscard[data-state="ok"] .aj-action--primary:hover{background:var(--aj-action-primary-hover-background,var(--c-noir));border-color:var(--aj-action-primary-hover-border-color,var(--c-noir))}
 /* #577 aj-icon-action: independent equal initial contract. */
@@ -1542,7 +1579,8 @@ body:not([data-view="chat"]) #set-actions .bulb{display:flex}
 :is(#models-view,.relay-keys-mount) .kbtn:hover{background:var(--menu-press)}
 :is(#models-view,.relay-keys-mount) .kbtn:active{background:var(--menu-press)}
 :is(#models-view,.relay-keys-mount) .kbtn--delete{color:var(--peachy-feeling)}
-:is(#models-view,.relay-keys-mount) .kbtn--add{background:transparent;border:1px dashed color-mix(in srgb,var(--menu-text) 42%,transparent)}
+:is(#models-view,.relay-keys-mount) .kbtn--add{background:var(--menu-button-bg);color:var(--menu-button-fg);border:1px solid transparent}
+:is(#models-view,.relay-keys-mount) .kbtn--add:is(:hover,:active){background:var(--menu-button-bg);border-color:currentColor}
 :is(#models-view,.relay-keys-mount) .kico{width:var(--ui-icon);height:var(--ui-icon)}
 :is(#models-view,.relay-keys-mount) .kempty{margin:0;color:var(--menu-muted);font-size:var(--ui-fs-small)}
 :is(#models-view,.relay-keys-mount) .kadd{display:flex;flex-direction:column;gap:var(--sp-2);margin-bottom:var(--ui-space-control)}
@@ -1616,14 +1654,6 @@ body:not([data-view="chat"]) #set-actions .bulb{display:flex}
 /* P385: standalone restart action keeps the rescue card spacing and readable success text. */
 #settings #rs-restart{margin-block:var(--ui-space-control)}
 #settings #rs-restart[data-state="ok"]{color:var(--c-sooty);--menu-muted:var(--c-sooty);--menu-text:var(--c-sooty);--text:var(--c-sooty)}
-#settings #rs-restart[data-state="ok"] .aj-action{color:var(--aj-action-color,var(--c-sooty));border-color:var(--aj-action-border-color,var(--c-sooty))}
-/* #577 aj-icon-action: independent equal initial contract. */
-#settings #rs-restart[data-state="ok"] .aj-icon-action{color:var(--aj-icon-action-color,var(--c-sooty));border-color:var(--aj-icon-action-border-color,var(--c-sooty))}
-
-/* #577 aj-navigation-action: independent equal initial contract. */
-#settings #rs-restart[data-state="ok"] .aj-navigation-action{color:var(--aj-navigation-action-color,var(--c-sooty));border-color:var(--aj-navigation-action-border-color,var(--c-sooty))}
-
-
 /* P392: palette Emerald Oasis / Peachy Feeling (0.30.84 r2: no red); dot remains visible in the fixed header. */
 .setconnection{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.3;max-width:160px;color:var(--c-peachy-feeling)}
 .setconnection::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;flex-shrink:0}
@@ -1679,8 +1709,8 @@ html:root #rm-add{
 html:root #rm-addacts > .aj-action{
   display:inline-flex;align-items:center;justify-content:center;gap:var(--ui-space-control);
   flex:0 1 auto;width:auto;min-width:44px;max-width:100%;min-height:44px;height:var(--ui-btn-h);
-  padding:0 var(--ui-btn-px);border:1.5px solid var(--menu-line);
-  border-radius:var(--ui-radius-pill);background:transparent;color:var(--menu-text);
+  padding:0 var(--ui-btn-px);border:1.5px solid transparent;
+  border-radius:var(--ui-radius-pill);background:var(--menu-button-bg);color:var(--menu-button-fg);
   white-space:normal;overflow-wrap:anywhere;
 }
 #rm-addacts > .aj-action > span{min-width:0}
@@ -1739,7 +1769,7 @@ html:root #rm-copy > svg{width:21px;height:21px;flex:none}
 #settings .rsassist__lab{font-weight:600}
 #settings .rsassist__chips{display:flex;flex-wrap:wrap;gap:var(--ui-space-btn)}
 #settings .rsassist__chip{min-width:var(--ui-tap);min-height:var(--ui-tap);padding-inline:var(--ui-space-content);border-radius:var(--ui-radius-pill);
-  border:1px solid var(--menu-line);background:transparent;color:var(--menu-text);font:500 var(--ui-fs-body)/1 var(--font-body);cursor:pointer}
+  border:1px solid transparent;background:var(--menu-button-bg);color:var(--menu-button-fg);font:500 var(--ui-fs-body)/1 var(--font-body);cursor:pointer}
 #settings .rsassist__chip[aria-checked="true"]{background:var(--menu-accent);border-color:var(--menu-accent);color:var(--menu-on-accent);font-weight:600}
 #settings .rsassist__chip:disabled{opacity:.55;cursor:default}
 #settings .rsassist__chip:focus-visible{outline:2px solid var(--menu-accent);outline-offset:2px}

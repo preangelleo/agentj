@@ -58,6 +58,28 @@ If you keep notes in Obsidian, turn on the Obsidian card under Cards in Settings
 
 To change a note, tap its @ and say what to change, then send; Agent J edits the note in your vault on the host. The phone only reads the notes; links and hidden folders inside the vault are never followed, and anything that looks like a key is hidden.
 
+## Learning cards {#learning}
+
+Enable Tang and Song Poetry in Settings → Agent features → Cards. Confirm the download, then open it from the logo menu. Your host fetches 30 poems from a pinned version of chinese-poetry on GitHub. Each poem credits the source and licence. The first three include reviewed notes. Turn on English Words in the same settings to study the five lessons bundled with the host.
+
+The poetry card opens in Simplified Chinese. Choose Traditional original under Sources to see the original character forms. Commentary and the glossary follow your selection, and Copy uses the text on screen.
+
+Go back, go forward or jump by number. You can mark a poem as learned or undo the mark. Progress is saved per card and paired remote. If you turn on daily reminders, the card shows one when you open it with poems left and none marked learned that day.
+
+### Make a learning card {#learning-create}
+
+Run `agentj card export tang-song-learning ~/agentj-cards/my-course`. Pick a new card ID and keep `"template": "learning"`. Edit the course under `sample/` named in `data.file`. Use `"unit_label": {"zh":"词","en":"word"}` for the progress unit. Keep lesson IDs when changing their order. Remove `learningSources` if all lessons contain their own text.
+
+To let readers switch between scripts, add `"learningScript": "t2s"` to the manifest and keep the original text in the course file. Omit this setting for courses that use one script.
+
+Check the format with `agentj card schema --learning`. Run `agentj card validate` before `agentj card apply`. Use the same ID to update or roll back a course. Use `agentj card pack` to share it. Progress stays on your host.
+
+### Use a public source and request commentary {#learning-sources}
+
+Use `learningSources` to pin a GitHub repo, commit, JSON path and SHA-256, with field mappings, credit and licence. Use `remote` to select source records. The exported poetry card shows the complete mapping. The host downloads after you confirm and enables the card after verification. Plaza packs carry the configuration and bundled samples.
+
+Set `"learningAnnotations": true`, then tap **Ask Agent to explain** on a lesson without notes. Confirm the request to your Agent for that poem’s interpretation, background, anecdotes and glossary. The text stays intact. Reopen the lesson after your Agent saves its notes on the host.
+
 ## A colour easter egg {#colour}
 
 Press and hold the top-right corner of a card in the stack, with a finger or mouse. An unmarked area opens the colour picker in the centre of the screen. The square sets how light and how vivid, the bar under it the hue — any colour at all; the Suggested row holds Agent J's palette, one tap each. Or type HEX / RGB values; both stay in step. Then save. Cancel or press Escape to close it.
@@ -74,7 +96,7 @@ On the card stack, the English title underlines its letter, and a Chinese title 
 
 Use the card-creation button in Settings → Cards, or tell the Agent what you want to see on your phone. It asks what to show and which actions you need, builds the card, validates it and installs it.
 
-A stack of small cards, one per record, is the recommended layout; another layout is fine when it fits better. Every new card has a management skill. Its +, add and organize buttons call that skill, so you can work in ordinary words.
+A stack of small cards, one per record, is the recommended layout; another layout is fine when it fits better. For a card with add or organize actions, the + and action buttons share the same management skill, so you can work in ordinary words.
 
 ## Share a card, or use someone else's {#share}
 
