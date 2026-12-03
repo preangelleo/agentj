@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ACTION_FILL, ACTION_INK, ACTION_RULES, BUTTON_TOKENS, CHOICE_RULES } from './non-button-controls.mjs';
+import { ACTION_FILL, ACTION_INK, ACTION_RULES, BUTTON_TOKENS, CHOICE_RULES, CHOSEN_RULES } from './non-button-controls.mjs';
 
 const css = name => readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -50,6 +50,18 @@ for (const [file, sel] of CHOICE_RULES) {
     }
     const border = decl(first, 'border').join(' ');
     if (border) assert.match(border, /dashed/, `${sel} rests with a dashed edge`);
+  });
+}
+
+for (const [file, sel] of CHOSEN_RULES) {
+  test(`CHOSEN ${file} ${sel}: solid edge, no fill (0394)`, () => {
+    const found = rules(css(file), sel);
+    assert.ok(found.length, `${sel} rule present in ${file}`);
+    for (const body of found) {
+      assert.doesNotMatch(body, /background/, `${sel} chosen state declares no fill`);
+      assert.doesNotMatch(body, BUTTON_TOKENS, `${sel} chosen state must not paint with an action-button token`);
+    }
+    assert.match(found.join(';'), /border-style:\s*solid/, `${sel} chosen edge turns solid`);
   });
 }
 

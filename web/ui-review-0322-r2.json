@@ -25,7 +25,7 @@
   "retained_manifest": "deferred/0.30.22/manifest.json",
   "active": {
     "web/public/app.css": {
-      "sha256": "5b63b6b9f95ca2d9c3e2c8bd65419a8af1a7a9915daeb04c3596ab0578b867f8",
+      "sha256": "5d744a62e2ce4e1c0c8ff44f123fa2a932c15adfc06c4f99c3dee784037be0e2",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -44,6 +44,8 @@
         "INCOMING-0389-mail-dialog-rows-restore-1203.md",
         "RULING-0390-action-vs-choice-1203",
         "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
+        "INCOMING-0389-popup-text-buttons-1203.md",
+        "INCOMING-0391-visual-preexisting-1203.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -91,7 +93,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "07a376740c06c2665c73473d6ba85190938d28f08d9dd99b837b72e2dca6fecc",
+      "sha256": "f709ecd4d6fa488a08198999086be12dcdc67ffc631a7ebcaec9af3dc8c8fdb8",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -110,6 +112,8 @@
         "INCOMING-0389-mail-dialog-rows-restore-1203.md",
         "RULING-0390-action-vs-choice-1203",
         "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
+        "INCOMING-0389-popup-text-buttons-1203.md",
+        "INCOMING-0391-visual-preexisting-1203.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {

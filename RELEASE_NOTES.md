@@ -1,5 +1,5 @@
-# Agent J v0.30.93
+# Agent J v0.30.94
 
-Tianyi AI joins the model providers, and finished background tasks no longer linger in the phone's background list.
+Dialog buttons are solid; add-event and long confirmation dialogs no longer cut them off; replies to tasks from your other device stay in the main chat.
 
-可以选天翼 AI 作为模型服务商；已经结束的后台任务不再留在手机后台列表里。
+弹窗里的操作按钮统一为实底，添加日程和长确认弹窗不再遮挡或截断按钮；另一台自己的设备派来的任务，最终回复留在主聊天；Mac 上的安装工具放在固定位置。

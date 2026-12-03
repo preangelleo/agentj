@@ -45,3 +45,24 @@ test('completed agent responses keep their source in the background audit',()=>{
   }
   assert.equal(backgroundReport({source:{k:'auto',source_kind:'automation',source_role:'data'},reply:'Agent report',end:'done'}),true);
 });
+
+// 0394: a task sent by the same owner's other device is answered by the main Agent — its final reply stays on the timeline
+// (ADR-P0331), exactly like agent/same-owner; the task wording itself stays in Background activity.
+test('a finished same-owner task reply is a main-chat report; other task turns stay in the background',()=>{
+  const turn={source:{k:'task',via:'same-owner',text:'Task from the other device'},reply:'Finished the task',end:'done'};
+  assert.equal(activityKind(turn),'background');
+  assert.equal(backgroundReport(turn),true);
+  for (const patch of [{silent:true},{reply:''},{reply:' '},{end:'open'},{end:'failed'},{end:'stopped'},{card:{held:'pending'}},
+    {card:{channel:{text:'Incoming mail'}}}]){
+    assert.equal(backgroundReport({...turn,...patch}),false);
+  }
+  for (const via of [undefined,'friend','hook','task','same_owner','Same-Owner']){
+    assert.equal(backgroundReport({...turn,source:{...turn.source,via}}),false);
+  }
+  assert.equal(backgroundReport({...turn,source:{...turn.source,input_channel:'mail'}}),false);
+  // between two merged owner messages it behaves like any other completed background report
+  const first=owner('one','',{merged:true});
+  const merged=mergeOwnerInputs([first,turn,owner('two','both')]);
+  assert.equal(merged[0],turn);
+  assert.equal(merged[1].source.text,'one\n\ntwo');
+});

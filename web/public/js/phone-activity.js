@@ -20,7 +20,9 @@ export function backgroundReport(p){
   if (p?.end !== 'done' || p.silent || !p.reply?.trim() || pendingAutomation(p)) return false;
   const source = p.source;
   if (source?.input_channel || p.card?.channel) return false;
+  // 0394: a task from the same owner's other device is answered by the main Agent — its reply stays on the timeline.
   return source?.k === 'agent' && BACKGROUND.has(source.via) ||
+    source?.k === 'task' && source.via === 'same-owner' ||
     source?.k === 'auto' && source.source_kind === 'automation' && source.source_role === 'data';
 }
 export function activityFailed(p){return p?.card?.activity_failure===true || p?.end==='failed' || Array.isArray(p?.card?.busy_stalled);}

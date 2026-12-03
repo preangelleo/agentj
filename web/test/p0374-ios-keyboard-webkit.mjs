@@ -766,6 +766,19 @@ const CASES = {
     await waitField(p, '.jc-color-fields input[aria-label=HEX]');
     await sweep(p, 'card-colors', '.jc-color-dialog', { min: 5 });
   },
+  // 0394 r2: the calendar editor's 「取消 / 保存」 row rides the dialog's bottom edge; with the keyboard up it must not sit on a field
+  'card-calendar': async (p) => {
+    await turn(p);
+    await p.evaluate(async () => {
+      const { drawCalendar } = await import('./js/calendar.js');
+      const holder = document.createElement('div'); holder.id = 'p0374-calendar';
+      holder.style.position = 'fixed'; holder.style.left = '-9999px'; document.body.append(holder);
+      drawCalendar(holder, { events: [] }, {}, () => {});
+      holder.querySelector('[data-day]').click();
+    });
+    await waitField(p, '.jc-cal-dialog input[name=title]');
+    await sweep(p, 'card-calendar', '.jc-cal-dialog', { min: 4 });
+  },
   'settings-remotes': async (p) => {
     fake.remotes({ limit: 10, items: [{ id: 'ME', name: '示例遥控器', me: true },
       { id: 'fixture1update01', name: '示例设备', online: false }], link: 'https://example.invalid/' });

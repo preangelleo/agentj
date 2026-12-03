@@ -16,7 +16,7 @@ class UvRecovery(unittest.TestCase):
         repo = Path(__file__).resolve().parents[3]
         bootstrap = (repo/'agentjarvis/support/installation/bootstrap.sh.in').read_text()
         for target, (archive_hash, binary_hash) in upgrade_uv.PINS.items():
-            self.assertIn(f'target={target}; expected={archive_hash}', bootstrap)
+            self.assertIn(f'target={target}; expected={archive_hash}; expected_bin={binary_hash} ;;', bootstrap)
             archive = repo/f'agentjarvis/site/public/dl/uv-{target}.tar.gz'
             with archive.open('rb') as stream:
                 self.assertEqual(hashlib.file_digest(stream, 'sha256').hexdigest(), archive_hash)

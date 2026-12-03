@@ -42,6 +42,22 @@ export const ACTION_RULES = [
   ['cards.css', '.jc-chip'],
   ['app.css', '.elev-grant .elev-grant-revoke'],
   ['app.css', '.grant-off'],
+  // 0394 (0389 popup-text-buttons + 0391 #2 / #4): the last plain-text / accent-filled popup actions, named one by one —
+  // the colour dialog's 「恢复默认」「取消」「保存」, the calendar editor's 「编辑文字」「取消」「保存」, and 「返回修改」
+  // 「暂时不配置了」「显示转移码」「撤销」 on the goal / WeChat / seat-transfer dialogs.
+  ['cards.css', '.jc-color-dialog .jc-dialog-actions .jc-plain'],
+  ['cards.css', '.jc-color-dialog .jc-dialog-actions .fp-action'],
+  ['cards.css', '.jc-cal-dialog .fp-action'],
+  ['app.css', '#lt .lt-back,#wechat-panel #wc-later,#sxf #sxf-eye,#sxf #sxf-undo'],
+];
+// 0394 (0391 #6): choice families whose CHOSEN state is the plain choice look — still transparent, the edge turns solid and
+// the label bold — with no accent fill (the To-do / Files filter chips and the five-page tabs used to fill with the card
+// accent / Banana). selector → the CSS rules of its chosen state, none of which may declare a background.
+export const CHOSEN_OUTLINE = ['.jc-filter-chip', '.fp-tab'];
+export const CHOSEN_RULES = [
+  ['cards.css', '.jc-filter-chip[aria-pressed="true"]'],
+  ['five-pages.css', '.fp-tab[aria-pressed=true]'],
+  ['five-pages.css', '.fp-card .fp-tab[aria-pressed=true]'],
 ];
 // Tokens that paint a solid action button; a choice rule must not use them for its fill or ink.
 export const BUTTON_TOKENS = /--(?:dialog|menu|menu-panel|menu-canvas|page|form|file)-button-(?:bg|fg)|--form-action-(?:bg|fg)|--file-action-(?:bg|fg)/;
@@ -57,7 +73,7 @@ function measure(root, selectors, actions, selectedSel) {
   const paint = n => {
     const s = getComputedStyle(n);
     return { name: n.id || n.className || n.tagName, text: n.textContent.trim().slice(0, 24), chosen: n.matches(selectedSel),
-      fill: s.backgroundColor, image: s.backgroundImage, ink: s.color,
+      fill: s.backgroundColor, image: s.backgroundImage, ink: s.color, weight: +s.fontWeight,
       borders: ['top', 'right', 'bottom', 'left'].map(side => [s[`border-${side}-style`], parseFloat(s[`border-${side}-width`])]) };
   };
   const probe = document.createElement('i');
@@ -73,7 +89,7 @@ function measure(root, selectors, actions, selectedSel) {
 
 const opaque = c => !/^rgba\(.*,\s*0\)$/.test(c) && c !== 'transparent';
 
-export async function assertNonButtonControls(page, root, label, { selectors = MAIL_NON_BUTTONS, actions = MAIL_ACTIONS, min = 1 } = {}) {
+export async function assertNonButtonControls(page, root, label, { selectors = MAIL_NON_BUTTONS, actions = MAIL_ACTIONS, min = 1, outlined = CHOSEN_OUTLINE } = {}) {
   const m = await evaluate(page, `(${measure})(${JSON.stringify(root)},${JSON.stringify(selectors)},${JSON.stringify(actions)},${JSON.stringify(selected)})`);
   assert.ok(m.controls.length >= min, `${label}: expected at least ${min} non-button control(s), saw ${m.controls.length}`);
   for (const c of m.controls) {
@@ -87,6 +103,11 @@ export async function assertNonButtonControls(page, root, label, { selectors = M
       // a chosen chip may keep its signed accent (Banana / Shield / Peachy), never the Lotion / Noir action pair
       assert.ok(!m.pair.includes(c.fill), `${name} chosen state is not painted like an action button (${c.fill})`);
       for (const [style] of c.borders) assert.match(style, /^(dashed|solid|none)$/, `${name} chosen edge`);
+      if (outlined.includes(c.sel)) {   // 0394: chosen = transparent + solid edge + bold, never an accent fill
+        assert.equal(c.fill, 'rgba(0, 0, 0, 0)', `${name} chosen state keeps a transparent fill (${c.fill})`);
+        for (const [style, width] of c.borders) assert.ok(style === 'solid' && width > 0, `${name} chosen edge is a solid line (${style} ${width}px)`);
+        assert.ok(c.weight >= 600, `${name} chosen label is bold (${c.weight})`);
+      }
     }
   }
   for (const a of m.actions) assert.ok(opaque(a.fill), `${label} action ${a.name} stays solid (${a.fill})`);

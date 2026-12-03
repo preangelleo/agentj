@@ -1536,10 +1536,10 @@
     }
   ],
   "source6ProducerBindings": {
-    "public/index.html": "07a376740c06c2665c73473d6ba85190938d28f08d9dd99b837b72e2dca6fecc",
+    "public/index.html": "f709ecd4d6fa488a08198999086be12dcdc67ffc631a7ebcaec9af3dc8c8fdb8",
     "public/app.js": "6fc73db8d8479dd43955843bfac51a0a5a179a9e88a42cfc01ba3d543e9f4009",
     "public/js/sendvol.js": "79eba168a4e860f1a17d0a2bc1054d1feff32f9549edfe349cc9609802360e80",
-    "public/app.css": "5b63b6b9f95ca2d9c3e2c8bd65419a8af1a7a9915daeb04c3596ab0578b867f8",
+    "public/app.css": "5d744a62e2ce4e1c0c8ff44f123fa2a932c15adfc06c4f99c3dee784037be0e2",
     "public/js/relay.js": "e3c22771c2b5075d00e7fad37cdbb6a84a10caff750afdcdb53bbea5640a4c3b",
     "public/menu.css": "022ae60bb150b209c56397c62f504277763de3afcb487d34aeaa494dd20208c3",
     "public/js/md.js": "644447a228822f6ea88d15211a6d4127aa5ba01c6ee3af79127bfc7aebce2652",

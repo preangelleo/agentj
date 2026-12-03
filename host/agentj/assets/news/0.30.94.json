@@ -1,0 +1,58 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.30.94",
+ "items": [
+  {
+   "zh": {
+    "what": "弹窗里的操作按钮统一为实底，添加日程和长确认弹窗不再遮挡或截断按钮。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Action buttons in dialogs are now solid, and the add-event and long confirmation dialogs no longer cover or cut off their buttons.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "浅色主题下提示里的命令文字看得清了。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Command text in notices is readable in the light theme.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "另一台自己的设备派来的任务，Agent 的最终回复会留在主聊天里。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When another of your own devices sends a task, the Agent's final reply stays in the main chat.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Mac 上安装和修复用的工具放在固定位置，方便按程序路径放行的防火墙记住它。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "On a Mac, the setup and repair tool now stays in one fixed place, so a firewall that allows apps by program path can remember it.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

@@ -108,7 +108,7 @@
 .jc-filter-chip,.jc-crumb{border:1px dashed var(--menu-line);background:transparent;color:inherit}
 /* P394 the To-do card: owner filter, owner / state tags, a due mark (peachy edge + tag), the start / end line */
 .jc-filter{display:flex;flex-wrap:wrap;gap:var(--ui-space-btn);margin:0 0 var(--ui-space-control)}
-.jc-filter-chip[aria-pressed="true"]{background:var(--jc-fill,var(--menu-accent));color:var(--jc-ink,var(--menu-accent-button-fg));border-color:transparent;font-weight:600}
+.jc-filter-chip[aria-pressed="true"]{border-style:solid;border-color:currentColor;font-weight:700}   /* 0394: a chosen choice = solid edge + bold, no accent fill */
 .jc-item[data-owner-out]{display:none}
 .jc-todo-body{flex:1;min-width:0;white-space:normal;display:flex;flex-direction:column;gap:4px}
 .jc-todo-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;color:var(--menu-muted,inherit)}
@@ -167,6 +167,14 @@
 .jc-hue{-webkit-appearance:none;appearance:none;display:block;width:100%;height:28px;margin:0 0 18px;border-radius:14px;background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);cursor:pointer}.jc-hue::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--c-lotion);background:transparent;box-shadow:0 0 0 1px rgb(20 20 20 / .5)}.jc-hue::-moz-range-thumb{width:20px;height:20px;border-radius:50%;border:2px solid var(--c-lotion);background:transparent}
 .jc-color-rec{display:grid;grid-template-columns:repeat(9,1fr);gap:6px;margin-bottom:18px}.jc-color-rec .jc-tone{height:32px;padding:0}.jc-color-rec .jc-tone[aria-pressed="true"]{outline:2px solid var(--c-lotion);outline-offset:2px}
 .jc-color-why:empty{display:none}.jc-dialog-actions .fp-action:disabled{opacity:.4;cursor:not-allowed}
+/* 0394 (0389 popup-text-buttons + 0391 #4): the colour dialog is Noir in both themes. 「恢复默认」「取消」「保存」 are actions —
+   the dialog's solid Lotion / Noir pair, never plain text; the row keeps its place at the end of the dialog (a row pinned to
+   the bottom edge sat on the focused field with the keyboard up, p0374 card-colors). The embedded palette library takes the dialog's tokens instead
+   of the page canvas's (a Lotion slab in the light theme). */
+.jc-color-dialog{--dialog-button-bg:var(--c-lotion);--dialog-button-fg:var(--c-noir)}
+.jc-color-dialog .jc-dialog-actions .jc-plain{margin:0;padding:12px 18px;border:0;border-radius:24px;background:var(--dialog-button-bg);color:var(--dialog-button-fg)}
+.jc-color-dialog .jc-dialog-actions .fp-action{margin:0;padding:12px 18px;border:0;border-radius:24px;background:var(--dialog-button-bg);color:var(--dialog-button-fg);font-weight:600}
+.jc-color-dialog .jp-palette{--menu-bg:transparent;--menu-panel:var(--c-sooty);--menu-text:var(--c-lotion);--menu-muted:color-mix(in srgb,var(--c-lotion) 72%,transparent);--menu-line:var(--c-black-mana);--menu-button-bg:var(--dialog-button-bg);--menu-button-fg:var(--dialog-button-fg)}
 
 /* P413: month grid and native direct-save editor; inherit the official card typography. */
 .jc-calendar{width:100%;color:#faf9f5}.jc-cal-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}.jc-cal-nav h2,.jc-cal-nav h3{flex:1;margin:0;font-size:1.1rem}.jc-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}.jc-cal-grid button{min-width:0;min-height:44px;padding:4px;font:inherit;color:#faf9f5;background:#2c2b26;border:1px solid transparent;border-radius:8px}.jc-cal-grid button[aria-pressed=true]{border-color:#faf9f5;background:#456a5e}.jc-cal-grid button[data-out=true]{opacity:.55}.jc-cal-weekday{text-align:center;font-size:.8rem;padding:8px 0}.jc-cal-dialog form{display:grid;gap:12px}.jc-cal-dialog label{display:grid;gap:6px}.jc-cal-dialog input,.jc-cal-dialog textarea{box-sizing:border-box;width:100%;font:inherit;min-height:44px}.jc-cal-dialog input[type=checkbox]{width:24px;min-height:24px}.jc-cal-dialog{max-height:85dvh;overflow:auto}.jc-calendar .jc-entry{overflow-wrap:anywhere}.jc-calendar .jc-entry-actions{position:static;display:flex;justify-content:flex-end;gap:8px}.jc-calendar .fp-action{min-height:44px}
@@ -179,6 +187,14 @@ dialog.jc-cal-dialog.aj-shared-popup[data-editor-host]:has(> #fsEd){
 
 
 .jc-cal-dialog h2{margin:0 0 6px}.jc-cal-dialog form{gap:8px}.jc-cal-dialog label{margin:0}.jc-cal-footer{display:flex;gap:8px;position:sticky;bottom:0;padding:8px 0;background:#2c2b26}.jc-cal-footer button{flex:1;min-height:44px;margin:0}
+/* 0394 (0391 #2): 「编辑文字」「取消」「保存」 are actions — the dialog's Lotion / Noir pair, not the card accent. The form fits a
+   390×844 phone without scrolling (no stray button margins, no gap for an empty status line); on a shorter screen the
+   footer still rides the bottom and its shadow covers the dialog padding under it. */
+.jc-cal-dialog{--dialog-button-bg:var(--c-lotion);--dialog-button-fg:var(--c-noir);padding-block:20px}
+.jc-cal-dialog .fp-action{margin:0;background:var(--dialog-button-bg);color:var(--dialog-button-fg)}
+.jc-cal-dialog .jc-note:empty{display:none}
+.jc-cal-footer{box-shadow:0 20px 0 var(--c-noir)}
+body[data-kb="1"] .jc-cal-footer{position:static;box-shadow:none}   /* 0394 r2: with the keyboard up the dialog is a few lines tall; a pinned row would sit on the focused field (p0374 card-calendar) */
 
 /* P420 palette: colors are user content; controls keep the existing menu tokens. */
 .jp-palette{--menu-button-bg:var(--menu-panel-button-bg);--menu-button-fg:var(--menu-panel-button-fg);margin:20px 0;min-width:0;color:var(--menu-text);background:var(--menu-bg);border:1px solid var(--menu-line);border-radius:18px;padding:16px;box-sizing:border-box}

@@ -3554,6 +3554,19 @@ code[data-cc],pre[data-cc],[data-cc-field],.cc-in{cursor:copy}
 .toast .cc>code{white-space:nowrap}
 /* P292: a `command` inside the dark dialog layer reads on the Noir box in both themes (the page's --code-bg is light) */
 .ajconfirm code{background:color-mix(in srgb,currentColor 16%,transparent);color:inherit;border-radius:6px;padding:.05em .35em}
+/* 0394 (0391 #1): notices, the Agent-name dialog and the full command view are Noir in both themes too — rebind the page's
+   code chip (Salt in the light theme: Lotion ink on a Lotion chip) to the dialog layer's. */
+.toast{--code-bg:var(--dlg-chip)}
+#nameDlg{--code-bg:var(--dlg-chip)}
+#full541{--code-bg:var(--dlg-chip)}
+/* 0394 (0391 #3): a long centre confirmation keeps 「取消 / 发送」 in view — the text scrolls inside the box instead of
+   pushing the action row under the box's bottom edge. */
+#confirm.aj-shared-popup[data-popup-system="center"]>.box{display:flex;flex-direction:column}
+#confirm.aj-shared-popup[data-popup-system="center"]>.box>*{flex:none}
+#confirm.aj-shared-popup[data-popup-system="center"] #confirm-text{flex:0 1 auto;min-height:0;overflow-y:auto}
+/* 0394 (0389 popup-text-buttons): the last plain-text actions on Noir centre dialogs — 「返回修改」「暂时不配置了」「显示转移码」
+   「撤销」 — are solid buttons like their neighbours (named one by one; choices are not touched). */
+#lt .lt-back,#wechat-panel #wc-later,#sxf #sxf-eye,#sxf #sxf-undo{background:var(--dialog-button-bg);color:var(--dialog-button-fg);border-color:transparent;text-decoration:none}
 .busy-one dd .cc>code{display:var(--aj-busy-cc-display,inline-block);vertical-align:var(--aj-busy-cc-vertical-align,middle)}
 /* P272: a persistent card receipt; no icon knowledge needed. */
 .mtg-status{font-size:12px;color:var(--ink);padding:4px 2px;overflow-wrap:anywhere}
