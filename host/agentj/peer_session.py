@@ -717,6 +717,9 @@ class PeerSessions:
         env = self.execution_env(kind, cfg)
         ro_dirs = []
         if kind == "claude":
+            if fence.SHARED_PROC[0]:     # A-207: Claude takes the prompt on argv, readable via the shared /proc
+                self.st.log("peer_fence_fail", reason="shared_proc_prompt", agent=kind)
+                return _fail("fence", "shared_proc_prompt")
             argv = await asyncio.to_thread(self._claude_argv, exe, prompt, sid, cfg)
         elif kind == "codex":
             pdir = sandbox_root(self.st) / "_prompts"
@@ -735,6 +738,9 @@ class PeerSessions:
             self.st.log("peer_no_tool_off", agent=kind, reason=detail)
             return _fail("no_tool_off", detail)
         out, err, rc = await self._execute(exe, argv, str(sandbox), env, wrapped, gen, cfg, ro_dirs, sid)
+        if rc == "shared_proc_prompt":
+            self.st.log("peer_fence_fail", reason="shared_proc_prompt", agent=kind)
+            return _fail("fence", "shared_proc_prompt")
         if rc == "stopped":
             return _fail("stopped")
         if rc == "timeout":
@@ -760,7 +766,11 @@ class PeerSessions:
         return res
 
     async def _execute(self, exe, argv, cwd, env, text, gen, cfg, ro_dirs=(), sid=None):
-        return await self._run(fenced(self.st, argv, cwd, env, ro_dirs), cwd, env, text, gen)
+        wrapped = fenced(self.st, argv, cwd, env, ro_dirs)
+        bw = wrapped[:wrapped.index("--")] if "--" in wrapped else []
+        if "--system-prompt" in argv and bw and os.path.basename(bw[0]) == "bwrap" and "--proc" not in bw:
+            return "", "", "shared_proc_prompt"     # A-207: decided on the real bwrap prefix (the flag may flip meanwhile)
+        return await self._run(wrapped, cwd, env, text, gen)
 
     async def _run(self, argv, cwd, env, stdin_text: str, gen):
         try:

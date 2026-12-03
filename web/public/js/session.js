@@ -51,10 +51,26 @@ let reconnectTimer = null;
 // this page busy decrypting — any frame heard during the wait counts as alive, and only HEARTBEAT_MISSES misses in a row
 // with nothing heard close the session, including a foreground probe (P452: CPU starvation is not a lost socket).
 const BACKOFF_FIRST = 250;
-// P133: the ladder stops at 5 s (a grey page waiting 30 s for its next try reads as broken); coming back to the foreground
+// P133: the ladder stops at a few seconds (a grey page waiting 30 s for its next try reads as broken); coming back to the foreground
 // or the network coming back retries at once. A resume that opened but did not get to ready within RESUME_STALL_MS is
 // abandoned and retried (the relay or the computer dropped it silently) — never a pairing or a computer that is down.
-const BACKOFF_MAX = 5000, RESUME_STALL_MS = 30000;
+// 0.30.91 (P0391): the cap is 2 s while the page is in front (a weak-signal outage ends with the page retrying within 2 s,
+// not 5), 5 s while hidden; the ladder itself still doubles from 250 ms with the P193 jitter.
+const BACKOFF_MAX = 2000, BACKOFF_MAX_HIDDEN = 5000, RESUME_STALL_MS = 30000;
+// 0.30.91 (P0391): a socket still CONNECTING this long while the page is in front is abandoned and retried (a weak-signal
+// connect can hang far longer than a retry costs). RESUME_STALL_MS stays the bound for "open but never ready".
+// A connect needs ≈ 3–4 round trips (TCP, TLS, upgrade): with a measured link the window is max(2 s, 4·srtt + 1 s) of the
+// last one (a hung attempt that began just before the network came back is dropped within ~2 s); with no RTT known yet
+// (a fresh load) it is 4 s. Once a run of stalls has spent CONNECT_STALL_GROW_MS hanging, each further window doubles
+// from ≥ 4 s up to 16 s, so a link that really needs longer is never cut forever; any open resets the run.
+export const CONNECT_STALL_MS = 4000, CONNECT_STALL_MIN_MS = 2000, CONNECT_STALL_MAX_MS = 16000, CONNECT_STALL_GROW_MS = 24000;
+let stallSpent = 0, stallsOver = 0, linkSrtt = null;
+function connectWindow() {
+  const base = linkSrtt == null ? CONNECT_STALL_MS
+    : Math.min(CONNECT_STALL_MAX_MS, Math.max(CONNECT_STALL_MIN_MS, Math.round(4 * linkSrtt + 1000)));
+  if (stallSpent < CONNECT_STALL_GROW_MS) return base;
+  return Math.min(CONNECT_STALL_MAX_MS, Math.max(CONNECT_STALL_MS, base) * 2 ** (stallsOver + 1));
+}
 // R-0051 W2: before `ready` there is no heartbeat, and a socket that sits in wait-host hears the relay only on a change. After
 // sleep or a network switch that socket can be a zombie that will never hear `host up`. Coming back to the front or online,
 // a resume that heard nothing for SILENT_MS (wall clock: iOS stops performance.now() in sleep) is replaced by a fresh socket —
@@ -101,7 +117,7 @@ export function closeSession() {
   clearTimeout(heartbeatTimer); heartbeatTimer = null; heartbeatRun++;
   clearTimeout(reconnectTimer); reconnectTimer = null; nextAt = null;
   const s = sess; sess = null;
-  if (s) { endGen(s); s.closedByUs = true; try { s.ws.close(1000); } catch { /* already closed */ } }
+  if (s) { stopProbes(s); clearTimeout(s.connectTimer); endGen(s); s.closedByUs = true; try { s.ws.close(1000); } catch { /* already closed */ } }
 }
 
 /** N-W4 (audit 2026-11-22): a writer of its own for one feature riding the chat session (the web terminal). Frames sent with
@@ -127,23 +143,45 @@ export function openSession(mode, ctx) {
   const ws = new WebSocket(ctx.relay + '/v1/dev/' + ctx.channel);
   ws.binaryType = 'arraybuffer';
   const s = { ws, mode, ctx, phase: 'wait-host', hs: null, gen: null, recv: null, chain: Promise.resolve(),
-    closedByUs: false, frag: new Defrag(), pacer: new Pacer(), removed: null, rxAt: 0, foreground: globalThis.document?.visibilityState !== 'hidden', heardAt: Date.now() };
+    closedByUs: false, frag: new Defrag(), pacer: new Pacer(), removed: null, rxAt: 0, foreground: globalThis.document?.visibilityState !== 'hidden', heardAt: Date.now(),
+    linkAt: 0, openedAt: performance.now(), connectTimer: null, echo: false, srtt: null, rttvar: null, pings: [], probe: null, probeAt: -Infinity, probeFails: 0, tick: null, watch: null };
   if (mode === 'pair') { refusals = 0; removalProbe = false; }
   sess = s;
   if (mode === 'resume') armStall(s);
+  if (mode === 'resume') armConnect(s, connectWindow());
   if (!quiet) H.setStatus('connecting', 'st.connecting');
-  ws.onopen = () => { if (!quiet && sess === s && s.phase === 'wait-host') H.setStatus('waiting-host', 'st.waitingHost'); };
-  ws.onmessage = (ev) => { s.rxAt = performance.now(); s.heardAt = Date.now(); s.chain = s.chain.then(() => onFrame(s, ev.data)).catch((e) => protocolFail(s, e)); };
-  ws.onclose = (ev) => { s.chain = s.chain.then(() => onClose(s, ev)); };
+  ws.onopen = () => {
+    clearTimeout(s.connectTimer); s.connectTimer = null; stallSpent = 0; stallsOver = 0;
+    if (sess === s) { if (foreground()) probe(s); else sendPing(s); }   // P0391: the first rping tells whether this relay echoes
+    if (!quiet && sess === s && s.phase === 'wait-host') H.setStatus('waiting-host', 'st.waitingHost');
+  };
+  ws.onmessage = (ev) => {
+    // linkAt: anything on this socket (the relay probe's evidence). rxAt / heardAt: the session's own frames only — the
+    // relay's echo must never make a dead computer look alive to the heartbeat (P452) or to the silent-resume check.
+    s.linkAt = performance.now();
+    if (isRpong(ev.data)) return onRpong(s);           // the relay's own echo: never part of the Noise stream
+    s.rxAt = s.linkAt; s.heardAt = Date.now();
+    s.chain = s.chain.then(() => onFrame(s, ev.data)).catch((e) => protocolFail(s, e));
+  };
+  ws.onclose = (ev) => { stopProbes(s); clearTimeout(s.connectTimer); s.chain = s.chain.then(() => onClose(s, ev)); };
   ws.onerror = () => { /* a close event always follows */ };
   return s;
 }
 
 class StaleSend extends Error {}
+/** P0391: fn() once generation g ends (at once if it already has). → unsubscribe. A say waiting for its say_res uses it
+ *  to end as `lost` the moment its session goes, instead of a 30 s timeout on a socket that is already gone. */
+export function onGenEnd(g, fn) {
+  if (!g || !g.live) { fn(); return () => {}; }
+  (g.ends ||= new Set()).add(fn);
+  return () => g.ends?.delete(fn);
+}
 function endGen(s) {
   const g = s.gen;
   if (!g) return;
   g.live = false; s.gen = null;
+  for (const fn of g.ends || []) { try { fn(); } catch { /* one waiter never blocks disconnect cleanup */ } }
+  g.ends = null;
   // Long signed operations must not wait ten minutes or accept a reply on a later Noise generation.
   for (const [r, answer] of pending) if (answer.generation === g) {
     pending.delete(r);
@@ -412,9 +450,11 @@ function armStall(s) {
 export function scheduleReconnect() {
   clearTimeout(reconnectTimer);
   // P193 (B12): after the near-immediate first try, each wait is jittered into [½, 1] × the ladder step, so a relay
-  // deploy that drops every phone at once does not bring them all back in the same instant. Never above BACKOFF_MAX.
-  const wait = backoff === BACKOFF_FIRST ? backoff : Math.round(backoff * (0.5 + Math.random() / 2));
-  backoff = Math.min(backoff * 2, BACKOFF_MAX);
+  // deploy that drops every phone at once does not bring them all back in the same instant. Never above the cap
+  // (P0391: BACKOFF_MAX in front, BACKOFF_MAX_HIDDEN in the background).
+  const step = Math.min(backoff, foreground() ? BACKOFF_MAX : BACKOFF_MAX_HIDDEN);
+  const wait = backoff === BACKOFF_FIRST ? backoff : Math.round(step * (0.5 + Math.random() / 2));
+  backoff = Math.min(backoff * 2, BACKOFF_MAX_HIDDEN);
   retries++; nextAt = Date.now() + wait;
   H.setStatus('connecting', 'st.retryIn', { n: Math.max(1, Math.round(wait / 1000)) });
   reconnectTimer = setTimeout(() => { reconnectTimer = null; nextAt = null; runResume(); }, wait);
@@ -456,6 +496,11 @@ export async function checkConnection(fast = false, why = 'hb') {
   scheduleReconnect();
 }
 export function reconnectNow(why = 'visibility') {
+  const s = sess;
+  if (s && foreground()) {
+    probe(s);                                           // P0391: back in front / online / pageshow → ask the relay at once
+    if (s.mode === 'resume' && s.ws.readyState === WS_CONNECTING) armConnect(s, s.connectMs - (performance.now() - s.openedAt));
+  }
   if (isReady()) checkConnection(true, why);
   else if (silentResume(sess)) {
     lastDrop = lastDrop ? { ...lastDrop, why: 'stall' } : { why: 'stall', code: null, at: Date.now() };   // keeps the first close code
@@ -492,9 +537,111 @@ function sendOn(s, g, obj, max, w = null, observe = null) {
     if (s.ws.readyState !== WebSocket.OPEN) throw new Error('socket closed');
     s.ws.send(frame(KIND.DATA, ct));
     s.pacer.mark();
+    if (s.phase === 'ready') watchSend(s, performance.now());
   });
   g.chain = p.catch(() => {});
   return p;
+}
+
+// ---------------------------------------------------------------- relay liveness echo (0.30.91, P0391)
+// A socket whose path died without a close event (weak signal, NAT rebinding) stays OPEN; the host heartbeat above needs
+// ≈ 96 s to call it. The relay answers the exact text frame {"t":"rping"} with {"t":"rpong"} at the edge — never forwarded
+// to the host, so a busy host does not delay it. While the page is in front every OPEN socket is probed every
+// PROBE_EVERY_MS; a probe fails only if NOTHING was heard on that socket since it was sent and its timer was not late
+// (P452: a frozen or starved page is not a lost socket); PROBE_FAILS failures in a row → `link`, reconnect at once.
+// A relay that never answered (s.echo false) gets no verdict at all: the probe is then a harmless ignored text frame.
+const RPING = '{"t":"rping"}';
+export const PROBE_EVERY_MS = 10000, PROBE_FIRST_MS = 3000, PROBE_MIN_MS = 2000, PROBE_MAX_MS = 6000, PROBE_LATE_MS = 1000, PROBE_FAILS = 2;
+const WS_CONNECTING = 0, WS_OPEN = 1;               // numeric: test stand-ins define only WebSocket.OPEN
+const foreground = () => globalThis.document?.visibilityState !== 'hidden';
+/** clamp(srtt + 4·rttvar + 1 s, 2 s, 6 s); 3 s before the first sample. */
+export function probeTimeout(s) {
+  if (s.srtt == null) return PROBE_FIRST_MS;
+  return Math.min(PROBE_MAX_MS, Math.max(PROBE_MIN_MS, Math.round(s.srtt + 4 * s.rttvar + 1000)));
+}
+/** RFC 6298 smoothing: α = 1/8, β = 1/4; the first sample sets srtt = r, rttvar = r / 2. */
+export function rttSample(s, r) {
+  if (s.srtt == null) { s.srtt = r; s.rttvar = r / 2; return; }
+  s.rttvar = 0.75 * s.rttvar + 0.25 * Math.abs(s.srtt - r);
+  s.srtt = 0.875 * s.srtt + 0.125 * r;
+}
+function isRpong(data) {
+  if (typeof data !== 'string' || data.length > 64) return false;
+  try { const m = JSON.parse(data); return !!m && m.t === 'rpong'; } catch { return false; }
+}
+function onRpong(s) {
+  if (s !== sess) return;
+  s.echo = true;
+  const at = s.pings.shift();                         // rpongs come back in rping order: this one answers the oldest
+  if (at !== undefined) { rttSample(s, performance.now() - at); linkSrtt = s.srtt; }
+}
+function sendPing(s) {
+  if (s !== sess || s.ws.readyState !== WS_OPEN) return false;
+  try { s.ws.send(RPING); } catch { return false; }
+  s.pacer.mark();                                     // an old relay counts it against this socket's frame budget
+  s.pings.push(performance.now());
+  if (s.pings.length > 16) s.pings.shift();
+  return true;
+}
+function stopProbes(s) {
+  if (!s) return;
+  clearTimeout(s.tick); clearTimeout(s.watch); if (s.probe) clearTimeout(s.probe.timer);
+  s.tick = s.watch = s.probe = null; s.probeFails = 0;
+}
+function armTick(s, ms = PROBE_EVERY_MS) {
+  clearTimeout(s.tick);
+  s.tick = s === sess && foreground() ? setTimeout(() => { s.tick = null; if (s.probe) armTick(s); else probe(s); }, ms) : null;
+}
+/** One probe in flight per socket; only in front; a busy pacer defers it instead of over-running the relay's budget. */
+function probe(s) {
+  if (!s || s !== sess || s.probe || s.ws.readyState !== WS_OPEN || !foreground()) return;
+  const busy = s.pacer.wait();
+  if (busy > 0) { armTick(s, busy); return; }
+  clearTimeout(s.watch); s.watch = null;
+  const ms = probeTimeout(s), at = performance.now();
+  if (!sendPing(s)) return;
+  s.probeAt = at;
+  s.probe = { sentAt: at, due: at + ms, timer: setTimeout(() => probeDue(s), ms) };
+  armTick(s);
+}
+function probeDue(s) {
+  const p = s.probe;
+  if (!p || s !== sess) return;
+  s.probe = null;
+  if (s.linkAt > p.sentAt) { s.probeFails = 0; return; }   // heard anything = alive (P452)
+  if (!foreground() || s.ws.readyState !== WS_OPEN) return;
+  if (performance.now() - p.due > PROBE_LATE_MS) { probe(s); return; }   // frozen / starved: not evidence, ask afresh
+  if (!s.echo || s.mode !== 'resume') return;        // an old relay, or a pairing in progress: never a verdict
+  if (++s.probeFails < PROBE_FAILS) { probe(s); return; }
+  dropped('link');
+  closeSession();
+  H.onHostDown();
+  backoff = BACKOFF_FIRST;                            // the first rung (250 ms): the path is dead, not the computer
+  scheduleReconnect();
+}
+/** An app frame went out on a ready session: its rping rides right behind it, so "nothing heard within one probe timeout
+ *  of the send" is already the first probe's verdict (a message typed into a dead socket is noticed in 2 timeouts, not 3).
+ *  At most one such probe per probe timeout; a busier sender only arms a check that probes if the link stays silent. */
+function watchSend(s, at) {
+  if (s.watch || s.probe || !s.echo || !foreground()) return;
+  const ms = probeTimeout(s);
+  if (at - s.probeAt >= ms) { probe(s); return; }
+  s.watch = setTimeout(() => { s.watch = null; if (s === sess && s.linkAt <= at) probe(s); }, ms);
+}
+function armConnect(s, ms) {
+  clearTimeout(s.connectTimer);
+  if (s.connectMs === undefined) s.connectMs = ms;
+  s.connectTimer = setTimeout(() => {
+    s.connectTimer = null;
+    if (s !== sess || s.ws.readyState !== WS_CONNECTING || !foreground()) return;   // hidden: re-armed on the way back
+    if (stallSpent >= CONNECT_STALL_GROW_MS) stallsOver++;
+    stallSpent += s.connectMs;
+    dropped('stall');
+    closeSession();
+    H.onHostDown();
+    backoff = BACKOFF_FIRST;                            // the 4 s hang was the wait: the next socket goes at the first rung
+    scheduleReconnect();
+  }, Math.max(0, ms));
 }
 
 // ---------------------------------------------------------------- requests with an id (r) echoed on every answer
@@ -542,6 +689,7 @@ function syncVisiblePage() {
   if (globalThis.document?.visibilityState === 'visible') sendVisibility();
 }
 globalThis.addEventListener?.('pageshow', syncVisiblePage);
+globalThis.addEventListener?.('pageshow', () => { if (sess && foreground()) probe(sess); });   // P0391 (bfcache restore)
 globalThis.addEventListener?.('focus', syncVisiblePage);
 globalThis.document?.addEventListener?.('resume', syncVisiblePage);
 
@@ -549,7 +697,7 @@ globalThis.document?.addEventListener?.('resume', syncVisiblePage);
 globalThis.document?.addEventListener?.('visibilitychange', () => {
   sendVisibility();
   clearTimeout(heartbeatTimer); heartbeatTimer = null; heartbeatRun++;
-  if (document.visibilityState === 'hidden' && sess) sess.foreground = false;
+  if (document.visibilityState === 'hidden' && sess) { sess.foreground = false; stopProbes(sess); }
   if (document.visibilityState === 'visible') { refusals = 0; reconnectNow(); }
 });
 // P133: the network coming back retries at once; going away is the reason the next resume reports.

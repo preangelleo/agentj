@@ -70,6 +70,9 @@
     "jcard-color.js": [
       ".showModal()"
     ],
+    "jcard-english.js": [
+      ".showModal()"
+    ],
     "jcards.js": [
       ".showModal()"
     ],

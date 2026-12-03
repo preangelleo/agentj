@@ -1465,8 +1465,10 @@ class SharedClaudeAgent(Agent):
                             self.risk_grants.update({c: grant for c in keep})
                     elif cats and self.risk_epoch == epoch and refusal_intent.owner_denied(receipt):
                         denied.update(cats)
+            why = refusal_intent.reason(receipt)
+            detail = None if why in ('dismissed', 'verification_failed') else answer.get('message')
             decision = {"behavior":"allow"} if answer.get("behavior") == "allow" else {
-                "behavior":"deny", "message":refusal_intent.message(refusal_intent.reason(receipt),getattr(self.host,'lang','zh'),answer.get('message'))}
+                "behavior":"deny", "message":refusal_intent.message(why,getattr(self.host,'lang','zh'),detail)}
             if tool == "AskUserQuestion":
                 # The native dialog needs the signed picks in updatedInput.
                 upd = answer.get("updatedInput") if decision["behavior"] == "allow" else None

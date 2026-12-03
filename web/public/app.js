@@ -57,6 +57,9 @@ const reloadGuard = createReloadGuard({
   report: reason => session.sendApp({t:'web_reload_stopped', reason}).catch(() => {})
 });
 settings.setReloadGuard(reloadGuard);
+import { createRegrant } from './js/permregrant.js';   // 0388: a refused microphone / camera → 「重新允许」 (one tap)
+const permRegrant = createRegrant({ t: (k, v) => t(k, v), toast: (x, ms) => toast(x, ms), toastAction: (...a) => toastAction(...a),
+  reload: () => reloadGuard('perm_regrant', { manual: true }), standalone: () => push.standalone() });
 import {initVersionNotice,setHostVersion,yieldTo as versionYield,offerVersion} from './js/version-notice.js';
 import * as conndlg from './js/conn-dlg.js';   // 0.30.6: the offline notice = the centred dialog after 10 s (no row under the header)
 import {initShare, onShareReady, forgetShare} from './js/share.js';
@@ -473,7 +476,10 @@ bots.configure({openPanel:controls.openPanel});
 setupcard.configure({ openPanel: controls.openPanel, view: () => view, syncCards: () => cardsync.sync(true) });
 friends.configure({ openPanel: controls.openPanel, leave: () => leavePage(), agentName: () => displayAgentName(), foldCard: (id, quiet) => relay.foldEnded(id, quiet) });
 api.configureKeyCards({ open: elevate.openSecret, reopen: elevate.reopenSecret });
-elevate.configure({ onSecretSaved: keys.saved, recover: () => cardsync.sync() }); // P392: no circular module dependency
+elevate.configure({ onSecretSaved: (name, verified) => {
+  keys.saved(name, verified);
+  settings.ttsKeySaved(name);
+}, recover: () => cardsync.sync() });
 contacts.configure({ openSettingsMail: () => settings.openMail() });   // P184: no mailbox yet → Settings → 邮件通道
 upgcard.configure({ upgrade: () => api.upgradeNow() });   // P203: 「现在升级」 = this phone's signed /update
 authrescue.configure({ openAuth: () => settings.openAuth() });   // P288: the chat's 「现在续期」 banner → Settings → AI 登录救援
@@ -503,7 +509,7 @@ function onApp(m) {
     case 'pair_guide': showPairGuide(m.kind); return;
     case 'cmds_state': settings.setRunCmds(m.names, m.harnesses); rerender(); return;
     case 'preferences': ownerHosts.capability(m.host); setHostVersion(m.host?.version); relay.hostVersionIs(m.host?.version); relay.applyPreferences(m.value); settings.setPrefs(m.value, m.host); rerender(); if(m.problem)relay.configProblem(m.problem.error); return;
-    case 'status': mainThread.set(m.main_thread); setAgentName(m.name); document.body.dataset.goalActive = m.goal_active === true ? '1' : '0'; wechat.channelStatus(m); snap.setStatus(m); renderTg(); return;
+    case 'status': mainThread.set(m.main_thread); setAgentName(m.name); document.body.dataset.goalActive = m.goal_active === true ? '1' : '0'; wechat.channelStatus(m); snap.setStatus(m); settings.agentSeen(m.agent); renderTg(); return;   // 0390: the harness in use stays on in 「停用的 AI」
     // P150 (§22): who works in the background (display only)
     // P575: 在办 empty → 全部完成
     case 'busy': busy.setBusy(m); relay.cueTasks(busy.currentCounts().task_count); return;
@@ -525,6 +531,7 @@ function onApp(m) {
     case 'answer_refused': {
       // 0304 R-F5: a same-owner grant from a remote not on the roster yet — the binding prompt, the card stays open (never 「没生效」)
       const bind=m.why==='roster_binding_required'&&(snap.S.asks.get(m.id)?.tool||m.ask?.tool)==='agentj secret grant'?rosterbind.grantRefused(m):null;
+      pkhandin.answered('ask:' + m.id);
       const text=relay.answerRefused(m,bind?.text);friends.answerRefused(m);snap.answerRefused(m);if(!bind?.quiet)toast(text,5000);return;}
     case 'pair_ev': settings.onPairEv(m); return;    // P153 (§3.3): how the pairing this remote opened went
     case 'bots_tool_request': bots.toolRequest(m); return;
@@ -1388,9 +1395,11 @@ async function startScan(mode = 'pair') {
     // F29: ask for 1080p (iOS gives ~640×480 otherwise); a camera that fails on it (not a refusal) gets the old request
     try { stream = await navigator.mediaDevices.getUserMedia(SCAN_CONSTRAINTS); }
     catch (e) { if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') throw e; stream = await navigator.mediaDevices.getUserMedia(SCAN_FALLBACK); }
-  } catch {
+  } catch (e) {
     if (generation !== scanGeneration) return;
-    fillText(hint, t('pair.scanNoCam')); hint.hidden = false; stopScan(false); return;
+    fillText(hint, t('pair.scanNoCam')); hint.hidden = false; stopScan(false);
+    if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') permRegrant.denied('cam');   // 0388: 「重新允许」
+    return;
   }
   if (generation !== scanGeneration) { stream.getTracks().forEach(tr => tr.stop()); return; }
   if (document.hidden || hiddenTooLong(scanHidAt)) { stream.getTracks().forEach(tr => tr.stop()); stopScan(); return; }   // 0.30.8: never live while hidden; L3: nor after a long hide
@@ -1739,6 +1748,8 @@ function wire() {
     view: () => view,
     forget: forgetHost,                               // P171: this remote unbound itself from 遥控器管理
     setupFaceId: () => { setupFaceId().catch(() => {}); },   // P547: 转移席位 on a remote without Face ID
+    updateSpeech: relay.applySharedSpeech,
+    speechAssist: () => { fivePages.go('chat'); relay.sayVoiceAssist(); },
     assist: (text) => { show('chat'); relay.insertText(text); },   // P274: 「让 Agent J 帮我改」 → a draft, never sent
     upgradeHost: async () => {                        // P203: Settings → 升级电脑上的 Agent J (the same path as ≡ /update)
       if (!session.isReady()) { toast(t('set.offline'), 2400); return; }
@@ -1854,7 +1865,10 @@ async function main() {
     asrInstall: installAsr,
     bang: bang.take,                                // P414 (§37.12): 「!」 lines go to the web terminal
     termCard: bang.paintCard,
+    permDenied: kind => permRegrant.denied(kind),
+    goSetting: loc => settings.go(loc),   // 0389: 「去设置」 and the Agent's settings: links → in place / located
   });
+  permRegrant.resume().catch(() => {});   // 0388: the one ask left by 「重新允许」 before its reload
   fivePages.init({ chat: () => controls.openPanel('chat'), memory: () => controls.openPanel('mem'), insert: relay.insertText, send: () => $('send').click(),
     sayReviewedLearning: relay.sayReviewedLearning });
   let host;

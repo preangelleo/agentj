@@ -7,6 +7,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 
 _HIDE_ENV = ("WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "HYPRLAND_INSTANCE_SIGNATURE",
              "SWAYSOCK", "I3SOCK", "TMUX", "TMUX_PANE", "STY", "SSH_AUTH_SOCK", "GNOME_KEYRING_CONTROL", "KITTY_LISTEN_ON",
@@ -691,6 +692,207 @@ def dev_args(dev: str = "/dev") -> list[str]:
     return a
 
 
+# A-207 shared-proc (Olares image only, after shared_proc_check): documentation/notes/P591-FENCE-REFERENCE.md.
+SHARED_PROC = [False]
+PROC_MOUNT_ERROR = re.compile(rb"(?m)^bwrap: Can't mount proc on /newroot/proc: ")
+_PROBE_LOCK = threading.RLock()
+_SHARED_CHECK = r"""
+import os, sys
+root, keep, outer = sys.argv[1], set(sys.argv[2].split("/")), sys.argv[3]
+opts = set(sys.argv[4:])
+bad = []
+try:
+    if set(os.listdir(root)) - keep:
+        bad.append("state")
+except FileNotFoundError:
+    if "absent-ok" not in opts:
+        bad.append("state")
+except OSError:
+    bad.append("state")
+if "noproc" in opts:      # no /proc at all inside: nothing of the outside to read; the witness cannot be signalled
+    if os.path.exists("/proc/self") or os.path.exists("/proc/" + outer):
+        bad.append("proc")
+    try:
+        os.kill(int(outer), 0)
+        bad.append("signal")
+    except OSError:
+        pass
+else:
+    if not os.path.isdir("/proc/" + outer):
+        bad.append("witness")
+    if os.getpid() == int(os.readlink("/proc/self")):
+        bad.append("pidns")
+    for leaf in ("environ", "mem", "maps", "ns/mnt"):
+        try:
+            os.close(os.open("/proc/%s/%s" % (outer, leaf), os.O_RDONLY))
+            bad.append(leaf)
+        except OSError:
+            pass
+    for leaf in ("root", "cwd"):
+        try:
+            os.listdir("/proc/%s/%s/" % (outer, leaf))
+            bad.append(leaf)
+        except OSError:
+            pass
+    try:
+        os.readlink("/proc/%s/fd/0" % outer)
+        bad.append("fd")
+    except OSError:
+        pass
+    try:
+        import signal
+        signal.pidfd_send_signal(os.open("/proc/" + outer, os.O_RDONLY | os.O_DIRECTORY), 0)
+        bad.append("signal")
+    except (OSError, AttributeError):
+        pass
+if "nouserns" in opts:
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.syscall(435, 0, 0) != -1 or ctypes.get_errno() != 38:
+            bad.append("clone3")
+    except (OSError, AttributeError, ImportError):
+        bad.append("clone3")
+    try:
+        os.unshare(os.CLONE_NEWUSER)
+        bad.append("userns")
+    except OSError:
+        pass
+    except AttributeError:
+        bad.append("userns")
+print(",".join(bad))
+sys.exit(3 if bad else 0)
+"""
+
+
+def shared_proc_allowed() -> bool:
+    if sys.platform != "linux":
+        return False
+    try:
+        from . import olares_supervisor
+        return bool(olares_supervisor.enabled())
+    except Exception:  # noqa: BLE001 - no Olares image → no shared-proc
+        return False
+
+
+def _shared_check(run, root: str, keep, opts=()) -> tuple[bool, str]:
+    """Runs _SHARED_CHECK through `run(args)` (one sandbox's exact argv + the check's arguments) against a plain dumpable
+    child of serve as the witness outside; (passed, why)."""
+    witness = None
+    try:
+        witness = subprocess.Popen(["sleep", "30"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin", "AGENTJ_FENCE_WITNESS": "1"})
+        os.close(os.open(f"/proc/{witness.pid}/environ", os.O_RDONLY))    # positive control: readable from here
+        r = run([root, "/".join(sorted(keep)), str(witness.pid), *opts])
+        if r.returncode == 0:
+            return True, ""
+        out = r.stdout.decode(errors="replace") if isinstance(r.stdout, bytes) else str(r.stdout or "")
+        return False, out.strip()[:80] or f"rc={r.returncode}"
+    except Exception:  # noqa: BLE001 - any failure of the check refuses shared-proc
+        return False, "check_failed"
+    finally:
+        if witness is not None:
+            witness.kill()
+            witness.wait()
+
+
+def shared_proc_check(st, workdir: str) -> bool:
+    try:
+        root = _real(str(st.root))
+        keep = {os.path.relpath(p, root).split(os.sep)[0] for p in [_real(str(st.perm_dir)), *plaza_python_dirs(st, root)]}
+        run = lambda args: subprocess.run(bwrap_argv(st, workdir) + [sys.executable, "-I", "-S", "-c", _SHARED_CHECK, *args],  # noqa: E731
+                                          capture_output=True, timeout=10, env=launch_environment())
+        ok, why = _shared_check(run, root, keep)
+    except Exception:  # noqa: BLE001 - any failure of the check refuses shared-proc
+        ok, why = False, "check_failed"
+    if not ok:
+        st.log("fence_shared_proc", result="refused", why=why)
+    return ok
+
+
+# I-3 (0.30.88): the other bubblewrap sandboxes (market install.verify, acceptance, channel_free, report_local, seat
+# workflow) take the same decision and the same check, each through its own argv. See P591-FENCE-REFERENCE.md.
+FRESH_PROC = ("--proc", "/proc")
+SHARED_PROC_BIND = ("--ro-bind", "/proc", "/proc")    # sandboxes whose root is not the host /: bring the container /proc
+SANDBOX_PYTHON = "/usr/bin/python3"
+_SANDBOX_PROC: dict[str, tuple[str, ...]] = {}
+_SANDBOX_LOCK = threading.Lock()
+
+
+def sandbox_proc(name: str, start, shared=SHARED_PROC_BIND, *, nouserns: bool = False, noproc: bool = False) -> list[str]:
+    """The /proc arguments for sandbox `name`: `--proc /proc` everywhere, except on the Olares image when bwrap itself
+    reports `Can't mount proc on /newroot/proc` for this sandbox — then `shared` (the container /proc), only after the
+    shared-proc check passed through this sandbox's own argv. `start(proc_args, command)` starts the sandbox with those
+    /proc arguments and that command and returns a CompletedProcess. `nouserns`: the check also needs nested user
+    namespaces refused (seat workflow: seccomp in place of --disable-userns). `noproc`: `shared` gives no /proc at all
+    (sandboxes whose output can leave the host must not see outer command lines); the check then proves /proc absent and
+    the witness unsignallable instead of reading it. Any failure keeps `--proc /proc` (the
+    sandbox then fails closed as before). Cached per name for the life of the process."""
+    if not shared_proc_allowed():
+        return list(FRESH_PROC)
+    got = _SANDBOX_PROC.get(name)
+    if got is None:
+        with _SANDBOX_LOCK:
+            got = _SANDBOX_PROC.get(name)
+            if got is None:
+                got = _SANDBOX_PROC[name] = _sandbox_proc(start, tuple(shared), nouserns, noproc)
+    return list(got)
+
+
+def _sandbox_proc(start, shared: tuple[str, ...], nouserns: bool, noproc: bool = False) -> tuple[str, ...]:
+    py = SANDBOX_PYTHON
+    try:
+        r = start(list(FRESH_PROC), [py, "-I", "-S", "-c", "pass"])
+        if r.returncode == 0 or not PROC_MOUNT_ERROR.search(r.stderr if isinstance(r.stderr, bytes) else b""):
+            return FRESH_PROC
+        from .state import state_dir
+        root = _real(str(state_dir()))
+    except Exception:  # noqa: BLE001 - no answer → the old --proc (fails closed)
+        return FRESH_PROC
+    opts = ("absent-ok", *(("nouserns",) if nouserns else ()), *(("noproc",) if noproc else ()))
+    ok, _ = _shared_check(lambda args: start(list(shared), [py, "-I", "-S", "-c", _SHARED_CHECK, *args]), root, (), opts)
+    return shared if ok else FRESH_PROC
+
+
+def userns_seccomp(machine: str | None = None) -> bytes | None:
+    """Classic-BPF seccomp program (bwrap --seccomp) refusing new user namespaces: unshare / clone with CLONE_NEWUSER →
+    EPERM, clone3 → ENOSYS (its flags sit in memory; libc falls back to clone), any other ABI (x32, i386) → ENOSYS.
+    For the seat workflow under shared-proc, where --disable-userns cannot write the read-only /proc/sys. None on an
+    architecture without a table here (the caller then refuses)."""
+    import platform
+    import struct
+    table = {"x86_64": (0xC000003E, (272, 56), True), "aarch64": (0xC00000B7, (97, 220), False)}
+    arch, nrs, x32 = table.get(machine or platform.machine(), (None, (), False))
+    if arch is None:
+        return None
+    ld, jeq, jge, jset, ret = 0x20, 0x15, 0x35, 0x45, 0x06
+    allow, eperm, enosys = 0x7FFF0000, 0x00050000 | 1, 0x00050000 | 38
+    prog = [("ld", 4), ("jeq", arch, None, "foreign"), ("ld", 0)]
+    if x32:
+        prog.append(("jge", 0x40000000, "foreign", None))
+    prog += [("jeq", 435, "enosys", None), *[("jeq", n, "flags", None) for n in nrs], ("ret", allow),
+             ("label", "flags"), ("ld", 16), ("jset", 0x10000000, "eperm", None), ("ret", allow),
+             ("label", "eperm"), ("ret", eperm), ("label", "enosys"), ("ret", enosys), ("label", "foreign"), ("ret", enosys)]
+    labels, i = {}, 0
+    for ins in prog:
+        if ins[0] == "label":
+            labels[ins[1]] = i
+        else:
+            i += 1
+    out, i = b"", 0
+    for ins in prog:
+        if ins[0] == "label":
+            continue
+        op = ins[0]
+        if op in ("ld", "ret"):
+            out += struct.pack("=HBBI", ld if op == "ld" else ret, 0, 0, ins[1])
+        else:
+            off = lambda t: 0 if t is None else labels[t] - i - 1  # noqa: E731
+            out += struct.pack("=HBBI", {"jeq": jeq, "jge": jge, "jset": jset}[op], off(ins[2]), off(ins[3]), ins[1])
+        i += 1
+    return out
+
+
 def plaza_python_dirs(st, root: str) -> list[str]:
     """GAP-0305-1 (ADR-0305-plaza-python): exactly the folders the plaza self-check showed — each installed package's
     `<state>/plaza/python/envs/<key>` and the one `interpreters/cpython-3.N.P-…` folder it uses (plaza_python.fence_dirs
@@ -720,8 +922,9 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     root, perm, work = _real(str(st.root)), _real(str(st.perm_dir)), _real(workdir)
     from .preferences import path as preferences_path
     prefs = _real(str(preferences_path().parent))
-    a = [shutil.which("bwrap") or "bwrap", "--dev-bind", "/", "/", "--unshare-pid", "--as-pid-1", "--proc", "/proc",
-         "--die-with-parent", "--new-session", *dev_args()]
+    olares = shared_proc_allowed()
+    a = ["/usr/bin/bwrap" if olares else shutil.which("bwrap") or "bwrap", "--dev-bind", "/", "/", "--unshare-pid", "--as-pid-1",
+         *([] if SHARED_PROC[0] and olares else ["--proc", "/proc"]), "--die-with-parent", "--new-session", *dev_args()]
     hidden = _tmp_hidden(runtime)
     for d in hidden:
         a += ["--tmpfs", d]
@@ -915,6 +1118,13 @@ def problem(st, workdir: str) -> str | None:
     elif not shutil.which("bwrap"):
         return "no_bwrap"
     key = f"{st.root}|{workdir}"
+    if key in _probe_cache:            # cached answers never wait for another thread's probe (event-loop callers)
+        return _probe_cache[key]
+    with _PROBE_LOCK:
+        return _problem(st, workdir, key)
+
+
+def _problem(st, workdir: str, key: str) -> str | None:
     if key not in _probe_cache:
         try:
             st.perm_dir.mkdir(mode=0o700, exist_ok=True)
@@ -923,19 +1133,46 @@ def problem(st, workdir: str) -> str | None:
                 r = subprocess.run(sandbox_argv(st, workdir) + probe, capture_output=True, timeout=10, cwd=workdir)
                 _probe_cache[key] = None if r.returncode == 0 else "sandbox_failed"
             else:
-                r = subprocess.run(bwrap_argv(st, workdir) + ["/bin/sh", "-c", "exit 0"], capture_output=True, timeout=10, env=launch_environment())
-                if r.returncode != 0 and PRIVATE_DEV[0]:    # 0.26.9: no devpts instance here → the host /dev as before
-                    PRIVATE_DEV[0] = False
-                    r = subprocess.run(bwrap_argv(st, workdir) + ["/bin/sh", "-c", "exit 0"], capture_output=True, timeout=10,
-                                       env=launch_environment())
-                    if r.returncode != 0:
-                        PRIVATE_DEV[0] = True
-                    else:
-                        st.log("fence_private_dev", result="unavailable")
-                _probe_cache[key] = None if r.returncode == 0 else ("apparmor_userns" if apparmor_userns_restricted() else "bwrap_failed")
+                dev, ok, done, turned_on = PRIVATE_DEV[0], False, False, False
+                try:
+                    ok, err = _bwrap_starts(st, workdir)
+                    if not ok and not SHARED_PROC[0] and PROC_MOUNT_ERROR.search(err) and shared_proc_allowed():
+                        SHARED_PROC[0] = turned_on = True
+                        ok, _ = _bwrap_starts(st, workdir)
+                        if not ok:
+                            st.log("fence_shared_proc", result="refused", why="start")
+                    if ok and SHARED_PROC[0]:
+                        ok = shared_proc_check(st, workdir)
+                        if ok:
+                            st.log("fence_shared_proc", result="on")
+                    done = True
+                finally:
+                    if turned_on and not (done and ok):    # never left on without a passed check; one verified stays
+                        SHARED_PROC[0] = False
+                        PRIVATE_DEV[0] = dev
+                _probe_cache[key] = None if ok else ("apparmor_userns" if apparmor_userns_restricted() else "bwrap_failed")
         except (OSError, subprocess.TimeoutExpired):
             _probe_cache[key] = "sandbox_failed" if sys.platform == "darwin" else "bwrap_failed"
     return _probe_cache[key]
+
+
+def _bwrap_starts(st, workdir: str) -> tuple[bool, bytes]:
+    r = subprocess.run(bwrap_argv(st, workdir) + ["/bin/sh", "-c", "exit 0"], capture_output=True, timeout=10, env=launch_environment())
+    err = r.stderr or b""
+    if r.returncode != 0 and PRIVATE_DEV[0]:    # 0.26.9: no devpts instance here → the host /dev as before
+        PRIVATE_DEV[0] = False
+        r = subprocess.run(bwrap_argv(st, workdir) + ["/bin/sh", "-c", "exit 0"], capture_output=True, timeout=10,
+                           env=launch_environment())
+        err += r.stderr or b""
+        if r.returncode != 0:
+            PRIVATE_DEV[0] = True
+        else:
+            st.log("fence_private_dev", result="unavailable")
+    return r.returncode == 0, err
+
+
+def mode() -> str:
+    return "shared-proc" if SHARED_PROC[0] else "full"
 
 
 def wrap(st, argv: list[str], workdir: str, allow_docker: bool = False) -> list[str]:

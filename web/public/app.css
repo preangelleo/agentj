@@ -88,10 +88,11 @@ body[data-conn=off]{--state:var(--c-offline)}
 :root{--ring:var(--focus,var(--accent))}
 /* 0.30.84 r2 (chairman 2026-11-29: no red anywhere): every danger token of the web app is Peachy Feeling, the one danger
    accent. html:root (0,1,1) outranks brand/palette.css's :root and html[data-theme="dark"] blocks (a byte copy we never edit).
-   A danger FILL carries Noir words (4.54:1, as Settings 「解除配对」 since 0.30.83); test/p0384-edges.mjs holds it. */
+   Solid Peachy button fills use Lotion in both themes (chairman 2026-12-02). */
 html:root{
   --c-danger:var(--c-peachy-feeling);--danger:var(--c-peachy-feeling);--danger-line:var(--c-peachy-feeling);
-  --danger-bg:var(--c-peachy-feeling);--danger-fg:var(--c-noir);
+  --peachy-button-fg:var(--c-lotion);
+  --danger-bg:var(--c-peachy-feeling);--danger-fg:var(--peachy-button-fg);
 }
 /* P398 (#157, Leo 10-20: 「设置里边最下边的下载 Agent J Brand Kit……没有给足够的 margin……太贴近底部了」): the bottom safe
    area is now a solid band (P271 / P384 #86) and a phone's screen corners are rounded, so a page that scrolls to its end
@@ -693,7 +694,7 @@ body[data-reader="1"] .toast:is(.circle,.square){position:fixed;z-index:31}   /*
    spend on 2 × 56 px: fall back to the gutter there. */
 @media (orientation: landscape) and (max-height:500px){ :root{--card-side:var(--rg);--stack-top:var(--card-side)} }
 body[data-conn=off] .om{filter:grayscale(1);opacity:.7}
-.rm main{flex:1 1 auto;min-height:0}
+.rm main{flex:1 1e6 auto;min-height:0}   /* 0388: shrinks before #reply-notices (weight × basis), see .reply-notices */
 .rm .read{min-height:0}
 body[data-sheet="1"] .deck{filter:blur(1.5px);opacity:.55}
 .words{margin:0;min-width:0;font:400 calc(23px*var(--fz))/1.72 var(--font-body);letter-spacing:.012em;
@@ -1386,7 +1387,7 @@ textarea:where([data-aj-owner="aj-wallet-color"])::placeholder{color:var(--aj-wa
 .ask:has(>#askText:empty)>.dot{display:none}
 .sheet h2{margin:0 0 16px;font:500 calc(22px*var(--fz))/1.45 var(--font-title);word-break:break-word}
 .aj-approval-command{background:var(--aj-approval-command-background,var(--surface));border-radius:var(--aj-approval-command-border-radius,16px);padding:var(--aj-approval-command-padding,14px 16px);margin-bottom:var(--aj-approval-command-margin-bottom,10px)}
-.aj-notice-command{background:var(--aj-notice-command-background,var(--dlg-bg));border-radius:var(--aj-notice-command-border-radius,16px);padding:var(--aj-notice-command-padding,14px 16px);margin-bottom:var(--aj-notice-command-margin-bottom,10px)}
+.aj-notice-command{background:var(--aj-notice-command-background,var(--dlg-bg));border-radius:var(--aj-notice-command-border-radius,16px);padding:var(--aj-notice-command-padding,20px);margin-bottom:var(--aj-notice-command-margin-bottom,10px)}
 .aj-approval-command .tool{display:var(--aj-approval-command-tool-display,inline-block);margin-bottom:var(--aj-approval-command-tool-margin-bottom,8px);padding:var(--aj-approval-command-tool-padding,3px 10px);border-radius:var(--aj-approval-command-tool-border-radius,var(--r-pill));
   background:var(--aj-approval-command-tool-background,var(--tint-waiting));color:var(--aj-approval-command-tool-color,var(--sooty));font:var(--aj-approval-command-tool-font,600 calc(12px*var(--fz))/1.4 var(--font-mono));letter-spacing:var(--aj-approval-command-tool-letter-spacing,.04em)}
 .aj-approval-command pre{margin:var(--aj-approval-command-preview-margin,0);max-height:var(--aj-approval-command-preview-max-height,30vh);overflow:var(--aj-approval-command-preview-overflow,auto);white-space:var(--aj-approval-command-preview-white-space,pre-wrap);word-break:var(--aj-approval-command-preview-word-break,break-all);
@@ -1501,7 +1502,7 @@ body[data-conn=off] .composer{filter:grayscale(1);opacity:.7}
   transform:none;opacity:0;pointer-events:none;
   box-sizing:border-box;width:100%;max-width:100%;
   display:flex;align-items:center;gap:12px;text-align:left;line-height:1.45;
-  padding:12px 16px 12px 11px;border-radius:var(--dlg-radius-rect);background:var(--dlg-bg);color:var(--dlg-fg);
+  padding:20px;border-radius:var(--dlg-radius-rect);background:var(--dlg-bg);color:var(--dlg-fg);
   border-left:3px solid var(--nt-accent,var(--state));box-shadow:var(--dlg-shadow);color-scheme:dark;
   font-size:var(--dlg-fs-body);transition:opacity var(--dlg-dur),transform .25s var(--re)}
 .toast.on{opacity:1;transform:none}
@@ -1512,7 +1513,9 @@ body[data-conn=off] .composer{filter:grayscale(1);opacity:.7}
 .toast .nt-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 .toast .nt-title{font:600 var(--dlg-fs-title)/1.3 var(--font-title)}
 .toast .nt-acts{flex:none;display:flex;gap:8px;margin-left:auto}
-.toast.act{pointer-events:auto;padding:6px 6px 6px 11px;gap:12px}
+/* REVIEW-0388-round2-ui (chairman 12-02 15:29「文字离上边界太近」): every notice box keeps 20px on all four sides — the text
+   never sits closer to the top than to the sides — and a wrapped button row keeps 16px from the text */
+.toast.act{pointer-events:auto;padding:20px;gap:16px}
 .toast.rect.act{flex-wrap:wrap}
 .toast.rect.act .nt-text{flex:1 1 12em}
 .toast.rect.act .nt-acts{max-width:100%;flex-wrap:wrap;justify-content:flex-end}
@@ -1523,7 +1526,7 @@ body[data-conn=off] .composer{filter:grayscale(1);opacity:.7}
 /* P340 #27: the screenshot notice carries its picture (top of the page, cropped) and puts its buttons on their own row */
 .toast .nt-media{flex:none;width:44px;height:64px;object-fit:cover;object-position:top;border-radius:8px;
   box-shadow:0 0 0 1px color-mix(in srgb,var(--dlg-fg) 26%,transparent)}
-.toast.media.act{flex-wrap:wrap;row-gap:10px;padding:12px 12px 12px 11px}
+.toast.media.act{flex-wrap:wrap;row-gap:16px;padding:20px}
 .toast.media .nt-acts{flex:1 0 100%;justify-content:flex-end}
 /* circle: the ✓ moment (saved, done) — centred like the hold-to-talk circle; .mail-saved (P256) is the same shape */
 .toast:is(.circle,.square,.mail-saved){position:fixed;left:50%;top:50%;z-index:90;width:calc(156px * var(--fz,1));height:calc(156px * var(--fz,1));
@@ -1628,8 +1631,8 @@ body[data-view="chat"][data-conn="on"] .connline{display:none}
 .setchip{margin-left:6px;vertical-align:1px;font-weight:500}
 
 /* ---- 全部停下: a Peachy banner (Noir words) over the stage (the screen itself is grey while stopped) ---- */
-.estop-banner{position:relative;z-index:auto;display:flex;align-items:center;gap:12px;
-  padding:10px 10px 10px 16px;border-radius:16px;background:var(--c-danger);color:var(--danger-fg);box-shadow:0 8px 24px rgba(20,20,20,.25)}
+.estop-banner{position:relative;z-index:auto;display:flex;align-items:center;gap:16px;
+  padding:20px;border-radius:16px;background:var(--c-danger);color:var(--noir);box-shadow:0 8px 24px rgba(20,20,20,.25)}
 .estop-banner p{flex:1;min-width:0;margin:0;font:400 calc(14px*var(--fz))/1.45 var(--font-body)}
 .estop-banner strong{font-weight:700}
 .estop-banner .small{opacity:.9;font-size:calc(12.5px*var(--fz))}
@@ -1637,7 +1640,7 @@ body[data-view="chat"][data-conn="on"] .connline{display:none}
 body[data-agent="stopped"]{--state:var(--c-offline)}
 
 /* ---- batch approvals still live: between the reply strip and the field ---- */
-.grant-bar{display:flex;align-items:center;gap:10px;min-height:48px;padding:4px 4px 4px 14px;border-radius:12px;background:var(--surface)}
+.grant-bar{display:flex;align-items:center;gap:16px;min-height:48px;padding:20px;border-radius:12px;background:var(--surface)}
 .grant-bar[hidden]{display:none}
 .grant-text{flex:1;min-width:0;font:400 calc(13px*var(--fz))/1.35 var(--font-body);color:var(--ink);word-break:break-word}
 .grant-off{flex:none;min-height:44px;padding:0 14px;border-radius:var(--r-pill);background:var(--btn-strong-bg);color:var(--btn-strong-ink);font:600 calc(13px*var(--fz))/1 var(--font-body)}
@@ -1842,8 +1845,8 @@ body[data-agent="stopped"]{--state:var(--c-offline)}
 .state-view{align-items:center;text-align:center;padding-top:var(--sp-7)}
 .state-view .ajrow{width:100%;max-width:min(22rem,calc(100vw - 40px))}   /* 0.30.84 r2: ≥ 20 px to a 390 px edge (was 19) */
 /* 0.30.84 r2 (chairman 11-29: buttons are solid Lotion or Noir): a light state page's primary is Noir, not Sooty */
-html[data-theme="light"] .state-view{--primary-bg:var(--c-noir)}
-@media (prefers-color-scheme: light){html:not([data-theme="dark"]) .state-view{--primary-bg:var(--c-noir)}}
+html[data-theme="light"] .state-view{--primary-bg:var(--c-noir);--menu-primary-button-fg:initial}
+@media (prefers-color-scheme: light){html:not([data-theme="dark"]) .state-view{--primary-bg:var(--c-noir);--menu-primary-button-fg:initial}}
 .sub{padding-bottom:var(--sp-6)}
 .sub-head{display:flex;align-items:center;gap:var(--sp-3);margin-top:var(--sp-3)}
 .ajpages .sub-head h1:where([data-aj-owner="aj-account"]){margin:var(--aj-account-page-subheading-margin,0);font-size:var(--aj-account-page-subheading-font-size,var(--fs-xl))}
@@ -1989,8 +1992,8 @@ main{padding:6px 20px 24px}
   font:var(--fs-sm)/1.55 var(--font-body);color:var(--text);background:var(--surface-2);border:1px solid var(--border-soft);border-radius:var(--r-md)}
 .setimsg .imsgrules[data-empty="1"]{color:var(--text-muted)}
 .setimsg .imsg-assist{display:flex;align-items:center;justify-content:center;gap:var(--sp-2);width:100%;min-height:52px;margin:var(--sp-3) 0 0;
-  background:var(--menu-accent,var(--accent));border-color:var(--menu-accent,var(--accent));color:var(--c-noir,#111);font-weight:600}
-:is(#settings) .setimsg .imsg-assist:hover{filter:brightness(1.05);background:var(--menu-accent,var(--accent));border-color:var(--menu-accent,var(--accent))}
+  background:var(--menu-accent,var(--accent));border-color:var(--menu-accent,var(--accent));color:var(--menu-accent-button-fg);font-weight:600}
+:is(#settings) .setimsg .imsg-assist:hover{filter:brightness(1.05);background:var(--menu-accent,var(--accent));color:var(--menu-accent-button-fg);border-color:var(--menu-accent,var(--accent))}
 .setimsg [data-imsg]:disabled{opacity:.55}
 /* P365 · Settings → 自动化消息: a row = name (or task title) | 移除 + switch; a note under a task the owner overrode */
 .setntf .ntfname{font-weight:500;overflow-wrap:anywhere}
@@ -2052,7 +2055,7 @@ p.setval{grid-column:1 / -1;text-align:left;margin:0}
 .seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--r-pill);overflow:hidden;background:var(--bg)}
 .seg button{min-height:44px;min-width:44px;padding:0 var(--sp-3);background:none;border:0;color:var(--text);font:500 var(--fs-sm)/1 var(--font-body);cursor:pointer}
 .seg button+button{border-left:1px solid var(--border)}
-.seg button[aria-pressed="true"]{background:var(--primary-bg);color:var(--primary-fg)}
+.seg button[aria-pressed="true"]{background:var(--primary-bg);color:var(--menu-primary-button-fg,var(--primary-fg))}
 .tgl{width:56px;height:44px;padding:0;border:0;background:none;display:grid;place-items:center;cursor:pointer}
 .tgl[hidden]{display:none}   /* P398 #156: 截图自动进附件 on a phone: the row stays, the switch steps aside */
 .tgl i{position:relative;width:46px;height:28px;border-radius:14px;background:var(--border);transition:background .2s}
@@ -2095,6 +2098,7 @@ p.setval{grid-column:1 / -1;text-align:left;margin:0}
 .setrow>.setsamplelab+.setsample{margin-top:0}
 .setrow.setoff>.setlab,.setrow.setoff>.setswitch{opacity:.45}
 .setswitch:disabled{cursor:not-allowed}
+.setrow.cuerow>.setswitch:disabled{opacity:.45}   /* 0390: the AI in use — its switch is locked on, its name stays readable */
 .setsample{margin:var(--sp-1) 0 0;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--surface-2);color:var(--text);
   font:400 calc(16px*var(--rs))/1.55 var(--font-body);overflow-wrap:anywhere}
 .setnav{display:flex;align-items:center;gap:var(--sp-3);width:100%;min-height:52px;padding:var(--sp-2) 0;background:none;border:0;
@@ -2377,7 +2381,7 @@ audio.mplayer{width:min(560px,92vw)}
 .mpvtable th,.mpvtable td{border:1px solid var(--line);padding:.35em .65em;text-align:left;vertical-align:top;white-space:pre-wrap;max-width:28em}
 .mpvtable th{background:var(--pg,var(--c-noir));font-weight:600;position:sticky;top:-16px}
 .mpvtabs{display:flex;gap:6px;overflow-x:auto;padding:0 0 10px}
-.mpvtab{flex:none;min-height:40px;padding:0 14px;border-radius:12px;border:1px dashed var(--line);background:var(--file-action-bg);color:var(--file-action-fg);font:500 calc(13px*var(--fz))/1 var(--font-body);cursor:pointer}
+.mpvtab{flex:none;min-height:40px;padding:0 14px;border-radius:12px;border:1px dashed var(--line);background:none;color:var(--ink);font:500 calc(13px*var(--fz))/1 var(--font-body);cursor:pointer}
 .mpvtab[aria-selected=true]{border-style:solid;border-color:var(--ink);font-weight:700}
 .mpvnone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:60%;text-align:center;padding:24px}
 .mpvbig{width:56px;height:56px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
@@ -2635,7 +2639,7 @@ body[data-view="scan"] .top{display:none}
 
 /* P110 share arrival: a prominent action, shown only on an explicit share launch. */
 /* P318: the share hand-off notice is a Noir Notification rect (same tokens as .toast: Noir, Lotion, opaque, Windstorm rule) */
-.share-notice{position:relative;z-index:auto;left:auto;right:auto;top:auto;padding:var(--space-control) var(--space-control) var(--space-control) 13px;border:0;border-left:3px solid var(--state);border-radius:var(--dlg-radius-rect);background:var(--dlg-bg);color:var(--dlg-fg);box-shadow:var(--dlg-shadow);color-scheme:dark;display:flex;align-items:center;gap:var(--space-control);font-size:var(--dlg-fs-body);line-height:1.45}
+.share-notice{position:relative;z-index:auto;left:auto;right:auto;top:auto;padding:20px;border:0;border-left:3px solid var(--state);border-radius:var(--dlg-radius-rect);background:var(--dlg-bg);color:var(--dlg-fg);box-shadow:var(--dlg-shadow);color-scheme:dark;display:flex;align-items:center;gap:var(--space-control);font-size:var(--dlg-fs-body);line-height:1.45}
 .share-notice[hidden],.share-notice button[hidden]{display:none}
 .share-notice>span{flex:1;min-width:0}
 .share-notice button{min-height:56px;min-width:112px;margin-left:auto;border:1.5px solid var(--state);border-radius:var(--r-pill);background:var(--dlg-chip);color:var(--dlg-fg);font:inherit;font-weight:700;padding:8px 16px}
@@ -2696,9 +2700,9 @@ body[data-view="chat"] .share-notice{position:static;margin:0 var(--space-contro
 .lt .lt-badge--choose{color:var(--accent,var(--text));border-color:currentColor}
 .lt .lt-badge--missing,.lt .lt-badge--failed{color:var(--c-danger);border-color:currentColor}
 .lt .lt-input{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-2)}
-.lt .lt-opt,.lt .lt-filter .lt-opt{min-height:56px;min-width:56px;padding:0 var(--sp-4);border-radius:16px;border:1px solid var(--border);
-  background:var(--dialog-button-bg);color:var(--dialog-button-fg);font:500 calc(15px*var(--fz))/1.2 var(--font-body,inherit);max-width:100%;overflow-wrap:anywhere}
-.lt .lt-opt[aria-pressed="true"]{border-color:var(--accent,var(--text));box-shadow:inset 0 0 0 1px var(--accent,var(--text));font-weight:600}
+.lt .lt-opt,.lt .lt-filter .lt-opt{min-height:56px;min-width:56px;padding:0 var(--sp-4);border-radius:16px;border:1px dashed var(--border);
+  background:none;color:inherit;font:500 calc(15px*var(--fz))/1.2 var(--font-body,inherit);max-width:100%;overflow-wrap:anywhere}
+.lt .lt-opt[aria-pressed="true"]{border-style:solid;border-color:var(--accent,var(--text));box-shadow:inset 0 0 0 1px var(--accent,var(--text));font-weight:600}
 .lt .lt-text{display:block;width:100%;min-height:56px;padding:12px 14px;border-radius:14px;border:1px solid var(--border);background:var(--bg);
   color:var(--text);font:400 16px/1.4 inherit;resize:vertical}
 .lt details>summary{min-height:56px;display:flex;align-items:center;gap:var(--sp-2);cursor:pointer;overflow-wrap:anywhere}
@@ -3204,12 +3208,15 @@ body[data-kb="1"] #main:has(:is(input,textarea,[contenteditable=true]):focus) .r
 .gdlg .sq.wide>.gdlg-icon svg{width:26px;height:26px}
 .gdlg .sq.wide>.gdlg-sub{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gdlg .sq.wide>.gdlg-sub.ct-wrap{white-space:normal;text-wrap:pretty}   /* P194: the owner card says why in full */
-.ct-dlg{--ln:color-mix(in srgb,var(--dfg) 22%,transparent);--ln2:color-mix(in srgb,var(--dfg) 8%,transparent)}
+.ct-dlg{--ln:color-mix(in srgb,var(--dfg) 22%,transparent)}
 .ct-body{display:flex;flex-direction:column;gap:var(--space-control);min-height:0}
 .ct-modes{display:flex;flex-direction:column;gap:8px}
+/* 0389 (chairman 12-03 「那又不是按钮」): only actions (取消/发送/完成/撤销…) are Lotion/Noir-solid. Option, tick and
+   contact rows, sort/filter chips, tabs, inputs and 「新增…」 entries stay transparent with a dashed edge; a chosen one turns
+   its edge solid. See brand/CONTROLS.md 「non-button-controls」. */
 .ct-mode,.ct-person{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 14px;border-radius:16px;
-  border:1.5px solid transparent;background:var(--dialog-button-bg);color:var(--dialog-button-fg);text-align:left;cursor:pointer;font:inherit}
-.ct-mode[aria-checked="true"]{border-color:var(--dialog-button-fg)}
+  border:1.5px dashed var(--ln);background:none;color:inherit;text-align:left;cursor:pointer;font:inherit}
+.ct-mode[aria-checked="true"]{border-style:solid;border-color:var(--dfg)}
 .ct-mode:disabled{opacity:.45;cursor:default}
 .ct-mode i{flex:none;width:18px;height:18px;border-radius:50%;border:1.8px solid currentColor;display:grid;place-items:center}
 .ct-mode[aria-checked="true"] i::after{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
@@ -3225,15 +3232,14 @@ body[data-kb="1"] #main:has(:is(input,textarea,[contenteditable=true]):focus) .r
 .ct-dlg button:where([data-aj-owner="aj-contacts"]):focus-visible{outline:var(--aj-contacts-contacts-context-focus-outline,2px solid var(--dfg));outline-offset:var(--aj-contacts-contacts-context-focus-outline-offset,2px)}
 .ct-dlg button:where([data-aj-owner="aj-dialog-action"]):focus-visible{outline:var(--aj-dialog-action-contacts-context-focus-outline,2px solid var(--dfg));outline-offset:var(--aj-dialog-action-contacts-context-focus-outline-offset,2px)}
 .ct-sorts{display:flex;gap:6px}
-.ct-sorts button{flex:1;min-height:44px;border-radius:999px;border:1.5px solid transparent;background:var(--dialog-button-bg);color:var(--dialog-button-fg);
+.ct-sorts button{flex:1;min-height:44px;border-radius:999px;border:1.5px dashed var(--ln);background:none;color:inherit;
   font:500 calc(13px*var(--fz))/1 var(--font-body);cursor:pointer}
-.ct-sorts button[aria-selected="true"]{border-color:var(--dialog-button-fg);font-weight:700}
+.ct-sorts button[aria-selected="true"]{border-style:solid;border-color:var(--dfg);font-weight:700}
 .ct-sorts button:disabled{opacity:.4;cursor:default}
 .ct-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:min(34vh,300px);overflow:auto;
   scrollbar-width:none;overscroll-behavior:contain}
-.ct-person{border-color:var(--ln2)}
 .ct-person i{flex:none;width:18px;height:18px;border-radius:6px;border:1.8px solid currentColor;display:grid;place-items:center}
-.ct-person[aria-checked="true"]{border-color:var(--dfg)}
+.ct-person[aria-checked="true"]{border-style:solid;border-color:var(--dfg)}
 .ct-person[aria-checked="true"] i{background:currentColor}
 .ct-person[aria-checked="true"] i::after{content:"";width:8px;height:4px;border:2px solid var(--dbg);border-top:0;border-right:0;transform:translate(0,-1px) rotate(-45deg)}
 .ct-letter{font:600 calc(12px*var(--fz))/1 var(--font-body);opacity:.5;padding:6px 4px 0}
@@ -3373,7 +3379,7 @@ body[data-phase="1"] .rmhd .rmuse{display:none}
 .ajmodal.dlgcard{background:var(--dlg-scrim);-webkit-backdrop-filter:blur(var(--dlg-blur));backdrop-filter:blur(var(--dlg-blur));color-scheme:dark;
   --bg:var(--dlg-bg);--text:var(--dlg-fg);--text-muted:var(--dlg-muted);--text-subtitle:var(--dlg-muted);--surface-1:var(--dlg-chip);--surface-2:var(--dlg-chip);
   --surface:var(--dlg-chip);--border:var(--dlg-line);--border-soft:var(--dlg-line);--code-bg:var(--dlg-chip);--ink:var(--dlg-fg);--ink-soft:var(--dlg-muted);
-  --line:var(--dlg-line);--primary-bg:var(--dlg-fg);--primary-fg:var(--dlg-bg);--quiet-bg:transparent;--quiet-fg:var(--dlg-fg);
+  --line:var(--dlg-line);--primary-bg:var(--dlg-fg);--primary-fg:var(--dlg-bg);--menu-primary-button-fg:initial;--quiet-bg:transparent;--quiet-fg:var(--dlg-fg);
   --quiet-border:color-mix(in srgb,var(--dlg-fg) 42%,transparent);--focus:var(--dlg-fg);--dbg:var(--dlg-bg);--dfg:var(--dlg-fg);
   --accent:var(--state);--link:var(--milky-waves);--danger:var(--c-peachy-feeling);--c-danger:var(--c-peachy-feeling);--danger-bg:var(--c-peachy-feeling)}
 
@@ -3737,12 +3743,14 @@ body[data-relink] .dot::after{animation:none}
 /* #116: an active 10-minute same-class admin approval — one quiet dialog-layer bar above the composer (never under a toast),
    「立即收回授权」 at its end. */
 .elev-grant{position:fixed;left:50%;bottom:calc(216px + env(safe-area-inset-bottom));z-index:8;transform:translateX(-50%);
-  box-sizing:border-box;width:min(560px,calc(100vw - 2 * var(--rg,16px)));display:flex;align-items:center;gap:10px;
-  padding:6px 6px 6px 11px;border-radius:var(--dlg-radius-rect);background:var(--dlg-bg);color:var(--dlg-fg);
+  box-sizing:border-box;width:min(560px,calc(100vw - 2 * var(--rg,16px)));display:flex;align-items:center;gap:16px;
+  padding:20px;border-radius:var(--dlg-radius-rect);background:var(--dlg-bg);color:var(--dlg-fg);
   border-left:3px solid var(--state);box-shadow:var(--dlg-shadow);color-scheme:dark;font-size:calc(13px*var(--fz,1));line-height:1.35}
 .elev-grant[hidden]{display:none}
 .elev-grant .elev-grant-text{flex:1;min-width:0;overflow-wrap:anywhere}
-.elev-grant .elev-grant-revoke{flex:none;min-height:36px;padding:0 12px;color:var(--dlg-fg);white-space:nowrap}
+/* 0390 (Jarvis 12-03): 「收回授权」 is an action — the same solid pill as the grant bar's #grant-off, never plain text. */
+.elev-grant .elev-grant-revoke{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:var(--r-pill);background:var(--dialog-button-bg);
+  color:var(--dialog-button-fg);font:600 calc(13px*var(--fz,1))/1 var(--font-body);white-space:nowrap}
 /* #116: the sudo card's 10-minute toggle (off by default) — a real checkbox row with the covered format under it. */
 .elev .elev-grant-opt{display:flex;align-items:flex-start;gap:10px;margin-top:var(--sp-3);min-height:44px;cursor:pointer;
   font-size:calc(14px*var(--fz));line-height:1.45;color:var(--text)}
@@ -3900,7 +3908,11 @@ html[data-standalone="1"] #main{overscroll-behavior-y:none}
 
 /* P440 / #209 #211: two notice placements. Internal cards share the reply text's inset.
    The notice stack scrolls independently so expanded output cannot hide the reply actions/composer. */
-.reply-notices{flex:0 1 auto;min-height:0;max-height:48%;overflow:auto;margin:0 20px;display:flex;flex-direction:column;gap:8px}
+/* 0388 (chairman 12-03 11:22「弹窗提醒下面不是圆角的」): the reply text gives up its room first. A notice stack that shrank
+   along with <main> cut the 20px-padded notice's lower edge square against the reply bar. <main> carries the big shrink
+   weight (.rm main below), so the stack only yields once the text is down to its padding; the stack may use the whole card
+   above the bar and scrolls on its own only past that — the reply actions (P440) stay whole however many notices stack up. */
+.reply-notices{flex:0 1 auto;min-height:0;max-height:100%;overflow:auto;margin:0 20px;display:flex;flex-direction:column;gap:8px}
 .reply-notices:has(> :not([hidden],.toast)),.reply-notices:has(> .toast.on){padding-block:4px 8px}
 @media (orientation:landscape){.reply-notices{margin-inline:24px}}
 .reply-notices>.toast{position:var(--aj-notice-layout-position,relative);inset:var(--aj-notice-layout-inset,auto);transform:var(--aj-notice-layout-transform,none);width:var(--aj-notice-layout-width,100%);max-width:var(--aj-notice-layout-max-width,100%);box-sizing:var(--aj-notice-layout-box-sizing,border-box);flex-shrink:var(--aj-notice-layout-flex-shrink,0);margin:var(--aj-notice-layout-margin,0);border-block:var(--aj-notice-layout-border-block,0);border-right:var(--aj-notice-layout-border-right,0);border-radius:var(--aj-notice-layout-border-radius,var(--dlg-radius-rect));background:var(--aj-notice-layout-background,var(--dlg-bg));color:var(--aj-notice-layout-color,var(--dlg-fg));color-scheme:var(--aj-notice-layout-color-scheme,dark);}
@@ -3928,7 +3940,8 @@ body[data-view="chat"] .reply-notices .share-notice{margin:0}
 
 /* P479: reserve the sudo strip's natural height before the reply body takes the rest.
    The existing bounded notice stack owns overflow; never crush a pre into a partial line. */
-.reply-notices:has(>.elev-run:not([hidden])){flex-shrink:0}
+/* 0388: the reply text already yields first for every notice (.rm main), so the strip keeps its height without a
+   flex-shrink:0 here — that would let a tall strip push the reply bar out of the card now the stack is no longer capped at 48%. */
 .reply-notices>.elev-run{flex-shrink:1;min-height:0;max-height:100%}
 .reply-notices .elev-run-panel{display:flex;flex-direction:column;min-height:0;overflow:auto}
 .reply-notices .elev-run-panel>.cc--block{display:flex;flex-direction:column;flex:0 1 auto;min-height:48px}
@@ -4132,7 +4145,6 @@ html[data-ios-safari="1"] body::before{content:"";position:absolute;inset:0;back
 .fsed[data-card-editor] > input[name="title"]::placeholder,.fsed[data-card-editor] #fsText::placeholder{color:var(--lotion)}
 
 .text-editor-field{display:block;width:100%;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere;max-height:8em;overflow:hidden;cursor:pointer}
-.ct-dlg .text-editor-field.aj-input{background:var(--dialog-button-bg);color:var(--dialog-button-fg);border-color:transparent}
 
 /* P539 (#300): one quiet block under a confirm button (approval sheet, sudo / secret card, pickup card) — this remote has no
    passkey of its own, or why the last passkey tap failed + 「再试一次」. Text buttons, 44 px tall, the card's own text colours. */

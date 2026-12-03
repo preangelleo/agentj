@@ -652,6 +652,6 @@ export async function approvalV2Message(channel,device,p,decision,picks=[]) {
   return new TextEncoder().encode(s);
 }
 export function approvalReviewMessage(channel,device,p,op,eventId){
-  if(!['question','reopen','renew','deny'].includes(op)||p.approval_v!==2||p.envelope_verified!==true)throw new Error('invalid review');
+  if(!['question','reopen','renew','deny','dismiss','verify_failed'].includes(op)||p.approval_v!==2||p.envelope_verified!==true)throw new Error('invalid review');
   return new TextEncoder().encode(`agentjarvis/approval-review/v2\n${channel}\n${device}\n${p.id}\n${op}\n${p.revision}\n${eventId}\n${p.envelope_sha256}`);
 }

@@ -2,9 +2,9 @@
   "schema": 2,
   "authority": "component-ownership.json + current explicit HTML + verified dynamic constructors; no ID prefix inference",
   "sourceHashes": {
-    "public/index.html": "2a518388aad51ccff45e4a3de74c7080852f75fa677e40cfad1a4cf7495f1904",
-    "component-ownership.json": "ed5a1141adc63a09a4754ff8cea30dc8cdbc81eac0bb6315fa6b108f9f3f71a0",
-    "public/js/relay.js": "d59a396c7f731013a8a5b70169050a53549379dbef4e00cef76f63335b116231"
+    "public/index.html": "07a376740c06c2665c73473d6ba85190938d28f08d9dd99b837b72e2dca6fecc",
+    "component-ownership.json": "9f8440fcb29c97c3af636a55340682b0d14abf83a3dc85d4df85da5d60c1bc61",
+    "public/js/relay.js": "e3c22771c2b5075d00e7fad37cdbb6a84a10caff750afdcdb53bbea5640a4c3b"
   },
   "idOwners": {
     "version-notice": {
@@ -6586,11 +6586,21 @@
         "tgl"
       ]
     },
+    "set-tts-nav": {
+      "owner": "aj-settings",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1107,
+      "tag": "button",
+      "classes": [
+        "setnav"
+      ]
+    },
     "set-wake": {
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1109,
+      "line": 1110,
       "tag": "button",
       "classes": [
         "tgl"
@@ -6600,7 +6610,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1112,
+      "line": 1113,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6615,7 +6625,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1112,
+      "line": 1113,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -6625,7 +6635,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1113,
+      "line": 1114,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6640,24 +6650,13 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1115,
+      "line": 1116,
       "tag": "select",
       "classes": [
         "aj-select"
       ]
     },
     "set-asr-url": {
-      "owner": "aj-settings",
-      "method": "direct-data-owner",
-      "source": "public/index.html",
-      "line": 1116,
-      "tag": "input",
-      "classes": [
-        "aj-input",
-        "setfieldwide"
-      ]
-    },
-    "set-asr-model": {
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
@@ -6668,7 +6667,7 @@
         "setfieldwide"
       ]
     },
-    "set-asr-key-env": {
+    "set-asr-model": {
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
@@ -6679,11 +6678,22 @@
         "setfieldwide"
       ]
     },
+    "set-asr-key-env": {
+      "owner": "aj-settings",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1119,
+      "tag": "input",
+      "classes": [
+        "aj-input",
+        "setfieldwide"
+      ]
+    },
     "set-asr-key": {
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1118,
+      "line": 1119,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -6694,7 +6704,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1119,
+      "line": 1120,
       "tag": "textarea",
       "classes": [
         "aj-textarea",
@@ -6705,7 +6715,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1120,
+      "line": 1121,
       "tag": "button",
       "classes": [
         "aj-action"
@@ -6715,7 +6725,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1122,
+      "line": 1123,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6730,7 +6740,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1122,
+      "line": 1123,
       "tag": "code",
       "classes": []
     },
@@ -6738,7 +6748,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1125,
+      "line": 1126,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6753,7 +6763,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1126,
+      "line": 1127,
       "tag": "h3",
       "classes": [
         "setg"
@@ -6763,7 +6773,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1129,
+      "line": 1130,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -6774,7 +6784,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1130,
+      "line": 1131,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6789,7 +6799,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1133,
+      "line": 1134,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6805,7 +6815,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1144,
+      "line": 1145,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6820,7 +6830,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1145,
+      "line": 1146,
       "tag": "h3",
       "classes": [
         "setg"
@@ -6830,7 +6840,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1146,
+      "line": 1147,
       "tag": "button",
       "classes": [
         "setnav"
@@ -6840,7 +6850,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1147,
+      "line": 1148,
       "tag": "button",
       "classes": [
         "setnav"
@@ -6850,7 +6860,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1148,
+      "line": 1149,
       "tag": "button",
       "classes": [
         "setnav"
@@ -6860,7 +6870,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1149,
+      "line": 1150,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6876,7 +6886,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1151,
+      "line": 1152,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -6887,7 +6897,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1152,
+      "line": 1153,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6902,7 +6912,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1153,
+      "line": 1154,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6918,7 +6928,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1155,
+      "line": 1156,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6934,7 +6944,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1156,
+      "line": 1157,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6949,7 +6959,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1157,
+      "line": 1158,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -6960,7 +6970,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1158,
+      "line": 1159,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6975,7 +6985,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1159,
+      "line": 1160,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -6991,7 +7001,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1161,
+      "line": 1162,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7006,7 +7016,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1163,
+      "line": 1164,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7021,7 +7031,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1166,
+      "line": 1167,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7036,7 +7046,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1166,
+      "line": 1167,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7051,7 +7061,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1166,
+      "line": 1167,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -7062,7 +7072,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1171,
+      "line": 1172,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7077,7 +7087,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1172,
+      "line": 1173,
       "tag": "h3",
       "classes": [
         "setg"
@@ -7087,7 +7097,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1173,
+      "line": 1174,
       "tag": "button",
       "classes": [
         "aj-action"
@@ -7097,7 +7107,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1174,
+      "line": 1175,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7112,7 +7122,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1177,
+      "line": 1178,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7127,7 +7137,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1179,
+      "line": 1180,
       "tag": "a",
       "classes": []
     },
@@ -7135,7 +7145,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1181,
+      "line": 1182,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7150,7 +7160,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1181,
+      "line": 1182,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7166,7 +7176,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1181,
+      "line": 1182,
       "tag": "button",
       "classes": [
         "aj-action"
@@ -7176,7 +7186,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1185,
+      "line": 1186,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7192,7 +7202,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1189,
+      "line": 1190,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -7202,7 +7212,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1190,
+      "line": 1191,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -7212,7 +7222,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1192,
+      "line": 1193,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7228,7 +7238,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1192,
+      "line": 1193,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7241,7 +7251,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1192,
+      "line": 1193,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7254,7 +7264,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1193,
+      "line": 1194,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7269,7 +7279,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1194,
+      "line": 1195,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -7280,7 +7290,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1197,
+      "line": 1198,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7296,7 +7306,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1200,
+      "line": 1201,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7311,7 +7321,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1203,
+      "line": 1204,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7327,7 +7337,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1206,
+      "line": 1207,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7342,7 +7352,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1207,
+      "line": 1208,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7357,7 +7367,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1209,
+      "line": 1210,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7372,7 +7382,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1211,
+      "line": 1212,
       "tag": "button",
       "classes": [
         "setswitch"
@@ -7382,7 +7392,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1212,
+      "line": 1213,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7397,7 +7407,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1212,
+      "line": 1213,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7413,7 +7423,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1212,
+      "line": 1213,
       "tag": "button",
       "classes": [
         "aj-action"
@@ -7423,7 +7433,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1217,
+      "line": 1218,
       "tag": "button",
       "classes": [
         "setswitch"
@@ -7433,7 +7443,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1220,
+      "line": 1221,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7448,7 +7458,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1222,
+      "line": 1223,
       "tag": "button",
       "classes": [
         "setswitch"
@@ -7458,7 +7468,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1223,
+      "line": 1224,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7473,7 +7483,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1224,
+      "line": 1225,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -7483,7 +7493,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1225,
+      "line": 1226,
       "tag": "button",
       "classes": [
         "aj-action"
@@ -7493,7 +7503,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1229,
+      "line": 1230,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7508,7 +7518,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1232,
+      "line": 1233,
       "tag": "button",
       "classes": [
         "setstep"
@@ -7518,7 +7528,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1233,
+      "line": 1234,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7531,7 +7541,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1234,
+      "line": 1235,
       "tag": "button",
       "classes": [
         "setstep"
@@ -7541,7 +7551,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1240,
+      "line": 1241,
       "tag": "button",
       "classes": [
         "setswitch"
@@ -7551,7 +7561,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1242,
+      "line": 1243,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7567,7 +7577,394 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1246,
+      "line": 1247,
+      "tag": "button",
+      "classes": [
+        "setswitch"
+      ]
+    },
+    "set-off-ai": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1252,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "div",
+      "classes": [
+        "setrow",
+        "cuehead"
+      ]
+    },
+    "set-off-claude-lab": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1257,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "set-off-claude": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1258,
+      "tag": "button",
+      "classes": [
+        "setswitch"
+      ]
+    },
+    "set-off-claude-use": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1259,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "set-off-codex-lab": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1262,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "set-off-codex": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1263,
+      "tag": "button",
+      "classes": [
+        "setswitch"
+      ]
+    },
+    "set-off-codex-use": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1264,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "set-off-opencode-lab": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1267,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "set-off-opencode": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1268,
+      "tag": "button",
+      "classes": [
+        "setswitch"
+      ]
+    },
+    "set-off-opencode-use": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1269,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "set-off-kimi-lab": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1272,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "set-off-kimi": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1273,
+      "tag": "button",
+      "classes": [
+        "setswitch"
+      ]
+    },
+    "set-off-kimi-use": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1274,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "set-off-qwen-lab": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1277,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "set-off-qwen": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1278,
+      "tag": "button",
+      "classes": [
+        "setswitch"
+      ]
+    },
+    "set-off-qwen-use": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1279,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "set-off-dsh-lab": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1282,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "set-off-dsh": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1283,
+      "tag": "button",
+      "classes": [
+        "setswitch"
+      ]
+    },
+    "set-off-dsh-use": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1284,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "set-off-core-lab": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1287,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "set-off-core": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1288,
+      "tag": "button",
+      "classes": [
+        "setswitch"
+      ]
+    },
+    "set-off-core-use": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1289,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "set-fb-ai": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1291,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "div",
+      "classes": [
+        "setrow",
+        "cuehead"
+      ]
+    },
+    "set-fb-deepseek-lab": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1296,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "set-fb-deepseek": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1297,
+      "tag": "button",
+      "classes": [
+        "setswitch"
+      ]
+    },
+    "set-fb-glm-lab": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1300,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "set-fb-glm": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1301,
+      "tag": "button",
+      "classes": [
+        "setswitch"
+      ]
+    },
+    "set-fb-local-lab": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1304,
+      "rootId": "set-main",
+      "rootClasses": [
+        "setmain"
+      ],
+      "rootLine": 875,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "set-fb-local": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1305,
       "tag": "button",
       "classes": [
         "setswitch"
@@ -7577,7 +7974,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1251,
+      "line": 1309,
       "tag": "button",
       "classes": [
         "tw-sw"
@@ -7587,7 +7984,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1256,
+      "line": 1314,
       "tag": "button",
       "classes": [
         "setswitch"
@@ -7597,7 +7994,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1258,
+      "line": 1316,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7613,7 +8010,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1262,
+      "line": 1320,
       "tag": "button",
       "classes": [
         "setswitch"
@@ -7623,7 +8020,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1264,
+      "line": 1322,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7639,7 +8036,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1270,
+      "line": 1328,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7655,7 +8052,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1272,
+      "line": 1330,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7670,7 +8067,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1273,
+      "line": 1331,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7685,7 +8082,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1273,
+      "line": 1331,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -7696,7 +8093,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1274,
+      "line": 1332,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7711,7 +8108,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1274,
+      "line": 1332,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -7722,7 +8119,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1275,
+      "line": 1333,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7737,7 +8134,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1276,
+      "line": 1334,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7752,7 +8149,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1276,
+      "line": 1334,
       "tag": "code",
       "classes": []
     },
@@ -7760,7 +8157,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1277,
+      "line": 1335,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7775,7 +8172,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1277,
+      "line": 1335,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -7786,7 +8183,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1277,
+      "line": 1335,
       "tag": "button",
       "classes": [
         "aj-action"
@@ -7796,7 +8193,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1278,
+      "line": 1336,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7809,7 +8206,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1278,
+      "line": 1336,
       "tag": "button",
       "classes": [
         "setlink",
@@ -7820,7 +8217,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1279,
+      "line": 1337,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7836,7 +8233,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1280,
+      "line": 1338,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7851,7 +8248,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1284,
+      "line": 1342,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7867,7 +8264,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1286,
+      "line": 1344,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7882,7 +8279,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1287,
+      "line": 1345,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7897,7 +8294,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1287,
+      "line": 1345,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -7908,7 +8305,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1287,
+      "line": 1345,
       "tag": "button",
       "classes": [
         "aj-action"
@@ -7918,7 +8315,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1288,
+      "line": 1346,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7934,7 +8331,7 @@
       "owner": "aj-passkey",
       "method": "registered-component-class",
       "source": "public/index.html",
-      "line": 1289,
+      "line": 1347,
       "evidence": ".pkassist",
       "tag": "div",
       "classes": [
@@ -7946,7 +8343,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1290,
+      "line": 1348,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -7961,7 +8358,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1292,
+      "line": 1350,
       "tag": "button",
       "classes": [
         "setnav"
@@ -7971,12 +8368,12 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1292,
+      "line": 1350,
       "rootId": "menu-about",
       "rootClasses": [
         "setnav"
       ],
-      "rootLine": 1292,
+      "rootLine": 1350,
       "tag": "span",
       "classes": [
         "badge__chip",
@@ -7987,7 +8384,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1295,
+      "line": 1353,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8002,7 +8399,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1296,
+      "line": 1354,
       "tag": "h3",
       "classes": [
         "setg"
@@ -8012,7 +8409,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1299,
+      "line": 1357,
       "tag": "button",
       "classes": [
         "tw-sw"
@@ -8022,7 +8419,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1300,
+      "line": 1358,
       "tag": "p",
       "classes": [
         "setnote"
@@ -8032,7 +8429,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1306,
+      "line": 1364,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8043,7 +8440,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1307,
+      "line": 1365,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8056,7 +8453,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1310,
+      "line": 1368,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8069,7 +8466,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1310,
+      "line": 1368,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8082,7 +8479,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1311,
+      "line": 1369,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8093,7 +8490,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1314,
+      "line": 1372,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8108,7 +8505,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1316,
+      "line": 1374,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8119,7 +8516,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1317,
+      "line": 1375,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8134,7 +8531,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1319,
+      "line": 1377,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8149,7 +8546,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1321,
+      "line": 1379,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8160,7 +8557,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1322,
+      "line": 1380,
       "tag": "code",
       "classes": []
     },
@@ -8168,7 +8565,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1323,
+      "line": 1381,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8183,7 +8580,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1324,
+      "line": 1382,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8194,7 +8591,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1326,
+      "line": 1384,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8209,7 +8606,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1328,
+      "line": 1386,
       "tag": "button",
       "classes": [
         "tgl"
@@ -8219,7 +8616,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1329,
+      "line": 1387,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8235,7 +8632,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1332,
+      "line": 1390,
       "tag": "button",
       "classes": [
         "setnav"
@@ -8245,7 +8642,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1335,
+      "line": 1393,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8260,7 +8657,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1336,
+      "line": 1394,
       "tag": "h3",
       "classes": [
         "setg"
@@ -8270,7 +8667,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1340,
+      "line": 1398,
       "tag": "a",
       "classes": []
     },
@@ -8278,7 +8675,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1342,
+      "line": 1400,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8293,7 +8690,7 @@
       "owner": "aj-settings-control",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1344,
+      "line": 1402,
       "tag": "button",
       "classes": [
         "setswitch"
@@ -8303,7 +8700,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1346,
+      "line": 1404,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8318,7 +8715,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1347,
+      "line": 1405,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8333,7 +8730,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1349,
+      "line": 1407,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8348,7 +8745,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1349,
+      "line": 1407,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -8358,7 +8755,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1349,
+      "line": 1407,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8370,7 +8767,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1350,
+      "line": 1408,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8386,7 +8783,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1351,
+      "line": 1409,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8401,7 +8798,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1351,
+      "line": 1409,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -8411,7 +8808,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1351,
+      "line": 1409,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8423,7 +8820,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1352,
+      "line": 1410,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8439,7 +8836,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1352,
+      "line": 1410,
       "tag": "button",
       "classes": [
         "setlink"
@@ -8449,7 +8846,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1352,
+      "line": 1410,
       "tag": "button",
       "classes": [
         "setlink"
@@ -8459,7 +8856,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1354,
+      "line": 1412,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8474,7 +8871,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1355,
+      "line": 1413,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8489,7 +8886,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1355,
+      "line": 1413,
       "tag": "a",
       "classes": []
     },
@@ -8497,7 +8894,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1355,
+      "line": 1413,
       "tag": "a",
       "classes": []
     },
@@ -8505,7 +8902,7 @@
       "owner": "aj-settings",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1360,
+      "line": 1418,
       "rootId": "set-main",
       "rootClasses": [
         "setmain"
@@ -8520,7 +8917,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1361,
+      "line": 1419,
       "tag": "a",
       "classes": []
     },
@@ -8528,7 +8925,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1370,
+      "line": 1428,
       "tag": "a",
       "classes": [
         "setnav",
@@ -8539,7 +8936,7 @@
       "owner": "aj-channel",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1372,
+      "line": 1430,
       "tag": "div",
       "classes": [
         "setsub",
@@ -8550,7 +8947,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1378,
+      "line": 1436,
       "tag": "button",
       "classes": [
         "tgl"
@@ -8560,13 +8957,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1379,
+      "line": 1437,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote"
@@ -8576,13 +8973,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1380,
+      "line": 1438,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote"
@@ -8592,7 +8989,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1382,
+      "line": 1440,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8603,13 +9000,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1383,
+      "line": 1441,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote",
@@ -8620,7 +9017,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1386,
+      "line": 1444,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -8630,7 +9027,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1387,
+      "line": 1445,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -8640,13 +9037,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1388,
+      "line": 1446,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote"
@@ -8656,13 +9053,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1389,
+      "line": 1447,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "details",
       "classes": [
         "mailadv"
@@ -8672,7 +9069,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1391,
+      "line": 1449,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -8682,7 +9079,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1392,
+      "line": 1450,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -8692,7 +9089,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1393,
+      "line": 1451,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -8702,7 +9099,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1394,
+      "line": 1452,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -8712,7 +9109,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1395,
+      "line": 1453,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -8722,7 +9119,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1396,
+      "line": 1454,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -8732,7 +9129,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1397,
+      "line": 1455,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -8742,7 +9139,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1399,
+      "line": 1457,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -8752,7 +9149,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1403,
+      "line": 1461,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8764,7 +9161,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1404,
+      "line": 1462,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8775,7 +9172,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1405,
+      "line": 1463,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8786,7 +9183,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1406,
+      "line": 1464,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -8797,7 +9194,7 @@
       "owner": "aj-rescue",
       "method": "registered-component-class",
       "source": "public/index.html",
-      "line": 1409,
+      "line": 1467,
       "evidence": ".rscard",
       "tag": "details",
       "classes": [
@@ -8809,14 +9206,14 @@
       "owner": "aj-rescue",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1411,
+      "line": 1469,
       "evidence": ".rscard",
       "rootId": "mail-allow-card",
       "rootClasses": [
         "rscard",
         "setfold"
       ],
-      "rootLine": 1409,
+      "rootLine": 1467,
       "tag": "ul",
       "classes": [
         "setphones",
@@ -8827,14 +9224,14 @@
       "owner": "aj-rescue",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1412,
+      "line": 1470,
       "evidence": ".rscard",
       "rootId": "mail-allow-card",
       "rootClasses": [
         "rscard",
         "setfold"
       ],
-      "rootLine": 1409,
+      "rootLine": 1467,
       "tag": "p",
       "classes": [
         "setnote"
@@ -8844,7 +9241,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1413,
+      "line": 1471,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -8854,7 +9251,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1414,
+      "line": 1472,
       "tag": "select",
       "classes": [
         "aj-select",
@@ -8865,7 +9262,7 @@
       "owner": "aj-icon-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1415,
+      "line": 1473,
       "tag": "button",
       "classes": [
         "aj-icon-action",
@@ -8877,7 +9274,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1416,
+      "line": 1474,
       "tag": "input",
       "classes": [
         "aj-check-input"
@@ -8887,7 +9284,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1423,
+      "line": 1481,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -8897,13 +9294,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1428,
+      "line": 1486,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote"
@@ -8913,13 +9310,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1429,
+      "line": 1487,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote",
@@ -8930,13 +9327,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1430,
+      "line": 1488,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote"
@@ -8946,13 +9343,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1431,
+      "line": 1489,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "label",
       "classes": [
         "mailf",
@@ -8963,7 +9360,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1431,
+      "line": 1489,
       "tag": "input",
       "classes": [
         "aj-check-input"
@@ -8973,13 +9370,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1432,
+      "line": 1490,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote"
@@ -8989,13 +9386,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1433,
+      "line": 1491,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9005,13 +9402,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1434,
+      "line": 1492,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9021,13 +9418,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1435,
+      "line": 1493,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9037,7 +9434,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1438,
+      "line": 1496,
       "tag": "h3",
       "classes": [
         "setg"
@@ -9047,13 +9444,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1439,
+      "line": 1497,
       "rootId": "set-mail",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1372,
+      "rootLine": 1430,
       "tag": "ul",
       "classes": [
         "setphones",
@@ -9064,7 +9461,7 @@
       "owner": "aj-account",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1444,
+      "line": 1502,
       "tag": "div",
       "classes": [
         "setsub"
@@ -9074,12 +9471,12 @@
       "owner": "aj-account",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1449,
+      "line": 1507,
       "rootId": "set-auth",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1444,
+      "rootLine": 1502,
       "tag": "p",
       "classes": [
         "setnote",
@@ -9090,12 +9487,12 @@
       "owner": "aj-account",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1450,
+      "line": 1508,
       "rootId": "set-auth",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1444,
+      "rootLine": 1502,
       "tag": "div",
       "classes": [
         "arflow"
@@ -9105,12 +9502,12 @@
       "owner": "aj-account",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1451,
+      "line": 1509,
       "rootId": "set-auth",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1444,
+      "rootLine": 1502,
       "tag": "div",
       "classes": []
     },
@@ -9118,7 +9515,7 @@
       "owner": "aj-account",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1452,
+      "line": 1510,
       "tag": "div",
       "classes": [
         "keys-box",
@@ -9129,7 +9526,7 @@
       "owner": "aj-account",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1458,
+      "line": 1516,
       "tag": "div",
       "classes": [
         "setsub"
@@ -9139,12 +9536,12 @@
       "owner": "aj-account",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1462,
+      "line": 1520,
       "rootId": "set-accts",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1458,
+      "rootLine": 1516,
       "tag": "p",
       "classes": [
         "setnote",
@@ -9155,12 +9552,12 @@
       "owner": "aj-account",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1463,
+      "line": 1521,
       "rootId": "set-accts",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1458,
+      "rootLine": 1516,
       "tag": "div",
       "classes": [
         "arflow"
@@ -9170,12 +9567,12 @@
       "owner": "aj-account",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1464,
+      "line": 1522,
       "rootId": "set-accts",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1458,
+      "rootLine": 1516,
       "tag": "div",
       "classes": []
     },
@@ -9183,12 +9580,12 @@
       "owner": "aj-account",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1465,
+      "line": 1523,
       "rootId": "set-accts",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1458,
+      "rootLine": 1516,
       "tag": "div",
       "classes": []
     },
@@ -9196,7 +9593,7 @@
       "owner": "aj-account",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1466,
+      "line": 1524,
       "tag": "div",
       "classes": [
         "keys-box",
@@ -9207,7 +9604,7 @@
       "owner": "aj-file",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1473,
+      "line": 1531,
       "tag": "div",
       "classes": [
         "setsub",
@@ -9218,13 +9615,13 @@
       "owner": "aj-file",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1475,
+      "line": 1533,
       "rootId": "set-local-files",
       "rootClasses": [
         "setsub",
         "setmail"
       ],
-      "rootLine": 1473,
+      "rootLine": 1531,
       "tag": "div",
       "classes": []
     },
@@ -9232,7 +9629,7 @@
       "owner": "aj-file",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1477,
+      "line": 1535,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -9242,7 +9639,7 @@
       "owner": "aj-file",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1479,
+      "line": 1537,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -9252,7 +9649,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1480,
+      "line": 1538,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -9263,7 +9660,7 @@
       "owner": "aj-channel",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1482,
+      "line": 1540,
       "tag": "div",
       "classes": [
         "setsub",
@@ -9275,7 +9672,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1488,
+      "line": 1546,
       "tag": "button",
       "classes": [
         "tgl"
@@ -9285,14 +9682,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1489,
+      "line": 1547,
       "rootId": "set-imessage",
       "rootClasses": [
         "setsub",
         "setmail",
         "setimsg"
       ],
-      "rootLine": 1482,
+      "rootLine": 1540,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9302,14 +9699,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1491,
+      "line": 1549,
       "rootId": "set-imessage",
       "rootClasses": [
         "setsub",
         "setmail",
         "setimsg"
       ],
-      "rootLine": 1482,
+      "rootLine": 1540,
       "tag": "div",
       "classes": [
         "imsgfda"
@@ -9319,7 +9716,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1493,
+      "line": 1551,
       "tag": "code",
       "classes": []
     },
@@ -9327,7 +9724,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1495,
+      "line": 1553,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -9338,7 +9735,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1496,
+      "line": 1554,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -9349,14 +9746,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1497,
+      "line": 1555,
       "rootId": "set-imessage",
       "rootClasses": [
         "setsub",
         "setmail",
         "setimsg"
       ],
-      "rootLine": 1482,
+      "rootLine": 1540,
       "tag": "p",
       "classes": [
         "setnote",
@@ -9367,7 +9764,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1500,
+      "line": 1558,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -9377,7 +9774,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1501,
+      "line": 1559,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -9387,7 +9784,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1502,
+      "line": 1560,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -9397,7 +9794,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1503,
+      "line": 1561,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -9407,7 +9804,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1507,
+      "line": 1565,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -9417,7 +9814,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1508,
+      "line": 1566,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -9427,7 +9824,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1511,
+      "line": 1569,
       "tag": "button",
       "classes": [
         "tgl"
@@ -9437,7 +9834,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1514,
+      "line": 1572,
       "tag": "select",
       "classes": [
         "aj-select"
@@ -9447,7 +9844,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1518,
+      "line": 1576,
       "tag": "pre",
       "classes": [
         "imsgrules"
@@ -9457,14 +9854,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1519,
+      "line": 1577,
       "rootId": "set-imessage",
       "rootClasses": [
         "setsub",
         "setmail",
         "setimsg"
       ],
-      "rootLine": 1482,
+      "rootLine": 1540,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9474,7 +9871,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1521,
+      "line": 1579,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -9485,7 +9882,7 @@
       "owner": "aj-wallet",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1526,
+      "line": 1584,
       "tag": "div",
       "classes": [
         "setsub",
@@ -9496,13 +9893,13 @@
       "owner": "aj-wallet",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1530,
+      "line": 1588,
       "rootId": "set-cards",
       "rootClasses": [
         "setsub",
         "setimsg"
       ],
-      "rootLine": 1526,
+      "rootLine": 1584,
       "tag": "div",
       "classes": [
         "jc-setlist",
@@ -9513,18 +9910,286 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1532,
+      "line": 1590,
       "tag": "button",
       "classes": [
         "aj-action",
         "imsg-assist"
       ]
     },
+    "set-tts": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1594,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "div",
+      "classes": [
+        "setsub"
+      ]
+    },
+    "tts-provider": {
+      "owner": "aj-settings",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1599,
+      "tag": "select",
+      "classes": [
+        "aj-select"
+      ]
+    },
+    "tts-provider-note": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1600,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "tts-legacy-note": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1601,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "tts-voice-label": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1604,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "tts-voice": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1605,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "output",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "tts-assist": {
+      "owner": "aj-action",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1606,
+      "tag": "button",
+      "classes": [
+        "aj-action"
+      ]
+    },
+    "tts-imported": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1608,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "div",
+      "classes": [
+        "setrow"
+      ]
+    },
+    "tts-imported-note": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1609,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "tts-import-remove": {
+      "owner": "aj-action",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1610,
+      "tag": "button",
+      "classes": [
+        "aj-action"
+      ]
+    },
+    "tts-compress-label": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1613,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "span",
+      "classes": [
+        "setlab"
+      ]
+    },
+    "tts-compress": {
+      "owner": "aj-settings-control",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1614,
+      "tag": "button",
+      "classes": [
+        "tgl"
+      ]
+    },
+    "tts-model-note": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1616,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
+    "tts-model-row": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1618,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "div",
+      "classes": [
+        "setrow"
+      ]
+    },
+    "tts-model": {
+      "owner": "aj-settings",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1620,
+      "tag": "select",
+      "classes": [
+        "aj-select"
+      ]
+    },
+    "tts-clear": {
+      "owner": "aj-action",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1623,
+      "tag": "button",
+      "classes": [
+        "aj-action"
+      ]
+    },
+    "tts-keys": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1625,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "div",
+      "classes": [
+        "setrow"
+      ]
+    },
+    "tts-volc-legacy": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1628,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "details",
+      "classes": [
+        "setfieldwide"
+      ]
+    },
+    "tts-status": {
+      "owner": "aj-settings",
+      "method": "explicit-component-ancestor",
+      "source": "public/index.html",
+      "line": 1636,
+      "rootId": null,
+      "rootClasses": [
+        "box",
+        "setbox"
+      ],
+      "rootLine": 859,
+      "tag": "p",
+      "classes": [
+        "setnote"
+      ]
+    },
     "set-notify": {
       "owner": "aj-channel",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1538,
+      "line": 1642,
       "tag": "div",
       "classes": [
         "setsub",
@@ -9536,7 +10201,7 @@
       "owner": "aj-channel",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1544,
+      "line": 1648,
       "tag": "button",
       "classes": [
         "tgl"
@@ -9546,14 +10211,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1545,
+      "line": 1649,
       "rootId": "set-notify",
       "rootClasses": [
         "setsub",
         "setmail",
         "setntf"
       ],
-      "rootLine": 1538,
+      "rootLine": 1642,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9563,14 +10228,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1547,
+      "line": 1651,
       "rootId": "set-notify",
       "rootClasses": [
         "setsub",
         "setmail",
         "setntf"
       ],
-      "rootLine": 1538,
+      "rootLine": 1642,
       "tag": "p",
       "classes": [
         "setnote",
@@ -9581,14 +10246,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1549,
+      "line": 1653,
       "rootId": "set-notify",
       "rootClasses": [
         "setsub",
         "setmail",
         "setntf"
       ],
-      "rootLine": 1538,
+      "rootLine": 1642,
       "tag": "div",
       "classes": [
         "ntflist",
@@ -9599,14 +10264,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1550,
+      "line": 1654,
       "rootId": "set-notify",
       "rootClasses": [
         "setsub",
         "setmail",
         "setntf"
       ],
-      "rootLine": 1538,
+      "rootLine": 1642,
       "tag": "form",
       "classes": [
         "setrow"
@@ -9616,7 +10281,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1552,
+      "line": 1656,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -9626,7 +10291,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1553,
+      "line": 1657,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -9637,14 +10302,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1555,
+      "line": 1659,
       "rootId": "set-notify",
       "rootClasses": [
         "setsub",
         "setmail",
         "setntf"
       ],
-      "rootLine": 1538,
+      "rootLine": 1642,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9654,14 +10319,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1556,
+      "line": 1660,
       "rootId": "set-notify",
       "rootClasses": [
         "setsub",
         "setmail",
         "setntf"
       ],
-      "rootLine": 1538,
+      "rootLine": 1642,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9671,7 +10336,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1557,
+      "line": 1661,
       "tag": "h3",
       "classes": [
         "setg"
@@ -9681,14 +10346,14 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1558,
+      "line": 1662,
       "rootId": "set-notify",
       "rootClasses": [
         "setsub",
         "setmail",
         "setntf"
       ],
-      "rootLine": 1538,
+      "rootLine": 1642,
       "tag": "div",
       "classes": [
         "ntflist",
@@ -9699,7 +10364,7 @@
       "owner": "aj-channel",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1564,
+      "line": 1668,
       "tag": "div",
       "classes": [
         "setsub",
@@ -9710,13 +10375,13 @@
       "owner": "aj-channel",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1567,
+      "line": 1671,
       "rootId": "set-hooks",
       "rootClasses": [
         "setsub",
         "sethooks"
       ],
-      "rootLine": 1564,
+      "rootLine": 1668,
       "tag": "div",
       "classes": [
         "hooks-box"
@@ -9726,7 +10391,7 @@
       "owner": "aj-contacts",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1572,
+      "line": 1676,
       "tag": "div",
       "classes": [
         "setsub"
@@ -9736,7 +10401,7 @@
       "owner": "aj-contacts",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1576,
+      "line": 1680,
       "tag": "input",
       "classes": [
         "aj-input"
@@ -9746,7 +10411,7 @@
       "owner": "aj-contacts",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1577,
+      "line": 1681,
       "tag": "button",
       "classes": [
         "menuicon",
@@ -9757,7 +10422,7 @@
       "owner": "aj-contacts",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1578,
+      "line": 1682,
       "tag": "button",
       "classes": [
         "menuicon",
@@ -9768,7 +10433,7 @@
       "owner": "aj-contacts",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1579,
+      "line": 1683,
       "tag": "button",
       "classes": [
         "menuicon",
@@ -9779,7 +10444,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1580,
+      "line": 1684,
       "tag": "input",
       "classes": [
         "aj-file"
@@ -9789,12 +10454,12 @@
       "owner": "aj-contacts",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1582,
+      "line": 1686,
       "rootId": "set-contacts",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1572,
+      "rootLine": 1676,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9804,12 +10469,12 @@
       "owner": "aj-contacts",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1583,
+      "line": 1687,
       "rootId": "set-contacts",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1572,
+      "rootLine": 1676,
       "tag": "ul",
       "classes": [
         "ctm-list",
@@ -9820,12 +10485,12 @@
       "owner": "aj-contacts",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1584,
+      "line": 1688,
       "rootId": "set-contacts",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1572,
+      "rootLine": 1676,
       "tag": "template",
       "classes": []
     },
@@ -9833,12 +10498,12 @@
       "owner": "aj-contacts",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1585,
+      "line": 1689,
       "rootId": "set-contacts",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1572,
+      "rootLine": 1676,
       "tag": "template",
       "classes": []
     },
@@ -9846,12 +10511,12 @@
       "owner": "aj-contacts",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1586,
+      "line": 1690,
       "rootId": "set-contacts",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1572,
+      "rootLine": 1676,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9861,7 +10526,7 @@
       "owner": "aj-setup",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1591,
+      "line": 1695,
       "tag": "div",
       "classes": [
         "setsub",
@@ -9872,7 +10537,7 @@
       "owner": "aj-remotes",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1604,
+      "line": 1708,
       "tag": "div",
       "classes": [
         "setsub"
@@ -9882,12 +10547,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1609,
+      "line": 1713,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "p",
       "classes": [
         "setg"
@@ -9897,12 +10562,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1610,
+      "line": 1714,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "b",
       "classes": []
     },
@@ -9910,12 +10575,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1610,
+      "line": 1714,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "span",
       "classes": []
     },
@@ -9923,7 +10588,7 @@
       "owner": "aj-icon-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1614,
+      "line": 1718,
       "tag": "button",
       "classes": [
         "aj-icon-action",
@@ -9935,7 +10600,7 @@
       "owner": "aj-remotes",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1615,
+      "line": 1719,
       "tag": "button",
       "classes": [
         "menuicon",
@@ -9946,12 +10611,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1618,
+      "line": 1722,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "i",
       "classes": []
     },
@@ -9959,12 +10624,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1619,
+      "line": 1723,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "p",
       "classes": [
         "setnote"
@@ -9974,12 +10639,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1621,
+      "line": 1725,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "section",
       "classes": [
         "setcard",
@@ -9990,7 +10655,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1622,
+      "line": 1726,
       "tag": "h3",
       "classes": [
         "setg"
@@ -10000,12 +10665,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1624,
+      "line": 1728,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "img",
       "classes": []
     },
@@ -10013,12 +10678,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1624,
+      "line": 1728,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "figcaption",
       "classes": [
         "setnote"
@@ -10028,12 +10693,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1631,
+      "line": 1735,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "div",
       "classes": [
         "rmpend"
@@ -10043,12 +10708,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1632,
+      "line": 1736,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "p",
       "classes": [
         "rmpend__who"
@@ -10058,12 +10723,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1633,
+      "line": 1737,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "p",
       "classes": [
         "setnote"
@@ -10073,7 +10738,7 @@
       "owner": "aj-remotes",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1635,
+      "line": 1739,
       "tag": "input",
       "classes": [
         "rmcode"
@@ -10083,7 +10748,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1637,
+      "line": 1741,
       "tag": "button",
       "classes": [
         "aj-action"
@@ -10093,7 +10758,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1638,
+      "line": 1742,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -10104,12 +10769,12 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1641,
+      "line": 1745,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "div",
       "classes": [
         "setacts"
@@ -10119,7 +10784,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1642,
+      "line": 1746,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -10130,7 +10795,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1643,
+      "line": 1747,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -10141,7 +10806,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1644,
+      "line": 1748,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -10153,7 +10818,7 @@
       "owner": "aj-settings",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1650,
+      "line": 1754,
       "tag": "h3",
       "classes": [
         "setg"
@@ -10163,7 +10828,7 @@
       "owner": "aj-remotes",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1651,
+      "line": 1755,
       "tag": "ul",
       "classes": [
         "rmlist",
@@ -10174,22 +10839,52 @@
       "owner": "aj-remotes",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1652,
+      "line": 1756,
       "rootId": "set-remotes",
       "rootClasses": [
         "setsub"
       ],
-      "rootLine": 1604,
+      "rootLine": 1708,
       "tag": "p",
       "classes": [
         "setnote"
+      ]
+    },
+    "set-inline-acts": {
+      "owner": "aj-settings",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1761,
+      "tag": "div",
+      "classes": [
+        "setinline-acts"
+      ]
+    },
+    "set-inline-all": {
+      "owner": "aj-action",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1761,
+      "tag": "button",
+      "classes": [
+        "aj-action"
+      ]
+    },
+    "set-inline-done": {
+      "owner": "aj-action",
+      "method": "direct-data-owner",
+      "source": "public/index.html",
+      "line": 1761,
+      "tag": "button",
+      "classes": [
+        "aj-action"
       ]
     },
     "confirm": {
       "owner": "aj-dialog",
       "method": "registered-component-class",
       "source": "public/index.html",
-      "line": 1658,
+      "line": 1764,
       "evidence": ".ajconfirm",
       "tag": "div",
       "classes": [
@@ -10201,7 +10896,7 @@
       "owner": "aj-dialog",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1660,
+      "line": 1766,
       "tag": "h2",
       "classes": []
     },
@@ -10209,14 +10904,14 @@
       "owner": "aj-dialog",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1661,
+      "line": 1767,
       "evidence": ".ajconfirm",
       "rootId": "confirm",
       "rootClasses": [
         "ajmodal",
         "ajconfirm"
       ],
-      "rootLine": 1658,
+      "rootLine": 1764,
       "tag": "p",
       "classes": []
     },
@@ -10224,14 +10919,14 @@
       "owner": "aj-dialog",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1662,
+      "line": 1768,
       "evidence": ".ajconfirm",
       "rootId": "confirm",
       "rootClasses": [
         "ajmodal",
         "ajconfirm"
       ],
-      "rootLine": 1658,
+      "rootLine": 1764,
       "tag": "details",
       "classes": []
     },
@@ -10239,7 +10934,7 @@
       "owner": "aj-dialog",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1664,
+      "line": 1770,
       "tag": "pre",
       "classes": []
     },
@@ -10247,7 +10942,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1667,
+      "line": 1773,
       "tag": "button",
       "classes": [
         "aj-action"
@@ -10257,7 +10952,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1668,
+      "line": 1774,
       "tag": "button",
       "classes": [
         "aj-action",
@@ -10268,7 +10963,7 @@
       "owner": "aj-passkey",
       "method": "registered-component-class",
       "source": "public/index.html",
-      "line": 1671,
+      "line": 1777,
       "evidence": ".pkassist",
       "tag": "div",
       "classes": [
@@ -10279,7 +10974,7 @@
       "owner": "aj-recording",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1677,
+      "line": 1783,
       "tag": "div",
       "classes": [
         "ptt",
@@ -10290,13 +10985,13 @@
       "owner": "aj-recording",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1681,
+      "line": 1787,
       "rootId": "ptt",
       "rootClasses": [
         "ptt",
         "gdlg--circle"
       ],
-      "rootLine": 1677,
+      "rootLine": 1783,
       "tag": "b",
       "classes": []
     },
@@ -10304,13 +10999,13 @@
       "owner": "aj-recording",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1681,
+      "line": 1787,
       "rootId": "ptt",
       "rootClasses": [
         "ptt",
         "gdlg--circle"
       ],
-      "rootLine": 1677,
+      "rootLine": 1783,
       "tag": "span",
       "classes": []
     },
@@ -10318,13 +11013,13 @@
       "owner": "aj-recording",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1681,
+      "line": 1787,
       "rootId": "ptt",
       "rootClasses": [
         "ptt",
         "gdlg--circle"
       ],
-      "rootLine": 1677,
+      "rootLine": 1783,
       "tag": "span",
       "classes": [
         "pttseg"
@@ -10334,13 +11029,13 @@
       "owner": "aj-recording",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1681,
+      "line": 1787,
       "rootId": "ptt",
       "rootClasses": [
         "ptt",
         "gdlg--circle"
       ],
-      "rootLine": 1677,
+      "rootLine": 1783,
       "tag": "span",
       "classes": [
         "pttseg"
@@ -10350,13 +11045,13 @@
       "owner": "aj-recording",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1682,
+      "line": 1788,
       "rootId": "ptt",
       "rootClasses": [
         "ptt",
         "gdlg--circle"
       ],
-      "rootLine": 1677,
+      "rootLine": 1783,
       "tag": "div",
       "classes": [
         "pttact"
@@ -10366,7 +11061,7 @@
       "owner": "aj-recording",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1683,
+      "line": 1789,
       "tag": "button",
       "classes": [
         "pttbtn"
@@ -10376,7 +11071,7 @@
       "owner": "aj-recording",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1684,
+      "line": 1790,
       "tag": "button",
       "classes": [
         "pttbtn"
@@ -10386,7 +11081,7 @@
       "owner": "aj-recording",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1685,
+      "line": 1791,
       "tag": "button",
       "classes": [
         "pttbtn",
@@ -10397,13 +11092,13 @@
       "owner": "aj-recording",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1687,
+      "line": 1793,
       "rootId": "ptt",
       "rootClasses": [
         "ptt",
         "gdlg--circle"
       ],
-      "rootLine": 1677,
+      "rootLine": 1783,
       "tag": "p",
       "classes": [
         "pttnote"
@@ -10413,7 +11108,7 @@
       "owner": "aj-notice",
       "method": "registered-component-class",
       "source": "public/index.html",
-      "line": 1689,
+      "line": 1795,
       "evidence": ".toast",
       "tag": "div",
       "classes": [
@@ -10424,7 +11119,7 @@
       "owner": "aj-recording",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1690,
+      "line": 1796,
       "tag": "div",
       "classes": [
         "cam"
@@ -10434,12 +11129,12 @@
       "owner": "aj-recording",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1692,
+      "line": 1798,
       "rootId": "cam",
       "rootClasses": [
         "cam"
       ],
-      "rootLine": 1690,
+      "rootLine": 1796,
       "tag": "div",
       "classes": [
         "msg"
@@ -10449,12 +11144,12 @@
       "owner": "aj-recording",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1693,
+      "line": 1799,
       "rootId": "cam",
       "rootClasses": [
         "cam"
       ],
-      "rootLine": 1690,
+      "rootLine": 1796,
       "tag": "video",
       "classes": []
     },
@@ -10462,12 +11157,12 @@
       "owner": "aj-recording",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1694,
+      "line": 1800,
       "rootId": "cam",
       "rootClasses": [
         "cam"
       ],
-      "rootLine": 1690,
+      "rootLine": 1796,
       "tag": "canvas",
       "classes": []
     },
@@ -10475,7 +11170,7 @@
       "owner": "aj-recording",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1696,
+      "line": 1802,
       "tag": "button",
       "classes": [
         "go"
@@ -10485,7 +11180,7 @@
       "owner": "aj-recording",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1697,
+      "line": 1803,
       "tag": "button",
       "classes": []
     },
@@ -10493,7 +11188,7 @@
       "owner": "aj-recording",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1698,
+      "line": 1804,
       "tag": "button",
       "classes": [
         "go"
@@ -10503,7 +11198,7 @@
       "owner": "aj-recording",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1699,
+      "line": 1805,
       "tag": "button",
       "classes": []
     },
@@ -10511,7 +11206,7 @@
       "owner": "aj-recording",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1700,
+      "line": 1806,
       "tag": "button",
       "classes": []
     },
@@ -10519,7 +11214,7 @@
       "owner": "aj-reader",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1711,
+      "line": 1817,
       "tag": "div",
       "classes": [
         "rd"
@@ -10529,7 +11224,7 @@
       "owner": "aj-reader",
       "method": "registered-component-class",
       "source": "public/index.html",
-      "line": 1712,
+      "line": 1818,
       "evidence": ".rdhd",
       "tag": "div",
       "classes": [
@@ -10540,7 +11235,7 @@
       "owner": "aj-reader",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1713,
+      "line": 1819,
       "tag": "button",
       "classes": [
         "rdwho"
@@ -10550,12 +11245,12 @@
       "owner": "aj-reader",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1713,
+      "line": 1819,
       "rootId": "rdWho",
       "rootClasses": [
         "rdwho"
       ],
-      "rootLine": 1713,
+      "rootLine": 1819,
       "tag": "b",
       "classes": []
     },
@@ -10563,12 +11258,12 @@
       "owner": "aj-reader",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1713,
+      "line": 1819,
       "rootId": "rdWho",
       "rootClasses": [
         "rdwho"
       ],
-      "rootLine": 1713,
+      "rootLine": 1819,
       "tag": "span",
       "classes": [
         "t"
@@ -10578,7 +11273,7 @@
       "owner": "aj-reader",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1714,
+      "line": 1820,
       "tag": "button",
       "classes": [
         "rdun"
@@ -10588,12 +11283,12 @@
       "owner": "aj-reader",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1714,
+      "line": 1820,
       "rootId": "rdUnread",
       "rootClasses": [
         "rdun"
       ],
-      "rootLine": 1714,
+      "rootLine": 1820,
       "tag": "span",
       "classes": [
         "unb"
@@ -10603,7 +11298,7 @@
       "owner": "aj-reader",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1715,
+      "line": 1821,
       "tag": "button",
       "classes": [
         "rdpg"
@@ -10613,12 +11308,12 @@
       "owner": "aj-reader",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1715,
+      "line": 1821,
       "rootId": "rdPgBtn",
       "rootClasses": [
         "rdpg"
       ],
-      "rootLine": 1715,
+      "rootLine": 1821,
       "tag": "span",
       "classes": [
         "pg"
@@ -10628,7 +11323,7 @@
       "owner": "aj-reader",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1716,
+      "line": 1822,
       "tag": "button",
       "classes": [
         "rdsr"
@@ -10638,12 +11333,12 @@
       "owner": "aj-reader",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1718,
+      "line": 1824,
       "rootId": "rd",
       "rootClasses": [
         "rd"
       ],
-      "rootLine": 1711,
+      "rootLine": 1817,
       "tag": "div",
       "classes": [
         "rdsc"
@@ -10653,7 +11348,7 @@
       "owner": "aj-reader",
       "method": "registered-component-class",
       "source": "public/index.html",
-      "line": 1719,
+      "line": 1825,
       "evidence": ".words.rdw",
       "tag": "div",
       "classes": [
@@ -10665,7 +11360,7 @@
       "owner": "aj-reader",
       "method": "registered-component-class",
       "source": "public/index.html",
-      "line": 1721,
+      "line": 1827,
       "evidence": ".rdft",
       "tag": "div",
       "classes": [
@@ -10676,7 +11371,7 @@
       "owner": "aj-reader",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1722,
+      "line": 1828,
       "tag": "button",
       "classes": [
         "rdfsbtn"
@@ -10686,7 +11381,7 @@
       "owner": "aj-reader",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1723,
+      "line": 1829,
       "tag": "div",
       "classes": [
         "rdacts"
@@ -10696,7 +11391,7 @@
       "owner": "aj-reader",
       "method": "registered-component-class",
       "source": "public/index.html",
-      "line": 1724,
+      "line": 1830,
       "evidence": ".rdfspop",
       "tag": "div",
       "classes": [
@@ -10707,7 +11402,7 @@
       "owner": "aj-reader",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1725,
+      "line": 1831,
       "tag": "button",
       "classes": []
     },
@@ -10715,7 +11410,7 @@
       "owner": "aj-reader",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1726,
+      "line": 1832,
       "tag": "input",
       "classes": []
     },
@@ -10723,7 +11418,7 @@
       "owner": "aj-reader",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1727,
+      "line": 1833,
       "tag": "button",
       "classes": []
     },
@@ -10731,7 +11426,7 @@
       "owner": "aj-reader",
       "method": "exact-semantic-id",
       "source": "public/index.html",
-      "line": 1728,
+      "line": 1834,
       "evidence": "Reader font-size value beside rdSlider; fs is not the editor namespace here.",
       "tag": "span",
       "classes": [
@@ -10742,7 +11437,7 @@
       "owner": "aj-history",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1732,
+      "line": 1838,
       "tag": "div",
       "classes": [
         "silent",
@@ -10753,7 +11448,7 @@
       "owner": "aj-history",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1733,
+      "line": 1839,
       "tag": "button",
       "classes": [
         "menuicon"
@@ -10763,7 +11458,7 @@
       "owner": "aj-history",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1733,
+      "line": 1839,
       "tag": "h2",
       "classes": []
     },
@@ -10771,13 +11466,13 @@
       "owner": "aj-history",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1735,
+      "line": 1841,
       "rootId": "silent",
       "rootClasses": [
         "silent",
         "menupage"
       ],
-      "rootLine": 1732,
+      "rootLine": 1838,
       "tag": "p",
       "classes": [
         "menunote"
@@ -10787,13 +11482,13 @@
       "owner": "aj-history",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1736,
+      "line": 1842,
       "rootId": "silent",
       "rootClasses": [
         "silent",
         "menupage"
       ],
-      "rootLine": 1732,
+      "rootLine": 1838,
       "tag": "div",
       "classes": [
         "slist",
@@ -10804,7 +11499,7 @@
       "owner": "aj-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1737,
+      "line": 1843,
       "tag": "button",
       "classes": [
         "aj-action"
@@ -10814,7 +11509,7 @@
       "owner": "aj-search",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1742,
+      "line": 1848,
       "tag": "div",
       "classes": [
         "srch"
@@ -10824,12 +11519,12 @@
       "owner": "aj-search",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1743,
+      "line": 1849,
       "rootId": "srch",
       "rootClasses": [
         "srch"
       ],
-      "rootLine": 1742,
+      "rootLine": 1848,
       "tag": "div",
       "classes": [
         "srcard"
@@ -10839,7 +11534,7 @@
       "owner": "aj-search",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1745,
+      "line": 1851,
       "tag": "button",
       "classes": [
         "menuicon"
@@ -10849,7 +11544,7 @@
       "owner": "aj-search",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1746,
+      "line": 1852,
       "tag": "h2",
       "classes": []
     },
@@ -10857,7 +11552,7 @@
       "owner": "aj-search",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1747,
+      "line": 1853,
       "tag": "button",
       "classes": [
         "menuicon"
@@ -10867,7 +11562,7 @@
       "owner": "aj-search",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1748,
+      "line": 1854,
       "tag": "button",
       "classes": [
         "menuicon"
@@ -10877,7 +11572,7 @@
       "owner": "aj-search",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1750,
+      "line": 1856,
       "tag": "input",
       "classes": []
     },
@@ -10885,12 +11580,12 @@
       "owner": "aj-search",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1752,
+      "line": 1858,
       "rootId": "srch",
       "rootClasses": [
         "srch"
       ],
-      "rootLine": 1742,
+      "rootLine": 1848,
       "tag": "div",
       "classes": [
         "srsort"
@@ -10900,12 +11595,12 @@
       "owner": "aj-search",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1753,
+      "line": 1859,
       "rootId": "srch",
       "rootClasses": [
         "srch"
       ],
-      "rootLine": 1742,
+      "rootLine": 1848,
       "tag": "span",
       "classes": [
         "srstatus"
@@ -10915,7 +11610,7 @@
       "owner": "aj-search",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1755,
+      "line": 1861,
       "tag": "div",
       "classes": [
         "srlist",
@@ -10926,7 +11621,7 @@
       "owner": "aj-menu",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1758,
+      "line": 1864,
       "tag": "div",
       "classes": [
         "keys",
@@ -10937,7 +11632,7 @@
       "owner": "aj-menu",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1759,
+      "line": 1865,
       "tag": "button",
       "classes": [
         "menuicon"
@@ -10947,7 +11642,7 @@
       "owner": "aj-menu",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1759,
+      "line": 1865,
       "tag": "h2",
       "classes": []
     },
@@ -10955,7 +11650,7 @@
       "owner": "aj-menu",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1759,
+      "line": 1865,
       "tag": "button",
       "classes": [
         "menuicon"
@@ -10965,13 +11660,13 @@
       "owner": "aj-menu",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1761,
+      "line": 1867,
       "rootId": "keys",
       "rootClasses": [
         "keys",
         "menupage"
       ],
-      "rootLine": 1758,
+      "rootLine": 1864,
       "tag": "div",
       "classes": [
         "set-find",
@@ -10982,7 +11677,7 @@
       "owner": "aj-search",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1761,
+      "line": 1867,
       "tag": "input",
       "classes": []
     },
@@ -10990,13 +11685,13 @@
       "owner": "aj-menu",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1762,
+      "line": 1868,
       "rootId": "keys",
       "rootClasses": [
         "keys",
         "menupage"
       ],
-      "rootLine": 1758,
+      "rootLine": 1864,
       "tag": "p",
       "classes": [
         "keys-none"
@@ -11006,13 +11701,13 @@
       "owner": "aj-menu",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1762,
+      "line": 1868,
       "rootId": "keys",
       "rootClasses": [
         "keys",
         "menupage"
       ],
-      "rootLine": 1758,
+      "rootLine": 1864,
       "tag": "div",
       "classes": [
         "menucols"
@@ -11022,7 +11717,7 @@
       "owner": "aj-attachment",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1764,
+      "line": 1870,
       "tag": "div",
       "classes": [
         "dropzone"
@@ -11032,12 +11727,12 @@
       "owner": "aj-attachment",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1765,
+      "line": 1871,
       "rootId": "dropzone",
       "rootClasses": [
         "dropzone"
       ],
-      "rootLine": 1764,
+      "rootLine": 1870,
       "tag": "span",
       "classes": []
     },
@@ -11045,7 +11740,7 @@
       "owner": "aj-attachment",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1765,
+      "line": 1871,
       "tag": "small",
       "classes": []
     },
@@ -11053,7 +11748,7 @@
       "owner": "aj-shell",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1767,
+      "line": 1873,
       "tag": "i",
       "classes": [
         "probe"
@@ -11063,7 +11758,7 @@
       "owner": "aj-shell",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1768,
+      "line": 1874,
       "tag": "i",
       "classes": [
         "satband"
@@ -11073,7 +11768,7 @@
       "owner": "aj-shell",
       "method": "canonical-component-root",
       "source": "public/index.html",
-      "line": 1769,
+      "line": 1875,
       "tag": "i",
       "classes": [
         "sabband"
@@ -11083,7 +11778,7 @@
       "owner": "aj-reply-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1770,
+      "line": 1876,
       "tag": "dialog",
       "classes": []
     },
@@ -11091,7 +11786,7 @@
       "owner": "aj-reply-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1772,
+      "line": 1878,
       "tag": "h2",
       "classes": []
     },
@@ -11099,7 +11794,7 @@
       "owner": "aj-reply-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1773,
+      "line": 1879,
       "tag": "button",
       "classes": []
     },
@@ -11107,10 +11802,10 @@
       "owner": "aj-reply-action",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1775,
+      "line": 1881,
       "rootId": "ownerQueueDialog",
       "rootClasses": [],
-      "rootLine": 1770,
+      "rootLine": 1876,
       "tag": "p",
       "classes": []
     },
@@ -11118,10 +11813,10 @@
       "owner": "aj-reply-action",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1776,
+      "line": 1882,
       "rootId": "ownerQueueDialog",
       "rootClasses": [],
-      "rootLine": 1770,
+      "rootLine": 1876,
       "tag": "p",
       "classes": []
     },
@@ -11129,10 +11824,10 @@
       "owner": "aj-reply-action",
       "method": "explicit-component-ancestor",
       "source": "public/index.html",
-      "line": 1777,
+      "line": 1883,
       "rootId": "ownerQueueDialog",
       "rootClasses": [],
-      "rootLine": 1770,
+      "rootLine": 1876,
       "tag": "ol",
       "classes": []
     },
@@ -11140,7 +11835,7 @@
       "owner": "aj-reply-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1779,
+      "line": 1885,
       "tag": "button",
       "classes": []
     },
@@ -11148,7 +11843,7 @@
       "owner": "aj-reply-action",
       "method": "direct-data-owner",
       "source": "public/index.html",
-      "line": 1780,
+      "line": 1886,
       "tag": "button",
       "classes": []
     },
@@ -11156,7 +11851,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2750,
+      "line": 2767,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."
@@ -11165,7 +11860,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2750,
+      "line": 2767,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."
@@ -11174,7 +11869,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2750,
+      "line": 2767,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."
@@ -11183,7 +11878,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2750,
+      "line": 2767,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."
@@ -11192,7 +11887,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2750,
+      "line": 2767,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."
@@ -11201,7 +11896,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2750,
+      "line": 2767,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."

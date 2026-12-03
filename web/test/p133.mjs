@@ -1,4 +1,4 @@
-// P133: the grey 「正在恢复连接…」 page comes back fast — the retry ladder stops at 5 s, the network coming back retries at
+// P133: the grey 「正在恢复连接…」 page comes back fast — the retry ladder stops at 2 s in front (P0391; was 5 s), the network coming back retries at
 // once, a resume the Agent J host never answers is abandoned and retried, every resume tells the Agent J host why it reconnected,
 // and what was typed during the outage stays in the field and goes out on reconnect. Owned headless browser + fake host.
 import assert from 'node:assert/strict';
@@ -14,14 +14,15 @@ try{
   fake.st.heartbeat=true;
   await evaluate(p,`import('./js/session.js').then(m=>{m.closeSession();m.scheduleReconnect()})`);await waitState(p,'ready');
 
-  // 1. the ladder: 250 ms doubling, never more than 5 s between tries
+  // 1. the ladder: 250 ms doubling, never more than 2 s between tries while the page is in front
+  //    (0.30.91 P0391 changed the cap on purpose: 5 s → 2 s in front, 5 s stays for a hidden page)
   const waits=await evaluate(p,`import('./js/session.js').then(m=>{const seen=[];const st=window.__ajSetStatus;
     const o=window.setTimeout;window.setTimeout=(f,ms,...a)=>{seen.push(ms);return o(f,ms,...a)};
     try{m.closeSession();for(let i=0;i<10;i++)m.scheduleReconnect();}finally{window.setTimeout=o}return seen;})`);
   const ladder=waits[0]===5000?waits.slice(1):waits;   // the first timer = the quiet window (P129; P393: the 5 s link gate), not a retry
-  // P193 (B12): every later step is jittered into [½, 1] × 250·2ⁿ (capped at 5 s)
-  const step=i=>Math.min(250*2**i,5000);
-  ok(ladder.length===10&&ladder[0]===250&&Math.max(...ladder)<=5000&&ladder.every((x,i)=>x>=step(i)/2&&x<=step(i))&&ladder.slice(-4).every(x=>x>=2500),`retry waits ${JSON.stringify(waits)}: first 250 ms, then jittered, capped at 5 s (was 30 s)`);
+  // P193 (B12): every later step is jittered into [½, 1] × 250·2ⁿ (capped at 2 s in front, P0391)
+  const step=i=>Math.min(250*2**i,2000);
+  ok(ladder.length===10&&ladder[0]===250&&Math.max(...ladder)<=2000&&ladder.every((x,i)=>x>=step(i)/2&&x<=step(i))&&ladder.slice(-4).every(x=>x>=1000),`retry waits ${JSON.stringify(waits)}: first 250 ms, then jittered, capped at 2 s in front (was 5 s, before that 30 s)`);
   ok(new Set(ladder.slice(-4)).size>1,`capped waits are jittered, not all equal: ${JSON.stringify(ladder.slice(-4))}`);
 
   // 2. the network coming back retries at once (no waiting out the 5 s timer); the hello says rc why=offline
@@ -29,20 +30,21 @@ try{
   await evaluate(p,`dispatchEvent(new Event('offline'));dispatchEvent(new Event('online'))`);
   await waitState(p,'ready');
   const back=Date.now()-t0;
-  ok(back<2500,`online event → reconnected in ${back} ms, not after the pending 5 s retry`);
+  ok(back<2500,`online event → reconnected in ${back} ms, not after the pending retry`);
   let hello=fake.log.slice(n0).find(m=>m.t==='hello');
   ok(hello&&hello.rc&&hello.rc.why==='offline','the resume hello says rc why=offline');
 
-  // 3. a resume the Agent J host never answers (socket open, no reply) is abandoned after 15 s and retried — rc why=stall
+  // 3. a resume the Agent J host never answers (socket open, no reply) is abandoned after RESUME_STALL_MS and retried — rc
+  //    why=stall. P499 raised the watchdog to 30 s; this step still expected 15 s and was red on main (fixed with P0391).
   await sleep(300);
   fake.st.muteResumes=1;
   n0=fake.log.length;t0=Date.now();
   fake.kick(1011);
   await sleep(1500);
   ok(await evaluate(p,`window.__ajState!=='ready'`),'the muted resume is not ready');
-  await waitState(p,'ready',25000);
+  await waitState(p,'ready',40000);
   const stall=Date.now()-t0;
-  ok(stall>=14000&&stall<=22000,`a silent resume is retried after the 15 s watchdog (${stall} ms), not left grey`);
+  ok(stall>=29000&&stall<=37000,`a silent resume is retried after the 30 s watchdog (${stall} ms), not left grey`);
   hello=fake.log.slice(n0).filter(m=>m.t==='hello').pop();
   ok(hello&&hello.rc&&hello.rc.why==='stall'&&hello.rc.code===1011,'…and the next hello says rc why=stall (keeping the first close code 1011)');
 

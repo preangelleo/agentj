@@ -28,6 +28,9 @@ Suites: **`Noise_IKpsk2_25519_AESGCM_SHA256`** (first pairing) and **`Noise_IK_2
   No auth within 10 s or a binary frame before auth → close 4003.
 - **Device ↔ relay**: binary frames, opaque payload (≤ 65 536 bytes). Relay text frames to devices: `{"t":"host","up":bool}`
   (sent on connect and whenever the host comes or goes). Device text frames are ignored (> 1 024 chars → close 1009).
+  Liveness echo: a device text frame of exactly `{"t":"rping"}` is answered `{"t":"rpong"}` by the edge runtime itself
+  (WebSocket auto-response) — it does not wake the channel, is not forwarded to the host, not rate-counted and not logged,
+  so an answer proves the network path is alive however busy the host is. Any other spelling is an ordinary ignored frame.
   A device upgrade carrying an `Origin` header other than the web client's (`WEB_ORIGIN`) or a loopback page → bare 404;
   no `Origin` (native app, CLI) is allowed. Host auth text > 1 024 chars → 4003.
 - **Host ↔ relay**: binary frames `[op u8][cid u32 BE][payload]`.
@@ -642,6 +645,17 @@ App messages (all inside §3 transport messages):
   running scheduled run, without pausing anything (Claude Code `interrupt`, Codex `turn/interrupt`, OpenCode `POST
   /session/{id}/abort`, then the process tree). Usage figures are only what the harness reports; none → 「—」. `host.log` /
   `activity.log` get `slash` lines with the command name and result class only.
+- **Host quick switch** (0390, host 0.30.90; ARCHITECTURE ADR-0390): the one exception to P155's "never run by the
+  host". While serve itself sees the main Agent failing (harness down, the current or last turn failed, or a sign-in
+  error), a device `msg` from a ready, allowlisted session with owner provenance whose text is `/switch-harness <harness>`
+  or one exact short sentence naming one harness (「切换到 Codex」, 「切回 Claude Code」, "switch to Codex"; ≤ 40 characters,
+  one line) never reaches the Agent: the host answers with a `cmd` card `"cmd":"switch-harness"` (an interim `info` card
+  within seconds, then the result: `ok` / `error` / `refused`), and launches the same gated switch job as `harness_job`
+  (§11). Bare `/switch-harness` → an `info` card listing `/switch-harness <id>` lines; the current harness → reason `same`;
+  a turned-off one → `refused`, reason `disabled`. A longer or vaguer message, or any message while the Agent is healthy,
+  goes to the Agent unchanged. After a failed turn the host adds one `notice` saying how to switch this way.
+  The switch receipt's `handoff` gains `skipped` (the harness being left failed its own check, so no handoff was asked
+  for); its reason / `back` enums gain `disabled`.
 - **Replay**: *(for a `p33` device superseded by the persistent history of §10.5; this paragraph stays true for older
   devices and for a host with `history off`)* the host keeps the last 100 chat entries **in memory only** (never on disk). After a device becomes ready it gets
   the current status, the push key (§9), every entry with `seq > since` (all of them when `since` is absent or larger than the
@@ -1224,6 +1238,12 @@ reads the reply itself. Same checks as `tts_get` (paired ready session, complete
 `tts_script` simply never answers. Each host-side reading appends one local usage line (kind `voice`: seconds, rewrite
 tokens, characters, dollars when known); nothing leaves the computer.
 
+**Shared read-aloud (0.30.88).** A compatible Host includes a public `value.tts` view in `preferences`. Its `providers`, `provider`, `voice` (name and ID), `compress`, `models` (names and IDs) and `model` fields describe the available choices. The browser can refresh it using `tts_status {r}` → `tts_status_res {r,ok,view?}`. The existing `pref_set` accepts the validated `voice.tts.shared_provider`, `voice.tts.shared_compress` and `voice.tts.shared_model` keys. For credentials, `keys_set` accepts the reserved `scope:"tts"` and a name from the four Host-defined ElevenLabs and Volcengine slots. The Host chooses a private destination. The existing `elev` card can carry `key_scope:"tts"` metadata, and writes still require fresh user verification. A Host can report `legacy_reply:true` during a legacy voice migration, or `model_unavailable:true` when a saved model drops out of the discovered catalogue.
+
+A shared reply request adds `shared:true` to `tts_get` or `tts_script` and still carries its completed turn ID. A cloud reading of a card field uses `tts_get {r,shared:true,text}` with bounded plain text and no turn ID. It always uses the Host's selected provider and voice and skips compression. It returns the same ordered, bounded WAV stream as a reply. Browser-local card speech needs no Host request. `tts_clear {r}` clears the private read-aloud caches and returns `tts_clear_res {r,ok,why?}` to the requesting paired device. An in-flight synthesis or preview can return `busy`.
+
+Key import (0.30.88). When a provider has no read-aloud key yet, the Host looks for one the owner already has: the legacy `voice.tts` cloud setting and its key name, the Host's environment, then the work folder's `.env`, the default work folder's `.env` (`coding` in the home folder), `~/.env`, the owner's extra key files, `environment.d` and the work folder's first-level `*/.env` files. It reads files with the same no-follow ownership checks as the keys page. It copies a key into the private read-aloud destination only after a provider check that costs nothing, or one character when it has to find the account that owns a cloned voice a workflow already uses. This import was approved by the owner and needs no card. Values never reach the browser, the model or logs. A private audit file keeps the source path, variable names and time. The view adds `imported:[{provider,source}]`. With no saved choice, the owner's imported clone becomes the default voice and provider. `tts_import_remove {r,provider}` → `tts_import_remove_res {r,ok,view?,why?}` deletes the copied names and stops automatic import for that provider.
+
 Telegram is a separate opt-in vendor-readable channel, not a Noise approval session. Owner-private text has src.k=telegram; no Telegram sender can sign an approval or become a paired device. Enrollment is human-only and keys remain local. Groups, media, albums (one turn per media_group_id), owner → family → proxy order, supergroup migration, the owner's / family command menus and owner-only local commands (`telegram.owner_commands`, answered by the owner's own program, never the model) are in place (P49, P59, P118).
 
 ### 10.16 Settings from the phone — `pref_set` / `pref_res` (C6 / A1, 0.15)
@@ -1250,6 +1270,12 @@ the account soon.
 phone is §24 (P171: signed controls; an add still needs the new device's safety code); `host` also carries `"limit"` (the
 allowlist cap, 10) and, since P336, `"signed_prefs": ["approval.level", "approval.goal_nocard"]` — keys the phone changes only by the
 signed `approval_set` control (§8); a host without it has neither row. The phone's own "forget this computer" (解除配对) stays local to that phone. A remote may also rename itself from the chat page (`dev_rename`, §10.16a, P179).
+
+0390 (host 0.30.90): two more whitelisted keys, both JSON arrays checked by the host (each item once, from a fixed set):
+`agent.disabled_harnesses` (`claude` `codex` `opencode` `kimi` `qwen` `dsh` `core`; default `[]` — a listed harness is never
+a switch, quota task hand-off or failover target) and `agent.fallback_skip` (`deepseek` `glm` `local`; default `[]` — layers
+the read-only fallback diagnosis skips). The phone always writes the whole list in that fixed order; it shows the rows
+only when `host.settable` lists the key, and keeps the harness in use switched on.
 
 ### 10.20 The e-mail channel's settings — `mail_get` · `mail_set` · `mail_key` · `mail_test` · `mail_check` (P170, host 0.20)
 
@@ -1399,7 +1425,8 @@ Same socket: `{"t":"harness_job","kind":"switch"|"scan","target"?,"model"?,"dry_
 --worker` job itself (argv and 16-hex job id chosen by serve) → `{"ok":true,"job":<16 hex>}` (the caller waits on that id;
 a scan result younger than 60 s is handed out again) | `{"ok":false,"error":<code>[,"wait":s]}` — `busy` (a switch receipt
 is still `probing`/`waiting`/`switching` and younger than 15 min, or this serve's scan is still running) · `too_soon`
-(a scan was launched < 60 s ago; `wait` = seconds); also `cmd: "harness_job"` on control.sock (not
+(a scan was launched < 60 s ago; `wait` = seconds) · `disabled` (0390: the target is in `agent.disabled_harnesses`,
+also for an Agent's `agentj agent switch`); also `cmd: "harness_job"` on control.sock (not
 SENSITIVE). `{"t":"serve_ping"}` → `{"ok":true,"serve":"answering"}` (`agentj service status` inside the fence).
 
 **Host → device.** `{"t":"elev","id":<32 hex>,"kind":"sudo"|"secret","n":<32 hex one-time nonce>,"epk":<b64url X25519, this
@@ -1470,8 +1497,8 @@ stopped · gone · replaced · bad_password) and one line per auto-pass (`reason
   verifies over what IT stored; anything else changes nothing (`elev_refused` in host.log, a `refused` line with the reason in
   `elevate.log`: `shape` · `late` · `stale` · `replay` · `no_key` · `bad_signature`). The seal is opened with the card's
   in-memory private key only, then: sudo → `sudo -S -k -p <random marker> -- argv` in `cwd` with `LC_ALL=C` and a
-  minimal environment, the password + `\n` written to stdin from a bytearray that is zeroed, stdin closed; a second prompt (or
-  sudo's "incorrect password") = wrong password → the card re-arms (≤ 3 tries per card); 3 wrong in a row across cards →
+  minimal environment, the password + `\n` written to stdin from a bytearray that is zeroed, stdin closed. A repeated private
+  sudo prompt and nonzero exit close this request with a verification failure. Three wrong entries across separate requests →
   every sudo card refused for 60 s, doubling to 1 h (`elevate.json`, 0600, survives restarts); secret → written through a
   temp file + rename (0600, `O_NOFOLLOW`), then the check the card showed (GET without redirects; or `/bin/sh -c` with the
   value only in that child's `$NAME`), only `ok`/`fail` + status class kept.
@@ -3257,6 +3284,10 @@ Messages (p33 sessions of a paired, ready device; answered to the asking session
 | host → device | `{"t":"jcard_res","r","ok","id","on"}` | serve logs `jcard_set` (device, `id:on\|off`) |
 | device → host | `{"t":"jcard_note","r","id","entry","revision","op":"add"\|"edit"\|"delete","text"?}` | paired-owner direct notes/todo add/edit/delete; add uses text, edits/deletes require revision; add only on enabled official notes/todo; existing enabled custom notebook edits/deletes preserved; no arbitrary file path |
 | host → device | `{"t":"jcard_note","r","ok","id","why"?,"entries"?,"revision"?}` | stale revision → `conflict`; no write on refusal; redacted entries cannot be edited; delete targets the exact original byte span |
+| device → host | `{"t":"jcard_select","r","id","act","items":["<item id>"…],"lang"?}` | 0.30.88 `selectionActions`: `jcard_get` of a checklist whose manifest has them carries `selection:[{"id","label","draft"?}]` (no prompt) and `selectionMax` (50); the owner picks rows on the card and taps one |
+| host → device | `{"t":"jcard_select","r","ok","id","act"?,"label"?,"prompt"?,"draft"?,"why"?}` | the host re-reads the card, accepts only ids it shows now (1–50, unique, `^[A-Za-z0-9_-]{1,32}$`) and renders the button's `prompt` with `{{items.ids}}` = those ids comma-joined; nothing is sent — the phone puts `prompt` on the official confirm card (or the message box when `draft`) exactly like any card button; `why` ∈ `not_found` · `off` · `bad_act` · `bad_item` · `changed` (an id not shown now, or shown on two rows) · `too_long` (the message would cut the ids); serve logs `jcard_select` (device, result only) |
+| device → host | `{"t":"jcard_item","r","id","item","done","revision"}` | 0.30.88 `itemToggle`: the paired owner ticks one row of an enabled owner checklist whose manifest has `itemToggle:true`; `item` = the id `jcard_get` showed, `done` a bool, `revision` = the `revision` that `jcard_get` sent with `itemToggle:true`. No chat message, no Agent turn |
+| host → device | `{"t":"jcard_item","r","ok","id","item"?,"done"?,"revision"?,"why"?}` | serve rewrites only that row's `done` through `jcards_card_data.set_data` (template check, lock, compare-and-swap, atomic rename); `why` ∈ `not_found` · `official` · `review` · `unsupported` · `off` · `bad_item` (unknown or non-unique id) · `bad_revision` · `conflict` · `busy` · `refused` · data problems; serve logs `jcard_item` (device, result only) |
 | device → host | `{"t":"jcard_color","r","id","color":"#rrggbb"\|null}` | user override; null removes it; system page ids and installed cards only |
 | host → device | `{"t":"jcard_color","r","ok","id"?,"color"?,"why"?}` | saved under `agentperm/cards/colors.json`, separately from card packs |
 | host → device | `{"t":"jcard_open","id","at"?}` | pushed to every ready p33 device: open that card (or the page `chat` · `workflows` · `skills` · `memory` · `agentj` · `cards`) and scroll to `at`; navigation only. Sent when `agentj card open <id> [--at <anchor>]` asks serve on the Agent-facing `agentperm/elevate.sock` (reachable inside the fence; `{"t":"jcard_open","id","at"?}` → `{"ok","delivered"}` / `{"ok":false,"why"}`); serve checks again (a switched-on card or a page; `at` `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`), pushes at most once per 2 s (`too_soon`) and logs `jcard_open` (the id only). The page ignores it while a confirm card or Settings is open; `cards` opens the wall (never toggles it) |
@@ -4739,3 +4770,11 @@ signed card/envelope and initiating-device checks remain mandatory.
 ### Browser creator access (0.30.80 candidate)
 
 On the existing encrypted paired app session, `browser_grants` returns `ctl_res` with `available` and a bounded `grants` list. `browser_grant_prepare` takes a registered `site`, exact `account` and `minutes` from 15, 60 or 480, and returns a host-created `target` after checking the dedicated browser. `browser_grant` signs that full canonical object using the existing control signature and owner UV challenge. Prepare offers expire in at most 120 seconds and are tied to the same live paired connection. `browser_grant_revoke` signs `{"id":"<grant-id>"}`. All replies use `ctl_res` with the original request id. The phone negotiates availability with `creator_site_grants: true` in `setup_card`. The Host holds grants in memory.
+
+### Command approval completion
+
+An ordinary command approval or administrator card can advertise `close_intent: true` in its v2 envelope. Its × sends `approval_review` with `op: "dismiss"` using the same signed review message, paired device, revision, envelope digest and event ID checks as the other review intents. It only settles a pending request without running the action. It neither calls the deny explanation nor creates a continuation. A card without that field keeps its local fold behavior. The matching `verify_failed` review intent reports that the device could not complete its passkey prompt. It carries no assertion and cannot grant approval.
+
+The ordinary Host result retains `behavior: "deny"` and a reason. Its optional `outcome` distinguishes `denied`, `dismissed`, `verification_failed`, `timeout` and `undecidable`. The last value describes an existing parser refusal (`unresolved_execution`). For dismissal or failed host passkey verification, `ask_done` uses the existing terminal wire result `gone` with a typed `reason` and a fixed display `why`. After a signed sudo attempt fails verification, `elev_done` terminates that card and carries a fixed `why`. No secret or raw authenticator diagnostic is placed in these fields.
+
+`confirmation_trigger`, when present, is privacy-projected Host evidence inside the same signed envelope. It carries a matched operation shape, a protected operand, or the exact administrator command. It has no authority to change the approval decision.

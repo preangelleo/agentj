@@ -73,6 +73,20 @@ Example / 示例：
 card/cards
 ```
 
+## settings-link
+
+A place in Agent J Settings: a row, switch, field or button opens in place over the chat; a page or section opens Settings there / 设置里的某一项：行、开关、输入框、按钮在聊天页直接弹出改，页面或分区则打开设置并定位
+
+Renderer: setloc.linkSettings.
+
+Parameters / 参数： {"locator":"settings:<locator>. Use only these; an unknown one stays words. pk-row Face ID · row.set.theme 外观 · lang-row 语言 · row.set.font 回复字号 · speak 自动朗读 · wake 语音唤起 · row.set.push 锁屏提醒 · cue-idle 提示音 · level-row 审批档位 · estop 紧急停止 · term-row 网页终端 · mode 会话模式 · qswitch 额度转交 · updates 升级方式 · shot 截图进附件 · news Daily AI News · tts 朗读 · tts-keys 朗读密钥 · mail 邮件 · notify 自动化消息 · hooks Webhook · cards 卡片 · remotes-open 遥控器管理 · s-safety 安全 · s-rescue 紧急修复"}
+
+Example / 示例：
+
+```text
+[改成深色外观](settings:row.set.theme/set-theme=dark)
+```
+
 ## quote
 
 Quotation / 引用

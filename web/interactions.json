@@ -2476,10 +2476,10 @@
           "combo": "Escape"
         }
       ],
-      "zh": "收起审批卡，不算批准也不算拒绝；点顶部「待处理」再打开",
-      "en": "Put the card away, neither approved nor denied; tap Pending at the top to reopen it",
-      "gesture_zh": "点收起",
-      "gesture_en": "Tap put away"
+      "zh": "点命令卡的 × 可关闭请求。按 Esc 或点收起可暂时放下，之后从待处理入口重新打开。",
+      "en": "Tap × on a command card to close the request. Press Esc or tap Hide to collapse the card and reopen it from Pending.",
+      "gesture_zh": "点关闭或收起",
+      "gesture_en": "Tap Close or Hide"
     },
     {
       "id": "appr.question",
@@ -3237,6 +3237,62 @@
       "en": "Forward by e-mail; after the dialog you are still in the reader",
       "gesture_zh": "点信封图标",
       "gesture_en": "Tap the envelope icon"
+    },
+    {
+      "id": "read.lesson_prev",
+      "since": "0.30.88",
+      "impl": "code",
+      "scope": "any",
+      "target": {
+        "selector": ".jc-learning",
+        "zh": "学习卡（唐诗宋词、英语单词等）",
+        "en": "Learning card (Tang & Song poems, English words …)"
+      },
+      "gestures": [
+        {
+          "type": "swipe-right",
+          "pointer": "touch"
+        },
+        {
+          "type": "swipe-right",
+          "pointer": "touch",
+          "on": "#rdScroll"
+        }
+      ],
+      "keys": [],
+      "zh": "学习卡的上一首 / 上一课（第一首轻轻回弹，不循环）",
+      "en": "Learning card: previous lesson (the first one gives a short bounce, no wrap-around)",
+      "gesture_zh": "在学习卡上或它的全屏阅读里向右滑动（从屏幕边缘起手不算）",
+      "gesture_en": "Swipe right on a learning card or in its full-screen reader (not from the screen edge)",
+      "nokey": "with a mouse or keyboard the card's 上一首 / 下一首 buttons do it"
+    },
+    {
+      "id": "read.lesson_next",
+      "since": "0.30.88",
+      "impl": "code",
+      "scope": "any",
+      "target": {
+        "selector": ".jc-learning",
+        "zh": "学习卡（唐诗宋词、英语单词等）",
+        "en": "Learning card (Tang & Song poems, English words …)"
+      },
+      "gestures": [
+        {
+          "type": "swipe-left",
+          "pointer": "touch"
+        },
+        {
+          "type": "swipe-left",
+          "pointer": "touch",
+          "on": "#rdScroll"
+        }
+      ],
+      "keys": [],
+      "zh": "学习卡的下一首 / 下一课（最后一首轻轻回弹，不循环）",
+      "en": "Learning card: next lesson (the last one gives a short bounce, no wrap-around)",
+      "gesture_zh": "在学习卡上或它的全屏阅读里向左滑动（从屏幕边缘起手不算）",
+      "gesture_en": "Swipe left on a learning card or in its full-screen reader (not from the screen edge)",
+      "nokey": "with a mouse or keyboard the card's 上一首 / 下一首 buttons do it"
     },
     {
       "id": "card.remote_reader",

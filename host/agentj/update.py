@@ -1133,9 +1133,11 @@ def health_text(counts, lang="zh", rows=None, *, verified_upgrade=False) -> str:
         names = [labels[r.get("id")][lang == "en"] for r in rows or []
                  if isinstance(r, dict) and r.get("status") == "fail" and r.get("id") in labels]
         detail = "、".join(dict.fromkeys(names)) if lang != "en" else ", ".join(dict.fromkeys(names))
+        why = config_reason_text(config_reason_of(rows), lang)     # 0387: the fixed sentence, never the row's own text
         if lang == "en":
-            return f"Self-check found {counts[2]} failed check{'s' if counts[2] != 1 else ''}{': ' + detail if detail else ''}. Tap Repair on your phone."
-        return f"自检有 {counts[2]} 项未通过{'：' + detail if detail else ''}；点手机上的「一键修复」。"
+            return f"Self-check found {counts[2]} failed check{'s' if counts[2] != 1 else ''}{': ' + detail if detail else ''}.{' ' + why if why else ''} Tap Repair on your phone."
+        return f"自检有 {counts[2]} 项未通过{'：' + detail if detail else ''}。{why}点手机上的「一键修复」。" if why else \
+            f"自检有 {counts[2]} 项未通过{'：' + detail if detail else ''}；点手机上的「一键修复」。"
     if lang == "en":
         return f"Self-check passed ({counts[1]} reminder{'s' if counts[1] != 1 else ''}, no failed checks)." if counts[1] else "All self-checks passed."
     return f"自检通过（有 {counts[1]} 项提醒，没有未通过项）。" if counts[1] else "自检全部通过。"
@@ -1177,6 +1179,36 @@ def doctor_counts(rows) -> tuple[int, int, int] | None:
 # Installation/runtime integrity failures block an upgrade. Owner workflow/config
 # findings remain visible but must not turn a verified installation into failure.
 UPGRADE_CHECKS = frozenset(("version", "python", "platform", "state", "relay", "dashboard", "service", "serve", "upgrade-restart", "main-core", "main-config", "main-inject"))
+
+# 0387 (ticket NBX1): why the main Agent's settings / work folder check failed, as closed words with one sentence the
+# owner can read. The owner's settings file, work folder and files are owner data, never part of the installed package:
+# the doctor files those faults under rows that do not block (main-config warn, work-root), so a verified install is not
+# reported as failed for something the previous version saw the same way. Only the first two still block.
+MAIN_CONFIG_REASONS = {
+    "host_state_unreadable": ("Agent J 自己的主机配置文件损坏，读不出来。",
+                              "Agent J's own host configuration file is damaged and cannot be read."),
+    "identity_unbuildable": ("这个版本没能为当前设置生成主 Agent 的身份说明。",
+                             "This version could not build the main Agent's identity for the current settings."),
+    "settings_invalid": ("设置文件里有一项写法这个版本不认；升级没有改动你的设置。",
+                         "One entry in your settings file is not accepted by this version; the upgrade did not change your settings."),
+    "settings_unreadable": ("设置文件读不出来（没有权限）。", "Your settings file cannot be read (permission denied)."),
+    "root_unreadable": ("工作文件夹读不了（没有权限，或被 macOS 隐私保护拦住），主 Agent 在里面没法干活。",
+                        "The work folder cannot be read (permission denied, or blocked by macOS privacy protection), so the main Agent cannot work in it."),
+}
+
+
+def config_reason_of(rows) -> str | None:
+    """The first failed `main-config` row's closed reason, or None."""
+    for r in rows if isinstance(rows, list) else []:
+        if isinstance(r, dict) and r.get("id") == "main-config" and r.get("status") == "fail":
+            return r.get("config_reason") if r.get("config_reason") in MAIN_CONFIG_REASONS else None
+    return None
+
+
+def config_reason_text(reason, lang="zh") -> str:
+    pair = MAIN_CONFIG_REASONS.get(reason) if isinstance(reason, str) else None
+    return pair[lang == "en"] if pair else ""
+
 
 def upgrade_health(rows):
     blockers, existing = upgrade_blockers(rows)
@@ -1723,8 +1755,9 @@ def _apply(st, target=None, *, prefix=None, check_fn=None, run=None, say=None, s
                     and any(r.get("id") == "service" and r.get("status") == "ok" and not r.get("unverifiable") for r in rows):
                 return {**out, "result": "ok", "reason": "upgraded_relay_pending", "exit": 0}
             why = service_reason_of(rows) if "service" in blockers else None     # R-0045: a closed word, never the summary
+            config_why = config_reason_of(rows) if "main-config" in blockers else None    # 0387: closed word, local only
             return {**out, "result": "failed", "reason": "doctor_failed", "failed_checks": check_ids(blockers),
-                    **({"service_reason": why} if why else {}), "exit": 1}
+                    **({"service_reason": why} if why else {}), **({"config_reason": config_why} if config_why else {}), "exit": 1}
     except OSError:
         if not handed:
             return back("self_check_failed", **({"service": "failed"} if svc_on else {}))
@@ -1871,7 +1904,8 @@ def host_op(st, req: dict, mem: dict, run=None) -> dict:
         st.log("upgrade_host", op=op, result="ok")
         from .upgrade_diag import service_reason
         return {"ok": True, "checks": [{**{k: r[k] for k in keep if k in r},
-                                        **({"service_reason": r["service_reason"]} if service_reason(r.get("service_reason")) else {})}
+                                        **({"service_reason": r["service_reason"]} if service_reason(r.get("service_reason")) else {}),
+                                        **({"config_reason": r["config_reason"]} if r.get("config_reason") in MAIN_CONFIG_REASONS else {})}
                                        for r in rows if isinstance(r, dict)]}
     if op not in ("prepare", "pending", "marker", "rollback", "service"):
         return {"ok": False, "why": "op"}
@@ -1934,6 +1968,9 @@ def result_block(res: dict) -> str:
         lines.append(f"step: {res['step']}")
     if res.get("failed_checks") and res.get("result") != "ok":   # P393: which self-check blocked (fixed ids)
         lines.append("failed_checks: " + ", ".join(check_ids(res["failed_checks"])))
+        if res.get("config_reason") in MAIN_CONFIG_REASONS:   # 0387: one sentence the owner can read, not just main-config
+            lines.append("config_reason: " + res["config_reason"] + " — " + config_reason_text(res["config_reason"])
+                         + " / " + config_reason_text(res["config_reason"], "en"))
     if res.get("detail") and res.get("result") != "ok":
         lines.append(f"detail: {res['detail']}")
     from .upgrade_diag import artifact_fields, dependency_fields

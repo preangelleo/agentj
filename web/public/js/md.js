@@ -96,6 +96,12 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
   // 0.26.9 #447: [查看待核对的后台结果](reply:/recover-background) — a one-tap Agent J command. Only an ASCII "/name" + optional
   // one-line argument; the label stays the words shown. md.js only marks it (<span class="rcmd" data-cmd>); slashlink.js
   // decides on the page whether the name is a phone command (a link) or stays the label as text.
+  // 0389: [打开「外观」](settings:row.set.theme) — a place in Agent J's Settings (public/js/setloc.js resolves the locator;
+  // an unknown one stays words). Only the locator characters; never a URL.
+  function setRef(raw) {
+    const m = typeof raw === "string" && /^settings:([A-Za-z0-9][A-Za-z0-9._=/-]{0,119})$/.exec(raw.trim());
+    return m ? m[1] : null;
+  }
   function replyCmd(raw) {
     if (typeof raw !== "string" || !/^reply:/i.test(raw)) return null;
     let v = raw.slice(6);
@@ -340,7 +346,9 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
         // stays inside it until then, and for good when nothing was sent); never fetched from the path itself
         const rp = !img && !inLink && !href ? replyRef(dest, flatText(parseInline(L.label, depth + 1, true))) : null;
         const rc = !rp && !img && !inLink && !href ? replyCmd(dest) : null;
-        if (rp) out.push({ tag: "rlink", say: rp, children: parseInline(L.label, depth + 1, true) });
+        const rs = !rp && !rc && !img && !inLink && !href ? setRef(dest) : null;
+        if (rs) out.push({ tag: "rset", loc: rs, children: parseInline(L.label, depth + 1, true) });
+        else if (rp) out.push({ tag: "rlink", say: rp, children: parseInline(L.label, depth + 1, true) });
         else if (rc) out.push({ tag: "rcmd", cmd: rc, children: L.label.trim() ? parseInline(L.label, depth + 1, true) : [text(rc)] });
         else if (!href && img && localRef(dest)) out.push({ tag: "mslot", ref: localRef(dest), children: [text(s.slice(i, L.end))] });
         // P59 (ADR-A164): a link to a local file too — media.js puts the file's card there (label kept as words); the
@@ -834,6 +842,14 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
         const sp = doc.createElement("span");
         sp.className = "rlink";
         sp.setAttribute("data-say", String(n.say == null ? "" : n.say).slice(0, 4 * REPLY_MAX));
+        toDOM(n.children, doc, sp, budget);
+        parent.appendChild(sp);
+        continue;
+      }
+      if (n.tag === "rset") {                        // 0389: <span class="rset" data-loc="…"> + the label (setloc.js links it)
+        const sp = doc.createElement("span");
+        sp.className = "rset";
+        sp.setAttribute("data-loc", String(n.loc == null ? "" : n.loc).slice(0, 120));
         toDOM(n.children, doc, sp, budget);
         parent.appendChild(sp);
         continue;

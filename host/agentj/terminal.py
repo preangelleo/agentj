@@ -583,8 +583,8 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
                 loop.call_soon_threadsafe(self._notice, "网页终端：Agent J 主机登录密码输错了一次" + (f"，已锁定 {lock // 60 + 1} 分钟" if lock else ""),
                                           "Web terminal: a wrong Agent J host login password" + (f", locked for {lock // 60 + 1} min" if lock else ""))
                 return {"result": "locked", "secs": lock} if lock else {"result": "retry"}
-            if res.get("result") != "done" or res.get("prompts") != 1:
-                return {"result": "failed", "why": "verify"}     # NOPASSWD / no sudo / timeout: not a checked password
+            if res.get("result") != "done" or res.get("code") != 0 or res.get("prompts") != 1:
+                return {"result": "failed", "why": "verify"}
             store.note(st, device, True)
             if enable:
                 store.add_owner_entry(st, device, store.is_web(st, device))

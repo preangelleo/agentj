@@ -115,7 +115,13 @@ class PairedExecution(unittest.IsolatedAsyncioTestCase):
                 target,task,ask=await self.launch(name,tool)
                 unsigned_uv=self.ph.answer(self.h._ask_msg(ask,self.s),True);unsigned_uv.pop('fa',None)
                 await self.h._answer(self.s,unsigned_uv)
-                self.assertFalse(ask.fut.done());self.assertEqual(target.read_text(),'original')
+                # 0.30.88 IUrh (799ada7b66): a missing verification ends the request; a later valid answer to the
+                # ended card writes nothing, and the owner's fresh request with a valid assertion executes once.
+                self.assertTrue(ask.fut.done());self.assertEqual(ask.nonapproval_reason,'verification_failed')
+                await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
+                self.assertEqual((await task)['behavior'],'deny')
+                self.assertEqual(target.read_text(),'original');self.assertEqual(self.effects,0)
+                target,task,ask=await self.launch(name,tool)
                 approved=self.ph.answer(self.h._ask_msg(ask,self.s),True)
                 await self.h._answer(self.s,approved)
                 self.assertEqual((await task)['behavior'],'allow')
@@ -143,5 +149,7 @@ class PairedExecution(unittest.IsolatedAsyncioTestCase):
         self.ph=Phone(self.st,with_passkey=False);self.ph.policy_host=self.h;self.s=_ready(self.h,self.ph,cid=12)
         target,task,ask=await self.launch('opencode.jsonc')
         await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
-        self.assertFalse(ask.fut.done());self.assertFalse(ask.uv_ok)
+        # 0.30.88 IUrh (799ada7b66): the failed verification ends the request as a denial; nothing is written
+        self.assertTrue(ask.fut.done());self.assertFalse(ask.uv_ok)
+        self.assertEqual(ask.nonapproval_reason,'verification_failed');self.assertEqual((await task)['behavior'],'deny')
         self.assertEqual(target.read_text(),'original');self.assertEqual(self.effects,0)

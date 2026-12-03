@@ -13,7 +13,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import harness, opencode_free, service, switch_outcome, switch_report
+from . import harness, opencode_free, service, switch_outcome, switch_quick, switch_report
+from .switch_quick import disabled
 from .compose import Send
 from .text import clean_line
 
@@ -23,12 +24,12 @@ if harness.names()[-1:] == ("core",):   # P359: Agent J Harness joins the switch
 LABEL = harness.LABEL
 CMD = "switch-harness"
 RECEIPT = "harness-switch.json"
-READY_LIMIT = 300     # s the job waits for the current turn (the one that asked) to finish
+READY_LIMIT = 300     # s for the asking turn to finish
 UP_WAIT = 120         # s for serve + the new Agent to come up after the restart
-HELLO_WAIT = 180      # s for the new Agent's self-introduction (stretched by a slow measured start, P312)
-HELLO_MAX = 480       # s P312: hard cap, start included — a session still visibly starting is waited for up to here
-TURN_MIN = 90         # s P312: once the session is open and the turn runs, at least this long for the answer
-START_LIMIT = 150     # s P312: the start probe (app-server initialize → config/read → an ephemeral thread)
+HELLO_WAIT = 180      # s self-introduction (P312)
+HELLO_MAX = 480       # s P312: hard cap, start included
+TURN_MIN = 90         # s P312: min answer wait
+START_LIMIT = 150     # s P312: start probe
 IDLE_WAIT = 120       # s for it to be idle again afterwards (P578: else kept, busy)
 LOST_MAX = 300        # s P578: serve not answering is not counted, up to this
 RECONNECT_GRACE = 30  # s P578: after it answers again
@@ -96,6 +97,8 @@ REASON = {
            "busy": "the previous switch / scan job has not finished yet; try again when it has",
            "too_soon": "a scan just ran; try again in {x} s"},
 }
+
+REASON["zh"]["disabled"], REASON["en"]["disabled"] = switch_quick.OFF   # 0390
 
 
 DETAIL = {
@@ -548,7 +551,6 @@ def _write_handoff(st, ctl, cfg: dict, frm: str, to: str, sleep, clock, limit: f
     return "ok" if ok else res
 
 
-
 for _l in ("zh", "en"):
     PROGRESS[_l].update(PROGRESS_P282[_l])
     PROGRESS[_l].update(PROGRESS_P289[_l])
@@ -557,12 +559,12 @@ IN_TURN += ("probe_back",)
 
 
 SCAN = "harness-scan.json"
-PREVIOUS = "harness-previous.json"   # P282: the agent entry before the last switch — what --undo restores, no gate
-JOB_MAX_AGE = 15 * 60                 # s: a job launched longer ago is stale (a leftover launchd plist replayed at login)
+PREVIOUS = "harness-previous.json"   # P282: what --undo restores
+JOB_MAX_AGE = 15 * 60                 # s: older job = stale replay
 
 
 def receipt_path(name: str = RECEIPT) -> Path:
-    tail = "." + name    # agentj.harness-switch.json / agentj.harness-scan.json beside the unit / plist (fence-readable)
+    tail = "." + name    # beside the unit / plist (fence-readable)
     if service.platform() == "macos":
         return Path(service.plist_path(service.name())).with_suffix(tail)
     return Path(service.unit_dir()) / (service.name() + tail)
@@ -599,7 +601,7 @@ def _result_meta(rec):
     enums = {"status": (*LIVE, "ok", "probe_ok", "failed", "rolled_back", "scan"),
              **dict.fromkeys(("target", "from", "current", "name"), KINDS),
              "reason": REASON["en"].keys() | switch_outcome.PLAIN.keys(), "back": REASON["en"].keys() | switch_outcome.PLAIN.keys(), "detail": DETAIL["en"], "err": ERR["en"],
-             "kept": ("busy", "card", "deferred"), "handoff": ("ok", "missing", "unchanged", "timeout", "refused"),
+             "kept": ("busy", "card", "deferred"), "handoff": ("ok", "missing", "unchanged", "timeout", "refused", "skipped"),
              "task_resume": switch_report.TASK_STATES, "login": ("free",)}
     out = {}
     for k, v in rec.items():
@@ -702,7 +704,7 @@ PROBE_WAIT = 150 + opencode_free.WARM_EXTRA
 
 
 def request(st, target: str | None, model: str | None = None, dry_run: bool = False, *, launch=None,
-            sleep=time.sleep, clock=time.monotonic, force: bool = False, undo: bool = False) -> dict:
+            sleep=time.sleep, clock=time.monotonic, force: bool = False, undo: bool = False, via=None, prefs=None) -> dict:
     """Pre-checks here; the gate itself runs in the job, because the job has the SERVICE's environment — the one the new."""
     if undo:
         prev = _previous(st)
@@ -719,13 +721,15 @@ def request(st, target: str | None, model: str | None = None, dry_run: bool = Fa
     same_plan = target == "opencode" and ark_connect.chosen(model)
     if cur == target and not same_plan and not undo:
         return {"ok": False, "reason": "same", "target": target, "from": cur}
+    if target in disabled(prefs, st):    # 0390
+        return {"ok": False, "reason": "disabled", "target": target, "from": cur}
 
     spec = {"kind": "switch", "target": None if undo else target, "model": model if model and not undo else None,
             "dry_run": bool(dry_run), "force": bool(force), "undo": bool(undo)}
-    try:        # P339 review: serve picks the job id (and writes "probing"); launched here, the caller does as before
-        job = _launch(st, spec, launch, lambda j: write_receipt(st, {"status": "probing", "target": target, "from": cur, "job": j}))
+    try:        # P339: serve picks the job id
+        job = via(spec) if via else _launch(st, spec, launch, lambda j: write_receipt(st, {"status": "probing", "target": target, "from": cur, "job": j}))
     except HostRefused as e:
-        if e.args[0] in (*_WAIT, "first_pair", "first_device", "no_service"):      # another job is in flight: its receipt stays
+        if e.args[0] in (*_WAIT, "first_pair", "first_device", "no_service", "disabled"):      # another job is in flight: its receipt stays
             return {"ok": False, "reason": e.args[0], "target": target, "from": cur}
         write_receipt(st, {"status": "failed", "target": target, "from": cur, "reason": "launch_failed"})
         return {"ok": False, "reason": "launch_failed", "target": target, "from": cur}
@@ -785,7 +789,7 @@ _JOB = re.compile(r"[0-9a-f]{16}")
 _SPEC_KEYS = frozenset({"kind", "target", "model", "dry_run", "force", "undo", "at"})   # P339 review: the job id is serve's
 _WAIT = ("busy", "too_soon")
 LIVE = ("probing", "waiting", "switching")
-SCAN_EVERY = 60       # s: at most one scan (five real model calls) per minute; a fresher result is handed out again
+SCAN_EVERY = 60       # s: at most one scan per minute
 _LOCK = threading.Lock()
 _LAST_SCAN: list = []  # [job, time.time()] of the scan this serve launched last
 
@@ -842,12 +846,15 @@ def _admit(st, kind: str) -> dict | None:
     return None
 
 
-def host_job(st, req, launch_job=None, *, after=None, live=None, origin=None, auto=None) -> dict:
+def host_job(st, req, launch_job=None, *, after=None, live=None, origin=None, auto=None, prefs=None) -> dict:
     """P339: serve launches the job for any caller (a fenced one cannot reach launchd / systemd). Blocking: in a thread."""
     spec, err = check_spec(req)
     if err:
         st.log("harness_job", result="refused", reason=err)
         return {"ok": False, "error": err}
+    if spec["kind"] == "switch" and not spec.get("undo") and spec.get("target") in disabled(prefs, st):
+        st.log("harness_job", result="refused", reason="disabled")
+        return {"ok": False, "error": "disabled"}
     if launch_job is None:
         from .service_recovery import launch_job
     with _LOCK:
@@ -958,7 +965,11 @@ def scan_worker(st, job: str | None, probe=None, ctl=None) -> int:
     ctl = ctl if ctl is not None else (_Ctl(st) if probe is None else None)
     rows = []
     _progress(ctl, "scanning")
+    off = disabled(None, st)
     for k, name in enumerate(KINDS, 1):
+        if name in off:
+            rows.append({"name": name, "installed": False, "version": None, "callable": False, "reason": "disabled"})
+            continue
         _progress(ctl, "scan_one", name, k=k, n=len(KINDS))
         model = _probe_model(st, name, cur)           # P219: Claude without a model = what a switch to it would run
         d = (probe or harness.probe)(only=(name,), model=model if isinstance(model, str) and model else None)
@@ -1004,7 +1015,9 @@ def _say_scan(r: dict, lang: str) -> str:
     for h in r["harnesses"]:
         name = LABEL.get(h["name"], h["name"])
         mark = " ←" if h["name"] == r.get("current") else ""
-        if not h["installed"]:
+        if h.get("reason") == "disabled":
+            lines.append(f"{name}: " + ("turned off on this host" if en else "已在本机停用") + mark)
+        elif not h["installed"]:
             lines.append(f"{name}: " + (reason_text("ambiguous_install", h["name"], lang) if h.get("reason") == "ambiguous_install" else ("not installed" if en else "没装")))
         elif h["callable"]:
             lines.append(f"{name} {h.get('version') or ''}: " + ("works now" if en else "现在能用") + mark)
@@ -1044,7 +1057,7 @@ def _restore(st, raw: dict, *, expected=None) -> None:
         _write_private(st.config_path, json.dumps(cfg, indent=1, ensure_ascii=False).encode())
 
 
-SAVED = "harness-models.json"    # per harness: the model / effort it had when it was switched away from
+SAVED = "harness-models.json"    # per harness: model / effort when left
 
 
 def _saved(st) -> dict:
@@ -1182,7 +1195,7 @@ def _hello(ctl, req: dict, sleep, clock, wait: float = HELLO_WAIT, pending=None,
             elif phase == "starting" and clock() >= end:      # still visibly starting: keep waiting, bounded
                 end = min(cap, clock() + 2 * POLL)
         if clock() >= end:
-            if said or card:     # P578 (Avon 10-29): busy after answering (queued WeChat turns…) is work, not a failure
+            if said or card:     # P578: busy after answering is work
                 return {"ok": True, ("busy" if said else "card"): True, "waited": int(clock() - start)}
             out = {"reason": "no_reply", "waited": int(clock() - start)}
             if phase:
@@ -1221,7 +1234,7 @@ def worker(st, target: str | None, model: str | None = None, *, job: str | None 
            ctl=None, restart=None, ready=None, status=None, sleep=time.sleep, clock=time.monotonic,
            force: bool = False, undo: bool = False, start=None, auto_job: bool = False) -> int:
     ctl = ctl or _Ctl(st)
-    if start is None:               # an injected gate probe is a test: no real app-server unless a start probe is injected too
+    if start is None:               # injected probe = a test
         start = start_probe if probe is None else (lambda *a, **k: None)
     restart = restart or service.restart
     if auto_job:
@@ -1233,7 +1246,7 @@ def worker(st, target: str | None, model: str | None = None, *, job: str | None 
     version, extra = None, {}
     back_reason = None
     back_raw = None
-    if undo:                          # P282: the entry from before the last switch, exactly as it was — no gate
+    if undo:                          # P282: no gate
         p = _previous(st)
         if p:
             back_raw, target = p["raw"], p["kind"]
@@ -1287,7 +1300,9 @@ def worker(st, target: str | None, model: str | None = None, *, job: str | None 
     same_plan = prev["kind"] == target == "opencode" and ark_connect.chosen(model)
     if prev["kind"] == target and not same_plan and not undo:
         return done("failed", "same")
-    try:                            # a switch restarts the service by itself: there must be one (not a serve in a terminal)
+    if target in disabled(None, st):
+        return done("failed", "disabled")
+    try:                            # the switch restarts the service
         sv = (status or service.status)()
         if not sv.get("installed") or sv.get("active") != "active":
             return done("failed", "no_service")
@@ -1373,7 +1388,14 @@ def worker(st, target: str | None, model: str | None = None, *, job: str | None 
         return done("failed", "estop")
 
 
-    ho = "unchanged" if prev["kind"] == target else _write_handoff(st, ctl, prev, prev["kind"], target, sleep, clock)
+    if prev["kind"] == target:
+        ho = "unchanged"
+    elif back_reason and not undo and (s.get("agent_turn_failed") is True or s.get("agent_status") == "down"
+                                       or s.get("agent_err") == "auth"):
+        # 0390: probe AND live session fail
+        ho = switch_quick.skip_handoff(st, ctl, prev["kind"], target, _phone_reason(back_reason, prev["kind"], _lang_of(st)))
+    else:
+        ho = _write_handoff(st, ctl, prev, prev["kind"], target, sleep, clock)
     extra["handoff"] = ho
     if undo:
         _phase(ctl, "undo", target, prev["kind"])
@@ -1540,7 +1562,7 @@ def _say_message(r: dict, lang: str) -> str:
                 if lang == "en" else f"✓ {T} 检查通过（已安装，无头调用能正常回答" + ("，长驻会话能打开" if isinstance(r.get("start_secs"), int) else "")
                 + "）：可以切换（--dry-run，没有改任何东西）")
     slow = r.get("start_secs") if isinstance(r.get("start_secs"), int) and r["start_secs"] >= 20 else None
-    if r.get("ok") and slow:          # P312: said before the switch, so a long wait after the restart is expected
+    if r.get("ok") and slow:          # P312
         r = {**r, "note": (f" Its session took {slow} s to start here, so the switch waits longer for it." if lang == "en" else
                            f"这台Agent J 主机上它的会话启动要 {slow} 秒，切换后会多等它一会儿。")}
     if r.get("ok"):
@@ -1599,7 +1621,7 @@ def _receipt_message(rec: dict | None, lang: str) -> str:
         k = KEPT["en" if lang == "en" else "zh"]
         if rec.get("kept") in ("busy", "card", "deferred"):
             out += (" · " + T + " " + k[rec["kept"]] + k[""]).format(t=T, f=F)
-        return out
+        return out + switch_quick.recovery(rec, T, F, lang, _phone_reason)
     if st == "switching" and rec.get("detail") == "lost":
         return ("Not yet confirmed: the Agent J host's status is unavailable. Once it reconnects, ask in this chat to check the result or switch back."
                 if lang == "en" else "还没确认，Agent J 主机暂时查不到状态。重新连接后，可在当前对话询问结果或要求切回。")
@@ -1701,7 +1723,7 @@ def _job(a, st) -> int:
             healed = service.heal_binary_pins(service.name())
             if healed:
                 st.log("harness_pin_healed", kinds=[h["kind"] for h in healed])
-        except Exception:  # noqa: BLE001 — healing is a convenience; resolve() already bypasses a stale path
+        except Exception:  # noqa: BLE001
             pass
         if getattr(a, "scan", False):
             return scan_worker(st, getattr(a, "job", None))

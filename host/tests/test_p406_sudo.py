@@ -58,7 +58,7 @@ class Running(unittest.TestCase):
             self.nokey = Phone(st, name="旧手机", with_key=False)  # paired without an approval key
             self.nokey_s = _ready(host, self.nokey, cid=13)
             host.elevate.sudo = str(fake_sudo(root, PW))
-            argv = [sys.executable, "-c", script]
+            argv = ["python3", "-c", script]
             if secret_output:
                 # 7aa5df0687 (2026-11-07): a literal secret in the command line itself is refused before any card
                 # (the card would show it). The secret-shaped text this case needs in the command's OUTPUT therefore
@@ -68,7 +68,7 @@ class Running(unittest.TestCase):
                 self.assertEqual(refused.exception.args[0], "inline_credentials")
                 job = root / "restore_job.py"
                 job.write_text(script)
-                argv = [sys.executable, str(job)]
+                argv = ["python3", str(job)]
             req = elevate.norm_sudo({"argv": argv, "why": "Restore the nightly backup archive",
                                      "timeout": 120, "cwd": str(root)})
             task = asyncio.create_task(host.elevate.request(req))
@@ -140,20 +140,16 @@ class Running(unittest.TestCase):
             self.assertNotIn("tail", host.elevate.completed[card["id"]], "the replayed receipt stays output-free")
         self.run_case(script, steps, secret_output=True)
 
-    def test_wrong_password_keeps_the_card(self):
+    def test_wrong_password_never_reopens_the_card_or_starts_the_command(self):
         async def steps(host, session, ph, card, sent, task, root):
             await host._app(session, answer(ph, card, True, "not-the-password"))
-            mine = lambda: [o for c, o in sent if c == session.cid and o.get("t") == "elev" and o["id"] == card["id"]]
-            self.assertTrue(await until(lambda: len(mine()) >= 2, 5), "the card is shown again")
-            again = mine()[-1]
-            self.assertEqual(again["bad"], 1)
-            self.assertNotEqual(again["n"], card["n"])
-            self.assertFalse(any(m.get("phase") == "started" for m in frames(sent, "elev_progress")), "never started")
+            result = await asyncio.wait_for(task, 5)
+            self.assertEqual(result["outcome"], "verification_failed")
+            self.assertFalse(any(m.get("phase") == "started" for m in frames(sent, "elev_progress")))
             self.assertFalse(frames(sent, "elev_out"))
-            self.assertFalse(task.done())
-            self.assertNotIn("state", host.elevate.open_msgs(session)[0])
-            await host._app(session, answer(ph, again, False))
-            self.assertEqual((await task)["result"], "denied")
+            self.assertFalse(host.elevate.open_msgs(session))
+            same = [m for cid, m in sent if cid == session.cid and m.get("t") == "elev" and m["id"] == card["id"]]
+            self.assertEqual({m["n"] for m in same}, {card["n"]})
         self.run_case("print('never')", steps)
 
     def test_signed_stop_ends_the_command(self):

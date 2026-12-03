@@ -59,7 +59,7 @@ def decision_message(channel, device, rid, decision, shown, scope=None, task_sco
 
 
 def review_message(channel, device, rid, op, revision, event_id, shown):
-    if op not in ('question', 'reopen', 'renew', 'deny') or type(revision) is not int or revision < 1:
+    if op not in ('question', 'reopen', 'renew', 'deny', 'dismiss', 'verify_failed') or type(revision) is not int or revision < 1:
         raise ValueError('shape')
     if not isinstance(event_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{16,80}', event_id):
         raise ValueError('event')
@@ -364,6 +364,12 @@ def bind(host, ask, origin=None, typed=None):
         from .approval_offlist import _same_owner_live
         if _same_owner_live(typed):
             env['source'] = {**source, 'verified_same_owner': True}
+    if getattr(ask, 'close_intent', False):
+        env['close_intent'] = True
+    if trigger := getattr(ask, 'confirmation_trigger', None):
+        env['confirmation_trigger'] = trigger
+    elif getattr(ask, 'confirmed_outbound', False):
+        env['confirmation_rule'] = 'outbound_after_external_read'
     front = getattr(ask, 'front', None)
     if isinstance(front, dict):          # 0304 QA scene 3: host-built card front (list_approval host_summary tools only)
         for key in ('title', 'title_en'):
@@ -459,7 +465,7 @@ async def on_phone(host, s, obj):
     ask = host.asks.get(rid) if isinstance(rid, str) else None
     result = {'t': 'approval_review_result', 'id': rid if isinstance(rid, str) else '', 'op': op, 'ok': False}
     submitted_event = obj.get('event_id')
-    if op == 'renew' and isinstance(submitted_event, str) and re.fullmatch(r'[A-Za-z0-9_-]{16,80}', submitted_event):
+    if op in ('renew', 'dismiss', 'verify_failed') and isinstance(submitted_event, str) and re.fullmatch(r'[A-Za-z0-9_-]{16,80}', submitted_event):
         result['event_id'] = submitted_event
     verified = False
 
@@ -516,6 +522,17 @@ async def on_phone(host, s, obj):
         result.update(ok=True, queued_event_id=ask.review_renew_event, state='restart_requested', why='new_request_required')
     elif ask.fut.done() or time.monotonic() >= ask.deadline:
         return await refuse('expired')
+    elif op in ('dismiss', 'verify_failed'):
+        if (not getattr(ask, 'close_intent', False) or ask.review_state != 'pending' or ask.parked
+                or not host._paired_live(s) or not list_approval.state_live(host, ask)
+                or list_approval.waiter_unavailable(ask)
+                or (op == 'verify_failed' and not ask.require_passkey)):
+            return await refuse('gone')
+        ask.nonapproval_reason = 'dismissed' if op == 'dismiss' else 'verification_failed'
+        if op == 'verify_failed':
+            ask.verification_why = 'passkey_incomplete'
+        ask.fut.set_result(('deny', s.device, None, None))
+        result.update(ok=True, event_id=eid, state=ask.nonapproval_reason)
     elif op == 'question':
         if ask.review_state != 'questioned':
             ask.review_state = 'questioned'

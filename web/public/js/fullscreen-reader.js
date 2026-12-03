@@ -4,6 +4,7 @@ import { fileDoubleTap } from './file-gestures.js';
 import { RelayMD } from './md.js';
 import { t } from './t.js';
 import { pushCardOverlay } from './card-overlay-history.js';
+import { bindReaderSwipe, contentSkip, LESSON_EDGE } from './reader-swipe.js';
 
 const $ = id => document.getElementById(id);
 let reading = null;
@@ -56,12 +57,16 @@ export function renderTextPreview(root, file, render = text => {
 let config = null;
 export function configureCardReader(options) {
   config = options;
+  // A card document that pages (learning cards) turns with a sideways swipe; the chat's own reader swipe stays off for cards.
+  const scroll = $('rdScroll');
+  bindReaderSwipe(scroll, { open: () => readerOpen() && !!reading?.step, step: dir => reading?.step(dir, scroll),
+    exclude: target => contentSkip(target, scroll), edge: LESSON_EDGE });   // @ix read.lesson_prev read.lesson_next
 }
 export function dismissCardReading() {
   if (reading) config.close();
 }
 
-export function openReading({ title, text, render, trailing, trigger = document.activeElement, canCopy = true }) {
+export function openReading({ title, text, render, trailing, trigger = document.activeElement, canCopy = true, step, owner }) {
   if (!config || readerOpen() || (!render && !text)) return false;
   const words = $('rdWords');
   if (render) render(words);
@@ -74,7 +79,7 @@ export function openReading({ title, text, render, trailing, trigger = document.
   }
   const root = $('rd'), copy = $('rdCopyBtn'), head = $('rdWho'), actions = $('rdActs');
   const label = title || t('r.rd.aria');
-  reading = { trigger, text:canCopy ? text : '', labels:[] };
+  reading = { trigger, text:canCopy ? text : '', labels:[], step, owner };
   for (const node of [root, head, actions]) {
     reading.labels.push([node, node.getAttribute('data-i18n-attr'), node.getAttribute('aria-label'), node.getAttribute('title')]);
     node.removeAttribute('data-i18n-attr');
@@ -97,6 +102,17 @@ export function openReading({ title, text, render, trailing, trigger = document.
   config.open();
   reading.leave = pushCardOverlay(config.close);
   $('rdFsBtn').focus({ preventScroll: true });
+  return true;
+}
+
+/** The open card document moved on (a learning card's previous / next lesson): show the new one in place. */
+export function refreshReading(owner, { title, render, trigger }) {
+  if (!reading || reading.owner !== owner || !readerOpen()) return false;
+  render($('rdWords'));
+  reading.trigger = trigger;
+  $('rdName').textContent = title || '';
+  $('rdScroll').scrollTop = 0;
+  config.open();   // the reader's own Markdown upgrades; it also mutes taps for a moment right after the turn
   return true;
 }
 

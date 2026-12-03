@@ -90,7 +90,10 @@ class LearningCardTest(unittest.TestCase):
         self.assertTrue(rows[0]["official"])
         self.assertTrue(rows[0]["on"])
         self.assertNotIn(cid, [row["id"] for row in jcards.phone_list(self.root, include_learning=False)["cards"]])
-        self.assertEqual(self.get(cid)["learning"], before)
+        self.maxDiff = None
+        promoted = dict(self.get(cid)["learning"])
+        self.assertEqual(promoted.pop("english")["level"], "default")     # 0.30.88: level + daily count, defaults
+        self.assertEqual(promoted, before)
         self.assertEqual(state.read_bytes(), saved)
         self.assertEqual((jcards.home(self.root) / "active" / cid / "sample/words.json").read_bytes(),
                          (old_sample / "sample/words.json").read_bytes())

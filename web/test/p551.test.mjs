@@ -38,7 +38,9 @@ test('no other layer reaches the confirmation tier (150)', () => {
 test('Esc / Back reach a card first: TOP_RANK on every card layer', () => {
   assert.match(js('layers.js'), /export const TOP_RANK=1000;/);
   assert.match(app, /layer\('confirm', closeConfirm, 'setBtn', TOP_RANK\)/);
-  assert.match(js('relay.js'), /registerLayer\(\{element:\(\)=>el\('sheet'\),open:\(\)=>document\.body\.dataset\.sheet==='1',close:\(\)=>el\('sheetClose'\)\.click\(\),fallback:\(\)=>el\('pendTag'\),rank:TOP_RANK\}\)/);
+  assert.match(js('relay.js'), /registerLayer\(\{element:\(\)=>el\('sheet'\),open:\(\)=>document\.body\.dataset\.sheet==='1',close:foldApprovalSheet,fallback:\(\)=>el\('pendTag'\),rank:TOP_RANK\}\)/);
+  const fold = js('relay.js').match(/function foldApprovalSheet\(\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(fold && !/C\.api|approvalReview|apprPost/.test(fold), 'IUrh: Esc only folds the card, it never closes the request');
   for (const f of ['elevate.js', 'logincard.js', 'secretout.js']) assert.match(js(f), /registerLayer\(\{ element: \(\) => root, open: \(\) => !!root && !root\.hidden, rank: TOP_RANK,/, f);
   assert.match(js('auth-overlay.js'), /rank:TOP_RANK\}\)/);
   assert.match(js('mail-servers.js'), /rank: TOP_RANK,/);

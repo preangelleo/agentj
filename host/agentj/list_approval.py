@@ -245,8 +245,10 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     retry = type(native_context) is RetryContext
     if retry and (not harness_permission or not await native_context.admits(host, tool, inp)):
         return {'behavior': 'deny', 'reason': 'native_context_changed'}
-    uv = retry or uv_list.required(tool, inp, cwd=cwd, env=uv_list.host_environment(host))
+    triggers = []
+    uv = retry or uv_list.required(tool, inp, cwd=cwd, env=uv_list.host_environment(host), trigger=triggers)
     fingerprint = headless_fingerprint = headless_src = None
+    confirmed_outbound = False
     if (not uv and settings_context is None and task_actions is None
             and (harness_permission or tool not in policy_registry.HOST_TOOLS)):
         # Parsed argv + a few stat calls on the closed credential inventory, like charge_command / required() above.
@@ -265,6 +267,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         if typed.get('type') in uv_list.FINGERPRINT_SOURCES and typed.get('trust') in ('owner', 'host'):
             decided = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, cwd, typed)
             uv = decided[0] == 'allow'
+            if uv:
+                triggers.append(fingerprint)
         else:
             headless_fingerprint, headless_src = fingerprint, typed
     if (not uv and settings_context is None and task_actions is None and background is None
@@ -287,7 +291,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
                                             order_owner=order_owner)
             taint_kind = await asyncio.to_thread(trust_taint.escalates, host, tool, inp, _seam_cwd(host, cwd), typed, **retained)
             if taint_kind:
-                uv = True
+                uv = confirmed_outbound = True
                 host.st.log('trust_taint_uv', kind=taint_kind, source_type=typed.get('type'), trust=typed.get('trust'))
             elif headless_src is None:
                 headless_src = typed      # one reading of the source for the seam and the off-list answer below
@@ -452,6 +456,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         # Freeze the exact complete wire text before either signature digest.
         # bind must not project it again or truncate executable input details.
         summary = approval_review.display_text(summary, display)
+        trigger = approval_review.display_text(', '.join(triggers), display)[:440] if triggers else ''
         if goal_card and summary != inp["summary"]:
             return refused('invalid_display', 'Cannot display the exact goal plan safely.')
         if retry and not _retry_display_matches(tool, cwd, inp, summary):
@@ -475,6 +480,10 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     a.state_subject = state_subject
     a.request_gone = gone
     a.list_model = True
+    a.close_intent = bool(harness_permission and not task_actions and not bounded_context
+                          and tool != 'AskUserQuestion')
+    a.confirmation_trigger = trigger
+    a.confirmed_outbound = confirmed_outbound
     a._list_display_snapshot = summary
     a.display_normalizer = display
     a.settings_context = settings_context
@@ -530,7 +539,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
             reason = 'authority_changed'
         elif a.fut in done:
             decision,did,sk,sig = a.fut.result()
-            reason = 'device' if did else 'estop' if host.stopped() else getattr(a,'withdrawn',None) or 'serve_stop'
+            reason = getattr(a, 'nonapproval_reason', None) or (
+                'device' if did else 'estop' if host.stopped() else getattr(a, 'withdrawn', None) or 'serve_stop')
         else:
             decision,did,sk,sig = 'deny',None,None,None
             reason = 'timeout'
@@ -574,7 +584,12 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         and request_origin is not None and request_origin.get('verified') is True and not request_origin.get('suspicious')
         and provenance._REQUEST.get() is provenance._UNSET and provenance._shared_child(request_agent) is provenance._UNSET
         and type(native_context) is not PermissionContext)
-    host._post(host._send_ready, lambda s: unavailable_receipt(host, a) or done_frame)
+    if reason in ('dismissed', 'verification_failed'):
+        done_frame['result'] = 'gone'  # Older remotes already render this as ended.
+        done_frame['why'] = getattr(a, 'verification_why', None) or reason
+        a.unavailable_receipt = done_frame
+    host._post(host._send_ready, lambda s: (unavailable_receipt(host, a) or done_frame)
+               if not only or only == s.device else None)
     host.status_changed()
     if isinstance(receipt,dict):
         receipt.update(reason=reason,approval_card_shown=None)
@@ -591,7 +606,12 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     messages = {'device':'主人在手机上拒绝了 / The owner denied this request.',
                 'timeout':'确认已过期，未执行 / Approval expired; no operation executed.',
                 'agent_gone':'原请求已结束，这次确认未生效 / The original request ended before this confirmation could apply.'}
-    return {'behavior':'deny','reason':reason,'message':messages.get(reason,'确认已失效，未执行 / Approval is no longer valid; no operation executed.')}
+    from . import refusal_intent
+    if reason in ('dismissed', 'verification_failed'):
+        message = refusal_intent.message(reason, 'zh') + ' / ' + refusal_intent.message(reason, 'en')
+    else:
+        message = messages.get(reason, '确认已失效，未执行 / Approval is no longer valid; no operation executed.')
+    return {'behavior':'deny','reason':reason,'message':message, **refusal_intent.outcome_fields(reason)}
 
 
 async def security(host, req):

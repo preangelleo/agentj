@@ -98,7 +98,7 @@
 <link rel="preload" href="brand/fonts/ubuntu-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="brand/palette.css">
 <link rel="stylesheet" href="brand/base.css?rev=b673a446b1d49a091f866fb004014cc3aebf576d6130ada9706d5ec5789e2048">
-<link rel="stylesheet" href="app.css?rev=ca12742a6a006ebff111cf70fdb0d8b03d0f52f52d661a252485f0311241af80">
+<link rel="stylesheet" href="app.css?rev=5b63b6b9f95ca2d9c3e2c8bd65419a8af1a7a9915daeb04c3596ab0578b867f8">
 <link rel="stylesheet" href="menu.css">
 <script src="brand/ui.js" defer></script>
 <link rel="stylesheet" href="five-pages.css">
@@ -1104,6 +1104,7 @@
               <button type="button" id="set-speak" class="tgl" role="switch" aria-checked="false" data-pref="voice.speak_replies" data-i18n-attr="aria-label=set.speak" aria-label="自动朗读" data-aj-owner="aj-settings-control"><i></i></button>
               <p class="setnote" data-i18n="set.speakNote">每条新回复一到就自动读出来。</p>
             </div>
+            <button type="button" id="set-tts-nav" class="setnav" hidden data-keywords="TTS read aloud speaker 朗读 播报 声音" data-aj-owner="aj-settings"><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9zM16 8a5.7 5.7 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/></svg><span><b data-i18n="tts.title">朗读</b></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
             <div class="setrow">
               <span class="setlab" data-i18n="set.wake">语音唤起</span>
               <button type="button" id="set-wake" class="tgl" role="switch" aria-checked="false" data-pref="voice.wake_enabled" data-i18n-attr="aria-label=set.wake" aria-label="语音唤起" data-aj-owner="aj-settings-control"><i></i></button>
@@ -1245,6 +1246,63 @@
               <span class="setlab" data-i18n="set.quotaSwitch">额度告警时自动转交（只管后台任务）</span>
               <button type="button" role="switch" aria-checked="false" class="setswitch" id="set-qswitch" data-pref="quota.auto_switch" data-i18n-attr="aria-label=set.quotaSwitch" aria-label="额度告警时自动转交（只管后台任务）" data-aj-owner="aj-settings-control"></button>
               <p class="setnote" data-i18n="set.quotaSwitchNote">5 小时额度到 80%（或周额度到 90%）时，新定时任务和工作流优先改用另一个已登录、确认能用的 AI 账号。关闭时先在手机上问你。5 小时额度到 90% 后，本账号不再启动新的后台任务；没有可用替代、任务固定账号或拒绝切换，都不能绕过。窗口重置后，重新按默认账号与最新读数派活。正在运行的任务和当前对话不切换。</p>
+            </div>
+            <!-- 0390 (st_XSyV): 「停用的 AI」 = agent.disabled_harnesses (switch on = may be used; the one in use is locked on) and
+                 「出错时的兜底诊断」 = agent.fallback_skip (switch on = the layer is used). js/settings.js renderOffAi -->
+            <div class="setrow cuehead" id="set-off-ai" data-paired hidden>
+              <span class="setlab" data-i18n="p0390.off">停用的 AI</span>
+              <p class="setnote" data-i18n="p0390.offNote">停用后不参与切换和自动转交。正在用的那个停不了，先切走再停。</p>
+            </div>
+            <div class="setrow cuerow" data-off-ai="claude" data-paired hidden>
+              <span class="setlab" id="set-off-claude-lab" data-i18n="p0390.h.claude">Claude Code</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-off-claude" data-off-ai="claude" aria-labelledby="set-off-claude-lab" aria-describedby="set-off-claude-use" data-aj-owner="aj-settings-control"></button>
+              <p class="setnote" id="set-off-claude-use" hidden data-i18n="p0390.inUse">正在使用</p>
+            </div>
+            <div class="setrow cuerow" data-off-ai="codex" data-paired hidden>
+              <span class="setlab" id="set-off-codex-lab" data-i18n="p0390.h.codex">Codex</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-off-codex" data-off-ai="codex" aria-labelledby="set-off-codex-lab" aria-describedby="set-off-codex-use" data-aj-owner="aj-settings-control"></button>
+              <p class="setnote" id="set-off-codex-use" hidden data-i18n="p0390.inUse">正在使用</p>
+            </div>
+            <div class="setrow cuerow" data-off-ai="opencode" data-paired hidden>
+              <span class="setlab" id="set-off-opencode-lab" data-i18n="p0390.h.opencode">OpenCode</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-off-opencode" data-off-ai="opencode" aria-labelledby="set-off-opencode-lab" aria-describedby="set-off-opencode-use" data-aj-owner="aj-settings-control"></button>
+              <p class="setnote" id="set-off-opencode-use" hidden data-i18n="p0390.inUse">正在使用</p>
+            </div>
+            <div class="setrow cuerow" data-off-ai="kimi" data-paired hidden>
+              <span class="setlab" id="set-off-kimi-lab" data-i18n="p0390.h.kimi">Kimi Code</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-off-kimi" data-off-ai="kimi" aria-labelledby="set-off-kimi-lab" aria-describedby="set-off-kimi-use" data-aj-owner="aj-settings-control"></button>
+              <p class="setnote" id="set-off-kimi-use" hidden data-i18n="p0390.inUse">正在使用</p>
+            </div>
+            <div class="setrow cuerow" data-off-ai="qwen" data-paired hidden>
+              <span class="setlab" id="set-off-qwen-lab" data-i18n="p0390.h.qwen">Qwen Code</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-off-qwen" data-off-ai="qwen" aria-labelledby="set-off-qwen-lab" aria-describedby="set-off-qwen-use" data-aj-owner="aj-settings-control"></button>
+              <p class="setnote" id="set-off-qwen-use" hidden data-i18n="p0390.inUse">正在使用</p>
+            </div>
+            <div class="setrow cuerow" data-off-ai="dsh" data-paired hidden>
+              <span class="setlab" id="set-off-dsh-lab" data-i18n="p0390.h.dsh">DeepSeek 编程工具（DeepSeek Harness）</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-off-dsh" data-off-ai="dsh" aria-labelledby="set-off-dsh-lab" aria-describedby="set-off-dsh-use" data-aj-owner="aj-settings-control"></button>
+              <p class="setnote" id="set-off-dsh-use" hidden data-i18n="p0390.inUse">正在使用</p>
+            </div>
+            <div class="setrow cuerow" data-off-ai="core" data-paired hidden>
+              <span class="setlab" id="set-off-core-lab" data-i18n="p0390.h.core">Agent J 自带的编程工具（Agent J Harness）</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-off-core" data-off-ai="core" aria-labelledby="set-off-core-lab" aria-describedby="set-off-core-use" data-aj-owner="aj-settings-control"></button>
+              <p class="setnote" id="set-off-core-use" hidden data-i18n="p0390.inUse">正在使用</p>
+            </div>
+            <div class="setrow cuehead" id="set-fb-ai" data-paired hidden>
+              <span class="setlab" data-i18n="p0390.fb">出错时的兜底诊断</span>
+              <p class="setnote" data-i18n="p0390.fbNote">只读解释错误，不执行任何操作。</p>
+            </div>
+            <div class="setrow cuerow" data-fb-ai="deepseek" data-paired hidden>
+              <span class="setlab" id="set-fb-deepseek-lab" data-i18n="p0390.fb.deepseek">OpenCode 免费 DeepSeek</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-fb-deepseek" data-fb-ai="deepseek" aria-labelledby="set-fb-deepseek-lab" data-aj-owner="aj-settings-control"></button>
+            </div>
+            <div class="setrow cuerow" data-fb-ai="glm" data-paired hidden>
+              <span class="setlab" id="set-fb-glm-lab" data-i18n="p0390.fb.glm">OpenCode 免费 GLM</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-fb-glm" data-fb-ai="glm" aria-labelledby="set-fb-glm-lab" data-aj-owner="aj-settings-control"></button>
+            </div>
+            <div class="setrow cuerow" data-fb-ai="local" data-paired hidden>
+              <span class="setlab" id="set-fb-local-lab" data-i18n="p0390.fb.local">本地 Qwen（需已开启本地模型）</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-fb-local" data-fb-ai="local" aria-labelledby="set-fb-local-lab" data-aj-owner="aj-settings-control"></button>
             </div>
             <div class="setrow" data-paired>
               <span class="setlab" data-i18n="set.mode">会话模式</span>
@@ -1533,6 +1591,52 @@
           </section>
         </div>
       </div>
+      <div id="set-tts" class="setsub" hidden>
+        <div class="setsub__in">
+          <section class="setcard">
+            <div class="setrow">
+              <label class="setlab" for="tts-provider" data-i18n="tts.provider">朗读服务</label>
+              <select id="tts-provider" class="aj-select" data-aj-owner="aj-settings" aria-describedby="tts-provider-note tts-legacy-note"></select>
+              <p class="setnote" id="tts-provider-note" data-i18n="tts.providerNote" hidden>Agent J 主机会把朗读的文字发给此服务，并缓存生成的音频供重播。</p>
+              <p class="setnote" id="tts-legacy-note" data-i18n="tts.legacy" hidden>回复卡会沿用先前的声音，直到你更改这里的设置。</p>
+            </div>
+            <div class="setrow">
+              <span class="setlab" id="tts-voice-label" data-i18n="tts.voice">当前声音</span>
+              <output class="setnote" id="tts-voice" aria-labelledby="tts-voice-label"></output>
+              <button type="button" id="tts-assist" class="aj-action" data-aj-owner="aj-action" data-aj-action-context="dialog" data-i18n="tts.assist">让 Agent J 帮我选声音</button>
+            </div>
+            <div class="setrow" id="tts-imported" hidden>
+              <p class="setnote" id="tts-imported-note"></p>
+              <button type="button" id="tts-import-remove" class="aj-action" data-aj-owner="aj-action" data-aj-action-context="dialog" data-i18n="tts.importRemove">移除导入的密钥</button>
+            </div>
+            <div class="setrow">
+              <span class="setlab" id="tts-compress-label" data-i18n="tts.compress">回复卡口语化压缩</span>
+              <button type="button" id="tts-compress" class="tgl" role="switch" aria-checked="true" aria-labelledby="tts-compress-label" data-aj-owner="aj-settings-control"><i></i></button>
+              <p class="setnote" data-i18n="tts.compressNote">先把回复改写成一段简短口播再朗读。关闭后读全文。</p>
+              <p class="setnote" id="tts-model-note" data-i18n="tts.modelUnavailable" hidden>当前没有可用的低成本模型，暂时朗读全文。</p>
+            </div>
+            <div class="setrow" id="tts-model-row" hidden>
+              <label class="setlab" for="tts-model" data-i18n="tts.model">压缩模型</label>
+              <select id="tts-model" class="aj-select" data-aj-owner="aj-settings"></select>
+            </div>
+            <div class="setrow">
+              <button type="button" id="tts-clear" class="aj-action" data-aj-owner="aj-action" data-aj-action-context="dialog" data-i18n="tts.clear">清空朗读缓存</button>
+            </div>
+            <div class="setrow" id="tts-keys">
+              <button type="button" class="aj-action setfieldwide" data-tts-key="ELEVENLABS_API_KEY" data-aj-owner="aj-action" data-aj-action-context="dialog">添加 ElevenLabs 密钥</button>
+              <button type="button" class="aj-action setfieldwide" data-tts-key="VOLCENGINE_TTS_API_KEY" data-aj-owner="aj-action" data-aj-action-context="dialog">添加火山引擎密钥</button>
+              <details class="setfieldwide" id="tts-volc-legacy">
+                <summary data-i18n="tts.setupVolcLegacy" data-aj-owner="aj-settings">使用旧版火山引擎凭据</summary>
+                <div class="setrow">
+                  <button type="button" class="aj-action setfieldwide" data-tts-key="VOLCENGINE_TTS_APP_ID" data-aj-owner="aj-action" data-aj-action-context="dialog" data-i18n="tts.setupVolcApp">添加火山引擎 App ID</button>
+                  <button type="button" class="aj-action setfieldwide" data-tts-key="VOLCENGINE_TTS_ACCESS_KEY" data-aj-owner="aj-action" data-aj-action-context="dialog" data-i18n="tts.setupVolcKey">添加火山引擎访问令牌</button>
+                </div>
+              </details>
+            </div>
+            <p class="setnote" id="tts-status" role="status"></p>
+          </section>
+        </div>
+      </div>
       <!-- P365 · Settings → 自动化消息: the master switch (pref notify.enabled), the registered scripts (notify_set id / allow,
            移除 = allow null) and Agent J's tasks (task.<id>, no removal) — js/notify.js -->
       <div id="set-notify" class="setsub setmail setntf" hidden>
@@ -1653,6 +1757,8 @@
           </section>
         </div>
       </div>
+      <!-- 0389: Settings in its in-place popup form (go(loc) from the chat) — the one row, then these two -->
+      <div id="set-inline-acts" class="setinline-acts" hidden data-aj-owner="aj-settings"><button type="button" id="set-inline-all" class="aj-action" data-i18n="loc.all" data-aj-owner="aj-action" data-aj-action-context="dialog">打开全部设置</button><button type="button" id="set-inline-done" class="aj-action" data-i18n="loc.done" data-aj-owner="aj-action" data-aj-action-context="dialog">完成</button></div>
     </div>
   </section>
   <div id="confirm" class="ajmodal ajconfirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title" hidden>

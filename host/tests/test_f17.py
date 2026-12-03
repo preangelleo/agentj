@@ -386,33 +386,26 @@ class Flows(unittest.TestCase):
         self.assertEqual(res["result"], "no_device")
         self.assertEqual(elevate.client_request(self.st, self.REQ, 2)["result"], "unavailable")
 
-    def test_wrong_password_rearms_then_locks(self):
-        async def script(host, s, ph):
-            c1 = await self.wait_card(1)
-            await host._app(s, answer(ph, c1, True, "wrong-1"))
-            c2 = await self.wait_card(2)
-            self.assertEqual(c2["id"], c1["id"])
-            self.assertNotEqual((c2["n"], c2["epk"]), (c1["n"], c1["epk"]))
-            self.assertEqual(c2["bad"], 1)
-            await host._app(s, answer(ph, c1, True, PW))        # the old nonce: refused as a replay
-            self.assertFalse(host.elevate.cards[c1["id"]]["fut"].done())
-            await host._app(s, answer(ph, c2, True, PW))
-        res, _, _ = self.run_flow({**self.REQ}, script)
-        self.assertEqual(res["result"], "done")
+    def test_wrong_password_closes_each_card_and_still_locks(self):
+        ids = set()
+        for i in range(1, 4):
+            self.sent.clear()
 
-        self.sent.clear()
+            async def reject(host, session, phone):
+                card = await self.wait_card()
+                self.assertNotIn(card["id"], ids)
+                ids.add(card["id"])
+                await host._app(session, answer(phone, card, True, f"wrong-{i}"))
 
-        async def script2(host, s, ph):
-            for i in range(1, 4):
-                c = await self.wait_card(i)
-                await host._app(s, answer(ph, c, True, f"wrong-{i}"))
-        res, _, _ = self.run_flow({**self.REQ}, script2)
-        self.assertEqual(res["result"], "locked")
+            result, _, _ = self.run_flow({**self.REQ}, reject)
+            self.assertEqual(result["outcome"], "verification_failed")
+            self.assertEqual(result["result"], "locked" if i == 3 else "bad_password")
+            self.assertEqual(len(self.cards()), 1)
         self.sent.clear()
-        res, _, _ = self.run_flow({**self.REQ}, None)
-        self.assertEqual(res["result"], "locked")
+        result, _, _ = self.run_flow({**self.REQ}, None)
+        self.assertEqual(result["result"], "locked")
         self.assertEqual(self.cards(), [])
-        self.assert_no_leak(PW, "wrong-1", "wrong-2", "wrong-3", result=res)
+        self.assert_no_leak(PW, "wrong-1", "wrong-2", "wrong-3", result=result)
 
     def test_estop_and_withdraw(self):
         async def script(host, s, ph):

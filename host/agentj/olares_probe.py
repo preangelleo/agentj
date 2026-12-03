@@ -38,10 +38,16 @@ def sealed():
             if len(fields) > 4:
                 mounts[fields[4].replace('\\040', ' ')] = tail.split()[0]
         root = str(default_state().resolve())
+        # fresh /proc: pid 1 is our namespace's; A-207 shared-proc: /proc names us by another pid
+        nested = os.getpid() != int(os.readlink('/proc/self'))
+        try:
+            own_ns = Path('/proc/1/ns/pid').stat().st_ino == Path('/proc/self/ns/pid').stat().st_ino
+        except PermissionError:
+            own_ns = False
         return (mounts.get(root) == 'tmpfs' and mounts.get(root + '/agentperm') == 'tmpfs'
                 and mounts.get('/tmp') == 'tmpfs' and mounts.get('/proc') == 'proc'
                 and {p.name for p in Path(root).iterdir()} == {'agentperm'}
-                and not any(Path(root + '/agentperm').iterdir()) and Path('/proc/1/ns/pid').stat().st_ino == Path('/proc/self/ns/pid').stat().st_ino)
+                and not any(Path(root + '/agentperm').iterdir()) and (own_ns or nested))
     except (OSError, ValueError, IndexError):
         return False
 
@@ -255,6 +261,8 @@ def run(op, kind, model=None, timeout=60, *, cfg=None, environ=None):
             # Names are rediscovered by that image child; no path or executable command crosses this channel.
             req['_image_witnesses'] = [opencode_binary._identity(path.stat())
                                        for _,path in opencode_binary.candidates(env,work)]
+        if fence.problem(st, str(work)):
+            return failure(kind, op)
         cmd = fence.bwrap_argv(st, str(work), environ=original)
         cmd[0] = '/usr/bin/bwrap'  # never execute PATH-selected helpers before confinement
         # Probes get no control-plane sockets, including the usual Agent-facing ones.

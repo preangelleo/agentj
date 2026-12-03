@@ -3,7 +3,7 @@
 - vault: ciphertext only (vault-<kid>.json + wrap-<device>.json, 0600); prf needs the PRF; a new kid per remote that types it;
   M3 rotation (prf1 ‖ prf2 + vn); P408 login-<device>.bin migrates on first load; forget / unpair / passkey change drop the
   wrap; a kid without a wrap goes; L2 a kid goes only on sudo's own wrong-password words; `local` wraps (M5) never count.
-- sudo cards: `v` per viewer; `vault:1` happy path (+ rotation); stale cached password → re-armed `stale:1`, no lock / tries;
+- sudo cards: `v` per viewer; `vault:1` happy path (+ rotation); stale cached password → terminal failure, no lock / tries;
   M5 a local wrap is refused; M2 a `pct` without the `save:` tail is refused; typed + save → `elev_done.saved`; #116 grant with
   a vault answer.
 - vshare: happy (the other remote's PRF wraps K for the requester), deny, timeout, refusals (temporary, web, no_peer, has).
@@ -320,22 +320,28 @@ class SudoCards(CardRig):
         self.assertNotIn(PW, blob)
         self.assertEqual(elevate.read_ledger(self.st)["fails"], 0)
 
-    def test_stale_cached_password_rearms_without_counting(self):
+    def test_stale_cached_password_closes_without_counting(self):
         self.store(pw=OTHER)
 
         async def go():
             task = asyncio.create_task(self.host.elevate.request(self.req()))
             card = await self.card()
             await self.host._app(self.s, sudo_answer(self.ph, card, self.prf, vault_ans=True))
-            again = await self.card()
-            self.assertEqual(again["id"], card["id"])
-            self.assertEqual((again.get("stale"), again["v"]["has"], again["tries"]), (1, 0, elevate.TRIES))
-            self.assertNotEqual(again["n"], card["n"])
-            self.assertIsNone(vault.wrap_meta(self.st, self.ph.did))                               # L2: the kid went
-            self.assertEqual(elevate.read_ledger(self.st)["fails"], 0)                              # not a wrong-password try
-            await self.host._app(self.s, sudo_answer(self.ph, again, PW.encode()))
-            return await asyncio.wait_for(task, 15)
-        self.assertEqual(asyncio.run(go())["result"], "done")
+            result = await asyncio.wait_for(task, 15)
+            self.assertEqual(self.done(card["id"])[-1]["why"], "saved_password_rejected")
+            self.assertFalse(self.host.elevate.open_msgs(self.s))
+            self.assertIsNone(vault.wrap_meta(self.st, self.ph.did))
+            self.assertEqual(elevate.read_ledger(self.st)["fails"], 0)
+
+            fresh = asyncio.create_task(self.host.elevate.request(self.req()))
+            new = await self.card()
+            self.assertNotEqual(new["id"], card["id"])
+            self.assertEqual(new["v"]["has"], 0)
+            await self.host._app(self.s, sudo_answer(self.ph, new, PW.encode()))
+            return result, await asyncio.wait_for(fresh, 15)
+        result, fresh = asyncio.run(go())
+        self.assertEqual(result["outcome"], "verification_failed")
+        self.assertEqual(fresh["result"], "done")
 
     def test_other_sudo_failure_keeps_the_kid(self):
         self.store(pw=OTHER)
@@ -347,7 +353,7 @@ class SudoCards(CardRig):
                 await self.host._app(self.s, sudo_answer(self.ph, card, self.prf, vault_ans=True))
                 return await asyncio.wait_for(task, 15)
             res = asyncio.run(go())
-        self.assertEqual((res["result"], res.get("why")), ("failed", "sudo_failed"))
+        self.assertEqual((res["result"], res.get("why")), ("bad_password", "sudo_authentication"))
         self.assertIsNotNone(vault.wrap_meta(self.st, self.ph.did))
 
     def test_m5_a_local_wrap_never_answers(self):
@@ -404,9 +410,9 @@ class SudoCards(CardRig):
             task = asyncio.create_task(self.host.elevate.request(self.req()))
             card = await self.card()
             await self.host._app(self.s, sudo_answer(self.ph, card, OTHER.encode(), save_prf=self.prf))
-            again = await self.card()
-            self.assertEqual(again["bad"], 1)
-            task.cancel()
+            result = await asyncio.wait_for(task, 15)
+            self.assertEqual(result["outcome"], "verification_failed")
+            self.assertFalse(self.host.elevate.open_msgs(self.s))
         asyncio.run(go())
         self.assertIsNone(vault.wrap_meta(self.st, self.ph.did))
 

@@ -29,7 +29,12 @@ export const webauthnErr = (e) => (typeof DOMException !== 'undefined' && e inst
 
 export const WHY = ['timeout', 'denied', 'passkey', 'nobody', 'estop', 'serve_stop'];
 /** `ask_done.why` → its dictionary key, or null (absent / unknown: the card keeps r.appr.st.*). */
-export const whyKey = (w) => (WHY.includes(w) ? 'p539.why.' + w : null);
+const TERMINAL_VERIFICATION = ['passkey_missing', 'passkey_credential', 'passkey_challenge', 'passkey_origin',
+  'passkey_presence', 'passkey_rejected', 'passkey_incomplete'];
+export function whyKey(w) {
+  if (w === 'dismissed' || TERMINAL_VERIFICATION.includes(w)) return 'approval.result.' + w;
+  return WHY.includes(w) ? 'p539.why.' + w : null;
+}
 
 export const PREAUTH_RE = /^preauth:[a-z.]{1,40}$/;
 const LABEL = { 'computer.control': 'p539.pre.computer.control' };

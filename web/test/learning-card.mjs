@@ -152,7 +152,7 @@ try {
           sourceColors: [...el.querySelectorAll('.jc-learning-sources .jc-link')].map(e=>getComputedStyle(e).backgroundColor),
           borderWidths: [top.borderTopWidth,top.borderRightWidth,top.borderBottomWidth,top.borderLeftWidth],
           sameRow: number.top + number.height / 2 === jump.top + jump.height / 2,
-          sameColumn: jump.left === mark.left && jump.width === mark.width,
+          sameColumn: jump.left === rect('[data-learn-op=next]').left && jump.width === rect('[data-learn-op=next]').width,
           codeTop: rect('.codeblock code').top - rect('.codeblock').top,
           codeFits: rect('.codeblock pre').right <= rect('.codeblock .copy').left,
           rows: [...el.querySelectorAll('.jc-learning-breakdown tr')].map(row=>[row.children.length,row.children[0].scope]),
@@ -318,6 +318,15 @@ try {
         await sleep(150);
         assert.equal(agentTurns.length, 1);
         assert.equal(agentTurns[0], approvedPrompt);
+        if (language === 'en') {
+          assert.match(approvedPrompt, /For Chinese poetry, in the plain-language explanation, anecdotes and editions, and Word-by-word breakdown, put tone-marked pinyin in parentheses immediately after the first occurrence of each rare or polyphonic character or term\./);
+          assert.match(approvedPrompt, /In the breakdown, give every Chinese term tone-marked pinyin in parentheses, one term（pinyin）｜definition per line\./);
+          assert.match(approvedPrompt, /Preserve the original text exactly, without adding pinyin/);
+        } else {
+          assert.match(approvedPrompt, /在「通俗解读」「轶事与版本」「逐字拆解」中，生僻字词和多音字第一次出现时，紧跟括号标注带声调的拼音/);
+          assert.match(approvedPrompt, /逐字拆解按原文顺序每行只写一组「字词（带声调的拼音）｜释义」/);
+          assert.match(approvedPrompt, /原文保持不变，不在原文里加拼音/);
+        }
         assert.ok(approvedPrompt.includes(JSON.stringify({
           title: fixtures[0].title, body: fixtures[0].body, sources: fixtures[0].sources
         })));
@@ -350,3 +359,5 @@ try {
 
 // Keep the real-touch checks in the existing learning-card-phone gate.
 if (!pack && !process.env.LEARNING_WEB_PUBLIC_DIR) await import('./learning-card-autoadvance.mjs');
+// Swipe left / right = next / previous on the card and in its full-screen reader (12-02).
+if (!pack && !process.env.LEARNING_WEB_PUBLIC_DIR) await import('./learning-card-swipe.mjs');

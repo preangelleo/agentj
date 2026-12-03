@@ -493,18 +493,24 @@ async function records(){
   };
  });
 }
+// 0.30.91: true = authorized; false = refused (a Worker reply or the host's own answer); null = no link to ask over
+// (not ready in time, ask1 offline/timeout, a fetch with no reply at all): never a refusal, so never a fallback or a report.
 async function authorize(){
  const r=await records();if(!r)return false;
- if(!await session.whenReady(20000))return false;
- const c=await post({op:'challenge',devicePublicKey:b64(r.key.pub)});
+ if(!await session.whenReady(20000))return null;
+ const c=await ask({op:'challenge',devicePublicKey:b64(r.key.pub)});
+ if(c===null)return null;
  const answer=await session.ask1({t:'web_preview_attest',message:c.message},'web_preview_proof',15000);
+ if(answer.t==='offline'||answer.t==='timeout')return null;
  if(!answer.ok||typeof answer.signature!=='string')return false;
  const signature=await crypto.subtle.sign('Ed25519',r.key.priv,enc.encode('agentj/web-preview/device/v1\\n'+c.message));
- const a=await post({op:'authorize',proof:{message:c.message,deviceSignature:b64(signature),hostSignature:answer.signature}});
+ const a=await ask({op:'authorize',proof:{message:c.message,deviceSignature:b64(signature),hostSignature:answer.signature}});
+ if(a===null)return null;
  return !!a.ok;
 }
 const endpoint='/'+seat+'/.aj/preview/auth';
 const post=async body=>{const r=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify(body)});if(!r.ok)throw Error('preview unavailable');return r.json()};
+const ask=body=>post(body).catch(e=>{if(e instanceof TypeError)return null;throw e});
 const pendingKey='aj.preview.pending.'+seat;
 const failedKey='aj.preview.failed.'+seat;
 const report=why=>{try{if(sessionStorage.getItem(failedKey))return;sessionStorage.setItem(failedKey,'1')}catch{}session.sendApp({t:'web_preview_failed',why}).catch(()=>{})};
@@ -514,17 +520,20 @@ try {
  const active=document.querySelector('meta[name="agentj-web-preview"]');
  let pending=false;try{pending=sessionStorage.getItem(pendingKey)==='1'}catch{}
  if(pending){try{sessionStorage.removeItem(pendingKey)}catch{}if(!active)await fail('formal_after_reload')}
- if((!pending || active) && !(sessionStorage.getItem(failedKey)) && await authorize()){
-  if(!active){
-   if((await post({op:'has'})).has){try{sessionStorage.setItem(pendingKey,'1')}catch{}if(!guard('preview.bootstrap'))await fail('reload_blocked')}
-   else await fail('cookie_missing');
-  } else {
-   let flight=null;
-   const fallback=async()=>{try{await post({op:'clear'});if((await post({op:'has'})).has){report('clear_failed');return}}catch{report('clear_unavailable');return}guard('preview.expired')};
-   const renew=()=>flight||(flight=authorize().then(ok=>{if(!ok)return fallback()}).catch(fallback).finally(()=>{flight=null}));
-   setInterval(renew,40000);
-   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')renew()});
-  }
+ const ok=(!pending || active) && !(sessionStorage.getItem(failedKey)) ? await authorize() : false;
+ if(ok&&!active){
+  if((await post({op:'has'})).has){try{sessionStorage.setItem(pendingKey,'1')}catch{}if(!guard('preview.bootstrap'))await fail('reload_blocked')}
+  else await fail('cookie_missing');
+ } else if(active&&ok!==false){
+  let flight=null,retry=null,misses=0;
+  const fallback=async()=>{try{await post({op:'clear'});if((await post({op:'has'})).has){report('clear_failed');return}}catch{report('clear_unavailable');return}guard('preview.expired')};
+  // No link (null): keep the page and its cookie; ask again 5 s later three times, then at the 40 s renew interval (a
+  // pending retry stands in for the interval tick); any answer resets it; coming back to the front asks at once.
+  const later=()=>{clearTimeout(retry);retry=setTimeout(()=>{retry=null;renew(true)},++misses<=3?5000:40000)};
+  const renew=now=>flight||(!now&&retry?flight:(flight=authorize().then(ok=>{clearTimeout(retry);retry=null;if(ok===null)return later();misses=0;if(!ok)return fallback()}).catch(fallback).finally(()=>{flight=null})));
+  setInterval(renew,40000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')renew(true)});
+  if(ok===null)renew(true);
  }
 } catch { /* candidate unavailable or unpaired: the current formal page keeps working */ }
 `;

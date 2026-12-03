@@ -10,7 +10,7 @@ import { sendApp, gen, channel, randHex } from './session.js';
 import { elevateFields, elevateDigest, elevateMessage, sealValue, controlMessage, sha256hex, b64u, unb64u } from '../proto/wire.js';
 import { SVG } from './icons.js';
 import { signKey } from './store.js';
-import { myDeviceId, myIdSync } from './api.js';
+import { myDeviceId, myIdSync, approvalReview } from './api.js';
 import { t, lang, onLang } from './t.js';
 import { mk, executionToast as toast, notify, replyNotice } from './ui.js';
 import { registerLayer, TOP_RANK } from './layers.js';
@@ -149,6 +149,7 @@ const str = (v, n) => (typeof v === 'string' && v.length <= n ? v : null);
 /** A card from the host (§11 `elev`); a re-sent one (wrong password → new nonce and key) replaces the old. */
 export function add(m) {
   if (typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id) || !['sudo', 'secret', 'vshare'].includes(m.kind)) return;
+  if (completed.has(m.id)) return;
   if ((m.state !== 'running' && !/^[0-9a-f]{32}$/.test(m.n || '')) || typeof m.epk !== 'string') return;
   let epk;
   try { epk = unb64u(m.epk); } catch { return; }
@@ -206,7 +207,6 @@ export function add(m) {
       c.faCh = await elevateChallenge(channel(), await myDeviceId(), c.id, c.kind, c.n, digest);
     })().catch(() => { c.faCh = null; });
   }
-  if (completed.has(m.id)) return;
   c.running = m.state === 'running';
   // P406 (§11.2): the command already runs (a replay after a reconnect) → straight to the strip, never the card
   c.started = c.running && m.phase === 'started';
@@ -218,7 +218,7 @@ export function add(m) {
   if (old) { c.out = old.out || ''; if (old.n === c.n) c.collapsed = old.collapsed; if (old.started && c.started) c.t0 = old.t0; }
   // P566 (#364 / #354): the Agent J host re-sends every open card after a reconnect — the one the Face ID sheet's drop cost.
   // The same arming (same nonce) is the same card: its typed field, its 「正在补交…」 and its reason stay; only a new nonce
-  // (a wrong password, a re-armed card) is a new card.
+  // (for example, a card reopened after a question) replaces the old one.
   const same = !!old && old.n === c.n && !c.running;
   if (same) { c.sending = old.sending; c.err = old.err; c.faErr = old.faErr; c.faHow = old.faHow; c.wantSave = old.wantSave; }
   // P414 (§37.10, host build): the same card re-armed after this remote's 「用 Face ID 填入电脑密码」 with `v.has` 0 and no
@@ -267,7 +267,9 @@ export function vaultOf(v) {
   const vs = salt32(v.vs);
   return vs ? { has: v.has === 1 || v.has === true, vs, vn: salt32(v.vn) } : null;
 }
-const RESULT = { done: 'elev.r.done', saved: 'elev.r.saved', denied: 'elev.r.denied', timeout: 'elev.r.timeout', gone: 'elev.r.gone',
+const SUDO_VERIFICATION = new Set(['passkey_missing', 'passkey_rejected', 'passkey_incomplete', 'vault_unlock_failed',
+  'password_rejected', 'saved_password_rejected', 'sudo_authentication']);
+const RESULT = { dismissed: 'approval.result.dismissed', verification_failed: 'approval.result.passkey_rejected', done: 'elev.r.done', saved: 'elev.r.saved', denied: 'elev.r.denied', timeout: 'elev.r.timeout', gone: 'elev.r.gone',
   stopped: 'elev.r.stopped', locked: 'elev.r.locked', bad_password: 'elev.r.badPassword', failed: 'elev.r.failed' };
 /** 0.30.7 N4b: typed host reasons (approval_special.LiveContextMoved.REASONS) → one clear sentence each. */
 export const NEW_TASK = { new_task: 'p0307.secret.newTask', new_task_during_validation: 'p0307.secret.newTaskValidated' };
@@ -285,7 +287,8 @@ export function done(m) {
     finished = { id: c.id, kind: c.kind, cmd: c.cmd, result: m.result, code: m.code, tail: str(m.tail, 20000) ?? c.out ?? '',
       until: Date.now() + 12000 };
   }
-  const key = RESULT[m.result];
+  const verification = c?.kind === 'sudo' && SUDO_VERIFICATION.has(m.why);
+  const key = verification && m.result !== 'locked' ? 'approval.result.' + m.why : RESULT[m.result];
   // 0.30.7 N4b: the host refused the write because a new task started between the confirmation and the save
   if (c && m.result === 'unknown' && NEW_TASK[m.why]) notify({ kind: 'error', text: t(NEW_TASK[m.why]), ms: 8000, shape: 'rect' });
   if (key && c) {
@@ -302,7 +305,7 @@ export function done(m) {
     if (m.verify === 'fail') text += ' ' + t('elev.r.verifyFail');
     if (c.kind === 'secret' && m.key_hint === 'short') text += ' ' + t('elev.r.keyShort');   // P163: from the length only
     // P318: a clean save / run is the success format (the mail key: the centred ✓ circle, P256's place); a refusal is error
-    const fail = ['denied', 'bad_password', 'failed', 'locked'].includes(m.result) || (m.result === 'done' && Number.isInteger(m.code) && m.code !== 0) || m.verify === 'fail';
+    const fail = verification || ['denied', 'bad_password', 'failed', 'locked'].includes(m.result) || (m.result === 'done' && Number.isInteger(m.code) && m.code !== 0) || m.verify === 'fail';
     const ok = !fail && (m.result === 'saved' || m.result === 'done') && m.key_hint !== 'short';
     const mailSaved = c.name === 'AGENTJ_MAIL_PASSWORD' && m.result === 'saved';
     notify({ kind: fail ? 'error' : ok ? 'success' : 'info', text, ms: m.key_hint === 'short' ? 8000 : 3600, shape: c.kind === 'secret' && ok ? 'circle' : 'rect' });
@@ -580,6 +583,13 @@ async function decide(ok, how) {
     const now = cards.get(c.id), same = !!now && now.n === c.n;
     if (!fa || !same) {
       prf?.fill(0);
+      if (!fa && same && now.kind === 'sudo' && now.envelope_verified === true && now.envelope.close_intent === true) {
+        const cancelled = await approvalReview(now, 'verify_failed');
+        if (cancelled.ok || !cards.has(now.id)) {
+          busy = false; paintButtons();
+          return;
+        }
+      }
       busy = false; paintButtons();
       if (!fa && now) { now.faErr = faErr || 'Error'; now.faHow = how; paintPkFor(now); toast(t('elev.fa.cancel'), 3000); }
       else if (now) { setErr(now, 'p566.rearmed'); toast(t('p566.rearmed'), 5000, 'error'); }

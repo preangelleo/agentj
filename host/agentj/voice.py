@@ -181,7 +181,7 @@ def _command_audio(text,cfg,timeout):
 
 def has_key(name): return bool(os.environ.get(name))
 
-def validate_runtime(cfg, *, telegram_enrolled=None, environment="CLI"):
+def validate_runtime(cfg, *, telegram_enrolled=None, environment="CLI", tts_key=None):
     """telegram_enrolled: what the running serve reported (P142 B14: it decides); None = no serve → this process's env."""
     if any(x.get("type")=="telegram" for x in p.get(cfg,"channels.items",[])):
         from .telegram import configuration, enrollment
@@ -207,7 +207,8 @@ def validate_runtime(cfg, *, telegram_enrolled=None, environment="CLI"):
             raise p.ConfigError('voice.tts.voice','Realtime requires a supported voice (e.g. marin or cedar) or your voice_ID; previous voice retained')
     if p.get(cfg,'voice.tts.mode')=='cloud' and p.get(cfg,'voice.tts.provider')=='volcengine':
         # P208: the App ID is not a secret (config); the access key is only ever an environment variable.
-        if not p.get(cfg,'voice.tts.app_id'):raise p.ConfigError('voice.tts.app_id','Volcengine needs its App ID: agentj voice set --engine volcengine --app-id <App ID>')
+        if p.get(cfg, 'voice.tts.key_env') != "VOLCENGINE_TTS_API_KEY" and not p.get(cfg,'voice.tts.app_id'):
+            raise p.ConfigError('voice.tts.app_id','Legacy Volcengine Access Key requires its App ID')
         if not re.fullmatch(r'[A-Za-z0-9_.-]{2,80}',p.get(cfg,'voice.tts.voice')):raise p.ConfigError('voice.tts.voice','Volcengine requires a plain speaker ID (e.g. zh_female_… or your S_… clone)')
         if not re.fullmatch(r'seed-(?:tts|icl)-[0-9.]{1,6}',p.get(cfg,'voice.tts.model')):raise p.ConfigError('voice.tts.model','Volcengine resource ID: seed-tts-2.0 (official voices) or seed-icl-2.0 (your clone)')
         if not 0.5<=p.get(cfg,'voice.tts.rate')<=2.0:raise p.ConfigError('voice.tts.rate','Volcengine speed range: 0.5..2.0')
@@ -219,13 +220,15 @@ def validate_runtime(cfg, *, telegram_enrolled=None, environment="CLI"):
         if not args or not any('{output}' in a for a in args[1:]):raise p.ConfigError('voice.tts.command','configure argv with {output}; UTF-8 text arrives on stdin')
         if not shutil.which(os.path.expanduser(args[0])):raise p.ConfigError('voice.tts.command','local speech executable is missing or not executable')
     for kind in ('asr','tts'):
-        if p.get(cfg,f'voice.{kind}.mode')=='cloud':
-            provider=p.get(cfg,f'voice.{kind}.provider');env=p.get(cfg,f'voice.{kind}.key_env')
-            known={'OPENAI_API_KEY':'openai','OPENROUTER_API_KEY':'openrouter','ELEVENLABS_API_KEY':'elevenlabs','VOLCENGINE_TTS_ACCESS_KEY':'volcengine'}
-            if env in known and known[env]!=provider:raise p.ConfigError(f'voice.{kind}.key_env','named key belongs to a different provider; choose your local key variable explicitly')
-        if p.get(cfg,f'voice.{kind}.mode')=='cloud' and not has_key(p.get(cfg,f'voice.{kind}.key_env')):
+        if p.get(cfg, f'voice.{kind}.mode') != 'cloud':
+            continue
+        provider=p.get(cfg,f'voice.{kind}.provider');name=p.get(cfg,f'voice.{kind}.key_env')
+        known={'OPENAI_API_KEY':'openai','OPENROUTER_API_KEY':'openrouter','ELEVENLABS_API_KEY':'elevenlabs','VOLCENGINE_TTS_ACCESS_KEY':'volcengine','VOLCENGINE_TTS_API_KEY':'volcengine'}
+        if name in known and known[name]!=provider:raise p.ConfigError(f'voice.{kind}.key_env','named key belongs to a different provider; choose your local key variable explicitly')
+        has = (tts_key or has_key(name)) if kind == "tts" else has_key(name)
+        if not has:
             from .service import missing_key_message
-            raise p.ConfigError(f'voice.{kind}.key_env',missing_key_message(p.get(cfg,f'voice.{kind}.key_env'),environment))
+            raise p.ConfigError(f'voice.{kind}.key_env',missing_key_message(name,environment))
     if p.get(cfg,'voice.tts.mode')=='host' and not command_selected and not (shutil.which('say') or shutil.which('espeak-ng')):
         raise p.ConfigError('voice.tts.mode','host speech engine not installed; choose phone or install OS speech')
 
@@ -290,12 +293,26 @@ def volc_resource(cfg):
     return model
 
 
-def _volc_audio(text,cfg,timeout):
+def _volc_audio(text,cfg,timeout, key=None):
     # Volcengine (豆包语音) V3 one-way HTTP: the answer is a run of JSON frames, each with a base64 PCM chunk.
-    body=json.dumps({'user':{'uid':'agentj'},'req_params':{'text':text,'speaker':p.get(cfg,'voice.tts.voice'),
-                     'audio_params':{'format':'pcm','sample_rate':24000,'speech_rate':int(round((p.get(cfg,'voice.tts.rate')-1)*100))}}}).encode()
-    headers={'X-Api-App-Key':p.get(cfg,'voice.tts.app_id'),'X-Api-Access-Key':os.environ[p.get(cfg,'voice.tts.key_env')],
-             'X-Api-Resource-Id':volc_resource(cfg),'X-Api-Request-Id':str(uuid.uuid4()),'Content-Type':'application/json'}
+    resource = volc_resource(cfg)
+    req_params = {
+        'text': text,
+        'speaker': p.get(cfg, 'voice.tts.voice'),
+        'audio_params': {'format': 'pcm', 'sample_rate': 24000,
+                         'speech_rate': int(round((p.get(cfg, 'voice.tts.rate') - 1) * 100))},
+    }
+    key_name = p.get(cfg, 'voice.tts.key_env')
+    key = key or os.environ[key_name]
+    modern = key_name == "VOLCENGINE_TTS_API_KEY"
+    if modern and resource.startswith('seed-icl-'):
+        req_params['model'] = 'seed-tts-2.0-standard'
+    body = json.dumps({'user': {'uid': 'agentj'}, 'req_params': req_params}).encode()
+    headers = {'X-Api-Resource-Id': resource, 'X-Api-Request-Id': str(uuid.uuid4()), 'Content-Type': 'application/json'}
+    if modern:
+        headers['X-Api-Key'] = key
+    else:
+        headers.update({'X-Api-App-Key': p.get(cfg, 'voice.tts.app_id'), 'X-Api-Access-Key': key})
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*args): return None
     req=urllib.request.Request(TTS_VOLC_URL,data=body,headers=headers,method='POST')
@@ -555,7 +572,9 @@ def _outbound_speech(text, source=None):
         # display cache across an owner key change. The index stores salted hashes.
         host = SimpleNamespace(agent_cfg=source if isinstance(source, dict) else {'dir': os.getcwd()})
         index = display_privacy.index(host).require_complete()
-        if not peer_guard.outbound(text, index).ok:
+        # 0.30.88 t310: a complete secret value or a high-entropy fragment, not any shared 8-character window
+        # (`https://`, a home folder); vendor credential shapes are refused as before.
+        if index.speech_hits(text) or peer_guard.credential_shape(text):
             raise SpeechError('unsafe_text')
     except SpeechError:
         raise
@@ -564,15 +583,16 @@ def _outbound_speech(text, source=None):
     return text
 
 
-def synthesize(text,cfg,timeout=60, *, source=None):
+def synthesize(text,cfg,timeout=60, *, source=None, provider_key=None):
     complete_text = synthesis_text(text, cfg)
     _, settings = tts_options(cfg)
     mode=p.get(cfg,'voice.tts.mode'); voice=p.get(cfg,'voice.tts.voice')
     if mode=='phone':raise p.ConfigError('voice.tts.mode','phone speech runs on phone; use its Read button')
     if mode=='host' and p.get(cfg,'voice.tts.provider')=='command':return _command_audio(text,cfg,timeout)
     if mode=='cloud':
-        if not has_key(p.get(cfg,'voice.tts.key_env')):raise SpeechError('missing_key')
-        try:validate_runtime(cfg)
+        key = provider_key or os.environ.get(p.get(cfg, 'voice.tts.key_env'))
+        if not key:raise SpeechError('missing_key')
+        try:validate_runtime(cfg, tts_key=key)
         except p.ConfigError as exc:raise speech_error(exc) from None
         text = _outbound_speech(complete_text, source)
         if p.get(cfg,'voice.tts.provider')=='elevenlabs':
@@ -581,17 +601,17 @@ def synthesize(text,cfg,timeout=60, *, source=None):
             payload={'text':text,'model_id':model,'voice_settings':{'speed':p.get(cfg,'voice.tts.rate'), **settings}}
             body=json.dumps(payload).encode()
             try:
-                pcm=_request(url+'?output_format=pcm_16000',os.environ[p.get(cfg,'voice.tts.key_env')],body,'application/json',timeout,8*1024*1024-44,auth_header='xi-api-key')
+                pcm=_request(url+'?output_format=pcm_16000',key,body,'application/json',timeout,8*1024*1024-44,auth_header='xi-api-key')
                 return _pcm_wav(pcm,16000)
             except Exception as exc:raise speech_error(exc) from None
         if p.get(cfg,'voice.tts.provider')=='volcengine':
-            try:return _volc_audio(text,cfg,timeout)
+            try:return _volc_audio(text,cfg,timeout,key)
             except Exception as exc:raise speech_error(exc) from None
         if p.get(cfg,'voice.tts.model').startswith('gpt-realtime'):
             try:return asyncio.run(_realtime_audio(text,cfg,timeout))
             except Exception as exc:raise speech_error(exc) from None
         body=json.dumps({'model':p.get(cfg,'voice.tts.model'),'voice':voice,'input':text,'response_format':'wav','speed':p.get(cfg,'voice.tts.rate')}).encode()
-        try:return _request(TTS_URL,os.environ[p.get(cfg,'voice.tts.key_env')],body,'application/json',timeout,8*1024*1024)
+        try:return _request(TTS_URL,key,body,'application/json',timeout,8*1024*1024)
         except Exception as exc:raise speech_error(exc) from None
     import tempfile
     with tempfile.TemporaryDirectory(prefix='agentj-speech-') as tmp:

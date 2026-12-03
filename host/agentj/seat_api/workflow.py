@@ -269,14 +269,18 @@ def _boot(limits):
     sets = ';'.join(f'r.setrlimit(r.RLIMIT_{k},{v!r})' for k, v in lim.items())
     return f"import os,resource as r;{sets};os.execv({PYTHON!r},['python3','-I','-S','-B','/workflow/main.py'])"
 
-def _argv(d, out, perms, limits):
-    a = ['--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session', '--as-pid-1', '--clearenv']
+def _argv(d, out, perms, limits, proc=('--proc', '/proc'), seccomp=None):
+    """bwrap options + command. I-3 shared-proc (fence.sandbox_proc, Olares image without procMount): `proc` is empty —
+    no /proc at all (job output leaves the host: never outer command lines) — and `seccomp` (fd of
+    fence.userns_seccomp) refuses nested user namespaces in place of --disable-userns, which needs a writable /proc/sys."""
+    nouserns = ['--disable-userns'] if seccomp is None else ['--seccomp', str(seccomp)]
+    a = ['--unshare-all', '--unshare-user', *nouserns, '--die-with-parent', '--new-session', '--as-pid-1', '--clearenv']
     for k, v in ENV.items():a += ['--setenv', k, v]
     a += ['--ro-bind', '/usr', '/usr']
     for p in ('/bin', '/sbin', '/lib', '/lib64'):
         if os.path.islink(p):a += ['--symlink', os.readlink(p), p]
         elif os.path.isdir(p):a += ['--ro-bind', p, p]
-    a += ['--proc', '/proc', '--dev', '/dev', '--remount-ro', '/dev', '--size', str(TMPFS), '--tmpfs', '/tmp',
+    a += [*proc, '--dev', '/dev', '--remount-ro', '/dev', '--size', str(TMPFS), '--tmpfs', '/tmp',
           '--size', str(TMPFS), '--tmpfs', '/home', '--dir', '/home/job', '--ro-bind', str(d), '/workflow']
     if os.path.isdir(os.path.join(d, 'knowledge')):
         a += ['--size', '4096', '--tmpfs', '/workflow/knowledge', '--remount-ro', '/workflow/knowledge']
@@ -284,14 +288,52 @@ def _argv(d, out, perms, limits):
     if perms['output_files']:a += ['--bind', str(out), '/out']
     return a + ['--remount-ro', '/', '--chdir', '/workflow'], [PYTHON, '-I', '-S', '-B', '-c', _boot(limits)]
 
-def _command(d, out, perms, limits):
-    """(argv, fd): bwrap options travel through a pipe (`--args`), only the interpreter command is on argv."""
-    opts, cmd = _argv(d, out, perms, limits)
-    r = _args_pipe(opts)
-    return [_bwrap(), '--args', str(r), '--', *cmd], r
+def _command(d, out, perms, limits, proc=None, cmd=None):
+    """(argv, fds): bwrap options travel through a pipe (`--args`), only the interpreter command is on argv; under
+    shared-proc a second pipe carries the seccomp program. The caller passes and then closes every fd."""
+    from .. import fence
+    if proc is None:proc = fence.sandbox_proc('seat_workflow', _proc_start, (), nouserns=True, noproc=True)
+    sec = None
+    if tuple(proc) != fence.FRESH_PROC:
+        prog = fence.userns_seccomp()
+        if prog is None:raise BotError('workflow_unsupported')
+        sec = _args_pipe([], raw=prog)
+    try:
+        opts, default = _argv(d, out, perms, limits, proc, sec)
+        r = _args_pipe(opts)
+    except BaseException:
+        if sec is not None:os.close(sec)
+        raise
+    return [_bwrap(), '--args', str(r), '--', *(default if cmd is None else cmd)], (r,) if sec is None else (r, sec)
 
-def _args_pipe(args):
-    data = b''.join(x.encode() + b'\0' for x in args)
+async def _command_async(*args):
+    """_command off the event loop (its first call may run fence.sandbox_proc's probe). Cancelled meanwhile: the thread still
+    finishes; its pipe fds are closed then instead of leaking."""
+    fut = asyncio.ensure_future(asyncio.to_thread(_command, *args))
+    try:
+        return await asyncio.shield(fut)
+    except asyncio.CancelledError:
+        def close(f):
+            if not f.cancelled() and f.exception() is None:
+                for fd in f.result()[1]:
+                    with contextlib.suppress(OSError):os.close(fd)
+        fut.add_done_callback(close)
+        raise
+
+def _proc_start(proc, cmd):
+    """fence.sandbox_proc's probe (I-3): this job argv over a throw-away workflow, these /proc arguments, command `cmd`."""
+    with tempfile.TemporaryDirectory(prefix='agentj-wf-proc-') as tmp:
+        d = Path(tmp)/'w'; d.mkdir(); out = Path(tmp)/'o'; out.mkdir(mode=0o700)
+        limits = {'timeout_seconds': 10, 'cpu_seconds': 10, 'memory_mb': 256, 'output_bytes': 4096}
+        argv, fds = _command(d, out, {'knowledge_read': False, 'output_files': False}, limits, proc=proc, cmd=cmd)
+        try:
+            return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, env=dict(ENV), pass_fds=fds,
+                                  start_new_session=True, timeout=10)
+        finally:
+            for f in fds:os.close(f)
+
+def _args_pipe(args, raw=None):
+    data = b''.join(x.encode() + b'\0' for x in args) if raw is None else raw
     r, w = os.pipe()
     try:
         if len(data) > 60000:raise BotError('workflow_failed')
@@ -367,10 +409,11 @@ def _probe():
         argv, r = _command(d, out, {'knowledge_read': False, 'output_files': True}, limits)
         try:
             proc = subprocess.run(argv, input=json.dumps(params).encode(), stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, env={**ENV, canary: canary}, pass_fds=(r,),
+                                  stderr=subprocess.DEVNULL, env={**ENV, canary: canary}, pass_fds=r,
                                   start_new_session=True, timeout=30)
         finally:
-            os.close(r); r = None
+            for f in r:os.close(f)
+            r = None
             if tmpmark:os.unlink(tmpmark)
         if proc.returncode:return 'probe_failed'
         res = json.loads(proc.stdout.decode())
@@ -472,13 +515,14 @@ async def run(root, name, value, deadline_seconds=None):
     job = await asyncio.to_thread(_job)
     proc = feeder = None
     try:
-        argv, r = _command(d, job/'out', perms, limits)
+        argv, fds = await _command_async(d, job/'out', perms, limits)
         try:
             proc = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.PIPE,
                                                         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                                                        env=dict(ENV), pass_fds=(r,), start_new_session=True)
+                                                        env=dict(ENV), pass_fds=fds, start_new_session=True)
         except OSError:raise BotError('workflow_unsupported') from None
-        finally:os.close(r)
+        finally:
+            for f in fds:os.close(f)
         out = bytearray()
         try:
             async with asyncio.timeout(wall):

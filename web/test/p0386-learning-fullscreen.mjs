@@ -39,7 +39,7 @@ const title = '.jc-learning-lesson h2';
 const reader = "!document.getElementById('rd').hidden";
 const readWords = '#rdWords';
 const readingLines = `${readWords} .jc-learning-reading-body > p`;
-const readingCopy = `${readWords} .jc-learning-reading-body > .copy`;
+const readingCopy = `${readWords} .jc-learning-reading-body > .jc-learning-reading-actions > .copy`;   // 0.30.88 shared-tts: Copy shares a row with the play button
 const inlineLink = `${readWords} section p a[role=link]`;
 const text = (page, selector) => evaluate(page, `document.querySelector(${q(selector)})?.textContent`);
 const query = (page, selector) => evaluate(page, `Boolean(document.querySelector(${q(selector)}))`);
@@ -116,7 +116,7 @@ async function reviewReading(page, title, subtitle, body, hasSources) {
     const heading = article.querySelector(':scope > h1');
     const byline = heading?.nextElementSibling;
     const words = article.querySelector('.jc-learning-reading-body > p,.codeblock code');
-    const copy = article.querySelector('.jc-learning-reading-body > .copy,.codeblock .copy');
+    const copy = article.querySelector('.jc-learning-reading-body > .jc-learning-reading-actions > .copy,.codeblock .copy');
     const commentary = [...article.querySelectorAll('section p')].find(p => p !== words);
     const wt = getComputedStyle(words), ct = getComputedStyle(commentary);
     const wordRect = words.getBoundingClientRect(), copyRect = copy.getBoundingClientRect();

@@ -153,7 +153,23 @@ class ProbeRouting(unittest.TestCase):
              mock.patch.object(state, 'default_state', return_value=st.root), \
              mock.patch.object(Path, 'is_dir', return_value=True), \
              mock.patch.object(Path, 'mkdir'), \
-             mock.patch.object(fence, 'bwrap_argv', side_effect=OSError('unavailable')):
+             mock.patch.object(fence, 'problem', return_value=None), mock.patch.object(fence, 'bwrap_argv', side_effect=OSError('unavailable')):
+            self.assertEqual(olares_probe.run('detect', 'claude')['usable'], [])
+
+    def test_probe_refuses_when_fence_problem(self):
+        """A-207: the probe asks fence.problem first (it picks full vs shared-proc argv); a reason → no launch at all."""
+        from agentj import fence, state
+        from pathlib import Path
+        st = mock.Mock(root=Path('/fake/state'), perm_dir=Path('/fake/state/agentperm'))
+        st.agent_config.return_value = {'dir': '/fake/work'}
+        with mock.patch.object(olares_supervisor, 'trusted', return_value=True), \
+             mock.patch.object(state, 'State', return_value=st), \
+             mock.patch.object(state, 'default_state', return_value=st.root), \
+             mock.patch.object(Path, 'is_dir', return_value=True), \
+             mock.patch.object(Path, 'mkdir'), \
+             mock.patch.object(fence, 'problem', return_value='bwrap_failed'), \
+             mock.patch.object(fence, 'bwrap_argv', side_effect=AssertionError('no argv after a fence problem')), \
+             mock.patch.object(subprocess, 'Popen', side_effect=AssertionError('no launch')):
             self.assertEqual(olares_probe.run('detect', 'claude')['usable'], [])
 
     def test_fake_launch_has_only_fixed_child_and_original_fence(self):
@@ -175,7 +191,7 @@ class ProbeRouting(unittest.TestCase):
              mock.patch.object(state, 'default_state', return_value=st.root), \
              mock.patch.object(Path, 'is_dir', return_value=True), \
              mock.patch.object(Path, 'mkdir'), \
-             mock.patch.object(fence, 'bwrap_argv', return_value=command), \
+             mock.patch.object(fence, 'problem', return_value=None), mock.patch.object(fence, 'bwrap_argv', return_value=command), \
              mock.patch.object(subprocess, 'Popen', return_value=proc) as launch, \
              mock.patch.object(olares_probe.selectors, 'DefaultSelector', return_value=selector), \
              mock.patch.object(os, 'read', side_effect=[json.dumps(payload).encode(), b'']), \
@@ -317,7 +333,7 @@ class ProbeRouting(unittest.TestCase):
                      mock.patch.object(state,'State',return_value=st), \
                      mock.patch.object(state,'default_state',return_value=st.root), \
                      mock.patch.object(Path,'is_dir',return_value=True),mock.patch.object(Path,'mkdir'), \
-                     mock.patch.object(fence,'bwrap_argv',return_value=command), \
+                     mock.patch.object(fence,'problem',return_value=None),mock.patch.object(fence,'bwrap_argv',return_value=command), \
                      mock.patch.object(subprocess,'Popen',return_value=proc) as launch, \
                      mock.patch.object(olares_probe.selectors,'DefaultSelector',return_value=selector), \
                      mock.patch.object(os,'read',side_effect=[json.dumps(response).encode(),b'']), \

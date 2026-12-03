@@ -898,6 +898,12 @@ def check_fence(st: State, *, required: bool = False) -> dict:
     if why is None:
         if mac:
             return _fence_row(OK, "macOS 沙箱可用 / sandbox-exec works (SBPL profile)")
+        if fence.SHARED_PROC[0]:
+            return {**_fence_row(OK, "fence: shared-proc · bubblewrap 可用，沿用容器的 /proc：Agent 读不到状态目录、隔离外进程的环境变量和内存，"
+                                     "发不了信号，但看得到它们的命令行 / bubblewrap works with the container's /proc: the Agent sees "
+                                     "command lines of processes outside, never their environment, memory or the state directory",
+                                 "命令行里不要放密钥（网页终端里正在跑的命令也看得到）/ keep secrets off command lines, web terminal included"),
+                    "reason": None, "mode": "shared-proc"}
         return {**_fence_row(OK, "bubblewrap 可用 / bubblewrap works (unprivileged user namespaces)"), "reason": None}
     if mac:
         return _fence_row(bad, f"macOS 沙箱起不来 / sandbox-exec cannot start ({why})",
@@ -1767,19 +1773,35 @@ def run_upgrade(st=None):
     svc = service.status()
     rows = [check_version(), check_python(), check_websockets(), check_platform(), check_state(st),
             check_serve(st), check_service(_seen(st, svc), service.legacy_status())]
+    from . import preferences
     try:
         version = main_identity.verify_core()['version']
-        rows.append(_c('main-core', OK, f'Packaged main-Agent core v{version}: verified'))
-        cfg = st.agent_config() if st.exists() else None
-        if cfg:
-            ok, reason = main_identity.latest_audit(st, cfg)
-            expected_refresh = reason == 'restart main Agent: identity metadata differs' or reason.startswith('no verified main Agent launch')
-            rows.append(_c('main-inject', OK if ok else WARN if expected_refresh else FAIL,
-                           reason, 'Send a phone message; if shared Claude needs a new session, tell the owner; never force /clear'))
-    except PermissionError as e:   # ADR-0269-fenced-doctor: the launch audit lives in the hidden state directory
-        rows.append(_denied('main-inject', e))
-    except (main_identity.IdentityError, OSError, ValueError):
+    except main_identity.IdentityError:
+        version = None
         rows.append(_c('main-core', FAIL, 'Packaged identity integrity failed', 'Reinstall the verified wheel'))
+    if version is not None:
+        rows.append(_c('main-core', OK, f'Packaged main-Agent core v{version}: verified'))
+        try:
+            try:
+                cfg = st.agent_config() if st.exists() else None
+            except (PermissionError, preferences.ConfigError, UnicodeDecodeError) as e:
+                # 0387: the owner's settings file is owner data — the nightly path used to call it "Packaged identity
+                # integrity failed" (main-core) and roll the upgrade back for a file the previous version read the same way.
+                if isinstance(e, PermissionError) and _fenced():
+                    raise
+                rows.append(_config_row('main-config', 'settings_unreadable' if isinstance(e, PermissionError) else 'settings_invalid',
+                                        WARN, 'agentj config validate --json'))
+                cfg = None
+            audit = _launch_audit(st, cfg) if cfg else None
+            if audit:
+                ok, reason = audit
+                expected_refresh = reason == 'restart main Agent: identity metadata differs' or reason.startswith('no verified main Agent launch')
+                rows.append(_c('main-inject', OK if ok else WARN if expected_refresh else FAIL,
+                               reason, 'Send a phone message; if shared Claude needs a new session, tell the owner; never force /clear'))
+        except PermissionError as e:   # ADR-0269-fenced-doctor: the launch audit lives in the hidden state directory
+            rows.append(_denied('main-inject', e))
+        except (OSError, ValueError):   # incl. IdentityError: the package is verified, this config's identity is not buildable
+            rows.append(_config_row('main-config', 'identity_unbuildable', FAIL, 'Reinstall the verified wheel'))
     recovery = check_upgrade_restart(st, svc)
     if recovery:
         rows.append(recovery)
@@ -1874,6 +1896,26 @@ def check_preferences(st):
     return rows
 
 
+def _config_row(cid: str, reason: str, status: str, hint: str = "") -> dict:
+    """0387: a main-config / work-root finding as one fixed owner-readable sentence (update.MAIN_CONFIG_REASONS) plus its
+    closed word; never a path, an exception text or the owner's own setting."""
+    zh, en = update.MAIN_CONFIG_REASONS[reason]
+    return {**_c(cid, status, zh + " / " + en, hint), "config_reason": reason}
+
+
+def _owner_text(path) -> str:
+    """An owner file read for an ASCII marker: their own encoding (GBK, UTF-16 …) is never a fault of ours."""
+    return path.read_bytes().decode("utf-8", "replace")
+
+
+def _launch_audit(st, cfg):
+    """(ok, reason) of the latest main-Agent launch, or None for a harness with no launch audit (P359 core runs in serve)."""
+    from . import main_identity
+    if cfg.get("kind") not in main_identity.MECHANISMS:
+        return None
+    return main_identity.latest_audit(st, cfg)
+
+
 def check_main_identity(st):
     from . import main_identity, preferences, wizard
     rows = []
@@ -1882,47 +1924,43 @@ def check_main_identity(st):
     except main_identity.IdentityError:
         return [_c("main-core", FAIL, "Packaged main-Agent core integrity failed", "Repair with a trusted package from agentj.app")]
     rows.append(_c("main-core", OK, f"Packaged EN/ZH main-Agent core v{version}: pinned hashes verified"))
+    # 0387 (ticket NBX1): one step at a time, so an owner-data finding (settings file, work folder, owner files) is named
+    # in a sentence and filed under a non-blocking row instead of failing the whole check as `main-config`. Byte-identical
+    # in 0.30.84 and 0.30.86, the old single try turned the same pre-existing condition into an upgrade failure.
     try:
-        cfg = st.agent_config() if st.exists() else None
-        pref = preferences.get(preferences.effective(st), "agent.working_root", "")
-        old = st.config().get("agent", {}).get("dir") if st.exists() else None
+        exists = st.exists()
+        try:
+            state_cfg = st.config() if exists else {}
+        except PermissionError:
+            raise
+        except (OSError, ValueError):
+            return rows + [_config_row("main-config", "host_state_unreadable", FAIL, "agentj doctor; 请客服帮忙 / ask support")]
+        legacy = state_cfg.get("agent") if isinstance(state_cfg, dict) else None    # pre-0.10 installs wrote "agent": null
+        old = legacy.get("dir") if isinstance(legacy, dict) and isinstance(legacy.get("dir"), str) and legacy.get("dir") else None
+        try:
+            prefs = preferences.effective(st)
+            cfg = st.agent_config() if exists else None
+            pref = preferences.get(prefs, "agent.working_root", "")
+            pif = preferences.get(prefs, "agent.private_instructions_file", "")
+        except (PermissionError, preferences.ConfigError, UnicodeDecodeError) as e:   # GBK etc.: an owner edit, not ours
+            if isinstance(e, PermissionError) and _fenced():
+                raise
+            # The `config` row names the entry; here the work folder is still checked from the host's own record.
+            rows.append(_config_row("main-config", "settings_unreadable" if isinstance(e, PermissionError) else "settings_invalid",
+                                    WARN, "agentj config validate --json"))
+            cfg, pref, pif = None, "", ""
         root = main_identity.working_root(cfg or {"working_root": pref or old or "~/coding"})
         from .working_root import protected_macos, MACOS_HINT
-        if protected_macos(root):
+        private = protected_macos(root)
+        if private:
             rows.append(_c("work-root-privacy", WARN, "macOS 受保护工作文件夹 / macOS protected work folder", MACOS_HINT))
-        if not root.is_dir():
-            rows.append(_c("work-root", FAIL if cfg or pref else WARN, "Working root is missing", "agentj init --working-root ~/coding"))
-        else:
-            from .fence import protected_paths
-            protected = any(root == pathlib.Path(p).resolve() or pathlib.Path(p).resolve() in root.parents for p in protected_paths(st))
-            if protected:
-                rows.append(_c("work-root", FAIL, "Working root is inside a protected Agent J path", "Choose your coding root"))
-            else:
-                present = all((root / name).is_file() for name in ("CLAUDE.md", "AGENTS.md"))
-                refs = present and all("agentj:main-core" in (root / name).read_text() for name in ("CLAUDE.md", "AGENTS.md"))
-                rows.append(_c("work-root", OK if refs and pref else WARN, tilde(str(root)),
-                               "agentj init --working-root <existing root>; existing files stay put" if not refs or not pref else ""))
-                # An unrelated owner manifest is not an Agent J contract until the
-                # root adopts our core reference or explicitly declares main_agent.
-                # Migration records its location; it never forces a rewrite.
-                adopted = any((root / name).is_file() and "agentj:main-core" in (root / name).read_text()
-                              for name in ("CLAUDE.md", "AGENTS.md"))
-                own_structure = False
-                try:
-                    structure = json.loads((root / "documentation/STRUCTURE.json").read_text())
-                    own_structure = isinstance(structure, dict) and structure.get("main_agent") is True
-                    adopted = adopted or isinstance(structure, dict) and structure.get("main_agent") is True
-                except (OSError, ValueError):
-                    own_structure = adopted
-                for check in wizard.doctor(root):
-                    name = check.get("name", "")
-                    if check.get("status") == FAIL and name.startswith(("main", "workflow", "structure")):
-                        foreign_structure = name == "structure" and (root / "documentation/STRUCTURE.json").exists() and not own_structure
-                        strict = adopted and not foreign_structure
-                        rows.append(_c("root-" + name, FAIL if strict else WARN,
-                                       check.get("detail", "Invalid root structure") if strict else "沿用你自己的文档结构，Agent J 不改 / Keeping your own document structure; Agent J does not change it",
-                                       check.get("hint", "agentj wizard doctor") if strict else "Review root entries and CEO roster; no automatic move or overwrite"))
-        pif = preferences.get(preferences.effective(st), "agent.private_instructions_file", "")
+        try:
+            _check_work_root(st, root, cfg, pref, rows, wizard)
+        except OSError as e:     # incl. PermissionError: macOS privacy or modes, never a package fault
+            if isinstance(e, PermissionError) and _fenced():
+                raise
+            rows.append(_config_row("work-root", "root_unreadable", FAIL, MACOS_HINT if private else
+                                    "检查工作文件夹的读写权限 / Check the work folder's permissions"))
         if pif:   # P116 (B11): ok/reason only — never the text, path or a digest
             from . import private_instructions
             got = private_instructions.load(pif)
@@ -1930,22 +1968,64 @@ def check_main_identity(st):
                            "Owner private instructions file: " + ("loaded" if got["ok"] else "not loaded (" + got["reason"] + ")") + "; text only, no permission change",
                            "" if got["ok"] else "agentj config private-instructions status"))
         if cfg:
-            ok, reason = main_identity.latest_audit(st, cfg)
-            refresh = reason == "restart main Agent: identity metadata differs"
-            status = OK if ok else WARN if reason.startswith("no verified main Agent launch") or refresh else FAIL
-            waiting = not ok and reason.startswith("no verified main Agent launch")
-            detail = "服务重启后还没收到手机消息，从手机发一句话即可完成验证 / No phone message since the service restarted; send one message from your phone to verify." if waiting else reason
-            if refresh:
-                detail = "升级后从手机发一句话即可验证新身份；共享 Claude 需新会话或 /clear 后生效 / After upgrading, send one phone message to verify the new identity; shared Claude needs a new session or /clear."
-            rows.append(_c("main-inject", status, detail, "从手机发一句话 / Send a message from your phone" if waiting else "Restart serve and send a message" if not ok else ""))
-            if old and str(pathlib.Path(old).resolve()) != str(root):
-                rows.append(_c("root-migrate", WARN, "Old files were kept in the previous work folder", "Review CEO roster and paths; no automatic move"))
+            audit = _launch_audit(st, cfg)
+            if audit is None:
+                rows.append(_c("main-inject", OK, "This harness builds the identity inside Agent J; no launch record to compare"))
+            else:
+                ok, reason = audit
+                refresh = reason == "restart main Agent: identity metadata differs"
+                status = OK if ok else WARN if reason.startswith("no verified main Agent launch") or refresh else FAIL
+                waiting = not ok and reason.startswith("no verified main Agent launch")
+                detail = "服务重启后还没收到手机消息，从手机发一句话即可完成验证 / No phone message since the service restarted; send one message from your phone to verify." if waiting else reason
+                if refresh:
+                    detail = "升级后从手机发一句话即可验证新身份；共享 Claude 需新会话或 /clear 后生效 / After upgrading, send one phone message to verify the new identity; shared Claude needs a new session or /clear."
+                rows.append(_c("main-inject", status, detail, "从手机发一句话 / Send a message from your phone" if waiting else "Restart serve and send a message" if not ok else ""))
+        if old and str(pathlib.Path(old).expanduser().resolve()) != str(root):
+            rows.append(_c("root-migrate", WARN, "Old files were kept in the previous work folder", "Review CEO roster and paths; no automatic move"))
     except PermissionError as e:   # ADR-0269-fenced-doctor: package identity has already been verified.
         rows.append(_denied("main-config", e))
     except (main_identity.IdentityError, preferences.ConfigError, OSError, ValueError):
-        rows.append(_c("main-config", FAIL, "Main-Agent configuration or working root could not be verified",
-                       "Run agentj config validate --json and check the configured working root"))
+        rows.append(_config_row("main-config", "identity_unbuildable", FAIL,
+                                "Run agentj config validate --json and check the configured working root"))
     return rows
+
+
+def _check_work_root(st, root, cfg, pref, rows, wizard):
+    try:
+        root.stat()          # is_dir() swallows EPERM: macOS privacy must read as unreadable, not as "missing"
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    if not root.is_dir():
+        rows.append(_c("work-root", FAIL if cfg or pref else WARN, "Working root is missing", "agentj init --working-root ~/coding"))
+        return
+    from .fence import protected_paths
+    protected = any(root == pathlib.Path(p).resolve() or pathlib.Path(p).resolve() in root.parents for p in protected_paths(st))
+    if protected:
+        rows.append(_c("work-root", FAIL, "Working root is inside a protected Agent J path", "Choose your coding root"))
+        return
+    marked = {name: (root / name).is_file() and "agentj:main-core" in _owner_text(root / name) for name in ("CLAUDE.md", "AGENTS.md")}
+    refs = all(marked.values())
+    rows.append(_c("work-root", OK if refs and pref else WARN, tilde(str(root)),
+                   "agentj init --working-root <existing root>; existing files stay put" if not refs or not pref else ""))
+    # An unrelated owner manifest is not an Agent J contract until the
+    # root adopts our core reference or explicitly declares main_agent.
+    # Migration records its location; it never forces a rewrite.
+    adopted = any(marked.values())
+    own_structure = False
+    try:
+        structure = json.loads((root / "documentation/STRUCTURE.json").read_bytes())
+        own_structure = isinstance(structure, dict) and structure.get("main_agent") is True
+        adopted = adopted or own_structure
+    except (OSError, ValueError):
+        own_structure = adopted
+    for check in wizard.doctor(root):
+        name = check.get("name", "")
+        if check.get("status") == FAIL and name.startswith(("main", "workflow", "structure")):
+            foreign_structure = name == "structure" and (root / "documentation/STRUCTURE.json").exists() and not own_structure
+            strict = adopted and not foreign_structure
+            rows.append(_c("root-" + name, FAIL if strict else WARN,
+                           check.get("detail", "Invalid root structure") if strict else "沿用你自己的文档结构，Agent J 不改 / Keeping your own document structure; Agent J does not change it",
+                           check.get("hint", "agentj wizard doctor") if strict else "Review root entries and CEO roster; no automatic move or overwrite"))
 
 
 def check_skills(home=None) -> dict:

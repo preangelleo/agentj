@@ -43,8 +43,8 @@ PKG = pathlib.Path(__file__).resolve().parent / "cardpacks"
 SCHEMA_PATH = PKG / "card.schema.json"
 SCHEMA_ID = "https://agentj.app/schema/agentj-card-1.json"
 CAP = "jcards1"
-PHONE_TYPES = ("jcard_list", "jcard_get", "jcard_set", "jcard_note", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm", "jcard_learning", "jcard_fitness")
-SUBCOMMANDS = ("list", "validate", "apply", "on", "off", "remove", "export", "open", "note", "todo", "cal", "automation", "files", "obsidian", "pack", "rollback", "schema", "annotate")
+PHONE_TYPES = ("jcard_list", "jcard_get", "jcard_set", "jcard_note", "jcard_item", "jcard_select", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm", "jcard_learning", "jcard_fitness")
+SUBCOMMANDS = ("list", "validate", "apply", "on", "off", "remove", "export", "open", "note", "todo", "cal", "automation", "files", "obsidian", "pack", "rollback", "schema", "annotate", "data", "words")
 ENGLISH_LEARNING = "english-word-learning"
 FITNESS_ID = "official-fitness"
 OFFICIAL = ("notes", "todo", "automation", "calendar", "official-palette", "files", "obsidian", "tang-song-learning", ENGLISH_LEARNING, FITNESS_ID)
@@ -69,18 +69,25 @@ DENY_RE = re.compile(r"(credential|secret|token|password|passwd|private|\.env|\.
 VAR_RE = re.compile(r"\{\{\s*([a-z.]+)\s*\}\}")
 CARD_VARS = ("card.name", "data.path")
 ITEM_VARS = CARD_VARS + ("item.id", "item.text", "item.done")
+# 0.30.88 selectionActions: {{items.ids}} = picked ids the host showed, comma-joined (the phone never writes the message)
+SELECTION_VARS = CARD_VARS + ("items.ids",)
+SELECTION_MAX, SELECTED_MAX = 3, 50
 MANIFEST_MAX = 16 * 1024
 DATA_DEFAULT, DATA_MAX = 64 * 1024, 256 * 1024
 NAME_MAX = {"zh": 12, "en": 24}
 DESC_MAX = {"zh": 60, "en": 120}
 LABEL_MAX = {"zh": 8, "en": 20}
 PROMPT_MAX = 2000
-ACTIONS_MAX, ITEM_ACTIONS_MAX = 4, 2
+# 0.30.88 (item 3, chairman 12-02 plan B): up to 8 card / 4 item buttons; the phone still shows 4 / 2 (the last slot
+# becomes 「更多」 with the rest). Older hosts refuse a card over 4 / 2.
+ACTIONS_MAX, ITEM_ACTIONS_MAX = 8, 4
+ACTIONS_SHOWN, ITEM_ACTIONS_SHOWN = 4, 2
 ITEMS_MAX, ITEM_TEXT_MAX, ITEM_VAR_MAX = 200, 300, 200
 USER_MAX = 100                            # the deck has no count limit; this only bounds one list message
 DORMANT_KEEP = 20
 TOP_KEYS = {"$schema", "schemaVersion", "id", "version", "name", "description", "author", "icon", "accent", "template",
-            "data", "actions", "itemActions", "plus", "links", "anchors", "server", "aliases", "learningSources", "learningAnnotations", "learningScript", "unit_label"}
+            "data", "actions", "itemActions", "plus", "links", "anchors", "server", "aliases", "learningSources", "learningAnnotations", "learningScript", "unit_label",
+            "itemToggle", "selectionActions"}
 REQUIRED = ("schemaVersion", "id", "version", "name", "description", "icon", "accent", "template", "data")
 LABEL = {"zh": "〔来自卡片：{name}〕", "en": "[From card: {name}] "}
 DONE_WORD = {"zh": ("未完成", "已完成"), "en": ("open", "done")}
@@ -367,6 +374,18 @@ def check(doc, official: bool = False) -> list:
     if "itemActions" in doc and tpl != "checklist":
         errs.append(_m("actions", "itemActions", "只有 checklist 模板有逐条按钮", "only the checklist template has item buttons"))
     _actions(doc, "itemActions", ITEM_ACTIONS_MAX, ITEM_VARS, errs)
+    if "selectionActions" in doc:
+        if tpl != "checklist":
+            errs.append(_m("actions", "selectionActions", "只有 checklist 模板有多选按钮", "only the checklist template has selection buttons"))
+        elif isinstance(doc["selectionActions"], list) and any(isinstance(a, dict) and "call" in a for a in doc["selectionActions"]):
+            errs.append(_m("call", "selectionActions", "多选按钮只能写 prompt（不能 call）", "selection buttons use prompt (not call)"))
+        elif not isinstance(data, dict) or "file" not in data:     # review r2 I1: ids come from the card's own data file
+            errs.append(_m("actions", "selectionActions", "多选按钮只给数据是文件的 checklist 卡", "selection buttons need a data file"))
+    _actions(doc, "selectionActions", SELECTION_MAX, SELECTION_VARS, errs)
+    if "itemToggle" in doc and (type(doc["itemToggle"]) is not bool or tpl != "checklist"
+                                or not isinstance(data, dict) or "file" not in data):
+        errs.append(_m("item_toggle", "itemToggle", "itemToggle 是 true / false，只给数据是文件的 checklist 卡",
+                       "itemToggle is true / false, for checklist cards whose data is a file"))
     if "plus" in doc and not (isinstance(doc["plus"], str) and SKILL_RE.fullmatch(doc["plus"])):
         errs.append(_m("plus", "plus", "plus 写一个技能名（不带 /），如 agentj-add-note", "plus is one skill name (no /), e.g. agentj-add-note"))
     _links(doc, errs)
@@ -824,7 +843,7 @@ def _clean(s: str, most: int) -> str:
     return s if len(s) <= most else s[:most - 1] + "…"
 
 
-def render(card: dict, tpl, lang: str, root, item: dict | None = None) -> str:
+def render(card: dict, tpl, lang: str, root, item: dict | None = None, items: list | None = None) -> str:
     """One button's chat message: the 「来自卡片」 label + the manifest's text with its variables filled in.
     Item text is data (it may come from anyone): quoted in 「」, one line, cut — never markup, never a second variable."""
     doc = card["doc"]
@@ -833,6 +852,8 @@ def render(card: dict, tpl, lang: str, root, item: dict | None = None) -> str:
     if item is not None:
         vals.update({"item.id": item["id"], "item.text": "「" + _clean(item["text"], ITEM_VAR_MAX) + "」",
                      "item.done": DONE_WORD[lang if lang in DONE_WORD else "en"][int(item["done"])]})
+    if items is not None:      # ids the host showed (ITEM_ID shape, redacted already): plain, never quoted text
+        vals["items.ids"] = ",".join(items)
     body = VAR_RE.sub(lambda m: vals.get(m.group(1), ""), _pick(tpl, lang))
     return body[:PROMPT_MAX] if body.startswith("/") else (LABEL.get(lang, LABEL["en"]).format(name=name) + body)[:PROMPT_MAX + 64]
 
@@ -876,6 +897,13 @@ def _items(raw: bytes) -> tuple[list, str | None]:
     rows = doc.get("items") if isinstance(doc, dict) else doc
     if not isinstance(rows, list):
         return [], "bad_data"
+    out = [{"id": rid, "text": _clean(privacy.redact(r["text"]), ITEM_TEXT_MAX), "done": r.get("done") is True}
+           for _i, r, rid in _rows(rows)]
+    return out, None
+
+
+def _rows(rows: list) -> list:
+    """The rows a checklist shows: (index in the file, the row as a dict, its id) — the id written in the file, else i<n>."""
     out = []
     for i, r in enumerate(rows[:ITEMS_MAX]):
         if isinstance(r, str):
@@ -883,8 +911,23 @@ def _items(raw: bytes) -> tuple[list, str | None]:
         if not isinstance(r, dict) or not isinstance(r.get("text"), str) or not r["text"].strip():
             continue
         rid = r.get("id") if isinstance(r.get("id"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", r["id"]) else f"i{i + 1}"
-        out.append({"id": rid, "text": _clean(privacy.redact(r["text"]), ITEM_TEXT_MAX), "done": r.get("done") is True})
-    return out, None
+        out.append((i, r, rid))
+    return out
+
+
+def _safe_ids(ids: list) -> list:
+    """An id that privacy.redact would change is replaced by i<n> before anything uses it (display and button message)."""
+    from . import privacy
+    return [x if privacy.redact(x) == x else f"i{n + 1}" for n, x in enumerate(ids)]
+
+
+def item_index(rows: list) -> dict:
+    """0.30.88 itemToggle: the id the phone was shown → the indexes in the file of the rows shown with that id."""
+    shown = _rows(rows)
+    out: dict = {}
+    for (i, _r, _rid), pid in zip(shown, _safe_ids([rid for _i, _r, rid in shown])):
+        out.setdefault(pid, []).append(i)
+    return out
 
 
 def phone_list(root, lang: str = "zh", *, include_learning=True, include_fitness=False) -> dict:
@@ -989,12 +1032,47 @@ def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0, *,
         if bad:
             res["problem"] = bad
         acts = d.get("itemActions", [])
-        safe = [{**it, "id": it["id"] if privacy.redact(it["id"]) == it["id"] else f"i{n + 1}"}
-                for n, it in enumerate(items)]   # redacted before anything uses it: the display AND the button message
+        safe = [{**it, "id": sid} for it, sid in zip(items, _safe_ids([it["id"] for it in items]))]
+        # redacted before anything uses it: the display AND the button message
         res["items"] = [{**it, "acts": [] if it.get("managed") else [_act(c, a, lang, root, it) for a in acts]} for it in safe]
+        sids = [it["id"] for it in res["items"]]
+        if d.get("selectionActions") and sids and len(set(sids)) == len(sids):   # labels only; jcard_select makes the message
+            res["selection"] = [{"id": a["id"], "label": _pick(a["label"], lang), **({"draft": True} if a.get("draft") else {})}
+                                for a in d["selectionActions"]]
+            res["selectionMax"] = SELECTED_MAX
+        if d.get("itemToggle") is True and not c["official"] and raw is not None and not cut and not problem and not bad:
+            from . import jcards_card_data as cd       # 0.30.88: the owner ticks a row on the card (jcard_item)
+            ids = [it["id"] for it in res["items"]]
+            if cd.check("checklist", raw, d["data"].get("maxBytes", DATA_DEFAULT)) is None and len(set(ids)) == len(ids):
+                res["itemToggle"], res["revision"] = True, cd.revision(raw)   # only when a tick can be written
     if cut:
         res["cut"] = True
     return res
+
+
+def phone_select(root, cid, act, items, lang: str = "zh") -> dict:
+    """0.30.88 jcard_select: a selection button's message for picked ids the card shows now (else `changed`); not sent."""
+    lang = lang if lang in ("zh", "en") else "zh"
+    fail = lambda why: {"ok": False, "id": cid if isinstance(cid, str) and ID_RE.fullmatch(cid) else None, "why": why}
+    c = find(root, cid) if isinstance(cid, str) else None
+    if not c:
+        return fail("not_found")
+    if not c["on"]:
+        return fail("off")
+    a = next((x for x in c["doc"].get("selectionActions", []) if x.get("id") == act), None) if isinstance(act, str) else None
+    if c["doc"]["template"] != "checklist" or a is None:
+        return fail("bad_act")
+    if (not isinstance(items, list) or not 0 < len(items) <= SELECTED_MAX or len(set(map(str, items))) != len(items)
+            or any(not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", x) for x in items)):
+        return fail("bad_item")
+    shown = [it["id"] for it in phone_get(root, cid, lang).get("items", [])]
+    if not set(items) <= set(shown) or any(shown.count(x) > 1 for x in items):   # review r2 L2: one row per id
+        return fail("changed")
+    prompt = render(c, a["prompt"], lang, root, items=items)
+    if ",".join(items) not in prompt:            # review r2 L1: never a message cut inside the picked ids
+        return fail("too_long")
+    return {"ok": True, "id": cid, "act": a["id"], "label": _pick(a["label"], lang), "prompt": prompt,
+            **({"draft": True} if a.get("draft") else {})}
 
 
 def open_target(root, cid, at=None) -> dict:
@@ -1125,6 +1203,10 @@ def parser() -> argparse.ArgumentParser:
     x.add_argument("--learning", action="store_true", help="打印学习课程的 JSON Schema / print the learning curriculum schema")
     from . import jcards_learning_annotations
     jcards_learning_annotations.register(ps)
+    from . import jcards_card_data             # 0.30.88: data get / set through the host (also inside the fence)
+    jcards_card_data.add_parser(ps)
+    from . import jcards_learning_english       # 0.30.88: English Words level banks (also inside the fence)
+    jcards_learning_english.register(ps)
     return p
 
 
@@ -1136,6 +1218,12 @@ def command(args: list) -> int:
     if a.cmd == "annotate":
         from . import jcards_learning_annotations
         return jcards_learning_annotations.command(a, root)
+    if a.cmd == "words":
+        from . import jcards_learning_english
+        return jcards_learning_english.command(a, root)
+    if a.cmd == "data":
+        from . import jcards_card_data
+        return jcards_card_data.command(a, root)
     if a.cmd == "automation":
         from . import jcards_data
         from .state import State

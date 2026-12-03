@@ -56,7 +56,9 @@ def summary_of(doc: dict) -> dict:
             "links": [{"label": x["label"], **({"href": x["href"]} if "href" in x else {"jlink": x["jlink"]})} for x in doc.get("links", [])],
             "server": {"port": srv["port"], "routes": srv.get("routes", []), "repo": srv.get("repo"), "ref": srv.get("ref")} if srv else None,
             **({"learningSources": doc["learningSources"]} if doc.get("learningSources") else {}),
-            **({"learningAnnotations": True} if doc.get("learningAnnotations") else {})}
+            **({"learningAnnotations": True} if doc.get("learningAnnotations") else {}),
+            **({"itemToggle": True} if doc.get("itemToggle") is True else {}),
+            **({"selectionButtons": [btn(a) for a in doc["selectionActions"]]} if doc.get("selectionActions") else {})}
 
 
 def digest(doc: dict) -> str:
@@ -120,12 +122,16 @@ def summary_text(doc: dict, lang: str, src: dict | None) -> str:
     pick = lambda v: "「" + _line(v.get(lang) or v.get("en") or v.get("zh") if isinstance(v, dict) else str(v)) + "」"  # noqa: E731
     out = [T["src"].format(n=src["name"], v=src["version"], t=T["cert"] if src.get("certified") else T["comm"])] if src else []
     out.append(T["file"].format(f=s["data"]["file"]) if "file" in s["data"] else T["get"].format(w=s["data"]["get"]))
-    for items, tail in ((s["buttons"], ""), (s["itemButtons"], T["item"])):
+    picked = "（选中几条后）" if lang == "zh" else " (on the picked items)"
+    for items, tail in ((s["buttons"], ""), (s["itemButtons"], T["item"]), (s.get("selectionButtons", []), picked)):
         for b in items:
             if "call" in b:
                 out.append(T["call"].format(l=pick(b["label"]), w=b["call"]) + tail)   # where: built by the host from checked fields
             else:
                 out.append(T["draft" if b["draft"] else "prompt"].format(l=pick(b["label"]), p=pick(b["prompt"])) + tail)
+    if s.get("itemToggle"):      # 0.30.88: what the owner approves names the power (security review 0388 item 2, L3)
+        out.append("你可以在卡面上直接勾完成（只改这张卡自己的数据文件，不发消息）" if lang == "zh"
+                   else "You can tick items done on the card (only this card's own data file changes; no message is sent)")
     for spec in s.get("learningSources", []):
         from . import jcards_learning_sources
         address = jcards_learning_sources.HOST + "/" + spec["repo"] + "/" + spec["commit"] + "/" + spec["path"]
@@ -139,7 +145,7 @@ def summary_text(doc: dict, lang: str, src: dict | None) -> str:
     if s["template"] == "learning":
         out.append("学习进度和每日提醒设置存在主机上，只供这台遥控器使用。" if lang == "zh"
                    else "Learning progress and reminder settings stay on the host for this remote.")
-    if not s["buttons"] and not s["itemButtons"]:
+    if not s["buttons"] and not s["itemButtons"] and not s.get("selectionButtons"):
         out.append(T["none"])
     for x in s["links"]:
         out.append(T["href" if "href" in x else "jlink"].format(l=pick(x["label"]), u=x.get("href") or x.get("jlink")))   # href / jlink: checked shapes, one line
@@ -275,6 +281,10 @@ def preflight(files: dict) -> list:
                 continue
             item = items[0] if items and a in doc.get("itemActions", []) else ({"id": "i1", "text": "x", "done": False} if a in doc.get("itemActions", []) else None)
             msg = jcards.render(card, a["prompt"], lang, "/nonexistent", item)
+            if not msg.strip() or len(msg) > jcards.PROMPT_MAX + 64:
+                probs.append(f"button {a['id']} ({lang}) does not render a readable message")
+        for a in doc.get("selectionActions", []):
+            msg = jcards.render(card, a["prompt"], lang, "/nonexistent", items=[items[0]["id"] if items else "i1"])
             if not msg.strip() or len(msg) > jcards.PROMPT_MAX + 64:
                 probs.append(f"button {a['id']} ({lang}) does not render a readable message")
     return probs

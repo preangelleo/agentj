@@ -202,7 +202,12 @@ class NativeRiskHooks(unittest.IsolatedAsyncioTestCase):
         current,ask,card=await pending()
         no_uv=phone.answer(card,True);no_uv.pop('fa')
         await h._answer(session,no_uv)
-        self.assertFalse(ask.fut.done())
+        # 0.30.88 IUrh (799ada7b66): the missing verification ends this request; a later valid answer cannot allow it
+        self.assertTrue(ask.fut.done());self.assertEqual(ask.nonapproval_reason,'verification_failed')
+        await h._answer(session,phone.answer(card,True))
+        self.assertFalse(await asyncio.wait_for(current,3))
+        self.assertEqual(guard.grants,{});self.assertFalse(target.exists());h.asks.clear()
+        current,ask,card=await pending()
         await h._answer(session,phone.answer(card,True))
         self.assertTrue(await asyncio.wait_for(current,3))
         self.assertEqual(guard.grants,{})

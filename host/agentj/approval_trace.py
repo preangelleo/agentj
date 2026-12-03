@@ -11,11 +11,12 @@ from . import approvals, wire
 _CARD = re.compile(r"[A-Za-z0-9_-]{1,32}")
 _DEVICE = re.compile(r"[A-Za-z0-9_-]{8,16}")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
-_ACTIONS = frozenset(("allow", "allow_batch", "deny", "question", "reopen", "renew"))
+_ACTIONS = frozenset(("allow", "allow_batch", "deny", "question", "reopen", "renew", "dismiss", "verify_failed"))
 _RECEIPTS = frozenset(("accepted", "replayed", "closed", "expired", "refused"))
 _FINALS = frozenset(("allow", "allow_batch", "deny", "questioned", "unanswered", "offline", "timeout",
                      "no_device", "serve_stop", "agent_gone", "estop", "authority_changed", "gone",
-                     "done", "denied", "declined", "failed", "stopped", "saved", "picked", "refused", "unknown"))
+                     "done", "denied", "declined", "failed", "stopped", "saved", "picked", "refused", "unknown",
+                     "dismissed", "verification_failed", "bad_password", "locked"))
 _LINE_LIMIT = 65536
 
 

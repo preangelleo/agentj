@@ -2957,6 +2957,21 @@
     "jc-list": [
       "aj-wallet"
     ],
+    "jc-more": [
+      "aj-wallet"
+    ],
+    "jc-more-act": [
+      "aj-wallet"
+    ],
+    "jc-more-dialog": [
+      "aj-wallet"
+    ],
+    "jc-more-list": [
+      "aj-wallet"
+    ],
+    "jc-more-what": [
+      "aj-wallet"
+    ],
     "jc-name": [
       "aj-wallet"
     ],
@@ -2975,10 +2990,31 @@
     "jc-path": [
       "aj-wallet"
     ],
+    "jc-pick": [
+      "aj-wallet"
+    ],
     "jc-plain": [
       "aj-wallet"
     ],
     "jc-row": [
+      "aj-wallet"
+    ],
+    "jc-sel-act": [
+      "aj-wallet"
+    ],
+    "jc-sel-cancel": [
+      "aj-wallet"
+    ],
+    "jc-sel-count": [
+      "aj-wallet"
+    ],
+    "jc-sel-toggle": [
+      "aj-wallet"
+    ],
+    "jc-selbar": [
+      "aj-wallet"
+    ],
+    "jc-seltools": [
       "aj-wallet"
     ],
     "jc-setlab": [
@@ -3009,6 +3045,9 @@
       "aj-wallet"
     ],
     "jc-text": [
+      "aj-wallet"
+    ],
+    "jc-tick": [
       "aj-wallet"
     ],
     "jc-todo-actions": [
@@ -6153,6 +6192,48 @@
     ],
     "queueActions": [
       "aj-reply-action"
+    ],
+    "jc-learning-goal": [
+      "aj-wallet"
+    ],
+    "jc-english-panel": [
+      "aj-wallet"
+    ],
+    "jc-english-note": [
+      "aj-wallet"
+    ],
+    "jc-english-act": [
+      "aj-wallet"
+    ],
+    "jc-english-row": [
+      "aj-wallet"
+    ],
+    "jc-english-dialog": [
+      "aj-wallet"
+    ],
+    "jc-english-choices": [
+      "aj-wallet"
+    ],
+    "jc-english-levels": [
+      "aj-wallet"
+    ],
+    "jc-english-counts": [
+      "aj-wallet"
+    ],
+    "jc-english-choice": [
+      "aj-wallet"
+    ],
+    "jc-english-custom": [
+      "aj-wallet"
+    ],
+    "jc-english-head": [
+      "aj-wallet"
+    ],
+    "jc-english-hint": [
+      "aj-wallet"
+    ],
+    "jc-english-error": [
+      "aj-wallet"
     ]
   },
   "classOwnerRules": {
@@ -13198,7 +13279,9 @@
         "subjectOwners": {
           "set-voice-keep": "aj-settings",
           "set-asr-mode": "aj-settings",
-          "set-jev-source": "aj-settings"
+          "set-jev-source": "aj-settings",
+          "tts-provider": "aj-settings",
+          "tts-model": "aj-settings"
         },
         "sourceEvidence": [
           "public/index.html direct .setrow > select IDs and explicit aj-settings actors"

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import re
 import secrets
 import time
 
@@ -104,6 +105,9 @@ class Adapter:
         if not hasattr(self,'live_source_digest'):
             self.live_source_digest=review.digest(_current_source(self.host))
             self.live_task_id=_current_task(self.host)
+        if self.tool == 'AdminCommand':
+            self.envelope['close_intent'] = True
+            self.envelope['confirmation_trigger'] = review.safe_text(self.card.get('cmd'), 2000)
         self.envelope['special'] = {'tool': self.tool, 'fields_sha256': self.input_sha}
         if self.tool == 'SecretPickup':
             source = self.envelope['source']
@@ -147,6 +151,8 @@ class Adapter:
         state = self.host.st
         op, eid = obj.get('op'), obj.get('event_id')
         result = {'t': 'approval_review_result', 'id': self.rid, 'op': op, 'ok': False}
+        if op in ('dismiss', 'verify_failed') and isinstance(eid, str) and re.fullmatch(r'[A-Za-z0-9_-]{16,80}', eid):
+            result['event_id'] = eid
         verified = False
 
         def observed(outcome):
@@ -172,6 +178,8 @@ class Adapter:
         verified = True
         event_key = (session.device, eid)
         if event_key in self.events:
+            if self.events[event_key]['op'] != op:
+                return await refuse('event_conflict')
             observed('replayed')
             return await self.host.send_app(session, self.events[event_key])
         if obj.get('revision') != self.review_revision or obj.get('envelope_sha256') != self.digest:
@@ -194,6 +202,14 @@ class Adapter:
                           why='new_request_required')
         elif self.terminal or self.card.get('busy') or time.monotonic() >= self.deadline:
             return await refuse('expired' if time.monotonic() >= self.deadline else 'gone')
+        elif op in ('dismiss', 'verify_failed'):
+            if (self.tool != 'AdminCommand' or self.review_state != 'pending'
+                    or not self.host._paired_live(session)
+                    or (op == 'verify_failed' and not state.passkey_of_device(session.device))):
+                return await refuse('gone')
+            terminal = 'dismissed' if op == 'dismiss' else 'verification_failed'
+            self.finish(terminal)
+            result.update(ok=True, event_id=eid, state=terminal)
         elif op == 'deny':
             self.review_device = session.device
             if context_ok:      # security review S2: an out-of-context deny only closes the card; no event into today's history

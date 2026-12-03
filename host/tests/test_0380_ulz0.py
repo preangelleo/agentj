@@ -158,7 +158,10 @@ class IdentityDiagnosis(Base):
     def test_core_failure_and_root_configuration_failure_are_distinct(self):
         with mock.patch.object(preferences, 'effective', side_effect=preferences.ConfigError('fixture', 'invalid')):
             rows = doctor.check_main_identity(self.st)
-        self.assertEqual([(r['id'], r['status']) for r in rows], [('main-core', 'ok'), ('main-config', 'fail')])
+        # 0387 (ticket NBX1): an owner settings fault is named but no longer an upgrade blocker; the work folder is
+        # still checked from the host's own record.
+        self.assertEqual([(r['id'], r['status']) for r in rows], [('main-core', 'ok'), ('main-config', 'warn'), ('work-root', 'warn')])
+        self.assertEqual(rows[1]['config_reason'], 'settings_invalid')
         with mock.patch.object(main_identity, 'DATA', self.d / 'missing-package-assets'):
             rows = doctor.check_main_identity(self.st)
         self.assertEqual([(r['id'], r['status']) for r in rows], [('main-core', 'fail')])

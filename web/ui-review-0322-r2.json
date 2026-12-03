@@ -25,8 +25,9 @@
   "retained_manifest": "deferred/0.30.22/manifest.json",
   "active": {
     "web/public/app.css": {
-      "sha256": "ca12742a6a006ebff111cf70fdb0d8b03d0f52f52d661a252485f0311241af80",
+      "sha256": "5b63b6b9f95ca2d9c3e2c8bd65419a8af1a7a9915daeb04c3596ab0578b867f8",
       "approved": [
+        "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
         "0.30.24_owner_ruling",
         "0.30.25_P593_R-0001",
@@ -36,6 +37,13 @@
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
         "APPROVAL-0386-integrate-1201.md",
+        "APPROVAL-settings-deeplink-inline-1202.md",
+        "APPROVAL-cards-checklist-three-1202.md",
+        "REVIEW-0388-round2-ui-1202.md",
+        "INCOMING-0388-toast-clipped-1203.md",
+        "INCOMING-0389-mail-dialog-rows-restore-1203.md",
+        "RULING-0390-action-vs-choice-1203",
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -50,14 +58,26 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "930003ddda97c9671b00136551550f217b389e5cbfcb525068331f62a83a4de1",
+      "sha256": "067e1d4d7e8a3168dc15a5a3d88c223a04a4901ca9afa057d9db404734d6e265",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
         "0.30.86_learning_card_owner_preview",
-        "APPROVAL-0386-integrate-1201.md"
+        "APPROVAL-0386-integrate-1201.md",
+        "SCOPE-0.30.87.md",
+        "APPROVAL-0387-poem-pinyin-1202.md",
+        "APPROVAL-0388-shared-tts-1202.md",
+        "APPROVAL-0388-preview-1202.md",
+        "APPROVAL-0388-tts-auto-import-1202.md",
+        "APPROVAL-settings-deeplink-inline-1202.md",
+        "APPROVAL-cards-checklist-three-1202.md",
+        "REVIEW-0388-round2-ui-1202.md",
+        "APPROVAL-learning-card-swipe-1202.md",
+        "INCOMING-0388-ticket-IUrh-1201.md",
+        "INCOMING-english-card-level-count-1202.md",
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -71,14 +91,25 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "2a518388aad51ccff45e4a3de74c7080852f75fa677e40cfad1a4cf7495f1904",
+      "sha256": "07a376740c06c2665c73473d6ba85190938d28f08d9dd99b837b72e2dca6fecc",
       "approved": [
+        "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
         "0.30.24_owner_ruling",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
         "APPROVAL-0386-integrate-1201.md",
+        "APPROVAL-0388-shared-tts-1202.md",
+        "APPROVAL-0388-preview-1202.md",
+        "APPROVAL-0388-tts-auto-import-1202.md",
+        "APPROVAL-settings-deeplink-inline-1202.md",
+        "APPROVAL-cards-checklist-three-1202.md",
+        "REVIEW-0388-round2-ui-1202.md",
+        "INCOMING-0388-toast-clipped-1203.md",
+        "INCOMING-0389-mail-dialog-rows-restore-1203.md",
+        "RULING-0390-action-vs-choice-1203",
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -99,16 +130,18 @@
       ]
     },
     "web/public/js/approval-layout0281.js": {
-      "sha256": "2440e4b364f51a5dcbecfb16e6459909110fc24577128bdc8dadfa9903ceb4f3",
+      "sha256": "bcc68442c042667e0b063758f83c4eeaa1fed64d770056079d9dcd49e1bdb702",
       "approved": [
-        "r3_final_decision"
+        "r3_final_decision",
+        "INCOMING-0388-ticket-IUrh-1201.md"
       ]
     },
     "web/public/js/approval541.js": {
-      "sha256": "b94b566b24ac3516d1d7ef20e9e46150a68c1c3a54aa05c4ccc385c426ad93a2",
+      "sha256": "ee6b591b689233c554aadcc3fd42c0d71cd119e7a366106e79f608b4ff31e1d5",
       "approved": [
         "r3_final_decision",
-        "0.30.84_signed_baseline_and_0.30.85_L0_repairs"
+        "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
+        "INCOMING-0388-ticket-IUrh-1201.md"
       ]
     },
     "web/public/js/authrescue.js": {
@@ -134,11 +167,16 @@
       ]
     },
     "web/public/menu.css": {
-      "sha256": "ae6986be7bf80f3868718f74a7fa80d522847b4418ce32cf43d487a993a68036",
+      "sha256": "022ae60bb150b209c56397c62f504277763de3afcb487d34aeaa494dd20208c3",
       "approved": [
+        "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
-        "APPROVAL-0386-integrate-1201.md"
+        "APPROVAL-0386-integrate-1201.md",
+        "APPROVAL-settings-deeplink-inline-1202.md",
+        "APPROVAL-cards-checklist-three-1202.md",
+        "REVIEW-0388-round2-ui-1202.md",
+        "INCOMING-0389-mail-dialog-rows-restore-1203.md"
       ],
       "propagation": {
         "baseline_sha256": "ac0f38d6cfb4f1a521d7c3c152bd6e524c253fa6dd41cac5be1f7437ff4a3794",
@@ -146,14 +184,26 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "e1a18aa820a9c72eea52fb4b70c64fd7a2a0f1637c48d3de804d332d39ca4529",
+      "sha256": "5884fb7bba1f51fbff1ed6446e581de3563c7ddd452a2bcfba930c8b2b40494b",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
         "0.30.86_learning_card_owner_preview",
-        "APPROVAL-0386-integrate-1201.md"
+        "APPROVAL-0386-integrate-1201.md",
+        "SCOPE-0.30.87.md",
+        "APPROVAL-0387-poem-pinyin-1202.md",
+        "APPROVAL-0388-shared-tts-1202.md",
+        "APPROVAL-0388-preview-1202.md",
+        "APPROVAL-0388-tts-auto-import-1202.md",
+        "APPROVAL-settings-deeplink-inline-1202.md",
+        "APPROVAL-cards-checklist-three-1202.md",
+        "REVIEW-0388-round2-ui-1202.md",
+        "APPROVAL-learning-card-swipe-1202.md",
+        "INCOMING-0388-ticket-IUrh-1201.md",
+        "INCOMING-english-card-level-count-1202.md",
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -167,14 +217,26 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "8366dee93b9d4327e98c534dc792163cfed1dc8fbb0e34c18fb56b487e164461",
+      "sha256": "7c833bc7e9640974bf8be65d2e342de691d5928b46a85e7fae5756f978005498",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
         "0.30.86_learning_card_owner_preview",
-        "APPROVAL-0386-integrate-1201.md"
+        "APPROVAL-0386-integrate-1201.md",
+        "SCOPE-0.30.87.md",
+        "APPROVAL-0387-poem-pinyin-1202.md",
+        "APPROVAL-0388-shared-tts-1202.md",
+        "APPROVAL-0388-preview-1202.md",
+        "APPROVAL-0388-tts-auto-import-1202.md",
+        "APPROVAL-settings-deeplink-inline-1202.md",
+        "APPROVAL-cards-checklist-three-1202.md",
+        "REVIEW-0388-round2-ui-1202.md",
+        "APPROVAL-learning-card-swipe-1202.md",
+        "INCOMING-0388-ticket-IUrh-1201.md",
+        "INCOMING-english-card-level-count-1202.md",
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -188,14 +250,26 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "dfcf827351641bda004bae139abf7f62b513fd17594627af695a4b1569642c0a",
+      "sha256": "1a5086b111b68d3e947e0125370d1f215612007d981e16ff4fe7f166069278b5",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
         "0.30.86_learning_card_owner_preview",
-        "APPROVAL-0386-integrate-1201.md"
+        "APPROVAL-0386-integrate-1201.md",
+        "SCOPE-0.30.87.md",
+        "APPROVAL-0387-poem-pinyin-1202.md",
+        "APPROVAL-0388-shared-tts-1202.md",
+        "APPROVAL-0388-preview-1202.md",
+        "APPROVAL-0388-tts-auto-import-1202.md",
+        "APPROVAL-settings-deeplink-inline-1202.md",
+        "APPROVAL-cards-checklist-three-1202.md",
+        "REVIEW-0388-round2-ui-1202.md",
+        "APPROVAL-learning-card-swipe-1202.md",
+        "INCOMING-0388-ticket-IUrh-1201.md",
+        "INCOMING-english-card-level-count-1202.md",
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -209,14 +283,26 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "070b9670c817cce9956dd61b2c6dc4a3c8cc6bb677160cafa472aabb73727b95",
+      "sha256": "753df8d0ede3d12b8fe8900cb7a5d4ebe6af6ff5d4a4e529ed573efbefc5ab7e",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
         "0.30.86_learning_card_owner_preview",
-        "APPROVAL-0386-integrate-1201.md"
+        "APPROVAL-0386-integrate-1201.md",
+        "SCOPE-0.30.87.md",
+        "APPROVAL-0387-poem-pinyin-1202.md",
+        "APPROVAL-0388-shared-tts-1202.md",
+        "APPROVAL-0388-preview-1202.md",
+        "APPROVAL-0388-tts-auto-import-1202.md",
+        "APPROVAL-settings-deeplink-inline-1202.md",
+        "APPROVAL-cards-checklist-three-1202.md",
+        "REVIEW-0388-round2-ui-1202.md",
+        "APPROVAL-learning-card-swipe-1202.md",
+        "INCOMING-0388-ticket-IUrh-1201.md",
+        "INCOMING-english-card-level-count-1202.md",
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",
@@ -236,10 +322,14 @@
       ]
     },
     "web/public/js/api.js": {
-      "sha256": "b3f6f22fbd73ac3e1d8d2f1aaf1bb7e797845aec076ceb8c8605298c07dc071f",
+      "sha256": "679655f4e9124d6a340ecea48a4e3cdcf882e98a8a2cad031ecfd123bac97fc5",
       "approved": [
         "r3_final_decision",
-        "0.30.84_signed_baseline_and_0.30.85_L0_repairs"
+        "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
+        "APPROVAL-0388-shared-tts-1202.md",
+        "APPROVAL-0388-preview-1202.md",
+        "INCOMING-0388-ticket-IUrh-1201.md",
+        "INCOMING-phone-weak-signal-reconnect-1203.md"
       ]
     },
     "web/public/js/authcard.js": {
@@ -259,10 +349,11 @@
       }
     },
     "web/public/js/elevate.js": {
-      "sha256": "ad599bbd8f9fff87964bf34809248a8ae8e73a37328de197ed1023eb0a88e370",
+      "sha256": "5f64a6d06a23832e116c66e4f76298aaf1a0d4b91cbd78c9b1247adb47fa993b",
       "approved": [
         "r3_final_decision",
-        "0.30.84_signed_baseline_and_0.30.85_L0_repairs"
+        "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
+        "INCOMING-0388-ticket-IUrh-1201.md"
       ],
       "propagation": {
         "baseline_sha256": "db966770efcd337fbf2b0e014ee384926240215940101b6ece29676add9844ef",
@@ -317,9 +408,16 @@
       ]
     },
     "web/public/js/settings.js": {
-      "sha256": "783e1bdd7015defca1cb87e7cc5e749a1e996357555a7c5a263c35d7872c03f9",
+      "sha256": "ae47c6616c5bdba151f57b1fd6d0a7598e90c4652356fc532022c2fb65f13f24",
       "approved": [
-        "r3_final_decision"
+        "r3_final_decision",
+        "SCOPE-0.30.87.md",
+        "APPROVAL-0388-shared-tts-1202.md",
+        "APPROVAL-0388-preview-1202.md",
+        "APPROVAL-settings-deeplink-inline-1202.md",
+        "APPROVAL-cards-checklist-three-1202.md",
+        "REVIEW-0388-round2-ui-1202.md",
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
       ]
     },
     "web/public/js/t.js": {
@@ -329,17 +427,20 @@
       ]
     },
     "web/public/js/ui.js": {
-      "sha256": "80e868341e4df4782963d3a4c65c491c8b60021477b08bdfda313c5d31b370de",
+      "sha256": "e21d6f74a78c05d2e7c18d410ba7c460a142501cc5696fadaca3555600931edd",
       "approved": [
         "r3_final_decision",
-        "0.30.85_scope_review"
+        "0.30.85_scope_review",
+        "INCOMING-0388-toast-clipped-1203.md"
       ]
     },
     "web/interactions.json": {
-      "sha256": "cef609bf173d3f22d13d5d241b9dc0bdb7fa19264ceb2dd714ffd38e0b3baff6",
+      "sha256": "8c747485eafecaee187f72add0dac7140aea599a76a9dce86e83a00bf8a2593d",
       "approved": [
         "r3_final_decision",
-        "0.30.75_night_review"
+        "0.30.75_night_review",
+        "APPROVAL-learning-card-swipe-1202.md",
+        "INCOMING-0388-ticket-IUrh-1201.md"
       ],
       "release_reviews": {
         "0.30.75": {

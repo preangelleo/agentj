@@ -1,15 +1,15 @@
 ---
 document: agentj-install
-version: 0.28.108
-released: 2026-12-02
+version: 0.28.109
+released: 2026-12-03
 status: beta (anyone can sign up; not advertised yet, pages are not indexed)
 host_package: agentj (the `agentj` command)
-host_version: 0.30.87
-source_tag: v0.30.87
-host_wheel: agentj-0.30.87-py3-none-any.whl
-host_wheel_sha256: dbfc1438adeb95e26b8b5b0fcd821e9d38986f1e87b2d15959870e0b9cff9525
-host_sdist: agentj-0.30.87.tar.gz
-host_sdist_sha256: fba7f6fc558ffd8716a2c68f945e9a032437a5d9e2ff725d0952f2acf8b8111d
+host_version: 0.30.92
+source_tag: v0.30.92
+host_wheel: agentj-0.30.92-py3-none-any.whl
+host_wheel_sha256: 2a3f29ef8b85bb7261483d25e4908f6494b8c50e597ca80e13a06579557ea5da
+host_sdist: agentj-0.30.92.tar.gz
+host_sdist_sha256: e6e2d97282a27a739edbc137cd1e3571c40097847e0c5373b5547f62df887178
 canonical_url: https://agentj.app/install.md
 sha256_url: https://agentj.app/install.md.sha256
 docs_index: https://agentj.app/llms.txt (also https://agentj.app/docs/index.json; every page as raw Markdown at https://agentj.app/docs/<slug>/en.md and /zh.md)
@@ -734,7 +734,7 @@ DeepSeek says a preview may break; Agent J was measured on 0.2.0-rc.2.
 carry over). So start every command line from here on with `export PATH="$HOME/.local/bin:$PATH";` — or call
 `~/.local/bin/agentj` by its full path. This document writes `agentj` for short.
 
-The program is pinned to one release: the tag `v0.30.87` (front matter `source_tag`). The tag never moves, and its
+The program is pinned to one release: the tag `v0.30.92` (front matter `source_tag`). The tag never moves, and its
 `host/` folder is byte for byte the same code as the two files on our site whose SHA-256 is in this document's front matter.
 ```bash
 cd ~/.agentj-install
@@ -776,13 +776,13 @@ uv tool install "./$W"          # the wheel; its dependencies come from PyPI or 
 `https://agentj.app/dl/latest.txt` and `https://agentj.app/dl/latest-sdist.txt` name the same two files. `agentj --version` is the program's own version (`0.26.9`); it is
 numbered separately from this document (`0.27.7`).
 
-Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.30.87#subdirectory=host"`.
+Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.30.92#subdirectory=host"`.
 
-Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.30.87#subdirectory=host"` (needs Python 3.11+).
+Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.30.92#subdirectory=host"` (needs Python 3.11+).
 
 **What each route checks.** The wheel and the source archive above are checked against the SHA-256 in this document. Each
 also has a minisign signature beside it (`<file>.minisig`, key `B79F925B0585F9D4` — front matter `signature`), which
-`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.30.87`
+`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.30.92`
 routes check **neither**: Git trusts GitHub's HTTPS and the tag name, and nothing compares that code with this document.
 Use them only when the checked files cannot be downloaded, and say so in the final feedback.
 `agentj doctor` lists what is ready and what is not (prerequisites, the fence, connectivity, which agents are usable).
@@ -1795,7 +1795,7 @@ agentj doctor
 The matching published tag is another source, after verifying the tag object against the upgrade email (no signature or
 hash check on this route — Step 4):
 ```bash
-uv tool install --force "git+https://github.com/preangelleo/agentj@v0.30.87#subdirectory=host"
+uv tool install --force "git+https://github.com/preangelleo/agentj@v0.30.92#subdirectory=host"
 ```
 **0.14 independent session** (`agent.session_mode=independent`): 0.14's fence keeps Agent J's own program read-only and
 hides the service manager, so the Agent on the phone cannot reinstall or restart from inside it (measured: the install
@@ -3864,3 +3864,9 @@ This fix was tested with isolated Linux subprocesses/owner sockets and a real Ch
 Ordinary tools follow your AI coding tool: when it allows an action Agent J adds no card; when it asks, the phone shows ordinary Confirm, Deny and I have a question buttons without fingerprint verification. Only Agent J commands and matching phone operations explicitly listed by `agentj uv list` require in-person owner verification on a paired device: secret display, delivery and entry, device and passkey management, approval and other security settings, and registered high-risk functions. Ordinary tools in background-completion, heartbeat, compaction-recovery, webhook and mail turns follow native permissions too; friends and visitors retain their isolated sandboxes. External content cannot replace owner verification. For an occasional transfer or data-deletion program, register `agentj fn add <name> -- <command> <args>` and execute `agentj fn run <name>`; adding, running and removing require verification, while `agentj fn list` is read-only. See [Phone approvals](/docs/phone/#confirm-tiers).
 
 普通工具跟随底层 AI 编程工具：它放行的，Agent J 不加卡；它要确认的，手机显示「确认」「拒绝」「我有疑问」普通按钮，不要求指纹。只有 `agentj uv list` 明确列出的 Agent J 命令及对应手机操作，才要求主人在已配对设备上当场验证，包括秘密显示、发送与填入，设备与通行密钥管理，审批等安全设置和用户注册的高危函数。后台完成、心跳、压缩恢复、Webhook 和邮件回合中的普通工具也按底层权限走；好友访客仍保留隔离沙箱。外部内容不能代替本人验证。要保护自己的低频转账或删数据程序，可用 `agentj fn add <name> -- <command> <args>` 注册，再用 `agentj fn run <name>` 执行；注册、执行和删除都须现场验证，`agentj fn list` 只读。完整说明见[手机审批](/docs/phone/#confirm-tiers)。
+
+### 主 Agent 出错时怎么切换、停用某个 AI / Switching while the main Agent fails, turning an AI off (0.30.90)
+
+While the Agent J host sees the main Agent failing (its last turn failed, the AI coding tool is down, or a sign-in error), a paired owner phone's `/switch-harness <harness>` or one exact short sentence such as 「切换到 Codex」 / "switch to Codex" is carried out by the host itself, without a model: a card within seconds, then the usual gated switch (the target is checked first, a failure switches back). Bare `/switch-harness` lists the choices. When the AI being left fails its own check, no handoff is waited for; the new one gets the local redacted conversation excerpt. A healthy Agent handles switching as in Step 9. **Settings → Safety → Turned-off AIs** (`agent.disabled_harnesses`: claude, codex, opencode, kimi, qwen, dsh, core) keeps an AI out of every switch and automatic hand-off; a switch refused with reason `disabled` is the owner's choice: tell them, never retry or use `--force`. **Settings → Safety → Fallback diagnosis when the AI fails** (`agent.fallback_skip`: deepseek, glm, local) skips fallback layers. Change neither list without the owner's word.
+
+主 Agent 出错时（上一轮失败、AI 编程工具掉线或登录出错），已配对的主人手机发 `/switch-harness <harness>`，或只发一句「切换到 Codex」这样的短句，由 Agent J 主机直接切换，不经模型：几秒内出卡，再走平常的切换闸门（先检查目标，失败自动切回）。只发 `/switch-harness` 会列出可选项。原 AI 自检没过就不等它写交接，新 AI 拿到本机脱敏的对话摘录。Agent 正常时照第 9 步处理切换。**设置 → 安全 → 停用的 AI**（`agent.disabled_harnesses`）里关掉的 AI 不参与任何切换和自动转交；切换因 `disabled` 被拒是主人的选择，告诉主人，不重试，不用 `--force`。**设置 → 安全 → 出错时的兜底诊断**（`agent.fallback_skip`）可跳过兜底诊断的某几层。两份列表都要主人同意才能改。

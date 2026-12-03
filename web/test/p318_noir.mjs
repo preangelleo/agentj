@@ -39,7 +39,7 @@ try {
         const om=document.getElementById('om'),cp=document.querySelector('.composer');
         const ref=om&&!om.hidden&&om.getClientRects().length?om.getBoundingClientRect().width:cp.getBoundingClientRect().width;
         const b=n.querySelector('.undo'),bs=b&&getComputedStyle(b);
-        return {bg:cs.backgroundColor,fg:cs.color,op:cs.opacity,w:r.width,h:r.height,top:r.top,ref,radius:cs.borderTopLeftRadius,
+        return {bg:cs.backgroundColor,fg:cs.color,op:cs.opacity,padR:parseFloat(cs.paddingRight)+parseFloat(cs.borderRightWidth),w:r.width,h:r.height,top:r.top,ref,radius:cs.borderTopLeftRadius,
           text:n.textContent,kind:n.dataset.kind,btn:b?{h:b.getBoundingClientRect().height,right:r.right-b.getBoundingClientRect().right,fg:bs.color}:null,
           ico:getComputedStyle(n.querySelector('.nt-ico')).stroke};})()`);
       const tag = `${c.name}-${w}-${theme}`;
@@ -48,7 +48,7 @@ try {
       if (await evaluate(p, `document.getElementById('toast').classList.contains('circle')`)) { assert.ok(Math.abs(g.w - g.h) < 1, `${tag} circle ${g.w}×${g.h}`); assert.equal(g.radius, '50%'); }
       else if (await evaluate(p, `document.getElementById('toast').classList.contains('square')`)) { assert.ok(g.w>g.h, `${tag} centred rounded square`); }
       else assert.ok(await evaluate(p, `document.getElementById('toast').parentElement.id==='reply-notices'`), `${tag} internal card`);
-      if (c.act) { assert.ok(g.btn.h >= 44, `${tag} button ≥ 44 px`); assert.ok(g.btn.right < 10, `${tag} button right-aligned`); }
+      if (c.act) { assert.ok(g.btn.h >= 44, `${tag} button ≥ 44 px`); assert.ok(Math.abs(g.btn.right - g.padR) < 1 && g.padR <= 24, `${tag} button right-aligned ${g.btn.right} vs padding ${g.padR}`); }   // REVIEW-0388-round2-ui: 20px padding on every side, the button sits on the content edge
       writeFileSync(out + `${tag}.png`, await shoot(p, ''));
       rows.push({tag, ...g});
     }

@@ -86,7 +86,7 @@ def _ms(t0: float) -> int:
 _close_code = relaydiag.close_code   # P317: shared with the mailbox leg and doctor
 
 
-RC_WHY = ("load", "close", "hb", "host", "error", "ticket", "visibility", "offline", "stall")   # P129/P133: see session.js
+RC_WHY = ("load", "close", "hb", "host", "error", "ticket", "visibility", "offline", "stall", "link")   # P129/P133/P0391: session.js (link = relay probe)
 
 
 def _reconnect_reason(rc) -> tuple:
@@ -172,7 +172,7 @@ P33_ONLY = ("web_preview_attest", "card_receipt", "say", "say_cancel", "say_sync
             "tg_fwd", "wx_fwd", "turn_wait", "res_watch", "busy_get",   # P181 (§22.1) load card resources; P160 (§22) one 「在办」 row's detail
             "mail_get", "mail_set", "mail_key", "mail_test", "mail_check",   # P170 (§10.20)
             "dev_rename",    # P179 (§10.16a): a remote renames itself
-            "tts_script", "form_get", "form_draft", "hist_find", "hist_read",     # P188 · P247 (owner-level read sync) (§28): chat search, a read like hist_get
+            "tts_script", "tts_status", "tts_clear", "form_get", "form_draft", "hist_find", "hist_read",     # P188 · P247 (owner-level read sync) (§28): chat search, a read like hist_get
             "auth_get", "auth_start", "auth_cancel", "auth_press",   # P258 (§31): AI 登录救援
             "auth_rescue",              # 0269-login (§31.1): 「重新登录」 under a reply — signed login / code / cancel
             "acct_get", "acct_use", "acct_rename", "acct_del",       # #427: several accounts per harness (accounts.py)
@@ -188,6 +188,7 @@ PREF_SET_KEYS += tuple("voice.asr."+key for key in ("mode", "engine", "provider"
 PREF_SET_KEYS += ("heartbeat.enabled", "heartbeat.interval_minutes")    # P156: the settings panel's heartbeat switch
 PREF_SET_KEYS += ("approval.jev_threshold",)     # P157: the phone's Jev threshold stepper (number, schema range and step)
 PREF_SET_KEYS += ("approval.goal_auto",)         # P158: the phone's goal-mode countdown switch (enterprise: off)
+PREF_SET_KEYS += ("voice.tts.shared_provider", "voice.tts.shared_compress", "voice.tts.shared_model")
 PREF_SET_KEYS += ("updates.auto_install",)       # P203: 「空闲时自动更新」 = auto_install + mode together (one switch)
 CARDS_HAVE_MAX = 256       # P203 (§29.1): ids a cards_get may list as already shown
 CARDS_OPEN_MAX = 256       # … and the open ids one `cards` answer carries
@@ -204,6 +205,7 @@ PREF_SET_KEYS += ("imessage.enabled", "imessage.interval_minutes", "imessage.del
                   "imessage.quiet_hours", "imessage.strictness", "imessage.codes", "imessage.groups", "imessage.llm")
 PREF_SET_KEYS += ("notify.enabled",)             # P365: 「允许自动化往这里发消息」 master switch (notify.py)
 PREF_SET_KEYS += ("quota.auto_switch",)          # P302: the phone's 「额度告警时交给其他 AI 账号」 switch (P254 drew it, never whitelisted)
+PREF_SET_KEYS += ("agent.disabled_harnesses", "agent.fallback_skip")   # 0390: the phone's 「停用的 AI」 / 兜底跳过 rows
 PREF_SET_KEYS += ("inbox.voice_retention_hours",)   # #0304: how long voice originals stay in the inbox (schema enum)
 METER_KEYS = ("model", "model_name", "effort", "ctx", "h5", "week", "quota_windows", "shared_status", "shared_writer", "source_at", "reset_credits")
 Q_CANCEL = "用户在手机上取消了这个问题，没有选择任何选项。请不要替他做选择，停下来等他直接输入文字。"
@@ -1575,6 +1577,8 @@ class Host:
                     await self.send_app(s, {"t": "msg", "id": secrets.token_hex(8), "ts": int(time.time() * 1000),
                                             "seq": self.seq, "from": "notice",
                                             "text": "已急停：这条没有交给 Agent J，也不会排队。恢复后再发。"})
+                return
+            if self.agent and await self._quick_switch(s, text) is not None:   # 0390: a failing main Agent cannot run its own switch
                 return
             cmd = slash.parse(text)
             if cmd and cmd[0] != "goal" and self.agent and cmd[0] not in slash.AGENT_CMDS and not self.agent.passthrough(cmd[0]) \
@@ -3051,7 +3055,8 @@ class Host:
                     from . import switch_harness
                     from . import opencode_switch_key
                     origin = await opencode_switch_key.capture_after_delivery(self, req, pid)
-                    res = await asyncio.to_thread(switch_harness.host_job, self.st, req, **({"origin":origin} if origin else {}))
+                    res = await asyncio.to_thread(switch_harness.host_job, self.st, req, **({"origin":origin} if origin else {}),
+                                                  prefs=getattr(self, "preferences", None))   # 0390: serve's validated copy
                     opencode_switch_key.admitted(self, req, res, origin)
                     await self._ctl_send(w, res)
                 elif cmd == "reload":               # P320 `agentj reload`: an Agent's terminal is not trusted with security keys
@@ -3766,8 +3771,11 @@ class Host:
     def preferences_msg(self, s=None):
         value = dict(self.preferences)
         value = preferences.merge(value, {})
-        for key in ("command", "text_prefix", "settings"):
-            value.get("voice", {}).get("tts", {}).pop(key, None)
+        from . import shared_tts
+        credentials = shared_tts._credentials()
+        if isinstance(tts := preferences.get(value, "voice.tts"), dict):
+            value["voice"]["tts"] = shared_tts.public_legacy_prefs(tts, credentials)
+        value["tts"] = shared_tts.view(self, credentials=credentials)
         value.pop("proxy", None)        # P59: host-only (local proxy addresses / variable names stay on the Agent J host)
         if not preferences.get(value, "voice.wake_word"):
             preferences.put(value, "voice.wake_word", "嘿 " + (self.st.agent_name() or "Agent J"))
@@ -4240,6 +4248,10 @@ class Host:
         if meta["type"] == "string" and (len(value) > meta.get("maxLength", 1000) or any(ord(c) < 32 for c in value) or (
                 meta.get("pattern") and not re.fullmatch(meta["pattern"], value))):
             return await res(False, "bad_value")
+        if key.startswith("voice.tts.shared_"):
+            from . import shared_tts
+            if not await asyncio.to_thread(shared_tts.may_save, self, key, value):
+                return await res(False, "bad_value")
         if key == 'voice.asr.key_env' and value:
             return await res(False, 'not_allowed')  # Secret references never travel through unsigned phone prefs.
         if preferences.get(self.preferences, key) == value and (self.config_problem or {}).get("key") != key:
@@ -6434,11 +6446,27 @@ class Host:
                 challenge = passkey.elevate_challenge(self.channel, s.device, rid, a.pk_kind, rid, display_digest)
                 count = passkey.verify_assertion(pk, f, challenge)
                 self.st.passkey_count(s.device, pk["id"], count)
-            except (passkey.PasskeyError, ValueError):
+            except (passkey.PasskeyError, ValueError) as error:
                 from . import auth_settings_uv
                 auth_settings_uv.clear(self, s)
                 a.pk_fail = True
-                await refuse_verified("passkey_required")
+                if (getattr(a, 'close_intent', False) and answer_v == 2 and self._paired_live(s)
+                        and not getattr(a, 'decision_pending', False)):
+                    observed('refused')
+                    a.nonapproval_reason = 'verification_failed'
+                    detail = getattr(error, 'detail', None)
+                    a.verification_why = {
+                        'no_passkey': 'passkey_missing',
+                        'credential': 'passkey_credential',
+                        'cd_challenge': 'passkey_challenge',
+                        'cd_origin': 'passkey_origin',
+                        'rp_origin': 'passkey_origin',
+                        'rp_hash': 'passkey_origin',
+                        'flags': 'passkey_presence',
+                    }.get(detail, 'passkey_rejected')
+                    a.fut.set_result(('deny', s.device, None, None))
+                else:
+                    await refuse_verified("passkey_required")
                 return
             if a.settings_session is s:
                 a.settings_uv_at = time.monotonic()
@@ -7231,6 +7259,16 @@ class Host:
                 self.st.log("jcard_note", device=s.device, status="ok" if res.get("ok") else "refused")
                 if res.get("ok") and wrote:        # the owner's own to-do from the paired phone (Jarvis / chairman 11-22)
                     todo_provenance.phone_wrote(self, s, *wrote[0])
+            elif t == "jcard_item":     # 0.30.88 itemToggle: the paired owner ticks one row of an owner checklist
+                from . import jcards_card_data
+                res = {"t": t, **await asyncio.to_thread(jcards_card_data.toggle, self.st.root, cid, obj.get("item"),
+                                                        obj.get("done"), obj.get("revision"), lang)}
+                self.st.log("jcard_item", device=s.device, status=(cid if isinstance(cid, str) and jcards.ID_RE.fullmatch(cid) else "?")
+                            + ":" + ("ok" if res.get("ok") else str(res.get("why") or "no")[:16]))
+            elif t == "jcard_select":   # 0.30.88 selectionActions: the message for the picked rows (shown, sent only on 发送)
+                res = {"t": t, **await asyncio.to_thread(jcards.phone_select, self.st.root, cid, obj.get("act"), obj.get("items"), lang)}
+                self.st.log("jcard_select", device=s.device, status=(cid if isinstance(cid, str) and jcards.ID_RE.fullmatch(cid) else "?")
+                            + ":" + ("ok" if res.get("ok") else str(res.get("why") or "no")[:16]))
             elif t == "jpalette":
                 from . import jpalettes
                 res = {"t": t, **await asyncio.to_thread(jpalettes.request, self.st.root, obj)}
@@ -7275,7 +7313,7 @@ class Host:
         except Exception as e:  # noqa: BLE001
             self.st.log("jcard_failed", device=s.device, reason=type(e).__name__)
             res = {"jcard_list": {"t": "jcard_items", "cards": []}, "jcard_get": {"t": "jcard_get", "ok": False, "why": "not_found"}}.get(
-                t, {"t": t if t in ("jcard_note", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm", "jcard_learning", "jcard_fitness") else "jcard_res", "ok": False, "id": None, "on": None})
+                t, {"t": t if t in ("jcard_note", "jcard_item", "jcard_select", "jcard_color", "jcard_cal", "jpalette", "jcard_call", "jcard_files", "jcard_file", "jcard_perm", "jcard_learning", "jcard_fitness") else "jcard_res", "ok": False, "id": None, "on": None})
             ok = False
         if res is not None:
             return await self.send_app(s, {**res, "r": r})
@@ -7517,6 +7555,80 @@ class Host:
         if self.agent_cfg is not None:
             self.agent_cfg["model"] = model
         return True
+
+    def main_failing(self) -> bool:
+        """0390: serve's own evidence that the main Agent cannot answer — never the Agent's account of itself."""
+        a = self.agent
+        if a is None:
+            return False
+        if getattr(a, "status", None) == "down":
+            return True
+        if self.cur_turn is not None and self.cur_failed:          # failed, the fallback diagnosis may still be talking
+            return True
+        start, end, failed = getattr(self, "turn_at", (0.0, 0.0, False))
+        if self.cur_turn is None and failed and end >= start > 0:  # the last finished turn failed
+            return True
+        try:
+            return a.err_kind() == "auth"
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def _quick_switch(self, s: Session, text: str) -> int | None:
+        """0390 (st_XSyV): while the main Agent is failing, a paired owner phone's switch command is the host's — answered
+        here within seconds and carried out by the same gated job as `agentj agent switch`. → the card's turn = handled, else None.
+        The one gate for every owner-text entry (`msg`, the page's `say`): a copy would drift."""
+        from . import switch_harness as sw, switch_quick
+        q = switch_quick.parse(text)
+        if q is None or not self.main_failing():
+            return None
+        if not self._paired_live(s) or not provenance.is_owner(getattr(s, "provenance", None)) or self.seat_refusal():
+            return None                    # the ordinary path keeps its own refusal / seat rules (security review L1: live paired phone)
+        how, kind = q
+        by = s.name or s.device
+        cur = self.agent.kind
+        off = sw.disabled(getattr(self, "preferences", None))
+        self.st.log("slash_in", cid=s.cid, device=s.device, cmd="switch-harness-host")
+        turn = self.hist_add({"k": "cmd", "text": text.strip()[:200], "dev": s.device, "name": by[:64]}, "", "open")["id"]
+
+        def done(res):
+            self.st.log("harness_quick", result=res.kind, to=kind, how=how)
+            self.activity("slash", cmd="switch-harness", result=res.kind, by=by)
+            self.cmd_card("switch-harness", res, by, turn)
+            return turn
+        if kind is None:
+            return done(slash.Result(switch_quick.choices(cur, off, self.lang, await asyncio.to_thread(switch_quick.installed, sw.KINDS)), "info"))  # L2: file lookups off the loop
+        if kind == cur:
+            return done(slash.Result(sw.reason_text("same", kind, self.lang), "info"))
+        if kind in off:
+            return done(slash.Result("✗ " + sw.reason_text("disabled", kind, self.lang), "refused"))
+        self.cmd_card("switch-harness", slash.Result(switch_quick.started(cur, kind, self.lang), "info"), by, turn, interim=True)
+
+        jobs, who = [], switch_quick.origin(self, s, turn)   # 0391: the job is bound to this card's turn
+
+        def via(spec):
+            r = sw.host_job(self.st, {**spec, "at": int(time.time())}, prefs=getattr(self, "preferences", None), origin=who)
+            if r.get("ok") is True and isinstance(r.get("job"), str):
+                jobs.append(r["job"])
+                return r["job"]
+            raise sw.HostRefused(str(r.get("error") or "refused"), r.get("wait"))
+
+        async def run():
+            r, stop = {"ok": False, "reason": "launch_failed", "target": kind, "from": cur}, False
+            try:
+                r = await asyncio.to_thread(sw.request, self.st, kind, via=via, prefs=getattr(self, "preferences", None))
+            except asyncio.CancelledError:  # serve stopping mid-check: the job may still run — its receipt follows
+                r, stop = {"ok": False, "pending": True, "reason": "probe_pending", "target": kind, "from": cur}, True
+                raise
+            except Exception:  # noqa: BLE001 — reported as launch_failed below
+                pass
+            finally:                       # the card closes even when serve stops mid-wait (security review F4 / R2-2)
+                with contextlib.suppress(Exception):
+                    if not jobs:
+                        done(slash.Result(sw._say(r, self.lang), "ok" if r.get("ok") else "info" if r.get("pending") else "error"))
+                    elif not stop:         # 0391: the job's receipt ends this card (switch_report); stopping → the next serve's start
+                        switch_quick.follow(self, jobs[0], r, turn, by)
+        self._bg(run(), "quick_switch")
+        return turn
 
     async def on_slash(self, s: Session, name: str, arg: str, confirm: bool, typed: bool, authorization=None) -> int:
 
@@ -7904,41 +8016,58 @@ class Host:
         if not wire.is_id22(r):
             failed("invalid_request")
             return
-        if getattr(self, "tts_busy", False):
+        if getattr(self, "tts_busy", False) or getattr(self, "tts_clearing", False):
             failed("busy")
             return await self.send_app(s,{"t":"tts_end","r":r,"ok":False,"why":"busy"})
-        turn=self.hist.get(obj.get("id"))
-        if not turn or turn.get("end") not in ("done", "stopped", "failed"):
+        shared = obj.get("shared") is True
+        card = shared and "text" in obj and "id" not in obj
+        turn = self.hist.get(obj.get("id")) if not card else None
+        if not card and (not turn or turn.get("end") not in ("done", "stopped", "failed")
+                         or shared and "text" in obj):
             failed("not_ready")
-            return await self.send_app(s,{"t":"tts_end","r":r,"ok":False,"why":"not_ready"})
+            return await self.send_app(s, {"t":"tts_end","r":r,"ok":False,"why":"not_ready"})
         self.tts_busy=True
         from copy import deepcopy
         prefs = deepcopy(self.preferences)
         source = deepcopy(getattr(self, 'agent_cfg', None))
         try:
-            text=turn.get("reply",{}).get("text","")
-            from . import display_privacy
-            text=await asyncio.to_thread(display_privacy.text,self,text)
-            import hashlib, json, time as _time
-            cache_key=hashlib.sha256(json.dumps([text,prefs.get("voice",{})],sort_keys=True).encode()).digest()
-            cached=getattr(self,"tts_cache",None)
-            if cached and len(cached)==3 and cached[0]==cache_key:
-                audio, complete_text = cached[1:]
+            if shared:
+                from . import display_privacy, shared_tts
+                text = obj.get("text") if card else turn.get("reply", {}).get("text", "")
+                if not card:
+                    text = await asyncio.to_thread(display_privacy.text, self, text)
+                    if self.sessions.get(s.cid) is not s or not self.st.is_allowed(s.pub):
+                        return
+                    route = shared_tts.selected_route(self)
+                    script = await asyncio.to_thread(shared_tts.reply_script, self.st, text, prefs, route, source=source)
+                    text = script["text"]
+                if self.sessions.get(s.cid) is not s or not self.st.is_allowed(s.pub):
+                    return
+                audio, _ = await asyncio.to_thread(shared_tts.render, self.st, text, prefs, source=source)
             else:
-                # P208: a local model / cloud voice reads the spoken script (rewritten by the AI tool's mid-tier model,
-                # cached on disk); rewrite off or failed → the reply's plain words. Every reading lands in the usage log.
-                from . import spoken, voice_engines
-                t0=_time.monotonic()
-                sc=await asyncio.to_thread(spoken.script,self.st,text,prefs,(source or {}).get("kind"))
-                sc={**sc,"text":await asyncio.to_thread(display_privacy.text,self,sc["text"])}
-                complete_text = voice.synthesis_text(sc["text"][:4000], prefs)
-                audio=await asyncio.to_thread(voice.synthesize,sc["text"][:4000],prefs,source=source)
-                self.tts_cache=(cache_key,audio,complete_text)
-                voice_engines.record(self.st,seconds=_time.monotonic()-t0,engine=voice_engines.engine_of(prefs),
-                                     chars=voice.synthesis_chars(sc["text"][:4000],prefs),lang=sc["lang"],rewrite=sc)
-            # Replay is another disclosure: sources may change after synthesis or while
-            # audio was cached. Recheck the actual rewritten text, never just the reply/key.
-            await asyncio.to_thread(voice._outbound_speech, complete_text, source)
+                text=turn.get("reply",{}).get("text","")
+                from . import display_privacy
+                text=await asyncio.to_thread(display_privacy.text,self,text)
+                import hashlib, json, time as _time
+                cache_key=hashlib.sha256(json.dumps([text,prefs.get("voice",{})],sort_keys=True).encode()).digest()
+                cached=getattr(self,"tts_cache",None)
+                if cached and len(cached)==3 and cached[0]==cache_key:
+                    audio, complete_text = cached[1:]
+                else:
+                    # P208: a local model / cloud voice reads the spoken script (rewritten by the AI tool's mid-tier model,
+                    # cached on disk); rewrite off or failed → the reply's plain words. Every reading lands in the usage log.
+                    from . import spoken, voice_engines
+                    t0=_time.monotonic()
+                    sc=await asyncio.to_thread(spoken.script,self.st,text,prefs,(source or {}).get("kind"))
+                    sc={**sc,"text":await asyncio.to_thread(display_privacy.text,self,sc["text"])}
+                    complete_text = voice.synthesis_text(sc["text"][:4000], prefs)
+                    audio=await asyncio.to_thread(voice.synthesize,sc["text"][:4000],prefs,source=source)
+                    self.tts_cache=(cache_key,audio,complete_text)
+                    voice_engines.record(self.st,seconds=_time.monotonic()-t0,engine=voice_engines.engine_of(prefs),
+                                         chars=voice.synthesis_chars(sc["text"][:4000],prefs),lang=sc["lang"],rewrite=sc)
+                # Replay is another disclosure: sources may change after synthesis or while
+                # audio was cached. Recheck the actual rewritten text, never just the reply/key.
+                await asyncio.to_thread(voice._outbound_speech, complete_text, source)
             for i in range(0,len(audio),24*1024):
                 if self.sessions.get(s.cid) is not s or not self.st.is_allowed(s.pub):
                     failed("not_ready")
@@ -7946,12 +8075,15 @@ class Host:
                 if not await self.send_app(s,{"t":"tts_chunk","r":r,"i":i//(24*1024),"data":base64.b64encode(audio[i:i+24*1024]).decode()}):
                     failed("network")
                     return
+            if self.sessions.get(s.cid) is not s or not self.st.is_allowed(s.pub):
+                return
             if not await self.send_app(s,{"t":"tts_end","r":r,"ok":True,"bytes":len(audio),"mime":"audio/wav"}):
                 failed("network")
         except Exception as exc:
             error=voice.speech_error(exc)
             failed(error.why, error)
-            await self.send_app(s,{"t":"tts_end","r":r,"ok":False,"why":error.why})
+            if self.sessions.get(s.cid) is s and self.st.is_allowed(s.pub):
+                await self.send_app(s, {"t":"tts_end","r":r,"ok":False,"why":error.why})
         finally:
             self.tts_busy=False
 
@@ -8129,26 +8261,74 @@ class Host:
         if self.sessions.get(s.cid) is not s or s.state!="ready" or not self.st.is_allowed(s.pub) or not wire.is_id22(r):
             return
         turn=self.hist.get(obj.get("id"))
-        if not turn or turn.get("end") not in ("done","stopped","failed"):
+        if not turn or turn.get("end") not in ("done","stopped","failed") or "text" in obj:
             return await self.send_app(s,{"t":"tts_script_res","r":r,"ok":False,"why":"not_ready"})
-        if getattr(self,"tts_script_busy",False):
+        if getattr(self, "tts_script_busy", False) or getattr(self, "tts_clearing", False):
             return await self.send_app(s,{"t":"tts_script_res","r":r,"ok":False,"why":"busy"})
         self.tts_script_busy=True
         try:
             text=turn.get("reply",{}).get("text","")
             from . import display_privacy
             text=await asyncio.to_thread(display_privacy.text,self,text)
-            sc=await asyncio.to_thread(spoken.script,self.st,text,self.preferences,(getattr(self,"agent_cfg",None) or {}).get("kind"))
-            if sc["spoken"] and not sc["cached"]:
+            if obj.get("shared") is True:
+                if self.sessions.get(s.cid) is not s or not self.st.is_allowed(s.pub):
+                    return
+                from . import shared_tts
+                route = shared_tts.selected_route(self)
+                if route is None:
+                    return await self.send_app(s, {"t":"tts_script_res","r":r,"ok":False,"why":"not_ready"})
+                sc = await asyncio.to_thread(shared_tts.reply_script, self.st, text, self.preferences, route,
+                                             source=getattr(self, "agent_cfg", None))
+                if not sc["spoken"]:
+                    return await self.send_app(s, {"t":"tts_script_res","r":r,"ok":False,"why":"engine"})
+            else:
+                sc=await asyncio.to_thread(spoken.script,self.st,text,self.preferences,(getattr(self,"agent_cfg",None) or {}).get("kind"))
+            if obj.get("shared") is not True and sc["spoken"] and not sc["cached"]:
                 from . import voice_engines
                 voice_engines.record(self.st,seconds=0,engine="phone",chars=0,lang=sc["lang"],rewrite=sc)
             if self.sessions.get(s.cid) is s and self.st.is_allowed(s.pub):
                 await self.send_app(s,{"t":"tts_script_res","r":r,"ok":True,"text":sc["text"][:8000],"spoken":sc["spoken"]})
         except Exception:
             self.st.log("tts_script_failed")
-            await self.send_app(s,{"t":"tts_script_res","r":r,"ok":False,"why":"engine"})
+            if self.sessions.get(s.cid) is s and self.st.is_allowed(s.pub):
+                await self.send_app(s,{"t":"tts_script_res","r":r,"ok":False,"why":"engine"})
         finally:
             self.tts_script_busy=False
+
+    async def on_tts_settings(self, s: Session, kind: str, obj: dict) -> None:
+        from . import shared_tts
+        r = obj.get("r")
+        if not wire.is_rid(r) or not self._paired_live(s):
+            return
+        reply = {"t": kind + "_res", "r": r, "ok": True}
+        try:
+            if kind == "tts_clear":
+                if any(getattr(self, name, False) for name in ("tts_clearing", "tts_busy", "tts_script_busy", "_tts_voice_preview")):
+                    return await self.send_app(s, {**reply, "ok": False, "why": "busy"})
+                self.tts_clearing = True
+                try:
+                    await asyncio.to_thread(shared_tts.clear, self.st)
+                    self.st.log("tts_clear", device=s.device, result="ok")
+                finally:
+                    self.tts_clearing = False
+            else:
+                if kind == "tts_import_remove":
+                    from . import tts_import
+                    if obj.get("provider") not in shared_tts.PROVIDERS[1:]:
+                        return await self.send_app(s, {**reply, "ok": False, "why": "shape"})
+                    try:
+                        await asyncio.to_thread(tts_import.remove, self, obj["provider"])
+                    except elevate.Refused:
+                        return await self.send_app(s, {**reply, "ok": False, "why": "engine"})
+                    self.st.log("tts_import_remove", device=s.device, engine=obj["provider"], result="ok")
+                    self._post(self._send_ready, lambda x: self.preferences_msg(x))
+                else:
+                    self._bg(self._tts_import(), "tts_import")   # the view answers now; an import pushes preferences
+                reply["view"] = await asyncio.to_thread(shared_tts.view, self)
+        except OSError:
+            reply.update(ok=False, why="engine")
+        if self._paired_live(s):
+            await self.send_app(s, reply)
 
     async def voice_ctl(self, req: dict) -> dict:
         """P208: `agentj voice` asks the running service (its environment holds the provider keys). Names in, yes/no out;
@@ -8340,6 +8520,9 @@ class Host:
             return self.on_res_watch(s, obj)
         if t == "dev_rename":
             return await self.on_dev_rename(s, obj)
+        if t in ("tts_status", "tts_clear", "tts_import_remove"):
+            self._bg(self.on_tts_settings(s, t, obj), t)
+            return
         if t == "tts_get":
             self._bg(self.on_tts(s, obj), "tts")
             return
@@ -8821,6 +9004,12 @@ class Host:
             return await res(ok=False, why="seat")
         if not self.agent:
             return await res(ok=False, why="no_agent")
+        turn = None if att or form is not None else await self._quick_switch(s, text)   # 0390: the gate `msg` uses
+        if turn is not None:             # a used sid + receipts, as for the host's own slash answers above
+            self.sends.add(compose.Send(s.device, sid, 0, state="delivered"))
+            await _rcpt_recv(self, s.device, sid)
+            _rcpt(self, s.device, sid, "done")
+            return await res(ok=True, state="delivered", turn=turn)
         if not att and reply_to is None and form is None:
             from . import quota_refresh
             if quota_refresh.upgrade_intent(self, text):
@@ -9377,6 +9566,11 @@ class Host:
     def models_changed(self) -> None:
         m = self._models_msg()
         self._post(self._send_p33, lambda s: m)
+        from . import shared_tts
+        speech = tuple((row["id"], row["name"]) for row in shared_tts.model_routes(self))
+        if speech != getattr(self, "_tts_model_rows", ()):
+            self._tts_model_rows = speech
+            self._post(self._send_p33, self.preferences_msg)
 
     def set_effort(self, effort: str | None) -> bool:
         if self.st.set_agent_effort(effort, expected=self.agent_cfg) is False:
@@ -9672,6 +9866,15 @@ class Host:
         return {"behavior": "deny", "message": Q_TIMEOUT}
 
     # ------------------------------------------------------------ housekeeping
+    async def _tts_import(self, *, force=False) -> None:
+        """0.30.88: read-aloud keys found elsewhere on this computer → the read-aloud key file (tts_import)."""
+        from . import tts_import
+        try:
+            if await asyncio.to_thread(tts_import.run, self, force=force):
+                await self._send_ready(lambda x: self.preferences_msg(x))
+        except Exception:  # Never a value: only the fixed event name.
+            self.st.log("tts_import", result="failed")
+
     async def _scratch_sweep(self) -> None:
 
         from . import scratch
@@ -9823,6 +10026,7 @@ class Host:
         if swept := await asyncio.to_thread(relay_full.sweep_homes, self.st):
             self.st.log("relay_homes_swept", result=swept)
         self._scratch_task = asyncio.create_task(self._scratch_sweep())   # P542: crash leftovers, off the start path
+        self._bg(self._tts_import(), "tts_import")   # 0.30.88: keys the owner already has, off the start path
         self.loop = asyncio.get_running_loop()       # busy_changed: worker threads hand changes to this loop
         self.post_q = asyncio.Queue()
         self.configure_claude_inbound(await asyncio.to_thread(self._claude_inbound_files))   # P142: owner files, off the loop

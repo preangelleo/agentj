@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { approvalEnvelopeDigest } from '../../protocol/wire.js';
 import { foreground } from './lotion-foreground.mjs';
+import { assertPeachyButtons, peachyButtons } from './peachy-buttons.mjs';
 import { assertComposerToolbar } from './composer-tools.mjs';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
@@ -56,9 +57,9 @@ const producers = Object.fromEntries(readdirSync(fileURLToPath(producerDirectory
     const markers = source.match(/\.showModal\(\)|\.showPopover\(\)|\.setAttribute\(['"]aria-modal['"],\s*['"]true['"]\)|\bmk\(['"]div['"],\s*['"](?:ajmodal|gdlg)[^'"]*['"]/g);
     return markers ? [[name, markers.map(marker => marker.replace(/\s+/g, ' ')).sort()]] : [];
   }));
-// 0.30.86 routes the notebook through the existing #fsEd static root.
+// 0.30.86 routes the notebook through the existing #fsEd static root; since 0.30.88 the one jcards.js dialog is the
+// card 「更多」 sheet (fixture 'cards-more' below), so the baseline's single jcards.js .showModal() is live again.
 const activeProducers = { ...expected.producers };
-delete activeProducers['jcards.js'];
 if (!audit) assert.deepEqual(producers, activeProducers, 'new overlay producer needs a popup fixture');
 const open = selector => `(() => {
   const root = document.querySelector(${JSON.stringify(selector)});
@@ -156,7 +157,7 @@ const solidAction = ({ fill, ink, image, borderless }, panelFill) =>
     || fill === noir && ink === lotion && panelFill !== noir);
 const pageAction = button => button.id === 'scan-repair'
   ? solidAction(button, noir)
-  : button.fill === peachy && button.ink === noir && button.image === 'none' && button.borderless;
+  : button.fill === peachy && button.ink === lotion && button.image === 'none' && button.borderless;
 async function verify(page, scenario, selector, expectedShape, context = 'chat') {
   await waitFor(page, `(() => {const n=document.querySelector(${JSON.stringify(selector)}); return n && !n.hidden && n.getClientRects().length;})()`);
   await sleep(150);
@@ -200,7 +201,9 @@ async function verify(page, scenario, selector, expectedShape, context = 'chat')
     }
     if (scenario === 'settings-auth-approval' && sample.authWarning !== peachy) issues.push('auth-accent');
   }
-  foregroundRows.push({ scenario, width, theme, samples: await foreground(page, selector) });
+  const peachyPaints = await peachyButtons(page);
+  if (!audit) assertPeachyButtons(peachyPaints, `${scenario} ${width} ${theme}`);
+  foregroundRows.push({ scenario, width, theme, samples: await foreground(page, selector), peachyPaints });
   rows.push({ scenario, selector, context, width, theme, expected: expectedShape, issue: issues.join('+'), ...sample });
   if (screenshotDir && reviewScenarios.has(scenario)) {
     const file = join(screenshotDir, `${reviewScenarios.get(scenario)}-${width}-${theme}-${audit ? 'before' : 'after'}.png`);
@@ -358,7 +361,7 @@ async function variants(page, width, notebookWrites) {
   await evaluate(page, "document.querySelector('#private-file-locator button').click();location.hash=''");
   const openNotebook = "void m.directAdd('notes',{nav:anchor=>window.popupNotebookAnchor=anchor})";
   await inModule(page, 'jcards', openNotebook);
-  if (audit && producers['jcards.js']?.includes('.showModal()')) {
+  if (audit && readFileSync(new URL('jcards.js', producerDirectory), 'utf8').includes('data-note-sheet')) {   // pre-0.30.86 notebook dialog
     await verify(page, 'notebook-editor', 'dialog[data-note-sheet]', width === 390 ? 'grow' : 'center');
     await evaluate(page, "document.querySelector('dialog[data-note-sheet] .jc-note-cancel').click()");
   } else {
@@ -414,6 +417,19 @@ async function variants(page, width, notebookWrites) {
     holder.style.position='fixed'; holder.style.left='-9999px'; document.body.append(holder);m.drawCalendar(holder,{events:[]},{},()=>{});holder.querySelector('[data-day]').click()`);
   await verify(page, 'calendar-editor', 'dialog.jc-cal-dialog', 'center');
   await evaluate(page, "document.querySelector('dialog.jc-cal-dialog').close();document.getElementById('popup-fixture-calendar').remove()");
+  // 0.30.88 card 「更多」: a card with five buttons shows three and 「更多」; the rest open in the shared popup sheet
+  await inModule(page, 'jcards', `const holder=document.createElement('div');holder.id='popup-fixture-more';
+    holder.style.position='fixed'; holder.style.left='-9999px'; document.body.append(holder);
+    void m.render(holder,'popup-more',{title(){},draft(){}})`);
+  await waitFor(page, "!!document.querySelector('#popup-fixture-more .jc-action[data-more]')");
+  await evaluate(page, "document.querySelector('#popup-fixture-more .jc-action[data-more]').click()");
+  await verify(page, 'cards-more', 'dialog.jc-more-dialog', 'center');
+  await evaluate(page, "document.querySelector('dialog.jc-more-dialog').dispatchEvent(new Event('cancel',{cancelable:true}));document.getElementById('popup-fixture-more').remove()");
+  // 0.30.88 English Words: the level + daily count sheet (jcard-english.js) in the shared popup system
+  await inModule(page, 'jcard-english', `m.openSettings({level:'cet4',daily:20,dailyMax:200,presets:[5,10,20,50,100],
+    levels:['default','junior','senior','cet4','cet6','kaoyan','toefl','ielts','gre'].map(id=>({id,name:id}))},async()=>true,null)`);
+  await verify(page, 'english-settings', 'dialog.jc-english-dialog', 'center');
+  await evaluate(page, "document.querySelector('dialog.jc-english-dialog').dispatchEvent(new Event('cancel',{cancelable:true}))");
 }
 
 try {
@@ -431,6 +447,11 @@ try {
       if (message.t === 'term_open' && !message.sig) {
         await send({ t:'ctl_res', r:message.r, action:'term_open', ok:false, why:'passkey_required',
           n, epk, fa:'Zml4dHVyZQ', fa_s:'local', fa_ch:epk, salt:epk });
+        return true;
+      }
+      if (message.t === 'jcard_get' && message.id === 'popup-more') {
+        await send({ t:'jcard_get', r:message.r, id:message.id, ok:true, template:'checklist', items:[],
+          actions:['a','b','c','d','e'].map((id, n) => ({ id, label:'Fixture ' + (n + 1), draft:'fixture ' + id })) });
         return true;
       }
       if (message.t === 'jcard_get') {

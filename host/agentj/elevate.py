@@ -602,13 +602,13 @@ def run_sudo(argv: list[str], password: bytearray, cwd: str, timeout: int, sudo:
         wipe(buf)
 
 
-    bad = p.returncode != 0 and (prompts >= 2 or (prompts != 1 and not out and re.search(
-        rb"incorrect password attempt|Sorry, try again|no password was provided|a password is required", err) is not None))
-    if bad:
+    # A command that runs under NOPASSWD can print any text, including sudo's
+    # own error wording. Only the repeated private prompt proves a failed attempt.
+    if p.returncode != 0 and prompts >= 2:
         from .term_askpass import SUDO_WRONG
 
         return {"result": "bad_password", "code": p.returncode, "stdout": "", "stderr": "", "truncated": False,
-                "wrong": prompts >= 2 and SUDO_WRONG.search(err.decode("utf-8", "replace")) is not None}
+                "wrong": SUDO_WRONG.search(err.decode("utf-8", "replace")) is not None}
     o, t1 = _cap(out)
     e, t2 = _cap(err)
     return {"result": "done", "code": p.returncode, "stdout": o, "stderr": e, "truncated": overflow or t1 or t2,
@@ -1306,6 +1306,8 @@ class Elevator:
                 m["v"] = v
         else:
             m.update(name=c["name"], purpose=c["purpose"], dest=c["dest"], verify=c.get("verify") or "")
+            if c.get("key_scope") == "tts":
+                m["key_scope"] = "tts"
             if keys := (c.get('dest_spec') or {}).get('keys'):
                 m['names'] = list(keys)
         if c.get("auth"):
@@ -1446,6 +1448,9 @@ class Elevator:
             if adapter is not None and result.get('result') != 'retry':
                 adapter.ended(result.get('result'))
             c["fut"].set_result(result)
+
+    def _sudo_verification_failed(self, c, why, *, result="verification_failed", **fields):
+        self._finish(c, {"result": result, "outcome": "verification_failed", "why": why, **fields})
 
     def cancel_all(self, result: str) -> None:
         for c in list(self.cards.values()):
@@ -1692,9 +1697,13 @@ class Elevator:
                 c['deadline'] = deadline
             tool = {'sudo': 'AdminCommand', 'secret': 'SecretInput', 'login': 'TerminalUnlock', 'vshare': 'PasswordShare'}[c['kind']]
             action = c.get('why') or c.get('purpose') or c.get('name') or ('解锁网页终端' if c['kind'] == 'login' else '允许这台设备使用保存的 Agent J 主机登录密码')
+            def finish_review(result):
+                if result == 'verification_failed':
+                    return self._sudo_verification_failed(c, 'passkey_incomplete')
+                outcome = {'outcome': 'denied'} if c['kind'] == 'sudo' and result == 'denied' else {}
+                self._finish(c, {'result': result, **outcome})
             approval_special.attach(self.host, c, tool=tool, action=action, fields=shown_fields(c),
-                render=lambda session: self.card_msg(c, session), rotate=rotate,
-                finish=lambda result: self._finish(c, {'result': result}),
+                render=lambda session: self.card_msg(c, session), rotate=rotate, finish=finish_review,
                 refresh=lambda: c.update(digest=shown_digest(c['kind'], shown_fields(c))),
                 visible=lambda session: self._sees(c, session))
             if operation:
@@ -1777,7 +1786,13 @@ class Elevator:
         if not res.get("_logged"):
             audit(self.st, c, result=res["result"], reason=res["result"], channel=self.host.channel)
         res.pop("_logged", None)
+        if c["kind"] == "sudo":
+            action = {"dismissed": "dismissed", "timeout": "timeout"}
+            if res["result"] in action and not (res["result"] == "timeout" and "stdout" in res):
+                res["outcome"] = action[res["result"]]
         done_msg = {"t": "elev_done", "id": c["id"], "result": res["result"]}
+        if c["kind"] == "sudo" and res.get("outcome") == "verification_failed":
+            done_msg["why"] = res["why"]
         if c["kind"] == "sudo" and res.get("code") is not None:
             done_msg["code"] = res["code"]
             if res["result"] == "done" and res["code"] != 0:
@@ -1807,7 +1822,8 @@ class Elevator:
         if c["kind"] in ("secret", "vshare") and res["result"] == "timeout" and not only:
 
             self.host.agent_notice(f"这张卡已过期，请让 Agent 重发 · {c['id'][:8]} / This card has expired — ask the Agent to send it again · {c['id'][:8]}")
-        if c["kind"] == "sudo" and not (res["result"] == "done" and res.get("code") == 0):     # #480: success is silent
+        if (c["kind"] == "sudo" and res["result"] != "dismissed" and res.get("outcome") != "verification_failed"
+                and not (res["result"] == "done" and res.get("code") == 0)):     # #480: success is silent
             labels = {"done": ("执行失败", "failed"), "timeout": ("执行超时", "timed out"), "denied": ("已拒绝", "denied"),
                       "gone": ("已取消", "cancelled"), "stopped": ("已停止", "stopped")}
             zh, en = labels.get(res["result"], ("执行失败", "failed"))
@@ -1818,6 +1834,15 @@ class Elevator:
             self.host.agent_notice(notice or (f"管理员命令{zh}（“{what}”）" if what else f"管理员命令{zh} · {c['id'][:8]}") + " / " +
                                    (f'Admin command {en} ("{what}")' if what else f"Admin command {en} · {c['id'][:8]}"))
         await self._deliver_card(lambda s: dict(done_msg, tail=tail) if s.cid in watching else dict(done_msg), only, c["id"])
+        if not only:
+            # 5d3af65600 (11-14) sends card frames to approval-key holders only; a paired remote without an approval key
+            # still gets open cards from its reconnect snapshot (open_msgs), so it gets the closing status too: best
+            # effort, not queued, never the output tail (watching needs an approval key).
+            approvers = set(self.host._approvers())
+            for s in list(self.host.sessions.values()):
+                if s.state == "ready" and s.device not in approvers and self.st.is_allowed(s.pub):
+                    with contextlib.suppress(OSError, ConnectionError, asyncio.TimeoutError):
+                        await self.host.send_app(s, dict(done_msg))
         self.st.log("elev_done", id=c["id"], kind=c["kind"], result=res["result"])
         if c["kind"] == "secret":
             remember(self.st, c["id"], {"result": res["result"], "until": None,
@@ -1884,6 +1909,10 @@ class Elevator:
             audit(self.st, c, result="refused", reason=why, device=s.device, channel=self.host.channel)
 
 
+            if (c["kind"] == "sudo" and why in ("passkey_required", "passkey_missing", "passkey_bad")
+                    and self.host._paired_live(s)):
+                detail = "passkey_rejected" if why == "passkey_bad" else "passkey_missing"
+                return self._sudo_verification_failed(c, detail)
             await self.host.send_app(s, {"t": "elev_refused", "id": c["id"], "why": refused_word(why)})
             if why == "unverified_trigger" and c["kind"] == "secret" and not c.get("busy") and self._signed_by(s, c, obj):
                 # hotfix 2026-11-10: a secret card refused for authority (Agent switched, history cleared, Stop
@@ -1906,7 +1935,8 @@ class Elevator:
             if c.get('review_adapter') is not None:
                 c['review_adapter'].denied()
             audit(self.st, c, result="denied", reason="device", **signed)
-            return self._finish(c, {"result": "denied", "_logged": True})
+            outcome = {"outcome": "denied"} if c["kind"] == "sudo" else {}
+            return self._finish(c, {"result": "denied", "_logged": True, **outcome})
         if _pins_live_context(c) or _pins_sink_write(c):
             from . import approval_special
             # security r4 N4a: pin only once the answer passed every check (signature, nonce, not busy) — a later
@@ -2114,11 +2144,8 @@ class Elevator:
                 wipe(save_prf)
                 raise
             if got is None:
-                c.setdefault("no_vault", set()).add(s.device)
-                c["busy"] = False
-                audit(self.st, c, result="refused", reason="vault", **signed)
-                self._arm(c)
-                return self._finish(c, {"result": "retry"})
+                audit(self.st, c, result="verification_failed", reason="vault_unlock_failed", **signed)
+                return self._sudo_verification_failed(c, "vault_unlock_failed", _logged=True)
             kid, value = got
         if c.get('revoked') or not self.st.is_allowed(s.pub):
             wipe(value)
@@ -2214,33 +2241,20 @@ class Elevator:
                 self._arm(c)
                 return self._finish(c, {"result": "retry"})
             return self._finish(c, {**res, "result": "locked" if res["result"] == "locked" else "bad_password", "_logged": True})
-        if vault_ans and res["result"] == "bad_password":
-            c["busy"] = False
-            if res.get("wrong"):
+        if c["kind"] == "sudo" and res["result"] == "bad_password":
+            if vault_ans and res.get("wrong"):
                 from . import term_vault
                 await asyncio.to_thread(term_vault.kill_kid, self.st, kid)
-                c.setdefault("no_vault", set()).add(s.device)
-                c["stale"] = True
-                audit(self.st, c, result="stale", reason="vault", **signed)
-                self._arm(c)
                 with contextlib.suppress(Exception):
                     self.host.term_desk._prefs()
-                return self._finish(c, {"result": "retry"})
-            audit(self.st, c, result="failed", reason="sudo_failed", **signed)
-            return self._finish(c, {"result": "failed", "why": "sudo_failed", "_logged": True})
-        if res["result"] == "bad_password":
-            c["fails"] += 1
-            c.pop("live", None)
-            lock = note_password(self.st, False)
-            audit(self.st, c, result="bad_password", reason="device", **signed)
-            c["busy"] = False
-            if lock:
-                return self._finish(c, {"result": "locked", "secs": lock, "_logged": True})
-            if c["fails"] >= TRIES:
-                return self._finish(c, {"result": "bad_password", "_logged": True})
-            self._arm(c)
-            return self._finish(c, {"result": "retry"})
-        if c["kind"] == "sudo" and res["result"] == "done":
+                why = "saved_password_rejected"
+            else:
+                why = "password_rejected" if res.get("wrong") else "sudo_authentication"
+            lock = note_password(self.st, False) if not vault_ans else 0
+            audit(self.st, c, result="bad_password", reason=why, **signed)
+            return self._sudo_verification_failed(c, why, result="locked" if lock else "bad_password",
+                                                  _logged=True, **({"secs": lock} if lock else {}))
+        if c["kind"] == "sudo" and res["result"] == "done" and res.get("prompts") == 1:
             note_password(self.st, True)
         if res.get("saved"):
             with contextlib.suppress(Exception):
@@ -2730,6 +2744,11 @@ class Elevator:
                 await w.drain()
                 w.close()
                 return
+            if isinstance(req, dict) and req.get("t") == "tts_voice":
+                from . import tts_voice_cli
+                await self.host._ctl_send(w, await tts_voice_cli.handle(self.host, req))
+                w.close()
+                return
             if isinstance(req, dict) and req.get("t") == "privacy_check":
                 from . import privacy_host
                 res = await privacy_host.handle(self.host, req, peer_pid=peer if uid == os.getuid() else None)
@@ -2930,6 +2949,28 @@ class Elevator:
                     w.write((json.dumps({"t": "card", **ev}) + "\n").encode())
                 res = await (relay_full.handle(self.host, req, emit) if req["t"] == "agentsrelay_full" else
                              relay_full.query(self.host, req))
+                w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
+                await w.drain()
+                w.close()
+                return
+            if isinstance(req, dict) and req.get("t") == "jcard_data":
+                # 0.30.88: the fenced `agentj card data get|set` — only an owner card's own data file (jcards_card_data)
+                from . import jcards_card_data
+                res = await asyncio.to_thread(jcards_card_data.serve_request, self.st.root, req)
+                if callable(getattr(self.st, "log", None)):     # metadata only, never the content
+                    self.st.log("jcard_data", action=str(req.get("op"))[:8], id=str(res.get("id") or "")[:32],
+                                bytes=res.get("bytes"), result="ok" if res.get("ok") else str(res.get("why") or "?")[:16])
+                w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
+                await w.drain()
+                w.close()
+                return
+            if isinstance(req, dict) and req.get("t") == "jcard_words":
+                # 0.30.88: the fenced `agentj card words` — only the English Words card's private word banks
+                from . import jcards_learning_english
+                res = await asyncio.to_thread(jcards_learning_english.serve_request, self.st.root, req)
+                if callable(getattr(self.st, "log", None)):     # metadata only, never the words
+                    op = req.get("op") if req.get("op") in ("inspect", "add") else "?"
+                    self.st.log("jcard_words", action=op, result="ok" if res.get("ok") else str(res.get("why") or "?")[:16])
                 w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
                 await w.drain()
                 w.close()
@@ -3239,13 +3280,15 @@ def client_request(st, req: dict, timeout: float = CMD_TIMEOUT_MAX + 400, on_car
 
 MSG = {
     "questioned": "主人对这张卡有疑问，操作尚未执行，原卡仍在等待。请在主线程解释，不要重新发起或重复执行。/ The owner questioned this card. Nothing has run; the original card remains pending. Explain in the main thread; do not repeat the request or operation.",
-    "denied": "手机上拒绝了。/ Declined on the phone.",
+    "denied": "确认未通过。/ The approval did not go through.",
+    "dismissed": "主人关闭了确认卡，命令未执行。继续其他步骤，等主人重新发起后再请求这项确认。/ The owner closed the card. The command did not run. Continue independent steps and wait for a fresh owner request.",
+    "verification_failed": "身份验证失败，命令未执行。请勿自行重发确认。/ Verification failed. The command did not run. Do not send the confirmation again on your own.",
     "timeout": "手机上没人处理，卡片已过期。/ Nobody answered on the phone; the card expired.",
     "gone": "命令提前结束，卡片已撤回（sudo 卡要这条命令一直等到手机处理）。请用 10 分钟的 shell 超时重新运行。/ The command ended "
             "early, so the card was withdrawn (a sudo card needs its command to wait for the phone). Run it again with a 10-minute shell timeout.",
     "stopped": "已急停，没有发卡片。/ Agent J is stopped; no card was sent.",
     "locked": "管理员密码连续输错，已暂时锁定 {secs} 秒。/ Too many wrong passwords; locked for {secs} s.",
-    "bad_password": "管理员密码未通过，可能是浏览器自动填入的旧密码，请手动输入。/ Password authentication failed. Browser autofill may have supplied an old password; type it manually.",
+    "bad_password": "主机未接受管理员验证，命令未执行。请勿自行重发同一项确认。主人重新发起时，可手动输入主机密码，避免浏览器自动填入旧密码。/ The host did not accept administrator authentication. The command did not run. Do not send the same confirmation again. On a fresh owner request, type the host password manually if browser autofill may use an older one.",
     "no_device": "没有能批准的已配对手机。/ No paired phone that can approve.",
     "busy": "已经有太多张卡在等手机处理。/ Too many cards are already waiting on the phone.",
     "group_source": "这一轮没有核验过的主人或委托来源，不能请求批准，没有发卡片；不是主人手动拒绝。/ This turn has no verified owner or delegated source; no approval card was sent. The owner did not reject it.",
@@ -3309,6 +3352,8 @@ def secret_notice(res: dict, lang: str = "zh") -> str:
 def _say(res: dict, kind: str = "") -> str:
     if res.get("why") == "local_auth_required":
         return LOCAL_AUTH_HINT
+    if res.get("outcome") == "denied":
+        return "主人在手机上点了拒绝。/ The owner tapped Decline."
     table = {**MSG, **SECRET_MSG} if kind in ("secret", "secret_out") else MSG
     return table.get(res.get("result"), str(res.get("result"))).format(
         secs=res.get("secs", ""), why=res.get("why", ""), detail=res.get("detail") or res.get("why") or "", id=res.get("id", ""),

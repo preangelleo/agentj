@@ -15,7 +15,8 @@ function fixture({missing=false,corrupt=false,bundleCorrupt=false,browser=false}
  const bytes={'index.html':Buffer.from('<!doctype html><body><meta name="agentj-web-preview" content="547">candidate</body>'),'app.js':Buffer.from('candidate-js'),'app.css':Buffer.from('candidate-css'),'sw.js':Buffer.from('candidate-sw')};
  if(browser){
   formal.set('favicon.ico','');
-  const stub="export async function whenReady(){return true};export async function ask1(obj){window.fixtureAttestCalls=(window.fixtureAttestCalls||0)+1;if(sessionStorage.getItem('fixture.revoked'))return {ok:false};const key=await window.fixtureHostKey;const sig=await crypto.subtle.sign('Ed25519',key,new TextEncoder().encode('agentj/web-preview/host/v1\\n'+obj.message));return {ok:true,signature:btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')}};";
+  // 0.30.91: fixture.linkdown = the session never got ready in time (whenReady → null); fixture.askoffline = ask1 answered offline.
+  const stub="export async function whenReady(){window.fixtureReadyCalls=(window.fixtureReadyCalls||0)+1;return sessionStorage.getItem('fixture.linkdown')?null:true};export async function ask1(obj){window.fixtureAttestCalls=(window.fixtureAttestCalls||0)+1;if(sessionStorage.getItem('fixture.askoffline'))return {t:'offline'};if(sessionStorage.getItem('fixture.revoked'))return {ok:false};const key=await window.fixtureHostKey;const sig=await crypto.subtle.sign('Ed25519',key,new TextEncoder().encode('agentj/web-preview/host/v1\\n'+obj.message));return {ok:true,signature:btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')}};";
   bytes['js/session.js']=Buffer.from(stub);formal.set('js/session.js',stub);
   const guard=readFileSync(new URL('../public/js/reload-guard.js',import.meta.url),'utf8');
   bytes['js/reload-guard.js']=Buffer.from(guard);formal.set('js/reload-guard.js',guard);
@@ -160,4 +161,114 @@ test('547: unsigned preview marker never changes nonlisted bytes or candidate-mi
   const a=await handle(req(path,{headers}),f.env),b=await handle(req(path,{headers}),{...f.env,PREVIEW_CONFIG:undefined});assert.equal(a.status,b.status);assert.deepEqual([...a.headers],[...b.headers]);assert.equal(await a.text(),await b.text());
  }
  const broken=fixture({missing:true});for(const path of ['/','/app.js','/app.css','/sw.js']){const a=await handle(req('/'+SEAT+path,{headers}),broken.env);assert.equal(a.status,200);assert.equal(await a.text(),broken.formal.get(path==='/'?'index.html':path.slice(1)));}
+});
+
+// 0.30.91 (P0391 F1): a renewal that cannot reach the computer (link not ready, ask1 offline, a fetch with no reply) is not a
+// refusal — no clear, no reload, no failure report; the same page renews once the link is back. Cold start: stays formal quietly.
+test('0391: link not ready during renew keeps the candidate page and its cookie; renew succeeds once ready',async()=>{
+ const f=fixture({browser:true});const B=await launch();const p=await newPage(B,390,844,'light',{allow:[ORIGIN],permissions:[]});
+ const failed=[],ops=[];let failAuth=false;
+ await p.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.fixtureHostKey=crypto.subtle.importKey('pkcs8',Uint8Array.from(atob('${host.privateKey.export({format:'der',type:'pkcs8'}).toString('base64')}'),x=>x.charCodeAt(0)),{name:'Ed25519'},false,['sign']);`});
+ await p.send('Fetch.enable',{patterns:[{urlPattern:'https://m.agentj.app/*'}]});
+ p.on(event=>{if(event.method!=='Fetch.requestPaused')return;(async()=>{
+  const x=event.params,r=x.request;const path=new URL(r.url).pathname,op=path.endsWith('/auth')&&r.postData?JSON.parse(r.postData).op:null;
+  if(op&&failAuth){ops.push({op,status:'no-reply'});await p.send('Fetch.failRequest',{requestId:x.requestId,errorReason:'InternetDisconnected'});return}
+  const response=await handle(new Request(r.url,{method:r.method,headers:{...r.headers},body:r.method==='POST'?r.postData:undefined}),f.env);
+  if(op)ops.push({op,status:response.status});
+  const hs=[...response.headers].filter(([k])=>k!=='set-cookie').map(([name,value])=>({name,value}));
+  for(const value of response.headers.getSetCookie())hs.push({name:'set-cookie',value});
+  await p.send('Fetch.fulfillRequest',{requestId:x.requestId,responseCode:response.status,responseHeaders:hs,body:Buffer.from(await response.arrayBuffer()).toString('base64')});
+ })().catch(e=>failed.push(String(e)))});
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ const since=n=>ops.slice(n).map(o=>o.op+':'+o.status);
+ const state=()=>evaluate(p,`({mark:window.pageMark===1,candidate:window.candidateStarted===true,formal:window.formalStarted===true,failed:sessionStorage.getItem('aj.preview.failed.${SEAT}'),pending:sessionStorage.getItem('aj.preview.pending.${SEAT}')})`);
+ try{
+  await navigate(p,ORIGIN+'/'+SEAT+'/');await waitFor(p,'window.formalStarted===true');
+  await evaluate(p,`(async()=>{const kp=await crypto.subtle.generateKey({name:'Ed25519'},false,['sign','verify']);const pub=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey));await new Promise((resolve,reject)=>{const r=indexedDB.open('agentjarvis@${SEAT}',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onerror=reject;r.onsuccess=()=>{const d=r.result,t=d.transaction('kv','readwrite'),s=t.objectStore('kv');s.put({approved:true},'host');s.put({priv:kp.privateKey,pub},'sign');t.oncomplete=()=>{d.close();resolve()};t.onerror=reject}})})()`);
+  // cold start with the link down: the formal page stays, nothing is asked of the Worker, no failure is recorded
+  await evaluate(p,`sessionStorage.setItem('fixture.linkdown','1')`);
+  let n=ops.length;await navigate(p,ORIGIN+'/'+SEAT+'/');await waitFor(p,'window.formalStarted===true');await sleep(1500);
+  let st=await state();
+  assert.equal(st.formal,true);assert.equal(st.candidate,false);assert.equal(st.failed,null,'no failure marker on a cold start without a link');
+  assert.deepEqual(since(n),[],'no Worker call while the link is down');
+  // link back: the next load authorizes and moves into the candidate
+  await evaluate(p,`sessionStorage.removeItem('fixture.linkdown')`);
+  await navigate(p,ORIGIN+'/'+SEAT+'/');await waitFor(p,'window.candidateStarted===true',15000);
+  await sleep(300);await evaluate(p,'window.pageMark=1');
+  // 1) whenReady times out during renew (visibility) → no clear, no reload
+  n=ops.length;await evaluate(p,`sessionStorage.setItem('fixture.linkdown','1');document.dispatchEvent(new Event('visibilitychange'))`);
+  await sleep(1200);st=await state();
+  assert.equal(st.mark,true,'no reload while the link is down');assert.equal(st.candidate,true);assert.equal(st.failed,null);
+  assert.deepEqual(since(n),[],'renew without a link calls nothing: no challenge, no clear');
+  // 2) the link is ready but ask1 answers offline → still no clear (the 5 s retry fires inside this window)
+  n=ops.length;await evaluate(p,`sessionStorage.removeItem('fixture.linkdown');sessionStorage.setItem('fixture.askoffline','1')`);
+  await waitFor(p,`window.fixtureAttestCalls>0`,9000);await sleep(300);st=await state();
+  assert.equal(st.mark,true);assert.equal(st.failed,null);
+  assert.ok(!since(n).some(x=>x.startsWith('clear')),'ask1 offline is not a refusal: '+JSON.stringify(since(n)));
+  // 3) the Worker fetch gets no reply at all (network error) → still no clear
+  n=ops.length;failAuth=true;await evaluate(p,`sessionStorage.removeItem('fixture.askoffline')`);
+  for(let i=0;i<90&&!ops.slice(n).length;i++)await sleep(100);
+  await sleep(300);st=await state();failAuth=false;
+  assert.ok(since(n).length>0&&since(n).every(x=>x==='challenge:no-reply'),'a fetch without a reply was tried: '+JSON.stringify(since(n)));
+  assert.equal(st.mark,true);assert.equal(st.failed,null);
+  // 4) link back → the same page renews (challenge + authorize 200), never clear, never a reload
+  n=ops.length;
+  for(let i=0;i<90&&!since(n).includes('authorize:200');i++)await sleep(100);
+  st=await state();
+  assert.ok(since(n).includes('challenge:200')&&since(n).includes('authorize:200'),'renew succeeded later: '+JSON.stringify(since(n)));
+  assert.ok(!ops.some(o=>o.op==='clear'),'clear never called: '+JSON.stringify(ops));
+  assert.equal(st.mark,true,'still the same page');assert.equal(st.candidate,true);assert.equal(st.failed,null);
+  const problems=p.problems.filter(x=>!/ERR_INTERNET_DISCONNECTED .*\/\.aj\/preview\/auth$/.test(x));   // step 3's deliberate no-reply fetch
+  assert.equal(problems.length,0,problems.join(' | '));assert.deepEqual(failed,[]);
+ }finally{await p.dispose();await B.close()}
+});
+
+// 0.30.91 security note N1: a dead link is not asked every 5 s forever — 5 s three times, then the 40 s renew interval; an
+// answer resets it; coming back to the front asks at once. Page timers run 20× fast (test-only init script) so a minute
+// of dead link takes three real seconds; the bootstrap bytes are the shipped ones.
+test('0391 N1: null renew backs off (5 s ×3, then 40 s), resets on success, visibility asks at once',async()=>{
+ const f=fixture({browser:true});const B=await launch();const p=await newPage(B,390,844,'light',{allow:[ORIGIN],permissions:[]});
+ const failed=[];const K=20;
+ await p.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.fixtureHostKey=crypto.subtle.importKey('pkcs8',Uint8Array.from(atob('${host.privateKey.export({format:'der',type:'pkcs8'}).toString('base64')}'),x=>x.charCodeAt(0)),{name:'Ed25519'},false,['sign']);
+  if(sessionStorage.getItem('fixture.fast')){const st=setTimeout,si=setInterval;window.setTimeout=(fn,ms,...a)=>st(fn,(ms||0)/${K},...a);window.setInterval=(fn,ms,...a)=>si(fn,(ms||0)/${K},...a);}`});
+ await p.send('Fetch.enable',{patterns:[{urlPattern:'https://m.agentj.app/*'}]});
+ p.on(event=>{if(event.method!=='Fetch.requestPaused')return;(async()=>{
+  const x=event.params,r=x.request;
+  const response=await handle(new Request(r.url,{method:r.method,headers:{...r.headers},body:r.method==='POST'?r.postData:undefined}),f.env);
+  const hs=[...response.headers].filter(([k])=>k!=='set-cookie').map(([name,value])=>({name,value}));
+  for(const value of response.headers.getSetCookie())hs.push({name:'set-cookie',value});
+  await p.send('Fetch.fulfillRequest',{requestId:x.requestId,responseCode:response.status,responseHeaders:hs,body:Buffer.from(await response.arrayBuffer()).toString('base64')});
+ })().catch(e=>failed.push(String(e)))});
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),virt=ms=>sleep(ms/K);
+ const calls=()=>evaluate(p,'window.fixtureReadyCalls||0');
+ try{
+  await navigate(p,ORIGIN+'/'+SEAT+'/');await waitFor(p,'window.formalStarted===true');
+  await evaluate(p,`(async()=>{const kp=await crypto.subtle.generateKey({name:'Ed25519'},false,['sign','verify']);const pub=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey));await new Promise((resolve,reject)=>{const r=indexedDB.open('agentjarvis@${SEAT}',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onerror=reject;r.onsuccess=()=>{const d=r.result,t=d.transaction('kv','readwrite'),s=t.objectStore('kv');s.put({approved:true},'host');s.put({priv:kp.privateKey,pub},'sign');t.oncomplete=()=>{d.close();resolve()};t.onerror=reject}})})()`);
+  await evaluate(p,`sessionStorage.setItem('fixture.fast','1')`);
+  await navigate(p,ORIGIN+'/'+SEAT+'/');await waitFor(p,'window.candidateStarted===true',15000);
+  await virt(2000);await evaluate(p,'window.pageMark=1');
+  // a dead link for one (virtual) minute, starting with a visibility renew
+  await evaluate(p,`sessionStorage.setItem('fixture.linkdown','1')`);
+  let n0=await calls();
+  await evaluate(p,`document.dispatchEvent(new Event('visibilitychange'))`);
+  await virt(60000);
+  const minute=await calls()-n0;
+  assert.ok(minute>=4&&minute<=5,'first dead minute: the visibility ask + retries at 5/10/15 s (+ one at 55 s), not every 5 s: '+minute);
+  await virt(40000);
+  const next=await calls()-n0-minute;
+  assert.ok(next>=1&&next<=2,'then one ask per 40 s interval: '+next);
+  // coming back to the front asks at once, even while backed off
+  n0=await calls();await evaluate(p,`document.dispatchEvent(new Event('visibilitychange'))`);await virt(500);
+  assert.equal(await calls()-n0,1,'visible → renew at once');
+  // the link answers again → success resets the backoff: the next dead stretch starts at 5 s again
+  const a0=await evaluate(p,'window.fixtureAttestCalls||0');
+  await evaluate(p,`sessionStorage.removeItem('fixture.linkdown')`);
+  await waitFor(p,`(window.fixtureAttestCalls||0)>${a0}`,8000);await virt(1000);
+  await evaluate(p,`sessionStorage.setItem('fixture.linkdown','1');document.dispatchEvent(new Event('visibilitychange'))`);
+  n0=await calls();await virt(16000);
+  assert.ok(await calls()-n0>=3,'after a success the retries are 5 s apart again');
+  const st=await evaluate(p,`({mark:window.pageMark===1,candidate:window.candidateStarted===true,failed:sessionStorage.getItem('aj.preview.failed.${SEAT}')})`);
+  assert.equal(st.mark,true,'never reloaded');assert.equal(st.candidate,true);assert.equal(st.failed,null);
+  assert.equal(p.problems.length,0,p.problems.join(' | '));assert.deepEqual(failed,[]);
+ }finally{await p.dispose();await B.close()}
 });

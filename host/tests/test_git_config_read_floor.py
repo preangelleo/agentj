@@ -70,10 +70,16 @@ class GitConfigReadFloor(unittest.IsolatedAsyncioTestCase):
         missing_uv = self.ph.answer(card, True)
         missing_uv.pop("fa")
         await self.h._answer(self.s, missing_uv)
-        self.assertFalse(request.fut.done())
-        await self.h._answer(self.s, self.ph.answer(card, False))
+        # 0.30.88 IUrh (799ada7b66): a missing verification ends this request with a typed reason; the card is not
+        # re-offered, and a later valid answer to the ended card cannot start the query.
+        self.assertTrue(request.fut.done())
+        self.assertEqual(request.nonapproval_reason, "verification_failed")
+        await self.h._answer(self.s, self.ph.answer(card, True))
         self.assertIsNone(await task)
         launch.assert_not_called()
+        done = [msg for _, msg in self.sent if msg.get("t") == "ask_done" and msg.get("id") == request.rid]
+        self.assertEqual([msg.get("why") for msg in done], ["passkey_rejected"])
+        self.assertFalse(any(msg.get("t") == "answer_refused" and msg.get("ask") for _, msg in self.sent))
 
     async def exercise_native_queries(self):
         home, marker, git, env = self.config_fixture()

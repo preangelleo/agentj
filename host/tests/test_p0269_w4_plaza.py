@@ -231,7 +231,8 @@ class AdminNotice(unittest.TestCase):
 
     def test_success_is_silent_in_the_finish_path(self):
         src = pathlib.Path(market.__file__).with_name("elevate.py").read_text()
-        self.assertIn('not (res["result"] == "done" and res.get("code") == 0):     # #480: success is silent', src)
+        # 0.30.88 IUrh (799ada7b66) wrapped this condition (verification_failed also stays silent): the line now ends `)):`
+        self.assertIn('not (res["result"] == "done" and res.get("code") == 0)):     # #480: success is silent', src)
         self.assertNotIn('("已完成", "completed") if res.get("code") == 0 else ("执行失败", "failed"),\n                      "timeout"', src)
 
 

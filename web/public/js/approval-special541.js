@@ -1,4 +1,4 @@
-import { stepTitle, stepReason } from './approval-layout0281.js';
+import { stepTitle, stepReason, paintClose } from './approval-layout0281.js';
 // Dedicated secret/elevation cards keep their sealed-value protocols. Only safe metadata is shared.
 import { approvalEnvelopeDigest } from '../proto/wire.js';
 import { channel } from './session.js';
@@ -43,7 +43,7 @@ export async function reviewSpecial(c,op){
  }
  const r=await approvalReview(c,op,innerWidth<500?'Face ID':'Touch ID');
  if(!r.ok){toast(t('p541.reviewFail'),3500);return;}
- if(op==='deny')return;
+ if(op==='deny'||op==='dismiss')return;
  if(r.state==='restart_requested'){toast(t('p541.renewWaiting'),3500);return;}
  const fresh=records.get(c.id);if(!fresh)return;
  fresh.c.collapsed=op==='question';fresh.repaint();refreshSpecialVisibility();
@@ -75,15 +75,29 @@ export function decorateSpecial(root,c,{title,metadata=[],allow,deny,fold,repain
   allow.classList.add('special-allow541');deny.classList.add('special-deny541');for(const b of [allow,deny]){b.setAttribute('data-aj-owner','aj-action');b.setAttribute('data-aj-action-context','dialog');}
  }
  ui.hidden=false;box.querySelector('.special-buttons541').hidden=false;
- ui.querySelector('.special-fold541').setAttribute('aria-label',t('r.sheet.fold'));
- ui.querySelector('.special-fold541').onclick=()=>{c.collapsed=true;fold();refreshSpecialVisibility();};
+ const close=ui.querySelector('.special-fold541');
+ const dismiss=c.kind==='sudo'&&c.envelope_verified===true&&e.close_intent===true&&!c.running&&!c.sending&&!c.started;
+ paintClose(close,dismiss);
+ close.onclick=async()=>{
+  if(c.dismissPending)return;
+  if(dismiss&&!c.running&&!c.sending&&!c.started){
+   c.dismissPending=true;
+   try { await reviewSpecial(c,'dismiss'); } finally { c.dismissPending=false; }
+   return;
+  }
+  c.collapsed=true;fold();refreshSpecialVisibility();
+ };
  const trustedSource=c.envelope_verified===true&&src.verified===true&&!src.suspicious;
  const warning=ui.querySelector('.auth-warn541');warning.hidden=trustedSource;warning.textContent=t(src.suspicious?'p541.suspicious':'p541.unknown');
  const source=ui.querySelector('.auth-source541');source.replaceChildren();
  const ch=t('p541.channel.'+src.channel),tm=Number(src.time),stamp=tm>0?new Date(tm<1e12?tm*1000:tm).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false}):'';
  source.append(node('span','auth-meta541',src.history_outside_window?t('p541.initiator',{name:src.initiator||'Agent J'}):[ch.startsWith('p541.')?src.channel:ch,src.sender||t('p541.you'),stamp].filter(Boolean).join(' · ')),node('span','auth-text541',src.history_outside_window?t('p541.older'):src.text||(trustedSource?'':t('p541.unknown'))),node('span','auth-id541',src.history_outside_window?t('p541.task',{task:src.task_record||''}):'Message ID · '+(src.message_id||'—')));
  source.disabled=!src.message_id||src.history_outside_window===true;source.onclick=()=>{c.collapsed=true;fold();dispatchEvent(new CustomEvent('approval541-locate',{detail:src}));refreshSpecialVisibility();};
- ui.querySelector('.auth-action541').textContent=stepReason(e);
+ const action=ui.querySelector('.auth-action541');
+ action.textContent=stepReason(e);
+ if(c.kind==='sudo'&&c.envelope_verified===true&&e.close_intent===true&&typeof e.confirmation_trigger==='string'){
+  action.append(node('span','scope541',t('approval.adminTrigger',{trigger:e.confirmation_trigger})));
+ }
  const details=ui.querySelector('details');for(const n of metadata)if(n)details.append(n);
  ui.querySelector('.auth-full541').onclick=()=>{let d=document.getElementById('auth-full541');if(!d){d=document.getElementById('full541').cloneNode(true);d.id='auth-full541';for(const n of [d,...d.querySelectorAll('*')]){if(n!==d)n.removeAttribute('id');n.setAttribute('data-aj-owner','aj-auth-card');}document.body.append(d);}d.querySelector('pre').textContent=[e.details||'',src.root_message_id?t('p541.rootRef',{id:src.root_message_id}):'',src.message_id?t('p541.triggerRef',{id:src.message_id}):'',src.task_record?t('p541.task',{task:src.task_record}):''].filter(Boolean).join('\n\n');c.collapsed=true;fold();d.addEventListener('close',()=>{if(records.get(c.id)?.c===c){c.collapsed=false;repaint();}},{once:true});d.showModal();d.querySelector('button').onclick=()=>d.close();};
  deny.textContent=t('r.appr.deny');

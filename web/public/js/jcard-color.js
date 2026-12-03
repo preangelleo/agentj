@@ -65,16 +65,31 @@ export function cardHomeColor(el,id) {
  el.dataset.colorHome=id;
  applyHome(el);
 }
-// P448's 4.5:1 ink preference still applies to custom fills and picker previews.
-// Keep the owner's fill and use Sooty when Lotion falls below that threshold.
-const LOTION='#faf9f5',SOOTY='#141414',SYSTEM=['#629887','#6a9bcc','#827dbd','#d97757','#2c2b26'];
+// Peachy card buttons use the shared ink. Other custom fills retain the P448 contrast preference.
+const LOTION='#faf9f5',SOOTY='#141414',PEACHY='#d97757',SYSTEM=['#629887','#6a9bcc','#827dbd',PEACHY,'#2c2b26'];
 export const FLOOR=4.5;
-export function ink(hex) { const l=ratio(LOTION,hex);return l>=FLOOR?{color:LOTION,ratio:l}:{color:SOOTY,ratio:ratio(SOOTY,hex)}; }
+export function ink(hex) {
+ const lotionContrast=ratio(LOTION,hex);
+ if(hex.toLowerCase()===PEACHY) return {color:'var(--peachy-button-fg)',ratio:lotionContrast};
+ return lotionContrast>=FLOOR?{color:LOTION,ratio:lotionContrast}:{color:SOOTY,ratio:ratio(SOOTY,hex)};
+}
 function applyInk(el,color) {
  el.style.color=color;
  el.style.setProperty('--jc-ink',color);
 }
-function apply(el,color,labelColor) { if(!valid(color)){el.style.removeProperty('background-color');el.style.removeProperty('color');el.style.removeProperty('--jc-ink');return;}el.style.backgroundColor=color;applyInk(el,labelColor ?? ink(color).color); }
+function apply(el,color,labelColor) {
+ const hasColor=valid(color);
+ const peachy=hasColor && color.toLowerCase()===PEACHY;
+ el.toggleAttribute('data-peachy-fill',peachy);
+ if(!hasColor){
+  el.style.removeProperty('background-color');
+  el.style.removeProperty('color');
+  el.style.removeProperty('--jc-ink');
+  return;
+ }
+ el.style.backgroundColor=color;
+ applyInk(el,peachy ? ink(color).color : (labelColor ?? ink(color).color));
+}
 function rgbHex(value) {
  const channels=value.match(/[0-9.]+/g);
  if(!channels || channels.length<3 || (channels.length===4 && Number(channels[3])<1)) return null;

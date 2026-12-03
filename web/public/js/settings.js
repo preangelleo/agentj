@@ -6,6 +6,7 @@ import { menu as harnessMenu } from './api.js';
 import { renderHarnessCommands } from './harness-commands.js';
 import { ASR_KEYS, renderAsr, bindAsr } from './asr-settings.js';
 import { copyButton } from './copycode.js';
+import * as ttsSettings from './tts-settings.js';
 // F13 · P171 · Settings (the top-right gear, `s`, ⌘, / Ctrl+,): ONE full-screen page for everything — the ≡ menu is gone and
 // its rows live here, grouped in section cards (wide screens: side navigation + cards in columns; narrow: one column).
 // Sub-pages: the iPhone Add-to-Home-Screen guide and 遥控器管理 (js/remotes.js). Works on every view but the camera.
@@ -47,6 +48,7 @@ import * as ntf from './notify.js';      // P365: Settings → 自动化消息 (
 import * as localFiles from './local-files.js';
 import * as news from './news.js';         // P374: 账号和帮助 → 「Daily AI News」 (news_get / news_set → news_res)
 import { preauthItems, paintPreauth, pkSheet, failNotice, automationGrantItems, paintAutomationGrants } from './pkassist.js';   // P539: 安全 → 「免问的动作」
+import { resolve as resolveLoc, inlineable } from './setloc.js';   // 0389: Settings locators (go / inline)
 import * as seatxfer from './seatxfer.js';   // P547: Agent 与遥控器 → 转移席位到另一台 Agent J 主机
 
 let H = { agentName: () => 'Agent J', paired: () => false, connected: () => false, unpair: () => {}, reload: () => location.reload(),
@@ -195,7 +197,7 @@ async function onA2hs() {
 
 // ---------------------------------------------------------------- host preferences (pref_set)
 export const PREF_KEYS = ['appearance.language', 'appearance.theme', 'voice.speak_replies', 'voice.wake_enabled', 'agent.high_risk_warnings', 'agent.session_mode', 'agent.isolation', 'agent.allow_docker'];
-PREF_KEYS.push(...ASR_KEYS, REMOTE_NAMES);
+PREF_KEYS.push(...ASR_KEYS, ...ttsSettings.TTS_KEYS, REMOTE_NAMES);
 PREF_KEYS.push('updates.mode', 'heartbeat.enabled', 'heartbeat.interval_minutes', 'approval.jev_threshold', 'approval.goal_auto', 'quota.auto_switch');
 PREF_KEYS.push('agent.main_thread_guard','agent.main_thread_work_calls','agent.main_thread_seconds');
 PREF_KEYS.push('updates.auto_install');                 // P203: half of the 升级方式 (自动 = install when idle) choice
@@ -207,6 +209,10 @@ PREF_KEYS.push('ui.card_hot_action');   // P285: the reply card's bottom-left ho
 PREF_KEYS.push(toolorder.TOOL_KEY);     // P340: the composer buttons' order (toolsort.js writes it; an older host: this device only)
 PREF_KEYS.push(ntf.PREF_KEY);           // P365: 「允许自动化往这里发消息」 (notify.js; host ≥ P365 lists it in settable)
 PREF_KEYS.push('inbox.voice_retention_hours');   // 0.30.6: 「语音原文件保留」 hours (0 = never); shown only when the host lists it
+PREF_KEYS.push('agent.disabled_harnesses', 'agent.fallback_skip');   // 0390: 「停用的 AI」 / 「出错时的兜底诊断」 (host ≥ 0.30.90 lists them)
+// 0390: the ids each list may hold, in the order the host's preferences.py checks them (a write is always the whole list, in this order)
+export const HARNESS_IDS = ['claude', 'codex', 'opencode', 'kimi', 'qwen', 'dsh', 'core'];
+export const FALLBACK_LAYERS = ['deepseek', 'glm', 'local'];
 // P207 §3 (was P156's ⇄ stepper): the idle interval is a dropdown of these (minutes) + a custom number 5–1440; a value set
 // elsewhere (agentj heartbeat set 45m) shows as 「自定义」 with that number
 export const HB_STEPS = [30, 60, 120, 180, 240, 360, 480, 720, 1440];
@@ -218,7 +224,7 @@ const pget = (key, dflt) => {
   for (const p of key.split('.')) v = v && typeof v === 'object' ? v[p] : undefined;
   return v === undefined || v === null ? dflt : v;
 };
-const cmdFor = (key, value) => `agentj config set ${key} ${value}`;
+const cmdFor = (key, value) => `agentj config set ${key} ${Array.isArray(value) ? `'${JSON.stringify(value)}'` : value}`;   // 0390: a list is JSON (config set parses it)
 // P203: the one 「空闲时自动更新」 switch = updates.auto_install (night / idle install) + updates.mode (upgrade notices)
 const autoUpdates = () => pget('updates.auto_install', true) !== false && pget('updates.mode', 'auto') !== 'ask';
 function problemText(p) {
@@ -447,6 +453,50 @@ function hbInterval(v) {
   if (!Number.isFinite(n) || n < HB_MIN || n > HB_MAX) { say(t('p207set.hb.range', { min: HB_MIN, max: HB_MAX }), false, 'p207set.hb.range'); return; }
   setPref('heartbeat.interval_minutes', n);
 }
+// ---------------------------------------------------------------- 0390 「停用的 AI」 + 「出错时的兜底诊断」
+// status.agent = the harness in use (app.js passes every status here). It cannot be turned off from the phone: its switch stays on
+// and locked with 「正在使用」 — unless it is already off (set at the computer), then the owner may turn it back on.
+let agentKind = null;
+export function agentSeen(kind) {
+  const k = HARNESS_IDS.includes(kind) ? kind : null;
+  if (k === agentKind) return;
+  agentKind = k;
+  if (prefs) renderOffAi();
+}
+const listOf = (v, ids) => (Array.isArray(v) ? ids.filter((x) => v.includes(x)) : []);
+function renderOffAi() {
+  const showOff = H.paired() && prefSettable('agent.disabled_harnesses'), showFb = H.paired() && prefSettable('agent.fallback_skip');
+  const off = listOf(pget('agent.disabled_harnesses', []), HARNESS_IDS), skip = listOf(pget('agent.fallback_skip', []), FALLBACK_LAYERS);
+  el('set-off-ai').hidden = !showOff;
+  for (const id of HARNESS_IDS) {
+    const b = el('set-off-' + id), on = !off.includes(id), locked = on && id === agentKind;
+    b.closest('.setrow').hidden = !showOff;
+    tgl(b.id, on);
+    b.disabled = locked;
+    el('set-off-' + id + '-use').hidden = !locked;
+  }
+  el('set-fb-ai').hidden = !showFb;
+  for (const id of FALLBACK_LAYERS) {
+    const b = el('set-fb-' + id);
+    b.closest('.setrow').hidden = !showFb;
+    tgl(b.id, !skip.includes(id));
+  }
+}
+/** The whole list as the switches show it now (two quick taps before the host's broadcast must not drop the first). */
+const offFromSwitches = (pre, ids) => ids.filter((x) => el(pre + x).getAttribute('aria-checked') === 'false');
+function bindOffAi() {
+  for (const id of HARNESS_IDS) el('set-off-' + id).addEventListener('click', () => {
+    const b = el('set-off-' + id), next = b.getAttribute('aria-checked') !== 'true';
+    if (b.disabled || (!next && id === agentKind)) return;
+    tgl(b.id, next);
+    setPref('agent.disabled_harnesses', offFromSwitches('set-off-', HARNESS_IDS)).then((ok) => { if (!ok) explainPrefFail(); });
+  });
+  for (const id of FALLBACK_LAYERS) el('set-fb-' + id).addEventListener('click', () => {
+    const b = el('set-fb-' + id);
+    tgl(b.id, b.getAttribute('aria-checked') !== 'true');
+    setPref('agent.fallback_skip', offFromSwitches('set-fb-', FALLBACK_LAYERS)).then((ok) => { if (!ok) explainPrefFail(); });
+  });
+}
 export function render() {
   const lang = window.AJLang ? window.AJLang.get() : 'zh';
   for (const b of document.querySelectorAll('[data-set-lang]')) b.setAttribute('aria-pressed', String(b.dataset.setLang === lang));
@@ -488,6 +538,7 @@ export function render() {
   tgl('set-goal', goalAuto);
   const qSwitch = pget('quota.auto_switch', false) === true;            // P254: quota alarm → new tasks to another AI account
   tgl('set-qswitch', qSwitch);
+  renderOffAi();
   renderJev();
   renderLevel();
   const mode = pget('agent.session_mode', 'independent') === 'shared' ? 'shared' : 'independent';   // P174: independent by default
@@ -560,6 +611,7 @@ export function setRunCmds(names, harnesses) {
 }
 export function setPrefs(value, host) {
   prefs = value && typeof value === 'object' ? value : null;
+  ttsSettings.fromHost(prefs?.tts);
   hostInfo = host && typeof host === 'object' ? host : null;
   cmdrun.render(hostInfo);                  // #514b: chat repair knows the host whitelist before Settings opens
   renderRemotesRow();
@@ -570,7 +622,7 @@ export function setPrefs(value, host) {
 
 // ---------------------------------------------------------------- open / close / sub-view
 export const isOpen = () => !el('settings').hidden;
-const SUB_TITLE = { main: 'set.title', ios: 'set.iosTitle', remotes: 'rm.title', mail: 'mail.nav', contacts: 'p207set.ct.nav', auth: 'ar.nav', imessage: 'imsg.nav', cards: 'p360.nav', notify: 'p365.nav', hooks: 'p366.nav', files: 'p478.nav', accts: 'acct.nav' };
+const SUB_TITLE = { main: 'set.title', ios: 'set.iosTitle', remotes: 'rm.title', mail: 'mail.nav', contacts: 'p207set.ct.nav', auth: 'ar.nav', imessage: 'imsg.nav', cards: 'p360.nav', notify: 'p365.nav', hooks: 'p366.nav', files: 'p478.nav', accts: 'acct.nav', tts: 'tts.title' };
 function showSub(v, add = false) {
   if (!H.paired()) return;
   const from = sub;
@@ -584,6 +636,7 @@ function showSub(v, add = false) {
   el('set-auth').hidden = v !== 'auth';
   el('set-imessage').hidden = v !== 'imessage';
   el('set-cards').hidden = v !== 'cards';
+  el('set-tts').hidden = v !== 'tts';
   el('set-notify').hidden = v !== 'notify';
   el('set-hooks').hidden = v !== 'hooks';
   el('set-local-files').hidden = v !== 'files';
@@ -598,8 +651,9 @@ function showSub(v, add = false) {
   if (from === 'accts' && v !== 'accts') accounts.close();
   if (from === 'hooks' && v !== 'hooks') webhooks.close();
   if (from === 'notify' && v !== 'notify') ntf.close();
+  if (from === 'tts' && v !== 'tts') ttsSettings.leave();
   if (v === 'remotes') { remotes.open({add}); return; }
-  const back = { ios: 'set-a2hs', remotes: 'set-remotes-open', mail: 'set-mail-nav', contacts: 'set-contacts-nav', auth: 'set-auth-nav', imessage: 'set-imsg-nav', cards: 'set-cards-nav', notify: 'set-notify-nav', hooks: 'set-hooks-nav', files: 'set-local-files-nav', accts: 'set-accts-nav' }[from];
+  const back = { ios: 'set-a2hs', remotes: 'set-remotes-open', mail: 'set-mail-nav', contacts: 'set-contacts-nav', auth: 'set-auth-nav', imessage: 'set-imsg-nav', cards: 'set-cards-nav', notify: 'set-notify-nav', hooks: 'set-hooks-nav', files: 'set-local-files-nav', accts: 'set-accts-nav', tts: 'set-tts-nav' }[from];
   (v === 'main' ? el(back || 'set-close') : el('set-back')).focus({ preventScroll: v === 'main' && !back });
   if (v === 'main') renderRemotesRow();
   if (v === 'mail') mail.load();   // P170
@@ -614,6 +668,7 @@ function showSub(v, add = false) {
   }
   if (v === 'notify') ntf.load();          // P365
   if (v === 'files') localFiles.load();
+  if (v === 'tts') ttsSettings.open();
   if (v === 'hooks') webhooks.show(el('hooks-box'));   // P366
 }
 const cardHooks = { note: (text) => say(text, false, 'p360.setFailed') };
@@ -631,6 +686,7 @@ export function open(page = 'main', add = false) {
     }).catch(() => {});
   }
   wechat.refresh();   // P554
+  if (inlineRow) inlineOff();   // 0389: a plain open is always the full page
   const box = el('settings');
   box.hidden = false; box.dataset.modalOpen = '1';
   for (const id of ['scanBtn', 'srchBtn', 'setBtn']) el('set-actions').append(el(id));
@@ -640,6 +696,7 @@ export function open(page = 'main', add = false) {
   el('set-accts').hidden = true;
   el('set-imessage').hidden = true;
   el('set-cards').hidden = true;
+  el('set-tts').hidden = true;
   el('set-notify').hidden = true;
   el('set-hooks').hidden = true;
   box.dataset.sub = 'main';
@@ -698,7 +755,7 @@ async function revokeAg(item) {
   paintAg();
 }
 onLang(paintAg);
-export function back() { if (sub === 'accts' && accounts.escape()) return; if (sub !== 'main') showSub('main'); else close(); }   // #427: Esc / Back puts an open name field away first
+export function back() { if (inlineRow) { close(); return; } if (sub === 'accts' && accounts.escape()) return; if (sub !== 'main') showSub('main'); else close(); }   // 0389: the in-place popup closes whole   // #427: Esc / Back puts an open name field away first
 /** P184: 「转发到邮箱」 with no mailbox yet → Settings → 邮件通道. */
 export function openMail() { open(); if (isOpen()) showSub('mail'); }
 /** P332: Settings → 紧急修复 (the offline card, the rescue banner, ≡ 重置连接, /reset): open on the block itself. */
@@ -713,13 +770,71 @@ export function openRescue() {
 }
 /** P258: an expired-login alert → Settings → AI 登录救援. */
 export function openAuth() { open(); if (isOpen()) showSub('auth'); }
+// ---------------------------------------------------------------- 0389 Settings locators (chairman 12-02)
+// go(loc): a row / switch / field / button is shown IN PLACE over the chat (item 3) — Settings itself in its popup form
+// (`#settings[data-inline]`, the .ajmodal card), filtered to that one row: the same element, handlers and data as the
+// full page, so nothing is copied and nothing can disagree. 「打开全部设置」 leaves the popup at that row; 「完成」 / Esc close.
+// A page, a section or a way into a sub-page opens Settings there, scrolled to it and highlighted (item 2).
+// A row this computer does not have (an older host, an unsupported system) → Settings opens and says so.
+const LOC_WAIT_MS = 1500;   // rows that appear once the host answers (remotes, seat move, cards …)
+let inlineMarks = [], inlineRow = null;
+const visibleNode = (sel) => { const n = document.querySelector(sel); return n && n.getClientRects().length && !n.closest('[hidden]') ? n : null; };
+function inlineOff() {
+  if (!inlineRow && !inlineMarks.length && !el('settings').dataset.inline) return;
+  for (const n of inlineMarks) delete n.dataset.inlineOut;
+  inlineMarks = []; inlineRow = null;
+  const box = el('settings'); delete box.dataset.inline;
+  el('set-inline-acts').hidden = true;
+}
+function inlineOn(row, node) {
+  const box = el('settings'), page = row.closest('#set-main, .setsub');
+  const keep = (x) => x.matches('h3.setg') && x.parentElement.classList.contains('setcard');   // the section's name stays as context
+  for (let x = row; x && x !== page; x = x.parentElement)
+    for (const sib of x.parentElement.children) if (sib !== x && !keep(sib) && !sib.dataset.inlineOut) { sib.dataset.inlineOut = '1'; inlineMarks.push(sib); }
+  for (const id of ['set-actions', 'set-connection']) { const n = el(id); if (n) { n.dataset.inlineOut = '1'; inlineMarks.push(n); } }
+  for (const n of box.querySelectorAll('.sethead .setesc, #set-find, .unpaired-links')) { n.dataset.inlineOut = '1'; inlineMarks.push(n); }
+  box.dataset.inline = '1'; inlineRow = row;
+  el('set-back').hidden = true;
+  el('set-inline-acts').hidden = false;
+  (node.matches('button, input, select, textarea, [tabindex]') ? node : el('set-inline-done')).focus({ preventScroll: true });
+}
+export const inlineShown = () => !!inlineRow;
+/** 0389: the one entry for every 「去设置」 and the Agent's settings: links. → 'inline' · 'jump' · 'page' · 'missing' · 'unknown'. */
+export async function go(loc, { jumpOnly = false } = {}) {
+  const entry = resolveLoc(loc);
+  if (!isOpen()) open(); else { inlineOff(); closeSearch(); }
+  if (!isOpen()) return 'busy';
+  if (!entry) return 'unknown';
+  if (entry.page !== 'main' && !H.paired()) return 'missing';
+  if (entry.page !== sub) showSub(entry.page);
+  let node = visibleNode(entry.sel);
+  for (const t0 = performance.now(); !node && performance.now() - t0 < LOC_WAIT_MS;) {
+    await new Promise((r) => setTimeout(r, 100));
+    if (!isOpen()) return 'busy';
+    node = visibleNode(entry.sel);
+  }
+  if (!node) { say(t('loc.missing'), true, 'loc.missing'); return 'missing'; }
+  if (entry.kind === 'page') return 'page';
+  if (entry.kind === 'section') {   // like openRescue: at once (a smooth scroll right after opening can stop short)
+    node.scrollIntoView({ block: 'start' }); markSection(node.id); jumpedAt = performance.now();
+    const h = node.querySelector('h3'); if (h) { h.setAttribute('data-aj-owner', 'aj-settings'); h.tabIndex = -1; h.focus({ preventScroll: true }); }
+    return 'jump';
+  }
+  const row = node.closest('.setrow, .setnav, .setid, details.setfold') || node;
+  if (!jumpOnly && inlineable(entry)) { inlineOn(row, node); return 'inline'; }
+  flashRow(row);
+  if (node !== row && node.matches('button, input, select, textarea')) node.focus({ preventScroll: true });
+  return 'jump';
+}
 export function close() {
   const box = el('settings');
   if (box.hidden) return;
+  inlineOff();   // 0389
   if (sub === 'remotes') remotes.close();
   if (sub === 'contacts') ctmanage.close();
   if (sub === 'auth') authrescue.close();
-  if (sub === 'accts') accounts.close();   // #427
+  if (sub === 'accts') accounts.close();
+  if (sub === 'tts') ttsSettings.leave();   // #427
   webhooks.close();   // P366
   toolsort.close();   // P340: a picked-up button is put down
   sub = 'main';
@@ -818,6 +933,14 @@ export function configure(hooks) {
   });
   for(const [id,key,min,max] of [['set-main-thread-calls','agent.main_thread_work_calls',2,1000],['set-main-thread-seconds','agent.main_thread_seconds',30,3600]])el(id).addEventListener('change',()=>{const input=el(id),v=Number(input.value);if(Number.isInteger(v)&&v>=min&&v<=max)setPref(key,v).then(ok=>{if(!ok)explainPrefFail();});else{input.reportValidity();render();}});
   bindAsr({ set: setPref, failed: explainPrefFail, keysSet, t, notify });
+  el('set-tts-nav').addEventListener('click', () => showSub('tts'));
+  // 0389: the in-place popup's two buttons
+  el('set-inline-done').addEventListener('click', () => close());
+  el('set-inline-all').addEventListener('click', () => { const row = inlineRow; inlineOff(); el('set-back').hidden = sub === 'main'; if (row) flashRow(row); });
+  ttsSettings.configure({ paired: H.paired, active: () => isOpen() && sub === 'tts',
+    set: setPref, failed: explainPrefFail, updatePlayer: H.updateSpeech,
+    assist: () => { close(); H.speechAssist?.(); } });
+  bindOffAi();   // 0390
   for (const id of ['set-main-thread','set-speak', 'set-wake', 'set-risk', 'set-goal', 'set-qswitch', 'set-iso', 'set-docker', 'set-hb']) el(id).addEventListener('click', () => {
     const b = el(id), next = b.getAttribute('aria-checked') !== 'true';
     tgl(id, next);
@@ -1012,7 +1135,7 @@ export function searchItems(query) {
     [...n.querySelectorAll('.setlab, .setnote, b, small, a')].map(x => x.textContent).join(' ').concat(' ', n.dataset.keywords || '', n.closest('.setcard')?.querySelector('h3')?.textContent || '').toLocaleLowerCase().includes(q)));
 }
 // the sub-pages a main-page row opens (only those whose row is there for this computer)
-const SUBS = [['ios', 'set-a2hs'], ['mail', 'set-mail-nav'], ['contacts', 'set-contacts-nav'], ['auth', 'set-auth-nav'], ['imessage', 'set-imsg-nav'], ['cards', 'set-cards-nav'], ['notify', 'set-notify-nav'], ['hooks', 'set-hooks-nav'], ['files', 'set-local-files-nav'], ['accts', 'set-accts-nav']];
+const SUBS = [['ios', 'set-a2hs'], ['mail', 'set-mail-nav'], ['contacts', 'set-contacts-nav'], ['auth', 'set-auth-nav'], ['imessage', 'set-imsg-nav'], ['cards', 'set-cards-nav'], ['notify', 'set-notify-nav'], ['hooks', 'set-hooks-nav'], ['files', 'set-local-files-nav'], ['accts', 'set-accts-nav'], ['tts', 'set-tts-nav']];
 const SUB_UNIT = '.setrow, .setnav, h3.setg, label.mailf, .setnote, .jc-setrow';
 /** Rows of the Settings sub-pages that match (public labels / notes only, never input values) → [{sub, node, label}]. */
 export function subItems(query) {
@@ -1081,7 +1204,8 @@ let connectionState = null, connectionRecovered = false, connectionPending = fal
 export function connectionChanged(on, pending = false) {
   el('settings').dataset.unpaired = H.paired() ? '0' : '1';
   el('setBtn').setAttribute('aria-disabled', String(!H.paired()));
-  if (!H.paired()) { hostInfo = null; remotes.reset(); }
+  if (!H.paired()) { hostInfo = null; ttsSettings.fromHost(null); remotes.reset(); }
+  else ttsSettings.render();
   const refreshCount = on && !countReady;
   countReady = on;
   renderRemotesRow();
@@ -1104,3 +1228,5 @@ export function connectionChanged(on, pending = false) {
   // 1450 G: connection changes update the quiet status line only.
 }
 onLang(() => { if (connectionState !== null || connectionPending) connectionChanged(!!connectionState && !connectionPending, connectionPending); });
+
+export const ttsKeySaved = ttsSettings.keySaved;

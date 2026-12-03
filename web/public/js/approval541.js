@@ -5,7 +5,7 @@ import { el, toast } from './ui.js';
 import { specialApprovalById, reviewSpecial } from './approval-special541.js';
 import { setApprovalAnchor } from './approval-anchor541.js';
 import { approvalReview } from './api.js';
-import { stepTitle, stepReason } from './approval-layout0281.js';
+import { stepTitle, stepReason, paintClose } from './approval-layout0281.js';
 import { verifiedPlazaForward } from './approval-source572.js';
 const detailIds=['cmdBox','why','apprScope','cmdReason'];
 const homes=new Map();
@@ -28,6 +28,7 @@ export function warnText(src){
 export function reset(){
  el('apprAllow').setAttribute('aria-label',t('r.appr.allowAria'));
  active=false;current=null;el("sheet").removeAttribute("data-approval-v");
+ paintClose(el('sheetClose'),false);
  el('sheet').removeAttribute('data-youtube-upload');
  for(const id of ['warn541','source541','action541','details541','doubt541c'])el(id).hidden=true;
  el('apprBtns').classList.remove('buttons541c');
@@ -62,6 +63,7 @@ export function paint(p, options){
  // @ix appr.source
  source.disabled=outside||!src.message_id;
  source.onclick=async()=>{if(!source.disabled){options.fold();await options.locate(src);}};
+ paintClose(el('sheetClose'),p.envelope_verified===true&&e.close_intent===true);
  const action=el('action541');action.hidden=false;action.textContent=goalPlan?'':stepReason(e,p);
  if(goalPlan)action.append(text('span','scope541',String(e.details||'')));
  else if(e.plan?.display){action.append(text('span','scope541','\n'+((lang()==='en'&&e.plan.display_en)||e.plan.display)));}

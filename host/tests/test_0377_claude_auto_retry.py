@@ -135,7 +135,20 @@ class ClaudeAutoRetry(unittest.IsolatedAsyncioTestCase):
         signed = self.phone.answer(self.host._ask_msg(ask, self.device), True)
         no_uv = {k: v for k, v in signed.items() if k != 'fa'}
         await self.host._answer(self.device, no_uv)
-        self.assertFalse(ask.fut.done())
+        # 0.30.88 IUrh (799ada7b66): the missing verification ends this card and releases nothing, even when the
+        # valid answer to the ended card arrives later; the owner's next card with a valid assertion releases once.
+        self.assertTrue(ask.fut.done())
+        self.assertEqual(ask.nonapproval_reason, 'verification_failed')
+        await self.host._answer(self.device, signed)
+        self.assertEqual((await task)['hookSpecificOutput']['permissionDecision'], 'deny')
+        self.assertIsNone(self.retry.approved)
+        self.assertFalse([row for row in approvals.read_log(self.host.st) if row.get('reason') == 'device'])
+        self.assertEqual(await self.retry.before(self.event('PreToolUse', 'retry'), self.gone),
+                         {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                          'permissionDecisionReason': 'The one-time phone approval was refused, expired or already used.'}})
+        self.retry = claude_auto_retry.Retry(self.host.agent)       # the owner's next native denial: a new one-time retry
+        task, ask = await self.card()
+        signed = self.phone.answer(self.host._ask_msg(ask, self.device), True)
         await self.host._answer(self.device, signed)
         self.assertEqual((await task)['hookSpecificOutput']['permissionDecision'], 'ask')
         self.assertEqual(self.retry.permission(self.event('PermissionRequest', None), self.gone),

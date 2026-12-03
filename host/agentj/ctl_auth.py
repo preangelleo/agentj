@@ -168,4 +168,18 @@ def security_changes(old: dict, new: dict) -> list:
     a, b = _flat(old), _flat(new)
     rest = {k for k in set(a) | set(b) if k.startswith(SECURITY_PREFIXES) and not any(k == s or k.startswith(s + ".") for s in keys)}
     out |= {k for k in rest if a.get(k) != b.get(k)}
+    # 0390 (security review F1/F2): one-way keys. Turning a harness OFF (it can no longer be switched / failed over to) or
+    # turning a fallback layer back ON (redacted error text may reach that provider) needs the owner; the other way is
+    # always free, so a lock an Agent cannot set is one an Agent cannot keep the owner out of.
+    for key, tighter in ONE_WAY.items():
+        before, after = (_as_set(preferences.get(x, key)) for x in (old, new))
+        if (after - before) if tighter == "add" else (before - after):
+            out.add(key)
     return sorted(out)
+
+
+ONE_WAY = {"agent.disabled_harnesses": "add", "agent.fallback_skip": "remove"}
+
+
+def _as_set(v) -> set:
+    return {x for x in v if isinstance(x, str)} if isinstance(v, list) else set()

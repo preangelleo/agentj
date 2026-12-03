@@ -108,12 +108,16 @@ class Ordering(unittest.TestCase):
         async def memory_thread(fn,*args):return fn(*args)
         async def authorized(argv):events.append('fence');return None
         agent.authorized_launch_argv=authorized
+        # 0.30.0 added the own-server control channel (perm_dir + plugin file) between version and fence; this
+        # ordering test stubs it as one recorded step instead of writing under /fake.
+        async def control_paths():events.append('control')
+        agent._prepare_control_paths=control_paths
         with mock.patch.object(runtime,'prepare',side_effect=lambda *a:events.append('prepare') or True), \
              mock.patch.object(harness,'selected_version',side_effect=lambda *a:events.append('version') or '2.2.5'), \
              mock.patch.object(oc,'_bin',return_value='/fake/opencode'),mock.patch.object(oc,'free_port',return_value=12345), \
              mock.patch.object(asyncio,'to_thread',side_effect=memory_thread):
             self.assertFalse(asyncio.run(agent._spawn()))
-        self.assertEqual(events,['prepare','version','fence'])
+        self.assertEqual(events,['prepare','version','control','fence'])
     def test_actual_spawn_runtime_failure_stops_before_protocol_and_fence(self):
         from agentj import agent_opencode as oc,harness
         agent=object.__new__(oc.OpenCodeAgent);agent.cfg={'dir':'/fake/work'}
@@ -136,6 +140,6 @@ class Ordering(unittest.TestCase):
                  mock.patch.object(olares_supervisor,'trusted',return_value=True),mock.patch.object(state,'State',return_value=st), \
                  mock.patch.object(state,'default_state',return_value=st.root),mock.patch.object(Path,'is_dir',return_value=True), \
                  mock.patch.object(Path,'mkdir'),mock.patch.object(runtime,'prepare',side_effect=lambda *a:events.append('prepare') or True), \
-                 mock.patch.object(fence,'bwrap_argv',side_effect=lambda *a,**k:events.append('fence') or (_ for _ in ()).throw(OSError('synthetic unavailable'))):
+                 mock.patch.object(fence,'problem',return_value=None),mock.patch.object(fence,'bwrap_argv',side_effect=lambda *a,**k:events.append('fence') or (_ for _ in ()).throw(OSError('synthetic unavailable'))):
                 olares_probe.run(op,'opencode',cfg=cfg)
                 self.assertEqual(events,expected)

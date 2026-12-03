@@ -87,7 +87,9 @@ export function wavOk(b) {
 }
 
 // ---------------------------------------------------------------- fake relay + host
-export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephemeral, tls, httpHandler } = {}) {
+// advertise (P0391): the relay URL written into pairing links (default: this fake relay itself) — a test that puts a network
+// simulator (netsim.mjs) between the page and the fake relay advertises the simulator's URL instead.
+export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephemeral, tls, httpHandler, advertise } = {}) {
   // Public synthetic visual vectors only. Omission preserves normal random fixture behavior.
   let visualCounter = 0;
   const visualBytes = (label, length = 32) => createHash('sha256').update(`P577 public visual fixture/${visualSeed}/${label}`).digest().subarray(0, length);
@@ -111,6 +113,7 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
     prefs: null, prefSet: true, prefSets: [], approvalSets: [], forwardSync: false, forwardSets: [], forwardWhy: null, signedPrefs: true, approvalWhy: null, approvalPasskey: false, approvalFaFail: false, approvalUnsigned: false, approvalUnsignedList: null, approvalMax: null, version: null,
     hfind: true, finds: [], findMute: false, findDelay: 0, olderDelay: 0,   // P188: the host answers hist_find (false = an older host)
     platform: 'linux', imsg: null, imsgCheck: null, imsgCalls: [],   // P274: the Agent J host's OS + the iMessage card's status
+    relayPing: true,   // P0391: the relay answers a device's text {"t":"rping"} with {"t":"rpong"} itself (no host involved)
   };
 
   // one ordered send queue per connection: CipherState nonces must hit the socket in the order they were taken
@@ -559,7 +562,7 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
   // the `preferences` message; a 0.15 host adds its `host` block (version, phone-settable keys, paired phones — metadata)
   function prefsMsg(value = st.prefs) {
     const m = { t: 'preferences', value, problem: null };
-    if (st.prefSet) m.host = { version: st.version || '0.15.0a1', language_at: 0, settable: Object.keys(PREF_ENUM).filter((k) => k !== 'notify.enabled' || st.notify),   // P365: only a host with `agentj notify`
+    if (st.prefSet) m.host = { version: st.version || '0.15.0a1', language_at: 0, settable: Object.keys(PREF_ENUM).filter((k) => (k !== 'notify.enabled' || st.notify) && (!OFF_AI_KEYS.includes(k) || st.offAi)),   // P365: only a host with `agentj notify`; 0390: st.offAi = a 0.30.90 host
      
       devices: [...conns].filter((c) => c.devId).map((c) => ({ id: c.devId, name: lastLabel || '', online: !!c.isReady, paired_at: 0 })),
       platform: st.platform, ...(st.platform === 'macos' && st.imsg ? { imessage: st.imsg } : {}),   // P274
@@ -714,11 +717,14 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
       c.chain = Promise.resolve();
       c.onBin = (b) => { c.chain = c.chain.then(() => onBin(c, b)).catch((e) => { st.lastError = String(e); st.errors.push(String(e)); c.close(4010); }); };
       c.onClose = () => conns.delete(c);
+      // P0391: relay-level liveness echo (mirrors a Cloudflare setWebSocketAutoResponse pair on the real relay)
+      c.onText = (s) => { if (st.relayPing !== false && s === '{"t":"rping"}') c.sendText('{"t":"rpong"}'); };
       c.sendText(JSON.stringify({ t: 'host', up }));
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const relay = `${tls?'wss':'ws'}://127.0.0.1:${server.address().port}`;
+  const linkRelay = advertise ?? relay;               // P0391: what pairing links name (the page connects there)
   st.seq = 0;
   st.asksOpen = new Map();
 
@@ -735,11 +741,11 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
       pairings.set(b64u(id), { psk });
       const x = Math.floor(Date.now() / 1000) + ttl;
       if (compact) {   // ADR-A177: the digits link today's host prints (host wire.pairing_link)
-        const r = enc.encode(relay), b = new Uint8Array(101 + r.length);
+        const r = enc.encode(linkRelay), b = new Uint8Array(101 + r.length);
         b[0] = 2; b.set(wire.unb64u(channel), 1); b.set(hostKp.pub, 17); b.set(id, 49); b.set(psk, 65); new DataView(b.buffer).setUint32(97, x); b.set(r, 101);
         return `${base}#p=` + BigInt('0x' + Buffer.from(b).toString('hex')).toString();
       }
-      const p = { v: 1, r: relay, c: channel, k: b64u(hostKp.pub), i: b64u(id), p: b64u(psk), x };
+      const p = { v: 1, r: linkRelay, c: channel, k: b64u(hostKp.pub), i: b64u(id), p: b64u(psk), x };
       return `${base}#p=` + b64u(enc.encode(JSON.stringify(p)));
     },
     async approve() {
@@ -817,7 +823,7 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
         resWatch: [], res: null, renames: [], renameWhy: null, busyget: false,
         hfind: true, finds: [], findMute: false, findDelay: 0, olderDelay: 0,
         cards: false, cardsMute: false, cardGets: [], upgItems: [], upgOpen: null, upgOffs: [],   // P203
-        platform: 'linux', imsg: null, imsgCheck: null, imsgCalls: [], readyMode: null, notify: null });   // P365: notify   // P274 · P332
+        platform: 'linux', imsg: null, imsgCheck: null, imsgCalls: [], readyMode: null, notify: null, offAi: false, relayPing: true });   // 0390: offAi · 0391: relayPing   // P365: notify   // P274 · P332
       st.asksOpen = new Map();
       log.length = 0;
     },
@@ -842,7 +848,12 @@ PREF_ENUM['heartbeat.interval_minutes'] = (v) => Number.isInteger(v) && v >= 5 &
 PREF_ENUM['heartbeat.daily_at'] = (v) => v === '' || (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v));
 PREF_ENUM['ui.card_hot_action'] = (v) => typeof v === 'string' && /^\/?[A-Za-z0-9][A-Za-z0-9_:.\-]{0,62}$/.test(v);   // P285: the schema's pattern
 PREF_ENUM['ui.composer_buttons'] = (v) => Array.isArray(v) && [4, 5].includes(v.length) && v.every((x) => typeof x === 'string') && [...v].sort().join() === (v.length === 4 ? 'camera,file,image,mic' : 'camera,file,full,image,mic');   // P340: a permutation of the four ids (preferences.composer_order_ok)
-PREF_ENUM['notify.enabled'] = [true, false];   // P365: listed in settable only when st.notify (an older host has no `agentj notify`)
+PREF_ENUM['notify.enabled'] = [true, false];
+// 0390: preferences.py — each allowed id at most once (st.offAi lists them in settable; other suites keep today's Settings page)
+const OFF_AI_KEYS = ['agent.disabled_harnesses', 'agent.fallback_skip'];
+const onceOf = (ids) => (v) => Array.isArray(v) && v.every((x) => ids.includes(x)) && new Set(v).size === v.length;
+PREF_ENUM['agent.disabled_harnesses'] = onceOf(['claude', 'codex', 'opencode', 'kimi', 'qwen', 'dsh', 'core']);
+PREF_ENUM['agent.fallback_skip'] = onceOf(['deepseek', 'glm', 'local']);   // P365: listed in settable only when st.notify (an older host has no `agentj notify`)
 // P274: the iMessage card's parameters (the real host's schema; refused with not_macos unless st.platform === 'macos')
 const HM = '([01]\\d|2[0-3]):[0-5]\\d';
 Object.assign(PREF_ENUM, { 'imessage.enabled': [true, false], 'imessage.interval_minutes': (v) => Number.isInteger(v) && v >= 1 && v <= 1440,

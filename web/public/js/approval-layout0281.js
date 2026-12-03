@@ -1,6 +1,12 @@
 import { friendsTellCard } from './friends-tell-card.js';
 // Display-only projection. The full signed action remains below the title.
 import { lang, t } from './t.js';
+export function paintClose(button, dismiss) {
+ const label=t(dismiss?'approval.closeRequest':'r.sheet.fold');
+ button.setAttribute('aria-label',label);
+ button.setAttribute('title',label);
+ button.querySelector('svg path')?.setAttribute('d', dismiss ? 'M6 6l12 12M18 6L6 18' : 'm6 9 6 6 6-6');
+}
 const hash=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 function plazaDetails(e,context) {
  if(context?.envelope_verified!==true||context?.tool!=='agentj plaza'||context.envelope!==e||context.summary!==e?.details)return null;
@@ -56,6 +62,11 @@ Message: ${tell.text}
 Only this exact message, once. No commands or native sandbox changes.`:`好友：${tell.friend_name}
 消息：${tell.text}
 仅此消息、仅此一次。不执行命令，不改变原生沙盒。`;
+ if(e && context?.envelope_verified===true && context.envelope===e){
+  if(typeof e.confirmation_trigger==='string' && e.confirmation_trigger)
+   return t('approval.trigger',{trigger:e.confirmation_trigger});
+  if(e.confirmation_rule==='outbound_after_external_read')return t('approval.triggerOutbound');
+ }
  const plaza=plazaDetails(e,context);
  if(plazaRemoval(plaza))return lang()==='en'?'Move the installed folder to a recoverable backup. Keep publisher trust and installation history; reinstalling needs the normal signed confirmation.':'把已安装目录移到可恢复备份，保留发布方信任和安装历史；重新安装仍需正常签名确认。';
  const norm=v=>String(v||'').replace(/\s+/g,' ').trim(), title=norm(stepTitle(e)).replace(/…$/,''), fullTitle=norm(e?.title);

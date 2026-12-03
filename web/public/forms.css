@@ -19,13 +19,16 @@
 .fnote p{margin:0;opacity:.85}
 .fopts{display:flex;flex-direction:column;gap:8px}
 .fbtns{display:flex;flex-wrap:wrap;gap:8px}
+/* 0389 (chairman 12-03 「那又不是按钮」): only actions (取消/发送/完成/撤销…) are Lotion/Noir-solid. Option, tick and
+   contact rows, sort/filter chips, tabs, inputs and 「新增…」 entries stay transparent with a dashed edge; a chosen one turns
+   its edge solid. See brand/CONTROLS.md 「non-button-controls」. */
 .fopt{-webkit-appearance:none;appearance:none;display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:9px 14px;border-radius:12px;
-  border:1px solid transparent;background:var(--form-action-bg,var(--c-lotion));color:var(--form-action-fg,var(--c-noir));
+  border:1px dashed color-mix(in srgb,currentColor 45%,transparent);background:transparent;color:inherit;
   font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .12s,border-color .12s}
 .fbtns .fopt{flex:1 1 140px}
 .fopt:hover{border-color:currentColor}
 .fopt:focus-visible,.fstar:focus-visible,.fmv:focus-visible,.fadd:focus-visible,.flink:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.fopt.on{border-color:currentColor;font-weight:600}
+.fopt.on{border-style:solid;border-color:currentColor;font-weight:600}
 .fopt[disabled]{opacity:.45;cursor:default}
 .fopt .ftxt{display:flex;flex-direction:column;min-width:0;flex:1}
 .fopt .fh{opacity:.72;font-size:.85em}
@@ -56,8 +59,8 @@ select.fin option{color:#141414;background:#faf9f5}
 .fstars{display:flex;gap:4px;flex-wrap:wrap}
 .fstar{-webkit-appearance:none;appearance:none;width:44px;height:44px;border:0;border-radius:10px;background:none;color:inherit;font-size:26px;line-height:1;opacity:.35;cursor:pointer}
 .fstar.on{opacity:1;color:var(--c-peachy-feeling,#d97757)}
-.fstars.ten .fstar{font-size:16px;font-weight:600;border:1px solid transparent;background:var(--form-action-bg,var(--c-lotion));color:var(--form-action-fg,var(--c-noir));opacity:1;width:40px}
-.fstars.ten .fstar.on{background:var(--c-peachy-feeling,#d97757);color:var(--c-lotion,#faf9f5);border-color:transparent}
+.fstars.ten .fstar{font-size:16px;font-weight:600;border:1px dashed color-mix(in srgb,currentColor 45%,transparent);background:transparent;color:inherit;opacity:1;width:40px}
+.fstars.ten .fstar.on{background:var(--c-peachy-feeling);color:var(--peachy-button-fg);border-color:transparent}
 .frank{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .frow{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 6px 0 12px;border-radius:12px;border:1px solid color-mix(in srgb,currentColor 35%,transparent)}
 .frow .fn{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;
@@ -76,7 +79,7 @@ select.fin option{color:#141414;background:#faf9f5}
 .fchip small{opacity:.65}
 .fx{-webkit-appearance:none;appearance:none;width:40px;height:40px;border:0;background:none;color:inherit;font-size:20px;cursor:pointer;border-radius:8px}
 .fadd{-webkit-appearance:none;appearance:none;min-height:44px;padding:0 16px;border-radius:12px;border:1px dashed color-mix(in srgb,currentColor 60%,transparent);
-  background:var(--form-action-bg,var(--c-lotion));color:var(--form-action-fg,var(--c-noir));font:inherit;cursor:pointer}
+  background:transparent;color:inherit;font:inherit;cursor:pointer}
 .fadd[hidden]{display:none}
 .fhint{font-size:.82em;opacity:.65;margin-top:4px}
 .ferr{color:var(--c-peachy-feeling,#d97757);font-size:.86em;margin-top:6px}

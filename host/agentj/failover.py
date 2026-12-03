@@ -446,6 +446,10 @@ class Desk:
         target = a.kind if account else cfg.get(a.kind + "_to")
         if target is None:
             return False
+        from .switch_harness import disabled
+        if target != a.kind and target in disabled(getattr(host, "preferences", None)):
+            host.st.log("harness_failover", result="target_disabled")   # 0390: the owner turned that harness off
+            return False
         plan = {"phase": "switch", "at": time.time(), "rule": cfg, "stop": revision(st),
                 "workspace": workspace(st), "source": a.kind, "source_auth": auth_stamp(st, a.kind),
                 "target": target, "target_auth": auth_stamp(st, target), "account": account,

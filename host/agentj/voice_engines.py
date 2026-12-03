@@ -351,27 +351,51 @@ def voices(st, engine: str) -> dict:
     return r
 
 
-def list_elevenlabs(key: str | None, opener=None) -> dict:
-    """GET /v1/voices with the owner's key (in the process that has it); the owner's clones first. Never echoes the key or
-    the provider's error text."""
+def list_elevenlabs(key: str | None, opener=None, *, include_labels=False) -> dict:
+    """List the provider's voices via its fixed endpoint, with the owner's clones first."""
     import urllib.request, urllib.error
+    from .peer_guard import SecretIndex
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
     if not key:
         return {"ok": False, "engine": "elevenlabs", "error": "missing_key", "key_env": KEY_ENV["elevenlabs"]}
-    req = urllib.request.Request("https://api.elevenlabs.io/v1/voices", headers={"xi-api-key": key}, method="GET")
+    url = "https://api.elevenlabs.io/v2/voices?page_size=100&include_total_count=false"
+    req = urllib.request.Request(url, headers={"xi-api-key": key}, method="GET")
     try:
-        with (opener or urllib.request.build_opener()).open(req, timeout=20) as r:
+        with (opener or urllib.request.build_opener(NoRedirect)).open(req, timeout=20) as r:
             data = json.loads(r.read(2 * 1024 * 1024))
     except urllib.error.HTTPError as e:
         return {"ok": False, "engine": "elevenlabs", "error": "key_invalid" if e.code in (401, 403) else "provider_error"}
     except (OSError, ValueError):
         return {"ok": False, "engine": "elevenlabs", "error": "network"}
+    rows = data.get("voices") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return {"ok": False, "engine": "elevenlabs", "error": "provider_error"}
+    secrets = SecretIndex([key], fragment_size=8)
+
+    def safe(value, limit):
+        if not isinstance(value, str) or key in value or secrets.hits(value):
+            return ""
+        return value[:limit]
+
     out = []
-    for v in (data.get("voices") or [])[:200] if isinstance(data, dict) else []:
-        if not isinstance(v, dict) or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", str(v.get("voice_id") or "")):
+    for v in rows[:200]:
+        if not isinstance(v, dict):
             continue
-        cat = str(v.get("category") or "")
-        out.append({"id": v["voice_id"], "name": str(v.get("name") or "")[:60], "own_clone": cat in ("cloned", "professional"),
-                    "category": cat[:20]})
+        vid = safe(v.get("voice_id"), 81)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", vid):
+            continue
+        category = safe(v.get("category"), 20)
+        labels = v.get("labels")
+        row = {"id": vid, "name": safe(v.get("name"), 60), "category": category,
+               "own_clone": category in ("cloned", "professional") and v.get("is_owner") is not False}
+        if include_labels and isinstance(labels, dict):
+            row["labels"] = {k: val for k in ("language", "gender", "accent", "description", "use_case")
+                             if (val := safe(labels.get(k), 60))}
+        out.append(row)
     out.sort(key=lambda x: (not x["own_clone"], x["name"].lower()))
     return {"ok": True, "engine": "elevenlabs", "voices": out[:100]}
 

@@ -112,6 +112,24 @@ def bubblewrap():
     raise ValueError('research_unavailable')
 
 
+def _prefix(executable, root, proc):
+    a = [executable, '--unshare-all', '--die-with-parent', '--new-session', '--clearenv',
+         '--tmpfs', '/', *proc, '--dev', '/dev', '--tmpfs', '/tmp']
+    for name in ('/usr', '/bin', '/lib', '/lib64'):
+        if os.path.exists(name):
+            a += ['--ro-bind', name, name]
+    return a + ['--ro-bind', str(root), '/work', '--chdir', '/work', '--setenv', 'PATH', '/usr/bin:/bin',
+                '--setenv', 'HOME', '/tmp', '--setenv', 'TMPDIR', '/tmp']
+
+
+def _proc_start(proc, cmd):
+    """fence.sandbox_proc's probe (I-3): this research argv over an empty folder, with these /proc arguments."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='agentj-acceptance-proc-') as tmp:
+        return subprocess.run(_prefix(bubblewrap(), Path(tmp).resolve(), proc) + ['--', *cmd], stdin=subprocess.DEVNULL,
+                              capture_output=True, env={}, timeout=10)
+
+
 def research_argv(root, check):
     """Use the existing Linux research fence primitive with a minimal read-only filesystem.
 
@@ -125,13 +143,7 @@ def research_argv(root, check):
     root = Path(root).resolve(strict=True)
     if not root.is_dir() or str(root) == '/' or root == Path(os.path.expanduser('~')).resolve():
         raise ValueError('workdir')
-    a = [executable, '--unshare-all', '--die-with-parent', '--new-session', '--clearenv',
-         '--tmpfs', '/', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp']
-    for name in ('/usr', '/bin', '/lib', '/lib64'):
-        if os.path.exists(name):
-            a += ['--ro-bind', name, name]
-    a += ['--ro-bind', str(root), '/work', '--chdir', '/work', '--setenv', 'PATH', '/usr/bin:/bin',
-          '--setenv', 'HOME', '/tmp', '--setenv', 'TMPDIR', '/tmp']
+    a = _prefix(executable, root, fence.sandbox_proc('acceptance', _proc_start))
     # Repository-local dot credentials and control sockets are not research inputs.
     count = 0
     for base, dirs, files in os.walk(root, followlinks=False):

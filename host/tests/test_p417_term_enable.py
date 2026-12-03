@@ -152,6 +152,22 @@ class RemoteEnable(Kind):
         self.assertIsNone(self.desk.term)
         self.assertGreater(term_store.locked_for(self.st, self.phone.did), 0)
 
+    def test_nonzero_sudo_check_does_not_enable_or_store_password(self):
+        self.label(DESK)
+        self.passkey()
+
+        async def go():
+            challenge = await self.enable_step1()
+            await self.enable_step2(challenge)
+            result = await self.finish(challenge)
+            self.assertEqual(result["t"], "ctl_res")
+            self.assertFalse(result["ok"])
+        with mock.patch("agentj.elevate.run_sudo", return_value={"result": "done", "prompts": 1, "code": 1}):
+            self.run_async(go)
+        self.assertFalse(term_store.read_config(self.st)["on"])
+        self.assertEqual(term_store.read_config(self.st)["entries"], [])
+        self.assertIsNone(self.desk.term)
+
     def test_bad_missing_signature_wrong_nonce_failed_passkey(self):
         self.label(DESK)
         self.passkey()

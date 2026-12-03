@@ -187,8 +187,11 @@ class HostDispatch572(unittest.TestCase):
         import asyncio
         async def go():
             host,actor,phone,session,sent=await self.runtime()
-            for command,uv in (("printf changed > ~/.aws/credentials",False),
-                               ("printf changed > ~/.codex/config.toml",True)):
+            # 0.30.88 IUrh (799ada7b66): the listed write is tried twice — an unverified answer ends the first request,
+            # the owner's second request with a valid assertion is allowed.
+            for command,uv,verified in (("printf changed > ~/.aws/credentials",False,True),
+                                        ("printf changed > ~/.codex/config.toml",True,False),
+                                        ("printf changed > ~/.codex/config.toml",True,True)):
                 event={'hook_event_name':'PermissionRequest','session_id':actor.session['sessionId'],
                        'tool_name':'Bash','tool_input':{'command':command},'cwd':str(self.work)}
                 task=asyncio.create_task(actor.hook_event(event))
@@ -210,12 +213,15 @@ class HostDispatch572(unittest.TestCase):
                     card=cards[-1]
                     self.assertEqual(bool(card.get('passkey_required')),uv)
                     answer=phone.answer(card,True)
-                    if uv:
+                    if not verified:
                         before=len(sent)
                         await host._app(session,{k:v for k,v in answer.items() if k!='fa'})
                         reasons=[o['why'] for _,o in sent[before:] if o.get('t')=='answer_refused' and o.get('id')==card['id']]
-                        self.assertEqual(reasons,['passkey_required'])
-                        self.assertFalse(task.done())
+                        self.assertEqual(reasons,[])
+                        await host._app(session,answer)          # a late valid answer cannot allow the ended request
+                        result=await asyncio.wait_for(task,2)
+                        self.assertEqual(result['hookSpecificOutput']['decision']['behavior'],'deny')
+                        continue
                     await host._app(session,answer)
                     result=await asyncio.wait_for(task,2)
                     self.assertEqual(result['hookSpecificOutput']['decision']['behavior'],'allow')

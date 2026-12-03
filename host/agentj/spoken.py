@@ -24,6 +24,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 
@@ -126,32 +127,57 @@ def mid_model(kind: str, prefs, env=None) -> tuple[str | None, str | None]:
 
 
 # ------------------------------------------------------------------ cache
-def _cache_dir(st):
-    return st.root / "voice" / "spoken"
+def _cache_dir(st, shared=False):
+    return st.root / "voice" / ("shared-spoken" if shared else "spoken")
 
 
 def cache_key(text: str, lang: str, model: str, max_chars: int) -> str:
     return hashlib.sha256(json.dumps([text, lang, model, int(max_chars)], ensure_ascii=False).encode()).hexdigest()
 
 
-def cache_get(st, key: str) -> str | None:
+def private_read(path, limit):
+    """A private regular file of ours (no symlink or FIFO), at most LIMIT bytes, else None."""
     try:
-        d = json.loads((_cache_dir(st) / f"{key}.json").read_text())
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077:
+                data = stream.read(limit + 1)
+                if len(data) <= limit:
+                    return data
+    except OSError:
+        pass
+    return None
+
+
+def cache_get(st, key: str, *, shared=False) -> str | None:
+    path = _cache_dir(st, shared) / f"{key}.json"
+    try:
+        if shared:
+            data = None if path.parent.is_symlink() else private_read(path, 16384)
+            if data is None:
+                return None
+            d = json.loads(data)
+        else:
+            d = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
     t = d.get("text") if isinstance(d, dict) else None
     return t if isinstance(t, str) and t.strip() else None
 
 
-def cache_put(st, key: str, text: str) -> None:
+def cache_put(st, key: str, text: str, *, shared=False) -> None:
     try:
-        d = _cache_dir(st)
+        d = _cache_dir(st, shared)
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if shared and d.is_symlink():
+            return
         os.chmod(d, 0o700)
         st.write_private(d / f"{key}.json", json.dumps({"text": text, "at": int(time.time())}, ensure_ascii=False).encode())
-        files = sorted(d.glob("*.json"), key=lambda f: f.stat().st_mtime)
-        for f in files[:-CACHE_MAX]:
-            f.unlink(missing_ok=True)
+        if not shared:
+            files = sorted(d.glob("*.json"), key=lambda f: f.stat().st_mtime)
+            for f in files[:-CACHE_MAX]:
+                f.unlink(missing_ok=True)
     except OSError:
         pass
 
@@ -207,21 +233,22 @@ def _run_harness(st, kind: str, system: str, stdin_text: str, model: str | None,
     env = clean_env(kind, os.environ, None,
                     extra_keep=[(codex_user_model(os.environ).get("provider_table") or {}).get("env_key") or ""]
                     if kind == "codex" else ())
+    peer = PeerSessions.__new__(PeerSessions)  # argv builders are pure apart from reading native settings
     ro = []
     if kind == "claude":
-        argv = PeerSessions._claude_argv(None, exe, system, None, cfg)
+        argv = peer._claude_argv(exe, system, None, cfg)
     elif kind == "codex":
         pdir = sandbox_root(st) / "_prompts"
         pdir.mkdir(mode=0o700, exist_ok=True)
         pf = pdir / "spoken.md"
         st.write_private(pf, system.encode())
         ro = [str(pdir)]
-        argv = PeerSessions._codex_argv(None, exe, str(pf), None, cfg, env)
+        argv = peer._codex_argv(exe, str(pf), None, cfg, env)
     else:
-        env.update(OPENCODE_CONFIG_CONTENT=PeerSessions._opencode_config(None, system, env), OPENCODE_DISABLE_CLAUDE_CODE="1",
+        env.update(OPENCODE_CONFIG_CONTENT=peer._opencode_config(system, env), OPENCODE_DISABLE_CLAUDE_CODE="1",
                    OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_LSP_DOWNLOAD="1", OPENCODE_DISABLE_MODELS_FETCH="1",
                    OPENCODE_DISABLE_SHARE="1", OPENCODE_DISABLE_DEFAULT_PLUGINS="1")
-        argv = PeerSessions._opencode_argv(None, exe, None, cfg, str(box))
+        argv = peer._opencode_argv(exe, None, cfg, str(box))
     if argv is None:
         return {"error": "no_tool_off"}
     argv = fenced(st, argv, str(box), env, ro)
@@ -245,7 +272,7 @@ def _run_harness(st, kind: str, system: str, stdin_text: str, model: str | None,
             "error": r["error"], "total_only": True}
 
 
-def script(st, text: str, prefs, kind: str | None, run=None) -> dict:
+def script(st, text: str, prefs, kind: str | None, run=None, *, selected=None, review=None) -> dict:
     """The text a voice should read for this reply.
 
     → {"text", "spoken": bool, "cached": bool, "lang", "model", "i", "o", "usd", "est", "why"?}
@@ -253,12 +280,13 @@ def script(st, text: str, prefs, kind: str | None, run=None) -> dict:
     words = plain(text)
     lang = lang_of(words or text)
     base = {"lang": lang, "cached": False, "model": None, "i": 0, "o": 0, "usd": None, "est": False}
-    if not effective(prefs):
+    shared = selected is not None
+    if not shared and not effective(prefs):
         return {**base, "text": words, "spoken": False}
     max_chars = int(p.get(prefs, "voice.tts.spoken_max_chars", 400) or 400)
-    model, effort = mid_model(kind or "", prefs)
+    model, effort = selected if shared else mid_model(kind or "", prefs)
     key = cache_key(text, lang, f"{kind}:{model or 'own'}:{effort or ''}", max_chars)
-    hit = cache_get(st, key)
+    hit = cache_get(st, key, shared=shared)
     if hit:
         return {**base, "text": hit, "spoken": True, "cached": True, "model": model}
     if kind not in ("claude", "codex", "opencode"):
@@ -275,9 +303,13 @@ def script(st, text: str, prefs, kind: str | None, run=None) -> dict:
         return {**base, "text": words, "spoken": False, "why": why, "i": r.get("i") or 0, "o": r.get("o") or 0,
                 "usd": r.get("usd")}
     out = plain(out)[: max_chars + max_chars // 4]     # a model that ran long is cut (a little slack for its last sentence)
-    cache_put(st, key, out)
+    if shared:
+        # The spoken script is persisted before serving another request. Check
+        # model output at the cache boundary, as well as at later playback.
+        review(out)
+    cache_put(st, key, out, shared=shared)
     usd, est = r.get("usd"), False
-    return {**base, "text": out, "spoken": True, "model": r.get("model") or model, "i": r.get("i") or 0,
+    return {**base, "text": out, "spoken": True, "model": model if shared else r.get("model") or model, "i": r.get("i") or 0,
             "o": r.get("o") or 0, "usd": usd, "est": est}
 
 

@@ -147,7 +147,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -2155,7 +2155,7 @@ agentj card --help
 
 ```text
 usage: agentj card [-h]
-                   {list,validate,apply,on,off,remove,export,open,note,todo,cal,automation,files,obsidian,pack,rollback,schema,annotate} ...
+                   {list,validate,apply,on,off,remove,export,open,note,todo,cal,automation,files,obsidian,pack,rollback,schema,annotate,data,words} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -2273,6 +2273,30 @@ usage: agentj card cal [-h] [--entry ENTRY] [--revision REVISION]
 | `--push-new` | `false` | false | — | `connect: new events go there too` |
 | `--auto` | `false` | false | — | `connect: sync every 15 minutes` |
 | `--json` | `false` | false | — | `` |
+
+### agentj card data
+
+```text
+经主机读写自建卡片的数据文件（隔离里也能用）/ read or replace your card's data file through the host
+```
+
+```bash
+agentj card data --help
+```
+
+```text
+usage: agentj card data [-h] [--file PATH] [--revision SHA256] [--json]
+                        {get,set} id
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `op` | `null` | true | `get`, `set` | `get prints it · set checks, then replaces it atomically` |
+| `id` | `null` | true | — | `卡片 id（agentj card list）/ a card id` |
+| `--file` | `null` | false | — | `set: the new content, - for stdin` |
+| `--revision` | `null` | false | — | `set: the revision get printed` |
+| `--json` | `false` | false | — | `machine-readable output` |
 
 ### agentj card export
 
@@ -2583,6 +2607,30 @@ usage: agentj card validate [-h] [--json] folder
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `folder` | `null` | true | — | `卡片文件夹（card.json 所在）/ the card folder (where card.json is)` |
 | `--json` | `false` | false | — | `machine-readable output` |
+
+### agentj card words
+
+```text
+英语单词卡：查看某水平的词库或分批写入新词（隔离里也能用）/ English Words: inspect a level or add a batch of words
+```
+
+```bash
+agentj card words --help
+```
+
+```text
+usage: agentj card words [-h]
+                         --level {default,junior,senior,cet4,cet6,kaoyan,toefl,ielts,gre}
+                         [--file PATH]
+                         {english-word-learning}
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `id` | `null` | true | `english-word-learning` | `the English Words card` |
+| `--level` | `null` | true | `default`, `junior`, `senior`, `cet4`, `cet6`, `kaoyan`, `toefl`, `ielts`, `gre` | `level` |
+| `--file` | `null` | false | — | `a JSON batch of 1–25 words, - for stdin` |
 
 ### agentj channel
 
@@ -8026,6 +8074,107 @@ usage: agentj trash [-h] [--json] ...
 | `--json` | `false` | false | — | `` |
 | `args` | `null` | false | — | `list \| restore \| review \| confirm \| sweep \| [--] <path>…` |
 
+### agentj tts
+
+```text
+list, preview and choose read-aloud voices
+```
+
+```bash
+agentj tts --help
+```
+
+```text
+usage: agentj tts [-h] {voice} ...
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+
+### agentj tts voice
+
+```text
+
+```
+
+```bash
+agentj tts voice --help
+```
+
+```text
+usage: agentj tts voice [-h] {list,set,preview} ...
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+
+### agentj tts voice list
+
+```text
+list voices from configured providers
+```
+
+```bash
+agentj tts voice list --help
+```
+
+```text
+usage: agentj tts voice list [-h] [--provider {phone,elevenlabs,volcengine}]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--provider` | `null` | false | `phone`, `elevenlabs`, `volcengine` | `` |
+
+### agentj tts voice preview
+
+```text
+synthesize one short sample with a voice
+```
+
+```bash
+agentj tts voice preview --help
+```
+
+```text
+usage: agentj tts voice preview [-h] --provider {elevenlabs,volcengine}
+                                --voice VOICE --say SAY --out OUT [--confirm]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--provider` | `null` | true | `elevenlabs`, `volcengine` | `` |
+| `--voice` | `null` | true | — | `` |
+| `--say` | `null` | true | — | `up to 120 characters` |
+| `--out` | `null` | true | — | `a new WAV file` |
+| `--confirm` | `false` | false | — | `owner agreed to provider use and possible charges` |
+
+### agentj tts voice set
+
+```text
+save the owner's chosen voice
+```
+
+```bash
+agentj tts voice set --help
+```
+
+```text
+usage: agentj tts voice set [-h] --provider {phone,elevenlabs,volcengine}
+                            --voice VOICE [--name NAME]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--provider` | `null` | true | `phone`, `elevenlabs`, `volcengine` | `` |
+| `--voice` | `null` | true | — | `声音 ID（系统音色填名称或 URI，留空恢复默认）/ voice ID, system voice name or URI` |
+| `--name` | `null` | false | — | `display name` |
+
 ### agentj unlink
 
 ```text
@@ -8621,7 +8770,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -10629,7 +10778,7 @@ agentj card --help
 
 ```text
 usage: agentj card [-h]
-                   {list,validate,apply,on,off,remove,export,open,note,todo,cal,automation,files,obsidian,pack,rollback,schema,annotate} ...
+                   {list,validate,apply,on,off,remove,export,open,note,todo,cal,automation,files,obsidian,pack,rollback,schema,annotate,data,words} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -10747,6 +10896,30 @@ usage: agentj card cal [-h] [--entry ENTRY] [--revision REVISION]
 | `--push-new` | `false` | false | — | `connect：新加的事件也写过去` |
 | `--auto` | `false` | false | — | `connect：每 15 分钟自动同步` |
 | `--json` | `false` | false | — | `` |
+
+### agentj card data
+
+```text
+经主机读写自建卡片的数据文件（隔离里也能用）/ read or replace your card's data file through the host
+```
+
+```bash
+agentj card data --help
+```
+
+```text
+usage: agentj card data [-h] [--file PATH] [--revision SHA256] [--json]
+                        {get,set} id
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `op` | `null` | true | `get`, `set` | `get 打印数据 · set 校验后原子替换` |
+| `id` | `null` | true | — | `卡片 id（agentj card list）/ a card id` |
+| `--file` | `null` | false | — | `set：新内容所在文件，- 为标准输入` |
+| `--revision` | `null` | false | — | `set：get 打印的 revision，期间被改过就拒绝` |
+| `--json` | `false` | false | — | `机器可读输出` |
 
 ### agentj card export
 
@@ -11057,6 +11230,30 @@ usage: agentj card validate [-h] [--json] folder
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `folder` | `null` | true | — | `卡片文件夹（card.json 所在）/ the card folder (where card.json is)` |
 | `--json` | `false` | false | — | `机器可读输出` |
+
+### agentj card words
+
+```text
+英语单词卡：查看某水平的词库或分批写入新词（隔离里也能用）/ English Words: inspect a level or add a batch of words
+```
+
+```bash
+agentj card words --help
+```
+
+```text
+usage: agentj card words [-h]
+                         --level {default,junior,senior,cet4,cet6,kaoyan,toefl,ielts,gre}
+                         [--file PATH]
+                         {english-word-learning}
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `id` | `null` | true | `english-word-learning` | `英语单词卡` |
+| `--level` | `null` | true | `default`, `junior`, `senior`, `cet4`, `cet6`, `kaoyan`, `toefl`, `ielts`, `gre` | `水平` |
+| `--file` | `null` | false | — | `一批 1–25 个词的 JSON 文件，- 为标准输入` |
 
 ### agentj channel
 
@@ -16499,6 +16696,107 @@ usage: agentj trash [-h] [--json] ...
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `--json` | `false` | false | — | `` |
 | `args` | `null` | false | — | `list \| restore \| review \| confirm \| sweep \| [--] <path>…` |
+
+### agentj tts
+
+```text
+朗读音色的查询、试听和设置
+```
+
+```bash
+agentj tts --help
+```
+
+```text
+usage: agentj tts [-h] {voice} ...
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+
+### agentj tts voice
+
+```text
+
+```
+
+```bash
+agentj tts voice --help
+```
+
+```text
+usage: agentj tts voice [-h] {list,set,preview} ...
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+
+### agentj tts voice list
+
+```text
+查询已配置服务商的可选音色
+```
+
+```bash
+agentj tts voice list --help
+```
+
+```text
+usage: agentj tts voice list [-h] [--provider {phone,elevenlabs,volcengine}]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--provider` | `null` | false | `phone`, `elevenlabs`, `volcengine` | `` |
+
+### agentj tts voice preview
+
+```text
+用指定音色读一句短句
+```
+
+```bash
+agentj tts voice preview --help
+```
+
+```text
+usage: agentj tts voice preview [-h] --provider {elevenlabs,volcengine}
+                                --voice VOICE --say SAY --out OUT [--confirm]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--provider` | `null` | true | `elevenlabs`, `volcengine` | `` |
+| `--voice` | `null` | true | — | `` |
+| `--say` | `null` | true | — | `试听文字，最多 120 字符` |
+| `--out` | `null` | true | — | `一个尚未存在的 WAV 路径` |
+| `--confirm` | `false` | false | — | `主人已同意发给该服务商并可能付费` |
+
+### agentj tts voice set
+
+```text
+保存主人选中的音色
+```
+
+```bash
+agentj tts voice set --help
+```
+
+```text
+usage: agentj tts voice set [-h] --provider {phone,elevenlabs,volcengine}
+                            --voice VOICE [--name NAME]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--provider` | `null` | true | `phone`, `elevenlabs`, `volcengine` | `` |
+| `--voice` | `null` | true | — | `声音 ID（系统音色填名称或 URI，留空恢复默认）/ voice ID, system voice name or URI` |
+| `--name` | `null` | false | — | `显示名称` |
 
 ### agentj unlink
 

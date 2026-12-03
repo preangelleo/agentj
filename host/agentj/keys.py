@@ -564,24 +564,29 @@ def _purpose(host, name: str) -> str:
 
 
 async def _set(host, s, r, obj: dict) -> None:
-    name = obj.get("name")
-    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+    name, scope = obj.get("name"), obj.get("scope")
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name) or scope not in (None, "tts"):
         return await host.send_app(s, {"t": "keys_res", "r": r, "ok": False, "op": "set", "name": "", "why": "shape"})
+    if scope == "tts":
+        from . import shared_tts
+        if name not in shared_tts.CREDENTIAL_NAMES or not host._paired_live(s):
+            return await host.send_app(s, {"t": "keys_res", "r": r, "ok": False, "op": "set", "name": "", "why": "shape"})
     if not host.st.sign_key(s.device):
         audit(host, "set", name, "refused", s.device, reason="no_key")
         return await host.send_app(s, {"t": "keys_res", "r": r, "ok": False, "op": "set", "name": name, "why": "passkey"})
     if not hasattr(host, "_keys_cards"):
         host._keys_cards = set()
-    if name in host._keys_cards:                       # one open card per name
+    pending = (scope, name) if scope else name
+    if pending in host._keys_cards:                    # one open card per destination and name
         return await host.send_app(s, {"t": "keys_res", "r": r, "ok": False, "op": "set", "name": name, "why": "busy"})
-    host._keys_cards.add(name)
+    host._keys_cards.add(pending)
     try:
-        card = await asyncio.to_thread(build_card, host, name)
+        card = await asyncio.to_thread(build_card, host, name, scope=scope) if scope else await asyncio.to_thread(build_card, host, name)
     except asyncio.CancelledError:
-        host._keys_cards.discard(name)
+        host._keys_cards.discard(pending)
         raise
     except (elevate.Refused, OSError) as e:
-        host._keys_cards.discard(name)
+        host._keys_cards.discard(pending)
         reason = getattr(e, "why", "io")
         host.st.log("keys_refused", device=s.device, reason=reason)
         audit(host, "set", name, "refused", s.device, reason=reason)
@@ -611,17 +616,25 @@ async def _set(host, s, r, obj: dict) -> None:
             if not replied:
                 await host.send_app(s, {"t": "keys_res", "r": r, "ok": False, "op": "set", "name": name, "why": "failed"})
         finally:
-            host._keys_cards.discard(name)
+            host._keys_cards.discard(pending)
     host._bg(run(), "keys_set")
 
 
-def build_card(host, name: str) -> dict:
-    """The ordinary secret card for NAME into the host key file (no verify: any vendor, any third-party key)."""
-    p = pathlib.Path(env_path())
+def build_card(host, name: str, *, scope=None) -> dict:
+    """Build the existing signed secret card for a Host-selected destination."""
+    if scope == "tts":
+        from . import shared_tts
+        if name not in shared_tts.CREDENTIAL_NAMES:
+            raise elevate.Refused("shape", "unknown read-aloud key name")
+        p = shared_tts.credential_file()
+    else:
+        p = pathlib.Path(env_path())
     if not p.parent.exists():
         with contextlib.suppress(OSError):
             p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     card = elevate.norm_secret({"name": name, "purpose": _purpose(host, name), "dest": "env:" + str(p) + "#" + name},
                                host.st.root)
     card["button_only"] = False  # UV list: inserting/replacing secrets always requires fresh UV.
+    if scope == "tts":
+        card["key_scope"] = "tts"
     return card

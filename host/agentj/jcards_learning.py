@@ -174,8 +174,16 @@ def _cached(root, card, fingerprint: str):
     return parse(None if cut else raw, card["doc"], allow_remote=False)[0]
 
 
+def _english(card) -> bool:
+    from . import jcards_learning_english
+    return jcards_learning_english.applies(card)
+
+
 def _dataset(root, card):
     data = _sample_dataset(root, card)
+    if data is not None and _english(card):    # 0.30.88: the chosen level's words (jcards_learning_english)
+        from . import jcards_learning_english
+        return jcards_learning_english.dataset(root, card, data)[:2]
     if data is None or not card["doc"].get("learningSources"):
         return data
     fingerprint, _lessons = data
@@ -280,6 +288,21 @@ def _snapshot(root, card, data, state: dict, today: str, lang: str) -> dict:
     cid = card["id"]
     content_hash, lessons = data
     positions = {lesson["id"]: i for i, lesson in enumerate(lessons, 1)}
+    revision = _revision(content_hash, state)      # of the stored state, before any display-only position below
+    english = None
+    if _english(card):
+        from . import jcards_learning_english
+        english = jcards_learning_english.safe_settings(root, cid)
+        if not lessons:                             # a level the Agent has not written words for yet
+            return {"ok": True, "id": cid, "template": "learning", "learning": {
+                "total": 0, "position": 0, "completed": len(state["completed"]), "today": None,
+                **({"unit_label": privacy.owner_text(jcards._pick(card["doc"]["unit_label"], lang), mask_access_codes=True)}
+                   if card["doc"].get("unit_label") else {}), "done": False,
+                "reminder": state["reminder"], "annotate": False, "due": False, "revision": revision, "entry": None,
+                "english": jcards_learning_english.view(english, lessons, state["completed"], today, lang)}}
+        if state["position"] not in positions:      # a new level opens at its first word not yet learned
+            first = jcards_learning_english.first_open(lessons, state["completed"])
+            state = {**state, "position": first} if first else state
     position = positions.get(state["position"], 1)
     entry = lessons[position - 1]
     annotation_revision = None
@@ -291,6 +314,10 @@ def _snapshot(root, card, data, state: dict, today: str, lang: str) -> dict:
         else:
             annotation_revision = jcards_learning_annotations.revision(entry)
     completed = {key: value for key, value in state["completed"].items() if key in positions}
+    extra = {}
+    if english is not None:
+        from . import jcards_learning_english
+        extra = {"english": jcards_learning_english.view(english, lessons, state["completed"], today, lang)}
     unit = card["doc"].get("unit_label")
     reading = _entry(entry)
     simplified_reading = {}
@@ -303,13 +330,14 @@ def _snapshot(root, card, data, state: dict, today: str, lang: str) -> dict:
                          for section in reading["sections"]],
         }}
     return {"ok": True, "id": cid, "template": "learning",
-            "learning": {"total": len(lessons), "position": position, "completed": len(completed),
+            "learning": {"total": len(lessons), "position": position,
+                         "completed": len(state["completed"]) if english is not None else len(completed),
                          **({"unit_label": privacy.owner_text(jcards._pick(unit, lang), mask_access_codes=True)} if unit else {}),
                          "today": positions.get(state["position"]) if state["visit_date"] == today else None,
                          "done": entry["id"] in completed, "reminder": state["reminder"], "annotate": annotation_revision is not None,
                          **({"annotationRevision": annotation_revision} if annotation_revision is not None else {}),
                          "due": state["reminder"] and len(completed) < len(lessons) and today not in completed.values(),
-                         "revision": _revision(content_hash, state), "entry": reading, **simplified_reading}}
+                         "revision": revision, "entry": reading, **simplified_reading, **extra}}
 
 
 def view(root, card, device, *, lang="zh") -> dict:
@@ -329,6 +357,8 @@ def _update(state: dict, lessons: list, obj: dict, today: str) -> str | None:
     if op == "reminder" and type(obj.get("enabled")) is bool:
         state["reminder"] = obj["enabled"]
         return None
+    if not lessons:
+        return "bad_request"
     if op == "jump" and type(obj.get("number")) is int and 1 <= obj["number"] <= len(lessons):
         key = lessons[obj["number"] - 1]["id"]
     elif op == "mark" and type(obj.get("done")) is bool:
@@ -350,6 +380,29 @@ def _update(state: dict, lessons: list, obj: dict, today: str) -> str | None:
     return None
 
 
+def _english_change(root, card, name, state, obj, today, eligible, lang) -> dict:
+    """0.30.88 English Words: the level / daily count sheet and 「再来一组」. Progress (learned words) is kept as it is."""
+    from . import jcards_learning_english
+
+    settings = jcards_learning_english.safe_settings(root, card["id"])
+    why = jcards_learning_english.update(root, card, settings, state, obj, today)
+    if why:
+        return _failure(card["id"], why)
+    if eligible is not None and not eligible():
+        return _failure(card["id"], "stopped")
+    jcards_learning_english.save_settings(root, card, settings)
+    data = _dataset(root, card)
+    if data is None:
+        return _failure(card["id"], "bad_data")
+    first = jcards_learning_english.first_open(data[1], state["completed"])
+    if first and (obj["op"] == "more" or state["position"] is None):
+        state["position"] = first
+    if state["position"] is not None:
+        state["visit_date"] = today
+    _save_private(root, PROGRESS_DIR, name, _json(state))      # the revision the phone gets is of what is on disk
+    return _snapshot(root, card, data, state, today, lang)
+
+
 def change(root, cid, device, obj: dict, *, eligible=None, lang="zh") -> dict:
     """The closed mutation surface. No application-defined actions or device selectors."""
     if not _valid_id(cid, jcards.ID_RE) or not _valid_id(device, DEVICE_ID):
@@ -369,6 +422,8 @@ def change(root, cid, device, obj: dict, *, eligible=None, lang="zh") -> dict:
             if obj.get("revision") != _revision(data[0], state):
                 return _failure(cid, "conflict")
             today = local_day()
+            if obj.get("op") in ("settings", "more") and _english(card):
+                return _english_change(root, card, name, state, obj, today, eligible, lang)
             why = _update(state, data[1], obj, today)
             if why:
                 return _failure(cid, why)

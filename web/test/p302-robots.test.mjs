@@ -10,7 +10,7 @@ import { deltaE, robotOn, ROBOT_HEX, MIN_DE } from '../public/js/robot-color.js'
 const PUB = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const css = (f) => readFileSync(join(PUB, f), 'utf8');
 const TINTS = [...css('five-pages.css').matchAll(/\.fp-tint-(\d)\{background:(#[0-9a-f]{6})\}/g)].map((m) => m[2]);
-const MENU = [...css('five-pages.css').matchAll(/\.fp-dark-[0-3]\{background:(#[0-9a-f]{6})\}/g)].map((m) => m[1]);
+const MENU = [...css('five-pages.css').matchAll(/\.fp-dark-[0-3]\{background:(#[0-9a-f]{6})(?:;|\})/g)].map((m) => m[1]);
 const PAL = css('brand/palette.css');
 const tok = (n) => new RegExp(`--c-${n}:\\s*(#[0-9a-f]{6})`).exec(PAL)[1];
 const GROUNDS = { ...Object.fromEntries(TINTS.map((h, i) => ['tint-' + i, h])), noir: tok('noir'), lotion: tok('lotion'),

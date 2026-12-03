@@ -30,7 +30,7 @@ import * as fsed from './fsedit.js';   // P412 (#174): the full-screen editor
 import { bindReaderSwipe } from './reader-swipe.js';
 import { cardReading, closeCardReading, configureCardReader, copyReading, hideReaderSurface, readerOpen as rdOpen, renderTextPreview, showReaderSurface } from './fullscreen-reader.js';
 import { DOUBLE_MS as RD_DTAP_MS, TAP_MS as RD_TAP_MS, TAP_PX as RD_TAP_PX, PAIR_PX as RD_PAIR_PX } from './file-gestures.js';
-import {onChange as onCardsChange, refresh as refreshCards} from './jcards.js';
+import {onChange as onCardsChange, refresh as refreshCards, bindLearningSpeaker, isLearningSpeech, paintLearningSpeech} from './jcards.js';
 import { linkify, cardKeys, commandLinks } from './five-pages.js';
 import { capAbove, sheetCeil, wireCeil } from './fit.js';
 import { registerLayer, activeLayer, TOP_RANK } from './layers.js';
@@ -67,7 +67,7 @@ import { Upload, TYPES as DROP_TYPES, MAX_BYTES as UPLOAD_MAX, MAX_ATT, ASR_MAX_
 import { renderPage as renderMedia, forgetAll as forgetMedia, renderReader as renderReaderMedia, clearReader as clearReaderMedia, closeViewer as closeMediaViewer, viewerOpen as mediaViewerOpen, setDocReader, fileNeighbour, readsInReader, afterPop, viewerOpener } from './media.js';   // F21: files the reply shows (§13); P59: in the reader too
 import { toWav, GAP_MIN_MS, GAP_SKIP_MS } from './wav.js';
 import * as LR from './longrec.js';   // P182: long takes kept on the phone until the computer has them
-import { Speaker, configureSpeech } from './speak.js';
+import { Speaker, configureSpeech, configureSharedSpeech } from './speak.js';
 import { isReady, sendApp, hostId, peer, ask1, gen } from './session.js';
 import { getSealed, putSealed, dbDel } from './store.js';
 import { Outbox, paint as paintOutbox, MAX as OUT_MAX, isEcho } from './outbox.js';
@@ -82,7 +82,8 @@ import { createUnread } from './unread.js';   // P207 (追加 2): this device's 
 import { open as openAgentName } from './agentname.js';
 import { askKind as friendAsk, renderAsk as renderFriendAsk, addFriendCmd, openFromCmd } from './friends.js';   // §17.7: friend request / friend's question cards
 import { wireComponents } from './components.js';
-import { linkSlash, rescueCard } from './slashlink.js';   // 0.26.9 #433 #447: /commands in replies, system pages, command results = internal links
+import { linkSlash, rescueCard } from './slashlink.js';
+import { linkSettings } from './setloc.js';   // 0389: Settings locators — the Agent's links and 「去设置」 buttons   // 0.26.9 #433 #447: /commands in replies, system pages, command results = internal links
 import * as replyBtn from './replybtn.js';   // P368 (#78): [派](reply:派) one-tap answers + #tags in the reply
 
 import {glyph} from './icons.js';
@@ -174,6 +175,7 @@ const replyDataOnly=p=>externalEcho(p)||p?.source?.k==='friend_report'||(p?.sour
 function enhanceReplySurface(root,p,reader=false){
  if(!root||!p)return;
  if(!replyDataOnly(p))linkSlash(root,{run:phoneCmd,fill:text=>appendText(text)},t);
+ if(!replyDataOnly(p))linkSettings(root,loc=>C.goSetting?.(loc),t);   // 0389: the Agent's [label](settings:loc)
  (reader?renderReaderMedia:renderMedia)(root,p);
  renderForm(root,p);
  wireComponents(root,replyBtn.agentWords(p)&&p.end!=='open'&&!reader,text=>{appendText('\n'+text+'\n');if(reader)closeReader();},words=>sayReply(words,replyBtn.older(p,pages())?p:null));
@@ -506,6 +508,12 @@ function approvalVisibility(s){
  if(expanded)document.body.dataset.kind='permission';else delete document.body.dataset.kind;
  el('capText').textContent=t('r.capt.'+(status==='waiting'?'permission':status));paintChrome();
  syncApprovalAnchor();
+}
+function foldApprovalSheet() {
+  foldedCard = cur && cur.card ? cardKey(cur.card) : null;
+  if (cur && cur.ask && ASK_FINAL.includes(cur.ask.state)) askDismissed = cur.ask.id;
+  if (cur && cur.approval && APPR_FINAL.includes(cur.approval.state)) apprDismissed = cur.approval.id;
+  if (cur) renderCard(cur);
 }
 function renderCard(s){
   if(s.card?.kind!=='permission'||!approval541.enabled(s.approval))approval541.reset();
@@ -849,6 +857,14 @@ async function apprPost(p, action){
   // P339: 「长按：批准，并加进目标授权」 = an allow whose signature also covers [goal_add] (the P296 allow_add line)
   const r = action === "goaladd" ? await C.api.approve(p, "allow", [p.goal_add])
     : await C.api.approve(p, action, action === "allow" && mailPicks.id === p.id ? [...mailPicks.set] : undefined);
+  if (r.err && p.envelope_verified === true && p.envelope.close_intent === true) {
+    const cancelled = await C.api.approvalReview(p, 'verify_failed');
+    if (cancelled.ok) {
+      apprBusy = false;
+      if (cur) renderCard(cur);
+      return;
+    }
+  }
   apprBusy = false;
   if (r.ok && approval541.enabled(p) && action!=="deny")toNewest();
   if (r.ok){ apprSent = {id: p.id, card: p, state: action === "batch" ? "batch_sent" : action === "allow" || action === "goaladd" ? "allow_sent" : "deny_sent"}; }
@@ -877,7 +893,7 @@ export function approvalResult(p) {
   if (p.renewable && p.envelope_verified && gen()) {
     p.renewGeneration = gen();
     toastAction(t('rtaj.approvalExpired'), t('rtaj.requestAgain'), () => renewApproval(p), 10000);
-  } else if (p.state === 'timeout' || p.state === 'expired' || (p.state === 'ended' && sentHere)){
+  } else if (p.state === 'timeout' || p.state === 'expired' || p.outcome === 'verification_failed' || (p.state === 'ended' && sentHere && p.outcome !== 'dismissed')){
     executionToast(p.state === 'ended' && !p.done_why ? t('rtaj.approvalGone') : apprText(p), 5000);
   }
 }
@@ -2548,7 +2564,8 @@ function paintSpeak(){
   const b = el("speakBtn"), id = currentPage().id, st = id === null ? "idle" : (speakSt.get(id) || "idle");
   b.disabled = id === null || !(currentPage().reply || "").trim();
   b.dataset.state = st;
-  b.setAttribute("aria-label", t('r.speak.' + st)); b.title = t('r.speak.' + st) + (st === "idle" ? t('p208.holdHint') : "");
+  const label = t(userPreferences.tts && !userPreferences.tts.legacy_reply && st === 'playing' ? 'tts.stop' : 'r.speak.' + st);
+  b.setAttribute("aria-label", label); b.title = label + (st === "idle" ? t('p208.holdHint') : "");
 }
 // 0371: what the page shows is what is read aloud and what the reader opens: the card's own words on an old-host update
 // failure (repair-actions.oldUpdaterWords), else the reply. Copy stays the host's own text.
@@ -3432,9 +3449,12 @@ async function openCam(){
   try{ s = await navigator.mediaDevices.getUserMedia({video: true, audio: false}); }
   catch(err){
     const n = err && err.name;
-    return camFallback(n === "NotAllowedError" || n === "SecurityError" ? t('r.cam.denied')
-                     : n === "NotFoundError" || n === "OverconstrainedError" ? t('r.cam.none')
-                     : n === "NotReadableError" ? t('r.cam.busy') : t('r.cam.fail'));
+    const refused = n === "NotAllowedError" || n === "SecurityError";
+    camFallback(refused ? t('r.cam.denied')
+                : n === "NotFoundError" || n === "OverconstrainedError" ? t('r.cam.none')
+                : n === "NotReadableError" ? t('r.cam.busy') : t('r.cam.fail'));
+    if (refused && C.permDenied) C.permDenied('cam');   // 0388: the system camera fallback stays; 「重新允许」 puts the in-page one right
+    return;
   }
   if (box.hidden || document.visibilityState !== "visible" || hiddenTooLong(camHidAt)){ s.getTracks().forEach(tr => tr.stop()); if (!box.hidden) closeCam(); return; }   // 0.30.8: never live while hidden; L3: nor after a long hide
   camStream = s;
@@ -3756,8 +3776,10 @@ export async function sayOrder(request) {
 export const PRESETS = ["theme", "cmds", "voice"];   // P208: "voice" = a long press on 播报
 export async function sayPreset(kind){
   if (!PRESETS.includes(kind)) return false;
+  if (kind === 'voice' && userPreferences.tts) return sayVoiceAssist();
   return sayWords(t('p181.prompt.' + kind), t('p181.sent.' + kind));
 }
+export const sayVoiceAssist = () => sayWords(t('tts.assistPrompt'), t('tts.assistSent'));
 // P238: one tap on /switch-harness sends it as typed — serve hands it to the main Agent, which lists the harnesses first
 const saySwitch = () => sayWords(SWITCH_CMD, t('p238.sent'));
 // P368: a one-tap answer in the reply = the owner typing those words and tapping Send (same signed say)
@@ -3833,7 +3855,7 @@ async function say(voiceReady = false){
   // P414 (#179②): 「!」 + one line = a web terminal line (js/bang.js), never a chat message; it never queues offline either
   const bang = !atts.length && !quotes.length && C.bang ? C.bang(text) : false;
   if (bang){ if (await bang){ pushHist(text); settleField(text); autosize(); saveDraft(); } return; }
-  if (/^[/\uff0f](?:stop-all|stop_all|estop)$/i.test(text.trim())){ toast(t('p435.stopWhere'), 4000); return; }
+  if (/^[/\uff0f](?:stop-all|stop_all|estop)$/i.test(text.trim())){ toastAction(t('p435.stopWhere'), t('loc.go'), () => C.goSetting?.('estop'), 8000); return; }   // 0389: 「去设置」 = the button itself
   if (C.estopOn()){ toast(t('r.say.stopped'), 3200); return; }
   // 0.15.2: not connected, or older messages still waiting → it queues behind them (/stop, /clear never wait)
   if (!C.connected() || (outbox.items.length && !isCmdText(text))) return sayLater(text);
@@ -3877,6 +3899,9 @@ async function say(voiceReady = false){
       if (live.every(a => a.st === "ready") && !S.cancelled){ S.sid = null; r = await attempt(live); }
     }
     if (S.cancelled) return;
+    // P0391: the connection went before say_res (or before the frame left): the message waits in the outbox with the SAME
+    // sid and goes out on the next ready — `dup` there if it had already arrived. Never an error left in the field.
+    if (!r.ok && !S.delivered && (r.why === "lost" || r.why === "offline") && S.sid && requeueLost(text, rt, live, S.sid)) return;
     if (r.ok || S.delivered){
       landed = true;
       pushHist(text);
@@ -3932,14 +3957,17 @@ function sayLater(text){
   if (isCmdText(text)){ toast(t(peer.rescue ? 'p424.cmdLater' : 'p424.cmdOffline'), 3200); return; }
   const bad = atts.filter(a => a.st === "failed");
   if (bad.length){ toast(t('r.say.badAtt', {n: bad.length}), 3200); return; }
-  const list = atts.slice(), rt = quotes;
-  const e = {sid: C.api.newSid(), text, ts: Date.now(), rt: rt.length ? {id: rt[0].id, excerpt: rt[0].excerpt || null} : null,
+  if (queueOut(C.api.newSid(), text, quotes, atts.slice()) === "full"){ toast(t('offline.full', {n: OUT_MAX}), 3200); return; }
+}
+/** One message into the outbox under `sid`; its files leave the tray (held in memory). → "ok" | "full". */
+function queueOut(sid, text, rt, list){
+  const e = {sid, text, ts: Date.now(), rt: rt.length ? {id: rt[0].id, excerpt: rt[0].excerpt || null} : null,
     ...(rt.length > 1 ? {more: rt.slice(1).map(q => ({id: q.id, excerpt: q.excerpt || null, ts: q.ts, speaker: q.speaker}))} : {}),
     att: list.length ? list.map(a => ({name: a.name, kind: a.kind})) : null};
   if (list.length) held.set(e.sid, list);           // before add(): its line is painted with the files still here
-  if (outbox.add(e) === "full"){ held.delete(e.sid); toast(t('offline.full', {n: OUT_MAX}), 3200); return; }
+  if (outbox.add(e) === "full"){ held.delete(e.sid); return "full"; }
   if (list.length){
-    for (const a of list){ a.out = true; atts.splice(atts.indexOf(a), 1); if (a.node) a.node.remove(); }
+    for (const a of list){ a.out = true; const i = atts.indexOf(a); if (i >= 0) atts.splice(i, 1); if (a.node) a.node.remove(); }
     paintTray();
   }
   pushHist(text);
@@ -3947,6 +3975,13 @@ function sayLater(text){
   settleField(text);
   autosize(); saveDraft(); sendFollow();
   if (C.connected()) drainOut();
+  return "ok";
+}
+/** P0391: a live say the connection cut → the outbox, same sid (the host answers `dup` if it had arrived). false = it
+ *  cannot wait there (a command is now-or-never; the queue is full): the caller shows the error as before. */
+function requeueLost(text, rt, live, sid){
+  if (isCmdText(text) || live.some(a => a.st !== "ready")) return false;
+  return queueOut(sid, text, rt, live) === "ok";
 }
 // One queued message → say_res-like (outbox.verdict decides). Files: upload (or resume) first, then the say with the
 // sid fixed at queue time; att_gone (host restarted / 30 min) → those files once more, same sid.
@@ -4562,7 +4597,9 @@ function pttStart(id, y){
     pttEnd(p, "cancel", true);
     // A cancelled/hidden request was already filtered by p.over. A real native
     // AbortError while still foreground is an interruption, not a denial.
-    toast(t(microphoneErrorKey(err)), 7000);
+    // 0388: a refusal carries 「重新允许」 (permregrant.js: one tap asks again, reloading only when WebKit cached the no)
+    if (err?.name === 'NotAllowedError' && C.permDenied) C.permDenied('mic');
+    else toast(t(microphoneErrorKey(err)), 7000);
   });
 }
 // 0.30.8 (chairman 11-11, Oppo home-screen app: 「点了就退出，点三四次才行」): a touch take whose microphone is still opening
@@ -5314,6 +5351,9 @@ function histFind(){
  *  flight (cancelled; it never resumes). A transcription still on its way is dropped when it lands (localEpoch). */
 let localEpoch = 0;
 export function forgetLocal(){
+  speaker?.stop();
+  configureSharedSpeech(null);
+  speakSt.clear();
   forgetRefusals();
   localEpoch++;
   resetAsrFallback();
@@ -5388,13 +5428,22 @@ export function init(ctx){
     },
   });
   registerLayer({element:()=>el('full541'),open:()=>el('full541').open,close:()=>el('full541').close(),fallback:()=>el('detailsFull541'),rank:TOP_RANK+1});
-  registerLayer({element:()=>el('sheet'),open:()=>document.body.dataset.sheet==='1',close:()=>el('sheetClose').click(),fallback:()=>el('pendTag'),rank:TOP_RANK});   // P551: the card is on top of everything
+  registerLayer({element:()=>el('sheet'),open:()=>document.body.dataset.sheet==='1',close:foldApprovalSheet,fallback:()=>el('pendTag'),rank:TOP_RANK});   // P551: the card is on top of everything
   RelayMD.LABELS.copy = t('r.md.copy'); RelayMD.LABELS.copyAria = t('r.md.copyAria'); RelayMD.LABELS.copied = t('r.md.copied'); RelayMD.LABELS.image = t('r.md.image'); RelayMD.LABELS.tapCopy = t('r.md.tapCopy'); RelayMD.LABELS.details = t('p339.details');
+  // 0389: 「打开设置 → 朗读」 is a button that shows the key row in place
+  const speakFailed = (key) => key === 'tts.missingKey' ? toastAction(t(key), t('loc.go'), () => C.goSetting?.('tts-keys'), 8000) : toast(t(key), 2600);
   speaker = new Speaker((id, st, why) => {
+    const errorKey = userPreferences.tts && (isLearningSpeech(id) || !userPreferences.tts.legacy_reply) && why === 'missing_key' ? 'tts.missingKey' : 'r.speak.err.' + why;
+    if (isLearningSpeech(id)) {
+      paintLearningSpeech(id, st);
+      if (st === 'failed') speakFailed(errorKey);
+      return;
+    }
     if (st === "idle") speakSt.delete(id); else speakSt.set(id, st);
-    if (st === "failed"){ toast(t('r.speak.err.' + (["novoice", "empty", "unsupported", "engine", "missing_key", "provider_rejected", "provider_busy", "provider_unavailable", "network", "busy", "not_ready", "tap_play"].includes(why) ? why : "engine")), 2600); setTimeout(() => { if (speakSt.get(id) === "failed"){ speakSt.delete(id); paintSpeak(); } }, 3000); }
+    if (st === "failed"){ speakFailed(errorKey); setTimeout(() => { if (speakSt.get(id) === "failed"){ speakSt.delete(id); paintSpeak(); } }, 3000); }
     paintSpeak();
   }, why=>{if(why==='voice_fallback')toast(t('r.speak.voice_fallback'),2600);});
+  bindLearningSpeaker(speaker);
   document.addEventListener('pointerdown',()=>speaker?.unlock(),{passive:true});
   mainEl.addEventListener("scroll", () => { stick = atBottom(); paintMore(); }, {passive: true});   // @ix page.scroll
   try{ const ro = new ResizeObserver(() => paintMore()); ro.observe(mainEl); ro.observe(el("read")); }
@@ -5408,8 +5457,8 @@ export function init(ctx){
   addEventListener('approval541-locate',e=>approvalOptions().locate(e.detail));
   // sheet
   el("apprDeny").addEventListener("click", () => { const p = apprLive(); if (p) apprPost(p, "deny"); });
-  el("apprGo").addEventListener("click", () => { if (document.body.dataset.sheet === "1") el("sheetClose").click(); scrollToPkRow(); });   // P561 追加 17 · P563 追加 7: fold the card (it stays pending), then Settings' row
-  setupStepsAside(el("apprPk"), () => { if (document.body.dataset.sheet === "1") el("sheetClose").click(); });
+  el("apprGo").addEventListener("click", () => { if (document.body.dataset.sheet === "1") foldApprovalSheet(); scrollToPkRow(); });   // P561 追加 17 · P563 追加 7: fold the card (it stays pending), then Settings' row
+  setupStepsAside(el("apprPk"), () => { if (document.body.dataset.sheet === "1") foldApprovalSheet(); });
   el("cmdMore").addEventListener("click", toggleCmd);
   el("cmdCopy").addEventListener("click", () => copyOut(cmdFull, t('r.appr.cmdCopied')));
   tapToApprove(el("apprAllow"), "allow");   // @ix appr.approve (+ apprHotkey: ⌘ / Ctrl+Enter)
@@ -5445,11 +5494,17 @@ export function init(ctx){
     askArmUntil = 0;
     askPost(a, true);
   });
-  el("sheetClose").addEventListener("click", () => {   // @ix appr.fold (Esc: the sheet's layer)
-    foldedCard = cur && cur.card ? cardKey(cur.card) : null;
-    if (cur && cur.ask && ASK_FINAL.includes(cur.ask.state)) askDismissed = cur.ask.id;
-    if (cur && cur.approval && APPR_FINAL.includes(cur.approval.state)) apprDismissed = cur.approval.id;
-    if (cur) renderCard(cur);
+  el("sheetClose").addEventListener("click", async () => {   // @ix appr.fold (Esc and internal navigation only fold)
+    const p = apprLive();
+    if (cur?.card?.id === p?.id && p?.envelope_verified === true && p.envelope.close_intent === true) {
+      apprBusy = true;
+      const result = await C.api.approvalReview(p, 'dismiss');
+      apprBusy = false;
+      if (!result.ok) toast(t('p541.reviewFail'), 3500);
+      if (cur) renderCard(cur);
+      return;
+    }
+    foldApprovalSheet();
   });
   el("pendTag").addEventListener("click", () => { foldedCard = null; voidFold = null; if (cur) renderCard(cur); });   // @ix app.pending
 
@@ -6295,10 +6350,17 @@ export function debug(){ return {search: search.debug(), pageAt, follow, pages: 
 
 
 let userPreferences={};
+export function applySharedSpeech(tts) {
+  if (configureSharedSpeech(tts)) speaker?.stop();
+  userPreferences = { ...userPreferences, tts };
+}
+
 export function applyPreferences(value){
-  userPreferences=value||{};configureSpeech(userPreferences.voice);
+  userPreferences=value||{};
+  const legacySpeechChanged = configureSpeech(userPreferences.voice);
+  const newSpeechChanged = configureSharedSpeech(userPreferences.tts);
+  if (newSpeechChanged || (!userPreferences.tts && legacySpeechChanged)) speaker?.stop();
   ownerAddr=cleanAddress(userPreferences.owner?.address);   // P205: the working line's address (rerender follows in app.js)
-  speaker?.stop();
   const app=userPreferences.appearance||{};
   if(app.language)window.AJLang?.set(app.language);
   if(app.theme==='system')document.documentElement.removeAttribute('data-theme');
@@ -6308,9 +6370,14 @@ export function applyPreferences(value){
 }
 export function announceTurn(turn,old){
   if(!visibleReply({silent:turn.silent,reply:typeof turn.reply === 'string' ? turn.reply : turn.reply?.text}) || !old || turn.end!=='done' || new URLSearchParams(location.search).has('watcher'))return;
+  if (isLearningSpeech(speaker?.id) && ['gen', 'playing'].includes(speaker.st)) return;
   const said=typeof turn.reply==='string'?turn.reply:(turn.reply?.text||'');
   if(userPreferences.voice?.speak_replies)speaker?.tap(turn.id,oldUpdaterWords({...turn,reply:said},liveHostVer)||cleanSilentMarkers(said));
-  else if(userPreferences.voice?.speak_notifications && userPreferences.voice?.tts?.mode==='phone')speaker?.tap('notification-'+turn.id,t('preferences.notification'));
+  else if (userPreferences.voice?.speak_notifications) {
+    const tt = userPreferences.tts;
+    const deviceVoice = (tt && !tt.legacy_reply ? tt.provider : userPreferences.voice.tts?.mode) === 'phone';
+    if (deviceVoice) speaker?.tap('notification-' + turn.id, t('preferences.notification'));
+  }
 }
 document.addEventListener('keydown',e=>{
   const combo=[e.ctrlKey?'ctrl':null,e.altKey?'alt':null,e.shiftKey?'shift':null,e.metaKey?'meta':null,e.key.toLowerCase()].filter(Boolean).join('+');

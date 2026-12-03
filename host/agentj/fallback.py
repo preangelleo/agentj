@@ -105,13 +105,15 @@ def notify_missing(st, notify, lang):
            'OpenCode no longer lists free DeepSeek. That fallback layer has been skipped.')
 
 
-def diagnose(st, error, lang, notify, exe=None, stopped=lambda: False):
+def diagnose(st, error, lang, notify, exe=None, stopped=lambda: False, prefs=None):
     exe = exe or os.environ.get('AGENTJ_OPENCODE_BIN') or shutil.which('opencode')
-    models = free_models(exe)
+    from .preferences import fallback_skip
+    skip = fallback_skip(prefs, st if hasattr(st, 'root') else None)   # 0390: serve's last good copy first: the owner's off list for the layers below (agent.fallback_skip)
+    models = free_models(exe) if not {'deepseek', 'glm'} <= skip else None
     deepseek = [m for m in models or [] if re.fullmatch(r'opencode/deepseek-[A-Za-z0-9._-]+-flash-free', m)]
-    if models is not None and not deepseek: notify_missing(st, notify, lang)
-    approved = zero_retention_today() if models else set()
-    chain = deepseek[:1] + [m for m in models or [] if m in approved][:1]
+    if models is not None and not deepseek and 'deepseek' not in skip: notify_missing(st, notify, lang)
+    approved = zero_retention_today() if models and 'glm' not in skip else set()
+    chain = ([] if 'deepseek' in skip else deepseek[:1]) + [m for m in models or [] if m in approved][:1]
     evidence = safe_error(error)
     prompt = ('You are Agent J, a read-only emergency diagnostician. Explain only the supplied error signals. '
               'Do not execute tools, change files, claim repairs or invent details, paths, commands, timings or counts. '
@@ -127,7 +129,7 @@ def diagnose(st, error, lang, notify, exe=None, stopped=lambda: False):
             note = ('\nOpenCode 官方承诺不留存、不训练。' if lang.startswith('zh') else
                     '\nOpenCode officially promises no retention or training.') if model in approved else ''
             return label(answer, model, evidence, lang) + note
-    if local_model.enabled(st) and not stopped():
+    if local_model.enabled(st) and 'local' not in skip and not stopped():
         try:
             # The local model also gets the bounded original failure signals, not files or the failed task.
             local_error = privacy.owner_text(str(error)[:4000])
@@ -165,3 +167,10 @@ async def after_failure(host, agent):
     if stopped(): return
     for text in notices: host.agent_notice(text)
     if answer: host.agent_text(answer)  # original turn remains failed; report never claims the task was retried
+    try:  # 0390 (st_XSyV): the way out must not depend on the failing model — the host runs these itself (switch_quick)
+        from .switch_harness import KINDS, disabled
+        from .switch_quick import hint, installed
+        kinds = await asyncio.to_thread(installed, KINDS)  # only harnesses this host has, never the turned-off ones
+        line = hint(getattr(agent, 'kind', None), disabled(getattr(host, 'preferences', None)), host.lang, kinds)
+        if line: host.agent_notice(line)
+    except Exception: pass  # a hint never breaks the owner queue

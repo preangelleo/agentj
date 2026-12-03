@@ -149,6 +149,25 @@ def validate_args(args):
     return final
 
 
+
+def _prefix(root, output, proc):
+    argv = ['/usr/bin/bwrap', '--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL']
+    for source in ('/usr', '/lib', '/lib64'):
+        if Path(source).exists():
+            argv += ['--ro-bind', source, source]
+    return argv + [*proc, '--dev', '/dev', '--tmpfs', '/tmp', '--dir', '/workspace', '--ro-bind', str(root), '/job',
+                   '--bind', str(output), '/out', '--chdir', '/workspace']
+
+
+def _proc_start(proc, cmd):
+    """fence.sandbox_proc's probe (I-3): this argv over a throw-away job folder, with these /proc arguments."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='agentj-report-proc-') as tmp:
+        root = Path(tmp).resolve()
+        (root / 'o').mkdir()
+        return subprocess.run(_prefix(root, root / 'o', proc) + cmd, stdin=subprocess.DEVNULL, capture_output=True,
+                              env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}, timeout=10)
+
 def run(engine: Path, original: list[str], args: list[str], root: Path, *, capture=False, _host=False, _job=None, _workflow_check=None):
     """See ARCHITECTURE."""
     if not args or args[0] not in ('templates', 'schema', 'example', 'validate', 'render'):
@@ -209,13 +228,9 @@ def run(engine: Path, original: list[str], args: list[str], root: Path, *, captu
     final = [v.replace(str(root) + '/', '/job/', 1) if v.startswith(str(root) + '/') else v for v in final]
     output = root / 'local-output'
     output.mkdir()
-    argv = ['/usr/bin/bwrap', '--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL']
-    for source in ('/usr', '/lib', '/lib64'):
-        if Path(source).exists():
-            argv += ['--ro-bind', source, source]
-    argv += ['--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--dir', '/workspace', '--ro-bind', str(root), '/job',
-             '--bind', str(output), '/out', '--chdir', '/workspace', '/usr/bin/python3', '-I', '-B',
-             '/job/engine/scripts/web_report.py', *final]
+    from . import fence
+    argv = _prefix(root, output, fence.sandbox_proc('report_local', _proc_start, (), noproc=True)) + [
+        '/usr/bin/python3', '-I', '-B', '/job/engine/scripts/web_report.py', *final]
     if _host:
         at = argv.index('/usr/bin/python3')
         argv[at:at] = ['/usr/bin/prlimit', '--nproc=16', '--']

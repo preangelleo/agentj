@@ -46,8 +46,10 @@
         "maxBytes": {"type": "integer", "minimum": 1024, "description": "notes/checklist: default 65536, up to 262144; learning: default 262144, up to 1048576"}
       }
     },
-    "actions": {"type": "array", "maxItems": 4, "items": {"$ref": "#/$defs/action"}, "description": "buttons under the card; variables {{card.name}} {{data.path}}"},
-    "itemActions": {"type": "array", "maxItems": 2, "items": {"$ref": "#/$defs/action"}, "description": "checklist only: buttons on every item; also {{item.id}} {{item.text}} {{item.done}}"},
+    "actions": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/action"}, "description": "buttons under the card; variables {{card.name}} {{data.path}}. The phone shows 4; from the 5th (Agent J 0.30.88+) the 4th place is 「更多」 with the rest"},
+    "itemActions": {"type": "array", "maxItems": 4, "items": {"$ref": "#/$defs/action"}, "description": "checklist only: buttons on every item; also {{item.id}} {{item.text}} {{item.done}}. The phone shows 2 (a tap on the row runs the first); from the 3rd (Agent J 0.30.88+) the second place is 「更多」 with the rest"},
+    "selectionActions": {"type": "array", "maxItems": 3, "items": {"allOf": [{"$ref": "#/$defs/action"}, {"required": ["prompt"]}]}, "description": "Agent J 0.30.88+, checklist with a data file only: buttons under a multi-select of rows (「选择」 on the card); variables {{card.name}} {{data.path}} {{items.ids}} (the picked ids, comma-joined, ≤ 50, made by the host)"},
+    "itemToggle": {"type": "boolean", "description": "Agent J 0.30.88+, checklist with a data file only: true lets the owner tick an item done / not done straight on the card (the host rewrites done in the data file; no chat message). Missing or false: rows look and work as before"},
     "plus": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,63}$", "description": "the header's + on this card's page: one slash skill (no /) the phone puts in the message box, e.g. agentj-add-note; nothing is sent. Missing: agentj-cards"},
     "anchors": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/anchor"}, "description": "named places card/<id>#<anchor> scrolls to; every card also has top · actions · links, a checklist's item ids are anchors too"},
     "links": {"type": "array", "maxItems": 6, "items": {"$ref": "#/$defs/link"}, "description": "links on the card's page: href = a web page in a new tab (the phone shows the address first), jlink = an Agent J internal link"},

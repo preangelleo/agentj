@@ -20,6 +20,7 @@
 //   P0384_EDGES_SHOTS=<dir> P0384_EDGES_TAG=<before|after> … chairman screenshots 0384r2-<tag>-<scene>-390-<theme>-<top|bottom>.png
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { assertPeachyButtons, peachyButtons } from './peachy-buttons.mjs';
 import { startWebServer, PUBLIC_DIR } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
 import { launch, newPage, navigate, waitState, waitFor, evaluate, shoot, sleep } from './browser.mjs';
@@ -191,7 +192,10 @@ async function measure(p, theme, scene, rootSel, cardSel, { both = true } = {}) 
   for (const pos of both ? ['top', 'bottom'] : ['top']) {
     await evaluate(p, SCROLL(pos === 'top' ? 0 : 1e6)); await sleep(250);
     const m = await evaluate(p, `(${probe.toString()})(${J(rootSel)},${J(cardSel)},${J(pos)})`);
-    measured.push({ scene, theme, pos, edges: m.edges, buttons: m.buttons, surface: m.surface });
+    const peachyPaints = await peachyButtons(p, rootSel);
+    try { assertPeachyButtons(peachyPaints, `${scene} ${theme} ${pos}`); }
+    catch (error) { fail(error.message); }
+    measured.push({ scene, theme, pos, edges: m.edges, buttons: m.buttons, surface: m.surface, peachyPaints });
     for (const i of m.items) fail(`${scene} ${theme} ${pos}: ${i}`);
     for (const b of m.buttons) {
       // icon-only controls (the inline ⧉ copy glyph of a code chip, a notice's copy icon) are glyphs, not labelled buttons:
@@ -240,7 +244,22 @@ try {
       await openConfirm(p); await measure(p, theme, 'passkey-grow', '#confirm', '#confirm>.box', { both: false }); await closeConfirm(p);
       // 「解除配对」 from Settings
       await inModule(p, 'settings', 'm.open()'); await sleep(500);
-      await evaluate(p, `(()=>{const b=document.getElementById('unpair'); b.scrollIntoView({block:'center'}); b.click(); return true})()`);
+      await waitFor(p, "document.querySelector('#unpair').checkVisibility()");
+      const settings = await evaluate(p, `(() => {
+        const button = document.querySelector('#unpair');
+        button.scrollIntoView({block:'center',behavior:'instant'});
+        const { left, right, top, bottom } = button.getBoundingClientRect();
+        const hit = left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight
+          && button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+        return { theme: document.documentElement.dataset.theme, hit };
+      })()`);
+      if (settings.theme !== theme || !settings.hit) fail(`settings ${theme}: incorrect theme or offscreen unpair button`);
+      const unpairPaint = await peachyButtons(p, '#unpair');
+      if (unpairPaint.length !== 1) fail(`settings ${theme}: #unpair has no solid Peachy fill`);
+      try { assertPeachyButtons(unpairPaint, `settings ${theme}`); }
+      catch (error) { fail(error.message); }
+      if (SHOTS) writeFileSync(join(SHOTS, `settings-unpair-390-${theme}.png`), await shoot(p));
+      await evaluate(p, "document.querySelector('#unpair').click()");
       await openConfirm(p); await measure(p, theme, 'unpair', '#confirm', '#confirm>.box'); await closeConfirm(p);
       await inModule(p, 'settings', 'm.close()'); await sleep(300);
       // the error page from a present-but-unusable device key, then its confirm

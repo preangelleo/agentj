@@ -16,10 +16,10 @@ CREDENTIAL_READ_HINT = ('凭据文件不能由工具直接读取（包括计数�
 def credential_paths(host=None, *, env=None):
     """Explicit metadata inventory only; never discovers or reads secret values."""
     import os
-    from . import keys_found, provider_runtime
+    from . import keys_found, provider_runtime, shared_tts
     env = host_environment(host) if env is None else env
     home = env.get('HOME') or os.path.expanduser('~')
-    paths = [os.path.join(home, 'coding', '.env'), provider_runtime.env_path()]
+    paths = [os.path.join(home, 'coding', '.env'), provider_runtime.env_path(), str(shared_tts.credential_file())]
     paths += keys_found.extra_files(getattr(host, 'preferences', None))
     return [p for p in (_credential_path(p, home, home) for p in paths) if p]
 
@@ -229,7 +229,7 @@ _SHELL_OPS = ('bash', 'exec_command', 'shell_command', 'execute_command', 'shell
 GIT_CONFIG_READ_UV = 'Git configuration values require fresh owner verification.'
 
 
-def git_config_read(tool, inp):
+def git_config_read(tool, inp, *, trigger=None):
     """Find Git config value-list operations in native shell parameters."""
     import shlex
     from . import danger, policy_registry
@@ -243,8 +243,13 @@ def git_config_read(tool, inp):
         text = shlex.join(str(word) for word in text)
     if not isinstance(text, str):
         return False
-    return any(call.name == 'git' and 'remote' not in call.flags and danger.git_config_value_list(call.args)
-               for command in danger.lex(text) for call in danger.unwrap(command))
+    for command in danger.lex(text):
+        for call in danger.unwrap(command):
+            if call.name == 'git' and 'remote' not in call.flags and danger.git_config_value_list(call.args):
+                if trigger is not None:
+                    trigger.append(shlex.join([call.name, *call.args]))
+                return True
+    return False
 
 
 def _stripe_post(words):
@@ -533,9 +538,14 @@ def fingerprint_command(tool, tool_input, *, cwd=None, env=None, host=None):
 FINGERPRINT_SOURCES = frozenset({'owner_remote', 'owner_terminal', 'owner_channel', 'busy_dispatch', 'host_heartbeat', 'goal_step'})
 
 
-def required(tool, tool_input=None, *, cwd=None, env=None):
-    """Explicit operations and protected native operands require UV."""
-    if native_verification_required(tool, tool_input, cwd=cwd, env=env):
+def required(tool, tool_input=None, *, cwd=None, env=None, trigger=None):
+    """Explicit operations and protected native operands require UV. Capture the matching display evidence if requested."""
+    if git_config_read(tool, tool_input, trigger=trigger):
+        return True
+    targets = protected_targets(tool, tool_input, cwd=cwd, env=env)
+    if targets:
+        if trigger is not None:
+            trigger.extend(targets)
         return True
     if tool == 'agentj tasks create' and isinstance(tool_input, dict):
         return tool_input.get('purpose') == 'declared_large_transfer_creation'

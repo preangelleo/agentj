@@ -1,0 +1,162 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.30.92",
+ "items": [
+  {
+   "zh": {
+    "what": "学习卡和回复都能朗读，默认用你自己的克隆声。电脑上已有的 ElevenLabs 和火山密钥会自动导入。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Read aloud works on learning cards and replies, in your own cloned voice by default. ElevenLabs and Volcengine keys already on your computer are imported automatically.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "唐诗宋词和英语单词可左右滑动翻页，全屏时也可以。「标记已学」移到中间，解读按钮与正文同宽。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Swipe left or right to change lessons in Tang and Song Poetry and English Words, including full screen. Mark learned now sits in the middle and the explanation button spans the full width.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "英语单词可选择自己的水平，也可设定每天学多少个词。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Choose your English level and how many words to learn each day.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "清单卡可在卡面上直接勾完成、多选批量处理，卡上新增「更多」。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Tick checklist items on the card, select several at once, and open More from the card.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "麦克风或相机被拒后可一键重新允许。设置能直接定位到某一项，聊天里也能打开设置。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Allow the microphone or camera again with one tap after a refusal. Settings can jump to a single item and open right inside the chat.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "主 Agent 一直出错时，在手机上发「切换到 Codex」这类话，电脑上的 Agent J 会直接切换，不再交给出错的 AI；设置里可以停用某个 AI。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When the main Agent keeps failing, send “switch to Codex” from your phone and Agent J switches directly instead of passing it to the failing AI; Settings can turn an AI off.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "手机信号差或切换网络后更快重新连上，回到 App 时立刻重连，不再整页刷新。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Reconnects faster on a weak signal or after switching networks, and right away when you return to the app, without reloading the page.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "回复里带网址或文件路径时不再被误拦朗读，含密钥的内容仍会拦下。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Replies with links or file paths are read aloud again; anything containing a key is still held back.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "唐诗宋词解读为生僻字和多音字注拼音。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Poem explanations add pinyin for rare and multi-reading characters.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "升级自检不再因为工作文件夹里个别文件读不了而判定失败。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The upgrade self-check no longer fails because a few files in the work folder cannot be read.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "命令确认卡点右上角关闭会结束本次请求并告诉 Agent；验证失败时显示原因，不再反复弹卡。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Closing a command card ends that request and tells the Agent; a failed verification shows the reason instead of reopening the card.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Olares 上插件安装校验、验收等五项功能恢复可用。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Five features on Olares, including plugin install checks, work again.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

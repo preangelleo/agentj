@@ -106,6 +106,8 @@ switching back resumes that one. To switch, the owner just replies 「切换到 
 6. **Going back** — 「切回 X」 where X is the harness used before the last switch: try `agentj agent switch X` first; if its
    check fails, the printout offers `agentj agent switch --undo` — that restores the previous harness exactly, with no
    pre-check (the restart check and automatic switch-back still apply). Tell the owner first, like step 4.
+7. Reason `disabled`: the owner turned that harness off on this host (even `--force` won't switch). Tell them; don't retry.
+   中文：原因 `disabled` = 主人在本机停用了它；告诉主人，不重试。
 
 Shared Codex whose conversation is read-only refuses `agentj …` (outside its sandbox): tell the owner Codex's refusal sentence
 — that conversation needs Full access (see agentj-config, `agentj codex-sandbox`); never work around the sandbox.

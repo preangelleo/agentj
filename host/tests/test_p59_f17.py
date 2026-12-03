@@ -160,26 +160,34 @@ class FaceId(unittest.TestCase):
 
         async def script(host, s, ph):
             c = await self.wait_card()
-            base = answer(ph, c, True, PW)
             bad = [   # (P573: no fa at all is accepted on a password sudo card — no Face ID on top of the password)
-                with_fa(base, "x"),                                           # not an object
-                with_fa(base, fa(self.a, ph, c, flags=0x01)),                 # UP only: no user verification
-                with_fa(base, fa(self.a, ph, c, rp="evil.example")),          # another rp id
-                with_fa(base, fa(self.a, ph, c, origin="https://evil.example")),
-                with_fa(base, fa(self.a, ph, c, typ="webauthn.create")),
-                with_fa(base, fa(other_auth, ph, c)),                         # a credential this record does not hold
-                with_fa(base, {**fa(self.a, ph, c), "id": wire.b64u(other_auth.id)}),
-                with_fa(base, {**fa(self.a, ph, c), "sig": fa(other_auth, ph, c)["sig"]}),   # bad signature
-                with_fa(base, fa(self.a, ph, c, kind="secret")),              # other kind
-                with_fa(base, fa(self.a, ph, c, digest="0" * 64)),            # another shown command
-                with_fa(base, fa(self.a, ph, c, n="0" * 32)),                 # another arming
+                lambda c: "x",                                                # not an object
+                lambda c: fa(self.a, ph, c, flags=0x01),                      # UP only: no user verification
+                lambda c: fa(self.a, ph, c, rp="evil.example"),               # another rp id
+                lambda c: fa(self.a, ph, c, origin="https://evil.example"),
+                lambda c: fa(self.a, ph, c, typ="webauthn.create"),
+                lambda c: fa(other_auth, ph, c),                              # a credential this record does not hold
+                lambda c: {**fa(self.a, ph, c), "id": wire.b64u(other_auth.id)},
+                lambda c: {**fa(self.a, ph, c), "sig": fa(other_auth, ph, c)["sig"]},   # bad signature
+                lambda c: fa(self.a, ph, c, kind="secret"),                   # other kind
+                lambda c: fa(self.a, ph, c, digest="0" * 64),                 # another shown command
+                lambda c: fa(self.a, ph, c, n="0" * 32),                      # another arming
             ]
-            for m in bad:
-                await host._app(s, m)
+            # 0.30.88 IUrh (799ada7b66): a rejected assertion ends its own card (typed reason, no re-offer, the command
+            # does not run); every bad shape gets its own card, and the first card is untouched by all of them.
+            for i, make in enumerate(bad):
+                t = asyncio.create_task(asyncio.to_thread(elevate.client_request, self.st, {**self.REQ, "why": f"第{i + 2}张卡：同一条命令"}, 30))
+                ci = await self.wait_card(i + 2)
+                self.assertNotEqual(ci["id"], c["id"])
+                await host._app(s, with_fa(answer(ph, ci, True, PW), make(ci)))
+                ended = await asyncio.wait_for(t, 5)
+                self.assertEqual((ended["result"], ended["outcome"]), ("verification_failed", "verification_failed"))
+                self.assertEqual([d.get("why") for d in self.done() if d["id"] == ci["id"]], ["passkey_rejected"])
+                await host._app(s, with_fa(answer(ph, ci, True, PW), fa(self.a, ph, ci)))   # the ended card stays ended
                 self.assertFalse(host.elevate.cards[c["id"]]["fut"].done())
-                self.assertIsNotNone(host.elevate.cards[c["id"]]["nonce"], "a refused answer does not spend the nonce")
-            self.assertEqual(len(self.refused()), len(bad))
-            self.assertEqual({r["why"] for r in self.refused()}, {"passkey"})
+                self.assertEqual(host.elevate.cards[c["id"]]["nonce"], c["n"], "another card's refusal does not re-arm this one")
+            self.assertEqual(self.refused(), [])
+            self.assertFalse((self.d / "sudo-record.jsonl").exists(), "no refused card ran the command")
             await host._app(s, with_fa(answer(ph, c, True, PW), fa(self.a, ph, c)))   # the real one still works
         res, _, _ = self.run_pk({**self.REQ}, script)
         self.assertEqual(res["result"], "done")
@@ -196,33 +204,64 @@ class FaceId(unittest.TestCase):
             t2 = asyncio.create_task(asyncio.to_thread(elevate.client_request, self.st, {**self.REQ, "why": "第二张卡：同一条命令"}, 30))
             c2 = await self.wait_card(2)
             self.assertNotEqual(c1["id"], c2["id"])
-            # c1's assertion on an answer for c2 (and vice versa): refused
+            # 0.30.88 IUrh (799ada7b66): a rejected assertion ends the card it was sent for, never the other one.
+            # c1's assertion on an answer for c2: c2 ends, c1 stays open
             await host._app(s, with_fa(answer(ph, c2, True, PW), fa(self.a, ph, c1)))
-            await host._app(s, with_fa(answer(ph, c1, True, PW), fa(self.a, ph, c2)))
-            # an assertion over c1's id but c2's nonce and digest
-            await host._app(s, with_fa(answer(ph, c2, True, PW), fa(self.a, ph, c2, rid=c1["id"])))
-            self.assertEqual(len(self.refused()), 3)
-            await host._app(s, answer(ph, c2, False))
-            self.assertEqual((await t2)["result"], "denied")
+            self.assertEqual((await asyncio.wait_for(t2, 5))["outcome"], "verification_failed")
+            t3 = asyncio.create_task(asyncio.to_thread(elevate.client_request, self.st, {**self.REQ, "why": "第三张卡：同一条命令"}, 30))
+            c3 = await self.wait_card(3)
+            t4 = asyncio.create_task(asyncio.to_thread(elevate.client_request, self.st, {**self.REQ, "why": "第四张卡：同一条命令"}, 30))
+            c4 = await self.wait_card(4)
+            # the older card's answer with the newer card's assertion: c3 ends, c4 stays open
+            await host._app(s, with_fa(answer(ph, c3, True, PW), fa(self.a, ph, c4)))
+            self.assertEqual((await asyncio.wait_for(t3, 5))["outcome"], "verification_failed")
+            self.assertFalse(host.elevate.cards[c4["id"]]["fut"].done())
+            # an assertion over c1's id but c4's nonce and digest: c4 ends
+            await host._app(s, with_fa(answer(ph, c4, True, PW), fa(self.a, ph, c4, rid=c1["id"])))
+            self.assertEqual((await asyncio.wait_for(t4, 5))["outcome"], "verification_failed")
+            self.assertEqual([d.get("why") for d in self.done() if d["id"] in (c2["id"], c3["id"], c4["id"])],
+                             ["passkey_rejected"] * 3)
+            self.assertEqual(self.refused(), [])
+            self.assertFalse(host.elevate.cards[c1["id"]]["fut"].done())
+            self.assertEqual(host.elevate.cards[c1["id"]]["nonce"], c1["n"])
             await host._app(s, with_fa(answer(ph, c1, True, PW), fa(self.a, ph, c1)))
         res, _, _ = self.run_pk({**self.REQ}, script)
         self.assertEqual(res["result"], "done")
 
     def test_replayed_assertion_refused(self):
-        """A wrong password re-arms the card (new nonce): the first Face ID cannot approve the second attempt; a cloned
-        counter (≤ the stored one) is refused too; a captured answer replayed after acting finds no nonce."""
+        """A Face ID assertion from one attempt cannot approve another; a cloned counter (≤ the stored one) is refused too;
+        a captured answer replayed after acting finds no nonce. 0.30.88 IUrh (799ada7b66): a wrong password ends its card
+        (no re-arm), so each refused attempt is its own card and the first card is approved last."""
         a = Authenticator(count=10)
 
         async def script(host, s, ph):
             c = await self.wait_card(1)
-            first = fa(a, ph, c)
-            await host._app(s, with_fa(answer(ph, c, True, "wrong"), first))   # Face ID ok, password wrong → re-armed
-            c2 = await self.wait_card(2)
-            self.assertNotEqual(c2["n"], c["n"])
-            await host._app(s, with_fa(answer(ph, c2, True, PW), first))       # the old assertion: refused
-            await host._app(s, with_fa(answer(ph, c2, True, PW), fa(a, ph, c2, count=5)))   # counter went back: clone
-            self.assertEqual(len(self.refused()), 2)
-            good = with_fa(answer(ph, c2, True, PW), fa(a, ph, c2))
+
+            async def another(why):
+                seen = {o["id"] for o in self.cards()}
+                t = asyncio.create_task(asyncio.to_thread(elevate.client_request, self.st, {**self.REQ, "why": why}, 30))
+                for _ in range(500):
+                    fresh = [o for o in self.cards() if o["id"] not in seen]
+                    if fresh:
+                        return t, fresh[0]
+                    await asyncio.sleep(0.01)
+                raise AssertionError("no card")
+            t2, c2 = await another("第二张卡：同一条命令")
+            first = fa(a, ph, c2)
+            await host._app(s, with_fa(answer(ph, c2, True, "wrong"), first))   # Face ID ok, password wrong → card ends
+            r2 = await asyncio.wait_for(t2, 10)
+            self.assertEqual((r2["result"], r2["outcome"]), ("bad_password", "verification_failed"))
+            self.assertEqual({o["n"] for o in self.cards() if o["id"] == c2["id"]}, {c2["n"]}, "not re-armed")
+            t3, c3 = await another("第三张卡：同一条命令")
+            await host._app(s, with_fa(answer(ph, c3, True, PW), first))       # the old assertion: refused, card ends
+            self.assertEqual((await asyncio.wait_for(t3, 5))["outcome"], "verification_failed")
+            t4, c4 = await another("第四张卡：同一条命令")
+            await host._app(s, with_fa(answer(ph, c4, True, PW), fa(a, ph, c4, count=5)))   # counter went back: clone
+            self.assertEqual((await asyncio.wait_for(t4, 5))["outcome"], "verification_failed")
+            self.assertEqual([d.get("why") for d in self.done() if d["id"] in (c3["id"], c4["id"])], ["passkey_rejected"] * 2)
+            self.assertEqual(self.refused(), [])
+            self.assertFalse(host.elevate.cards[c["id"]]["fut"].done())
+            good = with_fa(answer(ph, c, True, PW), fa(a, ph, c))
             await host._app(s, good)
             await asyncio.sleep(0.05)
             await host._app(s, good)                                            # replay after acting: nothing
@@ -278,9 +317,20 @@ class FaceId(unittest.TestCase):
             await host.elevate.on_ready(s2)
             c2 = [o for _, o in self.sent if o["t"] == "elev"][-1]
             self.assertEqual((c2["id"], c2["fa"]), (c["id"], wire.b64u(self.a.id)))
-            # the old device id can no longer approve (no longer listed); its assertion is bound to the old id anyway
-            await host._app(s2, with_fa(answer(ph2, c2, True, PW), fa(self.a, ph, c2)))
-            self.assertEqual(len(self.refused()), 1)
+            # the old device id can no longer approve (no longer listed); its assertion is bound to the old id anyway.
+            # 0.30.88 IUrh (799ada7b66): that refusal ends the card it was sent for, so it is tried on a second card.
+            seen = {o["id"] for o in self.cards()}
+            t3 = asyncio.create_task(asyncio.to_thread(elevate.client_request, self.st, {**self.REQ, "why": "第二张卡：同一条命令"}, 30))
+            for _ in range(500):
+                c3 = next((o for o in self.cards() if o["id"] not in seen), None)
+                if c3:
+                    break
+                await asyncio.sleep(0.01)
+            self.assertIsNotNone(c3, "no card")
+            await host._app(s2, with_fa(answer(ph2, c3, True, PW), fa(self.a, ph, c3)))
+            self.assertEqual((await asyncio.wait_for(t3, 5))["outcome"], "verification_failed")
+            self.assertEqual({d.get("why") for d in self.done() if d["id"] == c3["id"]}, {"passkey_rejected"})
+            self.assertFalse(host.elevate.cards[c2["id"]]["fut"].done())
             await host._app(s2, with_fa(answer(ph2, c2, True, PW), fa(self.a, ph2, c2)))
         res, _, _ = self.run_pk({**self.REQ}, script)
         self.assertEqual(res["result"], "done")

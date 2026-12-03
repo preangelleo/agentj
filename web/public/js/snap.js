@@ -35,6 +35,7 @@ let onHistoryHint = () => {};
 let prepareOwnerConfirm = null;
 export function configure(h) { onChange = h.onChange; onTurn = h.onTurn; onHistoryHint = h.onHistoryHint || (() => {}); prepareOwnerConfirm = h.prepareOwnerConfirm || null; }
 const nowS = () => Date.now() / 1000;
+const settledCommands = new Set();  // Ignore a queued snapshot of one of these terminal command approvals.
 const CATS = ['spend', 'delete', 'send', 'credentials', 'price', 'opaque', 'service'];
 
 // ---------------------------------------------------------------- requests that need a human
@@ -50,6 +51,7 @@ export function goalWords(m) {
   return { goal_who: oneLine(m.goal_who, 60), goal_what: oneLine(m.goal_what, 160), goal_add: add };
 }
 export function addAsk(m) {
+  if (settledCommands.has(m.id)) return false;
   if(m.approval_v!==undefined&&m.approval_v!==2||Number(m.minimum_approval_protocol)>2)return false;
   if (typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id) || typeof m.tool !== 'string' || typeof m.summary !== 'string') return;
   const existing=S.asks.get(m.id);
@@ -173,12 +175,18 @@ export function answerRefused(m) {
 // P417 #186: 0.25.0a1 hosts close friend / same-owner cards with `ended` — accept it as well as `gone`.
 const ASK_RESULT = { allow: 'approved', main: 'main', deny: 'denied', timeout: 'timeout', expired: 'expired', gone: 'ended', ended: 'ended', stopped: 'stopped' };
 export function askDone(m) {
+  const final = m.result === 'gone' && ['dismissed', 'verification_failed'].includes(m.reason);
+  if (final && typeof m.id === 'string' && /^[0-9a-f]{32}$/.test(m.id)) {
+    settledCommands.add(m.id);
+    if (settledCommands.size > 256) settledCommands.delete(settledCommands.values().next().value);
+  }
   const a = S.asks.get(m.id);
   const result = m.result === 'deny' && m.reason === 'timeout' ? 'timeout'
     : m.result === 'deny' && m.reason === 'agent_gone' ? 'gone' : m.result;
   if (!a || !ASK_RESULT[result]) return;
   a.state = ASK_RESULT[result]; a.final_at = nowS();
   a.renewable = result === 'timeout' && m.renewable === true;
+  a.outcome = final ? m.reason : null;
   a.done_why = whyKey(m.why);   // P539: why it closed (timeout / denied / passkey / nobody / estop / serve_stop), null = as before
   S.asks.delete(m.id); S.order = S.order.filter((x) => x !== m.id);
   S.lastAsk = a;

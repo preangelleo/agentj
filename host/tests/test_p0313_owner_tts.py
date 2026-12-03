@@ -183,11 +183,12 @@ class OutboundPrivacy(unittest.IsolatedAsyncioTestCase):
     async def test_known_secret_and_fragment_and_prefix_boundary_never_reach_http(self):
         import asyncio
         from agentj import voice_engines, wire
+        # 0.30.88 t310: a fragment is 12 characters (SPEECH_FRAGMENT) of any class, not any 8-char window.
         secret = 'quietfixturevalueabcdef'
         root = self.st.root.parent
         (root/'.env').write_text('CUSTOM_SECRET='+secret+'\n')
         self.host.agent_cfg = {'dir': str(root)}
-        cases = [(secret, 'hello'), (secret[:8], 'hello'), (secret[:4], secret[4:8]+' hello')]
+        cases = [(secret, 'hello'), (secret[:12], 'hello'), (secret[:6], secret[6:12]+' hello')]
         with patch.dict(os.environ, {'ELEVENLABS_API_KEY': 'fixture-only'}), self.provider() as probe:
             for i, (prefix, body) in enumerate(cases):
                 self.host.preferences = self.config(prefix)
@@ -275,6 +276,7 @@ class CachePrivacy(unittest.IsolatedAsyncioTestCase):
         from agentj import voice_engines
         root = self.st.root.parent
         envfile = root/'.env'
+        # 0.30.88 t310: the read-aloud check matches a complete value or a 12-char fragment (not any 8-char window).
         prefix = 'newlytrustedcontent'
         self.host.agent_cfg = {'dir': str(root)}
         self.host.preferences = self.config(prefix)
@@ -283,7 +285,7 @@ class CachePrivacy(unittest.IsolatedAsyncioTestCase):
             await self.host.on_tts(self.s, {'r': 'A'*22, 'id': turn['id']})
             self.assertTrue(any(m['t'] == 'tts_chunk' for m in self.messages()))
             self.assertEqual(len(probe.payloads), 1)
-            for i, secret in enumerate((prefix, 'zz'+prefix[:8]+'differenttail')):
+            for i, secret in enumerate((prefix, 'zz'+prefix[:12]+'differenttail')):
                 envfile.write_text('CUSTOM_SECRET='+secret+'\n')
                 self.frames.clear()
                 await self.host.on_tts(self.s, {'r': chr(66+i)*22, 'id': turn['id']})
@@ -333,7 +335,7 @@ class CachePrivacy(unittest.IsolatedAsyncioTestCase):
                 await self.host.on_tts(self.s, {'r': 'A'*22, 'id': turn['id']})
             self.assertEqual(probe.payloads[0]['text'], '[calm] '+rewritten)
             self.assertTrue(any(m['t'] == 'tts_chunk' for m in self.messages()))
-            (root/'.env').write_text('CUSTOM_SECRET=rotated'+rewritten[:8]+'secretvalue\n')
+            (root/'.env').write_text('CUSTOM_SECRET=rotated'+rewritten[:12]+'secretvalue\n')
             self.frames.clear()
             with patch('agentj.spoken.script', side_effect=AssertionError('must use cached exact rewritten text')):
                 await self.host.on_tts(self.s, {'r': 'B'*22, 'id': turn['id']})

@@ -9,8 +9,9 @@ Walk (one phone A, later a second phone B):
   2. §11 sudo card (no wrap) → the phone keeps it with `v.has` 0 + 「用 Face ID 记住」 → typed + remember (pct kind vault_save,
      signed save: tail) → elev_done done + saved:1 → the phone says 「已记住」; host block → has
   3. sudo card → `v.has` 1 + vn → 「用 Face ID 填入电脑密码」 (vault:1, prf1 ‖ prf2) → done; the wrap rotated to vn
-  4. sudo card → vault answer with ANOTHER authenticator's PRF → the same card re-armed, has 0, no stale → the phone marks it
-     (vaultMiss) and offers typing / remembering again → deny
+  4. sudo card → vault answer with ANOTHER authenticator's PRF → (IUrh, 0.30.88) the request ends: elev_done
+     verification_failed + why vault_unlock_failed, no re-armed card, the stored password stays → the phone says why;
+     a fresh request is a new card that still offers the stored password → deny
   5. term_open with the vault: step 1 carries salt = the wrap's + vn → the phone's step 2 (prf1 ‖ prf2 sealed term_prf) →
      term_ready without a login card; the wrap rotated again
   6. 「!」: the phone's bangLine + a 22-char sid → term_line {bang} → term_bang ok + the owner page src.term → the phone's
@@ -166,17 +167,27 @@ class Contract(p408.Rig):
             self.ok(res["result"] == "done" and res.get("code") == 0, "3 sudo ran with the stored password", res)
             self.ok(wire.b64u(vault.wrap_meta(self.st, self.phone.did)["salt"]) == c["v"]["vn"], "3 M3: the wrap rotated to vn")
 
-            # ---- 4. host build: a PRF that does not open the wrap → the same card, has 0, NO stale
+            # ---- 4. host build: a PRF that does not open the wrap → IUrh: the request ends with a fixed reason, no re-armed card
             task = asyncio.create_task(self.host.elevate.request(self.sudo_req()))
             msg = await self.card(A.cid)
             self.node("card", name="a", msg=msg)
             ans = self.node("answer", name="a", id=msg["id"], how="vault", wrongPrf=True)
             await self.host._app(A, ans["msg"])
-            again = await self.card(A.cid)
-            self.ok(again["id"] == msg["id"] and again["v"]["has"] == 0 and "stale" not in again and again["n"] != msg["n"], "4 re-armed, has 0, no stale", again)
-            c = self.node("card", name="a", msg=again)["card"]
-            self.ok(c["vaultMiss"] and not c["stale"] and c["offerSave"] and not c["useVault"], "4 the page marks it and offers typing / 记住", c)
+            res = await asyncio.wait_for(task, 20)
+            self.ok(res["result"] == "verification_failed" and res.get("outcome") == "verification_failed"
+                    and res.get("why") == "vault_unlock_failed", "4 the request ends: verification_failed", res)
+            d = await self.done(A.cid, msg["id"])
+            self.ok(d.get("result") == "verification_failed" and d.get("why") == "vault_unlock_failed", "4 elev_done carries the fixed reason", d)
+            self.ok(not self.host.elevate.open_msgs(A) and not any(c == A.cid and o.get("t") == "elev" and o["id"] == msg["id"]
+                    and (o["id"], o["n"]) not in self.seen for c, o in self.sent), "4 no re-armed card")
+            words = self.node("done", name="a", msg=d)["notified"]
+            self.ok(len(words) == 1 and words[0]["text"].endswith("approval.result.vault_unlock_failed"), "4 the page says why", words)
             self.ok(vault.wrap_meta(self.st, self.phone.did) is not None, "4 the stored password stays")
+            task = asyncio.create_task(self.host.elevate.request(self.sudo_req()))
+            again = await self.card(A.cid)
+            self.ok(again["id"] != msg["id"] and again["v"]["has"] == 1 and "stale" not in again, "4 a fresh request is a new card, has 1", again)
+            c = self.node("card", name="a", msg=again)["card"]
+            self.ok(c["useVault"] and not c["vaultMiss"] and not c["stale"], "4 the page offers the stored password again", c)
             ans = self.node("answer", name="a", id=again["id"], how="deny")
             await self.host._app(A, ans["msg"])
             self.ok((await asyncio.wait_for(task, 20))["result"] == "denied", "4 deny (signed) ends it")

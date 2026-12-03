@@ -293,8 +293,10 @@ class CoreAcceptance(unittest.IsolatedAsyncioTestCase):
         ask=next(iter(self.h.asks.values()));self.assertTrue(ask.require_passkey)
         answer=self.phone.answer(self.h._ask_msg(ask,self.session),True);answer.pop('fa')
         await self.h._answer(self.session,answer)
-        self.assertFalse(ask.fut.done());self.assertEqual(self.st.devices_path.read_bytes(),original)
-        await self.h._answer(self.session,self.phone.answer(self.h._ask_msg(ask,self.session),False))
+        # 0.30.88 IUrh (799ada7b66): the missing verification ends the request; a later valid answer cannot allow it
+        self.assertTrue(ask.fut.done());self.assertEqual(ask.nonapproval_reason,'verification_failed')
+        self.assertEqual(self.st.devices_path.read_bytes(),original)
+        await self.h._answer(self.session,self.phone.answer(self.h._ask_msg(ask,self.session),True))
         refused=await task
         self.assertEqual(refused['hookSpecificOutput']['permissionDecision'],'deny')
         self.assertEqual(self.st.devices_path.read_bytes(),original)

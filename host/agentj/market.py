@@ -1210,13 +1210,28 @@ def _hidden_dirs(paths) -> list[str]:
     return out
 
 
-def verify_bwrap_argv(scratch, pkg_root, *, hide=(), homes=None, bwrap=None, expose=()) -> list[str]:
+def _verify_proc_start(proc, cmd):
+    """fence.sandbox_proc's probe: the install.verify argv with these /proc arguments around a throw-away scratch."""
+    from .state import state_dir
+    with tempfile.TemporaryDirectory(prefix="agentj-verify-proc-") as tmp:
+        s = pathlib.Path(tmp)
+        for d in ("pkg", "home", "tmp"):
+            (s / d).mkdir(mode=0o700)
+        return subprocess.run(verify_bwrap_argv(s, s / "pkg", hide=[str(state_dir())], proc=proc) + cmd, cwd=s / "pkg",
+                              env=verify_env(s), stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+
+
+def verify_bwrap_argv(scratch, pkg_root, *, hide=(), homes=None, bwrap=None, expose=(), proc=None) -> list[str]:
     """The strict bubblewrap prefix for install.verify (ends with "--"): the whole system read-only; an empty tmpfs over
     $HOME, the real home, agentj's state (`hide`), /tmp, /run, /var/tmp; then the scratch folder bound back read-write on
     top (it may live under /tmp); a fresh /dev and /proc; every namespace unshared (network included); killed with agentj;
-    a new session (no terminal injection); an empty environment but PATH / HOME / TMPDIR / LANG; cwd = the package copy."""
+    a new session (no terminal injection); an empty environment but PATH / HOME / TMPDIR / LANG; cwd = the package copy.
+    I-3: on the Olares image without procMount the read-only `/` already carries the container /proc, so the shared-proc
+    form only drops `--proc` (fence.sandbox_proc, after its check)."""
     s = os.path.realpath(scratch)
-    a = [bwrap or shutil.which("bwrap") or "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+    if proc is None:
+        proc = fence.sandbox_proc("market_verify", _verify_proc_start, ())
+    a = [bwrap or shutil.which("bwrap") or "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", *proc]
     for d in _hidden_dirs([*(homes if homes is not None else _homes()), *hide, "/tmp", "/run", "/var/tmp"]):
         a += ["--tmpfs", d]
     for d in dict.fromkeys(os.path.realpath(p) for p in expose):     # ADR-0305: Agent J's prepared Python, read-only

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { evaluate, key, launch, navigate, newPage, shoot, sleep, tap, waitFor, waitState } from './browser.mjs';
+import { assertPeachyButtons, peachyButtons } from './peachy-buttons.mjs';
 import { startFakeHost } from './fakehost.mjs';
 import { startWebServer } from './serve.mjs';
 import { contrast } from '../public/js/palette-color.js';
@@ -74,6 +75,13 @@ async function capture(p, name, width, scheme) {
       assert.ok(colors.includes(color), q({ name, width, scheme, color }));
       if (sectionFill) assert.notEqual(color, sectionFill, 'The button fill must be visible against its card');
     }
+  }
+  const peachy = await peachyButtons(p, name === 'overview' ? '.jc-fitness' : editor);
+  assertPeachyButtons(peachy, `Fitness ${name} ${width} ${scheme}`);
+  if (name === 'overview') {
+    assert.ok(peachy.some(({ paints }) => paints.some(paint => paint.property === 'stroke')), 'The trash icon paints a Lotion stroke');
+  } else if (name === 'plan') {
+    assert.ok(peachy.length > 0, 'The reset plan action paints Lotion on Peachy');
   }
   if (name === 'overview') {
     const scene = await read(p, `(() => {
@@ -196,6 +204,16 @@ try {
           && link.textContent.includes('散步') && link.textContent.includes('20');
       })()`));
       await capture(p, 'overview', width, scheme);
+      if (width === 390 && captureEnabled('delete')) {
+        assert.ok(await read(p, `(() => {
+          const button = document.querySelector('[data-item="entry-1"] [data-fitness-op=delete]');
+          button.scrollIntoView({ block: 'center', behavior: 'instant' });
+          const { left, right, top, bottom } = button.getBoundingClientRect();
+          return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight
+            && button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+        })()`), 'The visible delete icon is inside the 390px screenshot');
+        writeFileSync(join(out, `fitness-delete-390-${scheme}.png`), await shoot(p));
+      }
       if (captureEnabled('reader')) {
         await click(p, '[data-item="entry-1"] [data-fitness-op=read]');
         await waitFor(p, "!document.getElementById('rd').hidden && document.getElementById('rdWords').textContent.includes('河边')");
@@ -290,6 +308,9 @@ try {
       assert.ok(await read(p, "!document.querySelector('#confirm-text a,#confirm-text code,#confirm-text [data-cc]')"));
       assert.ok(await read(p, "!document.getElementById('confirm-text').textContent.includes('徒手训练')"));
       assert.equal(await read(p, "getComputedStyle(document.getElementById('confirm-yes')).backgroundColor"), 'rgb(217, 119, 87)');
+      const confirmPaint = await peachyButtons(p, '#confirm-yes');
+      assert.equal(confirmPaint.length, 1, 'The visible delete confirmation is Peachy');
+      assertPeachyButtons(confirmPaint, `Fitness delete confirmation ${width} ${scheme}`);
       await click(p, '#confirm-yes');
       await waitFor(p, "!document.querySelector('[data-item=entry-2]')");
       assert.equal(journal.at(-1).op, 'delete');

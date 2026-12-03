@@ -3532,7 +3532,7 @@ def main_jarvis(argv=None) -> None:
 
 # `migrate status` reports, `migrate rollback` undoes, `docs-rule` prints (or, with --write and the human's y, appends to the
 # AI's own memory file), `handover` only reads: none may move the state directory first
-NO_MIGRATE = ("local", "fn", "uv", "trash", "delete", "rm", "file", "files", "diag", "preflight", "migrate", "docs-rule", "handover", "recall", "friends", "codex-sandbox", "capability", "google", "setup", "busy", "mail", "contacts", "imessage", "ask", "form", "learn", "usage", "order", "core")   # recall / friends / codex-sandbox / capability: usually inside the fence
+NO_MIGRATE = ("local", "fn", "uv", "trash", "delete", "rm", "file", "files", "diag", "preflight", "migrate", "docs-rule", "handover", "recall", "friends", "codex-sandbox", "capability", "google", "setup", "busy", "mail", "contacts", "imessage", "ask", "form", "learn", "usage", "tts", "order", "core")   # recall / friends / codex-sandbox / capability: usually inside the fence
 
 
 APPROVALS_HELP = dict.fromkeys(("standard", "strict", "native"), (
@@ -4190,7 +4190,8 @@ def main(argv=None) -> None:
                                            "the Agent J host's browser, phone remote, welcome")
     ob.add_argument("--json", action="store_true")
     ob.set_defaults(fn=cmd_onboarding)
-    from . import usage, learn, forms
+    from . import usage, learn, forms, tts_voice_cli
+    tts_voice_cli.add_parser(sub)
     usage.add_parser(sub)
     learn.add_parser(sub)
     forms.add_parser(sub, include_ask=bool(form_ask))

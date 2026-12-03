@@ -168,6 +168,10 @@ class ProbeError(Exception):
     """args[0]: a fixed reason code."""
 
 
+# 0390 (QA-J): DeepSeek's 401 reaches the probe as dsh's -32603 "turn failed: Authentication Fails, Your api key: … is invalid"
+KEY_REJECTED = re.compile(r"authentication fails|api[ _-]?key\b.{0,40}\bis invalid", re.I)
+
+
 def probe(exe: str, env: dict, timeout: float = 60, model: str | None = None, region: str | None = None,
           argv: list[str] | None = None, key_env: bool = True) -> str:
     """initialize → session/new in an empty temporary folder → the harness's plan mode (read-only, no tool runs) → one
@@ -239,9 +243,13 @@ def probe(exe: str, env: dict, timeout: float = 60, model: str | None = None, re
                             code = (m["error"] or {}).get("code") if isinstance(m["error"], dict) else None
                             from . import auth_rescue     # P423 #138: a used-up quota (even as auth_required) is no login
                             words = err_text(m["error"])
-                            cls = "balance" if auth_rescue.quota_used(words) else auth_rescue.classify("kimi", words)
+                            cls = "balance" if auth_rescue.quota_used(words) else auth_rescue.classify("kimi", words) \
+                                or ("login" if KEY_REJECTED.search(words) else None)
+                            # 0390 (st_XSyV): a provider 401 / login wording is "auth" (sign-in or key rejected), not an
+                            # unexplained native_failed — the switch receipt then names the failing segment
                             raise ProbeError("quota_exhausted" if cls == "balance" else "rate_limited" if cls == "rate_limit"
-                                             else "not_logged_in" if code == AUTH_REQUIRED else "native_failed")
+                                             else "not_logged_in" if code == AUTH_REQUIRED else "auth" if cls == "login"
+                                             else "native_failed")
                         return m.get("result") or {}
                     elif m.get("method") == "session/update":
                         u = (m.get("params") or {}).get("update") or {}

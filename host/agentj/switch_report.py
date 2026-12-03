@@ -159,23 +159,26 @@ def deliver(host, expected=None):
         checked = rec.get('target') if rec.get('status') == 'ok' else rec.get('from') if rec.get('status') == 'rolled_back' else None
         if checked and switch.current_kind(st) != checked:
             return {'ok':False,'error':'context_changed'}
-        device, message = scope['device'], scope.get('message')
-        key = st.sign_key(device)
-        if not key or hashlib.sha256(key).hexdigest() != scope['key_hash'] or scope.get('epoch') != host.hist.epoch:
+        device, message, cmd = scope['device'], scope.get('message'), scope.get('channel') == 'cmd'
+        key = st.sign_key(device) or (b'' if cmd and device in st.devices() else None)
+        if key is None or (not key and not cmd) or hashlib.sha256(key).hexdigest() != scope['key_hash'] or scope.get('epoch') != host.hist.epoch:
             return {'ok':False,'error':'context_changed'}
         old = (host.hist.get(message) or {}).get('src') or {}
-        if scope.get('channel') == 'phone' and old.get('k') == 'phone' and old.get('dev') == device:
+        if (scope.get('channel') == 'phone' and old.get('k') == 'phone' or cmd and old.get('k') == 'cmd') and old.get('dev') == device:
             pass
         elif not (scope.get('channel') == 'host' and old.get('k') == 'host' and set(st.devices()) == {device}):
             return {'ok':False,'error':'context_changed'}
         row = next((row for row in host.hist.turns.values() if row['src'].get('switch_job') == job),None)
         task = _task_status(host, scope, rec, row)
-        if scope.get('published') and all(scope.get(key) == value for key, value in task.items()):
+        if scope.get('published') and (cmd or all(scope.get(key) == value for key, value in task.items())):
             return {'ok':True,'duplicate':True}
         meta = switch._result_meta({**rec, **task})
         if not meta.get('target') or not meta.get('at'):
             return {'ok':False,'error':'bad_receipt'}
-        if row:
+        if cmd:     # 0391: the host quick switch's own card turn gets the final receipt, once (= `agentj agent switch --result`)
+            _card(host, message, old, switch._say_receipt(meta, host.lang),
+                  {'ok':'ok', 'rolled_back':'info'}.get(rec['status'], 'error'), meta.get('target'))
+        elif row:
             # Both the initial publication and later task receipts use this exact history page.
             if task:
                 host.hist_update(row['id'], text=switch._say_receipt(meta, host.lang), end='done')
@@ -205,20 +208,48 @@ def watch(host, job=None):
     if (not isinstance(expected,str) or not switch._JOB.fullmatch(expected) or not scope.get('device')
             or (job and job != expected)
             or type(scope.get('at')) not in (int,float) or not 0 <= time.time()-scope['at'] < switch.JOB_MAX_AGE):
+        if not job and scope.get('device'):
+            close(host, scope)         # 0391: serve came back after the job's window
         return
     if host.__dict__.get('_switch_report_job') == expected:
         return
     host._switch_report_job = expected
 
     async def wait():
+        result = {}
         try:
             while time.time() - scope['at'] < switch.JOB_MAX_AGE:
                 result = deliver(host, expected)
                 if result.get('error') not in ('no_result','busy','unavailable','history_unavailable'):
-                    return
+                    break
                 await asyncio.sleep(2)
+            if not result.get('ok'):
+                close(host, scope)     # 0391: timed out / no longer this context — the quick switch card still ends
         finally:
             if host._switch_report_job == expected:
                 host._switch_report_job = None
 
     host._bg(wait(), 'switch_report')
+
+
+def _card(host, turn, src, text, kind, to=None):
+    from .slash import Result
+    host.st.log("harness_quick", result=kind, to=to, how="receipt")
+    host.cmd_card('switch-harness', Result(text, kind), src.get('name'), turn)
+
+
+def close(host, scope):
+    """0391: a quick-switch card whose job gave no deliverable result in time ends with a plain line, never left open."""
+    try:
+        page = host.hist.get(scope.get('message')) if scope.get('channel') == 'cmd' and not scope.get('published') else None
+        if (not page or page['end'] != 'open' or page['src'].get('k') != 'cmd' or page['src'].get('dev') != scope['device']
+                or scope.get('epoch') != host.hist.epoch or scope['device'] not in host.st.devices()):
+            return
+        _card(host, page['id'], page['src'], "Agent J could not confirm how this switch ended (it timed out or things changed here). "
+              "Ask in this chat which Agent answers now." if host.lang == 'en' else
+              "没能在这里确认这次切换的最终结果（等待超时或情况已变化）。可在当前对话问现在由哪个 Agent 回答。", 'info')
+        now = _read(host.st.root/SCOPE)
+        if now.get('job') == scope.get('job'):
+            host.st.write_private(host.st.root/SCOPE, json.dumps({**now, 'published':True}).encode())
+    except (OSError, KeyError, TypeError, ValueError):
+        pass

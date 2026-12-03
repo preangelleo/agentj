@@ -164,7 +164,14 @@ class HelperDirectoryUV(unittest.IsolatedAsyncioTestCase):
         self.assertIn(self.native.cfg['dir'],ask.summary)
         obj=self.ph.answer(self.h._ask_msg(ask,self.s),True);obj.pop('fa')
         await self.h._answer(self.s,obj)
-        self.assertFalse(ask.fut.done());self.assertFalse(ask.uv_ok)
+        # 0.30.88 IUrh (799ada7b66): the missing verification ends the request; a later valid answer cannot allow
+        # the ended card, and the owner's fresh request in the same helper directory allows with a valid assertion.
+        self.assertTrue(ask.fut.done());self.assertFalse(ask.uv_ok)
+        self.assertEqual(ask.nonapproval_reason,'verification_failed')
+        await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
+        self.assertEqual('deny',(await task)['behavior'])
+        task,ask=await self.open()
+        self.assertIn(self.native.cfg['dir'],ask.summary)
         await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
         self.assertEqual('allow',(await task)['behavior'])
 
@@ -188,7 +195,19 @@ class HelperDirectoryUV(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ask.require_passkey);self.assertIn(str(helper),ask.summary)
         self.assertNotIn('/forged-wire-cwd',ask.summary)
         answer=self.ph.answer(self.h._ask_msg(ask,self.s),True);answer.pop('fa')
-        await self.h._answer(self.s,answer);self.assertFalse(ask.fut.done())
+        # 0.30.88 IUrh (799ada7b66): the missing verification ends the request as a denial
+        await self.h._answer(self.s,answer);self.assertTrue(ask.fut.done())
+        self.assertEqual(ask.nonapproval_reason,'verification_failed')
+        await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True));await task
+        self.assertEqual('deny',self.h._perm_send.call_args.args[1]['behavior'])
+        # the next request on the same launch context allows with a valid assertion
+        gone[92]=asyncio.get_running_loop().create_future()
+        task=asyncio.create_task(self.h._perm_ask(writer,{**request,'id':92},gone,background='task',launch_context=context))
+        for _ in range(100):
+            if self.h.asks:break
+            await asyncio.sleep(.002)
+        ask=next(iter(self.h.asks.values()));self.addAsyncCleanup(self.close,task,ask)
+        self.assertIn(str(helper),ask.summary);self.assertNotIn('/forged-wire-cwd',ask.summary)
         await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True));await task
         self.assertEqual('allow',self.h._perm_send.call_args.args[1]['behavior'])
         # A new permission connection cannot borrow the captured context.

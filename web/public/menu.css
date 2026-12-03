@@ -66,6 +66,7 @@
   --menu-canvas-button-bg:var(--c-lotion);--menu-canvas-button-fg:var(--c-noir);
   --menu-panel-button-bg:var(--c-lotion);--menu-panel-button-fg:var(--c-noir);
   --menu-on-accent:var(--c-noir);     /* text / knob on an accent fill */
+  --menu-accent-button-fg:var(--menu-on-accent);
   --menu-head-h:64px;                  /* header bar (56 on a phone) */
   --menu-row-1:64px;                   /* level-1 entry: icon + title + one-line note (Settings rows) */
   --menu-row-2:56px;                   /* level-2 row: a command, a device, a switch / picker row */
@@ -78,11 +79,13 @@
   --menu-max:var(--page-wide);         /* content width on a wide screen */
   --menu-narrow:46rem;                 /* single-column pages (lists, the security page) */
 }
+:root[data-peachy-menu-accent]{--menu-accent-button-fg:var(--peachy-button-fg)}
+:root[data-peachy-menu-text]{--menu-text-button-fg:var(--peachy-button-fg)}
 @media (max-width:599px){ :root{ --menu-head-h:56px; --menu-pad:var(--ui-space-content); --menu-gap:var(--ui-space-content); } }
 /* 「这个网页版有多安全」 is locked (theme.schema.json x-agentj-locked): the factory menu colours whatever a theme says */
 #badge-panel{--menu-bg:var(--c-noir);--menu-panel:var(--c-sooty);
   --menu-canvas-button-bg:var(--c-lotion);--menu-canvas-button-fg:var(--c-noir);
-  --menu-panel-button-bg:var(--c-lotion);--menu-panel-button-fg:var(--c-noir);--menu-text:var(--c-lotion);--menu-accent:var(--milky-waves);
+  --menu-panel-button-bg:var(--c-lotion);--menu-panel-button-fg:var(--c-noir);--menu-text:var(--c-lotion);--menu-text-button-fg:initial;--menu-accent:var(--milky-waves);
   --menu-line:color-mix(in srgb,var(--menu-text) 16%,transparent);--menu-muted:color-mix(in srgb,var(--menu-text) 72%,transparent);
   --menu-chip:color-mix(in srgb,var(--menu-text) 9%,transparent);--menu-press:color-mix(in srgb,var(--menu-text) 14%,transparent)}
 
@@ -91,7 +94,7 @@
   --bg:var(--menu-bg); --surface-1:var(--menu-panel); --surface-2:var(--menu-chip);
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
-  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);--menu-primary-button-fg:var(--menu-text-button-fg);
   --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
@@ -108,7 +111,7 @@
   --bg:var(--menu-bg); --surface-1:var(--menu-panel); --surface-2:var(--menu-chip);
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
-  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);--menu-primary-button-fg:var(--menu-text-button-fg);
   --menu-button-bg:var(--menu-panel-button-bg);--menu-button-fg:var(--menu-panel-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
@@ -125,7 +128,7 @@
   --bg:var(--menu-bg); --surface-1:var(--menu-panel); --surface-2:var(--menu-chip);
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
-  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);--menu-primary-button-fg:var(--menu-text-button-fg);
   --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
@@ -142,7 +145,7 @@
   --bg:var(--menu-bg); --surface-1:var(--menu-panel); --surface-2:var(--menu-chip);
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
-  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);--menu-primary-button-fg:var(--menu-text-button-fg);
   --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
@@ -159,7 +162,7 @@
   --bg:var(--menu-bg); --surface-1:var(--menu-panel); --surface-2:var(--menu-chip);
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
-  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);--menu-primary-button-fg:var(--menu-text-button-fg);
   --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
@@ -176,7 +179,7 @@
   --bg:var(--menu-bg); --surface-1:var(--menu-panel); --surface-2:var(--menu-chip);
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
-  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);--menu-primary-button-fg:var(--menu-text-button-fg);
   --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
@@ -193,7 +196,7 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
   --bg:var(--menu-bg); --surface-1:var(--menu-panel); --surface-2:var(--menu-chip);
   --text:var(--menu-text); --text-muted:var(--menu-muted); --text-subtitle:var(--menu-muted);
   --border:var(--menu-line); --border-soft:var(--menu-line); --seam:var(--menu-line); --link:var(--menu-accent);
-  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);
+  --primary-bg:var(--menu-text); --primary-fg:var(--menu-bg);--menu-primary-button-fg:var(--menu-text-button-fg);
   --menu-button-bg:var(--menu-canvas-button-bg);--menu-button-fg:var(--menu-canvas-button-fg);
   --quiet-bg:transparent; --quiet-fg:var(--menu-text); --quiet-border:color-mix(in srgb,var(--menu-text) 42%,transparent);
   --danger:var(--menu-danger); --danger-bg:var(--menu-danger);
@@ -914,7 +917,12 @@ html:lang(en) #settings .setnav small>.setnote-part{white-space:break-spaces}
 /* #577 aj-navigation-action: independent equal initial contract. */
 :is(.menupage,#settings,.ajpages) .aj-navigation-action--danger{background:var(--aj-navigation-action-danger-background,var(--menu-danger));color:var(--aj-navigation-action-danger-color,var(--danger-fg));border-color:var(--aj-navigation-action-danger-border-color,var(--menu-danger))}
 
-:is(.menupage,#settings,.ajpages) .aj-action--danger:hover{background:var(--aj-action-danger-hover-background,var(--menu-danger));color:var(--aj-action-danger-hover-color,var(--menu-on-accent))}
+:is(.menupage,#settings,.ajpages) .aj-action--danger:hover{background:var(--aj-action-danger-hover-background,var(--menu-danger));color:var(--aj-action-danger-hover-color,var(--danger-fg))}
+/* A legacy theme's menu text can also be the primary fill.
+   Hover uses a separate fill and keeps its existing pair. */
+:where([data-peachy-menu-text]) .aj-action--primary:where(:not(:hover)){color:var(--aj-action-primary-color,var(--menu-primary-button-fg,var(--primary-fg)))}
+:where([data-peachy-menu-text]) .aj-icon-action--primary:where(:not(:hover)){color:var(--aj-icon-action-primary-color,var(--menu-primary-button-fg,var(--primary-fg)))}
+:where([data-peachy-menu-text]) .aj-navigation-action--primary:where(:not(:hover)){color:var(--aj-navigation-action-primary-color,var(--menu-primary-button-fg,var(--primary-fg)))}
 /* Settings and checklist primary controls contrast with their actual panel or canvas. */
 :is(#set-pk-test,#set-pk-reset,#rs-stop-go).aj-action--primary,
 #setup-view .aj-action--primary{
@@ -929,14 +937,18 @@ html:lang(en) #settings .setnav small>.setnote-part{white-space:break-spaces}
 #settings #scan-repair.aj-action{background:var(--lotion);color:var(--noir);border:0}
 #settings #unpair.aj-action{background:var(--danger-bg);color:var(--danger-fg);border:0}
 /* #577 aj-icon-action: independent equal initial contract. */
-:is(.menupage,#settings,.ajpages) .aj-icon-action--danger:hover{background:var(--aj-icon-action-danger-hover-background,var(--menu-danger));color:var(--aj-icon-action-danger-hover-color,var(--menu-on-accent))}
+:is(.menupage,#settings,.ajpages) .aj-icon-action--danger:hover{background:var(--aj-icon-action-danger-hover-background,var(--menu-danger));color:var(--aj-icon-action-danger-hover-color,var(--danger-fg))}
 
 /* #577 aj-navigation-action: independent equal initial contract. */
-:is(.menupage,#settings,.ajpages) .aj-navigation-action--danger:hover{background:var(--aj-navigation-action-danger-hover-background,var(--menu-danger));color:var(--aj-navigation-action-danger-hover-color,var(--menu-on-accent))}
+:is(.menupage,#settings,.ajpages) .aj-navigation-action--danger:hover{background:var(--aj-navigation-action-danger-hover-background,var(--menu-danger));color:var(--aj-navigation-action-danger-hover-color,var(--danger-fg))}
 
 #settings .setcopy,#settings button.setval.setwide{min-height:var(--ui-btn-h);border-radius:var(--ui-radius-pill);background:var(--menu-button-bg);
   border:1px solid transparent;color:var(--menu-button-fg)}
-#settings .text-editor-field.aj-input{background:var(--menu-button-bg);color:var(--menu-button-fg);border-color:transparent}
+/* 0389 (chairman 12-03 「那又不是按钮」): only actions (取消/发送/完成/撤销…) are Lotion/Noir-solid. Option, tick and
+   contact rows, sort/filter chips, tabs, inputs and 「新增…」 entries stay transparent with a dashed edge; a chosen one turns
+   its edge solid. See brand/CONTROLS.md 「non-button-controls」. */
+#settings button.setval.setwide{background:transparent;border:1px dashed var(--quiet-border,var(--menu-line));color:var(--menu-text)}
+#settings button.setval.setwide:hover{border-color:var(--menu-text)}
 #settings .setlinks a,#settings .setlink{color:var(--menu-text)}
 /* filled icon buttons inside rows (text size −/+, mute): the header's icon button with the chip fill */
 #settings .fontstep>.setstep{width:var(--ui-icon-btn);height:var(--ui-icon-btn);
@@ -952,7 +964,7 @@ html:lang(en) #settings .setnav small>.setnote-part{white-space:break-spaces}
 #settings .seg{border-color:var(--quiet-border);background:transparent}
 #settings .seg button{color:var(--menu-text)}
 #settings .seg button+button{border-left-color:var(--quiet-border)}
-#settings .seg button[aria-pressed="true"]{background:var(--menu-text);color:var(--menu-bg)}
+#settings .seg button[aria-pressed="true"]{background:var(--menu-text);color:var(--menu-text-button-fg,var(--menu-bg))}
 #settings .tgl i{background:var(--c-black-mana)}
 #settings .setswitch::before{background:var(--c-black-mana)}
 
@@ -1124,7 +1136,7 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 .srsort{display:inline-flex;border:1px solid color-mix(in srgb,var(--menu-text) 42%,transparent);border-radius:var(--ui-radius-pill);overflow:hidden}
 .srsort button{min-height:var(--ui-tap);min-width:var(--ui-tap);padding:0 var(--ui-space-content);border:0;background:none;color:var(--menu-text);font:500 var(--ui-fs-small)/1 var(--font-body);cursor:pointer}
 .srsort button+button{border-left:1px solid color-mix(in srgb,var(--menu-text) 42%,transparent)}
-.srsort button[aria-pressed="true"]{background:var(--menu-text);color:var(--menu-bg)}
+.srsort button[aria-pressed="true"]{background:var(--menu-text);color:var(--menu-text-button-fg,var(--menu-bg))}
 .srstatus{flex:1;min-width:10rem;color:var(--menu-muted);font-size:var(--ui-fs-caption)}
 .srlist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 var(--sp-2) var(--sp-2);outline:0}
 .srempty{margin:var(--ui-space-content) var(--sp-2);color:var(--menu-muted)}
@@ -1206,7 +1218,7 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 .segrow::before{content:"";position:absolute;inset:4px 0;border:1px solid var(--quiet-border);border-radius:var(--ui-radius-pill);pointer-events:none}
 .segrow .setsegment{position:relative;isolation:isolate;flex:none;min-height:var(--ui-tap);min-width:var(--ui-tap);padding:0 12px;border:0;background:none;cursor:pointer;
   color:var(--menu-muted);font:500 var(--ui-fs-small)/1 var(--font-body);white-space:nowrap}
-.segrow .setsegment[aria-pressed="true"]{color:var(--menu-bg);font-weight:600}
+.segrow .setsegment[aria-pressed="true"]{color:var(--menu-text-button-fg,var(--menu-bg));font-weight:600}
 .segrow .setsegment[aria-pressed="true"]::after{content:"";position:absolute;inset:8px 4px;border-radius:var(--ui-radius-pill);background:var(--menu-text);z-index:-1}
 .segrow .setsegment:focus-visible{outline:var(--ui-focus-w) solid var(--menu-accent);outline-offset:-2px;border-radius:var(--ui-radius-pill)}
 #settings .setrow:has(>.segrow){grid-template-columns:minmax(0,1fr) auto}
@@ -1298,6 +1310,14 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 @keyframes aj-settings-set-found{0%,40%{background-color:color-mix(in srgb,var(--menu-accent) 22%,transparent)}100%{background-color:transparent}}
 /* P393: the Settings search filters the page itself — rows / sections that do not match step aside while the field has words */
 #set-main[data-find] [data-find-out]{display:none!important}
+/* 0389 (chairman 12-02): Settings in its in-place popup form — the .ajmodal card over the chat, filtered to one row
+   (settings.js go): same element, same handlers, same data as the full page; Noir card per P299, Lotion solid 「完成」 */
+#settings.setpage[data-inline]{display:grid;place-items:center;padding:16px;background:rgba(20,20,20,.55);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+#settings.setpage[data-inline] .box.setbox{width:min(34rem,100%);height:auto;max-height:calc(var(--vvh,100dvh) - 32px);padding:0 0 var(--sp-5);border-radius:24px;box-shadow:0 18px 48px rgba(20,20,20,.35)}
+#settings[data-inline] :is(.setmain,.setsub):not([hidden]){display:block;flex:none;padding-bottom:0}
+#settings[data-inline] [data-inline-out]{display:none!important}
+#settings .setinline-acts{display:flex;justify-content:flex-end;gap:var(--sp-3);padding:var(--sp-4) var(--sp-5) 0}
+#settings .setinline-acts[hidden]{display:none}
 #set-find-results .set-hit{min-height:var(--ui-tap)}
 .setup-assist{display:flex;align-items:center;justify-content:center;gap:var(--ui-space-control);width:100%;min-height:64px;padding:var(--sp-3);background:var(--ui-action-bg);color:var(--ui-action-fg);border:0;border-radius:var(--ui-radius-control);font:inherit;font-weight:700;cursor:pointer}
 /* P340: the robot on the green action = on its Lotion disc (as in the header orb), never green on green */
@@ -1480,8 +1500,8 @@ body:not([data-view="chat"]) #set-actions .bulb{display:flex}
 #settings .rscard[data-state="fail"]{border-color:var(--menu-danger)}
 /* success: the whole card turns green */
 #settings .rscard[data-state="ok"]{background:var(--emerald-oasis);border-color:var(--emerald-oasis);color:var(--c-lotion);
-  --menu-muted:var(--c-lotion);--menu-line:color-mix(in srgb,var(--c-lotion) 40%,transparent);--menu-text:var(--c-lotion);
-  --primary-bg:var(--c-sooty);--primary-fg:var(--c-lotion);--text:var(--c-lotion);--quiet-border:var(--c-lotion);--border:var(--c-lotion);
+  --menu-muted:var(--c-lotion);--menu-line:color-mix(in srgb,var(--c-lotion) 40%,transparent);--menu-text:var(--c-lotion);--menu-text-button-fg:initial;
+  --primary-bg:var(--c-sooty);--primary-fg:var(--c-lotion);--menu-primary-button-fg:initial;--text:var(--c-lotion);--quiet-border:var(--c-lotion);--border:var(--c-lotion);
   --code-bg:color-mix(in srgb,var(--c-sooty) 20%,transparent);--menu-chip:color-mix(in srgb,var(--c-sooty) 20%,transparent)}
 #settings .rscard[data-state="ok"] .aj-action:not(.aj-action--primary){background:var(--aj-action-background,var(--c-noir));color:var(--aj-action-color,var(--c-lotion));border-color:var(--aj-action-border-color,var(--c-noir))}
 /* #577 aj-icon-action: independent equal initial contract. */
@@ -1548,6 +1568,8 @@ body:not([data-view="chat"]) #set-actions .bulb{display:flex}
 .toolsort.picking .tschip:not([aria-pressed="true"]){border-style:dashed}
 .toolsort .tschip.dragging{z-index:2;cursor:grabbing;border-color:var(--menu-accent);background:var(--menu-panel);
   transform:translate(var(--dx,0),var(--dy,0)) scale(1.05);box-shadow:0 8px 24px color-mix(in srgb,var(--c-noir) 60%,transparent);transition:none}
+:where([data-peachy-menu-panel]) .toolsort .tschip.dragging{color:var(--peachy-button-fg)}
+:where([data-peachy-menu-panel]) .toolsort .tschip.dragging .tsnum{color:inherit}
 .toolsort.dragging .tschip:not(.dragging){border-style:dashed}
 @media (prefers-reduced-motion:reduce){ .toolsort .tschip{transition:none} .toolsort .tschip.dragging{transform:translate(var(--dx,0),var(--dy,0))} }
 /* P352 「模型和 API Key」 (js/keys.js): one dashed card per base-model vendor + one for the owner's other keys. A row = type tag ·
@@ -1579,8 +1601,8 @@ body:not([data-view="chat"]) #set-actions .bulb{display:flex}
 :is(#models-view,.relay-keys-mount) .kbtn:hover{background:var(--menu-press)}
 :is(#models-view,.relay-keys-mount) .kbtn:active{background:var(--menu-press)}
 :is(#models-view,.relay-keys-mount) .kbtn--delete{color:var(--peachy-feeling)}
-:is(#models-view,.relay-keys-mount) .kbtn--add{background:var(--menu-button-bg);color:var(--menu-button-fg);border:1px solid transparent}
-:is(#models-view,.relay-keys-mount) .kbtn--add:is(:hover,:active){background:var(--menu-button-bg);border-color:currentColor}
+:is(#models-view,.relay-keys-mount) .kbtn--add{background:transparent;color:var(--menu-text);border:1px dashed color-mix(in srgb,var(--menu-text) 42%,transparent)}
+:is(#models-view,.relay-keys-mount) .kbtn--add:is(:hover,:active){background:transparent;border-color:currentColor}
 :is(#models-view,.relay-keys-mount) .kico{width:var(--ui-icon);height:var(--ui-icon)}
 :is(#models-view,.relay-keys-mount) .kempty{margin:0;color:var(--menu-muted);font-size:var(--ui-fs-small)}
 :is(#models-view,.relay-keys-mount) .kadd{display:flex;flex-direction:column;gap:var(--sp-2);margin-bottom:var(--ui-space-control)}
@@ -1653,7 +1675,7 @@ body:not([data-view="chat"]) #set-actions .bulb{display:flex}
 #settings .rscmdclose{flex:none;align-self:flex-start;font-size:24px}
 /* P385: standalone restart action keeps the rescue card spacing and readable success text. */
 #settings #rs-restart{margin-block:var(--ui-space-control)}
-#settings #rs-restart[data-state="ok"]{color:var(--c-sooty);--menu-muted:var(--c-sooty);--menu-text:var(--c-sooty);--text:var(--c-sooty)}
+#settings #rs-restart[data-state="ok"]{color:var(--c-sooty);--menu-muted:var(--c-sooty);--menu-text:var(--c-sooty);--menu-text-button-fg:initial;--text:var(--c-sooty)}
 /* P392: palette Emerald Oasis / Peachy Feeling (0.30.84 r2: no red); dot remains visible in the fixed header. */
 .setconnection{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.3;max-width:160px;color:var(--c-peachy-feeling)}
 .setconnection::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;flex-shrink:0}
@@ -1769,8 +1791,8 @@ html:root #rm-copy > svg{width:21px;height:21px;flex:none}
 #settings .rsassist__lab{font-weight:600}
 #settings .rsassist__chips{display:flex;flex-wrap:wrap;gap:var(--ui-space-btn)}
 #settings .rsassist__chip{min-width:var(--ui-tap);min-height:var(--ui-tap);padding-inline:var(--ui-space-content);border-radius:var(--ui-radius-pill);
-  border:1px solid transparent;background:var(--menu-button-bg);color:var(--menu-button-fg);font:500 var(--ui-fs-body)/1 var(--font-body);cursor:pointer}
-#settings .rsassist__chip[aria-checked="true"]{background:var(--menu-accent);border-color:var(--menu-accent);color:var(--menu-on-accent);font-weight:600}
+  border:1px dashed var(--menu-line);background:transparent;color:var(--menu-text);font:500 var(--ui-fs-body)/1 var(--font-body);cursor:pointer}
+#settings .rsassist__chip[aria-checked="true"]{background:var(--menu-accent);border-color:var(--menu-accent);color:var(--menu-accent-button-fg);font-weight:600}
 #settings .rsassist__chip:disabled{opacity:.55;cursor:default}
 #settings .rsassist__chip:focus-visible{outline:2px solid var(--menu-accent);outline-offset:2px}
 #settings .rsassist .rsacts .aj-action:disabled{opacity:var(--aj-action-disabled-opacity,.55);cursor:var(--aj-action-disabled-cursor,default)}

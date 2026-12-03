@@ -7,17 +7,20 @@ import {todoItems, todoPage, TODO_BATCH, todoClosed} from './todo-view.js';
 // message box as a draft). No card code runs here, no card can style the confirm card, only display preferences are stored on the phone.
 import {drawCalendar} from './calendar.js';
 import {drawFitness} from './jcard-fitness.js';
+import * as EN from './jcard-english.js';
 import {ask1, peer, isReady, textMax} from './session.js';
 import {RelayMD} from './md.js';
 import {t, lang, both} from './t.js';
 import {confirmSheet, toast} from './ui.js';
+import {registerLayer} from './layers.js';
 import {sysWhen, cronText, nativeSchedulerControl, agentjTaskTarget, setTask} from './controls.js';
 import {cardColor, cardHomeColor, cardSwatch, setColors, resetColors} from './jcard-color.js';
 import * as PF from './pagefind.js';
 import {mountPalette,resetPalettes} from './palette.js';
 import {save as saveMedia, readTextMedia, readsAsText} from './media.js';
 import {dismissCardEditor, openText} from './fsedit.js';
-import {bindReading, dismissCardReading, openReading} from './fullscreen-reader.js';
+import {bindReading, cardReading, dismissCardReading, openReading, refreshReading} from './fullscreen-reader.js';
+import {bindReaderSwipe, contentSkip, LESSON_EDGE} from './reader-swipe.js';
 import {glyph} from './icons.js';
 import { DOUBLE_MS, fileDoubleTap } from './file-gestures.js';
 
@@ -26,6 +29,35 @@ const subs = [];
 let todoScroll = null;
 const todoViews = new WeakMap(), todoLimits = new Map();
 const learningOriginal = new Set();
+const englishAsked = new Map();   // 0.30.88: card id → until when this page waits for the words it asked the Agent for
+let learningSpeaker = null;
+const learningSpeechKey = 'learning:';
+export function bindLearningSpeaker(speaker) { learningSpeaker = speaker; }
+export function isLearningSpeech(id) { return typeof id === 'string' && id.startsWith(learningSpeechKey); }
+export function paintLearningSpeech(id, state) {
+  for (const play of document.querySelectorAll('[data-learning-tts]')) {
+    if (play.dataset.speechId === id) paintPlay(play, state);
+  }
+}
+function paintPlay(button, state) {
+  button.dataset.state = state;
+  const action = { gen: 'cancel', playing: 'pause', paused: 'resume' }[state] || 'play';
+  const label = t('tts.' + action) + ' · ' + t(button.dataset.ttsLabel);
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  button.setAttribute('aria-pressed', String(state === 'playing'));
+  button.replaceChildren(icon({ gen: 'ttsStop', playing: 'ttsPause' }[state] || 'ttsPlay', 'jc-play-icon'));
+}
+function learningPlay(id, kind, text, label) {
+  const key = learningSpeechKey + id + ':' + kind;
+  const play = button('', () => learningSpeaker?.tap(key, text, { raw: true, loop: true }), 'jc-learning-play');
+  play.dataset.learningTts = kind;
+  play.dataset.ttsLabel = label;
+  play.dataset.speechId = key;
+  paintPlay(play, learningSpeaker?.state(key) || 'idle');
+  return play;
+}
+
 export const available = () => !!peer.jcards1;
 export const cards = () => list || [];
 export const catalogReady = () => list !== null;
@@ -102,6 +134,9 @@ const PATHS = {
   box: 'M5 5h14v14H5z',
   cancel: 'M5 5h14v14H5zM9 9l6 6M15 9l-6 6',
   copy: 'M9 8h11v13H9zM5 16H3V3h11v2',
+  ttsPlay: 'M8 5.5v13l10.5-6.5z',
+  ttsPause: 'M9 6v12M15 6v12',
+  ttsStop: 'M6 6h12v12H6z',
   edit: 'm4 16-1 5 5-1L20 8l-4-4zM13 7l4 4',
   delete: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
   out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
@@ -180,7 +215,53 @@ function drawLearning(box, initial, id, live, hooks, cardTitle) {
   const status = node('p', '', 'jc-learning-status');
   status.setAttribute('role', 'status');
   box.append(status, wrap);
-  let current = initial, pending = false;
+  let current = initial, pending = false, unwatch = null;
+  const waitingNow = () => (englishAsked.get(id) || 0) > Date.now();
+  // Phone: a sideways swipe on the card, or in its full-screen reader, is the previous / next button (mouse keeps the buttons).
+  // The first and last lesson only give a short bounce; it never wraps around.
+  function swipe(dir, surface = wrap) {
+    if (!live() || pending) return;
+    const target = wrap.querySelector(`[data-learn-op=${dir > 0 ? 'next' : 'previous'}]`);
+    if (target && !target.disabled) {
+      const from = current.position;
+      // A swipe can start anywhere down the lesson: the new one is read from its top (the buttons are already there).
+      change('jump', { number: from + dir }, target).then(() => {
+        const page = wrap.closest('#five-page');
+        if (current.position !== from && page) page.scrollTop = 0;
+      });
+      return;
+    }
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      surface.animate?.([{ transform: 'translateX(0)' }, { transform: `translateX(${dir < 0 ? 10 : -10}px)` }, { transform: 'translateX(0)' }], { duration: 180 });
+  }
+  bindReaderSwipe(wrap, { open: () => live() && !cardReading(), step: dir => swipe(dir), exclude: target => contentSkip(target, wrap), edge: LESSON_EDGE });   // @ix read.lesson_prev read.lesson_next
+
+  // 0.30.88 English Words: ask the Agent for the words today's goal still misses (confirm card), then read the card
+  // again while it writes them in batches — the page stays usable, new words appear on their own.
+  async function askWords() {
+    const e = EN.englishOf(current);
+    if (!e || e.need <= 0 || !live()) return;
+    const prompt = EN.wordsPrompt(e, e.need);
+    if (prompt.length > textMax()) return;
+    // Sent straight to the Agent like 「请 Agent 生成解读」: a draft in the message box stays where it is.
+    if (await run({ prompt }, { say: text => hooks.sayReviewedLearning(text) }, id)) englishAsked.set(id, Date.now() + 15 * 60000);
+  }
+  function watchWords() {
+    if (unwatch || !waitingNow()) return;
+    unwatch = EN.watch(() => ask1({ t: 'jcard_get', id, lang: lang() }, 'jcard_get', 15000), fresh => {
+      if (!live()) return false;
+      if (pending || document.querySelector('.jc-english-dialog[open]')) return true;
+      const after = fresh.ok && fresh.id === id ? EN.englishOf(fresh.learning) : null;
+      if (!after) return true;
+      const before = EN.englishOf(current);
+      if (after.need <= 0) englishAsked.delete(id);
+      if (!before || after.remaining !== before.remaining || after.need !== before.need || fresh.learning.total !== current.total) {
+        paint(fresh.learning, '');
+        hooks.drawn?.();
+      }
+      return after.need > 0 && waitingNow();
+    }, live, { most: Math.max(0, (englishAsked.get(id) || 0) - Date.now()) });
+  }
 
   async function change(op, fields, target) {
     if (!live() || pending) return;
@@ -193,9 +274,10 @@ function drawLearning(box, initial, id, live, hooks, cardTitle) {
     const result = await ask1({ t: 'jcard_learning', id, lang: lang(), op, revision: current.revision, ...fields }, 'jcard_learning', 15000);
     if (!live()) return;
     pending = false;
-    if (result.ok && result.id === id && result.learning?.entry) {
+    if (result.ok && result.id === id && (result.learning?.entry || EN.englishOf(result.learning))) {
       paint(result.learning, focus ? focusKey : '');
       hooks.drawn?.();
+      if ((op === 'more' || op === 'settings') && EN.englishOf(result.learning)?.need > 0) askWords();
       if (op === 'mark' && fields.done && result.learning.done) {
         // The painted Next action uses the acknowledged position and revision.
         const next = wrap.querySelector('[data-learn-op=next]');
@@ -213,7 +295,7 @@ function drawLearning(box, initial, id, live, hooks, cardTitle) {
       const fresh = await ask1({ t: 'jcard_get', id, lang: lang() }, 'jcard_get', 15000);
       if (!live()) return;
       pending = false;
-      if (fresh.ok && fresh.id === id && fresh.learning?.entry) {
+      if (fresh.ok && fresh.id === id && (fresh.learning?.entry || EN.englishOf(fresh.learning))) {
         paint(fresh.learning, focus ? focusKey : '');
         hooks.drawn?.();
         status.textContent = t('learning.conflict');
@@ -239,6 +321,32 @@ function drawLearning(box, initial, id, live, hooks, cardTitle) {
       node('p', t('learning.progress', { position, total, completed, unit })),
       node('p', today === null ? t('learning.todayEmpty') : t('learning.today', { today, unit }), 'jc-learning-today')
     );
+    const en = EN.englishOf(progress);
+    const englishParts = en ? [EN.goalLine(en, unit), EN.panel(en, unit, {
+      more: b => change('more', {}, b), generate: () => askWords(), waiting: waitingNow() })].filter(Boolean) : [];
+    if (en) watchWords();
+    const reminderRow = node('label', t('learning.reminder'), 'jc-learning-reminder');
+    const check = node('input');
+    check.type = 'checkbox';
+    check.checked = reminder;
+    check.dataset.learnOp = 'reminder';
+    check.onchange = () => change('reminder', { enabled: check.checked }, check);
+    reminderRow.prepend(check);
+    const settingsRow = en ? node('div', undefined, 'jc-english-row') : reminderRow;
+    if (en) {   // the level + daily count sheet sits in the card's shared 「更多」 sheet, not on the card face
+      const save = (level, daily) => change('settings', { level, daily }, wrap.querySelector('[data-learn-op=menu]') || wrap)
+        .then(() => current.english?.level === level && current.english?.daily === daily);
+      const acts = node('div', undefined, 'jc-actions');
+      const b = button(t('p0388.more'), () => more(cardTitle, [EN.settingsAction(en, save)], hooks, id, null, null, b), 'fp-action jc-action');
+      b.dataset.more = '1'; b.dataset.learnOp = 'menu'; b.setAttribute('aria-haspopup', 'dialog');
+      acts.append(b); settingsRow.append(reminderRow, acts);
+    }
+    if (!entry) {      // an English level the Agent has not written words for yet
+      summary.replaceChildren(node('p', t('learning.en.none', { completed, unit })));
+      wrap.replaceChildren(summary, ...englishParts, settingsRow);
+      if (focusKey) wrap.querySelector(`[data-learn-op="${focusKey}"]:not(:disabled)`)?.focus({ preventScroll: true });
+      return;
+    }
     const nav = node('div', undefined, 'jc-learning-nav');
     const action = (key, fn) => {
       const b = button(t('learning.' + key, { unit }), event => fn(event.currentTarget), 'fp-action jc-learning-button');
@@ -252,7 +360,7 @@ function drawLearning(box, initial, id, live, hooks, cardTitle) {
     const mark = action('mark', b => change('mark', { entry: entry.id, done: !done }, b));
     mark.dataset.done = String(done);
     if (done) mark.textContent = t('learning.unmark');
-    nav.append(previous, next, mark);
+    nav.append(previous, mark, next); // P0388: Mark learned sits in the middle, the same reach for either thumb
     const jump = node('form', undefined, 'jc-learning-jump');
     const number = node('input');
     number.type = 'number';
@@ -276,16 +384,22 @@ function drawLearning(box, initial, id, live, hooks, cardTitle) {
 
     const lesson = node('article', undefined, 'jc-learning-lesson');
     lesson.dataset.anchor = 'content';
-    const original = learningBody(reading.body, 'jc-learning-section');
+    const speechId = id + ':' + entry.id + ':' + (reading === simplified ? 'simplified' : 'original');
+    const hasWord = id === 'english-word-learning';
+    const original = learningBody(reading.body, speechId, hasWord, 'jc-learning-section');
     const copyTemplate = original.querySelector('.copy').cloneNode(true);
-    const reader = { title: cardTitle || entry.title,
-      render: root => renderLearningReading(root, entry, reading, copyTemplate.cloneNode(true)) };
+    const reader = { title: cardTitle || entry.title, step: swipe, owner: wrap,
+      render: root => renderLearningReading(root, entry, reading, copyTemplate.cloneNode(true), speechId, hasWord) };
     const trigger = button(entry.title, () => openReading({ ...reader, trigger }), 'jc-learning-title');
     trigger.setAttribute('aria-haspopup', 'dialog');
     trigger.setAttribute('aria-controls', 'rd');
     trigger.title = t('r.rd.aria');
     const title = node('h2');
     title.append(trigger);
+    if (hasWord) {
+      title.classList.add('jc-learning-word');
+      title.append(learningPlay(speechId, 'title', entry.title, 'tts.word'));
+    }
     lesson.append(title);
     if (entry.subtitle) lesson.append(node('p', entry.subtitle, 'jc-learning-subtitle'));
     lesson.append(original);
@@ -319,24 +433,19 @@ function drawLearning(box, initial, id, live, hooks, cardTitle) {
       lesson.append(sources);
     }
     bindReading(lesson, { ...reader, trigger });
-    const reminderRow = node('label', t('learning.reminder'), 'jc-learning-reminder');
-    const check = node('input');
-    check.type = 'checkbox';
-    check.checked = reminder;
-    check.dataset.learnOp = 'reminder';
-    check.onchange = () => change('reminder', { enabled: check.checked }, check);
-    reminderRow.prepend(check);
-    wrap.replaceChildren(summary, node('p', due ? t('learning.due', { unit }) : '', 'jc-learning-due'), nav, jump, lesson, reminderRow);
+    wrap.replaceChildren(summary, ...englishParts, node('p', due ? t('learning.due', { unit }) : '', 'jc-learning-due'), nav, jump, lesson, settingsRow);
+    refreshReading(wrap, { ...reader, trigger });
     if (focusKey) (wrap.querySelector(`[data-learn-op="${focusKey}"]:not(:disabled)`) || trigger).focus({ preventScroll: true });
   }
 
   paint(initial, '');
 }
 
-function learningBody(body, cls) {
+function learningBody(body, speechId, hasWord, cls) {
   const original = node('section', undefined, cls);
-  original.append(node('h3', t('learning.body')), RelayMD.toDOM([{ tag: 'pre', code: body }], document));
+  original.append(node('h3', t(hasWord ? 'tts.example' : 'learning.body')), RelayMD.toDOM([{ tag: 'pre', code: body }], document));
   const copy = original.querySelector('.codeblock .copy');
+  if (body?.trim()) copy.before(learningPlay(speechId, 'body', body, hasWord ? 'tts.example' : 'learning.body'));
   copy.addEventListener('click', () => copyButton(body, copy));
   return original;
 }
@@ -387,9 +496,11 @@ function learningSources(entries = []) {
   return sources;
 }
 
-function renderLearningReading(root, entry, reading, copy) {
+function renderLearningReading(root, entry, reading, copy, speechId, hasWord) {
   const lesson = node('article', undefined, 'jc-learning-reader');
-  lesson.append(node('h1', entry.title));
+  const title = node('h1', entry.title, hasWord ? 'jc-learning-word' : undefined);
+  if (hasWord) title.append(learningPlay(speechId, 'title', entry.title, 'tts.word'));
+  lesson.append(title);
   if (entry.subtitle) lesson.append(node('p', entry.subtitle, 'jc-learning-reading-subtitle'));
   const body = node('div', undefined, 'jc-learning-reading-body');
   copy.title = t('ar.copy');
@@ -398,7 +509,10 @@ function renderLearningReading(root, entry, reading, copy) {
     event.stopPropagation(); // The reader's delegated CodeBlock handler owns only buttons inside a CodeBlock.
     copyButton(reading.body, copy);
   });
-  body.append(node('p', reading.body), copy);
+  const actions = node('div', undefined, 'jc-learning-reading-actions');
+  if (reading.body?.trim()) actions.append(learningPlay(speechId, 'body', reading.body, hasWord ? 'tts.example' : 'learning.body'));
+  actions.append(copy);
+  body.append(node('p', reading.body), actions);
   lesson.append(body);
   for (const section of reading.sections) lesson.append(learningSection(section, true));
   if (entry.sources?.length) lesson.append(learningSources(entry.sources));
@@ -444,7 +558,7 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
     drawCalendar(box,m,hooks,()=>render(body,id,hooks));
   } else if (m.template === 'palette') {
     box.append(mountPalette().element);
-  } else if (m.template === 'learning' && m.learning?.entry) {
+  } else if (m.template === 'learning' && (m.learning?.entry || EN.englishOf(m.learning))) {
     drawLearning(box, m.learning, id, () => e === view && box.isConnected && document.body.dataset.fivePage === 'card', hooks, nameOf(c));
   } else if (m.template === 'fitness' && m.fitness) {
     drawFitness(box, m.fitness, id, () => e === view && box.isConnected && document.body.dataset.fivePage === 'card', icon);
@@ -556,13 +670,25 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
   } else if (m.template === 'checklist' && Array.isArray(m.items) && (m.items.length || m.todo)) {
     const todo = !!(m.todo && typeof m.todo === 'object');
     const ul = node('ul', undefined, 'jc-list');
+    // 0.30.88 selectionActions: 「选择」 → rows become checkboxes, a bar under the list carries the card's selection buttons.
+    // The host makes each button's message from the picked ids (jcard_select); it goes on the confirm card like any button.
+    const sel = { on: false, ids: new Set(), bar: null, layer: null };
+    const selActs = !todo && Array.isArray(m.selection) ? m.selection.filter((a) => a && typeof a.id === 'string') : [];
+    const selMax = Number.isInteger(m.selectionMax) && m.selectionMax > 0 ? m.selectionMax : 50;
     const makeItem = it => {
       const li = node('li', undefined, 'jc-item'), acts = Array.isArray(it.acts) ? it.acts : [];
       li.dataset.item = it.id; li.dataset.done = it.done ? '1' : '0';
+      if (sel.on) return pickRow(li, it);
       const main = button('', acts[0] ? () => run(acts[0], hooks, id, it.id, again) : null, 'jc-row');
       if (todo && id === 'todo' && c?.official && it.owner === 'agent' && it.plan === true)
         li.append(node('strong', t('p0311.todo.plan'), 'jc-todo-plan'));
-      if (todo) todoRow(li, main, it); else main.append(icon(it.done ? 'check' : 'box', 'jc-check'), node('span', String(it.text || ''), 'jc-text'));
+      if (todo) todoRow(li, main, it);
+      else if (m.itemToggle === true && typeof m.revision === 'string') {   // 0.30.88: tick done on the card (jcard_item), no message
+        const tick = button('', () => toggleItem(tick), 'jc-tick');
+        tick.setAttribute('role', 'checkbox'); tick.setAttribute('aria-checked', String(!!it.done)); tick.setAttribute('aria-label', String(it.text || ''));
+        tick.dataset.tick = '1'; tick.append(icon(it.done ? 'check' : 'box', 'jc-check')); li.append(tick);
+        main.append(node('span', String(it.text || ''), 'jc-text'));
+      } else main.append(icon(it.done ? 'check' : 'box', 'jc-check'), node('span', String(it.text || ''), 'jc-text'));
       if (acts[0]) main.setAttribute('aria-label', `${acts[0].label}：${it.text}`); else main.disabled = true;
       li.append(main);
       if (id === 'todo' && c?.official) {
@@ -607,9 +733,76 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
         // Keep the existing toggle on its row. A long title gets the same reading gesture.
         enableRowReading(main, {title:nameOf(c), text:String(it.text)}, acts[0] ? () => run(acts[0], hooks, id, it.id, again) : null);
       }
-      for (const a of acts.slice(1)) li.append(button(a.label, () => run(a, hooks, id, it.id, again), 'jc-chip'));
+      const chips = acts.slice(1);   // 0.30.88: 2 shown per row (the row + one chip); from the 3rd the chip is 「更多」
+      if (chips.length > 1) { const b = button(t('p0388.more'), () => more(String(it.text || ''), chips, hooks, id, it.id, again, b), 'jc-chip jc-more'); b.setAttribute('aria-haspopup', 'dialog'); li.append(b); }
+      else for (const a of chips) li.append(button(a.label, () => run(a, hooks, id, it.id, again), 'jc-chip'));
+      async function toggleItem(tick) {
+        if (e !== view || !body.isConnected || tick.disabled) return;
+        tick.disabled = true;
+        const r = await ask1({ t: 'jcard_item', id, item: it.id, done: !it.done, revision: m.revision }, 'jcard_item', 15000);
+        if (e !== view || !body.isConnected || !li.isConnected) return;
+        if (!r.ok) { toast(t(r.why === 'conflict' ? 'p386.changed' : 'p386.failed')); if (r.why === 'conflict') again(); else tick.disabled = false; return; }
+        m.revision = r.revision;   // only this row changes: its done and its buttons' {{item.done}}
+        const next = makeItem({ ...it, done: r.done === true, ...(Array.isArray(r.acts) ? { acts: r.acts } : {}) });
+        li.replaceWith(next); next.querySelector('.jc-tick')?.focus({ preventScroll: true });
+      }
       return li;
     };
+    function pickRow(li, it) {
+      const picked = sel.ids.has(it.id);
+      li.dataset.picked = picked ? '1' : '0';
+      const main = button('', () => {
+        if (!sel.ids.has(it.id) && sel.ids.size >= selMax) { toast(t('p0388.tooMany', { n: selMax })); return; }
+        if (sel.ids.has(it.id)) sel.ids.delete(it.id); else sel.ids.add(it.id);
+        const next = makeItem(it); li.replaceWith(next); next.querySelector('.jc-row')?.focus({ preventScroll: true }); paintBar();
+      }, 'jc-row jc-pick');
+      main.setAttribute('role', 'checkbox'); main.setAttribute('aria-checked', String(picked));
+      main.append(icon(picked ? 'check' : 'box', 'jc-check'), node('span', String(it.text || ''), 'jc-text'));
+      li.append(main);
+      return li;
+    }
+    function paintBar() {
+      if (!sel.bar) return;
+      const n = sel.ids.size;
+      sel.bar.querySelector('.jc-sel-count').textContent = t('p0388.selected', { n });
+      for (const b of sel.bar.querySelectorAll('.jc-sel-act')) b.disabled = n === 0;
+    }
+    function selecting(on) {
+      if (e !== view || !body.isConnected) return;
+      sel.on = on; sel.ids.clear(); box.dataset.selecting = on ? '1' : '0';
+      ul.replaceChildren(...m.items.map(makeItem));
+      sel.layer?.dispose(); sel.layer = null;
+      sel.bar?.remove(); sel.bar = null;
+      const toggle = box.querySelector('.jc-sel-toggle');
+      if (toggle) toggle.parentElement.hidden = on;
+      if (!on) { toggle?.focus({ preventScroll: true }); return; }
+      const bar = node('div', undefined, 'jc-selbar'); bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', t('p0388.select'));
+      const count = node('span', '', 'jc-sel-count'); count.setAttribute('aria-live', 'polite'); bar.append(count);
+      for (const a of selActs) {
+        const b = button(String(a.label || ''), () => sendPicked(a, b), 'jc-sel-act'); b.dataset.act = a.id; if (a.draft) b.dataset.draft = '1'; bar.append(b);
+      }
+      const cancel = button(t('p386.cancel'), () => selecting(false), 'jc-sel-cancel'); bar.append(cancel);
+      ul.after(bar); sel.bar = bar; paintBar();
+      // Esc and the remote's Back leave selection first (one layer above the card page, layers.js), then the page
+      sel.layer = registerLayer({ element: () => bar, open: () => sel.on && bar.isConnected && bar.getClientRects().length > 0,
+        close: () => selecting(false), fallback: () => box.querySelector('.jc-sel-toggle'), rank: 5, trap: false });
+      ul.querySelector('.jc-row')?.focus({ preventScroll: true });
+    }
+    async function sendPicked(a, b) {
+      if (!sel.ids.size || b.disabled) return;
+      b.disabled = true;
+      const r = await ask1({ t: 'jcard_select', id, act: a.id, items: [...sel.ids], lang: lang() }, 'jcard_select', 15000);
+      if (e !== view || !body.isConnected || !sel.on) return;
+      b.disabled = false;
+      if (!r.ok) { toast(t(r.why === 'changed' ? 'p386.changed' : r.why === 'too_long' ? 'p0388.tooMany' : 'p386.failed', { n: Math.max(1, sel.ids.size - 1) })); if (r.why === 'changed') again(); return; }
+      if (r.draft) { hooks.draft(draftText(String(r.prompt || ''))); selecting(false); return; }
+      if (await run({ id: a.id, label: r.label, prompt: r.prompt }, hooks, id, null, again)) selecting(false);   // true = 发送
+    }
+    if (selActs.length && m.items.length) {
+      const tools = node('div', undefined, 'jc-seltools');
+      const pick = button(t('p0388.select'), () => selecting(true), 'jc-chip jc-sel-toggle'); pick.setAttribute('aria-pressed', 'false');
+      tools.append(pick); box.append(tools);
+    }
     if (todo) {
       ul.dataset.todoList = '1';
       const state = mountTodo(box, ul, m.items, id, makeItem, hooks, () => e === view && body.isConnected);
@@ -625,7 +818,9 @@ export async function render(body, id, hooks, {automationPage = 0} = {}) {
     row.append(add, coop); box.append(row);
   } else if (Array.isArray(m.actions) && m.actions.length) {
     const row = node('div', undefined, 'jc-actions');
-    for (const a of m.actions) { const b = button(a.label, () => run(a, hooks, id, null, again), 'fp-action jc-action'); b.dataset.act = a.id; if (a.draft) b.dataset.draft = '1'; if (a.call) b.dataset.call = '1'; row.append(b); }
+    const SHOWN = 4, shown = m.actions.length > SHOWN ? m.actions.slice(0, SHOWN - 1) : m.actions;   // 0.30.88: the 4th place is 「更多」
+    for (const a of shown) { const b = button(a.label, () => run(a, hooks, id, null, again), 'fp-action jc-action'); b.dataset.act = a.id; if (a.draft) b.dataset.draft = '1'; if (a.call) b.dataset.call = '1'; row.append(b); }
+    if (shown.length < m.actions.length) { const b = button(t('p0388.more'), () => more(nameOf(c), m.actions.slice(SHOWN - 1), hooks, id, null, again, b), 'fp-action jc-action'); b.dataset.more = '1'; b.setAttribute('aria-haspopup', 'dialog'); row.append(b); }
     box.append(row);
   }
   // links (a hyperlink opens a new browser tab; an internal link navigates in place): href → the web page, jlink → inside Agent J
@@ -778,6 +973,21 @@ function todoRow(li, main, it) {
   main.append(icon(it.status === 'done' ? 'check' : it.status === 'cancelled' ? 'cancel' : 'box', 'jc-check'), body);
 }
 
+/** 0.30.88 「更多」: the buttons past the shown ones, in a sheet; a tap closes it and runs the button as usual (confirm card). */
+function more(title, list, hooks, id, item, again, trigger) {
+  document.querySelector('.jc-more-dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));
+  const d = node('dialog', undefined, 'jc-dialog jc-more-dialog'), box = node('div', undefined, 'jc-more-list');
+  const done = (back) => { if (!d.isConnected) return; d.close(); d.remove(); if (back) trigger?.focus({ preventScroll: true }); };
+  const close = button('×', () => done(true), 'jc-dialog-close'); close.setAttribute('aria-label', t('p386.cancel'));
+  for (const a of list) {
+    const b = button(a.label, () => { done(false); if (a.open) a.open(trigger); else run(a, hooks, id, item, again); }, 'jc-more-act'); b.dataset.act = a.id;
+    if (a.draft) b.dataset.draft = '1'; if (a.call) b.dataset.call = '1'; box.append(b);
+  }
+  d.append(close, node('h2', t('p0388.more')), ...(title ? [node('p', title, 'jc-more-what')] : []), box);
+  d.addEventListener('cancel', (ev) => { ev.preventDefault(); done(true); });
+  document.body.append(d); d.showModal(); box.querySelector('button')?.focus({ preventScroll: true });
+}
+
 /** A button: a draft goes into the message box; anything else is shown whole on the official confirm card first. P432: a
  *  button of the card's own server shows where it goes (POST to the loopback port and route) and runs only on 「运行」. */
 async function run(a, hooks, id, item, again) {
@@ -797,7 +1007,8 @@ async function run(a, hooks, id, item, again) {
   const ask = confirmSheet(t('p360.confirmTitle'), text, t('p360.send'));
   const shown = document.getElementById('confirm-text');
   if (shown) shown.textContent = text;   // exactly what will be sent (the sheet's fillText would turn `…` into code)
-  if (await ask) hooks.say(text);
+  if (await ask) { hooks.say(text); return true; }
+  return false;
 }
 
 // ---------------------------------------------------------------- the Files card (P432, official `files`)

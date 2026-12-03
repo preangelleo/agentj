@@ -3,7 +3,7 @@
 `Live` is the bridge between `collect_command` (a worker thread) and the event loop for ONE approved sudo card:
 - **started**: sudo forked the command (a child of the sudo process exists across two looks, or the command printed on
   stdout) and did not ask a second time. sudo only forks after it accepted the password, so this is the moment the card can
-  close. It is a hint for the page only: a later second prompt still ends as `bad_password` → the card is shown again.
+  close. It is a hint for the page only: a later second prompt still ends as `bad_password` → the current sudo request ends.
 - **output**: what the command prints after it started, decoded and masked with the web terminal's streaming masker
   (`term_mask.Masker`: escapes dropped, key-like runs held / hidden, PEM blocks hidden, `privacy.owner_text`) plus, for this
   stream only, `key=value` / `key: value` lines whose name looks like a credential (psk, passphrase, secret, key, token,

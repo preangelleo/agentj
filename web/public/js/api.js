@@ -10,7 +10,7 @@ import { touch } from './snap.js';
 //   POST /interrupt · /model · GET /menu → slash stop · model_set → model_res · menu_get → menu      (§8, §10.11, §10.12)
 // Every write pins the session generation it started on (session.gen()): a reconnect or a new pairing in between refuses
 // the send ("offline"), so nothing meant for one session — or one computer — is ever sent on another (P33-X01 / X02).
-import { sendApp, isReady, peer, ask1, channel, textMax, gen } from './session.js';
+import { sendApp, isReady, peer, ask1, channel, textMax, gen, onGenEnd } from './session.js';
 import { Upload, newId } from './blobs.js';
 import { approveMessage, mailAllowMessage, approvalV2Message, approvalReviewMessage, questionMessage, controlMessage, keyOpMessage, b64u, deviceId } from '../proto/wire.js';
 import { deviceKey, signKey } from './store.js';
@@ -44,8 +44,19 @@ export function onState(fn) { onSayState = fn; }
 /** → true when m was one of ours. */
 export function route(m) {
   if(m.t==='approval_review_result'){
-    if(m.ask){if(m.ask.t&&m.ask.t!=='ask')reviewUpdate(m.ask);else snap.replaceApproval(m.ask);}
-    const f=reviewWait.get(m.event_id);if(f){reviewWait.delete(m.event_id);f(m);}return true;
+    const wait=reviewWait.get(m.event_id);
+    if(wait?.terminal && (m.id!==wait.id || m.op!==wait.op || gen()!==wait.g))return true;
+    if(m.ask && !wait?.terminal){if(m.ask.t&&m.ask.t!=='ask')reviewUpdate(m.ask);else snap.replaceApproval(m.ask);}
+    if(wait){
+      reviewWait.delete(m.event_id);
+      if(wait.terminal && m.ok===true && m.state===wait.terminal){
+        const why=wait.terminal==='dismissed'?'dismissed':'passkey_incomplete';
+        reviewUpdate(wait.special ? {t:'elev_done',id:wait.id,result:wait.terminal,why}
+          : {t:'ask_done',id:wait.id,result:'gone',reason:wait.terminal,why});
+      }
+      wait.resolve(m);
+    }
+    return true;
   }
   if (m.t === "tts_chunk" || m.t === "tts_end") { routeSpeech(m); return true; }
   if (m.t === "tts_script_res") { const f = scriptWait.get(m.r); if (f) { scriptWait.delete(m.r); f(m); } return true; }
@@ -82,12 +93,22 @@ export async function say({ sid, text, att = [], reply_to = null, excerpt = null
   }
   const exn = (m.excerpt ? m.excerpt.length : 0) + (m.quote_more || []).reduce((n, q) => n + (q.ex ? q.ex.length : 0), 0);
   if ((m.text.length + exn) > textMax()) return { ok: false, why: 'too_long' };
+  // P0391: the session going before say_res ends the wait as `lost` (the caller re-offers it with the same sid). The same
+  // sid can be offered again while an earlier wait for it is still open: the earlier one ends as `lost`, and each timer /
+  // failure / session end removes only its own waiter — never the newer one's.
+  let mine = null, off = () => {};
   const res = new Promise((resolve) => {
+    mine = resolve;
+    const end = (r) => { if (sayWait.get(sid) === resolve) { sayWait.delete(sid); resolve(r); } };
+    const prev = sayWait.get(sid);
     sayWait.set(sid, resolve);
-    setTimeout(() => { if (sayWait.delete(sid)) resolve({ ok: false, why: 'timeout' }); }, 30000);
+    if (prev) prev({ ok: false, why: 'lost' });
+    setTimeout(() => end({ ok: false, why: 'timeout' }), 30000);
+    off = onGenEnd(g, () => end({ ok: false, why: 'lost' }));
   });
-  try { await sendApp(m, g); } catch { sayWait.delete(sid); return { ok: false, why: 'offline' }; }
+  try { await sendApp(m, g); } catch { off(); if (sayWait.get(sid) === mine) sayWait.delete(sid); return { ok: false, why: 'offline' }; }
   const r = await res;
+  off();
   return r.ok === true ? { ok: true, state: r.state === 'queued' ? 'queued' : 'delivered', turn: r.turn } : { ok: false, why: typeof r.why === 'string' ? r.why : 'other', att: r.att };
 }
 
@@ -315,24 +336,26 @@ export async function initSign() { signReady = !!(await signKey()); return signR
 
 
 const speechWait = new Map();
-export function speechAudio(id) {
+export function speechAudio(id, { shared = false, text } = {}) {
   const r=newId(), g=gen();
   if (!g) return Promise.reject(new Error('offline'));
   return new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{speechWait.delete(r);reject(new Error('timeout'));},90000);
+    const timeout = shared && typeof text !== 'string' ? 190000 : 90000;
+    const timer=setTimeout(()=>{speechWait.delete(r);reject(new Error('timeout'));},timeout);
     speechWait.set(r,{parts:[],size:0,g,resolve,reject,timer});
-    sendApp({t:'tts_get',r,id},g).catch(()=>{clearTimeout(timer);speechWait.delete(r);reject(new Error('offline'));});
+    const source = typeof text === 'string' ? { text } : { id };
+    sendApp({ t: 'tts_get', r, ...source, ...(shared && { shared }) }, g).catch(()=>{clearTimeout(timer);speechWait.delete(r);reject(new Error('offline'));});
   });
 }
 // P208 (§10.14a): the spoken script of a reply for the phone's own voices (voice.tts.spoken = on); null = read the reply itself
 const scriptWait = new Map();
-export function speechScript(id) {
+export function speechScript(id, { shared = false } = {}) {
   const r=newId(), g=gen();
   if (!g) return Promise.resolve(null);
   return new Promise((resolve)=>{
     const timer=setTimeout(()=>{scriptWait.delete(r);resolve(null);},130000);
     scriptWait.set(r,(m)=>{clearTimeout(timer);resolve(m.ok===true&&typeof m.text==='string'&&m.text.trim()?m.text.slice(0,8000):null);});
-    sendApp({t:'tts_script',r,id},g).catch(()=>{clearTimeout(timer);scriptWait.delete(r);resolve(null);});
+    sendApp({ t: 'tts_script', r, id, ...(shared && { shared }) }, g).catch(()=>{clearTimeout(timer);scriptWait.delete(r);resolve(null);});
   });
 }
 function routeSpeech(m) {
@@ -343,7 +366,7 @@ function routeSpeech(m) {
     if(m.i!==w.parts.length || typeof m.data!=='string' || m.data.length>32768)return fail();
     try{const bytes=Uint8Array.from(atob(m.data),c=>c.charCodeAt(0));w.size+=bytes.length;if(w.size>8*1024*1024)return fail();w.parts.push(bytes);}catch{return fail();}
   }else{
-    if(m.ok===false)return fail(['missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready','missing'].includes(m.why)?m.why:'engine');
+    if(m.ok===false)return fail(['missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready','missing','too_long'].includes(m.why)?m.why:'engine');
     if(!m.ok || m.bytes!==w.size || m.mime!=='audio/wav')return fail();
     clearTimeout(w.timer);speechWait.delete(m.r);w.resolve(new Blob(w.parts,{type:'audio/wav'}));
   }
@@ -385,19 +408,22 @@ export async function keysOp(op, name, id, n, fa, more) {   // P362: more = {src
   return m.t === 'keys_res' ? m : {ok:false,why:m.t};
 }
 /** Edit / Add: the host opens the existing encrypted key card for `name` (its 同意 asks for Face ID itself). */
-export async function keysSet(name, { isCurrent = () => true } = {}) {
+export async function keysSet(name, { isCurrent = () => true, scope } = {}) {
   if (!isCurrent()) return {ok:false,why:'stale_page'};
   if (!isReady()) return {ok:false,why:'offline'};
   const g = gen();
   if (gen() !== g || !isReady()) return {ok:false,why:'offline'};
-  if (keyCards.reopen(name)) return {ok:true};
-  const m = await ask1({t:'keys_set',name}, 'keys_res', 15000);
+  // A same-name card in the general key store cannot satisfy a private TTS request.
+  if (!scope && keyCards.reopen(name)) return {ok:true};
+  const m = await ask1({ t: 'keys_set', name, ...(scope && { scope }) }, 'keys_res', 15000);
   if (!isCurrent()) return {ok:false,why:'stale_page'};
   if (gen() !== g) return {ok:false,why:'offline'};
   if (m.t !== 'keys_res') return {ok:false,why:m.t};
   if (m.ok) {
     // Acknowledgement alone is insufficient (older hosts could fail after it).
-    if (!m.card || m.card.kind !== 'secret' || m.card.name !== name) return {ok:false,why:'failed'};
+    if (!m.card || m.card.kind !== 'secret' || m.card.name !== name || (scope && m.card.key_scope !== scope)) {
+      return {ok:false,why:'failed'};
+    }
     if (!keyCards.open(m.card)) return {ok:false,why:'failed'};
   }
   return m;
@@ -469,7 +495,11 @@ export async function approvalReview(p,op,biometric){
   const msg=approvalReviewMessage(channel(),await myDeviceId(),p,op,event_id);
   const sig=b64u(new Uint8Array(await crypto.subtle.sign({name:'Ed25519'},sk.priv,msg)));
   if(op==='question'&&p.kind==='permission'&&!snap.cardCanAnswer(p))return {ok:false,why:'request_ended'};
-  let timer;const waiting=new Promise(resolve=>{reviewWait.set(event_id,resolve);timer=setTimeout(()=>{reviewWait.delete(event_id);resolve({ok:false,why:'timeout'});},15000);});
+  const terminal=op==='dismiss'?'dismissed':op==='verify_failed'?'verification_failed':null;
+  let timer;const waiting=new Promise(resolve=>{
+   reviewWait.set(event_id,{resolve,terminal,id:p.id,op,g,special:p.review_kind==='special'});
+   timer=setTimeout(()=>{reviewWait.delete(event_id);resolve({ok:false,why:'timeout'});},15000);
+  });
   try{await sendApp({t:'approval_review',id:p.id,op,revision:p.revision,event_id,biometric,envelope_sha256:p.envelope_sha256,sig},g);}catch{clearTimeout(timer);reviewWait.delete(event_id);return {ok:false,why:'offline'};}
   const result=await waiting;clearTimeout(timer);return result;
  }catch{return {ok:false,why:'invalid_envelope'};}

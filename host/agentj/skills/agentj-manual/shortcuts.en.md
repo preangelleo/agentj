@@ -126,7 +126,7 @@ Function keys also work while a text field is focused. System or input-method sh
 | `←` · `→` | Swipe; tap ‹ › | Earlier / later searches |
 | `Esc` | Tap ×; tap outside | Close the search |
 | `⌘+Enter` / `Ctrl+Enter` | Tap Approve | Approve, the same as tapping Approve (identity checks as usual); the card wins over the message box |
-| `Esc` | Tap put away | Put the card away, neither approved nor denied; tap Pending at the top to reopen it |
+| `Esc` | Tap Close or Hide | Tap × on a command card to close the request. Press Esc or tap Hide to collapse the card and reopen it from Pending. |
 
 ## Gestures
 
@@ -237,6 +237,8 @@ Function keys also work while a text field is focused. System or input-method sh
 | `l` | Tap the speaker icon | Read this reply aloud, staying in the reader |
 | `t` | Tap the paper-plane icon | Forward to myself, staying in the reader (the icon shows sending / sent) |
 | `e` | Tap the envelope icon | Forward by e-mail; after the dialog you are still in the reader |
+| — | Swipe right on a learning card or in its full-screen reader (not from the screen edge) | Learning card: previous lesson (the first one gives a short bounce, no wrap-around) |
+| — | Swipe left on a learning card or in its full-screen reader (not from the screen edge) | Learning card: next lesson (the last one gives a short bounce, no wrap-around) |
 | `←` · `→` | Swipe; tap ‹ › | Previous / next file of the same reply |
 | `d` | Tap the download icon | Download the file being previewed |
 | `Space` · `Esc` | Tap ×; tap outside the file | Close the preview |
@@ -244,7 +246,7 @@ Function keys also work while a text field is focused. System or input-method sh
 | `←` · `→` | Swipe; tap ‹ › | Earlier / later searches |
 | `Esc` | Tap ×; tap outside | Close the search |
 | `⌘+Enter` / `Ctrl+Enter` | Tap Approve | Approve, the same as tapping Approve (identity checks as usual); the card wins over the message box |
-| `Esc` | Tap put away | Put the card away, neither approved nor denied; tap Pending at the top to reopen it |
+| `Esc` | Tap Close or Hide | Tap × on a command card to close the request. Press Esc or tap Hide to collapse the card and reopen it from Pending. |
 | — | Tap I have a question | Ask the main agent to explain this approval without approving it |
 | — | Tap Approval source message | Locate and highlight the original message while folding the approval |
 | — | Tap Command details | Expand or fold command details |

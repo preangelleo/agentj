@@ -5,7 +5,7 @@
 //   a) every menu surface (P238: except the command list, a card on the 5-hour bar) covers the whole viewport, wears the menu tokens (canvas Noir, text Lotion) in light AND dark
 //      themes, and carries the one menu header (title + back / close icon buttons)
 //   b) WCAG AA: every visible text node inside a menu ≥ 4.5:1 against the colour it actually sits on (≥ 3:1 for ≥ 24 px /
-//      ≥ 18.66 px bold); icon buttons ≥ 3:1 (non-text)
+//      ≥ 18.66 px bold); icon buttons ≥ 3:1 (non-text). Owner-approved Lotion on a solid Peachy action is exact-pair checked.
 //   c) one row / button / icon geometry: level-1/2/3 rows at the menu heights, icon buttons 44 px, icons 22 px, no tap < 44
 //   d) Esc = the header's back / close: shortcuts, silent records and the security page return to Settings when they were
 //      opened from there; a level-3 page (memory, records, tasks, models, bots) returns to Settings
@@ -94,6 +94,14 @@ const CONTRAST = (root) => `(() => {
   const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
   const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const vis = (e) => e.getClientRects().length && !e.closest('[hidden]') && getComputedStyle(e).visibility !== 'hidden';
+  // The owner approved this exact pair on a solid action. All other contrast checks retain their thresholds.
+  const approvedPeachy = (button, fg, bg) => {
+    if (!button || bg.slice(0, 3).join(',') !== '217,119,87' || fg.slice(0, 3).join(',') !== '250,249,245') return false;
+    const solid = paint => paint.backgroundColor === 'rgb(217, 119, 87)' && paint.backgroundImage === 'none';
+    const pill = getComputedStyle(button, '::after');
+    return solid(getComputedStyle(button)) ||
+      pill.content !== 'none' && pill.position === 'absolute' && Number(pill.zIndex) < 0 && solid(pill);
+  };
   const bad = []; let n = 0, min = 99;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let t = walker.nextNode(); t; t = walker.nextNode()) {
@@ -106,12 +114,12 @@ const CONTRAST = (root) => `(() => {
     const need = (size >= 24 || (bold && size >= 18.66)) ? 3 : 4.5;
     if (e.closest(':disabled,[aria-disabled="true"]')) continue;     // WCAG 1.4.3: inactive controls are exempt
     n++; min = Math.min(min, k);
-    if (k < need) bad.push(t.textContent.trim().slice(0, 24) + ' ' + k.toFixed(2) + '<' + need);
+    if (k < need && !approvedPeachy(e.closest('button,[role="button"]'), fg, bg)) bad.push(t.textContent.trim().slice(0, 24) + ' ' + k.toFixed(2) + '<' + need);
   }
   for (const b of root.querySelectorAll('.menuicon, .menuhead button')) {
     if (!vis(b) || b.disabled) continue;
     const fg = parse(getComputedStyle(b).color), bg = bgOf(b), k = ratio(over(fg, bg), bg); n++;
-    if (k < 3) bad.push('icon ' + (b.id || b.className) + ' ' + k.toFixed(2));
+    if (k < 3 && !approvedPeachy(b.closest('button,[role="button"]'), over(fg, bg), bg)) bad.push('icon ' + (b.id || b.className) + ' ' + k.toFixed(2));
   }
   return { n, min: +min.toFixed(2), bad: bad.slice(0, 12) };
 })()`;

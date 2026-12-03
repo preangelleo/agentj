@@ -235,6 +235,7 @@ def extra_files(prefs) -> list:
 
 def sources(host, managed: str) -> list:
     """[{id, label, kind, path?, values (host only), why?}] — `values` never leaves this module's callers."""
+    from .shared_tts import CREDENTIAL_BASENAME
     out = []
     root = os.path.realpath(str(getattr(getattr(host, "st", None), "root", "") or "")) or None
     d = envd_dir()
@@ -255,7 +256,7 @@ def sources(host, managed: str) -> list:
     seen = {os.path.normpath(managed)}
     for raw in extra_files(getattr(host, "preferences", None)):
         p = os.path.normpath(os.path.expanduser(raw))
-        if p in seen:
+        if p in seen or os.path.basename(p) == CREDENTIAL_BASENAME:
             continue
         seen.add(p)
         if not os.path.isabs(p):

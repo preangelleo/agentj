@@ -184,7 +184,7 @@
       "selector": ".seg button[aria-pressed=\"true\"]",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "ba420e12b666c859ecf9c2dd3a4e1996a7388c28e9d0fc7b84e7076c2f07136d",
+      "bodySha256": "fc089567a7896917d570fc6e68dc530761378d451d0c88d482fad5f9f540f006",
       "scopeIds": [
         "seg"
       ]
@@ -307,7 +307,7 @@
       "selector": ".ct-sorts button",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "d3c419a6add727b1346ffba426790c8a945e85ba3fd65dc8e324e9cf4a5ccd49",
+      "bodySha256": "34b2e85a5fab3cdf5816f1dd9b70504015e0b795b8923019afd83ec0248fe707",
       "scopeIds": [
         "ct-sorts"
       ]
@@ -318,7 +318,7 @@
       "selector": ".ct-sorts button[aria-selected=\"true\"]",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "d24e379b55d0b76436a5db0a2a8f14d9fd78a4f60e50c66cc211462a9185be8f",
+      "bodySha256": "cd0e5b631d4af14f8b9061a80972f55d69aecb29207237159af3679bb821a402",
       "scopeIds": [
         "ct-sorts"
       ]
@@ -528,7 +528,7 @@
       "selector": ".busy-tabs button",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "96e258e6318acd71ea253dbf2b9338587e80c39510ef22d5ba82852249cda422",
+      "bodySha256": "c0bb6ea54639c4fd984fecf894b196b1b032571c3bbe67c542ce46db970957b4",
       "scopeIds": [
         "busy-tabs"
       ]
@@ -751,7 +751,7 @@
       "selector": "#settings .seg button[aria-pressed=\"true\"]",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "44154356be40550ed4ff4fce960a6226401633f707a87e63362c83f9cca01a0c",
+      "bodySha256": "16df13fb6060ea173704e07bb99e2a63ac809ab1281afa7905fbbb9ad5e9254c",
       "scopeIds": [
         "seg"
       ]
@@ -872,7 +872,7 @@
       "selector": ".srsort button[aria-pressed=\"true\"]",
       "context": [],
       "occurrence": 0,
-      "bodySha256": "44154356be40550ed4ff4fce960a6226401633f707a87e63362c83f9cca01a0c",
+      "bodySha256": "16df13fb6060ea173704e07bb99e2a63ac809ab1281afa7905fbbb9ad5e9254c",
       "scopeIds": [
         "srsort"
       ]

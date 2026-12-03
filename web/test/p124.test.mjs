@@ -61,3 +61,25 @@ test('P124 voices timeout and network-only voices fail without sending reply rem
  const {ctx,events}=phoneContext();await vm.runInContext("phone.tap('empty','Hello')",ctx);assert.deepEqual(events.at(-1),['empty','failed','novoice']);assert.equal(vm.runInContext('listeners.size',ctx),0);
  vm.runInContext("voices=[{name:'Network',lang:'en',localService:false}]",ctx);await vm.runInContext("phone.tap('network','Hello')",ctx);assert.deepEqual(events.at(-1),['network','failed','novoice']);assert.equal(vm.runInContext('spoken.length',ctx),0);
 });
+
+test('Shared card voices preserve an existing reply renderer until new speech settings are adopted',async()=>{
+ const {ctx,events,getRequest}=context();
+ vm.runInContext(`configureSpeech({tts:{mode:'host',provider:'command'}});
+ configureSharedSpeech({provider:'phone',legacy_reply:true,compress:true,models:[]});
+ const reader=new Speaker(onState);`,ctx);
+ const job=vm.runInContext("reader.tap(42,'Existing reply')",ctx);
+ assert.equal(getRequest().id,42);
+ assert.equal(getRequest().shared,undefined);
+ vm.runInContext("routeSpeech({t:'tts_end',r:'request',ok:false,why:'missing_key'})",ctx);
+ await job;
+ assert.deepEqual(events.at(-1),[42,'failed','missing_key']);
+});
+
+test('Native synthesis never falls back to a browser default when assigning the local voice fails',async()=>{
+ const {ctx,events}=phoneContext();
+ vm.runInContext(`voices=[{name:'Local',lang:'en-US',localService:true,default:true}];
+ window.SpeechSynthesisUtterance=class {set voice(value){throw new TypeError('invalid voice');}};`,ctx);
+ await vm.runInContext("phone.tap('invalid','Hello')",ctx);
+ assert.deepEqual(events.at(-1),['invalid','failed','novoice']);
+ assert.equal(vm.runInContext('spoken.length',ctx),0);
+});

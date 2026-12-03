@@ -22,7 +22,7 @@
 @media (max-width:560px){.term-title{flex:none;overflow:visible}.term-log{flex:1 1 0;min-width:0;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px}
   .term-rec{align-items:flex-start;line-height:1.25}.term-rec::before{flex:none;margin-top:3px}.term-left{padding-left:15px}.term-left::before{content:none}}
 .term-end{flex:none;min-height:44px;min-width:56px;padding:0 14px;border-radius:999px;border:0;background:var(--peachy-feeling);
-  color:var(--noir);font:600 .9375rem/1 var(--font-body);cursor:pointer}
+  color:var(--peachy-button-fg);font:600 .9375rem/1 var(--font-body);cursor:pointer}
 .term-outbox{flex:1;min-height:0;display:flex;flex-direction:column;background:#2c2b26}
 .term-out{flex:1;min-height:0;margin:0;padding:12px 16px;overflow:auto;background:#2c2b26;color:#faf9f5;font:400 14px/1.5 var(--font-mono);
   white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:none;-webkit-overflow-scrolling:touch}
@@ -105,7 +105,7 @@
 .term-tools{display:flex;flex-wrap:wrap;gap:8px}
 .term-tool{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid transparent;background:var(--c-lotion);color:var(--c-noir);
   font:600 .875rem/1 var(--font-body);cursor:pointer}
-.term-gochip{min-height:44px;padding:8px 14px;border-radius:12px;border:1px dashed #71bbde;background:var(--c-lotion);color:var(--c-noir);
+.term-gochip{min-height:44px;padding:8px 14px;border-radius:12px;border:1px dashed #71bbde;background:rgba(113,187,222,.12);color:#faf9f5;
   font:500 .875rem/1.45 var(--font-mono);text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer}
 /* the chip above the message box while the session runs collapsed: the terminal's own colours in both themes */
 .termchip{flex:none;position:relative;z-index:2;display:flex;align-items:center;gap:8px;margin:8px var(--rg,16px) 0;padding:4px 4px 4px 14px;

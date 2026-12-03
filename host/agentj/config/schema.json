@@ -973,6 +973,35 @@
    "verify": "agentj config validate --json",
    "since": "0.15"
   },
+  "agent.disabled_harnesses": {
+   "type": "array",
+   "default": [],
+   "description": "AI harnesses turned off on this host: never offered or used as a switch target, a failover / task hand-off target or a host quick switch; ids claude, codex, opencode, kimi, qwen, dsh, core / 本机停用的 AI：不参与切换、自动转交和主机直接切换（claude、codex、opencode、kimi、qwen、dsh、core）",
+   "aliases": [
+    "disabled harnesses",
+    "停用的 AI",
+    "禁用 harness",
+    "停用 DeepSeek Harness"
+   ],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config get agent.disabled_harnesses",
+   "since": "0.30.90"
+  },
+  "agent.fallback_skip": {
+   "type": "array",
+   "default": [],
+   "description": "Layers the read-only fallback diagnosis skips when the main AI fails: deepseek (OpenCode free DeepSeek), glm (OpenCode free GLM), local (local Qwen) / 主 AI 出错时只读兜底诊断跳过的层：deepseek（OpenCode 免费 DeepSeek）、glm（OpenCode 免费 GLM）、local（本地 Qwen）",
+   "aliases": [
+    "fallback skip",
+    "兜底跳过",
+    "兜底模型"
+   ],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config get agent.fallback_skip",
+   "since": "0.30.90"
+  },
   "updates.auto_install": {
    "type": "boolean",
    "tier": "user",
@@ -1844,6 +1873,90 @@
     "verify": "agentj voice status",
     "since": "0.21"
    },
+  "voice.tts.shared_provider": {
+   "type": "string",
+   "default": "auto",
+   "enum": [
+    "auto",
+    "phone",
+    "elevenlabs",
+    "volcengine"
+   ],
+   "description": "Read-aloud provider / 朗读服务商",
+   "aliases": ["朗读服务商", "read aloud provider"],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config validate --json",
+   "since": "0.30.88"
+  },
+  "voice.tts.shared_compress": {
+   "type": "boolean",
+   "default": true,
+   "description": "Rewrite replies into a short spoken script / 回复卡口语化压缩",
+   "aliases": ["回复卡口语化压缩", "reply spoken compression"],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config validate --json",
+   "since": "0.30.88"
+  },
+  "voice.tts.shared_model": {
+   "type": "string",
+   "default": "",
+   "maxLength": 112,
+   "pattern": "^(?:[A-Za-z0-9._:/@\\[\\]-]{1,112})?$",
+   "description": "Cheap bound harness model for reply compression / 回复卡压缩的已绑定低价模型",
+   "aliases": ["朗读压缩模型", "read aloud rewrite model"],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config validate --json",
+   "since": "0.30.88"
+  },
+  "voice.tts.elevenlabs_voice": {
+   "type": "string",
+   "default": "",
+   "maxLength": 80,
+   "pattern": "^(?:[A-Za-z0-9_-]{8,80})?$",
+   "description": "ElevenLabs voice ID / ElevenLabs 音色 ID",
+   "aliases": ["ElevenLabs 朗读声音 ID", "ElevenLabs read aloud voice ID"],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config validate --json",
+   "since": "0.30.88"
+  },
+  "voice.tts.elevenlabs_voice_name": {
+   "type": "string",
+   "default": "",
+   "maxLength": 80,
+   "description": "ElevenLabs voice name / ElevenLabs 音色名称",
+   "aliases": ["ElevenLabs 朗读声音名称", "ElevenLabs read aloud voice name"],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config validate --json",
+   "since": "0.30.88"
+  },
+  "voice.tts.volcengine_voice": {
+   "type": "string",
+   "default": "",
+   "maxLength": 80,
+   "pattern": "^(?:[A-Za-z0-9_.-]{2,80})?$",
+   "description": "Volcengine voice ID / 火山引擎音色 ID",
+   "aliases": ["火山朗读声音 ID", "Volcengine read aloud voice ID"],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config validate --json",
+   "since": "0.30.88"
+  },
+  "voice.tts.volcengine_voice_name": {
+   "type": "string",
+   "default": "",
+   "maxLength": 80,
+   "description": "Volcengine voice name / 火山引擎音色名称",
+   "aliases": ["火山朗读声音名称", "Volcengine read aloud voice name"],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config validate --json",
+   "since": "0.30.88"
+  },
   "agent.main_thread_guard": {
    "type": "boolean",
    "default": true,

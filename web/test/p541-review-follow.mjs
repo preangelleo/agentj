@@ -32,7 +32,9 @@ try{
   await waitFor(p,`document.getElementById('words').textContent.includes('当前疑问的主线程解释')&&!!document.getElementById('reopen541')`);
   check(await H.ev(p,`document.getElementById('pg').textContent.startsWith('4 /')&&document.body.dataset.status==='idle'`),label+' explanation remains current with standard reopen');
   const other=structuredClone(H.currentCard());other.id='541f0000000000000000000000000002';other.envelope.request_id=other.id;other.envelope_sha256=await wire.approvalEnvelopeDigest(other.envelope);other.fa_ch=wire.b64u(await elevateChallenge(H.fake.channel,H.fake.devs.at(-1).id,other.id,other.pk_kind,other.id,other.envelope_sha256));
-  await H.fake.ask(other);await sleep(120);await H.fake.send({t:'ask_done',id:H.currentCard().id,result:order==='result-first'?'allow':'deny'});await sleep(120);await H.ev(p,`document.getElementById('sheetClose').click()`);
+  await H.fake.ask(other);await sleep(120);await H.fake.send({t:'ask_done',id:H.currentCard().id,result:order==='result-first'?'allow':'deny'});await sleep(120);
+  // the page has taken both messages (the finished card is gone, the other one is on the sheet) before × — a fixed 120 ms raced under load
+  await waitFor(p,`document.body.dataset.sheet==='1'&&(document.getElementById('sheet').dataset.card||'').includes(${JSON.stringify(other.id)})`);await H.ev(p,`document.getElementById('sheetClose').click()`);
   check(await H.ev(p,`!document.getElementById('reopen541')&&document.getElementById('words').textContent.includes('当前疑问的主线程解释')`),label+' terminal request removes cached reopen and keeps explanation');
   check(await H.ev(p,`!document.getElementById('pending541').hidden&&document.querySelector('#pending541 .count541').hidden&&document.getElementById('webReportBtn').hidden`),label+' other pending card keeps its independent anchor');
   await H.fake.send({t:'ask_done',id:other.id,result:'deny'});await sleep(120);

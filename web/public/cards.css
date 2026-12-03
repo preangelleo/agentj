@@ -6,7 +6,7 @@
 .jc-accent-emerald-oasis{--jc-fill:#629887;--jc-ink:#faf9f5}
 .jc-accent-windstorm{--jc-fill:#6a9bcc;--jc-ink:#faf9f5}
 .jc-accent-magic-carpet{--jc-fill:#827dbd;--jc-ink:#faf9f5}
-.jc-accent-peachy-feeling{--jc-fill:#d97757;--jc-ink:#faf9f5}
+.jc-accent-peachy-feeling{--jc-fill:var(--c-peachy-feeling);--jc-ink:var(--peachy-button-fg)}
 .jc-accent-noir{--jc-fill:#2c2b26;--jc-ink:#faf9f5}
 
 /* ---- Wallet stack (Leo 10-17: 「以后就变成一种固定的堆叠方式……超过屏幕的就自己往下翻」). Fixed geometry, nothing measured
@@ -32,6 +32,10 @@
 .fp-menu-card .fp-menu-head{position:absolute;left:20px;right:20px;top:calc((var(--jc-peek) - 28px) / 2);height:28px;
   display:flex;align-items:center;justify-content:flex-start;gap:12px}
 .fp-menu-card .fp-menu-head>:is(svg,img){flex:none;width:28px;height:28px}
+/* The saved Peachy launcher uses the same robot silhouette in the button ink. */
+.fp-menu-card[data-page="agentj"][data-peachy-fill] .fp-menu-head>img{display:none}
+.fp-menu-card[data-page="agentj"][data-peachy-fill] .fp-menu-head::before{content:"";flex:none;width:28px;height:28px;background:currentColor;
+  -webkit-mask:url(assets/five-robot.png) center/contain no-repeat;mask:url(assets/five-robot.png) center/contain no-repeat}
 .fp-menu-card .fp-current{margin-left:auto;flex:none;white-space:nowrap}
 .fp-menu-card h2{position:absolute;left:60px;right:20px;top:calc((var(--jc-peek) - 28px) / 2);margin:0;
   font:700 18px/28px var(--font-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -58,8 +62,8 @@
   padding:var(--ui-space-content);line-height:var(--ui-leading,1.5)}
 /* The coloured card keeps Lotion ink and dark nested panels on either canvas. */
 .jc-body[data-default-fill]{
-  --menu-bg:var(--c-noir);--menu-panel:var(--c-sooty);--menu-text:var(--c-lotion);
-  --menu-accent:var(--milky-waves);--menu-on-accent:var(--c-noir);
+  --menu-bg:var(--c-noir);--menu-panel:var(--c-sooty);--menu-text:var(--c-lotion);--menu-text-button-fg:initial;--menu-primary-button-fg:initial;
+  --menu-accent:var(--milky-waves);--menu-on-accent:var(--c-noir);--menu-accent-button-fg:var(--menu-on-accent);
   --menu-line:color-mix(in srgb,var(--c-lotion) 30%,transparent);
   --menu-muted:color-mix(in srgb,var(--c-lotion) 92%,transparent);
   --menu-chip:color-mix(in srgb,var(--c-lotion) 12%,transparent);
@@ -73,13 +77,38 @@
   background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .jc-row:disabled{cursor:default}
 .jc-check{flex:none;width:24px;height:24px}
+.jc-tick{flex:none;display:grid;place-items:center;width:44px;min-height:44px;margin-inline-end:calc(var(--ui-space-control) - var(--ui-space-btn) - 10px);margin-inline-start:-10px;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.jc-tick:disabled{cursor:progress;opacity:.6}
+/* 0.30.88 selectionActions: 「选择」 above the list; in selection mode a bar under the list (sticks to the bottom while the
+   list scrolls). Its buttons are solid Noir on the light canvas and solid Lotion on the dark one (panel-button tokens). */
+.jc-seltools{display:flex;justify-content:flex-end;margin:0 0 var(--ui-space-line)}
+.jc-selbar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-btn);margin:0 0 var(--ui-space-control);padding:var(--ui-space-control);border-radius:var(--ui-radius-control);background:var(--menu-bg);color:var(--menu-text)}
+.jc-sel-count{flex:1 1 100%;min-width:0;font-size:14px}
+.jc-sel-act,.jc-sel-cancel{flex:none;min-height:44px;padding:0 var(--ui-space-control);border:1.5px solid var(--menu-panel-button-bg);border-radius:22px;font:inherit;font-weight:600;cursor:pointer}
+/* REVIEW-0388-round2-ui: 「取消」 is solid like the others (pop-up buttons are Lotion/Noir solid only); it stands apart by
+   sitting at the far end of the bar, not by an outline */
+.jc-sel-act,.jc-sel-cancel{background:var(--menu-panel-button-bg);color:var(--menu-panel-button-fg)}
+.jc-sel-cancel{margin-inline-start:auto}
+.jc-sel-act:disabled{cursor:default;opacity:.45}
+.jc-body[data-selecting="1"] .jc-item .jc-check{color:inherit}
+.jc-body[data-selecting="1"] :is(.jc-actions,.jc-links){display:none}
+/* 0.30.88 「更多」: on the card it looks like the neutral card buttons; in the sheet (Noir) the buttons are solid Lotion. */
+.jc-actions .jc-action[data-more]{background:var(--menu-button-bg);color:var(--menu-button-fg)}
+.jc-more-what{margin:-12px 0 var(--ui-space-control);font-size:14px;overflow-wrap:anywhere}
+.jc-more-list{display:flex;flex-direction:column;gap:var(--ui-space-btn)}
+.jc-more-act{min-height:44px;padding:0 var(--ui-space-control);border:0;border-radius:22px;background:var(--c-lotion);color:var(--c-noir);font:inherit;font-weight:600;text-align:start;cursor:pointer}
 .jc-text{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .jc-item[data-done="1"] .jc-text{text-decoration:line-through;color:var(--menu-muted,inherit)}
 .jc-item[data-done="1"] .jc-check{color:var(--menu-accent)}
+/* 0390 (Jarvis 12-03 ruling): a tap that performs an action is a button — the row's 「改天」, the row 「更多」, 「选择」, @ / download
+   and the palette library's 保存 / 载入 / 删除 / 刷新配色库 are Lotion/Noir-solid. Choices (the To-do / Files filters, the
+   path crumbs, English levels) stay transparent with a dashed edge; a chosen one turns its edge solid or keeps its accent.
+   See brand/CONTROLS.md 「action-vs-choice」. */
 .jc-chip{flex:none;min-height:44px;padding:0 var(--ui-space-control);border:1px solid transparent;border-radius:22px;background:var(--menu-button-bg);color:var(--menu-button-fg);font:inherit;cursor:pointer}
+.jc-filter-chip,.jc-crumb{border:1px dashed var(--menu-line);background:transparent;color:inherit}
 /* P394 the To-do card: owner filter, owner / state tags, a due mark (peachy edge + tag), the start / end line */
 .jc-filter{display:flex;flex-wrap:wrap;gap:var(--ui-space-btn);margin:0 0 var(--ui-space-control)}
-.jc-filter-chip[aria-pressed="true"]{background:var(--jc-fill,var(--menu-accent));color:var(--jc-ink,var(--menu-on-accent));border-color:transparent;font-weight:600}
+.jc-filter-chip[aria-pressed="true"]{background:var(--jc-fill,var(--menu-accent));color:var(--jc-ink,var(--menu-accent-button-fg));border-color:transparent;font-weight:600}
 .jc-item[data-owner-out]{display:none}
 .jc-todo-body{flex:1;min-width:0;white-space:normal;display:flex;flex-direction:column;gap:4px}
 .jc-todo-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;color:var(--menu-muted,inherit)}
@@ -96,7 +125,7 @@
 .jc-item[data-mark] .jc-flag:not(.jc-flag-ready){background:var(--c-peachy-feeling,#d97757);color:var(--c-sooty,#141414);font-weight:600}
 .jc-item[data-status="cancelled"] .jc-text{opacity:.7}
 .jc-actions{display:flex;flex-wrap:wrap;gap:var(--ui-space-btn);margin:0 0 var(--ui-space-control)}
-.jc-actions .jc-action{margin:0;background:var(--jc-fill,var(--menu-accent));color:var(--jc-ink,var(--menu-on-accent))}
+.jc-actions .jc-action{margin:0;background:var(--jc-fill,var(--menu-accent));color:var(--jc-ink,var(--menu-accent-button-fg))}
 .jc-actions .jc-action[data-draft]{background:var(--menu-button-bg);color:var(--menu-button-fg);border:1.5px solid transparent}
 .jc-path{margin:0;font-size:13px;overflow-wrap:anywhere}
 /* links: an internal link reads like the five pages' links (a chip), a web link carries ↗ and opens only after the address */
@@ -152,7 +181,7 @@ dialog.jc-cal-dialog.aj-shared-popup[data-editor-host]:has(> #fsEd){
 .jc-cal-dialog h2{margin:0 0 6px}.jc-cal-dialog form{gap:8px}.jc-cal-dialog label{margin:0}.jc-cal-footer{display:flex;gap:8px;position:sticky;bottom:0;padding:8px 0;background:#2c2b26}.jc-cal-footer button{flex:1;min-height:44px;margin:0}
 
 /* P420 palette: colors are user content; controls keep the existing menu tokens. */
-.jp-palette{margin:20px 0;min-width:0;color:var(--menu-text);background:var(--menu-bg);border:1px solid var(--menu-line);border-radius:18px;padding:16px;box-sizing:border-box}
+.jp-palette{--menu-button-bg:var(--menu-panel-button-bg);--menu-button-fg:var(--menu-panel-button-fg);margin:20px 0;min-width:0;color:var(--menu-text);background:var(--menu-bg);border:1px solid var(--menu-line);border-radius:18px;padding:16px;box-sizing:border-box}
 .jp-palette h2,.jp-palette h3{font-size:18px;margin:0 0 12px}.jp-palette>h3{margin-top:20px}.jp-controls{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:16px}
 .jp-controls label{display:flex;flex-direction:column;gap:6px;font-size:14px;min-width:0}.jp-controls output{align-self:flex-end;margin-top:-22px;font-variant-numeric:tabular-nums}
 .jp-controls input,.jp-controls select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;font:inherit;color:var(--menu-text);background:var(--menu-panel);border:1px solid var(--menu-line);border-radius:8px;padding:6px}
@@ -323,8 +352,9 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 .jc-hide-done input{width:18px;height:18px;margin:0;accent-color:var(--c-windstorm,#6a9bcc)}
 
 /* 0.28.7 fix1: the active To-do page follows the selected light theme, including its header.
+   0.30.88 (chairman 12-02 「浅色截图必须真浅色」): every checklist card page does, the owner's own too.
    Other menu pages retain their existing Noir tokens. */
-:root[data-theme="light"]:has(body[data-five-page="card"] .jc-body[data-card="todo"]):not(:has(#settings:not([hidden]),#five-menu:not([hidden]),#five-detail:not([hidden]))){
+:root[data-theme="light"]:has(body[data-five-page="card"] :is(.jc-body[data-card="todo"],.jc-body[data-template="checklist"])):not(:has(#settings:not([hidden]),#five-menu:not([hidden]),#five-detail:not([hidden]))){
   --menu-bg:var(--c-lotion);--menu-panel:var(--c-salt);--menu-text:var(--c-sooty);
   --menu-accent:var(--c-noir);--menu-on-accent:var(--c-lotion);
   --menu-panel-button-bg:var(--c-noir);--menu-panel-button-fg:var(--c-lotion);
@@ -394,7 +424,7 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 .jc-learning-nav{align-items:stretch}
 .jc-learning-jump label{grid-column:span 2;flex-wrap:nowrap}
 .jc-learning-button{padding:var(--ui-space-btn)}
-.jc-learning [data-learn-op="mark"]{background:var(--menu-text);color:var(--menu-bg)}
+.jc-learning [data-learn-op="mark"]{background:var(--menu-text);color:var(--menu-text-button-fg,var(--menu-bg))}
 .jc-learning-button:disabled{opacity:.5;cursor:default}
 .jc-learning :is(.jc-learning-button,.jc-learning-title,.jc-link,input):focus-visible{outline:2px solid var(--menu-text);outline-offset:3px}
 .jc-learning-jump input{
@@ -407,7 +437,7 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 .jc-learning-title{width:100%;min-height:44px;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}
 .jc-learning-lesson h3{margin:0;font-size:var(--menu-title-3)}
 .jc-learning-subtitle{margin:var(--sp-1) 0 0;color:var(--menu-muted)}
-.jc-learning .jc-learning-annotation{margin-top:var(--ui-space-control)}
+.jc-learning .jc-learning-annotation{display:block;width:100%;margin-top:var(--ui-space-control)}
 .jc-learning-section,.jc-learning-sources{margin-top:var(--ui-space-content)}
 .jc-learning-section>p{margin:var(--sp-1) 0 0;white-space:pre-wrap}
 .jc-learning-section .codeblock{
@@ -419,6 +449,15 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 .jc-learning-section .codeblock pre code{
   width:auto;color:inherit;white-space:pre-wrap;overflow-wrap:anywhere
 }
+.jc-learning-section .codeblock:has(.jc-learning-play) .bar{gap:var(--sp-1)}
+.jc-learning-section .codeblock:has(.jc-learning-play) pre{margin-inline-end:calc(88px + var(--sp-1));min-height:44px;box-sizing:border-box}
+.jc-learning-section .codeblock:has(.jc-learning-play) code{width:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.jc-learning-play{display:inline-grid;place-items:center;width:44px;height:44px;margin:0;padding:0;border:0;border-radius:12px;background:transparent;color:inherit;cursor:pointer}
+.jc-learning-play>svg{width:18px;height:18px;pointer-events:none}
+.jc-learning-play:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
+.jc-learning-play:active{background:rgba(250,249,245,.16)}
+.jc-learning-word{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2)}
+.jc-learning-word>.jc-learning-play{flex:none}
 .jc-learning-breakdown{margin-top:var(--sp-1)}
 .jc-learning-breakdown table{width:min(100%,30rem);text-align:left}
 .jc-learning-breakdown :is(th,td){padding-block:var(--sp-1)}
@@ -435,10 +474,12 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 .jc-learning-reading-subtitle{color:var(--dlg-muted);font-size:.9em}
 .jc-learning-reading-body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:var(--sp-2);margin-bottom:.7em}
 .jc-learning-reading-body>p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.jc-learning-reading-body>.copy{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--c-lotion);color:var(--c-noir)}
-.jc-learning-reading-body>.copy>svg{width:18px;height:18px;pointer-events:none}
-.jc-learning-reading-body>.copy:not(.cc-feedback) .cc-ok{display:none}
-.jc-learning-reading-body>.copy.cc-feedback>.cc-result{bottom:auto;top:50%;left:auto;right:calc(100% + 4px);transform:translateY(-50%)}
+.jc-learning-reading-actions{display:flex;gap:var(--sp-1)}
+.jc-learning-reading-actions>.jc-learning-play{background:var(--c-lotion);color:var(--c-noir)}
+.jc-learning-reading-actions>.copy{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--c-lotion);color:var(--c-noir)}
+.jc-learning-reading-actions>.copy>svg{width:18px;height:18px;pointer-events:none}
+.jc-learning-reading-actions>.copy:not(.cc-feedback) .cc-ok{display:none}
+.jc-learning-reading-actions>.copy.cc-feedback>.cc-result{bottom:auto;top:50%;left:auto;right:calc(100% + 4px);transform:translateY(-50%)}
 .jc-learning-reader a[role="link"]{cursor:pointer;word-break:normal;overflow-wrap:break-word}
 .jc-learning-reader .jc-learning-sources .jc-link{color:var(--c-noir)}
 .jc-learning-reminder{
@@ -449,6 +490,26 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 .jc-learning-due,.jc-learning-status{margin:var(--sp-2) 0;color:var(--menu-text)}
 .jc-learning-due:empty{display:none}
 .jc-learning-status:empty{margin:0}
+/* 0.30.88 English Words: today's goal, 「再来一组」 / ask the Agent for words, and the level + daily count sheet. */
+.jc-learning-goal{margin:var(--sp-1) 0 0;color:var(--menu-text);font-weight:600}
+.jc-english-panel{display:grid;gap:var(--ui-space-btn);margin-top:var(--ui-space-control)}
+.jc-english-note{margin:0;color:var(--menu-text)}
+.jc-learning .jc-english-act{width:100%;background:var(--menu-text);color:var(--menu-text-button-fg,var(--menu-bg));font-weight:600}
+.jc-english-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-2);margin-top:var(--ui-space-content)}
+.jc-english-row>.jc-learning-reminder{margin-top:0}
+.jc-english-row>.jc-actions{margin:0}
+.jc-english-dialog h3.jc-english-head{margin:var(--ui-space-content) 0 var(--sp-2);font-size:15px;font-weight:600}
+.jc-english-choices{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.jc-english-dialog .jc-english-choice{min-height:44px;background:transparent;color:var(--c-lotion);border:1px dashed color-mix(in srgb,var(--c-lotion) 42%,transparent);font-size:14px}
+.jc-english-dialog .jc-english-choice[aria-checked="true"]{border-style:solid;border-color:var(--c-lotion);font-weight:600}
+.jc-english-dialog .jc-english-choice:focus-visible,.jc-english-custom:focus-visible{outline:2px solid var(--c-lotion);outline-offset:2px}
+.jc-english-custom{box-sizing:border-box;display:block;width:100%;min-height:44px;margin-top:var(--sp-2);padding:0 14px;border:1px solid var(--c-black-mana);border-radius:12px;background:var(--c-sooty);color:var(--c-lotion);font:16px var(--font-body)}
+.jc-english-custom::placeholder{color:var(--c-lotion);opacity:1}
+.jc-english-hint{margin:var(--ui-space-content) 0 0;font-size:13px;color:var(--c-lotion)}
+.jc-english-error{margin:var(--sp-2) 0;font-size:13px}
+.jc-english-error:empty{margin:0}
+.jc-english-dialog .jc-dialog-actions{justify-content:flex-end;gap:16px;margin-top:var(--ui-space-control)}
+.jc-english-dialog .jc-dialog-actions .fp-action{background:var(--c-lotion);color:var(--c-noir);font-weight:600}
 
 /* Fitness shares the Wallet reading canvas and the text editor's visual viewport. */
 :root[data-theme="light"]:has(body[data-five-page="card"] .jc-body[data-template="fitness"]):not(:has(#settings:not([hidden]),#five-menu:not([hidden]),#five-detail:not([hidden]))){
@@ -501,8 +562,8 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
 .jc-fitness .jc-fitness-action.jc-fitness-secondary{
   background:var(--c-lotion);color:var(--c-noir);border:0;font-weight:500
 }
-.jc-fitness .jc-fitness-action.jc-fitness-delete{background:var(--c-peachy-feeling);color:var(--c-noir)}
-.jc-fitness-dialog .jc-fitness-action.aj-action--danger{background:var(--c-peachy-feeling);color:var(--c-noir)}
+.jc-fitness .jc-fitness-action.jc-fitness-delete{background:var(--c-peachy-feeling);color:var(--peachy-button-fg)}
+.jc-fitness-dialog .jc-fitness-action.aj-action--danger{background:var(--c-peachy-feeling);color:var(--peachy-button-fg)}
 .jc-fitness .jc-fitness-delete{
   display:grid;place-items:center;box-sizing:border-box;inline-size:var(--ui-tap);padding:0
 }

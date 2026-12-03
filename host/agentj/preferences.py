@@ -100,6 +100,14 @@ def validate(doc,raw=''):
             or len(set(reminder_order)) != len(reminder_order)):
         raise ConfigError('notify.card_reminders', 'list each selected channel once: wechat, telegram, mail',
                           _line(raw, 'notify.card_reminders'))
+    off = get(doc, 'agent.disabled_harnesses', [])   # 0390: harness ids only, each once
+    if len(off) > 8 or any(x not in DISABLE_IDS for x in off) or len(set(off)) != len(off):
+        raise ConfigError('agent.disabled_harnesses', 'list each harness once: ' + ', '.join(DISABLE_IDS) + ', e.g. ["dsh"]',
+                          _line(raw, 'agent.disabled_harnesses'))
+    skip = get(doc, 'agent.fallback_skip', [])
+    if len(skip) > 3 or any(x not in FALLBACK_LAYERS for x in skip) or len(set(skip)) != len(skip):
+        raise ConfigError('agent.fallback_skip', 'list each layer once: ' + ', '.join(FALLBACK_LAYERS) + ', e.g. ["deepseek"]',
+                          _line(raw, 'agent.fallback_skip'))
     cats = get(doc, 'updates.skill_categories', [])
     if len(cats)>4 or any(c not in ('content','app','commerce','general') for c in cats): raise ConfigError('updates.skill_categories','allowed: content, app, commerce, general')
     order = get(doc, 'ui.composer_buttons')   # P340: a permutation of the five ids (or the complete legacy four); anything else is refused (the phone keeps the default)
@@ -216,6 +224,34 @@ def validate(doc,raw=''):
     if get(out,'voice.tts.mode')=='cloud' and not get(out,'voice.tts.voice'): raise ConfigError('voice.tts.voice','cloud TTS requires a provider voice ID')
     if len(json.dumps(out).encode()) > 12000: raise ConfigError("/", "effective configuration must be at most 12 KiB")
     return out
+
+DISABLE_IDS = ("claude", "codex", "opencode", "kimi", "qwen", "dsh", "core")   # 0390: agent.disabled_harnesses
+FALLBACK_LAYERS = ("deepseek", "glm", "local")                                  # 0390: agent.fallback_skip
+
+
+def _owner_list(prefs, key, allowed, st=None) -> frozenset:
+    """0390: serve's validated copy when given; else serve's last good copy (only serve writes it, after the owner card for
+    a tightening change); else the config file; only with none of them readable: empty (never blocks an escape)."""
+    docs = [lambda: prefs] if isinstance(prefs, dict) else [
+        lambda: validate(json.loads(runtime(st or State()).read_text())), effective]
+    for doc in docs:
+        try:
+            v = get(doc(), key, [])
+        except Exception:  # noqa: BLE001
+            continue
+        return frozenset(x for x in v if x in allowed) if isinstance(v, list) else frozenset()
+    return frozenset()
+
+
+def disabled_harnesses(prefs=None, st=None) -> frozenset:
+    """0390: the owner's host-level off list (agent.disabled_harnesses)."""
+    return _owner_list(prefs, 'agent.disabled_harnesses', DISABLE_IDS, st)
+
+
+def fallback_skip(prefs=None, st=None) -> frozenset:
+    """0390: fallback diagnosis layers the owner turned off (agent.fallback_skip)."""
+    return _owner_list(prefs, 'agent.fallback_skip', FALLBACK_LAYERS, st)
+
 
 def parse(raw):
     doc=decode(raw)

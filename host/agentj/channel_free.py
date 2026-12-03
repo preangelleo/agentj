@@ -91,17 +91,33 @@ def command(exe, root, port, password, proxy):
         'OPENCODE_DISABLE_DEFAULT_PLUGINS':'1', 'OPENCODE_DISABLE_CLAUDE_CODE':'1',
         'OPENCODE_CONFIG_CONTENT':'{"plugin":[],"mcp":{},"instructions":[]}'}, password)
     env.update({k:v for k,v in proxy.items() if k.lower() in ('https_proxy','http_proxy','all_proxy','no_proxy')})
-    argv = [bwrap, '--die-with-parent', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--new-session',
+    from . import fence
+    argv = _prefix(bwrap, exe, root, fence.sandbox_proc('channel_free', _proc_start))
+    # Password/config stay in the child environment, never in argv or logs.
+    return argv + ['/opencode-bin','serve','--hostname','127.0.0.1','--port',str(port)], env
+
+
+def _prefix(bwrap, exe, root, proc):
+    return [bwrap, '--die-with-parent', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--new-session',
         '--ro-bind','/usr','/usr', '--ro-bind','/etc','/etc',
         '--ro-bind','/etc/resolv.conf','/run/systemd/resolve/stub-resolv.conf',
         '--symlink','usr/bin','/bin', '--symlink','usr/lib','/lib', '--symlink','usr/lib64','/lib64',
-        '--proc','/proc', '--dev','/dev', '--tmpfs','/tmp', '--tmpfs','/avatar-home',
+        *proc, '--dev','/dev', '--tmpfs','/tmp', '--tmpfs','/avatar-home',
         '--ro-bind',str(exe),'/opencode-bin', '--bind',str(root),'/avatar',
         '--dir','/avatar-home/cache/opencode',
         '--ro-bind',str(root/'models.json'),'/avatar-home/cache/opencode/models.json',
         '--ro-bind',str(root/'models.json'),'/avatar/models.json', '--chdir','/avatar']
-    # Password/config stay in the child environment, never in argv or logs.
-    return argv + ['/opencode-bin','serve','--hostname','127.0.0.1','--port',str(port)], env
+
+
+def _proc_start(proc, cmd):
+    """fence.sandbox_proc's probe (I-3): this argv over a throw-away folder (no opencode, no catalogue) and these /proc
+    arguments."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='agentj-free-proc-') as tmp:
+        root = Path(tmp).resolve()
+        (root/'models.json').write_bytes(b'{}')
+        return subprocess.run(_prefix(shutil.which('bwrap') or 'bwrap', '/usr/bin/true', root, proc) + cmd,
+            stdin=subprocess.DEVNULL, capture_output=True, env={'PATH':'/usr/bin:/bin'}, timeout=10)
 
 
 def rules():

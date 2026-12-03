@@ -54,12 +54,19 @@ MIN_CEILING = 4096          # smaller numbers in that test are counts, not byte 
 # 0.30.85: the signed 0.30.84 core was 4,836,864 B; l0-budgets on 04d82e2f0a measured 4,848,813 B.
 # Deferring Gemini media recovers 10,175 B. Retain the P118 cap of 4,845,135 B and add 4 KiB to P114
 # for the measured browser allocation growth from paired Ego Lite profile consent.
+# 0.30.88 r2 (card data command, shared read-aloud + key import, permission regrant, settings locate/inline,
+# Olares shared /proc): P118 measured 4,915,349 B; Jarvis approved measured + 8 KiB = 4,923,541 B
+# (APPROVAL-0388-p118-budget-1202 for the 4,908,433 B round, superseded by APPROVAL-0388-p118-budget-r2-1202).
+# 0.30.88 r3 (English Words level + daily count): main + ticket measured 4,925,571 B; Jarvis approved measured
+# + 8 KiB = 4,933,763 B (APPROVAL-0388-p118-budget-r3-1202, superseding r2).
+# 0.30.90 r4 (paid ticket XSyV switch-on-401 hotfix): main measured 4,935,927 B; Jarvis approved measured + 8 KiB
+# = 4,944,119 B (APPROVAL-0390-p118-budget-r4-1203, superseding r3).
 WIDER = {'combined bounded allocations': 4595969,   # P0269_BUDGET_WAIVER
          'P170 e-mail channel allocation (+ P206 A mail expect) is bounded': 44175,   # P0306_BUDGET_WAIVER
          'P114 browser package allocation is bounded': 74096,                          # 0.30.85 paired Ego profile consent, +4 KiB to the named cap
          'P155 harness-switch allocation (+ P282 + P312) is bounded': 42352,           # P0369_BUDGET_WAIVER
          # the label is the first 120 characters of the test message
-         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 4893401}   # 0.30.87: measured 4,885,209 B + 8 KiB
+         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 4944119}   # 0.30.90 r4: measured 4,935,927 B + 8 KiB (.jarvis/APPROVAL-0390-p118-budget-r4-1203.md)
 
 
 def judge(measured: int, ceiling: int, strict: bool, label: str = '') -> str:

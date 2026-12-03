@@ -208,8 +208,10 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(.002)
             ask=next(iter(h.asks.values()));self.assertTrue(ask.require_passkey)
             answer=phone.answer(h._ask_msg(ask,session),True);answer.pop('fa')
-            await h._answer(session,answer);self.assertFalse(ask.fut.done())
-            await h._answer(session,phone.answer(h._ask_msg(ask,session),False))
+            await h._answer(session,answer)
+            # 0.30.88 IUrh (799ada7b66): the missing verification ends the request; a later valid answer cannot allow it
+            self.assertTrue(ask.fut.done());self.assertEqual(ask.nonapproval_reason,'verification_failed')
+            await h._answer(session,phone.answer(h._ask_msg(ask,session),True))
             self.assertEqual((await task)['behavior'],'deny')
 
 

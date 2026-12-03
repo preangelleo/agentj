@@ -122,6 +122,8 @@ export const ROWS = [
   ["read.speak",[["l","press"]],1],
   ["read.forward",[["t","press"]],1],
   ["read.mail",[["e","press"]],1],
+  ["read.lesson_prev",[],1],
+  ["read.lesson_next",[],1],
   ["viewer.step",[["ArrowLeft","press"],["ArrowRight","press"]],1],
   ["viewer.download",[["d","press"]],1],
   ["viewer.close",[["Space","press"],["Escape","press"]],1],

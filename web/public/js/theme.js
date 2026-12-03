@@ -98,6 +98,9 @@ export function applyTheme(m) {
   const lightSurface = (hex) => hex && contrast(hex, '#2c2b26') > contrast(hex, '#faf9f5');
   root.toggleAttribute('data-menu-canvas-light', !!lightSurface(s.colors['--menu-bg']));
   root.toggleAttribute('data-menu-panel-light', !!lightSurface(s.colors['--menu-panel']));
+  root.toggleAttribute('data-peachy-menu-accent', s.colors['--menu-accent'] === '#d97757');
+  root.toggleAttribute('data-peachy-menu-text', s.colors['--menu-text'] === '#d97757');
+  root.toggleAttribute('data-peachy-menu-panel', s.colors['--menu-panel'] === '#d97757');
   root.toggleAttribute('data-dialog-surface-light', !!lightSurface(s.colors['--dlg-bg']));
   const orb = document.getElementById('orb');
   logoUrl = s.logo ? image(s.logo.png, (w, h) => w === h && SQUARE.includes(w)) : null;

@@ -9,6 +9,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -88,11 +89,25 @@ class Manifest(Base):
             c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
             return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
         css = (AJ / "web/public/cards.css").read_text(encoding="utf-8")
+        # 0.30.88 (Peachy Lotion, 4e00a4ad58): an accent may name its pair through the shared palette tokens; resolve
+        # them from the brand palette and app.css so the drawn pair is still compared byte for byte.
+        tokens = {}
+        for source in (AJ / "web/public/brand/palette.css", AJ / "web/public/app.css"):
+            for key, value in re.findall(r"(--[\w-]+)\s*:\s*([^;}]+)", source.read_text(encoding="utf-8")):
+                tokens.setdefault(key, value.strip())
+        def resolve(value):
+            for _ in range(4):
+                ref = re.fullmatch(r"var\((--[\w-]+)\)", value)
+                if not ref:
+                    return value
+                value = tokens[ref.group(1)]
+            return value
+        drawn = {m[0]: (resolve(m[1]), resolve(m[2])) for m in re.findall(r"\.jc-accent-([\w-]+)\{--jc-fill:([^;]+);--jc-ink:([^}]+)\}", css)}
         for name, (fill, ink) in jcards.ACCENTS.items():
             self.assertTrue({fill, ink} <= palette, name)
             self.assertEqual(ink, "#faf9f5", name)                   # P393 #132: Lotion words on every fill
             self.assertGreaterEqual((lum(ink) + 0.05) / (lum(fill) + 0.05), 2.75, name)   # ≥ the logo menu's Windstorm card
-            self.assertIn(f".jc-accent-{name}{{--jc-fill:{fill};--jc-ink:{ink}}}", css)   # the web draws the same pair
+            self.assertEqual(drawn.get(name), (fill, ink), name)   # the web draws the same pair
 
     def test_refusals(self):
         self.assertEqual(self.codes(mine()), set())
@@ -116,7 +131,7 @@ class Manifest(Base):
         self.assertIn("var", self.codes(bad_var))
         item_var_on_card = mine(actions=[{"id": "x", "label": {"zh": "看", "en": "Look"}, "prompt": "{{item.text}}"}])
         self.assertIn("var", self.codes(item_var_on_card))
-        too_many = mine(actions=[{"id": f"a{i}", "label": {"zh": "看", "en": "Look"}, "prompt": "p"} for i in range(5)])
+        too_many = mine(actions=[{"id": f"a{i}", "label": {"zh": "看", "en": "Look"}, "prompt": "p"} for i in range(jcards.ACTIONS_MAX + 1)])   # 0.30.88: 8 (plan B)
         self.assertIn("actions", self.codes(too_many))
         extra_key = mine(actions=[{"id": "x", "label": {"zh": "看", "en": "Look"}, "prompt": "p", "command": "rm -rf ~"}])
         self.assertIn("actions", self.codes(extra_key))

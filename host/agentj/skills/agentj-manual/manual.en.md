@@ -24,6 +24,18 @@ No reply / “Not yet received”? Use your phone; after each step send a short 
 
 Agent J Father is support from the developers. Once chat works, use `/feedback-to-agentj-father`; otherwise use the phone controls above.
 
+## The main AI keeps failing: switch without it, or turn an AI off {#switch-when-failing}
+
+When the AI in use keeps failing (for example, its model service rejects the key), the Agent J host carries out your switch request itself, without any model:
+
+- Send a short sentence such as "switch to Codex" (or the command `/switch-harness codex`). A card appears within seconds. The host checks the target first and switches only if it works; otherwise you stay on the current AI and the card says why. Send the bare menu command (`/switch-harness`) to see which AIs you can switch to.
+- Name only the AI. A message that also asks for something else still goes to the current AI.
+- The host does not wait for the broken AI to write a handoff; the new one gets a recent conversation excerpt prepared on the host, with sensitive details removed. Confirm any missing decision with it.
+
+While the AI works normally, it handles switching as before; see [Switch AI coding tool](https://agentj.app/docs/switch-harness/).
+
+**Turn an AI off:** switch it off under **Settings → Safety → Turned-off AIs**; it is then never switched to and never gets work handed over automatically. On the phone you cannot turn off the AI in use; switch away first. On the terminal you can also run `agentj config set agent.disabled_harnesses '["dsh"]'`; this example turns off DeepSeek's coding tool, dsh. Under **Settings → Safety → Fallback diagnosis when the AI fails** you can turn off backup models you do not want.
+
 ## First use: two remotes and the first message
 
 The installing Agent binds the Agent J host to your seat, then pairs two required remotes:
@@ -293,7 +305,7 @@ Read which task needs this step and what it will do, followed by the source chan
 - Tap **Confirm with Touch ID** or **Confirm with Face ID** for an action requiring owner verification; ordinary cards keep their own confirmation method. Commands are folded under **Command details**, which can expand or open full screen. Approval covers only the exact operation and limits shown.
 - Tap **I have a question** to leave the operation unexecuted and ask the main Agent for an explanation in chat. The background is blue while awaiting the reply, green afterwards. **Reopen for my approval** under the explanation or the heartbeat dot returns to the card; you still need to approve. Expired requests need revalidation and a new application, never revival of a denied or unknown-result operation.
 - Tap **Deny** to invalidate the request and dismiss the card. The main Agent explains which step cannot proceed; for a suspicious source it helps investigate without automatically pausing a channel or changing credentials.
-- Tap **Collapse** at the top right or press `Esc` to keep the request pending. A Lotion circle with a Peachy heartbeat dot replaces the web-report button at the lower left of the reply card; tap to reopen. Multiple requests show a count. Chat returns to its usual blue or green; orange appears only while the approval card is open.
+- Tap × on a command approval card to close that request so the Agent can continue independent steps. Where the host identifies a specific trigger, the card shows the command action or file involved. Press `Esc` to collapse the view while the request stays pending, and tap the heartbeat dot at the lower left of the reply card to reopen it. Other cards keep their Collapse button.
 - Expiry means no approval. Collapsing, reading the original or asking a question never extends the deadline. Approval returns you to the latest message. With no remote online, the existing pending period of up to 30 minutes applies while the Agent continues independent work.
 - Before a task starts, the Agent estimates how many confirmations it needs. One task approval covers only listed exact steps, objects, recipients and limits: at most 12 steps for 600 seconds, each once, ending with the task or authorization. Scope changes ask again. Secret pickup and approval or pairing trust-root changes still verify each time. A password or key appears only on the remote that completed owner verification, never on the initiating remote or in chat.
 
@@ -947,4 +959,10 @@ Run `agentj usage` on the Agent J host for time, usage and spend summaries. Miss
 
 `/learn` skill distillation is currently awaiting an owner decision; draft and proposal requests are refused. Its retained design requires the complete proposed diff and paired-owner confirmation before writing, with a separate review for plaza publishing.
 
-Hold a reply's Read aloud button to ask for voice setup. Inspect `agentj voice status`, choose an available engine, enter keys only through a secret card and listen to a test. Automatic model rewriting for speech is disabled; cloud speech checks the full text, including an owner prefix, before sending it to the chosen provider. See [Choose a reading voice](https://agentj.app/docs/voice/).
+In Settings → Read aloud, choose the browser voice or a configured ElevenLabs or Volcengine voice. If exactly one cloud provider is configured, it is selected automatically until you choose a provider yourself. To change voices, tap **Let Agent J help me choose a voice**. Give Agent J a Voice ID, ask for an existing clone you are authorized to use, or ask it to make a few short samples for comparison. Agent J uses `agentj tts voice list`, `preview`, and `set`. Enter provider keys through the encrypted key card on your paired remote.
+
+Tap the reply speaker to start reading. Tap again to stop. Reply compression starts on and uses an available lower-cost model from your connected AI coding tool. Turn it off to hear the full reply. If there is no usable model, Agent J reads the original. Cloud speech sends the text to the provider you chose and may incur charges.
+
+In a learning card, the play button beside Copy repeats the original poem or example sentence until you pause it. Agent J reuses synthesized audio on the host. Settings → Read aloud lets you clear that cache.
+
+See [Choose a reading voice](https://agentj.app/docs/voice/).

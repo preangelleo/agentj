@@ -61,7 +61,7 @@ Dispatch Agent J package maintenance to a CEO or temporary sub-Agent when the AI
 |---|---|
 | 唤醒词改成嘿小J | `agentj voice wake 嘿小J`; `agentj voice test-wake --text 嘿小J`. This checks text only; acoustic wake acceptance is separate. |
 | 跟随改名 | `agentj config unset voice.wake_word`; `agentj config get voice.wake_word` |
-| 播报换成男声 | Discover installed voices on phone or host; ask owner to listen before selecting. `agentj voice set --tts <real voice ID>` |
+| 播报换成男声 | Follow **Read aloud voice selection** below. |
 | 不读回复 | `agentj config set voice.speak_replies false` |
 | 通知播报 | `agentj config set voice.speak_notifications true`; test while unlocked |
 | 换成深色 | `agentj theme set dark` |
@@ -130,7 +130,24 @@ another PermissionRequest hook answers the same tool, Agent J yields; tell the o
 Credential troubleshooting safety: check only storage existence (v1 `auth.json`, v2 `opencode.db`) and, if the owner needs identification, a masked suffix of at most four characters. Never dump `auth.json`, SQLite rows, tokens, environment files or database contents to chat/logs. Existence does not prove a valid provider key. After `opencode auth login` changes a key, Agent J restarts the `opencode serve` it started itself before the next message (same conversation; see "Proxy values and harness restart"); an attached owner OpenCode server must be restarted by the owner when idle. Keep `AGENTJ_OPENCODE_BIN` in the service env file: existing saved overrides win on upgrade, units/plists contain no binary override. Without an override, first PATH executable wins; a mise/asdf shim resolves only to its configured version or one unambiguous installation. Doctor reports the selected path and why; selection changes are printed by service install.
 
 
-## Voice providers (P47, checked 2026-10-05)
+## Read aloud voice selection / 选择朗读声音
+
+Use this workflow when the owner asks for a voice, holds the reply speaker, or taps **Let Agent J help me choose a voice** (「让 Agent J 帮我选声音」) in Settings → Read aloud (「设置 → 朗读」).
+
+1. Run `agentj tts voice list` to see the configured providers. Browser voices run on the paired device. Help the owner hear one by tapping a reply speaker. If they know a system voice's name or URI, select it with `agentj tts voice set --provider phone --voice '<name or URI>'`. An empty voice restores automatic selection.
+2. For ElevenLabs or Volcengine, explain that the chosen service receives the text and may charge for synthesis. If a provider is missing, add it through the encrypted key card in Settings → Read aloud. ElevenLabs uses `ELEVENLABS_API_KEY` and Volcengine uses `VOLCENGINE_TTS_API_KEY`. For an older Volcengine app that still uses an access token, the same settings also accept `VOLCENGINE_TTS_ACCESS_KEY` and `VOLCENGINE_TTS_APP_ID`. Keep all key values out of chat, command arguments, output and logs. After saving, run the list command again. Keys that already existed on this computer at the upgrade (old read-aloud setting, Host environment, the default work folder's `.env` and similar) are imported once automatically; `imported` in the list output names the source, and the owner can remove an import in Settings → Read aloud. Never write a key into a `.env` to trigger an import: later keys need the key card.
+3. If the owner supplies a Voice ID or names a clone they are authorized to use, use that ID. `agentj tts voice list --provider elevenlabs` puts account clones first. `agentj tts voice list --provider volcengine` gives platform examples. Ask the owner for the ID of their existing Volcengine clone if needed; it is shown in the Volcengine (Doubao) speech console.
+4. If the owner wants to compare, ask what language and voice style they prefer. Once they agree to provider use and possible charges, choose three to five candidates from the available catalog when possible. Use the same harmless sentence for every voice, up to 120 characters, with each result in a new WAV. Link the audio files in the reply for the owner to hear. Save only the voice they pick. A preview does not change the current selection. A direct instruction to save a specific Voice ID is sufficient. `--name` is optional.
+
+```sh
+agentj tts voice list --provider elevenlabs
+agentj tts voice preview --provider elevenlabs --voice '<Voice ID>' \
+  --say 'Here is a short sample of this reading voice.' --out reading-sample-1.wav --confirm
+agentj tts voice set --provider elevenlabs --voice '<chosen Voice ID>' --name '<display name>'
+```
+
+Reply compression is controlled by Settings → Read aloud. The switch starts on and uses a compatible lower-cost model available on the bound harness. If there is no such model, the reply plays as written. Learning cards read the displayed original text and loop until paused. Generated provider audio is cached on the host and can be cleared in Settings → Read aloud.
+## Legacy voice providers (P47, checked 2026-10-05)
 
 OpenAI's 2026-10-01 [deprecation announcement](https://developers.openai.com/api/docs/deprecations)
 recommends `gpt-realtime-2.1-mini` before the 2027-01-06 TTS shutdown. Agent J uses a host-side Realtime
@@ -192,13 +209,7 @@ runs a policy script. The prefix is sent directly to ElevenLabs and counts towar
 usage; it is not a secret field. Phone settings omit these maps. Changing either map invalidates cached
 audio. Before cloud transmission, Agent J checks the exact combined prefix and reply using its local known-secret/fragment guard; a match or incomplete scan refuses the reading with a fixed error. Every cached replay rechecks the exact previously synthesized text against fresh secret sources before sending audio; a safe replay makes no new provider request. No default voice, accent or personal policy is added.
 
-主人可以在本机配置播报前缀与参数，默认都为空。当前只接受 `elevenlabs` 项；前缀按原文加在
-回复前，最多 256 字符、不能有控制字符，与正文合计不超过 4,000 字符。参数只接受
-`stability`、`similarity_boost`，都是 0 到 1 的数值。切换到其他服务商时保留这些本机选择，
-但不套用。前缀会直接发给 ElevenLabs，也计入播报字数；这里不填密钥，不执行脚本，不预设
-个人口音。手机设置不会带出这两项，改动后重新生成音频，不复用旧缓存。发送前会对前缀与正文拼接后的完整文字做本机秘密检查；命中已知秘密、片段，或检查不完整时拒绝播报，不回显命中内容。缓存重播也会先拿当初实际合成的完整文字重新检查秘密来源；检查安全才发音频，不额外请求服务商。
-
-For an owner who explicitly wants these options / 主人明确要设置时，可用现有配置命令：
+For an owner who explicitly wants these options (「播报前缀」「播报参数」), use the existing config commands:
 
 ```sh
 agentj config set voice.tts.text_prefix '{"elevenlabs":"[calm] "}' --json-value
@@ -207,7 +218,7 @@ agentj config validate --json
 ```
 
 Use `agentj config unset voice.tts.text_prefix` / `agentj config unset voice.tts.settings` to restore
-empty defaults. / 要取消时，用上述 `unset` 命令恢复空默认值。实际付费试听仍按主人选择执行。
+empty defaults. A paid test reading still needs the owner's choice.
 
 ## Local speech command
 
@@ -389,8 +400,6 @@ Installation reuse (0.17.2): `agentj agent detect --probe --json` makes one tool
 
 `agent.session_mode` defaults to `independent` for Claude Code, Codex and OpenCode (host 0.20+): Agent J's own fenced session, nothing in the owner's terminal tools changed. `shared` (the phone joins the session the owner has open on this computer) is an advanced opt-in: only when the owner asks, run `agentj config set agent.session_mode shared` (or `agentj agent <kind> --shared`), then `agentj service restart`; the JSON result carries `notice.text` (what it means) and `notice.rollback` (the one line that undoes it) — tell the owner both. Back: `agentj config set agent.session_mode independent` + restart. Never switch it on your own, and never during an install. Explicit values are kept; an install upgraded from a version where shared was the default keeps shared (the upgrade writes it; `! session` in doctor until the next service start). Shared Claude with several live sessions in the work root: `agentj agent claude` lists them (ID, name, last activity, first message); in a terminal the owner picks, otherwise show the list and run `agentj config set agent.shared_session_id <ID>` for the one the owner names. One live session needs no pin. Each harness keeps its own shared session (state `agent.json` `<kind>.pin`): the value set here is used only by the harness it belongs to (a Claude id is never followed by Codex / OpenCode), and switching harness and back keeps each one's session. The phone gets no new control for this. An older state directory (exact paths: https://agentj.app/docs/legacy-migration/) with no current state directory is never adopted silently: without a terminal the command exits 2 with what it holds (no keys) — ask the owner, then `agentj --migrate-legacy <command>` or `agentj --fresh <command>`. Right after a service start, `agentj doctor` waits up to 20 s for the first relay connection; `relay connecting` in the first minute is normal.
 
-会话模式默认「独立」（三种 Agent 都是，0.20 起）：Agent J 自己开会话、在隔离里运行，不改主人终端里的工具。「共享」（手机接入主人Agent J 主机上正开着的会话）是高级选项：只在主人要求时运行 `agentj config set agent.session_mode shared`（或 `agentj agent <kind> --shared`），再 `agentj service restart`；结果里的 `notice.text` 说明含义、`notice.rollback` 是改回去的那一行，两样都告诉主人。改回：`agentj config set agent.session_mode independent` 加重启。不要自己切，安装时也不要切。显式设置一律保留；从默认共享的旧版本升级上来的安装保持共享（升级时写进设置文件，下次服务启动前 doctor 显示 `! session`）。共享 Claude 在工作目录里开着多个会话时，`agentj agent claude` 列出候选（ID、名字、最近活跃、首条消息），终端里主人直接选，否则把列表给主人看，按主人选的执行 `agentj config set agent.shared_session_id <ID>`；只有一个就不用指定。手机端不新增按钮。旧状态目录（精确路径见 https://agentj.app/docs/legacy-migration/）在新状态目录不存在时绝不静默迁移：无终端时命令以 2 退出并列出旧身份（不含密钥），问主人后用 `agentj --migrate-legacy <命令>` 或 `agentj --fresh <命令>`。服务刚启动时 doctor 最多等 20 秒首次连上中继，第一分钟内显示「正在连接」属正常。
-
 ## Computer upgrades and phone refresh (0.17.3)
 Report the new and previous computer version and a plain-language self-check result. The phone/web page has not been upgraded by a host update: remind the owner to tap the settings icon at the top right → “Update and reload” (右上角设置图标 →「更新并刷新」). Never claim the whole app is current just because the host changed; When the host and page server both have the same newer version, the page reloads after ten seconds without input, preserving the draft; recording and unsubmitted card actions block it. Otherwise only offer a refresh. Failed checks need `agentj doctor` and its repair guidance, without echoing private details.
 
@@ -453,21 +462,13 @@ Ordinary research/design reports mentioning variable names, `secret=true` or pla
 
 P251: When the host and page server both have the same newer version, the page reloads after ten seconds without input, preserving the draft; recording and unsubmitted card actions block it. Otherwise only offer a refresh. Keyboard: Alt+Shift+U upgrades the host through the existing phone confirmation; Alt+Shift+R updates and reloads the page.
 
-## Three choices for safety review (Jev)
+## Three choices for safety review (Jev) / 安全审核（Jev）的三种选择
 
 Choose a review route during setup. If you have neither a key nor a choice, `agentj onboarding` prompts you to finish this step. Recommended: register with [TypeSafe](https://typesafe.ai), create a key and add a small balance, then enter `TYPESAFE_API_KEY` using the secret card in the Jev section near the top of Models & API keys. An existing [OpenRouter](https://openrouter.ai) account also works: enter `OPENROUTER_API_KEY`. Existing keys are selected automatically (OpenRouter when both exist); change the route in Settings → Safety. In Settings → Models & API keys, Fill or Edit opens the key input on the remote you are using. Stay on that page. When safety review needs a key, select Enter TypeSafe API key or Enter OpenRouter API key; choosing a review provider without a key also opens the input. Enter keys only in the secret card, never in chat.
 
 Jev adds model review to bot and friend messages, rechecks redacted content while opaque commands require a fresh passkey confirmation for each request. Goals and the Jev threshold cannot waive this confirmation; only the Full access level lets such commands run without it. Necessary redacted text goes directly to the selected provider, charged to your account under its data policy. TypeSafe uses its official API; OpenRouter routes to Jev. Review can misjudge and adds delay. For outbound content privacy, local rule redaction is mandatory and model review is optional: a missing or unavailable model does not stop sending or require another confirmation; the result explicitly says it was not model-reviewed. Visitor injection checks, permission approvals, paid budgets and public-post confirmation keep their separate checks.
 
 You can turn the master switch off in Settings → Safety and explicitly confirm “Skip — I understand safety is weaker”. The host records `jev.mode=off`, the signing device and confirmation time. All Jev model review is then bypassed and bot/friend flows continue; local patterns, credential filters, permission approvals and tool authorization remain. Off avoids model delay and false positives while removing this protection, even when a key is present. The Agent cannot sign for you or disable review by editing configuration. Only your paired phone's signed choice counts; unpairing that signing device invalidates the off authorization.
-
-## 安全审核（Jev）的三种选择
-
-初始化时请先选一种审核方式；没填 key 也没选择时，`agentj onboarding` 会提示继续设置。推荐到 [TypeSafe](https://typesafe.ai) 注册账号、创建 key、充值少量金额，在「模型和 API Key」靠上的 Jev 区域用密钥卡填写 `TYPESAFE_API_KEY`。已有 [OpenRouter](https://openrouter.ai) 账号，也可填写 `OPENROUTER_API_KEY`。已有 key 会自动沿用（同时存在时沿用 OpenRouter），也能在 设置 → 安全 选择来源。在「设置 → 模型和 API Key」点填写或修改，密钥输入窗会在当前遥控器上打开，不用返回聊天。安全审核缺少 Key 时，可直接点「填写 TypeSafe API Key」或「填写 OpenRouter API Key」；切换到缺少 Key 的审核服务商也会打开输入窗。只在密钥窗内填写，不要把 Key 发到聊天。
-
-Jev 会给客服、好友消息增加模型审核，也会复查脱敏内容。程序看不清的命令，每次都需通行密钥确认；目标授权和 Jev 阈值都不能跳过这次确认；只有「全放行」档下，这类命令不用这次确认。必要的脱敏文本直达所选服务商，费用由你的账号承担。TypeSafe 走官方接口，OpenRouter 走其中的 Jev 模型，两者受各自的数据政策约束。模型可能误判，也会增加延迟。对外发送内容必须先经本机规则脱敏；模型审核可选，未配置或不可用时照常发送脱敏正文，并明确标注未经模型审核，不因此再要确认。访客防注入、权限审批、付费预算和公开发布确认仍各自校验。
-
-你也可在 设置 → 安全 关闭总开关，明确确认「跳过，我知道安全性会弱一点」。主机会记录 `jev.mode=off`、签名设备与确认时间。关闭后所有 Jev 模型审核都跳过，客服和好友流程可继续；本地正则、凭据过滤、权限审批和工具授权仍保留。关闭可减少延迟与误拦，同时失去这层防护。即使有 key 也能关闭。Agent 不能代签或通过改配置自行关闭；只有主人在已配对手机上的签名选择才生效，签名设备被解绑后这份关闭授权失效。
 
 For configuration help, open a key card, never ask for the key in chat: `agentj secret request --name TYPESAFE_API_KEY --purpose "Jev safety review" --dest env:<service-env-file>#TYPESAFE_API_KEY`. Find the existing service env path through `agentj service status`; keep it host-local. Use OPENROUTER_API_KEY for OpenRouter. Do not call either provider as an installation test without the owner’s consent. Never choose off for the owner; direct them to the signed phone switch.
 

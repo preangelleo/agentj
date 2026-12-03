@@ -162,7 +162,9 @@ class ReconnectReason(unittest.TestCase):
         self.assertEqual(f({"why": "hb", "down": 1200}), ("hb", None, 1200))
         self.assertEqual(f({"why": "close", "code": 1006, "down": 5}), ("close", 1006, 5))
         self.assertEqual(f({"why": "load"}), ("load", None, None))
-        for bad in (None, "hb", {"why": "x"}, {"why": "<script>"}, [], {"code": 1006}):
+        # P0391: the page's relay-level link probe declared a zombie socket dead
+        self.assertEqual(f({"why": "link", "code": 4000, "down": 3000}), ("link", 4000, 3000))
+        for bad in (None, "hb", {"why": "x"}, {"why": "<script>"}, [], {"code": 1006}, {"why": "linkx"}, {"why": "LINK"}):
             self.assertEqual(f(bad), (), bad)
         self.assertEqual(f({"why": "close", "code": 99999, "down": -1}), ("close", None, None))
         self.assertEqual(f({"why": "close", "code": True, "down": 10 ** 12}), ("close", None, None))

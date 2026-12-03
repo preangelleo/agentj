@@ -1,18 +1,38 @@
-// 朗读 — read a reply aloud with the phone's OWN voices (PROTOCOL §10.14). relay sent the turn to a cloud rewrite + a
-// cloned voice; here nothing leaves the phone: speechSynthesis with a voice whose localService is true (a browser's
-// network voices — e.g. desktop Chrome's "Google …" ones — would send the text to their vendor, so they are never used).
-// Markdown is reduced to its words (code blocks skipped). Play / pause / stop on the same button, state per turn id.
+// One playback engine for replies and learning cards. Browser playback uses only local voices.
+// The paired Host handles opted-in external synthesis, cached audio, and optional reply shortening.
 import { RelayMD } from './md.js';
 import { speechAudio, speechScript } from './api.js';
-let prefs={};
-export function configureSpeech(value){prefs=value||{};}
+let prefs = {};
+let sharedPrefs = null;
+export function configureSharedSpeech(value) {
+  const models = Array.isArray(value?.models) ? value.models : [];
+  const model = models.find(item => item?.id === value.model) || models[0];
+  const next = value && ['phone', 'elevenlabs', 'volcengine'].includes(value.provider) ? {
+    provider: value.provider, voice: value.voice?.id || '', legacyReply: value.legacy_reply === true,
+    compress: value.compress !== false, model: value.model_unavailable ? '' : model?.id || ''
+  } : null;
+  // A model refresh changes the next reply. It cannot invalidate an active passage.
+  const changed = next?.provider !== sharedPrefs?.provider || next?.voice !== sharedPrefs?.voice
+    || next?.legacyReply !== sharedPrefs?.legacyReply;
+  sharedPrefs = next;
+  return changed;
+}
+function voiceId() {
+  return sharedPrefs?.provider === 'phone' ? sharedPrefs.voice : prefs.tts?.phone_voice;
+}
+export function configureSpeech(value) {
+  const tts = p => JSON.stringify(Object.entries(p?.tts || {}).sort(([a], [b]) => a.localeCompare(b)));
+  const changed = tts(prefs) !== tts(value);
+  prefs = value || {};
+  return changed;
+}
 export const speechPreferences=()=>prefs;
 export const speechFailureWhy = (error) => {
-  if(error?.name==='NotAllowedError') return 'tap_play';
+  if(error?.name==='NotAllowedError' || error?.error==='not-allowed') return 'tap_play';
   const why=error?.why || error?.message;
   if (why==='offline' || why==='missing') return 'not_ready';
   if (why==='timeout') return 'network';
-  return ['novoice','empty','unsupported','engine','missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready'].includes(why)?why:'engine';
+  return ['novoice','empty','unsupported','engine','missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready','too_long'].includes(why)?why:'engine';
 };
 
 /** P208: does this reading go through the spoken rewrite? auto = only for a local model / cloud voice (never the free phone path). */
@@ -60,7 +80,8 @@ export function chunks(text) {
 export function localVoice(lang) {
   const vs = (window.speechSynthesis.getVoices() || []).filter((v) => v.localService === true);
   const want = lang === 'zh' ? /^(zh|cmn)/i : /^en/i;
-  if(prefs.tts?.phone_voice){const selected=vs.find(v=>v.name===prefs.tts.phone_voice||v.voiceURI===prefs.tts.phone_voice);if(selected)return selected;}
+  const id = voiceId();
+  if (id) { const selected = vs.find(v => v.name === id || v.voiceURI === id); if (selected) return selected; }
   return vs.find((v) => want.test(v.lang) && v.default) || vs.find((v) => want.test(v.lang)) || null;
 }
 
@@ -76,85 +97,202 @@ export function waitForVoices(timeout=1500) {
   });
 }
 
-/** One reader for the page. onState(id, st): st ∈ idle | gen | playing | paused | failed; why: 'novoice' | 'empty' | … */
+/** One player, keyed by reply or learning passage. Each state change is scoped to that key. */
 export class Speaker {
-  constructor(onState, onNotice=()=>{}) { this.onState = onState; this.onNotice=onNotice; this.fallbackNotices=new Set(); this.id = null; this.queue = []; this.gen = 0; }
+  constructor(onState, onNotice = () => {}) {
+    this.onState = onState;
+    this.onNotice = onNotice;
+    this.fallbackNotices = new Set();
+    this.id = null;
+    this.st = 'idle';
+    this.gen = 0;
+  }
   state(id) { return id === this.id ? this.st : 'idle'; }
-  set(id, st, why) { if (id === this.id) this.st = st; this.onState(id, st, why); }
+  set(id, st, why) {
+    if (id === this.id) this.st = st;
+    this.onState(id, st, why);
+  }
   stop() {
-    const id = this.id; this.gen++; this.queue = [];
-    if(this.audio){this.audio.pause();this.audio.removeAttribute('src');this.audio.onended=null;this.audio.onerror=null;}
-    if(this.url){URL.revokeObjectURL(this.url);this.url=null;}
-    if(this.unlockUrl){URL.revokeObjectURL(this.unlockUrl);this.unlockUrl=null;}
+    const id = this.id;
+    this.gen++;
+    clearTimeout(this.startTimer);
+    this.utterance = this.restartUtterance = null;
+    if (this.audio) {
+      this.audio.onended = this.audio.onerror = null;
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+    }
+    if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
+    if (this.unlockUrl) { URL.revokeObjectURL(this.unlockUrl); this.unlockUrl = null; }
     try { window.speechSynthesis.cancel(); } catch { /* nothing playing */ }
-    this.id = null; this.st = 'idle';
+    this.id = null;
+    this.st = 'idle';
     if (id !== null) this.onState(id, 'idle');
   }
   unlock() {
-    if(typeof Audio!=='function') return;
-    if(!this.audio) this.audio=new Audio();
-    if(this.unlocked || this.url) return;
-    this.audio.muted=true;
-    const silence='UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-    this.unlockUrl=URL.createObjectURL(new Blob([Uint8Array.from(atob(silence),c=>c.charCodeAt(0))],{type:'audio/wav'}));
-    this.audio.src=this.unlockUrl;
-    try { const attempt=this.audio.play(); attempt?.then(()=>{this.unlocked=true;},()=>{}); } catch {}
+    if (typeof Audio !== 'function') return;
+    this.audio ||= new Audio();
+    if (this.unlocked || this.url || this.unlockUrl) return;
+    this.audio.muted = true;
+    const silence = 'UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    this.unlockUrl = URL.createObjectURL(new Blob([Uint8Array.from(atob(silence), c => c.charCodeAt(0))], { type: 'audio/wav' }));
+    this.audio.src = this.unlockUrl;
+    try { this.audio.play()?.then(() => { this.unlocked = true; }, () => {}); } catch { /* try actual audio below */ }
   }
-  async hostTap(id){
-    if(this.id===id && this.audio && this.url){
-      if(this.audio.paused){try{this.audio.muted=false;await this.audio.play();this.set(id,'playing');}catch(error){this.set(id,'failed',speechFailureWhy(error));}}
-      else{this.audio.pause();this.set(id,'paused');}return;
+  warmNativeSpeech(ss, lang) {
+    if (this.nativeWarmed || window.navigator?.userActivation?.isActive === false) return;
+    const voice = localVoice(lang);
+    if (!voice) return;
+    try {
+      // iOS keeps speech enabled after the first speak on a gesture. Prime before awaiting a rewrite.
+      const probe = new window.SpeechSynthesisUtterance('.');
+      probe.voice = voice;
+      if (probe.voice?.localService !== true) return;
+      probe.lang = voice.lang;
+      probe.volume = 0;
+      ss.speak(probe);
+      ss.cancel();
+      this.nativeWarmed = true;
+    } catch { /* If a voice appeared too late, the prepared-script retry below needs only a tap. */ }
+  }
+  fail(id, why) {
+    if (why !== 'tap_play') this.stop();
+    this.set(id, 'failed', why);
+  }
+  async playAudio(id) {
+    const gen = this.gen;
+    try {
+      this.audio.muted = false;
+      await this.audio.play();
+      if (gen === this.gen && !this.audio.paused) this.set(id, 'playing');
+    } catch (error) {
+      if (gen === this.gen) this.fail(id, speechFailureWhy(error));
     }
-    this.stop();this.unlock();this.id=id;this.st='gen';this.onState(id,'gen');const g=this.gen;
-    try{
-      const blob=await speechAudio(id);if(g!==this.gen)return;
-      this.url=URL.createObjectURL(blob);this.audio.src=this.url;this.audio.muted=false;
-      if(this.unlockUrl){URL.revokeObjectURL(this.unlockUrl);this.unlockUrl=null;}
-      this.audio.onended=()=>{if(g===this.gen)this.stop();};
-      this.audio.onerror=()=>{if(g===this.gen){this.stop();this.onState(id,'failed','engine');}};
-      await this.audio.play();if(g===this.gen)this.set(id,'playing');
-    }catch(error){if(g===this.gen){const why=speechFailureWhy(error);if(why==='tap_play')this.set(id,'failed',why);else{this.stop();this.onState(id,'failed',why);}}}
   }
-  /** Tap on 朗读 for turn id with its reply text. */
-  async tap(id, md) {
-    if (prefs.tts?.mode && prefs.tts.mode !== "phone") return this.hostTap(id);
+  async hostTap(id, { loop = false, shared = false, text } = {}) {
+    if (this.id === id && this.audio && this.url) {
+      if (this.audio.paused) return this.playAudio(id);
+      if (!loop && shared) return this.stop();
+      this.audio.pause();
+      this.set(id, 'paused');
+      return;
+    }
+    this.stop();
+    this.id = id;
+    if (typeof Audio !== 'function') return this.fail(id, 'unsupported');
+    this.unlock();
+    this.set(id, 'gen');
+    const generation = this.gen;
+    try {
+      const blob = await speechAudio(id, { shared, text });
+      if (generation !== this.gen) return;
+      this.url = URL.createObjectURL(blob);
+      this.audio.src = this.url;
+      this.audio.loop = loop;
+      if (this.unlockUrl) { URL.revokeObjectURL(this.unlockUrl); this.unlockUrl = null; }
+      this.audio.onended = () => { if (generation === this.gen) this.stop(); };
+      this.audio.onerror = () => { if (generation === this.gen) this.fail(id, 'engine'); };
+      await this.playAudio(id);
+    } catch (error) {
+      if (generation === this.gen) this.fail(id, speechFailureWhy(error));
+    }
+  }
+  /** Learning cards pass literal text and loop. Reply cards pass Markdown and a history turn ID. */
+  async tap(id, words, { raw = false, loop = false } = {}) {
+    const notification = typeof id === 'string' && id.startsWith('notification-');
+    const shared = !notification && !!sharedPrefs && (raw || !sharedPrefs.legacyReply);
+    const host = shared ? sharedPrefs.provider !== 'phone' : !raw && !notification && prefs.tts?.mode && prefs.tts.mode !== 'phone';
+    if (this.id === id && this.st === 'gen') return this.stop();
+    if (host) return this.hostTap(id, { loop, shared, text: raw ? words : undefined });
     if (!supported()) { this.onState(id, 'failed', 'unsupported'); return; }
     const ss = window.speechSynthesis;
-    if (this.id === id && this.st === 'playing') { ss.pause(); this.set(id, 'paused'); return; }
-    if (this.id === id && this.st === 'paused') { ss.resume(); this.set(id, 'playing'); return; }
+    if (this.id === id) {
+      if (this.st === 'failed' && this.restartUtterance) { this.restartUtterance(); return; }
+      if (this.st === 'playing') {
+        if (shared && !loop) return this.stop();
+        this.set(id, 'paused');
+        ss.pause();
+        return;
+      }
+      if (this.st === 'paused') {
+        this.set(id, 'playing');
+        if (this.utterance) ss.resume();
+        else { ss.resume(); this.restartUtterance?.(); }
+        return;
+      }
+    }
     this.stop();
-    let text = speakText(md);
-    if (!text) { this.onState(id, 'failed', 'empty'); return; }
-    this.id = id; this.st = 'gen';
-    this.onState(id, 'gen');
-    const gen = ++this.gen;
-    // P208: spoken = on with the phone's own voices → the computer's spoken script (cached there); no answer → the reply itself
-    if (spokenOn() && id !== null && !String(id).startsWith('notification-')) {
-      const script = await speechScript(id);
-      if (gen !== this.gen) return;
+    let text = raw ? words : speakText(words);
+    if (!text?.trim()) { this.onState(id, 'failed', 'empty'); return; }
+    this.id = id;
+    this.set(id, 'gen');
+    const generation = this.gen;
+    if (!raw && !notification && id != null && (shared ? sharedPrefs.compress && sharedPrefs.model : spokenOn())) {
+      this.warmNativeSpeech(ss, langOf(text));
+      const script = await speechScript(id, { shared });
+      if (generation !== this.gen) return;
       if (script) text = script;
     }
     const lang = langOf(text);
-    if(!(ss.getVoices()||[]).length) await waitForVoices();
-    if(gen!==this.gen) return;
+    if (!(ss.getVoices() || []).length) await waitForVoices();
+    if (generation !== this.gen) return;
     const voice = localVoice(lang);
-    if (!voice) { this.id=null;this.st='idle';this.onState(id, 'failed', 'novoice'); return; }
-    const selected=prefs.tts?.phone_voice;
-    const fallback=selected ? voice.name!==selected&&voice.voiceURI!==selected : !!prefs.tts?.voice;
-    const notice=selected||prefs.tts?.voice;
-    if(fallback&&!this.fallbackNotices.has(notice)){this.fallbackNotices.add(notice);this.onNotice('voice_fallback');}
-    this.queue = chunks(text);
+    if (!voice) return this.fail(id, 'novoice');
+    const selected = voiceId();
+    const fallback = selected ? voice.name !== selected && voice.voiceURI !== selected : !shared && !!prefs.tts?.voice;
+    const notice = selected || prefs.tts?.voice;
+    if (fallback && !this.fallbackNotices.has(notice)) {
+      this.fallbackNotices.add(notice);
+      this.onNotice('voice_fallback');
+    }
+
+    const parts = chunks(text);
+    let at = 0;
     const next = () => {
-      if (gen !== this.gen) return;
-      const part = this.queue.shift();
-      if (part === undefined) { this.id = null; this.st = 'idle'; this.onState(id, 'idle'); return; }
-      const u = new window.SpeechSynthesisUtterance(part);
-      try{ u.voice = voice; }catch{ /* a voice object the engine does not know */ } u.lang = voice.lang; u.rate = prefs.tts?.rate || 1;
-      u.onstart = () => { if (gen === this.gen && this.st !== 'paused') this.set(id, 'playing'); };
-      u.onend = () => next();
-      u.onerror = (e) => { if (gen !== this.gen || (e && e.error === 'interrupted')) return; this.gen++; this.id = null; this.st = 'idle'; this.onState(id, 'failed', 'engine'); };
-      ss.speak(u);
+      if (generation !== this.gen || this.st === 'paused') return;
+      if (at === parts.length) {
+        if (!loop) return this.stop();
+        at = 0;
+      }
+      if (this.st === 'failed') this.set(id, 'gen');
+      const utterance = new window.SpeechSynthesisUtterance(parts[at]);
+      this.utterance = utterance;
+      const active = () => generation === this.gen && this.utterance === utterance;
+      // A browser can otherwise fall back to a network voice when a native voice object is stale.
+      try { utterance.voice = voice; } catch { return this.fail(id, 'novoice'); }
+      if (utterance.voice?.localService !== true) return this.fail(id, 'novoice');
+      utterance.lang = voice.lang;
+      utterance.rate = prefs.tts?.rate || 1;
+      utterance.onstart = () => {
+        if (!active()) return;
+        clearTimeout(this.startTimer);
+        if (this.st !== 'paused') this.set(id, 'playing');
+      };
+      utterance.onend = () => {
+        if (!active()) return;
+        clearTimeout(this.startTimer);
+        this.utterance = null;
+        at++;
+        next();
+      };
+      utterance.onerror = error => {
+        if (!active()) return;
+        clearTimeout(this.startTimer);
+        this.utterance = null;
+        this.fail(id, speechFailureWhy(error));
+      };
+      // WebKit can drop speak() silently if the first local voice arrived after the gesture.
+      // Keep the prepared passage so the next trusted tap can start it directly.
+      this.startTimer = setTimeout(() => {
+        if (!active()) return;
+        if (ss.speaking) { utterance.onstart(); return; }
+        this.utterance = null;
+        ss.cancel();
+        this.fail(id, 'tap_play');
+      }, 2500);
+      try { ss.speak(utterance); } catch (error) { utterance.onerror(error); }
     };
+    this.restartUtterance = next;
     next();
   }
 }

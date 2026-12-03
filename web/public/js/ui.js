@@ -264,8 +264,22 @@ export function noticeBounds(height, protectedTop, noticeHeight) {
   const maxHeight = Math.max(1, bottom - 16), half = Math.min(noticeHeight, maxHeight) / 2;
   return { top: Math.max(16 + half, Math.min(height / 2, bottom - half)), maxHeight };
 }
+// 0388 (chairman 12-03「弹窗提醒下面不是圆角的」): a reply card too short to hold the whole notice next to its bar (keyboard
+// open, a short window) must not cut it — the notice shows as the centred over-card result (#556 over-dlg) instead.
+// Only a rendered slot is judged; a notice that fits keeps its place in the card.
+function slotHolds(box) {
+  const slot = box.parentElement;
+  if (!slot || slot.id !== 'reply-notices' || !slot.getClientRects().length || !box.getClientRects().length) return true;
+  const cs = getComputedStyle(slot), room = slot.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+  return box.getBoundingClientRect().height <= room + 0.5;
+}
+function liftUnfit(box) {
+  if (!box.classList.contains('on') || !box.classList.contains('rect') || box.classList.contains('over-dlg') || slotHolds(box)) return;
+  document.body.appendChild(box); box.classList.add('over-dlg');
+}
 function fitNotice(box) {
   if (!box) { for (const node of noticeNodes()) fitNotice(node); return; }
+  liftUnfit(box);
   if (!box?.classList.contains('on') || !['circle', 'square', 'mail-saved', 'over-dlg'].some(c => box.classList.contains(c))) return;
   if (typeof window.innerHeight !== 'number') return;
   sizeCircle(box);

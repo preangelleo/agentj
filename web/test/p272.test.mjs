@@ -27,3 +27,26 @@ test('reader: selection, pinch, cancellation and a closed reader never page',()=
   f.end(300);assert.deepEqual(f.steps,[],kind);
  }
 });
+// Learning cards (12-02): their own no-start targets and a wider edge, the same direction and vertical rules.
+test('learning card: exclude and edge options replace the reader defaults', () => {
+  const events={},steps=[];globalThis.innerWidth=390;globalThis.getSelection=()=>({isCollapsed:true});
+  let excluded=false;
+  bindReaderSwipe({addEventListener:(k,fn)=>events[k]=fn},{open:()=>true,step:n=>steps.push(n),exclude:()=>excluded,edge:32});
+  const e=(x,y=300,n=1)=>({target:{closest:()=>true},touches:Array.from({length:n},()=>({clientX:x,clientY:y})),changedTouches:[{clientX:x,clientY:y}],cancelable:true,preventDefault(){}});
+  const go=(x0,x1)=>{events.touchstart(e(x0));events.touchmove(e((x0+x1)/2));events.touchend(e(x1,300,0));};
+  go(300,120);go(120,300);assert.deepEqual(steps,[1,-1],'a target the default would block (pre) turns once exclude allows it');
+  go(28,240);go(364,100);assert.deepEqual(steps,[1,-1],'28 px edge-back and the right edge stay with the system');
+  excluded=true;go(300,120);assert.deepEqual(steps,[1,-1],'exclude still blocks');
+});
+test('learning card: contentSkip blocks controls and only real sideways scrollers', async () => {
+  const {contentSkip}=await import('../public/js/reader-swipe.js');
+  const style={overflowX:'auto'};globalThis.getComputedStyle=()=>style;
+  const root={};
+  const node=(over,parent=root,control=false)=>({closest:()=>control,scrollWidth:over?900:300,clientWidth:300,parentElement:parent});
+  const pre=node(false),code=node(false,pre);
+  assert.equal(contentSkip(code,root),false,'a poem that fits its code block turns the page');
+  const wide=node(true),line=node(false,wide);
+  assert.equal(contentSkip(line,root),true,'a code line that scrolls sideways keeps the gesture');
+  style.overflowX='visible';assert.equal(contentSkip(line,root),false,'overflow that does not scroll is not a scroller');
+  assert.equal(contentSkip(node(false,root,true),root),true,'buttons, links and fields never start a turn');
+});

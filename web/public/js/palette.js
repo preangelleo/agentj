@@ -36,10 +36,12 @@ export function mountPalette({seed='#827dbd',onChoose=null,embedded=false}={}) {
   const refresh=button(t('p420.refresh'),()=>request({op:'list'}));
   function showStatus(key){status.textContent=key?t(key):'';}
   function swatch(color,select) {
-    const light=contrast(color,'#faf9f5'),dark=contrast(color,'#141414'),ink=light>=dark?'#faf9f5':'#141414';
-    const b=button('',()=>select(color));b.className='jp-swatch';b.style.backgroundColor=color;b.style.color=ink;b.dataset.color=color;
+    const light=contrast(color,'#faf9f5'),dark=contrast(color,'#141414');
+    const peachy=color.toLowerCase()==='#d97757', useLotion=peachy||light>=dark;
+    const b=button('',()=>select(color));b.className='jp-swatch';b.style.backgroundColor=color;
+    b.style.color=peachy?'var(--peachy-button-fg)':useLotion?'#faf9f5':'#141414';b.dataset.color=color;
     b.setAttribute('aria-label',t('p420.pick',{hex:color.toUpperCase()}));
-    b.append(node('b',color.toUpperCase()),node('small',t('p420.'+(ink==='#141414'?'dark':'light'))+' '+Math.max(light,dark).toFixed(2)+':1'));
+    b.append(node('b',color.toUpperCase()),node('small',t('p420.'+(useLotion?'light':'dark'))+' '+(useLotion?light:dark).toFixed(2)+':1'));
     let timer=null,start=null,held=false;
     const cancel=()=>{clearTimeout(timer);timer=null;};
     const copy=()=>copyButton(color.toUpperCase(),b);

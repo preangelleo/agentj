@@ -71,18 +71,20 @@ class Remember482(CardRig):
         self.assertNotIn(PW, self.blob())
         self.assertNotIn("disk full", self.blob())                             # the exception text never reaches a log
 
-    def test_a_wrong_password_saves_nothing_and_the_retry_saves(self):
+    def test_a_wrong_password_saves_nothing_and_a_fresh_request_saves(self):
         other = "-".join(("not", "the", "pw"))
 
         async def go():
             t = asyncio.create_task(self.host.elevate.request(self.req()))
             c = await self.card()
             await self.host._app(self.s, sudo_answer(self.ph, c, other.encode(), save_prf=self.prf))
-            again = await self.card()
-            self.assertEqual(again["bad"], 1)
+            self.assertEqual((await asyncio.wait_for(t, 15))["outcome"], "verification_failed")
             self.assertIsNone(vault.wrap_meta(self.st, self.ph.did))
-            await self.host._app(self.s, sudo_answer(self.ph, again, PW.encode(), save_prf=self.prf))
-            return await asyncio.wait_for(t, 15)
+            fresh = asyncio.create_task(self.host.elevate.request(self.req()))
+            new = await self.card()
+            self.assertNotEqual(new["id"], c["id"])
+            await self.host._app(self.s, sudo_answer(self.ph, new, PW.encode(), save_prf=self.prf))
+            return await asyncio.wait_for(fresh, 15)
         self.assertEqual((lambda r: (r["result"], r.get("saved")))(asyncio.run(go())), ("done", 1))
         self.assertEqual(bytes(term_store.load(self.st, self.ch, self.ph.did, wire.b64u(b"\x07" * 16), self.prf)),
                          PW.encode())

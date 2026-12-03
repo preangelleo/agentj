@@ -703,7 +703,9 @@ async def route(host, kind: str | None, task: dict | None, title: str, rep: dict
     if not cur or not alarmed(cur):
         return kind, None
     lang = "en" if getattr(host, "lang", "zh") == "en" else "zh"
-    alt = await pick_alt(rep, kind, allowed, probe)
+    from .switch_harness import disabled
+    off = disabled(getattr(host, "preferences", None))          # 0390: never hand a task to a harness the owner turned off
+    alt = await pick_alt(rep, kind, tuple(h for h in allowed if h not in off), probe)
     def original():
         if (cur.get("h5") or {}).get("used_pct", 0) >= H5_STOP_PCT:
             host.st.log("quota_switch", result="blocked", frm=kind)

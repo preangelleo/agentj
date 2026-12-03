@@ -8,11 +8,30 @@ def reason(receipt):
 def owner_denied(receipt):
     return reason(receipt)=='device'
 
+OUTCOMES = {
+    'device': 'denied',
+    'dismissed': 'dismissed',
+    'verification_failed': 'verification_failed',
+    'timeout': 'timeout',
+    'unresolved_execution': 'undecidable',
+}
+
+
+def outcome_fields(why):
+    return {'outcome': OUTCOMES[why]} if why in OUTCOMES else {}
+
+
 def message(why,lang='zh',detail=None):
     messages={
         'device':('主人在已配对设备上拒绝了这次操作。','The owner denied this operation on a paired device.'),
         'owner_denied_before':('这一轮同一发起方的同类操作已被主人拒绝，本次未再弹卡。','The owner already denied this actor’s same category in this turn; no new card was shown.'),
         'timeout':('等待确认超时，主人没有作出拒绝。','Confirmation timed out; the owner did not deny it.'),
+        'dismissed': ('主人关闭了确认卡，操作未执行。可以继续其他步骤，请勿自行重发这项确认。',
+                      'The owner closed the confirmation card. The operation did not run. Continue independent steps without sending this confirmation again.'),
+        'verification_failed': ('验证失败，操作未执行。请继续其他步骤，等主人重新发起后再请求确认。',
+                                'Verification failed and the operation did not run. Continue independent steps. Request confirmation again only on a fresh owner request.'),
+        'unresolved_execution': ('主机无法判断这条启动命令实际执行的动作，未执行。',
+                                 'The host could not determine what this launcher would execute. The operation did not run.'),
         'agent_gone':('发起会话已结束，请求已取消；这不是主人拒绝。','The initiating session ended and the request was cancelled; the owner did not deny it.'),
         'superseded':('旧请求已被替换并取消；这不是主人拒绝。','The old request was replaced and cancelled; the owner did not deny it.'),
         'serve_stop':('主机已停止，请求未执行；这不是主人拒绝。','The host stopped without executing the request; the owner did not deny it.'),
@@ -43,6 +62,9 @@ def model_note(result, why, cls=None):
                         or (isinstance(msg, str) and msg.strip() in _owner_texts())):
         return 'Agent J approval result: refused by the owner on a paired device. ' + why
     cls = cls or reason(result)
+    if cls in ('dismissed', 'verification_failed', 'timeout', 'unresolved_execution'):
+        return ('Agent J approval result (use this in place of the native decline label): '
+                + message(cls, 'en'))
     if cls == 'unknown':     # security r1 F2: never claim who decided when the host did not say
         return 'Agent J approval result: declined; reason unknown; treat as refused, do not retry another way. ' + why
     text = ('Agent J approval result: NOT refused by the owner (ignore the native "rejected by user" wording); '

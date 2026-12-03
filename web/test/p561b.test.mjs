@@ -158,7 +158,7 @@ test('the no-key card: words on top (line + note), 「去设置」 · 「拒绝�
   assert.equal(noKey({passkey_required:false,fa_s:'borrowed'}),false,'ordinary buttons do not gain a setup requirement');
   assert.equal(noKey({passkey_required:true,local_only:true}),true,'unverifiable local-only card cannot offer Allow');
   assert.equal(new Function('isTV', 'canAssert', 'return (p) => ' + noKeySource)(() => true, () => false)({passkey_required:true}),false,'TV retains phone confirmation');
-  assert.match(relay, /el\("sheetClose"\)\.click\(\); scrollToPkRow\(\);/, '去设置 folds the card first (it stays pending), then Settings');
+  assert.match(relay, /el\("apprGo"\)\.addEventListener\("click", \(\) => \{ if \(document\.body\.dataset\.sheet === "1"\) foldApprovalSheet\(\); scrollToPkRow\(\); \}\);/, '去设置 folds the card first (it stays pending), then Settings');   // IUrh: × now closes the request, so 去设置 folds without it
 });
 
 test('one setup entry: the terminal row points up (scrollToPkRow), no button of its own; Settings opens and the row lights up', () => {
