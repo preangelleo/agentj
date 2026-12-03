@@ -11,6 +11,10 @@ P315 capabilities (OpenCode's own model keys): `--vision` writes `attachment: tr
 (without them OpenCode never sends a picture), `--no-vision` the text-only pair; `--max-output N [--context N]` writes
 `limit.output` / `limit.context` (OpenCode needs both; GLM-5.3's thinking alone can use up a 32k output budget). Adding
 again MERGES: other models of the same provider and keys the owner added by hand stay.
+
+P0389 (paid ticket st_Pu-w7, 2026-12-03): KNOWN names a few OpenAI-compatible services — `agentj provider add tianyi`
+without --base-url takes the official address, display name and a default model from the table; --base-url / --model
+still win. Any other compatible service stays `add <id> --base-url … --model …`. Pay-as-you-go keys only.
 """
 from __future__ import annotations
 
@@ -28,6 +32,26 @@ NPM = {"openai": "@ai-sdk/openai-compatible", "anthropic": "@ai-sdk/anthropic"}
 HEADER = {"openai": "Authorization: Bearer {value}", "anthropic": "x-api-key: {value}"}
 # OpenCode's own catalogue ids: a custom block with the same id would silently change the built-in provider
 RESERVED = ("opencode", "openai", "anthropic", "openrouter", "deepseek", "google", "zhipuai", "moonshotai", "github-copilot", "claude-agent")
+
+
+# P0389: official pages read 2026-12-03 (CTyun docs 11061839/11062312 · 11099156 · 11062357 · 11099049; TeleAI
+# 快速API调用 / Chat Completions API). Both are Bearer + /chat/completions. `verify`: a read-only GET <base>/models exists
+# (TokenHub documents it; TeleAI's is unverified, so its card skips the check and the first reply verifies the key).
+# Tianyi's 编程 Token Plan (…/coding/v1, cp_ keys) is for AI coding tools only — not a preset here, and never a bot.
+KNOWN = {
+    "tianyi": {"name": "天翼云 TokenHub（天翼 AI）", "base_url": "https://ai.ctaigw.cn/v1", "model": "GLM-5",
+               "verify": True, "console": "https://www.ctyun.cn/document/11061839/11062312"},
+    "teleai": {"name": "天翼AI开放平台 · 星辰大模型", "base_url": "https://api-maas.teleai.com.cn/v1",
+               "model": "TeleChat3-438B-A24B", "verify": False, "console": "https://console.teleai.com.cn"},
+}
+
+
+def known_defaults(pid, base_url=None, models=None, name=None):
+    """(base_url, models, name) with a KNOWN preset's values filling only what the owner left out."""
+    k = KNOWN.get(pid) if isinstance(pid, str) else None
+    if not k:
+        return base_url, list(models or []), name
+    return base_url or k["base_url"], list(models or []) or [k["model"]], name or k["name"]
 
 
 class ProviderError(Exception):
@@ -165,12 +189,17 @@ def add(pid: str, base_url: str, models: list[str], api: str = "openai", name: s
         dry_run: bool = False, environ=None, vision: bool | None = None, max_output: int | None = None,
         context: int | None = None) -> dict:
     path = config_file(environ)
-    b = block(pid, base_url, models, api, name, env, capabilities(vision, max_output, context))
     cfg = _load(path)
     prov = cfg.get("provider")
     if prov is not None and not isinstance(prov, dict):
         raise ProviderError(f"{path} 里的 provider 不是对象：没有改它")
     old = (prov or {}).get(pid)
+    if api == "openai" and not base_url and isinstance(old, dict) and isinstance(old.get("options"), dict) \
+            and isinstance(old["options"].get("baseURL"), str):
+        base_url = old["options"]["baseURL"]   # P0389: a preset never silently replaces the owner's own address
+    if api == "openai":
+        base_url, models, name = known_defaults(pid, base_url, models, name)
+    b = block(pid, base_url, models, api, name, env, capabilities(vision, max_output, context))
     if isinstance(old, dict):   # P315: merge — the owner's other models and hand-added keys stay
         om = old.get("models") if isinstance(old.get("models"), dict) else {}
         oo = old.get("options") if isinstance(old.get("options"), dict) else {}
@@ -194,11 +223,13 @@ def secret_dest(path: str, var: str) -> str:
 def next_steps(pid: str, var: str, base_url: str, api: str, model: str) -> list[str]:
     from . import service
     env_file = service.env_file(service.name())
-    verify = f"{base_url}/models"
+    k = KNOWN.get(pid) if api == "openai" and base_url == (KNOWN.get(pid) or {}).get("base_url") else None
+    purpose = f"{k['name']} 的按量 API key（OpenCode 用），在 {k['console']} 创建" if k else f"{pid} 模型服务的 key（OpenCode 用）"
+    check = (f" --verify-url {shlex.quote(base_url + '/models')} --verify-header {shlex.quote(HEADER[api])}"
+             if not k or k["verify"] else "")
     return [
         f"agentj secret request --name {shlex.quote(var)} "
-        f"--purpose {shlex.quote(f'{pid} 模型服务的 key（OpenCode 用）')} --dest {secret_dest(env_file, var)} "
-        f"--verify-url {shlex.quote(verify)} --verify-header {shlex.quote(HEADER[api])}",
+        f"--purpose {shlex.quote(purpose)} --dest {secret_dest(env_file, var)}{check}",
         f"agentj agent opencode --dir <工作目录> --model {shlex.quote(f'{pid}/{model}')}",
         "agentj service restart",
     ]
@@ -308,8 +339,9 @@ def cmd(a) -> int:
         return bailian.cmd(a)
     try:
         if a.action == "add":
-            if not a.id or not a.base_url:
-                raise ProviderError("用法：agentj provider add <id> --base-url https://… --model <模型> [--api openai|anthropic]")
+            if not a.id or not (a.base_url or (a.id in KNOWN and a.api == "openai")):
+                raise ProviderError("用法：agentj provider add <id> --base-url https://… --model <模型> [--api openai|anthropic]"
+                                    f"（预置：{' / '.join(KNOWN)} 可省略 --base-url）")
             r = add(a.id, a.base_url, a.model or [], a.api, a.name, a.key_env, a.dry_run,
                     vision=a.vision, max_output=a.max_output, context=a.context)
         elif a.action == "remove":
@@ -356,7 +388,8 @@ def add_parser(sub) -> None:
                         description="Declares an OpenAI- or Anthropic-compatible service in OpenCode's config; the key is "
                                     "only referenced by name ({env:<ID>_API_KEY}) and is pasted on the phone's secret card.")
     sp.add_argument("action", choices=["add", "list", "remove", "bailian", "ark"])
-    sp.add_argument("id", nargs="?", help="服务商 id，例如 myrelay（模型写成 myrelay/<模型>）")
+    sp.add_argument("id", nargs="?", help="服务商 id，例如 myrelay（模型写成 myrelay/<模型>）；tianyi = 天翼云 TokenHub、teleai = "
+                                         "天翼AI开放平台（星辰），这两个可省略 --base-url / tianyi, teleai: presets, --base-url optional")
     sp.add_argument("--base-url", dest="base_url", help="例如 https://api.example.com/v1")
     sp.add_argument("--model", action="append", help="模型 id，可重复")
     sp.add_argument("--api", choices=sorted(NPM), default="openai", help="openai（默认，OpenAI 兼容）或 anthropic（Anthropic 兼容）")

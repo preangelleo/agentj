@@ -39,7 +39,8 @@ OPENCODE_KEY_ENV = ("ZHIPU_API_KEY", "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "M
                     "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY",
                     "BAILIAN_TOKEN_PLAN_API_KEY",   # P310: bailian.py presets
                     "ARK_CODING_PLAN_API_KEY",   # P315: ark.py preset
-                    "ARK_AGENT_PLAN_API_KEY")    # P395: ark.py Agent Plan preset
+                    "ARK_AGENT_PLAN_API_KEY",    # P395: ark.py Agent Plan preset
+                    "TIANYI_API_KEY", "TELEAI_API_KEY")   # P0389: opencode_provider.KNOWN presets
 NAMES = ("claude", "codex", "opencode", "kimi", "qwen", "dsh")
 LATER = "coming in a later version"
 VERSION_TIMEOUT = 15

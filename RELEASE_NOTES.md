@@ -1,5 +1,5 @@
-# Agent J v0.30.92
+# Agent J v0.30.93
 
-Read aloud uses your cloned voice and imports existing keys. Swipe learning cards, set your English level and daily words, and tick checklists on the card.
+Tianyi AI joins the model providers, and finished background tasks no longer linger in the phone's background list.
 
-朗读默认用你的克隆声，并自动导入已有密钥。学习卡可左右滑动翻页，英语卡可选水平和每日词数，清单卡可直接勾选和多选。命令卡关闭与升级自检已修复。
+可以选天翼 AI 作为模型服务商；已经结束的后台任务不再留在手机后台列表里。

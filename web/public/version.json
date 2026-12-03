@@ -1,8 +1,8 @@
 {
   "v": 1,
-  "version": "0.30.92",
+  "version": "0.30.93",
   "algo": "sha256",
-  "combined": "b6841fe807e4c587efd4571401f5395182c912cb2c83e25d9d1543a5d9ec2966",
+  "combined": "3ec0d8cf3565d786740dcb4e15a4802b763cd80d3c7e5f0999f2488e65abaf65",
   "files": {
     "THIRD-PARTY-card-colors.txt": "10f2f07c46d130b0d9db8e41afa3c35dcc556da82e51b652500355849adcae16",
     "app.5b63b6b9f95ca2d9c3e2c8bd65419a8af1a7a9915daeb04c3596ab0578b867f8.css.gz": "a6f69aca56daca756d5926364c4f0ea0833a685407704bdc625c0cbb1e8210ad",
@@ -67,7 +67,7 @@
     "brand/lang.js": "f25ac1572b70f5f29870742e213d6d66e8b5f8676b4c948ba42fd9a6cc8c8ef0",
     "brand/palette.css": "dab22995bb74f89c6dcd98c734ebbb94be7d18953a43cb8ed4c7760954afeb0a",
     "brand/ui.js": "edb644931d5289f43fb587eedabc1663ba692c7adf4a5a3465a60b903809691e",
-    "cache-generations.json": "180d068cb2e6a66b118e10c549f4befe374ad432b06ed570eda08a3516fcab8c",
+    "cache-generations.json": "222f0aca487c54d3e2f38c3b823afa201ec48012e808f84623637ceea0d18870",
     "cards.css": "dbf58a9817b2fa5acfab449195b9a7d7c313e7bafd61808c7fd400090b88e466",
     "controls.css": "ccf3859dfb4120bc45188b52582b71cd87c7f6e643437c5c7068d399d27ec3e2",
     "favicon.ico": "61e0069c22d36a03da62adcbf79e6961abf7ac86ef373600fc7a32150a9a13ee",

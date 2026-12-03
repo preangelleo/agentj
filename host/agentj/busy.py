@@ -29,6 +29,7 @@ ITEM_TTL = 12 * 3600           # an item file without a live pid (or a lost clos
 TEMP_TTL = 3 * 3600            # a sub-agent whose close never arrived
 BG_DONE = ("completed", "failed", "killed", "stopped", "error", "cancelled")   # P291: a background entry that is over
 PENDING_TTL = 120              # PreToolUse(Agent) description waiting for its SubagentStart
+RECONCILE_AFTER = 30           # 0393: a background sub-agent missing from the harness's own live-task list this long is gone
 WHO_MAX = 24
 LABEL_MAX = 120               # P154: the full human-readable title, not 5 characters
 LAST_MAX = 160                # P160: a sub-agent's latest tool description (detail only, never on the list)
@@ -900,6 +901,26 @@ def notification_exit(body):
     return int(match.group(1)) if match else None
 
 
+# 0393 (ticket RGnP): Claude Code 2.1.3xx writes "…including the agentId below…\nagentId: <id>" into an async launch's
+# tool_result; the old `agentId\W{0,4}(…)` read the word "below" as the id, so the entry was rekeyed to a ghost no end
+# event ever names. The structured tool_use_result wins; the text fallback needs a real "agentId:" / "agentId=" pair.
+_ASYNC_TEXT = re.compile(r"async_launched|[Aa]sync agent launched|running in the background")
+_AGENT_ID = re.compile(r"""agentId(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?([A-Za-z0-9_-]{4,80})""")
+_ID = re.compile(r"[A-Za-z0-9_-]{4,80}")
+
+
+def launched_agent(result, text) -> tuple[bool, str | None]:
+    """(is this an async Agent launch, its agent id or None) from a tool_result (structured result first)."""
+    if isinstance(result, dict) and (result.get("isAsync") is True or result.get("status") == "async_launched"):
+        aid = result.get("agentId")
+        if isinstance(aid, str) and _ID.fullmatch(aid):
+            return True, aid
+    if not (isinstance(text, str) and _ASYNC_TEXT.search(text)):
+        return False, None
+    m = _AGENT_ID.search(text)
+    return True, (m.group(1) if m else None)
+
+
 class Board:
 
 
@@ -1211,33 +1232,89 @@ class Board:
                     self.start(f"{scope}:tu:{clean(b.get('id'), 80)}", who_of(inp.get("subagent_type")), "temp",
                                inp.get("description") or inp.get("subagent_type") or "", session=scope, role=inp.get("subagent_type"))
         elif t == "user" and not ev.get("parent_tool_use_id"):
-            for b in (ev.get("message") or {}).get("content") or []:
-                if not (isinstance(b, dict) and b.get("type") == "tool_result"):
-                    continue
+            blocks = [b for b in (ev.get("message") or {}).get("content") or []
+                      if isinstance(b, dict) and b.get("type") == "tool_result"]
+            for b in blocks:
                 key = f"{scope}:tu:{clean(b.get('tool_use_id'), 80)}"
                 if key not in self.mem:
                     continue
                 text = json.dumps(b.get("content"), ensure_ascii=False)[:4000]
-                if re.search(r"async_launched|[Aa]sync agent launched|running in the background", text):
-                    m = re.search(r"agentId\W{0,4}([A-Za-z0-9_-]{4,80})", text)
-                    if m:
-                        self.rekey(key, f"{scope}:task:{m.group(1)}")
+                # the structured result belongs to this block only when it is the event's single tool_result
+                is_async, aid = launched_agent(ev.get("tool_use_result") if len(blocks) == 1 else None, text)
+                if is_async:
+                    if aid:
+                        self.launched_task(key, f"{scope}:task:{aid}")
+                    else:                     # 0393: no readable id — the end events still find it by its tool_use_id
+                        self.mem[key]["bg_task"] = True
                 else:
                     self.stop(key, fg=True)   # P426: its result came back inside this turn
+        elif t == "system" and ev.get("subtype") == "background_tasks_changed" and isinstance(ev.get("tasks"), list):
+            # 0393: the harness's own list of live background tasks — the reconciliation source (see live_tasks)
+            self.live_tasks(scope, {clean(str(x.get("task_id")), 80) for x in ev["tasks"]
+                                    if isinstance(x, dict) and x.get("task_id")})
         elif t == "system" and ev.get("subtype") == "task_started":
             tid = clean(ev.get("task_id"), 80)
             if tid and f"{scope}:task:{tid}" not in self.mem and ev.get("task_type") in (None, "local_agent", "agent", "local_bash"):
 
                 self.start(f"{scope}:task:{tid}", None, "temp", ev.get("description") or "", session=scope,
                            **({"role": "shell"} if ev.get("task_type") == "local_bash" else {}))
+                if ev.get("is_backgrounded") is True:
+                    self.mem[f"{scope}:task:{tid}"]["bg_task"] = True    # 0393: judged by the harness's live-task list
+                    # 0393 QA: the launch's own entry (keyed by tool_use id) is the same job — one robot, not two
+                    self.launched_task(f"{scope}:tu:{clean(ev.get('tool_use_id'), 80)}", f"{scope}:task:{tid}")
         elif t == "system" and ev.get("subtype") == "task_updated":
             status = (ev.get("patch") or {}).get("status") if isinstance(ev.get("patch"), dict) else None
             if status in BG_DONE:
-                self.stop(f"{scope}:task:{clean(ev.get('task_id'), 80)}", outcome=NATIVE_OUTCOME.get(status), end_reason="task_updated")
+                self.task_ended(scope, ev.get("task_id"), ev.get("tool_use_id"), outcome=NATIVE_OUTCOME.get(status),
+                                end_reason="task_updated")
         elif t == "system" and ev.get("subtype") == "task_notification":
             if ev.get("status") in ("completed", "failed", "stopped", "killed", "error"):
-                self.stop(f"{scope}:task:{clean(ev.get('task_id'), 80)}", outcome=NATIVE_OUTCOME.get(ev["status"]),
-                          end_reason="task_notification")
+                self.task_ended(scope, ev.get("task_id"), ev.get("tool_use_id"), outcome=NATIVE_OUTCOME.get(ev["status"]),
+                                end_reason="task_notification")
+
+    @_board_locked
+    def launched_task(self, key: str, new: str) -> None:
+        """0393: an async Agent launch names its task id. task_started may already have listed that task: then the
+        launch entry is the same job — dropped silently (no completion record), its tool_use id aliased to the task."""
+        if new == key or key not in self.mem:
+            return
+        if new in self.mem:
+            self.mem.pop(key)
+            self._alias(key, new)
+            self.last.pop(key, None)
+            self.on_change()
+        else:
+            self.rekey(key, new)
+        self.mem[new]["bg_task"] = True
+
+    @_board_locked
+    def task_ended(self, scope, task_id, tool_use_id=None, exit_code=None, ended=None, outcome=None, end_reason=None) -> None:
+        """0393: a native task's end closes every entry that names it — the task key, a launch entry still keyed by
+        its tool_use id, and whatever that id was aliased to (whichever of them exists)."""
+        keys = []
+        if isinstance(task_id, str) and task_id:
+            keys.append(f"{scope}:task:{clean(task_id, 80)}")
+        if isinstance(tool_use_id, str) and tool_use_id:
+            tu = f"{scope}:tu:{clean(tool_use_id, 80)}"
+            keys += [tu, self.alias.get(tu, tu)]
+        for k in dict.fromkeys(keys):
+            self.stop(k, exit_code=exit_code, ended=ended, outcome=outcome, end_reason=end_reason)
+
+    @_board_locked
+    def live_tasks(self, scope, live: set, now: float | None = None) -> None:
+        """0393 reconciliation: the harness's authoritative list of live background tasks for `scope`. A background
+        entry of that scope it does not list is marked absent (items() removes it RECONCILE_AFTER seconds later unless a
+        later list names it again). Only entries known to be background tasks are judged: a foreground sub-agent is never
+        on that list."""
+        now = time.time() if now is None else now
+        for k, v in self.mem.items():
+            if v.get("session") != scope:
+                continue
+            if k.rsplit(":", 1)[-1] in live:
+                v.pop("absent_at", None)
+                v["bg_task"] = True
+            elif v.get("bg_task"):
+                v.setdefault("absent_at", now)
 
     def session_gone(self, scope: str = "own") -> None:
 
@@ -1619,18 +1696,25 @@ class Board:
                                       end_reason="task_notification")
                             self.stop(key, exit_code=code, ended=recovered_end,
                                       outcome=NATIVE_OUTCOME.get(status.group(1)), end_reason="task_notification")
+                            tu = re.search(r"<tool-use-id>([A-Za-z0-9_-]{1,80})</tool-use-id>", notification)
+                            if tu:       # 0393: an entry still keyed by its launch (tool_use id) ends with it too
+                                self.task_ended(owner, None, tu.group(1), exit_code=code,
+                                                outcome=NATIVE_OUTCOME.get(status.group(1)), end_reason="task_notification")
                 if ev.get("type") == "user":
-                    for part in content if isinstance(content, list) else []:
-                        if isinstance(part, dict) and part.get("type") == "tool_result":
-                            key = f"{owner}:tu:{clean(part.get('tool_use_id'), 80)}"
-                            target = self.alias.get(key, key)
-                            if target in self.mem:
-                                text = json.dumps(part.get("content"), ensure_ascii=False)[:4000]
-                                if target != key:
-                                    if not re.search(r"async_launched|[Aa]sync agent launched|running in the background", text):
-                                        self.stop(target, fg=True)
-                                else:
-                                    self.stream_event({"type":"user", "message":{"content":[part]}}, owner)
+                    parts = [part for part in (content if isinstance(content, list) else [])
+                             if isinstance(part, dict) and part.get("type") == "tool_result"]
+                    result = ev.get("toolUseResult") if len(parts) == 1 else None    # 0393: the structured launch result
+                    for part in parts:
+                        key = f"{owner}:tu:{clean(part.get('tool_use_id'), 80)}"
+                        target = self.alias.get(key, key)
+                        if target in self.mem:
+                            text = json.dumps(part.get("content"), ensure_ascii=False)[:4000]
+                            if target != key:
+                                if not launched_agent(result, text)[0]:
+                                    self.stop(target, fg=True)
+                            else:
+                                self.stream_event({"type": "user", "message": {"content": [part]},
+                                                   **({"tool_use_result": result} if isinstance(result, dict) else {})}, owner)
                 elif ev.get("type") == "system" and ev.get("subtype") in ("task_notification", "task_updated"):
                     self.stream_event(ev, owner)
             if mark is not None and not clock_bound and mark[-1] == self._reconcile_state():
@@ -1684,6 +1768,10 @@ class Board:
             if uncertain(v):
                 v["status"] = "running" if (v.get("native_status") == "running" and now - v.get("checked_at", 0) <= TEMP_TTL) else "unknown"
         for k in [k for k, v in self.mem.items() if v["kind"] == "temp" and now - max(v["since"], v.get("activity_at", 0), v.get("checked_at", 0)) > TEMP_TTL and (k not in self.evidence or uncertain(v))]:
+            del self.mem[k]
+        # 0393: a background task its harness has stopped listing for RECONCILE_AFTER seconds is over, however it ended.
+        # Silent (no finished record): the harness already told its own main thread; a second notice would duplicate it.
+        for k in [k for k, v in self.mem.items() if v.get("absent_at") and now - v["absent_at"] >= RECONCILE_AFTER]:
             del self.mem[k]
         for k in [k for k in self.last if k not in self.mem]:
             del self.last[k]
@@ -1942,9 +2030,19 @@ def cmd_busy(a) -> int:
         if a.no_units:
             tasks = [t for t in tasks if t.get("source", {}).get("kind") != "unit" and not t["id"].startswith("unit:")]
         snapshot = {**snapshot, "tasks": tasks, **totals}
+        partial = None
+        if not snapshot["complete"]:
+            # 0393 (ticket RGnP): inside the Agent's fence serve's control socket is out of reach; this view is only the
+            # command-line registrations, never the phone's list — say so instead of a bare "0 tasks".
+            partial = ("没连上 Agent J 服务（Agent 沙箱里常见）：这里只列出命令行登记的后台活，不含子 Agent；手机上的「后台」列表以服务为准 / "
+                       "Agent J serve not reachable (normal inside the Agent's fence): only command-line registrations are "
+                       "listed, not sub-agents; the phone's list is serve's")
+            snapshot["partial"] = "serve_unreachable"
         if a.json:
             print(json.dumps(snapshot, ensure_ascii=False))
         else:
+            if partial:
+                print(partial)
             print(" ".join(f"{k}={snapshot[k]}" for k in totals))
             for t in tasks:
                 print(f"{t['who'] or '临时助理'} · {t['label']}")

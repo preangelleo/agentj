@@ -115,7 +115,7 @@ class Listing(Base):
         base = {v["id"]: v for v in page["base"]}
         self.assertEqual(list(base)[:3], ["jev", "anthropic", "openai"])
         self.assertEqual([r["name"] for r in base["jev"]["rows"]], ["TYPESAFE_API_KEY", "OPENROUTER_API_KEY"])
-        self.assertEqual(len(base), 12)
+        self.assertEqual(len(base), 14)   # P0389: + tianyi, teleai
         self.assertEqual(base["ark"]["name"], {"zh": "火山方舟", "en": "Volcano Ark"})
         a = base["anthropic"]["rows"]
         self.assertEqual({k: a[0][k] for k in ("type", "name", "set", "state")},

@@ -51,7 +51,8 @@ def _valid(url,model,api,key,name):
 # adds a pay-as-you-go key instead (「主人自带模型 key」, the phone's secret card). Hosts / path prefixes of ark.json and
 # bailian.json (test_p348 checks every address there is caught).
 PLAN_URLS=(('ark.cn-beijing.volces.com','/api/coding'),('ark.cn-beijing.volces.com','/api/plan'),('coding.dashscope.aliyuncs.com',''),('token-plan.cn-beijing.maas.aliyuncs.com',''),
-         ('api.kimi.com','/coding'),('api.kimi.ai','/coding'))   # + Kimi For Coding (agent_kimi.CODING_BASE, ai_route.json)
+         ('api.kimi.com','/coding'),('api.kimi.ai','/coding'),   # + Kimi For Coding (agent_kimi.CODING_BASE, ai_route.json)
+         ('ai.ctaigw.cn','/coding'))   # P0389: Tianyi Cloud 编程 Token Plan — its terms allow AI coding tools only
 PLAN_PROVIDERS=('ark-coding-plan','ark-agent-plan','bailian-coding-plan','bailian-token-plan-personal','kimi-code-plan-cn','kimi-code-plan-global')
 
 def coding_plan(url='',model=''):
@@ -92,6 +93,9 @@ VENDORS={
  'zhipu':('智谱 GLM（按量付费）','Zhipu GLM (pay as you go)','https://open.bigmodel.cn/api/paas/v4','chat','glm-4.5-flash','BOT_ZHIPU_API_KEY','https://open.bigmodel.cn/usercenter/apikeys'),
  'minimax':('MiniMax（按量付费）','MiniMax (pay as you go)','https://api.minimaxi.com/v1','chat','MiniMax-M2','BOT_MINIMAX_API_KEY','https://platform.minimaxi.com/'),
  'openrouter':('OpenRouter','OpenRouter','https://openrouter.ai/api/v1','chat','deepseek/deepseek-chat','BOT_OPENROUTER_API_KEY','https://openrouter.ai/keys'),
+ # P0389 (ticket st_Pu-w7): China Telecom — Tianyi Cloud TokenHub (pay as you go, AppKey) and TeleAI's 星辰 MaaS (TeleChat)
+ 'tianyi':('天翼云 TokenHub（天翼 AI，按量付费）','China Telecom Tianyi Cloud TokenHub (pay as you go)','https://ai.ctaigw.cn/v1','chat','DeepSeek-V3-0324','BOT_TIANYI_API_KEY','https://www.ctyun.cn/document/11061839/11062312'),
+ 'teleai':('天翼AI开放平台 · 星辰大模型（按量付费）','TeleAI open platform · TeleChat (pay as you go)','https://api-maas.teleai.com.cn/v1','chat','Xing4.0-29B-A4B','BOT_TELEAI_API_KEY','https://console.teleai.com.cn'),
  'agentsrelay':('AgentsRelay','AgentsRelay','https://agentsrelay.net/v1','chat','gpt-5-mini','BOT_AGENTSRELAY_API_KEY','https://agentsrelay.net/'),
  'openai':('OpenAI','OpenAI','https://api.openai.com/v1','responses','gpt-6.1-terra','BOT_OPENAI_API_KEY','https://platform.openai.com/api-keys'),
  'anthropic':('Anthropic（Claude）','Anthropic (Claude)','https://api.anthropic.com/v1','anthropic','claude-haiku-5-5','BOT_ANTHROPIC_API_KEY','https://console.anthropic.com/settings/keys'),

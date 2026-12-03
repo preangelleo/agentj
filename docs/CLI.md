@@ -6357,7 +6357,7 @@ usage: agentj provider [-h] [--base-url BASE_URL] [--model MODEL]
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `action` | `null` | true | `add`, `list`, `remove`, `bailian`, `ark` | `` |
-| `id` | `null` | false | — | `服务商 id，例如 myrelay（模型写成 myrelay/<模型>）` |
+| `id` | `null` | false | — | `tianyi, teleai: presets, --base-url optional` |
 | `--base-url` | `null` | false | — | `例如 https://api.example.com/v1` |
 | `--model` | `null` | false | — | `模型 id，可重复` |
 | `--api` | `"openai"` | false | `anthropic`, `openai` | `openai（默认，OpenAI 兼容）或 anthropic（Anthropic 兼容）` |
@@ -14980,7 +14980,7 @@ usage: agentj provider [-h] [--base-url BASE_URL] [--model MODEL]
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `action` | `null` | true | `add`, `list`, `remove`, `bailian`, `ark` | `` |
-| `id` | `null` | false | — | `服务商 id，例如 myrelay（模型写成 myrelay/<模型>）` |
+| `id` | `null` | false | — | `服务商 id，例如 myrelay（模型写成 myrelay/<模型>）；tianyi = 天翼云 TokenHub、teleai = 天翼AI开放平台（星辰），这两个可省略 --base-url` |
 | `--base-url` | `null` | false | — | `例如 https://api.example.com/v1` |
 | `--model` | `null` | false | — | `模型 id，可重复` |
 | `--api` | `"openai"` | false | `anthropic`, `openai` | `openai（默认，OpenAI 兼容）或 anthropic（Anthropic 兼容）` |

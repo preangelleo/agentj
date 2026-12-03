@@ -64,6 +64,9 @@ CATALOG = (
      (("key", "AGENTSRELAY_OPENAI_KEY"), ("key", "AGENTSRELAY_CLAUDE_KEY"))),
     ("google", {"zh": "Google Gemini", "en": "Google Gemini"}, (("key", "GEMINI_API_KEY"),)),
     ("siliconflow", {"zh": "硅基流动", "en": "SiliconFlow"}, (("key", "SILICONFLOW_CN_API_KEY"),)),
+    # P0389: the names `agentj provider add tianyi|teleai` reads (opencode_provider.KNOWN, {env:<ID>_API_KEY})
+    ("tianyi", {"zh": "天翼云 TokenHub · 天翼 AI", "en": "China Telecom Tianyi Cloud TokenHub"}, (("key", "TIANYI_API_KEY"),)),
+    ("teleai", {"zh": "天翼AI开放平台 · 星辰大模型", "en": "TeleAI · TeleChat"}, (("key", "TELEAI_API_KEY"),)),
 )
 CATALOG_NAMES = frozenset(n for _, _, rows in CATALOG for t, n in rows if t != "oauth")
 # The env names a harness itself reads (best effort, for `in_use`).
