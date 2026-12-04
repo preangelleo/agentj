@@ -1594,24 +1594,24 @@ def _say_message(r: dict, lang: str) -> str:
     return (f"✗ Cannot switch to {T}. {why}{undo}" if lang == "en" else f"✗ 不能切换到 {T}。{why}{undo}")
 
 
-def _say_receipt(rec: dict | None, lang: str) -> str:
-    return (_receipt_message(rec, lang) + switch_outcome.binaries(rec or {}, lang)
+def _say_receipt(rec: dict | None, lang: str, stamp=True) -> str:
+    return (_receipt_message(rec, lang, stamp) + switch_outcome.binaries(rec or {}, lang)
             + switch_report.task_text(rec or {}, lang))
 
 
-def _receipt_message(rec: dict | None, lang: str) -> str:
+def _receipt_message(rec: dict | None, lang: str, stamp=True) -> str:
     if rec and rec.get("ark_plan_fix"):
         from .ark_plan_fix import guidance
-        return _receipt_message({k:v for k,v in rec.items() if k != "ark_plan_fix"}, lang) + "\n" + guidance(rec["ark_plan_fix"], lang)
+        return _receipt_message({k:v for k,v in rec.items() if k != "ark_plan_fix"}, lang, stamp) + "\n" + guidance(rec["ark_plan_fix"], lang)
     if not rec:
         return "No switch yet." if lang == "en" else "还没有切换过。"
     T, F = LABEL.get(rec.get("target"), rec.get("target")), LABEL.get(rec.get("from") or "", rec.get("from") or "—")
-    when = time.strftime("%m-%d %H:%M", time.localtime(rec["at"]))
+    when = time.strftime("%m-%d %H:%M ", time.localtime(rec["at"])) if stamp else ""
     st = rec.get("status")
     if st == "ok":
         model = rec.get("model") or ""
         plan = "Agent Plan" if model.startswith("ark-agent-plan/") else "Coding Plan" if model.startswith("ark-coding-plan/") else None
-        out = f"{when} ✓ {F} → {T}" + ((f" · Now using Volcano {plan}" if lang == "en" else f" · 已改用火山 {plan}") if plan else "")
+        out = f"{when}✓ {F} → {T}" + ((f" · Now using Volcano {plan}" if lang == "en" else f" · 已改用火山 {plan}") if plan else "")
         if rec.get("managed_provider"):
             out += (" · Both native config files are in use. Agent J loads the plan for its own OpenCode process." if lang == "en" else
                     " · 两份原生配置均已在用，掌枢会为自己的 OpenCode 进程载入此套餐。")
@@ -1631,17 +1631,17 @@ def _receipt_message(rec: dict | None, lang: str) -> str:
          f" · 切换前实测会话启动 {rec['start_secs']} 秒") if isinstance(rec.get("start_secs"), int) else "")
     if st == "rolled_back":
         back = f" · Back on {F}. " if lang == "en" else f" · 已切回 {F}。"
-        return f"{when} ✗ {F} → {T}" + back + _phone_reason(rec.get("reason") or "", rec.get("target") or "", lang,
+        return f"{when}✗ {F} → {T}" + back + _phone_reason(rec.get("reason") or "", rec.get("target") or "", lang,
                                                               rec.get("detail"), rec.get("err")) + secs + _choices(rec, lang)
     if st == "probe_ok":
-        return f"{when} ✓ {T}: " + ("passed the check (dry run)" if lang == "en" else "检查通过（只检查，没切换）")
+        return f"{when}✓ {T}: " + ("passed the check (dry run)" if lang == "en" else "检查通过（只检查，没切换）")
     if st == "failed" and rec.get("reason") in ("provider_key","owner_provider_key") and rec.get("target") == "opencode":
         from .opencode_switch_key import explanation
         return explanation(rec, lang)
     if st == "failed":
-        return f"{when} ✗ {F} → {T}: " + _phone_reason(rec.get("reason") or "", rec.get("target") or "", lang, None,
+        return f"{when}✗ {F} → {T}: " + _phone_reason(rec.get("reason") or "", rec.get("target") or "", lang, None,
                                                      rec.get("err")) + secs
-    return f"{when} … {F} → {T}: {st}"
+    return f"{when}… {F} → {T}: {st}"
 
 
 KEPT = {   # P578: answered (or opened a card) but not idle in time — kept

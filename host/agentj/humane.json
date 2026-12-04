@@ -81,6 +81,7 @@
     "codex.cant_stop": {"zh": "Agent J 主机上发给 Codex，手机停不了；请在主机按 Esc。", "en": "Codex is answering a turn started on the Agent J host; the phone can't stop it. Press Esc (or Ctrl+C) there."},
     "codex.cant_stop_withdrawn": {"zh": "您排在它后面的那条消息已撤回，没有发出。", "en": "Your message waiting behind it was withdrawn and not sent."},
     "codex.orphan_turn": {"zh": "主机上的 Codex 上一轮没有正常结束，程序已不在；不等了，直接递您的消息。", "en": "The desktop Codex's last turn never finished and its program is gone; sending your message now."},
+    "core.model_no_access": {"zh": "这个账号用不了该模型（可能没有权限，或模型已下线），请换一个模型。", "en": "This account cannot use this model (no access, or the model was retired). Please choose another model."},
     "model.switched_now": {"zh": "换好了，现在用 {model}，重启后也一样。", "en": "Switched to {model} — effective now, and it sticks after restarts."},
     "model.switched_next": {"zh": "换好了，下一条消息起用 {model}。", "en": "Switched — {model} from your next message on."},
     "stop.done": {"zh": "好，停下了{what}。别的都没暂停，随时接着说。", "en": "Stopped {what}. Nothing else is paused — carry on whenever you like."},

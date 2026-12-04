@@ -46,7 +46,7 @@ def prepare(profile):
     data = json.dumps({'model': p.model, 'input': 'Reply OK.', 'max_output_tokens': 8,
                        'tools': [], 'tool_choice': 'none', 'store': False}).encode()
     req = urllib.request.Request(p.base_url + '/responses', data=data, method='POST',
-        headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+        headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'User-Agent': 'agentj-relay/1'})
     return req
 
 

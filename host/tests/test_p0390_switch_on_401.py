@@ -657,6 +657,15 @@ class PhoneReceipt(_Phone):
     def result_text(self):
         return sw._say_receipt(sw._client_receipt(self.st), "zh")       # what `agentj agent switch --result` prints
 
+    def same_as_result(self, text):
+        """0396: the card is the `--result` text without its host-clock prefix (the phone's header shows the phone's time)."""
+        result = self.result_text()
+        self.assertRegex(result, r"^\d\d-\d\d \d\d:\d\d [✓✗] ")
+        lines = list(filter(None, result[12:].splitlines()))
+        self.assertTrue(text.startswith(lines[0]), text)
+        for line in lines:
+            self.assertIn(line, text)
+
     async def test_receipt_reaches_the_same_card_after_the_restart(self):
         """The QA-J path: serve stops (the switch) while the request still waits; the job finishes in the next serve."""
         res = await self.say("切换到 OpenCode")
@@ -675,8 +684,7 @@ class PhoneReceipt(_Phone):
         self.assertEqual(last["card"]["kind"], "ok")
         self.assertIn("已恢复：现在由 OpenCode 回答", last["reply"]["text"])
         self.assertIn("DeepSeek Harness 不可用，没有等交接", last["reply"]["text"])
-        for line in filter(None, self.result_text().splitlines()):
-            self.assertIn(line, last["reply"]["text"])
+        self.same_as_result(last["reply"]["text"])
         rows = [t for t in host.hist.turns.values() if t["id"] > turn]
         self.assertEqual(rows, [])                                       # no second card, no extra reply row
         from agentj import switch_report
@@ -710,8 +718,7 @@ class PhoneReceipt(_Phone):
         page = self.host.hist.get(turn)
         self.assertEqual((page["card"]["cmd"], page["card"]["kind"]), ("switch-harness", "error"))
         self.assertIn("✗ DeepSeek Harness → OpenCode", page["reply"]["text"])
-        for line in filter(None, self.result_text().splitlines()):
-            self.assertIn(line, page["reply"]["text"])
+        self.same_as_result(page["reply"]["text"])
         self.assertEqual([t for t in self.host.hist.turns.values() if t["id"] > turn], [])
         await self.stop(self.host)
 

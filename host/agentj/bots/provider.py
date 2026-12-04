@@ -85,6 +85,7 @@ def native_plan(harness,current_model=None):
 # than the main Agent. Each pay-as-you-go preset brings its endpoint, API shape, a cheap default model, its own key name
 # (a file in this bot's secret directory: never the main Agent's key, never overwritten by it) and the console that issues
 # the key. 'other' = the owner's own OpenAI-compatible address, key BOT_MODEL_KEY (also every bot saved before P348).
+RELAY_BOT_MODEL='gpt-6.1-sol'   # relay 2026-12-04: gpt-5-mini 404, gpt-5.4-mini chat 502 twice; sol is the one live 200
 VENDORS={
  'ark':('火山方舟（按量付费）','Volcano Ark (pay as you go)','https://ark.cn-beijing.volces.com/api/v3','chat','doubao-seed-1-6-flash-250828','BOT_ARK_API_KEY','https://console.volcengine.com/ark'),
  'dashscope':('阿里云百炼 / 千问（按量付费）','Alibaba Cloud Bailian / Qwen (pay as you go)','https://dashscope.aliyuncs.com/compatible-mode/v1','chat','qwen-flash','BOT_DASHSCOPE_API_KEY','https://bailian.console.aliyun.com/'),
@@ -96,7 +97,7 @@ VENDORS={
  # P0389 (ticket st_Pu-w7): China Telecom — Tianyi Cloud TokenHub (pay as you go, AppKey) and TeleAI's 星辰 MaaS (TeleChat)
  'tianyi':('天翼云 TokenHub（天翼 AI，按量付费）','China Telecom Tianyi Cloud TokenHub (pay as you go)','https://ai.ctaigw.cn/v1','chat','DeepSeek-V3-0324','BOT_TIANYI_API_KEY','https://www.ctyun.cn/document/11061839/11062312'),
  'teleai':('天翼AI开放平台 · 星辰大模型（按量付费）','TeleAI open platform · TeleChat (pay as you go)','https://api-maas.teleai.com.cn/v1','chat','Xing4.0-29B-A4B','BOT_TELEAI_API_KEY','https://console.teleai.com.cn'),
- 'agentsrelay':('AgentsRelay','AgentsRelay','https://agentsrelay.net/v1','chat','gpt-5-mini','BOT_AGENTSRELAY_API_KEY','https://agentsrelay.net/'),
+ 'agentsrelay':('AgentsRelay','AgentsRelay','https://agentsrelay.net/v1','chat',RELAY_BOT_MODEL,'BOT_AGENTSRELAY_API_KEY','https://agentsrelay.net/'),
  'openai':('OpenAI','OpenAI','https://api.openai.com/v1','responses','gpt-6.1-terra','BOT_OPENAI_API_KEY','https://platform.openai.com/api-keys'),
  'anthropic':('Anthropic（Claude）','Anthropic (Claude)','https://api.anthropic.com/v1','anthropic','claude-haiku-5-5','BOT_ANTHROPIC_API_KEY','https://console.anthropic.com/settings/keys'),
 }
@@ -106,6 +107,8 @@ def vendor_route(vendor, model):
     """Return the model and API for the selected preset, including saved OpenAI defaults."""
     _, _, _, api, default, _, _ = VENDORS[vendor]
     model = model or default
+    if vendor == 'agentsrelay' and model == 'gpt-5-mini':
+        model = default
     if vendor == 'openai':
         if model in ('gpt-5-mini', 'gpt-5-mini-2025-08-07'):
             model = default

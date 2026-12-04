@@ -175,18 +175,19 @@ def deliver(host, expected=None):
         meta = switch._result_meta({**rec, **task})
         if not meta.get('target') or not meta.get('at'):
             return {'ok':False,'error':'bad_receipt'}
-        if cmd:     # 0391: the host quick switch's own card turn gets the final receipt, once (= `agentj agent switch --result`)
-            _card(host, message, old, switch._say_receipt(meta, host.lang),
+        say = lambda: switch._say_receipt(meta, host.lang, False)
+        if cmd:     # 0391: the quick switch's card turn gets the receipt once (`--result` text, no host time)
+            _card(host, message, old, say(),
                   {'ok':'ok', 'rolled_back':'info'}.get(rec['status'], 'error'), meta.get('target'))
         elif row:
             # Both the initial publication and later task receipts use this exact history page.
             if task:
-                host.hist_update(row['id'], text=switch._say_receipt(meta, host.lang), end='done')
+                host.hist_update(row['id'], text=say(), end='done')
             else:
                 host.hist.update(row['id'], end='done')
         else:
             src = {'k':'agent','text':'','switch_job':job,'quote':{'id':message}}
-            host.hist_add(src, switch._say_receipt(meta, host.lang), 'done')
+            host.hist_add(src, say(), 'done')
         if not host.hist.last_write_ok:
             return {'ok':False,'error':'history_unavailable'}
         scope.update(task, published=True)

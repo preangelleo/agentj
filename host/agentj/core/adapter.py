@@ -134,8 +134,8 @@ class CoreAgent(Agent):
         try:
             preset = resolve(self.cfg.get("model"), "main")
         except PresetError as e:
-            self.fail_notice(f"{LABEL} 没有可用的模型：{e.args[0]}。让 Agent 发手机密钥卡存一把模型 key（例如火山方舟 ARK_API_KEY），"
-                             "再 `agentj service restart`。")
+            self._fail(f"{LABEL} 没有可用的模型：{e.args[0]}。让 Agent 发手机密钥卡存一把模型 key（例如火山方舟 ARK_API_KEY），"
+                       "再 `agentj service restart`。")
             return
         try:
             tb = await asyncio.to_thread(self._toolbox)
@@ -168,7 +168,9 @@ class CoreAgent(Agent):
             r = await lp.run(text)
         except llm.LLMError as e:
             self._auth_signal(f"{e.kind} {e.status or ''}")
-            self.fail_notice(f"{LABEL}：模型服务出错（{e.kind}{' ' + str(e.status) if e.status else ''}），这条没有完成。")
+            from .. import humane
+            self._fail(humane.of(self, "core.model_no_access") if (e.kind, e.status) == ("model", 404) else
+                       f"{LABEL}：模型服务出错（{e.kind}{' ' + str(e.status) if e.status else ''}），这条没有完成。")
             return
         self.touch()
         self.usage = {k: self.usage[k] + lp.usage[k] + subs.usage[k] for k in self.usage}
@@ -255,6 +257,19 @@ class CoreAgent(Agent):
         return Result(("本会话 token：\n" + "\n".join(lines) if lines else "本会话 token：还没有调用过模型。")
                       + ("\n这是 Coding Plan 的 key：套餐窗口额度请在服务商控制台查看；长时间后台任务可能被限流。" if plan else ""),
                       "info")
+
+    def _fail(self, text: str) -> None:
+        """A turn shown on the owner's own page (src.k phone / host — not "typed by the owner") gets the failure as its
+        reply: the phone files a bare notice under background activity. Not proof that the Agent answered."""
+        h = self.host
+        page = h.hist.get(h.cur_turn) if getattr(h, "cur_turn", None) is not None else None
+        if not page or page["src"].get("k") not in ("phone", "host"):
+            return self.fail_notice(text)
+        h.turn_failed()
+        h.fallback_failure(text)
+        said = getattr(h, "agent_said_at", 0)
+        h.agent_text(text)
+        h.agent_said_at = said
 
     async def refresh_models(self) -> None:
         from .presets import listing

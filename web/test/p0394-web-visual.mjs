@@ -183,7 +183,8 @@ export async function runP0394() {
         await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...pt }); await sleep(650);
         await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...pt });
         await waitFor(p, "!!document.querySelector('.jc-color-dialog[open] .jp-saved-head button')"); await sleep(300);
-        const scrollTo = y => evaluate(p, `(()=>{const d=document.querySelector('.jc-color-dialog');d.scrollTop=${y}==='end'?d.scrollHeight:${y}==='mid'?(d.scrollHeight-d.clientHeight)/2:0;return d.scrollTop})()`);
+        // 0396: the picker scrolls inside the dialog (.jc-color-scroll); on a pre-0396 public the dialog itself scrolls
+        const scrollTo = y => evaluate(p, `(()=>{const d=document.querySelector('.jc-color-dialog .jc-color-scroll')||document.querySelector('.jc-color-dialog');d.scrollTop=${y}==='end'?d.scrollHeight:${y}==='mid'?(d.scrollHeight-d.clientHeight)/2:0;return d.scrollTop})()`);
         for (const [pos, name] of [['"top"', '06-colour-top'], ['"mid"', '07-colour-library'], ['"end"', '08-colour-bottom']]) {
           await scrollTo(pos); await sleep(300);
           await save(name);

@@ -175,6 +175,15 @@
 .jc-color-dialog .jc-dialog-actions .jc-plain{margin:0;padding:12px 18px;border:0;border-radius:24px;background:var(--dialog-button-bg);color:var(--dialog-button-fg)}
 .jc-color-dialog .jc-dialog-actions .fp-action{margin:0;padding:12px 18px;border:0;border-radius:24px;background:var(--dialog-button-bg);color:var(--dialog-button-fg);font-weight:600}
 .jc-color-dialog .jp-palette{--menu-bg:transparent;--menu-panel:var(--c-sooty);--menu-text:var(--c-lotion);--menu-muted:color-mix(in srgb,var(--c-lotion) 72%,transparent);--menu-line:var(--c-black-mana);--menu-button-bg:var(--dialog-button-bg);--menu-button-fg:var(--dialog-button-fg)}
+/* 0396 (0391 #4, second half): one long scrolling dialog let its bottom edge cut 「保存」 in half part-way down. The picker
+   (.jc-color-scroll) now scrolls between the title and the action row; the row is an ordinary flex item after it — in the flow,
+   never an overlay. With the keyboard up the dialog is a few lines tall, so it goes back to scrolling as one piece (the 0394 r2
+   layout, p0374 card-colors): the row is then below the fields, never on them. */
+body:not([data-kb="1"]) .jc-dialog.jc-color-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+body:not([data-kb="1"]) .jc-color-dialog>.jc-color-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:-4px -24px 0;padding:4px 24px 0;border-bottom:1px solid var(--c-black-mana)}
+body:not([data-kb="1"]) .jc-color-dialog>:is(h2,.jc-color-why,.jc-dialog-actions){flex:none}
+body:not([data-kb="1"]) .jc-color-dialog>.jc-color-why{margin:12px 0 0}
+body:not([data-kb="1"]) .jc-color-dialog>.jc-dialog-actions{margin-top:16px}
 
 /* P413: month grid and native direct-save editor; inherit the official card typography. */
 .jc-calendar{width:100%;color:#faf9f5}.jc-cal-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}.jc-cal-nav h2,.jc-cal-nav h3{flex:1;margin:0;font-size:1.1rem}.jc-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}.jc-cal-grid button{min-width:0;min-height:44px;padding:4px;font:inherit;color:#faf9f5;background:#2c2b26;border:1px solid transparent;border-radius:8px}.jc-cal-grid button[aria-pressed=true]{border-color:#faf9f5;background:#456a5e}.jc-cal-grid button[data-out=true]{opacity:.55}.jc-cal-weekday{text-align:center;font-size:.8rem;padding:8px 0}.jc-cal-dialog form{display:grid;gap:12px}.jc-cal-dialog label{display:grid;gap:6px}.jc-cal-dialog input,.jc-cal-dialog textarea{box-sizing:border-box;width:100%;font:inherit;min-height:44px}.jc-cal-dialog input[type=checkbox]{width:24px;min-height:24px}.jc-cal-dialog{max-height:85dvh;overflow:auto}.jc-calendar .jc-entry{overflow-wrap:anywhere}.jc-calendar .jc-entry-actions{position:static;display:flex;justify-content:flex-end;gap:8px}.jc-calendar .fp-action{min-height:44px}

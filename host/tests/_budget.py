@@ -61,12 +61,15 @@ MIN_CEILING = 4096          # smaller numbers in that test are counts, not byte 
 # + 8 KiB = 4,933,763 B (APPROVAL-0388-p118-budget-r3-1202, superseding r2).
 # 0.30.90 r4 (paid ticket XSyV switch-on-401 hotfix): main measured 4,935,927 B; Jarvis approved measured + 8 KiB
 # = 4,944,119 B (APPROVAL-0390-p118-budget-r4-1203, superseding r3).
+# 0.31.0 r5 (minor-version step): integ/0.31.0 measured on the bump path with Ego Lite merged — core 4,944,206 B,
+# P114 browser row 75,391 B; Jarvis approved core measured + 4 KiB = 4,948,302 B and P114 measured + 512 B =
+# 75,903 B (APPROVAL-031-p118-budget-r5-1204, superseding r4 and the 74,096 B browser cap).
 WIDER = {'combined bounded allocations': 4595969,   # P0269_BUDGET_WAIVER
          'P170 e-mail channel allocation (+ P206 A mail expect) is bounded': 44175,   # P0306_BUDGET_WAIVER
-         'P114 browser package allocation is bounded': 74096,                          # 0.30.85 paired Ego profile consent, +4 KiB to the named cap
+         'P114 browser package allocation is bounded': 75903,                          # 0.31.0 r5: measured 75,391 B + 512 B (.jarvis/APPROVAL-031-p118-budget-r5-1204.md)
          'P155 harness-switch allocation (+ P282 + P312) is bounded': 42352,           # P0369_BUDGET_WAIVER
          # the label is the first 120 characters of the test message
-         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 4944119}   # 0.30.90 r4: measured 4,935,927 B + 8 KiB (.jarvis/APPROVAL-0390-p118-budget-r4-1203.md)
+         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 4948302}   # 0.31.0 r5: measured 4,944,206 B + 4 KiB (.jarvis/APPROVAL-031-p118-budget-r5-1204.md)
 
 
 def judge(measured: int, ceiling: int, strict: bool, label: str = '') -> str:

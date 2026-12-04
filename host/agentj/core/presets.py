@@ -77,7 +77,7 @@ def resolve(spec: str | None, role: str = "main", environ=None) -> Preset:
     return Preset(provider=prov, model=model, base_url=p["base_url"], key_env=p["key_env"], protocol=p["protocol"],
                   tier=m.get("tier", "large"), context=int(m.get("context", 131072)), edit_mode=m.get("edit_mode", "str_replace"),
                   plan=bool(p.get("plan")), replay_reasoning=bool(m.get("replay_reasoning")),
-                  fallback=tuple(x for x in p.get("fallback", ()) if x != model and x in p["models"]),
+                  fallback=tuple(x for x in p.get("fallback", ()) if x != model and x in p["models"] and not m.get("manual")),
                   stream=bool(p.get("stream")), auth=p.get("auth", "bearer"), cache=bool(p.get("cache")),
                   max_output=int(m["max_output"]) if m.get("max_output") else None)
 
@@ -92,13 +92,14 @@ def sibling(base: Preset, model: str) -> Preset:
 
 
 def listing(environ=None) -> list[dict]:
-    """[{name, label, key_env, has_key, verified, models}] — names only, never a value."""
+    """[{name, label, key_env, has_key, verified, models}] — names only, never a value. `manual` models (the account
+    needs access) are left out: resolved by name only, no fallback."""
     env = os.environ if environ is None else environ
     out = []
     for name in data()["order"]:
         p = providers()[name]
         out.append({"name": name, "label": p["label"], "key_env": p["key_env"], "has_key": bool(env.get(p["key_env"])),
-                    "verified": bool(p.get("verified")), "plan": bool(p.get("plan")), "models": list(p["models"])})
+                    "verified": bool(p.get("verified")), "plan": bool(p.get("plan")), "models": [k for k, v in p["models"].items() if not v.get("manual")]})
     return out
 
 

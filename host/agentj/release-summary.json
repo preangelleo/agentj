@@ -1,5 +1,5 @@
 {
-  "version": "0.30.95",
-  "zh": "网络不稳时，升级包下载会尽量接着已下载的部分继续；自动升级下载失败先自动重试，仍失败才提示；因文件属于别的账号升级不了时，提示里会说明怎么修。",
-  "en": "Upgrade downloads try to resume from the part already received; download failures retry before you are told; ownership refusals now explain how to fix them."
+  "version": "0.31.0",
+  "zh": "撤销检查没有变化时不再反复写日志和磁盘；Agent J Harness 的模型出错提示出现在对话里；切换 Agent 的回执不再带主机时间；卡片底色弹窗的按钮不再被截断。",
+  "en": "Idle revocation checks stop flooding the log; Agent J Harness model errors show in chat; switch receipts drop the host time; colour dialog buttons stay whole."
 }

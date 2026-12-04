@@ -1,0 +1,97 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.0",
+ "items": [
+  {
+   "zh": {
+    "what": "Mythos 5.2 不再出现在默认模型列表里，有权限的账号仍可手动选。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Mythos 5.2 no longer appears in the default model list; accounts with access can still select it manually.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "主机定时检查设备是否被撤销时，没有变化就不再往日志里反复写同一行，也不再反复重写磁盘上的状态文件。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When the host checks on a schedule whether a device was revoked and nothing changed, it no longer writes the same log line over and over or rewrites its state files on disk.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "使用 Agent J Harness 时，模型服务出错（限流、服务故障、密钥无效、没有可用模型）的提示会作为这一轮的回复出现在对话里，不再只进「后台动态」；其他 Agent 的同类提示本版没有改。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "With Agent J Harness, a model service error (rate limit, service failure, invalid key, no usable model) now appears in the chat as the reply to that turn instead of only under \"Background activity\"; the same notices from other Agents are unchanged in this release.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "使用 Agent J Harness 时，账号用不了所选模型（可能没有权限，或模型已下线），会直接提示换一个模型。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "With Agent J Harness, when the account cannot use the chosen model (no access, or the model was retired), you are told directly to choose another model.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "AgentsRelay 的内置机器人预设换了默认模型；原来的默认模型在该服务上已不可用。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The built-in AgentsRelay bot preset has a new default model; the previous default is no longer available on that service.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "切换 Agent 后发到手机的回执不再带主机时区的时间。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The Agent-switch receipt sent to the phone no longer carries a time in the host's time zone.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "卡片底色弹窗里的按钮行不再被截断。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The button row in the card colour dialog is no longer cut off.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

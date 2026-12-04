@@ -6,10 +6,11 @@ so a crash between those writes fails closed. Only signed snapshots may advance 
 from __future__ import annotations
 import hashlib
 import json
+import os
 import re
 import time
 import uuid
-from . import cloud, notices, wire
+from . import cloud, diskq, notices, wire
 
 CONTEXT = 'agentj-credential-revoke-v1'
 POLL_CONTEXT = 'agentj-credential-revoke-poll-v1'
@@ -118,6 +119,15 @@ def snapshot(env, st, seq, now, keys=None):
     return q
 
 
+def _put(st, path, data):
+    # Idle 4 s rounds: the same bytes already in our 0600 regular file get the usual deferred fsync, no rewrite.
+    try:
+        m=os.lstat(path)
+        if m.st_mode&0o177777==0o100600 and m.st_nlink==1 and m.st_uid==os.geteuid() and path.read_bytes()==data: return diskq.settle(path)
+    except OSError: pass
+    st.write_private(path,data)
+
+
 class Revocations:
     def __init__(self, host):
         import asyncio
@@ -128,6 +138,8 @@ class Revocations:
         self.lock = asyncio.Lock()
         self.results = []
         self.inflight = None
+        self.clock = time.monotonic
+        self.beat = [self.clock(), 0, 0]  # hour start, rounds, changed rounds
 
     def poll(self, link, seq, post=None):
         h = self.host
@@ -214,10 +226,10 @@ class Revocations:
             for did, rec in raw.items():
                 if blocked(st,did,rec,{**old,'fingerprints':q['fingerprints']}):
                     victims.add(did)
-            st.write_private(st.root/'credential_revocations.json',json.dumps(
+            _put(st,st.root/'credential_revocations.json',json.dumps(
                 {**old,'epoch':q['epoch'],'fingerprints':q['fingerprints'],'devices':sorted(victims)}).encode())
             # Filtered State.devices() already makes all frames/restore/tickets fail here, before the first await.
-            st.write_private(st.devices_path,json.dumps({k:v for k,v in raw.items() if k not in victims}).encode())
+            _put(st,st.devices_path,json.dumps({k:v for k,v in raw.items() if k not in victims}).encode())
         if q['epoch'] > old['epoch']:
             p = getattr(h,'pairing',None)
             if p and p.remote:
@@ -247,12 +259,17 @@ class Revocations:
                 st.write_private(st.root/'credential_revocations.json',json.dumps(journal).encode())
         for fp in set(q['fingerprints'])-set(old['fingerprints']):
             st.log('credential_revoke',actor='account',target=q['host'][:8],fingerprint=fp.rsplit(':',1)[-1],phase='applied')
-        st.log('credential_revoke',epoch=q['epoch'],result='applied',count=len(victims))
+        changed=bool(cleanup or victims&raw.keys()) or q['epoch']!=old.get('ack_epoch')  # raw: a victim was still listed
+        if changed:  # the 4 s poll logs changes only
+            st.log('credential_revoke',epoch=q['epoch'],result='applied',count=len(victims))
         # ACK is a separate durable commit AFTER allowlist/session/resource cleanup and audit.
         # A journal-first crash must be re-applied, never acknowledged on the next poll as already complete.
         with st.devices_lock():
             journal=read(st);journal['ack_epoch']=q['epoch']
-            st.write_private(st.root/'credential_revocations.json',json.dumps(journal).encode())
+            _put(st,st.root/'credential_revocations.json',json.dumps(journal).encode())
+        b=self.beat;b[1]+=1;b[2]+=changed
+        if self.clock()-b[0]>=3600:  # hourly liveness: count=rounds, change=rounds that changed state
+            st.log('credential_revoke',result='alive',count=b[1],change=b[2]);self.beat=[self.clock(),0,0]
 
     async def run(self):
         import asyncio

@@ -150,5 +150,7 @@ function open(id,source) {
  function finish(){dialog.close();dialog.remove();source.focus({preventScroll:true});}
  const actions=node('div',undefined,'jc-dialog-actions');actions.append(button(t('p386.reset'),()=>persist(null),'jc-plain'),button(t('p386.cancel'),()=>finish(),'jc-plain'),save);
  palette=mountPalette({seed:current,onChoose:choose,embedded:true});
- dialog.append(title,close,sv,hue,node('p',t('p412.recommended'),'jc-color-caption'),rec,fieldrow,sample,contrast,palette.element,error,actions);dialog.addEventListener('cancel',e=>{e.preventDefault();finish();});document.body.append(dialog);choose(current);dialog.showModal();
+ // 0396: the picker scrolls in its own area; the reason line and 「恢复默认 / 取消 / 保存」 follow it in the flow and stay whole
+ const picker=node('div',undefined,'jc-color-scroll');picker.append(sv,hue,node('p',t('p412.recommended'),'jc-color-caption'),rec,fieldrow,sample,contrast,palette.element);
+ dialog.append(title,close,picker,error,actions);dialog.addEventListener('cancel',e=>{e.preventDefault();finish();});document.body.append(dialog);choose(current);dialog.showModal();
 }

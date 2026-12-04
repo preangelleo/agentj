@@ -280,10 +280,20 @@ class BotVendors(unittest.IsolatedAsyncioTestCase):
         atomic(self.s.secrets(bid) / "BOT_AGENTSRELAY_API_KEY", PAYG.encode())
         primary = bp.resolve_bot(self.s, bid, "codex")
         backup = bp.resolve_backup(self.s, bid, {"vendor": "openai", "model": "gpt-5-mini"})
-        relay = bp.resolve_backup(self.s, bid, {"vendor": "agentsrelay", "model": "gpt-5-mini"})
+        relay = bp.resolve_backup(self.s, bid, {"vendor": "agentsrelay", "model": "gpt-5.4"})
         self.assertEqual((primary.model, primary.api), ("gpt-4.1-mini", "chat"))
         self.assertEqual((backup.model, backup.api), ("gpt-6.1-terra", "responses"))
-        self.assertEqual((relay.model, relay.api), ("gpt-5-mini", "chat"))
+        # The OpenAI rule moves nothing on another provider: a model the relay serves stays as saved, on Chat.
+        self.assertEqual((relay.model, relay.api), ("gpt-5.4", "chat"))
+        # Fact change, 2026-12-04 (was: the relay keeps a saved gpt-5-mini). The relay no longer serves that id — its
+        # model list has no such row and a real smallest request answered 404 — so a saved gpt-5-mini reads as the
+        # relay preset's current default, still on Chat (the relay does not list gpt-6.1-terra either).
+        gone = bp.resolve_backup(self.s, bid, {"vendor": "agentsrelay", "model": "gpt-5-mini"})
+        self.assertEqual((gone.model, gone.api), (bp.RELAY_BOT_MODEL, "chat"))
+        # …and only that id, only there: the same name on a provider that still serves it is not touched.
+        atomic(self.s.secrets(bid) / "BOT_OPENROUTER_API_KEY", PAYG.encode())
+        other = bp.resolve_backup(self.s, bid, {"vendor": "openrouter", "model": "gpt-5-mini"})
+        self.assertEqual((other.model, other.api), ("gpt-5-mini", "chat"))
 
     def test_custom_profile_named_openai_does_not_inherit_direct_api_options(self):
         provider = bp.Provider("https://custom.example/v1", "gpt-6.1-terra", "responses", PAYG, "openai")
