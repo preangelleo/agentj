@@ -116,9 +116,10 @@ class Redirects(unittest.TestCase):
 
             def __enter__(self): return self
             def __exit__(self, *args): pass
-            def read(self, n): return b'__version__ = "9.8.7a1"'
+            def __init__(self): self.left = [b'__version__ = "9.8.7a1"']
+            def read(self, n): return self.left.pop() if self.left else b''   # 0395: a body ends; download reads to its end
         with patch.object(update.urllib.request, 'build_opener') as build:
-            build.return_value.open.return_value = Response()
+            build.return_value.open.side_effect = lambda *a, **k: Response()
             with patch.object(update, 'latest_url', return_value='https://agentj.app/latest'):
                 self.assertEqual(update.fetch_latest(), ('9.8.7a1', 'ok'))
             self.assertIsInstance(build.call_args.args[0], update.SecureRedirect)

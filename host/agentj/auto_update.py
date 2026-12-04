@@ -35,19 +35,16 @@ ORIGIN = 'https://agentj.app/dl/'
 SELF_CHECK_TRIES = 3
 SELF_CHECK_WAIT = 10
 TRANSIENT_CHECKS = frozenset(('serve', 'service'))
-# 0334: a dependency install that fails on the network (DNS, connect, timeout, TLS, fetch) is retried with the same command and
-# the same verified wheel, at most INSTALL_RETRIES times with INSTALL_BACKOFF s between, all inside INSTALL_BUDGET s — the one
-# installer timeout a single attempt always had (quiet), so retries never lengthen the worker's worst case. A retry starts
-# only with at least INSTALL_MIN_ATTEMPT s of that budget left; its own timeout is the remainder.
+# 0334: a network-class dependency install failure is retried with the same command and verified wheel, at most
+# INSTALL_RETRIES times, all inside INSTALL_BUDGET s; a retry needs INSTALL_MIN_ATTEMPT s left and gets the remainder.
 INSTALL_TIMEOUT = 900
 INSTALL_RETRIES = 3
 INSTALL_BACKOFF = (5, 15, 45)
 INSTALL_BUDGET = INSTALL_TIMEOUT
 INSTALL_MIN_ATTEMPT = 60
 RETRYABLE_INSTALL = frozenset(('dependency_download_failed',))
-# 0334 r2 (F4): a retry also leaves room for the rollback. Retries end by retry_limit(): ROLLBACK_RESERVE s before the end of
-# INSTALL_BUDGET and, when the job holds the 1800 s phone/worker lease, one full INSTALL_TIMEOUT (the rollback installer's
-# own cap) before the lease ends. Parsing, hashing and the backoff all count (the clock is read after them).
+# 0334 r2 (F4): retries end by retry_limit(): ROLLBACK_RESERVE s before the end of INSTALL_BUDGET and, under the 1800 s
+# lease, one INSTALL_TIMEOUT (the rollback's cap) before it ends. The clock is read after parsing, hashing and backoff.
 ROLLBACK_RESERVE = 300
 RETRY_FLOOR = 30        # 0334 r3: a retry with less than this left (after the wait and the re-hash) is not launched
 
@@ -135,13 +132,10 @@ RESTART_WAIT_TEXT = ('已安装，等当前任务结束后重启（最多 10 分
 
 
 def restart_ready(host):
-    """0.26.10 #484 (Avon: the upgrade restart waited its full 600 s on a turn that never ended): the upgrade recovery
-    worker's idle check. → (ready, why). Never waits on the turn that launched this upgrade (`agentj update apply` from the
-    Agent's own turn, or the owner's signed /update during a turn — serve.upgrade_turn = that turn's start), nor on a turn
-    the watchdog judges stuck (turn_heal: no event for 5 min, a dead desktop turn); still waits for cards, tasks, friends,
-    and for every owner message not yet delivered (queued, or waiting behind the turn): behind a stuck turn → 'stuck_queued'
-    — serve runs `deliver_before_restart` (the watchdog's own heal), so the message reaches the harness before the restart
-    (security #484 note 3: a restart never drops it)."""
+    """#484: the upgrade recovery worker's idle check → (ready, why). Never waits on the turn that launched this upgrade
+    (serve.upgrade_turn) nor on a turn the watchdog judges stuck; still waits for cards, tasks, friends and every owner
+    message not yet delivered: behind a stuck turn → 'stuck_queued' (serve runs `deliver_before_restart`, so a restart
+    never drops it)."""
     # A phone say may still be fsyncing its receipt before it appears in the harness queue.
     if getattr(host, "_phone_say_admissions", 0):
         return False, "busy"
@@ -164,8 +158,7 @@ def restart_ready(host):
 
 
 async def deliver_before_restart(host) -> bool:
-    """'stuck_queued': the turn watchdog's own heal (interrupt → the harness Agent J started → resume the same conversation;
-    the queue is kept, proof = the queued message reached the harness). Never during the stop switch, never twice at
+    """'stuck_queued': the turn watchdog's own heal; the queue is kept. Never during the stop switch, never twice at
     once. → True when the queued message was delivered."""
     heal = getattr(host, 'turn_heal', None)
     if heal is None or host.stopped() or getattr(heal, 'healing', False):
@@ -295,7 +288,8 @@ def retry_scheduled(st, result):
 
 def due(st, *, now=None, blocked=False, stopped=False, rand=secrets.randbelow, newer=False):
     with st.config_lock():
-        return _due(st, now=now, blocked=blocked, stopped=stopped, rand=rand, newer=newer)
+        go = _due(st, now=now, blocked=blocked, stopped=stopped, rand=rand, newer=newer)
+    return go or send_held(st) or False
 
 
 def _due(st, *, now=None, blocked=False, stopped=False, rand=secrets.randbelow, newer=False):
@@ -415,9 +409,14 @@ def _start_scheduled_install(st, request, target):
 
 # #475: a slow or flaky link (a paid macOS host: download_failed after 30 s) gets a longer read timeout and a bounded
 # transport retry with backoff. Permanent HTTP refusals, unsafe redirects and oversized downloads do not retry.
+# 0395: a wheel attempt that lengthened the kept prefix is not one of the DOWNLOAD_TRIES empty attempts; no attempt
+# starts after DOWNLOAD_MAX_TRIES or DOWNLOAD_WALL s (ADR-0395).
 DOWNLOAD_TIMEOUT = 90
 DOWNLOAD_TRIES = 3
 DOWNLOAD_BACKOFF = (3, 10)
+DOWNLOAD_MAX_TRIES = 9
+DOWNLOAD_WALL = 480
+_series = None      # one deadline for every fetch of a release (_one_deadline)
 
 
 def _transient(e):
@@ -455,7 +454,14 @@ def _identity_download(headers):
 def _read_download(response, limit, expected):
     if expected is not None and expected > limit:
         raise ValueError('artifact_too_large')
-    data = response.read(limit + 1)
+    data = bytearray()
+    try:
+        while len(data) <= limit and (chunk := response.read(min(65536, limit + 1 - len(data)))):
+            data += chunk
+    except (OSError, http.client.HTTPException) as e:
+        e.partial = bytes(data)     # 0395: what arrived before the link broke
+        raise
+    data = bytes(data)
     if len(data) > limit:
         raise ValueError('artifact_too_large')
     if expected is not None and len(data) < expected:
@@ -475,7 +481,11 @@ def _read_download_suffix(response, prior, headers, lengths):
             or (lengths and (_declared_download_length(lengths) != remaining
                              or _header_values(headers, 'Transfer-Encoding')))):
         raise http.client.IncompleteRead(b'', remaining)
-    return partial + _read_download(response, remaining, remaining)
+    try:
+        return partial + _read_download(response, remaining, remaining)
+    except (OSError, http.client.HTTPException) as e:
+        e.partial = partial + e.partial
+        raise
 
 
 def download(url, limit, *, sleep=time.sleep, opener=None):
@@ -483,13 +493,18 @@ def download(url, limit, *, sleep=time.sleep, opener=None):
     from urllib.parse import urlsplit
     wheel = urlsplit(url).path.endswith('.whl')
     resume = None
-    saw_truncation = False
-    for attempt in range(1, DOWNLOAD_TRIES + 1):
+    saw_truncation = refused = False
+    empty, target, stop = 0, url, _series or time.monotonic() + DOWNLOAD_WALL
+    for attempt in range(1, DOWNLOAD_MAX_TRIES + 1):
         headers = {'User-Agent': 'agentj-upgrade/1', 'Accept-Encoding': 'identity'}
-        # Reserve the last slot for a complete revalidation whenever a wheel download was cut short.
-        fresh = wheel and saw_truncation and attempt == DOWNLOAD_TRIES
-        req = urllib.request.Request(_fresh_download_url(url) if fresh else url, headers=headers)
-        prior, resume = (None if fresh else resume), None
+        # A complete revalidation follows a refused resume, and takes the last empty slot after an unresumable cut.
+        fresh = wheel and resume is None and (refused or saw_truncation and empty == DOWNLOAD_TRIES - 1)
+        if fresh:
+            target = _fresh_download_url(url)
+        req = urllib.request.Request(target, headers=headers)
+        kept = prior = resume
+        resume = None
+        answered = False
         if fresh:
             req.add_header('Cache-Control', 'no-cache')
         elif prior is not None:
@@ -497,33 +512,43 @@ def download(url, limit, *, sleep=time.sleep, opener=None):
             req.add_header('If-Range', prior[2])
         try:
             with (opener or update.open_download)(req, timeout=DOWNLOAD_TIMEOUT) as response:
+                answered = True
                 headers = getattr(response, 'headers', None) or {}
                 lengths = _header_values(headers, 'Content-Length')
                 status = getattr(response, 'status', 200)
-                if status == 206:
-                    return _read_download_suffix(response, prior, headers, lengths)
-                # A 200 response to If-Range is a complete replacement, even if the validator changed.
-                prior = None
                 expected = _declared_download_length(lengths)
                 try:
+                    if status == 206:
+                        return _read_download_suffix(response, prior, headers, lengths)
+                    # A 200 response to If-Range is a complete replacement, even if the validator changed.
+                    prior = None
                     return _read_download(response, limit, expected)
-                except http.client.IncompleteRead as e:
+                except (OSError, http.client.HTTPException) as e:
+                    got = getattr(e, 'partial', b'')
                     etags = _header_values(headers, 'ETag')
                     source = getattr(response, 'url', None)
-                    if (wheel and status == 200 and source and expected is not None and 0 < len(e.partial) < expected <= limit
+                    if status == 206:
+                        if prior is not None and len(got) >= len(prior[0]):     # an accepted suffix, however short
+                            resume = (got, *prior[1:])
+                    elif (wheel and status == 200 and source and expected is not None and 0 < len(got) < expected <= limit
                             and not _header_values(headers, 'Transfer-Encoding') and _identity_download(headers)
                             and len(etags) == 1 and re.fullmatch(r'"[\x21\x23-\x7e\x80-\xff]{0,256}"', etags[0])):
-                        resume = (e.partial, expected, etags[0], source)
+                        resume = (got, expected, etags[0], source)
                     raise
         except Exception as e:  # noqa: BLE001 — re-raised unchanged; only the attempt count is attached
-            rejected_range = prior is not None and isinstance(e, urllib.error.HTTPError) and e.code == 416
-            if attempt == DOWNLOAD_TRIES or not (rejected_range or _transient(e)):
+            rejected_range = kept is not None and isinstance(e, urllib.error.HTTPError) and e.code == 416
+            if not answered and not rejected_range:
+                resume = kept       # no answer at all: the prefix stands
+            refused = kept is not None and resume is None
+            empty += resume is None or len(resume[0]) <= (len(kept[0]) if kept else 0)
+            if (empty >= DOWNLOAD_TRIES or attempt == DOWNLOAD_MAX_TRIES or time.monotonic() >= stop
+                    or not (rejected_range or _transient(e))):
                 e.download_attempts = attempt
                 raise
             if rejected_range:
-                e.close()  # The intermediary refused our Range; the reserved attempt reads the whole wheel.
+                e.close()  # The intermediary refused our Range; the next attempt reads the whole wheel.
             saw_truncation |= isinstance(e, http.client.IncompleteRead)
-            sleep(DOWNLOAD_BACKOFF[attempt - 1])
+            sleep(DOWNLOAD_BACKOFF[max(empty, 1) - 1])
 
 
 def cached_wheel(st, version, *, fetch=download, require_signature=True, fallback=None, path_kind=None):
@@ -647,6 +672,20 @@ def _cached_wheel(st, version, *, fetch, require_signature, evidence, fallback=N
     return path
 
 
+def _one_deadline(fetches):
+    def within(*a, **kw):
+        global _series
+        _series = time.monotonic() + DOWNLOAD_WALL
+        try:
+            return fetches(*a, **kw)
+        finally:
+            _series = None
+    return within
+
+
+cached_wheel = _one_deadline(cached_wheel)
+
+
 def _store(st, path, receipt, data, body):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     st.write_private(path, data)
@@ -658,10 +697,8 @@ def _owner_kind(uid):
 
 
 def cache_diagnostic(root, filename=None):
-    """#0307: which cache folder refused the write and whether this account owns it — fixed words only, never a path or a
-    user name. `cache_level`: cache_dir (upgrade-cache) | upgrade_root (agentj-upgrade) | cache_base (the folder above,
-    ~/.cache) | file (every folder writable: the wheel itself, a lock, a full disk); `cache_owner`: self | root | other.
-    `self` together with a refusal means a mode, a read-only mount or a lock — not ownership."""
+    """#0307: which cache folder refused the write and who owns it — fixed words only, never a path or a user name.
+    `cache_level`: cache_dir | upgrade_root | cache_base | file; `cache_owner`: self | root | other."""
     root = Path(root)
     for level, p in (('cache_dir', root / 'upgrade-cache'), ('upgrade_root', root), ('cache_base', root.parent)):
         try:
@@ -777,10 +814,8 @@ class Command(list):
 
 
 def install_env(info):
-    """P423 (#193): uv installs into its *current* tool directory (UV_TOOL_DIR, else $XDG_DATA_HOME/uv/tools, else
-    ~/.local/share/uv/tools). The service / fence environment can differ from the shell agentj was first installed from:
-    uv then exits 0 having installed a second copy elsewhere and the running venv stays old (not_upgraded at verify).
-    The install is pinned to the tools directory of the venv this process runs from (`<tools>/<name>`)."""
+    """P423 (#193): uv installs into its current tool directory, which can differ between the service and the shell;
+    the install is pinned to the tools directory of the venv this process runs from (`<tools>/<name>`)."""
     if info.get('kind') != 'uv' or not info.get('where'):
         return {}
     return {'UV_TOOL_DIR': os.path.dirname(os.path.normpath(os.path.abspath(info['where'])))}
@@ -840,17 +875,10 @@ def install_template(info):
         info['kind'], 'python -m pip install --no-deps --force-reinstall <wheel>')
 
 
-# 0334 (security r1/r2): the installer never reads the download cache. Bytes that were just verified are written into
-# Agent J's private install-artifact store `<state>/install-artifacts/agentj-<version>-py3-none-any.whl` — inside the
-# state directory, which the Agent fence hides (empty mount), so no fenced Agent can write it; the race between our hash
-# and the installer opening the path is closed by that location, not by another hash. Every operation goes through
-# verified directory descriptors (state dir and store: real directories, ours, no group/other bits; files: regular,
-# ours, mode exactly 0400). A sidecar `<name>.json` records the expected sha256 (and whether a signature was checked)
-# at pin time. Before EVERY attempt the stored file is re-hashed (check_artifact); any difference stops the install
-# with ARTIFACT_CHANGED (no retry). A store that cannot be written is ARTIFACT_UNAVAILABLE (a fixed reason, nothing
-# installed). The path is stable on purpose: uv-receipt.toml (`requirements = [{ name, path }]`) and pipx's
-# package_or_url record it. The store keeps the current and the previous version; prune_artifacts runs only after a
-# successful install (stale `.tmp` files only when older than STORE_TMP_AGE).
+# 0334 (ADR-0334-upgrade-retry): the installer never reads the download cache. Verified bytes go to the fence-hidden
+# store `<state>/install-artifacts` through verified directory descriptors (files: regular, ours, 0400) with a sha256
+# sidecar; check_artifact re-hashes before EVERY attempt (ARTIFACT_CHANGED, no retry). The path is stable: uv and pipx
+# receipts record it. Current + previous version are kept.
 ARTIFACT_CHANGED = 'install_artifact_changed'
 ARTIFACT_UNAVAILABLE = 'install_artifact_unavailable'
 ARTIFACTS = 'install-artifacts'
@@ -1167,10 +1195,8 @@ def prune_upgrade_downloads(st, current, previous):
 
 
 def snapshot_worker(st, folder: str, module: str, *, target=None, job=None) -> Path:
-    """Copy this agentj package (code and its packaged data) into the state directory and return a run.py that starts
-    `module.run(State())` from that copy. `uv tool install --force` deletes and recreates the whole tool venv; a worker
-    importing from the venv would load half the new package into the old process (0.30.23: the phone /update job crashed
-    on `schema/default drift` after the install and never handed off the restart). The copy keeps the job consistent."""
+    """Copy this agentj package into the state directory and return a run.py that starts `module.run(State())` from the
+    copy: `uv tool install --force` recreates the tool venv under a worker that imports from it (0.30.23)."""
     import shutil
     snapshot = st.root / 'upgrade-cache' / folder
     shutil.rmtree(snapshot / 'agentj', ignore_errors=True)
@@ -1220,7 +1246,51 @@ def launch(st):
     return True
 
 
-def finish(st, result, diag=None):
+HELD = 'held_report'    # 0395: in RECORD while DISPATCH_BACKOFF still retries a scheduled attempt
+
+
+def send_held(st):
+    """With no retry scheduled or running (or after a day) the owner is told and the held report is sent. Never raises."""
+    try:
+        from . import upgrade_diag as ud
+        with st.config_lock():
+            rec = read(st)
+            held = rec.get(HELD)
+            if not isinstance(held, dict):
+                return
+            at = held.get('held_at')
+            age = time.time() - at if type(at) in (int, float) else 86400
+            if controls.estop_state(st).get('on') or (rec.get('schedule') or 'retry_at' in rec) and age < 86400:
+                return
+            del rec[HELD]       # with the notice, in one write, before anything that can fail
+            result = rec.get('result') or {}
+            if held.get('attempt') and result.get('attempt') == held['attempt']:
+                rec['notice_pending'] = True
+            write(st, rec)
+        to = held.get('to')
+        if age <= 172800 and isinstance(to, str) and update.compare(to, __version__) == 1:   # else stale: dropped
+            res = {k: held[k] for k in ('attempt', 'from', 'to', 'result', 'reason', 'step', 'detail')
+                   if isinstance(held.get(k), str) and len(held[k]) <= 80}
+            for fields in (ud.artifact_fields, ud.exception_fields, ud.installer_fields, ud.dependency_fields):
+                res.update(fields(held))
+            if isinstance(held.get('stderr_tail'), str):
+                res['stderr_tail'] = held['stderr_tail'][-ud.TAIL_MAX:]
+            ud.after_failure(st, res, lang=_report_lang(st))
+        if rec.get('notice_pending'):
+            activity.record(st, 'auto_update', result=result.get('result'), to=result.get('to'),
+                            reason=result.get('reason'), text=notice(result, harness=release_notes.current(st)))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _report_lang(st):
+    try:
+        return 'en' if preferences.get(preferences.effective(st), 'appearance.language', 'zh') == 'en' else 'zh'
+    except Exception:  # noqa: BLE001
+        return 'zh'
+
+
+def finish(st, result, diag=None, hold=False):
     from . import upgrade_diag
     if 'uv_repair_doctor' in (diag or {}):
         result['uv_repair_doctor'] = diag['uv_repair_doctor']
@@ -1236,9 +1306,11 @@ def finish(st, result, diag=None):
         result.update({k: own[k] for k in ('owner_kind', 'fix') if k in own})
     if result.get('reason') == 'rollback_failed' and (diag or {}).get('failure') == 'dependency_download_failed':
         result['install_failure'] = diag['failure']
+    stopped = controls.estop_state(st).get('on')
+    hold = hold and not stopped
     with st.config_lock():
-        _finish(st, result)
-    support = None if controls.estop_state(st).get('on') else _diagnose(st, result, diag or {})
+        _finish(st, result, hold)
+    support = None if stopped else _diagnose(st, result, diag or {}, hold)
     if support and upgrade_diag.resolution_failed(result):
         with st.config_lock():
             rec = read(st)
@@ -1247,7 +1319,7 @@ def finish(st, result, diag=None):
                 write(st, rec)
 
 
-def _diagnose(st, result, diag):
+def _diagnose(st, result, diag, hold=False):
     """P277: the attempt is the host's last upgrade (heartbeat → Dashboard); a failure reports itself to support (metadata +
     the redacted installer tail; `updates.report_failures`). Never raises: the phone notice above is already recorded."""
     try:
@@ -1264,28 +1336,36 @@ def _diagnose(st, result, diag):
         elif result.get('result') == 'failed' and result.get('reason') == 'rollback_failed':
             res.update(rollback='failed', reason=upgrade_diag.category(diag.get('failure')))
         upgrade_diag.remember(st, res)
-        if res['result'] != 'ok':
-            lang = 'zh'
-            try:
-                lang = 'en' if preferences.get(preferences.effective(st), 'appearance.language', 'zh') == 'en' else 'zh'
-            except Exception:  # noqa: BLE001
-                pass
-            upgrade_diag.after_failure(st, res, lang=lang)
+        if res['result'] != 'ok' and hold:
+            with st.config_lock():
+                rec = read(st)
+                if HELD in rec:
+                    rec[HELD].update({k: v for k, v in res.items() if k != 'held_at'})
+                    write(st, rec)
+        elif res['result'] != 'ok':
+            upgrade_diag.after_failure(st, res, lang=_report_lang(st))
             return res.get("support")
     except Exception:  # noqa: BLE001
         pass
 
 
-def _finish(st, result):
+def _finish(st, result, hold=False):
     rec = read(st)
     previous = rec.get('result')
     if previous == result or (isinstance(previous, dict) and 'support' in previous
                               and {k: v for k, v in previous.items() if k != 'support'} == result):
         return  # Manager retried after result persistence but before marking the job done.
-    rec.update(result=result, result_at=int(time.time()), notice_pending=True)
+    rec.update(result=result, result_at=int(time.time()), notice_pending=not hold)
+    rec.pop(HELD, None)     # a later result replaces a held report
+    if hold:                # same write as the withheld notice
+        rec[HELD] = {'held_at': rec['result_at'], 'attempt': result.get('attempt'), 'to': result.get('to')}
     write(st, rec)
-    activity.record(st, 'auto_update', result=result['result'], to=result.get('to'),
-                    reason=result.get('reason'), text=notice(result, harness=release_notes.current(st)))
+    if hold:
+        activity.record(st, 'auto_update', result='skipped', reason=result.get('reason'),
+                        text='夜间自动升级顺延 / Nightly update deferred: ' + str(result.get('reason')))
+    else:
+        activity.record(st, 'auto_update', result=result['result'], to=result.get('to'),
+                        reason=result.get('reason'), text=notice(result, harness=release_notes.current(st)))
     st.log('auto_update_done', status=result['result'])
 
 
@@ -1311,15 +1391,15 @@ def notice(r, lang='zh', prefs=None, harness=None):
         guide = ((" Automatic updates are on, so the host will try again by itself when it is next idle or overnight."
                   if lang == 'en' else "自动升级已开启，主机之后空闲时或夜间会自动再试。") + guide)
     reason = dependency or r['reason']
+    own = (' ' + upgrade_owner.sentence(r, lang)) if r.get('owner_kind') and r.get('fix') else ''   # #475
     if r.get('result') == 'rolled_back':
-        own = (' ' + upgrade_owner.sentence(r, lang)) if r.get('owner_kind') and r.get('fix') else ''   # #475
         return humane.say('update.auto_rollback', lang, prefs, **{'from': r['from'], 'reason': reason}) + own + guide
     text = (f"Automatic update did not complete ({reason}). Use Repair connection below, or Settings → Emergency repair." if lang == 'en' else
             f"自动升级未完成，原因：{reason}。使用下方「修复连接」，或前往设置中的「紧急修复」。")
     if upgrade_diag.install_unchanged(r):
         frm = r.get('from') or __version__
         return (f"Automatic update did not complete ({reason}); still on {frm}, working as before." if lang == 'en' else
-                f"自动升级未完成，原因：{reason}；Agent J 主机仍是 {frm}，照常可用。") + guide
+                f"自动升级未完成，原因：{reason}；Agent J 主机仍是 {frm}，照常可用。") + own + guide   # 0395
     if r.get('reason') == 'rollback_failed' and (dependency or r.get('recover')):
         text += (" Automatic rollback also failed. Repair connection checks the existing host link; contact AgentJ support if it cannot recover." if lang == 'en' else
                  " 自动回滚也未完成。「修复连接」会检查现有主机连接；仍未恢复时，请联系 AgentJ 支持。")
@@ -1634,7 +1714,7 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
             job = {'attempt': secrets.token_hex(16), 'from': __version__, 'to': latest['latest'], 'install': info,
                    'argv': update.new_argv(info), 'when': 'idle' if (read(st).get('schedule') or {}).get('lane') == 'idle' else 'night'}
             install_commands(info, '/unused.whl')
-            own = upgrade_owner.blocked()
+            own = upgrade_owner.blocked(gate=True)     # 0395: this worker never stages in ~/.cache/agentj-upgrade
             if own:
                 raise ValueError('not_owner')
             # Rollback old releases predate artifact signatures; retain hash-verified wheel.
@@ -1721,9 +1801,8 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
                 if service_recovery.service.status().get('active') == 'active':
                     service_recovery.record(st, 'rolled_back', job['to'], 'rolled_back')
             except Exception as r_e:
-                # #166/#192: say why the rollback failed (fixed category + its own redacted, bounded tail), then look at
-                # what is really installed: an installer that could not even start (no uv on the service PATH) changed
-                # nothing, so the previous version is still there — that is a rollback, not rollback_failed.
+                # #166/#192: say why the rollback failed, then look at what is really installed: an installer that
+                # could not start changed nothing — that is a rollback, not rollback_failed.
                 diag['rollback_failure'] = failure_reason(r_e, rb)
                 if rb.get('stderr_tail'):
                     diag['rollback_tail'] = rb['stderr_tail']
@@ -1733,11 +1812,13 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
                 else:
                     result['reason'] = 'rollback_failed'
                     # Keep the independent recover command prepared above, not the missing venv's Python.
-        finish(st, result, diag)
+        retry = result['phase'] is None and reason in ('download_failed', 'dependency_download_failed')
+        finish(st, result, diag, bool(request and job.get('attempt')) and retry
+               and read(st).get('dispatch_retries', 0) < len(DISPATCH_BACKOFF))
         if job.get('phase'):
             save('done')
-        _dispatch_result(st, request, 'rolled_back' if result['result'] == 'rolled_back' else 'install_failed',
-                         retry=result['phase'] is None and reason in ('download_failed', 'dependency_download_failed'))
+        _dispatch_result(st, request, 'rolled_back' if result['result'] == 'rolled_back' else 'install_failed', retry=retry)
+        send_held(st)
         return result
     finally:
         # Auto result owns the notification, suppress manual-upgrade marker.

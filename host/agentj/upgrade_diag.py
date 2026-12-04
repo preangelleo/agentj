@@ -1,19 +1,8 @@
-"""P277: an upgrade that fails can be diagnosed without the owner's terminal.
+"""P277: a failed upgrade can be diagnosed without the owner's terminal (ARCHITECTURE: P277, #475, 0334, ADR-0395).
 
-A Windows user on WSL2 (0.20.1a1 → 0.20.3a1, 2026-10-14): the Agent said 「安装步骤失败」 and nothing else reached us —
-no installer output, no support thread, no Dashboard trace. Now every upgrade attempt (manual `update apply`, the phone's
-/update, the authorized e-mail path, the nightly / idle worker):
-
-- names the failed step and a finer reason: download_failed · signature_or_hash_mismatch · uv_failed ·
-  service_restart_failed (plus the existing not_upgraded / doctor_failed / …);
-- keeps the installer's last ~20 stderr lines, redacted here first (privacy layer 1: keys, tokens, e-mails, phones, home
-  paths, this host's and user's names; then any long opaque token shape) — the same text in UPGRADE_RESULT, in the
-  support report and nowhere else (never in the heartbeat);
-- is remembered as the host's last upgrade (`last-upgrade.json`, 0600): from / to / result / reason / at / step / tail — the
-  heartbeat sends only from / to / result / reason / at to the Dashboard;
-- after a failure, unless the owner switched it off (`updates.report_failures`, default on), opens one support thread
-  (`agentj support ask` kind bug, `--attach-doctor` equivalent): metadata and the redacted tail only, once per
-  (target, reason) a day. The block says in one plain sentence what happened and whether support has it.
+Every attempt names the failed step and a closed reason, keeps the installer's last lines redacted here first, is
+remembered in `last-upgrade.json` (0600; the heartbeat carries from / to / result / reason / at only) and, unless
+`updates.report_failures` is off, reports itself to support once per failure a day.
 """
 from __future__ import annotations
 
@@ -44,7 +33,12 @@ SELF_INFLICTED_EVERY = 7 * 24 * 3600
 
 def report_every(rec) -> int:
     own = rec.get("reason") == "install_artifact_changed" and rec.get("subreason") in SELF_INFLICTED
-    return SELF_INFLICTED_EVERY if own else REPORT_EVERY
+    return SELF_INFLICTED_EVERY if own or rec.get("reason") == "not_owner" else REPORT_EVERY
+
+
+def same_failure(old, new) -> bool:
+    """0395: `not_owner` is one failure whatever release it was refused for (no ticket per release)."""
+    return all(old.get(k) == new.get(k) for k in (("from", "reason") if new.get("reason") == "not_owner" else REPORT_KEY))
 RESULTS = ("ok", "failed", "rolled_back")
 REASON_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 STEPS = ("check", "download", "install", "verify", "service", "health")
@@ -490,6 +484,18 @@ CACHE_FIELDS = {'cache_path': ('xdg', 'home'), 'cache_level': ('cache_dir', 'upg
 
 
 OWNER_KINDS = ('root', 'other')
+OWNER_PATHS = ('program', 'entry', 'state', 'cache', 'ai_config', 'service')     # 0395: upgrade_owner kinds
+
+
+def owner_paths(kinds=None):
+    """0395: the kinds of path another account owns, "a, b" in OWNER_PATHS order — never a path or a name."""
+    if kinds is None:
+        try:
+            from .upgrade_owner import blocked
+            kinds = (blocked(gate=True) or {}).get("kinds")     # only what refused the upgrade
+        except Exception:  # noqa: BLE001
+            kinds = None
+    return ", ".join(k for k in OWNER_PATHS if k in (kinds or ())) or None
 
 
 def plan_fields(e):
@@ -663,7 +669,7 @@ def write(st, rec: dict) -> bool:
         if not st.exists():
             return False
         old = read(st) or {}
-        if old.get("reported") and all(old.get(k) == rec.get(k) for k in REPORT_KEY):
+        if old.get("reported") and same_failure(old, rec):
             rec = {**rec, "reported": old["reported"], "reported_at": old.get("reported_at")}
         st.write_private(st.root / LAST, json.dumps(rec, ensure_ascii=False).encode())
         return True
@@ -699,11 +705,9 @@ LATE_CHECKS = frozenset(("service", "serve"))     # = auto_update.TRANSIENT_CHEC
 
 
 def recover_late(st, service_row) -> dict | None:
-    """R-0045: the new serve is up and the last attempt failed only because its service / serve row had not settled when an
-    older updater (no re-ask) looked once. When that record is for this very version and `service_row()` (doctor's
-    check_service, in-process, no network) is ok now, last-upgrade.json becomes `ok / upgraded, recovered: self_check_late`
-    so the heartbeat / Dashboard stop showing a failure. Local only: no upgrade_diag path sends an `ok` follow-up (report()
-    skips ok results; the metadata-only body cannot name a thread), so nothing goes out. → the new record, or None."""
+    """R-0045 (ARCHITECTURE): the last attempt for this very version failed only on a service / serve row that had
+    not settled, and `service_row()` is ok now → last-upgrade.json becomes ok / upgraded, `recovered: self_check_late`.
+    Local only, nothing is sent. → the new record, or None."""
     rec = read(st)
     if not rec or rec.get("result") != "failed" or rec.get("reason") != "doctor_failed" or rec.get("to") != __version__:
         return None
@@ -788,7 +792,8 @@ def _known_reason(v):
 
 KNOWN_REASONS = frozenset({*CATEGORY.values(), *(r for r, _ in UV_STDERR), "uv_failed", "read_only_filesystem",
                            "permission_denied", "rollback_failed", "unknown", "install_artifact_changed",
-                           "install_artifact_unavailable", "installer_incompatible", "dependency_preparation_failed"})
+                           "install_artifact_unavailable", "installer_incompatible", "dependency_preparation_failed",
+                           "not_owner"})
 
 
 def _metadata_check_ids(value: str) -> bool:
@@ -829,6 +834,8 @@ META_FIELDS = {
     "prepare_step": lambda v: v in PREPARE_STEPS,
     **{k: (lambda most: lambda v: bool(re.fullmatch(r"[0-9]{1,4}", v)) and int(v) <= most)(most)
        for k, most in PREPARE_COUNTS.items()},
+    # 0395 (unattended `not_owner` refusal): OWNER_PATHS words in their fixed order; never a path or an account name.
+    "owner_paths": lambda v: v == owner_paths(v.split(", ")),
 }
 META_MAX_LINES = 20                                # = support.META_MAX_LINES (header included)
 
@@ -855,6 +862,8 @@ def metadata_body(res: dict, kind: str | None = None) -> str:
               **({"service_reason": service_reason(res.get("service_reason")) or "unknown"}
                  if "service" in checks and category(res.get("reason")) == "doctor_failed" and "service_reason" in res else {}),
               **artifact_fields(res), **exception_fields(res), **dependency_fields(res)}
+    if fields["reason"] == "not_owner":     # 0395: nothing ran, no evidence to give
+        fields = {**{k: fields.get(k) for k in ("from", "to", "result", "reason", "step")}, "owner_paths": res.get("owner_paths")}
     lines = [META_HEAD] + [f"{k}: {fields[k]}" for k in META_FIELDS
                            if fields.get(k) is not None and meta_line_ok(f"{k}: {fields[k]}")]
     return "\n".join(lines[:META_MAX_LINES])       # 0334: the later (dependency) keys give way, never the whole report
@@ -875,13 +884,15 @@ def report(st, res: dict, *, send=None, now: float | None = None, kind: str | No
     except Exception:  # noqa: BLE001
         last = None
     this = entry(res, int(now)) or {}
-    if (last and last.get("reported") and all(last.get(k) == this.get(k) for k in REPORT_KEY)
+    if (last and last.get("reported") and same_failure(last, this)
             and 0 <= now - float(last.get("reported_at") or 0) < report_every(this)):
         return {"status": "already", "thread": last["reported"]}
     text = body(res, kind)
     meta = False
     try:
-        if send is None:
+        if res.get("reason") == "not_owner":     # 0395: the fixed-field form only
+            res, rc, printed = {**res, "owner_paths": owner_paths()}, 3, ""
+        elif send is None:
             from . import support
             buf = io.StringIO()
             rc = support.run_send("bug", text, attach_doctor=True, wait=0, lang=lang, out=buf)
@@ -1181,9 +1192,9 @@ def after_failure(st, res: dict, *, lang: str = "zh", send=None) -> dict:
     """The CLI / phone / worker step after a finished attempt: report a failure and put the support / tell_owner lines into
     the result (result_block prints them). Never raises."""
     try:
-        if isinstance(res, dict) and res.get("reason") == "not_owner":     # #475: refused before anything ran
-            res["tell_owner"] = owner_sentence(res, {}, lang)
-            return res
+        if isinstance(res, dict) and res.get("reason") == "not_owner" and not res.get("attempt"):
+            res["tell_owner"] = owner_sentence(res, {}, lang)     # #475: refused before anything ran
+            return res                                            # 0395: the worker's own (`attempt`) is reported
         if not isinstance(res, dict) or res.get("result") == "ok" or not res.get("step"):
             return res
         kind = None

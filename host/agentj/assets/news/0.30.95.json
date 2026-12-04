@@ -1,0 +1,58 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.30.95",
+ "items": [
+  {
+   "zh": {
+    "what": "网络不稳时，升级包下载会尽量接着已下载的部分继续，而不是每次从头下载。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "On an unstable network, upgrade downloads now try to continue from the part already received instead of starting over.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "自动升级下载失败后，当晚还有重试时先不提示失败；重试成功就不打扰，全部重试仍失败才提示一次。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When an automatic upgrade fails to download and retries remain that night, the failure notice waits; a successful retry stays quiet, and you are told once only if every retry fails.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "程序文件属于别的账号、自动升级被拒绝时，提示里会说明怎么修；失败上报开着时，主机还会给 Agent J 支持发一条只含固定字段的回执，不含路径和账号名。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When an automatic upgrade is refused because program files belong to another account, the notice now explains how to fix it; if failure reports are on, the host also sends Agent J support a fixed-field receipt with no paths or account names.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "只有下载缓存目录或 OpenCode 全局配置文件属于别的账号时，升级不再被拒绝。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "An upgrade is no longer refused when only the download cache folder or OpenCode's global config file belongs to another account.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

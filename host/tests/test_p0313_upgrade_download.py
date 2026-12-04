@@ -123,7 +123,6 @@ class Downloads(unittest.TestCase):
             ('total', {'Content-Range': 'bytes 4-9/11'}, b'xxxxxx'),
             ('encoding', {'Content-Encoding': 'gzip'}, b'xxxxxx'),
             ('length', {'Content-Length': '7'}, b'xxxxxxx'),
-            ('short', {}, b'xx'),
         ):
             with self.subTest(reason=reason):
                 srv, url = self.wheel(
@@ -200,10 +199,32 @@ class Downloads(unittest.TestCase):
         self.assertEqual(len(ranged.requests), 2)
         self.assertEqual(ranged.requests[1][1].get('Range'), 'bytes=4-')
 
-    def test_short_body_on_second_attempt_reserves_last_for_full_fetch(self):
+    def test_short_validated_suffix_extends_the_prefix(self):
+        # 0395: a cut-short but validated suffix is kept; the next request continues after it (was: discarded, full fetch).
+        suffix = {'Content-Length': '6', 'Content-Range': 'bytes 4-9/10', 'ETag': '"original"'}
+        srv, url = self.wheel(
+            (200, {'Content-Length': '10', 'ETag': '"original"'}, b'0123'),
+            (206, suffix, b'45'),
+            (206, {'Content-Length': '4', 'Content-Range': 'bytes 6-9/10', 'ETag': '"original"'}, b'6789'),
+        )
+        self.assertEqual(auto_update.download(url, 10, sleep=lambda _: None), b'0123456789')
+        self.assertEqual([headers.get('Range') for _, headers in srv.requests], [None, 'bytes=4-', 'bytes=6-'])
+        self.assertEqual(len({path for path, _ in srv.requests}), 1)
+
+    def test_short_body_on_second_attempt_resumes_on_the_third(self):
+        # 0395: the resumable prefix of the second attempt is continued (was: the last slot always read the whole wheel).
         srv, url = self.wheel(
             (503, {}, b''),
             (200, {'Content-Length': '10', 'ETag': '"original"'}, b'0123'),
+            (206, {'Content-Length': '6', 'Content-Range': 'bytes 4-9/10', 'ETag': '"original"'}, b'456789'),
+        )
+        self.assertEqual(auto_update.download(url, 10, sleep=lambda _: None), b'0123456789')
+        self.assertEqual([headers.get('Range') for _, headers in srv.requests], [None, None, 'bytes=4-'])
+
+    def test_unresumable_short_body_on_second_attempt_reserves_last_for_full_fetch(self):
+        srv, url = self.wheel(
+            (503, {}, b''),
+            (200, {'Content-Length': '10'}, b'0123'),
             (200, {'Content-Length': '10'}, b'abcdefghij'),
         )
         self.assertEqual(auto_update.download(url, 10, sleep=lambda _: None), b'abcdefghij')

@@ -236,7 +236,7 @@ def verified_plan(st, info, target):
     from . import auto_update
     require_native_install(info)
     from .upgrade_owner import blocked
-    if blocked():
+    if blocked(gate=True):
         raise ValueError('not_owner')
     return auto_update.install_commands(info, verified_wheel(target))
 
@@ -263,6 +263,9 @@ def verified_wheel(target):
     from .state import State
     from . import auto_update
     root, kind = upgrade_cache_root()
+    from .upgrade_owner import foreign_tree
+    if foreign_tree(root):      # 0395: another account's folder is neither read nor staged in — the private folder at once
+        return auto_update.cached_wheel(_private_tmp_cache(), target, require_signature=True, path_kind=kind)
     try:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
     except OSError:
@@ -309,11 +312,9 @@ def artifact_store(st, fenced=False):
 
 
 def _pin_plan_wheel(cmd, target, store):
-    """0334 r2 (F1): the published plan's wheel → (command on the store copy, Pinned). The bytes pinned are exactly the
-    ones the verifier's own no-follow reader accepts right now (auto_update.signed_cached_bytes: signed receipt, sha256
-    and minisign identity for `target` over the same in-memory bytes) — never whatever happens to sit at the cache path.
-    Anything missing (wheel, receipt, signature, standard name / cache layout) fails closed: ValueError(ARTIFACT_CHANGED);
-    a store that cannot be written: ValueError(ARTIFACT_UNAVAILABLE). Never the original argv."""
+    """0334 r2 (F1): the published plan's wheel → (command on the store copy, Pinned). The bytes pinned are the ones
+    the verifier's own no-follow reader accepts now (auto_update.signed_cached_bytes), never what sits at the cache path.
+    Anything missing fails closed: ValueError(ARTIFACT_CHANGED / ARTIFACT_UNAVAILABLE). Never the original argv."""
     from . import auto_update
     from .state import State
     idx = [i for i, a in enumerate(cmd) if isinstance(a, str) and a.endswith(".whl")]
@@ -374,13 +375,10 @@ class InstallPaused(Exception):
 
 def install_step(run, cmd, say, out: dict, target: str | None = None, store=None, *, sealed: bool = False,
                  lease_end=None, start_allowed=None) -> tuple[int, str, dict]:
-    """0334: one installer command of the manual / phone / mail path with auto_update's retry rule — a failure the installer
-    output names dependency_download_failed (network class) is run again, same argv, up to auto_update.INSTALL_RETRIES
-    times with INSTALL_BACKOFF, only while auto_update.retry_limit (install budget minus the rollback reserve, and the
-    lease minus the rollback installer's cap) allows. `sealed` (the plan came from verified_plan): the wheel is pinned
-    from the verifier's bytes into `store` and re-hashed before every attempt. `store` None (inside the fence, no state
-    dir): the pre-0334 single attempt. → (rc, redacted tail, closed fields; `reason` install_artifact_changed /
-    install_artifact_unavailable, `_untouched` when no installer ran); a success after retries sets out["retry_count"]."""
+    """0334 (ARCHITECTURE): one installer command with auto_update's retry rule — only a network-class
+    dependency_download_failed is run again (INSTALL_RETRIES, INSTALL_BACKOFF, within auto_update.retry_limit). `sealed`:
+    the wheel is pinned from the verifier's bytes into `store` and re-hashed before every attempt. `store` None (inside
+    the fence, no state dir): one attempt. → (rc, redacted tail, closed fields; `_untouched` when no installer ran)."""
     from . import auto_update, upgrade_diag
     if store is None:
         if start_allowed is not None and not start_allowed():
@@ -1533,14 +1531,9 @@ def _authorized_apply(st, code: str | None, target: str | None, *, mail: dict | 
     return {**out, "result": "ok", "reason": "upgraded", "service": "restart_scheduled", "exit": 0}
 
 
-# P205: `update apply` run by the Agent inside the fence (independent mode). The host's state directory is an empty mount
-# there: no cached old wheel, no pending record / marker for the recovery worker, and doctor cannot see `state` / `serve`.
-# The host (serve, outside the fence, same version as the caller) does those parts over `<state>/agentperm/elevate.sock`
-# `{"t": "upgrade", "op": ping | prepare | pending | marker | clear | rollback | health}` (host_op below; R-0060:
-# op `friend` is answered by serve itself, and pending / service / prepare / rollback refuse in a friend turn —
-# upgrade_friend.answer / host_op_refusal). An older serve
-# answers `refused` → the fenced apply still installs, says `handoff: not_recorded` and returns `unverifiable_in_fence`
-# (result ok, exit 0) when nothing else failed: the owner confirms on the phone / runs doctor outside the fence.
+# P205 / R-0060 (ARCHITECTURE): inside the fence the state directory is an empty mount, so the host does the cached
+# wheel, pending record, rollback and health over elevate.sock `{"t": "upgrade", "op": …}` (host_op below). An older serve
+# answers `refused`: the fenced apply still installs and returns `unverifiable_in_fence`.
 HOST_WHEEL = "host"          # apply's `old` when the host holds the cached old wheel (fenced path)
 HEALTH_TIMEOUT = 300
 

@@ -20,6 +20,7 @@ def inventory(home: str, environ: dict, state_root=None) -> tuple[Path, ...]:
         Path(environ.get('XDG_STATE_HOME') or h / '.local/state') / 'agentj')
     if os.name == 'nt':
         return ()
+    # The order is load-bearing: upgrade_owner indexes it (recursive, GATE_FREE, KINDS). Keep KINDS in step.
     paths = [state, state / 'agentperm', state / 'host.log',
              cache / 'agentj-upgrade', cache / 'agentj-upgrade' / 'upgrade-cache',
              Path(environ.get('UV_CACHE_DIR') or cache / 'uv'),

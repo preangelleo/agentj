@@ -368,7 +368,12 @@ class MetadataReport(_Mac):
                         # review PASS 2026-11-22, ~/.local/state/vibe-remote/audit-fix-1122/SECURITY-review-upgrade-timeout.md):
                         # which preparation step, whole seconds and file counts — one closed word and bounded ASCII
                         # digits (test_0370 ClosedFields)
-                        "prepare_step", "step_seconds", "prepare_seconds", "wheels_fetched", "wheels_needed"})
+                        "prepare_step", "step_seconds", "prepare_seconds", "wheels_fetched", "wheels_needed",
+                        # 0395: 贾维斯 ruling 2026-12-04 approves adding `owner_paths` (security review PASS-with-notes,
+                        # SECURITY-0395-not-owner-dead-end-1204): the receipt of an unattended `not_owner` refusal names
+                        # which kinds of Agent J path another account owns — closed words in a fixed order
+                        # (upgrade_diag.OWNER_PATHS; test_0395 Receipt). `owner_kind` stays out.
+                        "owner_paths"})
 
     def test_ruling_locks_the_exact_field_whitelist(self):
         self.assertEqual(frozenset(upgrade_diag.META_FIELDS), self.LOCKED)
@@ -383,7 +388,8 @@ class MetadataReport(_Mac):
         body = upgrade_diag.metadata_body(everything, "uv")
         keys = {ln.split(": ", 1)[0] for ln in body.split("\n")[1:]}
         # 0334 dependency keys only come with an install failure (test_0334 covers them and the 20-line cap)
-        self.assertEqual(keys, self.LOCKED - {"failed_checks", "service_reason", *upgrade_diag.DEPENDENCY_KEYS})
+        # owner_paths only comes with a not_owner refusal (test_0395)
+        self.assertEqual(keys, self.LOCKED - {"failed_checks", "service_reason", "owner_paths", *upgrade_diag.DEPENDENCY_KEYS})
         self.assertTrue(support.metadata_ok(body))
         for leak in ("catherine", "Permission", "agentj sudo", "platform", "python", "uv tool"):
             self.assertNotIn(leak, body)

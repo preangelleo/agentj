@@ -1218,7 +1218,7 @@ def _digests():
                     ("auto_update.py", "_header_values"), ("auto_update.py", "_declared_download_length"),
                     ("auto_update.py", "_identity_download"), ("auto_update.py", "_read_download"),
                     ("auto_update.py", "_read_download_suffix"), ("auto_update.py", "cached_wheel"),
-                    ("auto_update.py", "_cached_wheel"),
+                    ("auto_update.py", "_cached_wheel"), ("auto_update.py", "_one_deadline"),
                     ("auto_update.py", "_store"), ("auto_update.py", "signed_cached_bytes"),
                     ("auto_update.py", "signed_cached_wheel"), ("auto_update.py", "installed_wheel_bytes"),
                     ("auto_update.py", "installed_wheel"),
@@ -1233,13 +1233,17 @@ def _digests():
 class VerificationUntouched(unittest.TestCase):
     PINS = {
         # ADR-0384: security-reviewed transport change and the checks factored out of download.
-        "auto_update.py:download": "6593654a862842a307523837d70ff5e49af79bea6e5339f800624343b23a14fa",
+        # ADR-0395: download, _read_download and _read_download_suffix keep the received prefix across transport errors;
+        # the suffix checks and everything after the transport are as pinned before.
+        # 0395 N1: download takes its deadline from the series cached_wheel opens (one line); cached_wheel's source is as pinned.
+        "auto_update.py:_one_deadline": "b0542efdf1564025ff47826a09caff0f94233679b0a47191e20cd2055fb3a18d",
+        "auto_update.py:download": "44535e18de2fc4f0465a678808559d7b14c5fb758ad464439ccb9650970fa800",
         "auto_update.py:_fresh_download_url": "c67468b4fa725b60ea6e5250125c40d13d49d0ae73163453845270d39a8b682f",
         "auto_update.py:_header_values": "18a92d3b6d5c8737bb6d1ecd0019e240208892478b871829ccfa15fc8980c6ae",
         "auto_update.py:_declared_download_length": "53380d05bf9d6360884d7374ce6a01fd3b677c2056ffac3060dfa230f941024b",
         "auto_update.py:_identity_download": "b6b879a50d1dae5b47d7420c3e98568b4cdbb3dcaaf99845a4098849d651e8c1",
-        "auto_update.py:_read_download": "2a7b662ac958131d81bf24a783837f6871c0c22665f0a07b2c5403e469c40229",
-        "auto_update.py:_read_download_suffix": "9d35feed2a677177c56a26abc86ebc14ebc7308e715b82bec831726fd4bbe3d4",
+        "auto_update.py:_read_download": "084c264f64985d5b2e24b50d964eb9d70f8813762c7448dd9383e8e64a1f9c9f",
+        "auto_update.py:_read_download_suffix": "ac3ba36072a09787fdd7ca13ddef91647612d9686f4cd2e1bfce19560db71527",
         "auto_update.py:cached_wheel": "f5a84ec1ca179ac51bb2f22657a4e17bb01cb071c7c6eabe1b3e3b27fd6eba43",
         "auto_update.py:_cached_wheel": "e8bd72a278a2e41f119ddbaa0137af9c63856350b237bfcf3f3415b620d5300f",
         "auto_update.py:_store": "abab52912bec5ae7109f537a08e7539fd5426447df3cfc0b23c1b8a6cd0a38dc",
@@ -1247,14 +1251,49 @@ class VerificationUntouched(unittest.TestCase):
         "auto_update.py:signed_cached_wheel": "392f96af0f01a65c1c8fc2a9e616d73b006c76a606abfeadae9c85c68e067b5d",
         "auto_update.py:installed_wheel_bytes": "1e5935067d3c628f6184f3fb46a7ece75c3059f16bf891c6e438f587a68f4fb1",
         "auto_update.py:installed_wheel": "08683eaad728e3621eddab31fe5ff842ede3dc580d44a944b76aabb080facfb2",
-        "update.py:verified_plan": "ca3e5f49105be354adaf0336bd289978c3ec2adac3b17f0695bfb0c36238ae41",
-        "update.py:verified_wheel": "99ef1e033df933dbe68d9b5a9a40a8ebdaba25ee9f1d12d788978c844e9bfeff",
+        # 0395 B (security review PASS-with-notes, re-checked on the 0.30.95 integration in round 2): the gate no
+        # longer refuses for the download cache tree alone (blocked(gate=True)); a cache tree another account owns,
+        # or one too large to scan, is left for the private folder before any read.
+        "update.py:verified_plan": "0a617923bc254796ed30dabc0dc6ad18225be5fd39dfa96a1d4ee5243224e6fb",
+        "update.py:verified_wheel": "a1d58bc60630e39dec064e892179928169d7daaee06349a25e89aeab4f73c896",
         "auto_update.py:run.install.verify": "3e655ba102045942de8bbbee79f95b2026c0e838902c62c8d1be48fd038242d3",
         "minisign.py": "3ab541819e9bb1494f9fb9d2baac06c54092f6ad775e571d86cd7b93323a001b",
     }
 
     def test_verification_sources_match_base(self):
         self.assertEqual(_digests(), self.PINS)
+
+    def test_pinned_names_are_not_rebound_at_module_level(self):
+        # 0395 r2 (R1): a pin hashes the `def`; the module-level name must still be that function. The one allowed
+        # rebinding is the deadline wrapper, itself pinned above.
+        rebound = {}
+        for f in ("auto_update.py", "update.py"):
+            pinned = {k.split(":")[1] for k in self.PINS if k.startswith(f + ":")}
+            tree = ast.parse((AJ / "agentj" / f).read_text())
+            defs = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+            for name in pinned & set(defs):
+                self.assertEqual(defs.count(name), 1, f"{f}:{name} is defined more than once")
+            for node in ast.walk(tree):
+                targets = []
+                if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.NamedExpr)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                    targets = [ast.Name(id=(a.asname or a.name).split(".")[0]) for a in node.names]
+                elif isinstance(node, ast.Global):
+                    targets = [ast.Name(id=n) for n in node.names]
+                for t in targets:
+                    for leaf in ast.walk(t):
+                        if isinstance(leaf, ast.Name) and leaf.id in pinned:
+                            rebound.setdefault(f"{f}:{leaf.id}", []).append(
+                                ast.unparse(node) if not isinstance(node, (ast.Import, ast.ImportFrom, ast.Global)) else type(node).__name__)
+                if (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "setattr") or (
+                        isinstance(node, ast.Subscript) and isinstance(node.value, ast.Call)
+                        and getattr(node.value.func, "id", None) == "globals"):
+                    rebound.setdefault(f + ":dynamic", []).append(ast.unparse(node))
+        self.assertEqual(rebound, {"auto_update.py:cached_wheel": ["cached_wheel = _one_deadline(cached_wheel)"]})
+        top = [ast.unparse(n) for n in ast.parse((AJ / "agentj" / "auto_update.py").read_text()).body
+               if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "cached_wheel" for t in n.targets)]
+        self.assertEqual(top, ["cached_wheel = _one_deadline(cached_wheel)"])
 
 
 if __name__ == "__main__":

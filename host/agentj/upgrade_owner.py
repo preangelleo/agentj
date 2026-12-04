@@ -1,10 +1,6 @@
-"""#475: program files another account owns, and the one step that gives them back.
+"""#475: Agent J paths another account owns, and the one fix line that gives them back (ARCHITECTURE: #475, ADR-0395).
 
-A paid macOS host (0.25.6a1 → 0.26.8a1) could not upgrade: its uv tool folder belonged to root (an earlier
-`sudo uv tool install`), so the program directory was "read-only" and nothing said why. This finds such paths — the tool
-environment (bounded walk), its parent folder, the `agentj` entry point and uv's cache — and the highest folder under the
-owner's home that another account owns, then writes the one fix line: an `agentj sudo` card on the paired phone (the owner
-types the password there; nothing is done silently). Only local paths in the fix line; support only ever sees owner_kind.
+The fix is an `agentj sudo` card on the paired phone; nothing runs silently. Paths and the account name stay local.
 """
 from __future__ import annotations
 
@@ -15,6 +11,12 @@ import sys
 SCAN_MAX = 4000          # entries walked inside the tool environment (a uv env holds ~2-3k files)
 LSTAT = os.lstat         # seam (tests fake a root owner; no real sudo)
 TOP_MAX = 32             # folders _top may climb (security A-M1: always terminates)
+# 0395: owned_paths.inventory entries that do not refuse an upgrade (blocked(gate=True)) — the download cache tree, which
+# update.verified_wheel leaves for a private folder when another account owns it. By position, never by path.
+# 11, 12: OpenCode's global config — no upgrade step writes it (ARCHITECTURE ADR-0395 C; test_0395_gate_unwritten).
+GATE_FREE = (3, 4, 11, 12)
+# 0395: the kind of each owned_paths.inventory entry, in its order (the rest: service); uv's cache is program
+KINDS = ("state",) * 3 + ("cache",) * 2 + ("program",) * 2 + ("entry",) + ("ai_config",) * 5
 
 
 def _pw_home(uid):
@@ -52,13 +54,13 @@ def _owner(path, lstat):
         return None
 
 
-def _foreign_inside(prefix, uid, lstat, limit):
+def _foreign_inside(prefix, uid, lstat, limit, over=None):
     n = 0
     for root, dirs, files in os.walk(prefix):        # never follows symlinks; lstat sees the link itself
         for name in dirs + files:
             n += 1
             if n > limit:
-                return None
+                return over
             o = _owner(os.path.join(root, name), lstat)
             if o is not None and o != uid:
                 return o
@@ -93,9 +95,23 @@ def _user(uid):
         return str(uid)
 
 
-def blocked(prefix=None, *, uid=None, home=None, environ=None, lstat=None, limit=SCAN_MAX, user=None, state_root=None) -> dict | None:
-    """{"owner_kind": "root"|"other", "paths": [...], "fix": "agentj sudo … -- chown -R -h <user> <paths>"} when program
-    files under home belong to another account; None otherwise (fine, Windows, running as root, or installed outside home)."""
+def foreign_tree(path, *, uid=None, lstat=None, limit=SCAN_MAX) -> bool:
+    """0395: `path` or anything inside it (no symlink followed) belongs to another account, or is too large to tell."""
+    uid = os.getuid() if uid is None else uid
+    if os.name != "posix" or uid == 0:
+        return False
+    path, lstat = str(path), lstat or LSTAT
+    o = _owner(path, lstat)
+    if o is None or o != uid:
+        return o is not None
+    return os.path.isdir(path) and not os.path.islink(path) and _foreign_inside(path, uid, lstat, limit, -1) is not None
+
+
+def blocked(prefix=None, *, uid=None, home=None, environ=None, lstat=None, limit=SCAN_MAX, user=None, state_root=None,
+            gate=False) -> dict | None:
+    """{"owner_kind": "root"|"other", "paths": [...], "fix": "agentj sudo … -- chown -R -h <user> <paths>", "kinds": [...]}
+    when program files under home belong to another account; None otherwise (fine, Windows, running as root, or installed
+    outside home). `kinds`: closed words (program · KINDS · service)."""
     if os.name != "posix":
         return None
     lstat = lstat or LSTAT
@@ -125,9 +141,9 @@ def blocked(prefix=None, *, uid=None, home=None, environ=None, lstat=None, limit
     # never recursively chown an unrelated customer's files inside them.
     owned = inventory(home, environ, state_root if state_root is not None else state_dir())
     recursive = {_real(str(p), link=True) for p in (owned[0], owned[1], owned[3], owned[4])}
-    for p in (os.path.dirname(prefix), *(str(x) for x in owned)):
+    for i, p in enumerate((os.path.dirname(prefix), *(str(x) for x in owned))):
         p = _real(p, link=True)
-        if not _inside(p, home):
+        if not _inside(p, home) or (gate and i - 1 in GATE_FREE):
             continue
         o = _owner(p, lstat)
         if o is not None and o != uid:
@@ -138,6 +154,9 @@ def blocked(prefix=None, *, uid=None, home=None, environ=None, lstat=None, limit
                 found.append((p, inner))
     if not found:
         return None
+    kind = {}                                         # 0395: the tool environment and its parent are program
+    for i, p in enumerate(owned):
+        kind.setdefault(_real(str(p), link=True), KINDS[i] if i < len(KINDS) else "service")
     tops = []
     shared_files = {_real(str(p), link=True) for p in owned if str(p).endswith((
         'settings.json', 'agentj-statusline.json', 'config.toml'))}
@@ -161,7 +180,8 @@ def blocked(prefix=None, *, uid=None, home=None, environ=None, lstat=None, limit
     name = user or _user(uid)
     fix = (f"agentj sudo --why {shlex.quote(WHY)} -- chown -R -h {shlex.quote(name)} "
            + " ".join(shlex.quote(t) for t in tops))
-    return {"owner_kind": "root" if any(o == 0 for _, o in found) else "other", "paths": tops, "fix": fix}
+    return {"owner_kind": "root" if any(o == 0 for _, o in found) else "other", "paths": tops, "fix": fix,
+            "kinds": sorted({kind.get(p, "program") for p, _ in found})}
 
 
 def sentence(res: dict, lang: str = "zh") -> str:

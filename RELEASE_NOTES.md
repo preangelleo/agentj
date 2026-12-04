@@ -1,5 +1,5 @@
-# Agent J v0.30.94
+# Agent J v0.30.95
 
-Dialog buttons are solid; add-event and long confirmation dialogs no longer cut them off; replies to tasks from your other device stay in the main chat.
+Upgrade downloads try to resume from the part already received; download failures retry before you are told; ownership refusals now explain how to fix them.
 
-弹窗里的操作按钮统一为实底，添加日程和长确认弹窗不再遮挡或截断按钮；另一台自己的设备派来的任务，最终回复留在主聊天；Mac 上的安装工具放在固定位置。
+网络不稳时，升级包下载会尽量接着已下载的部分继续；自动升级下载失败先自动重试，仍失败才提示；因文件属于别的账号升级不了时，提示里会说明怎么修。
