@@ -46,6 +46,8 @@ def _owner(src) -> bool:
 def eligible(a, send) -> str | None:
     """None = may steer now; else why not (a fixed word for host.log). Pure reads, no I/O."""
     from . import slash
+    if getattr(a, "isolation_pending", False):
+        return "isolation_pending"
     if getattr(send, "sid", None) is None or any(getattr(send, k, None) for k in _HOST_SENDS):
         return "not_say"
     if not a.persist or a.research or a.cfg.get("_workflow_ceo") or a.collect is not None:
@@ -82,7 +84,7 @@ async def steer(a, send) -> bool:
     try:
         async with send.lock:
             guard = getattr(send, "delivery_allowed", None)
-            if send.state != "pending" or (callable(guard) and not guard()):
+            if getattr(a, "isolation_pending", False) or send.state != "pending" or (callable(guard) and not guard()):
                 return False
             send.state = "delivering"
             from . import compactprep

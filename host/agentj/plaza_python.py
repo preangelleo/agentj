@@ -76,7 +76,10 @@ def uv_binary() -> str | None:
     if not enabled():
         return None
     from .update import installer_binary
-    p = installer_binary("uv")
+    try:
+        p = installer_binary("uv")
+    except FileNotFoundError:
+        return None
     p = p if os.path.isabs(p) else shutil.which(p)
     if not p:
         return None

@@ -59,7 +59,9 @@ class Signatures(unittest.TestCase):
         cases = [("mem_rm", {"src": "claude.project", "file": "", "fsha": "ab" * 32, "iid": "0123456789abcdef~1"}),
                  ("mem_undo", {"id": "0123456789abcdef"}), ("estop", {}), ("resume", {}),
                  ("task_on", {"id": "daily-report", "tsha": "cd" * 32}), ("task_off", {"id": "x", "tsha": ""}),
-                 ("mem_rm", {"src": "claude.auto", "file": "用户 偏好.md", "fsha": "ef" * 32, "iid": "file"})]
+                 ("mem_rm", {"src": "claude.auto", "file": "用户 偏好.md", "fsha": "ef" * 32, "iid": "file"}),
+                 ("isolation_set", {"value": True, "revision": "4b" * 32}),
+                 ("isolation_set", {"revision": "4b" * 32, "value": False})]
         wire_js = (HERE.parents[1] / "protocol" / "wire.js").as_uri()
         js = (f"import {{ controlMessage }} from {json.dumps(wire_js)};\n"
               f"const out = [];\nfor (const [a, o] of {json.dumps(cases, ensure_ascii=False)}) out.push(Buffer.from(await "
@@ -538,7 +540,7 @@ class Cli(unittest.TestCase):
                 self.assertEqual(config_json.read_bytes(), before, extra)
             with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": env["XDG_CONFIG_HOME"]}):
                 self.assertEqual(State(d / "state").agent_config()["dir"], os.path.realpath(work))
-                self.assertIs(State(d / "state").agent_config()["fence"], True)
+                self.assertIs(State(d / "state").agent_config()["fence"], False, "new primary host defaults to isolation off")
             (work / "CLAUDE.md").write_text("- a\n- b 第二条\n\n段落\n")
             task_dir(work, "daily", "SAY: VERDICT: ok — 好")
             self.assertIn("3 条", run("memory", "list").stdout)

@@ -22,6 +22,9 @@ _DEFAULTS_RAW = (DATA / 'defaults.json5').read_text()
 # daily-review default only when the field is absent (an explicit empty value remains disabled).
 LEGACY_DAILY_DEFAULT = ""
 DAILY_REVIEW_DEFAULT = "08:00"
+# 0.31.1: same for agent.isolation — the shipped bytes keep the 0.31.0 factory value (on); newer readers use the
+# schema default (off). The host's committed isolation record decides the running setting (isolation.py).
+LEGACY_ISOLATION_DEFAULT = True
 MAX_BYTES = 48 * 1024
 
 def flatten(doc,prefix=''):
@@ -68,6 +71,8 @@ def defaults():
     # upgraded; a user override of "" is preserved by validate()/merge().
     if out.get('heartbeat', {}).get('daily_at') == LEGACY_DAILY_DEFAULT:
         out.setdefault('heartbeat', {})['daily_at'] = DAILY_REVIEW_DEFAULT
+    if out.get('agent', {}).get('isolation') is LEGACY_ISOLATION_DEFAULT:
+        out['agent']['isolation'] = SCHEMA['agent.isolation']['default']
     return out
 
 def _defaults(raw):
@@ -75,6 +80,8 @@ def _defaults(raw):
     for k,m in SCHEMA.items():
         if m['tier']=='user' and get(out,k)!=m['default']:
             if k == 'heartbeat.daily_at' and get(out, k) == LEGACY_DAILY_DEFAULT and m['default'] == DAILY_REVIEW_DEFAULT:
+                continue
+            if k == 'agent.isolation' and get(out, k) is LEGACY_ISOLATION_DEFAULT and m['default'] is False:
                 continue
             raise RuntimeError('schema/default drift: '+k)
     return out

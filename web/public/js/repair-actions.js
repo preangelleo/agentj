@@ -30,7 +30,7 @@ function repairGuide(page) {
 // the web terminal (termcommands.js fixedLine: the 「!」 path with `run`, the host's own signed confirm); otherwise copy
 // only: nothing is sent to the host.
 export {OLD_UPDATER_FIX};
-const OLD_UPDATER_WORDS=['install_artifact_changed','已校验的安装包在安装前被改动或替换','the verified package changed or was replaced before installing'];
+export const OLD_UPDATER_WORDS=['install_artifact_changed','已校验的安装包在安装前被改动或替换','the verified package changed or was replaced before installing'];
 export function oldUpdaterFixOf(page,hostVersion) {
  if(!repairOf(page)||page.source.via||page.source.forward)return false;
  if(page.source.k==='cmd'&&page.card.kind!=='error')return false;
@@ -87,28 +87,35 @@ export function paintRepair(box,page,ctx) {
 }
 // 0.30.7: a Codex sandbox refusal caused by the owner's own config.toml carries the host's typed card.fix — never inferred
 // from the page's text (the notice also shows the terminal commands). One button: the signed cmd_run by NAME + Face ID.
+// 0311: the same for a start refused for the work folder (work_root_default).
 export const FIX = 'codex_full_access';
-export function fixOf(page) {
+const FIXES = { codex_full_access: 'p0307.fix', work_root_default: 'p0311.wr' };
+export function fixName(page) {
  const s=page?.source,c=page?.card;
  if(!s||s.quote||s.via||s.forward||page.assist||page.end==='open')return false;
- return s.k==='sys'&&!!c&&typeof c==='object'&&c.fix===FIX;
+ return s.k==='sys'&&!!c&&typeof c==='object'&&Object.hasOwn(FIXES,c.fix)?c.fix:false;
 }
-export function fixResultText(m) {
- if(m?.ok&&m.unchanged)return t('p0307.fix.already');
- if(m?.ok&&m.restart==='requested')return t('p0307.fix.restarting');
- if(m?.ok)return t('p0307.fix.manual');
- return t('p0307.fix.failed');
+export function fixOf(page) { return !!fixName(page); }
+export function fixResultText(m,name=FIX) {
+ const k=FIXES[name]||FIXES[FIX];
+ if(m?.ok&&m.unchanged)return t(k+'.already');
+ if(!m?.ok&&(m?.why==='not_needed'||m?.why==='not_offered')&&name==='work_root_default')return t('p0311.wr.notNeeded');
+ if(m?.ok&&m.restart==='requested')return t(k+'.restarting');
+ if(m?.ok)return t(k+'.manual');
+ return t(k+'.failed');
 }
 export function paintFix(box,page,ctx) {
- if(!fixOf(page))return false;
- const b=mk('button','cmdundo',t('p0307.fix.button'),'aj-reply');b.type='button';b.dataset.fix=FIX;
- const blocked=!ctx.ready()?t('p0284.repair.offline'):!ctx.supported()?t('p0307.fix.unsupported'):'';
+ const name=fixName(page);
+ if(!name)return false;
+ const k=FIXES[name];
+ const b=mk('button','cmdundo',t(k+'.button'),'aj-reply');b.type='button';b.dataset.fix=name;
+ const blocked=!ctx.ready()?t('p0284.repair.offline'):!ctx.supported(name)?t(k+'.unsupported'):'';
  b.disabled=!!blocked;
  b.addEventListener('click',async()=>{
-  if(!ctx.ready()||!ctx.supported()||b.dataset.busy)return;
+  if(!ctx.ready()||!ctx.supported(name)||b.dataset.busy)return;
   b.dataset.busy='1';b.disabled=true;
-  try{const m=await ctx.run();if(m?.why!=='cancel')ctx.say(fixResultText(m));}
-  finally{delete b.dataset.busy;b.disabled=!ctx.ready()||!ctx.supported();}
+  try{const m=await ctx.run(name);if(m?.why!=='cancel')ctx.say(fixResultText(m,name));}
+  finally{delete b.dataset.busy;b.disabled=!ctx.ready()||!ctx.supported(name);}
  });
  box.append(b);
  if(blocked)box.append(mk('p','small',blocked));

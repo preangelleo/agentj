@@ -2,21 +2,24 @@
 import contract, {RENDERERS} from './components.gen.js';
 import {t} from './t.js';
 import {SVG} from './icons.js';
+import {RelayMD} from './md.js';
 export {contract};
 const specs=new Map(contract.components.filter(x=>x.schema).map(x=>[x.name,x.schema]));
-function valid(v,s,depth=0){
+// 0.31.1 S1: a confirm sends `${title}: ${choice}` and a form drafts its labels as the owner's words — their strings also
+// refuse md.js's closed set (RelayMD.unseen: HIDDEN + stray combining marks); display-only components keep the bidi / control rule.
+function valid(v,s,depth=0,strict=false){
  if(depth>10)return false;
  if(s.enum)return s.enum.includes(v);
- if(s.type==='string')return typeof v==='string' && v.length>0 && v.length<=s.maxLength && !/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(v);
+ if(s.type==='string')return typeof v==='string' && v.length>0 && v.length<=s.maxLength && !/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(v) && !(strict && RelayMD.unseen(v));
  if(s.type==='number')return typeof v==='number' && Number.isFinite(v) && v>=s.minimum && v<=s.maximum;
- if(s.type==='array')return Array.isArray(v) && v.length>=s.minItems && v.length<=s.maxItems && v.every(x=>valid(x,s.items,depth+1));
- if(s.type==='object')return v!==null && typeof v==='object' && !Array.isArray(v) && s.required.every(k=>Object.hasOwn(v,k)) && Object.keys(v).every(k=>Object.hasOwn(s.properties,k) && valid(v[k],s.properties[k],depth+1));
+ if(s.type==='array')return Array.isArray(v) && v.length>=s.minItems && v.length<=s.maxItems && v.every(x=>valid(x,s.items,depth+1,strict));
+ if(s.type==='object')return v!==null && typeof v==='object' && !Array.isArray(v) && s.required.every(k=>Object.hasOwn(v,k)) && Object.keys(v).every(k=>Object.hasOwn(s.properties,k) && valid(v[k],s.properties[k],depth+1,strict));
  return false;
 }
 export function parseComponent(src){
  if(typeof src!=='string'||src.length>contract.maxChars)return null;
  try{
-  const v=JSON.parse(src), spec=specs.get(v?.component);if(!spec||!valid(v,spec))return null;
+  const v=JSON.parse(src), spec=specs.get(v?.component);if(!spec||!valid(v,spec,0,v.component==='confirm'||v.component==='form'))return null;
   if(v.component==='flowchart'){
    const ids=new Set(v.nodes.map(n=>n.id));
    if(ids.size!==v.nodes.length||!v.edges.every(e=>ids.has(e.from)&&ids.has(e.to)))return null;

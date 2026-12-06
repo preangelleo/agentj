@@ -441,7 +441,7 @@ def check_agent(st: State) -> dict:
     if not os.path.isdir(c["dir"]):
         return _c("agent", FAIL, f"{AGENT_LABEL[c['kind']]} · 目录不存在 / folder missing {tilde(c['dir'])}",
                   f"agentj agent {c['kind']} --dir <folder>")
-    fz = "shared (native owner session; outside independent fence)" if c.get("session_mode") == "shared" else "fenced" if c.get("fence", True) else "UNFENCED (--unfenced)"
+    fz = "shared (native owner session; outside independent fence)" if c.get("session_mode") == "shared" else "fenced" if c.get("fence", True) else "isolation off"
     if c.get("fence", True) and c.get("docker"):
         return _c("agent", WARN, f"{AGENT_LABEL[c['kind']]} · {tilde(c['dir'])} · fenced, docker allowed (--allow-docker): "
                   "容器引擎能挂载整台Agent J 主机的文件 / the container engine can mount every file", f"agentj agent {c['kind']} --dir <folder>  (docker hidden again)")
@@ -873,8 +873,8 @@ def _fence_row(status: str, summary: str, hint: str = "") -> dict:
 def check_fence(st: State, *, required: bool = False) -> dict:
     c = st.agent_config() if st.exists() else None
     if c and not c.get("fence", True) and not required:
-        return _fence_row(WARN, "你选了不隔离运行 / you chose --unfenced", ("agentj agent " + c["kind"] + " --dir <folder>" if (st.config().get("agent") or {}).get("fence") is False
-                           else "agentj config set agent.isolation true") + "  (fenced again)")
+        return _fence_row(WARN, "主 Agent 隔离已关闭 / main Agent isolation is off",
+                          "设置 → 安全 / Settings → Safety · agentj config set agent.isolation true")
     mac = sys.platform == "darwin"
     if not mac and not sys.platform.startswith("linux"):
         return _fence_row(FAIL if required or c else WARN, "不支持 / unsupported", "Linux / macOS / WSL2")
@@ -883,7 +883,7 @@ def check_fence(st: State, *, required: bool = False) -> dict:
     if mac and not os.access(fence.SANDBOX_EXEC, os.X_OK):
         return _fence_row(bad, "没有 /usr/bin/sandbox-exec / sandbox-exec missing",
                   "这台 Mac 缺系统自带的 sandbox-exec：请反馈 / report it (feedback); startup is refused unless the owner approves one launch with a passkey")
-    if not mac and not shutil.which("bwrap"):
+    if not mac and not fence.bwrap_exe():
         return {**_fence_row(bad, "没有 bubblewrap（bwrap） / bubblewrap missing",
                      _bwrap_hint() + ("\n" + fence.apparmor_hint() if fence.apparmor_userns_restricted() else "")), "reason": "no_bwrap"}
     workdir = c["dir"] if c and os.path.isdir(c["dir"]) else None
@@ -1121,8 +1121,11 @@ def check_turn(st: State, serve_status: dict | None = None) -> dict | None:
     if codex:
         parts.append(f"Codex CLI {codex['cli'] or '?'} · app-server " + (", ".join(f"{x['version'] or '?'}" + (" daemon" if x["daemon"] else "") + (" other" if x.get("other") else "")
                                                                              for x in codex["servers"]) or "—"))
-    bad = turn.get("stuck") or (codex or {}).get("mismatch")
+    bad = turn.get("stuck") or (codex or {}).get("mismatch") or turn.get("untracked")
     hint = ""
+    if turn.get("untracked"):       # 0311
+        parts.append("后台续做期间的消息保护未启用 / background follow-up message guard is off")
+        hint = "Claude Code 没有标明每轮由谁开启；更新 Agent J / Claude Code does not name who opens a turn; update Agent J"
     if (codex or {}).get("mismatch"):
         hint = ("Codex 后台服务用的不是 Agent J 的 Codex CLI（另一份安装）：把两份更新到同一版本后运行 `agentj service restart` / "
                 "the Codex background server runs another Codex install than Agent J's CLI: update both to one version")
@@ -1991,6 +1994,17 @@ def check_main_identity(st):
 
 
 def _check_work_root(st, root, cfg, pref, rows, wizard):
+    code = "root_home" if root == pathlib.Path.home().resolve() else "root_system" if root == pathlib.Path(root.anchor) else None
+    if code:
+        from .main_identity import _BLOCK_WHY
+        from .work_root_fix import is_shared, PHONE
+        if cfg and is_shared(cfg):
+            rows.append(_c("work-root", WARN, code + ": " + _BLOCK_WHY[code][1],
+                           "共享会话不做这项检查 / Shared sessions skip this check; before going independent: agentj agent <kind> --dir <folder>"))
+            return
+        rows.append(_c("work-root", FAIL if cfg else WARN, code + ": " + _BLOCK_WHY[code][1],
+                       "手机：%s / Phone: %s; or agentj agent <kind> --dir <folder>" % PHONE))
+        return
     try:
         root.stat()          # is_dir() swallows EPERM: macOS privacy must read as unreadable, not as "missing"
     except (FileNotFoundError, NotADirectoryError):

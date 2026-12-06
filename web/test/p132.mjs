@@ -37,9 +37,13 @@ async function openHistoryTurn(p,entry,id,reply){
  await waitFor(p,`!${$('silent')}.hidden && document.querySelector('${row}')?.textContent.includes(${JSON.stringify(reply)})`);
  return row;
 }
-async function checkHistoryReply(p,row,reply,via){
+async function checkHistoryReply(p,row,reply,via,once=false){
  if(!await evaluate(p,`document.querySelector('${row}').open`))await click(p,`${row} summary`);
  assert.equal(await evaluate(p,`document.querySelector('${row}').open`),true,via+' exact turn expanded');
+ if(once){                   // 0.31.1: a one-line reply that is the row's summary reads once — no empty original-words box, no 「回复：」 repeat
+  assert.deepEqual(await evaluate(p,`(()=>{const r=document.querySelector('${row}'),l=r.querySelector('summary .l');return [l.textContent,l.getClientRects().length>0,getComputedStyle(l).whiteSpace,r.querySelectorAll('.full,.rep:not(.pre)').length]})()`),[reply,true,'normal',0],via+' reply reads once, in full');
+  return closeHistory(p);
+ }
  const body=`document.querySelector('${row} .rep:not(.pre)')`;
  assert.equal(await evaluate(p,`${body}.getClientRects().length>0`),true,via+' reply visible');
  assert.ok(await evaluate(p,`${body}.textContent.includes(${JSON.stringify(reply)})`),via+' reply matches under its original turn id');
@@ -175,7 +179,7 @@ export async function runP132({B,web,fake,out='reports/qa/p132',rec=parityRecord
     await waitFor(p,`${$('pg')}.textContent==='${page} / ${page}' && ${$('words')}.textContent.trim()===${JSON.stringify(reply)}`);
     assert.equal(await evaluate(p,`${$('pgCorner')}.dataset.unread`),'0',via+' on the newest page: taken there, no stale unread');
     assert.equal(await evaluate(p,`${$('om')}.hidden`),false,via+' chat page has its header card');
-    await checkHistoryReply(p,await openHistoryTurn(p,'backgroundCommandEntry',t.id,reply),reply,via+' /background');
+    await checkHistoryReply(p,await openHistoryTurn(p,'backgroundCommandEntry',t.id,reply),reply,via+' /background',true);
     assert.equal(await pg(p),`${page} / ${page}`,via+' opening /background leaves the chat page');
     assert.equal(await evaluate(p,`${$('words')}.textContent.trim()`),reply,via+' chat still reads the reply after /background');
     await click(p,'#slashBtn');await waitFor(p,`!${$('menu')}.hidden && ${$('silentEntry')}`);await click(p,'#silentEntry');

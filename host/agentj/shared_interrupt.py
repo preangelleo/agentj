@@ -16,14 +16,14 @@ _BLOCKED = {"blocked"}
 
 
 def herdr_bin() -> str | None:
+    from .fence import exe, serving
     override = os.environ.get(HERDR_ENV)
-    if override:
-        return override
-    found = shutil.which("herdr")
-    if found:
-        return found
-    home = os.path.join(os.path.expanduser("~"), ".local", "bin", "herdr")
-    return home if os.access(home, os.X_OK) else None
+    if override and serving():      # SECURITY-1205: in serve the override passes the same check as sudo; the owner's CLI keeps it
+        try:
+            return exe("herdr", HERDR_ENV)
+        except OSError:
+            return None
+    return override or shutil.which("herdr")
 
 
 def _run(binary: str, *args: str) -> dict | None:

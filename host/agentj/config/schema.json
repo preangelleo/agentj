@@ -947,8 +947,8 @@
   },
   "agent.isolation": {
    "type": "boolean",
-   "default": true,
-   "description": "Independent sessions run in the fence (data hidden); off = the harness's own permissions / 独立会话在隔离里运行（隐藏数据）；关闭则按底层 harness 自己的权限",
+   "default": false,
+   "description": "Agent J isolation for the main Agent it starts; new hosts default off and upgrades keep their setting / Agent J 启动的主 Agent 的隔离设置；新装默认关，升级保留原设置",
    "aliases": [
     "隔离",
     "isolation",
@@ -987,6 +987,16 @@
    "apply": "hot",
    "verify": "agentj config get agent.disabled_harnesses",
    "since": "0.30.90"
+  },
+  "agent.background_continuation": {
+   "type": "boolean",
+   "default": true,
+   "description": "Allow verified background follow-ups / 允许核验通过的后台续做",
+   "aliases": ["background continuation", "后台续做"],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config get agent.background_continuation",
+   "since": "0.31.1"
   },
   "agent.fallback_skip": {
    "type": "array",

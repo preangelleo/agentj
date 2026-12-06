@@ -141,11 +141,8 @@ def deliver(host, phase):
         # This private watcher constructs its own draft; no CLI text, path, peer or override is accepted.
         if support_incident.account(st) != recipient or observed(host) != phase:
             return None
-        draft, hits = verified_draft(st, phase, body)
-        verdict = privacy.layer2(draft, gate='feedback', _host=True)
-        if verdict.status not in ('ok', 'unavailable', 'blocked'):
-            raise support.SupportError('Unrecognized privacy decision.')
-        return support._send_reviewed('bug', draft, hits, verdict, receipt_channel, io.StringIO(), thread=thread)
+        draft, hits = verified_draft(st, phase, body)    # 0311 always-send: redaction only, no model judgement
+        return support._send_reviewed('bug', draft, hits, None, receipt_channel, io.StringIO(), thread=thread)
 
     command = ISSUE + (' config-default' if phase == 'default' else '')
     support_incident.submit(command, guarded, send, io.StringIO(), observed=True)

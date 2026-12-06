@@ -8,6 +8,7 @@ request builder (`llm.chat` with a scripted transport), and the request bodies t
    turns; any other 400 about thinking is repeated once without the blocks and changes nothing that is stored;
 3. the report round after a stop / budget / step limit keeps `tools` and sends `tool_choice: none`;
 4. another model for a while, then the first one again — its still-valid blocks come back, its stale ones never do.
+5. Fable 5.2 system, tool and history edits are detected before the request and the valid prefix survives reload.
 """
 import _hermetic  # noqa: F401
 import asyncio
@@ -103,7 +104,7 @@ class Case(unittest.TestCase):
         for m in msgs:
             self.sess.append(m)
 
-    def loop(self, script, preset=None, **kw):
+    def loop(self, script, preset=None, *, system="rules", specs=None, **kw):
         """A Loop on the session file whose model is `llm.chat` over a transport that answers from `script(n, body)`."""
         def transport(url, headers, body, timeout):
             self.assertNotIn(SENTINEL, body.decode())
@@ -112,7 +113,8 @@ class Case(unittest.TestCase):
 
         async def ls(args):
             return "listing"
-        return Loop(preset=preset or self.p, system="rules", specs=[tools.SPECS["ls"], tools.SPECS["read"]], gate=Gate(self.d),
+        return Loop(preset=preset or self.p, system=system,
+                    specs=[tools.SPECS["ls"], tools.SPECS["read"]] if specs is None else specs, gate=Gate(self.d),
                     session=self.sess, environ=self.env, extra={"ls": ls},
                     call=lambda *a, **k: llm.chat(*a, **k, transport=transport, sleep=lambda s: None), **kw)
 
@@ -425,8 +427,7 @@ class SwitchAndBack(Case):
 
 class Fable52Preserved(Case):
     """0.30.84: Fable / Mythos 5.2 preserved thinking — every earlier assistant turn's thinking goes back verbatim (signature
-    included), inside a tool round and in later turns. 0.30.26's blanket drop for these two models is gone; a changed prefix
-    is still handled by the stale / compact records and the `bound` recovery above, for every model alike."""
+    included), inside a tool round and in later turns. 0.30.88 also checks the outgoing prefix of each new signed block."""
 
     def test_thinking_comes_back_inside_the_tool_round_and_in_the_next_turn(self):
         for model in ("anthropic/claude-fable-5-2", "anthropic/claude-mythos-5-2"):
@@ -444,6 +445,97 @@ class Fable52Preserved(Case):
                 self.assertEqual(sigs(self.bodies[2]), ["f0", "f1"], "the earlier turns' thinking, in order")
                 sent = [b for m in self.bodies[2]["messages"] if m["role"] == "assistant" for b in m["content"]]
                 self.assertEqual(sent[0], think("f0"), "verbatim: type, text and signature")
+
+    def test_rewrites_drop_only_the_invalid_suffix_before_transport(self):
+        p = replace(presets.resolve("anthropic/claude-fable-5-2", environ={}), context=30000)
+        for change in ("system", "tools", "message"):
+            with self.subTest(change):
+                self.bodies, self.sess = [], Session(self.d / f"{change}.jsonl")
+                keep = ["f1"] if change == "message" else []
+
+                def script(n, body):
+                    if n == 3 and sigs(body) != keep:
+                        return 400, json.dumps(refusal()).encode()
+                    return 200, reply([think(f"f{n}"), {"type": "text", "text": "done"}])
+
+                asyncio.run(self.loop(script, preset=p).run("first"))
+                asyncio.run(self.loop(script, preset=p).run("earlier user message"))
+                self.assertEqual(sigs(self.bodies[1]), ["f1"])
+                config = {}
+                if change == "system":
+                    config["system"] = "new rules"
+                elif change == "tools":
+                    config["specs"] = [tools.SPECS["ls"]]
+                else:
+                    old = self.sess.path.read_text()
+                    self.sess.path.write_text(old.replace('"earlier user message"', '"edited user message"'))
+
+                self.assertEqual(asyncio.run(self.loop(script, preset=p, **config).run("continue"))["text"], "done")
+                self.assertEqual(len(self.bodies), 3, "the first continuation must succeed without a 400 retry")
+                self.assertEqual(sigs(self.bodies[2]), keep)
+                self.assertEqual([b["signature"] for m in self.sess.load() for b in m.get("_anthropic_blocks", [])
+                                  if b["type"] == "thinking"], keep + ["f3"])
+                asyncio.run(self.loop(script, preset=p, **config).run("and then"))
+                self.assertEqual(sigs(self.bodies[3]), keep + ["f3"], "new thinking replays after reloading the session")
+
+    def test_text_changed_between_thinking_blocks_preserves_the_first_block(self):
+        p = replace(presets.resolve("anthropic/claude-fable-5-2", environ={}), context=30000)
+
+        def script(n, body):
+            blocks = [think("before"), {"type": "text", "text": "old text"}, think("after")] if n == 1 else [think(f"f{n}")]
+            return 200, reply(blocks + [{"type": "text", "text": "done"}])
+
+        asyncio.run(self.loop(script, preset=p).run("first"))
+        old = self.sess.path.read_text()
+        self.sess.path.write_text(old.replace('"old text"', '"new text"'))
+        asyncio.run(self.loop(script, preset=p).run("continue"))
+        self.assertEqual(sigs(self.bodies[1]), ["before"])
+        historical = self.bodies[1]["messages"][1]["content"]
+        self.assertEqual(historical[1], {"type": "text", "text": "new text"})
+        asyncio.run(self.loop(script, preset=p).run("and then"))
+        self.assertEqual(sigs(self.bodies[2]), ["before", "f2"], "the partial removal survived a reload")
+
+    def test_cache_markers_and_tool_object_key_order_are_ignored(self):
+        p = replace(presets.resolve("anthropic/claude-fable-5-2", environ={}), context=30000)
+        spec = tools.SPECS["ls"]
+        asyncio.run(self.loop(lambda n, body: (200, reply([think("f1"), {"type": "text", "text": "done"}])),
+                              preset=p, specs=[spec]).run("first"))
+        new_spec = dict(spec, function=dict(spec["function"], parameters=dict(reversed(
+            list(spec["function"]["parameters"].items())))))
+        asyncio.run(self.loop(self.ok, preset=replace(p, cache=False), specs=[new_spec]).run("continue"))
+        self.assertNotEqual(self.bodies[0]["tools"], self.bodies[1]["tools"], "cache marker changed on the wire")
+        self.assertEqual(sigs(self.bodies[1]), ["f1"])
+
+    def test_legacy_blocks_without_local_prefix_proof_use_existing_recovery(self):
+        p = replace(presets.resolve("anthropic/claude-fable-5-2", environ={}), context=30000)
+        self.seed([{"role": "user", "content": "first"}, answer(p.name, "legacy result", "legacy")])
+
+        def script(n, body):
+            if n == 2:
+                return 400, json.dumps(refusal()).encode()
+            return 200, reply([think(f"f{n}"), {"type": "text", "text": "done"}])
+
+        asyncio.run(self.loop(script, preset=p).run("try a legacy block"))
+        self.assertEqual(sigs(self.bodies[0]), ["legacy"])
+        asyncio.run(self.loop(script, preset=p).run("after a provider refusal"))
+        self.assertEqual(sigs(self.bodies[1]), ["legacy", "f1"])
+        self.assertEqual(sigs(self.bodies[2]), [])
+        asyncio.run(self.loop(script, preset=p).run("and then"))
+        self.assertEqual(sigs(self.bodies[3]), ["f3"])
+
+    def test_a_valid_tracked_block_also_confirms_the_prefix_before_a_later_edit(self):
+        p = replace(presets.resolve("anthropic/claude-fable-5-2", environ={}), context=30000)
+        self.seed([{"role": "user", "content": "first"}, answer(p.name, "legacy result", "legacy")])
+
+        def script(n, body):
+            return 200, reply([think(f"f{n}"), {"type": "text", "text": "done"}])
+
+        asyncio.run(self.loop(script, preset=p).run("continue"))
+        asyncio.run(self.loop(script, preset=p).run("earlier user message"))
+        old = self.sess.path.read_text()
+        self.sess.path.write_text(old.replace('"earlier user message"', '"edited user message"'))
+        asyncio.run(self.loop(script, preset=p).run("resume"))
+        self.assertEqual(sigs(self.bodies[2]), ["legacy", "f1"])
 
 
 if __name__ == "__main__":

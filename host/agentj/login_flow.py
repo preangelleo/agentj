@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from . import auth_rescue as ar
+from . import auth_rescue as ar, fence
 
 AGENTS = ("claude", "codex", "opencode")
 WHYS = ("not_logged_in", "org_disabled", "expired", "device")
@@ -121,7 +121,7 @@ def main_reply(env: dict | None, cwd) -> str | None:
         (open(os.path.join(d, "system.md"), "w")).write("Reply to the supplied greeting only. No tools are available.")
         try:
             cmd = native.command(SimpleNamespace(name="claude", model=None), __import__("pathlib").Path(d), run, selected=exe)
-            p = subprocess.run(cmd, input="Hello. Reply with a short greeting only.", capture_output=True, text=True,
+            p = subprocess.run(fence.unfenced(cmd, d), input="Hello. Reply with a short greeting only.", capture_output=True, text=True,
                                env=run, cwd=d, timeout=ar.HEALTH_TIMEOUT, start_new_session=True)
         except (OSError, subprocess.SubprocessError, Exception):  # noqa: BLE001
             return "status"

@@ -2,8 +2,8 @@
 next to ClaudeAgent / CodexAgent, behind AGENTJ_CORE=1 (P359).
 
 Same process as serve: an approval is a function call to Host.ask (origin None for the main session itself, the host-built
-`sub-agent「…」#n` for its own sub-agents). The model key never leaves this process; the toolbox runs in the fence rooted at
-the working folder (refusing to start when the fence cannot, as every harness does). The conversation is a session file under
+`sub-agent「…」#n` for its own sub-agents). The model key never leaves this process; the toolbox uses the main isolation setting at
+the working folder and refuses a requested fence that cannot start. The conversation is a session file under
 `<state>/core/sessions/<id>.jsonl` named by the host's agent_session("core"), so /clear and its undo are the base class's.
 Tools: the seven + `task` + `dispatch` (orders to project CEOs; the project must be the working folder or inside it).
 P431 C5: the slash commands are kernel functions on the same session file — /compact (summary + handover file, no extra
@@ -57,6 +57,33 @@ class CoreAgent(Agent):
                                            fenced=self.cfg.get("fence", True), log=log) if key else None
         return self.hub
 
+    def isolation_process(self):
+        if self.toolbox is None:
+            return None
+        proc = self.toolbox.proc
+        proc.poll()
+        return proc
+
+    def owns_harness(self) -> bool:
+        return True
+
+    def request_restart(self, why: str) -> str:
+        self.restart_pending, self.restart_why = True, why[:32]
+        return "next_turn" if self.isolation_process() is not None else "next_start"
+
+    async def _identity_refresh(self) -> None:
+        if self.restart_pending:
+            # Core has its own subprocess toolbox and MCP pool, both scoped to
+            # one isolation choice. Drop them before the next conversation turn.
+            self.restart_pending = self.isolation_pending = False
+            if self.toolbox is not None:
+                await asyncio.to_thread(self.toolbox.close)
+                self.toolbox = None
+            if self.hub is not None:
+                await asyncio.to_thread(self.hub.close)
+                self.hub = self.hub_key = None
+        await super()._identity_refresh()
+
     def is_down(self) -> bool:
         return False
 
@@ -81,7 +108,14 @@ class CoreAgent(Agent):
     def _toolbox(self):
         if self.toolbox is None or self.toolbox.proc.poll() is not None:
             from .toolbox import Toolbox
-            self.toolbox = Toolbox(self.cfg["dir"], st=self.host.st, fenced=self.cfg.get("fence", True))
+            fenced = self.cfg.get("fence", True)
+            self.isolation_paused = False
+            try:
+                self.toolbox = Toolbox(self.cfg["dir"], st=self.host.st, fenced=fenced)
+            except (OSError, RuntimeError):
+                self.isolation_paused = fenced
+                raise
+            self.isolation_effective = fenced
         return self.toolbox
 
     def _system(self, preset) -> str:
@@ -134,7 +168,7 @@ class CoreAgent(Agent):
         try:
             preset = resolve(self.cfg.get("model"), "main")
         except PresetError as e:
-            self._fail(f"{LABEL} 没有可用的模型：{e.args[0]}。让 Agent 发手机密钥卡存一把模型 key（例如火山方舟 ARK_API_KEY），"
+            self.fail_notice(f"{LABEL} 没有可用的模型：{e.args[0]}。让 Agent 发手机密钥卡存一把模型 key（例如火山方舟 ARK_API_KEY），"
                        "再 `agentj service restart`。")
             return
         try:
@@ -169,7 +203,7 @@ class CoreAgent(Agent):
         except llm.LLMError as e:
             self._auth_signal(f"{e.kind} {e.status or ''}")
             from .. import humane
-            self._fail(humane.of(self, "core.model_no_access") if (e.kind, e.status) == ("model", 404) else
+            self.fail_notice(humane.of(self, "core.model_no_access") if (e.kind, e.status) == ("model", 404) else
                        f"{LABEL}：模型服务出错（{e.kind}{' ' + str(e.status) if e.status else ''}），这条没有完成。")
             return
         self.touch()
@@ -257,19 +291,6 @@ class CoreAgent(Agent):
         return Result(("本会话 token：\n" + "\n".join(lines) if lines else "本会话 token：还没有调用过模型。")
                       + ("\n这是 Coding Plan 的 key：套餐窗口额度请在服务商控制台查看；长时间后台任务可能被限流。" if plan else ""),
                       "info")
-
-    def _fail(self, text: str) -> None:
-        """A turn shown on the owner's own page (src.k phone / host — not "typed by the owner") gets the failure as its
-        reply: the phone files a bare notice under background activity. Not proof that the Agent answered."""
-        h = self.host
-        page = h.hist.get(h.cur_turn) if getattr(h, "cur_turn", None) is not None else None
-        if not page or page["src"].get("k") not in ("phone", "host"):
-            return self.fail_notice(text)
-        h.turn_failed()
-        h.fallback_failure(text)
-        said = getattr(h, "agent_said_at", 0)
-        h.agent_text(text)
-        h.agent_said_at = said
 
     async def refresh_models(self) -> None:
         from .presets import listing

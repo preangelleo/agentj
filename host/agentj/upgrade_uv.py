@@ -62,6 +62,55 @@ def fetch_archive(filename, archive, retry):
     retry.call(fetch, 90, phase='download', step='runtime')
 
 
+SEEDS = ('.local/share/agentj/upgrade-bin/uv', '.local/bin/uv', '.cargo/bin/uv')
+
+
+def _from_seed(output, binary, binary_hash):
+    """The terminal bootstrap's uv, or the owner's own uv — all in folders a fenced Agent can write. Only our own copy,
+    inside the folder the fence hides, is authenticated and later executed, just as for downloaded bytes."""
+    for seed in SEEDS:
+        try:
+            fd = os.open(Path.home() / seed, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            continue
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if stat.S_ISREG(info.st_mode) and 0 < info.st_size <= 128_000_000:
+                with output.open('wb') as copy:
+                    shutil.copyfileobj(stream, copy, length=1024 * 1024)
+                if verified_file(output, binary_hash):
+                    output.chmod(0o500)
+                    os.replace(output, binary)
+                    return True
+    return False
+
+
+def serve_uv(root):
+    """SECURITY-1205: the uv serve runs (upgrade, plaza) is only <state>/install-artifacts/upgrade-runtime/uv-<pin> — the
+    fence hides the state folder, so a fenced Agent can neither swap it nor see it. A pinned seed is adopted offline;
+    None when no seed hashes to the pin — serve then has no uv and unattended upgrade stops (a manual one still works)."""
+    from . import auto_update
+    from .upgrade_wheels import private_dir
+    binary_hash = PINS.get(target_platform(), (None, None))[1]
+    if not binary_hash:
+        return None
+    try:
+        os.close(auto_update._store_fd(root))
+        folder = Path(root) / auto_update.ARTIFACTS / 'upgrade-runtime'
+        folder.mkdir(mode=0o700, exist_ok=True)
+        private_dir(folder)
+        binary = folder / ('uv-' + binary_hash)
+        if binary.exists():
+            info = binary.lstat()
+            ok = (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o500
+                  and verified_file(binary, binary_hash))
+            return str(binary) if ok else None
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            return str(binary) if _from_seed(Path(tmp) / 'uv', binary, binary_hash) else None
+    except (OSError, ValueError):
+        return None
+
+
 def runtime(pin, retry=None):
     """Use an authenticated cached executable, or fetch the pinned archive for a live repair."""
     from . import auto_update
@@ -88,23 +137,8 @@ def runtime(pin, retry=None):
         raise PreparationFailure('install_artifact_changed', 'resolve')
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         output = Path(tmp) / 'uv'
-        # The terminal bootstrap leaves its validated uv here, outside service PATH.
-        # Authenticate our own copy before executing it, just as for downloaded bytes.
-        seed = Path.home() / '.local/share/agentj/upgrade-bin/uv'
-        try:
-            fd = os.open(seed, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        except OSError:
-            pass
-        else:
-            with os.fdopen(fd, 'rb') as stream:
-                info = os.fstat(stream.fileno())
-                if stat.S_ISREG(info.st_mode) and 0 < info.st_size <= 128_000_000:
-                    with output.open('wb') as copy:
-                        shutil.copyfileobj(stream, copy, length=1024 * 1024)
-                    if verified_file(output, binary_hash):
-                        output.chmod(0o500)
-                        os.replace(output, binary)
-                        return str(binary)
+        if _from_seed(output, binary, binary_hash):
+            return str(binary)
         archive = Path(tmp) / 'uv.tar.gz'
         filename = f'uv-{target}.tar.gz'
         fetch_archive(filename, archive, retry)

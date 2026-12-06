@@ -48,7 +48,7 @@ shasum -a 256 setup-agents.sh
 ```
 
 
-SHA256 sh: `c433ad37694dd19581913238afb73b5382ba8115a6fb6aed169f36664f9c1611`
+SHA256 sh: `88ce945bc5f2469b2016c544ca1f5d598c9b80380a0d8471bddb9b10d85343de`
 
 
 ```bash
@@ -1352,7 +1352,7 @@ command not found：回 PATH 步骤，确认 shell 文件和新开终端。EACCE
 
 ## Agent 隔离与首次设置 {#isolation}
 
-Linux 上 Agent J 用 bubblewrap 把手机上的 Agent 关在隔离里运行；socat 是 Claude Code 自带沙箱要用的。一键安装会用 apt-get 装上这两个；装不了时会打印要你自己运行的命令：`sudo apt-get install -y bubblewrap socat`（Fedora 用 dnf，Arch 用 pacman）。不装的话，每次启动 Agent 手机上都要用通行密钥批准「本次不隔离运行」。
+Linux 上 Agent J 的隔离使用 bubblewrap，Claude Code 自己的沙箱使用 socat。一键安装会用 apt-get 装上这两个；装不了时会打印要你自己运行的命令：`sudo apt-get install -y bubblewrap socat`（Fedora 用 dnf，Arch 用 pacman）。开着隔离却缺少 bubblewrap 时，Agent 不会启动。升级前就开着隔离的主机，主人用通行密钥批准「本次不隔离运行」，可以先启动这一次。
 
 选了 Claude Code 时，脚本还会预先完成它的首次设置（引导、主题、危险模式确认），后台会话不会停在没人看的终端确认上；只补缺的，不改你设过的。用 root 运行时不写全权限（bypassPermissions）：Claude Code 不允许 root 这样做，会直接退出。
 
@@ -1385,7 +1385,7 @@ Windows（PowerShell）：`irm https://code.kimi.com/kimi-code/install.ps1 | iex
 
 在你自己的终端登录：国内站 kimi.com 用 `kimi login --region mainland-cn`，海外站 kimi.ai 用 `kimi login --region global`（在 kimi.ai 买的会员）。它会给出一个链接和一次性设备码，在任何登录了 Kimi 的设备上确认就行。然后运行 `agentj agent switch kimi`。
 
-隔离：Kimi 没有自带沙箱，它的 hook 出错时会放行，所以 Agent J 让它和别的工具一样在隔离里运行，固定在手动审批模式，每个权限请求都发到你手机上。
+隔离：Kimi 没有自带沙箱，它的 hook 出错时会放行。Agent J 将它固定在手动审批模式，每个权限请求都发到你手机上。主 Agent 按你在设置中选择的隔离方式运行。
 
 ## 阿里百炼 Token Plan（中国大陆） {#bailian}
 
@@ -1403,7 +1403,7 @@ Qwen Code（`qwen`，阿里，Apache-2.0 开源）是阿里自己的编程 Agent
 
 装好用 `qwen --version` 检查，Agent J 需要 0.25 或更新。它的免费登录 2026-04-15 已经停了，所以 key 就是它的登录：用上面那张手机密钥卡（`BAILIAN_TOKEN_PLAN_API_KEY`）。Agent J 只在内存里把 key 交给 Qwen Code，不往 `~/.qwen` 写任何东西。如果你自己已经配好了 Qwen Code（比如用过 `bl config agent --agent qwen-code`），就用你自己的设置。然后运行 `agentj agent switch qwen`。
 
-隔离和审批：Agent J 让 Qwen Code 和别的工具一样在隔离里运行。Qwen Code 默认的模式会自己批准一部分操作，Agent J 每次都把它切回「每次都问」，每个请求都发到你手机上，只批这一次。手机上的 /model 会列出套餐里的模型，名字后面带“看图”两个字的能读图。
+隔离和审批：Qwen Code 主 Agent 按你在设置中选择的隔离方式运行。Qwen Code 默认的模式会自己批准一部分操作，Agent J 每次都把它切回「每次都问」，每个请求都发到你手机上，只批这一次。手机上的 /model 会列出套餐里的模型，名字后面带“看图”两个字的能读图。
 
 ## 火山方舟 Coding Plan（中国大陆） {#ark}
 

@@ -128,8 +128,8 @@ class PreferencesTest(unittest.TestCase):
     def test_timestamp_migrations_preserve_bytes_and_are_idempotent(self):
         from agentj import config_migrations as m
         p.ensure(); raw="// owner comment\n{appearance:{theme:'dark'}}\n";p.path().write_text(raw)
-        self.assertEqual(m.run(self.st,pending=True)['pending'],['202610040001','202610050047','202610120174'])
-        self.assertEqual(m.run(self.st)['applied'],['202610040001','202610050047','202610120174'])
+        self.assertEqual(m.run(self.st,pending=True)['pending'],['202610040001','202610050047','202610120174','202611300386'])
+        self.assertEqual(m.run(self.st)['applied'],['202610040001','202610050047','202610120174','202611300386'])
         self.assertEqual(m.run(self.st)['applied'],[]);self.assertEqual(p.path().read_text(),raw)
     def test_migration_marker_failure_restores_both_files_and_retries(self):
         from agentj import config_migrations as m

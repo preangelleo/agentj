@@ -345,8 +345,8 @@ async def handle(host, req, emit=None):
     gate = plaza_perms.turn_gate(host)
     if gate['gated'] or not application_ingress.allowed(host) or host.stopped() or host.stopping.is_set():
         return {'ok':False,'rc':3,'why':'source_refused','out':'未卸载：来源或主机状态不可用 / Not uninstalled: source or host unavailable.'}
-    host._task_id()
-    agent, epoch, authority = host.agent, str(host.hist.epoch), host._approval_live_authority()
+    from . import card_turn
+    agent, epoch, authority = host.agent, str(host.hist.epoch), card_turn.capture(host)   # 0.31.1: issuing turn
     request = application_ingress.current(host)
     try:
         snapshot = await asyncio.to_thread(prepare,host.st,req.get('name'),req.get('harness'),recover=req.get('preview') is not True)
@@ -379,7 +379,7 @@ async def handle(host, req, emit=None):
             return (proof_ok and time.monotonic()<=until
                     and (not envelope or envelope.get('expires_at',0)>=time.time())
                     and request is not None and request.worker_live() and host.agent is agent and str(host.hist.epoch)==epoch
-                    and host._approval_live_authority()==authority and not host.stopped() and not host.stopping.is_set()
+                    and card_turn.live(host,authority) and not host.stopped() and not host.stopping.is_set()
                     and answer.get('ok') is True and proof.get('device') and proof.get('sign_pub')
                     and host.st.sign_key(proof['device'])==proof['sign_pub'])
         if not answer.get('ok') or not proof.get('device'):

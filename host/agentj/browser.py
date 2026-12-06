@@ -250,7 +250,8 @@ def proc_start_time(pid: int) -> str | None:
         except (OSError, IndexError):
             return None
     try:
-        r = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+        from .fence import sysexe
+        r = subprocess.run([sysexe("ps"), "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
         return r.stdout.strip() or None
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -570,10 +571,11 @@ def stop_proc(proc: subprocess.Popen, wait: float = 8.0) -> None:
 
 def _manager_has_display() -> bool:
     """Linux: has the user manager been given a display since this supervisor started (graphical login after boot)?"""
-    if system() == "macos" or not shutil.which("systemctl"):
+    from .fence import sysexe, syswhich
+    if system() == "macos" or not syswhich("systemctl"):
         return False
     try:
-        r = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, text=True, timeout=5)
+        r = subprocess.run([sysexe("systemctl"), "--user", "show-environment"], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return False
     env = dict(ln.split("=", 1) for ln in r.stdout.splitlines() if "=" in ln)
@@ -1536,17 +1538,49 @@ LOGIN_MSG = {
     "busy": "已经有太多张登录卡。/ Too many open sign-in cards.",
     "gone": "Agent J 重启了，卡片作废；需要的话重新发。/ Agent J restarted; the card is void.",
     "unavailable": "Agent J 没在运行（agentj service status）。/ Agent J is not running.",
+    "bad_input": "请通过 --qr-stdin 提供有效的扫码 JSON。/ Pass a valid scan challenge as JSON via --qr-stdin.",
+    "scanned": "主人已点击「我扫好了」。/ The owner tapped “I scanned it.”",
+}
+
+CLI_LOGIN_MSG = {
+    "sent": "扫码卡已发出（{ttl} 秒内有效）。/ Scan card sent ({ttl} s).",
+    "expired": "扫码卡已过期。/ The scan card expired.",
+    "remote_too_old": "手机上的 Agent J 页面太旧，刷新或更新后再试。/ The Agent J page on your phone is out of date. Refresh or update it, then try again.",
+    "busy": "已有扫码卡等待处理，或打开的卡片太多。/ A scan card is already pending, or too many cards are open.",
+    "not_owner_turn": "只有主人在手机或主人渠道里发起的对话才能弹抖音登录卡；主人在电脑前可以直接在终端运行 douyin-open-cli auth login 扫码。"
+                      " / Douyin sign-in cards require an owner turn from the phone or an owner channel. "
+                      "At your computer, scan via douyin-open-cli auth login in a terminal.",
+    "challenge_reused": "请申请新码。/ Request a new QR code.",
+    "rate_limited": "扫码请求太频繁。/ Too many scan requests.",
+    "stdin_timeout": "读取扫码请求超时。/ Scan request read timed out.",
+    "wait_timeout": "等待扫码卡结果超时。/ Timed out waiting for the scan card result.",
 }
 
 
 def cmd(a) -> int:
     act = a.bcmd or "status"
     if act == "run":
+        from .fence import harden_path
+        harden_path()
         return run()
     if act == "login":
-        from . import elevate
+        from . import elevate, login_cli
         st = State()
-        res = elevate.client_request(st, {"t": "browser_login", "site": a.site}, 60)
+        cli = login_cli.spec(a.site) is not None
+        qr_stdin = getattr(a, "qr_stdin", False)
+        req = {"t": "browser_login", "site": a.site}
+        reason = "bad_input"
+        if cli and qr_stdin:
+            try:
+                req["qr_stdin"] = login_cli.read_stdin(sys.stdin.fileno())
+            except login_cli.ChallengeError as exc:
+                reason = str(exc)
+            except (OSError, UnicodeError):
+                pass
+        if qr_stdin != cli or cli and "qr_stdin" not in req:
+            res = {"result": "failed", "reason": reason}
+        else:
+            res = elevate.client_request(st, req, 60)
         if a.wait and res.get("result") == "sent":
             end = time.monotonic() + TTL_WAIT
             while time.monotonic() < end:
@@ -1556,15 +1590,23 @@ def cmd(a) -> int:
                 if r.get("result") not in ("pending", "unavailable"):
                     break
                 time.sleep(2)
+        if cli:
+            if res.get("result") not in ("sent", "scanned", "cancelled", "expired", "failed"):
+                reason = "wait_timeout" if res.get("result") == "pending" else res.get("result", "unavailable")
+                res = {**res, "result": "failed", "reason": reason}
+            elif a.wait:
+                res.setdefault("reason", None)
         if a.json:
             print(json.dumps(res, ensure_ascii=False))
         else:
             display = res.get("display") if res.get("result") in ("sent", "pending") else None
-            msg = LOGIN_MSG.get(display) or LOGIN_MSG.get(res.get("reason")) or LOGIN_MSG.get(res.get("why"))
+            key = res.get("reason") or res.get("result")
+            msg = (CLI_LOGIN_MSG.get(key) or login_cli.CHALLENGE_MSG.get(key)) if cli else None
+            msg = msg or LOGIN_MSG.get(display) or LOGIN_MSG.get(res.get("reason")) or LOGIN_MSG.get(res.get("why"))
             if not msg:
                 msg = res.get("hint") or LOGIN_MSG.get(res.get("result"), res.get("detail") or res.get("why") or "")
             print(f"BROWSER_LOGIN: {res.get('result')} {res.get('id', '')} — " + msg.format(ttl=res.get("ttl", ""), site=a.site))
-        return 0 if res.get("result") in ("sent", "done", "already", "host_login") else 75 if res.get("result") == "pending" else 125
+        return 0 if res.get("result") in ("sent", "scanned", "done", "already", "host_login") else 75 if res.get("result") == "pending" else 125
     if act == "sites":
         sa = a.sites_cmd or "list"
         req = {"action": "sites_" + sa}
@@ -1627,6 +1669,8 @@ def add_parser(sub) -> None:
     sp.add_argument("--json", action="store_true")
     sp = b.add_parser("login", help="给主人的手机发登录二维码卡，或在本机打开登录页 / sign-in card on the phone")
     sp.add_argument("site")
+    sp.add_argument("--qr-stdin", action="store_true",
+                    help="通过标准输入读取抖音 CLI 扫码 JSON（最多 64 KiB） / read a Douyin CLI scan challenge as JSON (64 KiB max)")
     sp.add_argument("--wait", action="store_true", help=f"wait up to {TTL_WAIT} s for the result")
     sp.add_argument("--json", action="store_true")
     sp = b.add_parser("telegram-qr", help="旧命令兼容：Telegram 只发文字提醒 / compatibility: Telegram sends text reminders only")

@@ -100,6 +100,11 @@ class ReplySlot(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(any(ev=='shared_input_unaccepted' for ev,_ in logs))
             if name=='owner_reply':
                 self.assertEqual(rows[0]['reply']['text'],'P0336 real owner reply')
+            elif name=='owner_silent':   # 0311: an owner turn is never silent; a marker-only end gets a receipt
+                self.assertEqual(rows[0]['reply']['text'],silent.receipt(h.lang))
+                self.assertFalse(rows[0].get('silent'))
+                self.assertEqual(pushes,['reply'])
+                self.assertTrue(any(event=='agent_msg' for event,_ in emissions))
             else:
                 self.assertTrue(rows[0].get('silent'))
                 self.assertEqual(pushes,[],'silent rounds never push')

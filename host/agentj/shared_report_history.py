@@ -23,7 +23,7 @@ def fields(row):
         return None
     if (row.get("end") != "done" or row.get("silent") or s.get("k") != "agent" or
             s.get("via") not in ("background_done", "hook") or s.get("source_kind") != "system" or
-            s.get("source_role") != "owner"):
+            s.get("source_role") != "owner" or s.get("_mixed_marker_reply") is True):
         return None
     card = row.get("card") or {}
     if (not isinstance(card, dict) or card.keys() - {"activity_failure"} or row.get("form") or
@@ -250,7 +250,9 @@ def scan(bound, rows):
             final = active.advance(r)
             if final == "":
                 continue
-            if final and silent.is_silent(final) and public_text(silent.strip_markers(final)).strip() == rows[rid][4]:
+            # Historical repair models the old edge-marker rule. Live replies use exact marker-only silence.
+            if (silent.has_edge_marker(final)
+                    and public_text(silent.strip_markers(final)).strip() == rows[rid][4]):
                 found[rid] = rows[rid]
             else:
                 active = None

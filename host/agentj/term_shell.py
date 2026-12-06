@@ -92,11 +92,12 @@ def platform_ok() -> bool:
 
 
 def checked_sudo() -> str | None:
-    """An absolute sudo that is root-owned, setuid and not writable by this user (or None)."""
+    """An absolute sudo that is root-owned, setuid and not writable by this user, in root-owned folders (or None)."""
+    from .fence import trusted
     for p in ("/usr/bin/sudo", "/bin/sudo", "/usr/local/bin/sudo"):
         with contextlib.suppress(OSError):
             st = os.stat(p)
-            if st.st_uid == 0 and st.st_mode & stat.S_ISUID and not st.st_mode & 0o022 and not os.access(p, os.W_OK):
+            if st.st_uid == 0 and st.st_mode & stat.S_ISUID and not os.access(p, os.W_OK) and trusted(p):
                 return p
     return None
 
@@ -125,8 +126,12 @@ def shell_env(base: dict, drop: set) -> dict:
 
 def local_ok(h) -> bool:
     """`local` cache mode: only while the Agent is fenced AND independent (H2, N2)."""
-    from . import preference_values as preferences
+    from . import isolation, preference_values as preferences
     p, a = getattr(h, "preferences", None) or {}, getattr(h, "agent_cfg", None) or {}
+    agent = getattr(h, "agent", None)
+    proc = isolation.active_process(agent)
+    if proc is not None and proc.returncode is None and getattr(agent, "isolation_effective", None) is not True:
+        return False
     return preferences.get(p, "agent.isolation", True) is not False and a.get("fence", True) is not False and \
         preferences.get(p, "agent.session_mode", "independent") != "shared" and a.get("session_mode", "independent") != "shared"
 

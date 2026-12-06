@@ -266,10 +266,11 @@ class OwnerOpenCodeV2Agent(SharedOpenCodeV2Agent):
         self.desktop_end_if_open()
         return await super().turn(text)
 
-    def desktop_end_if_open(self) -> None:
+    def desktop_end_if_open(self, *, native_complete=False) -> None:
         if self.desktop_turn:
             self.desktop_turn = False
-            self.host.desktop_end()
+            self.desktop_execution_started = False
+            self.host.desktop_end(native_complete=native_complete)
 
     def on_event(self, ev: dict) -> None:
         t = ev.get("type")
@@ -291,8 +292,9 @@ class OwnerOpenCodeV2Agent(SharedOpenCodeV2Agent):
                         return
                     self.desktop_end_if_open()
                     self.desktop_turn = True
+                    self.desktop_execution_started = False
                     self.out_src = provenance.terminal_input(item, [], text)
-                    self.host.desktop_input(public_text(text))
+                    self.host.desktop_input(public_text(text), source=self.out_src)
             return
         if t in ("permission.replied", "form.replied", "form.cancelled"):
             # The desktop is a legitimate native approver: resolve the phone's card, never call it tampering.
@@ -306,8 +308,13 @@ class OwnerOpenCodeV2Agent(SharedOpenCodeV2Agent):
         if t == "session.updated":
             return                                   # the owner may change their own session's rules
         super().on_event(ev)
-        if t in END and mine and self.desktop_turn and not (self.turn_done and not self.turn_done.is_set()):
-            self.desktop_end_if_open()
+        if mine and self.desktop_turn and not (self.turn_done and not self.turn_done.is_set()):
+            if t == "session.execution.started":
+                self.desktop_execution_started = True
+            elif t in END:
+                succeeded = t == "session.execution.succeeded"
+                if not succeeded or getattr(self, "desktop_execution_started", False):
+                    self.desktop_end_if_open(native_complete=succeeded)
 
     def _text(self, key: str, text) -> None:
         if key in self.texts_seen or not isinstance(text, str) or not text.strip():

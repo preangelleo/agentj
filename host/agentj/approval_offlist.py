@@ -1,29 +1,8 @@
-"""0.30.7 ADR-0307-offlist: an action that is not on the explicit card list never opens a card, from any source.
+"""ADR-0307: audit off-list permissions without a card.
 
-Chairman 2026-11-08 / 11-10: only listed actions ask (the UV list in uv_list.py plus the host-owned explicit cards
-named in CARD_LIST below); everything else is answered at once. A doubtful source can only make a listed action
-stricter, or turn an off-list WRITE into an immediate refusal that says why — it never conjures a card.
-
-Two pieces, both host-side and never read from a tool field, a turn's text or a wire value:
-
-* `source(host)` — the typed label of the turn asking now, written from the host's own objects (the Send it queued,
-  the scheduler's run scope, the paired request, the settings context). Types and trust:
-    owner     owner_remote <device> · owner_terminal · owner_channel <telegram|wechat|mail>
-    host      host_heartbeat · scheduled_task <name> · settings <page> · host_system <background job ordered by the owner>
-    host_read host_system <compact_resume|background_done|approval_review|notice> · automation <name> · avatar <channel>
-              (host-verified, but the turn carries outside data)
-    external  webhook <id> · friend <id> · same_owner <id> · external_channel <kind> · external_mcp
-    unknown   only when nothing host-held says who started the turn
-  `host` / `host_read` turns are 「已核实 · 主机」: never the owner (they approve nothing), never 「可疑外部」.
-
-* `answer(host, tool, inp, cwd, src)` — the off-list decision, audited, no card:
-    1. a credential file / Agent J private state read          → refuse (every source; red line: no secret into a turn)
-    2. an unreadable launcher                                    → refuse (every source; #488)
-    3. owner / host turns                                        → allow (what the owner's own harness would run)
-    4. host_read / external / unknown turns  → only the CLOSED read list (security r1 C1/C2/H2): cat/head/tail/nl/wc with
-       closed flags on regular single-link files under the working directory (host_read: + bundled agentj skill docs and
-       exact agentj listing shapes), ls / pwd / git status / cd within it; no glob, variable, pipe, redirect or
-       substitution. Everything else is refused with the reason — still no card.
+Derive trust from the Host's request and turn records. Refuse sensitive targets and
+unresolved execution across all sources. Owner and Host turns may proceed within
+policy. Other turns use closed reads or an explicit restricted continuation proof.
 """
 from __future__ import annotations
 
@@ -53,6 +32,7 @@ _LABELS = {
     "host_heartbeat": ("已核实 · 主机心跳", "Verified · host heartbeat"),
     "goal_step": ("已核实 · 签名计划步骤 {name}", "Verified · signed plan step {name}"),
     "host_system": ("已核实 · 主机系统提示（{name}）", "Verified · host system notice ({name})"),
+    "host_notice": ("主机系统提示（{name}）", "Host system notice ({name})"),     # 0311-systurn: unknown tier
     "scheduled_task": ("已核实 · 定时任务 {name}", "Verified · scheduled task {name}"),
     "automation": ("已核实 · 主机自动化 {name}", "Verified · host automation {name}"),
     "settings": ("设置页 · {name} · 你本人", "Settings · {name} · you"),
@@ -144,6 +124,49 @@ def _from_normalized(host, src, send=None):
     if kind == "external_mcp":
         return _make("external_mcp", _short(src.get("connector"), 8), "external")
     return _make("unknown", None, "unknown")
+
+
+def _artifacts(src, send, attr):
+    """0311-systurn: the paths this host-written turn names (a completion's reports, an automation post's attachments),
+    raw — resolved and checked off the loop by _Art when a read asks."""
+    raw = getattr(send, attr, None)
+    if raw:
+        src["artifacts"] = (attr, tuple(raw))
+    return src
+
+
+class _Art:
+    """The turn's own files: a path with no symlink anywhere; for a report also the plain .md/.txt/.json/.log/.csv files
+    directly in its folder when that folder is a non-dot folder under HOME (not HOME itself, not the working root).
+    Every read re-checks the bytes like #455 M3 (one link, own uid, ≤ 1 MiB, no secret) and an attachment's identity."""
+
+    def __init__(self, raw, cwd):
+        kind, items = raw
+        home = os.path.realpath(os.path.expanduser("~"))
+        self.cwd, self.files, self.folders = cwd, {}, set()
+        for item in items:
+            path, ident = (item, None) if isinstance(item, str) else (item[0], tuple(item[1:]))
+            if not isinstance(path, str) or not os.path.isabs(path) or os.path.realpath(path) != os.path.normpath(path):
+                continue
+            path = os.path.normpath(path)
+            self.files[path] = ident
+            up = os.path.dirname(path)
+            parts = os.path.relpath(up, home).split(os.sep)
+            if (kind == "report_paths" and up.startswith(home + os.sep) and up != os.path.realpath(cwd)
+                    and not any(x.startswith(".") or x.lower() in ("credentials", "secrets") for x in parts)):
+                self.folders.add(up)
+
+    def file(self, real):
+        from .background_done import _SUFFIX, own_clean
+        if real not in self.files and not (os.path.dirname(real) in self.folders and real.lower().endswith(_SUFFIX)):
+            return False
+        ident = self.files.get(real)
+        try:
+            if ident and (lambda st: (st.st_dev, st.st_ino))(os.lstat(real)) != ident:
+                return False
+        except OSError:
+            return False
+        return own_clean(real, self.cwd)
 
 
 class _SameOwnerSeat:
@@ -266,13 +289,18 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
         active = provenance._REQUEST.get()
         if active is not provenance._UNSET:
             return _from_normalized(host, active)
-        from . import claude_children
+        from . import claude_children, continuation
         native = claude_children.request(host)
         if native is not None:
+            if (native.notice is not None and native.call is not None and native.live()
+                    and (native.launch is not None or len(native.notice) == 3)):
+                src = dict(_make("host_system", _SYSTEM_NAMES["background_done"], "host_read"),
+                           native_notice="owner" if native.launch is not None else True)   # 0311-systurn F2
+                if isinstance(native.launch, continuation.Grant):
+                    src["continuation"] = native.launch
+                return src
             if not native.live() or native.launch is None:
                 return _make("unknown", None, "unknown")
-            if native.notice is not None:
-                return dict(_make("host_system", _SYSTEM_NAMES["background_done"], "host_read"), native_notice=True)
             return _from_normalized(host, native.launch.source, native.launch.send)
         child = provenance._shared_child(agent)
         if child is not provenance._UNSET:
@@ -283,16 +311,26 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
             # A foreign (group / guest) envelope may still be running in this session (provenance.unattended_turn → None):
             # the host-injected turn cannot vouch for what reaches the harness now.
             return _make("unknown", None, "unknown")
+        send = getattr(agent, "cur_send", None)
         if turn in _SYSTEM_KINDS:
             kind, name, trust = _SYSTEM_KINDS[turn]
-            return _make(kind, _SYSTEM_NAMES.get(name) if name else None, trust)
-        send = getattr(agent, "cur_send", None)
+            return _artifacts(_make(kind, _SYSTEM_NAMES.get(name) if name else None, trust), send, "report_paths")
         if getattr(send, "goal_step", None):
             steps = getattr(getattr(host, "goals", None), "steps", None)
             if steps is not None and steps.authorizes(agent, send):
                 return _make("goal_step", f"s{send.goal_step[1] + 1:02}", "host")
             return _make("unknown", None, "unknown")
-        return _from_normalized(host, provenance.turn_source(agent), send)
+        src = _from_normalized(host, provenance.turn_source(agent), send)
+        from .background_done import CompletionSend
+        if src["type"] == "unknown" and type(send) is CompletionSend and host_turns._main_send(host) is send:
+            # 0311-systurn: the host's own notice about a job no owner turn launched (P570) or a status-only retry — named,
+            # still the strictest tier
+            return _make("host_notice", ("后台活结束 · 仅状态", "background job done · status only")
+                         if getattr(send, "background_status_only", False) else
+                         ("后台活结束 · 非主人派发", "background job done · not owner-dispatched"), "unknown")
+        if src["type"] == "automation" and host_turns._main_send(host) is send:
+            return _artifacts(src, send, "notify_paths")
+        return src
     except Exception:  # noqa: BLE001 — a label never fails a request open; unknown is the strictest tier
         return _make("unknown", None, "unknown")
 
@@ -365,7 +403,7 @@ def _host_redacted_log(host, real):
         return False
 
 
-def sensitive(host, tool, inp, cwd):
+def sensitive(host, tool, inp, cwd, *, continuation=False):
     """'credential' | 'private_state' | None. Credentials by uv_list's explicit inventory and danger.cred_path names;
     Agent J's own state dir (browser login profiles, account logs, raw job output) except the closed redacted list."""
     from . import danger, uv_list
@@ -406,7 +444,7 @@ def sensitive(host, tool, inp, cwd):
         for root in roots:
             for candidate in {path, real}:
                 if candidate == root or candidate.startswith(root.rstrip(os.sep) + os.sep):
-                    if not _host_redacted_log(host, real):
+                    if continuation or not _host_redacted_log(host, real):
                         return "private_state"
     # Raw-text scan: a state path spelled through a variable, a glob or a quote the lexer split differently.
     if text:
@@ -415,7 +453,7 @@ def sensitive(host, tool, inp, cwd):
             if root in flat:
                 rest = flat.split(root, 1)[1]
                 tail = rest.split()[0] if rest.split() else ""
-                if not _host_redacted_log(host, os.path.realpath(root + tail.strip("'\""))):
+                if continuation or not _host_redacted_log(host, os.path.realpath(root + tail.strip("'\""))):
                     return "private_state"
     return None
 
@@ -493,7 +531,7 @@ _GIT_STATUS_FLAGS = frozenset({"-s", "--short", "-b", "--branch", "--porcelain",
 
 def _within_any(real, roots):
     from .host_turns import _within
-    return any(_within(real, r) for r in roots)
+    return any(_within(real, r) for r in roots if isinstance(r, str))
 
 
 def _private(host, real):
@@ -509,8 +547,10 @@ def _file_ok(word, here, roots, host=None):
     import stat
     from .host_turns import _path
     real = _path(word, here)
-    if real is None or not _within_any(real, roots) or _private(host, real):
+    if real is None or _private(host, real):
         return False
+    if not _within_any(real, roots):
+        return any(isinstance(r, _Art) and r.file(real) for r in roots)
     try:
         row = os.stat(real)
     except OSError:
@@ -521,7 +561,8 @@ def _file_ok(word, here, roots, host=None):
 def _dir_ok(word, here, roots, host=None):
     from .host_turns import _path
     real = _path(word, here)
-    return real is not None and os.path.isdir(real) and _within_any(real, roots) and not _private(host, real)
+    return (real is not None and os.path.isdir(real) and not _private(host, real)
+            and (_within_any(real, roots) or any(isinstance(r, _Art) and real in r.folders for r in roots)))
 
 
 def _cd_target(word, here):
@@ -538,14 +579,15 @@ def _cd_target(word, here):
     return real if typed == real else None
 
 
-def closed_read(host, tool, inp, cwd, trust):
+def closed_read(host, tool, inp, cwd, trust, extra=None):
     """security r1 C1/C2/H2: the only reads a host_read / external / unknown turn runs without the owner — a closed
-    program list on closed flags and verified operands, never danger.readonly's open list."""
+    program list on closed flags and verified operands, never danger.readonly's open list. `notice` (a native
+    completion) = host_read without git; `extra` = the turn's own artifacts (_artifacts → _Art)."""
     from . import danger, host_turns
     if not isinstance(inp, dict) or not cwd:
         return False
-    roots = [os.path.realpath(cwd)]
-    if trust == "host_read":
+    roots = [os.path.realpath(cwd)] + ([_Art(extra, cwd)] if extra else [])
+    if trust in ("host_read", "notice"):
         roots += host_turns._skill_roots()
     op = _operation(tool)
     if op in ("read", "read_file", "file_read"):
@@ -588,9 +630,9 @@ def closed_read(host, tool, inp, cwd, trust):
             if trust != "host_read" or args[:1] != ["status"] or set(args[1:]) - _GIT_STATUS_FLAGS:
                 return False
         elif s.name == "agentj":
-            if trust != "host_read":
+            if trust not in ("host_read", "notice"):
                 return False
-            shapes = host_turns.AGENTJ_READ
+            shapes = host_turns.AGENTJ_READ + (("busy", "list"),)
             if not any(args == list(p) or args == list(p) + ["--json"] for p in shapes):
                 return False
         elif s.name in host_turns.READERS:
@@ -890,14 +932,20 @@ def decide(host, tool, inp, cwd, src):
     try:
         if danger.unresolved_execution(tool, inp):
             return "deny", "unresolved_execution", "unresolved_execution"
-        hit = sensitive(host, tool, inp, cwd)
+        hit = sensitive(host, tool, inp, cwd, continuation="continuation" in src)
     except Exception:  # noqa: BLE001 — fail closed (a refusal, still no card)
         hit = "credential"
     if hit:
         return "deny", "off_list_" + hit, hit
+    if grant := src.get("continuation"):
+        from . import continuation
+        if not grant.live() or continuation.restricted(host, tool, inp, cwd, grant):
+            return "deny", "off_list_write_host_read", "write"
+        return "allow", "off_list_continuation", None
     if trust in ("owner", "host"):
         return "allow", "off_list", None
-    if closed_read(host, tool, inp, cwd, "unknown" if src.get("native_notice") else trust):
+    tier = ("notice" if src["native_notice"] == "owner" else "unknown") if src.get("native_notice") else trust
+    if closed_read(host, tool, inp, cwd, tier, src.get("artifacts")):
         return "allow", "off_list_read", None
     if trust == "external" and _same_owner_live(src) and closed_diag(host, tool, inp, cwd):
         return "allow", "off_list_diag", None      # R-0056: the relation is re-checked here, at decision time
@@ -907,7 +955,7 @@ def decide(host, tool, inp, cwd, src):
 
 
 async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, src=None, background=None,
-                 fingerprint=None, state_subject):
+                 fingerprint=None, state_subject, request_live=None):
     """The answer to an off-list request: audited, never a card. The source is read on the loop (paired requests and
     shared children are bound to the running task); filesystem checks and the audit row run off-loop."""
     import asyncio
@@ -918,6 +966,7 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     from .failover import allowed_request
     def live():     # R-0047 item 3 / R-0056 (security r1 F2): dispatch binding and same-owner seat, wherever the State is
         return (state_subject.live(host) and allowed_request(host) and (native is None or native.live())
+                and (request_live is None or request_live())
                 and (src.get("type") != "busy_dispatch" or _dispatch_live(host, background))
                 and (src.get("type") != "goal_step" or host.goals.steps.authorizes(turn_agent, send))
                 and (src.get("verified_same_owner") is not True or _same_owner_live(src)))
@@ -932,12 +981,13 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     src = src or source(host, settings_context=settings_context, background=background)
     if not live():
         return changed()
+    grant = src.get("continuation")
     if not cwd:     # no host agent_cfg (e.g. a configured-later host): the running adapter's own working directory
         cwd = ((getattr(getattr(host, "agent", None), "cfg", None) or {}).get("dir")) or None
     from . import handoff
     own_cfg = None
     try:   # P539 (#301): Agent J's own handoff file in an owner / host-system turn (read on the loop: contextvars)
-        if (src.get("type") not in ("unknown", "avatar", "busy_dispatch") and handoff.owner_side(getattr(host, "agent", None))
+        if (not grant and src.get("trust") != "unknown" and src.get("type") not in ("avatar", "busy_dispatch") and handoff.owner_side(getattr(host, "agent", None))
                 and not host.stopped()):    # security r2 L4: never detached / avatar / dispatch
             own_cfg = host._switch_cfg()
     except Exception:  # noqa: BLE001 — no exemption, the ordinary decision below
@@ -961,6 +1011,9 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     host.st.log("ask_done", id=rid, agent=agent, tool=tool, decision=decision, reason=reason,
                 source_type=src["type"], trust=src["trust"], card=False,
                 **({"shape": log_shape(fingerprint)} if fingerprint else {}))
+    if grant:
+        from . import continuation
+        continuation.decided(host, native, send, decision)
     if isinstance(receipt, dict):
         receipt.update(id=rid, reason=reason, approval_card_shown=False, source=src["type"])
     if not live():

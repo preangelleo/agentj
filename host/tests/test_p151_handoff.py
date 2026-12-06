@@ -24,9 +24,9 @@ class Host:
         self.st = Mock()
         self.desktop, self.phone, self.notices, self.ends = [], [], [], 0
 
-    def desktop_input(self, text): pass
+    def desktop_input(self, text, *, source=None): pass
     def desktop_text(self, text): self.desktop.append(text)
-    def desktop_end(self): self.ends += 1
+    def desktop_end(self, *, native_complete=False): self.ends += 1
     def desktop_cmd_done(self, name): pass
     def proactive_turn(self, via): pass
     def agent_text(self, text): self.phone.append(text)

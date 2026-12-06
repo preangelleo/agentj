@@ -264,8 +264,10 @@ def read():
     return raw,_cached('parse',raw,parse)   # P331: parse once per distinct text
 
 def effective(st=None):
-    _,doc=read(); out=validate(doc)
-    if not get(out,'voice.wake_word'): put(out,'voice.wake_word','嘿 '+((st or State()).agent_name() or 'Agent J'))
+    from . import isolation
+    st = st or State()
+    _,doc=read(); out=isolation.with_choice(st, validate(doc), doc)
+    if not get(out,'voice.wake_word'): put(out,'voice.wake_word','嘿 '+(st.agent_name() or 'Agent J'))
     return out
 
 def ensure():
@@ -290,7 +292,7 @@ def history(st,old):
     os.chmod(d,0o700)
     target=d/(str(time.time_ns())+'.json5');_write_private(target,old.encode());return target
 
-def commit_files(st,newraw,candidate,*,signed_key=None):
+def commit_files(st,newraw,candidate,*,signed_key=None,isolation_record=None):
     """All durable writes precede in-memory activation. Restore both files on any failure."""
     ensure(); old=path().read_bytes(); last=runtime(st)
     oldgood=last.read_bytes() if last.exists() else None
@@ -311,6 +313,9 @@ def commit_files(st,newraw,candidate,*,signed_key=None):
     try:
         save_good(st,candidate)
         _write_private(path(),newraw.encode())
+        if isolation_record is not None:
+            from . import isolation
+            _write_private(isolation.choice_path(st), json.dumps(isolation_record).encode())
     except OSError:
         _write_private(path(),old)
         if oldgood is not None: _write_private(last,oldgood)
@@ -411,11 +416,20 @@ def set_language(st, lang, at):
     return result
 
 
-def transact(st,newraw, *, _working_root_record=False):
+def transact(st,newraw, *, _working_root_record=False, _isolation_key=False):
     # Consume even a rejected attempt; no string/JSON flag can mint this receipt.
     from .working_root import _consume_initial_setup
+    from . import isolation
     try:
-        candidate=validate(parse(newraw))
+        parsed = parse(newraw)
+        candidate = validate(parsed)
+        try:
+            before_isolation = isolation.selected(st, read()[1])
+        except ConfigError:
+            before_isolation = isolation.selected(st)
+        if get(parsed, isolation.KEY) is None:
+            put(candidate, isolation.KEY, before_isolation)
+        isolation_changed = get(candidate, isolation.KEY) != before_isolation
     except Exception:
         if _working_root_record:
             st._initial_root_setup = None
@@ -423,7 +437,8 @@ def transact(st,newraw, *, _working_root_record=False):
     initial_setup = _consume_initial_setup(st, candidate) if _working_root_record else False
     from .names import ctl_call, ServeBusy
     try:
-        result=ctl_call(st,{'cmd':'config_apply','raw':newraw},10) if st.exists() else None
+        # 0311 (S-2): `config set agent.isolation <the value it has>` still asks for the running state
+        result=ctl_call(st,{'cmd':'config_apply','raw':newraw,**({'isolation':True} if _isolation_key else {})},10) if st.exists() else None
     except ServeBusy:
         # Lost ACK is not a rollback. Query the running host, never overwrite a committed revision.
         try:result=ctl_call(st,{'cmd':'config_revision'},10)
@@ -432,9 +447,16 @@ def transact(st,newraw, *, _working_root_record=False):
         wanted=hashlib.sha256(json.dumps(candidate,sort_keys=True).encode()).hexdigest()
         if not result or result.get('revision')!=wanted:
             raise ConfigError('/','host did not confirm candidate; configuration remains unchanged or pending; inspect doctor',code=3)
+        view = result.get("isolation") if isolation_changed or _isolation_key else None
         result={'ok':True,'applied':True,'verify':{'ok':True,'detail':'commit confirmed after lost acknowledgement'}}
+        if view is not None:
+            result.update(isolation=view, applied=view["status"] == "applied")
+            result["verify"]["detail"] = isolation.receipt(view, get(candidate, "appearance.language"))
     if result is not None:
-        if not result.get('ok'):raise ConfigError(result.get('key','/'),result.get('error','apply rejected'),code=3)
+        if not result.get('ok'):
+            e=ConfigError(result.get('key','/'),result.get('error','apply rejected'),code=3)
+            e.pending=result.get('code')=='owner_approval'
+            raise e
         if result.get('reload'):
             # P320: a reload-tier key (an Agent's `agentj config set`, the owner's terminal) — reload at once, never ask
             try:result['reloaded']=ctl_call(st,{'cmd':'reload'},30)
@@ -457,8 +479,9 @@ def transact(st,newraw, *, _working_root_record=False):
     # Only an offline write is validated against this CLI process's environment.
     from .voice import validate_runtime
     validate_runtime(candidate)
-    from . import claude_auth
+    from . import claude_auth, main_identity
     claude_auth.require_transition(st, effective(st), candidate)
+    main_identity.require_transition(st, effective(st), candidate)
     if initial_setup and not initial_setup.live(st, candidate):
         raise ConfigError('agent.working_root', 'initial setup changed before commit; no configuration was written', code=3)
     commit_files(st,newraw,candidate)
@@ -572,8 +595,13 @@ def command(args):
                 if key=='agent.shared_session_id' and a.action in ('set','unset') and not a.dry_run:
                     from . import shared_pin  # P330: the owner chose (again): the next serve start absorbs it, even unchanged
                     shared_pin.forget_owner(st) if a.action=='set' else shared_pin.unpin(st)
-                result={'ok':True,'applied':False,'verify':{'ok':True,'detail':'dry run'},'effective':validate(candidate)} if a.dry_run else transact(st,newraw)
-                if key in SCHEMA:result.update(key=key,old=get(validate(doc),key),new=get(validate(candidate),key),needs=result.get('needs',[]))
+                from . import isolation
+                before = effective(st) if key == isolation.KEY else validate(doc)
+                after = isolation.proposed(candidate, before)
+                result={'ok':True,'applied':False,'verify':{'ok':True,'detail':'dry run'},'effective':after} if a.dry_run else transact(st,newraw,_isolation_key=key==isolation.KEY)
+                if key in SCHEMA:
+                    new = (result.get("isolation") or {}).get("target", get(after, key)) if key == isolation.KEY else get(after, key)
+                    result.update(key=key,old=get(before,key),new=new,needs=result.get('needs',[]))
                 if key=='agent.session_mode' and result['old']!=result['new']:
                     from . import session_choice  # P174: what the switch means and the one line that undoes it
                     result['notice']=session_choice.explain(result['new'],result['old'],get(validate(candidate),'appearance.language','zh'))

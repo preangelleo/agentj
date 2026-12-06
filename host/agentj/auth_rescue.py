@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from . import fence
+
 _LOGIN_START = contextvars.ContextVar('auth_rescue_login_start', default=None)
 
 
@@ -321,7 +323,7 @@ class Pty:
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         try:
-            self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave,
+            self.proc = subprocess.Popen(fence.unfenced(argv, cwd), cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave,
                                          start_new_session=True, close_fds=True)
         finally:
             os.close(slave)
@@ -495,7 +497,7 @@ class CodexFlow:
         if self.bound_live is not None and not self.bound_live():
             raise RescueError("cancelled")
         _consume_login_start()
-        self.proc = subprocess.Popen([exe, "login", "--device-auth"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        self.proc = subprocess.Popen(fence.unfenced([exe, "login", "--device-auth"], slot=self.slot), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, env=env, start_new_session=True, cwd=tempfile.gettempdir())
         os.set_blocking(self.proc.stdout.fileno(), False)
         end = time.monotonic() + URL_WAIT
@@ -650,7 +652,7 @@ class KimiFlow(CodexFlow):
             env.pop(k, None)
         env["BROWSER"] = "true"
         _consume_login_start()
-        self.proc = subprocess.Popen([exe, "login", "--region", self.region], stdin=subprocess.DEVNULL,
+        self.proc = subprocess.Popen(fence.unfenced([exe, "login", "--region", self.region]), stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, start_new_session=True,
                                      cwd=tempfile.gettempdir())
         os.set_blocking(self.proc.stdout.fileno(), False)
@@ -705,7 +707,7 @@ def live_claude(token: bytearray | None, cwd: str | None = None, timeout: float 
         env["CLAUDE_CODE_OAUTH_TOKEN"] = token.decode()
     with tempfile.TemporaryDirectory(prefix="agentj-p258-") as d:
         try:
-            r = subprocess.run([exe, "-p", "Reply with exactly: PONG"], cwd=cwd or d, env=env, capture_output=True,
+            r = subprocess.run(fence.unfenced([exe, "-p", "Reply with exactly: PONG"], cwd or d), cwd=cwd or d, env=env, capture_output=True,
                                text=True, timeout=timeout, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.TimeoutExpired):
             return False
@@ -865,7 +867,7 @@ def _oc_generation(exe: str, env: dict) -> tuple[int | None, str | None]:
     if olares_probe.required():
         return None, v
     try:
-        r = subprocess.run([exe, "run", "--help"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        r = subprocess.run(fence.unfenced([exe, "run", "--help"]), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            env=env, timeout=15, text=True, errors="replace", start_new_session=True)
     except (OSError, subprocess.SubprocessError):
         return None, v
@@ -957,7 +959,7 @@ def health_check(kind: str, timeout: float = HEALTH_TIMEOUT, env_extra: dict | N
         except Exception:  # noqa: BLE001 — a BotError (provider config) is not a login problem
             return {"ok": False, "cls": None, "why": "config"}
         try:
-            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+            proc = subprocess.Popen(fence.unfenced(cmd, d, (env_extra or {}).get("CODEX_HOME"), kind == "opencode"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
                                     cwd=d, start_new_session=True, text=True)
         except OSError:
             return {"ok": False, "cls": None, "why": "spawn"}

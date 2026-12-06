@@ -762,9 +762,9 @@ class HookService:
         return out
 
     def _stale_rotate_card(self, hid: str) -> bool:
-        """Hotfix 2026-11-10 (chairman 12:49 deadlock): withdraw this hook's open rotate card when the turn that asked for
-        it is over. Such a card can only be refused 「操作上下文已变化」, yet it kept every new rotate at 「有一张卡在等主人
-        批准」 until its TTL. A withdrawal is a deny (never a grant); a card still in its live turn is left alone."""
+        """Hotfix 2026-11-10 (chairman 12:49 deadlock): withdraw this hook's open rotate card once it can no longer be
+        approved (card_turn), so it never blocks a new rotate until its TTL. A withdrawal is a deny (never a grant); a card
+        whose issuing turn still stands is left alone — it stays approvable after that turn ended (0.31.1)."""
         asks = getattr(self.host, "asks", None) or {}
         for a in list(asks.values()):
             inp = getattr(a, "tool_input", None) or {}
@@ -773,12 +773,8 @@ class HookService:
             fut = getattr(a, "fut", None)
             if fut is None or fut.done() or getattr(a, "parked", False):   # review S1: never cut an owner's open question
                 continue
-            live = getattr(self.host, "_approval_live_authority", None)
-            moved = (getattr(a, "review_agent", self.host.agent) is not self.host.agent
-                     or (getattr(a, "envelope", None) or {}).get("session") not in (None, str(self.host.hist.epoch))
-                     or (callable(live) and getattr(a, "review_live_authority", None) is not None
-                         and live() != a.review_live_authority))
-            if not moved:
+            from . import card_turn                  # 0.31.1: dead only when its issuing turn is (card_turn), not the live turn
+            if card_turn.live(self.host, getattr(a, "card_issued", None)):
                 return False
             a.withdrawn = "superseded"
             fut.set_result(("deny", None, None, None))

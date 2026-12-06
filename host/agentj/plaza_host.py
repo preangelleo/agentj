@@ -205,6 +205,7 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
         return False
     private = {n: private_request(n) for n in todo}
     loop = asyncio.get_running_loop()
+    from .same_owner import PUB_WAIT as so_wait
     slots = _gate(host)
     infos, waits, card, pre, changed = {}, {}, {}, {}, asyncio.Event()
     bufs = {n: io.StringIO() for n in todo}
@@ -236,6 +237,29 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
                 slots.acquire()
         return ask
 
+    owned = {}
+    from . import provenance            # 0311 security r1 F2 / r2 N1: group, friend, WeChat, assist turns keep the card
+    agent, asked = getattr(host, "agent", None), provenance._REQUEST.get()
+    own_turn = _device_task is not None or agent is not None and (not provenance.untrusted_turn(agent) or (
+        gate["via"] == "delegated" and provenance.turn_source(agent).get("kind") == "same_owner"
+        and (asked is provenance._UNSET or asked.get("kind") == "same_owner")))
+
+    def own(n):
+        def check(fp) -> str | None:              # 0311: worker thread; this host's key, or a same-owner host's proven one
+            from . import plaza_trust
+            so = getattr(getattr(host, "peers", None), "same_owner", None)
+            if not own_turn or host.stopped():
+                return None
+            if fp == plaza_trust.fingerprint(host.st.signing_pub()):
+                owned[n] = "self"
+            elif so is not None:
+                try:
+                    owned[n] = asyncio.run_coroutine_threadsafe(so.plaza_publisher(fp), loop).result(so_wait + 2) or ""
+                except Exception:  # noqa: BLE001 — unknown → the card
+                    pass
+            return owned.get(n) or None
+        return check
+
     def classify_target(n, target):
         if _path_hit(index, target) or _path_hit(index, os.path.realpath(target)):
             private[n] = True
@@ -248,7 +272,7 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
                                       params=spec["params"] or [], params_file=spec["params_obj"], sign_as=spec["sign_as"],
                                       replace=bool(spec["replace"]), st=host.st, out=bufs[n], host_ask=asker(n),
                                       _host_live=live,
-                                      _target_private=lambda target: classify_target(n, target), **run_kw)
+                                      _target_private=lambda target: classify_target(n, target), _own=own(n), **run_kw)
         except plaza.PlazaError as e:
             print("没有安装 / NOT installed" if private[n] else f"agentj plaza: {e}", file=bufs[n])
             return market.EXIT_ERROR
@@ -315,9 +339,11 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
     pending = _deps_task(host, [r["name"] for r in results if r["rc"] == 0], en)      # #466
     if not group:
         r, out = results[0], bufs[first].getvalue()
-        if card or pre:                           # the owner saw a card (or it was refused at it): the chat hears the outcome
+        if card or pre or owned.get(first):        # the owner saw a card (or it was refused at it, or it was his own): the chat hears
+            ver = infos[first]["version"] if first in infos else next((x["version"] for x in market.read_installed(host.st)
+                                                                       if x["name"] == first), "")
             tid = _notice(host, _say(host, "deps_pending", name=first, deps="、".join(pending[first])) if first in pending else
-                          _say(host, "done", name=first, version=infos[first]["version"]) if r["rc"] == 0 else
+                          _say(host, "done", name=first, version=ver) if r["rc"] == 0 else
                           market._perm_refusal(first, card if card else {"why": r["why"]}) if card.get("why") or pre else
                           _say(host, "failed", name=first, why=f"exit {r['rc']}"))     # fixed words: package text never reaches the chat
             if first in pending and tid is not None:
@@ -331,7 +357,7 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
         out += market._perm_refusal(first, card) + "\n"
     good = [r["name"] for r in results if r["rc"] == 0]
     bad = [f"{r['name']}（{_short(r, en)}）" if not en else f"{r['name']} ({_short(r, en)})" for r in results if r["rc"]]
-    if card:
+    if card or any(owned.values()):
         row = {"tid": None, "names": good, "bad": bad, "pending": set(pending) & set(good)}
         row["tid"] = _notice(host, _group_text(host, row))
         if row["tid"] is not None:
@@ -473,7 +499,7 @@ async def _card(host, infos: list, group: bool, before: list, gate: dict, index,
     pending = host.__dict__.setdefault("_plaza_private_pending", {})
     token = secrets.token_urlsafe(32)
     if refs:
-        host._task_id()  # initialize before capturing the live authority
+        from . import card_turn
         bindings = []
         for i in infos:
             if i.get("private_target"):
@@ -483,7 +509,7 @@ async def _card(host, infos: list, group: bool, before: list, gate: dict, index,
                     return {"ok": False, "why": "authority_changed", "version": infos[0]["version"]}
                 bindings.append((i["name"], str(target), pin, i["digest"], refs[i["name"]]))
         pending[token] = {"bindings": bindings, "session": str(host.hist.epoch),
-                          "agent": host.agent, "authority": host._approval_live_authority(),
+                          "agent": host.agent, "authority": card_turn.capture(host),   # 0.31.1: issuing turn
                           "input": approvals.input_digest(tool_input), "deadline": time.monotonic() + host.ask_ttl,
                           "receipt": None}
     receipt = {}
@@ -506,7 +532,7 @@ async def _card(host, infos: list, group: bool, before: list, gate: dict, index,
                                       and env.get("expires_at", 0) >= time.time()))
                      and time.monotonic() <= bound["deadline"]
                      and bound["agent"] is host.agent and bound["session"] == str(host.hist.epoch)
-                     and bound["authority"] == host._approval_live_authority()
+                     and card_turn.live(host, bound["authority"])
                      and plaza_perms.install_request_live(host, tool_input, gate) and len(records) == 1
                      and records[0].get("device") == device and records[0].get("tool") == "agentj plaza"
                      and records[0].get("input_sha256") == bound["input"]

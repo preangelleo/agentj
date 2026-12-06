@@ -141,6 +141,7 @@ export const CONTROL_ACTIONS = ['native_scheduler_control', 'heartbeat_write', '
   'cards_get',                                                              // P203 (§29.1): the signed open-cards snapshot (a read)
   'mail_allow',                                                             // P207 (§25): add an address to the mail allowlist
   'reset', 'rescue_do',                                                    // P332 (§33): 紧急修复 ① reset connection · ② support help
+  'isolation_set',
   'approval_set',                                                           // P336: approval level / goal without the opening card
   'cmd_run',                                                                // P361 (§34): Settings 「执行」 — a whitelisted command name
   'term_open', 'term_line', 'term_sudo', 'term_forget',                    // P408 (§38): the web terminal
@@ -189,6 +190,7 @@ export function controlObject(action, o) {
   if (action === 'forward_set') return `${o.dest}${o.migrate === true ? '\nmigrate' : ''}`;   // P554: share | wx | tg [\n migrate]
   if (action === 'files_write') return `${o.op}\n${o.path}\n${o.expires}`;
   if (action === 'skill_archive' || action === 'skill_restore') return `${o.op}\n${o.name}`;   // P426 #181-3 (§39): op \n name
+  if (action === 'isolation_set') return canonicalJson(o);
   if (action === 'approval_set') return `${o.key}\n${typeof o.value === 'boolean' ? (o.value ? 'true' : 'false') : o.value}`;   // P336
   if (action === 'dev_unbind') return String(o.device);
   if (action === 'dev_add') return o.rv ? `rv\n${o.rv}` : 'new';   // P190 (§27): a reverse pairing names the scanned code's channel

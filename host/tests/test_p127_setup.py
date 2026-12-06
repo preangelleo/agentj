@@ -164,12 +164,17 @@ class AgentLine(_Env):
         self.assertNotIn("隔离运行", text)
 
     def test_independent_still_says_fenced_or_unfenced(self):
+        from _isolation_fixture import isolation_on
+        isolation_on(self.st)                               # 0311: the line follows the one isolation setting; on first
         self.agent("claude", "--dir", str(self.work), "--independent")
         self.assertIn("独立会话 · 隔离运行", cli._agent_line(self.st, "zh"))
         self.assertIn("independent session · fenced", cli._agent_line(self.st, "en"))
-        self.agent("claude", "--dir", str(self.work), "--independent", "--unfenced")
-        self.assertIn("不隔离运行", cli._agent_line(self.st, "zh"))
-        self.assertIn("not fenced", cli._agent_line(self.st, "en"))
+        code, _, _ = self.agent("claude", "--dir", str(self.work), "--independent", "--unfenced")
+        self.assertTrue(code, "a stopped host does not switch isolation off from the command line (test_0372)")
+        self.assertIn("独立会话 · 隔离运行", cli._agent_line(self.st, "zh"))
+        isolation_on(self.st, False)
+        self.assertIn("独立会话 · 隔离设为关", cli._agent_line(self.st, "zh"))
+        self.assertIn("independent session · isolation set to off", cli._agent_line(self.st, "en"))
 
     def test_language_follows_the_preference(self):
         self.agent("codex", "--dir", str(self.work))

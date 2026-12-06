@@ -14,6 +14,7 @@ import sys
 
 from .envcompat import getenv, isset, legacy_name as legacy_env_name
 from . import macapp, resource_policy
+from . import fence
 
 DEFAULT_UNIT = "agentj"
 DEFAULT_LABEL = "net.agentj.host"
@@ -64,7 +65,7 @@ def legacy_status() -> dict:
         if not os.path.exists(path):
             return {"name": n, "path": path, "installed": False, "active": None}
         act = "unknown"
-        if shutil.which("systemctl"):
+        if fence.syswhich("systemctl"):
             try:
                 act = _systemctl("is-active", f"{n}.service", timeout=10).stdout.strip() or "unknown"
             except (OSError, subprocess.TimeoutExpired):
@@ -129,9 +130,14 @@ def ensure_agentj_on_path(environ: dict | None = None, exe: str | None = None) -
 def service_env(environ: dict | None = None) -> tuple[dict, list[str]]:
     """(variables written into the unit, notes for the human). Values are paths only; proxies only without credentials."""
     from . import service_path
+    from . import fence
     e = dict(os.environ if environ is None else environ)
-    e["PATH"] = service_path.build(e, install=True)
-    out = {"PATH": e["PATH"]}
+    if fence.serving():   # SECURITY-1205: serve's jobs get the system PATH (the owner's rides along); never a login shell here
+        out = {"PATH": fence.sys_path(), "AGENTJ_OWNER_PATH": fence.owner_path(e)}
+        e["PATH"] = out["AGENTJ_OWNER_PATH"]
+    else:
+        e["PATH"] = service_path.build(e, install=True)
+        out = {"PATH": e["PATH"]}
     if isset("AGENTJ_STATE_DIR", e):
         sd = getenv("AGENTJ_STATE_DIR", "", e)
         if sd:
@@ -615,7 +621,7 @@ def _unit_path(unit: str) -> str:
 
 def _bus_systemctl(args: tuple, timeout: int) -> subprocess.CompletedProcess | None:
     """Reference: documentation/notes/inline-media-docstrings.md (service.py: _bus_systemctl)."""
-    exe = shutil.which("busctl")
+    exe = fence.syswhich("busctl")
     if not exe or not args:
         return None
     verb, rest = args[0], [a for a in args[1:] if not a.startswith("--")]
@@ -736,7 +742,7 @@ def user_runtime_dir(environ=None) -> str | None:
 
 def _systemctl(*args: str, check: bool = False, timeout: int = 30) -> subprocess.CompletedProcess:
     user_runtime_dir()
-    exe = shutil.which("systemctl")
+    exe = fence.syswhich("systemctl")
     if not exe:
         raise ServiceError(classify_no_manager() if platform() == "linux" else "no_systemctl")
     r = subprocess.run([exe, "--user", *args], capture_output=True, text=True, timeout=timeout)
@@ -759,7 +765,7 @@ def linger_needed(environ=None) -> bool:
 def _linger() -> str | None:
     """"yes" / "no" / None (not a systemd-logind system). `loginctl show-user` fails for a user with no session at all
     (a fresh server before the first login, a container): then logind's own record, /var/lib/systemd/linger/<user>."""
-    exe = shutil.which("loginctl")
+    exe = fence.syswhich("loginctl")
     user = os.environ.get("USER") or ""
     if not user:
         import getpass
@@ -1114,7 +1120,7 @@ def rescue_status() -> dict:
     plat = platform()
     if plat == "linux":
         path = rescue_path(r)
-        if not shutil.which("systemctl"):
+        if not fence.syswhich("systemctl"):
             return {"kind": "none", "name": r, "path": path, "installed": os.path.exists(path), "active": "no_systemctl"}
         try:
             act = _systemctl("is-active", f"{r}.service", timeout=10).stdout.strip() or "unknown"
@@ -1368,7 +1374,7 @@ def status() -> dict:
     plat = platform()
     if plat == "linux":
         path = os.path.join(unit_dir(), f"{n}.service")
-        if not shutil.which("systemctl"):
+        if not fence.syswhich("systemctl"):
             return {"kind": "none", "name": n, "path": path, "installed": os.path.exists(path), "active": "no_systemctl"}
         try:
             act = _systemctl("is-active", f"{n}.service", timeout=10).stdout.strip() or "unknown"

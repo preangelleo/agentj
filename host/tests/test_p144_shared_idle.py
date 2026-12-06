@@ -74,7 +74,8 @@ class Commands(unittest.IsolatedAsyncioTestCase):
         with patch.object(shared.asyncio,'sleep',side_effect=tick), patch.object(shared.os,'write',side_effect=write):
             res=await self.a.command('clear','')
         self.assertEqual(res.kind,'ok'); self.assertEqual(writes,[b'/clear',b'\r'])
-        self.host.cmd_waiting.assert_called_once_with(self.a.cur_cmd)
+        # 0311: the wait line is the chairman's 「等这一轮做完就清空」 (was the generic humane line)
+        self.host.cmd_waiting.assert_called_once_with(self.a.cur_cmd,'等这一轮做完就清空')
         self.assertTrue(self.a.cur_cmd.native_started)
     async def test_cancel_while_waiting_never_types_or_interrupts(self):
         self.a.session['status']='busy'

@@ -346,7 +346,7 @@ def start_probe(st, cfg: dict, limit: float = 150, *, clock=time.monotonic) -> d
             if fence.problem(st, d):
                 return None
             argv = fence.wrap(st, argv, d, allow_docker=cfg.get("docker", False))
-            env = fence.launch_environment(env, cfg.get("docker", False), "codex")
+        env = fence.launch_environment(env, cfg.get("docker", False), "codex")
         err = tempfile.TemporaryFile()
         p = subprocess.Popen(argv, cwd=d, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
                              start_new_session=True)
@@ -619,6 +619,9 @@ class CodexAgent(Agent):
             self.fail_notice("后台环境里没找到 Codex（codex 命令）/ Codex executable missing in the background environment.\n" +
                              guidance("codex", "launch", getattr(self.host, "lang", "zh")))
             return False
+        if self.start_refused():
+            self.failed_start = True
+            return False
         await self._prepare_control_paths()
         command = self.argv()
         from . import codex_npm
@@ -636,8 +639,7 @@ class CodexAgent(Agent):
         model_key = native_model_key(self.cfg)
         if self.cfg.get("_workflow_ceo"):
             env = fence.auxiliary_environment(env, self.kind, extra_keep=("AGENTJ_PERM_SOCK", "AGENTJ_PERM_CLAIM", "AGENTJ_PERM_WAIT", "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME", "OPENCODE_CONFIG_CONTENT"), host_state=self.host.st, native_model_key=model_key)
-        if self.cfg.get("fence", True):
-            env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind, native_model_key=model_key)
+        env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind, native_model_key=model_key)
         if managed is not None:
             # The npm launcher strips previous package-manager markers before it starts Codex.
             for marker in ("NPM", "BUN", "PNPM", "VITE_PLUS"):

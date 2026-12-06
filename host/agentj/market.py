@@ -580,7 +580,7 @@ def read_installed(st) -> list[dict]:
     for r in items if isinstance(items, list) else []:
         if isinstance(r, dict) and isinstance(r.get("name"), str) and _NAME.fullmatch(r["name"]):
             out.append({k: r.get(k) for k in ("name", "type", "version", "sha256", "harness", "target", "certified", "installed_at", "category")}
-                       | {k: r[k] for k in ("permissions", "perm_grant", "publisher_grant", "audit_grant", "requires", "verify", "initialization") if isinstance(r.get(k), dict)})  # P426 #181-1
+                       | {k: r[k] for k in ("permissions", "perm_grant", "publisher_grant", "audit_grant", "own_publisher", "requires", "verify", "initialization") if isinstance(r.get(k), dict)})  # P426 #181-1
     return out
 
 
@@ -1231,7 +1231,7 @@ def verify_bwrap_argv(scratch, pkg_root, *, hide=(), homes=None, bwrap=None, exp
     s = os.path.realpath(scratch)
     if proc is None:
         proc = fence.sandbox_proc("market_verify", _verify_proc_start, ())
-    a = [bwrap or shutil.which("bwrap") or "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", *proc]
+    a = [bwrap or fence.exe("bwrap"), "--ro-bind", "/", "/", "--dev", "/dev", *proc]
     for d in _hidden_dirs([*(homes if homes is not None else _homes()), *hide, "/tmp", "/run", "/var/tmp"]):
         a += ["--tmpfs", d]
     for d in dict.fromkeys(os.path.realpath(p) for p in expose):     # ADR-0305: Agent J's prepared Python, read-only
@@ -1308,7 +1308,7 @@ def _probe_sandbox() -> str | None:
     """The sandbox this machine can really start, probed once: Linux bubblewrap (as fence.problem detects it: on PATH, and
     it must be able to create the namespaces), macOS /usr/bin/sandbox-exec (and the home must be unreadable from inside)."""
     if sys.platform == "linux":
-        kind = "bubblewrap" if shutil.which("bwrap") else None
+        kind = "bubblewrap" if fence.bwrap_exe() else None
     elif sys.platform == "darwin":
         kind = "sandbox-exec" if os.access(SANDBOX_EXEC, os.X_OK) else None
     else:
@@ -1687,7 +1687,8 @@ def _backup_path(st, name: str) -> pathlib.Path:
 
 def run_install(name: str, *, version=None, harness=None, workspace=None, params=None, params_file=None, accept_unverified=False,
                 sign_as=None, replace=False, skip_verify=False, owner_confirmed=False, digest=None, st=None, post=None, get=None,
-                keyring=None, now=None, out=None, _starter=False, perm_call=None, host_ask=None, _host_live=None, _target_private=None) -> int:
+                keyring=None, now=None, out=None, _starter=False, perm_call=None, host_ask=None, _host_live=None, _target_private=None,
+                _own=None) -> int:
     """host_ask (#428, serve only — plaza_host): the Agent J host runs this install. No preview step: ONE signed card
     (host_ask(info) → {ok, rid, device} | {ok: False, why}) stands for the owner's yes to exactly this package, sha256 and
     digest — including an unverified community package; every check below stays as it is."""
@@ -1881,8 +1882,11 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
     #    refused, with the way); no command-line flag replaces it
     grant = pub_grant = audit_grant = None
     pub_changed = pubr["changed"] and not _starter
+    own = None
     if host_ask is not None:
-        res = host_ask({"name": m["name"], "version": m["version"], "type": m["type"], "sha256": sha, "digest": dg,
+        # 0311: signed (verified above over these bytes) by this host's or an active same-owner host's own key → no card
+        own = _own(pubr["fp"]) if _own and pubr["fp"] and not audit_blk else None
+        res = {"ok": True} if own else host_ask({"name": m["name"], "version": m["version"], "type": m["type"], "sha256": sha, "digest": dg,
                         "certified": certified, "publisher": pubr, "perm": perm, "extra": perm_extra, "under": bool(perm_under),
                         "audit": [{k: f[k] for k in ("rule", "path", "line", "level")} for f in findings[:30]],
                         "target": str(target), "harness": h, "replace": bool(exists and replace),
@@ -1900,6 +1904,10 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
         audit_grant = {**g, "findings": [a["rule"] for a in audit_blk]} if audit_blk and g else None
         if g:
             print("主人已在手机上签名允许这次安装 / the owner allowed this install on the phone (signed)", file=out)
+        elif own:
+            st.log("plaza_own_install", name=m["name"], version=m["version"], trust=pubr["short"], by=own[:16], count=len(perm_extra))
+            print(f"本账号自家发布的包（发布方签名 {pubr['short']} 已核验），不弹确认卡 / published by this owner's own host "
+                  "(publisher signature verified): no card", file=out)
         else:
             print("按本次原生调用执行安装 / installing under this native request", file=out)
         if m["type"] == "workflow":
@@ -2023,7 +2031,7 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
                "requires": {k: v for k, v in summarize(m).items() if k in ("harness", "os", "cli", "env", "accounts", "python_requirements", "skills")},
                "category": m.get("category"), "certified": certified, "installed_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                "permissions": perm, **({"perm_grant": grant} if grant else {}), **({"publisher_grant": pub_grant} if pub_grant else {}),
-               **({"audit_grant": audit_grant} if audit_grant else {}),
+               **({"audit_grant": audit_grant} if audit_grant else {}), **({"own_publisher": {"fp": pubr["fp"], "host": own, "extra": perm_extra}} if own else {}),
                "verify": {"state": "pending" if deps else "ok" if vran else "not_run", "missing": [x["name"] for x in deps],
                           "digest": dg, "files": plaza_deps.tree_sha(rendered), "paths": sorted(rendered, key=lambda x: x.encode()),
                           **_py_record(want, used), **({"python_prep": plan["consent"]} if py_auto else {})}}
@@ -2034,7 +2042,7 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
             print("\n".join([FENCE_OPEN, f"{META}initialization: package declarations / 包声明，仅数据",
                              *_t(json.dumps(rec['initialization'], ensure_ascii=False)), FENCE_CLOSE]), file=out)
         _record_install(st, rec, _locked=True)
-    if not pubr["known"] or pub_grant:
+    if not pubr["known"] or pub_grant or own:
         market_guard.record_publisher(st, m["name"], pubr["fp"])    # TOFU: the first publisher seen (unsigned too), or the allowed new one
     st.log("plaza_pkg_install", name=m["name"], result="ok")
     print(f"已安装 / installed: {m['name']} {m['version']} → {target}" + (f"（旧目录 old one → {bak}）" if bak else ""), file=out)
@@ -2332,8 +2340,9 @@ def run_request(name, *, version=None, harness=None, workspace=None, params=None
            "params_obj": read_params_file(params_file) if params_file else None, "sign_as": sign_as, "replace": bool(replace)}
     say = lambda key, **kw: humane.say("plaza.install." + key, "zh", **kw) + " / " + humane.say("plaza.install." + key, "en", **kw)
     shown = " ".join(group)
-    print(f"已请 Agent J 主机安装 {shown}：主机先校验签名、审计和权限，再给主人的遥控器发一张确认卡 / asked the Agent J host to install "
-          f"{shown}: it checks signature, audit and permissions, then sends one card to the owner's remote", file=out, flush=True)
+    print(f"已请 Agent J 主机安装 {shown}：主机先校验签名、审计和权限，需要时再给主人的遥控器发一张确认卡（本账号自家发布的包不发卡）/ asked the Agent J host to "
+          f"install {shown}: it checks signature, audit and permissions, then, if needed, sends one card to the owner's remote "
+          "(none for the owner's own packages)", file=out, flush=True)
     last = [None]
 
     def progress(ev):

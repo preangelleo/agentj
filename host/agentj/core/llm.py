@@ -215,7 +215,7 @@ def _send(preset: Preset, messages, tools, key: str, transport, timeout, max_tok
         route = "/chat/completions"
     elif preset.protocol == "anthropic-messages":
         from . import anthropic
-        body = anthropic.request(preset, messages, tools, max_tokens, stream, no_tools)
+        body, prefix = anthropic.prepare(preset, messages, tools, max_tokens, stream, no_tools)
         route = "/messages"
         headers = anthropic.headers(preset, key, UA)
     else:
@@ -238,7 +238,8 @@ def _send(preset: Preset, messages, tools, key: str, transport, timeout, max_tok
                 raw = rest
             else:
                 if preset.protocol == "anthropic-messages":
-                    return _offered(anthropic.parse_stream(sse(rest), preset, on_delta), tools, status)
+                    return _offered(anthropic.bind_result(anthropic.parse_stream(sse(rest), preset, on_delta), prefix),
+                                    tools, status)
                 return _offered(_chat_stream(sse(rest), preset, on_delta), tools, status)
         text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
     except (OSError, TimeoutError) as e:
@@ -249,7 +250,7 @@ def _send(preset: Preset, messages, tools, key: str, transport, timeout, max_tok
         except (ValueError, RecursionError):
             raise LLMError("bad_reply", status, "invalid JSON") from None
         if preset.protocol == "anthropic-messages":
-            return _offered(anthropic.parse(data, preset), tools, status)
+            return _offered(anthropic.bind_result(anthropic.parse(data, preset), prefix), tools, status)
         return _offered(responses.parse(data, preset), tools, status)
     return _offered(_chat_reply(text, preset, status), tools, status)
 

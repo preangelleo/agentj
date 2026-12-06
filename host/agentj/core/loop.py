@@ -20,7 +20,7 @@ import re
 import time
 from pathlib import Path
 
-from . import compact as compaction, llm, prompt, session as sessions
+from . import anthropic, compact as compaction, llm, prompt, session as sessions
 from .tools import READ_ONLY
 
 SUB_MAX = 2000
@@ -44,6 +44,8 @@ def _replay(m: dict, r: dict) -> dict:
         m.update(_response_items=r["response_items"], _response_model=r["model"])
     if r.get("anthropic_blocks"):
         m.update(_anthropic_blocks=r["anthropic_blocks"], _anthropic_model=r["model"])
+        if r.get("anthropic_prefixes"):
+            m["_anthropic_prefixes"] = r["anthropic_prefixes"]
     return m
 
 
@@ -113,11 +115,11 @@ class Loop:
         if cut:
             self._stale(cut[0], cut)
 
-    def _stale(self, think: int, trim=()) -> None:
+    def _stale(self, think: int, trim=(), keep: int = 0) -> None:
         """The last `think` messages follow a change: their thinking goes, in the session file too."""
-        sessions.stale(self.msgs, think, trim)
+        sessions.stale(self.msgs, think, trim, keep)
         if self.session:
-            self.session.stale(think, trim)
+            self.session.stale(think, trim, keep)
 
     async def compact(self, instructions: str = "") -> dict | None:
         """Summarize all but the recent tail (compact.py). → {before, after, kept, files, text} | None (nothing to cut)."""
@@ -139,7 +141,7 @@ class Loop:
         where = str(self.session.path) if self.session else "the session log"
         summary = compaction.summary_message(text, files, where)
         self.msgs = [summary] + tail
-        sessions.unthink(self.msgs)         # the tail followed messages that are gone (Session.load does the same)
+        anthropic.unthink(self.msgs)         # the tail followed messages that are gone (Session.load does the same)
         if self.session:
             self.session.compact(summary, len(tail))
         self.on_event("compacted", who=self.who, kept=len(tail))
@@ -163,16 +165,20 @@ class Loop:
 
     async def _call(self, tools: bool) -> dict:
         kw = {"on_delta": self.on_delta} if self.on_delta and getattr(self.preset, "stream", False) else {}
-        if not tools and getattr(self.preset, "protocol", "") == "anthropic-messages":
+        messages_api = getattr(self.preset, "protocol", "") == "anthropic-messages"
+        if not tools and messages_api:
             tools, kw["tool_choice"] = True, "none"     # the report round keeps `tools`, switched off
-        size = lambda: sum(len(m.get("_anthropic_blocks") or ()) for m in self.msgs)
-        had = size()
+        counts = [anthropic.thinking_count(m) for m in self.msgs] if messages_api else []
         try:
             r = await asyncio.to_thread(self.call, self.preset, self._wire(), self.specs if tools else None,
                                         environ=self.environ, **kw)
-        finally:                                # llm dropped a refused thinking replay from the messages themselves
-            if size() != had:
-                self._stale(len(self.msgs))
+        finally:
+            # llm can remove a stale suffix before sending or when recovering from a refusal.
+            for i, (m, had) in enumerate(zip(self.msgs, counts)):
+                left = anthropic.thinking_count(m)
+                if left < had:
+                    self._stale(len(self.msgs) - i, keep=left)
+                    break
         self._count(r)
         return r
 

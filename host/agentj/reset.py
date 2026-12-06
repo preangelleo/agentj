@@ -583,9 +583,66 @@ NEW_OK = ("新对话开好了；原来的对话保存着，随时能找回。", 
 NEW_SHARED = ("这个对话开在 Agent J 主机上你自己的窗口里，新对话要在 Agent J 主机上开。可以点「重启 Agent」。",
               "This conversation lives in your own window on the Agent J host; a new one has to be opened there. You can tap Restart Agent.")
 NEW_FAIL = ("没能开新对话。", "Could not start a new conversation.")
+# st_wTy7: macOS cannot reopen or replace a Claude Code the owner started in a terminal (phone_restart.terminal_restart_required).
+# The page keeps 400 characters of a line or a result: the step line says why, the result says only what to do.
+OWN_WINDOW = ("这个对话开在 Mac 上你自己的 Claude Code 窗口里，手机不能替你重开它，也不能在那里开新对话。",
+              "This conversation runs in your own Claude Code window on the Mac; the phone cannot reopen it or start a new one there.")
+OWN_NEW = ("新对话也只能在 Mac 上那个窗口里开。", "A new conversation can only be opened in that window on the Mac, too.")
+OWN_MAC = ("到 Mac 前：那个窗口停在提问上就先答掉（要登录就输入 `/login`）。还不回话，就输入 `/exit`，在同一终端用原来的启动命令加 `--resume`"
+           "（一般是 `claude --resume`）选回这段对话。",
+           "At the Mac: answer the window if it asks (`/login` to sign in). Still silent? Type `/exit`, run "
+           "`claude --resume` in the same terminal and pick this conversation.")
+OWN_AWAY = ("不方便回 Mac：在「设置 → 安全 → 会话模式」选「独立会话」，保存成功后到「紧急修复」点「重启服务」，Agent J 会自己开一个对话。",
+            "Away from the Mac: Settings → Safety → Session mode → Separate, save, then Emergency repair → Restart service; "
+            "Agent J runs its own conversation.")
 ALL_FAIL = ("四步都试过了，Agent 还是不回话。可以把去掉隐私的诊断发给客服，请他们远程看看（发之前会再问你一次）。",
             "All four steps were tried and the Agent still does not answer. You can send a privacy-cleaned diagnosis to "
             "support so they can look remotely (you are asked once more before it is sent).")
+
+
+def start_block(h, lang) -> str | None:
+    """st_Rg9r: the host itself refused to start the AI (program files / work folder): the result says that and the fix."""
+    a = getattr(h, "agent", None)
+    why = getattr(a, "start_block", None)
+    if not isinstance(why, str):
+        return None
+    from . import main_identity
+    return main_identity.block_notice(why, a.kind, "en" if lang == "en" else "zh")
+
+
+def refused_now(h) -> str | None:
+    a = getattr(h, "agent", None)
+    if not isinstance(getattr(a, "start_block", None), str) or not isinstance(getattr(a, "cfg", None), dict):
+        return None
+    from . import main_identity
+    try:
+        return main_identity.launch_block(a.cfg, h.st)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def main_identity_notice(h, why, lang) -> str:
+    from . import main_identity
+    text = main_identity.block_notice(why, getattr(h.agent, "kind", "claude"), "en" if lang == "en" else "zh")
+    from . import work_root_fix
+    if why.startswith("root_") and not work_root_fix.is_shared(getattr(h.agent, "cfg", None) or {}):
+        text += pick(lang, "\n人不在 Agent J 主机前：点本页「Agent J 主机上的命令」里的「把工作文件夹改成默认并重启」（只改文件夹）。",
+                     "\nOr on this page: Commands on the Agent J host → 「Use the default work folder & restart」.")
+    return text
+
+
+def own_window(h, lang, service=True) -> str | None:
+    """What the owner can do when no phone button works on this conversation (their own terminal window on macOS): the
+    steps at the Mac and, when Agent J runs as a service the phone can restart, the switch that needs no Mac. None
+    anywhere else."""
+    from . import phone_restart
+    if not phone_restart.terminal_restart_required(getattr(h, "agent", None)):
+        return None
+    return _t(lang, OWN_MAC) + ("\n" + _t(lang, OWN_AWAY) if service else "")
+
+
+STUCK_NEXT_ZH = "会话重启后还是没有回应。要重启整个 Agent J 服务，请点下面的「重启服务」（或 设置 → 紧急修复）。"
+STUCK_NEXT_EN = "The session still did not answer after the restart. To restart the whole Agent J service, tap Restart service below (or Settings → Emergency repair)."
 
 
 def _summary(steps, lang) -> str:
@@ -659,6 +716,19 @@ class _Rescue585:
         if flow == "repair":
             steps = []
             estop0 = h.stopped()
+            known = await asyncio.to_thread(refused_now, h)
+            if known:
+                h.st.log("rescue_repair", result="start_block", why=known)
+                text = main_identity_notice(h, known, lang)
+                await emit(1, "skip", text.split("\n")[0])
+                await finish({"ok": False, "step": 1, "why": "start_block", "text": text})
+                return False
+            from . import native_advisory
+            held = None if estop0 or h.agent is None else await native_advisory.dialog_block(h.agent)
+            if held:        # st_wTy7: the Claude window waits at a panel / menu — no rung of the ladder answers it
+                return await self._dialog_step(device, held, emit, finish, lang)
+            from . import session_stuck
+            stuck0 = session_stuck.current(h)   # 0311: judged before the stop clears the evidence
             await emit(1, "run", _t(lang, REPAIR_RUN[1]))
             res = await rescue_repair.stop_hard(h, device)
             await emit(1, "ok" if res.get("ok") else "fail", rescue_repair.stop_text(res, lang), res.get("why"))
@@ -670,7 +740,11 @@ class _Rescue585:
                 text = rescue_repair.stop_text(res, lang) + "\n" + _t(lang, STOPPED_WAIT)
                 await finish({"ok": False, "step": 1, "why": "estop", "resume": True, "cont": "repair", "text": text})
                 return False
-            if await self._probe_ok(1, emit, lang):
+            # 0311: a session judged stuck (a native dialog / menu nobody can answer, input never taken) does not answer a
+            # probe after a stop either — the 12-04 repair waited 90 s for it. Go straight to 「重启 Agent」 (same conversation).
+            if stuck0:
+                h.st.log("rescue_repair", action="skip_probe", why=stuck0)
+            elif await self._probe_ok(1, emit, lang):
                 steps.append((1, True))
                 return await self._repaired(finish, steps, 1, lang)
             steps.append((1, False))
@@ -682,13 +756,23 @@ class _Rescue585:
                 pres = await phone_restart.run(h, release=release)
             except Exception as e:  # noqa: BLE001
                 pres = {"ok": False, "why": type(e).__name__}
-            await emit(2, "ok" if pres.get("ok") else "fail",
-                       pick(lang, "AI 程序已重新拉起。", "The AI program was started again.") if pres.get("ok") else
-                       pick(lang, "AI 程序没能重新拉起。", "The AI program could not be started again."), pres.get("why"))
+            if pres.get("why") == "terminal_restart":
+                await emit(2, "skip", _t(lang, OWN_WINDOW))
+            else:
+                await emit(2, "ok" if pres.get("ok") else "fail",
+                           pick(lang, "AI 程序已重新拉起。", "The AI program was started again.") if pres.get("ok") else
+                           pick(lang, "AI 程序没能重新拉起。", "The AI program could not be started again."), pres.get("why"))
             if pres.get("ok") and await self._probe_ok(2, emit, lang):
                 steps.append((2, True))
                 return await self._repaired(finish, steps, 2, lang)
             steps.append((2, False))
+            if stuck0:
+                # 0311 security N1: Stop / the card disc on a stuck session restart that session only. The whole Agent J
+                # service (friends, mail, scheduled tasks) or a new conversation is the owner's own next tap, with its sheet.
+                h.st.log("rescue_repair", result="stuck_session_only", step=2)
+                await finish({"ok": False, "step": 2, "why": "no_reply", "next": "restart",
+                              "text": _summary(steps, lang) + "\n" + pick(lang, STUCK_NEXT_ZH, STUCK_NEXT_EN)})
+                return False
             if await self._restart(device, r, "repair", 3, emit, finish, lang, cont="repair_cont", steps=steps):
                 return False
             steps.append((3, False))
@@ -742,10 +826,32 @@ class _Rescue585:
             return await self._repaired(finish, steps, 4, lang, old=res.get("old_session"))
         steps.append((4, False))
         self.h.st.log("rescue_repair", result="all_failed")
+        own = res.get("own") or start_block(self.h, lang)
         await finish({"ok": False, "step": 4, "why": "all_failed", "report": True,
-                      "text": _summary(steps, lang) + "\n" + _t(lang, ALL_FAIL)})
+                      "text": _summary(steps, lang) + "\n" + (own or _t(lang, ALL_FAIL))})
         return False
 
+
+    async def _dialog_step(self, device, held, emit, finish, lang) -> bool:
+        """0311 (st_wTy7) step 1 of 一键修复 when the Claude window waits at a native panel / menu: say so and point to the
+        same signed card action (a panel's 「取消这个面板（发 Esc）」); nothing is typed from here and the ladder (stop,
+        restarts, probes) does not run. Security r1: the repair itself never sends a key no one has seen on a card."""
+        from . import native_advisory as na
+        from .shared_menu import questions, waiting_line, where
+        h = self.h
+        kind, info = held
+        h.st.log("rescue_repair", result="dialog", why=kind)
+        if kind == "panel":
+            await emit(1, "skip", waiting_line(lang, info.get("title", "")))
+            await finish({"ok": False, "step": 1, "why": "foreign", "text": _t(lang, na.PANEL_DO).format(where=where(lang))})
+            return False
+        if kind == "card":
+            await emit(1, "skip", questions(info, lang)[0]["q"])
+            await finish({"ok": False, "step": 1, "why": "foreign", "text": _t(lang, na.CARD_DO)})
+            return False
+        await emit(1, "skip", waiting_line(lang) + _t(lang, na.UNSEEN_WHY).rstrip())
+        await finish({"ok": False, "step": 1, "why": "foreign", "text": _t(lang, na.UNSEEN_DO).format(where=where(lang))})
+        return False
 
     async def _repaired(self, finish, steps, n, lang, old=None) -> bool:
         self.h.st.log("rescue_repair", result="ok", step=n)
@@ -783,8 +889,11 @@ class _Rescue585:
             await emit(step, "ok" if sr.get("ok") else "fail", rescue_repair.stop_text(sr, lang), sr.get("why"))
         res = await new_session(h)
         if res.get("skip"):
-            text, ok, why = _t(lang, NEW_SHARED), False, "shared"
-            await emit(step, "skip", text)
+            own = own_window(h, lang, await self._installed())
+            if own:
+                res["own"] = own
+            text, ok, why = own or _t(lang, NEW_SHARED), False, "shared"
+            await emit(step, "skip", _t(lang, OWN_NEW if finish_it is None else OWN_WINDOW) if own else text)
         elif res.get("ok"):
             await emit(step, "ok", _t(lang, NEW_OK))
             pr = await self._probe_step(step, emit, lang)
@@ -795,11 +904,19 @@ class _Rescue585:
             text, ok = _t(lang, NEW_FAIL), False
             await emit(step, "fail", text, why)
         if finish_it is not None:
-            extra = {} if ok else ({"resume": True, "cont": "probe"} if why == "estop" else {"next": "restart_session" if why == "shared" else "repair"})
+            extra = {} if ok or res.get("own") else ({"resume": True, "cont": "probe"} if why == "estop" else {"next": "restart_session" if why == "shared" else "repair"})
             await finish_it({"ok": ok, "step": step, "text": text, **({"old_session": res["old_session"]} if res.get("old_session") else {}),
                              **({} if ok else {"why": why or "failed"}), **extra})
         return ok, res
 
+
+    @staticmethod
+    async def _installed() -> bool:
+        from . import service as svc
+        try:
+            return bool((await asyncio.to_thread(svc.status)).get("installed"))
+        except Exception:  # noqa: BLE001
+            return False
 
     async def _restart(self, device, r, flow, step, emit, finish, lang, cont, steps) -> bool:
         """「重启服务」: end the harness tree Agent J started (a detached backend would outlive the service otherwise — the
@@ -807,12 +924,7 @@ class _Rescue585:
         (`cont`), then ask the service manager. → True when the restart was handed over (the page continues), False when it
         could not be (not a service / the manager refused): the caller goes on."""
         h = self.h
-        from . import service as svc
-        try:
-            installed = bool((await asyncio.to_thread(svc.status)).get("installed"))
-        except Exception:  # noqa: BLE001
-            installed = False
-        if not installed:
+        if not await self._installed():
             await emit(step, "skip" if flow == "repair" else "fail", _t(lang, RESTART_NONE))
             if flow != "repair":
                 await finish({"ok": False, "step": step, "why": "not_installed", "text": _t(lang, RESTART_NONE), "next": "restart_session"})

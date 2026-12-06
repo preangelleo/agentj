@@ -4,9 +4,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const SRC = readFileSync(new URL('../public/js/logincard.js', import.meta.url), 'utf8');
+const SESSION = readFileSync(new URL('../public/js/session.js', import.meta.url), 'utf8');
 const APP = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const zh = JSON.parse(readFileSync(new URL('../i18n/web.zh.json', import.meta.url), 'utf8'));
 const en = JSON.parse(readFileSync(new URL('../i18n/web.en.json', import.meta.url), 'utf8'));
+
+test('P114 CLI capability comes from the installed login card renderer and goes in hello caps', () => {
+  assert.match(SRC, /export const CLI_CAP = 'login_qr_cli'/);
+  assert.match(APP, /loginQrCli: logincard\.CLI_CAP/);
+  assert.match(SESSION, /if \(H\.loginQrCli\) caps\.push\(H\.loginQrCli\)/);
+  assert.equal([...SESSION.matchAll(/\{ t: 'hello', caps\b/g)].length, 3);
+});
 
 test('P114 sign-in card: no storage, no history, only the QR image as a data: PNG', () => {
   const code = SRC.split('\n').filter((l) => !/^\s*(\/\/|\/\*\*?|\*)/.test(l)).join('\n');

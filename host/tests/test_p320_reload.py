@@ -83,22 +83,29 @@ class HostReload(Base):
     def host(self):
         from agentj.serve import Host
         self.st.init(); preferences.ensure()
+        # The reload security regressions below exercise an already-fenced
+        # host. Fresh defaults and signed toggling are covered in test_0386.
+        from agentj import isolation
+        raw = preferences.edit(preferences.read()[0], isolation.KEY, True)
+        preferences.commit_files(self.st, raw, preferences.validate(preferences.parse(raw)),
+                                 isolation_record=isolation.record(True))
         os.environ['AGENTJ_SERVICE_ENV_FILE'] = str(self.home / 'none.env')
         h = Host(self.st, read_stdin=False)
         h._send_ready = AsyncMock()
         h.configure_claude_inbound = MagicMock()
         return h
 
-    def test_apply_marks_reload_tier(self):
+    def test_isolation_commit_schedules_activation_without_manual_reload(self):
         async def run():
             h = self.host()
             raw = preferences.edit(preferences.read()[0], 'agent.isolation', False)
-            r = await h.apply_preferences(raw)
+            r = await h.apply_preferences(raw, isolation_authorized=True)
             self.assertTrue(r['ok'])
-            self.assertEqual(r['reload'], ['agent.isolation'])
-            self.assertEqual(r['needs'], ['reload'])
+            self.assertEqual(r['needs'], [])
+            self.assertEqual('reload' in r, False)
             self.assertFalse(r['applied'])
-            self.assertIn('agent.isolation', h.reload_pending)
+            self.assertEqual(r['isolation']['status'], 'next_message')
+            self.assertNotIn('agent.isolation', h.reload_pending)
         asyncio.run(run())
 
     def test_reload_applies_file_and_restarts_owned_harness(self):

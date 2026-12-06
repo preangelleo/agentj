@@ -16,6 +16,7 @@ import json
 import os
 import re
 import subprocess
+from . import fence
 import stat
 import sys
 import threading
@@ -414,7 +415,7 @@ def unit_places(units, run=subprocess.run, pids_of=cg_pids, readlink=os.readlink
     if not units:
         return {}
     try:
-        r = run(["systemctl", "--user", "show", "-p", "Id,ControlGroup", "--", *units], capture_output=True, text=True,
+        r = run([fence.sysexe("systemctl"), "--user", "show", "-p", "Id,ControlGroup", "--", *units], capture_output=True, text=True,
                 timeout=3)
     except (OSError, subprocess.SubprocessError):
         return {}
@@ -480,7 +481,7 @@ def _own_cg(proc: Path) -> str | None:
 def ps_parents(run=subprocess.run) -> dict[int, int] | None:
 
     try:
-        r = run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=3)
+        r = run([fence.sysexe("ps"), "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=3)
     except (OSError, subprocess.SubprocessError):
         return None
     out = {}
@@ -575,7 +576,7 @@ def scan_units(run=subprocess.run, platform=None, strict=False, places=unit_plac
 
 
     try:
-        r = run(["systemctl", "--user", "list-units", "--type=service", "--state=active,activating", "--plain", "--no-legend",
+        r = run([fence.sysexe("systemctl"), "--user", "list-units", "--type=service", "--state=active,activating", "--plain", "--no-legend",
                  "--no-pager", "--full", "agentj-p*"], capture_output=True, text=True, timeout=3)
     except OSError:
         if strict and (platform or sys.platform) != "darwin":
@@ -718,7 +719,7 @@ def unit_report(unit: str, run=subprocess.run) -> str | None:
     if not UNIT_RE.match(unit or ""):
         return None
     try:
-        r = run(["systemctl", "--user", "show", unit, "-p", "Environment", "-p", "WorkingDirectory", "-p", "ExecStart",
+        r = run([fence.sysexe("systemctl"), "--user", "show", unit, "-p", "Environment", "-p", "WorkingDirectory", "-p", "ExecStart",
                  "--no-pager"], capture_output=True, text=True, timeout=3)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -842,7 +843,7 @@ def finished_items(root):
 def unit_since(unit, run=subprocess.run):
 
     try:
-        r = run(["systemctl", "--user", "show", unit, "-p", "ExecMainStartTimestampMonotonic", "--value"],
+        r = run([fence.sysexe("systemctl"), "--user", "show", unit, "-p", "ExecMainStartTimestampMonotonic", "--value"],
                 capture_output=True, text=True, timeout=3)
         value = int((r.stdout or "").strip())
         if r.returncode == 0 and value > 0:
@@ -854,7 +855,7 @@ def unit_since(unit, run=subprocess.run):
 
 def unit_end(unit, run=subprocess.run):
     try:
-        r = run(["systemctl", "--user", "show", unit, "-p", "ActiveState", "-p", "LoadState",
+        r = run([fence.sysexe("systemctl"), "--user", "show", unit, "-p", "ActiveState", "-p", "LoadState",
                  "-p", "ExecMainStatus", "-p", "ExecMainCode", "-p", "Result",
                  "-p", "InactiveEnterTimestampMonotonic", "--no-pager"],
                 capture_output=True, text=True, timeout=3)
@@ -2250,7 +2251,7 @@ def cmd_busy(a) -> int:
                         else:
                             # Query before this wrapper exits: a --collect unit cannot yet disappear.
                             with contextlib.suppress(OSError, subprocess.SubprocessError):
-                                result = subprocess.run(["systemctl", "--user", "show", it["unit"], "-p", "Result", "--value"],
+                                result = subprocess.run([fence.sysexe("systemctl"), "--user", "show", it["unit"], "-p", "Result", "--value"],
                                                         capture_output=True, text=True, timeout=3)
                                 if result.returncode == 0 and result.stdout.strip() in ("success", "timeout"):
                                     it["stop_reason"] = "timeout" if result.stdout.strip() == "timeout" else "sigterm"

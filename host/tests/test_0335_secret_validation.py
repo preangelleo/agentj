@@ -332,13 +332,27 @@ class SecretValidation(unittest.IsolatedAsyncioTestCase):
         await self.wait_before_save(shown, lambda c: self.el.cancel_all('stopped'))
         self.assertFalse((self.d / 'value').exists())
 
+    def owner_says(self, text, n):
+        turn = self.host.hist_add({'k':'phone', 'dev':self.s.device, 'text':text}, '', 'open')
+        self._turn(provenance.phone(), n, approval_review.remember(self.host, turn, provenance.phone()))
+
     async def test_new_owner_action_then_hook_during_validation(self):
+        # 0.31.1 card_turn: an unrelated owner message and a hook turn during validation no longer stop the save.
         shown = await self.wire_card(verify_url='https://example.invalid/calendar')
         def change(_):
-            self._turn(provenance.phone(), 48, self.origin)
+            self.owner_says('顺便看看明天的日程', 48)
             self._turn(provenance.system(), 49)
         result = await self.wait_before_save(shown, change)
-        self.assertEqual(result['why'], 'new_task')
+        self.assertEqual(result['result'], 'saved')
+        self.assertTrue((self.d / 'value').exists())
+
+    async def test_owner_withdrawal_then_hook_during_validation(self):
+        shown = await self.wire_card(verify_url='https://example.invalid/calendar')
+        def change(_):
+            self.owner_says('撤回那张卡，不要存了', 48)
+            self._turn(provenance.system(), 49)
+        result = await self.wait_before_save(shown, change)
+        self.assertIn(result['why'], ('new_task', 'new_task_during_validation'))
         self.assertFalse((self.d / 'value').exists())
 
     async def test_target_filled_by_owner_during_validation_is_preserved(self):

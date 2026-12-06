@@ -98,7 +98,7 @@
 <link rel="preload" href="brand/fonts/ubuntu-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="brand/palette.css">
 <link rel="stylesheet" href="brand/base.css?rev=b673a446b1d49a091f866fb004014cc3aebf576d6130ada9706d5ec5789e2048">
-<link rel="stylesheet" href="app.css?rev=5d744a62e2ce4e1c0c8ff44f123fa2a932c15adfc06c4f99c3dee784037be0e2">
+<link rel="stylesheet" href="app.css?rev=1b802ed07c1a85a430b0c87abef65e8dae84d338471f6a9d9ee6e30a1ba2b9ab">
 <link rel="stylesheet" href="menu.css">
 <script src="brand/ui.js" defer></script>
 <link rel="stylesheet" href="five-pages.css">
@@ -379,6 +379,10 @@
             <button id="ownerQueueBtn" class="wrbtn" type="button" hidden aria-haspopup="dialog" aria-controls="ownerQueueDialog" aria-expanded="false" data-aj-owner="aj-reply-action">
               <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="disc" cx="18" cy="18" r="18"/><svg x="5" y="6" width="26" height="24" viewBox="0 0 26 24"><path class="queuePulse" d="M-26 12h7l3-7 4 14 3-7h9h7l3-7 4 14 3-7h9" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/></svg></svg>
               <span class="queueCount" aria-hidden="true"></span>
+            </button>
+            <!-- 0311: 「恢复会话连接」 holds this same disc only while the computer says the session is stuck (js/stuck-session.js) -->
+            <button class="wrbtn" id="stuck-recover" type="button" hidden data-i18n-attr="aria-label=p0311.stuck.recover,title=p0311.stuck.recover" aria-label="恢复会话连接" title="恢复会话连接" data-aj-owner="aj-reply-action">
+              <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="disc" cx="18" cy="18" r="18"/><g transform="translate(6.5 6.5) scale(.96)" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><g class="g0"><path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5"/><path d="M20 3.5v5h-5"/></g><path class="gspin" d="M12 3a9 9 0 1 1-9 9"/></g></svg>
             </button>
             <div class="rmicons" id="rmIcons">
             <button class="act" id="readBtn" type="button" data-i18n-attr="aria-label=r.bar.read,title=r.bar.read" aria-label="全屏阅读（f · 双击卡片）" title="全屏阅读（f · 双击卡片）" data-aj-owner="aj-reply-action">
@@ -1310,16 +1314,16 @@
               <p class="setnote" data-i18n="set.modeNote">默认用独立会话：Agent J 自己开一个，不改你终端里的工具。共享（高级）会接入你Agent J 主机上正在用的会话，沿用它的权限。</p>
             </div>
             <div class="setrow" data-paired>
-              <span class="setlab" data-i18n="set.iso">隔离运行</span>
-              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-iso" data-pref="agent.isolation" data-i18n-attr="aria-label=set.iso" aria-label="隔离运行" data-aj-owner="aj-settings-control"></button>
-              <p class="setnote" data-i18n="set.isoNote">只管 Agent J 自己启动的 Agent（独立会话和定时任务）：它们在隔离环境里跑，看不到 Agent J 的密钥和配对数据。关掉后，就按底层工具自身的权限来。下次启动 Agent 时生效。</p>
-              <p class="setnote setscope" id="set-iso-shared" hidden data-i18n="set.isoShared">你现在用的是共享会话：Agent J 主机上已经开着的那个会话不受这一项影响，只有定时任务等 Agent J 自己启动的还会隔离。</p>
+              <span class="setlab" data-i18n="set.iso">在隔离环境中运行</span>
+              <button type="button" role="switch" aria-checked="true" class="setswitch" id="set-iso" aria-describedby="set-iso-note set-iso-shared" disabled data-i18n-attr="aria-label=set.iso" aria-label="在隔离环境中运行" data-aj-owner="aj-settings-control"></button>
+              <p class="setnote" id="set-iso-note" role="status" data-i18n="set.isoNote">只影响 Agent J 启动的主 Agent 和它之后派出的任务。</p>
+              <p class="setnote setscope" id="set-iso-shared" hidden data-i18n="set.isoShared">当前连接的是外部会话。此设置在 Agent J 自己启动的会话上生效。</p>
             </div>
             <div class="setrow" data-paired>
               <span class="setlab" data-i18n="set.docker">允许使用 Docker</span>
               <button type="button" role="switch" aria-checked="false" class="setswitch" id="set-docker" data-pref="agent.allow_docker" data-i18n-attr="aria-label=set.docker" aria-label="允许使用 Docker" data-aj-owner="aj-settings-control"></button>
-              <p class="setnote" data-i18n="set.dockerNote">依附于隔离运行，只对隔离中的 Agent 生效。默认关闭；开启后它们可以使用 docker / podman，容器能挂载Agent J 主机上的任何文件。</p>
-              <p class="setnote setscope" id="set-docker-off" hidden data-i18n="set.dockerOff">隔离运行已关闭，这一项暂时不生效。</p>
+              <p class="setnote" data-i18n="set.dockerNote">只对隔离中的 Agent 生效。默认关闭。开启后可以使用 Docker 或 Podman，容器能挂载 Agent J 主机上的任何文件。</p>
+              <p class="setnote setscope" id="set-docker-off" hidden data-i18n="set.dockerOff">隔离已关闭，这一项暂时不生效。</p>
             </div>
             <!-- P408 (PROTOCOL §38): 网页终端 — only when the host block `terminal` exists. P417 #185: a computer browser may switch it
                  on here (「开启并打开网页终端」 = Face ID + the host's login password) or run the command at the host; a phone gets one

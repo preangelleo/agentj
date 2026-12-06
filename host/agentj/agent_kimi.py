@@ -11,6 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import fence
 from .acp import AcpAgent, AUTH_REQUIRED, PROTOCOL, err_text, pick_options, selected
 
 LABEL = "Kimi Code"
@@ -189,7 +190,7 @@ def probe(exe: str, env: dict, timeout: float = 60, model: str | None = None, re
             model = None                      # the key's model is KIMI_MODEL_NAME already
     with tempfile.TemporaryDirectory(prefix="agentj-acp-probe-") as cwd:
         try:
-            proc = subprocess.Popen(argv or [exe, "acp"], cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            proc = subprocess.Popen(fence.unfenced(argv or [exe, "acp"], cwd), cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL, start_new_session=True)
         except FileNotFoundError:
             raise ProbeError("native_executable_missing") from None

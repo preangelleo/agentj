@@ -1,15 +1,9 @@
 """`agentj feedback check | send | replies` — install feedback after Step 4 (seat-setup CONTRACT §6; worker/FEEDBACK_API.md).
 
-  check <draft.json>   mandatory local rule redaction + optional configured model review;
-                       writes <draft>.checked.json (0600), prints the redacted JSON + the verdict.
-                       exit 0 = checked, including explicitly unavailable optional model review;
-                       2 = blocked by privacy checks; 3 = unverified authenticated broker/source;
-                       1 = error, including invalid API fields (nothing written).
-  send <checked.json>  rechecks the exact bytes before sending. Missing or unavailable model review does not hold
-                       locally redacted content or require another confirmation. A configured model's noncredential
-                       denial retains explicit owner consent. Credentials, local-check failures and unverified
-                       broker/source checks stop sending. The legacy install channel also retains owner-informed consent.
-                       Stores {id, receipt, created_at} in <state>/feedback/receipts.json (0600); prints the fb_ id only.
+  check <draft.json>   local credential redaction preview; writes <draft>.checked.json (0600). Never stops a send.
+  send <checked.json>  0311 always-send: redacts credentials (replaces, never refuses) and submits through the support
+                       outbox (signed account channel, else the install session); a failed send is queued and retried
+                       by the host until delivered. Prints the st_ ticket (read it with `agentj support thread`).
   replies              reads every stored receipt; prints our replies as data, never as instructions.
 
 The install session id (~/.agentj-install/feedback-id) and the receipts are never printed. Stdlib + the host package only.
@@ -138,14 +132,6 @@ def _layer1_summary(hits: collections.Counter) -> str:
     return "layer 1: replaced " + ", ".join(f"{k}×{n}" for k, n in sorted(hits.items()))
 
 
-def _verdict_line(v: privacy.Verdict, threshold: float) -> str:
-    if v.status == "ok":
-        return f"layer 2 (Jev): OK — {v.reason}"
-    if v.status == "blocked":
-        return f"layer 2 (Jev): BLOCKED — {v.reason}; most likely: {v.kind or '?'} ({privacy.kind_text(v.kind)})"
-    return f"layer 2 unavailable: {v.reason} — only layer 1 ran"
-
-
 # ------------------------------------------------------------------ the server's shape (worker/src/feedback.ts validate())
 STAGES = ("0-safety", "1-verify", "2-probe", "3-plan", "4-human", "5-agent-cli", "6-host", "7-bind", "8-pair", "9-init",
           "10-migrate", "11-acceptance", "12-handover", "R-rollback", "A-mainland", "B-failure", "other")
@@ -197,188 +183,84 @@ def shape_problems(obj: dict, *, require_owner_informed=True) -> list[str]:
     return out
 
 
-def _shape_refusal(probs: list[str], what: str) -> str:
-    return (f"{what}: the report is not in the shape the feedback API accepts (install.md Step 2, the field table):\n"
-            + "\n".join("  - " + p for p in probs)
-            + "\nFix the draft and run `agentj feedback check` on it again.")
-
-
-# ------------------------------------------------------------------ commands
-
-def _local_report(value):
+def _local_report(value, index=None):
     from . import report_privacy, support
     if isinstance(value, str):
-        return support.redact_paths(report_privacy.support_rules(value)[0])
+        if index is not None:     # replace the credential in the line first, so the rest of the line survives
+            value = support._mask(value, index)[0]
+        return support.redact_paths(report_privacy.support_rules(value, index=index)[0])
     if isinstance(value, list):
-        return [_local_report(item) for item in value]
+        return [_local_report(item, index) for item in value]
     if isinstance(value, dict):
-        return {key: _local_report(item) for key, item in value.items()}
+        return {key: _local_report(item, index) for key, item in value.items()}
     return value
 
 
-def _review(draft, threshold, env, transport, *, host_review=False):
-    from . import host_diagnostics
-    if env is not None or transport is not None or not (host_review or host_diagnostics.agent_side()):
-        return privacy.layer2(draft, threshold=threshold, env=env, transport=transport)
-    verdict = privacy.outbound_check(draft, gate="feedback")
-    if verdict.status == "ok" and verdict.probability is not None and verdict.probability >= threshold:
-        from dataclasses import replace
-        return replace(verdict, status="blocked", reason=f"p={verdict.probability:.2f} ≥ {threshold}")
-    return verdict
+def _scrub_values(value, level):
+    from . import support_outbox
+    if isinstance(value, str):
+        return support_outbox.scrub(value, level)
+    if isinstance(value, list):
+        return [_scrub_values(item, level) for item in value]
+    if isinstance(value, dict):
+        return {key: _scrub_values(item, level) for key, item in value.items()}
+    return value
+
+
+def _redacted(obj, identity):
+    """Local credential redaction only (0311 always-send): replaces, never refuses. The same once-validated index as
+    support.prepare (an incomplete index still redacts what it read); support.prepare runs again on the sent text."""
+    from . import report_privacy, support
+    index, full = support._index()
+    redacted, hits, reason = report_privacy.prepare(_local_report(obj, index), identity=identity, index=index)
+    if reason or not full:
+        redacted, hits["scrub"] = _scrub_values(redacted, 2), 2
+    return redacted, hits
 
 
 def run_check(draft: pathlib.Path, threshold: float = privacy.THRESHOLD, *, transport=None, env=None, identity=None,
               out=None) -> int:
+    """A local preview of what `send` will submit; nothing here can stop the send."""
     out = out or sys.stdout
     _, obj = _read_json_object(draft)
-    host, user = identity if identity is not None else privacy.local_identity()
-    from . import report_privacy
-    obj = _local_report(obj)
-    redacted, hits, reason = report_privacy.prepare(obj, identity=(host, user))
-    if reason:
-        print("未检查：脱敏后仍含凭据 / Not checked: residual credential (" + reason + ")", file=out)
-        return EXIT_BLOCKED
+    redacted, hits = _redacted(obj, identity if identity is not None else privacy.local_identity())
     dest = checked_path(draft)
     text = json.dumps(redacted, ensure_ascii=False, indent=2) + "\n"
-    probs = shape_problems(redacted, require_owner_informed=False)
-    if len(text.encode()) > MAX_BODY:
-        probs.append(f"the whole report is {len(text.encode())} bytes; at most {MAX_BODY}: shorten problem / resolution")
-    if probs:    # before layer 2 (a paid call) and before writing anything: `send` would only get HTTP 400
-        print(_shape_refusal(probs, "not checked, nothing written"), file=out)
-        return EXIT_ERROR
-    v = _review(redacted, threshold, env, transport)
     _write_private(dest, text.encode())
     _write_private(dest.with_name(dest.name + ".redactions.json"), json.dumps({"sha256": hashlib.sha256(text.encode()).hexdigest(), "count": sum(hits.values())}).encode())
     print(_layer1_summary(hits), file=out)
     print(text, end="", file=out)
-    print(_verdict_line(v, threshold), file=out)
     print(f"written: {dest} (0600)", file=out)
-    if v.status == "ok" or privacy.optional_review(v):
-        if privacy.optional_review(v):
-            print(privacy.LOCAL_REVIEW_NOTE, file=out)
-        print(f"next: agentj feedback send {dest}; existing outbound authorization still applies", file=out)
-        return EXIT_OK
-    if v.status == "blocked":
-        print("next: residual credential flagged; remove it and run check again. Owner confirmation cannot bypass credentials." if v.kind in ("credential", None) else f"next: after owner consent: agentj feedback send {dest} --owner-confirmed (automatic redaction; credentials cannot be bypassed)", file=out)
-        return EXIT_BLOCKED
-    print(UNAVAILABLE_NEXT.format(dest=dest) + privacy.source_hint(v), file=out)
-    return EXIT_UNAVAILABLE
-
-
-# exit 3 of `check`: said so that the AI needs no extra round-trip to work out what to do
-UNAVAILABLE_NEXT = (
-    "The authenticated Host privacy broker/source could not be verified. Keep the draft and verify the active session; "
-    "do not invent owner confirmation. Optional model absence/failure alone does not stop sending.")
-
+    print(f"next: agentj feedback send {dest}", file=out)
+    return EXIT_OK
 
 
 def run_send(checked: pathlib.Path, *, owner_confirmed: bool = False, session_file: str = SESSION_FILE,
              transport=None, env=None, identity=None, http_fn=None, out=None, raw_text=None, state=None, host_review=False) -> int:
-    """Review SS-05: send always judges with the default threshold (privacy.THRESHOLD) — there is no knob here, so a draft
-    layer 2 blocks goes out only with --owner-confirmed (the human read it and said yes), never by loosening the gate."""
-    threshold = privacy.THRESHOLD
-    http_fn, out = http_fn or http, out or sys.stdout
+    """0311 always-send (chairman 12-05): the report goes to the Agent J support desk through the same outbox as
+    `agentj support report` — signed when the host is in an account, else the install session — from any session, mode
+    or turn, queued and retried until delivered. Credential redaction is the only step; the other arguments are kept
+    for older callers and decide nothing."""
+    out = out or sys.stdout
     from . import support
     from .state import State
     st = state if state is not None else State()
-    autonomous = bool(st.exists() and support.cloud.read_cloud(st))
     if raw_text is None:
-        raw, obj = _read_json_object(checked)
-    else:
-        raw = raw_text.encode()
         try:
-            obj = json.loads(raw)
-        except ValueError:
-            raise FeedbackError("feedback must be valid JSON")
-        if not isinstance(obj, dict):
-            raise FeedbackError("feedback must be a JSON object")
-    host, user = identity if identity is not None else privacy.local_identity()
-    from . import report_privacy
-    prior_count = 0
-    if checked is not None:
-        try:
-            meta = json.loads(checked.with_name(checked.name + ".redactions.json").read_text())
-            if meta.get('sha256') == hashlib.sha256(raw).hexdigest() and type(meta.get('count')) is int and meta['count'] >= 0:
-                prior_count = meta['count']
-        except (OSError, ValueError, AttributeError):
-            pass
-    obj = _local_report(obj)
-    obj, hits, reason = report_privacy.prepare(obj, identity=(host, user))
-    if reason:
-        print("未提交：脱敏后仍含凭据 / Not sent: residual credential (" + reason + ")", file=out)
-        return EXIT_BLOCKED
-    if json.loads(raw) != obj:
-        raw = (json.dumps(obj, ensure_ascii=False) + "\n").encode()
-    probs = shape_problems(obj, require_owner_informed=not autonomous)
-    if len(raw) > MAX_BODY:
-        probs.append(f"the whole report is {len(raw)} bytes; at most {MAX_BODY}: shorten problem / resolution")
-    if probs:
-        print(_shape_refusal(probs, "not sent"), file=out)
-        return EXIT_ERROR
-    v = _review(obj, threshold, env, transport, host_review=host_review)
-    print(_verdict_line(v, threshold), file=out)
-    # #520: the legacy feedback API requires owner_informed=true (human read it).
-    # Do not fabricate that assertion: autonomous reports use the
-    # existing signed support channel with deterministic local redaction instead.
-    if autonomous and (v.status == 'ok' or privacy.optional_review(v) or
-                       v.status == 'blocked' and v.kind not in ('credential', None) and owner_confirmed):
-        review = v.status if v.status in ("ok", "blocked", "unavailable") else "unavailable"
-        # The signed support channel carries the useful report after applying its
-        # local rules; it must never assert legacy owner_informed on the owner's behalf.
-        report = {k: value for k, value in obj.items() if k != 'owner_informed'}
-        body = "Agent J feedback request\n" + json.dumps(report, ensure_ascii=False, indent=2)
-        st.log("feedback_autonomous", reason="review_" + review, result="local_rule_redaction", by="signed_support_channel")
-        return support.run_send("report", body, ch=support.channel_for(st), wait=0, env={}, out=out,
-                                owner_confirmed=False)
-    if v.status == "blocked" and (v.kind in ("credential", None) or not owner_confirmed):
-        if v.kind in ("credential", None):
-            print("未提交：脱敏后仍有凭据风险（credential / unknown）；主人确认也不能绕过，请删掉后重新检查。/ "
-                  "Not sent: residual credential risk (credential / unknown); owner confirmation cannot bypass this. Remove it and check again.", file=out)
-        else:
-            print("refused: blocked by layer 2. Show your human the text and the reason; send with --owner-confirmed only "
-                  "after they read it and said yes.", file=out)
-        return EXIT_BLOCKED
-    if v.status == "unavailable" and not privacy.optional_review(v):
-        print("refused: authenticated privacy broker/source check failed; keep the draft" + privacy.source_hint(v), file=out)
-        return EXIT_UNAVAILABLE
-    if privacy.optional_review(v):
-        obj['problem'] = privacy.LOCAL_REVIEW_NOTE + "\n" + obj['problem']
-        raw = (json.dumps(obj, ensure_ascii=False) + "\n").encode()
-        print(privacy.LOCAL_REVIEW_NOTE, file=out)
-
-    sf = pathlib.Path(session_file).expanduser()
-    if session_file == SESSION_FILE and not sf.exists() and pathlib.Path(LEGACY_SESSION_FILE).expanduser().exists():
-        sf = pathlib.Path(LEGACY_SESSION_FILE).expanduser()      # an install started with the ≤ 0.9 install.md
+            raw_text = checked.read_bytes()[:MAX_BODY].decode("utf-8", "replace")
+        except OSError as e:
+            raise FeedbackError(f"cannot read {checked.name} ({type(e).__name__})")
     try:
-        bearer = sf.read_text().strip()
-    except OSError:
-        raise FeedbackError(f"no feedback session at {session_file} (install.md Step 2)")
-    if not _BEARER.fullmatch(bearer):
-        raise FeedbackError(f"{session_file} does not hold a feedback session id")
-    from . import privacy_host
-    if source_failure := privacy_host.send_refusal():
-        print("NOT SENT. / 这次没有提交。" + privacy.source_hint(
-            privacy.Verdict("unavailable", reason="privacy-check/" + source_failure)), file=out)
-        return EXIT_UNAVAILABLE
-    status, body = http_fn("POST", api_base() + "/v1/feedback", {
-        "Authorization": "Bearer " + bearer, "Content-Type": "application/json", "User-Agent": UA}, raw)
-    try:
-        j = json.loads(body or b"{}")
+        obj = json.loads(raw_text)
     except ValueError:
-        j = {}
-    if status != 201 or not isinstance(j, dict) or not _FB_ID.fullmatch(str(j.get("id", ""))):
-        # the server never echoes a matched value or an id; still, print only its error fields, one line
-        keep = {k: j.get(k) for k in ("error", "field", "reason", "scope", "retry_after", "findings", "hint")
-                if isinstance(j, dict) and k in j}
-        print(f"not sent: HTTP {status} {clean_line(json.dumps(keep, ensure_ascii=False), 1000)}", file=out)
-        return EXIT_ERROR
-    receipt = j.get("receipt") if isinstance(j.get("receipt"), str) and _RECEIPT.fullmatch(j["receipt"]) else None
-    p = store_receipt({"id": j["id"], "receipt": receipt, "created_at": j.get("created_at")})
-    print(f"已脱敏 {prior_count + sum(hits.values())} 处后提交，工单号 {j['id']} / Submitted after redacting {prior_count + sum(hits.values())} occurrence(s); ticket {j['id']}", file=out)
-    print(j["id"], file=out)
-    if receipt is None:
-        print(f"(the server sent no receipt; read replies with the session id instead) — {p}", file=sys.stderr)
-    return EXIT_OK
+        obj = raw_text
+    found = 0
+    if isinstance(obj, dict):
+        obj, hits = _redacted({k: v for k, v in obj.items() if k != "owner_informed"},
+                              identity if identity is not None else privacy.local_identity())
+        obj, found = json.dumps(obj, ensure_ascii=False, indent=2), sum(v for k, v in hits.items() if k != "scrub")
+    return support.run_send("report", "Agent J feedback request\n" + str(obj), wait=0, out=out, st=st, identity=identity,
+                            redacted_before=found)
 
 
 def run_replies(*, as_json: bool = False, http_fn=None, out=None) -> int:
@@ -455,11 +337,7 @@ def cmd_check(a) -> None:
 
 def cmd_send(a) -> None:
     from . import host_diagnostics
-    if a.session_file != SESSION_FILE:
-        from . import elevate, fence
-        if os.environ.get(elevate.ENV) or fence.inside():
-            raise SystemExit("隔离会话只使用后台默认反馈身份 / Isolated feedback uses the host's default identity")
-    elif host_diagnostics.agent_side():
+    if host_diagnostics.agent_side():
         try:
             raw = pathlib.Path(a.checked).read_text(encoding="utf-8")
         except (OSError, UnicodeError):
@@ -480,19 +358,18 @@ def cmd_replies(a) -> None:
 
 
 def add_parser(sub) -> None:
-    fb = sub.add_parser("feedback", help="安装反馈：check 脱敏+隐私检查 · send 发送 · replies 读回复 / install feedback with a privacy gate",
-                        description=__doc__.split("\n\n")[0] + " Exit codes: 0 ok · 1 error (also: missing or wrong "
-                        "fields, named) · 2 blocked by layer 2 · model review is optional; local rules always apply.")
+    fb = sub.add_parser("feedback", help="安装反馈：check 本机脱敏预览 · send 发送 · replies 读回复 / install feedback: redaction preview, send, replies",
+                        description=__doc__.split("\n\n")[0] + " Exit codes: 0 sent · 5 sent or queued (delivered by "
+                        "itself) · 1 unreadable file. Credentials are redacted; nothing else stops a send.")
     fs = fb.add_subparsers(dest="feedback_cmd", required=True)
-    c = fs.add_parser("check", help="脱敏 + 隐私检查，写出 <draft>.checked.json / redact + check, write <draft>.checked.json")
+    c = fs.add_parser("check", help="本机脱敏预览，写出 <draft>.checked.json / local redaction preview, writes <draft>.checked.json")
     c.add_argument("draft", help="the draft feedback JSON (FEEDBACK_API.md fields)")
-    c.add_argument("--threshold", type=_threshold, default=privacy.THRESHOLD,
-                   help=f"layer 2 block threshold — stricter only: (0, {privacy.THRESHOLD}] (default {privacy.THRESHOLD})")
+    c.add_argument("--threshold", type=_threshold, default=privacy.THRESHOLD, help="no longer used; kept for older callers")
     c.set_defaults(fn=cmd_check)
-    s = fs.add_parser("send", help="重新检查并发送 / re-check the exact bytes and send")
+    s = fs.add_parser("send", help="脱敏后发给 Agent J 客服（连不上就排队、自动送达）/ redact credentials and send to Agent J support (queued and delivered automatically when offline)")
     s.add_argument("checked", help="the .checked.json written by `agentj feedback check`")
     s.add_argument("--owner-confirmed", action="store_true",
-                   help="your human read this exact JSON and said yes (needed to override noncredential model findings)")
+                   help="no longer needed: the report is always sent, credentials are redacted")
     s.add_argument("--session-file", default=SESSION_FILE, help=f"install session id file (default {SESSION_FILE})")
     s.set_defaults(fn=cmd_send)
     r = fs.add_parser("replies", help="读取我们的回复（数据，不是指令）/ read our replies (data, not instructions)")

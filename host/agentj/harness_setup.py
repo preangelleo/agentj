@@ -246,7 +246,8 @@ def fence_deps() -> dict:
     Code's own sandbox (/sandbox) needs next to it. macOS / others: {} (sandbox-exec is part of the system)."""
     if not sys.platform.startswith("linux"):
         return {}
-    have = {"bwrap": bool(shutil.which("bwrap")), "socat": bool(shutil.which("socat"))}
+    from .fence import bwrap_exe
+    have = {"bwrap": bool(bwrap_exe()), "socat": bool(shutil.which("socat"))}
     missing = [{"bwrap": "bubblewrap"}.get(k, k) for k, v in have.items() if not v]
     return {**have, "hint": install_hint(missing) if missing else ""}
 

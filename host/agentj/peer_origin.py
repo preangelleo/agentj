@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from . import fence
 
 WINDOW = 120.0
 MARGIN = 1.0
@@ -256,7 +257,7 @@ def manager_env(run=None, ttl=30.0):
     if _MANAGER[1] is not None and time.monotonic() - _MANAGER[0] < ttl:
         return _MANAGER[1]
     try:
-        r = (run or subprocess.run)(["systemctl", "--user", "show-environment"], capture_output=True, text=True, timeout=5)
+        r = (run or subprocess.run)([fence.sysexe("systemctl"), "--user", "show-environment"], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None
     if r.returncode != 0:
@@ -511,7 +512,7 @@ def _absent_user_unit(unit, launches=()):
     """Only a host-observed absent/dead unit makes stop a provable no-op."""
     import shutil
     import subprocess
-    binary = shutil.which("systemctl")
+    binary = fence.syswhich("systemctl")
     if not UNIT.fullmatch(unit) or not binary or not _pin(os.path.realpath(binary)):
         return False
     try:

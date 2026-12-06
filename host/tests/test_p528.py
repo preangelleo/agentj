@@ -31,28 +31,40 @@ class Privacy(unittest.TestCase):
         _, _, reason = prepare({'body': value[:3] + ' ' + value[3:]}, index=peer_guard.SecretIndex())
         self.assertIsNotNone(reason)
 
+    def _state(self):
+        from agentj.state import State
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        st = State(pathlib.Path(tmp.name) / 's')
+        st.init(relay='ws://127.0.0.1:1')
+        return st
+
     def test_support_noncredential_review_is_advisory_after_redaction(self):
+        # 0311 always-send: a personal-details flag no longer waits for the owner — the model is not asked, the
+        # contact detail is redacted and the report is sent on the first try
         sent = []
         ch = type('Channel', (), {'signed': False, 'send': lambda self, fields: sent.append(fields) or (201, {'thread': 'st_' + 't'*22, 'seq': 1})})()
         out = io.StringIO()
-        with patch('agentj.support.privacy.layer2', return_value=privacy.Verdict('blocked', .9, 'contact_or_location', 'private')):
-            # P573 (chairman item 6): a personal-details flag now waits for the owner's yes (was: advisory, sent anyway)
-            self.assertEqual(support.run_send('bug', 'mail alice@private.invalid; button broken', ch=ch, wait=0, out=out),
-                             support.EXIT_BLOCKED)
-            self.assertEqual(sent, [])
-            out = io.StringIO()
-            rc = support.run_send('bug', 'mail alice@private.invalid; button broken', ch=ch, wait=0, out=out,
-                                  owner_confirmed=True)
+        with patch('agentj.support.privacy.layer2', return_value=privacy.Verdict('blocked', .9, 'contact_or_location', 'private')) as review:
+            rc = support.run_send('bug', 'mail alice@private.invalid; button broken', ch=ch, wait=0, out=out, st=self._state())
+        review.assert_not_called()
         self.assertEqual(rc, support.EXIT_PENDING)
+        self.assertEqual([f['body'] for f in sent], ['mail <email>; button broken'])
         self.assertIn('已脱敏', out.getvalue())
         self.assertIn('st_' + 't'*22, out.getvalue())
 
     def test_support_credential_review_refuses_without_echo(self):
-        ch = type('Channel', (), {'signed': False, 'send': lambda *_: self.fail('must not send')})()
+        # 0311 always-send: a credential verdict no longer refuses; the credential itself is replaced and never echoed
+        secret = 'sk-ant-api03-' + 'Q' * 40
+        sent = []
+        ch = type('Channel', (), {'signed': False, 'send': lambda self, fields: sent.append(fields) or (201, {'thread': 'st_' + 't'*22, 'seq': 1})})()
         out = io.StringIO()
-        with patch('agentj.support.privacy.layer2', return_value=privacy.Verdict('blocked', .9, 'credential', 'private')):
-            self.assertEqual(support.run_send('bug', 'broken', ch=ch, wait=0, out=out), support.EXIT_BLOCKED)
-        self.assertIn('credential', out.getvalue())
+        with patch('agentj.support.privacy.layer2', return_value=privacy.Verdict('blocked', .9, 'credential', 'private')) as review:
+            rc = support.run_send('bug', f'broken, key {secret}', ch=ch, wait=0, out=out, st=self._state())
+        review.assert_not_called()
+        self.assertEqual(rc, support.EXIT_PENDING)
+        self.assertEqual([f['body'] for f in sent], ['broken, key <redacted>'])
+        self.assertNotIn(secret, json.dumps(sent) + out.getvalue())
 
 
 class Elevation(unittest.TestCase):
@@ -119,34 +131,50 @@ class PasswordStream(unittest.TestCase):
 
 
 class FeedbackConsent(unittest.TestCase):
-    def test_confirmed_contact_report_is_redacted_and_counted(self):
-        from test_feedback import DRAFT, SESSION, FakeApi, FakeJev, ENV, FB_ID
+    """0311 always-send: `agentj feedback send` posts a support `report` (install session here); a model verdict and
+    the --owner-confirmed flag decide nothing, credentials and contact details are replaced before anything leaves."""
+    def run_send(self, problem, jev):
+        from test_feedback import DRAFT, SESSION, FakeApi, ENV, FakeDesk
+        from agentj import support
         import os
-        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {'AGENTJ_STATE_DIR':root}):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {'AGENTJ_STATE_DIR':root+'/state','HOME':root,
+                                                                           'AGENTJ_FEEDBACK_URL':'https://api.test'}):
+            pathlib.Path(root,'.agentj-install').mkdir()
+            pathlib.Path(root,'.agentj-install','feedback-id').write_text(SESSION)
             draft=pathlib.Path(root)/'draft.checked.json'
-            draft.write_text(json.dumps(dict(DRAFT, problem='email alice@private.invalid; phone +1 415 555 2671; broken')))
+            draft.write_text(json.dumps(dict(DRAFT, problem=problem)))
             session=pathlib.Path(root)/'feedback-id';session.write_text(SESSION)
-            api=FakeApi();out=io.StringIO()
-            rc=feedback.run_send(draft,owner_confirmed=True,session_file=str(session),http_fn=api,
-                                 transport=FakeJev(p=.9,kind='contact_or_location'),env=ENV,identity=('', ''),out=out)
-            self.assertEqual(rc,0)
-            self.assertNotIn(b'alice@',api.calls[0]['body'])
-            self.assertNotIn(b'415 555',api.calls[0]['body'])
-            self.assertIn('已脱敏 2 处',out.getvalue())
-            self.assertIn(FB_ID,out.getvalue())
+            api,desk,out=FakeApi(),FakeDesk(),io.StringIO()
+            with patch.object(support,'bearer_call',side_effect=desk):
+                rc=feedback.run_send(draft,owner_confirmed=True,session_file=str(session),http_fn=api,
+                                     transport=jev,env=ENV,identity=('', ''),out=out)
+            self.assertEqual(api.calls,[],'the legacy /v1/feedback API is not used')
+            self.assertEqual(jev.calls,[],'no model review before sending')
+            return rc,desk.calls,out.getvalue()
+
+    def test_confirmed_contact_report_is_redacted_and_counted(self):
+        from test_feedback import FakeJev, TICKET
+        from agentj import support
+        rc,calls,out=self.run_send('email alice@private.invalid; phone +1 415 555 2671; broken',
+                                   FakeJev(p=.9,kind='contact_or_location'))
+        self.assertEqual(rc,support.EXIT_PENDING)
+        self.assertEqual(len(calls),1)
+        body=calls[0]['body']['body']
+        self.assertNotIn('alice@',body)
+        self.assertNotIn('415 555',body)
+        self.assertIn('"problem": "email <email>; phone <phone>; broken"',body)
+        self.assertIn('已脱敏 2 处',out)   # restored after the feedback count fix
+        self.assertIn(TICKET,out)
 
     def test_owner_confirmation_never_bypasses_model_credential(self):
-        from test_feedback import DRAFT, SESSION, FakeApi, FakeJev, ENV
-        import os
-        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {'AGENTJ_STATE_DIR':root}):
-            draft=pathlib.Path(root)/'draft.checked.json';draft.write_text(json.dumps(dict(DRAFT,problem='broken')))
-            session=pathlib.Path(root)/'feedback-id';session.write_text(SESSION)
-            api=FakeApi();out=io.StringIO()
-            rc=feedback.run_send(draft,owner_confirmed=True,session_file=str(session),http_fn=api,
-                                 transport=FakeJev(p=.9,kind='credential'),env=ENV,identity=('', ''),out=out)
-            self.assertEqual(rc,feedback.EXIT_BLOCKED)
-            self.assertEqual(api.calls,[])
-            self.assertIn('credential',out.getvalue())
+        from test_feedback import FakeJev
+        from agentj import support
+        secret='sk-ant-api03-'+'Q'*40
+        rc,calls,out=self.run_send(f'broken, key {secret} here',FakeJev(p=.9,kind='credential'))
+        self.assertEqual(rc,support.EXIT_PENDING)
+        self.assertEqual(len(calls),1)
+        self.assertNotIn(secret,json.dumps(calls)+out)
+        self.assertIn('broken, key <redacted> here',calls[0]['body']['body'])
 
 
 class PasswordMarker(unittest.TestCase):

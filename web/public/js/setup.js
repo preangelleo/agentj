@@ -34,6 +34,7 @@ let H = { openPanel: () => {}, view: () => null, syncCards: () => Promise.resolv
 let initialization = [], installing = false;
 let S = null, busy = false, wired = false, pendingClose = false;
 let emptyMessage = 'setup.offline', pendingOpen = null;
+let isolationIntro = null;
 const HIDE_KEY = 'aj.setup.hidden';
 const expanded = new Set();
 function hiddenHere() { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } }
@@ -74,7 +75,17 @@ export function card(m) {
   render();
 }
 
-export function clear() { expanded.clear(); initialization = []; installing = false; S = null; busy = false; pendingClose = false; pendingOpen = null; emptyMessage = 'setup.offline'; render(); }
+export function setIsolation(state) {
+  const key = typeof state?.target !== 'boolean' ? null
+    : state.status === 'paused' ? 'isolation.prepPaused'
+    : state.fresh === true && !state.target ? 'isolation.prepFresh'
+    : state.target ? 'isolation.prepOn' : 'isolation.prepOff';
+  if (isolationIntro === key) return;
+  isolationIntro = key;
+  if (H.view() === 'setup') renderPage();
+}
+
+export function clear() { isolationIntro = null; expanded.clear(); initialization = []; installing = false; S = null; busy = false; pendingClose = false; pendingOpen = null; emptyMessage = 'setup.offline'; render(); }
 export const isOpen = () => H.view() === 'setup';
 
 /** The page: from the banner (already have the snapshot) or the menu (reopen: a closed checklist shows again). */
@@ -417,6 +428,10 @@ function renderPage() {
     sticky.textContent = S?.browser_source?.backend === 'ego-lite' ? t(EGO_INSTALL + '.sticky') : t('setup.sticky');
   }
   box.replaceChildren();
+  if (S && isolationIntro) {     // about the whole checklist: once, right under the page note, never under a group title
+    const iso = pageCopy(mk('p', 'setup-note', t(isolationIntro), 'aj-setup')); iso.id = 'setup-isolation';
+    box.append(iso);
+  }
   preparation(box);
   if (!S) {
     delete box.dataset.revision;

@@ -295,16 +295,19 @@ class Report(_Env):
                 return 200, {"thread": "st_" + "C" * 22, "seq": 1}
         with mock.patch.object(support, "channel_for", return_value=Ch()), mock.patch.object(support, "remember"), \
                 mock.patch.object(support, "doctor_text", return_value="agentj 0.20.3a1\n✗ service: down"), \
-                mock.patch.object(privacy, "outbound_check", return_value=privacy.Verdict("unavailable", reason="privacy-check/broker_unavailable")):
+                mock.patch.object(privacy, "outbound_check", return_value=privacy.Verdict("unavailable", reason="privacy-check/broker_unavailable")) as broker:
             res = upgrade_diag.after_failure(self.st, self.failed(), lang="zh")
-        # A failed broker check holds the full report. Model-only unavailability follows the optional-review policy.
-        # #475 (CEO brief, PR1): only the fixed-vocabulary metadata form goes out instead — no tail, no attachment.
+        # 0311 always-send: no broker / model check holds anything — the full automatic report (redacted installer
+        # tail + doctor attachment) goes out on the first try; the metadata-only fallback is not needed.
+        broker.assert_not_called()
         self.assertEqual(len(sent), 1)
-        self.assertNotIn("attach", sent[0])
-        self.assertTrue(sent[0]["body"].startswith(upgrade_diag.META_HEAD))
-        self.assertNotIn("installer stderr", sent[0]["body"])
-        self.assertNotIn("Permission denied", sent[0]["body"])
-        self.assertTrue(res["support"].endswith("metadata only"))
+        self.assertEqual(sent[0]["attach"], "agentj 0.20.3a1\n✗ service: down")
+        self.assertTrue(sent[0]["body"].startswith("[auto] agentj upgrade failed"))
+        self.assertIn("installer stderr", sent[0]["body"])
+        self.assertIn("Permission denied", sent[0]["body"])
+        for leak in ("winuser", "DESKTOP-TEST123", "ghp_"):
+            self.assertNotIn(leak, sent[0]["body"] + sent[0]["attach"])
+        self.assertEqual(res["support"], "sent (st_" + "C" * 22 + ")")
 
     def test_off_by_preference_and_env(self):
         cfg = pathlib.Path(os.environ["XDG_CONFIG_HOME"]) / "agentj"

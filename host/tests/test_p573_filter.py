@@ -282,31 +282,39 @@ class SupportTicket(unittest.TestCase):
         cloud.write_cloud(self.st, {"api": "http://127.0.0.1:9", "host_id": "h_1", "tenant": {"slug": "acme-co", "name": "Acme"},
                                     "linked_at": 1, "last_seq": 0})
 
-    def send(self, api, **kw):
+    def send(self, api, text="serve 报 EADDRINUSE，怎么办？", **kw):
         out = io.StringIO()
-        rc = support.run_send("question", "serve 报 EADDRINUSE，怎么办？", ch=support.Channel(self.st, post=api, base="http://127.0.0.1:9"),
+        rc = support.run_send("question", text, ch=support.Channel(self.st, post=api, base="http://127.0.0.1:9"),
                               identity=(HOST, USER), out=out, clock=SupportClock(), wait=0, **kw)
         self.assertNotIn(OR_KEY, out.getvalue())
         return rc, out.getvalue()
 
     def test_personal_details_flagged_needs_owner_confirmation(self):
-        api = FakeAPI(self.st)
-        rc, out = self.send(api, env={"OPENROUTER_API_KEY": OR_KEY}, transport=PersonJev(0.9))
-        self.assertEqual(rc, support.EXIT_BLOCKED)
-        self.assertEqual(api.sent, [])
-        self.assertIn("explicit existing owner consent", out)
-        rc, out = self.send(api, env={"OPENROUTER_API_KEY": OR_KEY}, transport=PersonJev(0.9), owner_confirmed=True)
+        # 0311 always-send: no model flag and no owner confirmation — sent with or without the old flag, Jev never asked
+        api, jev = FakeAPI(self.st), PersonJev(0.9)
+        rc, out = self.send(api, env={"OPENROUTER_API_KEY": OR_KEY}, transport=jev)
         self.assertEqual(rc, support.EXIT_PENDING)
         self.assertEqual(len(api.sent), 1)
+        self.assertNotIn("owner consent", out)
+        rc, out = self.send(api, env={"OPENROUTER_API_KEY": OR_KEY}, transport=jev, owner_confirmed=True)
+        self.assertEqual(rc, support.EXIT_PENDING)
+        self.assertEqual(len(api.sent), 2)
+        self.assertEqual(jev.seen, [])
 
     def test_credential_flag_is_never_bypassed(self):
         class CredJev(FakeJev):
             def __call__(self, url, headers, body, timeout):
                 return 200, json.dumps({"answers": {"exposure": {"noul": 0.95}, "kind": {"choice": "credential"}}}).encode()
+        # 0311 always-send: the credential is never bypassed — it is replaced in place; the message itself is sent
         api = FakeAPI(self.st)
-        rc, _ = self.send(api, env={"OPENROUTER_API_KEY": OR_KEY}, transport=CredJev(), owner_confirmed=True)
-        self.assertEqual(rc, support.EXIT_BLOCKED)
-        self.assertEqual(api.sent, [])
+        secret = "sk-ant-api03-" + "Q" * 40
+        rc, out = self.send(api, f"serve 报 EADDRINUSE，key={secret}，怎么办？", env={"OPENROUTER_API_KEY": OR_KEY},
+                            transport=CredJev(), owner_confirmed=True)
+        self.assertEqual(rc, support.EXIT_PENDING)
+        self.assertEqual(len(api.sent), 1)
+        self.assertNotIn(secret, json.dumps(api.sent) + out)
+        self.assertIn("<redacted>", api.sent[0]["body"])
+        self.assertIn("serve 报 EADDRINUSE", api.sent[0]["body"])
 
     def test_jev_unavailable_is_not_sent_directly(self):
         for env, transport in (({}, None), ({"OPENROUTER_API_KEY": OR_KEY}, FakeJev(status=503))):
@@ -314,7 +322,11 @@ class SupportTicket(unittest.TestCase):
             rc, out = self.send(api, env=env, transport=transport)
             self.assertEqual(rc, support.EXIT_PENDING)
             self.assertEqual(len(api.sent), 1)
-            self.assertIn("local rule redaction; not model-reviewed", out)
+            # 0311 always-send: no model involved at all, so no "not model-reviewed" note; the exact question is sent
+            self.assertNotIn("not model-reviewed", out)
+            self.assertEqual(api.sent[0]["body"], "serve 报 EADDRINUSE，怎么办？")
+            if transport is not None:
+                self.assertEqual(transport.seen, [])
             rc, _ = self.send(api, env=env, transport=transport, owner_confirmed=True)
             self.assertEqual(rc, support.EXIT_PENDING)
             self.assertEqual(len(api.sent), 2)
@@ -358,16 +370,18 @@ class SupportTicket(unittest.TestCase):
                 with patch.object(privacy, 'layer2', side_effect=model):
                     with privacy_host.broker_scope(h,child.pid):
                         rc,out = await asyncio.to_thread(self.send,api)
+                    # 0311 always-send: neither a verified nor an unverified broker source decides anything, and
+                    # the model transport is never reached
                     self.assertEqual(rc,support.EXIT_PENDING)
                     self.assertEqual(len(api.sent),1)
-                    self.assertIn('local rule redaction; not model-reviewed',out)
-                    self.assertEqual(len(fake.seen),1)
+                    self.assertNotIn('not model-reviewed',out)
+                    self.assertEqual(len(fake.seen),0)
                     with privacy_host.broker_scope(h,None):
                         rc,out = await asyncio.to_thread(self.send,api,owner_confirmed=True)
-                    self.assertEqual(rc,support.EXIT_UNAVAILABLE)
-                    self.assertEqual(len(api.sent),1)
-                    self.assertIn('authenticated privacy broker/source check failed',out)
-                    self.assertEqual(len(fake.seen),1, 'unverified broker never reaches model transport')
+                    self.assertEqual(rc,support.EXIT_PENDING)
+                    self.assertEqual(len(api.sent),2)
+                    self.assertNotIn('broker/source check failed',out)
+                    self.assertEqual(len(fake.seen),0, 'no model transport before sending')
             finally:
                 child.stdin.close()
                 try:

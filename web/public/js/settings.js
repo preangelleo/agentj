@@ -18,7 +18,7 @@ import VERSION from '../version.js';
 import { RelayMD } from './md.js';
 import { t, fillText, onLang } from './t.js';
 import { el, noticeSheet, notify, confirmSheet, toast, toastAction } from './ui.js';
-import { ask1, isReady, peer, sendApp } from './session.js';
+import { ask1, channel, isReady, peer, randHex, sendApp } from './session.js';
 import * as push from './push.js';
 import * as sfx from './sfx.js';
 import * as cues from './cues.js';   // P575: one switch per state / all-done sound (phone-local)
@@ -47,7 +47,7 @@ import * as pagefind from './pagefind.js';   // P363 (#70): in-place find on a S
 import * as ntf from './notify.js';      // P365: Settings → 自动化消息 (`agentj notify`)
 import * as localFiles from './local-files.js';
 import * as news from './news.js';         // P374: 账号和帮助 → 「Daily AI News」 (news_get / news_set → news_res)
-import { preauthItems, paintPreauth, pkSheet, failNotice, automationGrantItems, paintAutomationGrants } from './pkassist.js';   // P539: 安全 → 「免问的动作」
+import { preauthItems, paintPreauth, pkSheet, failNotice, scrollToPkRow, automationGrantItems, paintAutomationGrants } from './pkassist.js';   // P539: 安全 → 「免问的动作」
 import { resolve as resolveLoc, inlineable } from './setloc.js';   // 0389: Settings locators (go / inline)
 import * as seatxfer from './seatxfer.js';   // P547: Agent 与遥控器 → 转移席位到另一台 Agent J 主机
 
@@ -196,7 +196,7 @@ async function onA2hs() {
 }
 
 // ---------------------------------------------------------------- host preferences (pref_set)
-export const PREF_KEYS = ['appearance.language', 'appearance.theme', 'voice.speak_replies', 'voice.wake_enabled', 'agent.high_risk_warnings', 'agent.session_mode', 'agent.isolation', 'agent.allow_docker'];
+export const PREF_KEYS = ['appearance.language', 'appearance.theme', 'voice.speak_replies', 'voice.wake_enabled', 'agent.high_risk_warnings', 'agent.session_mode', 'agent.allow_docker'];
 PREF_KEYS.push(...ASR_KEYS, ...ttsSettings.TTS_KEYS, REMOTE_NAMES);
 PREF_KEYS.push('updates.mode', 'heartbeat.enabled', 'heartbeat.interval_minutes', 'approval.jev_threshold', 'approval.goal_auto', 'quota.auto_switch');
 PREF_KEYS.push('agent.main_thread_guard','agent.main_thread_work_calls','agent.main_thread_seconds');
@@ -368,7 +368,8 @@ export async function faceIdStep(res, txt = {}) {
   const grab = () => { p = faApprove(unb64u(res.fa_ch), res.fa); p.catch(() => {}); };
   yes.addEventListener('click', grab);
   say('');
-  const ok = await pkSheet(res.fa_s, txt.titleText ?? t(txt.title || 'p336.faTitle'), txt.textText ?? t(txt.text || 'p336.faText'), t(txt.yes || 'p336.faYes'));   // P539: + the line when the passkey is elsewhere · 0304 r2: ready-made texts (with a name)
+  const ok = await pkSheet(res.fa_s, txt.titleText ?? t(txt.title || 'p336.faTitle'),
+    txt.textText ?? t(txt.text || 'p336.faText'), t(txt.yes || 'p336.faYes'), false, undefined, '', txt.presentation);
   yes.removeEventListener('click', grab);
   if (!ok || !p) return null;
   say(t('set.saving'), true);
@@ -410,13 +411,84 @@ async function openJevKey() {
   const res = await keysSet(name);
   if (!res.ok) toast(t('models.failed'), 4200);
 }
-/** P294: say where isolation and Docker apply. Shared mode keeps isolation live (scheduled tasks, the OpenCode serve
- *  Agent J starts), so it only gets a note; Docker means nothing without isolation, so it greys out until isolation is on. */
-function isoScope(iso, mode) {
-  el('set-iso-shared').hidden = mode !== 'shared';
-  el('set-docker-off').hidden = iso;
-  el('set-docker').disabled = !iso;
-  el('set-docker').closest('.setrow').classList.toggle('setoff', !iso);
+// The signed setting reports the stored choice and the running process separately.
+// A status this page does not know (a newer Host) stays a valid readback: the row says it is still checking, never 「in effect」.
+const ISOLATION_STATUS = ['applied', 'next_message', 'shared', 'paused', 'override'];
+let isolationWriting = false, isolationChecking = false, isolationMissingKey = false;
+function isolationState(s) {
+  return typeof s?.target === 'boolean' && (typeof s.effective === 'boolean' || s.effective === null)
+    && typeof s.revision === 'string' && /^[0-9a-f]{64}$/.test(s.revision) && typeof s.status === 'string' && s.status ? s : null;
+}
+function renderIsolation(mode = pget('agent.session_mode', 'independent')) {
+  const state = isolationState(hostInfo?.isolation);
+  const configured = state?.target ?? (pget('agent.isolation', true) !== false);
+  const active = state ? (state.status === 'shared' ? configured : state.effective === true) : configured;
+  const sw = el('set-iso');
+  tgl('set-iso', configured);
+  sw.disabled = !state;
+  sw.setAttribute('aria-disabled', String(!state || isolationWriting || isolationChecking));
+  const shared = state ? state.status === 'shared' : mode === 'shared';
+  el('set-iso-shared').hidden = !shared;
+  sw.setAttribute('aria-describedby', shared ? 'set-iso-note set-iso-shared' : 'set-iso-note');
+  const note = el('set-iso-note');
+  // Runtime notes include the translated base copy. Let this painter own their text after first render.
+  delete note.dataset.i18n;
+  const receipt = isolationChecking || (state && !ISOLATION_STATUS.includes(state.status)) ? 'checking' : state?.status || 'readOnly';
+  const lines = [t('set.isoNote')];
+  if (receipt !== 'shared') lines.push(t('isolation.' + receipt));
+  if (state?.conflict) lines.push(t('isolation.conflict'));
+  if (state && isolationMissingKey) lines.push(t('isolation.noPasskey'));
+  const text = lines.join(' ');
+  if (note.textContent !== text) note.textContent = text;
+  const dockerNote = el('set-docker-off');
+  const dockerKey = state?.target && !active ? 'isolation.dockerWaiting' : 'set.dockerOff';
+  dockerNote.hidden = active;
+  dockerNote.dataset.i18n = dockerKey;
+  dockerNote.textContent = t(dockerKey);
+  el('set-docker').disabled = !active;
+  el('set-docker').closest('.setrow').classList.toggle('setoff', !active);
+}
+async function changeIsolation() {
+  const current = isolationState(hostInfo?.isolation);
+  if (!current || isolationWriting || isolationChecking) return;
+  if (!isReady()) { say(t('set.offline'), false, 'set.offline'); return; }
+  const hostChannel = channel();
+  const value = !current.target;
+  const target = { value, revision: current.revision };
+  const step = value ? 'on' : 'off';
+  isolationWriting = true;
+  isolationMissingKey = false;
+  renderIsolation();
+  const response = await signedWriteFa('isolation_set', target, { t: 'isolation_set', target }, res => {
+    isolationMissingKey = res.fa_s === 'borrowed';
+    return faceIdStep(res, {
+      title: 'isolation.title.' + step,
+      text: current.status === 'shared' ? 'set.isoShared' : 'isolation.text.' + step,
+      yes: 'isolation.verify.' + step,
+      presentation: 'center',
+    });
+  });
+  isolationWriting = false;
+  say('');
+  // If the ready session changed hosts, its newer snapshot owns the switch.
+  if (channel() && channel() !== hostChannel) { renderIsolation(); return; }
+  const updated = isolationState(response.isolation);
+  if (response.ok && updated) {
+    if (hostInfo?.isolation?.revision === target.revision) hostInfo = { ...hostInfo, isolation: updated };
+  } else if (response.ok || response.why === 'offline' || response.why === 'timeout') {
+    isolationChecking = true;
+    sendApp({ t: 'pref_get', r: randHex(8) }).catch(() => {});  // read only; reconnect also sends a fresh snapshot
+  } else if (response.why === 'no_passkey') {
+    isolationMissingKey = true;
+    toastAction(t('isolation.noPasskey'), t('p539.pk.setup'), () => scrollToPkRow(), 10000);
+  } else if (response.err) {
+    failNotice(response.err, response.fa_s, changeIsolation);
+  } else if (response.why !== 'cancel') {
+    if (response.why === 'changed' || response.why === 'stale') sendApp({ t: 'pref_get', r: randHex(8) }).catch(() => {});
+    const reason = ['changed', 'stale', 'estop'].includes(response.why) ? response.why : 'refused';
+    toast(t('isolation.' + reason), 4000);
+  }
+  renderIsolation();
 }
 /** P207 §3: the heartbeat interval dropdown (+ custom minutes) and the daily wake-up time. */
 function renderHb(on, n) {
@@ -550,10 +622,8 @@ export function render() {
   el('set-updates-state').dataset.i18n = updateKey;
   fillText(el('set-updates-state'), t(updateKey));
   twoWay('set-mode', mode === 'shared');                                // P207: left 独立 · right 共享
-  const iso = pget('agent.isolation', true) !== false, dock = pget('agent.allow_docker', false) === true;
-  tgl('set-iso', iso);
-  tgl('set-docker', dock);
-  isoScope(iso, mode);
+  tgl('set-docker', pget('agent.allow_docker', false) === true);
+  renderIsolation(mode);
   // P156: a host before 0.20 has no heartbeat: the row stays hidden
   const hbKnown = !!(hostInfo && Array.isArray(hostInfo.settable) && hostInfo.settable.includes('heartbeat.enabled'));
   el('set-hb-row').hidden = !hbKnown;
@@ -613,6 +683,7 @@ export function setPrefs(value, host) {
   prefs = value && typeof value === 'object' ? value : null;
   ttsSettings.fromHost(prefs?.tts);
   hostInfo = host && typeof host === 'object' ? host : null;
+  isolationChecking = false;
   cmdrun.render(hostInfo);                  // #514b: chat repair knows the host whitelist before Settings opens
   renderRemotesRow();
   toolorder.fromHost(prefs);              // P340: every remote repaints the composer buttons from the broadcast
@@ -941,10 +1012,10 @@ export function configure(hooks) {
     set: setPref, failed: explainPrefFail, updatePlayer: H.updateSpeech,
     assist: () => { close(); H.speechAssist?.(); } });
   bindOffAi();   // 0390
-  for (const id of ['set-main-thread','set-speak', 'set-wake', 'set-risk', 'set-goal', 'set-qswitch', 'set-iso', 'set-docker', 'set-hb']) el(id).addEventListener('click', () => {
+  el('set-iso').addEventListener('click', changeIsolation);
+  for (const id of ['set-main-thread','set-speak', 'set-wake', 'set-risk', 'set-goal', 'set-qswitch', 'set-docker', 'set-hb']) el(id).addEventListener('click', () => {
     const b = el(id), next = b.getAttribute('aria-checked') !== 'true';
     tgl(id, next);
-    if (id === 'set-iso') isoScope(next, pget('agent.session_mode', 'independent') === 'shared' ? 'shared' : 'independent');
     setPref(b.dataset.pref, next).then((ok) => { if (!ok) explainPrefFail(); });
   });
   // P207 §3: two-way switches — the switch flips, a side label picks that side (a no-op when it is already chosen)
@@ -1204,7 +1275,7 @@ let connectionState = null, connectionRecovered = false, connectionPending = fal
 export function connectionChanged(on, pending = false) {
   el('settings').dataset.unpaired = H.paired() ? '0' : '1';
   el('setBtn').setAttribute('aria-disabled', String(!H.paired()));
-  if (!H.paired()) { hostInfo = null; ttsSettings.fromHost(null); remotes.reset(); }
+  if (!H.paired()) { hostInfo = null; isolationChecking = isolationMissingKey = false; ttsSettings.fromHost(null); remotes.reset(); }
   else ttsSettings.render();
   const refreshCount = on && !countReady;
   countReady = on;

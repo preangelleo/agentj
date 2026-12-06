@@ -32,7 +32,7 @@ import VERSION from './version.js';
 import {probeEnvironment, publicPhoneLink} from './js/phone-env.js';
 import { t, lang, fillText, plain, applyStatic, onLang } from './js/t.js';
 import { el, toast, toastOff, toastAction, executionToast, notify, noticeSheet, confirmSheet, closeConfirm, reloadStoppedNotice } from './js/ui.js';
-import { dbGet, dbPut, dbDel, deviceKey, signKey, wipeLocal, installId, markPaired, wasPaired, askPersist, adoptRootStore, rootHost, markRootMoved, dropRootPairing, copyToSeat, isStorageError, resetDeviceIdentity } from './js/store.js';
+import { dbGet, dbPut, dbDel, deviceKey, signKey, wipeLocal, installId, markPaired, wasPaired, askPersist, adoptRootStore, rootHost, markRootMoved, dropRootPairing, copyToSeat, isStorageError, resetDeviceIdentity, lastHost } from './js/store.js';
 import * as seats from './js/seats.js';         // P545 (§40): m.agentj.app/<seat id> — this seat's own page
 import { b64u, unb64u } from './proto/wire.js';
 import * as session from './js/session.js';
@@ -99,6 +99,7 @@ import * as setupcard from './js/setup.js';   // P115: the first-run checklist c
 import * as browserProfile from './js/browser-profile-card.js';
 import * as devRename from './js/dev-rename.js';   // P179: long-press the source label → rename this remote
 import * as mainThread from './js/main-thread.js';
+import * as stuckSession from './js/stuck-session.js';   // 0311: 「恢复会话连接」 while the shared session is stuck
 import * as busy from './js/busy.js';         // P150 (§22): 「在办事项」 dots + the centred dialog
 import * as agentname from './js/agentname.js';   // P181 (§22.2): long-press the header name → rename
 import { paintHeader, initHeaderLogo } from './js/logo.js';
@@ -255,7 +256,7 @@ function setStatus(s, key, vars) {
   // relay deploy, a phone back from the lock screen: the computer is back a second later).
   const down = s === 'connecting' || s === 'waiting-host';
   if (down && (painted === 'ready' || quietPaint)) {
-    if (link.drop()) { quietPaint = true; elevate.forgetInput(); relay.connLost(); }
+    if (link.drop()) { quietPaint = true; elevate.forgetInput(); relay.connLost(); stuckSession.connection(false); }
     if (quietPaint) return;
   }
   if (down && PAIRED_VIEWS.includes(view)) link.drop();   // a paired page starting without a link
@@ -270,6 +271,7 @@ function paintStatus() {
   st.textContent = plain(t(key, vars));
   const on = s === 'ready';
   mainThread.connection(on);
+  stuckSession.connection(on);
   onShareReady(on);
   snap.S.conn = on;
   $('meta').hidden = !on;
@@ -388,6 +390,7 @@ session.configure({
   setStatus,
   deviceLabel,
   resume,
+  loginQrCli: logincard.CLI_CAP,
   helloExtra: () => {
     const x = { since: lastSeq };
     if (snap.S.hist.last) x.hist = { epoch: snap.S.hist.epoch, last: snap.S.hist.last };
@@ -470,7 +473,7 @@ snap.configure({
   onTurn: (p) => { relay.upsertTurn(p); assist.onTurn(p); },   // 0.26.9 #468: a task's reply grows in the assist feed too
 });
 api.onState((m) => relay.onSayState(m));
-controls.configure({ faceId: settings.faceIdStep, show, estopChanged: () => { relay.onEstop(); rerender(); rescue.onEstopChange(); }, friends: () => friends.refresh(), bots: () => bots.refresh() });
+controls.configure({ faceId: settings.faceIdStep, show, estopChanged: () => { relay.onEstop(); rerender(); rescue.onEstopChange(); stuckSession.refresh(); }, friends: () => friends.refresh(), bots: () => bots.refresh() });
 setkeys.configure();
 bots.configure({openPanel:controls.openPanel});
 setupcard.configure({ openPanel: controls.openPanel, view: () => view, syncCards: () => cardsync.sync(true) });
@@ -485,7 +488,7 @@ upgcard.configure({ upgrade: () => api.upgradeNow() });   // P203: 「现在升�
 authrescue.configure({ openAuth: () => settings.openAuth() });   // P288: the chat's 「现在续期」 banner → Settings → AI 登录救援
 loginsheet.configure({ openAuth: () => settings.openAuth() });   // 0.26.9 (#464): the chat's login sheet → 其他登录方式
 qresume.configure();                                           // P314: ✕ on the quota banner = qr_cancel
-assist.configure({ turns: () => relay.loadedTurns() });          // 0.26.9 #468 (§B3): the feed reads a task's reply from the loaded history
+assist.configure({ turns: () => relay.loadedTurns(), reply: () => relay.replyCtx() });          // 0.26.9 #468 (§B3): the feed reads a task's reply from the loaded history
 ownerHosts.init();
 budget.init();                                                      // 0.26.9 §E3: Settings → 安全 → 预算
 setCacheBytes(media.cacheSize);                                // layout diagnostic: the media cache's size, a number, nothing else
@@ -496,6 +499,10 @@ rescue.configure({                                             // P332: 紧急�
 });
 api.configureApprovalReview(onApp);
 api.setUpgradeFlow(() => upgcard.start());                 // ≡ /update and Settings ask the computer first
+stuckSession.init({ estopOn: () => controls.estop.on, repair: rescue.repairNow, repairRun: rescue.repairRun, whyLine: rescue.whyLine,
+  toast: (text, kind) => executionToast(text, 4200, kind) });   // 0311: the reply card's disc + Stop while stuck
+rescue.onChange(stuckSession.refresh);
+api.setStopRedirect(stuckSession.stopRedirect);
 
 const voiceCall = mountCall({send: m => session.sendApp(m), ready: () => session.isReady(), lang});
 
@@ -508,8 +515,8 @@ function onApp(m) {
   switch (m.t) {
     case 'pair_guide': showPairGuide(m.kind); return;
     case 'cmds_state': settings.setRunCmds(m.names, m.harnesses); rerender(); return;
-    case 'preferences': ownerHosts.capability(m.host); setHostVersion(m.host?.version); relay.hostVersionIs(m.host?.version); relay.applyPreferences(m.value); settings.setPrefs(m.value, m.host); rerender(); if(m.problem)relay.configProblem(m.problem.error); return;
-    case 'status': mainThread.set(m.main_thread); setAgentName(m.name); document.body.dataset.goalActive = m.goal_active === true ? '1' : '0'; wechat.channelStatus(m); snap.setStatus(m); settings.agentSeen(m.agent); renderTg(); return;   // 0390: the harness in use stays on in 「停用的 AI」
+    case 'preferences': ownerHosts.capability(m.host); setHostVersion(m.host?.version); relay.hostVersionIs(m.host?.version, m.host?.platform); relay.applyPreferences(m.value); settings.setPrefs(m.value, m.host); setupcard.setIsolation(m.host?.isolation); rerender(); if(m.problem)relay.configProblem(m.problem.error); return;
+    case 'status': mainThread.set(m.main_thread); setAgentName(m.name); document.body.dataset.goalActive = m.goal_active === true ? '1' : '0'; wechat.channelStatus(m); snap.setStatus(m); stuckSession.set(m.stuck); settings.agentSeen(m.agent); renderTg(); return;   // 0390: the harness in use stays on in 「停用的 AI」
     // P150 (§22): who works in the background (display only)
     // P575: 在办 empty → 全部完成
     case 'busy': busy.setBusy(m); relay.cueTasks(busy.currentCounts().task_count); return;
@@ -755,8 +762,9 @@ async function resume() {
   let host;
   try { host = await dbGet('host'); } catch (e) {
     if (!isStorageError(e)) throw e;
-    if (!session.current() && !session.retryInfo().nextAt) session.scheduleReconnect();
-    return;
+    // 0311: the pairing this page held a moment ago (store.js), only while the paired marker stands (unpair / removal clears it)
+    host = lastHost();
+    if (!host?.approved || host.movedTo || !wasPaired()) { if (!session.current() && !session.retryInfo().nextAt) session.scheduleReconnect(); return; }
   }
   if (!host || !host.approved) { showIdle(); return; }
   prepareOutageRecovery(host).catch(() => {});

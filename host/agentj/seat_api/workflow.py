@@ -259,7 +259,8 @@ def freeze(root, name, expected_digest):
 # ---------------------------------------------------------------- sandbox
 
 def _bwrap():
-    return '/usr/bin/bwrap' if os.access('/usr/bin/bwrap', os.X_OK) else shutil.which('bwrap')
+    from ..fence import bwrap_exe
+    return bwrap_exe()
 
 def _boot(limits):
     """Runs as the sandbox's first Python: lower the rlimits (inside the new user namespace, so RLIMIT_NPROC counts only

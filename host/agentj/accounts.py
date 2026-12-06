@@ -1134,17 +1134,26 @@ def _terminal_only() -> str | None:
     if ctl_auth.refusal(os.getpid(), -1, ()) is not None:
         return "agent"
     for pid in ctl_auth.ancestors(os.getpid())[1:]:    # F6: `env -i` does not hide an Agent / serve further up
-        if ctl_auth._environ(pid) & set(ctl_auth.AGENT_ENV) or _is_serve(pid):
+        # 0.31.1: macOS reads them too (ctl_auth._environ). An ancestor's unreadable environment is not a refusal (root's
+        # login / sshd, a non-dumpable sshd session); this process's own unreadable one is (refusal above).
+        if (ctl_auth._environ(pid) or set()) & set(ctl_auth.AGENT_ENV) or _is_serve(pid):
             return "agent"
     return None
 
 
 def _is_serve(pid: int) -> bool:
-    try:
-        with open(f"/proc/{pid}/cmdline", "rb") as f:
-            argv = f.read().split(b"\0")
-    except OSError:
-        return False
+    if sys.platform == "darwin":
+        try:
+            from .term_mac import LIB
+            argv = [a.encode() for a in (LIB.args(pid) or ([], []))[0]]
+        except Exception:  # noqa: BLE001
+            return False
+    else:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = f.read().split(b"\0")
+        except OSError:
+            return False
     return b"serve" in argv and any(a.endswith(b"agentj") or b"agentj" in a for a in argv[:3])
 
 

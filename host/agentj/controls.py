@@ -66,6 +66,7 @@ ACTIONS += ("budget_set",)          # 0269-w3-policy (§42): the owner's day / m
 ACTIONS += ("auth_rescue",)         # 0269-login: 「重新登录」 under a reply — login / code / cancel (login_flow.py)
 ACTIONS += ("mail_fwd", "private_file_get", "private_file_revoke", "main_thread_interrupt")  # #324: explicit owner forward, all original parameters signed
 ACTIONS += ("owner_hosts_set",)  # feedback400: paired owner SSH table, every change + UV
+ACTIONS += ("isolation_set",)  # 0386: the main harness isolation setting, both directions + UV
 ACTIONS += ("setup_run", "setup_cancel")  # isolated fixed-schema installation namespace
 ACTIONS += ("native_scheduler_control", "upgrade_decision", "browser_grant", "browser_grant_revoke")
 ACTIONS += ("browser_profile_decide",)
@@ -181,7 +182,7 @@ def object_text(action: str, obj: dict) -> str:
         return ("resend\n" if obj.get("resend") is True else "") + f"{obj['id']}\n{obj['text']}"
     if action == "fr_report_remark":
         return f"{obj['friend']}\n{obj['name']}"
-    if action in ("host_write", "heartbeat_write", "event_write", "owner_hosts_set"):
+    if action in ("host_write", "heartbeat_write", "event_write", "owner_hosts_set", "isolation_set"):
         return canonical_json(obj)      # 0.30.5 ADR-0305: was json.dumps — "0.0" ≠ the page's "0" (bad_signature on mail_set)
     if action in ("bots_write", "mail_fwd", "private_file_get", "private_file_revoke", "main_thread_interrupt"):
         return json.dumps(obj["request"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)

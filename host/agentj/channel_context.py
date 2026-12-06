@@ -41,7 +41,7 @@ async def request(channel, question):
     last_at = 0
     for turn in list(turns.values())[-30:]:
         src = turn.get('src') or {}
-        if src.get('k') not in ('phone', 'agent') or src.get('via'):
+        if src.get('k') not in ('phone', 'agent') or src.get('via') or turn.get('end') == 'failed':
             continue
         # Only bounded main-window text; third-party credentials are removed
         # before the independent reviewer sees the context.

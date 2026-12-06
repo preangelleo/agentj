@@ -36,15 +36,17 @@ RUN_CMDS = {
     # (never this argv): config.toml's top-level sandbox_mode removed, then the installed service restarts. Face ID.
     "codex_full_access": (("codex-sandbox", "default"), "owner-confirmed with Face ID (approval_widen tier); a fixed "
                           "in-process config.toml edit + service restart, audited, receipt after the restart"),
+    "work_root_default": (("agent", "…", "--dir", "…"), "owner-confirmed with Face ID; work_root_fix.apply in process"),
 }
 for _h in harness.SUPPORTED:
     RUN_CMDS["switch_" + _h] = (("agent", "switch", _h, "--force"), "owner-confirmed emergency AI switch")
-IN_PROCESS = frozenset({"codex_full_access"})
+IN_PROCESS = frozenset({"codex_full_access", "work_root_default"})
 
 
-def available_commands():
+def available_commands(st=None):
     # #555: unavailable tools stay discoverable; the switch itself owns target checks.
-    return list(RUN_CMDS)
+    from . import work_root_fix
+    return [n for n in RUN_CMDS if n != work_root_fix.NAME or (st is not None and work_root_fix.offered(st))]
 
 
 def command_harnesses(*, detect=False):
@@ -139,7 +141,14 @@ class Desk:
         # P573 (#386 ⑤): reconnect / an AI switch is recoverable — the signed control is the owner's button; no Face ID.
         # 0.30.7: codex_full_access widens the Agent's power → the confirm_tier row of approval_widen decides (UV).
         require_uv = False
-        if name in IN_PROCESS:
+        if name == "work_root_default":
+            from . import work_root_fix
+            require_uv = True
+            if not await asyncio.to_thread(work_root_fix.offered, h.st):
+                h.st.log("control_refused", device=s.device, action="cmd_run", reason="not_offered")
+                controls.log(h.st, action="cmd_run", device=s.device, result="refused:not_offered", obj=target)
+                return await res(False, why="not_offered", cmd=name)
+        elif name in IN_PROCESS:
             from . import codex_full_access
             require_uv = codex_full_access.requires_uv()
         if require_uv:
@@ -168,6 +177,9 @@ class Desk:
         controls.log(h.st, action="cmd_run", device=s.device, result="start", obj=target, sig=obj.get("sig"), n=n,
                      ts=obj.get("ts"))
         self.busy = name
+        if name == "work_root_default":
+            h._bg(self._work_root(s, r, {"rid": r, "n": n, "ts": obj.get("ts"), "sig": obj.get("sig")}), "cmd_run")
+            return
         if name in IN_PROCESS:
             h._bg(self._full_access(s, r, {"rid": r, "n": n, "ts": obj.get("ts"), "sig": obj.get("sig")}), "cmd_run")
             return
@@ -192,6 +204,32 @@ class Desk:
             sent = await h.send_app(s, m)               # the asking session …
         if not sent:                                    # … else the same phone after a reconnect (review L3)
             await h._send_device(device, m)
+
+    async def _work_root(self, s, r, sig) -> None:
+        from . import work_root_fix as wrf
+        h, device = self.h, s.device
+        try:
+            out = await wrf.apply(h, device, sig)
+        finally:
+            self.busy = None
+        h.st.log("cmd_run", device=device, cmd=wrf.NAME, code=out["code"])
+        m = {"t": "ctl_res", "r": r, "action": "cmd_run", "ok": out["code"] == 0, "cmd": wrf.NAME, "code": out["code"],
+             "out": "", "ms": 0, "restart": out["restart"], **({"why": out["why"]} if out.get("why") else {})}
+        sent = False
+        with contextlib.suppress(Exception):
+            sent = await h.send_app(s, m)
+        if not sent:
+            with contextlib.suppress(Exception):
+                await h._send_device(device, m)
+        note = wrf.refusal_text(out, getattr(h, "lang", "zh"))
+        if note:
+            with contextlib.suppress(Exception):
+                h.agent_notice(note)
+        if out["restart"] == "requested":
+            await asyncio.sleep(RESTART_GRACE)           # let the answer leave before serve goes down
+            await asyncio.to_thread(wrf.restart_now, h.st, device, out)
+        if out["restart"] in ("manual", "failed"):
+            wrf.deliver(h)
 
     async def _full_access(self, s, r, sig) -> None:
         """0.30.7: the fixed in-process action. The answer goes out first, then the restart (the receipt waits on disk)."""

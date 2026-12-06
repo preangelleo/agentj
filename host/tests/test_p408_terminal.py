@@ -34,6 +34,7 @@ from agentj import terminal  # noqa: E402
 from agentj.term_mask import Masker  # noqa: E402
 from agentj.term_shell import classify, shell_env  # noqa: E402
 
+from _isolation_fixture import isolation_on  # noqa: E402
 from test_l1 import Phone, _host, _ready, _state  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -130,7 +131,7 @@ class Rig(unittest.TestCase):
     def setUp(self):
         self.tmp = tmpdir()
         base = pathlib.Path(self.tmp.name)
-        self.st = _state(base)
+        self.st = isolation_on(_state(base))      # 0311: the kept (local) password exists only beside a fenced Agent
         self.sent = []
         self.host = _host(self.st, self.sent)
         self.phone = Phone(self.st)

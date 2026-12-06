@@ -155,11 +155,17 @@ class Seat(unittest.TestCase):
                 with self.assertRaises(support.SupportSeatError) as e:
                     support.channel_for(self.st, post=lambda *a: self.fail("no call"))
                 self.assertIn("Agent J 客服需要有效的 Agent J 席位", str(e.exception))
-        err = io.StringIO()
+        # 0311 always-send: no seat refusal before sending — the message is queued and retried, never dropped
+        from agentj import support_outbox
+        err, out = io.StringIO(), io.StringIO()
         with mock.patch.object(support, "channel_for", side_effect=support.SupportSeatError("x")), redirect_stderr(err), \
-                self.assertRaises(SystemExit) as ex:
-            support._run(lambda: support.run_send("question", "hi", wait=0))
-        self.assertEqual(ex.exception.code, support.EXIT_SEAT)
+                redirect_stdout(out), self.assertRaises(SystemExit) as ex:
+            support._run(lambda: support.run_send("question", "hi", wait=0, st=self.st))
+        self.assertEqual(ex.exception.code, support.EXIT_PENDING)
+        self.assertIn("QUEUED", out.getvalue())
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual([(q["kind"], q["body"], q["error"]) for q in support_outbox.entries(self.st)],
+                         [("question", "hi", "SupportSeatError")])
 
     def test_support_with_a_seat_or_in_the_grace_signs(self):
         for kind in ("ok", "grace"):

@@ -281,9 +281,9 @@ try {
       await click(p, '#setBtn');
       await waitFor(p, `document.getElementById('set-risk').getAttribute('aria-checked') === 'true'`);
       assert.equal(await ev(p, `document.getElementById('set-mode').getAttribute('aria-checked')`), 'true');   // P207: two-way switch, right = 共享
-      // P294: shared mode → a line under 隔离运行 says the open computer session is not covered (the switch stays usable)
-      assert.equal(await ev(p, `document.querySelector('[data-i18n="set.iso"]').textContent`), '隔离运行');
-      assert.equal(await ev(p, `!document.getElementById('set-iso-shared').hidden && !document.getElementById('set-iso').disabled`), true);
+      // A legacy host’s shared mode still explains the scope. The signed isolation switch is read-only here.
+      assert.equal(await ev(p, `document.querySelector('[data-i18n="set.iso"]').textContent`), '在隔离环境中运行');
+      assert.equal(await ev(p, `!document.getElementById('set-iso-shared').hidden && document.getElementById('set-iso').disabled`), true);
       assert.equal(await ev(p, `document.querySelectorAll('#set-risk-cmd, #set-mode-cmd, #set-iso-cmd, #set-docker-cmd').length`), 0);
       fake.st.prefs = { ...PREFS, agent: { high_risk_warnings: false, session_mode: 'independent' } };
       await fake.send(fake.prefsMsg(fake.st.prefs));
@@ -298,7 +298,7 @@ try {
       fake.st.prefs = { ...PREFS, agent: { high_risk_warnings: false } };
       await fake.send(fake.prefsMsg(fake.st.prefs));
       await waitFor(p, `document.getElementById('set-mode').getAttribute('aria-checked') === 'false' && document.querySelector('#set-mode ~ .tw-lab, .tw-lab[data-tw="set-mode"][data-side="left"]').getAttribute('aria-current') === 'true'`);
-      // F14 (P45b): isolation (default on) and docker (default off) switch from the phone
+      // Old hosts retain their displayed isolation value. Docker is still a normal writable preference.
       assert.equal(await ev(p, `document.getElementById('set-iso').getAttribute('aria-checked')`), 'true');
       assert.equal(await ev(p, `document.getElementById('set-iso-shared').hidden`), true);   // P294: independent → no shared note
       assert.equal(await ev(p, `document.getElementById('set-docker').getAttribute('aria-checked')`), 'false');
@@ -306,9 +306,12 @@ try {
       await click(p, '#set-docker');
       await waitFor(p, `document.getElementById('set-docker').getAttribute('aria-checked') === 'true'`);
       assert.deepEqual([fake.st.prefSets.at(-1).key, fake.st.prefSets.at(-1).value], ['agent.allow_docker', true]);
+      const beforeIso = fake.st.prefSets.length;
       await click(p, '#set-iso');
+      assert.equal(fake.st.prefSets.length, beforeIso, 'the legacy isolation write is closed');
+      fake.st.prefs.agent.isolation = false;
+      await fake.send(fake.prefsMsg());
       await waitFor(p, `document.getElementById('set-iso').getAttribute('aria-checked') === 'false'`);
-      assert.deepEqual([fake.st.prefSets.at(-1).key, fake.st.prefSets.at(-1).value], ['agent.isolation', false]);
       // P294: Docker depends on isolation → greyed, disabled, says why; a click writes nothing
       assert.equal(await ev(p, `!document.getElementById('set-docker-off').hidden && document.getElementById('set-docker').disabled && document.getElementById('set-docker').closest('.setrow').classList.contains('setoff')`), true);
       const n = fake.st.prefSets.length;

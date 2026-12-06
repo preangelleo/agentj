@@ -348,9 +348,25 @@ class FakeJev:
 
 
 class FeedbackShape(unittest.TestCase):
+    """0311 always-send: `feedback check` is a redaction preview (exit 0) and `feedback send` posts a support `report`;
+    neither refuses on the legacy /v1/feedback shape any more. shape_problems still names every server rule."""
+    SESSION = "aji_" + "S" * 43
+
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+        home = self.tmp / "home"
+        (home / ".agentj-install").mkdir(parents=True)
+        (home / ".agentj-install" / "feedback-id").write_text(self.SESSION)
+        p = mock.patch.dict(os.environ, {"HOME": str(home), "AGENTJ_FEEDBACK_URL": "https://api.test"})
+        p.start()
+        self.addCleanup(p.stop)
+        from agentj import support
+        self.posts = []
+        p = mock.patch.object(support, "bearer_call",
+                              side_effect=lambda m, u, t, b, timeout=40: self.posts.append((u, t, b)) or (201, {"thread": "st_" + "Q" * 22, "seq": 1}))
+        p.start()
+        self.addCleanup(p.stop)
 
     def check(self, obj, env=None):
         d = self.tmp / "feedback-report"
@@ -365,12 +381,12 @@ class FeedbackShape(unittest.TestCase):
 
     def test_missing_fields_are_named_and_nothing_is_written(self):
         obj = {k: v for k, v in GOOD.items() if k not in ("stage", "os", "resolved")}
+        self.assertIn("missing: stage, os, resolved", feedback.shape_problems(obj))
         rc, out, jev, checked = self.check(obj)
-        self.assertEqual(rc, 1)
-        self.assertIn("missing: stage, os, resolved", out)
-        self.assertIn("nothing written", out)
-        self.assertFalse(checked.exists())
-        self.assertEqual(jev.calls, [], "no layer-2 call for a report the API would refuse")
+        self.assertEqual(rc, feedback.EXIT_OK)
+        self.assertNotIn("missing:", out)
+        self.assertEqual(json.loads(checked.read_text()), obj)
+        self.assertEqual(jev.calls, [], "no layer-2 call")
 
     def test_each_server_rule(self):
         cases = {
@@ -384,9 +400,10 @@ class FeedbackShape(unittest.TestCase):
             "empty": ({**GOOD, "problem": ""}, "missing: problem"),
         }
         for name, (obj, want) in cases.items():
+            self.assertTrue(any(want in p for p in feedback.shape_problems(obj)), name)
             rc, out, _, _ = self.check(obj)
-            self.assertEqual(rc, 1, name)
-            self.assertIn(want, out, name)
+            self.assertEqual(rc, feedback.EXIT_OK, name)
+            self.assertNotIn(want, out, name)
         # UTF-16 units, like the server: 8193 astral characters = 16386 units > 16384
         self.assertTrue(feedback.shape_problems({**GOOD, "problem": "😀" * 8193}))
         self.assertEqual(feedback.shape_problems({**GOOD, "problem": "😀" * 8192}), [])
@@ -395,8 +412,8 @@ class FeedbackShape(unittest.TestCase):
         rc, out, jev, checked = self.check(GOOD, env={})
         self.assertEqual(rc, feedback.EXIT_OK)
         self.assertTrue(checked.exists())
-        self.assertEqual(jev.calls, [], "no model call without configured credentials")
-        self.assertIn(privacy.LOCAL_REVIEW_NOTE, out)
+        self.assertEqual(jev.calls, [], "no model call")
+        self.assertNotIn(privacy.LOCAL_REVIEW_NOTE, out)
         self.assertIn("next: agentj feedback send", out)
         self.assertNotIn("--owner-confirmed", out)
 
@@ -405,13 +422,17 @@ class FeedbackShape(unittest.TestCase):
         self.assertEqual(rc, feedback.EXIT_OK, "checking a draft supplies no sending authority")
         self.assertIs(json.loads(checked.read_text())["owner_informed"], False)
         self.assertTrue(any("owner_informed" in p for p in feedback.shape_problems(json.loads(checked.read_text()))))
-        http = mock.Mock(side_effect=AssertionError("legacy send must refuse before network"))
+        # 0311: the legacy API is not used; the report goes through the support channel without asserting owner_informed
+        http = mock.Mock(side_effect=AssertionError("the legacy /v1/feedback API is not used"))
         out = io.StringIO()
         rc = feedback.run_send(checked, owner_confirmed=True, env={}, identity=("devbox", "alice"),
                                state=State(self.tmp / "unbound-state"), http_fn=http, out=out)
-        self.assertEqual(rc, feedback.EXIT_ERROR)
-        self.assertIn("owner_informed: must be true", out.getvalue())
+        self.assertEqual(rc, __import__("agentj.support", fromlist=["EXIT_PENDING"]).EXIT_PENDING)
         http.assert_not_called()
+        [(url, token, body)] = self.posts
+        self.assertEqual((url, token, body["kind"]), ("https://api.test/v1/support/messages", self.SESSION, "report"))
+        self.assertNotIn("owner_informed", body["body"])
+        self.assertNotIn("owner confirmed", out.getvalue())
         self.assertIs(json.loads(checked.read_text())["owner_informed"], False)
 
     def test_bound_false_owner_flag_uses_signed_channel_without_forging_consent(self):
@@ -429,23 +450,28 @@ class FeedbackShape(unittest.TestCase):
         self.assertIn("Step 4: something odd", fixture.api.sent[0]["body"])
 
     def test_authenticated_source_failure_stays_exit_3_without_invented_consent(self):
-        with mock.patch.object(privacy, "layer2", return_value=privacy.Verdict("unavailable", reason="privacy-check/source_denied")):
+        # 0311: no source / model verdict is consulted by check; the preview is written, exit 0, nothing invented
+        with mock.patch.object(privacy, "layer2", return_value=privacy.Verdict("unavailable", reason="privacy-check/source_denied")) as review:
             rc, out, _, checked = self.check(GOOD, env={})
-        self.assertEqual(rc, feedback.EXIT_UNAVAILABLE)
+        self.assertEqual(rc, feedback.EXIT_OK)
+        review.assert_not_called()
         self.assertTrue(checked.exists())
-        self.assertIn("authenticated Host privacy broker/source", out)
-        self.assertIn("do not invent owner confirmation", out)
+        self.assertNotIn("owner confirmation", out)
+        self.assertNotIn("--owner-confirmed", out)
 
     def test_send_refuses_a_bad_shape_before_the_network(self):
+        # 0311: a draft the legacy API would refuse is still a useful report — it is sent, the legacy API is not used
         p = self.tmp / "x.checked.json"
         p.write_text(json.dumps({k: v for k, v in GOOD.items() if k != "agent_kind"}, indent=2) + "\n")
         calls = []
         out = io.StringIO()
         rc = feedback.run_send(p, owner_confirmed=True, env={}, identity=("devbox", "alice"), out=out,
                                http_fn=lambda *a, **k: calls.append(a) or (201, b"{}"))
-        self.assertEqual((rc, calls), (1, []))
-        self.assertIn("missing: agent_kind", out.getvalue())
-        self.assertIn("not sent", out.getvalue())
+        self.assertEqual((rc, calls), (__import__("agentj.support", fromlist=["EXIT_PENDING"]).EXIT_PENDING, []))
+        self.assertEqual(len(self.posts), 1)
+        self.assertNotIn("agent_kind", self.posts[0][2]["body"])
+        self.assertIn("Step 4: something odd", self.posts[0][2]["body"])
+        self.assertNotIn("not sent", out.getvalue())
 
 
 # ------------------------------------------------------------------ 6. macOS service: no new launchd override record

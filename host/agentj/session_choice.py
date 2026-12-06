@@ -136,10 +136,10 @@ def explain(new: str, old: str | None = None, lang: str = "zh") -> dict:
               "(settings backed up first). With no open session the first phone message starts one. Takes effect after "
               "agentj service restart.")
     else:
-        zh = ("独立会话（默认）：Agent J 自己开一个会话、在隔离里运行，不改你终端里工具的设置，出问题也不会卡住你正在用的会话。"
+        zh = ("独立会话（默认）：Agent J 自己开一个会话，不改你终端里工具的设置。隔离可在设置 → 安全中开启。"
               "重启服务后生效：agentj service restart。")
-        en = ("Independent session (the default): Agent J runs its own fenced session and changes nothing in your terminal tools' "
-              "settings, so a problem there cannot block the session you are using. Takes effect after agentj service restart.")
+        en = ("Independent session (the default): Agent J starts its own session and keeps your terminal tools' settings. "
+              "You can enable isolation in Settings → Safety. The session mode takes effect after agentj service restart.")
     if rollback:
         zh += f"想改回去：{rollback}"
         en += f" To undo: {rollback}"

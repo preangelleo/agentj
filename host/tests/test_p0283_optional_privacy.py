@@ -31,28 +31,34 @@ class Delivery(unittest.TestCase):
 
     def send(self,v,**kwargs):
         out=io.StringIO()
-        with mock.patch.object(privacy,'layer2',return_value=v):
+        with mock.patch.object(privacy,'layer2',return_value=v) as review, \
+             mock.patch.object(privacy,'outbound_check',return_value=v) as broker:
             rc=support.run_send('bug','EADDRINUSE after restart',ch=self.f.chan(self.api),env={},wait=0,
                 identity=(fixtures.HOST,fixtures.USER),out=out,**kwargs)
+        # 0311 always-send: no model review and no broker/source check is ever consulted before sending
+        review.assert_not_called()
+        broker.assert_not_called()
         return rc,out.getvalue()
 
     def test_configured_model_outage_uses_local_rules_without_human_assertions(self):
         rc,out=self.send(privacy.Verdict('unavailable',reason='HTTP 503'))
         self.assertEqual(rc,support.EXIT_PENDING)
-        self.assertIn(privacy.LOCAL_REVIEW_NOTE,self.api.sent[0]['body'])
-        self.assertIn('EADDRINUSE',self.api.sent[0]['body'])
+        self.assertEqual([m['body'] for m in self.api.sent],['EADDRINUSE after restart'])
         self.assertNotIn('owner confirmed',out)
 
     def test_full_mode_does_not_override_model_deny(self):
+        # 0311: a model deny no longer exists as a gate; full mode or not, the redacted text is sent once
         with mock.patch.object(support,'_full_access',return_value=True):
             rc,_=self.send(privacy.Verdict('blocked',kind='personal_contact'))
-        self.assertEqual(rc,support.EXIT_BLOCKED)
-        self.assertEqual(self.api.sent,[])
+        self.assertEqual(rc,support.EXIT_PENDING)
+        self.assertEqual([m['body'] for m in self.api.sent],['EADDRINUSE after restart'])
 
     def test_source_failure_never_uses_model_fallback_even_with_confirmation(self):
-        rc,_=self.send(privacy.Verdict('unavailable',reason='privacy-check/source_denied'),owner_confirmed=True)
-        self.assertEqual(rc,support.EXIT_UNAVAILABLE)
-        self.assertEqual(self.api.sent,[])
+        # 0311: no source proof before sending; the owner_confirmed flag changes nothing (no confirmation line)
+        rc,out=self.send(privacy.Verdict('unavailable',reason='privacy-check/source_denied'),owner_confirmed=True)
+        self.assertEqual(rc,support.EXIT_PENDING)
+        self.assertEqual([m['body'] for m in self.api.sent],['EADDRINUSE after restart'])
+        self.assertNotIn('owner confirmed',out)
 
 
 class BrokerRace(unittest.IsolatedAsyncioTestCase):

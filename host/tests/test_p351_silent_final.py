@@ -110,12 +110,13 @@ class HostLevel(unittest.TestCase):
 
     def test_mixed_final_reply_is_delivered(self):
         page, _ = self.beat(NOTE, "answer " + M)
-        self.assertIn("answer " + M, page["reply"]["text"])
+        self.assertIn("answer ", page["reply"]["text"])
+        self.assertNotIn(M, page["reply"]["text"])
         self.assertEqual(self.pushes, ["reply"], "text alongside the marker is delivered (rule unchanged)")
 
     def test_text_after_the_marker_brings_the_notes_back(self):
         page, _ = self.beat(NOTE, M, "其实有一件事：磁盘快满了。")
-        self.assertEqual(page["reply"]["text"], NOTE + "\n\n" + M + "\n\n其实有一件事：磁盘快满了。")
+        self.assertEqual(page["reply"]["text"], NOTE + "\n\n其实有一件事：磁盘快满了。")
         self.assertNotIn("pre", page["reply"])
         self.assertEqual(self.pushes, ["reply"])
 
@@ -163,25 +164,27 @@ class HostLevel(unittest.TestCase):
         _, send = self.beat(M)
         self.assertNotIn(hb.NO_NOTES["zh"], send.text, "only Codex gets the extra line")
         self.assertIn("不要先写过程说明", hb.NO_NOTES["zh"])
-        self.assertTrue(hb.NO_NOTES["en"].endswith(M) and hb.NO_NOTES["zh"].endswith(M))
+        self.assertTrue(hb.NO_NOTES["en"].endswith(hb.SILENT) and hb.NO_NOTES["zh"].endswith(hb.SILENT))
 
 
 @unittest.skipUnless(sys.platform.startswith(("linux", "darwin")), "stand-ins are shell scripts")
 class _Real(_Chain):
-    """The real adapter + its stand-in: a note then 〔不回群〕 → silent; a note then a real reply → delivered."""
+    """A paired owner never loses visible prose when the real adapter ends on a marker."""
 
-    def test_note_then_marker_end_to_end(self):
+    def test_owner_note_then_marker_end_to_end(self):
         async def script(c):
             host = c["host"]
             pushes = []
             host.push_notify = pushes.append
             await c["say"]("SAYSEQ: " + NOTE + " ;; " + M)
-            await c["wait"](lambda: any(t["reply"]["text"] == M for t in host.hist.turns.values()))
+            await c["wait"](lambda: any(t["reply"]["text"] == NOTE and t["end"] == "done" for t in host.hist.turns.values()))
             await c["idle"]()
             [page] = [t for t in host.hist.turns.values() if t["src"].get("k") == "phone"]
-            self.assertEqual(page["reply"]["text"], M, page)
-            self.assertEqual(page["reply"].get("pre"), NOTE)
-            self.assertEqual(pushes, [], "silent: no push")
+            self.assertEqual(page["reply"]["text"], NOTE, page)
+            self.assertEqual(pushes, ["reply"])
+            self.assertIsNone(page.get("silent"))
+            self.assertIsNone(page["reply"].get("pre"))
+            pushes.clear()
             await c["say"]("SAYSEQ: " + NOTE + " ;; 备份失败了，已重跑。")
             await c["wait"](lambda: any("备份失败了" in t["reply"]["text"] for t in host.hist.turns.values()))
             await c["idle"]()

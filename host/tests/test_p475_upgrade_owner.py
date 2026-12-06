@@ -302,21 +302,25 @@ class MetadataReport(_Mac):
         self.assertEqual((res["reason"], res["step"], res["download_attempts"]), ("download_failed", "download", 3))
         with mock.patch.object(support, "channel_for", return_value=ch), mock.patch.object(support, "remember"), \
                 mock.patch.object(support, "doctor_text", return_value="doctor " + str(self.home)), \
-                mock.patch.object(privacy, "layer2", return_value=privacy.Verdict("unavailable", reason="jev.mode=unset")), \
+                mock.patch.object(privacy, "layer2", return_value=privacy.Verdict("unavailable", reason="jev.mode=unset")) as review, \
                 mock.patch("agentj.privacy.local_identity", return_value=("Catherines-MacBook", USER)), \
                 mock.patch.object(update, "install_kind", return_value={"kind": "uv", "where": str(self.tool), "legacy": False}):
             upgrade_diag.after_failure(self.st, res, lang="zh")
-        self.assertEqual(len(ch.sent), 1)                              # the full report stayed held (P573)
+        # 0311 always-send: Jev is never asked; the full report (doctor attached, paths redacted) goes on the first try
+        review.assert_not_called()
+        self.assertEqual(len(ch.sent), 1)
         f = ch.sent[0]
-        self.assertNotIn("attach", f)
+        self.assertEqual(f["attach"], "doctor <redacted-path>")
         lines = f["body"].split("\n")
-        self.assertEqual(lines[0], upgrade_diag.META_HEAD)
-        for need in ("reason: download_failed", "step: download", f"to: {NEW}", "artifact_stage: wheel"):
+        self.assertTrue(lines[0].startswith("[auto] agentj upgrade failed"))
+        for need in ("reason: download_failed · step: download · service: unchanged", "artifact_stage: wheel",
+                     "download_attempts: 3"):
             self.assertIn(need, lines)
+        self.assertIn(f"to: {NEW}", f["body"])
         for leak in (USER, "Catherines", str(self.home), "stderr", "/"):
-            self.assertNotIn(leak, f["body"])
-        self.assertEqual(res["support"], "sent (st_" + "M" * 22 + ") metadata only")
-        self.assertIn("不含日志", res["tell_owner"])
+            self.assertNotIn(leak, f["body"] + f["attach"])
+        self.assertEqual(res["support"], "sent (st_" + "M" * 22 + ")")
+        self.assertNotIn("不含日志", res["tell_owner"])
 
     def test_doctor_failure_id_survives_jev_unavailable_without_free_text(self):
         ch = Ch()
@@ -326,17 +330,25 @@ class MetadataReport(_Mac):
                "detail": "doctor failed at private/owner/key", "stderr_tail": "secret private/owner/key"}
         with mock.patch.object(support, "channel_for", return_value=ch), mock.patch.object(support, "remember"), \
                 mock.patch.object(support, "doctor_text", return_value="doctor private/owner/key"), \
-                mock.patch.object(privacy, "layer2", return_value=privacy.Verdict("unavailable", reason="jev.mode=unset")):
+                mock.patch.object(privacy, "layer2", return_value=privacy.Verdict("unavailable", reason="jev.mode=unset")) as review:
             upgrade_diag.after_failure(self.st, res, lang="zh")
+        # 0311 always-send: no Jev; the full report with the doctor attachment reaches support on the first try and
+        # keeps the doctor failure ids (only credentials would be replaced; there are none here)
+        review.assert_not_called()
         self.assertEqual(len(ch.sent), 1)
         sent = ch.sent[0]
-        self.assertNotIn("attach", sent)
-        self.assertIn("failed_checks: serve, state", sent["body"])
-        self.assertNotIn("private_owner_note", sent["body"])
+        self.assertEqual(sent["attach"], "doctor private/owner/key")
+        self.assertIn("reason: doctor_failed · step: health · rollback: ok", sent["body"].split("\n"))
+        self.assertIn("failed checks: serve, state, private_owner_note", sent["body"].split("\n"))
         self.assertNotIn("catherine", sent["body"])
-        self.assertNotIn("secret", sent["body"])
-        self.assertTrue(support.metadata_ok(sent["body"]))
-        self.assertFalse(support.metadata_ok(sent["body"].replace("reason: doctor_failed", "reason: download_failed")))
+        self.assertEqual(res["support"], "sent (st_" + "M" * 22 + ")")
+        # the fixed metadata form (still the closed vocabulary) keeps the same doctor failure id
+        meta = upgrade_diag.metadata_body(res, None)
+        self.assertIn("failed_checks: serve, state", meta)
+        self.assertNotIn("private_owner_note", meta)
+        self.assertNotIn("secret", meta)
+        self.assertTrue(support.metadata_ok(meta))
+        self.assertFalse(support.metadata_ok(meta.replace("reason: doctor_failed", "reason: download_failed")))
 
     def test_metadata_only_is_a_closed_form(self):
         good = upgrade_diag.metadata_body({"from": "0.26.8a1", "to": NEW, "result": "failed", "reason": "download_failed",

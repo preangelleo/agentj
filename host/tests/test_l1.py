@@ -607,6 +607,7 @@ class Chain(unittest.TestCase):
                     await asyncio.gather(run,return_exceptions=True)
         asyncio.run(go())
         starts = [s for s in (json.loads(x) for x in self.argv_log.read_text().splitlines()) if "argv" in s]   # control lines: §10.10 meters
+        starts = [s for s in starts if s["argv"] != ["--version"]]   # 0311: conversations only, not the terminal list's version probe
         self.assertEqual(len(starts), 2, "one process, restarted once after the crash")
         sid = self.st.agent_session("claude")
         self.assertTrue(sid)

@@ -1,0 +1,305 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.1",
+ "items": [
+  {
+   "zh": {
+    "what": "同主人设备的任务页和官方远程协助页上，Agent 给出的选项现在显示成一键回复按钮。点一下，由你已配对的手机发出按钮上的那句话，只发文字，不会多给 Agent 任何权限。选项太长显示不全，或者夹着看不见的字符，就仍然显示成普通文字。系统通知和定时任务的结果照旧不出按钮。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "On Same owner device task pages and on official remote assist pages, the options the Agent offers now show as one-tap reply buttons. A tap sends exactly the words on the button from your paired phone; it sends text only and gives the Agent no extra permission. An option too long to show in full, or containing invisible characters, stays plain text. System notices and scheduled task results still show no buttons.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "装了广场上的抖音 CLI 包后，Agent 可以请你登录抖音：登录二维码只出现在你已配对手机的登录卡片上，不进对话。卡片会提醒你：只有刚让 Agent 去登录时才扫，扫完在抖音里核对授权了什么。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "With the Douyin CLI package from the Plaza, the Agent can ask you to sign in to Douyin: the sign-in QR code appears only on a login card on your paired phone, never in the chat. The card reminds you to scan only if you just asked the Agent to sign in, and to check in Douyin what you authorised.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "广场上由这台主机，或者你名下另一台在线的同主人主机发布的包，现在直接安装，不再弹审批卡片；别人发布的包照旧要你确认。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Plaza packages published by this host, or by another of your Same owner hosts that is online, now install without an approval card; packages published by anyone else still ask you to confirm.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "AI 因为工作文件夹不能用（比如设成了主文件夹，或者读不了）起不来时，你那条消息的页面会直接写明原因和修法，不再只显示没有回复或笼统的出错。手机上还会给出「把工作文件夹改成默认并重启」按钮：用 Face ID 确认后，Agent J 把工作文件夹改成主文件夹下的 coding 文件夹（没有就新建，里面的文件不动），只改这一项，然后重启。切到「独立会话」前也会先检查一遍，起不来就不切，并告诉你原因。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When the AI cannot start because its work folder is unusable (for example it is your home folder, or it cannot be read), the page for your message now says why and how to fix it instead of an empty reply or a generic error. The phone also offers \"Use the default work folder & restart\": after Face ID, Agent J sets the work folder to the coding folder in your home folder (created if missing; files in it are left alone), changes only that setting, and restarts. Switching to \"Separate\" sessions now checks first and refuses with the reason if the AI could not start.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "新装的 Agent J 主机默认不在隔离环境里运行主 Agent；已有主机保持升级前的设置。在「设置 → 安全 → 在隔离环境中运行」里打开或关闭，两个方向都要用这台遥控器的通行密钥确认，结果会如实告诉你是已生效、下一条消息起生效，还是没生效。关闭前的确认也写明了：关掉后 Agent 能读写 Agent J 自己的配对与审批数据。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "New Agent J hosts now run the main Agent outside isolation by default; existing hosts keep their setting. Turning Settings → Safety → \"Run in an isolated environment\" on or off now needs this remote's passkey in both directions, and the result tells you truthfully whether it took effect now, takes effect from the next message, or did not take effect. The confirmation before turning it off now says the Agent can then read and write Agent J's own pairing and approval data.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "上一版只改了 Agent J Harness，这一版 Claude Code、Codex、OpenCode、Kimi Code、Qwen Code 等所有 Agent 都一样：你自己发起的这一轮出错，或者几秒就结束、一个字没回，提示会作为这一轮的回复出现在对话里，不再只进「后台动态」。渠道访客、任务和后台工作的提示仍然放在「后台动态」。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Last release covered only Agent J Harness; now every Agent, including Claude Code, Codex, OpenCode, Kimi Code and Qwen Code, works the same way: when your own turn fails, or ends within seconds without a word, the notice appears in the chat as that turn's reply instead of only under \"Background activity\". Notices for channel guests, tasks and background work stay under \"Background activity\".",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "审批卡片换成了一套统一的规则：你自己那一轮发出的卡片，不会因为中途来了系统通知、定时检查，或者那一轮已经结束而失效。只有命令变了、卡片过期、换了或停了 Agent、对话或主机，或者你发一句明确撤回这张卡的话（比如“撤回那张卡”），卡片才作废。安全设置的卡片会写明改的是哪一项、从什么改成什么，并引用你说过的原话。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Approval cards follow one rule: a card issued in your own turn no longer goes invalid because a system notice or scheduled check arrived, or because that turn ended. It is voided only when the command changes, the card expires, the Agent, conversation or host is switched or stopped, or you send a message that plainly withdraws it (such as \"cancel that request\"). Cards for safety settings now say which setting changes, from what to what, and quote the words of yours that led to it.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "给 Agent J 官方发反馈、提问或报告，现在任何会话、任何模式下都会直接发出，发之前只把凭据遮掉，不再做别的判断。主机暂时连不上时，消息先存在主机上，自动重试，直到客服收到为止。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Feedback, questions and reports to Agent J support now always go out, from any session and in any mode; the only step before sending is masking credentials. If the host is offline, the message waits on the host and is retried until support receives it.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "使用 Claude Code 时，你这一轮里启动的后台命令跑完后，Claude Code 接着做的只读和普通后续步骤沿用你的授权，不再每步都来问你；对外发送、花钱、凭据这类操作照旧要你批准。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "With Claude Code, when a background command started in your turn finishes, the read-only and ordinary follow-up steps Claude Code takes next keep your approval instead of asking you at each step; sending things out, spending money and credentials still need your approval.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "claude"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Agent J 自己发给 Agent 的消息（后台任务完成、自动化消息、压缩后的恢复等）现在可以直接读这次任务自己的报告和附带的文件，也能查看到期的待办和日程，不用弹卡片；写入、对外发送和凭据仍然一律不行。不是你派的后台任务完成时，会标明这是主机系统提示、不是你派发的，不再显示来源未知。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Messages Agent J itself sends to the Agent (a background task finished, an automation message, recovery after compaction and similar) can now read that task's own report and attached files and list due to-dos and calendar items without a card; writing, sending things out and credentials are still refused. A finished background task you did not start is now labelled as a host system notice (background task finished, not started by you) instead of showing an unknown source.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Agent 的回复不会再被意外隐藏：只有整条回复就是静默标记时才静默，标记夹在正文里时会去掉标记、照常显示正文。你自己发起的一轮正常结束却没有可见回复时，会显示一条简短回执。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Agent replies are no longer hidden by accident: a reply stays silent only when it is nothing but the silence marker; a marker inside other text is removed and the text is shown. If your own turn ends normally with nothing visible, you see a short acknowledgement.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "如果你的 Agent J 主机停在某个旧版本、自动升级一直失败，手机网页会显示一行可以收起的提示「自动升级总失败？查看恢复办法」，里面是官网的恢复命令和手册链接，只供复制，手机不会替你执行。安装指南和用户手册也加了同样的步骤。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "If your Agent J host is stuck on an older version whose automatic updates keep failing, the phone page shows a collapsible one-line hint, \"Updates keep failing? How to fix\", with the recovery command from the official site and a link to the manual. It is for copying only; the phone runs nothing for you. The install guide and the manual have the same steps.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "在电脑浏览器等宽屏上，设置页各分区之间不再空出一大片；手机和平板上的样子不变。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "On a wide screen such as a desktop browser, Settings sections no longer have large gaps between them; phones and tablets look the same as before.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "「设置 → 心跳」里「夜间空闲时整理记忆」和「夜间安静时段」的开始、结束时间框不再超出卡片，宽度和右边缘与「每天固定时间唤醒」对齐。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "In Settings → \"Heartbeat\", the start and end time fields of \"Organize memory when idle at night\" and \"Quiet hours\" no longer stick out of the card; they now match the width and right edge of \"Also wake up every day at\".",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "「后台动态」展开的条目里，没有原话时不再显示空的原话框；回复只有一行、又和摘要一样时，不再重复显示「回复：」那一行。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "In \"Background activity\", an expanded row no longer shows an empty original-message box, and no longer repeats a one-line reply under \"Reply:\" when it matches the summary.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "iPhone 主屏幕上的 Agent J 网页，在网络断开后或从后台回到前台时，会自己重新连上，不会一直停在重连提示上、要关掉再打开才行。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "On iPhone, the Agent J page on the Home Screen now reconnects by itself after a network drop or after coming back from the background, instead of staying on the reconnect notice until you close and reopen it.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "共享会话的 Claude Code：一轮还没做完时从手机发 /compact，页面会写「等这一轮做完就压缩」，等这一轮结束再压缩。你的消息一直没被接走、会话卡住时，停止按钮和回复卡片左下角的按钮会变成「恢复会话连接」，点一下在同一个对话里重启 Agent；还是不回话，再由你决定要不要重启服务或开新对话。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Shared Claude Code sessions: /compact from the phone while a turn is running now says \"Compacting as soon as this turn is done\" and compacts after the turn ends. When your message is not being picked up and the session is stuck, Stop and the button at the bottom left of the reply card become \"Reconnect session\", which restarts the Agent in the same conversation; if it still does not answer, restarting the service or starting a new conversation is your choice.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "claude"
+   ]
+  },
+  {
+   "zh": {
+    "what": "共享会话的 Claude Code：审批档位是「全放行」时，Claude Code 在自己窗口里弹出的菜单也会作为卡片发到手机上，不再因为没人回答而把会话卡住。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Shared Claude Code sessions: with the approval level at \"Full access\", menus Claude Code shows in its own window now reach your phone as a card instead of leaving the session stuck with no one to answer them.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "claude"
+   ]
+  },
+  {
+   "zh": {
+    "what": "共享会话的 Claude Code 窗口被它自己的设置面板挡住时，手机卡片会写明窗口在等你选什么，并只给一个「取消这个面板（发 Esc）」按钮；排在后面的消息会在面板关掉后自动送进去。「一键修复」第一步也会先认出这种情况，指向同一张卡片。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When a shared Claude Code window is blocked by one of Claude Code's own settings panels, the phone card says what the window is waiting for and offers a single \"Cancel this panel (send Esc)\" action; a message queued behind it goes in by itself once the panel closes. The first step of \"One-tap repair\" also recognises this and points to the same card.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "claude"
+   ]
+  },
+  {
+   "zh": {
+    "what": "共享会话开在你 Mac 上自己的 Claude Code 终端窗口里时，「一键修复」不再让你去重启 Agent（手机动不了那个窗口），而是给出你能照做的几步。另外，在电脑上压缩对话或 Claude Code 自动压缩，不会再让 Agent J 和这个共享会话断开。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When a shared session is open in your own Claude Code terminal window on a Mac, \"One-tap repair\" no longer sends you to restart the Agent (the phone cannot control that window) and instead gives steps you can take. Also, a compaction started on the computer, or done automatically by Claude Code, no longer disconnects Agent J from the shared session.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "claude"
+   ]
+  },
+  {
+   "zh": {
+    "what": "使用 Agent J Harness 时，Fable 5.2 和 Mythos 5.2 在对话前面的内容被改写之后（比如系统提示、工具或较早的消息变了），不会再因为发出旧的思考内容而报错。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "With Agent J Harness, Fable 5.2 and Mythos 5.2 no longer fail with an error after earlier parts of the conversation are rewritten (such as the system prompt, the tools or older messages), because outdated thinking is no longer sent back.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "core"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Agent 在隔离环境里运行时，不会再反复提示旧网址没能替换；这个替换会在 Agent J 下次启动时自己完成。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When the Agent runs in isolation, it no longer keeps reporting that old addresses could not be updated; the update finishes by itself the next time Agent J starts.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "多项安全修复：进一步收紧 Agent 和 Agent J 本身之间的边界，开启隔离时尤其明显。在 macOS 上，Agent J 分不清一个请求是不是来自 Agent 时，会按来自 Agent 处理，到手机上问你。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Several safety fixes tighten the boundary between the Agent and Agent J itself, especially with isolation on. On macOS, when Agent J cannot tell whether a request came from the Agent, it now treats it as the Agent's and asks you on the phone.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

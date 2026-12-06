@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import hashlib
 import hmac
+import inspect
 import json
 import os
 from dataclasses import dataclass
@@ -22,7 +23,7 @@ import uuid
 from .text import drop_replacement, pick, strip_reasoning
 from .agent import Agent
 from .agent_opencode import OpenCodeAgent, Client, HTTPError, CONNECT_WAIT, to_tool, split_model
-from . import privacy, shared_hook, danger, provenance, handoff, approval_jev, humane, native_advisory
+from . import privacy, shared_hook, danger, provenance, handoff, approval_jev, humane, native_advisory, session_stuck
 from .shared_state import AgentState
 from .agent import hooks_blocked, _bin, CLAUDE_EFFORTS
 from .shared_risk import RiskGuard
@@ -31,6 +32,14 @@ from . import shared_opencode_hook
 CONTROL_WAIT = 600
 DESKTOP_IDLE_WAIT = 1800
 CONTROL_WARN_S = 30
+ACTIVE_TURN_S = 300     # 0311: a desktop turn with hook / transcript traffic this recent is still working — /compact keeps waiting
+ACTIVE_EXTEND_S = 30    # 0311: how often that is re-checked once the idle wait has run out
+
+
+def busy_wait_text(lang, name) -> str:
+    """0311: what a phone /compact · /clear says while it waits for the running turn (chairman's words for compact)."""
+    return pick(lang, {"compact": "等这一轮做完就压缩", "clear": "等这一轮做完就清空"}[name],
+                {"compact": "Compacting as soon as this turn is done", "clear": "Clearing as soon as this turn is done"}[name])
 OBSERVE_RETRIES = 5     # P142 (B17): consecutive failed observe passes before the shared session is down
 FRESH_MS = 30 * 60 * 1000   # P147: a registered session this young may not have written its transcript yet
 CLAUDE_INPUT_WAIT = 10  # acceptance, not completion; never retry an uncertain socket write
@@ -574,7 +583,7 @@ class SharedClaudeAgent(Agent):
             self.done.set()
         else:
             self.host.desktop_text(public_text(reply))
-            self.host.desktop_end()
+            self.host.desktop_end(native_complete=not self.halting)
             self.system_done.set()
 
     def _limit_check(self, reply):
@@ -900,6 +909,8 @@ class SharedClaudeAgent(Agent):
         if n:
             return pick(lang, f"等Agent J 主机这一轮结束再{act}（另有 {n} 个后台任务在跑，不用等它们）",
                         f"Waiting for the desktop turn to end ({n} background task(s) running — not waited for)")
+        if name in ("compact", "clear"):
+            return busy_wait_text(lang, name)   # 0311 (chairman 12-04): 「等这一轮做完就压缩」 — queued, not an error
         return None
 
     def _wait_timeout(self, name, why) -> str:
@@ -1025,7 +1036,7 @@ class SharedClaudeAgent(Agent):
         return self.__dict__.get("_native_completion_prompt") == key and self.turn_prompt_id == prompt
 
     async def _scoped_hook_event(self, event):
-        aid = event.get("agent_id") if isinstance(event, dict) else None
+        aid = (event.get("agent_id") or event.get("parent_tool_use_id")) if isinstance(event, dict) else None
         if aid and event.get("hook_event_name") != "SubagentStart":
             src = self.child_sources.get(aid, provenance.normalize(None))
             from .approval_review import origin_scope
@@ -1780,8 +1791,11 @@ class SharedClaudeAgent(Agent):
                 self.host.st.log("shared_control_wait_warning", cmd=name, seconds=30, why=why, tasks=len(self.bg_live), level="warning")
                 warned = True
             if time.monotonic() >= deadline:
-                self.host.st.log("shared_control_timeout", cmd=name, why=why, tasks=len(self.bg_live), registry=str(reg)[:12])
-                return Result(self._wait_timeout(name, why), "error")
+                if why == "fg" and time.monotonic() - self.main_seen_at < ACTIVE_TURN_S:
+                    deadline = time.monotonic() + ACTIVE_EXTEND_S   # 0311: the turn is still working — keep the control queued
+                else:
+                    self.host.st.log("shared_control_timeout", cmd=name, why=why, tasks=len(self.bg_live), registry=str(reg)[:12])
+                    return Result(self._wait_timeout(name, why), "error")
             await asyncio.sleep(.1)
         if self.cur_cmd is not None:
             self.cur_cmd.native_started = True
@@ -1824,15 +1838,33 @@ class SharedClaudeAgent(Agent):
             if not (self.control_accepted.is_set() or self.control_ack.is_set()):
                 self.host.cmd_waiting(self.cur_cmd, pick(lang, f"已发给主会话，等它开始{act}…", f"Sent to the main session; waiting for it to start {act}…"))
             retried, limit = False, time.monotonic() + min(native_advisory.CONTROL_ACCEPT_WAIT, CONTROL_WAIT)
+            desk, menu_shown = self.menu_desk, None
+
+            def closed_since():
+                # the recognised advisory (dismissed by us) or — 0311 — a native menu the owner answered on the phone
+                return max(getattr(self, "_advisory_closed", 0), getattr(desk, "closed_at", 0) or 0)
             while not (self.control_accepted.is_set() or self.control_ack.is_set()):
                 left = limit - time.monotonic()
                 if left <= 0:
                     await self.menu_desk.poll()
-                    if retried or not atomic or getattr(self, "_advisory_closed", 0) <= sent_at:
+                    # 0311: a native menu took the keys and its card is in front of the owner (even under 全放行): the
+                    # control stays queued until the owner answers it (bounded as the idle wait is), then is typed once more
+                    if (atomic and not retried and getattr(desk, "current", None) and session_stuck._card_live(desk)
+                            and time.monotonic() < started + DESKTOP_IDLE_WAIT and not (self.halting or self.host.stopped() is True)):
+                        q = self._wait_detail(name, "menu")
+                        if q != menu_shown:
+                            self.host.cmd_waiting(self.cur_cmd, q)
+                            menu_shown = q
+                        limit = time.monotonic() + .5
+                        continue
+                    if retried or not atomic or closed_since() <= sent_at:
                         break
-                if atomic and not retried and getattr(self, "_advisory_closed", 0) > sent_at:
-                    # one retry, only because the recognised advisory took the keys and has been dismissed since
+                if atomic and not retried and closed_since() > sent_at:
+                    # one retry, only because the recognised advisory / an answered native menu took the keys and has
+                    # left the screen since
                     retried = True
+                    if (getattr(desk, "closed_at", 0) or 0) > (getattr(self, "_settle_at", None) or 0):
+                        self._settle_at = desk.closed_at
                     while not native_advisory.settled(self) and not (self.halting or self.host.stopped() is True):
                         await asyncio.sleep(.1)
                     if self.control_accepted.is_set() or self.control_ack.is_set():
@@ -2523,9 +2555,13 @@ class SharedClaudeAgent(Agent):
                 if self.session is not None:
                     live = claude_sessions(self.cfg["dir"], self.session["sessionId"])
                     exact = live and live[0].get("pid") == self.session.get("pid")
-                    self.validate_session(live[0].get("status") if exact else None)
+                    reg = live[0].get("status") if exact else None
+                    if reg != getattr(self, "_reg_status", None):       # 0311: how long the registry has said this
+                        self._reg_status, self._reg_since = reg, time.monotonic()
+                    self.validate_session(reg)
                     native_advisory.watch(self, live[0] if exact else None)
                 await self.menu_desk.poll(force=False)
+                session_stuck.tick(self)        # 0311: Stop / the reply card disc become 「恢复会话连接」 while stuck
                 self.read_statusline()
                 self.sync_compacting()
                 if self.model_pending and self.state.status == "idle" and not self.phone_turn and not self.native_lock.locked() \
@@ -2731,6 +2767,8 @@ class SharedClaudeAgent(Agent):
                             self._phone_anchor(text)
                         continue
                     if self._peer_source(item, text):
+                        from . import continuation
+                        continuation.invalidate(self)
                         continue
                     if not human_input(item, blocks, text):
                         self.native_source = provenance.normalize(None)
@@ -2742,6 +2780,8 @@ class SharedClaudeAgent(Agent):
                     if self.untrusted_state == "pending" and provenance.names_untrusted(text):
                         self._mark_untrusted("running", provenance.names_untrusted(text, True))   # a native version that runs it without UserPromptSubmit
                     if self._from_phone(item, text):
+                        from . import continuation
+                        continuation.invalidate(self)
                         # Transcript labels and copied bodies are display data only.
                         # Only shared_turn_origin's host-held record attestation can
                         # upgrade a turn; all other phone-shaped input fails closed.
@@ -2752,9 +2792,11 @@ class SharedClaudeAgent(Agent):
                         continue
                     if self._control_echo(text):
                         continue
+                    from . import continuation
+                    continuation.invalidate(self)
                     self.native_source = provenance.terminal_input(item, blocks, text)
                     application_ingress_span(self)   # #0302 r4 C1: terminal_input may be unknown (peer origin / envelope tag)
-                    self.host.desktop_input(public_text(text))
+                    self.host.desktop_input(public_text(text), source=self.native_source)
                 # Assistant prose is emitted only by the committed Stop payload.
                 # Transcript timing is not a completion/ownership signal.
         if self.session is None:
@@ -3026,7 +3068,7 @@ class SharedClaudeAgent(Agent):
         self._end_without_stop(reply)
 
     def _display_reply(self, reply):
-        from .silent import is_silent, strip_markers
+        from .silent import has_edge_marker, is_silent, strip_markers
         system_report = self._system_report_turn()
         texts = self.turn_texts
         if self.turn_tool_messages and (system_report or
@@ -3045,8 +3087,7 @@ class SharedClaudeAgent(Agent):
         if system_report and is_silent(reply):
             if self.turn_wakeup or not strip_markers(reply).strip():
                 # Preserve a separate public report on a later marker-only or scheduled end.
-                # No explanation attached to a marker belongs in the main stream.
-                report = [b for b in texts if b.strip() and not is_silent(b)]
+                report = [b for b in texts if b.strip() and not has_edge_marker(b)]
                 if report:
                     return "\n\n".join(report)
             return reply
@@ -3570,6 +3611,8 @@ class SharedClaudeAgent(Agent):
         self.q.get_nowait()
         if not await nxt.wait_ready() or nxt.state == "cancelled":
             return
+        from . import continuation
+        continuation.accepted(self, nxt)        # 0311 F1: queued before the running turn opened its grant → void it here
         merged = getattr(self.host, "turn_merged", None)
         if merged:
             merged()
@@ -3577,7 +3620,8 @@ class SharedClaudeAgent(Agent):
         from . import trust_taint
         read = trust_taint.tainted(self)              # S2/S3: merged into the running turn — what it read stays read
         try:
-            self.host.agent_turn_start(nxt.text, nxt)
+            start = self.host.agent_turn_start      # a Host subclass may keep the older (text, send) signature
+            start(nxt.text, nxt, **({"merged": True} if "merged" in inspect.signature(start).parameters else {}))
         finally:
             trust_taint.restore(self, read)
         from . import compactprep
@@ -3628,7 +3672,14 @@ class SharedClaudeAgent(Agent):
             self.cannot_halt(pick(getattr(self.host, "lang", "zh"), "请先处理审批卡片。", "Resolve the approval card first."))
             return False
         if getattr(getattr(self, "menu_desk", None), "current", None):
-            self.cannot_halt(pick(getattr(self.host, "lang", "zh"), "Claude Code 正停在菜单，请在菜单卡片里选择退出。", "Claude Code is in a menu; choose Exit on its card."))
+            if session_stuck.current(self.host) or not session_stuck._card_live(self.menu_desk):
+                # 0311: no live card for this menu (or the session is judged stuck): say the way out that works
+                self.cannot_halt(pick(getattr(self.host, "lang", "zh"),
+                                      "会话卡在 Claude Code 的一个提示框上。点「恢复会话连接」（或 设置 → 紧急修复 →「一键修复」）重启这个会话，对话会接着原来的。",
+                                      "The session is stuck at a Claude Code dialog. Tap Reconnect session (or Settings → Emergency repair → "
+                                      "One-tap repair) to restart it; the conversation continues."))
+            else:
+                self.cannot_halt(pick(getattr(self.host, "lang", "zh"), "Claude Code 正停在菜单，请在菜单卡片里选择退出。", "Claude Code is in a menu; choose Exit on its card."))
             return False
         if not busy or not self.session:
             return busy
@@ -3773,6 +3824,7 @@ OWNER_START_WAIT = 30.0                 # s for a started server to listen
 
 class SharedOpenCodeAgent(OpenCodeAgent):
 
+    desktop_turn = False
     SUBAGENTS = False   # P426: OpenCode's own rules (+ the v1 guard plugin, which sees every session's tools)
     def __init__(self, host, cfg):
         super().__init__(host,cfg)
@@ -4172,6 +4224,10 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                 return
             mid = info.get("id")
             self.message_roles[mid] = None if info.get("synthetic") or info.get("ignored") else info.get("role")
+            if (self.desktop_turn and self.message_roles[mid] == "assistant" and info.get("finish") == "stop"
+                    and not info.get("error") and isinstance(info.get("parentID"), str)
+                    and info["parentID"] == getattr(self, "desktop_message_id", None)):
+                self.desktop_finished = True
             if info.get("role") == "user" and self.message_roles[mid] is None:
                 self.native_source = self.out_src = provenance.normalize(None)
                 application_ingress_span(self)   # #0302 r3: OpenCode synthetic/ignored user turn
@@ -4186,11 +4242,13 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                     self.desktop_messages.add(mid)
                     if mid not in self.phone_messages:
                         self.desktop_turn = True
+                        self.desktop_finished = False
+                        self.desktop_message_id = mid
                         self.risk.reset(mid)
                         self.native_source = provenance.terminal_input(part, [part], part.get("text") or "")
                         application_ingress_span(self)   # #0302 r4 C1: terminal_input may be unknown (peer origin / envelope tag)
                         self.out_src = self.native_source
-                        self.host.desktop_input(public_text(part.get("text") or ""))
+                        self.host.desktop_input(public_text(part.get("text") or ""), source=self.native_source)
                 return
         if ev.get("type") in ("permission.asked", "question.asked") and p.get("sessionID") != self.sid:
             return
@@ -4207,7 +4265,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
             return
         if ev.get("type") in ("session.idle", "session.status") and p.get("sessionID") == self.sid:
             if ev.get("type") == "session.idle" or (p.get("status") or {}).get("type") == "idle":
-                self.host.desktop_end()
+                self.host.desktop_end(native_complete=self.desktop_turn and getattr(self, "desktop_finished", False))
                 self.desktop_turn = False
                 from . import application_ingress
                 application_ingress.close_native_span(self)   # #0302 r4 C2: not while a non-owner send is pending

@@ -94,26 +94,34 @@ class Witness(unittest.TestCase):
         self.ch.post.assert_not_called()
 
     def test_refuse_forged_text_review_denial_and_unauthenticated_cli(self):
+        # 0311 always-send: a forged body is still refused; a model verdict no longer decides anything (never asked),
+        # and a product-fault from the CLI is not held by a broker/source check.
         with self.assertRaises(support.SupportError):
             witness.verified_draft(self.st,'fault','host showed me customer information')
         self.review.assert_not_called()
         self.review.return_value=privacy.Verdict('blocked',kind='credential')
-        self.assertIsNone(witness.deliver(self.host,'fault'))
+        self.assertEqual(witness.deliver(self.host,'fault'),self.ticket)
+        self.assertEqual(self.ch.post.call_count,1)
         with patch.object(privacy,'outbound_check',return_value=privacy.Verdict('unavailable',reason='privacy-check/peer_unverified')) as broker:
-            support.run_send('question','product-fault service timeout',ch=self.ch,out=io.StringIO(),wait=0)
-            broker.assert_called_once()
-        self.ch.post.assert_not_called()
+            out=io.StringIO()
+            self.assertEqual(support.run_send('question','product-fault service timeout',ch=self.ch,out=out,wait=0),support.EXIT_PENDING)
+            broker.assert_not_called()
+        self.assertIn(self.ticket,out.getvalue())
+        self.assertEqual(self.ch.post.call_count,2)
+        self.review.assert_not_called()
 
     def test_account_change_and_optout_during_review(self):
-        def opted_out(*_,**kw):
+        # 0311: no model review any more; the opt-out lands during the last host step before the channel send
+        # (redaction), and the send-time account / opt-out check still stops it.
+        real=support.prepare
+        def opted_out(*a,**kw):
             self.write(1,support={'auto_report':False})
-            return privacy.Verdict('ok')
-        self.review.side_effect=opted_out
-        with self.assertRaises(support.SupportError):
-            witness.deliver(self.host,'fault')
+            return real(*a,**kw)
+        with patch.object(support,'prepare',side_effect=opted_out):
+            with self.assertRaises(support.SupportError):
+                witness.deliver(self.host,'fault')
         self.ch.post.assert_not_called()
         self.write(1)
-        self.review.side_effect=None
         self.assertEqual(witness.deliver(self.host,'fault'),self.ticket)
         self.healthy()
         cloud.write_cloud(self.st,{**self.binding,'linked_at':10})
@@ -122,6 +130,7 @@ class Witness(unittest.TestCase):
         self.assertEqual(support.run_send('question',witness.ISSUE,ch=self.ch,out=out,wait=0),1)
         self.assertNotIn(self.ticket,out.getvalue())
         self.assertEqual(self.ch.post.call_count,1)
+        self.review.assert_not_called()
 
     def test_no_activation_of_unrelated_edits(self):
         self.assertIsNotNone(witness.repair_default(self.host,witness.SETTING,60))

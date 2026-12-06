@@ -1266,7 +1266,7 @@ the account soon.
 `preferences` (§10.15) gains `host` — read-only facts for the settings panel: `{"version": <agentj version>,
 "language_at": <ms, 0 = never set here>, "settable": [the keys above], "devices": [{"id","name","paired_at","online"}]}`
 (the paired phones as metadata, never keys). The safety switches the panel shows read-only are already in
-`value.agent.high_risk_warnings` / `value.agent.session_mode` / `value.agent.isolation` / `value.agent.allow_docker` (F14: all phone-settable; warnings default off; native permissions unchanged). Isolation / docker apply from the next Agent start. Renaming, unbinding and adding remotes from a
+`value.agent.high_risk_warnings` / `value.agent.session_mode` / `value.agent.isolation` / `value.agent.allow_docker` (F14: all phone-settable; warnings default off; native permissions unchanged). Isolation / docker apply from the next Agent start. A Host that advertises `host.isolation` (0.31.1 candidate, last section) takes `agent.isolation` only through the signed `isolation_set` control and refuses it in `pref_set`. Renaming, unbinding and adding remotes from a
 phone is §24 (P171: signed controls; an add still needs the new device's safety code); `host` also carries `"limit"` (the
 allowlist cap, 10) and, since P336, `"signed_prefs": ["approval.level", "approval.goal_nocard"]` — keys the phone changes only by the
 signed `approval_set` control (§8); a host without it has neither row. The phone's own "forget this computer" (解除配对) stays local to that phone. A remote may also rename itself from the chat page (`dev_rename`, §10.16a, P179).
@@ -4778,3 +4778,23 @@ An ordinary command approval or administrator card can advertise `close_intent: 
 The ordinary Host result retains `behavior: "deny"` and a reason. Its optional `outcome` distinguishes `denied`, `dismissed`, `verification_failed`, `timeout` and `undecidable`. The last value describes an existing parser refusal (`unresolved_execution`). For dismissal or failed host passkey verification, `ask_done` uses the existing terminal wire result `gone` with a typed `reason` and a fixed display `why`. After a signed sudo attempt fails verification, `elev_done` terminates that card and carries a fixed `why`. No secret or raw authenticator diagnostic is placed in these fields.
 
 `confirmation_trigger`, when present, is privacy-projected Host evidence inside the same signed envelope. It carries a matched operation shape, a protected operand, or the exact administrator command. It has no authority to change the approval decision.
+
+## 0.31.1 candidate · main Agent isolation setting
+
+A Host that accepts this setting advertises `isolation` in the Host metadata of the existing preferences reply.
+`target` is the saved Boolean setting. `effective` is the live managed process's isolation state when known.
+`status` distinguishes `applied`, `next_message`, `shared`, `paused`, and `override`. `applied` describes the main Agent
+process only: background tasks already running keep the setting they started with. `override` means the saved setting is
+on, yet this launch runs without isolation on the owner's one-launch passkey approval, with no restart pending; `effective`
+is `false` and a remote never presents it as isolated. A remote shows a neutral "still checking" line for a `status` value it
+does not know and never presents it as in effect.
+`revision` is an opaque Host value. `conflict` reports a resolved legacy configuration conflict.
+`fresh` identifies the initial new-host choice for the first-run checklist copy.
+
+`isolation_set` is a signed control with target `{"value":boolean,"revision":string}` encoded as canonical JSON.
+The remote uses the Host revision and the existing control envelope. The Host binds a fresh passkey challenge
+to that control on both enable and disable. The passkey fields, signing context, nonce, timestamp, paired-device
+checks and `ctl_res` framing use the existing primitives. A successful result includes current `isolation`
+metadata. The remote can re-read preferences after disconnect to reconcile the saved setting and launch status.
+Hosts with this control reject isolation changes through `pref_set`. Remotes supporting it treat the setting
+as read-only if the Host has no `isolation` metadata.

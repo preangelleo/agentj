@@ -46,6 +46,9 @@ class _Agent:
     def submit(self, send):
         self.got.append(send)
 
+    def owns_harness(self):
+        return False  # This fixture represents a terminal queue with no Host-owned process.
+
     def passthrough(self, name):
         return False
 

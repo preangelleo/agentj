@@ -26,6 +26,7 @@ import json
 import os
 import signal
 import subprocess
+from . import fence
 import sys
 import time
 
@@ -68,7 +69,7 @@ def proc_rows() -> dict:
                 out[int(d)] = (int(w[1]), btime + int(w[19]) / tck if btime else None)
         return out
     try:
-        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,etime="], capture_output=True, text=True, timeout=5,
+        r = subprocess.run([fence.sysexe("ps"), "-A", "-o", "pid=,ppid=,etime="], capture_output=True, text=True, timeout=5,
                            stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return out
@@ -104,7 +105,7 @@ def proc_row(pid: int):
         except (OSError, StopIteration, ValueError, IndexError):
             return None
     try:
-        r = subprocess.run(["ps", "-o", "ppid=,etime=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5,
+        r = subprocess.run([fence.sysexe("ps"), "-o", "ppid=,etime=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5,
                            stdin=subprocess.DEVNULL)
         w = r.stdout.split()
         e = _etime(w[1]) if len(w) == 2 and w[0].isdigit() else None
@@ -309,8 +310,9 @@ class TurnHeal:
         if isinstance(tid, int):
             self.pages.add(tid)
 
-    def view(self) -> dict:
-        return dict(self.state)
+    def view(self) -> dict:      # 0311: a Claude turn the bracket lost is "untracked" for doctor
+        blind = getattr(getattr(getattr(self.h, "agent", None), "claude_children", None), "blind", False) is True
+        return {**self.state, **({"untracked": True} if blind else {})}
 
     # measuring
     def _turn_t0(self):

@@ -210,8 +210,8 @@ try{
   await esc();check(await cev(p,`document.getElementById('set-auth').hidden&&!document.getElementById('settings').hidden`),'Esc leaves the AI rescue page for Settings '+name);
   if(name==='390-dark'){
    // 追加 26 (owner 10-20: 「这个 Toggle 点击就没有反应」): every Settings switch writes its key and shows the new state
-   // P290 merge: Docker is greyed while isolation is off (isoScope), so it is flipped before the isolation switch
-   const SW=['set-speak','set-wake','set-risk','set-goal','set-qswitch','set-docker','set-iso','set-hb','set-updates','set-mode'];
+   // Isolation is covered by the signed journey in p0386-isolation.mjs; this fixture is an older host.
+   const SW=['set-speak','set-wake','set-risk','set-goal','set-qswitch','set-docker','set-hb','set-updates','set-mode'];
    for(const id of SW){
     const key=await ev(p,`document.getElementById('${id}').dataset.pref||''`),before=await ev(p,`document.getElementById('${id}').getAttribute('aria-checked')`),n0=fake.st.prefSets.length;
     await ev(p,`document.getElementById('${id}').scrollIntoView({block:'center'})`);await click(p,'#'+id);

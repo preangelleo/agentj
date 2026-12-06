@@ -6,7 +6,7 @@ import os
 import secrets
 import shlex
 import time
-from . import codex_children,provenance
+from . import card_turn,codex_children,provenance
 from .core import process_evidence
 from .list_approval import NativeContext
 from .friends_tell_action import MID,_digest
@@ -54,12 +54,15 @@ def parse(inp,cwd):
     return {'t':'tell-card','friend':args[0],'text':text,**({'reply_to':reply} if reply else {})}
 
 
-def _owner(adapter):
+def _owner_thread(adapter):
     cfg=adapter.cfg
     return (not adapter.research and adapter.persist and adapter.owner_thread and not adapter.halting
             and not cfg.get('_workflow_ceo') and cfg.get('mode')!='no_tools' and not cfg.get('no_tools')
-            and not codex_children.is_child(adapter) and not getattr(adapter,'untrusted_foreign',False)
-            and provenance.owner_intent(provenance.turn_source(adapter),getattr(adapter,'cur_send',None))
+            and not codex_children.is_child(adapter) and not getattr(adapter,'untrusted_foreign',False))
+
+
+def _owner(adapter):
+    return (_owner_thread(adapter) and provenance.owner_intent(provenance.turn_source(adapter),getattr(adapter,'cur_send',None))
             and getattr(getattr(adapter,'cur_send',None),'state',None) not in ('cancelled','failed','uncertain'))
 
 
@@ -91,10 +94,11 @@ class _Intent:
             return (host is a.host and host.agent is a and self.context.live(host) and p is not None
                     and p.returncode is None and process_evidence.row(p.pid)==self.process_row
                     and a.pending.get(self.rid) is self.gone and not self.gone.done()
-                    and time.monotonic()<self.until and a.cur_send is self.send and a.turn_id==self.turn
-                    and str(host.hist.epoch)==self.epoch and host._approval_live_authority()==self.authority
-                    and _digest(provenance.turn_source(a))==self.source and _digest(a.thread)==self.policy
-                    and _owner(a) and not host.stopped() and not host.stopping.is_set()
+                    and time.monotonic()<self.until and a.turn_id==self.turn   # the pending native call itself
+                    and str(host.hist.epoch)==self.epoch and card_turn.live(host,self.authority)   # 0.31.1: its issuing turn
+                    and _digest(a.thread)==self.policy
+                    and getattr(self.send,'state',None) not in ('cancelled','failed','uncertain')
+                    and _owner_thread(a) and not host.stopped() and not host.stopping.is_set()
                     and host.__dict__.get('_friends_native_intents',{}).get(self.nonce) is self)
         except (OSError,ValueError,TypeError,AttributeError):return False
 
@@ -125,7 +129,7 @@ def _capture(adapter,rid,req,native):
     gone=asyncio.get_running_loop().create_future();adapter.pending[rid]=gone
     cap=_Intent(adapter,NativeContext.capture(adapter),rid,gone,(req['friend'],req['text'],req.get('reply_to')),
                 secrets.token_hex(16),time.monotonic()+min(120,host.ask_ttl),adapter.cur_send,adapter.turn_id,
-                str(host.hist.epoch),host._approval_live_authority(),_digest(provenance.turn_source(adapter)),
+                str(host.hist.epoch),card_turn.capture(host,harness=True),_digest(provenance.turn_source(adapter)),
                 _digest(adapter.thread),row)
     book[cap.nonce]=cap
     return cap

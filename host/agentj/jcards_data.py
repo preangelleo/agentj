@@ -181,7 +181,8 @@ def set_color(root, cid, color):
 def _run(argv, timeout=2):
     """Bound stdout before allocation, kill on the deadline, always reap. No stderr/commands are returned."""
     try:
-        with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL) as p:
+        from .fence import sysargv
+        with subprocess.Popen(sysargv(argv), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL) as p:
             watchdog = threading.Timer(max(0.01, timeout), p.kill)
             watchdog.start()
             try:

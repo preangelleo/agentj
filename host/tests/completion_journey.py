@@ -20,7 +20,7 @@ async def drive(host, root):
     agent.loop = asyncio.get_running_loop()
     agent.transcript = root / "native.jsonl"
     agent.transcript.touch()
-    replies = ("QA verified release report.", "〔静默消息〕Internal QA receipt only.")
+    replies = ("QA verified release report.", "〔静默消息〕")   # 0311 lesson-checks: only a lone marker is silent
 
     request = asyncio.Queue()
 

@@ -177,10 +177,12 @@ def shared_launch(agent, argv):
     """Owned shared serve keeps native permissions, with requested filesystem isolation."""
     from . import fence
     agent.isolation_effective = False
+    agent.isolation_paused = False
     if not agent.cfg.get('fence', True):
         return argv
     why = fence.problem(agent.host.st, agent.cfg['dir'])
     if why:
+        agent.isolation_paused = True
         agent.host.st.log('agent_fence_fail', agent=agent.kind, reason=why, status='blocked')
         agent.local_fail('无法启动隔离环境，请在手机设置中检查隔离选项。' if agent.cfg.get('language', 'en').startswith('zh') else 'Cannot start requested isolation; check Isolation in phone settings.')
         return None

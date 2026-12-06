@@ -158,7 +158,7 @@ def detect(text):
     text = text[-12000:]
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines: return None
-    offer = _autocompact_offer(lines)
+    offer = _autocompact_offer(lines) or _panel(lines)
     if offer: return offer
     # A native input prompt below a quoted menu proves that menu is history.
     # (P539: `(?!\s*N.)` — the cursor on a menu's last row is a row, not a prompt; `\s*(?!N.)` backtracked past it.)
@@ -239,6 +239,37 @@ def _autocompact_offer(lines):
     rows = [m for m in map(_OFFER_ROW.fullmatch, region) if m]
     if len(rows) != 2 or sum(bool(m[1]) for m in rows) != 1: return None
     return {'kind': 'autocompact_offer', 'reset': '', 'keys': []}
+
+
+_PANEL_TOP = re.compile(r'^(?:▔{6,}|─{6,})$')   # QA r1 D2: 2.1.336 draws the same panel with either top border
+_PANEL_HINT = re.compile(r'↑/↓ to navigate(?: · [^·]{1,40}){1,2} · Esc to cancel')
+PANEL_ROWS = 24
+
+
+def _panel(lines):
+    """0311 (st_wTy7): a Claude Code settings panel whose rows carry no numbers (2.1.336 `/auto-mode-setup`: "Teach auto
+    mode about your environment?"): the ▔ top border, a title, rows with exactly one ❯, and the key hint as the last line
+    of the screen. The generic reader took its ❯ row for an input prompt — no card at all with the ❯ on the last rows, a
+    card without the title otherwise. Offered with Esc only: Enter on such a panel can mean "Continue". Fail closed on the
+    WHOLE visible screen, as 0378's F4 (security r1 F1: a real box above a forged ▔ block must never get this Esc):
+    anything permission-, answer-, paid- or "Session paused"-like, or another `Esc to …` hint, and it stays at the
+    computer. A panel with numbered rows is a menu: left to the P538 reader (its rows, not only Esc)."""
+    if not _PANEL_HINT.fullmatch(lines[-1]): return None
+    whole = '\n'.join(lines)   # r2 N2: the hint line too (its middle is free text); only `Esc to …` may sit there
+    if _PERMISSION.search(whole) or _PAID.search(whole) or _ESC.search('\n'.join(lines[:-1])): return None
+    if any(_ANSWER.match(x) for x in lines[-1].split(' · ')[1:-1]): return None
+    if any(x.strip(_BOX) == 'Session paused' for x in lines): return None
+    if any(_ANSWER.match(m[3]) for m in map(_MROW.match, lines) if m): return None
+    if any(_ANSWER.match(x.strip().lstrip('❯ ')) for x in lines if x.strip().startswith('❯')): return None   # r2 N3
+    top = max((i for i, x in enumerate(lines) if _PANEL_TOP.fullmatch(x)), default=-1)
+    region = lines[top + 1:-1]
+    if top < 0 or not 2 <= len(region) <= PANEL_ROWS: return None
+    cursor = [i for i, x in enumerate(region) if x.startswith('❯')]
+    if len(cursor) != 1 or cursor[0] == 0 or any(_RULE.match(x) or x.startswith('>') for x in region): return None
+    if any(_ANSWER.match(x.lstrip('❯ ')) for x in region): return None
+    if any(_MROW.match(x) for x in region): return None
+    return {'kind': 'panel', 'reset': '', 'keys': [], 'title': _clip(_owner(region[0]), 120),
+            'lines': [x.rstrip()[:160] for x in region] + [lines[-1][:160]]}   # QA r1 D4: a screen row, not cut mid-word at 100
 
 
 def _paused(lines):
@@ -333,12 +364,40 @@ def _owner(text):
     return ''.join(c for c in owner_text(text) if c == '\n' or unicodedata.category(c) not in ('Cc', 'Cf'))
 
 
+def where(lang):
+    """0311 (st_wTy7): the computer the owner's Claude window is on, as the owner calls it."""
+    import sys
+    mac = sys.platform == 'darwin'
+    return pick(lang, 'Mac 上' if mac else 'Agent J 主机上', 'your Mac' if mac else 'the Agent J host')
+
+
+def waiting_line(lang, title=''):
+    """「Mac 上的 Claude 窗口在等你选择：<title>」 — the title is screen text (data: clipped, owner-redacted, no control or
+    bidi characters — security r1 F2), left out when unknown."""
+    title = _clip(_owner(title), 120) if isinstance(title, str) else ''   # r2 N4: redact before cutting
+    head = pick(lang, f'{where(lang)}的 Claude 窗口在等你选择', f'The Claude window on {where(lang)} is waiting for your choice')
+    return head + (pick(lang, '：', ': ') + title if title else pick(lang, '。', '.'))
+
+
+# A phone message waiting behind a card (Desk.wait_clear): what holds it and what lets it through.
+_WAIT_TAIL = {'panel': ('点下面卡片上的「取消这个面板（发 Esc）」，这条消息随后自动送进去。',
+                        'Tap "Cancel this panel (send Esc)" on the card below; this message then goes in by itself.')}
+_WAIT_ANY = ('在下面的卡片上选一项或退出，这条消息随后自动送进去。', 'Choose or exit on the card below; this message then goes in by itself.')
+
+
+def wait_text(info, lang):
+    first = waiting_line(lang, info.get('title', '')) if info['kind'] == 'panel' else questions(info, lang)[0]['q']
+    return _owner(first) + '\n' + pick(lang, *_WAIT_TAIL.get(info['kind'], _WAIT_ANY))
+
+
 def options(info, lang):
     """What each option of the card does, in order: a key name ('esc', '1'…'4', 'up', 'down', 'enter') or ('row', n)."""
     if info['kind'] == 'menu':
         return [('row', r['n']) for r in info['rows']] + ['esc']
     if info['kind'] == 'screen':
         return ['up', 'down', 'enter', 'esc']
+    if info['kind'] == 'panel':
+        return ['esc']
     if info['kind'] == 'paused':
         return ['1', 'retry', 'edit', 'new']
     return list(info['keys']) + ['esc']
@@ -383,6 +442,12 @@ def questions(info, lang):
              {'l': pick(lang, 'Enter 确认', 'Enter'), 'd': pick(lang, '选中 ❯ 指着的那一项', 'Chooses the ❯ row')},
              {'l': pick(lang, '退出菜单（Esc）', 'Exit menu (Esc)'), 'd': ''}]
         return [{'q': q, 'h': _owner('\n'.join(info['lines']))[:2400] + '\n', 'm': False, 'o': o}]
+    if info['kind'] == 'panel':
+        q = _owner(waiting_line(lang, info['title']))
+        o = [{'l': pick(lang, '取消这个面板（发 Esc）', 'Cancel this panel (send Esc)'),
+              'd': pick(lang, f'什么都不选；关掉后手机消息就能进去。要选里面的项，请到 {where(lang)}操作。',
+                        f'Chooses nothing; once it is closed, phone messages get in. To pick something in it, use {where(lang)}.')}]
+        return [{'q': q, 'h': _owner('\n'.join(info['lines']))[:2400] + '\n', 'm': False, 'o': o}]
     quota = info['kind']=='quota'
     text = pick(lang, 'Claude Code 额度已用完，恢复时间：', 'Claude Code limit reached; resets ') + info['reset'] if quota else pick(lang,'Claude Code 停在回退菜单。','Claude Code is in a menu; you can exit it.').replace('回退菜单', '菜单')
     if info['kind']=='autocompact_offer':
@@ -418,6 +483,8 @@ class Desk:
         self.attempted=False
         self.retry_at=0
         self.closed=asyncio.Event(); self.closed.set()
+        self.closed_at=0.0           # 0311: monotonic time a menu we answered left the screen (a swallowed control may be typed again)
+        self.keyed=False             # 0311 security N2: our key (the owner's card answer) reached the menu now on screen
 
     def blocked(self):
         stopped=getattr(self.agent.host,"stopped",None)
@@ -566,8 +633,17 @@ class Desk:
         key=(identity,info)
         if key != self.key:
             self.withdraw()
+            was=self.current
+            if was and not info and self.keyed: self.closed_at=time.monotonic()
+            self.keyed=False
             self.key=key;self.current=info;self.attempted=False;self.retry_at=0;self.rewind_auto=False
-            if info: self.closed.clear()
+            if info:
+                self.closed.clear()
+                if not was:
+                    # 0311: which kind of native menu stopped the session — kind + an 8-hex title digest, never its text
+                    import hashlib
+                    a.host.st.log('shared_menu_seen',kind=info.get('kind'),
+                                  **({'sha':hashlib.sha256(str(info.get('title','')).encode()).hexdigest()[:8]} if info.get('kind')=='menu' else {}))
             else: self.closed.set()
         if self.task and self.task.done() and not self.task.cancelled():
             error=self.task.exception()
@@ -590,6 +666,7 @@ class Desk:
 
     async def _act(self, info, route, identity, gone):
         a=self.agent;lang=getattr(a.host,'lang','zh')
+        meta=None
         if info['kind']=='rewind' and not self.rewind_auto:
             self.rewind_auto=True
             key='esc'
@@ -605,7 +682,11 @@ class Desk:
             if info['kind']=='paused':
                 from .refusal_flag import phone_draft
                 self.draft=phone_draft(a,a.host)      # the flagged turn's own words, taken before anything moves on
-            decision,picks=await a.host.question(questions(info,lang),gone=gone)
+            meta={} if info['kind']=='panel' else None
+            # QA r1 D1: a panel card is not an approval (Esc = cancel, nothing chosen) — it is shown under 「减少弹窗」 too (P551)
+            # 0311: native_menu — the terminal's own menu reaches the owner's phone even under 全放行 (no Agent can answer it)
+            decision,picks=await (a.host.question(questions(info,lang),gone=gone,meta=meta,keep=True,native_menu=True) if meta is not None
+                                  else a.host.question(questions(info,lang),gone=gone,native_menu=True))
             acts=options(info,lang)
             if decision=='answer' and picks and len(picks)==1 and isinstance(picks[0],list) and len(picks[0])==1:
                 n=picks[0][0]
@@ -613,7 +694,9 @@ class Desk:
                 key=acts[n-1]
             elif decision=='cancel': key='esc'
             else:
-                if self.gone is gone and decision in ('timeout','no_device','answer'):
+                # 0311: every other outcome (timeout · no_device · stopped · an unknown word) offers the menu again later —
+                # never latched as "handled" with no card anywhere (12-04: `autonomous` did exactly that for 24 minutes)
+                if self.gone is gone:
                     self.retry_at=time.monotonic()+(2 if decision=='answer' else 30);self.attempted=False
                     if decision=='answer':
                         a.host.agent_notice(pick(lang,'请点菜单按钮；自填文字不会送到终端，请重新选择。','Choose a menu button; text replies do not control the terminal.'))
@@ -630,7 +713,11 @@ class Desk:
             if info['kind']=='paused':
                 then={'1':'switch','retry':'retry','edit':'edit','new':'new','esc':'edit'}[key]
                 key={'retry':'2','edit':'esc','new':'esc'}.get(key,key)
+            if info['kind']=='panel':
+                await self._panel_esc(info,route,'card',(meta or {}).get('device'))
+                return
             if await self.send(route,key,want='screen' if info['kind']=='screen' else None):
+                self.keyed=True
                 a.host.st.log('shared_menu_key',kind=info['kind'],key=key if isinstance(key,str) else 'row',
                               **({} if isinstance(key,str) else {'row':key[1]}))
                 if key=='esc': a._stop_esc_at=time.monotonic()
@@ -640,11 +727,36 @@ class Desk:
                 if info['kind']=='rewind':
                     a.host.agent_notice(pick(lang,'Claude Code 停在回退菜单，已发送 Esc 退出。','Claude Code was in Rewind; sent Esc to exit.'))
                     self.attempted=False;self.retry_at=time.monotonic()+2
-                elif info['kind'] in ('menu','screen'):
+                elif info['kind'] in ('menu','screen','panel'):
                     self.attempted=False;self.retry_at=time.monotonic()+2   # an unchanged screen is offered again
             elif self.gone is gone:
                 self.attempted=False;self.retry_at=time.monotonic()+30
                 a.host.agent_notice(pick(lang,'菜单操作未确认，请重试；仍无响应可在紧急修复中重启 Agent。','Menu action unconfirmed. Retry, or use Emergency repair to restart the Agent.'))
+
+    async def _panel_esc(self, info, route, via, device):
+        """0311 (st_wTy7): the one key a panel card (or 一键修复, `via`) sends — a fixed Esc on the panel just re-read
+        under native_lock — then the screen re-read until the panel is gone. One host.log and one controls.log line (ids
+        and the outcome only, never screen text), written even when the re-read raises (security r1 F5).
+        → "closed" · "still_open" · "not_sent"""
+        a=self.agent;lang=getattr(a.host,'lang','zh')
+        sent,result=False,'error'
+        try:
+            sent=await self.send(route,'esc')
+            result=('closed' if await self._gone_from_screen(route,3.0) is not None else 'still_open') if sent else 'not_sent'
+        finally:
+            a.host.st.log('shared_menu_key',kind='panel',keys='esc',via=via,result=result)   # QA r1 D3: State.LOG_FIELDS keeps `keys`
+            if getattr(a.host.st,'controls_path',None) is not None:
+                from . import controls
+                controls.log(a.host.st,action='shared_panel_esc',device=device,result=result,extra={'via':via})
+        if sent: a._stop_esc_at=time.monotonic()
+        if result=='closed':
+            self.current=None;self.key=None;self.closed.set()
+        else:
+            self.attempted=False;self.retry_at=time.monotonic()+2   # still there: the card is offered again
+            if via=='card':
+                a.host.agent_notice(pick(lang,f'面板没有关掉。请再点一次「取消这个面板（发 Esc）」，或到 {where(lang)}按 Esc。',
+                                         f'The panel did not close. Tap "Cancel this panel (send Esc)" again, or press Esc on {where(lang)}.'))
+        return result
 
     async def _gone_from_screen(self, route, seconds=6.0):
         """Wait (bounded) until the screen is readable and shows no native modal; the fresh text, else None."""
@@ -694,11 +806,19 @@ class Desk:
 
     async def wait_clear(self):
         await self.poll()
-        while self.current:
-            if self.agent.halting or self.blocked(): return False
-            await asyncio.sleep(.25)
-            await self.poll(force=False)
-        return True
+        note=getattr(self.agent.host,'turn_wait_note',None)
+        shown=None
+        try:
+            while self.current:
+                if self.agent.halting or self.blocked(): return False
+                if callable(note) and self.current is not shown:
+                    # 0311 (st_wTy7): the message's own page says what holds it and what lets it through
+                    shown=self.current;note(wait_text(shown,getattr(self.agent.host,'lang','zh')))
+                await asyncio.sleep(.25)
+                await self.poll(force=False)
+            return True
+        finally:
+            if shown is not None and callable(note): note(None)
 
     async def stop(self):
         self.stopping=True

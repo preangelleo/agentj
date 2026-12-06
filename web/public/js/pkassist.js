@@ -110,10 +110,9 @@ export function offerLocalSetup(fa) {
   toastAction(withBio('p539.hint.borrowed'), t('p539.pk.setup'), () => scrollToPkRow(), 10000);
   return true;
 }
-export function pkSheet(fa, ...args) {
+export function pkSheet(fa, title, text, yes, danger = false, no, details = '', presentation = 'grow') {
   if (offerLocalSetup(fa)) return Promise.resolve(false);
-  const shown = confirmSheet(...args);
-  document.getElementById('confirm').dataset.popupKind = 'grow';
+  const shown = confirmSheet(title, text, yes, danger, no, details, presentation);
   const box = document.getElementById('confirm-pk');
   setupStepsAside(box, closeConfirm);
   paintPk(box, { fa });

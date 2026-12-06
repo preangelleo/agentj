@@ -35,11 +35,13 @@ class Regression(unittest.TestCase):
                 for frame in ({'t':'hist_turn','turn':t}, {'t':'hist_page','turns':[t]}):
                     out = silent.public_message(frame)
                     row = out.get('turn') or out['turns'][0]
-                    self.assertFalse(ReadMark.visible(t))
-                    frames.append(row['reply']['text'])
+                    expected_silent = text == marker
+                    self.assertEqual(expected_silent, not ReadMark.visible(t))
+                    self.assertEqual(expected_silent, row.get('silent') is True)
+                    frames.append([row['reply']['text'], expected_silent])
         for reader in (legacy, current):
             with self.subTest(reader='legacy' if reader == legacy else 'current'):
-                script = reader+'\nconst rows='+json.dumps(frames)+'; if (!rows.every(isSilent)) process.exit(1);'
+                script = reader+'\nconst rows='+json.dumps(frames)+'; if (!rows.every(([text, hidden]) => isSilent(text) === hidden)) process.exit(1);'
                 result = subprocess.run(['node','-e',script],capture_output=True,text=True)
                 self.assertEqual(0,result.returncode,result.stderr)
         normal = {'t':'hist_turn','turn':{'reply':{'text':'ordinary answer'}}}
@@ -53,7 +55,7 @@ class Regression(unittest.TestCase):
                     hist = History(st,on=False)
                     page = hist.add({'k':'phone','text':'input'},'', 'open')
                     h = NS(st=st,hist=hist,cur_turn=page['id'],turn_text=False,turn_shown=False,jev_plan='',
-                           wait_note=None,hist_emit=Mock(),emit=Mock(),_remember=Mock(),_post=Mock(),turn_queued_note=Mock())
+                           wait_note=None,hist_emit=Mock(),emit=Mock(),_remember=Mock(),_post=Mock(),turn_queued_note=Mock(),sessions={},agent=None,media_later=Mock())
                     h.hist_update = lambda tid,**kw: Host.hist_update(h,tid,**kw)
                     h.agent_text = lambda text: Host.agent_text(h,text)
                     a = SharedClaudeAgent(h, {"kind":"claude","dir":tmp})
@@ -61,13 +63,17 @@ class Regression(unittest.TestCase):
                     a.pending_source = provenance.telegram_group(-42,7,"family",1)
                     # Real Stop's last_assistant_message is a plain string (the #7271 shape).
                     SharedClaudeAgent._finish_stop(a,text)
-                    self.assertTrue(hist.get(page['id'])['silent'])
-                    self.assertFalse(ReadMark.visible(hist.get(page['id'])))
-                    self.assertFalse(h.turn_text)
+                    expected_silent = text == marker
+                    self.assertEqual(expected_silent, hist.get(page['id']).get('silent') is True)
+                    self.assertEqual(expected_silent, not ReadMark.visible(hist.get(page['id'])))
+                    self.assertEqual(not expected_silent, h.turn_text)
                     self.assertTrue(a.done.is_set())
                     folded = [c for c in st.log.call_args_list if c.args and c.args[0]=='silent_folded']
-                    self.assertEqual(1,len(folded))
-                    h._remember.assert_not_called()
+                    self.assertEqual(int(expected_silent),len(folded))
+                    if expected_silent:
+                        h._remember.assert_not_called()
+                    else:
+                        h._remember.assert_called_once_with('agent','body')
 
     def test_desktop_empty_turn_and_background_final_are_audited(self):
         for tid in (7, None):

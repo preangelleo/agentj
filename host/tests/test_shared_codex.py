@@ -1,5 +1,6 @@
 """Same-thread ownership, original profile and desktop mirror regressions."""
 import _hermetic
+from agentj import provenance
 from _testtmp import TEST_TMP  # noqa: E402  P202: fixtures on tmpfs, not the system disk
 import json,os,sys,tempfile,unittest
 from pathlib import Path
@@ -36,7 +37,7 @@ class OriginalThread(unittest.TestCase):
    for text in ('<system-reminder>hook</system-reminder>', 'Base directory for this skill: test', 'This session is being continued from a previous conversation'):
     f.write(json.dumps({'type':'response_item','payload':{'type':'message','role':'user','content':[{'type':'input_text','text':text}]}})+'\n')
   a.read_desktop();a.read_desktop()
-  host.desktop_input.assert_called_once_with('keyboard');host.desktop_text.assert_called_once_with('reply')
+  host.desktop_input.assert_called_once_with('keyboard', source=provenance.terminal());host.desktop_text.assert_called_once_with('reply')
   a.phone_turn=True
   with self.path.open('a') as f:f.write(json.dumps(records[1])+'\n')
   a.read_desktop();self.assertEqual(host.desktop_text.call_count,1)

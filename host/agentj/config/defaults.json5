@@ -11,7 +11,7 @@
     "private_instructions_file": "",
     // P116: shared Claude reads the packaged identity + private file through native hooks
     "shared_identity": true,
-    // P174: independent (Agent J's own fenced session) for new installs; "shared" attaches to the owner's open session (advanced).
+    // P174: independent (Agent J starts its own session) for new installs; "shared" attaches to the owner's open session (advanced).
     "session_mode": "independent",
     "shared_session_id": "",
     "shared_opencode_port": 0,
@@ -22,13 +22,16 @@
     "main_thread_seconds": 180,
     // P128 shared-mode approvals: standard = ask when a credential is changed or shown; strict = also when only read / mentioned
     "approvals": "standard",
-    // F14: the fence hides Agent J's data in independent sessions; off = harness permissions only
+    // F14: the fence hides Agent J's data in independent sessions; off = harness permissions only.
+    // 0.31.1: kept at the 0.31.0 factory byte so 0.30.21/0.30.22 updaters see no schema/default drift; readers
+    // since 0.31.1 apply the new-install default (off) for it. The host's committed choice decides (isolation.py).
     "isolation": true,
     "allow_docker": false,
     // 0390: AI harnesses turned off on this host (no switch / hand-off / quick switch) / 本机停用的 AI; default=[]
     "disabled_harnesses": [],
     // 0390: fallback diagnosis layers to skip: deepseek, glm, local / 兜底诊断跳过的层; default=[]
     "fallback_skip": [],
+    "background_continuation": true,
   },
   "voice":
   {

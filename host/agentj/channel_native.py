@@ -110,7 +110,8 @@ def command(exe, root, cfg, env, sid=None, images=()):
         child_env = {'HOME': home, 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'CODEX_HOME': codex_home, 'TMPDIR': tmp}
         return _harness(a + [harness], harness, root / 'input', cfg, env, child_env, sid, images)
     bundled = exe.parent.parent / 'codex-resources/bwrap'
-    bwrap = str(bundled) if bundled.is_file() else shutil.which('bwrap')
+    from .fence import bwrap_exe, trusted
+    bwrap = str(bundled) if bundled.is_file() and trusted(bundled) else bwrap_exe()
     code_host = exe.with_name('codex-code-mode-host')
     if sys.platform != 'linux' or not bwrap or not auth.is_file() or not code_host.is_file():
         raise ValueError('native_image_unavailable')

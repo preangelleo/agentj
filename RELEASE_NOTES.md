@@ -1,5 +1,5 @@
-# Agent J v0.31.0
+# Agent J v0.31.1
 
-Idle revocation checks stop flooding the log; Agent J Harness model errors show in chat; switch receipts drop the host time; colour dialog buttons stay whole.
+New hosts skip isolation by default; all Agents' failures show in chat; approval cards outlive unrelated turns; reply buttons; own Plaza packages skip the card.
 
-撤销检查没有变化时不再反复写日志和磁盘；Agent J Harness 的模型出错提示出现在对话里；切换 Agent 的回执不再带主机时间；卡片底色弹窗的按钮不再被截断。
+新装主机默认不隔离；所有 Agent 出错都在对话里回复；审批卡不再被无关回合作废；新增一键回复按钮；自家广场包免确认安装。

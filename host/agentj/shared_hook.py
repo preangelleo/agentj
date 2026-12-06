@@ -222,7 +222,8 @@ def _ppid(pid):
         return pp
     try:
         import subprocess
-        out = subprocess.run(['ps', '-o', 'ppid=', '-p', str(pid)], capture_output=True, text=True, timeout=2).stdout
+        from .fence import sysexe
+        out = subprocess.run([sysexe('ps'), '-o', 'ppid=', '-p', str(pid)], capture_output=True, text=True, timeout=2).stdout
         return int(out.strip())
     except (OSError, ValueError, subprocess.SubprocessError):
         return None

@@ -653,7 +653,8 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
             env = term_mac.fix_env(env)                  # P437: launchd's bare PATH and C locale
         env.update(INPUTRC="/dev/null", TERM="dumb", **{TOKEN_ENV: x.token})
         from . import term_pty as _tp                # w2-sec N-3: the session's own cgroup where serve may make one (Linux)
-        env["PATH"] = _tp.system_first(env.get("PATH"))      # w2-sec R3-4: system dirs before user-writable ones
+        from .fence import owner_path
+        env["PATH"] = _tp.system_first(owner_path(env))      # w2-sec R3-4: system dirs before user-writable ones
         x.cg = await asyncio.to_thread(_tp.cg_make, secrets.token_hex(8))
         if x.cg:
             env["AJ_TERM_CG"] = x.cg

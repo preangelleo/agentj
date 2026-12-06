@@ -48,11 +48,16 @@ class ForwardSend(Send):
         host = svc.host
         page = host.hist.get(self.turn) or {}
         failed = host.cur_failed or getattr(host.agent, 'halting', False) or self.state in ('failed', 'uncertain', 'cancelled')
-        text = (page.get('reply') or {}).get('text', '').strip()
+        from .silent import receipt, strip_markers
+        text = '' if page.get('silent') is True else strip_markers((page.get('reply') or {}).get('text', '')).strip()
         if failed:
             text = '任务未完成，请在接收设备查看状态。' if svc.lang == 'zh' else 'The task did not complete. Check its status on the receiving device.'
         elif not text:
-            text = '处理已结束，没有返回结果，请在接收设备核实。' if svc.lang == 'zh' else 'Processing ended without a result. Check the receiving device.'
+            if self.state == 'delivered' and host.turn_shown:
+                text = receipt(svc.lang)
+            else:
+                text = ('处理已结束，没有返回结果，请在接收设备核实。' if svc.lang == 'zh'
+                        else 'Processing ended without a result. Check the receiving device.')
         result = await svc.tell(self.fid, text[:6000], reply_to=self.data['mid'])
         if not result.get('ok'):
             svc.notice('任务回执未发出，请在主对话查看并处理。' if svc.lang == 'zh' else 'The task receipt was not sent. Review it in the main conversation.')
@@ -140,6 +145,8 @@ class SameOwner:
         self.queued = {}
         self.retry_at = 0.0
         self.any_signer = True        # 0304 A1: this host speaks scope v4 (tests model an older peer by clearing it)
+        self.pub_waiters = {}         # 0311: plaza publisher-key proofs in flight
+        self.pub_seen = {}            # 0311: fid → fingerprint it proved (memory; only ever skips a peer → the card)
         self.conts = {}               # 0306 A5: one-time binding continuation tickets (memory only, ≤ CONT_TTL s)
 
     def row(self, fid):
@@ -697,6 +704,13 @@ class SameOwner:
         t, rid = obj.get('t'), obj.get('r')
         if t == 'same_owner':
             self.receive(fid, obj)
+        elif t == 'plaza_pub' and _RID(rid) and self.active(fid):
+            self.svc._send(fid, {'t': 'plaza_pub_res', 'r': rid, 'pub': wire_pub(self.svc.st.signing_pub()),
+                                 'sig': wire_pub(self.svc.st.signing_key().sign(pub_text(rid, fid, self.svc.keys.id)))})
+        elif t == 'plaza_pub_res':
+            w = self.pub_waiters.get(rid) if isinstance(rid, str) else None
+            if w and w[0] == fid and not w[1].done():
+                w[1].set_result(obj)
         elif t == 'owner_status' and isinstance(rid, str) and len(rid) == 32:
             job = asyncio.create_task(self.reply_status(fid, rid))
             self.svc.jobs.add(job)
@@ -736,6 +750,31 @@ class SameOwner:
             return {'ok': False, 'why': 'offline', 'code': 504}
         finally:
             self.waiters.pop(rid, None)
+
+    async def plaza_publisher(self, fp):
+        """0311: the active same-owner host whose own host identity key has fingerprint `fp` — it proves holding that key by
+        signing a fresh challenge bound to both hosts — else None. Offline / older / revoked peers → None (the card stays)."""
+        from . import plaza_trust, wire
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+        async def one(fid):
+            rid = secrets.token_hex(16)
+            fut = asyncio.get_running_loop().create_future()
+            self.pub_waiters[rid] = (fid, fut)
+            try:
+                if not self.svc._send(fid, {'t': 'plaza_pub', 'r': rid}):
+                    return None
+                obj = await asyncio.wait_for(fut, PUB_WAIT)
+                pub = wire.unb64u(obj['pub'])
+                Ed25519PublicKey.from_public_bytes(pub).verify(wire.unb64u(obj['sig']), pub_text(rid, self.svc.keys.id, fid))
+                self.pub_seen[fid] = plaza_trust.fingerprint(pub)
+                return fid if self.pub_seen[fid] == fp and self.active(fid) else None
+            except Exception:  # noqa: BLE001 — timeout, malformed answer or a bad signature: not this peer
+                return None
+            finally:
+                self.pub_waiters.pop(rid, None)
+        fids = [f for f in self.svc.store._read('same-owner.json', {}) if self.active(f) and self.pub_seen.get(f, fp) == fp]
+        return next((f for f in await asyncio.gather(*map(one, fids)) if f), None)
 
     async def delivery_gate(self, text, body, payload):
         return (peer_guard.inbound(text).ok and (await self.svc._outbound(payload)).ok
@@ -1171,6 +1210,20 @@ ENDS = ('declined', 'expired', 'ended')
 OTG_CAPS = ['otg1', 'sx1']     # P574 (§17.13): this host takes owner grants and key transfers (= owner_grant.CAPS)
 CONT_TTL = 120                 # 0306 A5: a binding continuation ticket lives this long (seconds)
 CONT_MAX = 32
+PUB_WAIT = 8                  # s: 0311 plaza_pub answer
+PUB_DOMAIN = 'agentj-plaza-own-publisher/v1'
+
+
+def _RID(v):
+    return isinstance(v, str) and len(v) == 32 and all(c in '0123456789abcdef' for c in v)
+
+
+def pub_text(rid, asker, answerer):
+    """0311: what a same-owner host signs with its host identity key to show it publishes under that key (domain-separated
+    from envelope and plaza package signatures)."""
+    return '\n'.join((PUB_DOMAIN, rid, asker, answerer)).encode()
+
+
 ANY_SIGNER = 'any_signer'      # 0304 A1: same_owner packet cap — this round may be confirmed by any roster member
 SCOPE_V4 = 'agentj-same-owner-v4'
 

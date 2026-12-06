@@ -528,6 +528,11 @@ def link_seat(agentj, code, *, show=None):
             return False
 
 
+INSTALL_ISOLATION_GUIDANCE = ("主 Agent 默认以本机账号和 AI 工具允许的完整权限运行，可在「设置 → 安全 → 在隔离环境中运行」开启隔离。 / "
+                              "By default, your main Agent runs with the full permissions allowed by your local account and AI tool, and you can enable "
+                              "isolation in Settings → Safety → Run in an isolated environment.")
+
+
 ACCOUNT_PAIR = ("首台遥控器：有账号→打开 https://agentj.app/account/，席位卡点「添加遥控器」，核对六位码并批准。"
                 "只有席位→请你本人在终端敲 agentj pair，亲自设置并输入遥控器配对密码（至少 8 位）；AI 不得代设、读取或代输。"
                 "账号是别人开的→请公司的账号负责人在账号页批准。\n"
@@ -675,7 +680,9 @@ def install(code, uv, working_root, *, post=request, run=command, approve=consen
                 fd=os.open(persistent_oc,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o700)
                 created_oc=True
                 with os.fdopen(fd,'wb') as f: f.write(oc.read_bytes())
-            run([str(agentj), 'init', '--working-root', str(working_root)])
+            init_output = run([str(agentj), 'init', '--working-root', str(working_root)]) or b''
+            show_isolation_guidance = INSTALL_ISOLATION_GUIDANCE.encode('utf-8') in init_output.splitlines()
+            del init_output
             if local_model:
                 try:
                     run([str(agentj), 'local-model', 'install'], timeout=1800)
@@ -697,6 +704,8 @@ def install(code, uv, working_root, *, post=request, run=command, approve=consen
             run([str(agentj), 'doctor'])
             browser_setup(agentj, run=run)          # P114: default on; a failure is an open item, never an install failure
             print('✓ Agent J 已装好，后台服务在运行。/ Agent J is installed and its background service is running.')
+            if show_isolation_guidance:
+                print(INSTALL_ISOLATION_GUIDANCE)
             if selected and selected.get('free'):
                 free_notice(agentj, selected['model'], run=run)   # before pairing: the phone's first page
             # P220: the same AJI code links the paid seat (no device code, no Stripe detour); an already linked resume keeps it

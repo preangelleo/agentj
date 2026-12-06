@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import secrets
 import stat
 import time
-from . import approval_review, approvals, policy_registry, uv_list
+from . import approval_review, approvals, card_turn, policy_registry, uv_list
 
 
 @dataclass(frozen=True)
@@ -203,7 +203,7 @@ def _retry_display_matches(tool, cwd, inp, summary):
 
 
 async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
-              receipt=None, only=None, host_card=False, settings_session=None, bounded_context=None, harness_permission=False, task_actions=None, task_target=None, native_context=None, settings_context=None, front=None, background=None, order_owner=False):
+              receipt=None, only=None, host_card=False, settings_session=None, bounded_context=None, harness_permission=False, task_actions=None, task_target=None, native_context=None, settings_context=None, front=None, background=None, order_owner=False, issued=None):
     from . import claude_children, goal_steps, host_turns
     child_request = claude_children.request(host)
     step_agent = host.agent
@@ -245,6 +245,21 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     retry = type(native_context) is RetryContext
     if retry and (not harness_permission or not await native_context.admits(host, tool, inp)):
         return {'behavior': 'deny', 'reason': 'native_context_changed'}
+    if harness_permission and background is None and settings_context is None:
+        from . import approval_offlist, continuation
+        grant = (child_request.launch if child_request is not None else continuation.current(host))
+        if isinstance(grant, continuation.Grant):
+            def live_continuation():
+                return (task_actions is None and (gone is None or not gone.done())
+                        and (native_context is None or native_context.live(host))
+                        and (child_request.live() if child_request is not None else continuation.current(host) is grant))
+
+            src = approval_offlist.source(host)
+            if src['type'] != 'host_system' or not live_continuation():
+                return {'behavior': 'deny', 'reason': 'authority_changed'}
+            src['continuation'] = grant
+            return await approval_offlist.answer(host, tool, inp, _seam_cwd(host, cwd), src=src, receipt=receipt,
+                                                 state_subject=state_subject, request_live=live_continuation)
     triggers = []
     uv = retry or uv_list.required(tool, inp, cwd=cwd, env=uv_list.host_environment(host), trigger=triggers)
     fingerprint = headless_fingerprint = headless_src = None
@@ -394,19 +409,20 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     if settings_context is None:
         host._task_id()  # initialize the existing task epoch before its snapshot
     request_agent = host.agent
-    request_epoch = str(host.hist.epoch)
-    request_authority = settings_context.binding if settings_context else host._approval_live_authority()
     request_origin = None if settings_context else copy.deepcopy(approval_review.snapshot(host))
     request_typed = approval_offlist.source(host, settings_context=settings_context, background=background)
+    # 0.31.1 card_turn: the card is bound to its issuing turn (owner words + this exact input), not the live turn.
+    # A caller that returns before the answer (agentj config) captures in its own frame task and passes the token in.
+    issued = None if settings_context else issued if type(issued) is card_turn.Issued else card_turn.capture(
+        host, request_origin, request_typed, harness=bool(harness_permission and child_request is None and background is None))
+    request_authority = settings_context.binding if settings_context else issued.strict
     def subject_live():
         return (state_subject.live(host) and not host.stopped() and not host.stopping.is_set() and allowed_request(host)
                 and (child_request is None or child_request.live())
                 and (gone is None or not gone.done())
                 and (not goal_step or host.goals.steps.authorizes(step_agent, request_send))
                 and (native_context is None or native_context.live(host))
-                and (settings_context.live(host) if settings_context else
-                     host.agent is request_agent and str(host.hist.epoch) == request_epoch
-                     and host._approval_live_authority() == request_authority))
+                and (settings_context.live(host) if settings_context else card_turn.live(host, issued)))
     if not subject_live():
         return refused('authority_changed', 'Request authority changed; no operation executed.')
     from . import action_policy, peer_guard
@@ -494,14 +510,15 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     # 0304 QA scene 3: a host-summary card (host-authored text, verbatim) may carry a host-built one-line front
     # (title / reason, zh + en). Display only: it joins the signed envelope; the details stay the exact summary.
     a.front = ({k: v for k, v in front.items() if k in ('title', 'title_en', 'reason', 'reason_en') and isinstance(v, str)}
-               if (host_summary or (tool == 'agentj mail send' and inp.get('friend_handoff'))) and isinstance(front, dict) else None)
+               if (host_summary or (not harness_permission and tool == 'agentj config')
+                   or (tool == 'agentj mail send' and inp.get('friend_handoff'))) and isinstance(front, dict) else None)
     if bounded_context is not None:
         bounded_context.rid = a.rid
     # A source label never grants authority. Unknown/external labels are retained
     # honestly; the paired signature and (for list entries) fresh UV decide.
     approval_review.bind(host, a, origin=settings_context.origin(origin_summary) if settings_context else request_origin,
                          typed=request_typed)
-    a.review_live_authority = request_authority
+    a.card_issued = issued
     a.review_request_source = approval_review.digest(request_origin) if request_origin is not None else approval_review.digest(approval_review.snapshot(host))
     if goal_step and not goal_card:
         host.goals.steps.mark_approval(request_agent, request_send)

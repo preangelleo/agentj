@@ -24,6 +24,7 @@ import agentj  # noqa: E402
 from agentj import cloud, fence, gate, serve, wire  # noqa: E402
 from agentj.state import State  # noqa: E402
 
+from _isolation_fixture import isolation_on  # noqa: E402
 from test_l1 import Phone, _host, _ready  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -388,13 +389,20 @@ class FenceConfig(unittest.TestCase):
         work = pathlib.Path(self.tmp.name) / "w"
         work.mkdir()
         self.st.set_agent_config("claude", str(work))
-        self.assertTrue(self.st.agent_config()["fence"], "fenced by default")
+        # 0311: one setting decides (isolation.py); the Agent entry's old `fence` flag is input to the upgrade only
+        from agentj import isolation
+        isolation_on(self.st)
+        self.assertTrue(self.st.agent_config()["fence"], "on → fenced")
         self.st.set_agent_config("claude", str(work), fence=False)
-        self.assertFalse(self.st.agent_config()["fence"])
+        self.assertTrue(self.st.agent_config()["fence"], "the entry's old flag does not switch it off")
+        isolation_on(self.st, False)
+        self.assertFalse(self.st.agent_config()["fence"], "off → not fenced")
         cfg = json.loads(self.st.config_path.read_text())
         cfg["agent"]["fence"] = "no"
         self.st.write_private(self.st.config_path, json.dumps(cfg).encode())
-        self.assertTrue(self.st.agent_config()["fence"], "anything but an explicit false reads as fenced")
+        self.assertFalse(self.st.agent_config()["fence"], "nor back on")
+        self.st.write_private(isolation.choice_path(self.st), json.dumps({"value": "no", "generation": "0" * 32}).encode())
+        self.assertTrue(self.st.agent_config()["fence"], "anything but a readable off reads as fenced")
         self.assertFalse(self.st.agent_config()["docker"], "docker hidden by default (G-A56)")
         cfg["agent"]["docker"] = "yes"
         self.st.write_private(self.st.config_path, json.dumps(cfg).encode())
@@ -410,6 +418,7 @@ class FenceConfig(unittest.TestCase):
         work = pathlib.Path(self.tmp.name) / "w"
         work.mkdir()
         self.st.set_agent_config("codex", str(work))
+        isolation_on(self.st)                               # 0311: on → the launch goes into the fence or not at all
         host = _host(self.st, [])
         from agentj import agent as agents
         ag = agents.make(host, {**self.st.agent_config(), "session_mode": "independent"})
@@ -417,6 +426,14 @@ class FenceConfig(unittest.TestCase):
             self.assertIsNone(ag.launch_argv(["/usr/bin/true", "x"]))
             self.assertIsNone(ag.launch_argv(["/usr/bin/true", "y"]))
         self.assertIn('"status": "refused"', self.st.log_path.read_text())
+        with mock.patch.object(fence, "problem", return_value=None), \
+                mock.patch.object(fence, "wrap", side_effect=lambda st, argv, *a, **k: ["<fence>", *argv]):
+            self.assertEqual(ag.launch_argv(["/usr/bin/true", "x"]), ["<fence>", "/usr/bin/true", "x"])
+        isolation_on(self.st, False)                        # off → the same launch runs as given, no fence asked
+        off = agents.make(host, {**self.st.agent_config(), "session_mode": "independent"})
+        with mock.patch.object(fence, "problem", return_value="no_bwrap"), mock.patch.object(fence, "wrap") as wrap:
+            self.assertEqual(off.launch_argv(["/usr/bin/true", "x"]), ["/usr/bin/true", "x"])
+        wrap.assert_not_called()
 
     def test_bwrap_argv_hides_state_and_puts_back_only_the_permission_folder(self):
         a = fence.bwrap_argv(self.st, "/srv/work", home="/home/u", runtime="")

@@ -56,7 +56,8 @@ def collect(host, now, todo_offer=None):
         if sys.platform != 'linux':
             unknown.append('failed_units')
         else:
-            r = subprocess.run(['systemctl', '--user', '--failed', '--no-legend', '--plain', '--no-pager'],
+            from .fence import sysexe
+            r = subprocess.run([sysexe('systemctl'), '--user', '--failed', '--no-legend', '--plain', '--no-pager'],
                                capture_output=True, timeout=2, text=True)
             if r.returncode:
                 unknown.append('failed_units')

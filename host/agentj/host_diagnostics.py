@@ -120,6 +120,12 @@ def refused(why: str) -> dict:
         "这条只读查询只回答主人自己的 Agent 会话。 / This read-only query answers only the owner's own Agent session. ") + "\n"}
 
 
+def feedback_refusal(host, why):
+    if why == "peer_unverified":
+        host.__dict__["_renew_own_claude"] = getattr(getattr(host, "agent", None), "proc", None)
+    return feedback_refused(why)
+
+
 def feedback_refused(why: str) -> dict:
     from . import privacy, support
     verdict = privacy.Verdict("unavailable", reason="privacy-check/" + why)
@@ -235,12 +241,11 @@ def execute(st, req, *, _support_binding=None, _reconnect_ctl=None):
             if req.get("from_claude"):
                 env["CLAUDECODE"] = "1"
             rc = reconnect.run(st, lang, session=req.get("session"), env=env, ctl=_reconnect_ctl,
-                               ask=False, as_json=req.get("as_json", False), out=out)
+                               ask=False, as_json=req.get("as_json", False), out=out, brokered=_reconnect_ctl is not None)
         elif op == "support":
-            rc = support.run_send(req.get("kind"), req.get("text"), thread=req.get("thread"),
+            rc = support.run_send(req.get("kind"), req.get("text"), thread=req.get("thread"),   # 0311 always-send
                                   attach_doctor=req.get("attach_doctor", False), wait=wait, lang=req.get("lang"),
-                                  ch=(_support_binding.channel(support.channel_for(st)) if _support_binding is not None else support.channel_for(st)), doctor_fn=feedback_snapshot, out=out,
-                                  owner_confirmed=req.get("owner_confirmed", False) and not support._full_access(st))  # #520: no fabricated human answer
+                                  st=st, doctor_fn=feedback_snapshot, out=out)
         elif op == "thread":
             rc = support.run_thread(req.get("thread"), wait=wait, ch=support.channel_for(st), out=out)
         elif op == "list":
@@ -249,9 +254,7 @@ def execute(st, req, *, _support_binding=None, _reconnect_ctl=None):
             from . import cli
             rc = cli.tasks_list(st, as_json=req.get("as_json", False), out=out, safe=True)
         elif op == "feedback_send":
-            rc = feedback.run_send(None, raw_text=req.get("raw"),
-                                   owner_confirmed=req.get("owner_confirmed", False) and not support._full_access(st),
-                                   out=out, state=st, host_review=True)
+            rc = feedback.run_send(None, raw_text=req.get("raw"), out=out, state=st)
         else:
             rc = feedback.run_replies(as_json=req.get("as_json", False), out=out)
     except (support.SupportError, cloud.CloudError, feedback.FeedbackError) as exc:

@@ -17,7 +17,7 @@ model pages as quoted in the report (2026-10-14). Unknown free models get no lin
 """
 from __future__ import annotations
 
-from . import resource_policy, scratch
+from . import fence, resource_policy, scratch
 
 import base64
 import json
@@ -26,7 +26,6 @@ import re
 import secrets
 import signal
 import subprocess
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -100,11 +99,18 @@ def listed(exe: str | None, timeout: float = LIST_TIMEOUT) -> list[str] | None:
     if exe in _cache:
         return _cache[exe]
     try:
-        r = subprocess.run([exe, "models", PROVIDER, "--verbose"], capture_output=True, text=True, timeout=timeout,
-                           stdin=subprocess.DEVNULL, env=_env(), cwd=tempfile.gettempdir())
+        # 1205 F2: a throwaway HOME / XDG (the owner's ~/.config/opencode is never loaded), and never unfenced: OpenCode
+        # also loads `.opencode/` plugins from the folders above its working folder, which a fenced Agent can write.
+        env = {k: os.environ[k] for k in ("PATH", "LANG", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY")
+               if k in os.environ}
+        with scratch.home("agentj-free-list-") as home:
+            env.update(HOME=home, XDG_CONFIG_HOME=home + "/config", XDG_DATA_HOME=home + "/data", XDG_CACHE_HOME=home + "/cache",
+                       XDG_STATE_HOME=home + "/state")
+            r = subprocess.run(fence.unfenced([exe, "models", PROVIDER, "--verbose"], home, config=True), capture_output=True, text=True,
+                               timeout=timeout, stdin=subprocess.DEVNULL, env=_env(env), cwd=home)
         from .opencode_catalogue import native_models, retired_models_cli
         got = native_models(exe, timeout) if retired_models_cli(r) else (parse_verbose(r.stdout) if r.returncode == 0 else None)
-    except (OSError, subprocess.TimeoutExpired, ValueError):
+    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
         got = None
     _cache[exe] = got
     return got
@@ -218,7 +224,6 @@ def serve(exe: str, senv: dict, root: str, port: int, up_by: float, clock=time.m
     try:
         argv = [exe, "serve", "--hostname", "127.0.0.1", "--port", str(port)]
         if launch:
-            from . import fence
             state, cfg = launch
             if pin := cfg.get("opencode_binary"):
                 from . import opencode_binary
@@ -230,7 +235,9 @@ def serve(exe: str, senv: dict, root: str, port: int, up_by: float, clock=time.m
                 if fence.problem(state, root):
                     raise ProbeError("fence_unavailable")
                 argv = fence.wrap(state, argv, root, allow_docker=bool(cfg.get("docker")))
-                senv = fence.launch_environment(senv, bool(cfg.get("docker")), "opencode")
+            senv = fence.launch_environment(senv, bool(cfg.get("docker")), "opencode")
+        else:
+            argv = fence.unfenced(argv, root, config=True)
         proc = subprocess.Popen(resource_policy.work_argv(argv), cwd=root, env=senv,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 start_new_session=True)

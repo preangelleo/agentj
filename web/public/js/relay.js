@@ -1,6 +1,7 @@
 import { backgroundReport, activityKind, activityFailed, activitySummary, mergeOwnerInputs, ownerInput, ownerQueue, pendingAutomation, queueGone } from './phone-activity.js';
 import {paintRepair,repairOf,replyName,paintFix,oldUpdaterWords} from './repair-actions.js';
-import {fullAccess, supports as cmdSupports} from './cmdrun.js';
+import * as stuckHint from './stuck-updater-hint.js';
+import {ownerFix, supports as cmdSupports} from './cmdrun.js';
 import {waitsForNewRequest,rememberRefusal,waitingText,forgetRefusal,forgetRefusals} from './approval-notice.js';
 import { useShort, phaseText } from './use.js';
 import { renderPage as renderForm, configure as configureForms, forgetAll as forgetForms } from './forms.js';
@@ -174,11 +175,13 @@ const externalEcho=p=>p?.source?.k!=='phone' && !!p?.source?.text?.trim() && p.s
 const replyDataOnly=p=>externalEcho(p)||p?.source?.k==='friend_report'||(p?.source?.k==='host'&&!!p.source.text?.trim()&&p.end==='done'&&!p.reply?.trim()&&!p.card&&!p.source.att?.length);
 function enhanceReplySurface(root,p,reader=false){
  if(!root||!p)return;
- if(!replyDataOnly(p))linkSlash(root,{run:phoneCmd,fill:text=>appendText(text)},t);
+ // 0.31.1 (chairman 12-04 23:1x): an official assist page offers reply: words only — no [x](reply:/command), no component taps
+ const assistPage=isAssistSrc(p.source);
+ if(!replyDataOnly(p)&&!assistPage)linkSlash(root,{run:phoneCmd,fill:text=>appendText(text)},t);
  if(!replyDataOnly(p))linkSettings(root,loc=>C.goSetting?.(loc),t);   // 0389: the Agent's [label](settings:loc)
  (reader?renderReaderMedia:renderMedia)(root,p);
  renderForm(root,p);
- wireComponents(root,replyBtn.agentWords(p)&&p.end!=='open'&&!reader,text=>{appendText('\n'+text+'\n');if(reader)closeReader();},words=>sayReply(words,replyBtn.older(p,pages())?p:null));
+ wireComponents(root,replyBtn.agentWords(p)&&!assistPage&&p.end!=='open'&&!reader,text=>{appendText('\n'+text+'\n');if(reader)closeReader();},words=>sayReply(words,replyBtn.older(p,pages())?p:null));
  replyBtn.paint(root,p,{pages,say:reader?async(words,parent)=>{const ok=await sayReply(words,parent);if(ok)closeReader();return ok;}:sayReply,find:search.find});
  terminalCommands(root,p);
  if(p.end!=='open')approval541.reopenButton(root,p,approvalById,approvalOptions());
@@ -1696,6 +1699,8 @@ function hhmm(ts){
 }
 /** 0.26.9 #468: the loaded history (the assist feed reads a task's reply from it). */
 export function loadedTurns(){ return hist.turns; }
+// 0.31.1 (chairman 12-04 23:1x): the official assist feed's one-tap answers — the chat's own page list and signed say
+export function replyCtx(){ return {pages, say: sayReply}; }
 /** 0.26.9 #471: the host steered one of this phone's messages into the running turn (`msg_steered {mid, turn}`) — mid = the
     message's page (turn id) or its send id. It is no longer queued; its page says 「已插入当前这一轮」. */
 export function onSteered(m){
@@ -1910,6 +1915,7 @@ function showPage(){
   paintActs();
   paintSayCancel();
   if (!el("silent").hidden) renderSilent();
+  paintStuck(!!oldFix);   // 0311: the stuck-updater line (js/stuck-updater-hint.js) steps aside while this page draws the old-updater card
 }
 // 0.26.9 #471 (§D): the old card of a turn the owner talked past — one button to the card its words continue on.
 function paintCont(box, p, ps){
@@ -1963,7 +1969,7 @@ function paintCmdx(p){
   box.replaceChildren();
   if(paintRepair(box,p,{ready:()=>isReady()&&C.paired(),supported:()=>C.repairSupported?.()===true,run:()=>C.repairConnection?.(),hostVersion:()=>liveHostVer,
     runLine:(block,page)=>fixedLine(block,page,{redraw:()=>{const q=currentPage();if(q&&q.id===page.id)paintCmdx(q);}})})){box.hidden=false;return;}
-  if(paintFix(box,p,{ready:()=>isReady()&&C.paired(),supported:()=>cmdSupports('codex_full_access'),run:()=>fullAccess(),say:(x)=>toast(x,8000)})){box.hidden=false;return;}
+  if(paintFix(box,p,{ready:()=>isReady()&&C.paired(),supported:(n)=>n==='work_root_default'||cmdSupports(n||'codex_full_access'),run:(n)=>ownerFix(n||'codex_full_access'),say:(x)=>toast(x,8000)})){box.hidden=false;return;}
   if (p.source?.k === 'sys' && c?.recovery === 'restart_session') {
     box.hidden = false;
     const b = document.createElement('button'); b.setAttribute('data-aj-owner', 'aj-reply'); b.type = 'button'; b.className = 'cmdundo';
@@ -2271,7 +2277,7 @@ function fitBar(){
   group.style.setProperty("--rm-count", count);
   const br = bar.getBoundingClientRect();
   if (!br.width) return;
-  const wr = !el("ownerQueueBtn").hidden ? el("ownerQueueBtn") : el("pending541") && !el("pending541").hidden ? el("pending541") : el("webReportBtn"), cs = getComputedStyle(bar);
+  const wr = el("stuck-recover") && !el("stuck-recover").hidden ? el("stuck-recover") : !el("ownerQueueBtn").hidden ? el("ownerQueueBtn") : el("pending541") && !el("pending541").hidden ? el("pending541") : el("webReportBtn"), cs = getComputedStyle(bar);
   // from the bar's own box, not wr's current place: an overflowing row (before this fit lands) pushes wr left in WebKit
   const wcs = wr && !wr.hidden && wr.getClientRects().length ? getComputedStyle(wr) : null;
   const from = br.left + parseFloat(cs.paddingLeft || "0") + (wcs ? wr.offsetWidth + parseFloat(wcs.marginLeft || "0") + parseFloat(wcs.marginRight || "0") : 0);
@@ -2309,7 +2315,7 @@ function slashOn(p, cmd, hint, hintFrom){
 export async function hotTap(p = currentPage()){
   const n = hotName(), k = hotKind(n);
   if (k === "report") return webReport(p);
-  if (k === "run" || k === "clear"){ if (await runCmd(n)){ toNewest(); executionToast(t('r.run.sent', {cmd: "/" + n}), 1600); } return; }
+  if (k === "run" || k === "clear"){ const r = await runCmd(n); if (r){ toNewest(); if (r !== "repair") executionToast(t('r.run.sent', {cmd: "/" + n}), 1600); } return; }
   if (n === "customize") return sayPreset("cmds");
   if (n === "switch-harness") return saySwitch();
   const cmd = "/" + n;
@@ -3628,9 +3634,11 @@ let stopAskedAt = 0;
 const STOP_AGAIN_MS = 2500;
 function stopTurn(){
   if (Date.now() - stopAskedAt < STOP_AGAIN_MS) return;
-  if (!C.api.slash("stop")){ toast(t('p328.stopNet'), 2400); return; }
+  const r = C.api.slash("stop");
+  if (!r){ toast(t('p328.stopNet'), 2400); return; }
   stopAskedAt = Date.now();
   toNewest();
+  if (r === "repair") return;   // 0311: the session is stuck — stuck-session.js said 「正在恢复会话连接」
   executionToast(t('p328.stopSent'), 2200);
 }
 function paintQueued(){
@@ -4057,12 +4065,14 @@ function kindSeen(k){
 // new 0.20.2a1 serve at 23:29:07 and the row still saying 「0.20.1a1 → 0.20.2a1 · 点击即授权升级」 at 23:31.
 /** 0371: what this remote may do with the web terminal changed (termhook) → the repair card on screen follows at once. */
 export function repairChanged(){ const p = C ? currentPage() : null; if (repairOf(p)) paintCmdx(p); }
-let liveHostVer = null;
-export function hostVersionIs(v){
+let liveHostVer = null, liveHostPlat = null;
+const paintStuck = (card) => stuckHint.paint({version: liveHostVer, platform: liveHostPlat, pages: hist.turns, ...(card === undefined ? {} : {card})});
+export function hostVersionIs(v, plat){
   const nv = typeof v === "string" && v ? v.slice(0, 40) : null;
-  if (nv === liveHostVer) return;
-  liveHostVer = nv;
-  if (!menu.hidden) renderMenu();
+  liveHostPlat = typeof plat === "string" ? plat.slice(0, 16) : null;   // 0311: host_info.platform ("linux" / "macos" / "other")
+  const changed = nv !== liveHostVer;
+  liveHostVer = nv; paintStuck();
+  if (changed && !menu.hidden) renderMenu();
 }
 // P182: the meeting-notes command (its zh name is in the dictionary; en /meeting-notes): audio in the tray (or the latest recording) → transcript → minutes; addresses written
 // after it get the minutes by e-mail (the host only sends to addresses the owner typed). `all`: the other language's name
@@ -5030,14 +5040,16 @@ function renderSilent(focusId){
     const sc = document.createElement("span"); sc.className = "s"; sc.textContent = act ? act.s : src ? sourceOf(src).label : t('r.silent.noSource');
     const ln = document.createElement("span"); ln.className = "l"; ln.textContent = act ? act.l : text.split("\n")[0] || t('r.silent.noText');
     sm.append(tm, sc, ln);
-    const full = document.createElement("div"); full.className = "full"; full.textContent = text || t('r.silent.noText');
-    const rp = document.createElement("div"); rp.className = "rep"; rp.textContent = t('r.silent.reply') + cleanSilentMarkers(turn.silent_reply || turn.reply);
-    d.append(sm, full);
+    const full = document.createElement("div"); full.className = "full"; full.textContent = text;
+    const said = cleanSilentMarkers(turn.silent_reply || turn.reply), one = said.trim();
+    const rp = document.createElement("div"); rp.className = "rep"; rp.textContent = t('r.silent.reply') + said;
+    d.append(sm);
+    if (text) d.append(full);         // 0.31.1: no original words → no box saying so; the one-line reply below is not the summary again
     if (typeof turn.pre === "string" && turn.pre.trim()){       // P351: the turn's process notes, folded with it
       const pr = document.createElement("div"); pr.className = "rep pre"; pr.textContent = t('r.silent.pre') + turn.pre.trim();
       d.append(pr);
     }
-    d.append(rp);
+    if (!(act && one && !one.includes("\n") && act.l === activitySummary({reply: one}) && !act.l.endsWith('…'))) d.append(rp);   // a cut summary keeps the full reply
     return d;
   }));
   if (typeof focusId === "number"){
@@ -5565,7 +5577,7 @@ export function init(ctx){
   try{ const barSize = new ResizeObserver(() => fitBar());
     // P340: the group's width is fitBar's own output now — observing it would loop (WebKit reports it); the bar and the
     // left button (hidden / shown) are the inputs
-    barSize.observe(el("rmbar"), {box: "border-box"}); barSize.observe(el("webReportBtn"));   // border box: fitBar moves the padding
+    barSize.observe(el("rmbar"), {box: "border-box"}); barSize.observe(el("webReportBtn")); if (el("stuck-recover")) barSize.observe(el("stuck-recover"));   // border box: fitBar moves the padding
     new MutationObserver(fitBar).observe(el("rmIcons"), {childList:true,subtree:true,attributes:true,attributeFilter:["hidden"]});
   }catch(_){}
   for (const id of ["qbX", "qbJump"]) el(id).addEventListener("pointerdown", e => e.preventDefault());
@@ -5897,7 +5909,7 @@ export function init(ctx){
     if (b.id === "clipEntry"){ closeMenu(); pasteClipImages(); return; }
     if (b.id === "switchEntry"){ closeMenu(); saySwitch(); return; }
     if (b.id === "resetEntry"){ closeMenu(); C.resetConn?.(); return; }   // P332: Settings → 紧急修复, ① starts
-    if (b.dataset.run){ closeMenu(); if (await runCmd(b.dataset.run)) { toNewest(); executionToast(t('r.run.sent', {cmd: "/" + b.dataset.run}), 1600); } return; }
+    if (b.dataset.run){ closeMenu(); const r = await runCmd(b.dataset.run); if (r) { toNewest(); if (r !== "repair") executionToast(t('r.run.sent', {cmd: "/" + b.dataset.run}), 1600); } return; }   // 0311: "repair" = Stop while stuck
     if (b.dataset.prompt){ closeMenu(); sayPreset(b.dataset.prompt); return; }
     if (b.dataset.estop){ closeMenu(); C.estop(b.dataset.estop === "stop"); return; }
     if (b.dataset.tui !== undefined){ tuiToast(b.dataset.tui); return; }   // P412 #175: listed with the reason it cannot be done here

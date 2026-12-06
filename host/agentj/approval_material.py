@@ -144,11 +144,6 @@ def turn_start(host, send):
     from .core.process_evidence import now
     stepped = clock_check(host)
     host.__dict__['_turn_started'] = (send, now(), time.time(), _continuous(), stepped)
-    active = host.__dict__.get('_chat_secret_validation')
-    if active:
-        from . import provenance
-        if provenance.owner_turn_contract(src=getattr(send, 'source', None)) != 'host_system_turn':
-            active.clear()
 
 
 def clock_check(host):

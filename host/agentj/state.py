@@ -140,6 +140,11 @@ class State:
         _write_private(self.ed25519_path, ed.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
                                                            serialization.NoEncryption()))
         cfg = {"v": 1, "relay": relay, "web": web, "channel": wire.channel_id(self._ed_pub(ed)), "created": int(time.time())}
+        from . import instance, olares_supervisor
+        # 0311 (F4): on Olares the supervisor socket and setup codes are kept from the Agent by the fence → stays on
+        self._initial_isolation_default = fresh and instance.current() == 1 and not olares_supervisor.enabled()
+        if self._initial_isolation_default:
+            cfg["isolation_default"] = False
         _write_private(self.config_path, json.dumps(cfg, indent=1).encode())
         if not self.devices_path.exists() or force:
             _write_private(self.devices_path, b"{}")
@@ -677,7 +682,7 @@ class State:
     # ------------------------------------------------------------ agent bridge (L1, PROTOCOL §8)
     AGENT_KINDS = ("claude", "codex", "opencode", "kimi", "qwen", "dsh", "core")   # P359: core = Agent J Harness
 
-    def agent_config(self) -> dict | None:
+    def agent_config(self, *, prefs=None) -> dict | None:
         """{"kind": "claude"|"codex"|"opencode", "dir": absolute path, "model": str|None} or None (no agent: terminal chat as in A2)."""
         try:
             a = self.config().get("agent")
@@ -687,11 +692,10 @@ class State:
             return None
         m = a.get("model")
         e = a.get("effort")
-        # fence (L2): on unless `--unfenced` or (F14) the preference agent.isolation=false (CLI or a paired phone)
         # docker (G-A56): the container engines stay hidden unless `--allow-docker` or agent.allow_docker=true
         # effort (PROMPT-33 §10.11): the phone's pill; a short word the harness validates, or None (its default)
-        from . import approval_level, preferences, session_choice, shared_pin
-        prefs = preferences.effective(self)
+        from . import approval_level, isolation, preferences, session_choice, shared_pin
+        prefs = preferences.effective(self) if prefs is None else prefs
         root = preferences.get(prefs, "agent.working_root")
         directory = os.path.realpath(os.path.expanduser(root)) if root else a["dir"]
         owner_pin = preferences.get(prefs, "agent.shared_session_id", "")
@@ -703,7 +707,8 @@ class State:
                 "language": preferences.get(prefs, "appearance.language", "zh"),
                 "model": m if isinstance(m, str) and m else None,
                 "effort": e if isinstance(e, str) and e.isalpha() and len(e) <= 16 else None,
-                "fence": a.get("fence") is not False and preferences.get(prefs, "agent.isolation", True) is not False,
+                "fence": preferences.get(prefs, "agent.isolation", True) is True,
+                "_isolation_strict": (isolation.choice(self) or {}).get("strict") is True,
                 "docker": a.get("docker") is True or preferences.get(prefs, "agent.allow_docker", False) is True,
                 "session_mode": session_choice.mode_in(self, prefs),
                 # P330: this harness's own pin (agent.json `<kind>.pin`); the config value is only the owner's choice
@@ -885,7 +890,7 @@ class State:
                   "retry_failure", "retried", "channel", "cid", "device", "name", "reason", "kind", "bytes", "code_ok", "seq", "status", "trigger",
                   "tenant", "request", "result", "ms", "id", "tool", "agent", "decision", "locked", "fence", "change", "action",
                   "session_mode", "isolation_requested", "isolation_effective", "phase", "version", "language", "core_sha256", "prompt_sha256", "mechanism", "working_root_sha256", "identity_session",
-                  "generation", "model", "effort", "layers", "identity",
+                  "generation", "model", "effort", "layers", "identity", "hop", "allow", "deny",
                   "ms", "code", "count",   # P129: timings (ms), close codes, failure counts — numbers only. P116: metadata only (no text, path or digest)
                   "cmd", "keys", "events", "event",   # P139: control command / config key / hook event NAMES only
                   "where", "task", "pstate", "majflt",   # P142: loop-stall diagnostics (site/task names, process state, fault counts)
@@ -897,10 +902,14 @@ class State:
                   "mode", "types", "server", "bound",   # #420: a refused Codex elicitation's mode / field types / MCP server name / bound (no values)
                   "harness", "op", "name_hash",   # #427: account add / use / rename / remove (name as sha256 8 hex, never a token)
                   "into", "uncertain", "outcome", "day",
-                  "source_type", "trust", "card", "signed_revision"}   # 0.30.7 ADR-0307-offlist: typed source word (enum), trust tier, card shown (bool)   # w2-sec R3-6: msg_steered's target turn id + uncertain flag; bot_handoff outcome word; #0304 inbox day folder
+                  "source_type", "trust", "card", "signed_revision",
+                  "epoch",   # 0.31.1 N4: credential revocation epoch, integers only (log() drops any other type); never a fingerprint
+                  "registry", "waiting_for", "menu"}   # 0311: native registry status word, its waitingFor (known phrase / "other"), menu kind — never screen text   # 0.30.7 ADR-0307-offlist: typed source word (enum), trust tier, card shown (bool)   # w2-sec R3-6: msg_steered's target turn id + uncertain flag; bot_handoff outcome word; #0304 inbox day folder
 
     def log(self, ev: str, **kw) -> None:
         from .diagnostic_log import record
+        if type(kw.get("epoch")) is not int:
+            kw.pop("epoch", None)
         rec = {"ts": int(time.time()), **record(ev, kw, self.LOG_FIELDS)}
         line = (json.dumps(rec, ensure_ascii=False) + "\n").encode()
         if ev == "approval_trace":

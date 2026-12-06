@@ -678,6 +678,7 @@ class SharedCodexAgent(CodexAgent):
             if not meta or meta.get('id') != sid or os.path.realpath(meta.get('cwd') or '') != os.path.realpath(self.cfg['dir']):
                 raise Refusal('wrong thread/project')
             self.rollout, self.rollout_sid = path, sid
+            self._desktop_native_id = self._desktop_page_native_id = None
             # Capture the size before scanning: any concurrent append is reread, never skipped.
             self.offset = path.stat().st_size
             self.follow_status('following')
@@ -712,10 +713,27 @@ class SharedCodexAgent(CodexAgent):
                     if text and role == 'user':
                         from . import provenance
                         self.native_source = provenance.terminal_input(p, p.get("content"), text)
-                    if text and role in ('user','assistant'):
-                        (self.host.desktop_input if role=='user' else self.host.desktop_text)(public_text(text))
-                elif item.get('type')=='event_msg' and p.get('type') in ('task_complete','turn_aborted'):
-                    self.host.desktop_end()
+                        display = public_text(text)
+                        if display.strip():
+                            self._desktop_page_native_id = getattr(self, '_desktop_native_id', None)
+                            self.host.desktop_input(display, source=self.native_source)
+                    elif text and role == 'assistant':
+                        self.host.desktop_text(public_text(text))
+                elif item.get('type') == 'event_msg':
+                    event, tid = p.get('type'), p.get('turn_id')
+                    tid = tid if isinstance(tid, str) and tid else None
+                    if event == 'task_started':
+                        self._desktop_native_id = tid
+                    elif event in ('task_complete', 'turn_aborted'):
+                        active = getattr(self, '_desktop_native_id', None)
+                        if active != tid:
+                            continue            # a late or unmatched terminal record cannot finish the current page
+                        page_turn = getattr(self, '_desktop_page_native_id', None)
+                        self._desktop_native_id = None
+                        if page_turn is not None and page_turn != active:
+                            continue            # the new native task has not mirrored a new owner input
+                        self._desktop_page_native_id = None
+                        self.host.desktop_end(native_complete=event == 'task_complete', receipt_ok=tid is not None and tid == page_turn)
 
     async def observe(self):
         probed = None

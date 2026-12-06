@@ -11,6 +11,7 @@ import subprocess
 import time
 import uuid
 from . import service
+from . import fence
 from pathlib import Path
 
 RECORD = 'service-recovery.json'
@@ -86,8 +87,8 @@ def launch_job(st, argv, purpose='recovery', *, restart=False, extra_env=None):
         # credential-free proxies: service.service_env), and the busctl fallback below must still pass them as arguments.
         cmd += ['--setenv=' + k for k in env]
         try:
-            r = subprocess.run(cmd + argv, capture_output=True, timeout=15, env={**os.environ, **env})
-        except FileNotFoundError:     # P278: no systemd-run (a container, WSL without systemd): the bus, then a plain reason
+            r = subprocess.run(fence.sysargv(cmd) + argv, capture_output=True, timeout=15, env={**os.environ, **env})
+        except OSError:     # P278: no systemd-run (a container, WSL without systemd): the bus, then a plain reason
             r = None
         if r is None or r.returncode:
             # F14's PID namespace cannot authenticate on systemd's private socket;
@@ -104,8 +105,8 @@ def launch_job(st, argv, purpose='recovery', *, restart=False, extra_env=None):
             if restart:
                 bus[-1:-1] = ['Restart', 's', 'on-failure', 'RestartSec', 't', '5000000']
             try:
-                r = subprocess.run(bus, capture_output=True, timeout=15)
-            except FileNotFoundError:
+                r = subprocess.run(fence.sysargv(bus), capture_output=True, timeout=15)
+            except OSError:
                 r = None
             if r is None or r.returncode:
                 # P278: say why when there is no systemd user manager at all (never a traceback)

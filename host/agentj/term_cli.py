@@ -317,9 +317,9 @@ def _resolve(st, ref: str | None) -> str | None:
 
 def _password_sudo() -> str | None:
     """None = a password sudo (what the terminal needs); else why not, in plain words."""
-    import shutil
     import subprocess
-    sudo = shutil.which("sudo")
+    from .elevate import sudo_bin
+    sudo = sudo_bin()
     if not sudo:
         return "这台 Agent J 主机没有 sudo。/ This computer has no sudo."
     try:

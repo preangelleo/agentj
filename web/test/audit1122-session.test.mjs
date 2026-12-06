@@ -105,7 +105,9 @@ test('N-W2: a device key that cannot be read at the handshake retries the resume
 test('N-W1: app.js — resume() and boot treat a failed read as "try again", never as "not paired"', () => {
   const APP = read('../public/app.js');
   const resume = APP.slice(APP.indexOf('async function resume() {'), APP.indexOf('// ---------------------------------------------------------------- pairing input'));
-  assert.match(resume, /try \{ host = await dbGet\('host'\); \} catch \(e\) \{\n    if \(!isStorageError\(e\)\) throw e;\n    if \(!session\.current\(\) && !session\.retryInfo\(\)\.nextAt\) session\.scheduleReconnect\(\);\n    return;\n  \}\n  if \(!host \|\| !host\.approved\) \{ showIdle\(\); return; \}/,
+  // 0311: a failed read resumes only with the approved copy this page last read (store.js lastHost, paired marker still set,
+  // not moved), else schedules the next rung — showIdle() is reached only by a completed read.
+  assert.match(resume, /try \{ host = await dbGet\('host'\); \} catch \(e\) \{\n    if \(!isStorageError\(e\)\) throw e;\n[^\n]*\n    host = lastHost\(\);\n    if \(!host\?\.approved \|\| host\.movedTo \|\| !wasPaired\(\)\) \{ if \(!session\.current\(\) && !session\.retryInfo\(\)\.nextAt\) session\.scheduleReconnect\(\); return; \}\n  \}\n  if \(!host \|\| !host\.approved\) \{ showIdle\(\); return; \}/,
     'showIdle() only after a read that completed');
   const main = APP.slice(APP.indexOf('async function main() {'), APP.indexOf('\nmain();'));
   assert.match(main, /try \{ await bootRead\(deviceKey\); \} catch/);

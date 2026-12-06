@@ -15,7 +15,7 @@ import shutil
 import sys
 import time
 import re
-from . import opencode_free, peer_session, scratch
+from . import fence, opencode_free, peer_session, scratch
 from .channel_policy import channel_forbidden
 
 _CATALOGUE = {}
@@ -43,7 +43,7 @@ def catalogue(exe):
                    OPENCODE_DISABLE_DEFAULT_PLUGINS='1', OPENCODE_DISABLE_CLAUDE_CODE='1',
                    OPENCODE_DISABLE_AUTOUPDATE='1', OPENCODE_DISABLE_SHARE='1')
         try:
-            result = subprocess.run([exe,'models','opencode','--refresh','--verbose'], env=env, cwd=directory,
+            result = subprocess.run(fence.unfenced([exe,'models','opencode','--refresh','--verbose'],directory,config=True), env=env, cwd=directory,
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=25)
             from .opencode_catalogue import native_models, retired_models_cli
             if retired_models_cli(result):
@@ -82,7 +82,8 @@ def option(exe):
 def command(exe, root, port, password, proxy):
     from .agent_opencode import opencode_env
     exe, root = Path(exe), Path(root)
-    bwrap = shutil.which('bwrap')
+    from .fence import bwrap_exe
+    bwrap = bwrap_exe()
     if sys.platform != 'linux' or not bwrap or not exe.is_file():
         raise ValueError('free_isolation_unavailable')
     env = opencode_env({'HOME':'/avatar-home', 'PATH':'/usr/bin:/bin', 'LANG':'C.UTF-8',
@@ -116,7 +117,8 @@ def _proc_start(proc, cmd):
     with tempfile.TemporaryDirectory(prefix='agentj-free-proc-') as tmp:
         root = Path(tmp).resolve()
         (root/'models.json').write_bytes(b'{}')
-        return subprocess.run(_prefix(shutil.which('bwrap') or 'bwrap', '/usr/bin/true', root, proc) + cmd,
+        from .fence import exe
+        return subprocess.run(_prefix(exe('bwrap'), '/usr/bin/true', root, proc) + cmd,
             stdin=subprocess.DEVNULL, capture_output=True, env={'PATH':'/usr/bin:/bin'}, timeout=10)
 
 

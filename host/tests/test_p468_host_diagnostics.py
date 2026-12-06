@@ -153,10 +153,25 @@ class Contracts(unittest.TestCase):
                 self.assertIn('没有确认提交', out.getvalue())
 
     def test_legacy_feedback_raw_keeps_privacy_gate(self):
+        # 0311 always-send: the host's raw-draft path keeps credential redaction as its only gate; a model verdict
+        # no longer blocks, and the legacy /v1/feedback API is not used — it is a support `report`
+        secret = 'sk-ant-api03-' + 'Q' * 40
         draft = dict(stage='other', host_form='mac', os='macOS', agent_kind='codex', agent_version='1',
-                     install_md_version='1', problem='Connection check', resolved=False, owner_informed=True)
-        with patch.object(feedback.privacy, 'layer2', return_value=SimpleNamespace(status='blocked', reason='private', kind='key')), \
+                     install_md_version='1', problem=f'Connection check token={secret}', resolved=False, owner_informed=True)
+        posts = []
+        ch = SimpleNamespace(signed=False, st=None, send=lambda f: posts.append(f) or (201, {'thread': 'st_' + 'h' * 22, 'seq': 1}))
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {'HOME': home}), \
+             patch.object(feedback.privacy, 'layer2', return_value=SimpleNamespace(status='blocked', reason='private', kind='key')) as review, \
+             patch.object(support, 'channel_for', return_value=ch), \
              patch.object(feedback, 'http') as http:
-            rc = feedback.run_send(None, raw_text=json.dumps(draft), identity=('', ''), out=io.StringIO())
-            self.assertEqual(rc, feedback.EXIT_BLOCKED)
+            out = io.StringIO()
+            rc = feedback.run_send(None, raw_text=json.dumps(draft), identity=('', ''), out=out,
+                                   state=State(Path(home) / 'unbound-state'))
+            self.assertEqual(rc, support.EXIT_PENDING)
             http.assert_not_called()
+            review.assert_not_called()
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0]['kind'], 'report')
+        self.assertNotIn(secret, json.dumps(posts) + out.getvalue())
+        self.assertIn('Connection check token=<redacted>', posts[0]['body'])
+        self.assertNotIn('owner_informed', posts[0]['body'])

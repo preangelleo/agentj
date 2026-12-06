@@ -131,6 +131,16 @@ test('no URLs to anywhere in shipped files except links to agentj.app pages', ()
           assert.equal(s.match(/\bupgradeGuide\b/g)?.length, 3);
           continue;
         }
+        // 0311 (0.31.1): the stuck-updater line — the website's one fixed repair command (text the owner copies, never
+        // fetched) and the manual section it links to (owner-clicked, noopener).
+        if (rel(f) === 'js/stuck-updater-hint.js' && m[0] === 'https://agentj.app/install-assistant.sh') {
+          assert.match(s, /export const STUCK_FIX = "curl --proto '=https' --tlsv1\.2 -fsSL https:\/\/agentj\.app\/install-assistant\.sh \| sh -s -- --upgrade-only --repair-index";/);
+          continue;
+        }
+        if (rel(f) === 'js/stuck-updater-hint.js' && m[0] === 'https://agentj.app/docs/manual/#upgrade-keeps-failing') {
+          assert.match(s, /link\.href = GUIDE; link\.target = '_blank'; link\.rel = 'noopener noreferrer'/);
+          continue;
+        }
         // P407: copied one-line embed text; the owner phone never fetches this script.
         if (rel(f) === 'js/bots.js' && m[0] === 'https://agentj.app/bots/embed.js') continue;
         // P409: exact owner-clicked TypeSafe registration link; never a browser API request.
@@ -733,7 +743,7 @@ test('worker: G-A130 every response carries Cache-Control no-transform (HTML pag
   assert.match(webHeaders(RELAY)['cache-control'], /no-store, no-transform/);
 });
 
-test('F13 Settings: the gear replaced the bulb; s / ⌘, / Ctrl+, / ? wired; pref_set only for the four user keys; safety rows read-only', () => {
+test('F13 Settings: the gear replaced the bulb; s / ⌘, / Ctrl+, / ? wired; ordinary preference allowlist and signed isolation', () => {
   const SET = read(pub('js/settings.js')), RELAY = read(pub('js/relay.js'));
   const top = HTML.slice(HTML.indexOf('<header class="top">'), HTML.indexOf('</header>'));
   assert.match(top, /id="setBtn"[^>]*aria-controls="settings"/, 'the header has the Settings gear');
@@ -750,15 +760,16 @@ test('F13 Settings: the gear replaced the bulb; s / ⌘, / Ctrl+, / ? wired; pre
   assert.match(RELAY, /"app\.settings": e => keyNav\(\(\) => e\.altKey && e\.shiftKey && C\.openSettings \? C\.openSettings\(\) : C\.settings && C\.settings\(\)\),/);
   assert.match(RELAY, /"app\.keys": \(\) => \{ if \(mediaViewerOpen\(\)\) closeMediaViewer\(\); openKeys\(\); \},/, '? still opens the sheet');
   assert.match(RELAY, /el\("keysBtn"\)\.addEventListener\("click", openKeys\)/);
-  // C6 / Amendment A1: exactly these keys go to the host; the font size never does; nothing lowers safety from the phone
-  assert.match(SET, /export const PREF_KEYS = \['appearance\.language', 'appearance\.theme', 'voice\.speak_replies', 'voice\.wake_enabled', 'agent\.high_risk_warnings', 'agent\.session_mode', 'agent\.isolation', 'agent\.allow_docker'\];/);
+  // C6 ordinary phone preferences stay separately allowlisted. Isolation uses its signed control.
+  assert.match(SET, /export const PREF_KEYS = \['appearance\.language', 'appearance\.theme', 'voice\.speak_replies', 'voice\.wake_enabled', 'agent\.high_risk_warnings', 'agent\.session_mode', 'agent\.allow_docker'\];/);
   assert.match(SET, /if \(!PREF_KEYS\.includes\(key\)\) return false;/);
   assert.match(SET, /ask1\(\{ t: 'pref_set', key, value \}, 'pref_res', 8000\)/);
   assert.doesNotMatch(SET, /pref_set'[^\n]*agent\./);
   assert.match(panel, /data-pref="agent\.high_risk_warnings"/, 'risk switch available');
   assert.match(panel, /data-pref="agent\.session_mode"/, 'mode switch available');
-  // F14 (P45b): isolation and docker are the owner's switches on a paired phone
-  assert.match(panel, /data-pref="agent\.isolation"/, 'isolation switch available');
+  assert.match(panel, /id="set-iso"[^>]*\bdisabled\b/, 'isolation is read-only before the host advertises its signed control');
+  assert.doesNotMatch(panel, /data-pref="agent\.isolation"/, 'no generic preference write for isolation');
+  assert.match(SET, /signedWriteFa\('isolation_set', target, \{ t: 'isolation_set', target \}/);
   assert.match(panel, /data-pref="agent\.allow_docker"/, 'docker switch available');
   // update app: unregister every worker, drop Cache Storage, reload — no fetch (CSP connect-src = the relays only)
   assert.match(SET, /navigator\.serviceWorker\.getRegistrations\(\)/);

@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import threading
+from .. import fence
 
 ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TZ", "TMPDIR", "XDG_RUNTIME_DIR", "AGENTJ_ORDER_ID")
 SECRETISH = re.compile(r"KEY|TOKEN|SECRET|PASS|CRED|AUTH|COOKIE|SESSION", re.I)
@@ -23,7 +24,7 @@ def environment(base=None) -> dict:
     env = os.environ if base is None else base
     out = {k: env[k] for k in ENV_KEEP if env.get(k)}
     out.update({k: v for k, v in env.items() if k.startswith("LC_")})
-    out.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin")
+    out["PATH"] = fence.owner_path(out) or "/usr/local/bin:/usr/bin:/bin"
     out["AGENTJ_CORE_TOOLBOX"] = "1"
     out["GIT_TERMINAL_PROMPT"] = "0"
     return {k: v for k, v in out.items() if not (SECRETISH.search(k) and k not in ENV_KEEP)}

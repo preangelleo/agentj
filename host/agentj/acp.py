@@ -225,8 +225,7 @@ class AcpAgent(Agent):
         env = environment(os.environ, self.host.preferences)
         if self.cfg.get("_workflow_ceo"):
             env = fence.auxiliary_environment(env, self.kind, plan_keys=True)   # P348
-        if self.cfg.get("fence", True):
-            env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind)
+        env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind)
         env = self.child_env(env)
         self.proc = p = await asyncio.create_subprocess_exec(*resource_policy.work_argv(argv), cwd=self.spawn_cwd(), env=env,
                                                              stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,

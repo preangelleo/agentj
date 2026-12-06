@@ -191,7 +191,8 @@ def enable_linger(st) -> bool:
     import getpass
     import shutil
     import subprocess
-    exe = shutil.which("loginctl")
+    from .fence import syswhich
+    exe = syswhich("loginctl")
     if not sys.platform.startswith("linux") or not exe:
         return False
     try:
@@ -794,7 +795,8 @@ async def _main(st) -> None:
 
 
 def main(argv=None) -> int:
-    from . import instance
+    from . import fence, instance
+    fence.harden_path()
     try:
         instance.apply(None)           # the unit carries AGENTJ_INSTANCE: same state dir / unit name as its serve
     except instance.InstanceError:

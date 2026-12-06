@@ -45,6 +45,10 @@ start it. `agentj browser adopt --forget` disconnects Agent J and leaves the bro
   opens on this computer's screen; the owner signs in there, then `check`. `expired` → do not resend in a loop; the card has
   a refresh button. Never ask for passwords, codes or QR screenshots in chat; never claim success from "I scanned it" — only
   `check` / `done` count.
+- Douyin CLI sign-in in the owner's own turn: `douyin-open-cli auth login --begin | agentj browser login douyin-open-cli --qr-stdin --wait --json`
+  (Bash timeout 3 minutes). On `scanned`, the package runs `douyin-open-cli auth login --complete` itself and verifies
+  sign-in with `douyin-open-cli auth status`. `scanned` only acknowledges the owner's tap. The package requests any fresh
+  challenge. Keep the QR and verification URL out of chat.
 - 视频号登录请在原已配对手机发起的主对话里单独运行 `agentj browser login channels-weixin --wait --json`。
   Run this standalone command in the main chat turn started by the paired phone for WeChat Channels sign-in.
 - Telegram receives text reminders only. Send sign-in QR codes through the login card on the paired phone.

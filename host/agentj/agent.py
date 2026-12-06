@@ -494,6 +494,8 @@ class Agent:
             self.host.agent_status(s)
 
     def submit(self, text) -> None:
+        from . import continuation
+        continuation.accepted(self, text)
         present = getattr(self.host, "queue_pending", None)
         if callable(present) and not self.cfg.get("_workflow_ceo"):
             present(text)
@@ -507,6 +509,9 @@ class Agent:
             present(item)
         self.q.put_nowait(item)
         self.q._queue.rotate(1)        # the item just appended moves to the head; a waiting getter takes it the same
+
+    async def native_hold(self, send=None) -> None:
+        pass
 
     def start(self) -> None:
         self.task = asyncio.create_task(self.run())
@@ -576,6 +581,9 @@ class Agent:
         capture = getattr(self.host, "fallback_failure", None)
         if capture:
             capture(text)
+        own = getattr(self.host, "owner_failure", None)
+        if not recovery and own and self.own_turns() and own(text):   # never a task / avatar / busy runner's failure
+            return
         notice = getattr(self.host, "agent_recovery_notice", None) if recovery else None
         (notice or self.host.agent_notice)(text)
 
@@ -676,6 +684,7 @@ class Agent:
                     if self.q.empty() and self.status == "working":
                         self.set_status("down" if self.is_down() else "idle")
                     continue
+                await self.native_hold(send)     # 0311: still queued
                 async with getattr(self.host, "turn_lock", None) or contextlib.nullcontext():
                     if send.state == "cancelled":
                         if self.q.empty() and self.status == "working":
@@ -704,6 +713,9 @@ class Agent:
                         if not asyncio.current_task().cancelling():
                             from .fallback import after_failure
                             await after_failure(self.host, self)
+                        if not asyncio.current_task().cancelling():
+                            from .silent import finish_agent_reply
+                            finish_agent_reply(self.host)
                         completed = getattr(send, 'completed', None)
                         if completed and not asyncio.current_task().cancelling():
                             try:
@@ -716,7 +728,8 @@ class Agent:
                         self.cur_send = None
                     self.host.agent_turn_end()
                     try:                                    # P59: context nearly full → the handover before the harness
-                        await compactprep.proactive(self)   # compacts by itself (Codex; ADR-A165)
+                        if not self.isolation_pending:
+                            await compactprep.proactive(self)   # runs on the current process, before the next turn
                     except asyncio.CancelledError:
                         raise
                     except Exception:  # noqa: BLE001 — never costs the queue
@@ -742,6 +755,8 @@ class Agent:
                     self.halting = False
                     if text.name == "model_set":            # the phone's pill (§10.11): no card, a model_res + meter
                         try:
+                            if self.isolation_pending:
+                                await self._identity_refresh()
                             why = await self.model_set(text.data or {})
                         except asyncio.CancelledError:
                             raise
@@ -753,6 +768,8 @@ class Agent:
                         continue
                     self.cur_cmd = text              # F24: compactprep shows its progress on this command's page
                     try:
+                        if self.isolation_pending:
+                            await self._identity_refresh()
                         from . import command_queries
                         from . import self_compact
                         res = self_compact.guard(self, text)
@@ -868,13 +885,16 @@ class Agent:
             if not expected_target.live(self):return False
             return bool(await self.interrupt_request(expected_target.proc,expected_target=expected_target))
 
+        from . import continuation
+        continuation.invalidate(self)
         if clear_queue:
             while not self.q.empty():
                 item = self.q.get_nowait()
                 fn = getattr(self.host, "queue_dropped", None)
                 if fn:
                     fn(item)
-        busy = self.status == "working"
+        roster = self.__dict__.get("claude_children")
+        busy = self.status == "working" or roster is not None and roster.first is not None and roster.live()
         p = getattr(self, "proc", None)
         if p is None or p.returncode is not None:
             return busy
@@ -928,14 +948,9 @@ class Agent:
     def launch_argv(self, argv: list[str]) -> list[str] | None:
 
         self._fence_failure = None
-        if not self.cfg.get("_workflow_ceo"):
-            try:
-                main_identity.verify_core()
-                main_identity.validate_working_root(self.cfg, self.host.st)
-            except (main_identity.IdentityError, OSError):
-                self.host.st.log("agent_identity_fail", agent=self.kind, reason="core_or_root_invalid")
-                self.local_fail("主 Agent 核心或工作根目录校验失败，未启动。Core or working root validation failed; Agent was not started. Run agentj doctor.")
-                return None
+        self.isolation_paused = self.isolation_override = False
+        if self.start_refused():
+            return None
         self.isolation_effective = False
         if not self.cfg.get("fence", True):
             return argv
@@ -948,6 +963,26 @@ class Agent:
         self.isolation_effective = True
         return wrapped
 
+    def start_refused(self) -> bool:
+        """0311: launch_block before any argv is built (the identity prompt raises on a bad core)."""
+        from . import work_root_fix
+        if not self.cfg.get("_workflow_ceo") and not work_root_fix.is_shared(self.cfg):
+            self.start_block = why = main_identity.launch_block(self.cfg, self.host.st)
+            if why:
+                self.host.st.log("agent_identity_fail", agent=self.kind, reason="core_or_root_invalid", why=why)
+                text = main_identity.block_notice(why, self.kind, getattr(self.host, "lang", "zh"))
+                own = getattr(self.host, "owner_failure", None)
+                if own and self.own_turns() and own(text):
+                    self.host.turn_failed()
+                else:
+                    self.local_fail(text)
+                if hasattr(self.host, "_fallback_used") and self.own_turns():
+                    self.host._fallback_used = True
+                if why.startswith("root_"):
+                    work_root_fix.offer_notice(self.host, why)
+                return True
+        return False
+
     async def authorized_launch_argv(self, argv: list[str]) -> list[str] | None:
         # P452: populate the existing process-wide probe cache off-loop. The
         # synchronous launch policy below still owns identity checks, notices,
@@ -958,11 +993,18 @@ class Agent:
         why = getattr(self, "_fence_failure", None)
         if wrapped is not None or not why or self.cfg.get("_workflow_ceo"):
             return wrapped
+        if self.cfg.get("_isolation_strict"):
+            self.isolation_paused = True
+            self.fail_notice(pick(getattr(self.host, "lang", "zh"),
+                                  "隔离环境无法启动，Agent 已暂停。请修复隔离环境，或在设置中确认关闭隔离。",
+                                  "Isolation could not start. The Agent is paused. Repair isolation or confirm turning it off in Settings."))
+            return None
         # Keep the phone available when the harness is down. This grant is consumed
         # by THIS spawn only: no configuration write and no remembered permission.
         answer = await self.host.ask("SandboxOnce", {"reason": why}, batch=False, always_ask=True)   # P573: one button
         if answer.get("behavior") == "allow":
             self.host.st.log("agent_unfenced_once", agent=self.kind, reason=why)
+            self.isolation_override = True       # 0311 (F6): until the next launch — the status says so, not "next message"
             return argv
         self.fail_notice(pick(getattr(self.host, "lang", "zh"),
                               "沙箱不可用，未启动。修复隔离后再试，或在手机上用通行密钥批准本次不隔离运行。",
@@ -1002,6 +1044,7 @@ class Agent:
 
     # ------------------------------------------------ A1 (P44): the injected main identity changed (the owner's language)
     identity_stale = False
+    start_block = None     # st_Rg9r: main_identity.launch_block's answer at the last start (None = allowed / never tried)
     _private_key = None
 
     def identity_changed(self) -> None:
@@ -1009,9 +1052,15 @@ class Agent:
         if not self.cfg.get("_workflow_ceo"):
             self.identity_stale = True
 
+    async def _clean_generation(self):
+        pass
+
     async def _identity_refresh(self) -> None:
+        await self._clean_generation()
         if self.restart_pending:              # P59 (A167): an owned-harness restart asked for while a turn ran (or idle)
-            self.restart_pending = False
+            if self.isolation_pending:
+                await self.native_hold()      # 0311: a turn Claude's background children opened ends first (HOLD_MAX)
+            self.restart_pending = self.isolation_pending = False
             p = getattr(self, "proc", None)
             if p is not None and p.returncode is None and self.owns_harness():
                 self.host.st.log("agent_restart", agent=self.kind, reason=self.restart_why)
@@ -1035,6 +1084,7 @@ class Agent:
     # ------------------------------------------------ P59 (A167): restart the harness Agent J owns, conversation kept
     restart_pending = False
     restart_why = ""
+    isolation_pending = False
 
     def owns_harness(self) -> bool:
 
@@ -1231,6 +1281,10 @@ def _bin(env: str, name: str) -> str | None:
     return resolve(name)["path"]
 
 
+HELD = ("上一轮后台续做还没结束。这条消息已经送达，可能要等它做完才会处理。",
+        "The previous background follow-up is still running. Your message was delivered and may only be handled once it finishes.")
+
+
 class ClaudeAgent(Agent):
 
     kind = "claude"
@@ -1238,6 +1292,32 @@ class ClaudeAgent(Agent):
     async def reload_identity(self) -> None:
 
         await self._end_proc()
+
+    async def _clean_generation(self):
+        from . import provenance
+        from .application_ingress import SPAN_MARGIN as m
+        from .core.process_evidence import row
+        p, send, h = getattr(self, "proc", None), self.cur_send, self.host
+        spans, board, r = h.__dict__.get("_nonowner_spans") or [], getattr(getattr(h, "busy", None), "mem", None), self.__dict__.get("claude_children")
+        if not send or not provenance.owner_intent(send.source, send):
+            return
+        asked = h.__dict__.pop("_renew_own_claude", None)
+        if (asked is None or asked is not p or not spans or any(e is None for _, e in spans) or p.returncode is not None
+                or self.cfg.get("_workflow_ceo") or getattr(h, "agent", None) is not self or not self.owns_harness()
+                or not isinstance(board, dict)
+                or any(isinstance(v, dict) and v.get("session") == "own" for v in list(board.values()))
+                or r and (r.first is not None or r.native_open())):
+            return
+        b = row(p.pid)
+        if b and b[0] == os.getpid() and any(e + m >= b[1] for _, e in spans):
+            h.st.log("agent_restart", agent=self.kind, reason="nonowner_generation")
+            shown = getattr(h, "turn_shown", False)
+            h.agent_notice("Agent J 重开了 Claude 以确认是你本人，后台任务已结束。/ Agent J restarted Claude to confirm it's you; "
+                           "background work ended.", login={})
+            h.turn_shown = shown
+            await self._end_proc()
+            await asyncio.sleep(2 * m)
+            self.halting = False
 
     def __init__(self, host, cfg: dict):
         super().__init__(host, cfg)
@@ -1315,6 +1395,9 @@ class ClaudeAgent(Agent):
             self.local_fail(f"{why}。危险动作（花钱、删除、对外发送、改凭据、改价）必须经手机逐条批准，这要靠一个 hook，"
                                    "所以 Agent J 没有启动。去掉 disableAllHooks 这一项后再发一条消息。")
             return False
+        if self.start_refused():
+            self.failed_start = True
+            return False
         argv = await self.authorized_launch_argv(self.argv(self.host.st.agent_session(self.kind)))
         if argv is None:
             self.failed_start = True
@@ -1329,8 +1412,7 @@ class ClaudeAgent(Agent):
         from . import fence
         if self.cfg.get("_workflow_ceo"):
             env = fence.auxiliary_environment(env, self.kind, extra_keep=("AGENTJ_PERM_SOCK", "AGENTJ_PERM_CLAIM", "AGENTJ_PERM_WAIT", "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME", "OPENCODE_CONFIG_CONTENT"), plan_keys=True, host_state=self.host.st)   # P348
-        if self.cfg.get("fence", True):
-            env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind)
+        env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind)
         from .static_shell import interpreter_env
         self.approval_env = interpreter_env(env)
         sid = self.host.st.agent_session(self.kind)
@@ -1392,6 +1474,13 @@ class ClaudeAgent(Agent):
         if r.get("subtype") != "success":
             raise RuntimeError(clean(str(r.get("error") or r.get("subtype") or "error"), 200))
         return r.get("response") if isinstance(r.get("response"), dict) else {}
+
+    async def native_hold(self, send=None) -> None:
+        roster = self.__dict__.get("claude_children")
+        if roster is not None and roster.process is self.proc and await roster.settled() and send is not None:
+            from . import provenance
+            if provenance.is_owner(getattr(send, "source", None)):
+                self.host.hist_add({"k": "agent", "text": "", "quote": {"id": send.turn}}, HELD[self.host.lang == "en"], "done")
 
     async def interrupt_request(self, p) -> None:
 
@@ -1831,6 +1920,9 @@ class ClaudeAgent(Agent):
         for attempt in range(3):
             if self.proc is None and not await self._spawn():
                 return
+            await self.native_hold()          # 0311
+            if self.proc is None:
+                continue
             self.turn_done, self.turn_proc = asyncio.Event(), self.proc
             self._report_candidate = None
             self._restart_result, self._restart_had_tools = None, False

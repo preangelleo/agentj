@@ -108,6 +108,7 @@ class Ordering(unittest.TestCase):
         async def memory_thread(fn,*args):return fn(*args)
         async def authorized(argv):events.append('fence');return None
         agent.authorized_launch_argv=authorized
+        agent.start_refused=lambda:False    # 0311: the folder check is its own unit (test_0311_work_root_fix)
         # 0.30.0 added the own-server control channel (perm_dir + plugin file) between version and fence; this
         # ordering test stubs it as one recorded step instead of writing under /fake.
         async def control_paths():events.append('control')

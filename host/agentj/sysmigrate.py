@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import tasks
 from .text import pick
+from . import fence
 
 MARK = "agentj tasks migrate"          # in every generated unit: only ours are overwritten / removed
 TOOL = MARK                            # the confirm card's tool (policy_registry.HOST_TOOLS, approvals.log)
@@ -84,7 +85,7 @@ def why(reason: str, lang: str = "zh") -> str:
 
 def _run(argv: list, timeout: float = 30) -> tuple[int, str]:
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        p = subprocess.run(fence.sysargv(argv), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout + p.stderr
     except (OSError, subprocess.TimeoutExpired):
         return 127, ""
@@ -268,7 +269,7 @@ def headless(kind: str, research: bool, model: str | None = None) -> tuple[str, 
 def unavailable(plat: str | None = None, run=_run) -> str | None:
     plat = plat or sys.platform
     if plat.startswith("linux"):
-        return None if shutil.which("systemctl") and not run(["systemctl", "--user", "show-environment"])[0] else "no_systemd"
+        return None if fence.syswhich("systemctl") and not run(["systemctl", "--user", "show-environment"])[0] else "no_systemd"
     tool = {"darwin": "launchctl", "win32": "schtasks"}.get(plat)
     return ("no_tool" if not shutil.which(tool) else None) if tool else "platform"
 
@@ -982,6 +983,7 @@ def cli(st, a, lang: str) -> None:
 
 
 if __name__ == "__main__":      # the scheduler's entry: python -I -m agentj.sysmigrate run <id> <state>
+    fence.harden_path()
     if len(sys.argv) == 4 and sys.argv[1] == "run":
         from .state import State
         try:

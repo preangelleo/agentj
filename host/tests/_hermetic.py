@@ -34,6 +34,12 @@ if not _ours("XDG_CONFIG_HOME"):
     _c = tempfile.mkdtemp(prefix="aj-tests-config-")
     os.environ["XDG_CONFIG_HOME"] = _c
     atexit.register(shutil.rmtree, _c, True)
+# 0311 always-send: what `support.run_send` queues without a host state (install phase) is retried by any running serve —
+# a test must never leave a message in the real ~/.agentj-install/support-outbox.
+if not _ours("AGENTJ_SUPPORT_OUTBOX"):
+    _o = tempfile.mkdtemp(prefix="aj-tests-support-outbox-")
+    os.environ["AGENTJ_SUPPORT_OUTBOX"] = os.path.join(_o, "outbox")
+    atexit.register(shutil.rmtree, _o, True)
 # P393: the per-user shared ASR model folder (asr.shared_dir; the fence creates it) — never ~/.local/state/agentj-shared.
 if not _ours("AGENTJ_ASR_SHARED_DIR"):
     _a = tempfile.mkdtemp(prefix="aj-tests-asr-shared-")

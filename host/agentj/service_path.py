@@ -22,6 +22,9 @@ def login_path(environ: dict) -> str:
     stalled/broken dotfile has a short deadline and falls back to known directories.
     """
     home = environ.get('HOME') or str(Path.home())
+    from .fence import serving
+    if serving():   # SECURITY-1205: a login shell runs ~/.bash_profile, which a fenced Agent can write; never from serve
+        return ''
     try:
         user = pwd.getpwuid(os.getuid())
         # Synthetic HOME must never execute this machine owner's startup files.

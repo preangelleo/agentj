@@ -48,7 +48,7 @@ shasum -a 256 setup-agents.sh
 ```
 
 
-SHA256 sh: `c433ad37694dd19581913238afb73b5382ba8115a6fb6aed169f36664f9c1611`
+SHA256 sh: `88ce945bc5f2469b2016c544ca1f5d598c9b80380a0d8471bddb9b10d85343de`
 
 
 ```bash
@@ -1352,7 +1352,7 @@ command not found: revisit PATH, check the shell startup file and open a fresh t
 
 ## Agent isolation and first-run setup {#isolation}
 
-On Linux, Agent J runs the phone's Agent inside bubblewrap; socat is what Claude Code's own sandbox needs. The one-line installer installs both with apt-get; when it cannot, it prints the command to run yourself: `sudo apt-get install -y bubblewrap socat` (dnf on Fedora, pacman on Arch). Without them, every start of the Agent needs the owner's passkey on the phone for "Run this launch without isolation".
+On Linux, Agent J uses bubblewrap for isolation, and Claude Code's own sandbox needs socat. The one-line installer installs both with apt-get; when it cannot, it prints the command to run yourself: `sudo apt-get install -y bubblewrap socat` (dnf on Fedora, pacman on Arch). With isolation on and no bubblewrap, the Agent does not start; hosts upgraded with isolation on can **Run this launch without isolation** once by passkey.
 
 When Claude Code is selected, the script also answers its one-time setup ahead (onboarding, theme, bypass-mode confirmation), so a background session never stops at a terminal prompt nobody sees — only what is missing, never what you set. As root it does not write full access (bypassPermissions): Claude Code refuses that for root and exits.
 
@@ -1385,7 +1385,7 @@ On Windows (PowerShell): `irm https://code.kimi.com/kimi-code/install.ps1 | iex`
 
 Sign in in your own terminal: `kimi login --region mainland-cn` for kimi.com, `kimi login --region global` for a membership bought on kimi.ai. It prints a link and a one-time code; confirm on any device signed in to Kimi. Then `agentj agent switch kimi`.
 
-Isolation: Kimi has no sandbox of its own and its hooks let calls through when they fail, so Agent J runs it inside the same isolation as the other tools, keeps it in manual-approval mode and sends every permission request to your phone.
+Isolation: Kimi follows your isolation setting. It has no sandbox of its own and its hooks let calls through when they fail, so Agent J keeps it in manual-approval mode and sends every permission request to your phone.
 
 ## Alibaba Cloud Bailian Token Plan (mainland China) {#bailian}
 
@@ -1403,7 +1403,7 @@ Qwen Code (`qwen`, Alibaba, Apache-2.0) is Alibaba's own coding agent, and Agent
 
 Check with `qwen --version`; Agent J needs 0.25 or newer. Its free sign-in ended on 2026-04-15, so the key is its login: the same phone key card as above (`BAILIAN_TOKEN_PLAN_API_KEY`). Agent J hands the key to Qwen Code in memory only and writes nothing into `~/.qwen`. If you already set Qwen Code up yourself, for example with `bl config agent --agent qwen-code`, your own settings are used. Then `agentj agent switch qwen`.
 
-Isolation and approvals: Agent J runs Qwen Code inside the same isolation as the other tools. Qwen Code normally starts in a mode where it approves some actions by itself; Agent J switches it back to asking every time, and every request goes to your phone, for that one action only. On the phone, /model lists the plan's models; the ones marked as reading images can look at screenshots.
+Isolation and approvals: Qwen Code follows your isolation setting. It normally starts in a mode where it approves some actions by itself; Agent J switches it back to asking every time, and every request goes to your phone, for that one action only. On the phone, /model lists the plan's models; the ones marked as reading images can look at screenshots.
 
 ## Volcano Ark Coding Plan (mainland China) {#ark}
 

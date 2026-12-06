@@ -55,8 +55,17 @@ class CodexReports(unittest.IsolatedAsyncioTestCase):
                 ("m3", "commentary", "Checking the follow-up."),
                 ("m4", "final_answer", "〔静默消息〕Internal QA receipt only."),
             ])
+            # 0311: prose beside a marker is delivered with the marker stripped; only a marker alone silences.
+            self.assertIn("Internal QA receipt only.", public_turn(quiet)["reply"]["text"])
+            self.assertNotIn("静默消息", quiet["reply"]["text"])
+            self.assertFalse(quiet.get("silent"))
+            self.assertEqual(notifications, ["reply", "reply"])
+            quiet = complete_system_turn("hook", [
+                ("m5", "commentary", "Checking again."),
+                ("m6", "final_answer", "〔静默消息〕"),
+            ])
             self.assertTrue(quiet["silent"])
-            self.assertEqual(notifications, ["reply"])
+            self.assertEqual(notifications, ["reply", "reply"])
             self.assertIn("Verified QA result.", public_turn(host.hist.get(report["id"]))["reply"]["text"])
 
     async def test_independent_system_report_and_quiet_followup(self):

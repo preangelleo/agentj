@@ -101,6 +101,7 @@ class StartupThreshold(unittest.IsolatedAsyncioTestCase):
                                 host=SimpleNamespace(lang='en', preferences={}, st=SimpleNamespace(log=Mock()),
                                                      agent_notice=notices.append),
                                 _own_protocol=lambda: False, argv=lambda p: ['fake-opencode'],
+                                start_refused=lambda: False,  # 0311: the folder check is its own unit
                                 authorized_launch_argv=AsyncMock(return_value=['fake-opencode']),
                                 _drain_err=lambda p: asyncio.sleep(0), _bg=discard,
                                 _kill=kill, fail_notice=lambda text, **kw: failures.append(text))

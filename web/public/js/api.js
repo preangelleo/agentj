@@ -277,8 +277,11 @@ export async function answerQ(q, picks) {
   } catch { return { ok: false, why: 'offline' }; }
 }
 
+let stopRedirect = null;   // 0311: js/stuck-session.js — while the session is stuck, Stop = 恢复会话连接 (the signed repair)
+export function setStopRedirect(fn) { stopRedirect = typeof fn === 'function' ? fn : null; }
 export function slash(cmd, arg = '', confirm = false) {
   if (!isReady()) return false;
+  if (cmd === 'stop' && stopRedirect) { const r = stopRedirect(); if (r) return r; }   // every owner Stop ends here
   if (cmd === 'update') return upgradeFlow();        // P203: upgcard.start — asks first; nothing in the way → signedUpgrade
   sendApp({ t: 'slash', cmd, ...(arg ? { arg: String(arg).slice(0, 200) } : {}), ...(confirm ? { confirm: true } : {}) }).catch(() => {});
   return true;

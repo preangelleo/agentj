@@ -555,6 +555,16 @@
     },
     {
       "file": "public/app.css",
+      "selector": ".rmbar #stuck-recover[data-state=run] .gspin",
+      "owner": "aj-reply-action",
+      "name": "aj-reply-action-spin",
+      "previousName": "spin",
+      "property": "animation",
+      "originalValue": "spin 1s linear infinite",
+      "context": []
+    },
+    {
+      "file": "public/app.css",
       "selector": ".rdacts .act[data-state=gen] .gspin",
       "owner": "aj-reader",
       "name": "aj-reader-spin",

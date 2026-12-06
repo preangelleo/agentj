@@ -120,9 +120,16 @@ async function kv(mode, fn, again = true) {
     throw new StorageError('tx', e);
   } finally { clearTimeout(timer); }
 }
-export const dbGet = (k) => kv('readonly', (s) => s.get(k));
-export const dbPut = (k, v) => kv('readwrite', (s) => s.put(v, k));
-export const dbDel = (k) => kv('readwrite', (s) => s.delete(k));
+// 0311: `host` as this page last read or wrote it (completed operations only; a failed write forgets it). Back from the
+// background iOS can lose the page's IndexedDB for good ("Connection to Indexed Database server lost") — the reconnect
+// ladder then resumes with this copy (app.js resume) instead of failing every rung before a socket (12-04 21:52).
+let hostSeen;
+const get = {};
+const note = (k, p, v) => k !== 'host' ? p : p.then((r) => { hostSeen = v === get ? r : v; return r; }, (e) => { if (v !== get) hostSeen = undefined; throw e; });
+export const lastHost = () => hostSeen;
+export const dbGet = (k) => note(k, kv('readonly', (s) => s.get(k)), get);
+export const dbPut = (k, v) => note(k, kv('readwrite', (s) => s.put(v, k)), v);
+export const dbDel = (k) => note(k, kv('readwrite', (s) => s.delete(k)), undefined);
 
 /** P545: the root page's database, only when it exists — a seat's page never creates an empty one (no upgrade = no create). */
 function rootIdb() {
@@ -169,7 +176,7 @@ export async function adoptRootStore() {
       if (has.result && has.result.approved) { res(false); return; }   // this seat is paired already: nothing changes
       for (const [k, v] of recs) st.put(k === 'host' ? { ...v, movedTo: undefined } : v, k);
     };
-    tx.oncomplete = () => { to.close(); devKey = null; signKp = undefined; localKey = null; res(true); };
+    tx.oncomplete = () => { to.close(); devKey = null; signKp = undefined; localKey = null; hostSeen = undefined; res(true); };
     tx.onerror = tx.onabort = () => { to.close(); rej(tx.error); };
     });
   } finally {
@@ -352,7 +359,7 @@ export async function resetDeviceIdentity() {
       return out;
     });
     if (!done) throw new StorageError('reset-refused');
-    devKey = null; signKp = undefined;
+    devKey = null; signKp = undefined; hostSeen = undefined;
     markPaired(false);
     return true;
   } finally {

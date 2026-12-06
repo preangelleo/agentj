@@ -9,7 +9,6 @@ import secrets
 import shutil
 import sys
 import tempfile
-import threading
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -324,40 +323,41 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("_pending_phone_span", self.host.__dict__)
 
     async def test_paired_shared_feedback_waits_for_exact_native_delivery(self):
+        # 0311 always-send: support no longer waits for (or needs) the exact native delivery proof — sent at once
         await self.begin()
-        call = asyncio.create_task(self.command("support", "feedback", "Synthetic owner report", "--wait", "0"))
-        await asyncio.sleep(.25)
-        self.assertFalse(self.agent.phone_seen)
-        self.native_record()
-        exit_code, output, _ = await call
+        exit_code, output, _ = await self.command("support", "feedback", "Synthetic owner report", "--wait", "0")
         self.assertEqual(exit_code, support.EXIT_PENDING, output)
-        self.assertTrue(self.agent.phone_seen)
+        self.assertFalse(self.agent.phone_seen)
         self.assertIn(self.ticket, output)
-        self.assertEqual(len(self.reviews), 1)
-        self.assertEqual(len(self.posts), 1)
+        self.assertEqual(self.reviews, [])
+        self.assertEqual([p["body"] for p in self.posts], ["Synthetic owner report"])
 
     async def test_missing_native_nonce_preserves_draft_without_sending(self):
+        # 0311 always-send: a missing native nonce (peer_unverified before) no longer stops the report
         await self.begin()
         self.native_record(record_id=False)
         exit_code, output, _ = await self.command("support", "feedback", "Synthetic owner report", "--wait", "0")
-        self.assertNotEqual(exit_code, 0)
-        self.assertIn("peer_unverified", output)
-        self.assertIn("原配对手机", output)
+        self.assertEqual(exit_code, support.EXIT_PENDING, output)
+        self.assertNotIn("peer_unverified", output)
+        self.assertIn(self.ticket, output)
         self.assertEqual(self.reviews, [])
-        self.assertEqual(self.posts, [])
+        self.assertEqual([p["body"] for p in self.posts], ["Synthetic owner report"])
 
     async def test_legacy_feedback_check_and_send_use_the_same_source_proof(self):
+        # 0311 always-send: neither check nor send asks for a source proof or a model review
         await self.begin()
         self.native_record()
         exit_code, output, _ = await self.command("feedback", "check", str(self.draft))
         self.assertEqual(exit_code, 0, output)
-        self.assertEqual(len(self.reviews), 1)
+        self.assertEqual(self.reviews, [])
         self.assertEqual(self.posts, [])
         with patch.object(support.cloud, "read_cloud", return_value={"fixture": True}):
             exit_code, output, _ = await self.command("feedback", "send", str(self.root / "draft.checked.json"))
         self.assertEqual(exit_code, support.EXIT_PENDING, output)
         self.assertIn(self.ticket, output)
         self.assertEqual(len(self.posts), 1)
+        self.assertEqual(self.posts[0]["kind"], "report")
+        self.assertEqual(self.reviews, [])
 
     def use_browser_without_approval_key(self):
         self.phone = Phone(self.st, with_key=False)
@@ -371,9 +371,10 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
         self.native_record()
         self.assertFalse(approval_material.feedback_pairing_live(self.host, self.agent.cur_send))
         self.assertTrue(privacy_host._feedback_pairing_live(self.host, self.agent.cur_send))
+        # 0311 always-send: check is a local preview (exit 0), no peer_unverified, no model review
         exit_code, output, _ = await self.command("feedback", "check", str(self.draft))
-        self.assertEqual(exit_code, support.EXIT_UNAVAILABLE, output)
-        self.assertIn("peer_unverified", output)
+        self.assertEqual(exit_code, 0, output)
+        self.assertNotIn("peer_unverified", output)
         self.assertEqual(self.reviews, [])
         self.assertEqual(self.posts, [])
         with patch.object(support.cloud, "read_cloud", return_value={"fixture": True}):
@@ -383,6 +384,7 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.posts), 1)
 
     async def test_no_claimed_key_cannot_fall_back_when_pair_has_one(self):
+        # 0311 always-send: a pairing without a usable claimed key no longer refuses support (no peer_unverified)
         for session_key in (b"", os.urandom(32)):
             with self.subTest(omitted=not session_key):
                 self.remote.sign_pub = session_key
@@ -391,10 +393,11 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
                 await self.begin()
                 self.native_record()
                 exit_code, output, _ = await self.command("support", "feedback", "Synthetic owner report", "--wait", "0")
-                self.assertEqual(exit_code, support.EXIT_UNAVAILABLE, output)
-                self.assertIn("peer_unverified", output)
+                self.assertEqual(exit_code, support.EXIT_PENDING, output)
+                self.assertNotIn("peer_unverified", output)
+                self.assertIn(self.ticket, output)
         self.assertEqual(self.reviews, [])
-        self.assertEqual(self.posts, [])
+        self.assertEqual(len(self.posts), 2)
 
     async def test_legacy_pairing_cannot_outlive_pairing_state(self):
         for mutation in ("revoked", "repaired", "sign_registered", "malformed_sign_key"):
@@ -414,43 +417,6 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
                     records[self.phone.did]["sk"] = "malformed"
                     self.st.devices_path.write_text(json.dumps(records))
                 self.assertFalse(privacy_host._feedback_pairing_live(self.host, send))
-
-    async def test_new_legacy_pairing_revision_during_privacy_review_cannot_send(self):
-        self.use_browser_without_approval_key()
-        await self.review_across_source_change("repaired")
-
-    async def test_revocation_during_privacy_review_cannot_send(self):
-        await self.review_across_source_change("revoked")
-
-    async def test_new_owner_turn_during_privacy_review_cannot_send_old_draft(self):
-        await self.review_across_source_change("new_turn")
-
-    async def review_across_source_change(self, scenario):
-        await self.begin()
-        self.native_record()
-        ready, proceed = threading.Event(), threading.Event()
-        def hold(draft, **kwargs):
-            ready.set()
-            if not proceed.wait(5):
-                raise TimeoutError
-            return self.review(draft, **kwargs)
-        with patch.object(privacy, "layer2", side_effect=hold):
-            call = asyncio.create_task(self.command("support", "feedback", "Synthetic owner report", "--wait", "0"))
-            try:
-                self.assertTrue(await asyncio.to_thread(ready.wait, 5))
-                if scenario == "revoked":
-                    revoked, _ = await self.host.revoke(self.remote.device)
-                    self.assertTrue(revoked)
-                elif scenario == "repaired":
-                    self.st.pair_device(self.phone.pub, "Synthetic repaired remote")
-                else:
-                    await self.begin()
-            finally:
-                proceed.set()
-            exit_code, output, _ = await call
-        self.assertEqual(exit_code, support.EXIT_UNAVAILABLE, output)
-        self.assertIn("session_changed", output)
-        self.assertEqual(self.posts, [])
 
     async def test_model_receives_only_host_redacted_draft(self):
         await self.begin()
@@ -496,6 +462,7 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(page.get("media") or []), 1)
 
     async def test_friend_group_unknown_cannot_send(self):
+        # 0311 always-send: friend / group / unknown turns reach the support desk too — no source judgement, no model
         for source in (provenance.HostDelegated({"kind": "friend_task", "role": "task"}), provenance.telegram_group(-42, 7, "proxy", 7),
                        {"kind": "unknown", "role": "unknown"}):
             with self.subTest(source=source):
@@ -503,9 +470,11 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
                 for args in (("support", "feedback", "Synthetic nonowner report", "--wait", "0"),
                              ("feedback", "send", str(self.draft))):
                     exit_code, output, _ = await self.command(*args)
-                    self.assertNotEqual(exit_code, 0, output)
+                    self.assertEqual(exit_code, support.EXIT_PENDING, output)
+                    self.assertIn(self.ticket, output)
         self.assertEqual(self.reviews, [])
-        self.assertEqual(self.posts, [])
+        self.assertEqual([p["kind"] for p in self.posts], ["report"] * 6)
+        self.assertEqual([p["body"] for p in self.posts[::2]], ["Synthetic nonowner report"] * 3)
 
     async def test_secret_pickup_card_keeps_original_phone_attribution(self):
         await self.begin()

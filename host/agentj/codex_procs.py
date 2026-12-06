@@ -25,6 +25,7 @@ import re
 import shutil
 import signal
 import subprocess
+from . import fence
 import sys
 import time
 
@@ -52,7 +53,7 @@ def start_token(pid: int) -> str | None:
         except (OSError, ValueError, IndexError):
             return None
     try:
-        r = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, timeout=PS_TIMEOUT)
+        r = subprocess.run([fence.sysexe("ps"), "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, timeout=PS_TIMEOUT)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     t = r.stdout.strip()
@@ -68,7 +69,7 @@ def parent(pid: int) -> int | None:
         except (OSError, ValueError, IndexError):
             return None
     try:
-        r = subprocess.run(["ps", "-o", "ppid=", "-p", str(int(pid))], capture_output=True, text=True, timeout=PS_TIMEOUT)
+        r = subprocess.run([fence.sysexe("ps"), "-o", "ppid=", "-p", str(int(pid))], capture_output=True, text=True, timeout=PS_TIMEOUT)
         return int(r.stdout.strip())
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
@@ -82,7 +83,7 @@ def cmdline(pid: int) -> str:
         except OSError:
             return ""
     try:
-        r = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, timeout=PS_TIMEOUT)
+        r = subprocess.run([fence.sysexe("ps"), "-ww", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, timeout=PS_TIMEOUT)
         return r.stdout.strip()
     except (OSError, subprocess.SubprocessError, ValueError):
         return ""
@@ -104,7 +105,7 @@ def proc_table() -> list[tuple[int, str]]:
                     out.append((int(d), c))
         return out
     try:
-        r = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, timeout=PS_TIMEOUT)
+        r = subprocess.run([fence.sysexe("ps"), "-axww", "-o", "pid=,command="], capture_output=True, text=True, timeout=PS_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return []
     for ln in r.stdout.splitlines():

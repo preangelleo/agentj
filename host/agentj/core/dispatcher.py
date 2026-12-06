@@ -26,6 +26,7 @@ import time
 
 from . import orders
 from .orders import Order, OrderError
+from .. import fence
 
 STOP_GRACE = 30
 # The existing systemctl hard-stop ceiling is shared with exit confirmation, never added per phase.
@@ -197,7 +198,7 @@ def _group_absent(group):
 def _slice_group(run, deadline):
     for attempt in range(2):
         try:
-            r = run(["systemctl", "--user", "show", "app.slice", "--property=Id,LoadState,ActiveState,ControlGroup"],
+            r = run([fence.sysexe("systemctl"), "--user", "show", "app.slice", "--property=Id,LoadState,ActiveState,ControlGroup"],
                     capture_output=True, text=True, timeout=max(0, deadline - time.monotonic()))
             fields = dict(line.split("=", 1) for line in (r.stdout or "").splitlines() if "=" in line)
             if r.returncode != 0 or fields.get("Id") != "app.slice" or fields.get("LoadState") != "loaded":
@@ -210,7 +211,7 @@ def _slice_group(run, deadline):
                 return group
             if attempt or fields.get("ActiveState") != "inactive":
                 raise OrderError("launch_failed", "Owned application slice unavailable.")
-            r = run(["systemctl", "--user", "start", "app.slice"], capture_output=True,
+            r = run([fence.sysexe("systemctl"), "--user", "start", "app.slice"], capture_output=True,
                     timeout=max(0, deadline - time.monotonic()))
             if r.returncode != 0:
                 raise OrderError("launch_failed", "Owned application slice unavailable.")
@@ -232,7 +233,7 @@ class _Unit:
         if remaining <= 0:
             return False
         try:
-            r = self.run(["systemctl", "--user", "show", f"agentj-{self.o.id}",
+            r = self.run([fence.sysexe("systemctl"), "--user", "show", f"agentj-{self.o.id}",
                           "--property=Id,LoadState,ActiveState,SubState,MainPID,Transient,Description,KillMode,ControlGroup"],
                          capture_output=True, text=True, timeout=remaining)
         except subprocess.TimeoutExpired:
@@ -285,7 +286,7 @@ class _Unit:
                 raise OrderError("stop_unconfirmed")
             orders._write(self.o.path / "unit-hard-stop.json", json.dumps({**binding, "deadline": deadline}))
         try:
-            r = self.run(["systemctl", "--user", "stop", "--no-block", f"agentj-{self.o.id}"], capture_output=True,
+            r = self.run([fence.sysexe("systemctl"), "--user", "stop", "--no-block", f"agentj-{self.o.id}"], capture_output=True,
                          timeout=max(0, deadline - time.monotonic()))
         except (OSError, subprocess.SubprocessError) as e:
             raise OrderError("stop_unconfirmed") from e
@@ -409,7 +410,7 @@ def launcher(environ=None) -> str:
     if want in ("systemd", "proc"):
         return want
     from ..fence import inside
-    if sys.platform.startswith("linux") and shutil.which("systemd-run") and not inside(env):
+    if sys.platform.startswith("linux") and fence.syswhich("systemd-run") and not inside(env):
         return "systemd"
     return "proc"
 
@@ -425,7 +426,7 @@ def _env_names(o: Order, environ) -> list[str]:
     EnvironmentFile (a path in the unit, the values read by systemd at start)."""
     from .toolbox import SECRETISH
     names = ["AGENTJ_STATE_DIR", "AGENTJ_CORE", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY",
-             "no_proxy", "AGENTJ_ORDER_LAUNCHER", "AGENTJ_ORDER_ID"]
+             "no_proxy", "AGENTJ_ORDER_LAUNCHER", "AGENTJ_ORDER_ID", "AGENTJ_OWNER_PATH"]
     return [n for n in names if environ.get(n) and not SECRETISH.search(n)]
 
 
@@ -492,7 +493,11 @@ def _launch_unlocked(o: Order, *, environ=None, st_root=None, run=subprocess.run
         env["PYTHONPATH"] = src
     if kind == "systemd":
         from .. import service
-        argv = ["systemd-run", "--user", "--unit", f"agentj-{o.id}", "--collect", "--quiet",
+        try:
+            srun = fence.sysexe("systemd-run")
+        except OSError as e:
+            raise OrderError("launch_failed", "systemd-run untrusted") from e
+        argv = [srun, "--user", "--unit", f"agentj-{o.id}", "--collect", "--quiet",
                 "--slice=app.slice", f"--working-directory={o.meta['project']}", f"--description=agentj order {o.id}",
                 "--property=KillMode=control-group",
                 "--property=EnvironmentFile=-" + service.env_file(service.name(), env)]

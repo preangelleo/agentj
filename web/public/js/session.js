@@ -215,8 +215,9 @@ async function onFrame(s, data) {
     endGen(s);
     s.hs = null; s.recv = recv;
     const g = s.gen = { send, live: true, chain: Promise.resolve() };
-    const caps = globalThis.PublicKeyCredential && typeof globalThis.navigator?.credentials?.get === 'function'
-      ? [...CLIENT_CAPS, 'bprof1'] : CLIENT_CAPS;
+    const caps = [...CLIENT_CAPS];
+    if (H.loginQrCli) caps.push(H.loginQrCli);
+    if (globalThis.PublicKeyCredential && typeof globalThis.navigator?.credentials?.get === 'function') caps.push('bprof1');
     // hello is the first thing on the new generation's chain: nothing else can be queued on it before this line
     if (s.mode === 'pair') {
       s.phase = 'approval';
@@ -467,8 +468,11 @@ function runResume() {
   try { p = H.resume(); } catch (e) { p = Promise.reject(e); }
   Promise.resolve(p).catch(() => { quietUntil = 0; if (!sess && !reconnectTimer) scheduleReconnect(); });
 }
+// 0311: back in front, a resume handshake that lived through a hide (iOS froze it past the host's timeout), or an open socket with
+// no relay echo to judge it, is replaced at once. CONNECTING stays the connect watchdog's, an echoing wait-host socket the probe's.
 function silentResume(s) {
-  return s && s === sess && s.mode === 'resume' && s.phase !== 'ready' && !reconnectTimer && Date.now() - s.heardAt >= SILENT_MS;
+  return s && s === sess && s.mode === 'resume' && s.phase !== 'ready' && !reconnectTimer && (Date.now() - s.heardAt >= SILENT_MS ||
+    (!s.foreground && foreground() && s.ws.readyState === WS_OPEN && (s.phase !== 'wait-host' || !s.echo)));
 }
 function armHeartbeat(ms = HEARTBEAT_MS) {
   clearTimeout(heartbeatTimer);

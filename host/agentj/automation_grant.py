@@ -926,26 +926,36 @@ def owner_facts(host, peer) -> tuple[bool, bool]:
     return terminal, task
 
 
-def owner_turn(host, peer, facts=None) -> bool:
-    """Only the owner's own turn may ask for (or widen) a grant: the local owner terminal, or the paired phone / an owner
-    channel turn (provenance.owner_speaking) whose caller is the live owner request frame. Never a webhook, task, friend,
-    guest, group or unknown turn — so an injected automation can never request its own wider card.
-    Runs on the event loop (application_ingress.allowed reads the current task); `facts` from owner_facts."""
-    from . import application_ingress
-    terminal, task = facts if facts is not None else owner_facts(host, peer)
-    agent = getattr(host, 'agent', None)
+def _owner_turn_blocked(agent, task) -> bool:
     send = getattr(agent, 'cur_send', None)
-    if task or getattr(send, 'hook_notice', None) or provenance.task_scope() is not None:
+    return bool(task or getattr(send, 'hook_notice', None) or provenance.task_scope() is not None)
+
+
+def owner_ingress(host, *, task: bool, allow_terminal: bool = False) -> bool:
+    """Require a live owner-bound request frame. Runs on the event loop."""
+    from . import application_ingress
+    agent = getattr(host, 'agent', None)
+    if _owner_turn_blocked(agent, task):
         return False
-    if terminal:
-        return True
     from .background_done import chain_turn
     try:
         if provenance.delegated_turn(agent) or provenance.same_owner_source(agent) or chain_turn(agent):
             return False                         # F13: same_owner / friend / wechat / assist / chain turns never issue
-        return provenance.owner_speaking(agent) and application_ingress.allowed(host)
+        if not provenance.owner_speaking(agent):
+            return False
+        if allow_terminal:
+            return application_ingress.allowed(host)
+        return application_ingress.actor(host) not in (None, 'terminal')
     except Exception:  # noqa: BLE001 — unknown provenance is not the owner's
         return False
+
+
+def owner_turn(host, peer, facts=None) -> bool:
+    """Only the owner's local terminal or live owner ingress may ask for (or widen) a grant."""
+    terminal, task = facts if facts is not None else owner_facts(host, peer)
+    if terminal:
+        return not _owner_turn_blocked(getattr(host, 'agent', None), task)
+    return owner_ingress(host, task=task, allow_terminal=True)
 
 
 def context_refusal(host) -> str | None:

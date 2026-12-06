@@ -29,7 +29,6 @@ import os
 import pathlib
 import re
 import secrets
-import shutil
 import subprocess
 import sys
 import time
@@ -518,7 +517,8 @@ def admin_check(prompt_text: str) -> bool:
     passes `sudo -k … true`; same-uid code that can read the state needs no code at all."""
     if not (sys.stdin.isatty() and sys.stderr.isatty()):
         raise TransferError("no_tty")
-    sudo = shutil.which("sudo")
+    from .elevate import sudo_bin
+    sudo = sudo_bin()
     if not sudo:
         raise TransferError("no_sudo")
     try:

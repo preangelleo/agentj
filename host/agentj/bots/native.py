@@ -13,6 +13,7 @@ import signal
 import subprocess
 import tempfile
 import time
+from .. import fence
 from .store import BotError
 
 MAX_BYTES=2*1024*1024
@@ -96,7 +97,7 @@ def run(cmd,prompt,env,cwd,timeout=90,why=None,*,capture_stderr=False):
     proc=None
     try:
         try:
-            proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+            proc=subprocess.Popen(fence.unfenced(cmd,cwd,config=cmd[1:3]==['run','--pure']),stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE if why is not None and capture_stderr else subprocess.DEVNULL,
                                   env=env,cwd=cwd,start_new_session=True)
         except FileNotFoundError:

@@ -57,7 +57,10 @@ def bypass_problem(value: str) -> str | None:
 
 
 def environment(base=None, preferences=None):
+    from .fence import owner_path
     env = dict(os.environ if base is None else base)
+    if env.get("PATH"):
+        env["PATH"] = owner_path(env)
     prefs = preferences or {}
     values = {f: get(prefs, 'proxy.' + f, '') or '' for f, _ in TARGETS}
     if not values['http'] and values['https'] and not get(prefs, 'proxy.http_env', ''):

@@ -4,6 +4,7 @@ Outbound credentials cannot be bypassed; full access uses local rule redaction i
 Logs and local thread records exclude message bodies and secrets."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -246,8 +247,93 @@ def redact_paths(text: str) -> str:
     return re.sub(r"(?<![\w:/])(?:[A-Za-z]:[\\/]|~/|/)[^\s\"'`<>，。；]+", replace, text)
 
 
-def prepare(body: str, attach: str | None, *, identity=None) -> tuple[dict, dict]:
-    """Layer 1 on the exact text that would leave + the server's cleaning; → (draft, hits)."""
+AGENT_DIR = None    # serve sets a callable → the agent's working folder, whose .env values are redacted too
+
+
+def _workdirs() -> list:
+    out = []
+    with contextlib.suppress(Exception):
+        if AGENT_DIR and AGENT_DIR():
+            out.append(os.path.expanduser(str(AGENT_DIR())))
+    with contextlib.suppress(OSError):
+        out.append(os.getcwd())
+    return list(dict.fromkeys(out))
+
+
+def _index():
+    """The secret-gate index over the agent's folder and the caller's own folder (their .env* values), validated once and
+    reused for the whole message; an incomplete one still redacts what it read (scrub covers the rest), never refuses
+    → (index, complete)."""
+    import glob
+    from . import peer_guard
+    dirs = _workdirs()
+    extra = [f for d in dirs[1:] for f in sorted(glob.glob(os.path.join(glob.escape(d), ".env*")))]
+    index = peer_guard.SecretIndex.build(workdir=dirs[0] if dirs else None, files=extra)
+    try:
+        index.require_complete()
+        full = True
+    except OSError:
+        full = False
+    index.require_complete = lambda: index
+    return index, full
+
+
+def _mask(text, index):
+    """Replace the credential inside a line instead of dropping the line (support_rules still drops what is left)."""
+    from . import peer_guard
+    from .support_outbox import scrub
+    key = next(p for kind, p, _ in privacy._SECRETS if kind == 'private_key')
+    text, n = key.subn('<redacted-private-key>', str(text))
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        line, found = index.redact(line)          # index first: a regex replacement could split a known secret
+        lines[i], n = line, n + found
+        if index.hits(line) or peer_guard.credential_shape(line):
+            lines[i], n = scrub(line, 1), n + 1
+            if index.hits(lines[i]) or peer_guard.credential_shape(lines[i]):
+                lines[i] = "<redacted-line>"
+    return "\n".join(lines), n
+
+
+def prepare(body: str, attach: str | None, *, identity=None, strict=True) -> tuple[dict, dict]:
+    """Credential redaction on the exact text that would leave; → (draft, hits).
+    strict (plaza, rescue mail, fault mail): an incomplete secret index or a residual credential raises SupportError,
+    as before. strict=False (support / feedback, 0311 always-send): replaces and never refuses."""
+    if strict:
+        return _prepare_strict(body, attach, identity=identity)
+    from . import report_privacy
+    from .support_outbox import scrub
+    index, full = _index()
+    body, masked = _mask(body, index)
+    attach, extra = _mask(attach, index) if attach else (attach, 0)
+    masked += extra
+    body, removed, names = report_privacy.support_rules(body, index=index)
+    raw = {"body": plaza_clean(redact_paths(body))[:MAX_TEXT]}
+    if attach:
+        attach, extra_removed, extra_names = report_privacy.support_rules(attach, index=index)
+        removed += extra_removed
+        names += extra_names
+        raw["attach"] = plaza_clean(redact_paths(attach))[:MAX_ATTACH]
+    draft, hits, reason = report_privacy.prepare(raw, identity=identity, index=index)
+    if removed or masked:
+        hits['credential_line'] = removed + masked
+    if names:
+        hits['name'] = names
+    for level in (1, 2):
+        if not reason and full:
+            break
+        draft = {k: scrub(v, level) for k, v in draft.items()}
+        hits['scrub'] = level
+        reason = index.hits(json.dumps(draft, ensure_ascii=False)) or report_privacy.peer_guard.credential_shape(
+            json.dumps(draft, ensure_ascii=False))
+        full = True
+    if reason:
+        draft = {k: "<redacted>" for k in draft}
+    return draft, hits
+
+
+def _prepare_strict(body, attach, *, identity=None):
+    """The pre-0311 layer 1, unchanged for the strict callers."""
     from . import report_privacy
     body, removed, names = report_privacy.support_rules(body)
     raw = {"body": plaza_clean(redact_paths(body))[:MAX_TEXT]}
@@ -336,7 +422,10 @@ def _full_access(st) -> bool:
 
 def run_send(kind: str, text: str, *, thread: str | None = None, attach_doctor=False, wait=DEFAULT_WAIT, lang: str | None = None,
              ch: Channel | None = None, env=None, transport=None, identity=None, doctor_fn=None, out=None, clock=time.monotonic,
-             owner_confirmed: bool = False, metadata_only: bool = False) -> int:
+             owner_confirmed: bool = False, metadata_only: bool = False, st=None, queue=True, redacted_before=0) -> int:
+    """0311 always-send (chairman 12-05): any session, any mode, any time. Redaction replaces credentials; the message is
+    queued on disk and sent now; a failed send is retried by serve until the desk has it (support_outbox).
+    `owner_confirmed`, `env` and `transport` are accepted for older callers and no longer decide anything."""
     out = out or sys.stdout
     if kind not in KINDS:
         raise SupportError("kind = question | bug | report")
@@ -346,84 +435,67 @@ def run_send(kind: str, text: str, *, thread: str | None = None, attach_doctor=F
         raise SupportError("问题是空的 / the question is empty")
     if metadata_only and not metadata_ok(text, attach_doctor, thread):
         raise SupportError("不是固定格式的升级元数据 / not the fixed upgrade metadata form")
-    ch = ch or channel_for()
-    from . import support_incident
+    from . import support_incident, support_outbox
     if kind == "question" and text.startswith(support_incident.PREFIX):
         if thread or attach_doctor or owner_confirmed or metadata_only:
             raise SupportError("Product diagnostics accept only a fault and an optional repair code.")
-        def send_incident(body, parent, receipt_channel):
-            return run_send("bug", body, thread=parent, wait=0, lang=lang, ch=receipt_channel,
-                            env=env, transport=transport, identity=identity, out=out, clock=clock)
+        ch = ch or channel_for(st)
+        def send_incident(body, parent, receipt_channel):   # its own pending / receipt record: one try, no outbox
+            return run_send("bug", body, thread=parent, wait=0, lang=lang, ch=receipt_channel, identity=identity, out=out,
+                            clock=clock, st=st, queue=False)
         return support_incident.submit(text, ch, send_incident, out)
     attach = (doctor_fn or doctor_text)() if attach_doctor else None
-    draft, hits = prepare(text, attach, identity=identity)
+    draft, hits = prepare(text, attach, identity=identity, strict=False)
     if not draft["body"].strip():
-        raise SupportError("脱敏后正文是空的 / nothing left after redaction")
-    # #475: fixed-vocabulary upgrade metadata needs no Jev judgement (nothing free-form, no attachment); everything else does
-    v = (privacy.Verdict("metadata_only", reason="fixed upgrade metadata") if metadata_only else
-         privacy.outbound_check(draft, env=env, transport=transport, gate="feedback"))
-    return _send_reviewed(kind, draft, hits, v, ch, out, thread=thread, lang=lang, wait=wait,
-                          attach=attach, owner_confirmed=owner_confirmed, clock=clock)
-
-
-def _send_reviewed(kind, draft, hits, v, ch, out, *, thread=None, lang=None, wait=0,
-                   attach=None, owner_confirmed=False, clock=time.monotonic):
-    if v.status == "blocked" and v.kind in ("credential", None):
-        print(f"NOT SENT — layer 2 (Jev) flagged it: {v.reason}; most likely {v.kind or '?'} ({privacy.kind_text(v.kind)}). "
-              "Remove that and run again. / 没发出：第 2 层判定仍含隐私，请删掉后重发。", file=out)
-        return EXIT_BLOCKED
-    # Model review is optional in every mode. Authentication/source failures
-    # from the Host broker are a separate boundary and cannot acquire this fallback.
-    degraded = privacy.optional_review(v)
-    if degraded:
-        draft['body'] = (privacy.LOCAL_REVIEW_NOTE + "\n" + draft['body'])[:MAX_TEXT]
-        st = getattr(ch, 'st', None)
-        if st is not None:
-            st.log("support_local_review", kind=kind, result="local_rule_redaction", model_review="unavailable")
-    if v.status == "blocked" and not owner_confirmed:
-        print("NOT SENT — model review denied the draft; explicit existing owner consent is required for noncredential findings.", file=out)
-        return EXIT_BLOCKED
-    if v.status == "unavailable" and not degraded:
-        print("NOT SENT — authenticated privacy broker/source check failed; keep the draft and verify the active session."
-              + privacy.source_hint(v), file=out)
-        return EXIT_UNAVAILABLE
-    fields: dict = {"kind": kind, "body": draft["body"]}
-    if "attach" in draft:
-        fields["attach"] = draft["attach"]
-    if lang in ("zh", "en"):
-        fields["lang"] = lang
-    if thread:
-        fields["thread"] = thread
-    if ch.signed:
-        fields["nonce"] = secrets.token_urlsafe(16)[:22]
-        if thread and thread in _install_threads() and _install_id():
-            fields["link"] = _install_id()   # continue the thread opened during the install (proves the install session)
-    from . import privacy_host
-    if source_failure := privacy_host.send_refusal():
-        print("NOT SENT. / 这次没有提交。" + privacy.source_hint(
-            privacy.Verdict("unavailable", reason="privacy-check/" + source_failure)), file=out)
-        return EXIT_UNAVAILABLE
-    obj = _check(*ch.send(fields))
-    tid = obj.get("thread") if isinstance(obj.get("thread"), str) and _THREAD.fullmatch(obj["thread"]) else None
-    seq = obj.get("seq") if isinstance(obj.get("seq"), int) else 0
+        draft["body"] = "<redacted>"
+    st = st or getattr(ch, "st", None)
+    if st is None:
+        from .state import State
+        st = State()
+    n = sum(v for k, v in hits.items() if k != "scrub") + redacted_before    # feedback send redacts its fields first
+    if not queue:            # product-fault incidents keep their own pending / receipt record: one direct try
+        return _send_reviewed(kind, draft, hits, None, ch, out, thread=thread, lang=lang)
+    try:
+        path = support_outbox.put(st, kind, draft, thread=thread, lang=lang if lang in ("zh", "en") else None, hits=n)
+    except OSError:          # no writable outbox: still one direct try
+        return _send_reviewed(kind, draft, hits, None, ch or channel_for(st), out, thread=thread, lang=lang)
+    sent = support_outbox.send_now(st, path, ch)
+    if sent is None:
+        print(f"已脱敏 {n} 处，已排队：联网后自动送达，不用重发（排队号 {path.stem}）/ Redacted {n} occurrence(s) and QUEUED: "
+              f"it is delivered automatically once the connection is back; do not resend (queue {path.stem}).", file=out)
+        return EXIT_PENDING
+    tid, seq = sent["thread"], sent["seq"]
     if not tid:
-        raise SupportError("服务器的回答看不懂 / unexpected answer")
-    remember(ch.st if ch.signed else None, tid, kind, seq)
-    print(f"已脱敏 {sum(hits.values())} 处后提交，工单号 {tid} / Submitted after redacting {sum(hits.values())} occurrence(s); ticket {tid} · layer 1: "
-          + (", ".join(f"{k}×{n}" for k, n in sorted(hits.items())) if hits else "nothing replaced")
-          + f" · layer 2: {v.status}" + (" · owner confirmed" if owner_confirmed and v.status != "ok" else "")
-          + (" · local rule redaction; not model-reviewed" if degraded else "")
+        print("已送达客服 / delivered to support (agentj support list)", file=out)
+        return EXIT_PENDING
+    with contextlib.suppress(Exception):
+        support_outbox.flush(st)              # the connection works: earlier queued messages go now too
+    print(f"已脱敏 {n} 处后提交，工单号 {tid} / Submitted after redacting {n} occurrence(s); ticket {tid}"
           + (" · +doctor" if attach else ""), file=out)
     if wait <= 0:
         print(f"之后查看 / read later: agentj support thread {tid}", file=out)
         return EXIT_PENDING
     print(f"等待回复（最多 {wait} 秒）/ waiting for the answer (up to {wait} s)…", file=out, flush=True)
-    view = wait_answer(ch, tid, seq, wait, clock=clock)
+    view = wait_answer(ch or channel_for(st), tid, seq, wait, clock=clock)
     if not view:
         print(f"还没回复。客服在处理；之后用这条查看 / no answer yet; check later: agentj support thread {tid}", file=out)
         return EXIT_PENDING
     print(render(view), file=out)
     return EXIT_OK
+
+
+def _send_reviewed(kind, draft, hits, v, ch, out, *, thread=None, lang=None, **_):
+    """One direct try for host incident pipelines (support_incident / support_config_fault keep their own pending and
+    receipt records). `v` (a former model verdict) decides nothing since 0311 always-send."""
+    from . import support_outbox
+    n = sum(c for k, c in hits.items() if k != "scrub")
+    obj = _check(*ch.send(support_outbox.fields({**draft, "kind": kind}, ch, thread, lang if lang in ("zh", "en") else None)))
+    tid = obj.get("thread") if isinstance(obj.get("thread"), str) and _THREAD.fullmatch(obj["thread"]) else None
+    if not tid:
+        raise SupportError("服务器的回答看不懂 / unexpected answer")
+    remember(ch.st if ch.signed else None, tid, kind, obj.get("seq") if isinstance(obj.get("seq"), int) else 0)
+    print(f"已脱敏 {n} 处后提交，工单号 {tid} / Submitted after redacting {n} occurrence(s); ticket {tid}", file=out)
+    return EXIT_PENDING
 
 
 def run_thread(thread: str, *, wait=0, ch: Channel | None = None, out=None, clock=time.monotonic) -> int:
@@ -450,6 +522,9 @@ def run_list(*, st=None, out=None) -> int:
         from .state import State
         st = State()
     items = load_threads(st if st.exists() else None)
+    from . import support_outbox
+    for q in support_outbox.entries(st):
+        print(f"{q['id']}  {clean_line(str(q.get('kind', '')), 10):<8}  排队中，自动重试 / queued, retrying by itself", file=out)
     if not items:
         print("还没有客服会话 / no support threads yet", file=out)
         return EXIT_OK
@@ -526,7 +601,7 @@ def add_parser(sub) -> None:
         s.add_argument("--wait", type=int, default=default_wait(name), help="等回复的秒数（0 = 不等）/ seconds to wait (0 = do not wait)")
         s.add_argument("--lang", choices=("zh", "en"))
         s.add_argument("--owner-confirmed", action="store_true",
-                       help="主人已读过原文并同意（仅用于模型指出的非凭据个人信息；模型不可用无需确认）/ owner consent for noncredential model findings; not needed when model review is unavailable")
+                       help="旧参数，已不需要：消息总会发出，只做凭据脱敏 / no longer needed: the message is always sent, credentials are redacted")
         s.set_defaults(fn=cmd)
     s = ss.add_parser("thread", help="查看一个会话 / read a thread")
     s.add_argument("id")

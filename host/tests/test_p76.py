@@ -97,7 +97,8 @@ class Settings(unittest.TestCase):
 class Runtime(unittest.IsolatedAsyncioTestCase):
     async def test_phone_transition_failed_stays_shared_success_commits(self):
         with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{"HOME":td,"CLAUDE_CONFIG_DIR":td+"/cc","XDG_CONFIG_HOME":td+"/config","AGENTJ_STATE_DIR":td+"/st"}):
-            st=State();st.init();st.set_agent_config("claude",td);preferences.ensure();preferences.path().write_text(preferences.edit(preferences.path().read_text(),"agent.session_mode","shared"));h=Host(st)
+            work=os.path.join(td,"work");os.mkdir(work)    # 0311: an independent session never starts in ~ itself
+            st=State();st.init();st.set_agent_config("claude",work);preferences.ensure();preferences.path().write_text(preferences.edit(preferences.path().read_text(),"agent.session_mode","shared"));h=Host(st)
             h._send_ready=AsyncMock();h.host_info=Mock(return_value={})
             raw=preferences.edit(preferences.read()[0],"agent.session_mode","independent")
             before=preferences.path().read_bytes()

@@ -101,6 +101,9 @@ class _Host:
     def __getattr__(self, name):
         return getattr(self._h, name)
 
+    def owner_failure(self, _text):
+        return False
+
     def __setattr__(self, name, value):
         object.__setattr__(self, name, value)
 

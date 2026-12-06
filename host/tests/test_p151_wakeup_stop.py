@@ -27,9 +27,9 @@ class Host:
         self.inputs, self.desktop, self.phone, self.notices, self.ends, self.queued = [], [], [], [], 0, []
         self.failed = False
 
-    def desktop_input(self, text): self.inputs.append(text)
+    def desktop_input(self, text, *, source=None): self.inputs.append(text)
     def desktop_text(self, text): self.desktop.append(text)
-    def desktop_end(self): self.ends += 1
+    def desktop_end(self, *, native_complete=False): self.ends += 1
     def proactive_turn(self, via): pass
     def agent_text(self, text): self.phone.append(text)
     def agent_notice(self, text): self.notices.append(text)

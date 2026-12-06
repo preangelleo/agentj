@@ -18,6 +18,8 @@ import subprocess
 import threading
 import time
 
+from . import fence
+
 TIMEOUT = 4.0
 MAX_REPLY = 256 * 1024
 CACHE_SECONDS = 60
@@ -88,7 +90,7 @@ class _Rpc:
         child_env = dict(os.environ if env is None else env)
         child_env["CODEX_HOME"] = str(home)
         # Explicit home + file credential store prevents fallback to another account's keyring.
-        self.p = subprocess.Popen([binary, "app-server", "--stdio", "-c", 'cli_auth_credentials_store="file"'],
+        self.p = subprocess.Popen(fence.unfenced([binary, "app-server", "--stdio", "-c", 'cli_auth_credentials_store="file"'], slot=home),
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   env=child_env)
         self.buf, self.seq, self.total = b"", 0, 0

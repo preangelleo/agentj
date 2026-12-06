@@ -693,7 +693,7 @@ class PeerService:
         f = self.store.get(fid)
         if f is None:
             return
-        if t in ("same_owner", "owner_status", "owner_status_res"):
+        if t in ("same_owner", "owner_status", "owner_status_res", "plaza_pub", "plaza_pub_res"):
             if not self.store.is_blocked(fid):
                 self.same_owner.on_app(fid, obj)
             return

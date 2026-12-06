@@ -229,7 +229,7 @@ def snapshot(host):
     return source(host)
 
 
-def remember(host, turn, source):
+def remember(host, turn, source, *, withdraw=True):
     from . import provenance
     src = turn.get('src') or {}
     kind = src.get('k', 'unknown')
@@ -254,6 +254,10 @@ def remember(host, turn, source):
         entry['trigger_message_id'] = turn['id']
     refs = host.__dict__.setdefault('_approval_origins', {})
     refs[turn['id']] = copy.deepcopy(entry)
+    if verified and withdraw:   # 0.31.1: the owner's own new words may withdraw earlier cards (card_turn.withdraws);
+        # desktop input whose real source is not the owner's terminal never withdraws (security r4 F-4)
+        from . import card_turn
+        card_turn.owner_said(host, src.get('text'))
     # Independent from the 500-turn UI window, bounded to prevent untrusted memory growth.
     while len(refs) > 2048:
         refs.pop(next(iter(refs)))

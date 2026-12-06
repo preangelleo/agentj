@@ -59,7 +59,8 @@ test('#451 #453 #454 #456: the shipped sources keep the contracts', () => {
   // security C-1: a friend's report or an owner-channel page (a stranger's words) never gets command links
   const relay = src('js/relay.js');
   assert.match(relay, /const replyDataOnly=p=>externalEcho\(p\)\|\|p\?\.source\?\.k==='friend_report'\|\|/);
-  assert.match(relay, /if\(!replyDataOnly\(p\)\)linkSlash\(root,\{run:phoneCmd,fill:text=>appendText\(text\)\},t\)/);
+  // 0.31.1 (chairman 12-04 23:1x): an official assist page offers reply: words only — its /command links stay words too
+  assert.match(relay, /if\(!replyDataOnly\(p\)&&!assistPage\)linkSlash\(root,\{run:phoneCmd,fill:text=>appendText\(text\)\},t\)/);
   assert.match(relay, /enhanceReplySurface\(el\("words"\),p\)/, 'reply card uses the guarded enhancer');
   assert.match(relay, /enhanceReplySurface\([^\n]*p,true\)/, 'reader uses the guarded enhancer');
   const ar = src('js/authrescue.js');

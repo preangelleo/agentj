@@ -15,7 +15,8 @@ function fixture(lang = 'en') {
   const nodes = new Map(), timers = new Map(), sent = [];
   function mk() {
     return {
-      dataset: {}, append() {}, appendChild() {}, setAttribute(k, v) { this[k] = v; },
+      dataset: {}, children: [], append(...nodes) { this.children.push(...nodes); },
+      appendChild(node) { this.append(node); }, setAttribute(k, v) { this[k] = v; },
       querySelector: s => nodes.get(s.slice(1)), set id(k) { nodes.set(k, this); },
       getAttribute(k) { return this[k] ?? null; }, removeAttribute(k) { delete this[k]; },
       addEventListener(k, handler) { this[k] = handler; },
@@ -23,7 +24,7 @@ function fixture(lang = 'en') {
   }
   let timer = 0, now = 10000;
   const box = {
-    Date: { now: () => now }, document: { body: mk() }, mk, lang, t: k => DICT[lang][k], registerLayer() {}, onLang() {},
+    Date: { now: () => now }, document: { body: mk() }, mk, lang: () => lang, t: k => DICT[lang][k], registerLayer() {}, onLang() {},
     TOP_RANK: 1, toast() {}, generation: {}, gen: () => box.generation,
     sendApp: async m => { sent.push({ ...m }); },
     setTimeout: (fn, ms) => { timers.set(++timer, { fn, ms }); return timer; },
@@ -48,6 +49,30 @@ test('local expiry clears the image and actions when host completion is lost', a
     assert.equal(f.node('img').getAttribute('src'), null);
     for (const control of ['check', 'later', 'tg']) assert.equal(f.node(control).hidden, true);
     assert.equal(f.sent.length, 0);
+  }
+});
+
+test('CLI destination warning is required and visible before the QR in both locales', () => {
+  const copy = {
+    zh: { kicker: '抖音权限', warning: '扫码可能会授权给另一台电脑', consent: '撤销授权', check: '我扫好了', expired: '请申请新码' },
+    en: { kicker: 'Douyin permissions', warning: 'Scanning could authorize another computer',
+      consent: 'Revoke access', check: 'I scanned it', expired: 'Request a new code' },
+  };
+  for (const lang of ['en', 'zh']) {
+    const { api, node, showCard } = fixture(lang);
+    const frame = { id, n: other, site: 'douyin-open-cli', title: 'Douyin', ttl: 120, img: 'AA==', source: 'cli', copy };
+    api.add({ ...frame, source: undefined });
+    api.add({ ...frame, copy: { ...copy, [lang]: { ...copy[lang], warning: '' } } });
+    assert.equal(node(), undefined);
+    api.add(frame);
+    const children = node().children[0].children;
+    assert.ok(children.indexOf(node('warning')) < children.indexOf(node('frame')));
+    assert.equal(node('warning').hidden, false);
+    assert.equal(node('warning').textContent, copy[lang].warning);
+    assert.equal(node('note').textContent, copy[lang].consent);
+    api.clear();
+    showCard();
+    assert.equal(node('warning').hidden, true);
   }
 });
 

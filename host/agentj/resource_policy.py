@@ -13,7 +13,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-TRANSPORT_UNIT = ("CPUWeight=1000", "IOWeight=1000", "MemoryLow=256M", "OOMScoreAdjust=0")
+TRANSPORT_UNIT = ("CPUWeight=1000", "IOWeight=1000", "MemoryLow=256M", "OOMScoreAdjust=0",
+                  "UnsetEnvironment=LD_PRELOAD LD_AUDIT PYTHONPATH PYTHONHOME BASH_ENV ENV GCONV_PATH NODE_OPTIONS")
 PING_INTERVAL = 20
 PING_TIMEOUT = 90
 OPEN_TIMEOUT = 30

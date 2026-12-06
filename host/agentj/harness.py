@@ -69,7 +69,8 @@ def version_of(exe: str) -> str | None:
                 r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT,
                                    stdin=subprocess.DEVNULL, env=env)
         else:
-            r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT,
+            from . import fence
+            r = subprocess.run(fence.unfenced([exe, "--version"]), capture_output=True, text=True, timeout=VERSION_TIMEOUT,
                                stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
@@ -286,7 +287,8 @@ def _one(name: str, environ=None) -> dict:
         wrapped = wrapper(path)
         real = os.path.realpath(path)
         if not wrapped and real not in versions:
-            versions[real] = version_of(real)
+            from .fence import gated, isolation_off, trusted, unfenced_ok   # review r3-1: an owner-writable link to a root program is not run
+            versions[real] = version_of(real) if unfenced_ok(real) and (trusted(path) or not gated()) or isolation_off() else None
         installs.append({"path": path, "wrapper": wrapped, "selected": bool(exe and real == exe),
                          "version": None if wrapped else versions.get(real)})
     rec = {"name": name, "installed": version is not None, "logged_in": False, "supported": name in SUPPORTED,

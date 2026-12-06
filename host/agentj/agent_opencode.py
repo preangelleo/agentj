@@ -812,6 +812,9 @@ class OpenCodeAgent(Agent):
             self.fail_notice("OpenCode 的模型要写成「服务商/模型」，例如 zhipuai/glm-5.3：在Agent J 主机终端重新运行 "
                                    "`agentj agent opencode --dir … --model zhipuai/glm-5.3`。")
             return False
+        if self.start_refused():
+            self.failed_start = True
+            return False
         await self._prepare_control_paths()
         port, password = free_port(), secrets.token_urlsafe(32)
         try:
@@ -845,8 +848,7 @@ class OpenCodeAgent(Agent):
             env["OPENCODE_CONFIG_CONTENT"] = main_config(env["OPENCODE_CONFIG_CONTENT"], self.cfg)
         if self.cfg.get("_workflow_ceo"):
             env = fence.auxiliary_environment(env, self.kind, extra_keep=("AGENTJ_PERM_SOCK", "AGENTJ_PERM_CLAIM", "AGENTJ_PERM_WAIT", "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME", "OPENCODE_CONFIG_CONTENT"), plan_keys=True, host_state=self.host.st)   # P348
-        if self.cfg.get("fence", True):
-            env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind)
+        env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind)
         from . import ark_connect, opencode_free
         if ark_connect.chosen(self.cfg.get("model")):
             try:

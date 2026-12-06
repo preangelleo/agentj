@@ -136,9 +136,11 @@ class Cli(unittest.TestCase):
         self.run_("passphrase", "set", inp="pass-phrase-1\npass-phrase-1\n")
         self.run_("agent", "claude", "--dir", str(self.work), "--allow-docker")
         st = State(self.d / "state")
-        self.assertEqual((st.agent_config()["fence"], st.agent_config()["docker"]), (True, True))
+        with patch.dict(os.environ, self.env):
+            self.assertEqual((st.agent_config()["fence"], st.agent_config()["docker"]), (False, True))
         self.run_("agent", "claude", "--dir", str(self.work), "--unfenced")
-        self.assertFalse(State(self.d / "state").agent_config()["fence"])
+        with patch.dict(os.environ, self.env):
+            self.assertFalse(st.agent_config()["fence"])
 
     def approve_preferences(self, key=None, value=None, *, remove=False, reset=False):
         import test_p174 as owner_fixture
@@ -148,18 +150,27 @@ class Cli(unittest.TestCase):
 
     def test_isolation_and_docker_preferences(self):
         self.run_("agent", "claude", "--dir", str(self.work))
-        for key, value in (("agent.isolation",False),("agent.allow_docker",True)):
-            before = pathlib.Path(self.env["XDG_CONFIG_HOME"],"agentj/config.json5").read_bytes()
-            r=self.run_("config","set",key,str(value).lower(),ok=False)
-            self.assertEqual(r.returncode,3,r.stdout+r.stderr)
-            self.assertEqual(pathlib.Path(self.env["XDG_CONFIG_HOME"],"agentj/config.json5").read_bytes(),before)
-            self.approve_preferences(key,value)
-        with patch.dict(os.environ, {"XDG_CONFIG_HOME": self.env["XDG_CONFIG_HOME"]}):
-            c=State(self.d/"state").agent_config()
-            self.assertEqual((c["fence"],c["docker"]),(False,True))
-            self.assertEqual(self.run_("config","unset","agent.isolation",ok=False).returncode,3)
-            self.approve_preferences("agent.isolation",remove=True)
-            self.assertTrue(State(self.d/"state").agent_config()["fence"])
+        path = pathlib.Path(self.env["XDG_CONFIG_HOME"], "agentj/config.json5")
+        st = State(self.d / "state")
+        for key, value in (("agent.isolation", True), ("agent.allow_docker", True)):
+            before = path.read_bytes()
+            r = self.run_("config", "set", key, str(value).lower(), ok=False)
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            self.assertEqual(path.read_bytes(), before)
+            with patch.object(fence, "problem", return_value=None):
+                self.approve_preferences(key, value)
+        with patch.dict(os.environ, self.env):
+            c = st.agent_config()
+            self.assertEqual((c["fence"], c["docker"]), (True, True))
+            self.run_("config", "unset", "agent.isolation")
+            self.assertIsNone(preferences.get(preferences.read()[1], "agent.isolation"))
+            self.assertTrue(st.agent_config()["fence"])
+            before = path.read_bytes()
+            r = self.run_("config", "set", "agent.isolation", "false", ok=False)
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            self.assertEqual(path.read_bytes(), before)
+            self.approve_preferences("agent.isolation", False)
+            self.assertEqual((st.agent_config()["fence"], st.agent_config()["docker"]), (False, True))
 
     def test_reset_all_with_yes_on_a_pipe(self):
         self.run_("config","set","appearance.theme","dark")
@@ -242,8 +253,11 @@ class Telegram(unittest.TestCase):
 
 
 class Phone(unittest.TestCase):
-    def test_phone_may_switch_isolation_and_docker(self):
-        for k in ("agent.isolation", "agent.allow_docker", "agent.session_mode", "agent.high_risk_warnings"):
+    def test_phone_isolation_requires_dedicated_signed_control(self):
+        self.assertNotIn("agent.isolation", serve.PREF_SET_KEYS)
+        self.assertIn("isolation_set", controls.ACTIONS)
+        self.assertEqual(preferences.SCHEMA["agent.isolation"]["tier"], "user")
+        for k in ("agent.allow_docker", "agent.session_mode", "agent.high_risk_warnings"):
             self.assertIn(k, serve.PREF_SET_KEYS)
             self.assertEqual(preferences.SCHEMA[k]["tier"], "user")
         for k in serve.PREF_SET_KEYS:

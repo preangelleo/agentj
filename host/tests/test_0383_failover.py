@@ -33,6 +33,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from agentj import accounts, agent, diskq, history, provenance, serve, switch_harness
 from agentj.browser_login import RequestPhone
 from agentj.peer_guard import SecretIndex
+from _isolation_fixture import isolation_on
 from test_l1 import Phone, _host, _state
 from test_p313_receipts import sid
 
@@ -53,7 +54,7 @@ class FailoverJourneys(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.finish_temp)
         self.work = Path(self.tmp.name) / "work"
         self.work.mkdir()
-        self.st = _state(self.tmp.name)
+        self.st = isolation_on(_state(self.tmp.name))      # 0311: failover serves a fenced main conversation
         self.st.set_agent_config("claude", str(self.work), record_root=False)
         history.set_enabled(self.st, True)
         self.phone = Phone(self.st)

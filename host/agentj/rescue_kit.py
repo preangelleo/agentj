@@ -64,10 +64,20 @@ def say(line: str = "") -> None:
 
 
 # ------------------------------------------------------------------ small runners (never raise, never a shell string)
+def _fence(name, standalone):
+    """The package's verified-path helper (serve, the rescue watchdog); rescue.sh inlines this file with no package
+    around it, run by the owner from their own terminal — there the owner's own PATH, as before."""
+    try:
+        from . import fence
+    except ImportError:
+        return standalone
+    return getattr(fence, name)
+
+
 def run(argv, timeout=20, env=None):
     """(exit code, stdout+stderr text). 127 = not installed, 124 = timed out."""
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+        p = subprocess.run(_fence("sysargv", lambda a: a)(argv), capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except FileNotFoundError:
         return 127, ""
@@ -79,7 +89,7 @@ def run(argv, timeout=20, env=None):
 
 
 def has(cmd: str) -> bool:
-    return shutil.which(cmd) is not None
+    return _fence("syswhich", shutil.which)(cmd) is not None
 
 
 SERVICE_MANAGERS = ("systemctl", "loginctl", "launchctl")

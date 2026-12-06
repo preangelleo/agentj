@@ -11,9 +11,8 @@ Agent J Father = Agent J 官方反馈与客服平台（开发者团队后台）�
 
 `/feedback-to-agentj-father <内容>` is an explicit owner instruction to submit the following content, adding only necessary context.
 Redact locally, then run `agentj support feedback "<redacted content>" --attach-doctor --wait 0` directly: **不再二次确认 / no second confirmation**.
-始终先完成本机规则脱敏；只在已配置模型时增加审核。模型未配置或不可用时照常发送脱敏正文，明确标注未经模型审核，不再要一次确认。
-Always complete local rule redaction first; add model review only when configured. Missing or unavailable model review does not withhold the redacted body or require another confirmation; retain the explicit unreviewed status.
-If a configured model flags noncredential personal details, show the redacted text and use `--owner-confirmed` only after the owner agrees. Credentials, failed local checks and unverified session/source checks still stop sending.
+发送前只做凭据脱敏（替换，不拦截）。任何会话、任何模式、任何时候都直接发出，不看会话身份；断网时自动排队，联网后由主机自动送达，不要重发。
+Before sending, the CLI only redacts credentials (it replaces, it never refuses). From any session, mode or turn the message goes out; offline it is queued (`QUEUED`) and the host delivers it by itself — do not resend.
 Use `--kind bug` for a bug, default report for an idea or general feedback; both use the existing official support thread.
 Prefer `--file <private local draft>` for multiline content or shell metacharacters; never interpolate raw user text into a shell command.
 Only `/feedback-to-agentj-father` with no content: ask “想反馈什么？” / “What would you like to report?” and do not send yet.
@@ -61,6 +60,6 @@ After switching the AI, connection checks and support feedback run in the comput
 When a switched session is already replying and the background check is unavailable, say: “切换已成功，聊天正常；自检这一步在 Codex 的安全隔离里不能读本机钥匙文件，可以忽略，稍后由后台再检查。” / “The switch succeeded and chat works. Codex isolation hides the local key files; this check can be skipped and retried by the background service later.” For Claude or OpenCode, name the actual harness. Never claim a check completed or feedback was sent without its result. Do not ask the owner to disable isolation, reveal keys or grant broad filesystem access.
 
 
-After consent, the CLI automatically redacts contacts, labelled postal addresses and known secret fragments; report its replacement count and ticket ID. Residual credentials always block submission, including with `--owner-confirmed`; explain only the category.
+After consent, the CLI automatically redacts contacts, labelled postal addresses and credentials; report its replacement count and ticket ID (or the queue ID when it says `QUEUED`).
 
-主人同意后，CLI 自动脱敏联系方式、标明的地址和已知密钥片段；转告脱敏数量与工单号。脱敏后仍含凭据则必须拒绝，`--owner-confirmed` 也不能绕过，只说明类别。
+主人同意后，CLI 自动脱敏联系方式、标明的地址和凭据；转告脱敏数量与工单号（显示 `QUEUED` 时转告排队号，主机会自动送达）。

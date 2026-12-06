@@ -154,4 +154,4 @@ The main Agent can run `agentj inbox avatar-log --since 2h` (or an ISO date/time
 
 Inspect `agentj friends list --json` and `agentj friends requests --json` without claiming or resending. Local preflight signals incoming invitations, pending tasks and failures updated within one hour; old terminal records do not wake every heartbeat. Submitted is queue admission only; verify claimed/unknown work before any resend.
 
-Use `[silent]` in English or `〔静默消息〕` in Chinese. The host silences the whole turn when the trimmed final reply starts or ends with either marker, even with other text. A marker only in the middle is removed while the body is delivered. Never include a required result in a silent reply.
+Use `[silent]` in English or `〔静默消息〕` in Chinese as the entire final reply to keep a quiet heartbeat silent. The host removes a marker mixed with text and delivers the text. Always give a normal reply when a result is required.

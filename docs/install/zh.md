@@ -328,7 +328,7 @@ Ubuntu 24.04 还会检查 AppArmor 对用户命名空间的限制，并实际试
 AI 安装Agent J 主机端程序 `agentj`，装的是固定的一个版本：
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.31.0#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.31.1#subdirectory=host"
 agentj doctor
 ```
 
@@ -388,13 +388,13 @@ agentj agent claude --dir ~/agentj-work
 agentj agent opencode --dir ~/agentj-work --model zhipuai/glm-5.3
 ```
 
-Agent 会在一个隔离的环境里运行：用你自己的登录和设置，但碰不到 `agentj` 自己的钥匙和设置。AI 还会看看你Agent J 主机上有没有开着会认你身份的本地服务（比如浏览器的调试端口），用一句话告诉你隔离挡不住什么。
+主 Agent 默认以本机账号和 AI 工具允许的完整权限运行，包括读写 Agent J 自己的配对与审批数据；可在「设置 → 安全 → 在隔离环境中运行」开启隔离。AI 也会看看这台 Agent J 主机有没有已经信任你的本地服务，例如浏览器的调试端口，并告诉你这些服务会让 Agent 访问什么。
 
 它不会问你浏览器里有没有登录邮箱、购物网站或银行。原因是这样的：手机上的 Agent 以你的身份干活，如果这台Agent J 主机上有浏览器开着调试端口，Agent 就能操作它，用上里面所有已登录的网站。但在任何网站上付款、下单、转账，都一定会先停下来，到手机上问你，不管你登录了什么，所以问了也不会改变什么。真有这样的端口开着，AI 会点名告诉你。
 
 它还会装上「工作流设计向导」，配对好以后，你在手机上说「帮我设计工作流」就能用。
 
-这一步有两件事 AI 一定会做，不会跳过：问你 Agent 在哪个文件夹里干活；单独发一条消息，告诉你隔离挡不住什么。你看过了它再往下走。
+这一步有两件事 AI 一定会做，不会跳过：问你 Agent 在哪个文件夹里干活；单独发一条消息，告诉你主 Agent 在这台主机上能访问什么。你看过了它再往下走。
 
 ### 第 10 步：让它一直运行
 
@@ -534,6 +534,8 @@ macOS「登录项与扩展」中的 Agent J 使用带名字、图标和开发者
 
 <!-- generated: Relay/Codex/P581, 2026-10-29 -->
 升级后，主 Agent 播报和手机更新说明只显示适用于你当前 AI 编程工具的内容；所有工具通用的变化仍会显示。
+
+已有主机沿用升级前的隔离设置。要更改，请打开「设置 → 安全 → 在隔离环境中运行」。
 
 普通主机先运行 `agentj update apply`，再核对 `agentj --version` 和 `agentj doctor`。只有命令不存在或旧更新器失败（例如提示连不上 GitHub）时，在同一系统用户下再运行一次 `curl -fsSL https://agentj.app/install.sh | bash`（不用带码）：它按同一套哈希和发行签名从 agentj.app 修复升级；以前用 sudo 留下了不归你账号的文件夹时，它会给出一条 `sudo chown` 命令，问过你再运行。配置与绑定保留，不要 unlink、删除状态或另建席位。Olares Market 应用仍从 Market 升级。
 

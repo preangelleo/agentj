@@ -34,6 +34,7 @@ from agentj import agent_opencode as oc  # noqa: E402
 from agentj import approvals, danger, fence, harness  # noqa: E402
 
 from test_danger import CASES  # noqa: E402
+from _isolation_fixture import isolation_on  # noqa: E402
 from test_l1 import Phone, _host, _ready, _state  # noqa: E402
 import fakeopencode  # noqa: E402
 
@@ -206,7 +207,7 @@ class Detect(unittest.TestCase):
     def test_cli_agent_opencode_model_shape(self):
         from agentj import cli
         with tempfile.TemporaryDirectory() as d:
-            st = _state(d)
+            st = isolation_on(_state(d))               # 0311: on; choosing a harness leaves the choice alone
             work = pathlib.Path(d, "w")
             work.mkdir()
             with mock.patch.dict(os.environ, {"AGENTJ_STATE_DIR": str(st.root)}):

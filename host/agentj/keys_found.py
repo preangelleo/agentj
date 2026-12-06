@@ -210,10 +210,11 @@ def manager_env() -> dict:
     """The systemd user manager's environment (Linux). {} on other systems, without systemctl, or under a test runner (the
     test's fake HOME would still reach the real user manager)."""
     from .preferences import under_test
-    if not sys.platform.startswith("linux") or under_test() or not shutil.which("systemctl"):
+    from .fence import sysexe, syswhich
+    if not sys.platform.startswith("linux") or under_test() or not syswhich("systemctl"):
         return {}
     try:
-        r = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, timeout=5, text=True,
+        r = subprocess.run([sysexe("systemctl"), "--user", "show-environment"], capture_output=True, timeout=5, text=True,
                            errors="replace")
     except (OSError, subprocess.TimeoutExpired):
         return {}

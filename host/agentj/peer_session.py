@@ -142,7 +142,7 @@ _probe: dict[tuple, object] = {}
 
 def _run_help(argv: list[str]) -> str:
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=HELP_TIMEOUT, stdin=subprocess.DEVNULL)
+        r = subprocess.run(fence.unfenced(argv), capture_output=True, text=True, timeout=HELP_TIMEOUT, stdin=subprocess.DEVNULL)   # review r3-2
         return (r.stdout or "") + (r.stderr or "")
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return ""
@@ -238,6 +238,8 @@ def clean_env(kind: str, base=None, preferences=None, extra_keep=()) -> dict:
     """Only what the harness needs: the fixed list, LC_*, its login variables, OPENCODE_* settings (not secrets) — and no
     other variable whose name looks like a secret."""
     env = dict(os.environ if base is None else base)
+    if env.get("PATH"):
+        env["PATH"] = getattr(fence, "owner_path", lambda e: e["PATH"])(env)   # 0311: ≤0.30.22 updater, old fence: PATH as is
     if preferences is not None:
         with contextlib.suppress(Exception):
             from .proxy import environment

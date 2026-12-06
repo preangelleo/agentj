@@ -276,10 +276,14 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         self.work = self.tmp / "work"
         self.work.mkdir()
         self.log = self.tmp / "argv.jsonl"
+        self.mode = self.tmp / "mode"
         wrapper = self.tmp / "claude"
-        wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {HERE / 'fakep219.py'} \"$@\"\n")
+        # 0311: a harness child gets the main-session environment whether fenced or not; the stand-in's own settings
+        # come from its launcher, not from this process's environment
+        wrapper.write_text(f"#!/bin/sh\nexport FAKE219_LOG='{self.log}' FAKE219_MODE=\"$(cat '{self.mode}' 2>/dev/null)\"\n"
+                           f"exec {sys.executable} {HERE / 'fakep219.py'} \"$@\"\n")
         wrapper.chmod(0o700)
-        env = mock.patch.dict(os.environ, {"AGENTJ_CLAUDE_BIN": str(wrapper), "FAKE219_LOG": str(self.log),
+        env = mock.patch.dict(os.environ, {"AGENTJ_CLAUDE_BIN": str(wrapper),
                                            "AGENTJ_STATE_DIR": str(self.tmp / "st"), "HOME": str(self.tmp),
                                            "XDG_CONFIG_HOME": str(self.tmp / "config"), "CLAUDE_CONFIG_DIR": str(self.tmp / "cc")})
         env.start()
@@ -298,8 +302,7 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         return argv
 
     def make(self, model=None, mode=""):
-        os.environ["FAKE219_MODE"] = mode
-        self.addCleanup(os.environ.pop, "FAKE219_MODE", None)
+        self.mode.write_text(mode)
         cfg = {**self.st.agent_config(), "model": model}
         a = agents.ClaudeAgent(self.host, cfg)
         self.addAsyncCleanup(a.stop)

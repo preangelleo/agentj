@@ -477,7 +477,7 @@ const FIX = {
   new_chat: { id: 'rs-newchat', title: 'p585.new.title', note: 'p585.new.note', go: 'p585.new.title', confirm: 'p585.new.confirm' },
   rollback: { id: 'rs-rollback', title: 'p0304.rollback.go', note: 'p0304.rollback.note', go: 'p0304.rollback.go', confirm: 'p0304.rollback.confirm' },
 };
-const P585_WHY = ['estop', 'no_reply', 'desktop_live', 'foreign', 'not_installed', 'all_failed'];   // a headline that names the real cause
+const P585_WHY = ['estop', 'no_reply', 'desktop_live', 'foreign', 'not_installed', 'all_failed', 'start_block'];   // a headline that names the real cause
 const ORDER = ['stop_hard', 'restart_session', 'restart', 'new_chat'];      // the ladder's rungs, under ① 重置连接
 const anyRun = () => FLOWS.some((f) => S[f].st === 'run');
 async function sendCont(flow) {
@@ -607,6 +607,11 @@ function paintClear() {
   card.replaceChildren(node('h4', 'rstitle', tx('p419.clearFriendAsks')), acts(clear), st);
 }
 export async function reopenSession() { go('restart_session'); }
+/** 0311 (js/stuck-session.js — the chat's 「恢复会话连接」 disc, Stop while the session is stuck): ① 一键修复 without its sheet;
+ *  the tap is the owner's own act (chairman 12-04 「点一下帮主人重启会话」), same signed `rescue_do` as the card.
+ *  'started' · 'running' (this repair already runs) · 'busy' (another 紧急修复 run: one at a time). */
+export function repairNow() { if (S.repair.st === 'run') return 'running'; if (anyRun()) return 'busy'; start('repair', 'repair'); return 'started'; }
+export const repairRun = () => ({ st: S.repair.st, text: S.repair.text, why: S.repair.why });
 export function paint() {
   paintReset(); paintHelp(); assist.paintCard(el('rs-help-body')); assistTerminal.paintCard(el('rs-help-body')); paintAuth(); paintMode();
   for (const f of ['repair', ...ORDER]) paintFix(f);

@@ -201,6 +201,24 @@ class Units(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(a.call.await_args.args[0], "turn/steer")
         self.assertEqual(a.call.await_args.args[1]["expectedTurnId"], "turn-1")
 
+    async def test_new_message_waits_for_the_isolation_restart(self):
+        a, s = codex(isolation_pending=True), send()
+        a.submit(s)
+        self.assertIs(a.q.get_nowait(), s)
+        self.assertEqual(s.state, "pending")
+        a.call.assert_not_awaited()
+
+    async def test_no_steer_when_an_isolation_choice_commits_during_delivery_lock(self):
+        a, s = codex(), send()
+        async with s.lock:
+            a.submit(s)
+            await asyncio.sleep(0)
+            a.isolation_pending = True
+        await asyncio.gather(*a.tasks)
+        self.assertIs(a.q.get_nowait(), s)
+        self.assertEqual(s.state, "pending")
+        a.call.assert_not_awaited()
+
     async def test_unsupported_cached_per_server_and_queued(self):
         a = codex()
         a.call = AsyncMock(side_effect=RPCError({"code": -32601, "message": "unknown method turn/steer"}))

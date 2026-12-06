@@ -91,6 +91,14 @@ class HistoryRepair(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(await self.project())
                 self.records=saved
 
+    async def test_fresh_mixed_report_is_not_reclassified_as_historical_silence(self):
+        self.row['src']['_mixed_marker_reply'] = True
+        self.assertFalse(await self.project())
+        from agentj.silent import public_message
+        wire = public_message({'t': 'hist_turn', 'turn': self.row})['turn']
+        self.assertEqual(wire['reply']['text'], 'private reason')
+        self.assertNotIn('_mixed_marker_reply', wire['src'])
+
     async def test_wire_projection_and_removed_source(self):
         from agentj.silent import public_message
         await self.project()

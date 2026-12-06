@@ -18,10 +18,11 @@ class NativeJourney(app_fixture.Journey):
         locals()[_method]=None
     del _method
 
-    async def native_request(self,flag=True,outcome='allow',source=None,command=None,during=None,research=False,mode=None):
+    async def native_request(self,flag=True,outcome='allow',source=None,command=None,during=None,research=False,mode=None,owner_turn=None):
         actor=CodexAgent(self.host,dict(self.actor.cfg))
         actor.tid='friends-native-thread';actor.turn_id='friends-native-turn'
         actor.native_source=source or provenance.terminal();actor.research=research
+        if owner_turn:self.owner_says(actor,owner_turn)   # 0.31.1: a host-held owner turn issues the card
         if mode:actor.cfg['mode']=mode
         actor.thread={'sandbox':{'type':'readOnly'},'approvalPolicy':'on-request'}
         self.host.agent=self.actor=actor;self.host.agent_cfg=actor.cfg
@@ -111,8 +112,18 @@ class NativeJourney(app_fixture.Journey):
         cards=await self.native_request(during=cancel)
         self.assertEqual(len(cards),1);self.assertFalse(self.service.net.of('pmsg'))
 
-    async def test_native_new_send_while_uv_waiting_prevents_effect(self):
-        cards=await self.native_request(during=lambda a:setattr(a,'cur_send',NS(source=provenance.phone())))
+    def owner_says(self,actor,text):
+        from agentj import approval_review
+        row=self.host.hist_add({'k':'phone','name':'你','text':text},'','open')
+        actor.cur_send=NS(source=provenance.phone(),approval_origin=approval_review.remember(self.host,row,provenance.phone()))
+
+    async def test_native_new_send_while_uv_waiting_keeps_the_card(self):
+        # 0.31.1 card_turn: an unrelated new owner message no longer voids the card; the exact message is sent once.
+        cards=await self.native_request(owner_turn='告诉小鹿一声',during=lambda a:self.owner_says(a,'顺便看看明天的日程'))
+        self.assertEqual(len(cards),1);self.assertEqual(len(self.service.net.of('pmsg')),1)
+
+    async def test_native_owner_withdrawal_while_uv_waiting_prevents_effect(self):
+        cards=await self.native_request(owner_turn='告诉小鹿一声',during=lambda a:self.owner_says(a,'撤回那张卡，先别发了'))
         self.assertEqual(len(cards),1);self.assertFalse(self.service.net.of('pmsg'))
 
     async def test_native_shell_suffix_is_not_a_fixed_app_intent(self):

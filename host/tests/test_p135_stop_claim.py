@@ -52,7 +52,7 @@ class Host135:
     def desktop_text(self, text):
         self.notices.append("desktop:" + text)
 
-    def desktop_end(self):
+    def desktop_end(self, *, native_complete=False):
         pass
 
 

@@ -3,16 +3,59 @@
 // showing the label (Telegram / mail / the reader show the same plain word). Here, on the reply card only, the spans of the
 // Agent's own words become buttons: one tap sends the words AS THE OWNER through the same signed say as typing them
 // (relay.js sayWords), the whole group greys out and says 「已回复：派」 — once per group. Never a button: a link inside a
-// quote (blockquote), code, a host system / task / command page, a page still being written, or once the owner has
+// quote (blockquote), code, a host system / task / command page (a same-owner device task is the Agent's own turn), a page still being written, or once the owner has
 // answered it (typed, or another remote). Words ≤ md.REPLY_MAX, never a /command (md.replyRef).
 // P398 (#154, Leo 10-20: 「如果我当时没有点，先发了另外一条消息给你，然后再回过消息来点的时候，就已经不能点了」): a later
 // message about something else no longer closes the group. Only an answer closes it — the owner's first message after it
 // being one of its words (the old one-tap / typed answer), or any later message quoting this page (「回复 #N」) with one of
 // its words. A tap on an older page goes as a reply to it (reply_to = its id), so the Agent knows which question it answers.
 // #标签 in a reply → the chat search (P188) with that tag, every page that carries it.
+// 0.31.1 (chairman 12-04 23:1x 「官方远程协助页也出按钮」): an official remote assist task's page (the chat page and the
+// 「看实时画面」 feed, assist.js) gets the same buttons — same signed say, words only.
+// 0.31.1 B3 (security 12-05): a tap sends exactly what the button shows, whole — never a cut label. On an official assist
+// page a label over LABEL_MAX, or words over 2 × LABEL_MAX under a different label, stay words (no button); anywhere, words
+// md.replyRef would refuse (hidden characters, S1) never become a button. Round 2 (security review): the button shows the
+// label with its spaces folded, a label with a hidden character / blank glyph (wide spaces, braille blank …) or over
+// REPLY_MAX stays words, and a tap on a button not wholly on screen (inside the viewport and every scrolling box) only
+// scrolls it into view — the next tap sends. Round 3: a stray combining mark (不 + U+0353 drew 不 as nothing) is unseen too
+// (md.js), and every line of the button's text must hit-test to the button itself — a sticky bar or sheet over it counts
+// as off screen.
 import { t } from './t.js';
+import { isAssistSrc } from './assistsrc.js';
+import { RelayMD } from './md.js';
 
 export const GROUP_MAX = 8;                         // more than this in one reply: the rest stay words
+export const LABEL_MAX = 40;                        // official assist: a longer label (2× for the words line) stays words
+const len = (s) => Array.from(s).length;
+const fold = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+/** Whether a button can show these words whole: `label` the label as written, `say` what a tap sends, `cut` an official
+    assist page (short lines only). The words pass md.replyRef again; the label holds no hidden character / blank glyph
+    and, spaces folded (what the button shows), is at most REPLY_MAX. */
+export function whole(label, say, cut = false) {
+  let ok = false;
+  try { ok = typeof say === 'string' && RelayMD.replyRef('reply:' + encodeURIComponent(say), '') === say; } catch (_) { /* lone surrogate */ }
+  const raw = String(label == null ? '' : label), shown = fold(raw);
+  ok = ok && !!shown && len(shown) <= RelayMD.REPLY_MAX && !RelayMD.unseen(raw) && !/[\u0000-\u0008\u000e-\u001f]/.test(raw);
+  return ok && (!cut || (len(shown) <= LABEL_MAX && (shown === say || len(say) <= 2 * LABEL_MAX)));
+}
+/** The whole button lies inside the viewport and inside every box around it that clips (overflow ≠ visible), and nothing
+    covers its words: each line of its text hit-tests to the button at its left, middle and right. */
+export function onScreen(b) {
+  const r = b.getBoundingClientRect();
+  if (!(r.width > 0 && r.height > 0)) return false;
+  let top = 0, left = 0, bottom = window.innerHeight, right = window.innerWidth;
+  for (let e = b.parentElement; e && e !== document.documentElement; e = e.parentElement) {
+    const cs = getComputedStyle(e);
+    if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+    const q = e.getBoundingClientRect();
+    top = Math.max(top, q.top); left = Math.max(left, q.left); bottom = Math.min(bottom, q.bottom); right = Math.min(right, q.right);
+  }
+  if (!(r.top >= top - 1 && r.left >= left - 1 && r.bottom <= bottom + 1 && r.right <= right + 1)) return false;
+  const g = document.createRange(); g.selectNodeContents(b);
+  const lines = [...g.getClientRects()].filter((q) => q.width > 0 && q.height > 0);
+  return lines.length > 0 && lines.every((q) => [q.left + 1, (q.left + q.right) / 2, q.right - 1].every((x) => {
+    const h = document.elementFromPoint(x, q.top + q.height / 2); return !!h && (h === b || b.contains(h)); }));
+}
 const OWNER = ['phone', 'telegram', 'email'];       // a page the owner wrote (the answer to the reply before it)
 const NOT_AGENT = ['sys', 'task', 'cmd', 'friend_report'];           // host-written pages: not the Agent's own words
 const SKIP = 'blockquote,pre,code,a,button,.mslot,.math,.mermaid-src,details';
@@ -45,7 +88,15 @@ export function stateOf(p, pages, says, group = 0) {
 }
 /** A tap on a page the owner has written after (a later page exists): it goes as a reply to that page. */
 export const older = (p, pages) => { const i = (pages || []).indexOf(p); return i >= 0 && i < pages.length - 1; };
-export const agentWords = (p) => !!p && !NOT_AGENT.includes((p.source || {}).k);
+// 0.31.1 (Leo 12-04 「为啥他给我的选择不是按钮？」): `task` means the host's scheduled-task notice — except a same-owner device
+// task (same_owner.py, via 'same-owner'), whose page is this Agent's own turn answering the owner's other device. A friend
+// task (k 'agent') already had buttons; a tap is still the owner's own signed words, so no new authority.
+// 0.31.1 (chairman 12-04 23:1x): an official remote assist task — {k:'official_assist'} after snap.js, {k:'task',
+// via:'official_assist'} as the host writes it — is the Agent's own turn too. A scheduled task / sys / cmd page stays words.
+export const agentWords = (p) => { const s = (p && p.source) || {};
+  return !!p && (!NOT_AGENT.includes(s.k) || (s.k === 'task' && s.via === 'same-owner') || isAssistSrc(s)); };
+/** An official assist page: only short labels / words become buttons. */
+export const clipped = (p) => !!p && isAssistSrc(p.source);
 
 /** Inside a quote / code / link … of the reply itself. The reply's own box is a <blockquote> (#words): only what lies
     between `n` and `root` counts. */
@@ -53,20 +104,21 @@ function skipped(n, root) {
   const m = n.parentElement && n.parentElement.closest(SKIP);
   return !!m && m !== root && root.contains(m);
 }
-function upgrade(root, ownerRoot = root) {
+function upgrade(root, ownerRoot = root, cut = false) {
   const spans = [...root.querySelectorAll('span.rlink[data-say]')].filter((s) => !skipped(s, root));
   const out = [], groups = new Map();
   for (const s of spans.slice(0, GROUP_MAX)) {
-    const say = s.dataset.say, b = document.createElement('button'); b.setAttribute('data-aj-owner', 'aj-reply-action');
+    const say = s.dataset.say, shown = fold(s.textContent);
+    if (!whole(s.textContent, say, cut)) continue;    // stays the label as words: nothing off screen is ever sent
+    const b = document.createElement('button'); b.setAttribute('data-aj-owner', 'aj-reply-action');
     const item = s.closest('li'), block = item || s.closest('p') || root;
     const line = item ? 0 : [...block.querySelectorAll('br')].filter(br => br.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING).length;
     let lines = groups.get(block); if (!lines) { lines = new Map(); groups.set(block, lines); }
     if (!lines.has(line)) lines.set(line, [...groups.values()].reduce((n, x) => n + x.size, 0));
     b.dataset.group = String(lines.get(line));
     b.type = 'button'; b.className = 'rbtn'; b.dataset.say = say;
-    b.textContent = s.textContent;                   // the label as plain words (no link / chip nested in a button)
-    const shown = b.textContent.replace(/\s+/g, ' ').trim();
-    if (shown !== say) { const x = document.createElement('small'); x.setAttribute('data-aj-owner','aj-reply-action'); x.className = 'rbtn-say'; x.textContent = say; b.append(x); }   // the words that go, when the label differs
+    b.textContent = shown;                           // the label as plain words, spaces folded (no link / chip nested)
+    if (shown !== say) { const x = document.createElement('small'); x.setAttribute('data-aj-owner','aj-reply-action'); x.className = 'rbtn-say'; x.textContent = say; b.append(x); }   // the words that go, whole, when the label differs
     b.addEventListener('click', (e) => { e.stopPropagation(); tap(ownerRoot, b); });
     s.replaceWith(b); out.push(b);
   }
@@ -82,6 +134,7 @@ async function tap(root, b) {
   if (!c || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
   const st = stateOf(c.page, c.pages(), says(root, b.dataset.group), b.dataset.group);
   if (!st.on) return;
+  if (!onScreen(b)) { b.scrollIntoView({ block: 'center', inline: 'nearest' }); return; }   // see it whole first
   const p = c.page, say = b.dataset.say;
   const key = p.id + ':' + b.dataset.group;
   picked.set(key, say); paintGroup(root, c);
@@ -146,7 +199,7 @@ export function paint(root, page, ctx) {
   ctxOf.set(root, c);
   if (root.firstChild !== root._rb) {                 // fill() rebuilt the words: upgrade them once
     root._rb = root.firstChild;
-    if (agentWords(page)) upgrade(root);
+    if (agentWords(page)) upgrade(root, root, clipped(page));
     else if (page.source?.k === 'sys' && page.end !== 'open') {
       if (['wsl', 'loop'].includes(page.source.guide)) {
         const block = document.createElement('p'), span = document.createElement('span');
@@ -154,7 +207,7 @@ export function paint(root, page, ctx) {
         block.append(span); root.append(block); upgrade(block, root);
       }
     }
-    tags(root, ctx.find);
+    if (ctx.find) tags(root, ctx.find);
   }
   paintGroup(root, c);
 }

@@ -305,6 +305,9 @@ def auto(out=None, decision: str | None = None, interactive: bool | None = None)
     no answer: the caller stops) · "none" (nothing to do / env override). Also replaces the old default URLs inside
     whichever state directory is in use."""
     result = "none"
+    from . import fence
+    if fence.inside():
+        return result
     if not bool(getenv("AGENTJ_STATE_DIR")):
         new, old = default_state(), legacy_state()
         if old.is_dir() and not old.is_symlink() and not os.path.lexists(new):

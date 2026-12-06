@@ -641,6 +641,7 @@ class Control(Native):
                 self.a.cur_cmd = Cmd("compact", turn=9)
                 self.host.st.log.reset_mock()
                 setup()
+                self.a.main_seen_at = time.monotonic() - shared.ACTIVE_TURN_S - 1   # 0311: silent, so the long wait still ends
                 with patch.object(native_advisory, "STUCK_WAITING_S", .2), patch.object(shared, "DESKTOP_IDLE_WAIT", 1.0):
                     res = await asyncio.wait_for(self.a.command("compact", ""), 5)
                 self.assertEqual(self.logs("shared_control_unaccepted"), [])

@@ -23,9 +23,9 @@ class Host:
     def bind(self, adapter):
         self.agent = adapter  # Same current-adapter ownership as serve.Host.
         return adapter
-    def desktop_input(self, text): self.inputs.append(text)
+    def desktop_input(self, text, *, source=None): self.inputs.append(text)
     def desktop_text(self, text): self.replies.append(text)
-    def desktop_end(self): pass
+    def desktop_end(self, *, native_complete=False): pass
     def proactive_turn(self, via): self.inputs.append('<via:'+via+'>')   # P132
     def agent_text(self, text): self.phone_replies.append(text)
     def agent_notice(self, text): self.notices.append(text)

@@ -36,7 +36,7 @@ def _wait(st, ctl, sleep, seconds, good):
 
 
 def run(st, lang="zh", session=None, ask=None, out=None, ctl=None, service=None, sleep=time.sleep, env=None,
-        as_json=False) -> int:
+        as_json=False, brokered=False) -> int:
     out = out or sys.stdout
     ctl = ctl or names.ctl_call
     env = os.environ if env is None else env
@@ -119,6 +119,9 @@ def run(st, lang="zh", session=None, ask=None, out=None, ctl=None, service=None,
     shared = res.get("claude_shared") if claude else None
     caller = env.get("CLAUDE_CODE_SESSION_ID") if claude else None
     from_claude = claude and bool(caller or env.get("CLAUDECODE"))
+    if brokered and shared is False and not session:
+        # ADR-0311
+        caller, from_claude = None, False
     if shared is False and (session or from_claude):
         return finish(False, "后台服务和中继正常。手机当前连的是 Agent J 的 Claude 独立会话。要接这个终端，请先在手机设置中切到共享会话模式。",
                       "The service and relay are up. Your phone is on Agent J's independent Claude conversation. Switch to Shared session in phone Settings to connect this terminal.",
@@ -184,6 +187,10 @@ def run(st, lang="zh", session=None, ask=None, out=None, ctl=None, service=None,
     else:
         with contextlib.suppress(Exception):   # Refresh stale phone status.
             ctl(st, {"cmd": "status_push"}, 5)
+    if shared is False and brokered:
+        return finish(True, "后台服务和中继正常。手机连的是 Agent J 自己的 Claude 会话（独立会话），在手机主对话里继续即可，不用切换会话模式。",
+                      "The service and relay are up. Your phone is on Agent J's own Claude conversation (independent "
+                      "session); keep using the phone's main chat, no session-mode change is needed.")
     if shared is False:
         return finish(True, "后台服务和中继正常。手机当前连的是 Agent J 的 Claude 独立会话。",
                       "The service and relay are up. Your phone is on Agent J's independent Claude conversation.")

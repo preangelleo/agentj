@@ -30,8 +30,7 @@ _CONTAINER_SOCKETS = ("/run/docker.sock", "/var/run/docker.sock", "/run/containe
                       "/var/lib/incus/unix.socket", "/run/libvirt/libvirt-sock", "/var/run/libvirt/libvirt-sock")
 _SYSTEM_SOCKETS = ("/run/ssh-unix-local/socket",)   # systemd's AF_UNIX sshd entry: a login as this user, outside the fence
 MAX_SOCKETS = 256                                   # bound on the per-start socket list (argv size)
-# F14: only credential files stay read-only (who may log in as this user, the X cookie). Shell start-up files, autostart,
-# environment.d and compositor configs remain general configuration; user unit paths are protected below.
+# F14: credential files read-only (who may log in, the X cookie); unit paths and environment.d below.
 _RO_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2", ".Xauthority")
 # P591: no host session bus or user manager is mounted into an Agent fence.
 _RUNTIME_BACK = ()
@@ -226,6 +225,8 @@ _MAIN_ENV = frozenset({
     "FAKE_CTX_USED", "FAKE_FRESH_WINDOWS", "FAKE_CX_LOG", "FAKE_CX_SANDBOX", "FAKE_CX_POLICY", "FAKE_CX_THREADS",
     "FAKE_CX_THREAD_SANDBOX", "FAKE_OC_LOG", "FAKE_OC_AGENT_RULES", "FAKE_OC_STORE", "FAKE_OC_ENV_LOG", "FAKE_OC_SESSIONS",
     "FAKE_OC_SUBAGENTS", "FAKE_OC2_SUBAGENTS", "FAKE_OC2_NO_INHERIT", "FAKE_OC2_GENERAL_RULES",    # P426 stand-ins (tests)
+    "FAKE_ACP_AUTH", "FAKE_ACP_AUTH_DATA", "FAKE_ACP_DSH", "FAKE_ACP_LOG", "FAKE_ACP_MODE",
+    "FAKE_ACP_PROMPT_CODE", "FAKE_ACP_PROMPT_ERR", "FAKE_ACP_SESSIONS",
 })
 
 
@@ -250,6 +251,8 @@ def launch_environment(base=None, allow_docker: bool = False, kind: str = "codex
     """
     from .peer_session import clean_env, codex_user_model, SECRETISH
     env = dict(os.environ if base is None else base)
+    if env.get("PATH"):
+        env["PATH"] = owner_path(env)
     model_keys = _native_model_keys(kind, native_model_key)
     keep = set(_MAIN_ENV | (frozenset(_CONTAINER_ENV) if allow_docker else frozenset())) | model_keys
     if kind == "opencode":
@@ -472,9 +475,7 @@ def _manager_unit_paths(environ) -> list[str]:
                                ("bus", "systemd/private")) else environ.get("XDG_RUNTIME_DIR") or canonical
     if not any(os.path.exists(os.path.join(runtime, p)) for p in ("bus", "systemd/private")):
         return []
-    busctl = shutil.which("busctl", path="/usr/bin:/bin")
-    if not busctl:
-        raise OSError("cannot verify user manager unit paths")
+    busctl = exe("busctl")
     env = {"PATH": "/usr/bin:/bin", "LANG": "C", "XDG_RUNTIME_DIR": runtime}
     import json
     if not os.path.exists(os.path.join(runtime, "systemd/private")):
@@ -504,10 +505,14 @@ def _manager_unit_paths(environ) -> list[str]:
         raise OSError("cannot verify user manager unit paths") from None
 
 
+def env_dirs(home, env) -> list[str]:
+    return [os.path.join(h, "environment.d") for h in (home + "/.config", env.get("XDG_CONFIG_HOME") or "") if h[:1] == "/"]
+
+
 def service_paths(home: str, environ=None) -> list[str]:
     """Developer reference: documentation/notes/P591-FENCE-REFERENCE.md."""
     env = os.environ if environ is None else environ
-    roots = [os.path.join(home, ".config/systemd"), os.path.join(home, ".local/share/systemd")]
+    roots = [os.path.join(home, ".config/systemd"), os.path.join(home, ".local/share/systemd")] + env_dirs(home, env)
     roots += [os.path.join(env[k], "systemd") for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME")
               if env.get(k, "").startswith("/")]
     for key, default in (("XDG_CONFIG_DIRS", "/etc/xdg"), ("XDG_DATA_DIRS", "/usr/local/share:/usr/share")):
@@ -913,8 +918,224 @@ def _parents(p: str) -> list[str]:
     return out
 
 
+# SECURITY-1205: a fenced Agent can write ~/.local/bin etc. serve runs programs only from root-owned system folders; the
+# owner's PATH is only for Agents. SECURE programs: exe() checks file + every parent, refuses, never falls back to PATH.
+SYS_DIRS = ("/usr/bin", "/bin", "/usr/sbin", "/sbin", "/run/wrappers/bin", "/run/current-system/sw/bin")
+PATHS = {}   # "owner": the PATH serve started with; "serve": the system-only PATH it uses itself
+
+
+class Untrusted(OSError):
+    pass
+
+
+def _root_owned(path: str) -> bool:
+    try:
+        info = os.stat(path)
+    except OSError:
+        return False
+    return info.st_uid == 0 and (not info.st_mode & 0o022 or stat.S_ISDIR(info.st_mode) and info.st_mode & stat.S_ISVTX)
+
+
+def _chain(p: str) -> bool:
+    while p != "/" and _root_owned(p):
+        p = os.path.dirname(p)
+    return p == "/" and _root_owned(p)
+
+
+def trusted(path) -> bool:
+    a = q = os.path.abspath(path)
+    while True:                                   # a link on the way must be root's own (not one in a sticky folder)
+        try:
+            if os.path.islink(q) and os.lstat(q).st_uid:
+                return False
+        except OSError:
+            return False
+        if q == "/":
+            return _chain(os.path.realpath(a)) and _chain(os.path.dirname(a))
+        q = os.path.dirname(q)
+
+
+def exe(name: str, override: str = "") -> str:
+    p = override and os.environ.get(override) or shutil.which(name, path=os.pathsep.join(SYS_DIRS))
+    r = os.path.realpath(p) if p and os.path.isabs(p) else ""
+    if r and os.path.isfile(r) and _chain(r) and trusted(p):   # the resolved file is what runs: no link left to swap
+        return r
+    raise Untrusted(f"untrusted_program: {name}")
+
+
+def bwrap_exe() -> str | None:
+    try:
+        return exe("bwrap")
+    except Untrusted:
+        return None
+
+
+_CTL = re.compile(r"(?:AGENTJ(?:ARVIS)?_|LD_|DYLD_|GIT_|PYTHON)\w*|BASH_ENV|ENV|NODE_OPTIONS|GCONV_PATH|HOME|"
+                  r"OPENSSL_(?:CONF|MODULES|ENGINES)")
+_ENV_DONE = []
+
+
+def _by_manager() -> bool:
+    try:
+        with open(f"/proc/{os.getppid()}/comm") as f:
+            return (os.environ.get("SYSTEMD_EXEC_PID") == str(os.getpid()) and f.read() == "systemd\n"
+                    and os.stat(f"/proc/{os.getppid()}").st_uid == os.getuid())
+    except OSError:
+        return False
+
+
+def _unit() -> str:
+    with open("/proc/self/cgroup") as f:
+        return f.read().strip().rsplit("/", 1)[-1]
+
+
+def harden_env() -> None:
+    if _ENV_DONE or sys.platform != "linux" or not _by_manager():
+        return
+    import pwd
+    import shlex
+    uid, unit, own = os.getuid(), _unit(), set()
+    try:
+        r = subprocess.run([exe("systemctl"), "--user", "show", unit, "-p", "Id,LoadState,Environment,EnvironmentFiles,ExecStart"],
+                           env={"PATH": sys_path(), "LANG": "C", "XDG_RUNTIME_DIR": f"/run/user/{uid}"},
+                           capture_output=True, text=True, timeout=20)
+        lines = r.stdout.splitlines()
+        if r.returncode or not {"Id=" + unit, "LoadState=loaded"} <= set(lines):
+            raise ValueError
+        for x in lines:
+            k, _, v = x.partition("=")
+            if k == "Environment":
+                own |= {w.split("=", 1)[0] for w in shlex.split(v)}
+            elif k == "ExecStart":
+                m = re.match(r"\{ path=/(?:usr/)?bin/env ; argv\[\]=\S+ (.*?) ; [^{}]*? pid=(\d+) ;", v)
+                for w in m[1].split(" ") if m and m[2] == str(os.getpid()) else ():
+                    if not re.fullmatch(r"[A-Za-z_]\w*=.*", w):
+                        break
+                    own.add(w.split("=", 1)[0])
+            elif k == "EnvironmentFiles" and os.path.isfile(v := v.rsplit(" (ignore_errors=", 1)[0]):
+                with open(v, errors="replace") as f:
+                    own |= set(re.findall(r"(?m)^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*=", f.read(1 << 20)))
+        h = pwd.getpwuid(uid).pw_dir
+    except (ValueError, KeyError, subprocess.SubprocessError):
+        raise Untrusted("unit_environment_unknown") from None
+    drop = sorted(k for k in os.environ if k not in own and _CTL.fullmatch(k) and not (k == "HOME" and os.environ[k] == h))
+    for k in drop:
+        del os.environ[k]
+    if drop:
+        print("agentj: ignored inherited " + " ".join(drop), file=sys.stderr)
+    os.environ.setdefault("HOME", h)
+    _ENV_DONE.append(1)
+
+
+def harden_path() -> None:
+    harden_env()
+    if "owner" not in PATHS:
+        owner = os.environ.get("AGENTJ_OWNER_PATH") or os.environ.get("PATH", os.defpath)
+        PATHS.update(owner=owner, serve=sys_path())
+        os.environ.update(PATH=PATHS["serve"], AGENTJ_OWNER_PATH=owner)
+
+
+def serving() -> bool:
+    return bool(PATHS) or "AGENTJ_OWNER_PATH" in os.environ
+
+
+LIVE = [None]   # 0311 (F7): weak reference to this process's serving Host
+
+
+def isolation_off() -> bool:
+    """0311: the owner's committed main-Agent choice says off (an Agent need not be configured). Only a valid choice
+    record counts — nothing is derived from older state, no record → on (F2). Inside serve the Host's committed
+    in-memory value has to say off as well: a record written behind a running host opens nothing (F7)."""
+    from . import isolation, preferences
+    from .state import State
+    st = State()
+    stored = isolation.choice(st)
+    host = LIVE[0] and LIVE[0]()
+    return (stored is not None and stored["value"] is False
+            and (host is None or host.st.root != st.root or preferences.get(host.preferences, isolation.KEY, True) is False))
+
+
+def sys_path() -> str:
+    return os.pathsep.join(d for d in SYS_DIRS if os.path.isdir(d) and trusted(d))
+
+
+def sysexe(name: str) -> str:
+    return exe(name) if serving() else name
+
+
+def syswhich(name: str) -> str | None:
+    try:
+        return exe(name) if serving() else shutil.which(name)
+    except Untrusted:
+        return None
+
+
+SECURE = frozenset(("sudo", "bwrap", "systemctl", "systemd-run", "busctl", "loginctl", "ps"))
+
+
+def sysargv(argv: list) -> list:
+    return [sysexe(argv[0]), *argv[1:]] if argv and argv[0] in SECURE else argv
+
+
+def gated() -> bool:
+    """serve and its children outside the fence (an owner terminal and a fenced `agentj` run programs as they are)."""
+    return serving() and (bool(PATHS) or not inside())
+
+
+def unfenced_ok(path) -> bool:
+    """Audit 1205 B1: only root's own binaries (not scripts) run unfenced. R3-2: trust first, then a no-follow,
+    non-blocking open of a regular file (a planted FIFO must not hang detection)."""
+    if not gated():
+        return True
+    if not (os.path.isabs(path) and trusted(path)):
+        return False
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        return stat.S_ISREG(os.fstat(fd).st_mode) and os.read(fd, 2) != b"#!"
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def slot_dir(st, slot) -> str | None:
+    """0311 N3: the ONE Codex account slot serve is working on, `<state>/accounts/codex/<8 hex>`: this user's real
+    directory, reached through no link. Anything else → None (nothing is lent to the fence)."""
+    try:
+        p = os.path.abspath(str(slot))
+        r, name, info = os.path.realpath(p), os.path.basename(p), os.lstat(p)
+        if (re.fullmatch(r"[0-9a-f]{8}", name) and r == os.path.join(_real(str(st.root)), "accounts", "codex", name)
+                and stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid()):
+            return r
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
+def unfenced(argv, workdir=None, slot=None, config=False):
+    """slot: 0311 N3 — a fenced run gets that one account slot read-write (slot_dir); the rest of the state stays empty.
+    config: 1205 F2 — the program loads plugins / project config from folders a fenced Agent can write (OpenCode walks up
+    from its working folder): serve runs it fenced even when the binary is root's own."""
+    from .state import State
+    a = argv[0]
+    r = os.path.realpath(a) if os.path.isabs(a) else a   # R3-1: resolved once; that file is checked and run
+    # review r2-1: the name it was asked by must be root's own too (an owner-writable link to /usr/bin/python3 runs fenced)
+    if not gated() or not config and unfenced_ok(r) and trusted(a) or isolation_off():
+        return [r, *argv[1:]]
+    return wrap(State(), list(argv), str(workdir or os.path.expanduser("~")), slot=slot)
+
+
+def owner_path(env=None) -> str:
+    p = (os.environ if env is None else env).get("PATH", "")
+    owner, mine = PATHS.get("owner") or os.environ.get("AGENTJ_OWNER_PATH"), PATHS.get("serve") or sys_path()
+    return p.replace(mine, owner) if owner and mine and p else p
+
+
 def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = None, allow_docker: bool = False,
-               environ=None) -> list[str]:
+               environ=None, slot=None) -> list[str]:
     """Developer reference: documentation/notes/P591-FENCE-REFERENCE.md."""
     env = os.environ if environ is None else environ
     home = _real(home or os.path.expanduser("~"))
@@ -923,7 +1144,7 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     from .preferences import path as preferences_path
     prefs = _real(str(preferences_path().parent))
     olares = shared_proc_allowed()
-    a = ["/usr/bin/bwrap" if olares else shutil.which("bwrap") or "bwrap", "--dev-bind", "/", "/", "--unshare-pid", "--as-pid-1",
+    a = [exe("bwrap"), "--dev-bind", "/", "/", "--unshare-pid", "--as-pid-1",
          *([] if SHARED_PROC[0] and olares else ["--proc", "/proc"]), "--die-with-parent", "--new-session", *dev_args()]
     hidden = _tmp_hidden(runtime)
     for d in hidden:
@@ -932,19 +1153,33 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     for p in sorted(set(back), key=len):
         a += ["--bind", p, p]
     visible = lambda p: not any(_under(p, d) for d in hidden) or any(_under(p, b) for b in back)  # noqa: E731
+    for d in env_dirs(home, env):
+        if os.path.isdir(os.path.dirname(d)) and visible(d):
+            os.makedirs(d, exist_ok=True)
     g = guard_parts(st, home, env, work, allow_docker, visible=visible)    # the same list host_write_refusal refuses
+    for p in g["ro"]:
+        if visible(p):
+            if _real(p) != p:
+                raise OSError(f"fence: {p} is a symbolic link")
+            try:
+                os.path.lexists(p) or _placeholder(p, home)
+            except OSError as e:
+                if e.errno not in (1, 13, 30):   # not ours / read-only file system
+                    raise
     ro = [p for p in g["ro"] if os.path.lexists(p) and visible(_real(p))]
     code = code_paths()  # F14: bind back writable when installed under private /tmp.
     locked = [t for t in ro_trees(home, env) if visible(t)]   # #455 F3 B: harness trees + installed agentj, read-only
+    n = len(a)
     for d in ancestors([_real(p) for p in ro] + code + locked + [root, prefs]):   # pinned: cannot be renamed away (still writable inside)
         if visible(d):
             a += ["--bind", d, d]
-    for p in ro:
-        a += ["--ro-bind", p, p]
     for p in code:
         a += ["--bind", p, p]
     a += service_mounts(home, env, visible)
-    for p in locked:              # after service_mounts (it binds HOME's children back)
+    for h in hidden:   # pins stay, hide again
+        if any(a[k] == "--bind" and _under(h, a[k + 2]) for k in range(n, len(a) - 2)):
+            a += ["--tmpfs", h] + [x for b in back if _under(b, h) for x in ("--bind", b, b)]
+    for p in ro + locked:         # after service_mounts (its pins and views bind HOME and its children back)
         a += ["--ro-bind", p, p]
     # other programs' control sockets (G-A56): whole folders become an empty tmpfs, single sockets a read-only /dev/null
     dirs = [d for d in g["control"] if os.path.isdir(d) and visible(d) and not _under(d, root)]
@@ -968,12 +1203,65 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     if os.path.isdir(prefs) and visible(prefs):
         a += ["--tmpfs", prefs]
     a += ["--tmpfs", root, "--bind", perm, perm]
+    slot = slot and slot_dir(st, slot)
+    if slot:                                   # 0311 N3: only this bwrap (one login / check / read) sees that one slot
+        a += ["--bind", slot, slot]
     for d in plaza_python_dirs(st, root):      # GAP-0305-1: after the state's tmpfs, read-only (the host's uv runs that python)
         a += ["--ro-bind", d, d]
     for k in hide_env(env, allow_docker):
         a += ["--unsetenv", k]
     a += ["--setenv", FENCED_ENV, "1", "--chdir", work, "--"]
+    _check_order(a, back, hidden)
     return a
+
+
+def _check_order(a, back, hidden=()) -> None:
+    t, r, i, rev = [], [], 0, set()
+    views = {v for k, v in enumerate(a[1:]) if a[k] == "--remount-ro" and not any(_under(h, v) for h in hidden)}
+    while i < len(a):
+        x, b = a[i], None
+        if x == "--":
+            break
+        if x == "--tmpfs":
+            t.append(a[i + 1])
+            rev = {h for h in rev if not _under(h, a[i + 1])}
+        elif b := re.fullmatch(r"--(dev-|ro-)?bind(-try)?", x):
+            s, d = a[i + 1], a[i + 2]
+            rev |= {h for h in t if _under(h, d)}
+            if any(s != d and _under(s, h) and h not in views and not any(_under(s, b) for b in back) for h in t) or \
+                    "ro-" not in x and any(_under(q, d) for q in r):
+                raise OSError("fence mount order")
+            r += [d] if "ro-" in x else []
+        i += 3 if b or x in ("--setenv", "--symlink") else 1
+    if rev:
+        raise OSError("fence mount order")
+
+
+def _in(d, f):
+    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    m = os.fstat(fd)
+    try:
+        try:
+            f(fd)
+        except PermissionError:
+            if m.st_uid != os.getuid():
+                raise
+            os.fchmod(fd, m.st_mode | 0o700)
+            try:
+                f(fd)
+            finally:
+                os.fchmod(fd, m.st_mode & 0o7777)
+    except FileExistsError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _placeholder(p, home):
+    d, n = os.path.split(p)
+    if not os.path.lexists(d):
+        _in(home, lambda fd: os.mkdir(os.path.basename(d), 0o700, dir_fd=fd))
+    _in(d, lambda fd: os.close(os.open(n, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)))
 
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
@@ -984,7 +1272,7 @@ _MAC_TMP_SOCKETS = r"^/private/(tmp|var/folders/[^/]+/[^/]+/T)/(vscode-ipc-|vsco
 
 
 def sbpl_profile(st, workdir: str, home: str | None = None, uid: int | None = None, allow_docker: bool = False,
-                 environ=None) -> tuple[str, dict]:
+                 environ=None, slot=None) -> tuple[str, dict]:
     """Developer reference: documentation/notes/P591-FENCE-REFERENCE.md."""
     home = _real(home or os.path.expanduser("~"))
     uid = os.getuid() if uid is None else uid
@@ -1008,6 +1296,9 @@ def sbpl_profile(st, workdir: str, home: str | None = None, uid: int | None = No
     up = sorted({x for p in py for x in _parents(p) if _under(x, params["STATE"])} - set(py))   # lookups only (metadata)
     for i, p in enumerate(up):
         params[f"PYUP_{i}"] = p
+    slot = slot and slot_dir(st, slot)         # 0311 N3: that one account slot (read-write); its parents: lookups only
+    if slot:
+        params.update(SLOT=slot, SLOT_UP=os.path.dirname(slot), SLOT_UP2=os.path.dirname(os.path.dirname(slot)))
     from .browser_ego import MAC_APP
     params["EGO_APP"] = _real(str(MAC_APP))
     ctl = g["control"]   # absent ones too: a server may start later
@@ -1024,6 +1315,8 @@ def sbpl_profile(st, workdir: str, home: str | None = None, uid: int | None = No
                                                f'(deny network-outbound (remote unix-socket (subpath (param "STATE_ALT_{i}"))))')],
         '(allow file-read* file-write* (subpath (param "PERM")))',
         '(allow network-outbound (remote unix-socket (subpath (param "PERM"))))',
+        *(['(allow file-read* file-write* (subpath (param "SLOT")))',
+           '(allow file-read-metadata (literal (param "SLOT_UP")) (literal (param "SLOT_UP2")))'] if slot else []),
         *([] if not py else [";; 1b. the plaza Python Agent J prepared (ADR-0305): read and run, never write (the host's uv runs it)",
                              "(allow file-read* process-exec" + "".join(f' (subpath (param "PYEX_{i}"))' for i in range(len(py))) + ")"]
           + (["(allow file-read-metadata" + "".join(f' (literal (param "PYUP_{i}"))' for i in range(len(up))) + ")"] if up else [])),
@@ -1056,9 +1349,9 @@ def sbpl_profile(st, workdir: str, home: str | None = None, uid: int | None = No
     return "\n".join(lines) + "\n", params
 
 
-def sandbox_argv(st, workdir: str, home: str | None = None, allow_docker: bool = False, environ=None) -> list[str]:
+def sandbox_argv(st, workdir: str, home: str | None = None, allow_docker: bool = False, environ=None, slot=None) -> list[str]:
     """The sandbox-exec prefix (macOS). The display / session variables are unset with /usr/bin/env, like bwrap's --unsetenv."""
-    prof, params = sbpl_profile(st, workdir, home, allow_docker=allow_docker, environ=environ)
+    prof, params = sbpl_profile(st, workdir, home, allow_docker=allow_docker, environ=environ, slot=slot)
     a = [SANDBOX_EXEC, "-p", prof]
     for k, v in params.items():
         a += ["-D", f"{k}={v}"]
@@ -1115,7 +1408,7 @@ def problem(st, workdir: str) -> str | None:
             return "no_sandbox_exec"
     elif sys.platform != "linux":
         return "unsupported_os"
-    elif not shutil.which("bwrap"):
+    elif not bwrap_exe():
         return "no_bwrap"
     key = f"{st.root}|{workdir}"
     if key in _probe_cache:            # cached answers never wait for another thread's probe (event-loop callers)
@@ -1175,10 +1468,10 @@ def mode() -> str:
     return "shared-proc" if SHARED_PROC[0] else "full"
 
 
-def wrap(st, argv: list[str], workdir: str, allow_docker: bool = False) -> list[str]:
+def wrap(st, argv: list[str], workdir: str, allow_docker: bool = False, slot=None) -> list[str]:
     if sys.platform == "darwin":
-        return sandbox_argv(st, workdir, allow_docker=allow_docker) + argv
-    a = bwrap_argv(st, workdir, allow_docker=allow_docker)
+        return sandbox_argv(st, workdir, allow_docker=allow_docker, slot=slot) + argv
+    a = bwrap_argv(st, workdir, allow_docker=allow_docker, slot=slot)
     exe = _real(shutil.which(argv[0]) or argv[0])
     if os.path.isfile(exe) and any(_under(exe, d) for d in ("/tmp", "/var/tmp")):
         a[-1:-1] = ["--ro-bind", exe, exe]   # an agent binary under /tmp (tests): only that file comes back, read-only

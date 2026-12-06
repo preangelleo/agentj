@@ -85,13 +85,15 @@ async def handle(svc,req,*,_native=None):
     name=svc.store.name_of(fid)
     binding=_binding(svc,fid)
     if binding is None or svc.seat_refusal():return refused('target_refused')
-    agent=host.agent;send=getattr(agent,'cur_send',None);epoch=str(host.hist.epoch)
-    host._task_id();authority=host._approval_live_authority()
+    agent=host.agent;epoch=str(host.hist.epoch)
+    from . import card_turn
+    # 0.31.1: bound to its issuing turn, not the live turn; a Codex native call keeps the token its harness asked with
+    authority=native.authority if native else card_turn.capture(host)
     signers={did:(host.st.sign_key(did),_passkey_binding(host,did)) for did in host.st.devices()}
     def intent():
         return (((native.live(host) if native else application_ingress.current(host) is frame and frame._transport_live())) and host.agent is agent
-                and getattr(agent,'cur_send',None) is send and str(host.hist.epoch)==epoch
-                and host._approval_live_authority()==authority and not host.stopped() and not host.stopping.is_set()
+                and str(host.hist.epoch)==epoch
+                and card_turn.live(host,authority) and not host.stopped() and not host.stopping.is_set()
                 and _binding(svc,fid)==binding and not svc.seat_refusal())
     if not await _clean(svc,fid+'\n'+name,text) or not intent():return refused('message_or_source_refused')
     payload={'schema':1,'operation':OP,'scope':'one_message_one_friend','friend_id':fid,'friend_name':name,'text':text,
@@ -101,7 +103,7 @@ async def handle(svc,req,*,_native=None):
              'effect':'只发上面的固定消息；不执行命令、不扩大原生沙盒。 / Send only this exact message; no command execution or native sandbox widening.'}
     answer=await host.ask(TOOL,payload,batch=False,grant_info=True,require_passkey=True,always_ask=True,
                           ttl=min(120,host.ask_ttl),gone=native.gone if native else None,
-                          _native_context=native.context if native else None)
+                          _native_context=native.context if native else None,_issued=authority)
     proof=answer.get('grant_info') or {};did=proof.get('device');pub=proof.get('sign_pub')
     if answer.get('behavior')!='allow' or not proof.get('rid') or not did or not pub or proof.get('uv') is not True or proof.get('approval_v')!=2:
         return refused('no_signed_uv')

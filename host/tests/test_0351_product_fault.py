@@ -77,14 +77,22 @@ class ProductFault(unittest.TestCase):
         self.assertIn('serve.py', self.sent[-1])
 
     def test_rejected_model_review_preserves_original_privacy_floor(self):
+        # 0311 always-send: no model review decides a product fault; the closed vocabulary (privacy floor) stays,
+        # the fault is sent once and recorded.
         from agentj import privacy
         denied = privacy.Verdict('blocked', reason='fixture', kind='credential')
-        with mock.patch.object(privacy, 'outbound_check', return_value=denied):
+        with mock.patch.object(privacy, 'outbound_check', return_value=denied) as review, \
+                mock.patch.object(privacy, 'layer2', return_value=denied) as layer2:
             rc = support.run_send('question', 'product-fault config invalid-config', ch=self.channel,
                                   wait=0, out=io.StringIO())
-        self.assertEqual(rc, support.EXIT_BLOCKED)
-        self.channel.send.assert_not_called()
-        self.assertFalse((self.st.root / 'support-product-faults.json').exists())
+        self.assertEqual(rc, support.EXIT_PENDING)
+        review.assert_not_called()
+        layer2.assert_not_called()
+        self.channel.send.assert_called_once()
+        self.assertTrue((self.st.root / 'support-product-faults.json').exists())
+        with self.assertRaises(support.SupportError):
+            support.run_send('question', 'product-fault config private-text', ch=self.channel, wait=0, out=io.StringIO())
+        self.channel.send.assert_called_once()
 
     def test_no_repair_without_open_thread(self):
         with self.assertRaises(support.SupportError): self.submit('config unavailable config-default')

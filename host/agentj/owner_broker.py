@@ -133,12 +133,9 @@ class Broker:
         self.feedback_proc, self.feedback_seen = None, set()
 
     def feedback_applicable(self):
-        import sys
-        a = getattr(self.xfer.svc.host, 'agent', None)
-        cfg = getattr(a, 'cfg', None)
-        return (sys.platform == 'linux' and isinstance(cfg, dict) and cfg.get('fence') is True
-                and cfg.get('session_mode') != 'shared' and getattr(a, 'proc', None) is not None
-                and getattr(a, 'kind', None) in ('claude', 'codex'))
+        # 0311 always-send (chairman 12-05): `agentj support …` is no longer admitted per native call; it runs like any
+        # command and the host sends it (elevate host_diagnostics → support_outbox). The admission path stays inert.
+        return False
 
     def register(self, call, tool, inp, cwd, raw=None, native=None, *, prehook=False,
                  native_shell=None, native_live=None, require_start=False):

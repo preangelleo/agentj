@@ -36,7 +36,8 @@ def _run(argv: list[str]) -> str | None:
         kw = {}
         if sys.platform == "win32":
             kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        p = subprocess.run(argv, capture_output=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL, check=False, **kw)
+        from .fence import sysargv
+        p = subprocess.run(sysargv(argv), capture_output=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL, check=False, **kw)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     if p.returncode != 0:

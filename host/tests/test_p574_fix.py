@@ -123,7 +123,8 @@ class Repairs(HostFlows):
         plan.write_text(json.dumps({'title':'Native','why':'Native task','steps':[
             {'host':'B','cat':'delete','what':'Clean','paths':['/tmp/p574-native'],'max':1}]}))
         claude = binary / 'claude'
-        claude.write_text('#!/bin/sh\nexec '+sys.executable+' '+str(pathlib.Path(__file__).with_name('fakeclaude.py'))+' "$@"\n')
+        # 0311: a harness child gets the main-session environment whether fenced or not; the stand-in's own switch comes from its launcher
+        claude.write_text('#!/bin/sh\nexport FAKE_CLAUDE_TOOL_RESULTS=1\nexec '+sys.executable+' '+str(pathlib.Path(__file__).with_name('fakeclaude.py'))+' "$@"\n')
         claude.chmod(0o700)
         cfg = {**self.h.agent_cfg, 'kind':'claude','dir':str(root),'fence':False,'session_mode':'independent',
                'approvals':'standard','high_risk_warnings':True}
@@ -133,7 +134,7 @@ class Repairs(HostFlows):
         send = Send(self.phone.did, 'native-owned', 40, text='RUN: agentj secret grant --file '+str(plan)+' --json', source=provenance.phone())
         self.svc.xfer.admit(send, send.text)
         env = {'AGENTJ_CLAUDE_BIN':str(claude),
-               'FAKE_CLAUDE_TOOL_RESULTS':'1','AGENTJ_ELEVATE_SOCK':str(self.h.elevate.sock_path),
+               'AGENTJ_ELEVATE_SOCK':str(self.h.elevate.sock_path),
                'AGENTJ_STATE_DIR':str(self.st.root),'PYTHONPATH':str(pathlib.Path(__file__).resolve().parents[1]),
                'PATH':str(binary)+os.pathsep+os.environ['PATH']}
         await self.h.elevate.start()

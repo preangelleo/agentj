@@ -443,7 +443,7 @@ class Serve(unittest.IsolatedAsyncioTestCase):
         with patch('agentj.cmdrun.available_commands', return_value=['status']) as names, \
                 patch('agentj.cmdrun.command_harnesses', return_value=facts) as harnesses:
             await self.h._detect_terminal_commands()
-        names.assert_called_once_with()
+        names.assert_called_once_with(self.h.st)    # 0311: availability depends on the work-folder state
         harnesses.assert_called_once_with(detect=True)
         self.assertIn({'t': 'cmds_state', 'names': ['status'], 'harnesses': facts}, [o for _, o in self.sent])
         self.assertFalse(self.h._cmdrun_detecting)

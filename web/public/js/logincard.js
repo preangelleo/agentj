@@ -4,7 +4,7 @@
 // by the computer's browser reaching the signed-in page — 「我扫好了」 only asks it to look now. Restricted cards
 // report image visibility to their own Host over this session; they carry no instructions to save or forward the image.
 import { sendApp, gen } from './session.js';
-import { t, onLang } from './t.js';
+import { lang, t, onLang } from './t.js';
 import { mk, toast } from './ui.js';
 import { registerLayer, TOP_RANK } from './layers.js';
 
@@ -56,7 +56,8 @@ function build() {
   acts.append(check, refresh, close);
   const tg = node('button', 'lqr-tg', 'aj-action aj-action--quiet lqr-tg'); tg.type = 'button'; tg.hidden = true;
   const later = node('button', 'lqr-later', 'aj-action aj-action--quiet lqr-later'); later.type = 'button';
-  box.append(node('p', 'lqr-kicker', 'elev-kicker'), node('h2', 'lqr-title'), frame, node('p', 'lqr-left', 'elev-left'),
+  box.append(node('p', 'lqr-kicker', 'elev-kicker'), node('h2', 'lqr-title'), node('p', 'lqr-warning', 'elev-note'),
+    frame, node('p', 'lqr-left', 'elev-left'),
     node('p', 'lqr-note', 'elev-note'), acts, node('p', 'lqr-tgnote', 'elev-note lqr-tgnote'), tg, later);
   root.appendChild(box);
   $('lqr-note').setAttribute('aria-live', 'polite');
@@ -75,7 +76,9 @@ function build() {
   return root;
 }
 const $ = (id) => root.querySelector('#' + id);
+export const CLI_CAP = 'login_qr_cli';
 const ID = /^[0-9a-f]{32}$/;
+const CLI_SITE = 'douyin-open-cli';
 const SITE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 /** A card from the host (`login_qr`): one per site; a re-sent one (after a reconnect) replaces the old. */
@@ -85,12 +88,18 @@ export function add(m) {
   if (!/^[A-Za-z0-9+/=]+$/.test(m.img)) return;
   const ttlValid = Number.isInteger(m.ttl) && m.ttl >= 0 && m.ttl <= 120;
   const restricted = m.shown_ack === true;
-  if (restricted && !ttlValid) return;
+  const cli = m.source === 'cli';
+  if (cli !== (m.site === CLI_SITE)) return;
+  if ((restricted || cli) && !ttlValid) return;
+  if (cli && !['zh', 'en'].every(locale => ['kicker', 'warning', 'consent', 'check', 'expired'].every(key => {
+    const value = m.copy?.[locale]?.[key];
+    return typeof value === 'string' && value.length > 0 && value.length <= 240;
+  }))) return;
   const img = 'data:image/png;base64,' + m.img;
   const previous = cards.get(m.id);
-  if (previous && (previous.n !== m.n || previous.site !== m.site || previous.img !== img || previous.restricted !== restricted)) return;
+  if (previous && (previous.n !== m.n || previous.site !== m.site || previous.img !== img || previous.restricted !== restricted || !!previous.cli !== cli)) return;
   for (const card of cards.values()) if (card.site === m.site && card.id !== m.id) cards.delete(card.id);
-  const card = previous || { id: m.id, n: m.n, site: m.site, title: m.title, img, restricted, receipt: '', progress: '' };
+  const card = previous || { id: m.id, n: m.n, site: m.site, title: m.title, img, restricted, cli: cli ? m.copy : null, receipt: '', progress: '' };
   card.deadline = Math.min(card.deadline ?? Infinity, Date.now() + (ttlValid ? m.ttl : 120) * 1000);
   card.tg = !restricted && ['text', 'qr'].includes(m.tg) ? m.tg : 'none';
   card.channel = !restricted && typeof m.channel === 'string' && /^[\w .-]{1,24}$/.test(m.channel) ? m.channel : '';
@@ -100,7 +109,7 @@ export function add(m) {
   render();
 }
 
-/** `login_qr_done`: done (the browser confirmed the sign-in) · expired · cancelled · stopped · gone. */
+/** `login_qr_done`: done (the browser confirmed the sign-in) · scanned (CLI scan acknowledged) · expired · cancelled · stopped · gone. */
 export function done(m) {
   const c = cards.get(m.id);
   if (!c) return;
@@ -109,7 +118,7 @@ export function done(m) {
   if (m.result === 'done') toast(t('lqr.signedIn', { site: c.title }), 3600);
   else if (m.result === 'expired') {
     retire(c.site);
-    ended.set(c.site, { id: c.id, title: c.title, restricted: c.restricted });
+    ended.set(c.site, { id: c.id, title: c.title, restricted: c.restricted, cli: c.cli });
   }
   render();
 }
@@ -179,7 +188,7 @@ function render() {
     if (card.deadline > now) continue;
     cards.delete(card.id);
     retire(card.site);
-    ended.set(card.site, { id: card.id, title: card.title, restricted: card.restricted });
+    ended.set(card.site, { id: card.id, title: card.title, restricted: card.restricted, cli: card.cli });
     busy = false;
   }
   const c = cards.values().next().value;
@@ -188,8 +197,11 @@ function render() {
   document.body.dataset.lqr = '1';
   root.hidden = false;
   const title = c ? c.title : e.title;
-  $('lqr-kicker').textContent = t('lqr.kicker');
+  const cli = (c?.cli || e?.cli)?.[lang() === 'en' ? 'en' : 'zh'];
+  $('lqr-kicker').textContent = cli?.kicker ?? t('lqr.kicker');
   $('lqr-title').textContent = c || e?.id ? t('lqr.title', { site: title }) : t('lqr.unavailable');
+  $('lqr-warning').hidden = !c || !cli;
+  $('lqr-warning').textContent = c ? cli?.warning ?? '' : '';
   const img = $('lqr-img');
   $('lqr-frame').hidden = !c || !!c.imageFailed;
   img.draggable = !c?.restricted;
@@ -200,17 +212,17 @@ function render() {
   } else img.removeAttribute('src');
   const note = c ? (c.imageFailed ? 'imageFailed' : c.progress || (c.restricted ? 'restrictedNote' : 'note'))
     : e.reason ? 'err.' + e.reason : e.restricted ? 'expiredRestricted' : 'expiredNote';
-  const words = t('lqr.' + note);
+  const words = cli ? (c ? cli.consent : cli.expired) : t('lqr.' + note);
   if ($('lqr-note').textContent !== words) $('lqr-note').textContent = words;
-  $('lqr-check').textContent = t('lqr.check');
+  $('lqr-check').textContent = cli?.check ?? t('lqr.check');
   $('lqr-check').hidden = !c || !!c.imageFailed;
   $('lqr-check').disabled = busy || c?.progress === 'checking';
   $('lqr-refresh').textContent = t('lqr.refresh');
-  $('lqr-refresh').hidden = !e?.id || !!e?.closed || !!e?.restricted;
+  $('lqr-refresh').hidden = !e?.id || !!e?.closed || !!e?.restricted || !!e?.cli;
   $('lqr-refresh').disabled = !!e?.pending;
   $('lqr-close').textContent = t('lqr.close');
   $('lqr-close').hidden = !!c;
-  $('lqr-later').textContent = t('lqr.later');
+  $('lqr-later').textContent = t(cli ? 'lqr.close' : 'lqr.later');
   $('lqr-later').hidden = !c;
   $('lqr-later').disabled = busy;
   const tg = c && c.channel ? c.tg : 'none';
@@ -290,7 +302,7 @@ async function toggleTg() {
 async function doRefresh() {
   if (cards.size || !ended.size) return;
   const [site, entry] = ended.entries().next().value;
-  if (!entry.id || entry.pending || entry.closed || entry.restricted) return;
+  if (!entry.id || entry.pending || entry.closed || entry.restricted || entry.cli) return;
   const g = gen();
   if (!g) { toast(t('elev.net'), 3000); return; }
   entry.pending = g;

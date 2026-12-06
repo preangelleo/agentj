@@ -19,6 +19,7 @@ import signal
 import sys
 import threading
 import time
+import weakref
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -54,6 +55,7 @@ from . import pair_card  # P153: add a remote from a remote (PROTOCOL §3.3)
 from . import passkey  # F20: the same phone without a second pairing (PROTOCOL §12)
 from . import renewal  # P122: the same phone after its browser deleted the page's storage (§12.1)
 from . import onboarding  # F28: seat → two required remotes → one welcome (P72)
+from . import isolation
 TG_PAIR_CMDS = ("telegram-pair", "telegram_pair", "rebind-telegram")   # P283: the phone's 「重新绑定 Telegram」
 RELOAD_CMDS = ("reload",)
 RELOAD_KEYS = ("agent.instructions", "agent.isolation", "agent.allow_docker", "agent.high_risk_warnings", "agent.approvals",
@@ -183,7 +185,7 @@ P33_ONLY = ("web_preview_attest", "card_receipt", "say", "say_cancel", "say_sync
             "news_email", "news_verify",          # P365: the settings list of automations allowed to post (notify.py)
             "automation_grants", "automation_grant_revoke")   # 0304 A3: 「自动化外发授权」 list / revoke (narrowing only)
 PREF_SET_KEYS = ("updates.mode", "appearance.language", "appearance.theme", "voice.wake_enabled", "voice.speak_replies",
-                 "agent.high_risk_warnings", "agent.session_mode", "agent.isolation", "agent.allow_docker")
+                 "agent.high_risk_warnings", "agent.session_mode", "agent.allow_docker")
 PREF_SET_KEYS += tuple("voice.asr."+key for key in ("mode", "engine", "provider", "base_url", "model", "key_env", "hotwords", "corrections"))
 PREF_SET_KEYS += ("heartbeat.enabled", "heartbeat.interval_minutes")    # P156: the settings panel's heartbeat switch
 PREF_SET_KEYS += ("approval.jev_threshold",)     # P157: the phone's Jev threshold stepper (number, schema range and step)
@@ -274,6 +276,7 @@ class Session:
     ask_receipt: bool = False
     special_receipt: bool = False
     bprof1: bool = False            # the remote can display and answer the dedicated profile card
+    login_qr_cli: bool = False      # the renderer shows the CLI destination warning
     question_probes: dict[str, tuple] = field(default_factory=dict)
 
 
@@ -296,6 +299,47 @@ def _cfg_patch(old: dict, new: dict) -> tuple[dict, dict]:
     of, nf = dict(preferences.flatten(old)), dict(preferences.flatten(new))
     keys = [k for k in set(of) | set(nf) if (k in of, of.get(k)) != (k in nf, nf.get(k))]
     return {k: (k in nf, nf.get(k)) for k in keys}, {k: (k in of, of.get(k)) for k in keys}
+
+
+_CFG_NAMES = {"agent.isolation": ("沙箱隔离", "sandbox"), "agent.allow_docker": ("允许 Docker", "Docker"),
+              "agent.approvals": ("审批方式", "approvals"), "agent.session_mode": ("会话模式", "session"),
+              "agent.working_root": ("工作文件夹", "work folder"), "agent.high_risk_warnings": ("高危提醒", "warnings")}
+_CFG_EFFECT = {("agent.isolation", False): ("关掉后 Agent 能读写 Agent J 自己的配对与审批数据", "Off: the Agent can read and write Agent J's own pairing and approval data"),
+               ("agent.allow_docker", True): ("打开后 Agent 能运行 Docker 容器", "On: the Agent can run Docker containers")}
+
+
+def _cfg_front(keys: list, old: dict, shown: dict, origin: dict, owner: bool = False) -> dict:
+    """0.31.1: a security-setting card says, in plain words, which setting, from what to what, and the owner's own words.
+    Host-built; Agent-chosen values are cleaned of quotes / line breaks so they cannot pose as the cause (security r1 F2)."""
+    from .approval_review import safe_text
+    from . import card_turn
+    def v(x, en):
+        if x is None or isinstance(x, bool):
+            return ("default", "on", "off")[(x is True) + 2 * (x is False)] if en else ("默认", "开", "关")[(x is True) + 2 * (x is False)]
+        return safe_text(re.sub(r'[「」『』"“”\\\s]+', ' ', json.dumps(x, ensure_ascii=False).strip('"')).strip(), 40)
+    name = lambda k, en: _CFG_NAMES.get(k, (k, k))[en]
+    label = lambda k, en: ((f'"{name(k, 1)}" ({k})' if en else f"「{name(k, 0)}」（{k}）") if k in _CFG_NAMES
+                           else (f'"{k}"' if en else f"「{k}」"))       # no plain name: the key once (QA r2); English quotes in English
+    zh = "；".join(f"把{label(k, 0)}从 {v(preferences.get(old, k), 0)} 改成 {v(shown.get(k), 0)}" for k in keys)
+    en = "; ".join(f"change {label(k, 1)} from {v(preferences.get(old, k), 1)} to {v(shown.get(k), 1)}" for k in keys)
+    for k in keys:
+        val = shown.get(k)                            # list / object values are unhashable (QA r4): no effect line
+        effect = _CFG_EFFECT.get((k, val)) if isinstance(val, (bool, int, float, str, type(None))) else None
+        if effect:
+            zh, en = zh + "。" + effect[0], en + ". " + effect[1]
+    o = origin or {}
+    root = o.get("root") or {}
+    if owner and card_turn.owner_source(o):           # only the card's own owner decision may quote 「你说」
+        why, why_en = "。起因：你说「" + safe_text(o.get("text"), 160) + "」", '. You said: "' + safe_text(o.get("text"), 160) + '"'
+    elif o.get("suspicious") and root.get("verified") is True:
+        why = "。起因：你转来一段外部材料，你自己的话是「" + safe_text(root.get("text"), 120) + "」，请核对材料后再批"
+        why_en = '. You forwarded outside material; your own words: "' + safe_text(root.get("text"), 120) + '". Check it first'
+    else:
+        why, why_en = "。起因不是你本人在对话里的原话，请核对后再批", ". Not started by your own words in chat; check before allowing"
+    one = len(keys) == 1 and keys[0] in _CFG_NAMES   # no plain name: a generic title, the key stays in the reason
+    return {"title": "安全设置：" + name(keys[0], 0) if one else "改安全设置" if len(keys) == 1 else f"改 {len(keys)} 项安全设置",
+            "title_en": "Setting: " + name(keys[0], 1) if one else "Change a setting" if len(keys) == 1 else f"Change {len(keys)} settings",
+            "reason": zh + why, "reason_en": en + why_en}
 
 
 def _cfg_apply(doc: dict, patch: dict) -> dict:
@@ -604,6 +648,8 @@ def _desktop_push_log(host, **kw) -> None:
         st.log("desktop_reply_push", **kw)
 
 class Host:
+    desktop_turn = None      # st_wTy7: a compact can finish before any desktop turn since the start
+
     def __init__(self, st: State, events: str = "text", read_stdin: bool = True):
         self.st = st
         # Capture packaged defaults once; the running process must notice a same-version disk drift too.
@@ -668,8 +714,10 @@ class Host:
         self.name_refused = False   # one agent_name_refused line per refused streak, not one per sync
         self.official_pending = {}
         self.reporter = Reporter(st, self.report_view, send=lambda st, online, pending: cloud.send_report(st, online, pending, post=self.control.post), on_account=self.account_language, on_notices=self.official_notices)  # Dashboard metadata reports (§7); no-op unless linked
+        isolated = isolation.reconcile(st)   # 0311 (N2): before validation, so a file with one invalid value still counts
         try:
-            self.preferences = preferences.validate(preferences.read()[1])
+            _, parsed = preferences.read()
+            self.preferences = isolation.with_choice(st, preferences.validate(parsed), parsed)
             from . import voice
             voice.validate_runtime(self.preferences, environment="service")
             self.config_problem = None
@@ -678,15 +726,20 @@ class Host:
                 self.preferences = preferences.validate(json.loads(preferences.runtime(st).read_text()))
             except (OSError, ValueError):
                 self.preferences = preferences.defaults()
+            isolation.with_choice(st, self.preferences)
             self.config_problem = e.result() if isinstance(e,preferences.ConfigError) else {"ok":False,"key":"/","error":"configuration unreadable"}
+        if isolated:
+            preferences.put(self.preferences, isolation.KEY, True)   # also when the record could not be rewritten
         self.config_stamp = None
+        self.isolation_epoch = secrets.token_hex(16)
+        fence.LIVE[0] = weakref.ref(self)   # 0311 (F7): this process's B1 gate also needs the committed in-memory value
         self.config_apply_lock = asyncio.Lock()
         self.boot_preferences = self.preferences   # P320: what serve started with — restart:serve keys compare against it
         self.reload_pending: set = set()           # P320: reload-tier keys changed since the last reload
         self.ask_ttl = min(ASK_TTL, preferences.get(self.preferences, "approval.timeout", ASK_TTL))
         from . import ark
         self.model_moved = ark.migrate(st)          # a plan model Ark retired → its replacement; told once the agent is up
-        self.agent_cfg = st.agent_config()
+        self.agent_cfg = st.agent_config(prefs=self.preferences)
         self.perm_token: str | None = None          # one-time: issued per agent start, spent by the first claim (L2)
         self.perm_w: asyncio.StreamWriter | None = None   # the claimed connection of the agent's permission tool
         self.perm_claimed = asyncio.Event()
@@ -1495,6 +1548,7 @@ class Host:
             s.ask_receipt = s.card_receipt and "card_ask_receipt1" in caps[:16]
             s.special_receipt = s.card_receipt and "card_special_receipt1" in caps[:16]
             s.bprof1 = s.p33 and "bprof1" in caps[:16]
+            s.login_qr_cli = s.p33 and "login_qr_cli" in caps[:16]
             s.rc = _reconnect_reason(obj.get("rc"))
             h = obj.get("hist")
             if s.p33 and isinstance(h, dict) and type(h.get("epoch")) is int and type(h.get("last")) is int:
@@ -1736,6 +1790,10 @@ class Host:
         elif t == "mail_allow":         # P207 (§25): the address book adds an address to the mail allowlist (signed)
             if s.p33:
                 await self.on_mail_allow(s, obj)
+        elif t == "pref_get" and s.p33 and self._paired_live(s) and wire.is_rid(obj.get("r")):
+            await self.send_app(s, {**self.preferences_msg(s), "r": obj["r"]})
+        elif t == isolation.ACTION and s.p33:
+            await isolation.on_phone(self, s, obj)
         elif t == "approval_set":       # P336 (§8): approval level / goal without the opening card — signed, never pref_set
             if s.p33:
                 await self.on_approval_set(s, obj)
@@ -1963,7 +2021,6 @@ class Host:
         # Only these Host constructors can create this private authority record.
         if kind not in ('pair', 'pass_reset', 'restart', 'terminal_cfg', 'held_channel'):
             raise ValueError('native_ask_kind')
-        from . import approval_special
         if kind == 'held_channel':
             from .wechat import _HeldChannelApproval
             if type(subject) is not _HeldChannelApproval or subject.host is not self or a.tool != 'wechat_confirm':
@@ -1973,8 +2030,8 @@ class Host:
             subject.bind(a)
             book[a.rid] = (a,subject)
         a.host_card = True
-        main = ((None,None,None) if kind == 'held_channel' else
-                (self.agent,approval_special._current_task(self),approval_review.digest(approval_special._current_source(self))))
+        from . import card_turn
+        main = (None,None,None) if kind == 'held_channel' else (self.agent,card_turn.capture(self),None)
         a.native_authority = (self,self.channel,str(self.hist.epoch),kind,subject,
                               a.tool,a.input_sha,a.digest,*main)
 
@@ -2004,8 +2061,8 @@ class Host:
             return a.tool == TOOL and subject is self.term_desk
         if kind == 'restart':
             from . import approval_special
-            return (self.agent is ref[8] and approval_special._current_task(self) == ref[9]
-                    and approval_review.digest(approval_special._current_source(self)) == ref[10])
+            from . import card_turn
+            return self.agent is ref[8] and card_turn.live(self, ref[9])
         return False
 
     def _pair_card_open(self, p: Pairing, s: Session) -> None:
@@ -2578,7 +2635,7 @@ class Host:
 
         from . import ctl_auth
         try:
-            candidate = preferences.validate(preferences.parse(raw) if isinstance(raw, str) else preferences.read()[1])
+            candidate = isolation.proposed(preferences.parse(raw) if isinstance(raw, str) else preferences.read()[1], self.preferences)
         except preferences.ConfigError as e:
             self.st.log("ctl_config_refused", reason="invalid",      # key NAMES only: a schema key, never Agent text
                         keys=e.key if e.key in preferences.SCHEMA else "/")
@@ -2589,9 +2646,15 @@ class Host:
         patch, base = _cfg_patch(old, candidate)
         origin_key = self._cfg_origin_key()
         hit = [c for c in pend if set(c["patch"]) & set(patch)]
+        from . import card_turn
+        issued = card_turn.capture(self)               # in this request's own context (proven caller), before any card task
+        kept = [c for c in hit if not issued.owner and getattr(c.get("issued"), "owner", False) and card_turn.live(self, c["issued"])]
+        if kept:                                      # QA r1 k: a background turn never replaces the owner's own card
+            self.st.log("ctl_config_card_kept", keys=",".join(sorted(kept[0]["patch"]))[:200])
+            return await self._ctl_send(w, self._cfg_pending_reply(kept[0]["keys"]))
         if not keys and not hit:
             async def still_ordinary():           # under config_apply_lock: an owner change meanwhile cannot ride along
-                now = preferences.validate(preferences.parse(raw) if isinstance(raw, str) else preferences.read()[1])
+                now = isolation.proposed(preferences.parse(raw) if isinstance(raw, str) else preferences.read()[1], self.preferences)
                 extra = ctl_auth.security_changes(self.preferences, now)
                 return {"ok": False, "code": "conflict", "keys": extra, "key": extra[0],
                         "error": "changed while waiting"} if extra else None
@@ -2614,7 +2677,7 @@ class Host:
             return await self._ctl_send(w, res)
         self.st.log("ctl_config_card", keys=",".join(keys)[:200])
         await self._ctl_send(w, self._cfg_pending_reply(keys))
-        self._cfg_card_start(patch, base, keys, view)
+        self._cfg_card_start(patch, base, keys, view, issued)
 
     def _config_card(self, raw, candidate: dict, keys: list, old: dict) -> None:
 
@@ -2622,6 +2685,12 @@ class Host:
         pend = self.__dict__.setdefault("_cfg_cards", [])
         patch, base = _cfg_patch(old, candidate)
         origin_key = self._cfg_origin_key()
+        from . import card_turn
+        issued = card_turn.capture(self)
+        if any(not issued.owner and getattr(c.get("issued"), "owner", False) and card_turn.live(self, c["issued"])
+               for c in pend if set(c["patch"]) & set(patch)):
+            self.st.log("ctl_config_card_kept", keys=",".join(sorted(patch))[:200])   # security r3 L-3: reload path too
+            return
         for c in [c for c in pend if set(c["patch"]) & set(patch)]:
             if origin_key is not None and c.get("origin_key") == origin_key:
                 patch, base = {**c["patch"], **patch}, {**c["base"], **base}
@@ -2630,27 +2699,30 @@ class Host:
                 c["gone"].set_result("superseded")
             self.st.log("ctl_config_card_merged", keys=",".join(sorted(c["patch"]))[:200])
         view = _cfg_apply(old, patch)
-        self._cfg_card_start(patch, base, ctl_auth.security_changes(old, view) or keys, view)
+        self._cfg_card_start(patch, base, ctl_auth.security_changes(old, view) or keys, view, issued)
 
     def _cfg_origin_key(self, origin=None):
         from . import approval_review
         source=approval_review.snapshot(self) if origin is None else origin
         if not source or source.get('verified') is not True or source.get('suspicious') or source.get('root_message_id') is None or source.get('message_id') is None:
             return None
-        return approval_review.digest({key:source.get(key) for key in ('session','root_message_id','message_id','channel','material_ref')})
+        return approval_review.digest({key:source.get(key) for key in ('session','root_message_id','message_id','channel','material_ref','task_record','chain')})
 
-    def _cfg_card_start(self, patch: dict, base: dict, keys: list, view: dict) -> None:
+    def _cfg_card_start(self, patch: dict, base: dict, keys: list, view: dict, issued=None) -> None:
         pend = self.__dict__.setdefault("_cfg_cards", [])
         shown = {k: preferences.get(view, k) for k in keys}    # the card's values; replay must land exactly these
-        from . import approval_review
+        old_doc = copy.deepcopy(self.preferences)
+        from . import approval_review, card_turn
         origin = approval_review.snapshot(self) or {}
+        issued = issued if type(issued) is card_turn.Issued else card_turn.capture(self, origin)
         me = {"patch": patch, "base": base, "keys": keys, "gone": asyncio.get_running_loop().create_future(),
-              "origin": copy.deepcopy(origin), "origin_key": self._cfg_origin_key(origin)}
+              "origin": copy.deepcopy(origin), "origin_key": self._cfg_origin_key(origin), "issued": issued}
         pend.append(me)
 
         async def card():
             try:
-                ans = await self.ask("agentj config", {"changes": shown}, gone=me["gone"], batch=False)
+                ans = await self.ask("agentj config", {"changes": shown}, gone=me["gone"], batch=False,
+                                     _front=_cfg_front(keys, old_doc, shown, me["origin"], issued.owner), _issued=issued)
             finally:
                 if me in pend:
                     pend.remove(me)
@@ -2711,7 +2783,7 @@ class Host:
             try:
                 for k, (present, v) in use.items():
                     text = preferences.edit(text, k, v, remove=not present)
-                final = preferences.validate(preferences.parse(text))
+                final = isolation.proposed(preferences.parse(text), self.preferences)
             except (preferences.ConfigError, AssertionError, IndexError, KeyError) as e:
                 return e.result() if isinstance(e, preferences.ConfigError) else {"ok": False, "key": "/", "error": "edit failed"}
             extra = set(ctl_auth.security_changes(self.preferences, final)) - set(shown)
@@ -2721,7 +2793,7 @@ class Host:
             if off:                                   # what lands must be what the owner saw on the card
                 return conflict(off, "changed while waiting")
             return text
-        return await self.apply_preferences(build=build)
+        return await self.apply_preferences(build=build, isolation_authorized=isolation.KEY in shown)
 
     def _completion_caller_known(self, pid, uid):
         """Completion provenance only: live pinned CEO descendants or a signed systemd dispatch."""
@@ -2763,6 +2835,8 @@ class Host:
         from . import bounded_plan, approval_review
         origin = bounded_plan.caller_origin(self, pid) if puid == os.getuid() else None
         source_token = approval_review.ORIGIN.set(copy.deepcopy(origin or {}))
+        from . import card_turn                       # 0.31.1: this caller's process proof, for owner cards only
+        verified_token = card_turn.verified(self, approval_review.ORIGIN.get())
         from . import application_ingress
         frames = application_ingress.frames(self, r, w, pid, puid)
         try:
@@ -2772,7 +2846,7 @@ class Host:
                     break
                 cmd = req.get("cmd")
                 if cmd == "claim":               # A4: one-time claim for a sensitive command on this connection
-                    why = ctl_auth.refusal(pid, os.getpid(), self._agent_pids())
+                    why = ctl_auth.refusal(pid, os.getpid(), self._agent_pids(), never_paired=not self.st.paired_ever())
                     if why:
                         self.st.log("ctl_refused", cmd="claim", reason=why)
                         self.emit("ctl_refused", cmd="claim", reason=why)
@@ -3066,7 +3140,13 @@ class Host:
                     human = ctl_auth.refusal(pid, os.getpid(), self._agent_pids()) is None and ctl_auth.has_tty(pid)
                     await self._ctl_send(w, self.restart_harness("cli", human=human))
                 elif cmd == "config_apply":
-                    await self._ctl_send(w, await self.apply_preferences(req.get("raw")))
+                    res = await self.apply_preferences(req.get("raw"), isolation_authorized=True)
+                    if req.get("isolation") is True and res.get("ok") and "isolation" not in res:
+                        # 0311 (S-2): the value it already has → nothing was applied; the receipt is the running state
+                        view = res["isolation"] = isolation.state(self)
+                        res["applied"] = bool(res.get("applied")) and view["status"] == "applied"
+                        res["verify"]["detail"] = isolation.receipt(view, self.lang)
+                    await self._ctl_send(w, res)
                 elif cmd == "agent_scope":          # 0372: claimed = the owner's terminal; the CLI writes its own entry
                     word = ctl_auth.scope_word(req)
                     if word:
@@ -3106,7 +3186,7 @@ class Host:
                 elif cmd == "config_revision":
                     import hashlib
                     revision=hashlib.sha256(json.dumps(self.preferences,sort_keys=True).encode()).hexdigest()
-                    await self._ctl_send(w,{"ok":True,"revision":revision})
+                    await self._ctl_send(w,{"ok":True,"revision":revision,"isolation":isolation.state(self)})
                 elif cmd == "report_view":
                     online, pending = self.report_view()
                     await self._ctl_send(w, {"ok": True, "online": sorted(online), "pending": pending})
@@ -3228,6 +3308,8 @@ class Host:
         finally:
             await frames.aclose()
             approval_review.ORIGIN.reset(source_token)
+            if verified_token is not None:
+                card_turn.VERIFIED.reset(verified_token)
             with contextlib.suppress(Exception):
                 w.close()
 
@@ -3248,6 +3330,9 @@ class Host:
 
     def _revoked_authority(self, did: str, moved: bool = False) -> None:
         """Revoke device-bound approvals immediately. End its rounds on removal and refresh the peer roster."""
+        if (agent := getattr(self, 'agent', None)) is not None:
+            from . import continuation
+            continuation.invalidate(agent)
         for a in list(self.asks.values()):
             if getattr(a, "only", None) == did and not a.fut.done():
                 a.fut.set_result(("deny", None, None, None))
@@ -3551,6 +3636,9 @@ class Host:
         from . import codex_full_access     # 0.30.7: the receipt of a 「改回全放行并重启」 tap made before the restart
         with contextlib.suppress(OSError):
             codex_full_access.deliver(self)
+        from . import work_root_fix
+        with contextlib.suppress(OSError):
+            work_root_fix.deliver(self)
         note = auto_update.take_notice(self.st, self.lang, self.preferences, notices.release_notes.current(self.st, self.agent))
         if note:
             self.agent_notice(note,repair="reconnect")
@@ -3737,6 +3825,9 @@ class Host:
             return "none"
         if any(not a.fut.done() and getattr(a, "parked", False) is not True for a in self.asks.values()) or self._open_question():
             return "waiting"
+        roster = getattr(self.agent, "__dict__", {}).get("claude_children")
+        if roster is not None and roster.first is not None and roster.live():
+            return "working"
         return self.agent.status
 
     def _open_question(self) -> bool:
@@ -3761,6 +3852,10 @@ class Host:
         view = main_thread.status(self)
         if view is not None:
             m['main_thread'] = view
+        from . import session_stuck
+        stuck = session_stuck.view(self)        # 0311: Stop / the reply card disc become 「恢复会话连接」 while set
+        if stuck is not None:
+            m['stuck'] = stuck
         return m
 
     def telegram_changed(self) -> None:
@@ -3789,7 +3884,7 @@ class Host:
         return {"t": "preferences", "value": value, "problem": self.config_problem, "host": self.host_info(s)}
 
     def _terminal_commands(self):
-        cached = getattr(self, "_cmdrun_available", (0, cmdrun.available_commands()))
+        cached = self.__dict__.get("_cmdrun_available") or (0, cmdrun.available_commands())
         if time.monotonic() - cached[0] > 60 and not getattr(self, "_cmdrun_detecting", False):
             try:
                 asyncio.get_running_loop()
@@ -3802,7 +3897,7 @@ class Host:
     async def _detect_terminal_commands(self):
         try:
             harnesses = await asyncio.to_thread(cmdrun.command_harnesses, detect=True)
-            names = cmdrun.available_commands()
+            names = await asyncio.to_thread(cmdrun.available_commands, self.st)
             self._cmdrun_harnesses = harnesses
             self._cmdrun_available = (time.monotonic(), names)
             # facts only; never race the pref_res/preferences pair. #461f: _send_ready takes a function of the session — the
@@ -3827,6 +3922,7 @@ class Host:
                 "limit": MAX_DEVICES}   # P171: 「已用 N / 10」
         from . import jev
         info["jev"] = jev.resolve(st=self.st, prefs=self.preferences).public()
+        info["isolation"] = isolation.state(self)
         info["signed_prefs"] = list(approval_level.KEYS)   # P336: changed only by the signed `approval_set` control
         info["owner_hosts"] = 1  # feedback400: signed table + pinned SSH/scp receipts
         info["budget"] = 1                                   # 0269-w3-policy (§42): budget_get / budget_set (budget.py)
@@ -3855,7 +3951,8 @@ class Host:
                 info["imessage"] = im.brief()
         return info
 
-    async def apply_preferences(self, raw=None, ack=None, language_at=None, build=None, asr_phone=False):
+    async def apply_preferences(self, raw=None, ack=None, language_at=None, build=None, asr_phone=False,
+                                isolation_authorized=False):
 
         async with self.config_apply_lock:
             if build is not None:
@@ -3866,13 +3963,30 @@ class Host:
                     raw = built
             old = self.preferences
             try:
-                candidate = preferences.validate(preferences.parse(raw) if isinstance(raw,str) else preferences.read()[1])
+                if isinstance(raw, str):
+                    parsed = preferences.parse(raw)
+                else:
+                    disk_raw, parsed = preferences.read()
+                    if isolation_authorized:
+                        raw = disk_raw
+                candidate = isolation.proposed(parsed, old)
+                action = callable(isolation_authorized)
+                if action:
+                    # The phone commits exactly the selection it signs. Other
+                    # manual edits remain for the ordinary config path.
+                    candidate = copy.deepcopy(old)
+                    preferences.put(candidate, isolation.KEY, preferences.get(parsed, isolation.KEY))
+                elif not isolation_authorized:
+                    preferences.put(candidate, isolation.KEY, preferences.get(old, isolation.KEY))
+                change_isolation = preferences.get(candidate, isolation.KEY) != preferences.get(old, isolation.KEY)
                 if asr_phone:
                     from .voice import phone_asr_change_allowed
                     if not phone_asr_change_allowed(old,candidate):
                         raise preferences.ConfigError('voice.asr','keyed ASR settings require the trusted local configuration command')
                 from . import claude_auth
                 await asyncio.to_thread(claude_auth.require_transition, self.st, old, candidate, running=True)
+                from . import main_identity
+                await asyncio.to_thread(main_identity.require_transition, self.st, old, candidate)
                 from . import voice
                 from . import service
                 try:
@@ -3880,11 +3994,31 @@ class Host:
                 except service.ServiceError as e:
                     raise preferences.ConfigError("/", e.detail or e.reason) from None
                 voice.validate_runtime(candidate, environment="service")
-                if isinstance(raw,str):
-                    preferences.commit_files(self.st,raw,candidate,signed_key=self.__dict__.get("_approval_set_key"))
+                new_choice = None
+                if change_isolation or action:
+                    value = preferences.get(candidate, isolation.KEY)
+                    if change_isolation and value and self.agent_cfg and isolation.managed(self):
+                        from . import fence
+                        if await asyncio.to_thread(fence.problem, self.st, self.agent_cfg["dir"]):
+                            return {"ok": False, "key": isolation.KEY, "why": "fence_unavailable",
+                                    "error": "isolation cannot start; no change was written"}
+                    if action and (why := isolation_authorized()):
+                        return {"ok": False, "key": isolation.KEY, "why": why}
+                    new_choice = isolation.record(value, strict=value)
+                if isinstance(raw, str):
+                    preferences.commit_files(self.st, raw, candidate, signed_key=self.__dict__.get("_approval_set_key"),
+                                             isolation_record=new_choice)
                 else:
                     preferences.save_good(self.st,candidate)
                 self.preferences = candidate
+                if old != candidate or new_choice is not None:
+                    self.isolation_epoch = secrets.token_hex(16)
+                if change_isolation:
+                    self._reload_isolation(new_choice)
+                if self.agent is not None:
+                    from . import continuation
+                    if not continuation.enabled(self.agent):
+                        continuation.invalidate(self.agent)
                 if preferences.get(candidate, "browser.enabled", True) is False:
                     self.browser_profile.close("disabled")
                 self.ask_ttl = min(ASK_TTL, preferences.get(candidate, "approval.timeout"))
@@ -3908,14 +4042,13 @@ class Host:
             if lang_changed:
                 self.language_changed(preferences.get(candidate, "appearance.language"), from_account=language_at is not None)
             restart = any(preferences.get(old, key) != preferences.get(candidate, key) for key in RESTART_SERVE_KEYS)
-            reload_keys = [key for key in RELOAD_KEYS if preferences.get(old, key) != preferences.get(candidate, key)]
+            reload_keys = [key for key in RELOAD_KEYS if key != isolation.KEY and preferences.get(old, key) != preferences.get(candidate, key)]
             self.reload_pending.update(reload_keys)
             proxied = any(preferences.get(old, "proxy." + k) != preferences.get(candidate, "proxy." + k)
                           for k in ("https", "http", "no_proxy", "https_env", "http_env", "no_proxy_env"))
             harness_note = self.restart_harness("proxy") if proxied else None
-            if self.agent_cfg is not None:   # F14: the next Agent process starts with the new isolation / docker choice
+            if self.agent_cfg is not None:
                 raw = self.st.config().get("agent") or {}
-                self.agent_cfg["fence"] = raw.get("fence") is not False and preferences.get(candidate, "agent.isolation", True) is not False
                 self.agent_cfg["docker"] = raw.get("docker") is True or preferences.get(candidate, "agent.allow_docker", False) is True
             for key, ck in (("agent.private_instructions_file", "private_instructions_file"), ("agent.shared_identity", "shared_identity")):
                 if preferences.get(old, key) != preferences.get(candidate, key):
@@ -3930,6 +4063,11 @@ class Host:
                       "needs": (["restart serve"] if restart else []) + (["reload"] if reload_keys else [])}
             if reload_keys:
                 result["reload"] = reload_keys
+            if new_choice is not None:
+                view = isolation.state(self)
+                result["isolation"] = view
+                result["applied"] = result["applied"] and view["status"] == "applied"
+                result["verify"]["detail"] = isolation.receipt(view, self.lang)
             if harness_note is not None:
                 result["harness"] = harness_note
                 if harness_note.get("when") == "own":
@@ -4022,7 +4160,7 @@ class Host:
         out["env_changed"] = len(env)
         try:
             raw, doc = preferences.read()            # one read: the text checked = the text on the card = the text committed
-            candidate = preferences.validate(doc)
+            candidate = isolation.proposed(doc, self.preferences)
         except (preferences.ConfigError, OSError) as e:
             res = e.result() if isinstance(e, preferences.ConfigError) else {"ok": False, "key": "/", "error": "configuration unreadable"}
             self.st.log("reload", result="config_error", by=by)
@@ -4036,7 +4174,9 @@ class Host:
             self._config_card(raw, candidate, sec, old)
             out["pending"] = sec
         elif changed:
-            res = await self.apply_preferences(raw)
+            res = await self.apply_preferences(raw, isolation_authorized=trusted)
+            if "isolation" in res:
+                out["isolation"] = res["isolation"]
             if not res.get("ok"):
                 self.st.log("reload", result="rejected", by=by)
                 return {**out, **res, "ok": False}
@@ -4047,6 +4187,8 @@ class Host:
             self.telegram.bot_id = None           # the next poll binds with the key as it is now (getMe)
         out["restart_serve"] = [k for k in RESTART_SERVE_KEYS
                                 if preferences.get(self.boot_preferences, k) != preferences.get(self.preferences, k)]
+        if "isolation" not in out and getattr(self.agent, "isolation_pending", False):
+            out["isolation_waiting"] = isolation.state(self)   # 0311 (S-2): nothing new in the file, the saved switch still waits
         out["text"] = self.reload_text(out)
         self.st.log("reload", result="pending" if out["pending"] else "ok", by=by, status=f"{len(out['changed'])}/{len(env)}")
         self.push_status()
@@ -4077,6 +4219,21 @@ class Host:
             if c is not None and "approvals" in c:
                 c["approvals"] = now
 
+    def _reload_isolation(self, choice: dict) -> None:
+        # Scheduling this restart is synchronous with committing the choice;
+        # the next native operation enters the existing serialized turn queue.
+        agent = self.agent
+        if self.agent_cfg is not None:
+            self.agent_cfg.update(fence=choice["value"], _isolation_strict=choice["strict"])
+        if agent is not None and isolation.managed(self):
+            agent.cfg.update(fence=choice["value"], _isolation_strict=choice["strict"])
+            agent.isolation_paused = False
+            self.restart_harness("isolation")
+            # A launch may already be in flight without a process handle yet.
+            # The next turn refreshes even in that case.
+            agent.restart_pending = agent.isolation_pending = True
+            agent.restart_why = "isolation"
+
     def _reload_agent_settings(self) -> list:
 
         if self.agent_cfg is None:
@@ -4086,9 +4243,8 @@ class Host:
                  "high_risk_warnings": preferences.get(prefs, "agent.high_risk_warnings", False),
                  "approvals": approval_level.shared_mode(prefs, self.st),   # P336: safe → "safe"; P551 harness → native
                  "follow_harness": approval_level.follow_harness(prefs, self.st),   # P551 (#320): read at the harness's start
-                 "fence": raw.get("fence") is not False and preferences.get(prefs, "agent.isolation", True) is not False,
                  "docker": raw.get("docker") is True or preferences.get(prefs, "agent.allow_docker", False) is True}
-        fields = [k for k in ("instructions", "high_risk_warnings", "approvals", "follow_harness", "fence", "docker")
+        fields = [k for k in ("instructions", "high_risk_warnings", "approvals", "follow_harness", "docker")
                   if self.agent_cfg.get(k) != fresh.get(k) or (self.agent is not None and getattr(self.agent, "cfg", None) is not None
                                                                 and self.agent.cfg is not self.agent_cfg and self.agent.cfg.get(k) != fresh.get(k))]
         for k in fields:
@@ -4103,9 +4259,15 @@ class Host:
 
         en = self.lang == "en"
         parts = []
-        n = len(r.get("changed") or [])
-        parts.append((f"Reloaded: {n} setting{'s' if n != 1 else ''} now in effect." if n else "Reloaded: the configuration had no new changes.")
+        view = r.get("isolation")
+        n = len([key for key in (r.get("changed") or []) if key != isolation.KEY or view is None])
+        if view is not None:
+            parts.append(isolation.receipt(view, self.lang))
+        if n or view is None:
+            parts.append((f"Reloaded: {n} setting{'s' if n != 1 else ''} now in effect." if n else "Reloaded: the configuration had no new changes.")
                      if en else (f"已重新加载：{n} 项设置已生效。" if n else "已重新加载：配置没有新的改动。"))
+        if r.get("isolation_waiting"):
+            parts.append(isolation.receipt(r["isolation_waiting"], self.lang))
         if r.get("env_changed"):
             k = r["env_changed"]
             parts.append(f"{k} key{'s' if k != 1 else ''} from the service key file updated." if en else f"服务密钥文件里 {k} 个 key 已更新。")
@@ -4138,7 +4300,8 @@ class Host:
         if not from_account:
             self.reporter.trigger("language")
 
-    async def set_pref(self, key: str, value=None, ack=None, language_at=None, asr_phone=False, *, update=None) -> dict:
+    async def set_pref(self, key: str, value=None, ack=None, language_at=None, asr_phone=False, isolation_authorized=False,
+                       *, update=None) -> dict:
 
         import fcntl
         fd = os.open(self.st.root / "preferences.lock", os.O_RDWR | os.O_CREAT, 0o600)
@@ -4173,7 +4336,9 @@ class Host:
                 if ack:
                     await ack(res)
                 return res
-            return await self.apply_preferences(newraw, ack=ack, language_at=language_at, **({"asr_phone": True} if asr_phone else {}))
+            return await self.apply_preferences(newraw, ack=ack, language_at=language_at,
+                                                **({"asr_phone": True} if asr_phone else {}),
+                                                **({"isolation_authorized": isolation_authorized} if isolation_authorized else {}))
         finally:
             os.close(fd)
 
@@ -4875,12 +5040,14 @@ class Host:
             st = "waiting:question"
         msg = self._status_msg()
         phase = (msg.get("ph"), msg.get("tool"))
-        if st == self.sent_status and msg["goal_active"] == getattr(self, "sent_goal_active", None) and phase == getattr(self, "sent_phase", None) and msg.get("main_thread") == getattr(self, "sent_main_thread", None):
+        if st == self.sent_status and msg["goal_active"] == getattr(self, "sent_goal_active", None) and phase == getattr(self, "sent_phase", None) and msg.get("main_thread") == getattr(self, "sent_main_thread", None) \
+                and (msg.get("stuck") or {}).get("why") == getattr(self, "sent_stuck", None):
             return
         self.sent_status = st
         self.sent_goal_active = msg["goal_active"]
         self.sent_phase = phase
         self.sent_main_thread = msg.get("main_thread")
+        self.sent_stuck = (msg.get("stuck") or {}).get("why")
         st = st.split(":")[0]
         self.emit("agent_status", s=st)
         self._post(self._send_ready, lambda s: msg)
@@ -4892,6 +5059,16 @@ class Host:
 
     def agent_status(self, s: str) -> None:
         self.status_changed()
+        self._publish_isolation_progress()
+
+    def _publish_isolation_progress(self) -> None:
+        if not getattr(self, "isolation_epoch", None) or not self.sessions:
+            return
+        view = isolation.state(self)
+        progress = (view["revision"], view["status"], view["effective"])
+        if progress != getattr(self, "_isolation_progress", None):
+            self._isolation_progress = progress
+            self._post(self._send_ready, self.preferences_msg)
 
     async def key_import_note(self) -> str:
 
@@ -4944,61 +5121,52 @@ class Host:
         _hb_touch(self)
         self.turn_shown = True
         self.jev_plan = (getattr(self, "jev_plan", "") + "\n" + text)[-approval_jev.MAX_TEXT:]
-        from .silent import is_silent
+        from . import silent
         page = self.hist.get(self.cur_turn) if self.cur_turn is not None else None
-        if page is not None and is_silent(text):
+        marker = silent.is_silent(text)
+        if page is not None and marker:
             root = next((ids[0] for ids in getattr(self.hist, "parts", {}).values() if self.cur_turn in ids), self.cur_turn)
             review_card = (page.get("card") or (self.hist.get(root) or {}).get("card") or {}).get("approval_review")
             if review_card in ("question", "denied", "renew"):
-                from .silent import strip_markers
-                text = strip_markers(text)
-                if not text.strip():
-                    prior = (page.get("reply") or {}).get("text", "")
-                    if prior.strip() and not page.get("silent") and not is_silent(prior):
-                        self.turn_text = True
-                        return
-                    text = ("审批解释尚未完成，请让主线程继续说明。" if self.lang != "en" else
-                            "The approval explanation is not complete. Ask the main conversation to continue explaining.")
-        if is_silent(text):
-            folded_tid = self.cur_turn
-            self.turn_text = False
-            if page is not None and getattr(self, "wait_note", None):
-                self.turn_wait_note(None)   # a wait line is the host's, never the Agent's words to fold
-            if page is not None:
-                rep = page.get("reply") or {}
-                said = (rep.get("text") or "").strip()
-                if said and not is_silent(said):
-                    ids = next((ids for ids in getattr(self.hist, "parts", {}).values() if self.cur_turn in ids), [self.cur_turn])
-                    for tid in ids:
-                        old = self.hist.get(tid) or {}
-                        prior = (old.get("reply") or {}).get("text", "")
-                        self.hist_update(tid, text=text, pre=prior)
-                    self.turn_text = False
-                else:
-                    changed = self.hist_update(self.cur_turn, append=text)
-                    if changed:
-                        self.cur_turn = changed[-1]["id"]
+                prior = (page.get("reply") or {}).get("text", "")
+                if prior.strip() and not page.get("silent") and not silent.is_silent(prior):
+                    self.turn_text = True
+                    return
+                marker = False
+                text = ("审批解释尚未完成，请让主线程继续说明。" if self.lang != "en" else
+                        "The approval explanation is not complete. Ask the main conversation to continue explaining.")
+            elif silent.owner_send(getattr(self, "_reply_send", None)):
+                return                       # owner turns keep their prior visible prose, if any
+        if marker:
+            if page is None:
+                self.turn_text = False
+                tid = self.hist_add({"k": "agent", "text": ""}, text.strip(), "done")["id"]
+                self.st.log("silent_folded", turn=tid)
             else:
-                folded_tid = self.hist_add({"k": "agent", "text": ""}, text, "done")["id"]
-            self.st.log("silent_folded", turn=folded_tid)
+                self._pending_silent_reply = (self.cur_turn, text.strip())
+                if getattr(self, "_reply_send", None) is None:   # an out-of-band final already completed
+                    silent.finish_agent_reply(self)
             return
-        from .silent import strip_markers
-        if page is not None and (page.get("silent") is True or is_silent(page["reply"].get("text"))):
+        if page is not None and (page.get("silent") is True or silent.is_silent(page["reply"].get("text"))):
             rep = page["reply"]
             prior = "\n\n".join(v for v in (rep.get("pre", ""), rep.get("silent_raw", rep.get("text", ""))) if v)
-            self.hist_update(self.cur_turn, text=strip_markers(prior), pre="")
-        text = strip_markers(text)
+            self.hist_update(self.cur_turn, text=silent.strip_markers(prior), pre="")
+        plain = silent.strip_markers(text)
+        if not plain.strip():
+            return
+        self.__dict__.pop("_pending_silent_reply", None)
+        if plain != text and page is not None:
+            src = page.get("src") or {}
+            if src.get("via") in ("hook", "background_done"):
+                src["_mixed_marker_reply"] = True   # distinguish a new visible report from the legacy history repair
+        text = plain
         if getattr(self, "voice_stream", None) is not None and self.voice_stream.wants_reply(getattr(self.agent, "cur_send", None)):
             self._post(self.voice_stream.reply, getattr(self.agent, "cur_send", None), text)
         self.turn_text = True
         if getattr(self, "wait_note", None):
             self.turn_wait_note(None)       # P151b: the reply replaces the wait line, never follows it
         self.agent_said_at = time.time()          # P155: the harness-switch job's proof that the new Agent answered
-        for chunk in agents.split_text(text, wire.MAX_TEXT):
-            self.emit("agent_msg", text=clean(chunk, wire.MAX_TEXT))
-            e = self._remember("agent", chunk)
-            if any(s.state == "ready" and not s.p33 for s in self.sessions.values()):
-                self._post(self._send_legacy, lambda s, e=e: self._render(e, s))
+        Host._emit_reply(self, text)
         tid = None
         if self.cur_turn is not None and self.hist.get(self.cur_turn) is not None:
             changed = self.hist_update(self.cur_turn, append=text)
@@ -5008,6 +5176,13 @@ class Host:
         elif not _echo_page(self, text):    # the Agent spoke outside a turn of ours (e.g. a background task finished)
             self.media_later(tid := self.hist_add(self._agent_src(), text, "done")["id"])
         login_flow.on_text(self, tid, text)    # 0269-login: a harness login failure → 「重新登录」 under this page
+
+    def _emit_reply(self, text):
+        for chunk in agents.split_text(text, wire.MAX_TEXT):
+            self.emit("agent_msg", text=clean(chunk, wire.MAX_TEXT))
+            e = self._remember("agent", chunk)
+            if any(s.state == "ready" and not s.p33 for s in self.sessions.values()):
+                self._post(self._send_legacy, lambda s, e=e: self._render(e, s))
 
     def proactive_turn(self, via: str) -> None:
 
@@ -5020,15 +5195,18 @@ class Host:
         return {"k": "agent", "text": privacy.owner_text(getattr(self, "proactive_input", "") or "") if via else "",
                 **({"via": via} if via else {})}
 
-    def desktop_input(self, text: str) -> None:
+    def desktop_input(self, text: str, *, source=None) -> None:
         if not text or not text.strip():
             return
         _hb_touch(self)
         self.desktop_end()
         desktop = self.hist_add({"k": "host", "name": pick(self.lang, "Agent J 主机", "Desktop"), "text": text}, "", "open")
         self.desktop_turn = desktop["id"]
-        from . import approval_context
-        approval_review.remember(self, desktop, provenance.terminal())
+        self._desktop_owner_reply = source == provenance.terminal()
+        from . import approval_context, continuation
+        if getattr(self, "agent", None) is not None:
+            continuation.invalidate(self.agent)
+        approval_review.remember(self, desktop, provenance.terminal(), withdraw=self._desktop_owner_reply)
 
     def queue_pending(self, send) -> None:
         """Project existing host provenance for queue presentation, never authorization."""
@@ -5086,6 +5264,7 @@ class Host:
             self.hist_update(tid, text="", end="done", card={**(page.get("card") or {}), "merged": True})
         _rcpt_turn(self, tid)                           # P313: its words reached the running turn
         self.cur_turn, self.cur_failed = None, False
+        self._reply_send, self._pending_silent_reply = None, None
 
     def desktop_cmd_done(self, name: str) -> None:    # P133: a desktop-typed /compact has no Stop
         tid = self.desktop_turn
@@ -5102,21 +5281,22 @@ class Host:
             _desktop_push_log(self, trigger=trigger, reason="blank")
             return
         tid = getattr(self, "desktop_turn", None)
-        from .silent import is_silent
-        if is_silent(text):
-            _desktop_push_log(self, trigger=trigger, reason="silent")
+        from . import silent
+        if silent.is_silent(text):
             self.__dict__.pop("_desktop_pending_reply", None)
             if tid is None:
-                tid = self.hist_add(self._agent_src(), text, "done")["id"]
+                _desktop_push_log(self, trigger=trigger, reason="silent")
+                tid = self.hist_add(self._agent_src(), text.strip(), "done")["id"]
                 self.st.log("silent_folded", turn=tid)
-                return
-            ids = next((ids for ids in getattr(self.hist, "parts", {}).values() if tid in ids), [tid])
-            for part in ids:
-                old = (self.hist.get(part) or {}).get("reply") or {}
-                prior = old.get("text", "")
-                self.hist_update(part, text=text, pre=prior if not is_silent(prior) else old.get("pre", ""))
-            self.st.log("silent_folded", turn=tid)
+            elif not getattr(self, "_desktop_owner_reply", False):
+                self._desktop_silent_reply = text.strip()
+                if not hasattr(self, "_desktop_owner_reply"):
+                    silent.fold_reply(self, tid, self.__dict__.pop("_desktop_silent_reply"))
             return
+        text = silent.strip_markers(text)
+        if not text.strip():
+            return
+        self.__dict__.pop("_desktop_silent_reply", None)
         if tid is None:     # P205 (6): a finished page of its own (e.g. 后台任务完成) — its files are offered like any page's
             if _echo_page(self, text):
                 _desktop_push_log(self, trigger=trigger, reason="echo")
@@ -5132,7 +5312,7 @@ class Host:
             self.media_later(tid := self.desktop_turn)
         login_flow.on_text(self, tid, text)
 
-    def desktop_end(self) -> None:
+    def desktop_end(self, *, native_complete=False, receipt_ok=True) -> None:
         from . import main_thread
         main_thread.completed(self)
         via = getattr(self, "proactive_via", None)
@@ -5144,18 +5324,25 @@ class Host:
         command_only = self.__dict__.pop("_desktop_command_only", False)
         hist = getattr(self, "hist", None)
         trigger = via if via in ("task", "loop") and tid is None else "desktop"
-        changed = None
+        from . import silent
+        marker = self.__dict__.pop("_desktop_silent_reply", None)
+        owner = self.__dict__.pop("_desktop_owner_reply", False)
         if tid is not None:
-            changed = self.hist_update(tid, end="done")
+            if native_complete and marker is not None:
+                silent.fold_reply(self, tid, marker)
+            page = hist.get(tid) if hist is not None else None
+            if native_complete and receipt_ok and owner and not command_only and silent.needs_receipt(page):
+                changed = self.hist_update(tid, end="done", text=silent.receipt(self.lang))
+            else:
+                changed = self.hist_update(tid, end="done")
             committed = bool(changed) and hist is not None and getattr(hist, "last_write_ok", False)
             self.media_later(tid)
         else:
             committed = pending is not None
         page = hist.get(tid if tid is not None else pending) if hist is not None and (tid is not None or pending is not None) else None
-        from .silent import is_silent
-        if (not command_only and committed and page and page["end"] == "done" and
+        if ((tid is None or native_complete) and not command_only and committed and page and page["end"] == "done" and
                 page["reply"]["text"].strip() and not page.get("silent") and
-                not is_silent(page["reply"]["text"]) and page["src"]["k"] in ("host", "agent")):
+                not silent.is_silent(page["reply"]["text"]) and page["src"]["k"] in ("host", "agent")):
             if hasattr(self, "push_notify"):
                 _desktop_push_log(self, trigger=trigger, reason="committed")
                 self.push_notify("reply")
@@ -5227,6 +5414,20 @@ class Host:
 
     def turn_failed(self) -> None:
         self.cur_failed = True
+
+    def owner_failure(self, text: str) -> bool:
+        """A failure in a turn shown on the owner's own page (allow-list src.k phone / host, not "typed by the owner") is
+        that turn's reply; the phone files a bare notice under background activity. Not proof that the Agent answered."""
+        page = self.hist.get(self.cur_turn) if self.cur_turn is not None else None
+        src = getattr(getattr(self.agent, "cur_send", None) or self.__dict__.get("_turn_send"), "source", None)
+        if not page or page["src"].get("k") not in ("phone", "host") or src is not None and not provenance.is_owner(src):
+            return False
+        said = getattr(self, "agent_said_at", 0)
+        from .system_text import remote
+        self.agent_text(remote(one(self.lang, text)))
+        self.agent_said_at = said
+        login_flow.mark(self, self.cur_turn, login_flow.take_pending(self))
+        return True
 
     def fallback_failure(self, text: str) -> None:
         from .privacy import owner_text
@@ -5445,20 +5646,27 @@ class Host:
             machine = None
         return web, machine
 
-    def agent_turn_start(self, text: str, send=None) -> None:
-        from . import application_ingress, approval_material, trust_taint
+    def agent_turn_start(self, text: str, send=None, *, merged=False) -> None:
+        from . import application_ingress, approval_material, continuation, trust_taint
+        agent = getattr(self, "agent", None)
+        if agent is not None and send is not None and not merged:
+            continuation.accepted(agent, send, starting=True)
         trust_taint.turn_start(self, send)            # S2/S3: a new host turn starts clean, then takes its ingress's mark
         application_ingress.note_turn(self, send)     # #0302: guest-born processes never get the owner_local frame
         approval_material.turn_start(self, send)     # R-0052: the turn start (not Send.created) for caller-origin proofs
         if (peers := getattr(self, "peers", None)) is not None:
             peers.xfer.begin_execution(send)
         self._fallback_error, self._fallback_used = "", False
+        self._turn_send = send                        # owner_failure: the queue clears agent.cur_send before turn end
         if getattr(self, "heartbeat", None) is not None:
             self.heartbeat.usage_start(send)
         if (launch := getattr(getattr(self, "busy", None), "launch", None)) is not None:
             owner_words = (text if send is not None and provenance.is_owner(getattr(send, "source", None))
                            and isinstance(text, str) else None)
-            launch.turn(self.busy.trusted(), words=privacy.redact(owner_words) if owner_words else None)   # E2: owner chain
+            launch.turn(self.busy.trusted(), words=privacy.redact(owner_words) if owner_words else None)
+            if (cid := launch.current_chain()) is not None and agent is not None:
+                continuation.remember(agent, send, cid)
+        continuation.begin(self, send)
         self._foreign_consumed = False
         if getattr(self, "agent", None) is not None:
             try:    # #502: external content plus its immediate follow-up; cannot tell → set
@@ -5487,6 +5695,7 @@ class Host:
         from . import usage as usage_mod
         self.turn_acc = usage_mod.Turn(self.agent.kind if self.agent else None, self._quota_pct())
         self.cur_turn, self.cur_failed = (send.turn if send is not None else None), False
+        self._reply_send, self._pending_silent_reply = send, None
         if (desk := getattr(self, "failover", None)) is not None:
             desk.start(send)
         if getattr(send, 'device', None) == 'same-owner':
@@ -5523,8 +5732,12 @@ class Host:
             observer.first_output()
 
     def agent_turn_end(self) -> None:
-        from . import application_ingress, main_thread
-        from . import todo_provenance, trust_taint
+        self._publish_isolation_progress()
+        from . import application_ingress, main_thread, silent
+        from . import continuation, todo_provenance, trust_taint
+        if getattr(self, "agent", None) is not None:
+            continuation.seal(self.agent)
+        silent.finish_agent_reply(self)
         todo_provenance.end_window(self, trust_taint.tainted(getattr(self, "agent", None)))   # N-S1 / security r1 H-3
         application_ingress.close_span(self)          # #0302 r2: a non-owner turn's span ends with the turn
         main_thread.completed(self)
@@ -5561,23 +5774,34 @@ class Host:
         _hb_touch(self)
         halted = bool(self.agent and self.agent.halting)
         secs = time.monotonic() - self.turn_t0 if self.turn_t0 else None
+        reply_send = self.__dict__.pop("_reply_send", None)
+        owner_received = silent.owner_send(reply_send) and reply_send.state == "delivered"
         if (self.cur_turn is not None and not halted and not self.cur_failed and not getattr(self, "turn_shown", True)
                 and secs is not None and secs < EMPTY_TURN):
             self.st.log("turn_empty", agent=self.agent.kind if self.agent else None, secs=round(secs, 1))
             from .harness import LABEL
             label = LABEL.get(self.agent.kind, self.agent.kind) if self.agent else "Agent"
-            self.agent_notice(pick(self.lang, f"{label} 没有处理这条消息：这一轮 {secs:.0f} 秒就结束了，一个字也没回。再发一次试试；"
-                                              "还是这样，在Agent J 主机上运行 `agentj doctor`。",
-                                   f"{label} did not handle this message: the turn ended after {secs:.0f} s without a word. "
-                                   "Send it again; if it keeps happening, run `agentj doctor` on the Agent J host."))
+            said = pick(self.lang, f"{label} 没有处理这条消息：这一轮 {secs:.0f} 秒就结束了，一个字也没回。再发一次试试；"
+                                   "还是这样，在Agent J 主机上运行 `agentj doctor`。",
+                        f"{label} did not handle this message: the turn ended after {secs:.0f} s without a word. "
+                        "Send it again; if it keeps happening, run `agentj doctor` on the Agent J host.")
+            self.owner_failure(said) or self.agent_notice(said)
             self.cur_failed = True
         self.turn_at = (getattr(self, "turn_at", (0.0,))[0], time.time(), bool(self.cur_failed))
         self.activity("turn_end", secs=round(time.monotonic() - self.turn_t0, 1) if self.turn_t0 else None,
                       result="stopped" if halted else "done")
         use = self._turn_use_done()
         if self.cur_turn is not None:
-            self.hist_update(self.cur_turn, end="stopped" if halted else ("failed" if self.cur_failed else "done"),
-                             **({"use": use} if use else {}))
+            end = "stopped" if halted else ("failed" if self.cur_failed else "done")
+            fields = {"use": use} if use else {}
+            if owner_received and end == "done":
+                if getattr(self, "wait_note", None):
+                    self.turn_wait_note(None)
+                if silent.needs_receipt(self.hist.get(self.cur_turn)):
+                    fields["text"] = silent.receipt(self.lang)
+                    self.turn_text = True
+                    Host._emit_reply(self, fields["text"])
+            self.hist_update(self.cur_turn, end=end, **fields)
             page = self.hist.get(self.cur_turn)
             if page and page["src"].get("switch_resume_job"):
                 from . import switch_report
@@ -5597,7 +5821,7 @@ class Host:
         send = getattr(self.agent, 'cur_send', None)
         if getattr(send, 'official_notice_id', None):
             self.official_pending.pop(send.official_notice_id, None)
-        self.cur_turn, self.cur_failed = None, False
+        self.cur_turn, self.cur_failed, self._turn_send = None, False, None
         for gid in list(self.grants):     # a batch approval never outlives the turn it was given in (ADR-A48)
             self.end_grant(gid, "turn_end")
         if self.turn_text:
@@ -6118,7 +6342,7 @@ class Host:
                   allow_offer: list | None = None, _company_proposal=None, bind: dict | None = None,
                   avatar: str | None = None, background: str | None = None, always_ask: bool = False, task_actions: list | None = None, task_target: dict | None = None, only: str | None = None, _receipt: dict | None = None,
                   known_recipients: bool = False, _host_card: bool = False, _settings_session=None, _learn_proposal=None, _plan_only: bool = False, _bounded_context=None, _harness_permission=False, _native_context=None, _settings_context=None,
-                  _front: dict | None = None, _order_owner: bool = False) -> dict:
+                  _front: dict | None = None, _order_owner: bool = False, _issued=None) -> dict:
 
         # Chairman 2026-11-08: main approval is explicit-list only. R-0049 S6: the
         # unreachable legacy engine that followed this return is deleted; rollback is git.
@@ -6126,6 +6350,10 @@ class Host:
         native = claude_children.request(self)
         completion = (_harness_permission and background is None and avatar is None and _settings_context is None
                       and host_turns.is_completion(self))
+        if (tool == "AskUserQuestion" and _harness_permission
+                and provenance._shared_child(self.agent) is not provenance._UNSET
+                and provenance._shared_child(self.agent).get("kind") == "system"):
+            return {"behavior": "deny", "reason": "off_list_write_unknown"}
         if (tool == "AskUserQuestion" and self.agent and self.agent.kind == "claude"
                 and not completion and not (native and (native.notice is not None or native.launch is None))):
             return await self._ask_user_question(tool_input, gone)
@@ -6140,7 +6368,7 @@ class Host:
             grant_info=grant_info, receipt=_receipt, only=only, host_card=_host_card,
             settings_session=_settings_session, bounded_context=_bounded_context, harness_permission=_harness_permission,
             task_actions=task_actions, task_target=task_target, native_context=_native_context, settings_context=_settings_context,
-            front=_front, background=("avatar", str(avatar)[:40]) if avatar is not None else background,
+            front=_front, issued=_issued, background=("avatar", str(avatar)[:40]) if avatar is not None else background,
             order_owner=_order_owner is True)
 
     def _interrupt(self, what: str, face: bool = False, chain=None) -> None:
@@ -6483,17 +6711,15 @@ class Host:
         if not review_bound and not self._native_ask_live(a):
             a.decision_pending = False
             return await refuse_verified('authority_changed')
-        answer_task = self._task_id() if _held_channel is None else None
-        answer_source = approval_review.digest(approval_review.snapshot(self)) if _held_channel is None else None
+        from . import card_turn
         from .list_approval import SettingsContext
         settings_context = getattr(a, 'settings_context', None)
         settings_bound = type(settings_context) is SettingsContext
         def settings_live():
             return settings_bound and settings_context.live(self)
-        answer_live_authority = (None if _held_channel is not None else
-                                 settings_context.current(self) if settings_bound else self._approval_live_authority())
-        if (review_bound and not getattr(a, "review_event", None)
-                and (answer_live_authority != a.review_live_authority or (settings_bound and not settings_live()))):
+        def issued_live():   # 0.31.1: the card's issuing turn, never the live turn (card_turn)
+            return card_turn.live(self, getattr(a, 'card_issued', None), questioned=bool(getattr(a, 'review_event', None)))
+        if review_bound and _held_channel is None and not (settings_live() if settings_bound else issued_live()):
             a.decision_pending = False
             return await refuse_verified("authority_changed")
         reserved_here, ledger = False, None
@@ -6518,15 +6744,11 @@ class Host:
                     or unavailable or self.st.sign_key(s.device) != sk
                     or (not review_bound and not self._native_ask_live(a))
                     or (settings_bound and not settings_live())
-                    or (review_bound and not settings_bound and (self.agent is not a.review_agent
+                    or (review_bound and not settings_bound and _held_channel is None and (self.agent is not a.review_agent
                     or (hasattr(a, "envelope") and str(self.hist.epoch) != a.envelope["session"])
-                    or self._task_id() != answer_task
-                    or self._approval_live_authority() != answer_live_authority
-                    or (not getattr(a, "review_event", None) and self._approval_live_authority() != a.review_live_authority)
-                    or approval_review.digest(approval_review.snapshot(self)) != answer_source))):
-                # P0 (0.28.0): the card's source is pinned by the signed envelope. The answer runs in the phone socket's
-                # context, which cannot re-derive a hook/subagent request's origin (nor the main turn's after a newer
-                # owner message); comparing it with the ask-time source refused every such allow and deny.
+                    or not issued_live()))):
+                # P0 (0.28.0): the card's source is pinned by the signed envelope. 0.31.1: its validity is its issuing
+                # turn (card_turn) — a webhook / heartbeat / peer turn or the end of that turn never refuses the answer.
                 if reserved_here and callable(getattr(ledger, "release", None)):
                     try:
                         await asyncio.to_thread(ledger.release, a.operation_once_key, a.rid)
@@ -7480,6 +7702,8 @@ class Host:
         before = self.hist.meta()["count"]
         archived = self.hist.reset("shared-clear")
         self.desktop_turn = None
+        self.__dict__.pop("_desktop_silent_reply", None)
+        self.__dict__.pop("_desktop_owner_reply", None)
         self.hist_meta_all()
         ok = not before or bool(archived)
         if not ok:
@@ -7777,12 +8001,19 @@ class Host:
         if self.agent.status in ("working", "compacting") or not self.agent.q.empty():
             if not preempted:
                 self.cmd_card(name, slash.Result(humane.of(self, "cmd.after_turn"), "info"), by, turn, interim=True)
+        a = self.agent
+        # 0311 (QA r1): judged before this command joins the queue — an idle session never says 「等这一轮做完」
+        busy = isinstance(a, SharedClaudeAgent) and (
+            a.status in ("working", "compacting") or getattr(getattr(a, "state", None), "status", None) in ("working", "compacting")
+            or getattr(a, "native_turn", False) or not a.q.empty() or a.cur_cmd is not None)
         cmd = agents.Cmd(name, arg, by, turn)
         self.agent.submit(cmd)
         if command_queries.applies(self.agent):
             command_queries.expire_queued(self.agent, cmd)
         if not self.workflow_cmd_waiting(cmd) and isinstance(self.agent, SharedClaudeAgent) and name in ("clear", "compact"):
-            self.cmd_waiting(cmd)
+            from .shared import busy_wait_text
+            # 0311 (chairman 12-04): a /compact sent while the session is busy is queued, and the phone says so
+            self.cmd_waiting(cmd, busy_wait_text(self.lang, name) if busy else None)
         return turn
 
     async def phone_upgrade(self, turn, by, target=None, job=None):
@@ -7909,6 +8140,8 @@ class Host:
         if (desk := getattr(self, "failover", None)) is not None:
             desk.cancel()
         if self.agent:
+            from . import continuation
+            continuation.invalidate(self.agent)
             self.agent.halt_quiet, self.agent.halt_note = answered, None
             try:
                 busy = await self.agent.halt(clear_queue=False)
@@ -8880,6 +9113,8 @@ class Host:
             return None
         send.approval_origin = approval_review.remember(self, turn, getattr(s, "provenance", None))
         send.source = getattr(s, "provenance", None)      # B1: set only by host code (telegram.incoming), never from text
+        from . import continuation
+        continuation.accepted(self.agent, send)
         if provenance.owner_channel(send.source) == 'wechat':
             send.wechat_file_binding = getattr(s, 'wechat_file_binding', None)
         if self.peers is not None:
@@ -9743,7 +9978,9 @@ class Host:
         self.st.log("question_delivery", id=qid, device=s.device, phase=phase)
 
     async def question(self, qs: list, gone: asyncio.Future | None = None, task: str | None = None, *,
-                       observe: bool = False, reminder_live: Callable[[], bool] | None = None) -> tuple[str, list | None]:
+                       observe: bool = False, reminder_live: Callable[[], bool] | None = None,
+                       meta: dict | None = None, keep: bool = False,
+                       native_menu: bool = False) -> tuple[str, list | None]:
 
         kind = self.agent.kind if self.agent else "?"
         qid = secrets.token_hex(16)
@@ -9752,7 +9989,11 @@ class Host:
         if self.stopped():
             approvals.record_question(self.st, **base, decision="stopped", reason="estop")
             return "stopped", None
-        if approval_level.level(self.preferences, self.st) == "harness":
+        # P551: under 「减少弹窗」 the harness decides its own approvals; `keep` (0311, a shared window's own panel: Esc =
+        # cancel, nothing chosen) is not an approval and still asks — the signed answer is unchanged.
+        # 0311: a native Claude Code menu is the terminal's own state, not an Agent question — no Agent can answer it, so
+        # full access never swallows its card (12-04: an `autonomous` menu card left the shared session stuck 24 min).
+        if not keep and not native_menu and approval_level.level(self.preferences, self.st) == "harness":
             approvals.record_question(self.st, **base, decision="autonomous", reason="level_harness")
             return "autonomous", None
         if not self._approvers() or sum(1 for q in self.questions.values() if not q.fut.done()) >= MAX_QUESTIONS:
@@ -9796,6 +10037,8 @@ class Host:
         approvals.record_question(self.st, **base, decision=decision, reason=reason, device=did, sign_pub=sk, sig=sig,
                                   picks=approvals.picks_text(picks) if decision in ("answer", "cancel") else None)
         result = {"answer": "answered", "cancel": "cancelled"}.get(decision, decision)
+        if meta is not None:
+            meta.update(id=qid, device=did)     # 0311: the signing remote of a shared-window key, for controls.log
         self.st.log("question_done", id=qid, result=result, device=did)
         self.activity("question_done", id=qid, result=result, by=self._dname(did) if did else None)
         self._post(self._send_p33, lambda s: {"t": "question_done", "id": qid, "result": result})
@@ -9839,11 +10082,12 @@ class Host:
             remind = (card_reminder.channels(getattr(self, "preferences", {}))
                       and approval_offlist.source(self)['type'] in ('owner_remote', 'owner_terminal'))
             if remind:
-                agent, authority = self.agent, self._approval_live_authority()
+                from . import card_turn
+                agent, authority = self.agent, card_turn.capture(self, harness=True)   # 0.31.1: the question's issuing turn
 
                 def owner_question_live():
                     return (self.agent is agent and (gone is None or not gone.done())
-                            and self._approval_live_authority() == authority)
+                            and card_turn.live(self, authority))
 
                 decision, picks = await self.question(card, gone, task=self.task_label, observe=True,
                                                       reminder_live=owner_question_live)
@@ -10155,6 +10399,9 @@ class Host:
         self.mail = Mail(self)
         jobs.append(asyncio.create_task(self.mail.run()))
         jobs.append(asyncio.create_task(self.mail.triage.run()))
+        from . import support, support_outbox    # 0311 always-send: queued support messages retried until delivered
+        support.AGENT_DIR = lambda: (self.agent_cfg or {}).get("dir")
+        jobs.append(asyncio.create_task(support_outbox.loop(self)))
         jobs.append(asyncio.create_task(self._approval_watch()))   # P552 (#325 ①): a lapsed signed switch is told to the owner
         jobs.append(asyncio.create_task(self.scheduler.loop()))
         jobs.append(asyncio.create_task(self.event_loop()))

@@ -20,11 +20,11 @@ import { usable as termUsable, state as termState } from './termhook.js';   // P
 const READ_CMDS = new Set(['doctor', 'version']);
 export const CMDS = { doctor: 'doctor', reconnect: 'doctor --reconnect', status: 'status', service_status: 'service status',
   rescue_status: 'rescue status', update_check: 'update check', version: '--version',
-  codex_full_access: 'codex-sandbox default' };
+  codex_full_access: 'codex-sandbox default', work_root_default: 'config set agent.working_root ~/coding' };
 // 0.30.7: owner-only rows — the host runs them in process (codex_full_access: config.toml back to full access + restart,
 // Face ID). Never matched from a code block's text (nameOf), never the reply 「执行」 (exec): Settings and the host's typed
-// refusal-page button (fullAccess) only.
-export const OWNER_ONLY = new Set(['codex_full_access']);
+// refusal-page button (fullAccess / ownerFix) only. 0311 work_root_default: agent.working_root → the default folder + restart.
+export const OWNER_ONLY = new Set(['codex_full_access', 'work_root_default']);
 // #555: switch names come only from the host's registry-backed whitelist.
 const SWITCH_NAME = /^switch_([a-z][a-z0-9_-]{0,31})$/;
 let harnesses = new Map();
@@ -119,11 +119,15 @@ async function faceId(res) {
   let p = null;
   const grab = () => { p = faApprove(unb64u(res.fa_ch), res.fa); p.catch(() => {}); };
   yes.addEventListener('click', grab);
-  const ok = await pkSheet(res.fa_s, t('p361.faTitle'), t('p361.faText', { cmd: line(R.name) }), t('p361.faYes'));   // P539
+  const ok = await pkSheet(res.fa_s, t('p361.faTitle'), faWords(R.name), t('p361.faYes'));   // P539
   yes.removeEventListener('click', grab);
   if (!ok || !p) return null;
   R.st = 'run'; paint();
   return p;
+}
+/** The Face ID sheet's words: an owner fix says what it changes (0311: the work folder), a terminal row shows its line. */
+function faWords(name) {
+  return name === 'work_root_default' ? t('p0311.wr.faText') : OWNER_ONLY.has(name) ? t('p0307.fix.faText') : t('p361.faText', { cmd: line(name) });
 }
 /** The one place a cmd_run goes out (Settings and #584's code blocks): a NAME, never a command line. */
 function send(name, faceId) { return signedWriteFa('cmd_run', { cmd: name }, { t: 'cmd_run', cmd: name }, faceId); }
@@ -170,6 +174,13 @@ export async function fullAccess() {
   if (!names.includes(name)) return { ok: false, why: 'unsupported' };
   return execNamed(name);
 }
+/** 0311: a host-typed owner fix by NAME (codex_full_access · work_root_default) — the same signed cmd_run + Face ID. */
+export async function ownerFix(name) {
+  // QA r1 D1: work_root_default comes only from the host's typed card.fix (a host that has it); the Settings list can lag
+  // (60 s) — the host still answers not_offered when nothing needs fixing
+  if (!OWNER_ONLY.has(name) || (name !== 'work_root_default' && !names.includes(name))) return { ok: false, why: 'unsupported' };
+  return execNamed(name);
+}
 async function execNamed(name) {
   if (!READ_CMDS.has(name) && phoneConfirmation()) return { ok: false, why: 'cancel' };
   if (!isReady()) return { ok: false, why: 'offline' };
@@ -178,8 +189,7 @@ async function execNamed(name) {
     const yes = el('confirm-yes'); let p = null;
     const grab = () => { p = faApprove(unb64u(res.fa_ch), res.fa); p.catch(() => {}); };
     yes.addEventListener('click', grab);
-    const ok = await pkSheet(res.fa_s, t('p361.faTitle'), OWNER_ONLY.has(name) ? t('p0307.fix.faText') : t('p361.faText', { cmd: line(name) }),
-      t('p361.faYes'));
+    const ok = await pkSheet(res.fa_s, t('p361.faTitle'), faWords(name), t('p361.faYes'));
     yes.removeEventListener('click', grab);
     return ok && p ? p : null;
   };

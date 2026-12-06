@@ -21,6 +21,8 @@ import { myDeviceId } from './api.js';
 import { approve, canAssert } from './faceid.js';
 import { registerLayer } from './layers.js';
 import { isAssistSrc } from './assistsrc.js';
+import { RelayMD } from './md.js';
+import * as replyBtn from './replybtn.js';   // 0.31.1: the reply's [派](reply:派) are the chat's one-tap answers here too
 import { t, onLang } from './t.js';
 import { el, mk, toast } from './ui.js';
 import { SVG } from './icons.js';
@@ -48,7 +50,7 @@ const fresh = () => ({ active: false, until: 0, key_id: '', id: null, tasks: [] 
 let S = fresh();
 let G = { open: false, minutes: DEFAULT_MINUTES, phase: 'idle', ch: null, r1: null, r2: null, why: '' };
 let feed = new Map(), viewOpen = false, revoking = false, tick = 0, lastNote = { what: '', at: 0 }, pending = null;
-let H = { openRescue() {}, turns: () => [], toTurn() {} };
+let H = { openRescue() {}, turns: () => [], toTurn() {}, reply: () => null };
 
 // ---------------------------------------------------------------- pure helpers (web-unit)
 /** `until` from the host: seconds or milliseconds since the epoch → ms (0 = not a time). */
@@ -323,13 +325,28 @@ function paintFeed() {
     const turn = turnOf(x, turns), out = replyText(turn);
     const o = mk('div', 'asfeed__out');
     o.append(mk('p', 'asfeed__lab', t('p0269.assist.reply')));
-    const body = mk('p', 'asfeed__reply' + (out ? '' : ' asfeed__reply--none'),
-      out || t(x.state === 'running' || x.state === 'queued' ? 'p0269.assist.replyWait' : 'p0269.assist.replyNone'));
+    const body = out ? replyBody(turn, out) : mk('p', 'asfeed__reply asfeed__reply--none',
+      t(x.state === 'running' || x.state === 'queued' ? 'p0269.assist.replyWait' : 'p0269.assist.replyNone'));
     o.append(body);
     if (out || x.state === 'running' || x.state === 'done') li.append(o);
     items.push(li);
   }
   list.replaceChildren(...items);
+}
+
+/** 0.31.1 (chairman 12-04 23:1x 「官方远程协助页也出按钮」): the reply as the chat renders it (md.js, its own escaping, no
+ *  HTML), its `[label](reply:words)` the chat's one-tap buttons (replybtn.js): a tap is the owner's own signed say of those
+ *  words — no approval, nothing run. Only reply: becomes a button; without the chat's page list / say it stays words. */
+function replyBody(turn, out) {
+  const body = mk('div', 'asfeed__reply');
+  body.append(RelayMD.toDOM(RelayMD.parse(out, { math: false }), document));
+  const c = H.reply && H.reply();
+  if (c && typeof c.say === 'function') {
+    const all = typeof c.pages === 'function' ? c.pages() || [] : [];
+    const page = all.find((q) => q && q.id === turn.id) || turn;
+    replyBtn.paint(body, page, { pages: c.pages, say: c.say });
+  }
+  return body;
 }
 
 // ---------------------------------------------------------------- painting

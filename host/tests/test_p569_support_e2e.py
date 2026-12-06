@@ -239,26 +239,21 @@ class OfficialReplyReachesIsolatedAgent(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(tid, out)
 
     async def test_unknown_original_peer_context_cannot_review_or_send(self):
+        # 0311 always-send: a child born while a non-owner turn was open (no host-held owner input) is no longer
+        # refused — no source proof and no model review; the message reaches the desk
         host=self.el.host
         host.desktop_turn=-1  # no Host-held owner input for this actual child
-        # #0302: the owner's own session child is no longer refused for that alone (owner_local); a child born while
-        # a non-owner turn was open still is.
         host._nonowner_floor,host._nonowner_spans=float('-inf'),[[float('-inf'),None]]   # child born in a guest turn
         self.jev_mock.reset_mock()
-        rc,out,err=await self.agent('claude','feedback','Synthetic denied request','--wait','0')
-        self.assertEqual(rc,support.EXIT_UNAVAILABLE,(out,err))
+        before=set(self.worker.threads)
+        rc,out,err=await self.agent('claude','feedback','Synthetic guest-turn request','--wait','0')
+        self.assertEqual(rc,support.EXIT_PENDING,(out,err))
         self.jev_mock.assert_not_called()
-        self.assertFalse(self.worker.threads)
-
-    async def test_task_change_during_fixed_review_cannot_send(self):
-        host=self.el.host
-        def changed(*args,**kwargs):
-            host.desktop_turn=-1
-            return support.privacy.Verdict(status='ok')
-        with patch.object(support.privacy,'layer2',side_effect=changed):
-            rc,out,err=await self.agent('claude','feedback','Synthetic stale request','--wait','0')
-        self.assertEqual(rc,support.EXIT_UNAVAILABLE,(out,err))
-        self.assertFalse(self.worker.threads)
+        [tid]=set(self.worker.threads)-before
+        self.assertEqual(_TID.search(out)[0],tid)
+        rc,out,err=await self.agent('claude','thread',tid)
+        self.assertEqual(rc,0,(out,err))
+        self.assertIn('Synthetic guest-turn request',out)
 
     async def test_ask_waits_and_reads_the_reply_written_meanwhile(self):
         """identity core: `agentj support ask "<question>" --attach-doctor` waits for the answer through the same path."""

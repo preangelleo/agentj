@@ -65,6 +65,9 @@ class _DefaultMode:
 
     def setUp(self):
         super().setUp()
+        from _isolation_fixture import isolation_on
+        from agentj import fence
+        isolation_on(self.st, fence.problem(self.st, str(self.work)) is None)   # 0311: on where this machine can fence, as the p60 fixture asks
         p60._host = _default_mode_host(self.extra)
 
     def tearDown(self):
@@ -229,9 +232,9 @@ class OwnerV2(_DefaultMode, p60.V2Chain):
             mirror = []
             h = c.host
             orig = (h.desktop_input, h.desktop_text, h.desktop_end)
-            h.desktop_input = lambda t: (mirror.append(("in", t)), orig[0](t))
+            h.desktop_input = lambda t, **kw: (mirror.append(("in", t)), orig[0](t, **kw))
             h.desktop_text = lambda t: (mirror.append(("text", t)), orig[1](t))
-            h.desktop_end = lambda: (mirror.append(("end",)), orig[2]())
+            h.desktop_end = lambda **kw: (mirror.append(("end",)), orig[2](**kw))
             await c.say("你好")
             await c.wait(lambda: "ECHO: 你好" in c.msgs())
             await c.idle()

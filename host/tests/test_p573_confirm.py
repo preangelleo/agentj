@@ -361,15 +361,19 @@ class TaskGrant(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(approvals.check_record(self.st,{**row,'shown_sha256':'ab'*32}),'bad')
         self.assertEqual(approvals.check_record(self.st,{**row,'task_scope':'{"task":"another-task","cats":["credentials"]}'}),'bad')
 
-    async def test_plan_answer_after_turn_change_is_refused(self):
+    async def test_plan_answer_after_turn_change_still_counts(self):
+        # 0.31.1 card_turn (code:0311-card-ctx-redesign, chairman 12-05 21:05): a card binds to the owner words and the
+        # exact command of the turn that issued it; a later turn never voids it (only a changed command, expiry, a changed
+        # Agent / conversation / host, or the owner's explicit withdrawal do).
         await self.rejected_plan(('git push origin main',))
         command='rm -rf ~/Documents/old'
         t,a=await self.open_card(command,actions=[{'tool':'Bash','input':{'command':command}}])
         obj=self.ph.answer(self.h._ask_msg(a,self.s),True)
         self.h.cur_turn+=1
         await self.h._answer(self.s,obj)
-        self.assertFalse(a.fut.done())
-        await self.stop_task(t)
+        self.assertTrue(a.fut.done())
+        result=await t
+        self.assertEqual(result['behavior'],'allow',result)
 
     async def test_nonfirst_step_uses_harness_irreversible_floor(self):
         await self.rejected_plan(('git push origin main','rm -rf relative-owner-data'))

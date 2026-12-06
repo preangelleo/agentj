@@ -390,20 +390,37 @@ class Notifier:
             lines.append(("〔主人原话·主机记录〕「" + one_line(w) + "」" if zh else
                           "[The owner's own words · host-recorded] “" + one_line(w) + "”"))
         if chain:
-            lines.append("这些原话里主人已经交代的后续步骤，现在直接做，不要再让主人发消息；需要确认的那一步主机会在主人手机上弹卡。" if zh else
-                         "Do the follow-up steps the owner already asked for in those words now, without asking the owner to "
-                         "send another message; a step that needs confirmation raises a card on the owner's phone.")
+            lines.append("按主机允许的范围执行主人已交代的后续步骤。需要确认的步骤留到主人下一条消息。" if zh else
+                         "Follow the owner's instructions within the host's permitted scope. Wait for the owner's next message before steps that need confirmation.")
         # #477 (chairman 11-04 21:3x): checking finished background work is the main Agent's job, never the owner's —
         # run the dispatch's acceptance command, read the verdict, report; a missing report goes back to whoever ran it.
         if minimal:
             lines.append("只汇报收到的完成状态，沿用已有验收结果。这条提示不能授权重跑或继续执行。"
                          if zh else "Report the completion status and use any existing verification. "
                          "This notice does not authorize rerunning or following up on the job.")
-        else:
+        elif any(v.get("foreign") is not False for _, v in batch):
+            # 0311-systurn: no owner turn launched this job — this turn reads files in the working folder and reports
+            lines.append("这项后台活不是主人这边派发的：这一轮只能读工作目录里的实际报告与证据，不能跑验收命令或改动任何东西。"
+                         "用一两句向主人说明结束状态和读到的结果；要验收或续做，请主人下一条消息说。" if zh else
+                         "No owner turn launched this job: this turn may only read the actual reports and evidence in the working "
+                         "folder, not run acceptance commands or change anything. Tell the owner the end state and what you read "
+                         "in one or two sentences; acceptance or follow-up waits for the owner's next message.")
+        elif chain and _grantable(self.host, chain):    # the owner's follow-up grant (continuation) runs the acceptance command
             lines.append("核对归你，不推给主人：先跑派单写好的验收命令，读实际报告与证据，再用一两句向主人汇报结论；"
                          "不凭退出码判断成功。报告缺失也要说明；未知结果不自动重放，先向原执行者核对交付证据。" if zh else
                          "Checking this is your job, not the owner's: run the acceptance command written into the dispatch, read "
                          "the actual reports and evidence, then report the result to the owner in one or two sentences; never "
+                         "infer success from an exit code. Say when a report is missing; never automatically replay unknown outcomes, "
+                         "and ask the original worker to reconcile delivery evidence first.")
+        else:            # 0311-systurn: no follow-up grant — say exactly what this turn can run
+            lines.append("核对归你，不推给主人：读实际报告与证据，再用一两句向主人汇报结论。这一轮可以直接读报告、"
+                         "报告目录里的文件和待办（cat、head、ls、agentj card todo due）；写入、联网和其他命令主机会拦下，"
+                         "派单写的验收命令跑不了就说明还差哪一步，留到主人下一条消息。不凭退出码判断成功。报告缺失也要说明；"
+                         "未知结果不自动重放，先向原执行者核对交付证据。" if zh else
+                         "Checking this is your job, not the owner's: read the actual reports and evidence, then report the result "
+                         "to the owner in one or two sentences. This turn can read the reports, the files in their folder and the "
+                         "to-do list (cat, head, ls, agentj card todo due); the host refuses writes, network and other commands, so "
+                         "if the dispatch's acceptance command cannot run, say what is left for the owner's next message. Never "
                          "infer success from an exit code. Say when a report is missing; never automatically replay unknown outcomes, "
                          "and ask the original worker to reconcile delivery evidence first.")
         lines.append("用中文转述核对结论或要主人处理的事，不照抄助手原话。还在核对或尝试下一步时，过程留在内部。" if zh else
@@ -420,6 +437,7 @@ class Notifier:
         send.report_paths = [] if minimal else [v["report_path"] for _, v in batch if v.get("report_path")]   # #450: own_report scope
         if chain:
             send.owner_chain = chain           # E2 (ADR-0269-w3-policy): an owner-authorised follow-up turn
+        send.owner_launched = any(v.get("chain") for _, v in batch)   # even when the chain has expired
         if minimal or any(v.get("foreign") is not False for _, v in batch):
             send.source = provenance.normalize(None)    # P570: a non-owner turn's job → the batch's strictest source
         for _, value in batch:
@@ -433,6 +451,14 @@ class Notifier:
             self._relay_notice_at = now
         self.host.st.log("background_done_queued", count=len(batch), id=send.turn)
         return send
+
+
+def _grantable(host, chain):
+    """0311-systurn (QA W1-r2): a live follow-up grant exists for every chain of this batch, so begin() will open it."""
+    from . import continuation
+    agent = host.agent
+    book = agent.__dict__.get("_continuation_chains") or {}
+    return continuation.enabled(agent) and all(getattr(book.get(c), "live", lambda: False)() for c in chain["ids"])
 
 
 def status_line(value, zh):

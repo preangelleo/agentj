@@ -132,6 +132,19 @@ class Turns(AcpCase):
         self.assertEqual(init, {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False})
         self.assertTrue(any(m.get("ctx") == {"used": 1200, "max": 262144} for m in self.host.meters))
 
+    async def test_unfenced_child_does_not_inherit_host_only_env(self):
+        os.environ["AGENTJ_FIXTURE_SECRET"] = "synthetic-host-only"
+        a = self.make()
+        spawn = asyncio.create_subprocess_exec
+
+        async def check_env(*argv, env, **kw):
+            self.assertNotIn("AGENTJ_FIXTURE_SECRET", env)
+            self.assertEqual(env["HOME"], str(self.d / "home"))
+            return await spawn(*argv, env=env, **kw)
+        with mock.patch.object(acp.asyncio, "create_subprocess_exec", side_effect=check_env):
+            await a.turn("hello")
+        self.assertEqual(self.host.texts, ["ECHO: hello"])
+
     async def test_session_forced_to_manual_mode(self):
         os.environ["FAKE_ACP_MODE"] = "auto"                     # the owner's default_permission_mode = auto
         a = self.make()

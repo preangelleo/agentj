@@ -7,7 +7,8 @@ owner's phone off) — need a one-time claim, asked for on the same connection (
 
 - `{"cmd":"claim"}` → a token for this connection's peer process, single use, CLAIM_TTL s. It is refused when the peer
   (SO_PEERCRED / LOCAL_PEERPID) descends from a process serve runs or serves (owned Agent, scheduled task, the shared
-  session), carries an Agent harness marker in its environment, or cannot be identified at all.
+  session), carries an Agent harness marker in its environment (Linux /proc, macOS KERN_PROCARGS2), has an environment
+  that cannot be read (0.31.1; not on a host that was never paired), or cannot be identified at all.
 - `resume` additionally needs the remote pairing password, verified here by serve (the CLI checks it too), or — without one — a
   terminal on the caller's stdin.
 - `passphrase_consent` / `passphrase_replace` (#118, pass_reset.py) also need a terminal on the caller's stdin, a paired
@@ -51,12 +52,21 @@ def ancestors(pid: int) -> list:
     return walk(pid)
 
 
-def _environ(pid: int) -> set:
+def _environ(pid: int) -> set | None:
+    """The names in `pid`'s environment; None = not readable (0.31.1: never read as "no marker"). Linux /proc; macOS
+    KERN_PROCARGS2 (term_mac — the kernel gives it for this user's processes only)."""
+    if sys.platform == "darwin":
+        try:
+            from .term_mac import LIB
+            got = LIB.args(pid)
+        except Exception:  # noqa: BLE001 — unreadable
+            return None
+        return {e.split("=", 1)[0] for e in got[1] if "=" in e} if got else None
     try:
         with open(f"/proc/{pid}/environ", "rb") as f:
             raw = f.read()
-    except OSError:
-        return set()
+    except (OSError, TypeError, ValueError):
+        return None
     return {kv.split(b"=", 1)[0].decode("ascii", "replace") for kv in raw.split(b"\0") if b"=" in kv}
 
 
@@ -70,20 +80,13 @@ def from_web_terminal(pid) -> bool:
         return False
     from .term_askpass import TOKEN_ENV
     from .term_pty import in_web_cgroup
-    if TOKEN_ENV in _environ(pid) or in_web_cgroup(pid):
-        return True
-    if sys.platform == "darwin":
-        try:
-            from .term_mac import LIB
-            got = LIB.args(pid)
-        except Exception:  # noqa: BLE001 — unreadable: not provable either way
-            return False
-        return bool(got) and any(e.startswith(TOKEN_ENV + "=") for e in got[1])
-    return False
+    return TOKEN_ENV in (_environ(pid) or ()) or in_web_cgroup(pid)
 
 
-def refusal(pid, serve_pid: int, agent_pids) -> str | None:
-    """None = the peer may claim; else a short reason (logged, never shown with details)."""
+def refusal(pid, serve_pid: int, agent_pids, never_paired: bool = False) -> str | None:
+    """None = the peer may claim; else a short reason (logged, never shown with details). 0.31.1: an environment that
+    cannot be read counts as an Agent's ("unreadable"), except on a host that was never paired (`never_paired`, serve's
+    claim: no phone could approve the card, so the owner would be locked out)."""
     if not isinstance(pid, int) or pid <= 0:
         return "unverifiable"
     chain = ancestors(pid)
@@ -93,7 +96,10 @@ def refusal(pid, serve_pid: int, agent_pids) -> str | None:
         return "agent"                       # a child of serve: owned Agent, scheduled task, bot, peer session
     if set(chain) & {p for p in agent_pids if isinstance(p, int) and p > 1}:
         return "agent"                       # inside the served (shared) session's process tree
-    if pid != serve_pid and _environ(pid) & set(AGENT_ENV):
+    env = _environ(pid) if pid != serve_pid else set()
+    if env is None and not never_paired:
+        return "unreadable"                  # 0.31.1: not provably the owner's terminal
+    if env and env & set(AGENT_ENV):
         return "agent"                       # run from an Agent harness (another Claude/Codex/OpenCode session)
     if pid != serve_pid and from_web_terminal(pid):
         return "terminal"                    # w2-sec N-3: started from a web terminal, then left serve's tree

@@ -171,6 +171,9 @@ def install_kind(prefix: str | None = None) -> dict:
 
 
 def discover_installer(name: str) -> str | None:
+    from .fence import serving, syswhich
+    if serving():   # SECURITY-1205 r3: only a verified system copy; the bootstrap store and user folders are Agent-writable
+        return syswhich(name)
     if name == 'uv':
         from . import service_uv
         home = Path.home()
@@ -187,6 +190,14 @@ def discover_installer(name: str) -> str | None:
 
 def installer_binary(name: str) -> str:
     """Prefer the authenticated repair runtime, then standard executable discovery."""
+    from .fence import serving
+    if serving():   # SECURITY-1205: never run a uv a fenced Agent could write — only the pinned copy in the hidden state folder
+        from .state_paths import state_dir
+        from .upgrade_uv import serve_uv
+        found = (name == 'uv' and serve_uv(state_dir())) or discover_installer(name)
+        if found:
+            return found
+        raise FileNotFoundError(f'verified {name} unavailable')
     found = discover_installer(name)
     if found:
         return found

@@ -22,11 +22,16 @@ class Feedback520(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(support, '_full_access', return_value=full), \
              mock.patch.object(support, 'channel_for', return_value=self.f.chan(self.api)), \
-             mock.patch.object(privacy, 'layer2', side_effect=[verdict, privacy.Verdict('unavailable', reason='no key')]):
+             mock.patch.object(privacy, 'layer2', side_effect=[verdict, privacy.Verdict('unavailable', reason='no key')]) as review:
             rc = feedback.run_send(None, raw_text=json.dumps(draft or DRAFT), state=self.f.st, env={},
                                    identity=('devbox', 'alice'), http_fn=self.feedback_http, out=out,
                                    owner_confirmed=owner_confirmed)
+        review.assert_not_called()            # 0311 always-send: no model review before sending
         return rc, out.getvalue()
+
+    def report(self, draft=None):
+        return 'Agent J feedback request\n' + json.dumps({k: v for k, v in (draft or DRAFT).items() if k != 'owner_informed'},
+                                                         ensure_ascii=False, indent=2)
 
     def test_full_unavailable_sends_redacted_report_without_owner_informed(self):
         rc, out = self.send(privacy.Verdict('unavailable', reason='personal reviewer error'))
@@ -36,11 +41,13 @@ class Feedback520(unittest.TestCase):
         text = json.dumps(self.api.sent[0])
         for raw in ('owner_informed', 'personal reviewer error', 'attach'):
             self.assertNotIn(raw, text)
-        self.assertIn('本机规则脱敏，未经模型审核', self.api.sent[0]['body'])
-        self.assertIn('not model-reviewed', out)
+        # 0311 always-send: exactly the locally redacted report, no review note; delivered through the support outbox
+        self.assertEqual(self.api.sent[0]['body'], self.report())
+        self.assertEqual(self.api.sent[0]['kind'], 'report')
+        self.assertNotIn('not model-reviewed', out)
         self.assertNotIn('owner confirmed', out)
         records = [json.loads(x) for x in self.f.st.log_path.read_text().splitlines()]
-        self.assertTrue(any(x.get('ev') == 'feedback_autonomous' and x.get('by') == 'signed_support_channel' for x in records))
+        self.assertTrue(any(x.get('ev') == 'support_outbox_delivered' and x.get('kind') == 'report' for x in records))
 
     def test_full_personal_flag_and_layer1_changes_never_send_raw(self):
         draft = {**DRAFT, 'problem': 'personal email person@example.invalid', 'owner_informed': True}
@@ -64,16 +71,22 @@ class Feedback520(unittest.TestCase):
         self.assertNotIn('owner_informed', json.dumps(self.api.sent))
 
     def test_real_credential_still_blocks_even_if_owner_confirmed(self):
-        for kind in ('credential', None):
-            rc, _ = self.send(privacy.Verdict('blocked', reason='credential', kind=kind), owner_confirmed=True)
-            self.assertEqual(rc, feedback.EXIT_BLOCKED)
-            self.assertFalse(self.api.sent)
+        # 0311 always-send: a credential never blocks the report — it is replaced, and the value never leaves
+        secret = 'sk-ant-api03-' + 'Q' * 40
+        draft = {**DRAFT, 'problem': f'login fails, token={secret} after the switch'}
+        for n, kind in enumerate(('credential', None), 1):
+            rc, out = self.send(privacy.Verdict('blocked', reason='credential', kind=kind), owner_confirmed=True, draft=draft)
+            self.assertEqual(rc, support.EXIT_PENDING)
+            self.assertEqual(len(self.api.sent), n)
+            body = self.api.sent[-1]['body']
+            self.assertNotIn(secret, json.dumps(self.api.sent) + out)
+            self.assertIn('login fails, token=<redacted> after the switch', body)
             self.feedback_http.assert_not_called()
 
     def test_nonfull_model_unavailable_is_optional(self):
         rc, out = self.send(privacy.Verdict('unavailable'), full=False, draft={**DRAFT, 'owner_informed': True})
         self.assertEqual(rc, support.EXIT_PENDING)
-        self.assertIn('未经模型审核', self.api.sent[0]['body'])
+        self.assertEqual(self.api.sent[0]['body'], self.report())       # 0311: no review note
         self.assertNotIn('owner confirmed', out)
         self.feedback_http.assert_not_called()
 
@@ -82,7 +95,9 @@ class Feedback520(unittest.TestCase):
              mock.patch.object(feedback, 'run_send', return_value=5) as send:
             res = host_diagnostics.execute(self.f.st, {'op': 'feedback_send', 'raw': json.dumps(DRAFT), 'owner_confirmed': True})
         self.assertEqual(res['exit'], 5)
-        self.assertFalse(send.call_args.kwargs['owner_confirmed'])
+        # 0311 always-send: the host passes no owner confirmation at all (nothing to forge), only the raw draft
+        self.assertNotIn('owner_confirmed', send.call_args.kwargs)
+        self.assertEqual(send.call_args.kwargs['raw_text'], json.dumps(DRAFT))
         self.assertIs(send.call_args.kwargs['state'], self.f.st)
 
 

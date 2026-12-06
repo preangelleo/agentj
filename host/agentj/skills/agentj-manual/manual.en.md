@@ -413,6 +413,8 @@ approvals are withdrawn and scheduled tasks pause. The screen turns grey with a 
 
 For first-run setup, open Settings → Agent tools → First-run checklist. Do not depend on a banner above the chat: it is absent before setup starts or after the host or this device closes it. Complete supported choices and approvals on the phone; an item needing your presence at the host names its next step. See [First-run checklist](https://agentj.app/docs/first-run/).
 
+Isolation is off on new hosts (Olares: on); upgrades keep your setting. Changing it (Safety → Run in an isolated environment) needs this remote's passkey. Agent J reloads and shows one of five results: in effect for the main Agent (running tasks keep their setting), from the next message, Agent J sessions only, paused, or not isolated this run.
+
 （Screenshot：Settings — https://agentj.app/docs/manual/settings.en.webp）
 The gear in the top-right corner opens Settings, full screen (on a computer browser: `s`, or `⌘,` / `Ctrl+,`; Esc
 closes it). It is the only menu: Agent & remotes (the Agent's name, Remotes, Face ID, unpairing); Emergency repair (below); Agent tools (Models & API keys,
@@ -668,13 +670,13 @@ Renaming a remote: press and hold the source at the top left of the input card (
 
 ## The first message is slow and the phone shows nothing
 
-On a new computer it is usually one of four, and the phone says which: the model service cannot be reached (Claude Code retries for about three minutes; the phone shows a card when it is still failing after about 10 seconds); bubblewrap is missing (every start shows a "Sandbox unavailable" card, whose "Run this launch without isolation" button needs the owner's passkey; install `sudo apt-get install -y bubblewrap socat` on the Agent J host); running as root with bypassPermissions (Claude Code refuses to start; Agent J starts it in the default permission mode and says so); a model the provider does not serve (400; sent again once on the default Opus 5.5 · medium).
+On a new computer it is usually one of four, and the phone says which: the model service cannot be reached (Claude Code retries for about three minutes; the phone shows a card when it is still failing after about 10 seconds); isolation is on but bubblewrap is missing (the Agent does not start, see below; install `sudo apt-get install -y bubblewrap socat` on the Agent J host); running as root with bypassPermissions (Claude Code refuses to start; Agent J starts it in the default permission mode and says so); a model the provider does not serve (400; sent again once on the default Opus 5.5 · medium).
 
 `agentj agent claude` (or codex) answers the tool's one-time setup ahead (onboarding, theme, folder trust, bypass confirmation) — only what is missing, no key read; the `first-setup` row of `agentj doctor` checks it. When the Agent really waits at a terminal prompt, the phone gets a "Handle it on the Agent J host" card quoting the terminal's words: open Web Terminal on your phone and run `agentj agent claude` to finish first-time setup, then send again. Never send passwords or login credentials to the Agent.
 
 ## Sandbox failures and admin commands
 
-If an independent session's sandbox cannot start, the Agent stays stopped. The phone card explains the cause (such as missing bubblewrap) and repair. Tap **Run this launch without isolation** and verify with the owner's passkey to allow this launch only; the next launch checks isolation again. This launch may access local files and credentials. Set up a passkey in the phone menu if needed. Denial or timeout never starts the Agent.
+If isolation is on and the sandbox cannot start, the Agent stays stopped. On hosts upgraded with isolation on, the phone card explains the cause (such as missing bubblewrap) and repair. Tap **Run this launch without isolation** and verify with the owner's passkey to allow this launch only; the next launch checks isolation again. This launch may access local files and credentials. Set up a passkey in the phone menu if needed. Denial or timeout never starts the Agent. If you enabled isolation yourself there is no button: repair the sandbox or turn it off.
 
 The sudo card labels what it's for and the effect as **Agent claim**, what it's for first; a purpose that is too short or only repeats the command, or a request to manage Agent J's own background service, shows no card. Shell or interpreter commands are marked red and require an admin password even with the passwordless helper installed. A few read-only commands offer a switch on their card, off by default: turn it on and approve with the password, and for 10 minutes the same program with the same options, only on other files, runs without a card, each noted in the chat; sensitive files and shell or interpreter commands still ask every time, and "Revoke" ends it at any time. Secret cards support URL verification; `--verify-cmd` is disabled and runs no command outside the sandbox. Scheduled tasks and native customer-service bots authenticate from native storage and do not inherit host-service API keys or tokens.
 
@@ -826,6 +828,16 @@ After three minutes both queued and without new earlier-task output, the page re
 A failed multi-step workflow offers Continue from the failed step on its result card and failed scheduled-task row. The tap signs that exact run and checkpoint. Completed steps with valid outputs are reused. A changed task, step description or checkpoint invalidates the old action; refresh and review the current record.
 
 A non-idempotent step that may already have sent, paid, published or deleted still needs the owner's confirmation card. Declining runs nothing. Friend reports, delegated friend tasks and Same owner messages cannot authorize this action. Older hosts do not show it, and repeated taps cannot replay a consumed signature. You can also ask the main Agent to inspect and resume using agentj-automation.
+
+## Automatic upgrade keeps failing {#upgrade-keeps-failing}
+
+If upgrades fail every night and your Agent J host's version never changes, its old updater is likely broken (known: Linux hosts on 0.30.47–0.30.65) and retrying cannot fix it. No reinstall or new pairing is needed; the phone shows this command with a copy button.
+
+```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://agentj.app/install-assistant.sh | sh -s -- --upgrade-only --repair-index
+```
+
+Run it once in a terminal on the Agent J host, as the account that installed Agent J. Your seat, pairing and settings are kept. Still failing? Send the screen to support.
 
 ## Consecutive recordings and leaving the page
 

@@ -465,7 +465,17 @@ assert r.get('ok') if sys.argv[2]=='ordinary fixture' else r.get('why')=='secret
                         elif change == 'settings_session': self.h.sessions[self.s.cid]=NS()
                         elif change == 'settings_stop': self.h.estop['on']=True
                         release.set()
-                        if change == 'settings_main':
+                        if change == 'main_turn':
+                            # 0.31.1 card_turn: an unrelated new owner turn does not void the request; the card keeps the
+                            # issuing turn's own source (never rebinds to the new turn) and the allow resolves it.
+                            for _ in range(200):
+                                if self.h.asks or task.done(): break
+                                await asyncio.sleep(.005)
+                            ask = next(iter(self.h.asks.values()))
+                            self.assertNotIn('Next unrelated', json.dumps(ask.review_origin, ensure_ascii=False))
+                            await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
+                            self.assertEqual((await asyncio.wait_for(task,2))['behavior'],'allow')
+                        elif change == 'settings_main':
                             for _ in range(100):
                                 if self.h.asks or task.done(): break
                                 await asyncio.sleep(.005)

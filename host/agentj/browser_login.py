@@ -17,7 +17,7 @@ import time
 import weakref
 from dataclasses import dataclass
 
-from . import bg, browser, browser_sites as bs
+from . import bg, browser, browser_sites as bs, login_cli
 from .browser_cdp import CDP, CDPError, capture_qr, present
 try:
     from .browser_cdp import CDPTimeout, QRBlank, QRFrameLoading
@@ -150,6 +150,7 @@ class LoginCards:
         self.opening: dict[str, object] = {}
         self.tabs: dict[str, str] = {}          # site → the login tab this host opened (kept: it is the owner's page)
         self.qr_history: dict[str, dict] = {}  # bounded in-memory digests, never QR images or durable authority
+        self.cli_requests = login_cli.Requests()
         self.last_recipient: dict[str, tuple] = {}  # last restricted card per packaged site, for status-only replies
         self.bg: set = set()                    # phone-initiated work running beside the receive loop
 
@@ -174,7 +175,7 @@ class LoginCards:
         p = browser.bdir(self.st) / "login-active.json"
         if on:
             browser._write_json(self.st, p, {"until": int(time.time()) + TTL_MAX + 30})
-        elif not self.cards:
+        elif not any(c.get("source") != "cli" for c in self.cards.values()):
             with contextlib.suppress(FileNotFoundError):
                 p.unlink()
 
@@ -192,7 +193,13 @@ class LoginCards:
         from .browser_ego import binding_id
         return browser.settings(self.st)["enabled"] and binding_id(self.st) == profile
 
+    def _cli_approver(self, s):
+        return (s.login_qr_cli and self.host._paired_live(s) and s.sign_pub
+                and self.st.sign_key(s.device) == s.sign_pub)
+
     def _visible(self, c, s):
+        if c.get("source") == "cli":
+            return self._live(c) and not self.host.stopped() and self._cli_approver(s)
         if not self._profile_live(c):
             return False
         if c["site"] != CHANNELS and not c.get("restricted"):
@@ -230,6 +237,9 @@ class LoginCards:
                     pass  # Losing the phone does not erase the original command result.
 
     async def request_from_agent(self, req, peer):
+        site = req.get("site")
+        if login_cli.spec(site):
+            return await self._cli_request(site, req.get("qr_stdin"), peer)
         from . import approval_material
         binding = None
         source_live = None
@@ -264,6 +274,8 @@ class LoginCards:
 
     async def request(self, req: dict, by: str = "agent", *, owner=None, source_live=None) -> dict:
         site = req.get("site")
+        if "qr_stdin" in req or login_cli.spec(site):
+            return {"result": "failed", "reason": "bad_input"}
         tpl = bs.templates()
         if not isinstance(site, str) or site not in tpl and site not in bs.load(self.st)["sites"]:
             return {"result": "refused", "why": "unknown_site", "detail": "agentj browser sites list"}
@@ -556,11 +568,15 @@ class LoginCards:
         msg = {"t": "login_qr", "id": c["id"], "n": c["nonce"], "site": c["site"], "title": c["title"],
                "img": base64.b64encode(bytes(c["img"])).decode(), "ttl": max(0, int(c["deadline"] - time.monotonic())),
                "bind": c["bind"], "tg": "none", "channel": ""}
+        if c.get("source") == "cli":
+            msg.update(source="cli", copy=login_cli.SITES[c["site"]]["copy"])
         return {**msg, "shown_ack": True} if c.get("restricted") else msg
 
     def open_msgs(self, s) -> list[dict]:
         # The initial dispatch is the only disclosure for WeChat Channels, including after reconnect.
-        return [self.card_msg(c) for c in list(self.cards.values()) if c["site"] != CHANNELS and not c.get("restricted")]
+        return [self.card_msg(c) for c in list(self.cards.values())
+                if c["site"] != CHANNELS and not c.get("restricted")
+                and (c.get("source") != "cli" or self._visible(c, s))]
 
     async def on_ready(self, s) -> None:
         for m in self.open_msgs(s):
@@ -706,6 +722,8 @@ class LoginCards:
             return await self._shown(s, obj)
         if t == "login_qr_refresh":
             site = obj.get("site")
+            if login_cli.spec(site):
+                return
             sites = bs.load(self.st)["sites"]
             if not isinstance(site, str) or site not in sites:
                 return
@@ -743,6 +761,9 @@ class LoginCards:
 
     async def _check_tap(self, s, c: dict) -> None:
         """A scan tap runs the trusted check and explains any remaining wait."""
+        if c.get("source") == "cli":
+            self._end(c, "scanned", device=s.device)
+            return
         if not self._live(c):
             return
         state, origin = await asyncio.to_thread(self._tab, c)
@@ -778,6 +799,61 @@ class LoginCards:
         if pending():
             await card_reminder.deliver(self.host, c["id"], pending, login=True)
 
+    # ---------------------------------------------------------- 0311: stdin sign-in challenges
+    def _cli_failed(self, site: str, reason: str) -> dict:
+        self.st.log("login_qr_failed", site=site, reason=reason)
+        return {"result": "failed", "reason": reason}
+
+    def _cli_busy(self, site: str) -> bool:
+        return (site in self.opening or len(self.cards) >= MAX_OPEN
+                or any(c.get("source") == "cli" or c["site"] == site for c in self.cards.values()))
+
+    async def _cli_request(self, site: str, raw, peer) -> dict:
+        from . import automation_grant
+
+        host, requests = self.host, self.cli_requests
+        if host.stopped():
+            return {"result": "failed", "reason": "stopped"}
+        _, task = await asyncio.to_thread(automation_grant.owner_facts, host, peer)
+        if not automation_grant.owner_ingress(host, task=task):
+            return {"result": "failed", "reason": "not_owner_turn"}
+        now = time.monotonic()
+        if not requests.take_slot(now):
+            return {"result": "failed", "reason": "rate_limited"}
+        if self._cli_busy(site):
+            return {"result": "failed", "reason": "busy"}
+        if not any(self._cli_approver(s) for s in host.sessions.values()):
+            return self._cli_failed(site, "remote_too_old")
+        issued_at = _dt.datetime.now(_dt.timezone.utc)
+        try:
+            url, expiry, seen = requests.accept(raw, now, issued_at)
+        except login_cli.ChallengeError as exc:
+            return self._cli_failed(site, str(exc))
+        deadline = min(now + TTL_MAX, expiry)
+        try:
+            png = login_cli.render(url)  # bounded input, in memory
+        except Exception:
+            return self._cli_failed(site, "render_failed")
+        if time.monotonic() >= deadline:
+            return self._cli_failed(site, "bad_expiry")
+        cid, nonce = secrets.token_hex(16), secrets.token_hex(16)
+        until = int(issued_at.timestamp() + (deadline - now))
+        title = login_cli.SITES[site]["title"][bs._lang(self.st)]
+        c = {"id": cid, "site": site, "title": title, "img": bytearray(png), "nonce": nonce,
+             "deadline": deadline, "until": until, "source": "cli", "challenge": seen,
+             "bind": bind_digest(self.host.channel, site, cid, nonce, until)}
+        browser.ensure_dir(self.st)
+        self._audit(c, "sent", by="agent")
+        self._remember(cid, {"site": site, "result": "pending", "until": until})
+        c["timer"] = asyncio.get_running_loop().call_at(deadline, self._end, c, "expired")
+        self.cards[cid] = c
+        self.st.log("login_qr_card", id=cid, site=site, by="agent")
+        self.host.push_notify("ask")
+        await self.host._send_ready(lambda s: self.card_msg(c) if self._visible(c, s) else None)
+        tg = await self._telegram(c) if self._live(c) else "none"
+        return {"result": "sent", "id": cid, "ttl": max(0, int(deadline - time.monotonic())),
+                "site": site, "telegram": tg}
+
     # ---------------------------------------------------------- Telegram text reminder
     async def _telegram(self, c: dict) -> str:
         if c.get("restricted") or c["site"] == CHANNELS or not self._profile_live(c):
@@ -807,22 +883,29 @@ class LoginCards:
                 c[k].cancel()
         c["img"][:] = b"\0" * len(c["img"])
         c["img"] = bytearray()
-        # A cancelled asyncio.to_thread may still be probing. Close only after its CDP calls finish.
-        def close_connection():
-            with c["lock"]:
-                try:
-                    c["cdp"].detach(c["session"])
-                finally:
-                    c["cdp"].close()
-        bg.spawn(asyncio.to_thread(close_connection), "login_cdp_close", bg.host_log(self.host))
-        self._active(False)
+        if c.get("source") == "cli":
+            c["challenge"].outcome = result
+        else:
+            # A cancelled asyncio.to_thread may still be probing. Close only after its CDP calls finish.
+            def close_connection():
+                with c["lock"]:
+                    try:
+                        c["cdp"].detach(c["session"])
+                    finally:
+                        c["cdp"].close()
+            bg.spawn(asyncio.to_thread(close_connection), "login_cdp_close", bg.host_log(self.host))
+            self._active(False)
         self._audit(c, result, device=device)
         self._remember(c["id"], {"site": c["site"], "result": result, "until": None})
         self.st.log("login_qr_done", id=c["id"], site=c["site"], result=result)
         done = {"t": "login_qr_done", "id": c["id"], "site": c["site"], "result": result}
+        def done_for(s):
+            if c.get("source") == "cli":
+                return done if self._cli_approver(s) else None
+            if not (c.get("restricted") or c["site"] == CHANNELS) or self._session_matches(s, c.get("owner")):
+                return done
         with contextlib.suppress(RuntimeError):
-            bg.spawn(self.host._send_ready(lambda s: done if not (c.get("restricted") or c["site"] == CHANNELS)
-                                            or self._session_matches(s, c.get("owner")) else None), "login_qr_done", bg.host_log(self.host))   # P192 (B13)
+            bg.spawn(self.host._send_ready(done_for), "login_qr_done", bg.host_log(self.host))   # P192 (B13)
 
     def end_all(self, result: str) -> None:
         self.opening.clear()

@@ -251,6 +251,7 @@ class LaunchHome(unittest.IsolatedAsyncioTestCase):
                     a._prepare_control_paths = AsyncMock()
                     a.argv = Mock(return_value=['fake-codex'])
                     a.authorized_launch_argv = AsyncMock(return_value=['fake-codex'])
+                    a.start_refused = Mock(return_value=False)  # 0311: the folder check is its own unit
                     a.call = AsyncMock(side_effect=[{}, {'config':{}}])
                     a._send = Mock(); a._bg = lambda coro: coro.close()
                     a._read = AsyncMock(); a._drain_err = AsyncMock()

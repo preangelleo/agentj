@@ -24,6 +24,7 @@ from unittest import mock
 HOST = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOST))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _isolation_fixture import isolation_on  # noqa: E402
 from _testtmp import TEST_TMP  # noqa: E402
 from agentj import cli, controls, sysmigrate, tasks  # noqa: E402
 from agentj.state import State  # noqa: E402
@@ -93,6 +94,7 @@ class Base(unittest.TestCase):
             os.environ.pop(k, None)
         self.st = State(root / "st")
         self.st.init(relay="ws://127.0.0.1:1")
+        isolation_on(self.st, self.fence)          # 0311: the class's isolation choice, as the host keeps it
         self.st.set_agent_config(self.kind, str(self.work), fence=self.fence)
         self.wd = self.st.agent_config()["dir"]
         self.units = root / "cfg" / "systemd" / "user"

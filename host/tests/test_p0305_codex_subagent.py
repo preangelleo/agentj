@@ -7,6 +7,7 @@ turn's end killed the app-server it ran in — and the notice read 「已结束�
 Hermetic: real busy.Board on a throw-away state root, the app-server side is stubbed (no process, no ~/.codex, no systemctl).
 """
 import _hermetic  # noqa: F401,I001
+from agentj import provenance
 from _testtmp import TEST_TMP  # noqa: E402
 import asyncio
 import os
@@ -360,7 +361,7 @@ class SubagentNotification(unittest.TestCase):
             a = SharedCodexAgent(host, {"kind": "codex", "dir": tmp, "shared_session_id": TID})
             a.rollout, a.rollout_sid, a.offset, a.phone_turn = rollout, TID, 0, False
             a.read_desktop()
-            host.desktop_input.assert_called_once_with("桌面上主人自己打的字")
+            host.desktop_input.assert_called_once_with("桌面上主人自己打的字", source=provenance.terminal())
             self.assertEqual(host.desktop_end.call_count, 1)
             host.desktop_input.reset_mock()
             rollout.write_text(json.dumps(NOTE_LINE) + "\n")       # only the notification: nothing at all on the phone

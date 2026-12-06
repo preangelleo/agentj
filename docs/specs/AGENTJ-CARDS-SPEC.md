@@ -1055,3 +1055,23 @@ An ordinary command approval or administrator card can advertise `close_intent: 
 The ordinary Host result retains `behavior: "deny"` and a reason. Its optional `outcome` distinguishes `denied`, `dismissed`, `verification_failed`, `timeout` and `undecidable`. The last value describes an existing parser refusal (`unresolved_execution`). For dismissal or failed host passkey verification, `ask_done` uses the existing terminal wire result `gone` with a typed `reason` and a fixed display `why`. After a signed sudo attempt fails verification, `elev_done` terminates that card and carries a fixed `why`. No secret or raw authenticator diagnostic is placed in these fields.
 
 `confirmation_trigger`, when present, is privacy-projected Host evidence inside the same signed envelope. It carries a matched operation shape, a protected operand, or the exact administrator command. It has no authority to change the approval decision.
+
+## 0.31.1 candidate · main Agent isolation setting
+
+A Host that accepts this setting advertises `isolation` in the Host metadata of the existing preferences reply.
+`target` is the saved Boolean setting. `effective` is the live managed process's isolation state when known.
+`status` distinguishes `applied`, `next_message`, `shared`, `paused`, and `override`. `applied` describes the main Agent
+process only: background tasks already running keep the setting they started with. `override` means the saved setting is
+on, yet this launch runs without isolation on the owner's one-launch passkey approval, with no restart pending; `effective`
+is `false` and a remote never presents it as isolated. A remote shows a neutral "still checking" line for a `status` value it
+does not know and never presents it as in effect.
+`revision` is an opaque Host value. `conflict` reports a resolved legacy configuration conflict.
+`fresh` identifies the initial new-host choice for the first-run checklist copy.
+
+`isolation_set` is a signed control with target `{"value":boolean,"revision":string}` encoded as canonical JSON.
+The remote uses the Host revision and the existing control envelope. The Host binds a fresh passkey challenge
+to that control on both enable and disable. The passkey fields, signing context, nonce, timestamp, paired-device
+checks and `ctl_res` framing use the existing primitives. A successful result includes current `isolation`
+metadata. The remote can re-read preferences after disconnect to reconcile the saved setting and launch status.
+Hosts with this control reject isolation changes through `pref_set`. Remotes supporting it treat the setting
+as read-only if the Host has no `isolation` metadata.

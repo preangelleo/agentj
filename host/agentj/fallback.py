@@ -17,7 +17,7 @@ import threading
 import urllib.request
 from pathlib import Path
 
-from . import local_model, opencode_free, privacy, scratch
+from . import fence, local_model, opencode_free, privacy, scratch
 
 TERMS_URL = 'https://opencode.ai/v2/docs/console/models/'
 # Explicitly reviewed families only. Space Bunny / MiniMax are excluded even during their three-day promotion.
@@ -45,7 +45,7 @@ def free_models(exe):
         with scratch.home('agentj-free-list-') as home:
             env.update(HOME=home, XDG_CONFIG_HOME=home+'/config', XDG_DATA_HOME=home+'/data', XDG_CACHE_HOME=home+'/cache',
                        OPENCODE_DISABLE_AUTOUPDATE='1', OPENCODE_DISABLE_SHARE='1')
-            r = subprocess.run([exe, 'models', 'opencode', '--verbose'], capture_output=True, text=True, timeout=20,
+            r = subprocess.run(fence.unfenced([exe, 'models', 'opencode', '--verbose'], home, config=True), capture_output=True, text=True, timeout=20,
                                cwd=home, stdin=subprocess.DEVNULL, env=env)
         if r.returncode:
             from .opencode_catalogue import native_models, retired_models_cli
@@ -84,7 +84,7 @@ def cloud_reply(exe, model, prompt):
     with scratch.home('agentj-fallback-home-') as home:
         env = {k: os.environ[k] for k in ('PATH', 'LANG', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY') if k in os.environ}
         env.update(HOME=home, XDG_CONFIG_HOME=home+'/config', XDG_DATA_HOME=home+'/data', XDG_CACHE_HOME=home+'/cache')
-        version = subprocess.run([exe, '--version'], capture_output=True, text=True, timeout=5, cwd=home, env=env)
+        version = subprocess.run(fence.unfenced([exe, '--version'], home), capture_output=True, text=True, timeout=5, cwd=home, env=env)
         if version.returncode: raise opencode_free.ProbeError('native_failed')
         probe = opencode_free.probe
         from .harness import opencode_v2

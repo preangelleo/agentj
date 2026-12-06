@@ -194,7 +194,7 @@ def entries():
         + [{'command':'agentj tasks create --contract FILE','reason':'Only an explicitly declared large bank/crypto transfer; informational limit, no runtime enforcement.'}]
         + [{'command':'agentj config set approval.*','reason':'Change approval policy, expiry or preauthorization.'}]
         + [{'command':'agentj agent <harness> '+flag,'reason':reason} for flag,reason in (   # 0372: display rows; the gate is cli._scope_gate
-            ('--unfenced','Turn Agent isolation off (as agent.isolation false; a never-paired host is exempt). / 关掉 Agent 隔离（同 agent.isolation false；从未配对的主机除外）。'),
+            ('--unfenced','Turn Agent isolation off (as agent.isolation false; a change requires a running host). / 关掉 Agent 隔离（同 agent.isolation false；变更需主机在线）。'),
             ('--allow-docker','Turn Docker access on (as agent.allow_docker true; a never-paired host is exempt). / 打开 Docker 访问（同 agent.allow_docker true；从未配对的主机除外）。'))]
         + [{'command':'agentj config set '+key,'reason':reason} for key,reason in CONFIG_KEYS.items()])
 
@@ -567,6 +567,7 @@ STATE_FILES = (
     'owner-hosts.json', 'owner-hosts.revision', 'functions.json', 'goal.json',
     'approval-operation-once.sqlite3', 'approval-operation-once.sqlite3-wal',
     'approval-operation-once.sqlite3-shm',
+    'runtime/isolation-choice.json', 'config-migrations/202611300386.json',
 )
 HARNESS_FILES = (
     ('claude', 'settings.json'), ('claude', 'settings.local.json'),
@@ -627,15 +628,16 @@ def protected_paths(*, cwd=None, env=None):
     return rows
 
 
-def _resolved(path, cwd):
+def _resolved(path, cwd, *, lexical=False):
     import os
     if not isinstance(path, str) or not path or any(c in path for c in '$`*?['):
         return None
     path = os.path.expanduser(path)
-    return os.path.realpath(path if os.path.isabs(path) else os.path.join(cwd or os.getcwd(), path))
+    resolve = os.path.abspath if lexical else os.path.realpath
+    return resolve(path if os.path.isabs(path) else os.path.join(cwd or os.getcwd(), path))
 
 
-def write_targets(tool, inp, *, cwd=None, agentj_only=False):
+def write_targets(tool, inp, *, cwd=None, agentj_only=False, lexical=False):
     """Extract filesystem operands, never infer danger from command names.
 
     Unknown programs/expansions add no targets and retain native policy. This is
@@ -713,8 +715,13 @@ def write_targets(tool, inp, *, cwd=None, agentj_only=False):
             pattern = os.path.expanduser(p)
             if not os.path.isabs(pattern):
                 pattern = os.path.join(directory or os.getcwd(), pattern)
-            resolved.extend(os.path.realpath(match) for match in glob.iglob(pattern))
+            for match in glob.iglob(pattern):
+                if lexical:
+                    resolved.append(os.path.abspath(match))
+                resolved.append(os.path.realpath(match))
         else:
+            if lexical:
+                resolved.append(_resolved(p, directory, lexical=True))
             resolved.append(_resolved(p, directory))
     return resolved
 

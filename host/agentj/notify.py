@@ -336,6 +336,20 @@ def agent_text(lang: str, name: str, title: str, text: str, paths: list) -> str:
     return head + f"\n\n<<<自动化消息 {tag}\n" + body + files + f"{tag} 自动化消息>>>"
 
 
+def _identities(paths) -> list:
+    """(path, dev, ino) of each attachment that is a regular file reached without a symlink, as staged just now."""
+    import stat
+    out = []
+    for p in paths:
+        try:
+            st = os.lstat(p)
+            if os.path.isabs(p) and os.path.realpath(p) == os.path.normpath(p) and stat.S_ISREG(st.st_mode):
+                out.append((p, st.st_dev, st.st_ino))
+        except (OSError, TypeError, ValueError):
+            continue
+    return out
+
+
 def hand_to_agent(host, name: str, title: str, text: str, paths: list, *, turn: int | None = None) -> str:
     """Queue the post for the main Agent (one turn; its page is `via: auto`, silent when the reply is 〔静默消息〕).
     → "queued" | "no_agent" | "failed". Never blocks the phone's page."""
@@ -352,6 +366,7 @@ def hand_to_agent(host, name: str, title: str, text: str, paths: list, *, turn: 
         s = Send("auto", secrets.token_urlsafe(16), tid, text=body, by="notify")
         s.source = provenance.automation(name)        # data, never the owner: approvals refused this turn (B1)
         s.auto_notify = name
+        s.notify_paths = _identities(paths)      # 0311-systurn: this turn may read exactly these files
         a.submit(s)
         return "queued"
     except Exception:  # noqa: BLE001 — the phone already has the message; the Agent copy is best effort

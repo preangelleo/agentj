@@ -4,8 +4,9 @@ as `agentj config set agent.isolation false` / `agent.allow_docker true`.
 - fence on → off and docker off → on are the gated directions, read from the stored entry;
 - serve decides who is calling (control.sock claim: peer pid + process ancestry — never this command line or its
   environment): the owner's terminal goes on, an Agent's call becomes the owner's Face ID config card and writes nothing;
-- with pairing history and no serve nothing is written; a host that was never paired goes on (containers, Olares);
-- fence off → on and docker on → off never ask.
+- a change to isolation requires live serve, including a host without a pairing history;
+- Docker keeps its never-paired and narrowing behavior;
+- selecting a harness without the isolation flag preserves the current isolation preference.
 
 The CLI is the real one in a child process; serve is a real Host on a real control.sock in this process, so a plain child
 is "started below serve" (an Agent) and a double-forked, re-parented one is "an owner's terminal" — the same split as
@@ -36,7 +37,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 from _testtmp import TEST_TMP  # noqa: E402
-from agentj import approval_jev, approval_level, ctl_auth, doctor, preferences, serve  # noqa: E402
+from agentj import approval_jev, approval_level, ctl_auth, doctor, isolation, preferences, serve  # noqa: E402
 from agentj import switch_harness as sw  # noqa: E402
 from agentj.state import State  # noqa: E402
 
@@ -96,6 +97,7 @@ class Gate(unittest.IsolatedAsyncioTestCase):
         self.st = State(d / "s")
         self.host = self.server = self.phone = None
         self.sent = []
+        await self.fence_choice(True)
 
     async def asyncTearDown(self):
         if self.server is not None:
@@ -125,8 +127,8 @@ class Gate(unittest.IsolatedAsyncioTestCase):
             self.s = _ready(self.host, self.phone)
         self.server = await asyncio.start_unix_server(self.host.on_ctl, str(self.st.sock_path))
 
-    async def cli(self, *args, owner=False, env=None):
-        argv = [AGENTJ, "agent", *args]
+    async def cli(self, *args, owner=False, env=None, family="agent"):
+        argv = [AGENTJ, family, *args]
         e = {**self.env, **(env or {})}
         if not owner:                                       # a child of serve: an Agent (ctl_auth.refusal, ancestry)
             p = await asyncio.create_subprocess_exec(*argv, env=e, stdin=asyncio.subprocess.DEVNULL,
@@ -164,9 +166,20 @@ class Gate(unittest.IsolatedAsyncioTestCase):
     def pref(self, key):
         return preferences.get(preferences.validate(preferences.read()[1]), key)
 
-    async def base(self, *extra):
-        """A fenced codex entry, written before any pairing (first connect)."""
-        rc, out = await self.cli("codex", "--dir", str(self.work), *extra)
+    async def fence_choice(self, value):
+        """Set explicit starting authority independently of the harness command under test."""
+        raw = preferences.edit(preferences.read()[0], isolation.KEY, value)
+        if self.host is None:
+            preferences.commit_files(self.st, raw, preferences.validate(preferences.parse(raw)),
+                                     isolation_record=isolation.record(value))
+        else:
+            with mock.patch("agentj.fence.problem", return_value=None):
+                result = await self.host.apply_preferences(raw, isolation_authorized=True)
+            self.assertTrue(result["ok"], result)
+
+    async def base(self):
+        await self.fence_choice(True)
+        rc, out = await self.cli("codex", "--dir", str(self.work))
         self.assertEqual(rc, 0, out)
 
     FLAGS = (("--unfenced", "fence", False, "agent.isolation", False),
@@ -299,36 +312,59 @@ class Gate(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([o for o in self.sent if o.get("t") == "ask"], [])
                 await self.base()                           # back: reverse direction, from an Agent, no card
 
-    # ---- never paired: as before (containers, Olares before pairing)
-    async def test_never_paired_applies_at_once(self):
-        for flag, field, want, _, _ in self.FLAGS:
-            for running in (False, True):
-                with self.subTest(flag=flag, running=running):
-                    await self.base()
-                    if running and self.server is None:
-                        await self.serve()
-                    rc, out = await self.cli("codex", "--dir", str(self.work), flag, env={"CLAUDECODE": "1"})
-                    self.assertEqual(rc, 0, out)
-                    self.assertIs(self.raw().get(field), want)
+    async def test_claimed_config_cli_returns_one_truthful_isolation_receipt(self):
+        await self.base()
+        self.pair()
+        await self.serve()
+        rc, out = await self.cli("set", "agent.isolation", "false", "--json", owner=True, family="config")
+        self.assertEqual(rc, 0, out)
+        result = json.loads(out)
+        self.assertIs(result["old"], True)
+        self.assertIs(result["new"], False)
+        self.assertEqual(result["isolation"]["status"], "next_message")
+        self.assertNotIn("reloaded", result)
+        self.assertIn("下一条消息起生效", result["verify"]["detail"])
+
+    async def test_never_paired_legacy_isolation_change_needs_live_owner(self):
+        await self.base()
+        before = self.st.config_path.read_bytes()
+        rc, out = await self.cli("codex", "--dir", str(self.work), "--unfenced")
+        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(self.st.config_path.read_bytes(), before)
+        await self.serve()
+        rc, out = await self.cli("codex", "--dir", str(self.work), "--unfenced", env={"CLAUDECODE": "1"})
+        self.assertNotEqual(rc, 0, out)
+        self.assertIs(self.host.preferences["agent"]["isolation"], True)
+        rc, out = await self.cli("codex", "--dir", str(self.work), "--unfenced", owner=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIs(self.host.preferences["agent"]["isolation"], False)
+
+    async def test_never_paired_docker_keeps_the_existing_exception(self):
+        for running in (False, True):
+            with self.subTest(running=running):
+                await self.base()
+                if running:
+                    await self.serve()
+                rc, out = await self.cli("codex", "--dir", str(self.work), "--allow-docker", env={"CLAUDECODE": "1"})
+                self.assertEqual(rc, 0, out)
+                self.assertIs(self.raw().get("docker"), True)
         self.assertEqual([o for o in self.sent if o.get("t") == "ask"], [])
 
-    # ---- the narrowing direction never asks
-    async def test_narrowing_never_asks(self):
-        await self.base("--unfenced")                       # never paired yet: written
-        self.assertIs(self.raw()["fence"], False)
+    async def test_reselecting_the_harness_preserves_isolation_and_docker_narrowing_passes(self):
+        await self.fence_choice(False)
         self.pair()
-        rc, out = await self.cli("codex", "--dir", str(self.work), "--unfenced")   # off → off: no change of scope
+        rc, out = await self.cli("codex", "--dir", str(self.work), "--unfenced")
         self.assertEqual(rc, 0, out)
-        rc, out = await self.cli("codex", "--dir", str(self.work))                 # off → on, an Agent, serve not running
+        rc, out = await self.cli("codex", "--dir", str(self.work))
         self.assertEqual(rc, 0, out)
-        self.assertIs(self.raw()["fence"], True)
+        self.assertIs(self.raw()["fence"], False)
         await self.serve()
         rc, out = await self.cli("codex", "--dir", str(self.work), "--allow-docker", owner=True)
         self.assertEqual(rc, 0, out)
         self.assertIs(self.raw().get("docker"), True)
-        rc, out = await self.cli("codex", "--dir", str(self.work), "--allow-docker")   # on → on
+        rc, out = await self.cli("codex", "--dir", str(self.work), "--allow-docker")
         self.assertEqual(rc, 0, out)
-        rc, out = await self.cli("codex", "--dir", str(self.work))                 # docker on → off, an Agent, serve running
+        rc, out = await self.cli("codex", "--dir", str(self.work))
         self.assertEqual(rc, 0, out)
         self.assertNotIn("docker", self.raw())
         self.assertEqual([o for o in self.sent if o.get("t") == "ask"], [])
@@ -338,7 +374,7 @@ class Gate(unittest.IsolatedAsyncioTestCase):
     REPLAY_EXCEPTION = {
         "command": ("agentj agent <claude|codex|opencode|kimi|qwen|dsh> --unfenced",
                     "agentj agent <claude|codex|opencode|kimi|qwen|dsh> --allow-docker"),
-        "stored_entry": ("agent.fence is not false", "agent.docker is not true"),     # paired with the command above
+        "stored_entry": ("agent.isolation is not false", "agent.docker is not true"),     # paired with the command above
         "caller": "no control.sock claim (ctl_auth.refusal is not None)",
         "host": "pairing history (State.paired_ever() is True)",
     }
@@ -347,8 +383,8 @@ class Gate(unittest.IsolatedAsyncioTestCase):
         cards = lambda: len([o for o in self.sent if o.get("t") == "ask"])   # noqa: E731
         await self.base()
         await self.serve()
-        for flag, field, want, _, _ in self.FLAGS:                      # host: never paired → automatic
-            rc, out = await self.cli("codex", "--dir", str(self.work), flag)
+        for flag, field, want, _, _ in self.FLAGS:
+            rc, out = await self.cli("codex", "--dir", str(self.work), flag, owner=(flag == "--unfenced"))
             self.assertEqual((rc, cards()), (0, 0), out)
             await self.base()
         self.pair()
@@ -487,8 +523,8 @@ class Gate(unittest.IsolatedAsyncioTestCase):
         dev.symlink_to(self.d / "nowhere.json")
         self.assertFalse(State(self.d / "s").paired_ever())
         rc, out = await self.cli("codex", "--dir", str(self.work), "--unfenced")
-        self.assertEqual(rc, 0, out)
-        self.assertIs(self.raw()["fence"], False)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIs(self.raw()["fence"], True)
         dev.unlink()
         dev.symlink_to(self.d / "real.json")                # a link to a real list is followed
         (self.d / "real.json").write_text(json.dumps({"d" * 16: {"name": "x"}}))
@@ -509,14 +545,10 @@ class Gate(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("路线已写入", out)
         self.assertEqual(tree(), before)
 
-    # ---- F4: the doctor hint names the command that really turns the fence back on
-    async def test_doctor_hint_follows_where_the_fence_was_turned_off(self):
-        await self.base("--unfenced")
-        self.assertIn("agentj agent codex --dir", doctor.check_fence(self.st)["hint"])
+    # ---- F4: the doctor hint names the single preference that turns the fence back on
+    async def test_doctor_hint_follows_the_isolation_preference(self):
         await self.base()
-        text = preferences.edit(preferences.read()[0], "agent.isolation", False)
-        preferences.path().parent.mkdir(parents=True, exist_ok=True)
-        preferences.path().write_text(text)
+        await self.fence_choice(False)
         row = doctor.check_fence(State(self.d / "s"))
         self.assertIn("agentj config set agent.isolation true", row["hint"])
         self.assertNotIn("agentj agent codex", row["hint"])
@@ -555,6 +587,9 @@ class UndoOnlyNarrows(unittest.TestCase):
         """The owner's `agentj agent <kind>` without a flag: the stored entry is fenced, no docker."""
         e = st.config()["agent"]
         st.set_agent_config(e["kind"], e["dir"], e.get("model"), fence=True, docker=False, record_root=False)
+        raw = preferences.edit(preferences.read()[0], isolation.KEY, True)
+        preferences.commit_files(st, raw, preferences.validate(preferences.parse(raw)),
+                                 isolation_record=isolation.record(True))
 
     def test_undo_after_a_narrowing_stays_narrow(self):
         for was in ({"fence": False}, {"docker": True}):
@@ -725,7 +760,7 @@ class CallSites(unittest.TestCase):
             reason = rows["agentj agent <harness> " + flag]
             self.assertIn(zh, reason)
             self.assertIn(" / ", reason)
-            self.assertIn("never-paired host is exempt", reason)
+            self.assertIn("a change requires a running host" if flag == "--unfenced" else "never-paired host is exempt", reason)
         self.assertEqual(len(rows), len(uv_list.entries()))              # no duplicate command
         self.assertNotIn("agentj agent <harness> --unfenced", uv_list.COMMANDS)   # display only: the gate decides, not required()
         self.assertFalse(uv_list.required("agentj agent", {"command": "agentj agent codex --unfenced"}))

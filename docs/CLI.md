@@ -377,10 +377,10 @@ usage: agentj agent [-h] [--probe] [--dry-run] [--wait WAIT] [--result]
 | `--model` | `null` | false | — | `模型（默认用你自己的设置）；OpenCode 写成 服务商/模型，例如 zhipuai/glm-5.3` |
 | `--preset` | `null` | false | `ark` | `arkcli、缺 key 给密钥卡命令、写方舟服务商、实测一次才切 / ark = OpenCode on Volcano Ark: detect, key card if missing, write the provider, one real call before switching` |
 | `--plan` | `null` | false | `agent`, `coding`, `payg` | `agent = the Agent Plan (default) · coding = the Coding Plan address (coding agents only) · payg = pay-as-you-go /api/v3` |
-| `--unfenced` | `false` | false | — | `不隔离运行 Agent（按底层 harness 自己的权限）。默认 Agent 在 bubblewrap 里运行，看不到 Agent J 的状态。从隔离改成不隔离：主人在Agent J 主机终端运行直接生效；Agent 运行不会改动，改由主人在手机上确认` |
+| `--unfenced` | `false` | false | — | `Turn main Agent isolation off, like agentj config set agent.isolation false. New hosts start with isolation off, and upgraded hosts keep their setting. On paired hosts, an Agent request requires the owner's passkey.` |
 | `--allow-docker` | `false` | false | — | `隔离里也让 Agent 用 docker、podman（默认不开）。默认容器引擎的 socket 对 Agent 隐藏。从不开改成打开：主人在Agent J 主机终端运行直接生效；Agent 运行不会改动，改由主人在手机上确认` |
 | `--shared` | `null` | false | — | `shared session (advanced): attach to your own open session` |
-| `--independent` | `null` | false | — | `independent session (the default): Agent J's own, fenced` |
+| `--independent` | `null` | false | — | `independent session (the default): started by Agent J` |
 
 ### agentj alias
 
@@ -1298,13 +1298,14 @@ agentj browser login --help
 ```
 
 ```text
-usage: agentj browser login [-h] [--wait] [--json] site
+usage: agentj browser login [-h] [--qr-stdin] [--wait] [--json] site
 ```
 
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `site` | `null` | true | — | `` |
+| `--qr-stdin` | `false` | false | — | `read a Douyin CLI scan challenge as JSON (64 KiB max)` |
 | `--wait` | `false` | false | — | `wait up to 150 s for the result` |
 | `--json` | `false` | false | — | `` |
 
@@ -3189,7 +3190,7 @@ usage: agentj faceid [-h] {approve} [code]
 ### agentj feedback
 
 ```text
-install feedback with a privacy gate
+install feedback: redaction preview, send, replies
 ```
 
 ```bash
@@ -3207,7 +3208,7 @@ usage: agentj feedback [-h] {check,send,replies} ...
 ### agentj feedback check
 
 ```text
-redact + check, write <draft>.checked.json
+local redaction preview, writes <draft>.checked.json
 ```
 
 ```bash
@@ -3222,7 +3223,7 @@ usage: agentj feedback check [-h] [--threshold THRESHOLD] draft
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `draft` | `null` | true | — | `the draft feedback JSON (FEEDBACK_API.md fields)` |
-| `--threshold` | `0.5` | false | — | `layer 2 block threshold — stricter only: (0, 0.5] (default 0.5)` |
+| `--threshold` | `0.5` | false | — | `no longer used; kept for older callers` |
 
 ### agentj feedback replies
 
@@ -3246,7 +3247,7 @@ usage: agentj feedback replies [-h] [--json]
 ### agentj feedback send
 
 ```text
-re-check the exact bytes and send
+脱敏后发给 Agent J 客服（连不上就排队、自动送达）/ redact credentials and send to Agent J support (queued and delivered automatically when offline)
 ```
 
 ```bash
@@ -3263,7 +3264,7 @@ usage: agentj feedback send [-h] [--owner-confirmed]
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `checked` | `null` | true | — | `the .checked.json written by 'agentj feedback check'` |
-| `--owner-confirmed` | `false` | false | — | `your human read this exact JSON and said yes (needed to override noncredential model findings)` |
+| `--owner-confirmed` | `false` | false | — | `no longer needed: the report is always sent, credentials are redacted` |
 | `--session-file` | `"~/.agentj-install/feedback-id"` | false | — | `install session id file (default ~/.agentj-install/feedback-id)` |
 
 ### agentj file
@@ -7623,7 +7624,7 @@ usage: agentj support ask [-h] [--file FILE] [--attach-doctor]
 | `--thread` | `null` | false | — | `continue a thread (st_…)` |
 | `--wait` | `180` | false | — | `等回复的秒数（0 = 不等）/ seconds to wait (0 = do not wait)` |
 | `--lang` | `null` | false | `zh`, `en` | `` |
-| `--owner-confirmed` | `false` | false | — | `主人已读过原文并同意（仅用于模型指出的非凭据个人信息；模型不可用无需确认）/ owner consent for noncredential model findings; not needed when model review is unavailable` |
+| `--owner-confirmed` | `false` | false | — | `no longer needed: the message is always sent, credentials are redacted` |
 
 ### agentj support feedback
 
@@ -7653,7 +7654,7 @@ usage: agentj support feedback [-h] [--kind {bug,report}] [--file FILE]
 | `--thread` | `null` | false | — | `continue a thread (st_…)` |
 | `--wait` | `0` | false | — | `等回复的秒数（0 = 不等）/ seconds to wait (0 = do not wait)` |
 | `--lang` | `null` | false | `zh`, `en` | `` |
-| `--owner-confirmed` | `false` | false | — | `主人已读过原文并同意（仅用于模型指出的非凭据个人信息；模型不可用无需确认）/ owner consent for noncredential model findings; not needed when model review is unavailable` |
+| `--owner-confirmed` | `false` | false | — | `no longer needed: the message is always sent, credentials are redacted` |
 
 ### agentj support list
 
@@ -7700,7 +7701,7 @@ usage: agentj support report [-h] [--kind {bug,report}] [--file FILE]
 | `--thread` | `null` | false | — | `continue a thread (st_…)` |
 | `--wait` | `180` | false | — | `等回复的秒数（0 = 不等）/ seconds to wait (0 = do not wait)` |
 | `--lang` | `null` | false | `zh`, `en` | `` |
-| `--owner-confirmed` | `false` | false | — | `主人已读过原文并同意（仅用于模型指出的非凭据个人信息；模型不可用无需确认）/ owner consent for noncredential model findings; not needed when model review is unavailable` |
+| `--owner-confirmed` | `false` | false | — | `no longer needed: the message is always sent, credentials are redacted` |
 
 ### agentj support thread
 
@@ -8606,7 +8607,7 @@ usage: agentj workflows [-h] [--json] [--staff-hint FOLDER]
 
 Agent J Father is the official feedback platform. Say “Please report this to Agent J’s developers (support platform)”, or “Tell your dad about this”. Use `/feedback-to-agentj-father <text>` on the phone: owner requests send after redaction without asking twice; Agent-initiated reports need agreement first.
 
-Ordinary tools follow native AI coding tool permissions: allowed actions add no card and native permission requests use ordinary buttons. Only Agent J commands and matching phone operations explicitly listed by `agentj uv list` require fresh in-person owner verification. Background, heartbeat, recovery, webhook and mail turns use the same rule; friend and visitor isolation remains. Approval/security settings including `approval.level` and `approval.goal_nocard` are themselves listed, require verification to change and cannot waive listed-command verification. Legacy standard / strict / native values remain compatible. `agentj approvals --verify` checks recorded signatures, request binding and expiry; host refusals and owner denials retain distinct reasons.
+Ordinary tools follow native AI coding tool permissions: allowed actions add no card and native permission requests use ordinary buttons. Only Agent J commands and matching phone operations explicitly listed by `agentj uv list` require fresh in-person owner verification. The verification list still applies with isolation off. Background, heartbeat, recovery, webhook and mail turns use the same rule. Dedicated friend and customer-service sessions keep their existing permissions. Approval/security settings including `approval.level` and `approval.goal_nocard` are themselves listed, require verification to change and cannot waive listed-command verification. Legacy standard / strict / native values remain compatible. `agentj approvals --verify` checks recorded signatures, request binding and expiry; host refusals and owner denials retain distinct reasons.
 
 For AI tool full-access flags, configuration, short aliases and rollback, see [Full-access launch (three ways)](/docs/setup-agents/#full-access).
 
@@ -9000,10 +9001,10 @@ usage: agentj agent [-h] [--probe] [--dry-run] [--wait WAIT] [--result]
 | `--model` | `null` | false | — | `模型（默认用你自己的设置）；OpenCode 写成 服务商/模型，例如 zhipuai/glm-5.3` |
 | `--preset` | `null` | false | `ark` | `switch opencode：ark =「OpenCode · 火山方舟」——探测 OpenCode` |
 | `--plan` | `null` | false | `agent`, `coding`, `payg` | `--preset ark：agent = Agent Plan 套餐（默认，…/api/plan/v3）· coding = Coding Plan 套餐（…/api/coding/v3，只给编程 Agent 用）· payg = 按量付费（…/api/v3）` |
-| `--unfenced` | `false` | false | — | `不隔离运行 Agent（按底层 harness 自己的权限）。默认 Agent 在 bubblewrap 里运行，看不到 Agent J 的状态。从隔离改成不隔离：主人在Agent J 主机终端运行直接生效；Agent 运行不会改动，改由主人在手机上确认` |
+| `--unfenced` | `false` | false | — | `关闭主 Agent 的隔离，同 agentj config set agent.isolation false。新装默认关，升级保留原设置。已配对主机上，Agent 发起的变更要主人在手机上用通行密钥确认。` |
 | `--allow-docker` | `false` | false | — | `隔离里也让 Agent 用 docker、podman（默认不开）。默认容器引擎的 socket 对 Agent 隐藏。从不开改成打开：主人在Agent J 主机终端运行直接生效；Agent 运行不会改动，改由主人在手机上确认` |
 | `--shared` | `null` | false | — | `共享会话（高级）：手机接你Agent J 主机上正开着的会话` |
-| `--independent` | `null` | false | — | `独立会话（默认）：Agent J 自己开一个、在隔离里运行` |
+| `--independent` | `null` | false | — | `独立会话（默认）：由 Agent J 启动` |
 
 ### agentj alias
 
@@ -9921,13 +9922,14 @@ agentj browser login --help
 ```
 
 ```text
-usage: agentj browser login [-h] [--wait] [--json] site
+usage: agentj browser login [-h] [--qr-stdin] [--wait] [--json] site
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `site` | `null` | true | — | `` |
+| `--qr-stdin` | `false` | false | — | `通过标准输入读取抖音 CLI 扫码 JSON（最多 64 KiB）` |
 | `--wait` | `false` | false | — | `wait up to 150 s for the result` |
 | `--json` | `false` | false | — | `` |
 
@@ -11812,7 +11814,7 @@ usage: agentj faceid [-h] {approve} [code]
 ### agentj feedback
 
 ```text
-安装反馈：check 脱敏+隐私检查 · send 发送 · replies 读回复
+安装反馈：check 本机脱敏预览 · send 发送 · replies 读回复
 ```
 
 ```bash
@@ -11830,7 +11832,7 @@ usage: agentj feedback [-h] {check,send,replies} ...
 ### agentj feedback check
 
 ```text
-脱敏 + 隐私检查，写出 <draft>.checked.json
+本机脱敏预览，写出 <draft>.checked.json
 ```
 
 ```bash
@@ -11845,7 +11847,7 @@ usage: agentj feedback check [-h] [--threshold THRESHOLD] draft
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `draft` | `null` | true | — | `the draft feedback JSON (FEEDBACK_API.md fields)` |
-| `--threshold` | `0.5` | false | — | `layer 2 block threshold — stricter only: (0, 0.5] (default 0.5)` |
+| `--threshold` | `0.5` | false | — | `no longer used; kept for older callers` |
 
 ### agentj feedback replies
 
@@ -11869,7 +11871,7 @@ usage: agentj feedback replies [-h] [--json]
 ### agentj feedback send
 
 ```text
-重新检查并发送
+脱敏后发给 Agent J 客服（连不上就排队、自动送达）/ redact credentials and send to Agent J support (queued and delivered automatically when offline)
 ```
 
 ```bash
@@ -11886,7 +11888,7 @@ usage: agentj feedback send [-h] [--owner-confirmed]
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `checked` | `null` | true | — | `the .checked.json written by 'agentj feedback check'` |
-| `--owner-confirmed` | `false` | false | — | `your human read this exact JSON and said yes (needed to override noncredential model findings)` |
+| `--owner-confirmed` | `false` | false | — | `no longer needed: the report is always sent, credentials are redacted` |
 | `--session-file` | `"~/.agentj-install/feedback-id"` | false | — | `install session id file (default ~/.agentj-install/feedback-id)` |
 
 ### agentj file
@@ -16246,7 +16248,7 @@ usage: agentj support ask [-h] [--file FILE] [--attach-doctor]
 | `--thread` | `null` | false | — | `接着一个已有会话问` |
 | `--wait` | `180` | false | — | `等回复的秒数（0 = 不等）/ seconds to wait (0 = do not wait)` |
 | `--lang` | `null` | false | `zh`, `en` | `` |
-| `--owner-confirmed` | `false` | false | — | `主人已读过原文并同意（仅用于模型指出的非凭据个人信息；模型不可用无需确认）/ owner consent for noncredential model findings; not needed when model review is unavailable` |
+| `--owner-confirmed` | `false` | false | — | `旧参数，已不需要：消息总会发出，只做凭据脱敏` |
 
 ### agentj support feedback
 
@@ -16276,7 +16278,7 @@ usage: agentj support feedback [-h] [--kind {bug,report}] [--file FILE]
 | `--thread` | `null` | false | — | `接着一个已有会话问` |
 | `--wait` | `0` | false | — | `等回复的秒数（0 = 不等）/ seconds to wait (0 = do not wait)` |
 | `--lang` | `null` | false | `zh`, `en` | `` |
-| `--owner-confirmed` | `false` | false | — | `主人已读过原文并同意（仅用于模型指出的非凭据个人信息；模型不可用无需确认）/ owner consent for noncredential model findings; not needed when model review is unavailable` |
+| `--owner-confirmed` | `false` | false | — | `旧参数，已不需要：消息总会发出，只做凭据脱敏` |
 
 ### agentj support list
 
@@ -16323,7 +16325,7 @@ usage: agentj support report [-h] [--kind {bug,report}] [--file FILE]
 | `--thread` | `null` | false | — | `接着一个已有会话问` |
 | `--wait` | `180` | false | — | `等回复的秒数（0 = 不等）/ seconds to wait (0 = do not wait)` |
 | `--lang` | `null` | false | `zh`, `en` | `` |
-| `--owner-confirmed` | `false` | false | — | `主人已读过原文并同意（仅用于模型指出的非凭据个人信息；模型不可用无需确认）/ owner consent for noncredential model findings; not needed when model review is unavailable` |
+| `--owner-confirmed` | `false` | false | — | `旧参数，已不需要：消息总会发出，只做凭据脱敏` |
 
 ### agentj support thread
 
@@ -17229,7 +17231,7 @@ usage: agentj workflows [-h] [--json] [--staff-hint FOLDER]
 
 Agent J Father 是官方反馈平台。标准说法：请把问题汇报给 Agent J 开发者（客服平台）；轻松说法：把这事告诉你爸爸。手机用 `/feedback-to-agentj-father <内容>`，主人下令脱敏直发，Agent 自发先请示。
 
-普通工具跟随底层 AI 编程工具的权限：底层放行不加卡，底层确认用普通按钮；只有 `agentj uv list` 明确列出的 Agent J 命令和对应手机操作要求主人当场验证。后台、心跳、恢复、Webhook和邮件回合使用同一规则，好友访客隔离照旧。`approval.level`、`approval.goal_nocard`等审批安全设置本身在清单中，修改要当场验证，不能借设置免除清单命令的验证。旧 standard / strict / native 值保留兼容。`agentj approvals --verify`核对审批记录的签名、请求与有效期；主机拒绝和主人拒绝会分别记原因。
+普通工具跟随底层 AI 编程工具的权限：底层放行不加卡，底层确认用普通按钮；只有 `agentj uv list` 明确列出的 Agent J 命令和对应手机操作要求主人当场验证。隔离关闭时仍按清单验证。后台、心跳、恢复、Webhook 和邮件回合使用同一规则，好友和客服的独立入口保留各自的权限。`approval.level`、`approval.goal_nocard`等审批安全设置本身在清单中，修改要当场验证，不能借设置免除清单命令的验证。旧 standard / strict / native 值保留兼容。`agentj approvals --verify`核对审批记录的签名、请求与有效期；主机拒绝和主人拒绝会分别记原因。
 
 AI 工具的全权限启动参数、配置、短别名与回退方法：[全权限启动（三种方式）](/docs/setup-agents/#full-access)。
 

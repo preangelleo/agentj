@@ -192,7 +192,7 @@ class Revocations:
                 await self.apply(q)
             except Exception:
                 for fp in q['fingerprints']:
-                    h.st.log('credential_revoke',actor='account',target=q['host'][:8],fingerprint=fp.rsplit(':',1)[-1],phase='failed')
+                    h.st.log('credential_revoke',actor='account',target=q['host'][:8],fingerprint=fp.rsplit(':',1)[-1],epoch=q['epoch'],phase='failed')
                 raise
             self.results = []
             journal=read(h.st)
@@ -258,7 +258,7 @@ class Revocations:
                 journal=read(st);journal['cleaned']=sorted(set(journal.get('cleaned',[]))|cleanup)
                 st.write_private(st.root/'credential_revocations.json',json.dumps(journal).encode())
         for fp in set(q['fingerprints'])-set(old['fingerprints']):
-            st.log('credential_revoke',actor='account',target=q['host'][:8],fingerprint=fp.rsplit(':',1)[-1],phase='applied')
+            st.log('credential_revoke',actor='account',target=q['host'][:8],fingerprint=fp.rsplit(':',1)[-1],epoch=q['epoch'],phase='applied')
         changed=bool(cleanup or victims&raw.keys()) or q['epoch']!=old.get('ack_epoch')  # raw: a victim was still listed
         if changed:  # the 4 s poll logs changes only
             st.log('credential_revoke',epoch=q['epoch'],result='applied',count=len(victims))

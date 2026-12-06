@@ -2994,8 +2994,10 @@ i.bd.still{animation:none}
   padding:var(--space-section) max(var(--gutter), calc((100% - var(--page-wide)) / 2)) var(--page-end)}
 .setmain[hidden],.setsub[hidden]{display:none}
 .setmain{--settings-inset:max(var(--gutter),calc((100vw - var(--page-wide)) / 2));
-  --settings-section-gap:max(var(--space-section),var(--settings-inset));padding-inline:var(--settings-inset);
+  --settings-section-gap:clamp(var(--space-section),var(--settings-inset),2.5rem);padding-inline:var(--settings-inset);
   display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-section);align-items:start}
+/* 0.31.1 (chairman 12-05 20:50 「电脑宽屏看起来就糟糕了」): the gap between Settings sections follows the side margin only up to
+   the gutter's own ceiling (2.5rem). Past 1440 px the inset is centring whitespace (~235 px at 1830 px), not a margin. */
 /* P398 (#157): auto rows sized the Brand Kit row from a narrower guess (64 px for a 97 px row on a 390 px phone), so the
    row hung 33 px into the bottom padding — the 「太贴近底部」. max-content rows are as tall as what is in them. */
 .setmain{grid-auto-rows:max-content}
@@ -5008,6 +5010,12 @@ body:has(#elev.secret:not([hidden])) #tools{visibility:hidden}
 #ownerQueueBtn .queuePulse{animation:aj-reply-action-queue-pulse 1.7s linear infinite}
 @keyframes aj-reply-action-queue-pulse{to{transform:translateX(26px)}}
 @media(prefers-reduced-motion:reduce){#ownerQueueBtn .queuePulse{animation:none}}
+/* 0311: 「恢复会话连接」 holds the left disc while the session is stuck; every other occupant steps aside (same disc, size, place). */
+.rmbar:has(#stuck-recover:not([hidden])) :is(#webReportBtn,#main-thread-interrupt,#ownerQueueBtn,#pending541){display:none!important}
+.rmbar #stuck-recover{visibility:visible}   /* a host notice hides the card's own actions; this one acts on the session */
+#stuck-recover .gspin{display:none}
+#stuck-recover[data-state=run] .g0{display:none}
+.rmbar #stuck-recover[data-state=run] .gspin{display:inline;transform-box:fill-box;transform-origin:center;animation:aj-reply-action-spin 1s linear infinite}
 .queueCount{position:absolute;top:0;right:0;min-width:16px;padding:0 3px;border-radius:12px;background:var(--banana-republic);color:var(--sooty);font:600 11px/16px var(--font-body);text-align:center}
 #ownerQueueDialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(416px,calc(100% - 32px));max-height:80dvh;overflow:auto;padding:24px 22px 20px;border:1px solid var(--black-mana);border-radius:26px;background-color:var(--noir);background-image:url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='96' height='96'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' opacity='.04' filter='url(%23grain)'/%3E%3C/svg%3E");color:var(--lotion);font-family:var(--font-body)}
 #ownerQueueDialog::backdrop{background:color-mix(in srgb,var(--sooty) 65%,transparent);backdrop-filter:blur(4px)}

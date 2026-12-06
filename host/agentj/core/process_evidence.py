@@ -4,6 +4,7 @@ import os
 import socket
 import struct
 import subprocess
+from .. import fence
 import sys
 from .. import codex_procs
 
@@ -48,7 +49,7 @@ def uid(pid):
     if type(pid) is not int or pid <= 1:
         return None
     try:
-        r = subprocess.run(['ps', '-o', 'uid=', '-p', str(pid)], capture_output=True,
+        r = subprocess.run([fence.sysexe('ps'), '-o', 'uid=', '-p', str(pid)], capture_output=True,
                            text=True, timeout=codex_procs.PS_TIMEOUT)
         return int(r.stdout.strip()) if r.returncode == 0 else None
     except (OSError, ValueError, subprocess.SubprocessError):

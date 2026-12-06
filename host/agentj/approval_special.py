@@ -23,7 +23,7 @@ class ChatExpired(AuthorityChanged):
 
 
 class LiveContextMoved(AuthorityChanged):
-    """0.30.7 (P541 N4b / N5a): the live task / source pinned when the owner's answer was accepted moved before the write.
+    """0.30.7 (P541 N4b / N5a), 0.31.1: the card's issuing turn (card_turn) stopped standing before the write.
     `why` is the typed reason the card ends with (elev_done / secret result / Settings answer): `new_task_during_validation`
     once the value passed its check, `new_task` before any check passed. Never carries a value or a message text."""
     REASONS = ('new_task', 'new_task_during_validation')
@@ -44,25 +44,16 @@ def _current_context(host):
         for variable,token in reversed(tokens):variable.reset(token)
 
 
-def live_context(host):
-    """(live task id, digest of the live source) — pinned by Elevator._save across its validation wait."""
-    source, task = _current_context(host)
-    return task, review.digest(source)
-
-
 def _current_source(host):
     return _current_context(host)[0]
 
 
-def _current_task(host):
-    return _current_context(host)[1]
-
-
 def _context_allows(adapter,host):
+    from . import card_turn
     if (host.stopped() or host.agent is not adapter.review_agent
             or str(host.hist.epoch)!=adapter.envelope['session']):return False
+    if card_turn.live(host,getattr(adapter,'card_issued',None)):return True   # 0.31.1: the issuing turn, not the live one
     current=review.digest(_current_source(host))
-    if _current_task(host)==adapter.live_task_id and current==adapter.live_source_digest:return True
     # Only the exact Host outbox object can bridge a question continuation.
     send=getattr(host.agent,'cur_send',None)
     meta=getattr(send,'approval_review',None)
@@ -102,9 +93,10 @@ class Adapter:
     def rebind(self, state):
         origin = copy.deepcopy(getattr(self, 'review_origin', None))
         review.bind(self.host, self, origin)
-        if not hasattr(self,'live_source_digest'):
-            self.live_source_digest=review.digest(_current_source(self.host))
-            self.live_task_id=_current_task(self.host)
+        if not hasattr(self,'card_issued'):
+            from . import card_turn
+            src = self.envelope['source']
+            self.card_issued = card_turn.capture(self.host, src, owner=pickup_source_allowed(src) if self.tool == 'SecretPickup' else None)
         if self.tool == 'AdminCommand':
             self.envelope['close_intent'] = True
             self.envelope['confirmation_trigger'] = review.safe_text(self.card.get('cmd'), 2000)
@@ -314,8 +306,7 @@ def pickup_context_allows(card, host):
     owner_or_unknown = pickup_source_allowed(source)
     return bool(owner_or_unknown and adapter.card is card and adapter.host is host and not adapter.terminal
                 and host.__dict__.get('_approval_special', {}).get(adapter.rid) is adapter
-                and not host.stopped() and host.agent is adapter.review_agent
-                and str(host.hist.epoch) == adapter.envelope['session'])
+                and _context_allows(adapter, host))
 
 
 def secret_input_context_allows(card, host, *, expired=False):
@@ -338,13 +329,9 @@ def secret_input_context_allows(card, host, *, expired=False):
     own = bool(adapter.card is card and adapter.host is host
                and (not adapter.terminal or chat is not None and expired and adapter.review_state == 'expired')
                and host.__dict__.get('_approval_special', {}).get(adapter.rid) is adapter)
-    if source.get('verified') is not True or source.get('suspicious') is True:
-        # Security review R1: a card raised by an unverified / external turn keeps the live-turn rule — it must never
-        # outlive that turn into the owner's next one, where an Agent-chosen destination / verify URL could be mistaken
-        # for the owner's own request. (Host-held snapshot; the Agent cannot set `verified`.)
-        return bool(own and _context_allows(adapter, host))
-    return bool(own and not host.stopped() and host.agent is adapter.review_agent
-                and str(host.hist.epoch) == adapter.envelope['session'])
+    # Security review R1: a card raised by an unverified / external turn keeps the live-turn rule (card_turn strict) — it
+    # must never outlive that turn into the owner's next one. An owner card follows its issuing turn (card_turn).
+    return bool(own and _context_allows(adapter, host))
 
 
 def pickup_source_allowed(source):

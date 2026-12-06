@@ -330,7 +330,8 @@ class Job(unittest.TestCase):
                          ready=lambda st, limit: "idle", sleep=self.clock.sleep, clock=self.clock)
 
     def test_success_switches_verifies_and_introduces(self):
-        st = mk_state(self.tmp.name, "claude", model="opus", effort="high")
+        from _isolation_fixture import isolation_on
+        st = isolation_on(mk_state(self.tmp.name, "claude", model="opus", effort="high"))   # 0311: on before the switch
         fake = FakeServe(st, "claude")
         self.assertEqual(self.run_job(st, fake, "opencode", "zhipuai/glm-5.3"), 0)
         cfg = st.agent_config()

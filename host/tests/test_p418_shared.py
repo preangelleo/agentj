@@ -40,9 +40,9 @@ class Host:
         self.notices, self.statuses = [], []
         self.lang = "zh"
         self.preferences = {}
-    def desktop_input(self, text): pass
+    def desktop_input(self, text, *, source=None): pass
     def desktop_text(self, text): pass
-    def desktop_end(self): pass
+    def desktop_end(self, *, native_complete=False): pass
     def agent_text(self, text): pass
     def agent_notice(self, text): self.notices.append(text)
     def local_notice(self, text): self.notices.append(text)

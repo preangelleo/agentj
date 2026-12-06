@@ -15,11 +15,14 @@ offered; any block type we did not ask for fails the reply closed, like a trunca
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 
 VERSION = "2023-06-01"
 MAX_OUTPUT = 32000
 KEEP = {"text": ("type", "text"), "tool_use": ("type", "id", "name", "input"),
         "thinking": ("type", "thinking", "signature"), "redacted_thinking": ("type", "data")}
+THINKING = ("thinking", "redacted_thinking")
+BOUND_MODELS = ("claude-fable-5-2", "claude-mythos-5-2")
 
 
 def headers(preset, key: str, ua: str) -> dict:
@@ -39,15 +42,33 @@ def _args(text) -> dict:
     return v if isinstance(v, dict) else {}
 
 
-def unthink(msgs: list[dict], start: int = 0) -> int:
-    """Remove the stored thinking of msgs[start:] in place, whichever model's → how many blocks."""
+def thinking(block) -> bool:
+    return isinstance(block, dict) and block.get("type") in THINKING
+
+
+def thinking_count(msg: dict) -> int:
+    blocks = msg.get("_anthropic_blocks")
+    return sum(map(thinking, blocks)) if isinstance(blocks, list) else 0
+
+
+def unthink(msgs: list[dict], start: int = 0, keep: int = 0) -> int:
+    """Remove stored thinking from start onward, keeping its first `keep` blocks in the starting message."""
     n = 0
     for m in msgs[max(0, start):]:
-        b = m.get("_anthropic_blocks")
-        if isinstance(b, list):                 # anything else is a damaged session file: left as it is
-            keep = [x for x in b if not (isinstance(x, dict) and x.get("type") in ("thinking", "redacted_thinking"))]
-            n += len(b) - len(keep)
-            m["_anthropic_blocks"] = keep
+        blocks = m.get("_anthropic_blocks")
+        if isinstance(blocks, list):            # anything else is a damaged session file: left as it is
+            remaining, seen = [], 0
+            for block in blocks:
+                if thinking(block):
+                    seen += 1
+                    if seen > keep:
+                        continue
+                remaining.append(block)
+            n += len(blocks) - len(remaining)
+            m["_anthropic_blocks"] = remaining
+            if isinstance(m.get("_anthropic_prefixes"), list):
+                m["_anthropic_prefixes"] = m["_anthropic_prefixes"][:keep]
+        keep = 0
     return n
 
 
@@ -77,7 +98,7 @@ def messages(msgs: list[dict], preset, drop_thinking: bool = False) -> tuple[str
             stored = m.get("_anthropic_blocks")
             if stored and m.get("_anthropic_model") == preset.name:
                 blocks = [dict(b) for b in stored
-                          if not (drop_thinking and b.get("type") in ("thinking", "redacted_thinking"))]
+                          if not (drop_thinking and thinking(b))]
             else:
                 blocks = [{"type": "text", "text": str(content)}] if content else []
                 for c in m.get("tool_calls") or []:
@@ -105,6 +126,81 @@ def request(preset, msgs, tools, max_tokens, stream: bool, no_tools: bool = Fals
     if stream:
         body["stream"] = True
     return body
+
+
+def _canonical(value) -> bytes:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+
+
+def _uncached(block: dict) -> dict:
+    return {k: v for k, v in block.items() if k != "cache_control"}
+
+
+class _Prefix:
+    """Fingerprint the content Claude compares, followed in wire order. Signatures stay opaque."""
+
+    def __init__(self, body):
+        context = [[_uncached(b) for b in body.get(field, [])] for field in ("system", "tools")]
+        self.content = sha256(_canonical(context))
+        self.previous = None
+
+    def advance(self, role, block):
+        if thinking(block):
+            stamp = [self.content.hexdigest(), self.previous]
+            self.previous = sha256(_canonical(_uncached(block))).hexdigest()
+            return stamp
+        self.content.update(b"\n" + _canonical([role, _uncached(block)]))
+        return None
+
+
+def _stored_prefixes(msgs, preset):
+    for i, msg in enumerate(msgs):
+        if msg.get("role") == "assistant" and msg.get("_anthropic_model") == preset.name:
+            stamps = msg.get("_anthropic_prefixes")
+            for j in range(thinking_count(msg)):
+                stamp = stamps[j] if isinstance(stamps, list) and j < len(stamps) else None
+                yield i, j, stamp
+
+
+def _scan_prefix(body, sources):
+    prefix = _Prefix(body)
+    unknown = None
+    for msg in body["messages"]:
+        for block in msg["content"]:
+            actual = prefix.advance(msg["role"], block)
+            if actual is None or sources is None:
+                continue
+            i, j, expected = next(sources)
+            if not isinstance(expected, list) or len(expected) != 2:
+                if unknown is None:
+                    unknown = (i, j)
+            elif expected[0] != actual[0] or (actual[1] is not None and expected[1] != actual[1]):
+                # Keep an unbroken run. Legacy blocks without provenance may also follow the changed prefix.
+                return prefix, unknown or (i, j)
+            else:
+                unknown = None             # a matching stamp confirms the content of the preceding prefix
+    return prefix, None
+
+
+def prepare(preset, msgs, tools, max_tokens, stream, no_tools):
+    """Build the actual request and remove a stale thinking suffix before it leaves the host."""
+    body = request(preset, msgs, tools, max_tokens, stream, no_tools)
+    if preset.model not in BOUND_MODELS:
+        return body, None
+    prefix, cut = _scan_prefix(body, _stored_prefixes(msgs, preset))
+    if cut is not None:
+        unthink(msgs, *cut)
+        body = request(preset, msgs, tools, max_tokens, stream, no_tools)
+        prefix, _ = _scan_prefix(body, None)
+    return body, prefix
+
+
+def bind_result(result: dict, prefix: _Prefix | None) -> dict:
+    if prefix is not None:
+        stamps = [stamp for block in result["anthropic_blocks"] if (stamp := prefix.advance("assistant", block))]
+        if stamps:
+            result["anthropic_prefixes"] = stamps
+    return result
 
 
 def _usage(u: dict) -> tuple[int, int]:

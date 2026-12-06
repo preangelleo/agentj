@@ -174,6 +174,7 @@ class SlotFlow(unittest.IsolatedAsyncioTestCase):
             HEALTH_TIMEOUT=60, health_check=Mock(return_value={'ok':True}))
         modules = {'renewal_fixture':package, 'renewal_fixture.accounts':ac,
             'renewal_fixture.auth_rescue':ar,
+            'renewal_fixture.fence':importlib.import_module('agentj.fence'),   # 0.31.1 B1: login_flow probes through fence.unfenced
             'renewal_fixture.controls':N(estop_state=lambda _: {'on':self.stopped})}
         patcher = patch.dict(sys.modules, modules); patcher.start(); self.addCleanup(patcher.stop)
         def load(name):

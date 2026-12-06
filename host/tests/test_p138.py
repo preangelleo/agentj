@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from agentj import agent, approvals, claude_statusline, elevate, elevate_helper, fence, passkey, wire
 from agentj.bots import native
+from _isolation_fixture import isolation_on
 from test_l1 import _state, _host, _ready, Phone
 from test_p57_passkey import Authenticator, pk_record
 
@@ -141,7 +142,7 @@ class PhoneSandbox(unittest.IsolatedAsyncioTestCase):
         self.tmp=tempfile.TemporaryDirectory()
         self.envpatch=patch.dict(os.environ,{"XDG_CONFIG_HOME":self.tmp.name+"/config","HOME":self.tmp.name})
         self.envpatch.start()
-        self.st=_state(self.tmp.name)
+        self.st=isolation_on(_state(self.tmp.name))      # 0311: the one-launch card belongs to a host that keeps isolation on
         self.work=Path(self.tmp.name)/'work';self.work.mkdir()
         self.st.set_agent_config('claude',str(self.work))
         self.sent=[];self.host=_host(self.st,self.sent)

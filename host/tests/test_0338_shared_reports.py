@@ -121,8 +121,17 @@ class SharedReport(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hook["reply"]["text"], "unclassified hook prose must not stream")
         await self.native_stop("〔静默消息〕 background detail")
         self.host.agent_turn_end()
-        self.assertTrue(hook["silent"])
-        self.assertEqual(self.pushes, ["reply"])
+        # 0311: prose beside a marker is delivered with the marker stripped; only a marker alone silences.
+        self.assertEqual(hook["reply"]["text"].strip(), "background detail")
+        self.assertFalse(hook.get("silent"))
+        self.assertEqual(page["reply"]["text"], "release confirmed")
+        self.assertEqual(self.pushes, ["reply", "reply"])
+        quiet = self.owner_turn(via="hook")
+        self.text("〔静默消息〕")
+        await self.native_stop("〔静默消息〕")
+        self.host.agent_turn_end()
+        self.assertTrue(quiet["silent"])
+        self.assertEqual(self.pushes, ["reply", "reply"])
 
     async def test_wakeup_completion_keeps_report_without_marker_explanation(self):
         page = self.owner_turn(via="background_done")
@@ -131,7 +140,9 @@ class SharedReport(unittest.IsolatedAsyncioTestCase):
         self.text("[silent] internal explanation")
         await self.native_stop("[silent] internal explanation")
         self.host.agent_turn_end()
-        self.assertEqual(page["reply"]["text"], "report before scheduled continuation")
+        # 0311: the marker is stripped and its prose delivered once on the same page.
+        self.assertEqual(page["reply"]["text"], "report before scheduled continuation\n\ninternal explanation")
+        self.assertEqual(len(self.host.hist.turns), 1)
         self.assertEqual(self.pushes, ["reply"])
 
     async def test_system_marker_with_trailing_explanation_and_separate_marker(self):
@@ -139,15 +150,17 @@ class SharedReport(unittest.IsolatedAsyncioTestCase):
         self.text("background reason [silent]")
         await self.native_stop("background reason [silent]")
         self.host.agent_turn_end()
-        self.assertTrue(hook["silent"])
-        self.assertEqual(self.pushes, [])
+        # 0311: a trailing marker no longer hides its prose.
+        self.assertEqual(hook["reply"]["text"].strip(), "background reason")
+        self.assertFalse(hook.get("silent"))
+        self.assertEqual(self.pushes, ["reply"])
         page = self.owner_turn(via="background_done")
         self.text("release report")
         self.text("[silent]")
         await self.native_stop("[silent]")
         self.host.agent_turn_end()
         self.assertEqual(page["reply"]["text"], "release report")
-        self.assertEqual(self.pushes, ["reply"])
+        self.assertEqual(self.pushes, ["reply", "reply"])
 
     async def test_system_report_does_not_recover_a_tool_preamble(self):
         page = self.owner_turn(via="background_done")
@@ -207,12 +220,20 @@ class SharedReport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(page["reply"]["text"],"new report")
 
     async def test_pure_marker_stays_silent(self):
-        page = self.owner_turn()
+        page = self.owner_turn(via="hook")      # 0311: only a non-owner turn may stay silent
         self.text("〔静默消息〕")
         self.a._finish_stop("〔静默消息〕")
         self.host.agent_turn_end()
         self.assertTrue(page["silent"])
         self.assertEqual(self.pushes,[])
+        owner = self.owner_turn()
+        self.a.cur_send.state = "delivered"     # as Agent.deliver marks it
+        self.text("〔静默消息〕")
+        self.a._finish_stop("〔静默消息〕")
+        self.host.agent_turn_end()
+        self.assertEqual(owner["reply"]["text"], "收到。")
+        self.assertFalse(owner.get("silent"))
+        self.assertEqual(self.pushes,["reply"])
 
     async def native_stop(self, reply, prompt_id=None):
         await self.a.hook_event({"hook_event_name":"Stop", "session_id":self.a.session["sessionId"],

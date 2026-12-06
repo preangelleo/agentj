@@ -12,18 +12,18 @@ import os
 import time
 from pathlib import Path
 
-from .anthropic import unthink
+from . import anthropic
 
 TRIMMED = "[older output trimmed]"
 
 
-def stale(msgs: list[dict], think: int, trim=()) -> None:
-    """In place: tool outputs `trim` are cut, the last `think` messages lose their thinking (counted from the end)."""
+def stale(msgs: list[dict], think: int, trim=(), keep: int = 0) -> None:
+    """Trim outputs and remove thinking from the last `think` messages, keeping `keep` blocks in the first."""
     n = len(msgs)
     for k in trim:
         if type(k) is int and 0 < k <= n and msgs[n - k].get("role") == "tool":
             msgs[n - k]["content"] = TRIMMED
-    unthink(msgs, n - think)
+    anthropic.unthink(msgs, n - think, keep)
 
 
 class Session:
@@ -47,10 +47,11 @@ class Session:
                     elif isinstance(r, dict) and r.get("t") == "compact" and isinstance(r.get("m"), dict) \
                             and type(r.get("keep")) is int and r["keep"] >= 0:
                         out = [r["m"]] + (out[len(out) - r["keep"]:] if r["keep"] else [])
-                        unthink(out)
+                        anthropic.unthink(out)
                     elif isinstance(r, dict) and r.get("t") == "stale" and type(r.get("think")) is int \
                             and isinstance(r.get("trim"), list):
-                        stale(out, r["think"], r["trim"])
+                        keep = r.get("keep_thinking")
+                        stale(out, r["think"], r["trim"], keep if type(keep) is int and keep >= 0 else 0)
         except FileNotFoundError:
             pass
         # a step cut between the assistant's tool calls and their results cannot be replayed: drop the dangling tail
@@ -77,8 +78,11 @@ class Session:
     def compact(self, summary: dict, keep: int) -> None:
         self._record({"t": "compact", "m": summary, "keep": int(keep)})
 
-    def stale(self, think: int, trim=()) -> None:
-        self._record({"t": "stale", "think": int(think), "trim": list(trim)})
+    def stale(self, think: int, trim=(), keep: int = 0) -> None:
+        record = {"t": "stale", "think": int(think), "trim": list(trim)}
+        if keep:
+            record["keep_thinking"] = keep
+        self._record(record)
 
     def add_usage(self, model: str, inp: int, out: int) -> None:
         if inp or out:

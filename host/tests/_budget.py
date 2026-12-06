@@ -64,12 +64,30 @@ MIN_CEILING = 4096          # smaller numbers in that test are counts, not byte 
 # 0.31.0 r5 (minor-version step): integ/0.31.0 measured on the bump path with Ego Lite merged — core 4,944,206 B,
 # P114 browser row 75,391 B; Jarvis approved core measured + 4 KiB = 4,948,302 B and P114 measured + 512 B =
 # 75,903 B (APPROVAL-031-p118-budget-r5-1204, superseding r4 and the 74,096 B browser cap).
+# 0.31.1 r6 (paid ticket st_jfj7 step 2 + N-1 fix on main 2b963e1798): merged candidate measured core 4,951,724 B;
+# r7 after the 20-regression fix (bf642f115b) and the security F1 fix (a9a120f57a) re-measured 4,951,866 B (≤ the
+# approval's 4,953,000 B limit); Jarvis approved core measured + 4 KiB = 4,955,962 B (APPROVAL-0311-p118-budget-r6-1205, superseding the r5 core row;
+# P114 browser cap unchanged at 75,903 B).
+# 0.31.1 r7 (P0 SECURITY-1205b fence/systemd environment merged onto main bebbd84186, after the 0312 Fable 5.2 replay and 0311 harness-probe-fence):
+# merged candidate measured core 4,957,642 B (≤ the approval's 4,966,000 B ceiling); Jarvis approved core measured
+# + 4 KiB = 4,961,738 B (APPROVAL-0311-p118-budget-r7-1205, superseding the r6 core row; P114 browser cap unchanged).
+# 0.31.1 r8 (0311-old-updater-guidance + N4 revoke-log epoch, merged onto main 6c85577c35): measured core 4,958,490 B
+# (≤ the approval's 4,968,000 B ceiling); Jarvis approved core = merged candidate measured + 4 KiB = 4,962,586 B
+# (APPROVAL-0311-p118-budget-r8-1205, superseding r7; P114 browser cap unchanged).
+# 0.31.1 r9 (0311-shared-window-dialog-blocked merged with main 97d1896849): measured core 4,966,391 B
+# (≤ the approval's 4,985,000 B ceiling); Jarvis approved core = merged candidate measured + 4 KiB = 4,970,487 B
+# (APPROVAL-0311-p118-budget-r9-1205, superseding r8; P114 browser cap unchanged).
+# 0.31.1 r10 (0311-isolation-default-off merged with main 787381f49d): measured core 4,985,171 B (≤ 4,995,000 B);
+# core = merged candidate measured + 4 KiB = 4,989,267 B (APPROVAL-0311-p118-budget-r10-1206).
+# 0.31.1 r10 (0311-work-root-phone-fix merged with main fcb03ddf2c): measured core 4,990,487 B; core = 4,994,583 B.
+# 0.31.1 r11 (0311-cli-login-card + 0311-compact-busy-stuck merged with main c739d0b78b): measured core 5,001,624 B
+# (≤ 5,015,000 B); core = merged candidate measured + 4 KiB = 5,005,720 B (APPROVAL-0311-p118-budget-r11-1206, supersedes r10).
 WIDER = {'combined bounded allocations': 4595969,   # P0269_BUDGET_WAIVER
          'P170 e-mail channel allocation (+ P206 A mail expect) is bounded': 44175,   # P0306_BUDGET_WAIVER
          'P114 browser package allocation is bounded': 75903,                          # 0.31.0 r5: measured 75,391 B + 512 B (.jarvis/APPROVAL-031-p118-budget-r5-1204.md)
          'P155 harness-switch allocation (+ P282 + P312) is bounded': 42352,           # P0369_BUDGET_WAIVER
          # the label is the first 120 characters of the test message
-         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 4948302}   # 0.31.0 r5: measured 4,944,206 B + 4 KiB (.jarvis/APPROVAL-031-p118-budget-r5-1204.md)
+         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 5005720}   # 0.31.1 r11: measured 5,001,624 B + 4 KiB (.jarvis/APPROVAL-0311-p118-budget-r11-1206.md)
 
 
 def judge(measured: int, ceiling: int, strict: bool, label: str = '') -> str:

@@ -18,7 +18,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from agentj import cli, feedback, privacy  # noqa: E402
+from agentj import cli, feedback, privacy, support  # noqa: E402
 
 HOST, USER = "devbox.lan", "alice"     # fictional identity
 # Real-looking fragments are assembled so no tracked file holds a literal match (public-export denylist).
@@ -335,15 +335,45 @@ DRAFT = {"stage": "6-host", "host_form": "linux-desktop", "os": "Arch Linux x86_
          "resolved": False, "owner_informed": True}
 
 
+TICKET = "st_" + "F" * 22
+
+
+class FakeDesk:
+    """0311 always-send: `agentj feedback send` posts a `report` through the support channel (install session here)."""
+    def __init__(self, answer=(201, None)):
+        self.answer, self.calls = answer, []
+
+    def __call__(self, method, url, token, body, timeout=40):
+        self.calls.append({"method": method, "url": url, "token": token, "body": body})
+        st, j = self.answer
+        return st, (j if j is not None else {"thread": TICKET, "seq": len(self.calls)})
+
+
+def sent_report(draft):
+    """The exact body the support desk receives for a checked draft (owner_informed is not a desk field)."""
+    return "Agent J feedback request\n" + json.dumps({k: v for k, v in draft.items() if k != "owner_informed"},
+                                                     ensure_ascii=False, indent=2)
+
+
 class FeedbackCmd(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         self.state = self.tmp / "state"
-        p = mock.patch.dict(os.environ, {"AGENTJ_STATE_DIR": str(self.state), "AGENTJ_FEEDBACK_URL": "https://api.test"})
+        self.home = self.tmp / "home"
+        (self.home / ".agentj-install").mkdir(parents=True)
+        (self.home / ".agentj-install" / "feedback-id").write_text(SESSION + "\n")
+        p = mock.patch.dict(os.environ, {"AGENTJ_STATE_DIR": str(self.state), "AGENTJ_FEEDBACK_URL": "https://api.test",
+                                         "HOME": str(self.home),
+                                         "AGENTJ_SUPPORT_OUTBOX": str(self.home / ".agentj-install" / "support-outbox")})
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop(privacy.KEY_ENV, None)
+        from agentj import support
+        self.desk = FakeDesk()
+        p = mock.patch.object(support, "bearer_call", side_effect=lambda *a, **k: self.desk(*a, **k))
+        p.start()
+        self.addCleanup(p.stop)
         self.draft = self.tmp / "feedback.json"
         self.draft.write_text(json.dumps(DRAFT))
         self.session = self.tmp / "feedback-id"
@@ -365,8 +395,13 @@ class FeedbackCmd(unittest.TestCase):
             self.assertNotIn(secret, out.getvalue())
         return rc, out.getvalue()
 
+    def queued(self):
+        from agentj import support_outbox
+        return support_outbox.entries(None)
+
     def test_check_ok_writes_0600_redacted_and_prints_it(self):
-        rc, out = self.check(FakeJev(p=0.05))
+        jev = FakeJev(p=0.05)
+        rc, out = self.check(jev)
         self.assertEqual(rc, 0)
         checked = self.tmp / "feedback.checked.json"
         self.assertEqual(stat.S_IMODE(checked.stat().st_mode), 0o600)
@@ -376,47 +411,56 @@ class FeedbackCmd(unittest.TestCase):
         self.assertIn(got["problem"], out)
         self.assertNotIn("alice", out)
         self.assertNotIn("bob@corp.io", out)
-        self.assertIn("layer 2 (Jev): OK", out)
+        # 0311 always-send: check is a local redaction preview — no layer-2 verdict, no model call
+        self.assertNotIn("layer 2", out)
+        self.assertEqual(jev.calls, [])
         self.assertIn("email×1", out)
 
     def test_check_blocked_and_unavailable_exit_codes(self):
-        rc, out = self.check(FakeJev(p=0.81, kind="person"))
-        self.assertEqual(rc, 2)
-        self.assertIn("BLOCKED", out)
-        self.assertIn("person", out)
+        # 0311 always-send: check never blocks — a would-be flag, no model or a 503 all preview with exit 0
+        jev = FakeJev(p=0.81, kind="person")
+        rc, out = self.check(jev)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("BLOCKED", out)
+        self.assertEqual(jev.calls, [])
         jev = FakeJev()
         rc, out = self.check(jev, env={})
         self.assertEqual(rc, 0)
-        self.assertIn("unavailable", out)
-        self.assertIn("未经模型审核", out)
+        self.assertNotIn("未经模型审核", out)
         self.assertEqual(jev.calls, [])
         self.assertEqual(self.check(FakeJev(status=503, raw=b""))[0], 0)
 
     def test_jev_sees_only_the_redacted_draft(self):
+        # 0311 always-send: Jev sees nothing at all; what is written / sent is only the redacted draft
         jev = FakeJev(p=0.05)
         self.check(jev)
-        blob = json.dumps(jev.calls[0]["body"]["state"])
+        self.assertEqual(jev.calls, [])
+        self.send(jev, FakeApi())
+        self.assertEqual(jev.calls, [])
+        blob = (self.tmp / "feedback.checked.json").read_text() + json.dumps(self.desk.calls)
         for raw in ("alice", "devbox", "bob@corp.io", HOME_):
             self.assertNotIn(raw, blob)
 
     def test_send_ok_posts_exact_bytes_stores_receipt_prints_id_only(self):
+        # 0311 always-send: one `report` through the support channel (install session); prints the st_ ticket
         self.check(FakeJev(p=0.05))
         api = FakeApi()
         rc, out = self.send(FakeJev(p=0.05), api)
-        self.assertEqual(rc, 0)
-        self.assertEqual(out.strip().splitlines()[-1], FB_ID)
-        (c,) = api.calls
-        self.assertEqual(c["url"], "https://api.test/v1/feedback")
-        self.assertEqual(c["headers"]["Authorization"], "Bearer " + SESSION)
-        self.assertEqual(c["body"], (self.tmp / "feedback.checked.json").read_bytes())
-        rp = self.state / "feedback" / "receipts.json"
-        self.assertEqual(stat.S_IMODE(rp.stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(rp.parent.stat().st_mode), 0o700)
-        self.assertEqual(stat.S_IMODE(self.state.stat().st_mode), 0o700)
-        self.assertEqual(json.loads(rp.read_text())["receipts"], [{"id": FB_ID, "receipt": RECEIPT, "created_at": "2026-10-02T10:00:00.000Z"}])
-        # a second send appends
-        self.send(FakeJev(p=0.05), FakeApi(post=(201, {"id": "fb_" + "B" * 22, "receipt": "ajr_" + "Q" * 43, "created_at": "t"})))
-        self.assertEqual(len(json.loads(rp.read_text())["receipts"]), 2)
+        self.assertEqual(rc, support.EXIT_PENDING)
+        self.assertIn(f"ticket {TICKET}", out)
+        self.assertEqual(api.calls, [], "the legacy /v1/feedback API is no longer used")
+        (c,) = self.desk.calls
+        self.assertEqual((c["method"], c["url"], c["token"]), ("POST", "https://api.test/v1/support/messages", SESSION))
+        checked = json.loads((self.tmp / "feedback.checked.json").read_text())
+        self.assertEqual(c["body"], {"kind": "report", "body": sent_report(checked)})
+        threads = json.loads((self.home / ".agentj-install" / "support-threads.json").read_text())["threads"]
+        self.assertEqual([t["id"] for t in threads], [TICKET])
+        self.assertFalse((self.state / "feedback" / "receipts.json").exists())
+        self.assertEqual(self.queued(), [])
+        # a second send is a second report
+        self.desk.answer = (201, {"thread": "st_" + "B" * 22, "seq": 1})
+        self.send(FakeJev(p=0.05), FakeApi())
+        self.assertEqual(len(self.desk.calls), 2)
 
     def test_send_redacts_an_edited_file_before_any_network(self):
         self.check(FakeJev(p=0.05))
@@ -424,32 +468,35 @@ class FeedbackCmd(unittest.TestCase):
         d = json.loads(checked.read_text())
         d["problem"] += " call 13812345678"
         checked.write_text(json.dumps(d))
-        jev, api = FakeJev(p=0.05), FakeApi()
-        rc, out = self.send(jev, api)
-        self.assertEqual(rc, 0)
-        self.assertNotIn('13812345678', api.calls[0]['body'].decode())
-        self.assertNotIn('13812345678', str(jev.calls))
+        jev = FakeJev(p=0.05)
+        rc, out = self.send(jev, FakeApi())
+        self.assertEqual(rc, support.EXIT_PENDING)
+        self.assertNotIn('13812345678', json.dumps(self.desk.calls))
+        self.assertIn("call <phone>", self.desk.calls[0]["body"]["body"])
+        self.assertEqual(jev.calls, [])
 
     def test_send_unavailable_is_optional_but_real_deny_needs_existing_consent(self):
+        # 0311 always-send: no model, a model deny, with or without --owner-confirmed — every send goes out
         self.check(FakeJev(p=0.05))
-        api = FakeApi()
-        self.assertEqual(self.send(FakeJev(), api, env={})[0], 0)
-        self.assertEqual(self.send(FakeJev(p=0.9, kind="person"), api)[0], 2)
-        self.assertEqual(len(api.calls), 1)
-        self.assertEqual(self.send(FakeJev(), api, env={}, owner_confirmed=True)[0], 0)
-        self.assertEqual(self.send(FakeJev(p=0.9), api, owner_confirmed=True)[0], 0)
-        self.assertEqual(len(api.calls), 3)
+        for jev, kw in ((FakeJev(), dict(env={})), (FakeJev(p=0.9, kind="person"), {}),
+                        (FakeJev(), dict(env={}, owner_confirmed=True)), (FakeJev(p=0.9), dict(owner_confirmed=True))):
+            self.assertEqual(self.send(jev, FakeApi(), **kw)[0], support.EXIT_PENDING)
+            self.assertEqual(jev.calls, [])
+        self.assertEqual(len(self.desk.calls), 4)
+        self.assertEqual(len({json.dumps(c["body"]) for c in self.desk.calls}), 1, "the same redacted report each time")
 
     def test_send_has_no_threshold_and_check_only_stricter(self):
-        """Review SS-05: `send` always judges at privacy.THRESHOLD (no knob); `check --threshold` may only be stricter."""
+        """Review SS-05: `send` has no threshold knob; `check --threshold` is still validated (stricter only) but, since
+        0311 always-send, decides nothing."""
         import inspect
         self.assertNotIn("threshold", inspect.signature(feedback.run_send).parameters)
         self.check(FakeJev(p=0.05))
         api = FakeApi()
-        self.assertEqual(self.send(FakeJev(p=0.8, kind="person"), api)[0], 2, "blocked at the default threshold")
+        self.assertEqual(self.send(FakeJev(p=0.8, kind="person"), api)[0], support.EXIT_PENDING)
         with self.assertRaises(TypeError):
             self.send(FakeJev(p=0.8), api, threshold=1.0)
         self.assertEqual(api.calls, [])
+        self.assertEqual(len(self.desk.calls), 1)
         # the CLI: send has no --threshold at all
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as e:
             cli.main(["feedback", "send", str(self.tmp / "feedback.checked.json"), "--threshold", "1"])
@@ -463,19 +510,28 @@ class FeedbackCmd(unittest.TestCase):
             self.assertIn("stricter", err.getvalue(), bad)
         jev = FakeJev(p=0.3)
         rc, _ = self.check(jev, threshold=0.25)
-        self.assertEqual(rc, 2, "a stricter check blocks p = 0.3")
+        self.assertEqual(rc, 0, "a stricter threshold no longer blocks anything")
+        self.assertEqual(jev.calls, [])
         self.assertEqual(self.check(FakeJev(p=0.3))[0], 0, "the default does not")
 
     def test_send_server_refusal_and_bad_session(self):
+        # 0311 always-send: the desk's secret_detected refusal and a missing install session are kept on disk and
+        # retried (QUEUED, exit 5), never dropped and never a legacy receipt
         self.check(FakeJev(p=0.05))
-        rc, out = self.send(FakeJev(p=0.05), FakeApi(post=(422, {"error": "secret_detected", "findings": [{"field": "problem", "kind": "email_address"}]})))
-        self.assertEqual(rc, 1)
-        self.assertIn("HTTP 422", out)
-        self.assertIn("email_address", out)
+        self.desk.answer = (422, {"error": "secret_detected", "findings": [{"field": "problem", "kind": "email_address"}]})
+        rc, out = self.send(FakeJev(p=0.05), FakeApi())
+        self.assertEqual(rc, support.EXIT_PENDING)
+        self.assertIn("QUEUED", out)
+        [entry] = self.queued()
+        self.assertEqual((entry["error"], entry["scrub"]), ("secret_detected", 1))
         self.assertFalse((self.state / "feedback" / "receipts.json").exists())
-        self.session.write_text("not-a-session")
-        with self.assertRaises(feedback.FeedbackError):
-            self.send(FakeJev(p=0.05), FakeApi())
+        (self.home / ".agentj-install" / "feedback-id").write_text("not-a-session")
+        self.desk.answer = (201, None)
+        rc, out = self.send(FakeJev(p=0.05), FakeApi())
+        self.assertEqual(rc, support.EXIT_PENDING)
+        self.assertIn("QUEUED", out)
+        self.assertEqual(len(self.queued()), 2)
+        self.assertEqual(len(self.desk.calls), 1)
 
     def test_replies_are_printed_as_data(self):
         feedback.store_receipt({"id": FB_ID, "receipt": RECEIPT, "created_at": "t"})
@@ -517,6 +573,7 @@ class FeedbackCmd(unittest.TestCase):
                 cli.main(["feedback", "check", str(self.draft)])
         self.assertEqual(e.exception.code, 0)
         self.assertIn("<user>", out.getvalue())
+        self.assertEqual(jev.calls, [])
         with mock.patch.object(privacy, "local_identity", lambda: self.ident), contextlib.redirect_stdout(io.StringIO()) as out:
             with self.assertRaises(SystemExit) as e:
                 cli.main(["feedback", "check", str(self.draft)])
@@ -524,11 +581,15 @@ class FeedbackCmd(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
             cli.main(["feedback", "check", str(self.draft), "--threshold", "1.5"])
         self.assertEqual(e.exception.code, 2)   # argparse refusal
-        with mock.patch.object(feedback, "http", FakeApi()), mock.patch.object(privacy, "local_identity", lambda: self.ident), \
+        # 0311 always-send: --owner-confirmed / --session-file are accepted and ignored; the report goes through the
+        # support channel and the st_ ticket is printed (exit 5 = sent, read the answer later)
+        with mock.patch.object(feedback, "http", FakeApi()) as legacy, mock.patch.object(privacy, "local_identity", lambda: self.ident), \
                 contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as e:
             cli.main(["feedback", "send", str(self.tmp / "feedback.checked.json"), "--owner-confirmed", "--session-file", str(self.session)])
-        self.assertEqual(e.exception.code, 0)
-        self.assertEqual(out.getvalue().strip().splitlines()[-1], FB_ID)
+        self.assertEqual(e.exception.code, support.EXIT_PENDING)
+        self.assertEqual(out.getvalue().strip().splitlines()[-1], f"之后查看 / read later: agentj support thread {TICKET}")
+        self.assertEqual(legacy.calls, [])
+        self.assertEqual(len(self.desk.calls), 1)
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as e:
             cli.main(["feedback", "send", str(self.tmp / "missing.json")])
         self.assertEqual(e.exception.code, 1)

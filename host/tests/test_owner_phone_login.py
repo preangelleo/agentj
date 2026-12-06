@@ -319,6 +319,9 @@ class PhoneLogin(unittest.IsolatedAsyncioTestCase):
     async def test_codex_npm_launcher_reaches_second_paired_main_turn(self):
         npm = NpmTree(self.root)
         _, native = npm.install_target(npm.base.parent)
+        # 0311: the stand-in "codex" is a copied interpreter. An unfenced main Agent child now gets the same environment
+        # whitelist as a fenced one, so PYTHONHOME below no longer reaches it: the copy finds its library by itself.
+        (native.parent / "pyvenv.cfg").write_text(f"home = {Path(sys.executable).resolve().parent}\n")
         npm.js.write_text(
             "#!/usr/bin/env node\n"
             "const {spawn}=require('node:child_process');\n"

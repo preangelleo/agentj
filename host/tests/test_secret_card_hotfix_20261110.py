@@ -62,8 +62,15 @@ class SecretCardAfterTurn(unittest.TestCase):
         card = elevate.norm_secret({'name': 'ARK_API_KEY', 'purpose': '调用火山方舟', 'cwd': str(self.dest.parent),
                                     'dest': f'env:{self.dest}#ARK_API_KEY'}, self.st.root)
         origin = approval_review.snapshot(self.host) if origin is None else origin
+        from agentj import card_turn
         with approval_review.origin_scope(origin):
-            task = asyncio.ensure_future(self.host.elevate.request(card))
+            # 0.31.1: the socket marks its process-proven caller, bound to this request's own origin object
+            proven = card_turn.verified(self.host, approval_review.ORIGIN.get())
+            try:
+                task = asyncio.ensure_future(self.host.elevate.request(card))
+            finally:
+                if proven is not None:
+                    card_turn.VERIFIED.reset(proven)
         shown = await self.wait_for('elev')
         return task, shown, origin
 
@@ -329,17 +336,21 @@ class HookRotateCard(unittest.TestCase):
         self.assertFalse(fut.done())
 
     def test_card_in_its_live_turn_is_not_superseded(self):
+        """0.31.1 card_turn: a card whose issuing turn still stands is kept even after the live turn moved on."""
+        from unittest import mock
         host, s = svc(self.tmp.name)
+        issued = object()
         async def flow():
             hid = await self.resident(s)()
             fut = asyncio.get_running_loop().create_future()
             host.asks = {'old': SimpleNamespace(tool='agentj secret request', tool_input={'hook': hid, 'rotate': True}, fut=fut,
                                                 review_agent=host.agent, envelope={'session': '1'},
-                                                review_live_authority='turn-1')}
+                                                review_live_authority='turn-1', card_issued=issued)}
             host.hist = SimpleNamespace(epoch=1)
-            host._approval_live_authority = lambda: 'turn-1'
+            host._approval_live_authority = lambda: 'turn-2'
             s.widening.add(hid)
-            return await s.cli({'t': 'rotate', 'id': hid, 'grace': 0}), fut
+            with mock.patch('agentj.card_turn.live', side_effect=lambda h, i, **k: i is issued):
+                return await s.cli({'t': 'rotate', 'id': hid, 'grace': 0}), fut
         rr, fut = asyncio.run(flow())
         self.assertEqual(rr['why'], 'pending')
         self.assertFalse(fut.done())

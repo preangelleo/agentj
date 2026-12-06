@@ -619,7 +619,7 @@ EXTRACT_CODE
     curl --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 90 -fsSL https://agentj.app/install-assistant.sh -o "$AJTMP/install-assistant.sh"
     python3 - "$AJTMP/install-assistant.sh" <<'VERIFY_INSTALLER'
 import hashlib,pathlib,sys
-EXPECTED_INSTALLER_SHA256 = '68e4c2ce253ef9b3129a56d89f6f9abda396d5230dbeea5c319c38d140166205'
+EXPECTED_INSTALLER_SHA256 = '11a8a9e6f103a883822a7d2bce888cb0d07a0b27fa3bdb7e71cadd4d75ca1ead'
 if hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest() != EXPECTED_INSTALLER_SHA256:
     sys.exit('Installer integrity check failed')
 VERIFY_INSTALLER

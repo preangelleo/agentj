@@ -152,7 +152,7 @@ class Sources(unittest.IsolatedAsyncioTestCase):
         self.roster.sent('foreign-uuid', object())
         inp = {'command': 'ls -1'}
         self.tool('read', 'Bash', inp)
-        self.assertIsNone(await self.roster.find('read', 'Bash', inp))
+        self.assertIs(await self.roster.find('read', 'Bash', inp), claude_children.UNKNOWN)
 
     async def test_host_completion_across_adapters_cannot_open_fresh_cards(self):
         from agentj.background_done import CompletionSend

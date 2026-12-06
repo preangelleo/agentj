@@ -200,19 +200,6 @@ class Google(unittest.TestCase):
             self.assertIn("Web App", res["detail"])
 
 
-class Support(unittest.TestCase):
-    def test_gate(self):
-        from agentj import elevate
-        for via, src in OWNER.items():
-            host = NS(agent=agent_for(src), preferences={}, st=None)
-            self.assertFalse(elevate.external_support(host, "support"), via)
-            self.assertFalse(elevate.external_support(host, "feedback_send"), via)
-        for name, src in {**OUTSIDE, "friend_task": FRIEND}.items():
-            host = NS(agent=agent_for(src), preferences={}, st=None)
-            self.assertTrue(elevate.external_support(host, "support"), name)
-        self.assertIn("provenance.outsider_detail()", pathlib.Path(elevate.__file__).read_text(encoding="utf-8"))
-
-
 class Dispatch(unittest.TestCase):
     def caps(self, src):
         from agentj import capability

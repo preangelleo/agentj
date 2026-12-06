@@ -229,9 +229,51 @@ def stuck(a, why, row=None, tell=True) -> bool:
         text = pick(lang, f"主会话停在一个提示框上，手机发的消息和命令进不去。可以到 {restart_path('zh')} 重启主会话，对话会接着原来的。",
                     f"The main session is stopped at a dialog; phone messages and commands cannot get in. Use {restart_path('en')} "
                     f"to restart the main session; the conversation continues.")
+        if not owned(a):                 # the owner's own window: no phone button reopens it (st_wTy7)
+            text = unseen_text(lang)
         notice = getattr(a.host, "agent_recovery_notice", None)
         (notice if callable(notice) else a.host.agent_notice)(text)
     return True
+
+
+# 0311 (st_wTy7): the shared Claude window stopped at a native panel / dialog. Fixed sentences; the only screen text ever
+# shown is a recognised panel's clipped title (shared_menu.waiting_line), and only on the owner's own signed pages.
+CARD_DO = ("回到对话页，在那张卡片上选一项或退出，然后再发消息。不需要重启。",
+           "Go back to the conversation, choose or exit on that card, then send your message again. No restart is needed.")
+UNSEEN_WHY = ("手机读不到这个窗口的内容，也不能替你按键。", " The phone cannot read that window or press keys in it. ")   # QA r2 N1: after 「…choice.」
+UNSEEN_DO = ("请到 {where}，在那个窗口里选一项或按 Esc，然后再发消息。不需要重启。",
+             "At {where}, choose something in that window or press Esc, then send your message again. No restart is needed.")
+PANEL_DO = ("回到对话页，点那张卡片上的「取消这个面板（发 Esc）」：面板关掉，里面什么都不选，之后手机上的消息就能进去。不需要重启。"
+            "卡片还没出现就稍等几秒；也可以到 {where}按 Esc。",
+            "Go back to the conversation and tap \"Cancel this panel (send Esc)\" on its card: the panel closes, nothing in it is "
+            "chosen, and phone messages go in again. No restart is needed. No card yet? Wait a few seconds, or press Esc on {where}.")
+
+
+def unseen_text(lang) -> str:
+    from .shared_menu import waiting_line, where
+    return waiting_line(lang) + pick(lang, *UNSEEN_WHY) + pick(lang, *UNSEEN_DO).format(where=where(lang))
+
+
+async def dialog_block(a):
+    """一键修复 step 1, before any rung of the ladder: ("panel", info) — a recognised panel the desk can cancel with Esc ·
+    ("card", info) — another native menu the phone holds a card for · ("unseen", None) — the owner's own window, where the
+    registry says a dialog is open and nothing here reads or answers it · None."""
+    desk = getattr(a, "menu_desk", None)
+    if getattr(a, "kind", None) != "claude" or desk is None or not getattr(a, "session", None):
+        return None
+    await desk.poll()
+    info = desk.current
+    if isinstance(info, dict):
+        return ("panel" if info.get("kind") == "panel" else "card"), info
+    if owned(a):
+        return None                   # Agent J's own pty: its restart rungs do reach it
+    try:
+        row = await asyncio.to_thread(registry, a)
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    if row and row.get("status") == "waiting" and row.get("waitingFor") == "dialog open" and unknown_wait(a, "waiting"):
+        return "unseen", None
+    return None
 
 
 def recovered(a) -> None:

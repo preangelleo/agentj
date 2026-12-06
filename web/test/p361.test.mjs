@@ -26,7 +26,7 @@ test('§34 cmd_run: object {"cmd"} → the name, in both wire copies and control
 test('the page knows exactly the host whitelist and sends a name, never a command line', async () => {
   const hostNames = [...py.slice(py.indexOf('RUN_CMDS = {'), py.indexOf('\n}\n', py.indexOf('RUN_CMDS = {'))).matchAll(/^    "([a-z_]+)": \(/gm)].map((m) => m[1]);
   const cmds = js.slice(js.indexOf('export const CMDS = {'), js.indexOf('};', js.indexOf('export const CMDS = {')));
-  const pageNames = [...cmds.matchAll(/(\w+): '[a-z -]+'/g)].map((m) => m[1]);
+  const pageNames = [...cmds.matchAll(/(\w+): '[a-z ._~\/-]+'/g)].map((m) => m[1]);   // 0311: a row may name a config key / folder
   assert.deepEqual(pageNames, hostNames);
   assert.match(js, /signedWriteFa\('cmd_run', \{ cmd: name \}, \{ t: 'cmd_run', cmd: name \}, faceId\)/);
   assert.equal([...js.matchAll(/signedWriteFa\(/g)].length, 1, 'one place sends');

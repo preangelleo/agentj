@@ -85,12 +85,37 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
   // command ("/…" would run instead of being said). Here it only becomes an inert <span class="rlink">: the label as text
   // (what every other surface shows); relay.js (replybtn.js) alone turns one into a button, on the Agent's own words.
   const REPLY_MAX = 200;
+  // 0.31.1 S1 (security 12-05): a tap sends exactly what the button shows. A closed set the phone does not show, or shows as
+  // a look-alike space: DEL/C1, NBSP, soft hyphen, CGJ, ALM, Hangul/braille fillers, Khmer/Mongolian invisibles, every
+  // U+2000–200F space / zero-width / LRM-RLM, LS/PS, bidi, U+205F–206F joiners / invisible operators / isolates, variation
+  // selectors (VS15/VS16 only right after a pictograph: ❤️), BOM, specials, private use, lone surrogates, shorthand/musical
+  // format and the blank note head U+1D159, plane 14 (tags, VS supplement), and every other format character (\p{Cf}).
+  // A superset of host bundle.py _HIDDEN and provenance._FMT. components.js (confirm / form) and replybtn.js (labels) use it.
+  const HIDDEN = /[\p{Cf}\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3164\ufe00-\ufe0d\ufeff\uffa0\ufff0-\ufffb\ue000-\uf8ff\ud800-\udfff\u{1bca0}-\u{1bca3}\u{1d159}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}\u{f0000}-\u{10ffff}]|(?:^|[^\p{Extended_Pictographic}])[\ufe0e\ufe0f]/u;
+  // Round 3 (security review): a combining mark the phone may draw as nothing, taking its base with it (不 + U+0353 showed
+  // blank: no font holds both). After NFC every mark belongs to one of these scripts, follows a letter of that script, and
+  // at most 3 stand together; inherited / common marks (U+0300…, U+20D0…, Arabic harakat) and marks after Han, kana,
+  // Hangul, Latin, symbols or spaces refuse. `unseen` = HIDDEN or such a mark: the one test for reply words, labels, components.
+  const MARK_SCRIPTS = ["Hebrew", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam",
+    "Sinhala", "Thai", "Lao", "Tibetan", "Myanmar", "Khmer"].map((s) => [new RegExp("\\p{sc=" + s + "}", "u"), new RegExp("\\p{scx=" + s + "}", "u")]);
+  function marksSeen(v) {
+    let run = 0, base = "";
+    for (const c of Array.from(String(v).normalize("NFC"))) {
+      if (c === "\ufe0e" || c === "\ufe0f") continue;   // VS15/VS16: HIDDEN's pictograph rule
+      if (!/\p{M}/u.test(c)) { run = 0; base = c; continue; }
+      const s = MARK_SCRIPTS.find(([sc]) => sc.test(c));
+      if (++run > 3 || !s || !/\p{L}/u.test(base) || !s[1].test(base)) return false;
+    }
+    return true;
+  }
+  function unseen(v) { return HIDDEN.test(String(v)) || !marksSeen(v); }
   function replyRef(raw, label) {
     if (typeof raw !== "string" || !/^reply:/i.test(raw)) return null;
     let v = raw.slice(6);
     try { v = decodeURIComponent(v); } catch (_) { /* keep it as written */ }
     v = (v || String(label || "")).trim();
-    if (!v || Array.from(v).length > REPLY_MAX || /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(v) || /^[/\uff0f]/.test(v)) return null;
+    // + C0 (lines, tabs) and two spaces in a row (shown as one)
+    if (!v || Array.from(v).length > REPLY_MAX || /[\u0000-\u001f]|[ \u3000]{2}/.test(v) || unseen(v) || /^[/\uff0f]/.test(v)) return null;
     return v;
   }
   // 0.26.9 #447: [查看待核对的后台结果](reply:/recover-background) — a one-tap Agent J command. Only an ASCII "/name" + optional
@@ -945,7 +970,7 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
     return legacyCopy(t, doc);
   }
 
-  root.RelayMD = { stream, parse, parseInline: (s) => { linkWork = 0; cellBudget = MAX_CELLS; clearCodeCache(); const out = parseInline(s); clearCodeCache(); return out; }, toDOM, safeHref, mailHref, localRef, replyRef, replyCmd, REPLY_MAX, shownTarget, copyText, legacyCopy, LABELS,
+  root.RelayMD = { stream, parse, parseInline: (s) => { linkWork = 0; cellBudget = MAX_CELLS; clearCodeCache(); const out = parseInline(s); clearCodeCache(); return out; }, toDOM, safeHref, mailHref, localRef, replyRef, replyCmd, REPLY_MAX, HIDDEN, unseen, shownTarget, copyText, legacyCopy, LABELS,
     LIMITS: { MAX_INPUT, MAX_COLS, MAX_ROWS, MAX_CELLS, MAX_NODES, MAX_CODE_HL, MAX_TEX, MAX_MERMAID } };
 })(MOD);
 export const RelayMD = MOD.RelayMD;

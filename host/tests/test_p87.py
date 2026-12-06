@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import _hermetic
+from agentj import provenance
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -60,4 +61,4 @@ class OpenCodeMeta(unittest.TestCase):
         a=SimpleNamespace(sid='s',phone_inbox=set(),phone_texts=[],desktop_end_if_open=Mock(),desktop_turn=False,host=host)
         for i,(text,extra) in enumerate([('Base directory for this skill: /tmp/skill',{}),('hook output',{'synthetic':True}),('human input',{})]):
             OwnerOpenCodeV2Agent.on_event(a,{'type':'session.inbox.enqueued','data':{'sessionID':'s','inboxID':str(i),'item':{'type':'user','payload':{'text':text},**extra}}})
-        host.desktop_input.assert_called_once_with('human input')
+        host.desktop_input.assert_called_once_with('human input', source=provenance.terminal())

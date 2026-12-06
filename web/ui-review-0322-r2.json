@@ -25,7 +25,7 @@
   "retained_manifest": "deferred/0.30.22/manifest.json",
   "active": {
     "web/public/app.css": {
-      "sha256": "5d744a62e2ce4e1c0c8ff44f123fa2a932c15adfc06c4f99c3dee784037be0e2",
+      "sha256": "1b802ed07c1a85a430b0c87abef65e8dae84d338471f6a9d9ee6e30a1ba2b9ab",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -46,6 +46,8 @@
         "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
         "INCOMING-0389-popup-text-buttons-1203.md",
         "INCOMING-0391-visual-preexisting-1203.md",
+        "INCOMING-0312-isolation-default-off-1205.md",
+        "INCOMING-0311-compact-while-busy-1204.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -60,7 +62,7 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "067e1d4d7e8a3168dc15a5a3d88c223a04a4901ca9afa057d9db404734d6e265",
+      "sha256": "bd742e0b98451b1863692c1923a57df0c9858252da9bca7a13900fd6d7483440",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
@@ -79,7 +81,12 @@
         "APPROVAL-learning-card-swipe-1202.md",
         "INCOMING-0388-ticket-IUrh-1201.md",
         "INCOMING-english-card-level-count-1202.md",
-        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
+        "INCOMING-0311-stuck-old-updater-self-guidance-1204.md",
+        "INCOMING-0312-isolation-default-off-1205.md",
+        "INCOMING-0311-work-root-phone-fix-1205.md",
+        "DECISION-0311-isolation-followups-1206.md",
+        "INCOMING-0311-compact-while-busy-1204.md"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -93,7 +100,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "f709ecd4d6fa488a08198999086be12dcdc67ffc631a7ebcaec9af3dc8c8fdb8",
+      "sha256": "b49e1ef6f9ee47b953acba8cd5dc04d86f35ad984fc4fbcecc1bf488aea2701c",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -114,6 +121,8 @@
         "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
         "INCOMING-0389-popup-text-buttons-1203.md",
         "INCOMING-0391-visual-preexisting-1203.md",
+        "INCOMING-0312-isolation-default-off-1205.md",
+        "INCOMING-0311-compact-while-busy-1204.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -171,7 +180,7 @@
       ]
     },
     "web/public/menu.css": {
-      "sha256": "022ae60bb150b209c56397c62f504277763de3afcb487d34aeaa494dd20208c3",
+      "sha256": "e1630a0a9dd25462325a8658ac98e8647cf912ade69efe8fb0639e537536eefc",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -180,7 +189,10 @@
         "APPROVAL-settings-deeplink-inline-1202.md",
         "APPROVAL-cards-checklist-three-1202.md",
         "REVIEW-0388-round2-ui-1202.md",
-        "INCOMING-0389-mail-dialog-rows-restore-1203.md"
+        "APPROVAL-0311-assist-reply-buttons-1204.md",
+        "INCOMING-0389-mail-dialog-rows-restore-1203.md",
+        "INCOMING-0311-stuck-old-updater-self-guidance-1204.md",
+        "SCOPE-0311-settings-time-fields-1205.md"
       ],
       "propagation": {
         "baseline_sha256": "ac0f38d6cfb4f1a521d7c3c152bd6e524c253fa6dd41cac5be1f7437ff4a3794",
@@ -188,7 +200,7 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "5884fb7bba1f51fbff1ed6446e581de3563c7ddd452a2bcfba930c8b2b40494b",
+      "sha256": "69c7ea74b522278c26f76cb128f4f3c4ee47ab305b3d218d8cf4657a050cdbc3",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
@@ -207,7 +219,12 @@
         "APPROVAL-learning-card-swipe-1202.md",
         "INCOMING-0388-ticket-IUrh-1201.md",
         "INCOMING-english-card-level-count-1202.md",
-        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
+        "INCOMING-0311-stuck-old-updater-self-guidance-1204.md",
+        "INCOMING-0312-isolation-default-off-1205.md",
+        "INCOMING-0311-work-root-phone-fix-1205.md",
+        "DECISION-0311-isolation-followups-1206.md",
+        "INCOMING-0311-compact-while-busy-1204.md"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -221,7 +238,7 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "7c833bc7e9640974bf8be65d2e342de691d5928b46a85e7fae5756f978005498",
+      "sha256": "96b6d7621c6af483daa93f00546c2af32e09956b5a7ec6168abf0a7a9840162a",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
@@ -240,7 +257,12 @@
         "APPROVAL-learning-card-swipe-1202.md",
         "INCOMING-0388-ticket-IUrh-1201.md",
         "INCOMING-english-card-level-count-1202.md",
-        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
+        "INCOMING-0311-stuck-old-updater-self-guidance-1204.md",
+        "INCOMING-0312-isolation-default-off-1205.md",
+        "INCOMING-0311-work-root-phone-fix-1205.md",
+        "DECISION-0311-isolation-followups-1206.md",
+        "INCOMING-0311-compact-while-busy-1204.md"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -254,7 +276,7 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "1a5086b111b68d3e947e0125370d1f215612007d981e16ff4fe7f166069278b5",
+      "sha256": "7268b2e452e9bae2daae72b509486647afbf2dcda0ed60dd6a0cd4cfbd53326a",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
@@ -273,7 +295,12 @@
         "APPROVAL-learning-card-swipe-1202.md",
         "INCOMING-0388-ticket-IUrh-1201.md",
         "INCOMING-english-card-level-count-1202.md",
-        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
+        "INCOMING-0311-stuck-old-updater-self-guidance-1204.md",
+        "INCOMING-0312-isolation-default-off-1205.md",
+        "INCOMING-0311-work-root-phone-fix-1205.md",
+        "DECISION-0311-isolation-followups-1206.md",
+        "INCOMING-0311-compact-while-busy-1204.md"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -287,7 +314,7 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "753df8d0ede3d12b8fe8900cb7a5d4ebe6af6ff5d4a4e529ed573efbefc5ab7e",
+      "sha256": "70aaf2303a103c8d7b3e6e49a20e69a54fc80542d06ef1333793b234f13b504b",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
@@ -306,7 +333,12 @@
         "APPROVAL-learning-card-swipe-1202.md",
         "INCOMING-0388-ticket-IUrh-1201.md",
         "INCOMING-english-card-level-count-1202.md",
-        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
+        "INCOMING-0311-stuck-old-updater-self-guidance-1204.md",
+        "INCOMING-0312-isolation-default-off-1205.md",
+        "INCOMING-0311-work-root-phone-fix-1205.md",
+        "DECISION-0311-isolation-followups-1206.md",
+        "INCOMING-0311-compact-while-busy-1204.md"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",
@@ -326,14 +358,15 @@
       ]
     },
     "web/public/js/api.js": {
-      "sha256": "679655f4e9124d6a340ecea48a4e3cdcf882e98a8a2cad031ecfd123bac97fc5",
+      "sha256": "98ab9dd915bc4a58e3a9951b607c37af239e3ad53cfbc30d1041dfd84af49602",
       "approved": [
         "r3_final_decision",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "APPROVAL-0388-shared-tts-1202.md",
         "APPROVAL-0388-preview-1202.md",
         "INCOMING-0388-ticket-IUrh-1201.md",
-        "INCOMING-phone-weak-signal-reconnect-1203.md"
+        "INCOMING-phone-weak-signal-reconnect-1203.md",
+        "INCOMING-0311-compact-while-busy-1204.md"
       ]
     },
     "web/public/js/authcard.js": {
@@ -399,10 +432,12 @@
       ]
     },
     "web/public/js/rescue.js": {
-      "sha256": "eae10b53f50fd334a8f8cd93a0f5c23829b9ad914ae9b0c0706996f588a76632",
+      "sha256": "cda38faf14d17bd31556a2f386039e11de89d74d25a16843f43d294d71aaf70f",
       "approved": [
         "r3_final_decision",
-        "APPROVAL-0386-integrate-1201.md"
+        "APPROVAL-0386-integrate-1201.md",
+        "INCOMING-0311-work-root-phone-fix-1205.md",
+        "INCOMING-0311-compact-while-busy-1204.md"
       ]
     },
     "web/public/js/rvpair.js": {
@@ -412,7 +447,7 @@
       ]
     },
     "web/public/js/settings.js": {
-      "sha256": "ae47c6616c5bdba151f57b1fd6d0a7598e90c4652356fc532022c2fb65f13f24",
+      "sha256": "5ede1e2f7997d172240ce5849bf197bc1e3bc10831f9b1bf007ae69cc7b448f8",
       "approved": [
         "r3_final_decision",
         "SCOPE-0.30.87.md",
@@ -421,7 +456,8 @@
         "APPROVAL-settings-deeplink-inline-1202.md",
         "APPROVAL-cards-checklist-three-1202.md",
         "REVIEW-0388-round2-ui-1202.md",
-        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md"
+        "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
+        "INCOMING-0312-isolation-default-off-1205.md"
       ]
     },
     "web/public/js/t.js": {

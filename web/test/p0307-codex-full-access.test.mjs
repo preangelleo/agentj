@@ -76,7 +76,7 @@ test('the button: one signed run per tap, disabled offline / on an older host, r
 test('cmdrun.js: a Settings row, never matched from text, never the reply 「执行」; Face ID wording of its own', () => {
   const js = read('../public/js/cmdrun.js');
   assert.match(js, /codex_full_access: 'codex-sandbox default'/);
-  assert.match(js, /export const OWNER_ONLY = new Set\(\['codex_full_access'\]\)/);
+  assert.match(js, /export const OWNER_ONLY = new Set\(\['codex_full_access', 'work_root_default'\]\);/);   // 0311: exactly these two
   assert.match(js, /!SWITCH_NAME\.test\(n\) && !OWNER_ONLY\.has\(n\) && s === line\(n\)/, 'nameOf skips it');
   assert.match(js, /SWITCH_NAME\.test\(name\) \|\| OWNER_ONLY\.has\(name\)\) return \{ ok: false, why: 'shape' \}/, 'exec refuses it');
   assert.match(js, /export async function fullAccess\(\) \{\n\s+const name = 'codex_full_access';\n\s+if \(!names\.includes\(name\)\) return \{ ok: false, why: 'unsupported' \};/);
@@ -84,7 +84,8 @@ test('cmdrun.js: a Settings row, never matched from text, never the reply 「执
   const tc = read('../public/js/termcommands.js');
   assert.doesNotMatch(tc, /codex_full_access/, 'no plain-words 「执行」 from text');
   const relay = read('../public/js/relay.js');
-  assert.match(relay, /paintFix\(box,p,\{ready:\(\)=>isReady\(\)&&C\.paired\(\),supported:\(\)=>cmdSupports\('codex_full_access'\),run:\(\)=>fullAccess\(\)/);
+  // 0311: the same call serves both owner fixes; the name comes from the page's typed card.fix (fixName), never from text
+  assert.match(relay, /paintFix\(box,p,\{ready:\(\)=>isReady\(\)&&C\.paired\(\),supported:\(n\)=>n==='work_root_default'\|\|cmdSupports\(n\|\|'codex_full_access'\),run:\(n\)=>ownerFix\(n\|\|'codex_full_access'\)/);
 });
 
 test('strings exist in zh and en (dictionaries and the bundled i18n.js)', () => {

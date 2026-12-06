@@ -34,7 +34,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from . import browser_authority, diskq, passkey, provenance, wire
+from . import browser_authority, diskq, login_cli, passkey, provenance, wire
 
 SIG_CONTEXT = "agentjarvis-elevate-v1"
 SEAL_CONTEXT = "agentjarvis-seal-v1"
@@ -438,7 +438,10 @@ def local_auth_risk(pam_dir=None) -> list[str]:
 
 
 def sudo_bin() -> str | None:
-    return os.environ.get("AGENTJ_SUDO_BIN") or shutil.which("sudo") or ("/usr/bin/sudo" if os.path.exists("/usr/bin/sudo") else None)
+    from .fence import exe
+    with contextlib.suppress(OSError):
+        p = exe("sudo", "AGENTJ_SUDO_BIN")
+        return p if os.stat(p).st_mode & stat.S_ISUID else None
 
 
 def _cap(b: bytes) -> tuple[str, bool]:
@@ -1937,15 +1940,6 @@ class Elevator:
             audit(self.st, c, result="denied", reason="device", **signed)
             outcome = {"outcome": "denied"} if c["kind"] == "sudo" else {}
             return self._finish(c, {"result": "denied", "_logged": True, **outcome})
-        if _pins_live_context(c) or _pins_sink_write(c):
-            from . import approval_special
-            # security r4 N4a: pin only once the answer passed every check (signature, nonce, not busy) — a later
-            # frame for the same card can never re-pin it.
-            c['_live_at_answer'] = approval_special.live_context(self.host)
-            if c.get('_chat_input') is not None:
-                self.host.__dict__.setdefault('_chat_secret_validation', set()).add(c['id'])
-                c['_chat_foreground'] = (self.host.task_epoch, getattr(self.host, 'desktop_turn', None),
-                                         (getattr(self.host, 'agent_cfg', None) or {}).get('dir'))
         c["busy"] = True
         c["want_grant"] = obj.get("grant") if ok else None
         c["started"] = time.monotonic()
@@ -2074,8 +2068,6 @@ class Elevator:
             audit(self.st, c, result="failed", reason="execution", **signed)
             self._finish(c, {"result": "failed", "why": "execution", "_logged": True})
         finally:
-            if c.get('_chat_input') is not None:
-                self.host.__dict__.get('_chat_secret_validation', set()).discard(c['id'])
             progress.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await progress
@@ -2393,16 +2385,13 @@ class Elevator:
 
     def _save(self, c: dict, value: bytearray) -> dict:
         from . import approval_special
-        # 0.30.6 (P541 vs hotfix d87bfdfebf): an owner secret card may be answered after its turn ended, but the live
-        # task / source at the moment the answer was accepted (_check) is pinned — a new owner turn during the key
-        # validation wait still stops the write.
-        # 0.30.7 N5a: a reviewed sink card is pinned the same way, re-checked by the sink itself (sink_write_gate) after
-        # its validation and right before its write.
+        # 0.31.1 (card_turn): an owner card is valid for its issuing turn; a new turn during the key validation wait no
+        # longer stops the write. Only a withdrawal, a changed Agent / conversation, a stop or the deadline does — and for
+        # a pinned (validating) card that ends with the typed reason (N4b / N5a), re-checked by the sink's own gate.
         pins = _pins_live_context(c) or _pins_sink_write(c)
-        pinned = c.get('_live_at_answer') if pins else None
-        if pins and pinned is None:
-            raise approval_special.AuthorityChanged()
         def ensure_source(validated=False):
+            if pins and not self._source_allows(c):
+                raise approval_special.LiveContextMoved(validated)   # N4b: typed reason, never 「主机没有收下」
             if c.get('review_adapter') is not None:
                 guard=c.get('_approval_execution_guard')
                 if not callable(guard):raise approval_special.AuthorityChanged()
@@ -2413,14 +2402,6 @@ class Elevator:
                 raise approval_special.AuthorityChanged()
             if (chat is not None or '_batch_input' in c) and time.monotonic() >= min(c['deadline'], c['review_adapter'].deadline):
                 raise approval_special.ChatExpired()
-            if pinned is not None and approval_special.live_context(self.host) != pinned:
-                stamp = self.host.__dict__.get('_turn_started') if chat is not None else None
-                foreground = (self.host.__dict__.get('task_epoch'), getattr(self.host, 'desktop_turn', None),
-                              (getattr(self.host, 'agent_cfg', None) or {}).get('dir'))
-                if not (stamp and provenance.owner_turn_contract(src=getattr(stamp[0], 'source', None)) == 'host_system_turn'
-                        and c['id'] in self.host.__dict__.get('_chat_secret_validation', set())
-                        and c['_chat_foreground'] == foreground):
-                    raise approval_special.LiveContextMoved(validated)   # N4b: typed reason, never 「主机没有收下」
         ensure_source()
         if len(value) > MAX_VALUE:
             return {"result": "failed", "why": "value"}
@@ -2652,7 +2633,7 @@ class Elevator:
         gone = asyncio.get_running_loop().create_future()
         watch = None
         peer = None
-        origin_token = None
+        origin_token = verified_token = None
         app_scope = None
         chat_source = None
         chat_proof = fallback_proof = 'not_checked'
@@ -2671,6 +2652,12 @@ class Elevator:
                 from .core.process_evidence import peer_pid, peer_uid
                 peer = peer_pid(w)
                 uid = peer_uid(w.get_extra_info('socket'))   # #0302 kernel LOCAL_PEERCRED
+            if (isinstance(req, dict) and req.get("t") == "browser_login" and login_cli.spec(req.get("site"))
+                    and not self.login.cli_requests.begin_preauth(peer if uid == os.getuid() else None)):
+                w.write(b'{"result":"failed","reason":"rate_limited"}\n')
+                await w.drain()
+                w.close()
+                return
             app_scope = application_ingress.native(self.host, w, line, peer, uid)
             app_scope.__enter__()
             if isinstance(req, dict) and req.get("t") in ("sudo", "secret", "secret_out", "fn"):
@@ -2694,6 +2681,8 @@ class Elevator:
                         approval_material.probe_secret_source, bounded_plan.caller_origin, self.host, peer)
                 else:
                     incoming_origin = await asyncio.to_thread(bounded_plan.caller_origin, self.host, peer)
+                from . import card_turn                  # 0.31.1: a process-proven caller (never the pickup / tty fallbacks)
+                verified_token = None if req['t'] == 'secret_out' else card_turn.verified(self.host, incoming_origin)
                 agent_pids = self.host._agent_pids()
                 caller = ctl_auth.refusal(peer, os.getpid(), agent_pids) if incoming_origin is None else None
                 if incoming_origin is None and caller is None and ctl_auth.has_tty(peer):
@@ -2777,25 +2766,17 @@ class Elevator:
             if isinstance(req, dict) and req.get("t") == "host_diagnostics":
                 from . import host_diagnostics, approval_level, provenance, approval_material, privacy_host
                 op = req.get("op")
-                sends_feedback = op in ("support", "feedback_send")
-                if sends_feedback and uid == os.getuid():
-                    await approval_material.observe_phone_delivery(self.host, peer)
-                external_send = external_support(self.host, op, req)
                 why = host_diagnostics.caller_refusal(req, sock, self.host)
-                broker = getattr(getattr(getattr(self.host, 'peers', None), 'xfer', None), 'broker', None)
-                if op == 'support' and broker is not None and broker.feedback_applicable() and not external_send:
-                    from . import feedback_native
-                    res = await feedback_native.receive(broker, req, peer)
+                if op in ("support", "feedback_send"):
+                    # 0311 always-send (chairman 12-05): no caller / session / mode judgement for the official support
+                    # desk; credential redaction in support.prepare is the only step, a failed send is queued and retried.
+                    res = await asyncio.to_thread(host_diagnostics.execute, self.st, req)
                 elif why:
                     res = host_diagnostics.refused(why)
                 else:
                     with approval_material.capture(self.host, peer, req) as captured, privacy_host.broker_scope(
-                            self.host, peer if uid == os.getuid() else None) as source_refusal:
-                        if external_send:
-                            res = {"exit": 1, "output": "External data cannot authorize support or feedback sending. " + provenance.outsider_detail() + "\n"}
-                        elif sends_feedback and (reason := source_refusal()):
-                            res = host_diagnostics.feedback_refused(reason)
-                        elif op == "reconnect":
+                            self.host, peer if uid == os.getuid() else None):
+                        if op == "reconnect":
                             ctl = host_diagnostics.reconnect_ctl(self.host, peer if uid == os.getuid() else None)
                             res = await asyncio.to_thread(host_diagnostics.execute, self.st, req, _reconnect_ctl=ctl)
                         else:
@@ -3224,6 +3205,9 @@ class Elevator:
             if origin_token is not None:
                 from .approval_review import ORIGIN
                 ORIGIN.reset(origin_token)
+            if verified_token is not None:
+                from .card_turn import VERIFIED
+                VERIFIED.reset(verified_token)
             if watch:
                 watch.cancel()
         with contextlib.suppress(OSError, ConnectionError):

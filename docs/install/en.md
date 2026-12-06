@@ -339,7 +339,7 @@ It may need you here:
 The AI installs `agentj`, the program on the Agent J host, at one fixed version:
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.31.0#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.31.1#subdirectory=host"
 agentj doctor
 ```
 
@@ -398,13 +398,13 @@ For Codex replace `claude` with `codex`. OpenCode also needs the model:
 agentj agent opencode --dir ~/agentj-work --model zhipuai/glm-5.3
 ```
 
-The Agent runs in a fenced-off space: it keeps your own sign-in and settings, but it cannot reach the keys and settings of `agentj` itself. The AI also looks for local services on the Agent J host that already trust you (a browser's debugging port, for example) and tells you in one sentence what the fence can't stop.
+By default your main Agent has the full permissions of your local account and AI tool, including Agent J's own pairing and approval data; enable isolation in Settings → Safety. The AI also checks for local services that already trust you (a browser debugging port, say) and tells you what they let the Agent reach.
 
 It doesn't ask whether your browsers are signed in to email, shops or your bank. Here is why that matters and why it needn't ask: the phone's Agent works as you, so if a browser on the Agent J host has a debugging port open, the Agent can drive it and use every site signed in there. But paying, placing an order or moving money on any website always stops and asks you on the phone first, whatever you are signed in to — so the answer would change nothing. If such a port is open, the AI names it.
 
 It installs the workflow design wizard too; once your phone is paired, say "帮我设计工作流" (help me design my workflows) on the phone to start it.
 
-Two things in this step the AI always does, never skips: it asks you which folder the Agent works in, and it tells you, in a message of its own, what the fence can't stop. It goes on once you've read it.
+Two things in this step the AI always does, never skips: it asks you which folder the Agent works in, and it tells you, in a message of its own, what your Agent can reach here. It goes on once you've read it.
 
 ### Step 10: Keep it running
 
@@ -544,6 +544,8 @@ First remote: use Add a remote on the account-page seat card, or run `agentj pai
 
 <!-- generated: Relay/Codex/P581, 2026-10-29 -->
 After an upgrade, your main Agent's announcement and the phone's update notes show only changes for your current AI coding tool, together with changes shared by all tools.
+
+Upgrades keep your isolation setting; change it in Settings → Safety.
 
 On an ordinary host, first run `agentj update apply`, then check `agentj --version` and `agentj doctor`. Only when that command is unavailable or the old updater fails (for example it cannot reach GitHub), run `curl -fsSL https://agentj.app/install.sh | bash` again as the same OS user (no code): it repairs forward from agentj.app with the same hash and release-signature checks; if an earlier sudo run left folders to another account, it prints one `sudo chown` command and asks before running it. Keep configuration and bindings; do not unlink, delete state or create another seat. Olares Market applications still update through Market.
 

@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 
+from . import fence
+
 TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"
 OUTRANK = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
 AUTH = (*OUTRANK, TOKEN)
@@ -118,9 +120,8 @@ def session_env(host, kind: str, a) -> dict | None:
         from .proxy import environment
         env = environment(os.environ, getattr(host, "preferences", None))
         cfg = getattr(a, "cfg", None) or {}
-        if cfg.get("fence", True):
-            from . import fence
-            env = fence.launch_environment(env, cfg.get("docker", False), "claude")
+        from . import fence
+        env = fence.launch_environment(env, cfg.get("docker", False), "claude")
         return _pick(env)
     s = getattr(a, "session", None) or {}
     from .shared import _same_process
@@ -195,7 +196,7 @@ def auth_status(env: dict, ctx: dict | None = None) -> dict | None:
         run.update(ctx)
     try:
         with tempfile.TemporaryDirectory(prefix="agentj-auth-") as scratch:
-            r = subprocess.run([exe, "auth", "status", "--json"], cwd=scratch, env=run, capture_output=True, text=True,
+            r = subprocess.run(fence.unfenced([exe, "auth", "status", "--json"], scratch), cwd=scratch, env=run, capture_output=True, text=True,
                                timeout=STATUS_WAIT, stdin=subprocess.DEVNULL)
         d = json.loads(r.stdout or "null")
     except (OSError, ValueError, subprocess.SubprocessError):

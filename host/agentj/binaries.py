@@ -9,7 +9,10 @@ import os
 import re
 import shutil
 import tomllib
+from . import fence
 
+# 0311: the ≤0.30.22 updater runs this inside its old process, whose fence never hardened PATH: the owner's PATH is PATH
+owner_path = getattr(fence, "owner_path", lambda e: e.get("PATH", ""))
 NAMES = ("claude", "codex", "opencode", "kimi", "qwen", "dsh")
 ENV = {n: "AGENTJ_" + n.upper() + "_BIN" for n in (*NAMES, "gemini")}
 
@@ -29,7 +32,7 @@ def wrapper(path):
 def installations(name, environ=None):
     e = os.environ if environ is None else environ
     home = Path(e.get("HOME", str(Path.home())))
-    paths = [Path(d) / name for d in e.get("PATH", "").split(os.pathsep) if d]
+    paths = [Path(d) / name for d in owner_path(e).split(os.pathsep) if d]
     paths += [home / ".opencode/bin" / name] if name == "opencode" else []
     for manager in (Path(e.get("MISE_DATA_DIR", str(home / ".local/share/mise"))),
                     Path(e.get("ASDF_DATA_DIR", str(home / ".asdf")))):
@@ -118,10 +121,18 @@ def resolve(name, environ=None):
     return _resolve(name, e)
 
 
+def _real(p):
+    """Review 1205 r2-2: a link the owner (so an Agent) can write must not pass for the root-owned program it points at —
+    it keeps its own name, and fence.unfenced runs it fenced."""
+    r = str(Path(p).resolve())
+    t = getattr(fence, "trusted", None)   # 0311: the ≤0.30.22 updater's old fence has none (and no gate): resolved as before
+    return r if not t or t(p) or not t(r) else os.path.abspath(p)
+
+
 def _resolve(name, e):
     override = e.get(ENV[name]) or e.get(ENV[name].replace("AGENTJ_", "AGENTJARVIS_"))
     home = Path(e.get("HOME", str(Path.home())))
-    original = (str(home / override[2:]) if override.startswith("~/") else override) if override else shutil.which(name, path=e.get("PATH", ""))
+    original = (str(home / override[2:]) if override.startswith("~/") else override) if override else shutil.which(name, path=owner_path(e))
     # P454: the official v1/v2 installer writes ~/.opencode/bin. Its child shell
     # cannot refresh the caller/service PATH; still honour explicit and PATH selections.
     if not original and not override and name == "opencode":
@@ -132,7 +143,7 @@ def _resolve(name, e):
     if not original or not Path(original).is_file() or not os.access(original, os.X_OK):
         return result
     if not wrapper(original):
-        result.update(path=str(Path(original).resolve()), reason="explicit" if override else "path")
+        result.update(path=_real(original), reason="explicit" if override else "path")
         return result
     result["wrapper"] = True
     options = [p for p in installations(name, e)
@@ -140,7 +151,7 @@ def _resolve(name, e):
     selected = _selected(name, e)
     matches = [p for p in options if selected and selected in Path(p).parts]
     chosen = matches if matches else options if not selected else []
-    chosen = list(dict.fromkeys(str(Path(p).resolve()) for p in chosen))
+    chosen = list(dict.fromkeys(_real(p) for p in chosen))
     if len(chosen) == 1:
         result.update(path=chosen[0], reason="wrapper_bypassed")
     else:

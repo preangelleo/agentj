@@ -51,13 +51,13 @@ class DesktopPush(unittest.TestCase):
         self.h.desktop_input("desktop request")
         self.h.desktop_text("final reply")
         self.h.push_notify.assert_not_called()
-        self.h.desktop_end()
+        self.h.desktop_end(native_complete=True)
         self.h.desktop_end()
         self.h.push_notify.assert_called_once_with("reply")
 
     def test_silent_blank_echo_and_tool_only_do_not_push(self):
         self.h.desktop_text(" \n")
-        self.h.desktop_text("〔静默消息〕OK")
+        self.h.desktop_text("〔静默消息〕")
         self.h.desktop_end()
         self.h.desktop_input("tool-only")
         self.h.desktop_end()
@@ -103,8 +103,8 @@ class DesktopPush(unittest.TestCase):
     def test_silent_final_overwrites_anchored_visible_draft(self):
         self.h.desktop_input("webhook")
         self.h.desktop_text("draft")
-        self.h.desktop_text("[silent]OK")
-        self.h.desktop_end()
+        self.h.desktop_text("[silent]")
+        self.h.desktop_end(native_complete=True)
         self.h.push_notify.assert_not_called()
 
 

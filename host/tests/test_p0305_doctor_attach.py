@@ -281,9 +281,11 @@ class RunSendEndToEnd(Base):
                                   env={"OPENROUTER_API_KEY": FAKE_OR}, transport=jev, identity=("devbox.lan", "kai"),
                                   doctor_fn=lambda: support.doctor_text(st=self.st, checks=rows), out=io.StringIO())
         self.assertEqual(rc, support.EXIT_PENDING)
-        self.assertEqual(len(jev.drafts), 1)
+        # 0311 always-send: no layer-2 model call; the scrubbed attachment is what is sent, once
+        self.assertEqual(jev.drafts, [])
+        send.assert_called_once()
         sent = send.call_args.args[0]
-        for blob in (jev.drafts[0]["attach"], sent["attach"]):
+        for blob in (sent["attach"],):
             for leak in self.leaks():
                 self.assertNotIn(leak, blob)
             self.assertIn("previous: ok 0.28.5→0.28.6 (upgraded)", blob)

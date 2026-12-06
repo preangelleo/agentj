@@ -60,10 +60,11 @@ class Gate(Base):
         # ① a turn is running (hooks working, registry busy): wait, nothing typed, plain waiting card
         self.a.state.handle({'hook_event_name': 'UserPromptSubmit'})
         self.reg = 'busy'
+        self.a.main_seen_at -= shared.ACTIVE_TURN_S + 1   # 0311: a silent turn still times out (a working one keeps waiting)
         with patch.object(shared, 'DESKTOP_IDLE_WAIT', .3), patch.object(shared, 'BUSY_FALLBACK_S', 0), patch.object(shared, 'BG_SETTLE_S', 0):
             res, writes = await self.run_compact()
         self.assertEqual(writes, []); self.assertEqual(res.kind, 'error')
-        self.host.cmd_waiting.assert_called_once_with(self.a.cur_cmd)
+        self.host.cmd_waiting.assert_called_once_with(self.a.cur_cmd, '等这一轮做完就压缩')   # 0311: the chairman's words
         self.assertFalse(self.a.cur_cmd.native_started)
 
     async def test_background_shell_only_registry_shell_sends(self):
@@ -138,6 +139,7 @@ class Gate(Base):
         # ③ timeout: a sentence that says what happened and what to do, not a bare error
         self.a.state.handle({'hook_event_name': 'UserPromptSubmit'})
         self.reg = 'busy'
+        self.a.main_seen_at -= shared.ACTIVE_TURN_S + 1   # 0311: the timeout is for a silent turn only
         with patch.object(shared, 'DESKTOP_IDLE_WAIT', .2):
             res, writes = await self.run_compact()
         self.assertEqual(res.kind, 'error'); self.assertEqual(writes, [])

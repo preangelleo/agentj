@@ -6,6 +6,7 @@ markers follow validation and all writes. Run while serve is stopped.
 import fcntl
 import json
 import os
+from . import isolation
 from . import preferences as p
 from .state import State, _write_private
 
@@ -31,7 +32,8 @@ def _keep_shared(raw, ctx=None):
     return p.edit(raw, 'agent.session_mode', 'shared')
 _keep_shared.wants_ctx = True
 
-MIGRATIONS = (("202610040001", _sparse_v1), ("202610050047", _tts_successor), ("202610120174", _keep_shared))
+MIGRATIONS = (("202610040001", _sparse_v1), ("202610050047", _tts_successor), ("202610120174", _keep_shared),
+              (isolation.MIGRATION, None))
 
 def run(st=None, *, pending=False):
     st = st or State()
@@ -64,14 +66,24 @@ def run(st=None, *, pending=False):
             old = p.path().read_bytes()
             good = p.runtime(st)
             oldgood = good.read_bytes() if good.exists() else None
+            choice_file = isolation.choice_path(st)
+            old_choice = choice_file.read_bytes() if name == isolation.MIGRATION and choice_file.exists() else None
             marker = directory/(name+'.json')
             try:
-                new = transform(old.decode(), ctx) if getattr(transform, 'wants_ctx', False) else transform(old.decode())
+                choice = None
+                if name == isolation.MIGRATION:
+                    doc = p.parse(old.decode())
+                    choice = isolation.choice(st) or isolation.install_choice(st, doc)
+                    new = old.decode() if choice["fresh"] else p.edit(old.decode(), isolation.KEY, choice["value"])
+                else:
+                    new = transform(old.decode(), ctx) if getattr(transform, 'wants_ctx', False) else transform(old.decode())
                 candidate = p.validate(p.parse(new))
-                if new.encode() != old:
+                if choice is not None:
+                    p.put(candidate, isolation.KEY, choice["value"])
+                if new.encode() != old or choice is not None:
                     # History and last-good are durable before the override changes.
                     # Runtime capabilities are checked by the next serve startup.
-                    p.commit_files(st, new, candidate)
+                    p.commit_files(st, new, candidate, isolation_record=choice)
                     if name == session_choice.LEGACY_MIGRATION:
                         session_choice.record(st, 'shared', 'migration')
                 _write_private(marker, json.dumps({'id':name,'version':1}).encode())
@@ -82,6 +94,11 @@ def run(st=None, *, pending=False):
                     good.unlink(missing_ok=True)
                 else:
                     _write_private(good, oldgood)
+                if name == isolation.MIGRATION:
+                    if old_choice is None:
+                        choice_file.unlink(missing_ok=True)
+                    else:
+                        _write_private(choice_file, old_choice)
                 marker.unlink(missing_ok=True)
                 raise
             applied.append(name)

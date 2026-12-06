@@ -1,17 +1,4 @@
-"""0.30.6 (ADR-0306-host-turn-reads): a host-injected system turn reads without a card.
-
-0.30.7: superseded by ADR-0307-offlist (approval_offlist.py) — no off-list request opens a card from any source. Only
-`kind()` (which host-built Send is running) is still used, by approval_offlist.source(); `admit()` has no caller.
-
-Heartbeat, background-done, compaction recovery and the approval-explanation turn are queued by the host itself
-(HeartbeatSend / CompletionSend / the compact_resume Send / the approval-review Send). Their kind is read from the
-host-built Send object of the turn that is running now, never from turn text, a tool field or `source` alone (a webhook
-hook notice also carries the system source). In such a turn a native permission request for one of three narrow read
-shapes is answered without a card: a listing `agentj` subcommand, or reading a `.md` in a bundled agentj skill folder.
-Readers are only the Read tool, `cat`, `head`, `tail` (no follow), `nl`, `wc`; every reader names regular-file operands;
-no pipe, redirection, substitution or wrapper. Anything else (writes, UV-list entries, credentials, network, logs and
-other files, sed / grep / journalctl) keeps the existing path. Log reads are deferred to 0.30.7 (security r2 N1).
-"""
+"""Host turn classification and the closed-read helpers used by ADR-0307 off-list policy."""
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +6,6 @@ import contextlib
 import contextvars
 import json
 import os
-import secrets
 from pathlib import Path
 
 KINDS = ("heartbeat", "background_done", "compact_resume", "approval_review")
@@ -52,6 +38,10 @@ def is_completion(host):
         return True
     from .background_done import CompletionSend
     return type(_main_send(host)) is CompletionSend
+
+
+def is_host_completion(host):
+    return _NATIVE_COMPLETION.get() is None and kind(host) == 'background_done'
 
 
 @contextlib.contextmanager
@@ -202,30 +192,3 @@ def classify(host, tool, inp, cwd, turn):
     if not found:
         return None
     return found.pop() if len(found) == 1 else "mixed"
-
-
-async def admit(host, tool, inp, cwd=None):
-    """None = not this shape (the caller keeps its existing path); else the allow answer, audited, no card."""
-    import asyncio
-    from . import approvals, danger, uv_list
-    try:
-        turn = kind(host)
-        if turn is None or host.stopped() or host.stopping.is_set():
-            return None
-        cwd = cwd or (getattr(host, "agent_cfg", None) or {}).get("dir")
-        if uv_list.required(tool, inp, cwd=cwd, env=uv_list.host_environment(host)):
-            return None
-        if danger.classify_shared(tool, inp, cwd=cwd, env=getattr(host.agent, "approval_env", None)).cats:
-            return None
-        what = await asyncio.to_thread(classify, host, tool, inp, cwd, turn)
-    except Exception:  # noqa: BLE001 — fail closed: the existing card path
-        return None
-    if what is None or kind(host) != turn or host.stopped() or host.stopping.is_set():
-        return None
-    rid = secrets.token_hex(16)
-    agent = getattr(host.agent, "kind", "?")
-    await asyncio.to_thread(approvals.record, host.st, rid=rid, agent=agent, tool=tool,
-                            input_sha256=approvals.input_digest(inp), shown_sha256=approvals.shown_digest(tool, "host turn read"),
-                            decision="allow", reason="host_turn_read", cats=[])
-    host.st.log("ask_done", id=rid, agent=agent, tool=tool, decision="allow", reason="host_turn_read", turn=turn, read=what)
-    return {"behavior": "allow", "updatedInput": inp}

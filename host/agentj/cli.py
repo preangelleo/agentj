@@ -104,6 +104,9 @@ def cmd_init(a) -> None:
         print("现有工作流没有搬动 / Existing workflows were not moved: " + old_dir)
     from .config_migrations import run
     run(st)
+    from . import isolation
+    if getattr(st, "_initial_isolation_default", False):
+        print(isolation.INIT_HINT, flush=True)
     _alias_auto(sys.stdout)
 
 
@@ -208,6 +211,8 @@ def _serve_exit_guard() -> None:
 
 
 def cmd_serve(a) -> None:
+    from . import fence
+    fence.harden_path()
     from .serve import Host
     st = State()
     _need_init(st)
@@ -1976,7 +1981,7 @@ def _agent_line(st: State, lang: str | None = None) -> str:
         if c.get("docker"):
             fz += " · ⚠ docker allowed (--allow-docker)" if en else " · ⚠ 允许用 docker（--allow-docker）"
     else:
-        fz = " · independent session · ⚠ not fenced (--unfenced)" if en else " · 独立会话 · ⚠ 不隔离运行（--unfenced）"
+        fz = " · independent session · isolation set to off" if en else " · 独立会话 · 隔离设为关"
     if en:
         return f"Agent: {label} · folder {c['dir']}" + (f" · model {c['model']}" if c["model"] else "") + fz + extra
     return (f"接的 Agent：{label} · 目录 {c['dir']}" + (f" · 模型 {c['model']}" if c["model"] else "")
@@ -1984,15 +1989,17 @@ def _agent_line(st: State, lang: str | None = None) -> str:
 
 
 def _scope_gate(st: State, a) -> None:
-    """0372 (chairman 11-23): `agentj agent <kind> --unfenced` / `--allow-docker` write the same choice as `agentj config
-    set agent.isolation false` / `agent.allow_docker true`, so a widening (fence on → off, docker off → on, read from the
-    stored entry — never from this command line) passes the same gate: serve decides who is calling (ctl_auth claim: peer
-    pid + process ancestry). The owner's terminal goes on; an Agent's call becomes the config card and writes nothing
-    here. With pairing history and no answer from serve nothing is written. A host that was never paired has no phone to
-    ask (containers, Olares before pairing) and goes on. Narrowing never comes here."""
+    """Route scope widening through the running host's caller check.
+    Isolation is the preference selected via the terminal claim or owner card;
+    the Docker flag keeps the never-paired exception from 0372."""
+    from . import isolation, preferences
     raw = st.config().get("agent")
     raw = raw if isinstance(raw, dict) else {}
-    widen = (["isolation"] if a.unfenced and raw.get("fence") is not False else
+    try:
+        chosen = isolation.selected(st, preferences.read()[1])
+    except preferences.ConfigError:
+        chosen = isolation.selected(st)
+    widen = (["isolation"] if a.unfenced and chosen is not False else
              ["docker"] if a.allow_docker and not a.unfenced and raw.get("docker") is not True else [])
     if not widen:
         return
@@ -2068,9 +2075,7 @@ def cmd_agent(a) -> None:
                       f"  {agent_dsh.key_card(a.base_url)}", flush=True)
         if a.mode == "opencode" and a.model and not re.fullmatch(r"[A-Za-z0-9._-]+/[^\s/][^\s]*", a.model):
             sys.exit("✗ OpenCode 的模型写成「服务商/模型」，例如 zhipuai/glm-5.3 或 deepseek/deepseek-flash（`opencode models` 列出可用的）")
-        if a.unfenced:   # F14: the owner's switch — no passphrase
-            print("⚠ 不隔离运行：Agent 按底层 harness 自己的权限运行，能看到 Agent J 的状态目录。随时可以去掉 --unfenced 改回来。", flush=True)
-        elif a.allow_docker:
+        if a.allow_docker and not a.unfenced:
             print("⚠ 允许 Agent 用 docker / podman：容器能挂载这台Agent J 主机上的任何文件（包括 Agent J 的状态目录）。", flush=True)
         try:
             from . import working_root, preferences, session_choice
@@ -2101,7 +2106,11 @@ def cmd_agent(a) -> None:
             effort = prev.get("effort") if same else None
             if a.mode == "claude":                # P219: never Claude Code's own pick (a relay may not serve it: 400)
                 model, effort = model or harness_setup.DEFAULT_CLAUDE_MODEL, effort or harness_setup.DEFAULT_CLAUDE_EFFORT
-            st.set_agent_config(a.mode, str(root), model, fence=not a.unfenced, docker=bool(a.allow_docker and not a.unfenced),
+            if a.unfenced:
+                from . import isolation
+                isolation.legacy_flag(st)
+            stored_fence = preferences.get(preferences.effective(st), "agent.isolation", True)
+            st.set_agent_config(a.mode, str(root), model, fence=stored_fence, docker=bool(a.allow_docker and not a.unfenced),
                                 effort=effort)
             if a.mode == "kimi":                 # P305: kimi.com (mainland-cn, default) or kimi.ai (global) — the sign-in site
                 st.set_agent_region(getattr(a, "region", None) or (prev.get("region") if same else None))
@@ -2138,12 +2147,15 @@ def cmd_agent(a) -> None:
             if a.mode == "claude" and mode == "shared":
                 session_choice.pick(st, str(root), lang)      # P127: which live Claude Code session the phone attaches to
         except preferences.ConfigError as e:
+            if getattr(e, "pending", False):
+                print("⏳ 已把这项改动发到手机，主人批准后生效。/ Sent to the owner's phone; applies once approved.", flush=True)
+                sys.exit(3)
             sys.exit("✗ " + str(e.detail))
         except ValueError as e:
             sys.exit({"bad_dir": "目录不存在",
                       "protected_dir": "这个目录是 Agent J 自己的（状态目录或程序目录），不能给 Agent 用：换一个工作目录"}.get(str(e), str(e)))
-        st.log("agent_config", agent=a.mode, fence=not a.unfenced, change="docker" if a.allow_docker else None)
-        if not a.unfenced and (st.agent_config() or {}).get("session_mode") != "shared":   # the fence is independent mode's
+        st.log("agent_config", agent=a.mode, fence=back["fence"], change="docker" if a.allow_docker else None)
+        if back["fence"] and back["session_mode"] != "shared":   # the fence is independent mode's
             from . import fence
             why = fence.problem(st, st.agent_config()["dir"])
             if why:   # P219: serve refuses an unfenced start; the phone gets the 「本次不隔离运行」 card (owner passkey)
@@ -3645,7 +3657,8 @@ def _invalid_command(suggestion: str | None = None) -> None:
 
 
 def main(argv=None) -> None:
-    from . import instance
+    from . import fence, instance
+    fence.harden_env()
     try:   # P180: `--instance N` / AGENTJ_INSTANCE first — everything below reads the state dir / preferences / unit name
         inst, rest = instance.split_argv(list(sys.argv[1:] if argv is None else argv))
         from . import host_diagnostics
@@ -3973,8 +3986,10 @@ def main(argv=None) -> None:
                          "· payg = 按量付费（…/api/v3） / agent = the Agent Plan (default) · coding = the Coding Plan address (coding agents"
                          " only) · payg = pay-as-you-go /api/v3")
     ag.add_argument("--unfenced", action="store_true",
-                    help="不隔离运行 Agent（按底层 harness 自己的权限）。默认 Agent 在 bubblewrap 里运行，看不到 Agent J 的状态。"
-                         "从隔离改成不隔离：主人在Agent J 主机终端运行直接生效；Agent 运行不会改动，改由主人在手机上确认")
+                    help="关闭主 Agent 的隔离，同 agentj config set agent.isolation false。新装默认关，升级保留原设置。"
+                         "已配对主机上，Agent 发起的变更要主人在手机上用通行密钥确认。 / "
+                         "Turn main Agent isolation off, like agentj config set agent.isolation false. New hosts start with isolation off, "
+                         "and upgraded hosts keep their setting. On paired hosts, an Agent request requires the owner's passkey.")
     ag.add_argument("--allow-docker", action="store_true",
                     help="隔离里也让 Agent 用 docker、podman（默认不开）。默认容器引擎的 socket 对 Agent 隐藏。"
                          "从不开改成打开：主人在Agent J 主机终端运行直接生效；Agent 运行不会改动，改由主人在手机上确认")
@@ -3982,7 +3997,7 @@ def main(argv=None) -> None:
     smx.add_argument("--shared", dest="session_mode", action="store_const", const="shared",
                      help="共享会话（高级）：手机接你Agent J 主机上正开着的会话 / shared session (advanced): attach to your own open session")
     smx.add_argument("--independent", dest="session_mode", action="store_const", const="independent",
-                     help="独立会话（默认）：Agent J 自己开一个、在隔离里运行 / independent session (the default): Agent J's own, fenced")
+                     help="独立会话（默认）：由 Agent J 启动 / independent session (the default): started by Agent J")
     ag.set_defaults(fn=cmd_agent)
     pp = sub.add_parser("passphrase", help="遥控器配对密码（只存在这台Agent J 主机上）：set 设置 · change 修改 · reset 忘了（会吊销全部遥控器；"
                         "加 --phone 由已配对手机确认、保留全部遥控器）· status · offer（安装结束时问一句，回车跳过）")
