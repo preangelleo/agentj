@@ -37,10 +37,12 @@ SECRET = {
         'scopes': ('Mail.secret_card',),
     },
     ('auth_rescue.py', 'Rescue._card', "'secret'"): {
-        'why': 'Claude setup-token / auth code → the Agent J service env file, or a NEW host-numbered account slot',
+        'why': 'Claude setup-token / auth code → the Agent J service env file, or a NEW host-numbered account slot; '
+               '0312: an MCP redirect URL → typed into the host-started `claude mcp login <hint name>` PTY (Claude stores it)',
         'sinks': {
             'Rescue._claude_round.sink': {'bytes', 'bytes(value).decode', 'flow.submit', 'self._store_token', 'self.why'},
             'Rescue._claude_paste.sink': {'bytearray', 'bytes', 'bytes(value).strip', 'self._store_token'},
+            'Rescue._claude_mcp.sink': {'bytes', 'bytes(value).decode', 'flow.submit', 'self.why'},
             'Rescue._store_token': {
                 '(self.flow or {}).get', 'Path', 'Path(path).parent.mkdir', 'accounts.add_claude_token',
                 'accounts.on_rescue_token', 'date.today', 'date.today().isoformat', 'elevate.fingerprint',
@@ -48,10 +50,11 @@ SECRET = {
                 'outcome.pop', 'range', 're.fullmatch', 'read_meta', 'self.lang', 'self.why', 'service_env_path',
                 'time.time', 'tok.decode', 'token_due', 'write_meta'}},
         # flow.submit: the host-built ClaudeFlow (Rescue._claude: ClaudeFlow(route)); its target is Claude's own login.
+        # 0312: or the host-built McpFlow (Rescue._claude_mcp: name = the host-held notice hint, plan = Rescue._mcp_plan).
         'writes': {'flow.submit': (), 'elevate.write_secret': (0,), 'accounts.add_claude_token': (0, 1),
                    'accounts.on_rescue_token': (0,), 'write_meta': (0,), 'Path(path).parent.mkdir': ()},
         'origins': {'path': {'service_env_path()'}, 'acct': {'(self.flow or {}).get(\'account\')'},
-                    'meta': {'read_meta(self.host.st)'}, 'flow': {'ClaudeFlow(route)'}},
+                    'meta': {'read_meta(self.host.st)'}, 'flow': {'ClaudeFlow(route)', 'McpFlow(name, *plan)'}},
         'gate_before': {'Rescue._store_token': ('live_claude', 'accounts.add_claude_token')},
         'callers_constant_name': 'self._card',
         'scopes': ('Rescue._store_token', 'Rescue._claude'),   # _claude builds the flow; _claude_round / _paste the sinks

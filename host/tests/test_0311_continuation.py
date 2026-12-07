@@ -538,14 +538,17 @@ class GrantAfterTheTurnEnded(Flow):
         with mock.patch.object(time, 'monotonic', lambda: real() + 24 * 3600 + 60):
             await self.refused(*STEP)
 
-    async def test_a_newer_owner_message_ends_it(self):
-        """The owner's message arrives while the continuation runs: the grant ends at once, the message waits for the
-        turn's result and then opens the owner's own turn."""
+    async def test_a_newer_owner_message_keeps_it(self):
+        """董事长 12-06 (supersedes ruling 8): the owner's message arrives while the continuation runs: the grant the owner
+        opened stands, the message waits for the turn's result and then opens the owner's own turn; nothing is reminded.
+        The owner's stop still ends it (test_owner_stop_ends_it)."""
         self.continuation()
         await self.continues()
         await self.host._app(self.remote, {'t': 'msg', 'text': 'Hold off, do not publish yet.'})
-        typed, _ = await self.refused(*STEP)
+        typed, _ = await self.call(*STEP)
         self.assertNotEqual('owner', typed['trust'])
+        await self.continues()
+        self.assertNotIn('继续', str(self.host.hist.turns))
 
     async def test_the_fourth_hop_is_refused(self):
         """Each hop: the continuation starts one more main-thread background command and ends; the command finishes
@@ -597,17 +600,16 @@ class GrantAfterTheTurnEnded(Flow):
                 self.feed(None, rows=rows[cut+1:], until=lambda e: e.get('subtype') == 'init')
                 await self.refused(*STEP)
 
-    async def test_new_owner_message_while_idle_voids_unused_grant_and_quotes_the_message(self):
+    async def test_new_owner_message_while_idle_keeps_unused_grant_without_a_reminder(self):
+        """董事长 12-06 (supersedes ruling 8; 13:57 card): no 「请回复继续」 quoting the owner's own new message."""
         rows = stream('background_bash_idle')
         cut = next(i for i, row in enumerate(rows) if root_result(row['ev']))
         self.feed(None, rows=rows[:cut+1])
         await self.host._app(self.remote, {'t': 'msg', 'text': 'Pause the render.'})
-        newer = self.agent.cur_send.turn
         self.idle()
         self.feed(None, rows=rows[cut+1:], until=lambda ev: ev.get('subtype') == 'init')
-        await self.refused(*STEP)
-        self.assertTrue(any(t['src'].get('quote') == {'id': newer} and '回复「继续」' in t['reply']['text']
-                            for t in self.host.hist.turns.values()))
+        await self.continues()
+        self.assertNotIn('继续', str(self.host.hist.turns))
 
     async def test_persistence_rules_include_lexical_symlink_targets(self):
         self.continuation()

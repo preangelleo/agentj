@@ -16,6 +16,7 @@ from unittest import mock
 from agentj import auth_rescue as ar
 from agentj import shared
 from agentj.state import State
+import _rescue_phone
 
 HERE = pathlib.Path(__file__).resolve().parent
 GOOD = "sk-ant-oat01-" + "A" * 95 + "Q"
@@ -317,6 +318,7 @@ class Manager(Base, unittest.IsolatedAsyncioTestCase):
         self.st.init(relay="ws://127.0.0.1:1")
         self.host = _Host(self.st, self.work)
         self.r = ar.Rescue(self.host)
+        self.remote = _rescue_phone.pair(self, self.host)    # 0.31.2: a Claude rescue card needs the remote that started it
         p = mock.patch("agentj.harness_setup.enabled", return_value=False)
         p.start()
         self.addCleanup(p.stop)
@@ -415,7 +417,7 @@ class Manager(Base, unittest.IsolatedAsyncioTestCase):
         os.environ["FAKE258_SCREENS"] = "trust,theme,ready"
         self.host.agent = _Agent(owns=True)
         with self.probe(True):
-            await self.r.start("claude", "setup_token")
+            await self.r.start("claude", "setup_token", remote=self.remote)
             await self.drain()
         self.assertEqual(self.r.last["claude"]["result"], "recovered", self.r.last)
         self.assertEqual(self.r.last["claude"]["answered"], ["trust", "theme"])
@@ -431,7 +433,7 @@ class Manager(Base, unittest.IsolatedAsyncioTestCase):
 
     async def test_claude_paste_bad_token(self):
         self.host.elevate = _Elev(b"not-a-token")
-        await self.r.start("claude", "paste")
+        await self.r.start("claude", "paste", remote=self.remote)
         await self.drain()
         self.assertEqual(self.r.last["claude"], {**self.r.last["claude"], "result": "failed", "why": "bad_token"})
 
@@ -439,7 +441,7 @@ class Manager(Base, unittest.IsolatedAsyncioTestCase):
         os.environ["ANTHROPIC_API_KEY"] = "sk-ant-api-x"
         self.host.elevate = _Elev(GOOD.encode())
         with self.probe(True):
-            await self.r.start("claude", "paste")
+            await self.r.start("claude", "paste", remote=self.remote)
             await self.drain()
         self.assertEqual(self.r.last["claude"]["result"], "partial")
         self.assertEqual(self.r.last["claude"]["why"], "conflict")

@@ -20,6 +20,7 @@ import select
 import secrets
 import hashlib
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -70,9 +71,10 @@ def _consume_login_start():
         scope.consume()
 
 
-ROUTES = {"claude": ("setup_token", "paste", "login"), "codex": ("device",),
+ROUTES = {"claude": ("setup_token", "paste", "login", "mcp"), "codex": ("device",),
           "opencode": ("provider_key",), "kimi": ("device",)}
 KINDS = tuple(ROUTES)
+CARD_KINDS = ("claude", "opencode")   # 0.31.2: rescues that ask for a secret on a card (code / token / API key)
 META = "auth-rescue.json"           # state dir, 0600: dates and outcomes only — never a code or token
 TOKEN_DAYS = 365                     # `claude setup-token`: "long-lived (1-year) auth token" (2.1.296 banner, official docs)
 WARN_DAYS = 7                        # P288: the phone shows 「还有 N 天」 + 现在续期 from this many days before the expiry
@@ -98,6 +100,18 @@ CLAUDE_STRIP = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"
                 "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_PID",
                 "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_EFFORT", "CLAUDE_CODE_EXECPATH")
 OUTRANK = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")   # official precedence: both win over CLAUDE_CODE_OAUTH_TOKEN
+# 0312: remote OAuth MCP servers the hosted session's init lists as needs-auth. Only sources the owner configured himself
+# (user / local scope) get the one-tap button; a repo's `.mcp.json` (project) gets words only. "mcp" is a notice-only route.
+MCP_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+MCP_BUTTON = ("user", "local")
+MCP_COOLDOWN = 1800                  # r1 F5: a server flapping connected ↔ needs-auth is told at most once per 30 min
+MCP_HOURLY = 10                      # r2 L3: needs-auth notices per hour per serve process, then one summary
+MCP_USER_CWD = "/"                   # r2 L1: the user-scope login's folder (root-owned, so no planted .mcp.json)
+# r2 M1: the server URL whose host we show / compare: one both URL parsers read alike (no \ @ % in the authority)
+MCP_SERVER_RE = re.compile(r"https?://((?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+)(:\d{1,5})?(?:[/?#][^\s\\]*)?")
+OSC8_RE = re.compile(r"\x1b\]8;[^;\x07\x1b]*;(https://[^\x07\x1b]*)(?:\x07|\x1b\\)")
+MCP_URL_RE = re.compile(r"https://[^\s\x00-\x1f\x7f]+(?=[\s\x00-\x1f\x7f])")      # complete: something follows it
+MCP_REDIRECT_RE = re.compile(r"http://(?:localhost|127\.0\.0\.1)(?::\d{1,5})?/callback\?(?:\S*&)?code=\S+")
 
 
 # ------------------------------------------------------------------ text helpers
@@ -318,12 +332,12 @@ def conflicts(environ=None) -> list[str]:
 class Pty:
     """One child in a private PTY. Output is kept only in memory (bounded) for pattern scans."""
 
-    def __init__(self, argv, cwd, env, cols=1000, rows=50):
+    def __init__(self, argv, cwd, env, cols=1000, rows=50, config=False):
         import pty, fcntl, termios, struct
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         try:
-            self.proc = subprocess.Popen(fence.unfenced(argv, cwd), cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave,
+            self.proc = subprocess.Popen(fence.unfenced(argv, cwd, config=config), cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave,
                                          start_new_session=True, close_fds=True)
         finally:
             os.close(slave)
@@ -457,6 +471,174 @@ class ClaudeFlow:
                     return None
                 raise RescueError("rejected")
         raise RescueError("timeout")
+
+    def close(self):
+        if self.pty:
+            self.pty.close()
+            self.pty = None
+
+
+# ------------------------------------------------------------------ 0312: remote MCP OAuth in the hosted session's context
+def mcp_status(init) -> tuple[dict, set]:
+    """The hosted session's init `mcp_servers` → ({name: source} needing auth, {connected names}); Agent J's own excluded."""
+    need, ok = {}, set()
+    rows = init.get("mcp_servers") if isinstance(init, dict) else None
+    for s in rows[:256] if isinstance(rows, list) else ():
+        n = s.get("name") if isinstance(s, dict) else None
+        if not isinstance(n, str) or n == "agentj" or not MCP_NAME_RE.fullmatch(n):
+            continue
+        if s.get("status") == "needs-auth":
+            need[n] = s["source"][:16] if isinstance(s.get("source"), str) else ""
+        elif s.get("status") == "connected":
+            ok.add(n)
+    return need, ok
+
+
+def mcp_url_ok(url) -> str | None:
+    """An authorization link we may hand to the phone: https, a host, no userinfo, ≤ 4096, no whitespace / control chars."""
+    if not isinstance(url, str) or len(url) > 4096 or "#" in url or any(ord(c) <= 32 or 127 <= ord(c) <= 159 for c in url):
+        return None
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(url)
+        return url if u.scheme == "https" and u.hostname and "@" not in u.netloc else None
+    except ValueError:
+        return None
+
+
+def mcp_url(raw: str) -> str | None:
+    """The first https URL the CLI printed: its OSC-8 link target, else a complete URL in the ESC/BEL-free text."""
+    m = OSC8_RE.search(raw) or MCP_URL_RE.search(plain(raw))
+    return m.group(m.lastindex or 0) if m else None
+
+
+def _mcp_env(ctx: dict | None) -> dict:
+    env = harness_env("claude")
+    for k in ("CLAUDE_CODE_OAUTH_TOKEN", *OUTRANK):
+        env.pop(k, None)
+    env["BROWSER"] = "true"
+    if ctx is not None:
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        env.update({k: v for k, v in ctx.items() if k in ("HOME", "CLAUDE_CONFIG_DIR")})
+    return env
+
+
+def mcp_server(url) -> str | None:
+    """r2 M1: `host[:port]` (lower case) of a server URL fully matching MCP_SERVER_RE, else None (IDN hosts too)."""
+    m = MCP_SERVER_RE.fullmatch(url) if isinstance(url, str) else None
+    return m.group(1).lower() + (m.group(2) or "") if m and len(m.group(1)) <= 253 else None
+
+
+def mcp_safe_cwd(path: str) -> bool:
+    """r2 L1: the folder and every ancestor root-owned and not writable by group / others."""
+    p = os.path.realpath(path)
+    while True:
+        try:
+            st = os.stat(p)
+        except OSError:
+            return False
+        if st.st_uid or st.st_mode & 0o022:
+            return False
+        if p == os.path.dirname(p):
+            return True
+        p = os.path.dirname(p)
+
+
+def mcp_lookup(name: str, source: str, cwd: str, ctx: dict | None) -> str | None:
+    """r2 B1: the server's `host[:port]` read in-process from the `.claude.json` the hosted session uses — nothing is run
+    (`claude mcp get` health-checks: it ran stdio commands and headersHelper). A local entry (projects[<.git folder's root above cwd, else cwd>]; a .git file → None)
+    outranks a user one, as `claude mcp login` resolves it from `cwd`; None unless that winner is `source` and remote."""
+    ctx = ctx or {}
+    home = ctx.get("HOME") or os.path.expanduser("~")
+    cdir = ctx.get("CLAUDE_CONFIG_DIR")
+    old = os.path.join(cdir or os.path.join(home, ".claude"), ".config.json")      # Claude Code's legacy name wins
+    path = old if os.path.exists(old) else os.path.join(cdir or home, ".claude.json")
+    root = p = os.path.realpath(cwd)
+    while not os.path.lexists(os.path.join(p, ".git")) and p != os.path.dirname(p):
+        p = os.path.dirname(p)
+    if os.path.lexists(os.path.join(p, ".git")):
+        if not os.path.isdir(os.path.join(p, ".git")):   # r3 N-M1: worktree / submodule gitfile → Claude keys elsewhere
+            return None
+        root = p
+    d = lambda x: x if isinstance(x, dict) else {}  # noqa: E731
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)   # no FIFO wait, no symlink (r3 N-L2)
+        with os.fdopen(fd, "rb") as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_size >= 16 << 20:
+                return None
+            conf = d(json.loads(f.read()))
+    except (OSError, ValueError, RecursionError):
+        return None
+    loc = d(d(d(conf.get("projects")).get(root)).get("mcpServers")).get(name)
+    scope, e = ("local", loc) if loc is not None else ("user", d(conf.get("mcpServers")).get(name))
+    return mcp_server(e.get("url")) if scope == source and isinstance(e, dict) and e.get("type") in ("http", "sse") else None
+
+
+class McpFlow:
+    """`claude mcp login <server> --no-browser` in a private PTY with the hosted session's own HOME / CLAUDE_CONFIG_DIR (`ctx`,
+    as ClaudeFlow): Claude Code itself validates the pasted redirect URL and stores the token where that session reads.
+    Always fenced (r2 B1: it runs headersHelper); cwd `/` for user scope, the workdir for local (keyed by project path).
+    PTY text (it echoes the one-time code) stays in memory only and is dropped after the submit."""
+
+    def __init__(self, server: str, cwd: str, ctx: dict | None = None):
+        self.server, self.cwd, self.ctx = server, cwd, ctx
+        self.pty: Pty | None = None
+        self.url: str | None = None
+
+    def start(self) -> str:
+        exe = binary("claude")
+        if not exe:
+            raise RescueError("no_binary")
+        env = _mcp_env(self.ctx)
+        _consume_login_start()
+        try:
+            self.pty = Pty([exe, "mcp", "login", self.server, "--no-browser"], self.cwd, env, cols=4800, config=True)
+            end, url = time.monotonic() + URL_WAIT, None
+            while url is None:
+                url = mcp_url(self.pty.buf)
+                if url is None and (time.monotonic() > end or not self.pty.pump(.3) and self.pty.proc.poll() is not None):
+                    url = mcp_url(self.pty.buf) or ""
+        except OSError as e:                                  # r2 L2: fence.Untrusted is an OSError
+            self.close()
+            raise RescueError("mcp_context") from e
+        except BaseException:
+            self.close()
+            raise
+        self.url = mcp_url_ok(url)
+        if not self.url:
+            self.close()
+            raise RescueError("no_url")
+        return self.url
+
+    def submit(self, redirect: str) -> None:
+        """Paste the browser's final `http://localhost:<port>/callback?code=…` URL + Enter. None on success; raises otherwise."""
+        if not self.pty or self.pty.proc.poll() is not None:
+            raise RescueError("expired")
+        redirect = redirect.strip()
+        if len(redirect) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in redirect) or not MCP_REDIRECT_RE.fullmatch(redirect):
+            raise RescueError("bad_code")
+        ok = re.compile(r'Authenticated with "%s"(?:\..*)?' % re.escape(self.server))   # r1 F3: this exact name, whole line
+        self.pty.mark = len(self.pty.buf)
+        try:
+            self.pty.send(redirect)
+            time.sleep(.3)
+            self.pty.send(ENTER)
+            end = time.monotonic() + 90
+            while time.monotonic() < end:
+                alive = self.pty.pump(.4)
+                txt = re.sub(r"https?://\S+", "", plain(self.pty.since_mark()))           # never judge the echoed URL
+                if any(w in squash(txt) for w in ("error", "failed", "invalid", "denied", "expired")):
+                    raise RescueError("rejected")
+                if not alive and self.pty.proc.poll() is not None:                          # success = the line AND exit 0
+                    if self.pty.proc.returncode == 0 and any(ok.fullmatch(ln.strip()) for ln in txt.splitlines()):
+                        return None
+                    raise RescueError("rejected")
+                if not alive:
+                    time.sleep(.05)
+            raise RescueError("timeout")
+        finally:
+            self.pty.buf, self.pty.mark = "", 0
 
     def close(self):
         if self.pty:
@@ -1030,6 +1212,22 @@ TEXT = {
         "partial": "{h} 新登录已写入，但自检没有通过：{why}",
         "confirm_title": "AI 登录救援：重新登录 {h}",
         "account_added": "已登记 {h} 账号「{n}」：正在用的账号没变。要换过去：设置 → AI 里点它，或说「换 {h} {n}」。",
+        "mcp_need": "Claude Code 的远程 MCP「{n}」（服务器 {h}）在 Agent J 的会话里还没授权，它的工具现在用不了。点下面「授权「{n}」」，在手机上打开它的授权页登录；"
+                    "授权后浏览器会跳到一个打不开的 localhost 网址，把地址栏整段网址粘贴回卡片即可。",
+        "mcp_need_project": "Claude Code 的远程 MCP「{n}」（来自项目里的 .mcp.json）在 Agent J 的会话里还没授权，它的工具现在用不了。"
+                            "请在 Agent J 主机的终端里运行 claude，输入 /mcp 给「{n}」授权，然后运行 agentj agent restart 让 Agent J 重启会话。",
+        "mcp_need_other": "Claude Code 的远程 MCP「{n}」（来源：{s}）在 Agent J 的会话里还没授权，它的工具现在用不了。"
+                          "请在 Agent J 主机的终端里运行 claude，输入 /mcp 给「{n}」授权，然后运行 agentj agent restart 让 Agent J 重启会话。",
+        "mcp_new": "\n这个 MCP 是本次会话中新加的，确认是你自己加的再授权。",
+        "mcp_connected": "MCP「{n}」已连上，工具可以用了。",
+        "mcp_many": "Agent J 的会话里还有更多 Claude Code 的远程 MCP 没授权；为免刷屏，这一小时不再逐个提醒。"
+                    "请在 Agent J 主机的终端里运行 claude，输入 /mcp 查看。",
+        "mcp_done": "已授权 MCP「{n}」。Agent J 会在下一条消息之前重启 Claude Code 的进程，接着原来的对话；重启后它的工具就能用。",
+        "mcp_done_own": "已授权 MCP「{n}」。主对话是你在终端里开的 Claude Code：在那个终端输入 /exit，再用 claude --resume 选回这段对话，它的工具就能用。",
+        "mcp_confirm": "授权 Claude Code 的远程 MCP「{n}」（服务器 {h}）。\nAgent J 会在这台 Agent J 主机上运行 `claude mcp login {n}`，把它的授权页链接给你；"
+                       "授权结果由 Claude Code 自己写进 Agent J 会话的凭据库，不经过 Agent J。需主人在已配对的遥控器上确认。",
+        "mcp_purpose": "在 {n} 的授权页登录并同意后，浏览器会跳到一个打不开的 localhost 页面：把地址栏里的整段网址粘贴到这里（只在这张卡里粘贴，不要发到聊天）",
+        "mcp_dest": "由 Claude Code 写进 Agent J 会话自己的凭据库（不经过 Agent J）",
     },
     "en": {
         "alert_login": "{h}'s subscription login expired; Agent J cannot reply. Open Settings → Emergency repair → AI login rescue to sign in "
@@ -1045,6 +1243,29 @@ TEXT = {
         "confirm_title": "AI login rescue: sign in to {h} again",
         "account_added": "Added the {h} account 「{n}」; the account in use did not change. To switch: tap it in Settings → AI, or say "
                          "\"switch {h} to {n}\".",
+        "mcp_need": "Claude Code's remote MCP 「{n}」 (server {h}) is not authorized in Agent J's session, so its tools can't be used. Tap Authorize "
+                    "「{n}」 below and sign in on its authorization page on your phone; the browser then lands on a localhost address that "
+                    "won't open — paste that whole address from the address bar back into the card.",
+        "mcp_need_project": "Claude Code's remote MCP 「{n}」 (from the project's .mcp.json) is not authorized in Agent J's session, so its "
+                            "tools can't be used. On the Agent J host, run claude in a terminal, type /mcp and authorize 「{n}」, then run "
+                            "agentj agent restart so Agent J restarts its session.",
+        "mcp_need_other": "Claude Code's remote MCP 「{n}」 (source: {s}) is not authorized in Agent J's session, so its tools can't "
+                          "be used. On the Agent J host, run claude in a terminal, type /mcp and authorize 「{n}」, then run "
+                          "agentj agent restart so Agent J restarts its session.",
+        "mcp_new": "\nThis MCP was added during this session; authorize it only if you added it yourself.",
+        "mcp_connected": "MCP 「{n}」 is connected; its tools can be used now.",
+        "mcp_many": "More of Claude Code's remote MCPs are not authorized in Agent J's session; to keep this quiet there are no "
+                    "more one-by-one notices this hour. On the Agent J host, run claude in a terminal and type /mcp to see them.",
+        "mcp_done": "MCP 「{n}」 is authorized. Agent J restarts the Claude Code process before your next message and keeps the "
+                    "conversation; its tools work after that.",
+        "mcp_done_own": "MCP 「{n}」 is authorized. The main conversation is a Claude Code you opened in a terminal: type /exit there, then "
+                        "select this conversation again with claude --resume, and its tools work.",
+        "mcp_confirm": "Authorize Claude Code's remote MCP 「{n}」 (server {h}).\nAgent J runs `claude mcp login {n}` on the Agent J host and shows you its "
+                       "authorization link; Claude Code itself writes the result into the Agent J session's credential store, not through "
+                       "Agent J. The owner confirms on a paired remote.",
+        "mcp_purpose": "After you sign in and agree on {n}'s authorization page, the browser lands on a localhost page that won't open: paste "
+                       "the whole address from the address bar here (only into this card, never into chat)",
+        "mcp_dest": "written by Claude Code into the Agent J session's own credential store (not through Agent J)",
     },
 }
 LABEL = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "kimi": "Kimi Code"}
@@ -1089,11 +1310,21 @@ for _language, _messages in {
     'zh': {'denied':'主人拒绝了这次操作', 'no_device':'没有可批准的已配对遥控器',
            'session_changed':'设置请求已失效，请重新开始', 'estop':'已全部停下，未执行',
            'serve_stop':'主机服务已停止', 'source_unavailable':'未能核验本次请求来源',
-           'execution_error':'处理确认请求时出错，请重试', 'approval_unavailable':'确认暂不可用，请重试', 'questioned':'主人对此有疑问，尚未执行'},
+           'execution_error':'处理确认请求时出错，请重试', 'approval_unavailable':'确认暂不可用，请重试', 'questioned':'主人对此有疑问，尚未执行',
+           'no_card_source':'这次登录修复不是从已配对的遥控器发起的，没有弹出授权码卡。要重新登录，请在手机上点「重新登录」重新开始',
+           'mcp_changed':'这个 MCP 的配置和通知里的不一样了（来源或服务器变了），为了安全没有授权：请在 Agent J 主机的终端里运行 claude，输入 /mcp 核对后再授权',
+           'already_connected':'这个 MCP 已经连上了（或已不在 Agent J 会话的列表里），不用再授权',
+           'bad_redirect':'这不是授权后跳转的网址：请粘贴浏览器地址栏里以 http://localhost 开头、带 code= 的整段网址',
+           'mcp_context':'无法确认 Agent J 会话用的 Claude 配置目录是它自己的，为了安全没有在那里授权：请在 Agent J 主机的终端里运行 claude，输入 /mcp 授权后运行 agentj agent restart'},
     'en': {'denied':'the owner denied this operation', 'no_device':'no paired remote can approve',
            'session_changed':'the settings request changed; start again', 'estop':'Stop everything is on; nothing ran',
            'serve_stop':'the host service stopped', 'source_unavailable':'the request source could not be verified',
-           'execution_error':'the confirmation request failed; retry', 'approval_unavailable':'confirmation unavailable; retry', 'questioned':'the owner has a question; nothing ran'},
+           'execution_error':'the confirmation request failed; retry', 'approval_unavailable':'confirmation unavailable; retry', 'questioned':'the owner has a question; nothing ran',
+           'no_card_source':'this sign-in repair was not started from a paired remote, so no authorization-code card was shown. To sign in again, start it again from your phone',
+           'mcp_changed':'this MCP is configured differently from the notice (its source or server changed), so nothing was authorized: run claude in a terminal on the Agent J host and check it with /mcp',
+           'already_connected':'this MCP is already connected (or no longer listed in the Agent J session); no authorization needed',
+           'bad_redirect':'that is not the redirect address: paste the whole address from the browser bar, starting with http://localhost and containing code=',
+           'mcp_context':'the Claude config folder of the Agent J session cannot be confirmed as its own, so nothing was authorized there: run claude in a terminal on the Agent J host, type /mcp, authorize, then run agentj agent restart'},
 }.items():
     WHY[_language].update(_messages)
 
@@ -1117,6 +1348,13 @@ class Rescue:
         self.invalid_health = False
         self.claude_task_warning = None
         self.pending_login = None              # 0269-login: (hit, monotonic) → the next notice page gets 「重新登录」
+        self.mcp_told: set = set()             # 0312: MCP servers this serve process already told the owner about
+        self.mcp_ran: set = set()              # 0312: servers a phone flow authorized (→ 「已连上」 on the next connected init)
+        self.mcp_said: dict = {}               # r1 F5: name → monotonic time of its last notice (cooldown)
+        self.mcp_first: set | None = None      # r1 F2: servers in the first init after start; later ones are flagged as new
+        self.mcp_tags: dict = {}               # r1 F4: per-notice random tag → {name, source, host, new} (host-held, ≤ 32)
+        self.mcp_hour: list = []               # r2 L3: monotonic times of this hour's needs-auth notices (≤ MCP_HOURLY)
+        self.mcp_over = -1e18                  # r2 L3: when the last 「more than that」 summary went out
         from .login_flow import Login
         self.login = Login(self)
 
@@ -1190,6 +1428,68 @@ class Rescue:
         if isinstance(row, dict) and not row.get("ok") and row.get("cls") == "login":
             return ROUTES.get(kind, (None,))[0]
 
+    # ---- 0312: remote MCP servers the hosted Claude session cannot use until authorized
+    def mcp_seen(self, need: dict, ok: set) -> None:
+        """Each main-session init: one notice per server newly needing auth (≤ 3 per init, once per MCP_COOLDOWN),
+        「已连上」 after our own flow. user / local servers are first re-resolved off the loop (`_mcp_tell`)."""
+        if self.mcp_first is None:
+            self.mcp_first = set(need) | ok
+        for n in sorted(ok & self.mcp_ran):
+            self.mcp_ran.discard(n)
+            self._mcp_say(self.t("mcp_connected", n=n))
+        self.mcp_told &= set(need)                                        # r2 L3: bounded by the init's own list
+        now = time.monotonic()
+        self.mcp_said = {n: t for n, t in self.mcp_said.items() if now - t < MCP_COOLDOWN}
+        self.mcp_hour = [t for t in self.mcp_hour if now - t < 3600]
+        due = sorted((n for n in need if n not in self.mcp_told and n not in self.mcp_said),
+                     key=lambda n: (n not in self.mcp_first, n))   # r3 N-L1: servers of the first init first
+        new = due[:min(3, MCP_HOURLY - len(self.mcp_hour))]
+        if len(due) > len(new) and len(self.mcp_hour) + len(new) >= MCP_HOURLY and now - self.mcp_over >= 3600:
+            self.mcp_over = now
+            self._mcp_say(self.t("mcp_many"))
+        self.mcp_told.update(new)
+        self.mcp_hour += [now] * len(new)
+        for n in new:                                                     # the rest on the following inits
+            self.mcp_said[n] = now
+            if need[n] in MCP_BUTTON:
+                bg, coro = getattr(self.host, "_bg", None), self._mcp_tell(n, need[n], n not in self.mcp_first)
+                (bg(coro, "mcp_auth") if bg else asyncio.ensure_future(coro))
+            else:
+                self._mcp_words(n, need[n])
+        if new:
+            with contextlib.suppress(Exception):
+                self.host.st.log("mcp_auth_need", agent="claude", count=len(new))
+
+    def _mcp_words(self, name: str, source: str) -> None:
+        """No button: a repo's `.mcp.json`, another source (claudeai, managed, plugin …), or a name we could not re-resolve."""
+        src = source if re.fullmatch(r"[a-z][a-z0-9_-]{0,15}", source or "") else "unknown"
+        self._mcp_say(self.t("mcp_need_project" if src == "project" else "mcp_need_other", n=name, s=src))
+
+    async def _mcp_tell(self, name: str, source: str, new: bool) -> None:
+        host = await asyncio.to_thread(self._mcp_lookup, name, source)
+        if host is None:
+            return self._mcp_words(name, source)
+        tag = secrets.token_hex(8)
+        self.mcp_tags[tag] = {"name": name, "source": source, "host": host, "new": new}
+        while len(self.mcp_tags) > 32:
+            self.mcp_tags.pop(next(iter(self.mcp_tags)))
+        self._mcp_say(self.t("mcp_need", n=name, h=host) + (self.t("mcp_new") if new else ""),
+                      {"agent": "claude", "health": tag, "mcp": name})
+
+    def _mcp_lookup(self, name: str, source: str) -> str | None:
+        """Worker thread: the URL host when `name` still resolves to `source` in the login's own context, else None."""
+        plan = self._mcp_plan(source)
+        return mcp_lookup(name, source, *plan) if plan else None
+
+    def mcp_needs(self, name) -> bool:
+        """Host-held: the current main Claude agent's latest init still lists `name` as needs-auth from a button source."""
+        a = getattr(self.host, "agent", None)
+        need = getattr(a, "mcp_auth_needed", None) if getattr(a, "kind", None) == "claude" else None
+        return isinstance(need, dict) and need.get(name) in MCP_BUTTON
+
+    def _mcp_say(self, text: str, hint: dict | None = None) -> None:
+        # login={} for words-only notices: never takes an adapter's pending 「重新登录」 hint (0269-login)
+        self.host.agent_notice(text, login=hint or {})
 
     # ---- phone view
     def view(self) -> dict:
@@ -1203,9 +1503,10 @@ class Rescue:
             st = self.state.get(k, {})
             checking = self.checking and k in self.health_pending
             invalid = self.invalid_health and (not self.checking or k in self.health_pending)
-            running = f and f.get("kind") == k and not f.get("account") and f.get("stage") not in ("done", "failed")
+            running = f and f.get("kind") == k and not f.get("account") and not f.get("mcp") and f.get("stage") not in ("done", "failed")
             r = {"kind": k, "label": LABEL[k], "installed": bool(exe), "current": self.current() == k,
-                 "state": "checking" if checking else "unknown" if invalid else st.get("cls") or "ok", "routes": list(ROUTES[k])}
+                 "state": "checking" if checking else "unknown" if invalid else st.get("cls") or "ok",
+                 "routes": [x for x in ROUTES[k] if x != "mcp"]}               # 0312: "mcp" only through its notice
             r["expiry"] = expiry_kind(k, meta)                   # P288: known / unknown / auto / none
             hc = health.get(k)
             if not checking and isinstance(hc, dict) and not hc.get("ok") and not st.get("cls"):
@@ -1231,7 +1532,7 @@ class Rescue:
         flow = None
         if f:
             flow = {k: f[k] for k in ("kind", "route", "stage", "url", "code", "expires_at", "why", "round", "rounds",
-                                                 "reopened", "region", "saved", "account")
+                                                 "reopened", "region", "saved", "account", "mcp")
                     if f.get(k) is not None}
         dot = any(r["state"] == "login" or r.get("warn") for r in rows)
         out = {"harnesses": rows, "flow": flow, "dot": dot}
@@ -1271,12 +1572,26 @@ class Rescue:
     def _busy(self):
         return self.login.active or (self.flow and self.flow.get("stage") not in ("done", "failed"))
 
-    async def start(self, kind: str, route: str, *, remote=None, account=None, notice=False) -> dict:
-        """account: #427 {"name"} = sign a NEW account in (its own slot); the login in use is never overwritten."""
+    async def start(self, kind: str, route: str, *, remote=None, account=None, notice=False, mcp=None) -> dict:
+        """account: #427 {"name"} = sign a NEW account in (its own slot); the login in use is never overwritten.
+        mcp: 0312, the host-issued tag of the notice (route "mcp"; never a phone field) → `mcp_tags` {name, source, host}."""
         if route not in ROUTES.get(kind, ()):
+            return {"ok": False, "why": "unsupported"}
+        if route == "mcp" and remote is None:
+            return self._no_card_source(kind)
+        if (route == "mcp") != (mcp is not None):
             return {"ok": False, "why": "unsupported"}
         if self._busy():
             return {"ok": False, "why": "busy"}
+        ent = None
+        if mcp is not None:
+            ent = self.mcp_tags.get(mcp) if isinstance(mcp, str) else None
+            if account is not None or not notice or ent is None:
+                return {"ok": False, "why": "unsupported"}
+            if not self.mcp_needs(ent["name"]):
+                return {"ok": False, "why": "already_connected"}
+            if await asyncio.to_thread(self._mcp_lookup, ent["name"], ent["source"]) != ent["host"]:
+                return {"ok": False, "why": "mcp_changed"}         # r1 F1: same scope and host as the notice, or nothing
         name = None
         if account is not None:
             from . import accounts
@@ -1291,30 +1606,33 @@ class Rescue:
             provider = next((k for k in provider_runtime.configured() if provider_runtime.key_name(k)), None)
             if provider is None:
                 return {"ok": False, "why": "unsupported"}
+        if remote is None and kind in CARD_KINDS:
+            return self._no_card_source(kind)
         failure = {}
-        ok = await self._confirm(kind, name, remote=remote, failure=failure)
+        ok = await self._confirm(kind, name, remote=remote, failure=failure, mcp=ent)
         if not ok:
             return {"ok": False, "why": failure.get('why', 'approval_unavailable')}
         context = failure.get('_context')
-        stale = notice and not await asyncio.to_thread(self.notice_route, kind)
+        stale = notice and not (self.mcp_needs(ent["name"]) if ent else await asyncio.to_thread(self.notice_route, kind))
         if stale or self._busy():
             if context is not None:
                 context.discard()
-            return {"ok": False, "why": "unsupported" if stale else "busy"}
+            return {"ok": False, "why": ("already_connected" if mcp else "unsupported") if stale else "busy"}
         bg = getattr(self.host, "_bg", None)
         if kind == "opencode":
-            work = self._confirmed_start(provider_runtime.request_key(self.host, provider, session=remote), context, kind)
+            work = self._confirmed_start(provider_runtime.request_key(self.host, provider, session=remote, origin='auth'), context, kind)
             (bg(work, "auth_rescue") if bg else asyncio.ensure_future(work))
             return {"ok": True, "provider": provider}
         self.cancel.clear()
-        self.flow = {"kind": kind, "route": route, "stage": "starting", "_remote": remote, **({"account": name} if name else {})}
+        self.flow = {"kind": kind, "route": route, "stage": "starting", "_remote": remote, **({"account": name} if name else {}),
+                     **({"mcp": ent["name"], "_mcp": ent} if ent else {})}
         self.broadcast()
         try:
             self.host.st.log("auth_rescue_start", agent=kind, status=route)
         except Exception:  # noqa: BLE001
             pass
         coro = {"device": self._kimi if kind == "kimi" else self._codex, "setup_token": self._claude_pty,
-                "login": self._claude_pty, "paste": self._claude_paste}[route]
+                "login": self._claude_pty, "paste": self._claude_paste, "mcp": self._claude_mcp}[route]
         work = self._confirmed_start(coro(), context, kind)
         (bg(work, "auth_rescue") if bg else asyncio.ensure_future(work))
         return {"ok": True}
@@ -1346,7 +1664,8 @@ class Rescue:
             return start()
         return await asyncio.to_thread(checked)
 
-    async def _confirm(self, kind: str, account: str | None = None, *, remote=None, failure=None, screen=None, request_id=None) -> bool:
+    async def _confirm(self, kind: str, account: str | None = None, *, remote=None, failure=None, screen=None, request_id=None,
+                       mcp=None) -> bool:
         from .list_approval import SettingsContext
         failure = failure if isinstance(failure, dict) else {}
         failure['why'] = 'approval_unavailable'
@@ -1361,7 +1680,8 @@ class Rescue:
             return False
         context = None
         try:
-            summary = self._summary(kind, account)
+            summary = (self.t("mcp_confirm", n=mcp["name"], h=mcp["host"]) + (self.t("mcp_new") if mcp["new"] else "")
+                       if mcp else self._summary(kind, account))
             inp = {"summary": summary}
             if screen is not None:
                 label = self.last["claude"]["screen"]["label"]
@@ -1407,11 +1727,12 @@ class Rescue:
 
     def _end(self, kind, result, why=None, **extra):
         self.credential_stamp = None  # recheck after any active flow that a foreground poll had to skip
-        acct = (self.flow or {}).get("account")
+        acct, mcp = (self.flow or {}).get("account"), (self.flow or {}).get("mcp")
         self.flow = {"kind": kind, "route": (self.flow or {}).get("route"),
-                     "stage": "done" if result in ("recovered", "added") else "failed",
-                     **({"account": acct} if acct else {}), **({"why": self.why(why, **extra.pop("fmt", {}))} if why else {})}
-        if not acct:  # #568: adding an account owns flow.account, never the login-rescue history
+                     "stage": "done" if result in ("recovered", "added", "mcp_authorized") else "failed",
+                     **({"account": acct} if acct else {}), **({"mcp": mcp} if mcp else {}),
+                     **({"why": self.why(why, **extra.pop("fmt", {}))} if why else {})}
+        if not (acct or mcp):  # #568: adding an account owns flow.account, never the login-rescue history (0312: nor an MCP flow)
             self.last[kind] = {"result": result, "at": int(time.time()), **({"why": why} if why else {}), **extra}
         try:
             self.host.st.log("auth_rescue_end", agent=kind, status=result, reason=why)
@@ -1548,7 +1869,8 @@ class Rescue:
                 return await self.recover("claude", route=route)
             if self.cancel.is_set():
                 return None                       # cancel_flow already ended it
-            why = outcome.get("why") or ("expired" if res.get("result") in ("expired", "gone") else
+            why = outcome.get("why") or (res.get("why") if res.get("why") == "no_card_source" else
+                                         "expired" if res.get("result") in ("expired", "gone") else
                                          "cancelled" if res.get("result") in ("denied", "cancelled") else "failed")
             if why not in ("expired", "rejected", "timeout") or rnd == RENEW_ROUNDS:
                 return self._end("claude", "failed", why)
@@ -1593,15 +1915,110 @@ class Rescue:
         finally:
             await asyncio.to_thread(flow.close)
 
+    def _mcp_plan(self, source: str):
+        """(cwd, ctx) for the lookup and the (always fenced) `claude mcp login`: the hosted session's own HOME /
+        CLAUDE_CONFIG_DIR exactly as 0269-login proves them (claude_live), so the token lands in the store that session
+        reads; None = not provable. Local scope needs the workdir (keyed by project path); user scope runs in
+        MCP_USER_CWD, only while it is root-owned up to `/` (r2 L1: no Agent-planted .mcp.json is merged)."""
+        from . import claude_live
+        k, a = claude_live.where(self.host)
+        env = claude_live.session_env(self.host, k, a) if k != "none" else None
+        if env is None:
+            return None
+        cwd = (getattr(a, "cfg", None) or {}).get("dir") or self.workdir()
+        real = claude_live.context(env, cwd, claude_live.proven(self.host, k, a))
+        if real is None or source not in MCP_BUTTON or source == "user" and not mcp_safe_cwd(MCP_USER_CWD):
+            return None
+        return (cwd if source == "local" else MCP_USER_CWD, real or {n: env[n] for n in ("HOME", "CLAUDE_CONFIG_DIR") if env.get(n)})
+
+    async def _claude_mcp(self):
+        """0312: one round of `claude mcp login`. The redirect URL goes through a sealed card straight into Claude's own
+        process (it validates and stores the token; nothing passes through Agent J), then the hosted session restarts."""
+        ent = self.flow["_mcp"]
+        name = ent["name"]
+        plan = await asyncio.to_thread(self._mcp_plan, ent["source"])
+        if plan is None:
+            return self._end("claude", "failed", "mcp_context")
+        if await asyncio.to_thread(self._mcp_lookup, name, ent["source"]) != ent["host"]:
+            return self._end("claude", "failed", "mcp_changed")   # r1 F1: re-resolved right before the login
+        flow = McpFlow(name, *plan)
+        try:
+            url = await self._start_command(flow.start)
+        except RescueError as e:
+            return self._end("claude", "failed", e.args[0])
+        if self.cancel.is_set():
+            await asyncio.to_thread(flow.close)
+            return None
+        exp = int(time.time()) + CODE_WAIT
+        self.flow.update(stage="url", url=url, expires_at=exp, round=1, rounds=1)
+        self.broadcast()
+        outcome: dict = {}
+
+        def sink(value: bytearray) -> dict:
+            try:
+                code = bytes(value).decode("utf-8")
+            except UnicodeDecodeError:
+                return {"result": "failed", "why": "value"}
+            try:
+                flow.submit(code)
+            except RescueError as e:
+                outcome["why"] = "bad_redirect" if e.args[0] == "bad_code" else e.args[0]
+                return {"result": "failed", "why": "verify", "detail": self.why(outcome["why"])}
+            outcome["ok"] = True
+            return {"result": "saved", "receipt": {"name": "MCP " + name, "dest": "Claude Code", "length": 0, "verify": "ok"}}
+
+        # like the /login route: validation and write happen in one step inside Claude's own process (not a validating sink)
+        card = self._card("MCP_AUTH_REDIRECT", self.t("mcp_purpose", n=name), sink)
+        card.update(dest=self.t("mcp_dest"), verify="claude mcp login", settings_origin="auth",
+                    auth={"kind": "mcp", "name": name, "url": url, "expires_at": exp, "round": 1, "rounds": 1})
+        card["dest_spec"]["path"] = ""
+        try:
+            res = await self._request_secret(card)
+        finally:
+            await asyncio.to_thread(flow.close)
+        if res.get("result") != "saved" or not outcome.get("ok"):
+            if self.cancel.is_set():
+                return None                       # cancel_flow already ended it
+            return self._end("claude", "failed", outcome.get("why") or ("expired" if res.get("result") in ("expired", "gone") else
+                                                                        "cancelled" if res.get("result") in ("denied", "cancelled") else "failed"))
+        self.mcp_ran.add(name)
+        self.mcp_told.discard(name)               # still needs-auth after the restart → the button comes back
+        self.mcp_said.pop(name, None)
+        self._end("claude", "mcp_authorized")
+        restart = getattr(self.host, "restart_harness", None)
+        done = restart("mcp_auth") if restart else {}
+        self._mcp_say(self.t("mcp_done" if done.get("ok") else "mcp_done_own", n=name))
+
     async def _request_secret(self, card):
         # A confirmed settings flow is still tied to the live remote that started it.
         remote = (self.flow or {}).get('_remote')
         if remote is None:
-            return await self.host.elevate.request(card)
+            # 0.31.2 (co-22aee8): no paired remote started this flow → no secret card at all. Such a card would carry no
+            # host-held source and read 「找不到是谁发起的」 (channel unknown, verified false) on every phone.
+            self._log_no_card_source((self.flow or {}).get("kind"))
+            return {"result": "refused", "why": "no_card_source"}
         from . import provenance
         card['only'] = remote.device
+        # 0.31.2: name the real source on the card — the owner's own AI account login page on this paired remote.
+        # Elevator builds that source only inside the verified live paired owner request below, and the card then saves
+        # under the owner-card rule (card_turn: Settings secret cards), like the other Settings pages.
+        card['settings_origin'] = 'auth'
         with provenance.paired_request(lambda: self.host._paired_live(remote)):
             return await self.host.elevate.request(card)
+
+    def _log_no_card_source(self, kind) -> None:
+        try:
+            self.host.st.log("auth_rescue_refused", agent=kind if isinstance(kind, str) else None, reason="no_card_source")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _no_card_source(self, kind: str) -> dict:
+        """0.31.2: a Claude / OpenCode rescue asks for a secret on a card; without the paired remote that started it there is
+        no source to show, so nothing is asked and no login command runs. A running flow is left alone."""
+        self._log_no_card_source(kind)
+        if not self._busy():
+            self._end(kind, "failed", "no_card_source")
+        return {"ok": False, "why": "no_card_source"}
 
     async def _claude_paste(self):
         self.flow.update(stage="paste")
@@ -1621,7 +2038,8 @@ class Rescue:
                           "live-checked, then stored in the Agent J host's service env file (0600)", sink)
         res = await self._request_secret(card)
         if res.get("result") != "saved":
-            return self._end("claude", "failed", outcome.get("why") or "cancelled")
+            return self._end("claude", "failed", outcome.get("why") or
+                             (res.get("why") if res.get("why") == "no_card_source" else "cancelled"))
         self.flow["saved"] = True
         if outcome.get("item"):
             return self._account_added("claude", outcome["item"])

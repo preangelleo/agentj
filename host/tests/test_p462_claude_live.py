@@ -18,6 +18,7 @@ import types
 import unittest
 from unittest import mock
 
+import _rescue_phone
 import test_harness_accounts as tha
 from agentj import accounts, claude_live
 
@@ -222,6 +223,7 @@ class RescueInMainSession(Base, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         super().setUp()
         self.r = self.host.auth_rescue
+        self.remote = _rescue_phone.pair(self, self.host)    # 0.31.2: a Claude rescue card needs the remote that started it
         for target, kw in (("agentj.harness_setup.enabled", {"return_value": False}),
                            ("agentj.harness.probe", {"return_value": {"harnesses": [{"name": "claude", "callable": True}]}})):
             p = mock.patch(target, **kw)
@@ -236,7 +238,7 @@ class RescueInMainSession(Base, unittest.IsolatedAsyncioTestCase):
     async def test_setup_token_rescue_with_owner_session_is_not_recovered(self):
         term = self.terminal()                                               # the Herdr pane: never got the new token
         self.host.agent = _Shared(term.pid)
-        await self.r.start("claude", "setup_token")
+        await self.r.start("claude", "setup_token", remote=self.remote)
         await self.drain()
         self.assertEqual((self.r.last["claude"]["result"], self.r.last["claude"]["why"]), ("partial", "main_session"), self.r.last)
         self.assertFalse(any("已重新登录并恢复" in t for t in self.host.notices + self.host.recovery))
@@ -250,7 +252,7 @@ class RescueInMainSession(Base, unittest.IsolatedAsyncioTestCase):
 
     async def test_setup_token_rescue_owned_is_recovered_and_proven(self):
         self.host.agent = _Owned("claude")
-        await self.r.start("claude", "setup_token")
+        await self.r.start("claude", "setup_token", remote=self.remote)
         await self.drain()
         self.assertEqual(self.r.last["claude"]["result"], "recovered", self.r.last)
         self.assertIn("主对话自己的环境里核对", self.host.notices[-1])

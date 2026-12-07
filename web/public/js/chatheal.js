@@ -62,7 +62,9 @@ export function paint(box, p, H) {
   const login = loginOf(p);
   if (login) {
     box.replaceChildren(); box.hidden = false;
-    const b = button('sh-login', t('p0269.login.btn'), () => relogin(p, login)); b.dataset.loginBtn = login.agent;
+    // 0.31.2 (st_pvmk): one remote MCP server to sign in to → 「授权「{name}」」, the same notice route (relogin → openNotice)
+    const b = button('sh-login', login.mcp ? t('p0312.mcp.btn', { name: login.mcp }) : t('p0269.login.btn'), () => relogin(p, login)); b.dataset.loginBtn = login.agent;
+    if (login.mcp) b.dataset.loginMcp = login.mcp;
     box.append(b);
     return true;
   }

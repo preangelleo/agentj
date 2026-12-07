@@ -1328,6 +1328,7 @@ class ClaudeAgent(Agent):
         self.err_tail = ""
         self.failed_start = False
         self.init: dict = {}                       # the last system/init (skills, model, version)
+        self.mcp_auth_needed: dict = {}            # 0312: {name: source} of remote MCP servers its latest init lists as needs-auth
         self.rate: dict | None = None              # the last rate_limit_event.rate_limit_info (/usage)
         self.turn_rate: dict | None = None         # P433: the same, only when it came during this turn (a stale reject lies)
         self.ctl: dict[str, asyncio.Future] = {}   # control request id → its control_response
@@ -1635,6 +1636,12 @@ class ClaudeAgent(Agent):
             sid = ev.get("session_id")
             if isinstance(sid, str):
                 self.record_session(sid)
+            from .auth_rescue import mcp_status
+            self.mcp_auth_needed, ok = mcp_status(ev)
+            r = getattr(self.host, "auth_rescue", None)
+            if r is not None and getattr(self.host, "agent", None) is self and not self.cfg.get("_workflow_ceo"):
+                with contextlib.suppress(Exception):      # 0312: told once per server; never breaks the stream
+                    r.mcp_seen(self.mcp_auth_needed, ok)
             if first:
                 m = self.cur_model()
                 self.meter(model=m, model_name=self.model_name(m), effort=self.cur_effort())

@@ -8,7 +8,7 @@ from test_p288_auth_renew import Manager, _SeqElev
 class Cards(Manager):
     async def test_authorize_round_is_in_card_and_digest(self):
         self.host.elevate = _SeqElev([None, None, None])
-        await self.r.start('claude', 'setup_token')
+        await self.r.start('claude', 'setup_token', remote=self.remote)
         await self.drain()
         cards = self.host.elevate.cards
         self.assertEqual(len(cards), 3)

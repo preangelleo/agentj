@@ -931,15 +931,18 @@ def decide(host, tool, inp, cwd, src):
     trust = src.get("trust") if src.get("trust") in TRUST else "unknown"
     try:
         if danger.unresolved_execution(tool, inp):
+            src["held"] = "opaque"
             return "deny", "unresolved_execution", "unresolved_execution"
         hit = sensitive(host, tool, inp, cwd, continuation="continuation" in src)
     except Exception:  # noqa: BLE001 — fail closed (a refusal, still no card)
         hit = "credential"
     if hit:
+        src["held"] = hit
         return "deny", "off_list_" + hit, hit
     if grant := src.get("continuation"):
         from . import continuation
-        if not grant.live() or continuation.restricted(host, tool, inp, cwd, grant):
+        if held := not grant.live() or continuation.restricted(host, tool, inp, cwd, grant):
+            src["held"] = held
             return "deny", "off_list_write_host_read", "write"
         return "allow", "off_list_continuation", None
     if trust in ("owner", "host"):
@@ -1011,9 +1014,11 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     host.st.log("ask_done", id=rid, agent=agent, tool=tool, decision=decision, reason=reason,
                 source_type=src["type"], trust=src["trust"], card=False,
                 **({"shape": log_shape(fingerprint)} if fingerprint else {}))
+    from . import continuation
     if grant:
-        from . import continuation
-        continuation.decided(host, native, send, decision)
+        continuation.decided(host, native, send, decision, (tool, inp, src.get("held")))
+    elif decision == "deny" and continuation.owner_work(native, send):
+        continuation.held(host, native, send, tool, inp, src.get("held"))   # 董事长 12-06: owner-launched, grant gone
     if isinstance(receipt, dict):
         receipt.update(id=rid, reason=reason, approval_card_shown=False, source=src["type"])
     if not live():

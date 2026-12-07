@@ -6026,7 +6026,15 @@ export default {
   "p0311.stuck.running": "正在恢复会话连接…",
   "p0311.stuck.stop": "会话卡住了，正在恢复会话连接…",
   "p0311.stuck.busy": "紧急修复正在进行，请稍等结果。",
-  "p0311.stuck.fail": "会话连接没能恢复。可以到「设置 → 紧急修复」看每一步。"
+  "p0311.stuck.fail": "会话连接没能恢复。可以到「设置 → 紧急修复」看每一步。",
+  "p0312.conn.clonedText": "这份 Agent J 是从另一台 Agent J 主机复制来的（比如用迁移助理整机搬过来），不能和原来那台同时使用。请在这台 Agent J 主机上运行 `agentj pair --new-host` 重新配对成新的 Agent J 主机，或回到原来那台使用。原来那台不再用了：在原来那台用「转移席位到另一台 Agent J 主机」把席位转给这台，或在原来那台运行 `agentj service uninstall`。",
+  "p0312.mcp.btn": "授权「{name}」",
+  "p0312.mcp.flowTitle": "MCP「{name}」授权",
+  "p0312.mcp.step1": "点下面的按钮，在 {host} 的授权页登录并同意。",
+  "p0312.mcp.step2": "同意后浏览器会跳到一个打不开的 localhost 页面，这是正常的：复制地址栏里的整段网址，点「填写」粘贴到卡片里。",
+  "p0312.mcp.open": "打开 {host} 的授权页",
+  "p0312.mcp.fill": "填写",
+  "p0312.mcp.cardStep": "同意后浏览器会跳到一个打不开的 localhost 页面，这是正常的：复制地址栏里的整段网址，粘贴到这张卡里。"
  },
  "en": {
   "p0287.hideDone": "Hide completed",
@@ -12054,6 +12062,14 @@ export default {
   "p0311.stuck.running": "Reconnecting the session…",
   "p0311.stuck.stop": "The session is stuck — reconnecting it…",
   "p0311.stuck.busy": "An emergency repair is already running. Please wait for its result.",
-  "p0311.stuck.fail": "Couldn't reconnect the session. See each step in Settings → Emergency repair."
+  "p0311.stuck.fail": "Couldn't reconnect the session. See each step in Settings → Emergency repair.",
+  "p0312.conn.clonedText": "This copy of Agent J was copied from another computer (for example by Migration Assistant) and can't run alongside the original. On this computer run `agentj pair --new-host` to pair it as a new host, or go back to the original computer. Retiring the original? On it, use “Move this seat to another Agent J host” to move its seat here, or run `agentj service uninstall` there.",
+  "p0312.mcp.btn": "Authorize {name}",
+  "p0312.mcp.flowTitle": "Authorize MCP {name}",
+  "p0312.mcp.step1": "Tap the button below, then sign in and approve on the sign-in page at {host}.",
+  "p0312.mcp.step2": "After you approve, the browser opens a localhost page that won't load. That's expected: copy the whole address from the address bar, tap “Fill in” and paste it into the card.",
+  "p0312.mcp.open": "Open the sign-in page at {host}",
+  "p0312.mcp.fill": "Fill in",
+  "p0312.mcp.cardStep": "After you approve, the browser opens a localhost page that won't load. That's expected: copy the whole address from the address bar and paste it into this card."
  }
 };

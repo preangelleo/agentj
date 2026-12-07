@@ -3561,6 +3561,7 @@ code[data-cc],pre[data-cc],[data-cc-field],.cc-in{cursor:copy}
 .toast{--code-bg:var(--dlg-chip)}
 #nameDlg{--code-bg:var(--dlg-chip)}
 #full541{--code-bg:var(--dlg-chip)}
+#connDlg{--code-bg:var(--dlg-chip)}   /* 0.31.2: the copied-host notice's `agentj pair --new-host` (SPEC §5) */
 /* 0394 (0391 #3): a long centre confirmation keeps 「取消 / 发送」 in view — the text scrolls inside the box instead of
    pushing the action row under the box's bottom edge. */
 #confirm.aj-shared-popup[data-popup-system="center"]>.box{display:flex;flex-direction:column}

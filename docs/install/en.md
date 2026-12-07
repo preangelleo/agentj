@@ -15,11 +15,11 @@ For Windows 10 and Windows 11 (64-bit). Agent J runs in Ubuntu inside Microsoft'
 
 ### ① Install it yourself: one command {#windows-self}
 
-**When to choose it:** the Agent J host has no AI tool yet, or you would rather do it yourself. You need one code from start to finish: the **installation code** (it starts with `AJI-`) on an empty seat card in your account.
+**When to choose it:** the Agent J host has no AI tool yet, or you would rather do it yourself. You need one code from start to finish: the **installation code** (it starts with `AJI-`) on the "Next: install Agent J" card in your account. No such card (the account has not paid yet)? Use ② below instead: press "Copy installation prompt" on the empty seat card.
 
 **Time:** usually 15 to 30 minutes, mostly downloading; the first WSL install may need one restart. The parts that need you add up to a few minutes.
 
-1. On https://agentj.app/account/ press "Get installation command" on the empty seat card, then "Copy installation command". Opened on Windows, the page gives you the PowerShell line; if not, press "Windows (PowerShell) command".
+1. On https://agentj.app/account/, find the "Next: install Agent J" card at the top of "Agents (seats)", press "Get installation command", then "Copy installation command". Opened on Windows, the page gives you the PowerShell line; if not, press "Windows (PowerShell) command".
 2. Open PowerShell (search Start for PowerShell; no administrator needed), paste and press Enter. The command looks like
 
    ```powershell
@@ -99,11 +99,11 @@ For Macs with Apple silicon and Intel processors.
 
 ### ① Install it yourself: one command {#macos-self}
 
-**When to choose it:** the Agent J host has no AI tool yet, or you would rather do it yourself. You need one code from start to finish: the **installation code** (it starts with `AJI-`) on an empty seat card in your account.
+**When to choose it:** the Agent J host has no AI tool yet, or you would rather do it yourself. You need one code from start to finish: the **installation code** (it starts with `AJI-`) on the "Next: install Agent J" card in your account. No such card (the account has not paid yet)? Use ② below instead: press "Copy installation prompt" on the empty seat card.
 
 **Time:** usually under 10 minutes. the Agent J host's own work takes a few minutes (about 2 on our test machine); the rest is you signing in to an AI and scanning a code.
 
-1. On https://agentj.app/account/ press "Get installation command" on the empty seat card, then "Copy installation command". Opened on a Mac, the page gives you the Terminal line; if not, press "macOS / Linux command".
+1. On https://agentj.app/account/, find the "Next: install Agent J" card at the top of "Agents (seats)", press "Get installation command", then "Copy installation command". Opened on a Mac, the page gives you the Terminal line; if not, press "macOS / Linux command".
 2. Open Terminal (press Command + Space and search for Terminal), paste and press Enter. The command looks like
 
    ```bash
@@ -182,11 +182,11 @@ A VM with systemd is the full cloud-server setup. For a generic container, the f
 
 ### ① Install it yourself: one command {#linux-self}
 
-**When to choose it:** the Agent J host has no AI tool yet, or you would rather do it yourself. You need one code from start to finish: the **installation code** (it starts with `AJI-`) on an empty seat card in your account.
+**When to choose it:** the Agent J host has no AI tool yet, or you would rather do it yourself. You need one code from start to finish: the **installation code** (it starts with `AJI-`) on the "Next: install Agent J" card in your account. No such card (the account has not paid yet)? Use ② below instead: press "Copy installation prompt" on the empty seat card.
 
 **Time:** usually under 10 minutes. the Agent J host's own work takes a few minutes (about 2 on our test machine); the rest is you signing in to an AI and scanning a code.
 
-1. On https://agentj.app/account/ press "Get installation command" on the empty seat card, then "Copy installation command". Opened on Linux, the page gives you the terminal line; if not, press "macOS / Linux command".
+1. On https://agentj.app/account/, find the "Next: install Agent J" card at the top of "Agents (seats)", press "Get installation command", then "Copy installation command". Opened on Linux, the page gives you the terminal line; if not, press "macOS / Linux command".
 2. Open a terminal, paste and press Enter. The command looks like
 
    ```bash
@@ -339,7 +339,7 @@ It may need you here:
 The AI installs `agentj`, the program on the Agent J host, at one fixed version:
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.31.1#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.31.2#subdirectory=host"
 agentj doctor
 ```
 
@@ -474,7 +474,7 @@ First run `opencode --version` (or your selected agent’s `--version`). If it w
 
 An installed computer can also use an AJI installation code. Rerun the account-page installation command to preserve its configuration, upgrade and link its seat. Alternatively, keep the code in a mode-0600 file and run `agentj login --install-code-file <file> --name <name>`. AJI codes are single-use; ajt_ setup codes only link an installed computer. After linking, add a remote from the account page, confirm each start and approval with a fresh account passkey, and scan. Any required host pairing password is an additional check.
 
-If a manual installation asks for `Installation code (AJI-…)`, choose "Copy installation code" on the account page and paste only that AJI- code.
+If a manual installation asks for `Installation code (AJI-…)`, choose "Copy installation code" on the "Next: install Agent J" card of your account page and paste only that AJI- code.
 
 Intel Mac installations keep `cryptography<49`, including updates. If an older installer fails while compiling OpenSSL (`openssl-sys`), add `--with "cryptography<49"` to `uv tool install`.
 
@@ -502,7 +502,7 @@ Agent J Father is our official feedback and support platform. Say “Please repo
 
 ## Find the guide and copy instructions
 
-On your account page, **Installation guide** sits beside Plaza and on each empty-seat card. It opens a new tab so your account stays open. Installation commands and prompts have a copy icon: press it to copy the whole block, then paste it into the named terminal or AI. Examples containing `AJI-…` are placeholders; copy your own complete installation command from your seat card.
+On your account page, **Installation guide** sits beside Plaza and on each empty-seat card. It opens a new tab so your account stays open. Installation commands and prompts have a copy icon: press it to copy the whole block, then paste it into the named terminal or AI. Examples containing `AJI-…` are placeholders; copy your own complete installation command from your account page.
 
 ## Choose a working folder and handle a slow OpenCode start
 

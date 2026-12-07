@@ -216,6 +216,10 @@ def cmd_serve(a) -> None:
     from .serve import Host
     st = State()
     _need_init(st)
+    from . import clone_guard            # clone-guard 1206: a copy on another computer runs nothing but its notice
+    seen = clone_guard.check(st)
+    if seen["state"] == "cloned":
+        return asyncio.run(clone_guard.serve_cloned(st, seen, events=a.events))
     from .config_migrations import run
     from . import preferences
     try:
@@ -449,10 +453,62 @@ def _seat_line(st) -> str:
             f"This seat's own address: {url} — add it to the phone's Home Screen; one icon per seat, none replaces another.")
 
 
+NEW_HOST_ASK = ("把复制来的身份移到一边（不删除），在这台 Agent J 主机上生成新的身份？原来那台不受影响；这台要重新绑定席位、重新配对手机。[y/N] / "
+                "Move the copied identity aside (nothing is deleted) and create a new host identity on this computer? The "
+                "original computer is not affected; this one needs a seat and its phones paired again. [y/N] ")
+
+
+def _pair_new_host(a) -> None:
+    """clone-guard 1206: `agentj pair --new-host` — only on a copy; then the ordinary pairing flow continues."""
+    from . import clone_guard, service
+    st = State()
+    if clone_guard.check(st, record_missing=False)["state"] != "cloned":
+        sys.exit("✗ 这台 Agent J 主机就是配对时的那台，不需要 --new-host；配对手机用 `agentj pair` / this is the computer this "
+                 "Agent J was paired on: use `agentj pair`")
+    if not a.yes and (not sys.stdin.isatty() or input(NEW_HOST_ASK).strip().lower() not in ("y", "yes")):
+        sys.exit("没有改动；在终端里确认，或加 --yes / nothing changed; confirm in a terminal, or add --yes")
+    installed = bool(service.status().get("installed"))
+    if installed:
+        with contextlib.suppress(Exception):
+            service.stop()
+    try:                                  # security F3: nothing moves while any Agent J process still runs on this state
+        alive = names.ctl_call(st, {"cmd": "status"}, 2) is not None
+    except names.ServeBusy:
+        alive = True
+    if alive:
+        sys.exit("✗ Agent J 还在运行：先 `agentj service stop`（或关掉终端里的 agentj serve）再试；没有改动 / Agent J is still "
+                 "running: run `agentj service stop` (or close `agentj serve` in its terminal) and retry; nothing changed")
+    try:
+        res = clone_guard.new_host(st)
+    except OSError as e:
+        if installed:
+            with contextlib.suppress(Exception):
+                service.start(st)
+        sys.exit(f"✗ 状态目录搬不动（{type(e).__name__}）：先 `agentj service stop` 再试 / could not move the state directory: "
+                 "run `agentj service stop`, then retry")
+    print(f"✓ 复制来的身份已收进 {res['archive']}（没有删除；卸载 Agent J 时会一起删除）；这台 Agent J 主机的新身份已生成 / the "
+          f"copied identity was moved into {res['archive']} (nothing deleted; uninstalling Agent J removes it too); this "
+          f"computer has a new host identity", flush=True)
+    if not installed:
+        sys.exit("下一步：`agentj service install`，再运行 `agentj pair` / next: `agentj service install`, then `agentj pair`")
+    service.start(State())
+    for _ in range(60):
+        with contextlib.suppress(names.ServeBusy):
+            if names.ctl_call(State(), {"cmd": "status"}, 2):
+                return
+        time.sleep(0.5)
+
+
 def cmd_pair(a) -> None:
     from . import pairprep
+    if getattr(a, "new_host", False):
+        _need_init(State())
+        _pair_new_host(a)
     st = State()
     _need_init(st)
+    from . import clone_guard
+    if clone_guard.check(st, record_missing=False)["state"] == "cloned":
+        sys.exit("✗ " + " / ".join(clone_guard.TEXT))
     if getattr(a, "check", False):   # P127: the shared pre-check only (install helper, agentj-pair skill) — no pairing starts
         try:
             status = names.ctl_call(st, {"cmd": "status"}, 3)
@@ -1471,8 +1527,8 @@ def _paste_login(st: State, a, forced: bool) -> bool:
         return False
     code = _pasted_code(text)
     if not re.fullmatch(r"AJI-[a-f0-9]{32}|aj[th]_[A-Za-z0-9_-]{43}", code):
-        _refuse("没找到设置码或安装码：请在账户页点「复制设置码」或「复制安装码」，再粘贴 / No setup code or installation code "
-                "found: on the account page choose Copy setup code or Copy installation code, then paste it")
+        _refuse("没找到设置码或安装码：请在账户页点「复制席位设置码」或「复制安装码」，再粘贴 / No setup code or installation code "
+                "found: on the account page choose Copy seat setup code or Copy installation code, then paste it")
     if a.name is None and code.startswith("AJI-"):
         a.name = st.agent_name() or "Agent J"
     a.seat = code
@@ -3852,6 +3908,10 @@ def main(argv=None) -> None:
     pr.add_argument("--check", action="store_true", help="只做配对前检查：该走账户页通行密钥还是本机遥控器配对密码（不开始配对）/ "
                                                         "pre-check only: account page or local remote pairing password route")
     pr.add_argument("--json", action="store_true", help="与 --check 一起：输出 JSON")
+    pr.add_argument("--new-host", action="store_true", help="这份 Agent J 是从另一台 Agent J 主机复制来的：把复制来的身份移到一边（不删除），在这台"
+                    "生成新身份再配对 / this copy came from another computer: move the copied identity aside (nothing is "
+                    "deleted), create a new host identity on this computer, then pair")
+    pr.add_argument("--yes", action="store_true", help="与 --new-host 一起：不再询问 / with --new-host: do not ask")
     pr.set_defaults(fn=cmd_pair)
     d = sub.add_parser("devices", help="列出已批准的设备")
     d.add_argument("--json", action="store_true")

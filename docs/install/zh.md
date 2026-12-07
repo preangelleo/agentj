@@ -15,11 +15,11 @@ order: 2
 
 ### ① 自己装：一条命令 {#windows-self}
 
-**什么时候选它：** Agent J 主机上还没有 AI 工具，或者你想自己动手。全程只用一个码：账户页空席位卡上的**安装码**（`AJI-` 开头）。
+**什么时候选它：** Agent J 主机上还没有 AI 工具，或者你想自己动手。全程只用一个码：账户页「下一步：安装 Agent J」卡上的**安装码**（`AJI-` 开头）。没有这张卡（账号还没付过款），就改用下面的②：在空席位卡点「复制安装提示词」。
 
 **预计时间：** 通常 15 到 30 分钟，大部分是在下载；第一次装 WSL 可能要重启一次。要你动手的部分加起来几分钟。
 
-1. 在账户页 https://agentj.app/account/ 的空席位卡点「获取专属安装命令」，再点「复制安装命令」。在 Windows 上打开账户页，给的就是 PowerShell 那一条；不是的话点「换成 Windows（PowerShell）命令」。
+1. 在账户页 https://agentj.app/account/ 的「Agent（席位）」最上面找到「下一步：安装 Agent J」卡，点「获取专属安装命令」，再点「复制安装命令」。在 Windows 上打开账户页，给的就是 PowerShell 那一条；不是的话点「换成 Windows（PowerShell）命令」。
 2. 打开 PowerShell（开始菜单里搜 PowerShell，不用管理员身份），粘贴，回车。命令长这样：
 
    ```powershell
@@ -99,11 +99,11 @@ agentj support ask "<你的问题>" --attach-doctor
 
 ### ① 自己装：一条命令 {#macos-self}
 
-**什么时候选它：** Agent J 主机上还没有 AI 工具，或者你想自己动手。全程只用一个码：账户页空席位卡上的**安装码**（`AJI-` 开头）。
+**什么时候选它：** Agent J 主机上还没有 AI 工具，或者你想自己动手。全程只用一个码：账户页「下一步：安装 Agent J」卡上的**安装码**（`AJI-` 开头）。没有这张卡（账号还没付过款），就改用下面的②：在空席位卡点「复制安装提示词」。
 
 **预计时间：** 一般 10 分钟以内。机器自己跑只要几分钟（我们的测试机上约 2 分钟），其余是你登录 AI、扫码的时间。
 
-1. 在账户页 https://agentj.app/account/ 的空席位卡点「获取专属安装命令」，再点「复制安装命令」。在 Mac 上打开账户页，给的就是终端那一条；不是的话点「换成 macOS / Linux 命令」。
+1. 在账户页 https://agentj.app/account/ 的「Agent（席位）」最上面找到「下一步：安装 Agent J」卡，点「获取专属安装命令」，再点「复制安装命令」。在 Mac 上打开账户页，给的就是终端那一条；不是的话点「换成 macOS / Linux 命令」。
 2. 打开终端（按 Command + 空格，搜 Terminal），粘贴，回车。命令长这样：
 
    ```bash
@@ -182,11 +182,11 @@ agentj support ask "<你的问题>" --attach-doctor
 
 ### ① 自己装：一条命令 {#linux-self}
 
-**什么时候选它：** Agent J 主机上还没有 AI 工具，或者你想自己动手。全程只用一个码：账户页空席位卡上的**安装码**（`AJI-` 开头）。
+**什么时候选它：** Agent J 主机上还没有 AI 工具，或者你想自己动手。全程只用一个码：账户页「下一步：安装 Agent J」卡上的**安装码**（`AJI-` 开头）。没有这张卡（账号还没付过款），就改用下面的②：在空席位卡点「复制安装提示词」。
 
 **预计时间：** 一般 10 分钟以内。机器自己跑只要几分钟（我们的测试机上约 2 分钟），其余是你登录 AI、扫码的时间。
 
-1. 在账户页 https://agentj.app/account/ 的空席位卡点「获取专属安装命令」，再点「复制安装命令」。在 Linux 上打开账户页，给的就是终端那一条；不是的话点「换成 macOS / Linux 命令」。
+1. 在账户页 https://agentj.app/account/ 的「Agent（席位）」最上面找到「下一步：安装 Agent J」卡，点「获取专属安装命令」，再点「复制安装命令」。在 Linux 上打开账户页，给的就是终端那一条；不是的话点「换成 macOS / Linux 命令」。
 2. 打开终端，粘贴，回车。命令长这样：
 
    ```bash
@@ -328,7 +328,7 @@ Ubuntu 24.04 还会检查 AppArmor 对用户命名空间的限制，并实际试
 AI 安装Agent J 主机端程序 `agentj`，装的是固定的一个版本：
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.31.1#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.31.2#subdirectory=host"
 agentj doctor
 ```
 
@@ -464,7 +464,7 @@ uv tool uninstall agentj
 
 已安装 Agent J 的Agent J 主机也能使用 AJI 安装码：重新运行账户页的一键安装命令，会保留配置，只升级并绑定席位。也可把码放在权限为 0600 的文件中，运行 `agentj login --install-code-file <文件> --name <名字>`。AJI 码只能用一次；ajt_ 设置码只用于绑定已安装的Agent J 主机。绑定后到账户页添加遥控器，每次发起和批准都用新的账号通行密钥确认后扫码；主机要求的配对密码是额外验证。
 
-手动安装时，如果提示要填 `Installation code (AJI-…)`，去账号后台点「复制安装码」，只粘贴这串 AJI- 开头的码。
+手动安装时，如果提示要填 `Installation code (AJI-…)`，去账号后台「下一步：安装 Agent J」卡上点「复制安装码」，只粘贴这串 AJI- 开头的码。
 
 Intel Mac 安装和升级都会限制 `cryptography<49`。如果旧安装器报 `openssl-sys` 或找不到 OpenSSL，在 `uv tool install` 后加 `--with "cryptography<49"` 再试。
 
@@ -492,7 +492,7 @@ Agent J Father 就是官方反馈与客服平台。你可以说「请把这个�
 
 ## 找到指南，复制安装步骤
 
-账号页顶栏「广场」旁和每张空席位卡都有「安装指南」。点它会打开新标签，账号页仍保留。安装命令和安装提示词旁有复制图标，点一下复制整段，再粘贴到对应的终端或 AI。带 `AJI-…` 的示例只是占位符，实际安装要从自己的席位卡复制完整命令。
+账号页顶栏「广场」旁和每张空席位卡都有「安装指南」。点它会打开新标签，账号页仍保留。安装命令和安装提示词旁有复制图标，点一下复制整段，再粘贴到对应的终端或 AI。带 `AJI-…` 的示例只是占位符，实际安装要从自己的账户页复制完整命令。
 
 ## 选定工作目录，处理 OpenCode 启动缓慢
 

@@ -25,7 +25,7 @@
   "retained_manifest": "deferred/0.30.22/manifest.json",
   "active": {
     "web/public/app.css": {
-      "sha256": "1b802ed07c1a85a430b0c87abef65e8dae84d338471f6a9d9ee6e30a1ba2b9ab",
+      "sha256": "25d3f4ce415dd5a5b6f887b02d8d4b8ed06c136fb78507af01540e82a560bcb5",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -62,7 +62,7 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "bd742e0b98451b1863692c1923a57df0c9858252da9bca7a13900fd6d7483440",
+      "sha256": "5d8ba1ccf8488e0e846f20d444525fd1adb0877048e4dc31833d8bf4219f7544",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
@@ -86,7 +86,8 @@
         "INCOMING-0312-isolation-default-off-1205.md",
         "INCOMING-0311-work-root-phone-fix-1205.md",
         "DECISION-0311-isolation-followups-1206.md",
-        "INCOMING-0311-compact-while-busy-1204.md"
+        "INCOMING-0311-compact-while-busy-1204.md",
+        "INCOMING-0312-mcp-auth-hosted-1206.md"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -100,7 +101,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "b49e1ef6f9ee47b953acba8cd5dc04d86f35ad984fc4fbcecc1bf488aea2701c",
+      "sha256": "51002881cfa38b4c1b969a10b2fd1f69158227c3a453f190e56263cc34a4aaad",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -158,9 +159,10 @@
       ]
     },
     "web/public/js/authrescue.js": {
-      "sha256": "c1b3289c37600e9850e4fbbb46cc5a061d3687b3aaaba20eb69149e7e0a1f288",
+      "sha256": "d37ef2f082b3f30c2e8afd3f6e738c18c726c590a967ac9dda239da411fecc28",
       "approved": [
-        "r3_final_decision"
+        "r3_final_decision",
+        "INCOMING-0312-mcp-auth-hosted-1206.md"
       ],
       "propagation": {
         "baseline_sha256": "0b7ee2e04f555660570036a4479dbc716235ae933bfd683f66187665ccde676a",
@@ -200,7 +202,7 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "69c7ea74b522278c26f76cb128f4f3c4ee47ab305b3d218d8cf4657a050cdbc3",
+      "sha256": "1e09ab2229f909818be6a2f92e1d1eb0664b6595a4b051f2d5bb2866e67cbae7",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
@@ -224,7 +226,8 @@
         "INCOMING-0312-isolation-default-off-1205.md",
         "INCOMING-0311-work-root-phone-fix-1205.md",
         "DECISION-0311-isolation-followups-1206.md",
-        "INCOMING-0311-compact-while-busy-1204.md"
+        "INCOMING-0311-compact-while-busy-1204.md",
+        "INCOMING-0312-mcp-auth-hosted-1206.md"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -238,7 +241,7 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "96b6d7621c6af483daa93f00546c2af32e09956b5a7ec6168abf0a7a9840162a",
+      "sha256": "fc306327c61d666915cf9a1a0918af154c5d230e67f6c5cb4fca41d193082aff",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
@@ -262,7 +265,8 @@
         "INCOMING-0312-isolation-default-off-1205.md",
         "INCOMING-0311-work-root-phone-fix-1205.md",
         "DECISION-0311-isolation-followups-1206.md",
-        "INCOMING-0311-compact-while-busy-1204.md"
+        "INCOMING-0311-compact-while-busy-1204.md",
+        "INCOMING-0312-mcp-auth-hosted-1206.md"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -276,7 +280,7 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "7268b2e452e9bae2daae72b509486647afbf2dcda0ed60dd6a0cd4cfbd53326a",
+      "sha256": "45b7b0a863f0637d944e601c902134bf0863df0af2f002e5dad6ab8a3dd51cdd",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
@@ -300,7 +304,8 @@
         "INCOMING-0312-isolation-default-off-1205.md",
         "INCOMING-0311-work-root-phone-fix-1205.md",
         "DECISION-0311-isolation-followups-1206.md",
-        "INCOMING-0311-compact-while-busy-1204.md"
+        "INCOMING-0311-compact-while-busy-1204.md",
+        "INCOMING-0312-mcp-auth-hosted-1206.md"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -314,7 +319,7 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "70aaf2303a103c8d7b3e6e49a20e69a54fc80542d06ef1333793b234f13b504b",
+      "sha256": "7730b81207bb9df61c74f5849720ac9d6484eabd1fcc6014cc95934052bd98e5",
       "approved": [
         "r3_final_decision",
         "0.30.75_night_review",
@@ -338,7 +343,8 @@
         "INCOMING-0312-isolation-default-off-1205.md",
         "INCOMING-0311-work-root-phone-fix-1205.md",
         "DECISION-0311-isolation-followups-1206.md",
-        "INCOMING-0311-compact-while-busy-1204.md"
+        "INCOMING-0311-compact-while-busy-1204.md",
+        "INCOMING-0312-mcp-auth-hosted-1206.md"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",
@@ -370,9 +376,10 @@
       ]
     },
     "web/public/js/authcard.js": {
-      "sha256": "4b6d30d4da1d478fca2409b7b549851da593ebea941d30e0b2c898cdc31e84c7",
+      "sha256": "9c6e3856e55b3004d7a19048cdde744974c5f76a19714b8bc740964fca98842a",
       "approved": [
-        "r3_final_decision"
+        "r3_final_decision",
+        "INCOMING-0312-mcp-auth-hosted-1206.md"
       ]
     },
     "web/public/js/bots.js": {

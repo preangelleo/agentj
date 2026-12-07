@@ -6537,5 +6537,13 @@
   "p0311.stuck.running": "Reconnecting the session…",
   "p0311.stuck.stop": "The session is stuck — reconnecting it…",
   "p0311.stuck.busy": "An emergency repair is already running. Please wait for its result.",
-  "p0311.stuck.fail": "Couldn't reconnect the session. See each step in Settings → Emergency repair."
+  "p0311.stuck.fail": "Couldn't reconnect the session. See each step in Settings → Emergency repair.",
+  "p0312.conn.clonedText": "This copy of Agent J was copied from another computer (for example by Migration Assistant) and can't run alongside the original. On this computer run `agentj pair --new-host` to pair it as a new host, or go back to the original computer. Retiring the original? On it, use “Move this seat to another Agent J host” to move its seat here, or run `agentj service uninstall` there.",
+  "p0312.mcp.btn": "Authorize {name}",
+  "p0312.mcp.flowTitle": "Authorize MCP {name}",
+  "p0312.mcp.step1": "Tap the button below, then sign in and approve on the sign-in page at {host}.",
+  "p0312.mcp.step2": "After you approve, the browser opens a localhost page that won't load. That's expected: copy the whole address from the address bar, tap “Fill in” and paste it into the card.",
+  "p0312.mcp.open": "Open the sign-in page at {host}",
+  "p0312.mcp.fill": "Fill in",
+  "p0312.mcp.cardStep": "After you approve, the browser opens a localhost page that won't load. That's expected: copy the whole address from the address bar and paste it into this card."
 }

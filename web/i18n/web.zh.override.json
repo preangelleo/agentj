@@ -4541,5 +4541,13 @@
   "p0311.stuck.running": "正在恢复会话连接…",
   "p0311.stuck.stop": "会话卡住了，正在恢复会话连接…",
   "p0311.stuck.busy": "紧急修复正在进行，请稍等结果。",
-  "p0311.stuck.fail": "会话连接没能恢复。可以到「设置 → 紧急修复」看每一步。"
+  "p0311.stuck.fail": "会话连接没能恢复。可以到「设置 → 紧急修复」看每一步。",
+  "p0312.conn.clonedText": "这份 Agent J 是从另一台 Agent J 主机复制来的（比如用迁移助理整机搬过来），不能和原来那台同时使用。请在这台 Agent J 主机上运行 `agentj pair --new-host` 重新配对成新的 Agent J 主机，或回到原来那台使用。原来那台不再用了：在原来那台用「转移席位到另一台 Agent J 主机」把席位转给这台，或在原来那台运行 `agentj service uninstall`。",
+  "p0312.mcp.btn": "授权「{name}」",
+  "p0312.mcp.flowTitle": "MCP「{name}」授权",
+  "p0312.mcp.step1": "点下面的按钮，在 {host} 的授权页登录并同意。",
+  "p0312.mcp.step2": "同意后浏览器会跳到一个打不开的 localhost 页面，这是正常的：复制地址栏里的整段网址，点「填写」粘贴到卡片里。",
+  "p0312.mcp.open": "打开 {host} 的授权页",
+  "p0312.mcp.fill": "填写",
+  "p0312.mcp.cardStep": "同意后浏览器会跳到一个打不开的 localhost 页面，这是正常的：复制地址栏里的整段网址，粘贴到这张卡里。"
 }

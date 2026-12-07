@@ -105,7 +105,9 @@ class SettingsSecretCard(unittest.TestCase):
         self.assertNotIn('ARK_API_KEY=', self.dest.read_text())
 
     def test_other_paired_frames_do_not_get_the_settings_label(self):
-        """Security review r1 F2: auth_rescue / login_flow / setup / terminal / contacts frames are not Settings."""
+        """Security review r1 F2: the label is an explicit opt-in — a paired frame whose caller does not mark its card
+        (login_flow / terminal / contacts …) keeps its own source. 0.31.2: the AI login rescue and first-run setup cards opt
+        in with the 'auth' page (test_0312_unknown_source_secret_card)."""
         page = self.unrelated_chat()
         async def run():
             task, shown = await self.settings_card(marked=False)
@@ -135,31 +137,36 @@ class SettingsSecretCard(unittest.TestCase):
                     await asyncio.sleep(0.01)
         asyncio.run(run())
 
-    def test_provider_rescue_path_is_not_settings(self):
-        """Security r2 F2b: request_key with a session (the OpenCode rescue path) keeps its own source; only the Settings
-        provider page passes settings=True."""
+    def test_provider_key_page_is_explicit(self):
+        """Security r2 F2b, 0.31.2: request_key never infers a page from the session. The Settings provider page passes
+        settings=True (「模型和 API Key」), the OpenCode login rescue passes origin='auth' (「AI 账户登录」, its own page,
+        not the provider page); a session without either keeps its own source."""
         from agentj import bailian, provider_runtime
         from agentj.opencode_provider import NPM
         page = self.unrelated_chat()
         target = self.d / 'provider.env'
-        async def one(settings):
+        async def one(**page):
             self.sent.clear()
             with mock.patch.object(provider_runtime, 'key_name', return_value='SYNTH_API_KEY'), \
                  mock.patch.object(provider_runtime, 'configured', return_value={'synth': {'npm': next(iter(NPM.values()))}}), \
                  mock.patch.object(provider_runtime, 'env_path', return_value=str(target)), \
                  mock.patch.object(bailian, 'verify_for', return_value=('https://example.com/v1/models', 'Authorization: Bearer {value}')):
-                task = asyncio.ensure_future(provider_runtime.request_key(self.host, 'synth', session=self.s, settings=settings))
+                task = asyncio.ensure_future(provider_runtime.request_key(self.host, 'synth', session=self.s, **page))
                 shown = await self.wait_for('elev')
                 src = shown['envelope']['source']
                 await self.host._app(self.s, answer(self.ph, shown, False))
                 await asyncio.wait_for(task, 5)
             return src
         async def run():
-            return await one(False), await one(True)
-        rescue, settings = asyncio.run(run())
-        self.assertNotIn('设置', rescue.get('initiator', '') + rescue.get('text', ''))
-        self.assertEqual(page['id'], rescue.get('message_id'))
+            return await one(), await one(origin='auth'), await one(settings=True)
+        plain, rescue, settings = asyncio.run(run())
+        self.assertNotIn('设置', plain.get('initiator', '') + plain.get('text', ''))
+        self.assertEqual(page['id'], plain.get('message_id'))
+        self.assertIn('AI 账户登录', rescue.get('text', ''))
+        self.assertNotIn('模型和 API Key', rescue.get('text', ''))
+        self.assertIsNone(rescue.get('message_id'))
         self.assertIn('设置', settings.get('initiator', '') + settings.get('text', ''))
+        self.assertIn('模型和 API Key', settings.get('text', ''))
         self.assertIsNone(settings.get('message_id'))
 
     def test_agent_turn_card_keeps_its_turn_source(self):

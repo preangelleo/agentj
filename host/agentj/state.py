@@ -148,6 +148,8 @@ class State:
         _write_private(self.config_path, json.dumps(cfg, indent=1).encode())
         if not self.devices_path.exists() or force:
             _write_private(self.devices_path, b"{}")
+        from . import clone_guard          # clone-guard 1206: the computer this identity belongs to
+        clone_guard.record(self, "init")
         self.log("init", channel=cfg["channel"])
         try:                     # 0.30.8 #1: Agent J's own trashbin exists from install on (also created on first use)
             from . import trash
@@ -171,7 +173,7 @@ class State:
         for p in (self.x25519_path, self.ed25519_path, self.devices_path, self.config_path, self.log_path, self.cloud_path,
                   self.cloud_lock_path, self.config_lock_path, self.devices_lock_path, self.unbind_path,
                   self.approvals_path, self.agent_path, self.push_path, self.vapid_path, self.approver_path,
-                  self.estop_path, self.controls_path, self.tasks_path, self.migrated_path):
+                  self.estop_path, self.controls_path, self.tasks_path, self.migrated_path, self.root / "machine.json"):
             if p.exists() and p.stat().st_mode & 0o077:
                 raise PermissionError(f"{p} must be 0600")
 

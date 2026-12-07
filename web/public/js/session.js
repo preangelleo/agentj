@@ -199,6 +199,10 @@ async function onFrame(s, data) {
       // after its rescue watchdog, a restart quicker than the relay's close) — that session is gone: RESUME now on this
       // socket, never sit on a dead session (and its rescue banner) until a frame fails.
       if (m.up && s.phase === 'ready' && s.mode === 'resume') swapped(s);
+      // 0.31.2 clone-guard (SPEC §3d / §5): `why:"cloned"` = a copy of this host's state directory on another computer reported
+      // itself; the original is not up. Same down path; the page only learns the reason (any other status clears it) first,
+      // so the status painted by hostDown already knows it.
+      H.onHostCloned?.(!m.up && m.why === 'cloned');
       return m.up ? hostUp(s) : hostDown(s);
     }
     if (m && m.t === 'rate' && m.n === 240 && m.w === 10) { s.pacer.boost = true; H.onRate?.(true); }

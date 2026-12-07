@@ -31,6 +31,7 @@ from . import agent as agents
 from .shared import SharedClaudeAgent
 from . import action_policy, confirm_tier, harness_cmds, notices, activity, approvals, cloud, controls, danger, fence, gate, login_flow, memory, slash, tasks, update, webpush, wire
 from . import asr as asr_mod
+from . import clone_guard
 from . import terminal as term_mod   # P408 (§38): the web terminal (terminal.py, term_*.py)
 from . import cmdrun, compose, history, hsearch, humane, inbox, menu, uploads, preferences, proxy, provenance, queue_drop
 from . import receipts as receipts_mod  # P313: say receipts on disk — a restart never runs a phone message twice
@@ -113,6 +114,10 @@ FAST_RETRY = 1
 RELAY_GRACE = 60       # s after serve start in which a relay link that never came up reads "connecting", not "reconnecting"
 RELAY_SAY = 600        # P317: an unchanged relay failure is repeated in the journal at most this often (s)
 CLOSE_SEAT = 4002      # P185: the relay refused / closed this host for lack of a valid seat certificate (PROTOCOL §2 seat certificate)
+CLOSE_REPLACED = 4001  # relay close: another socket authenticated as this host took the channel (relay/src/wire.ts)
+REPLACED_WINDOW = 120.0  # flap-1206: a second 4001 this soon = another live Agent J holds this identity → back off, say so
+REPLACED_MAX = 120.0     # s, the longest wait between takeback attempts while the duel lasts
+REPLACED_SHOW = 600.0    # s, status / doctor keep naming the duplicate this long after the last 4001
 SEAT_RETRY = 20        # s before the relay is tried again after a seat refusal (a renewed certificate retries at once)
 SEAT_TICK = 30         # s between seat_loop looks (local file reads; the Dashboard is asked only when seatcert says due)
 SEAT_NOTE = 600        # s between two "no seat" notices to the phones
@@ -602,6 +607,11 @@ RELAY_FRAME_BACKLOG = 1024     # H1: frames still running across all phones befo
 RELAY_SETTLE = 5               # N-H2: after the relay link ended, reconnect waits at most this long for frames still running (s)
 
 
+def auth_sig(sk, channel: str, n: str) -> bytes:
+    """The relay host-auth signature (PROTOCOL §2); also used by clone_guard's report-only connection."""
+    return sk.sign(f"agentjarvis-relay-auth-v1\n{channel}\n{n}".encode())
+
+
 async def claim_control_sock(sock, log=None) -> None:
     """Refuse a live or unresponsive serve. Remove a refused socket and quarantine other residue before binding."""
     import stat as _stat
@@ -707,6 +717,9 @@ class Host:
         self.stopping = asyncio.Event()
         self.relay_up = False
         self.relay_ever_up = False         # P129: since this serve started (doctor / admin: connecting vs reconnecting)
+        self.relay_replaced = None         # flap-1206: {"at", "count"} of the latest 4001 streak (another copy of this identity)
+        self._replaced_t, self._replaced_n = 0.0, 0
+        self.relay_cloned, self.relay_duplicate = False, None   # clone-guard 1206: a copy on another computer / relay 4008
         self.relay_last = None             # P317: the last failed attempt {phase, why, code, http, kind, at, attempts, retry_in}
         self.relay_said = (None, 0.0)      # P317: what the journal line last said, and when (one line per change / RELAY_SAY s)
         self.identity_ok = wire.channel_id(st._ed_pub(self.sk)) == self.channel   # P317: else every auth is refused (4003)
@@ -1071,9 +1084,18 @@ class Host:
         if not self.identity_ok:            # P317: say it once, plainly — the relay will refuse every signature (4003)
             self.st.log("relay_identity", reason="channel_mismatch")
             self.emit("relay_fail", line=relaydiag.text2({"phase": "auth", "why": "identity"}) + " → agentj doctor")
+        try:
+            seen = await asyncio.to_thread(clone_guard.check, self.st)
+        except Exception:  # noqa: BLE001 — an unreadable record is "unknown", never a refusal
+            seen = {"state": "unknown"}
+        if seen["state"] == "cloned":        # clone-guard 1206: never take the channel from the computer it was paired on
+            self.relay_cloned = True
+            self.st.log("clone_refused", kind=seen["src"])
+            self.emit("relay_fail", line=" / ".join(clone_guard.TEXT))
+            return await clone_guard.report_loop(self.st, self.stopping, self.sk, self.cfg, self.seat.cert)
         attempts = 0
         while not self.stopping.is_set():
-            phase, t0 = "seat", time.monotonic()
+            phase, t0, code = "seat", time.monotonic(), None
             try:
                 cert = await asyncio.wait_for(asyncio.to_thread(self.seat.cert), RELAY_OPEN_TIMEOUT)
                 phase = "connect"
@@ -1086,7 +1108,7 @@ class Host:
                     await self.credential_revocations.sync()  # P490: apply before accepting any restored remote
                     phase = "up"
                     self.ws, self.relay_up, self.relay_ever_up, backoff, fails = ws, True, True, 1, 0
-                    self.relay_seat_refused = False
+                    self.relay_seat_refused, self.relay_duplicate = False, None
                     self.st.log("relay_up", channel=self.channel, ms=_ms(t0), count=attempts)
                     if self.relay_last is not None:   # P317: the journal says the failure streak is over
                         self.emit("relay_fail", line=f"中继已连上（之前失败 {attempts} 次）/ relay up after {attempts} failed attempts")
@@ -1107,6 +1129,18 @@ class Host:
                             ms=_ms(t0), why=d["why"], http_status=d["http"], count=attempts)
                 if phase != "up":
                     self.relay_last = {**d, "at": int(time.time()), "attempts": attempts}
+                # flap-1206: two copies of one identity kick each other off once a second. Only a 4001 on a link that was up
+                # is a replacement; before auth it is the relay's auth deadline (P127: retried fast as ever)
+                if code == CLOSE_REPLACED and phase == "up":
+                    now_m = time.monotonic()
+                    self._replaced_n = self._replaced_n + 1 if now_m - self._replaced_t < REPLACED_WINDOW else 1
+                    self._replaced_t = now_m
+                    self.relay_replaced = {"at": int(time.time()), "count": self._replaced_n}
+                    if self._replaced_n == 2:
+                        self.emit("relay_fail", line=relaydiag.text2({"phase": "up", "why": "replaced"}) + " → agentj doctor")
+                if code == clone_guard.CLOSE_DUPLICATE and getattr(getattr(e, "rcvd", None), "reason", "") == "duplicate":
+                    # the relay refused us: another computer's copy holds the channel (a stray "cloned" close never backs off)
+                    self.relay_duplicate = {"at": int(time.time()), "count": (getattr(self, "relay_duplicate", None) or {}).get("count", 0) + 1}
             finally:
                 # N-H2: the link is gone first — status, `relay_up` and every sender stop pointing at the dead socket
                 # before the (bounded) wait for the frames that are still running.
@@ -1120,6 +1154,10 @@ class Host:
             fails = 0 if phase == "up" else fails + 1
             fast, spread = fails <= FAST_RETRIES, secrets.randbelow(501) / 1000
             wait = FAST_RETRY * (0.75 + spread) if fast else backoff * (1 + spread)
+            if code == CLOSE_REPLACED and phase == "up" and self._replaced_n > 1:   # the first 4001 takes back at once (rescue watchdog handback)
+                wait = min(FAST_RETRY * 2 ** self._replaced_n, REPLACED_MAX) * (1 + spread)
+            if code == clone_guard.CLOSE_DUPLICATE and self.duplicate_recent():
+                wait = clone_guard.DUPLICATE_RETRY * (1 + spread)
             if self.relay_seat_refused:         # P185: no seat — asking again every second changes nothing
                 cert = await asyncio.to_thread(self.seat.cert)
                 wait = wait if cert and cert != self.seat_sent else SEAT_RETRY
@@ -1130,6 +1168,14 @@ class Host:
                 await asyncio.wait_for(self.stopping.wait(), wait)
             if fails > FAST_RETRIES:
                 backoff = min(backoff * 2, 30)
+
+    def duplicate_recent(self) -> dict | None:
+        return clone_guard.recent(getattr(self, "relay_duplicate", None))
+
+    def replaced_recent(self) -> dict | None:
+        """flap-1206: the latest 4001 streak while it is fresh (≤ REPLACED_SHOW s); a link that stayed up ages it out."""
+        r = self.relay_replaced
+        return dict(r) if r and r.get("count", 0) > 1 and time.time() - r["at"] <= REPLACED_SHOW else None
 
     def _say_relay_fail(self, d: dict) -> None:
 
@@ -1188,6 +1234,8 @@ class Host:
 
         if self.relay_up:
             return "up"
+        if getattr(self, "relay_cloned", False):
+            return "cloned"
         if self.relay_seat_refused:
             return "seat"
         if not self.relay_ever_up and time.monotonic() - self.started_at < RELAY_GRACE:
@@ -1221,11 +1269,12 @@ class Host:
         msg = json.loads(await asyncio.wait_for(ws.recv(), AUTH_TIMEOUT))
         if msg.get("t") != "challenge" or not isinstance(msg.get("n"), str) or not _NONCE.fullmatch(msg["n"]):
             raise ValueError("bad challenge")
-        sig = self.sk.sign(f"agentjarvis-relay-auth-v1\n{self.channel}\n{msg['n']}".encode())
+        sig = auth_sig(self.sk, self.channel, msg["n"])
         auth = {"t": "auth", "pk": wire.b64u(self.st._ed_pub(self.sk)), "sig": wire.b64u(sig)}   # P292: the key in memory
         self.seat_sent = cert                      # P185 (§2 seat certificate): the relay seat certificate, when this host has one
         if cert:
             auth["cert"] = cert
+        auth.update(clone_guard.auth_fields(self.channel, self.sk))   # clone-guard 1206: which computer (channel-scoped hash)
         await ws.send(json.dumps(auth))
         ok = json.loads(await asyncio.wait_for(ws.recv(), AUTH_TIMEOUT))
         if ok.get("t") != "ok":
@@ -3034,6 +3083,8 @@ class Host:
                         auth["claude_task_auth"] = await asyncio.to_thread(claude_task_auth.inspect, self)
                     await self._ctl_send(w, {"environment": service_runtime.snapshot(), "ok": True, "version": update.__version__, "relay_up": self.relay_up, "relay_state": self.relay_state(), "channel": self.channel,
                                              "relay_last": None if self.relay_up else self.relay_last,   # P317: the host leg's stuck point
+                                             "relay_replaced": self.replaced_recent(),   # flap-1206: another copy of this identity
+                                             "relay_duplicate": self.duplicate_recent(),   # clone-guard 1206: relay close 4008
                                              "identity_ok": self.identity_ok,
                                              "agent": self.agent.kind if self.agent else None, "agent_status": self.eff_status(),
                                              "claude_shared": isinstance(self.agent, SharedClaudeAgent),
@@ -8354,12 +8405,13 @@ class Host:
                 hint = turn.get("login") or {}
                 tag = obj.get("health")
                 if (not isinstance(hint, dict) or not isinstance(tag, str) or hint.get("health") != tag or hint.get("agent") != kind
-                        or turn["src"].get("k") != "sys" or "route" in obj or "account" in obj):
+                        or turn["src"].get("k") != "sys" or "route" in obj or "account" in obj or "mcp" in obj):
                     return await answer({"ok": False, "why": "unsupported"})
                 kind = hint["agent"]
+            mcp = hint["health"] if notice and "mcp" in hint else None   # 0312 r1 F4: the host's own tag → its tag map
 
             async def go():
-                chosen = await asyncio.to_thread(ar.notice_route, kind) if notice else route
+                chosen = "mcp" if mcp is not None else await asyncio.to_thread(ar.notice_route, kind) if notice else route
                 if notice and (chosen is None or self.hist.epoch != epoch or self.hist.get(obj["notice"]) is not turn):
                     return await answer({"ok": False, "why": "unsupported"})
                 with provenance.paired_request(lambda: self._paired_live(s)):
@@ -8368,7 +8420,7 @@ class Host:
                         await answer(await recheck(self, s, r))
                     else:
                         await answer(await ar.start(kind, chosen if isinstance(chosen, str) else "", remote=s,
-                                                    account=acct, notice=notice))
+                                                    account=acct, notice=notice, **({"mcp": mcp} if mcp is not None else {})))
             self._bg(go(), "auth_start")     # the passkey card waits for the owner; never hold the relay reader
             return
         if t == "auth_press":

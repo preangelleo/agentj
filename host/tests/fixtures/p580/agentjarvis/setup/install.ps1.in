@@ -8,4 +8,4 @@ function Get-InstallCode([string]$Text) {
     if ($t -match 'aj[th]_[A-Za-z0-9_-]{43}') { return 'ajt' }
     return ''
 }
-if ($code -eq 'ajt') { Fail '你粘贴的是 ajt_ / ajh_ 开头的设置码，不是安装码 / You pasted a setup code starting with ajt_ / ajh_, not an installation code' '在账户页点「复制安装码」，粘贴 AJI- 开头的那串 / Copy the installation code from the account page and paste the code starting with AJI-' }
+if ($code -eq 'ajt') { Fail '你粘贴的是 ajt_ / ajh_ 开头的设置码，不是安装码 / You pasted a setup code starting with ajt_ / ajh_, not an installation code' '在账户页「下一步：安装 Agent J」卡上点「复制安装码」，粘贴 AJI- 开头的那串；设置码是交给 AI 安装用的 / On the account page, use Copy installation code on the "Next: install Agent J" card and paste the code starting with AJI-' }

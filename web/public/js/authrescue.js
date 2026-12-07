@@ -1,6 +1,6 @@
 import * as relayKeys from './keys.js';
 import { reopenAuth } from './elevate.js';
-import { authOf } from './authcard.js';
+import { authOf, MCP_NAME } from './authcard.js';
 // P258 · Settings → AI 登录救援 (PROTOCOL §31): a harness whose subscription login expired is signed in again from the phone.
 // The host runs the official login command; this page shows its link / device code, and the code or token is pasted only
 // into the host's sealed secret card (elevate.js) — never into these messages. Starting needs the owner's passkey (an
@@ -251,14 +251,19 @@ function flowInto(box, f) {
   box.hidden = false;
   // #427: a flow that adds an account names it (`account`: the name, or {name})
   const here = box.id === 'acct-flow', acct = typeof f.account === 'string' ? f.account : (f.account && typeof f.account.name === 'string' ? f.account.name : ''), adding = !!acct;
-  const h = document.createElement('h3'); h.setAttribute('data-aj-owner','aj-account'); h.className = 'setg'; h.textContent = t(adding ? 'acct.flowTitle' : 'ar.flowTitle').replace('{h}', { codex: 'Codex', kimi: 'Kimi Code' }[f.kind] || 'Claude Code');
+  // 0.31.2 (st_pvmk): `route: "mcp"` = signing in to one remote MCP server (`mcp`: its name) inside the hosted session's own context.
+  // Its link is vetted by authOf's separate `mcp` branch (any https host, shown by name); never by the harness's official-host list.
+  const mcpName = f.route === 'mcp' && !adding && typeof f.mcp === 'string' && MCP_NAME.test(f.mcp) ? f.mcp : '';
+  const mcp = mcpName ? authOf({...f,kind:'mcp',name:mcpName,code:'',round:f.round||1,rounds:f.rounds||1}) : null;
+  const h = document.createElement('h3'); h.setAttribute('data-aj-owner','aj-account'); h.className = 'setg'; h.textContent = mcpName ? t('p0312.mcp.flowTitle', { name: mcpName }) : t(adding ? 'acct.flowTitle' : 'ar.flowTitle').replace('{h}', { codex: 'Codex', kimi: 'Kimi Code' }[f.kind] || 'Claude Code');
   box.append(h);
   if (adding) box.append(line(t('acct.flowFor', { name: acct })));
-  // R-0051 W8: the button only ever carries a URL that authOf (authcard.js: https + the harness's official login host) returned.
-  const link = (ok) => { const a = document.createElement('a'); a.setAttribute('data-aj-owner', 'aj-account'); a.href = ok.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'arlink'; a.textContent = t('ar.openLink'); return a; };
+  // R-0051 W8: the button only ever carries a URL that authOf (authcard.js: https + the harness's official login host) returned;
+  // 0.31.2: the one exception is route "mcp" (any https host, the button names it).
+  const link = (ok) => { const a = document.createElement('a'); a.setAttribute('data-aj-owner', 'aj-account'); a.href = ok.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'arlink'; a.textContent = ok.kind === 'mcp' ? t('p0312.mcp.open', { host: ok.host }) : t('ar.openLink'); return a; };
   if (!here && ['url','device'].includes(f.stage)) box.append(line(t('p332.auth.wait')));   // #427: on AI 账号 the steps are right here
   if (f.stage === 'starting') box.append(line(t('ar.stStarting')));
-  const dev = f.stage === 'device' && authOf({...f,round:f.round||1,rounds:f.rounds||1});
+  const dev = f.stage === 'device' && f.route !== 'mcp' && authOf({...f,round:f.round||1,rounds:f.rounds||1});
   if (dev && (f.code || f.kind === 'kimi')) {
     box.append(line(t(f.kind === 'kimi' ? 'ar.kimiStep1' : 'ar.deviceStep1')));
     const p = document.createElement('p'); p.className = 'mailbtns'; p.append(link(dev), copyBtn(dev.url)); box.append(p);
@@ -275,18 +280,19 @@ function flowInto(box, f) {
     tick(); timers.push(setInterval(tick, 1000));
   }
   if (f.reopened && ['starting', 'url'].includes(f.stage)) box.append(line(t(f.reopened === 'expired' ? 'ar.reopenedExpired' : 'ar.reopenedRejected'), 'arreopen'));
-  const web = f.stage === 'url' && authOf({...f,code:f.code||'',round:f.round||1,rounds:f.rounds||3});
+  const web = f.stage === 'url' && (f.route === 'mcp' ? mcp : authOf({...f,code:f.code||'',round:f.round||1,rounds:f.rounds||3}));
   if (web) {
-    box.append(line(t('ar.urlStep1')));
+    box.append(line(mcp ? t('p0312.mcp.step1', { host: mcp.host }) : t('ar.urlStep1')));
     const p = document.createElement('p'); p.className = 'mailbtns'; p.append(link(web), copyBtn(web.url)); box.append(p);
-    if (f.kind === 'kimi') box.append(line(t('ar.kimiLinkOnly')));
+    if (mcp) box.append(line(t('p0312.mcp.step2')), btn(t('p0312.mcp.fill'), '', reopenAuth));
+    else if (f.kind === 'kimi') box.append(line(t('ar.kimiLinkOnly')));
     else box.append(line(t('ar.urlStep2')), btn(t('ar.openCard'), '', reopenAuth));
     if (f.expires_at) {   // P288: the link's 10 minutes; at 0 the host opens the next round by itself
       const left = line('', 'arleft'); box.append(left);
       const tick = () => {
         const s = Math.max(0, f.expires_at - Math.floor(Date.now() / 1000));
         left.textContent = t('ar.urlLeft').replace('{m}', String(Math.floor(s / 60))).replace('{s}', String(s % 60).padStart(2, '0'))
-          + (f.round ? ' · ' + t('ar.round').replace('{n}', String(f.round)).replace('{max}', String(f.rounds || 3)) : '');
+          + (f.round ? ' · ' + t('ar.round').replace('{n}', String(f.round)).replace('{max}', String(f.rounds || (mcp ? 1 : 3))) : '');
       };
       tick(); timers.push(setInterval(tick, 1000));
     }

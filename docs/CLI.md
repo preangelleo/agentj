@@ -5853,7 +5853,8 @@ agentj pair --help
 ```
 
 ```text
-usage: agentj pair [-h] [--no-qr] [--link] [--check] [--json]
+usage: agentj pair [-h] [--no-qr] [--link] [--check] [--json] [--new-host]
+                   [--yes]
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -5863,6 +5864,8 @@ usage: agentj pair [-h] [--no-qr] [--link] [--check] [--json]
 | `--link` | `false` | false | — | `Compatibility: QR and link are already shown by default` |
 | `--check` | `false` | false | — | `只做配对前检查：该走账户页通行密钥还是本机遥控器配对密码（不开始配对）/ pre-check only: account page or local remote pairing password route` |
 | `--json` | `false` | false | — | `与 --check 一起：输出 JSON` |
+| `--new-host` | `false` | false | — | `this copy came from another computer: move the copied identity aside (nothing is deleted), create a new host identity on this computer, then pair` |
+| `--yes` | `false` | false | — | `with --new-host: do not ask` |
 
 ### agentj passphrase
 
@@ -14477,7 +14480,8 @@ agentj pair --help
 ```
 
 ```text
-usage: agentj pair [-h] [--no-qr] [--link] [--check] [--json]
+usage: agentj pair [-h] [--no-qr] [--link] [--check] [--json] [--new-host]
+                   [--yes]
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -14487,6 +14491,8 @@ usage: agentj pair [-h] [--no-qr] [--link] [--check] [--json]
 | `--link` | `false` | false | — | `兼容选项：默认已同时打印二维码与配对链接` |
 | `--check` | `false` | false | — | `只做配对前检查：该走账户页通行密钥还是本机遥控器配对密码（不开始配对）/ pre-check only: account page or local remote pairing password route` |
 | `--json` | `false` | false | — | `与 --check 一起：输出 JSON` |
+| `--new-host` | `false` | false | — | `这份 Agent J 是从另一台 Agent J 主机复制来的：把复制来的身份移到一边（不删除），在这台生成新身份再配对` |
+| `--yes` | `false` | false | — | `与 --new-host 一起：不再询问` |
 
 ### agentj passphrase
 

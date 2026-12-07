@@ -11,7 +11,12 @@ export const WHYS = ['not_logged_in', 'org_disabled', 'expired', 'device'];
 export const END_AFTER_S = 120;
 export const AGENT_NAME = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
 
-const healthTag = l => typeof l?.health === 'string' && /^[0-9a-f]{16}$/.test(l.health);
+// 0.31.2 (st_pvmk): a notice about one remote MCP server that needs signing in carries its name (`mcp`); an invalid name is
+// ignored (the plain login button stays). Its tag may be the literal "mcp" — the host matches whatever it put on the turn.
+const MCP_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+const mcpName = l => typeof l?.mcp === 'string' && MCP_NAME.test(l.mcp);
+const healthTag = l => typeof l?.health === 'string' && (/^[0-9a-f]{16}$/.test(l.health) || (l.health === 'mcp' && mcpName(l)));
+const mcpOf = l => (healthTag(l) && mcpName(l) ? { mcp: l.mcp } : {});
 const loginAgent = l => l && (AGENTS.includes(l.agent) || (healthTag(l) && l.agent === 'kimi'));
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 
@@ -20,7 +25,7 @@ export function loginOf(p) {
   if (!p) return null;
   const l = obj(p.card && p.card.login) || obj(p.login);
   if (!loginAgent(l)) return null;
-  return { agent: l.agent, why: WHYS.includes(l.why) ? l.why : 'not_logged_in', ...(healthTag(l) && { health: l.health }) };
+  return { agent: l.agent, why: WHYS.includes(l.why) ? l.why : 'not_logged_in', ...(healthTag(l) && { health: l.health }), ...mcpOf(l) };
 }
 
 /** {waited, stuck} or null. `waited` = whole seconds ≥ 0 as the host counted them. */
@@ -37,7 +42,7 @@ export function queueOf(p) {
 export function carry(t) {
   const out = {};
   const l = obj(t && t.login) || obj(t && t.reply && t.reply.login);
-  if (loginAgent(l)) out.login = { agent: l.agent, why: typeof l.why === 'string' ? l.why.slice(0, 24) : '', ...(healthTag(l) && { health: l.health }) };
+  if (loginAgent(l)) out.login = { agent: l.agent, why: typeof l.why === 'string' ? l.why.slice(0, 24) : '', ...(healthTag(l) && { health: l.health }), ...mcpOf(l) };
   const w = t && t.waited_s, s = t && t.stuck === true;
   if ((Number.isFinite(w) && w >= 0) || s) out.queue = { ...(Number.isFinite(w) && w >= 0 ? { waited_s: Math.floor(w) } : {}), ...(s ? { stuck: true } : {}) };
   return out;

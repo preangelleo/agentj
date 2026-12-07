@@ -7,7 +7,7 @@ import asyncio
 import socket
 import ssl
 
-CLOSE_WHY = {4001: "replaced", 4002: "seat", 4003: "auth_refused", 4029: "limit"}   # relay/src/wire.ts close codes
+CLOSE_WHY = {4001: "replaced", 4002: "seat", 4003: "auth_refused", 4008: "duplicate", 4029: "limit"}   # relay/src/wire.ts close codes
 
 TEXT = {   # why → (中文, English); "timeout" is split by phase below
     "dns": ("解析不到中继域名（DNS）", "the relay host name does not resolve (DNS)"),
@@ -31,6 +31,8 @@ TEXT = {   # why → (中文, English); "timeout" is split by phase below
     "replaced": ("另一个 Agent J 正用同一身份连中继（开了两个 agentj serve，或状态目录被复制到了别处）",
                  "another Agent J is using this identity (two agentj serve running, or the state directory was copied elsewhere)"),
     "seat": ("席位证书无效或缺失", "no valid seat certificate"),
+    "duplicate": ("中继拒绝了这台：另一台 Agent J 主机正在用同一个身份（状态目录被复制或迁移过）",
+                  "the relay refused this host: another computer is using the same host identity (a copied or migrated state directory)"),
     "bad_challenge": ("中继答复不是预期的认证挑战", "the relay did not send the expected auth challenge"),
     "closed": ("中继关闭了连接", "the relay closed the connection"),
     "error": ("连接出错", "connection error"),

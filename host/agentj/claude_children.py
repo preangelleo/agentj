@@ -139,22 +139,13 @@ class Roster:
     def accept(self, send):
         if not self.live() or not continuation.input_message(send):
             return
-        owner = provenance.owner_intent(getattr(send, 'source', None), send)
-        if not owner or not self._owner_launch():
-            had = bool(self.grant() or self.batch or any(row and row[3] for row in self.started.values()))
+        if not provenance.owner_intent(getattr(send, 'source', None), send):     # 董事长 12-06: the owner's words keep it
             self.revoke()
-            if owner and had:
-                self.remind(send)
 
     def revoke(self):
         continuation.invalidate(self.agent)
         if self.grant():
             self.notice = (self.notice[0], None, True)
-
-    def remind(self, send=None):
-        if not self.told:
-            self.told = True
-            continuation.remind(self.agent.host, send)
 
     def _finish(self, event):
         first, self.first = self.first, None
@@ -172,7 +163,7 @@ class Roster:
             self.agent.host.st.log('claude_continuation', id=first, allow=self.counts[0],
                                    deny=self.counts[1], result='fused' if mismatch else 'closed')
             if mismatch:
-                continuation.remind(self.agent.host, fused=True)
+                continuation.fused(self.agent.host)
 
     def _open(self, mine, event):
         rows, self.batch = self.batch, []
@@ -180,10 +171,7 @@ class Roster:
         self.notice, self.told = None, False
         if self.first is not None:  # a second init cannot close a granted turn
             self._finish({})
-        if not rows:
-            return
-        if mine:
-            self.remind()
+        if not rows or mine:
             return
         run = rows[0][0]
         grant = None
@@ -192,9 +180,7 @@ class Roster:
                 and 0 <= self.seen - self.at <= 1 and not self.fused):
             grant = continuation.merge(self.agent, [g for _, g in rows], hop=1)
         self.notice = (run, grant, True)
-        if grant is None:
-            self.remind()
-        else:
+        if grant is not None:
             self.first, self.counts = run, [0, 0]
             self.agent.host.st.log('claude_continuation', id=run, hop=grant.hop, result='open')
             self.agent.host.activity('turn_start', by='background_done', text='')
@@ -265,7 +251,6 @@ class Roster:
                     if before and not joined:
                         continuation.invalidate(self.agent)
                         self.agent.host.st.log('claude_continuation', id=self.first, result='revoked')
-                        self.remind()
                     return
                 if self.turn == 'host' and launch is None and (row := self.started.get(run)):
                     # Step 1b also accepts the runtime echo without a separate notification.
@@ -390,7 +375,6 @@ class Roster:
         if not self.brackets and not parent and self.send is None and self.pending is None and self.notice is None and self.completed:
             self.notice = self.completed.popitem() if len(self.completed) == 1 else (None, None)
             self.agent.host.st.log('claude_native_notice', result='sole_completed_read' if self.notice[1] else 'unverified')
-            self.remind()
         child = self.children.get(parent) if isinstance(parent, str) else None
         if child is not None and event.get('agent_id') != child.task:
             child = None
@@ -501,8 +485,6 @@ def scope(roster, binding):
     call = None if binding is UNKNOWN else binding
     child, notice = (call.child, call.notice if not call.is_child else None) if call else (None, roster.notice)
     launch = child.launch if child and child.live() else notice[1] if notice else None
-    if call and isinstance(launch, continuation.Grant) and not launch.live():
-        roster.remind()
     launch = launch if call and launch is not None and launch.live() else None
     origin = copy.deepcopy(launch.origin) if isinstance(launch, Launch) else {}
     if child and launch:

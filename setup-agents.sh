@@ -594,7 +594,7 @@ fi
 if [[ $AGENTJ == yes ]]; then
   if has_tty; then
     printf '在账户页创建安装码；安装码只在本机终端输入，不要发进聊天。\n'
-    printf '在账户页点「复制安装码」，粘贴到这里。 / On the account page choose Copy installation code and paste it here.\n'
+    printf '在账户页「下一步：安装 Agent J」卡上点「复制安装码」，粘贴到这里。 / On the account page choose Copy installation code on the "Next: install Agent J" card and paste it here.\n'
     printf 'Installation code (AJI-…): ' >/dev/tty
     IFS= read -r -s INSTALL_CODE </dev/tty
     # P214: a pasted prompt or command spans lines; take the rest of the paste too, so it cannot answer a later question.
@@ -611,7 +611,7 @@ print('ajt' if re.search(r'aj[th]_[A-Za-z0-9_-]{43}',s) else '')
 EXTRACT_CODE
 )")
     if [[ $INSTALL_CODE != AJI-* ]]; then
-      printf '没找到安装码。请只粘贴 AJI- 开头的那串码：在账户页点「复制安装码」。 / No installation code found. Paste only the code that starts with AJI- (account page → Copy installation code).\n'
+      printf '没找到安装码。请只粘贴 AJI- 开头的那串码：在账户页「下一步：安装 Agent J」卡上点「复制安装码」。 / No installation code found. Paste only the code that starts with AJI- (account page → Copy installation code).\n'
       [[ $INSTALL_CODE == ajt ]] && printf 'ajt_ / ajh_ 开头的是设置码，只给已经装好 Agent J 的 Agent J 主机绑定席位用。 / A code starting with ajt_ / ajh_ is a setup code; it only links an Agent J host that already has Agent J installed.\n'
       printf 'See %s#agent-j\n' "$PAGE"; exit 2
     fi

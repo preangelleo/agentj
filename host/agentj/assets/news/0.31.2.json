@@ -1,0 +1,110 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.2",
+ "items": [
+  {
+   "zh": {
+    "what": "本人发的新消息不会取消已开启的续做授权。遇到确实要你接手的步骤时，回复会写明要做的事，并提供「接着做」按钮。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Your own follow-up messages keep an active continuation grant. If a step needs your input, the reply names the action and gives you a Continue button.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "从另一台电脑复制来的 Agent J 不会再抢占原主机连接。遥控器会说明原因，并提供重新配对的方法。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "A copy of Agent J on a different computer can no longer take over the original host’s connection. The remote explains what happened and how to pair again.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "从已配对遥控器发起的 AI 账号登录与修复，密钥卡会写明是你从哪里发起的。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "If you start an AI account sign-in or repair from a paired remote, the key card now shows where you started it.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "注册和恢复账户时，内置浏览器会提前提示换用外部浏览器。在 Windows Edge 中，如果通行密钥验证没完成，账户页会给出下一步，并且不会复制带占位符的安装提示词。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Account setup and recovery now warn early if an in-app browser cannot use passkeys. If passkey verification fails in Edge on Windows, the account page explains what to try and keeps the placeholder setup code out of the clipboard.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "安装说明和脚本使用账户页实际显示的按钮名称。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Install scripts and instructions use the button names you see on the account page.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "用量卡的本周 Claude 额度和命令行现在取同一份最近实测数据。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The usage card and command line now show the same most recently measured weekly Claude usage.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "客服机器人切换到备用模型时，短回复也能正常返回。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Short replies can now reach you when a support bot switches to its fallback model.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "托管 Claude Code 会话中的用户级或本机项目配置里的远程 MCP 需要 OAuth 授权时，可以在已配对的遥控器上完成授权。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When a hosted Claude Code session needs OAuth for a remote MCP server from your user or local configuration, you can authorize it from a paired remote.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

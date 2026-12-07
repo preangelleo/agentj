@@ -341,6 +341,9 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         from . import approval_offlist
         if uv or tool in approval_offlist.NATIVE_CARDS:
             if completion or child_request.notice is not None:
+                from . import continuation     # 董事长 12-06: name the held step, one reply button, no card here
+                if continuation.owner_work(child_request, send := getattr(host.agent, 'cur_send', None)):
+                    continuation.held(host, child_request, send, tool, inp, 'card')
                 return refused('off_list_write_host_read',
                                '后台任务通知只可查询结果，新操作请主人重新发起 / A background completion may read results only. Ask the owner for a new request.')
             return refused('off_list_write_unknown', '无法核实子任务来源 / The child task source could not be verified.')

@@ -48,7 +48,7 @@ shasum -a 256 setup-agents.sh
 ```
 
 
-SHA256 sh: `88ce945bc5f2469b2016c544ca1f5d598c9b80380a0d8471bddb9b10d85343de`
+SHA256 sh: `8e3f5b7adbce600244165302314f227c176976873bfa786dcb2a138f81e084e9`
 
 
 ```bash

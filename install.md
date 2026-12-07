@@ -1,15 +1,15 @@
 ---
 document: agentj-install
-version: 0.28.114
-released: 2026-12-06
+version: 0.28.115
+released: 2026-12-07
 status: beta (anyone can sign up; not advertised yet, pages are not indexed)
 host_package: agentj (the `agentj` command)
-host_version: 0.31.1
-source_tag: v0.31.1
-host_wheel: agentj-0.31.1-py3-none-any.whl
-host_wheel_sha256: 7f2e6cd9d99f8abffcf6253447421b3a3cdc3eb6d48c17d6d77f43966ed7d9f5
-host_sdist: agentj-0.31.1.tar.gz
-host_sdist_sha256: 98975b7336e6f407e6e290107c0afa22d67099273d810ab1025c8a5a634dc463
+host_version: 0.31.2
+source_tag: v0.31.2
+host_wheel: agentj-0.31.2-py3-none-any.whl
+host_wheel_sha256: 36f4040c29ec1e53e30cc8b235a1cbad2084883d5b8bc319760be7962c8438c4
+host_sdist: agentj-0.31.2.tar.gz
+host_sdist_sha256: 6bc72b0ab5201e904bbd30c813025249d49beeba2f8039910caf05889ecb8a3b
 canonical_url: https://agentj.app/install.md
 sha256_url: https://agentj.app/install.md.sha256
 docs_index: https://agentj.app/llms.txt (also https://agentj.app/docs/index.json; every page as raw Markdown at https://agentj.app/docs/<slug>/en.md and /zh.md)
@@ -734,7 +734,7 @@ DeepSeek says a preview may break; Agent J was measured on 0.2.0-rc.2.
 carry over). So start every command line from here on with `export PATH="$HOME/.local/bin:$PATH";` — or call
 `~/.local/bin/agentj` by its full path. This document writes `agentj` for short.
 
-The program is pinned to one release: the tag `v0.31.1` (front matter `source_tag`). The tag never moves, and its
+The program is pinned to one release: the tag `v0.31.2` (front matter `source_tag`). The tag never moves, and its
 `host/` folder is byte for byte the same code as the two files on our site whose SHA-256 is in this document's front matter.
 ```bash
 cd ~/.agentj-install
@@ -776,13 +776,13 @@ uv tool install "./$W"          # the wheel; its dependencies come from PyPI or 
 `https://agentj.app/dl/latest.txt` and `https://agentj.app/dl/latest-sdist.txt` name the same two files. `agentj --version` is the program's own version (`0.26.9`); it is
 numbered separately from this document (`0.27.7`).
 
-Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.31.1#subdirectory=host"`.
+Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.31.2#subdirectory=host"`.
 
-Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.31.1#subdirectory=host"` (needs Python 3.11+).
+Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.31.2#subdirectory=host"` (needs Python 3.11+).
 
 **What each route checks.** The wheel and the source archive above are checked against the SHA-256 in this document. Each
 also has a minisign signature beside it (`<file>.minisig`, key `B79F925B0585F9D4` — front matter `signature`), which
-`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.31.1`
+`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.31.2`
 routes check **neither**: Git trusts GitHub's HTTPS and the tag name, and nothing compares that code with this document.
 Use them only when the checked files cannot be downloaded, and say so in the final feedback.
 `agentj doctor` lists what is ready and what is not (prerequisites, the fence, connectivity, which agents are usable).
@@ -1809,7 +1809,7 @@ agentj doctor
 The matching published tag is another source, after verifying the tag object against the upgrade email (no signature or
 hash check on this route — Step 4):
 ```bash
-uv tool install --force "git+https://github.com/preangelleo/agentj@v0.31.1#subdirectory=host"
+uv tool install --force "git+https://github.com/preangelleo/agentj@v0.31.2#subdirectory=host"
 ```
 **0.14 independent session** (`agent.session_mode=independent`): 0.14's fence keeps Agent J's own program read-only and
 hides the service manager, so the Agent on the phone cannot reinstall or restart from inside it (measured: the install
@@ -2533,9 +2533,13 @@ While the Codex App holds a session, the phone follows its actual model from loc
 
 转移到另一台Agent J 主机时，旧Agent J 主机直到新Agent J 主机绑定成功前照常工作，新Agent J 主机绑定成功后旧Agent J 主机解绑。遥控器必须重新配对；聊天记录留在旧Agent J 主机。取消席位到期后不再收费并自动解绑；更多菜单的「只解绑、保留空席位」继续计费并保留优惠，暂停续费在账单区。
 
+**用迁移助理（或时间机器）换了新的 Agent J 主机：** 复制过去的那份会自己停下，提示是从另一台 Agent J 主机复制来的；不要让两台同时运行同一个 Agent J。旧的还要用：在新的上运行 `agentj pair --new-host` 配成独立的 Agent J 主机（要有自己的席位）。旧的不再用：推荐趁旧的还开着，在遥控器上点「转移席位到另一台 Agent J 主机」，新的运行 `agentj pair --new-host` 后用转移提示词接过席位；或在旧的 Agent J 主机上运行 `agentj service uninstall` 停掉它（不解绑席位，也不停止扣费）。
+
 **Accounts pay; seats provide the features.** Each email has one account; buy multiple seats on it. Use separate email accounts for separate bills. A seat is a paid slot, an Agent is its computer or server, and a remote is a phone or browser. Confirm the unit price, existing price adjustment and Stripe's prorated charge before adding a seat. Empty cards show a masked installation prompt; copying issues a single-use seven-day code and revokes its previous unused code.
 
 **Do not finish installation at account binding.** Run `agentj onboarding --json` and `agentj devices --json`, then continue Steps 11–12 for the host browser and phone remote. Run `agentj pair --check --json`, open `account_url` and choose Add a remote on the target seat card. After scanning, the page automatically shows the waiting remote, six-digit code and Approve. Compare, then approve. Do not open the local admin page for installation pairing; it only links to the account page. The other first-remote entry is `agentj pair` in the owner’s terminal. If a phone is already waiting, approve that waiting phone on the same seat without restarting pairing. Later devices request at https://m.agentj.app and a paired remote approves. Verify the first message before declaring setup complete. Moving a seat requires new pairing and leaves history on the old computer. Cancelling ends billing and unbinds at the paid boundary; unbinding alone keeps billing and the price adjustment.
+
+**Moved to a new computer with Migration Assistant (or Time Machine):** the copy stops by itself and says it came from another computer; never let both run the same Agent J. Keeping the old one: run `agentj pair --new-host` on the new one to pair it as a host of its own (it needs its own seat). Retiring the old one: while it is still on, tap "Move this seat to another Agent J host" on a remote and, after `agentj pair --new-host` on the new one, give it the transfer prompt; or run `agentj service uninstall` on the old computer to stop it (this unbinds nothing and does not stop billing).
 
 已有取消席位计划时，仍可增加席位或暂停、恢复续费。增购沿用原优惠；已取消的席位仍在原到期日移除，新增席位正常续费。暂停和恢复不会撤销取消计划。暂停期间请先恢复续费再增购。
 

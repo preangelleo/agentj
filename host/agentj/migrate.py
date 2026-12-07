@@ -66,7 +66,8 @@ class _FreshStateSetup:
             expected = ['config.json', 'devices.json', 'host.log', 'host_ed25519.key',
                         'host_x25519.key', 'migrated.json'] if initialised else ['migrated.json']
             return (self.pid == os.getpid() and self.path == os.path.abspath(root)
-                    and sorted(p.name for p in Path(root).iterdir()) == expected
+                    # clone-guard 1206: init also writes machine.json (none where the computer has no id)
+                    and sorted(p.name for p in Path(root).iterdir() if not (initialised and p.name == 'machine.json')) == expected
                     and (self.directory, self.marker) == self._snapshot())
         except (OSError, ValueError):
             return False

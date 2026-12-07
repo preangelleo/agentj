@@ -23,6 +23,7 @@ from unittest import mock
 
 from agentj import accounts, auth_rescue as ar, quota
 from agentj.state import State
+import _rescue_phone
 
 HERE = pathlib.Path(__file__).resolve().parent
 GOOD = "sk-ant-oat01-" + "A" * 95 + "Q"          # fakep258's live-check token
@@ -447,6 +448,7 @@ class Rescue(Base, unittest.IsolatedAsyncioTestCase):
         Base.setUp(self)
         self.host = _Host(self.st, self.tmp / "work")
         self.r = self.host.auth_rescue
+        self.remote = _rescue_phone.pair(self, self.host)    # 0.31.2: a Claude rescue card needs the remote that started it
         p = mock.patch("agentj.harness_setup.enabled", return_value=False)
         p.start()
         self.addCleanup(p.stop)
@@ -585,7 +587,7 @@ class Rescue(Base, unittest.IsolatedAsyncioTestCase):
     async def test_claude_setup_token_into_a_new_slot(self):
         self.set_service_token(OTHER)                       # the account in use (its token is not the fake's good one)
         self.host.agent = _Agent("claude")
-        await self.r.start("claude", "setup_token", account={"name": "备用"})
+        await self.r.start("claude", "setup_token", account={"name": "备用"}, remote=self.remote)
         await self.drain()
         self.assertEqual(self.r.view()["flow"]["stage"], "done", self.r.view()["flow"])
         self.assertIn(f"CLAUDE_CODE_OAUTH_TOKEN={OTHER}", self.env_text())     # service env file untouched
@@ -604,7 +606,7 @@ class Rescue(Base, unittest.IsolatedAsyncioTestCase):
 
     async def test_claude_paste_into_a_new_slot(self):
         self.host.elevate = _Elev(GOOD.encode())
-        await self.r.start("claude", "paste", account={"name": "备用"})
+        await self.r.start("claude", "paste", account={"name": "备用"}, remote=self.remote)
         await self.drain()
         self.assertEqual([i["name"] for i in accounts.load(self.root)["harness"]["claude"]["items"]], ["主号", "备用"])
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", self.env_text())

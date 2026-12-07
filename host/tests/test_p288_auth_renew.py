@@ -208,7 +208,7 @@ class Rounds(Manager):
         self.host.elevate = _SeqElev([None, b"GOODCODE"])
         self.host.agent = _Agent(owns=True)
         with self.probe(True):
-            await self.r.start("claude", "setup_token")
+            await self.r.start("claude", "setup_token", remote=self.remote)
             await self.drain()
         self.assertEqual(len(self.host.elevate.cards), 2)
         self.assertEqual(self.r.last["claude"]["result"], "recovered", self.r.last)
@@ -220,7 +220,7 @@ class Rounds(Manager):
         os.environ["FAKE258_SCREENS"] = "ready"
         self.host.elevate = _SeqElev([b"WRONG", b"GOODCODE"])
         with self.probe(True):
-            await self.r.start("claude", "setup_token")
+            await self.r.start("claude", "setup_token", remote=self.remote)
             await self.drain()
         self.assertEqual(self.r.last["claude"]["result"], "recovered")
 
@@ -235,7 +235,7 @@ class Rounds(Manager):
             orig()
         self.r.broadcast = spy
         self.host.elevate = _SeqElev([None, None, None])
-        await self.r.start("claude", "setup_token")
+        await self.r.start("claude", "setup_token", remote=self.remote)
         await self.drain()
         rounds = sorted({f["round"] for f in seen if f.get("stage") == "url"})
         self.assertEqual(rounds, [1, 2, 3])
@@ -246,7 +246,7 @@ class Rounds(Manager):
 
     async def test_cancel_stops_rounds(self):
         self.host.elevate = _SeqElev([None, None, None], wait=1.0)
-        await self.r.start("claude", "setup_token")
+        await self.r.start("claude", "setup_token", remote=self.remote)
         for _ in range(100):
             if self.r.flow.get("stage") == "url":
                 break

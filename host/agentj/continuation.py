@@ -54,13 +54,10 @@ def accepted(agent, send, *, starting=False):
     if roster is not None and roster.live() and not starting:
         roster.accept(send)
         return
-    owner = provenance.owner_intent(getattr(send, 'source', None), send)
-    running = getattr(agent, 'cur_send', None)
-    if starting or not (owner and provenance.owner_intent(getattr(running, 'source', None), running)):
-        had = agent.__dict__.get('_continuation_chains') or getattr(running, 'continuation', None)
+    # 董事长 12-06 (supersedes DECISION-1204 ruling 8): the owner's own new words keep the grants the owner opened and
+    # remind nothing; any other author's input still voids them all.
+    if not provenance.owner_intent(getattr(send, 'source', None), send):
         invalidate(agent)
-        if had and owner:
-            remind(host, send)
 
 
 def _session(agent):
@@ -119,11 +116,7 @@ def begin(host, send):
     ids = _host_chain(agent)
     book = agent.__dict__.get('_continuation_chains', {})
     send.continuation = merge(agent, [book.pop(cid, None) for cid in dict.fromkeys(ids)], hop=1) if ids else None
-    if send.continuation is None:
-        # Only owner-launched work has a next step to confirm; any other completion just reports, as before 0311.
-        if getattr(send, 'owner_launched', False) or isinstance(getattr(send, 'owner_chain', None), dict):
-            remind(host, send)
-    else:
+    if send.continuation is not None:
         host.st.log('host_continuation', id=send.turn, hop=send.continuation.hop, result='open')
 
 
@@ -136,7 +129,6 @@ def current(host):
     if not isinstance(grant, Grant):
         return None
     if not grant.live() or not _host_chain(agent):
-        remind_once(host, send)
         return None
     if agent.kind == 'claude' and isinstance(getattr(agent, 'session', None), dict):
         from .shared_turn_origin import TranscriptAttestation
@@ -151,53 +143,108 @@ def current(host):
     return grant
 
 
-def decided(host, native, send, decision):
+def decided(host, native, send, decision, act):
     if native is not None:
         roster = native.roster
         roster.counts[decision == 'deny'] += 1
         host.st.log('claude_continuation', id=roster.first, hop=native.launch.hop,
                     allow=roster.counts[0], deny=roster.counts[1], result='decision')
-        if decision == 'deny':
-            roster.remind()
     else:
-        if decision == 'deny':
-            remind_once(host, send)
         host.st.log('host_continuation', id=send.turn, allow=int(decision == 'allow'), deny=int(decision == 'deny'))
+    if decision == 'deny':
+        held(host, native, send, *act)
 
 
-def remind_once(host, send):
-    if not getattr(send, '_continuation_told', False):
-        send._continuation_told = True
-        remind(host, send)
+_WHAT = {'card': ('需要审批卡的操作', 'an action that needs an approval card'),
+         'fingerprint': ('花钱或不可逆的操作', 'a paid or irreversible action'),
+         'outbound': ('把内容发到外部', 'sending data outside'),
+         'credentials': ('碰凭据', 'touching credentials'),
+         'opaque': ('跑一条看不出效果的命令', 'a command whose effect cannot be read'),
+         'service': ('动系统服务', 'touching a system service'),
+         'startup': ('改设置、定时任务或启动项', 'changing settings, schedules or startup files')}
 
 
-def remind(host, send=None, *, fused=False):
-    if fused:
-        zh = '后台续做来源核对不符，本次运行的自动续做已关闭。'
-        en = 'The background continuation could not be verified. Automatic continuation is off until the session restarts.'
-    else:
-        zh = '后台任务已结束。请回复「继续」确认下一步。'
-        en = 'The background task finished. Reply “continue” to confirm the next step.'
-    src = {'k': 'agent', 'text': ''}
-    if send is not None:
-        src['quote'] = {'id': send.turn}
-    host.hist_add(src, en if host.lang == 'en' else zh, 'done')
+def owner_work(native, send):
+    """The running background follow-up is owner-launched work (whatever its grant's state)."""
+    if native is not None:
+        return len(native.notice or ()) == 3
+    return getattr(send, 'owner_launched', False) or isinstance(getattr(send, 'owner_chain', None), dict)
+
+
+def _shown(tool, inp):
+    """Program names and destination hosts only — never arguments, values or URL paths (security r1 M1)."""
+    import re
+    from . import approval_offlist, danger
+    text = approval_offlist._command(inp)
+    if not text:
+        return '%s %s' % (tool, os.path.basename(str(inp.get('file_path') or inp.get('path') or ''))), ''
+    try:
+        names = [x.name for cmd in danger.lex(text) for x in danger.unwrap(cmd)]
+    except Exception:  # noqa: BLE001 — unreadable: name nothing
+        names = []
+    names = [os.path.basename(n) for n in dict.fromkeys(names) if isinstance(n, str) and re.fullmatch(r'[\w.+-]{1,40}', n)][:4]
+    hosts = [h for h in re.findall(r'[a-z][a-z0-9+.-]*://([^\s\'"<>]*)', text, re.I)]   # security r2 N1: strict names only
+    hosts = dict.fromkeys(h if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5})?', h) else '…'
+                          for h in (re.split(r'[/?#]', h, 1)[0] if '@' not in h else '…' for h in hosts))
+    return ' '.join(names) or tool, ' '.join(hosts)
+
+
+def held(host, native, send, tool, inp, why=None):
+    """董事长 12-06: an owner-launched background follow-up stopped at a step only the owner can allow → one bubble
+    naming that step, with one reply button. No card from this turn (ADR-0307); the step runs again in the owner's
+    turn. Credential / private-state steps stay refused in the owner's turn too → nothing to tap, nothing posted."""
+    told = native.roster if native is not None else send
+    if why in ('credential', 'private_state') or getattr(told, 'told', False):
+        return
+    try:
+        shown, hosts = _shown(tool, inp if isinstance(inp, dict) else {})
+        zh, en = _WHAT.get(why, ('新的改动', 'a new change'))
+        dead = why not in _WHAT
+        if host.lang == 'en':
+            text = ('%sThe next step after the background job is %s (`%s`). ' % (
+                'The background follow-up\'s permission has ended (another author wrote in, 24 hours passed or 3 hand-offs '
+                'were used). ' if dead else '', en, shown + (' → ' + hosts if hosts else ''))
+                + ('Tap “Go ahead” and I will send it in your turn; such sends get no card there.' if why == 'outbound' else
+                   'It needs your OK: tap “Go ahead” and I will redo it in your turn, with the usual card where one applies.')
+                + '\n\n[Go ahead](reply:Go ahead)')
+        else:
+            text = ('%s后台活结束后，接着要做的这一步是%s（`%s`）。' % (
+                '后台续做的授权已失效（中间来过别人的消息、超过 24 小时或已接力 3 次）。' if dead else '', zh,
+                shown + (' → ' + hosts if hosts else ''))
+                + ('要发就点「接着做」，我在您的回合里直接发，不再弹卡。' if why == 'outbound' else
+                   '这一步要您点头：点「接着做」，我在您的回合里重做，要审批的照常弹审批卡。')
+                + '\n\n[接着做](reply:接着做)')
+        host.hist_add({'k': 'agent', 'text': '', **({'quote': {'id': send.turn}} if send is not None else {})}, text, 'done')
+        told.told = True
+    except Exception:  # noqa: BLE001 — a bubble never breaks the refusal it follows
+        host.st.log('host_continuation', result='held_bubble_failed')
+
+
+def fused(host):
+    zh = '后台续做来源核对不符，本次运行的自动续做已关闭。'
+    en = 'The background continuation could not be verified. Automatic continuation is off until the session restarts.'
+    host.hist_add({'k': 'agent', 'text': ''}, en if host.lang == 'en' else zh, 'done')
 
 
 def restricted(host, tool, inp, cwd, grant):
+    """→ why the step is held for the owner (a _WHAT key, truthy), or False."""
     from . import approval_offlist, danger, policy_registry, trust_taint, uv_list
 
     env = uv_list.host_environment(host)
     if (tool in approval_offlist.NATIVE_CARDS or tool in approval_offlist.CARD_LIST or tool in policy_registry.HOST_TOOLS
-            or uv_list.required(tool, inp, cwd=cwd, env=env)
-            or uv_list.fingerprint_command(tool, inp, cwd=cwd, env=env, host=host)
-            or grant.external_read and trust_taint.outbound(tool, inp)):
-        return True
+            or uv_list.required(tool, inp, cwd=cwd, env=env)):
+        return 'card'
+    if uv_list.fingerprint_command(tool, inp, cwd=cwd, env=env, host=host):
+        return 'fingerprint'
+    if grant.external_read and trust_taint.outbound(tool, inp):
+        return 'outbound'
     op = approval_offlist._operation(tool)
     native = 'Bash' if op in approval_offlist._SHELL_TOOLS else tool
     data = {'command': approval_offlist._command(inp)} if native == 'Bash' else inp
-    if set(danger.classify(native, data, env=env).cats) & {'opaque', 'credentials', 'service'}:
-        return True
+    cats = danger.classify(native, data, env=env).cats
+    for cat in ('credentials', 'opaque', 'service'):
+        if cat in cats:
+            return cat
     if native == 'Bash':
         for cmd in danger.lex(data['command']):
             for simple in danger.unwrap(cmd):
@@ -207,7 +254,7 @@ def restricted(host, tool, inp, cwd, grant):
                         or simple.name == 'systemd-run' and '--user' in simple.args
                         or simple.name == 'systemctl' and '--user' in simple.args
                         and not approval_offlist._systemctl_ok(list(simple.args))):
-                    return True
+                    return 'startup'
     home = env.get('HOME') or os.path.expanduser('~')
     config = env.get('XDG_CONFIG_HOME') or home + '/.config'
     startup = {home + '/' + name for name in (
@@ -220,5 +267,5 @@ def restricted(host, tool, inp, cwd, grant):
         if target and (target in startup or target in ('/etc/crontab', '/etc/anacrontab')
                        or any(target == d or target.startswith(d + '/') for d in trees)
                        or '/.git/hooks/' in target + '/' or target.startswith('/etc/cron.')):
-            return True
+            return 'startup'
     return False

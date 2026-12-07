@@ -247,6 +247,10 @@ const link = createGate({ ms: QUIET_MS, onChange: (v) => {
 /** Foreground / resume / network change: a drop that is not over gets a fresh silent window (no flash on unlock). */
 function wakeLink() { link.restart(); }
 let downSince = 0, hintTimer = 0, knownHost = { plat: null, boot: null };   // P287: see paintOffHint
+// 0.31.2 clone-guard (SPEC §5): the relay said the host is down because a copy of it on another computer reported itself
+// (session.js onHostCloned). Only the words change: #connDlg says why (conn-dlg.js `cloned`), the P287 「电脑睡着了？」 line
+// stays away (wrong advice for a copy). Any later status without the reason clears it.
+let hostCloned = false;
 function setStatus(s, key, vars) {
   state = s;
   statusKey = [key, vars];
@@ -287,7 +291,7 @@ function paintStatus() {
 function paintOffHint() {
   clearTimeout(hintTimer); hintTimer = 0;
   const box = $('offHint');
-  const down = state === 'waiting-host' && statusKey[0] === 'st.hostDown' && view === 'chat' && downSince;
+  const down = state === 'waiting-host' && statusKey[0] === 'st.hostDown' && view === 'chat' && downSince && !hostCloned;
   const key = down ? hintKey(knownHost, Date.now() - downSince) : null;
   box.hidden = !key;
   box.textContent = key ? plain(t(key)) : '';
@@ -456,6 +460,7 @@ session.configure({
   onApp,
   onUiError: (e, t) => { document.body.dataset.uiError = `${t}: ${e && e.message}`; },
   onHostDown: onHostGone,
+  onHostCloned: (on) => { hostCloned = on === true; paintOffHint(); conndlg.update(); },
   onRevoked: revoked,
   onPairFailed: pairFailed,
   onRestoreFailed: pkFailed,
@@ -1676,6 +1681,7 @@ function wire() {
   initVersionNotice(settings.refreshApp, {blocked: relay.refreshBlocked, save: relay.saveDraft});
   conndlg.init({
     link: () => link.state(), elapsed: () => link.elapsed(), painted: () => painted, paired: () => PAIRED_VIEWS.includes(view),
+    cloned: () => hostCloned,
     offer: offerVersion, yieldTo: versionYield, refresh: () => settings.refreshApp(),
     passkey: () => !!outageRecovery && session.repeatedRefusals() && !restoringPasskey,
     restore: () => {

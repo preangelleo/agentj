@@ -308,6 +308,9 @@ class Watchdog:
                 self.log("passive" if self.passive else "watching")
             heavy = res == "stall" and await asyncio.to_thread(self._heavy)
             step = self.observe(res, heavy)
+            if step == "takeover" and await asyncio.to_thread(self._cloned):   # clone-guard 1206: a copy never takes over
+                self.log("clone_refused")
+                self.fails, step = 0, None
             if step == "takeover":
                 self.log("takeover", why=self.why, count=int(self.fails))
                 self.active, self.taken_at = True, self.clock()
@@ -318,6 +321,17 @@ class Watchdog:
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self.stopping.wait(), self.poll)
         await self.handback()
+
+    def _cloned(self) -> bool:
+        from . import clone_guard
+        try:
+            # a state directory replaced under us (`agentj pair --new-host`) is never taken over with the old key (security F3);
+            # no readable identity → nothing to rescue (security r2 N2)
+            if self.st.config().get("channel") != self.channel:
+                return True
+        except Exception:  # noqa: BLE001
+            return True
+        return clone_guard.check(self.st, record_missing=False)["state"] == "cloned"   # an unreadable record = unknown
 
     def _heavy(self) -> bool:
         try:
@@ -395,6 +409,8 @@ class Watchdog:
         auth = {"t": "auth", "pk": wire.b64u(self.st._ed_pub(self.sk)), "sig": wire.b64u(sig)}
         if cert:
             auth["cert"] = cert
+        from . import clone_guard
+        auth.update(clone_guard.auth_fields(self.channel, self.sk))
         await ws.send(json.dumps(auth))
         ok = json.loads(await asyncio.wait_for(ws.recv(), AUTH_TIMEOUT))
         if ok.get("t") != "ok":

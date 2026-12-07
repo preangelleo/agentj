@@ -310,6 +310,24 @@ def probe_host_leg(st: State, relay: str, timeout: float = NET_TIMEOUT) -> tuple
         return False, relaydiag.classify(e, phase)
 
 
+REPLACED_HINT = ("同一身份只能有一个 Agent J 在线：本机只留一个 agentj serve（pgrep -af 'agentj serve'）；另一台 Agent J 主机若是复制 / 迁移过来的，"
+                 "先关掉其中一台的 Agent J / one identity, one live Agent J: keep exactly one `agentj serve` here, and if another "
+                 "computer was cloned or migrated from this one, stop Agent J on one of them")
+
+
+def _clone_row(st: State, res: dict | None) -> tuple[str, str, str] | None:
+    """clone-guard 1206: this state is a copy from another computer (serve says "cloned", or no serve and the record says
+    so), or the relay refused this host because another computer's copy holds the channel (close 4008)."""
+    from . import clone_guard, relaydiag
+    if res.get("relay_state") == "cloned" if isinstance(res, dict) else clone_guard.check(st, record_missing=False)["state"] == "cloned":
+        return (FAIL, "这份 Agent J 是从另一台 Agent J 主机复制来的 / this copy of Agent J came from another computer",
+                f"{clone_guard.NEW_HOST}：在这台 Agent J 主机上重新配对成新主机，或回到原来那台使用 / pair this computer as a new host, "
+                f"or use the original computer · {' / '.join(clone_guard.MOVE)}")
+    if isinstance(res, dict) and res.get("relay_duplicate"):
+        return FAIL, relaydiag.text2({"phase": "auth", "why": "duplicate"}), clone_guard.DUP_HINT
+    return None
+
+
 def _host_leg(st: State, relay: str) -> tuple[str, str, str]:
     """P317: (status, summary part, hint) for the host leg. A running serve with its link up is the answer itself; a serve
     that is down says where its own attempts stick (relay_last), and a fresh signed probe tells a credential / network fault
@@ -318,6 +336,12 @@ def _host_leg(st: State, relay: str) -> tuple[str, str, str]:
     if _fenced() or not st.exists():
         return OK, "", ""
     res = _serve_status(st)
+    if clone := _clone_row(st, res):      # a copy never probes: a signed probe would replace the original
+        return clone
+    rep = res.get("relay_replaced") if isinstance(res, dict) else None
+    if isinstance(rep, dict):            # flap-1206: "up" between kicks — the link is real but another copy keeps taking it
+        return (FAIL, f"主机腿反复被顶替（{int(rep.get('count') or 0)} 次）/ host leg replaced again and again: "
+                + relaydiag.text2({"phase": "up", "why": "replaced"}), REPLACED_HINT)
     if isinstance(res, dict) and res.get("relay_up"):
         return OK, "主机腿已连上 / host leg up", ""
     if isinstance(res, dict) and res.get("relay_state") == "seat":   # the seat row says what to do
@@ -333,7 +357,7 @@ def _host_leg(st: State, relay: str) -> tuple[str, str, str]:
         return OK, "主机腿签名认证 ok / host leg signed auth ok", ""
     hint = {"identity": "agentj doctor --json 发给客服；不要自己删状态目录 / send `agentj doctor --json` to support; "
                         "do not delete the state directory",
-            "replaced": "pgrep -af 'agentj serve' — 只留一个 / keep exactly one",
+            "replaced": REPLACED_HINT,
             "limit": "同一出口 IP 连接太多，稍后再试 / too many connections from this IP, retry later",
             "tls": "检查代理 / 抓包软件与系统证书 / check proxies, TLS interception, system certificates"}.get(d["why"], "agentj doctor --reconnect")
     return FAIL, "主机腿 / host leg ✗ " + relaydiag.text2(d) + (f" · 后台服务 / service: {serve_says}" if serve_says else ""), hint
@@ -1161,6 +1185,8 @@ def check_serve(st: State) -> dict:
         res = names.ctl_call(st, {"cmd": "status"}, 5)
     except names.ServeBusy:
         return _c("serve", FAIL, "在运行但不响应 / running but not answering", "systemctl --user restart agentj  (or restart `agentj serve`)")
+    if clone := _clone_row(st, res):     # clone-guard 1206: said on this row too — the relay row may already be ✗
+        return _c("serve", *clone)
     if res is None:
         return _c("serve", WARN, "没在运行 / not running", "agentj service install   (or `agentj serve` in a terminal)")
     if not res.get("relay_up") and res.get("relay_state", res.get("relay")) == "connecting":

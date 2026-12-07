@@ -6,4 +6,4 @@ extract_code() {
     for my $x ($_, $t) { if ($x =~ /AJI-([0-9a-f]{32})(?![0-9a-f])/i) { print "AJI-" . lc($1); exit 0 } }
     print "ajt" if /aj[th]_[A-Za-z0-9_-]{43}/;'
 }
-  ajt) die "你粘贴的是 ajt_ / ajh_ 开头的设置码，不是安装码 / You pasted a setup code starting with ajt_ / ajh_, not an installation code" "在账户页点「复制安装码」，粘贴 AJI- 开头的那串 / Paste the AJI- installation code" 2 ;;
+  ajt) die "你粘贴的是 ajt_ / ajh_ 开头的设置码，不是安装码 / You pasted a setup code starting with ajt_ / ajh_, not an installation code" "在账户页「下一步：安装 Agent J」卡上点「复制安装码」，粘贴 AJI- 开头的那串；设置码是交给 AI 安装用的 / Paste the AJI- installation code (account page → \"Next: install Agent J\" card)" 2 ;;

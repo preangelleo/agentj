@@ -1,5 +1,5 @@
 {
-  "version": "0.31.1",
-  "zh": "新装主机默认不隔离；所有 Agent 出错都在对话里回复；审批卡不再被无关回合作废；新增一键回复按钮；自家广场包免确认安装。",
-  "en": "New hosts skip isolation by default; all Agents' failures show in chat; approval cards outlive unrelated turns; reply buttons; own Plaza packages skip the card."
+  "version": "0.31.2",
+  "zh": "续做提示写明下一步，防止复制的主机抢占连接，改进 Windows 通行密钥提示，同步本周 Claude 用量。",
+  "en": "Continue prompts name the next step, copied hosts cannot take over, and Windows passkey and Claude usage reporting are clearer."
 }

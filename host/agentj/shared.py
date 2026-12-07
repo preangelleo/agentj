@@ -102,6 +102,31 @@ def versioned(m: dict) -> dict:
     return m
 
 
+def fresher_quota(root, m: dict) -> dict:
+    """usage-card-1206: the phone's weekly / 5-hour numbers are `agentj quota`'s reading (the account in use, the most
+    recently measured session) whenever that is newer than this session's own window — an idle desktop session repeats the
+    numbers of its last reply, hours old. Each window keeps its own reset; nothing is combined across readings."""
+    if not isinstance(m, dict):
+        return m
+    from . import quota
+    try:
+        q = quota.claude_reading(root)
+    except Exception:  # noqa: BLE001 — the session's own reading stands
+        return m
+    def own_at(w):
+        return w.get("at") if isinstance(w, dict) and isinstance(w.get("at"), (int, float)) else None
+    out = dict(m)
+    if q.get("status") in ("ok", "stale") and quota._num(q.get("used_pct")) and quota._num(q.get("source_at")) \
+            and quota._num(q.get("reset_at")) and own_at(m.get("week")) is not None and q["source_at"] > own_at(m["week"]):
+        out["week"] = {"pct": round(float(q["used_pct"]), 1), "reset": int(q["reset_at"]), "at": q["source_at"],
+                       **({"stale": True} if q.get("status") == "stale" else {})}
+    h = q.get("h5")
+    if isinstance(h, dict) and all(quota._num(h.get(k)) for k in ("used_pct", "reset_at", "source_at")) \
+            and own_at(m.get("h5")) is not None and h["source_at"] > own_at(m["h5"]):
+        out["h5"] = {"pct": round(float(h["used_pct"]), 1), "reset": int(h["reset_at"]), "at": h["source_at"]}
+    return out
+
+
 def tool_what(name: str, args) -> str:
 
     if not isinstance(args, dict):
@@ -1955,7 +1980,8 @@ class SharedClaudeAgent(Agent):
             act = self.transcript.stat().st_mtime
         except (AttributeError, OSError):
             act = None
-        return versioned(claude_statusline.read(self.host.st.root, (self.session or {}).get("sessionId"), self.compacted_at, act))
+        m = claude_statusline.read(self.host.st.root, (self.session or {}).get("sessionId"), self.compacted_at, act)
+        return versioned(fresher_quota(self.host.st.root, m))
 
     def _native(self):
 

@@ -46,33 +46,57 @@ def unknown(harness: str, why: str) -> dict:
 
 
 def claude_source(state_root, now: float | None = None) -> dict:
-    """Newest tapped Claude Code status line with a seven-day window."""
+    """The most recently *measured* tapped Claude Code status line with a seven-day window.
+
+    usage-card-1206: every Claude Code session on this computer taps its own file, and an idle one re-draws its status
+    line with the numbers of its last API reply; ranking by file time let a 19-hour-old 45 % beat the live 88 %. A file's
+    reading is as old as its session's last model reply (claude_statusline.measured_at), and the newest of those wins."""
     now = time.time() if now is None else now
     d = Path(state_root) / "claude-statusline"
     try:
         files = [p for p in d.iterdir() if p.suffix == ".json" and not p.is_symlink() and p.is_file()]
     except OSError:
         return unknown("claude", "no_statusline_tap")
-    h5 = None
-    for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)[:20]:
+    from .claude_statusline import activity, measured_at, stale
+    stats = []
+    for p in files:
         try:
-            if p.stat().st_size > 16384:
+            stats.append((p.stat(), p))
+        except OSError:
+            continue
+    week = h5 = None
+    for st, p in sorted(stats, key=lambda x: x[0].st_mtime, reverse=True)[:20]:
+        if week and h5 and st.st_mtime <= min(week[0], h5["source_at"]):
+            break                                   # a reading is never newer than its file: nothing older can win
+        try:
+            if st.st_size > 16384:
                 continue
             data = json.loads(p.read_text())
-            w, at = data.get("week"), p.stat().st_mtime
-            if h5 is None:
-                h5 = _window(data.get("h5"), "pct", "reset", at)
-            if isinstance(w, dict) and _num(w.get("pct")) and _num(w.get("reset")):
-                out = {"harness": "claude", "status": "ok", "source": "statusline", "used_pct": float(w["pct"]),
-                       "reset_at": float(w["reset"]), "source_at": at}
-                from .claude_statusline import activity, stale
-                if stale(at, activity(data.get("session_id")), now):   # P565B: Claude kept working, the tap went quiet
-                    out.update(status="stale", why="stale_reading", stale=True)
-                return {**out, "h5": h5} if h5 else out
+            w = data.get("week")
+            at = measured_at(data.get("session_id"), st.st_mtime)
+            hw = _window(data.get("h5"), "pct", "reset", at)
+            if hw and (h5 is None or at > h5["source_at"]):
+                h5 = hw
+            if isinstance(w, dict) and _num(w.get("pct")) and _num(w.get("reset")) and (week is None or at > week[0]):
+                week = (at, data, w)
         except (OSError, ValueError, AttributeError):
             continue
+    if week:
+        at, data, w = week
+        out = {"harness": "claude", "status": "ok", "source": "statusline", "used_pct": float(w["pct"]),
+               "reset_at": float(w["reset"]), "source_at": at}
+        if stale(at, activity(data.get("session_id")), now):   # P565B: Claude kept working, the tap went quiet
+            out.update(status="stale", why="stale_reading", stale=True)
+        return {**out, "h5": h5} if h5 else out
     out = unknown("claude", "no_statusline_tap" if not files else "no_week_window")
     return {**out, "h5": h5} if h5 else out
+
+
+def claude_reading(state_root, now: float | None = None) -> dict:
+    """`agentj quota`'s Claude reading for the account in use (report() composes the same steps), for the phone meter."""
+    now = time.time() if now is None else now
+    acc = _accounts(state_root)
+    return last_weekly(state_root, since_switch(claude_source(state_root, now), acc), acc, now)
 
 
 def _window(w, pct_key: str, reset_key: str, at: float) -> dict | None:
@@ -449,6 +473,9 @@ def last_weekly(state_root, src, acc, now):
         if not isinstance(cache, dict):
             cache = {}
         cache = {k: v for k, v in cache.items() if isinstance(k, str) and isinstance(v, dict) and k.partition(":")[0] == v.get("harness") and _weekly_sample(v, now)}
+        # usage-card-1206: a removed / re-added account's sample (12-06: claude:a1ea804d) belongs to nobody — drop it
+        known = {kind + ":" + it["id"] for it in (acc.get(kind) or {}).get("items") or []} | {kind + ":@unmanaged"}
+        cache = {k: v for k, v in cache.items() if k.partition(":")[0] != kind or k in known}
         for account in (acc.get(kind) or {}).get("items", []):
             historical = cache.get(kind + ":" + account["id"])
             previous = account.get("last_quota") or {}

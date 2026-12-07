@@ -21,7 +21,8 @@ Suites: **`Noise_IKpsk2_25519_AESGCM_SHA256`** (first pairing) and **`Noise_IK_2
 
 ## 2. Relay (`wss://relay.agentj.app`)
 - `GET /v1/host/<channel>` and `GET /v1/dev/<channel>` with `Upgrade: websocket`; anything else (including `GET /`) → bare 404.
-- **Host auth**: relay sends text `{"t":"challenge","n":b64url(32 random)}`; host answers text
+- **Host auth**: relay sends text `{"t":"challenge","n":b64url(32 random),"caps":["clone1"]}` (`caps` since 0.31.2: the relay's
+  optional abilities; a host ignores keys it does not know); host answers text
   `{"t":"auth","pk":b64url(ed25519_pub),"sig":b64url(Ed25519(sk, "agentjarvis-relay-auth-v1\n" + channel + "\n" + n))}`.
   The host signs only an `n` matching `^[A-Za-z0-9_-]{43}$` (anything else → it drops the connection without signing).
   Relay checks the channel derivation and the signature, answers `{"t":"ok"}`, and closes any previous host socket (4001).
@@ -45,8 +46,8 @@ Suites: **`Noise_IKpsk2_25519_AESGCM_SHA256`** (first pairing) and **`Noise_IK_2
   one shared bucket. The counters live in a per-bucket `IpLimiter` Durable Object named by a hash of the bucket; it stores only
   lease ids with expiry times and one window counter — no IP, no channel, no frame content. Leases end on close or after 5 min
   without refresh (25 min while the bucket holds ≤ 16 live leases), and an idle bucket's storage is wiped.
-- The relay **stores no frame content** (no logs, observability off; the only storage is the per-IP counters above). It cannot
-  decrypt anything: it holds no keys.
+- The relay **stores no frame content** (no logs, observability off; the only storage is the per-IP counters above and, per
+  channel, the one clone-note timestamp below). It cannot decrypt anything: it holds no keys.
 - **Seat certificate** (P185, ADR-A198): the host auth frame may carry `"cert"` — `b64url(P) "." b64url(Ed25519(k, "agentj-relay-cert-v1\n" ‖ P))`,
   `P = {"v":1,"ch":<channel>,"exp":<unix s>}` (key order fixed, no spaces), issued for 72 h by `POST /v1/host/relay/cert` (§7,
   DASHBOARD_API §14) to a bound host with a usable seat; `k` = the `PEER_CERT_KEY` whose public halves are `PEER_CERT_PUB`
@@ -55,6 +56,30 @@ Suites: **`Noise_IKpsk2_25519_AESGCM_SHA256`** (first pairing) and **`Noise_IK_2
   host is closed 4002 when its certificate expires (devices get `{"t":"host","up":false}`); host text `{"t":"cert","cert":…}`
   after auth with a newer valid certificate extends it (no answer; anything else is ignored). Unset → the field is ignored.
   The host renews at ≥ 6 h age and keeps using a valid cached certificate while the Dashboard is unreachable.
+- **Copied host identity** (clone-guard 1206, 0.31.2; relay cap `"clone1"`): the auth frame may also carry two fields that are
+  **not** covered by the signature — `"fp"`: 22 b64url chars = the first 16 bytes of `HMAC-SHA256(key = salt ‖ the host's machine
+  fingerprint, "agentj-relay-fp-v1\n" + channel)` where salt = the host's Ed25519 signature over `"agentj-relay-fp-salt-v1"`
+  (deterministic, unknown to the relay: it never sees a machine id, cannot test one known elsewhere, and cannot link one
+  computer across channels; any other shape counts as absent), and `"mode":"cloned"` (any other value counts as absent). Both
+  are acted on only after the signature and, when required, the seat certificate passed (a host without a seat still never
+  displaces one). A host sends `mode` only when the challenge's `caps` contains `"clone1"`.
+  - `mode:"cloned"` = a **report** from a copy of the state directory running on another computer, never a takeover: the
+    current host socket is not touched; if no host is authenticated, every device gets `{"t":"host","up":false,"why":"cloned"}`;
+    the relay keeps the report time (channel storage key `cl`, a ms timestamp, nothing else) and closes the reporter
+    **4008** reason `cloned`.
+  - Duel guard: a newly authenticated host *differs* from the current one when it comes from another exit network (another
+    per-IP `IpLimiter` bucket — compared by Durable Object id, never by IP) or both sent an `fp` and they are unequal. The
+    current host's socket carries the times of differing replacements in the last 60 s (carried to the replacing socket).
+    With 3 of them already, a differing newcomer is closed **4008** reason `duplicate` and the current host stays untouched;
+    otherwise it replaces as usual (4001), and a differing one is added to the times. A restart or handback on the same
+    network with the same or no `fp` always replaces (4001), as before — hosts without `fp` see the old behaviour except that
+    a duel across networks is refused after 3 replacements in 60 s.
+  - A successful normal host auth clears `cl`. A device connecting while no host is up and `cl` is < 15 min old gets
+    `{"t":"host","up":false,"why":"cloned"}` as its first status frame instead of `{"t":"host","up":false}`; a phone drops the
+    reason as soon as `{"t":"host","up":true}` arrives. All other status frames are unchanged.
+  - The relay learns per channel whether the host's socket comes from one or more computers (an opaque per-channel `fp`, held
+    only in the socket's memory/attachment, never stored) and when a copy last reported; counters `host_cloned` /
+    `host_dup_refused` carry the event name only.
 
 ## 3. End-to-end layer (device ↔ host, inside relay payloads)
 First byte = message kind (visible to the relay — see §5):

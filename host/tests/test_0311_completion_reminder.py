@@ -2,7 +2,7 @@
 
 jfj7 (continuation.begin) added 「后台任务已结束。请回复「继续」确认下一步。」 to every completion without a live
 owner chain, so the phone showed the reminder instead of the report. The reminder stays for owner-launched work
-whose chain can no longer continue (DECISION-1204 兜底)."""
+whose chain can no longer continue (DECISION-1204 兜底) until 董事长 12-06 removed the generic reminder."""
 import _hermetic  # noqa: F401
 import asyncio
 from pathlib import Path
@@ -47,13 +47,14 @@ class CompletionReminder(unittest.TestCase):
         self.assertEqual([], self.reminders())
         self.assertFalse(send.owner_launched)
 
-    def test_owner_launched_completion_whose_chain_ended_still_reminds(self):
+    def test_owner_launched_completion_whose_chain_ended_reports_without_a_reminder(self):
+        """董事长 12-06: nothing for the owner to do at the completion itself → nothing posted; a step refused later in this
+        turn names itself (test_0312_continue_card)."""
         send = self.completion(chain="c-owner")
         self.assertTrue(send.owner_launched)
         self.assertIsNone(getattr(send, "owner_chain", None))      # no live launch record → no grant
         self.assertIsNone(send.continuation)
-        self.assertEqual(1, len(self.reminders()))
-        self.assertEqual({"k": "agent", "text": "", "quote": {"id": send.turn}}, self.reminders()[0].args[0])
+        self.assertEqual([], self.reminders())
 
 
 if __name__ == "__main__":

@@ -394,6 +394,84 @@ def activity(session_id=None):
     return at
 
 
+REPLY_CHUNK = 256 * 1024
+REPLY_SCAN = 8 * 1024 * 1024    # how far back a transcript is searched for the last model reply
+_REPLY_CACHE: dict = {}
+
+
+def _transcript(session_id):
+    root = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'projects'
+    try:
+        for d in root.iterdir():
+            if d.is_symlink() or not d.is_dir():
+                continue
+            f = d / f'{session_id}.jsonl'
+            if f.is_file() and not f.is_symlink():
+                return f
+    except OSError:
+        pass
+    return None
+
+
+def _reply_ts(line):
+    if b'"assistant"' not in line:
+        return None
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(d, dict) or d.get('type') != 'assistant' or not isinstance(d.get('timestamp'), str):
+        return None
+    if ((d.get('message') or {}) if isinstance(d.get('message'), dict) else {}).get('model') == '<synthetic>':
+        return None                  # written by Claude Code itself, no API response behind it
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(d['timestamp'].replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
+
+
+def last_reply(session_id):
+    """usage-card-1206: when this session last received a model reply (unix s), or None — the newest non-synthetic
+    assistant entry of its transcript. Claude Code's rate_limits are the headers of its last API response; an idle
+    session re-draws its status line later (refresh timer, a settings change, a resume) with the same old numbers, so
+    the tap's file time is not when they were measured (12-06: a 19-hour-old 45 % shown as 「更新于 13:25」)."""
+    if not isinstance(session_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', session_id):
+        return None
+    f = _transcript(session_id)
+    if f is None:
+        return None
+    try:
+        with open(f, 'rb') as fh:
+            st = os.fstat(fh.fileno())
+            key = (str(f), st.st_size, st.st_mtime_ns)
+            if key in _REPLY_CACHE:
+                return _REPLY_CACHE[key]
+            pos, rest, found = st.st_size, b'', None
+            while pos > 0 and st.st_size - pos < REPLY_SCAN and found is None:
+                n = min(REPLY_CHUNK, pos)
+                pos -= n
+                fh.seek(pos)
+                lines = (fh.read(n) + rest).split(b'\n')
+                rest = lines.pop(0) if pos > 0 else b''      # the first piece may be a cut line: keep it for the next chunk
+                for line in reversed(lines):
+                    found = _reply_ts(line)
+                    if found is not None:
+                        break
+    except OSError:
+        return None
+    if len(_REPLY_CACHE) > 64:
+        _REPLY_CACHE.clear()
+    _REPLY_CACHE[key] = found
+    return found
+
+
+def measured_at(session_id, file_at):
+    """When a tapped reading was really taken: never later than the session's last model reply."""
+    r = last_reply(session_id)
+    return min(file_at, r) if number(r) and number(file_at) else file_at
+
+
 def expire(reading):
     """P565B: an expired reading's windows keep their number for older phones (「读数可能过期」) and say `expired`."""
     for k in ('h5', 'week'):
@@ -415,6 +493,9 @@ def read(state_root, session_id, compacted_at=None, activity_at=None):
         if data.get('session_id') != session_id: return empty
         out = {k: data.get(k) for k in empty}
         out['source_at'] = at
+        q_at = measured_at(session_id, at)          # usage-card-1206: each quota window says when it was measured
+        for k in ('h5', 'week'):
+            if isinstance(out[k], dict): out[k] = {**out[k], 'at': q_at}
         if compacted_at and at <= compacted_at: out['ctx'] = None
         expired = stale(at, activity_at)
         if expired or time.time() - at > STALE_S: out['ctx'] = None

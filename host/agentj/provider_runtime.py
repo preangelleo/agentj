@@ -126,7 +126,9 @@ def probe(provider):
     return coding_usage.parse(plan[0], data) if plan else windows(data)
 
 
-async def request_key(host, provider, *, session=None, on_card=None, settings=False, purpose=None, switch=None):
+async def request_key(host, provider, *, session=None, on_card=None, settings=False, purpose=None, switch=None, origin=None):
+    """origin (0.31.2): the page a paired owner opened this card from — 'auth' = the AI login rescue (auth_rescue);
+    settings=True stays the Settings → provider page. Only applied with a session (inside its paired request)."""
     from . import elevate
     from . import ark
     preset = ark.plan_data(ark.plan_of(provider)) if switch and ark.plan_of(provider) else None
@@ -164,8 +166,9 @@ async def request_key(host, provider, *, session=None, on_card=None, settings=Fa
         if session is not None:
             from . import provenance
             card['only'] = session.device
-            if settings:                           # 0.30.6: only the Settings → provider page (serve provider_card)
-                card['settings_origin'] = 'provider'   # 0.30.7: Settings → models & API keys page
+            page = 'provider' if settings else origin   # 0.30.6 / 0.30.7: Settings → models & API keys page (serve provider_card)
+            if page in elevate.SETTINGS_PAGES:          # 0.31.2: 'auth' = the AI login rescue's own page; other callers unmarked
+                card['settings_origin'] = page
             with provenance.paired_request(lambda: host._paired_live(session)):
                 return await host.elevate.request(card, **({"on_card": on_card} if on_card else {}))
         return await host.elevate.request(card, **({"on_card": on_card} if on_card else {}))
