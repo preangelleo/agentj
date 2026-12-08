@@ -575,7 +575,8 @@ def listing(root, op: str, who: str | None = None, now: dt.datetime | None = Non
 WHY = {"not_ready": ("待办已变更或条件未到，请重读待办卡", "The item changed or is not ready. Read the card again."),
        "not_found": ("没有这一条（agentj card todo list）", "no such item (agentj card todo list)"),
        "bad_op": ("不认识的操作", "unknown operation"),
-       "bad_text": ("标题不能空，一行写完", "the title must not be empty"),
+       "bad_text": ("标题不能空：写成 --text \"标题\"（一行）", "the title must not be empty: write --text \"title\" (one line)"),
+       "stray_words": ("多余的词：标题用 --text，条目用 --entry t3", "unexpected words: title = --text, item = --entry t3"),
        "too_long": ("太长了：标题 300 字、条件 200 字、备注 500 字以内", "too long: title 300, condition 200, note 500 characters"),
        "looks_like_a_secret": ("像密钥的东西不进待办，用 agentj secret request", "a key never goes into a to-do; use agentj secret request"),
        "bad_time": ("时间写成 2026-10-20 或 2026-10-20T09:00，或 +2h / +1d", "write a time as 2026-10-20, 2026-10-20T09:00, +2h or +1d"),
@@ -592,6 +593,16 @@ WHY = {"not_ready": ("待办已变更或条件未到，请重读待办卡", "The
 
 def command(a, root) -> int:
     """`agentj card todo …` (jcards.parser builds the flags)."""
+    words = [w for w in (getattr(a, "words", None) or []) if isinstance(w, str)]
+    if words:   # 0313: `todo add 买牛奶`
+        if a.op == "add" and a.text is None:
+            a.text = " ".join(words)
+        elif a.op not in ("add", "list", "due", "archive") and a.entry is None and len(words) == 1 and ID_RE.fullmatch(words[0]):
+            a.entry = words[0]
+        else:
+            r = {"ok": False, "why": "stray_words"}
+            print(json.dumps(r, ensure_ascii=False) if a.json else f"✗ stray_words：{WHY['stray_words'][0]} / {WHY['stray_words'][1]}")
+            return 1
     if a.op in ("list", "due", "archive"):
         r = listing(root, a.op, a.owner if a.op != "due" else (a.owner or "agent"), page=a.page)
     else:

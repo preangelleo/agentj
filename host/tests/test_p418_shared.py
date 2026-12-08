@@ -95,7 +95,7 @@ class ClaudeFixture(unittest.IsolatedAsyncioTestCase):
         `answer_with`, or exits at once when that is None."""
         prefix = resource_policy.work_argv([])
         self.assertEqual(list(argv[:len(prefix)]), prefix)
-        self.calls.append((list(argv[len(prefix):]), kw))
+        self.calls.append((list(argv[len(prefix):]), {k: v for k, v in kw.items() if k != "env"}))   # never the env: a failure prints it
         quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if self.answer_with is None:
             return await self._real_exec("true", **quiet)
@@ -337,7 +337,9 @@ class OwnerDown(unittest.IsolatedAsyncioTestCase):
     async def fake_exec(self, *argv, **kw):
         prefix = resource_policy.work_argv([])
         self.assertEqual(list(argv[:len(prefix)]), prefix)
-        self.execs.append((list(argv[len(prefix):]), kw))
+        env = kw.get("env") or {}               # never the whole env: a failing assert prints it (P0313 re-review L-4)
+        self.execs.append((list(argv[len(prefix):]), {**{k: v for k, v in kw.items() if k != "env"},
+                                                      "env": {k: env[k] for k in ("OPENCODE_SERVER_PASSWORD",) if k in env}}))
         await self.serve(404)                    # the "opencode serve" we started now listens (v1-like: no /api/info)
 
         class Proc:

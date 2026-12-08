@@ -10,6 +10,7 @@ import stat
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -116,6 +117,7 @@ class AcpCase(unittest.IsolatedAsyncioTestCase):
 class Turns(AcpCase):
     async def test_turn_text_in_one_piece_session_stored_identity_once(self):
         a = self.make()
+        t0 = time.time()
         await a.turn("hello")
         self.assertEqual(self.host.texts, ["ECHO: hello"])          # chunks joined, sent once at the end of the turn
         sid = self.host.st.sessions["kimi"]
@@ -130,7 +132,11 @@ class Turns(AcpCase):
         self.assertEqual(self.host.texts[-1], "ECHO: again")
         init = self.sent("initialize")[0]["params"]["clientCapabilities"]
         self.assertEqual(init, {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False})
-        self.assertTrue(any(m.get("ctx") == {"used": 1200, "max": 262144} for m in self.host.meters))
+        # 737044fa41 (ADR-0313): the reading is bound to its session, model and measurement time.
+        ctx = [m["ctx"] for m in self.host.meters if isinstance(m.get("ctx"), dict)]
+        self.assertTrue(any({k: v for k, v in c.items() if k != "at"} ==
+                            {"used": 1200, "max": 262144, "session_id": sid, "model_id": a.cur_model()}
+                            and t0 <= c["at"] <= time.time() for c in ctx), ctx)
 
     async def test_unfenced_child_does_not_inherit_host_only_env(self):
         os.environ["AGENTJ_FIXTURE_SECRET"] = "synthetic-host-only"

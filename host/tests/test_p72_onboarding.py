@@ -125,12 +125,13 @@ class Notes(unittest.TestCase):
         t0 = 1_800_000_000
         onboarding.paired(self.st, "d1", PC, now=t0)
         notes = [onboarding.turn_note(self.st, "zh", now=t0 + i) for i in range(onboarding.TOUR_TURNS)]
-        self.assertTrue(all("新手引导" in n and "主力手机" in n for n in notes), notes)
+        # d90d678c92 (0.30.20): the required phone is named 「首次配对手机」 / "the initial-pairing phone"
+        self.assertTrue(all("新手引导" in n and "首次配对手机" in n for n in notes), notes)
         n = onboarding.turn_note(self.st, "zh", now=t0 + 100)          # tour over → the first reminder
-        self.assertIn("安装还差一步：主力手机", n)
+        self.assertIn("安装还差一步：首次配对手机", n)
         self.assertEqual(onboarding.turn_note(self.st, "zh", now=t0 + 200), "", "at most once per REMIND_SECS")
         later = t0 + 100 + onboarding.REMIND_SECS
-        self.assertIn("主力手机", onboarding.turn_note(self.st, "en", now=later).replace("the main phone", "主力手机"))
+        self.assertIn("首次配对手机", onboarding.turn_note(self.st, "en", now=later).replace("the initial-pairing phone", "首次配对手机"))
         onboarding.paired(self.st, "d2", PHONE, now=later + 1)
         # P418 (#183): the install's last question (keep awake + start at boot) comes first, once
         self.assertIn("agentj keep-awake setup --phone", onboarding.turn_note(self.st, "zh", now=later + onboarding.REMIND_SECS))
@@ -145,7 +146,7 @@ class Notes(unittest.TestCase):
         onboarding.paired(self.st, "d1", PC, now=t0)
         n = onboarding.turn_note(self.st, "en", now=t0 + onboarding.TOUR_SECS + 1)
         self.assertNotIn("tour", n)
-        self.assertIn("Setup still needs: the main phone", n)
+        self.assertIn("Setup still needs: the initial-pairing phone", n)
 
     def test_no_note_before_the_first_remote_or_on_an_upgraded_host(self):
         self.assertEqual(onboarding.turn_note(self.st, "zh", now=1_800_000_000), "", "the installing Agent leads until then")
@@ -173,13 +174,13 @@ class Notes(unittest.TestCase):
             self.assertIn(onboarding.MANUAL[lang], w)
             self.assertIn("董事长助理" if lang == "zh" else "chief-of-staff", w)
             self.assertIn("跳过" if lang == "zh" else "skip", w)
-            self.assertIn("主力手机" if lang == "zh" else "the main phone", w)
+            self.assertIn("首次配对手机" if lang == "zh" else "the initial-pairing phone", w)
             for word in ("绿", "橙", "紫") if lang == "zh" else ("green", "orange", "purple"):
                 self.assertIn(word, w)
         both = {"computer": True, "phone": True, "seat": True}
         self.assertIn("都配好了", onboarding.welcome_prompt("phone", PHONE, both, "zh"))
         self.assertEqual(onboarding.also_text("phone", PHONE, both, "zh"),
-                         "这台（主力手机）「网页 · iOS Safari」也连上了。两个必做的遥控器（这台Agent J 主机的浏览器、主力手机）都配好了。")
+                         "这台（首次配对手机）「网页 · iOS Safari」也连上了。两个必做的遥控器（这台Agent J 主机的浏览器、首次配对手机）都配好了。")
         self.assertTrue(onboarding.also_text("other", "", both, "en").startswith("This remote is connected too."))
         self.assertIn("董事长助理", onboarding.fallback_welcome("computer", s, "zh"))
 
@@ -215,7 +216,7 @@ class DoctorAndCli(unittest.TestCase):
         onboarding.paired(self.st, "d2", PC)
         r = doctor.check_onboarding(self.st)
         self.assertEqual(r["status"], "ok")
-        self.assertIn("主力手机 ✓", r["summary"])
+        self.assertIn("首次配对手机 ✓", r["summary"])     # d90d678c92 (0.30.20): 主力手机 → 首次配对手机
         self.assertEqual(doctor.check_onboarding(State(pathlib.Path(self.tmp.name) / "none"))["status"], "warn")
 
     def test_cli_json(self):
@@ -227,7 +228,8 @@ class DoctorAndCli(unittest.TestCase):
         from agentj import jev   # P409: the safety-review (Jev) state and its setup line ride along; not set up yet
         self.assertEqual(json.loads(out.getvalue()), {"seat": True, "computer": True, "phone": False, "welcomed": True,
                                                       "next": "phone", "complete": False,
-                                                      "jev": {"mode": None, "ready": False, "confirmed_at": None},
+                                                      # d11bc97815: the public route also names a reviewed cheap candidate
+                                                      "jev": {"mode": None, "ready": False, "confirmed_at": None, "candidate": None},
                                                       "jev_setup": jev.instructions()})
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

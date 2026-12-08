@@ -82,19 +82,27 @@ class Profiles(unittest.TestCase):
 
 
 class SecretCard(unittest.TestCase):
+    @staticmethod
+    def elevator():
+        # 7aa9024978: _save re-checks the card's source authority through Elevator.host; a card without a review adapter
+        # keeps the legacy controller's own authority (approval_special.source_allows → True), whatever the host
+        e = object.__new__(elevate.Elevator)
+        e.host = None
+        return e
+
     def card(self, **kw):
         return {"id": "a" * 32, "kind": "secret", "name": "OPENAI_API_KEY", "dest": "env:/x#OPENAI_API_KEY",
                 "verify_url": "https://api.openai.com/v1/models", "verify_header": "Authorization: Bearer {value}", **kw}
 
     def test_failed_check_short_key(self):
         with patch.object(elevate, "verify_secret", return_value={"verify": "fail", "detail": "HTTP 401"}):
-            res = elevate.Elevator._save(object.__new__(elevate.Elevator), self.card(verify_before_write=True),
+            res = elevate.Elevator._save(self.elevator(), self.card(verify_before_write=True),
                                        bytearray(CUT.encode()))
         self.assertEqual(res, {"result": "failed", "why": "verify", "detail": "HTTP 401", "key_hint": "short"})
 
     def test_failed_check_full_key_no_hint(self):
         with patch.object(elevate, "verify_secret", return_value={"verify": "fail", "detail": "HTTP 401"}):
-            res = elevate.Elevator._save(object.__new__(elevate.Elevator), self.card(verify_before_write=True),
+            res = elevate.Elevator._save(self.elevator(), self.card(verify_before_write=True),
                                        bytearray(FULL_OPENAI.encode()))
         self.assertNotIn("key_hint", res)
 

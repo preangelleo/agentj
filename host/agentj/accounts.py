@@ -188,6 +188,8 @@ def load(root) -> dict:
             d["harness"][h]["active"] = src["active"]
         if isinstance(src.get("switched"), (int, float)):
             d["harness"][h]["switched"] = float(src["switched"])
+        if h == "claude" and isinstance(src.get("subscription"), bool):
+            d["harness"][h]["subscription"] = src["subscription"]
     return d
 
 
@@ -618,11 +620,22 @@ def view(root) -> dict:
                                     "reset_at": reading["reset_at"], "source": "app_server"}
             rows.append(row)
         out[h] = {"active": hd["active"], "items": rows}
-    try:
-        from . import auth_rescue
-        out["conflict"] = auth_rescue.conflicts() if d["harness"]["claude"]["items"] else []
-    except Exception:  # noqa: BLE001
-        out["conflict"] = []
+    from . import claude_auth, service
+    out["conflict"] = []
+    if service.launchd_claude_pending(root):
+        out["claude_launchd_restart_pending"] = True
+    items = d["harness"]["claude"]["items"]
+    if items or (service.platform() == "macos" and claude_auth.subscription_selected(root)):
+        launchd = service.managed_launchd_claude()
+        if launchd:
+            out["managed_claude_launchd"] = list(launchd)
+        sources = claude_auth.conflict_sources(root, login=True, managed_launchd=launchd)
+        out["conflict"] = _conflict_names(sources, login=False)
+        if sources:
+            out["conflict_sources"] = sources
+        managed = claude_auth.managed_api_names()
+        if managed:
+            out["managed_claude_api"] = managed
     return out
 
 
@@ -644,7 +657,7 @@ def phone_view(host) -> dict:
 
 
 # ------------------------------------------------------------------ switch / rename / remove (worker threads)
-def switch_sync(root, h: str, ref, *, expected=None) -> dict:
+def switch_sync(root, h: str, ref, *, expected=None, owner=False, removed_launchd=None) -> dict:
     """→ {ok, why?, conflict?, same?, from?, to?, name?}. Claude: the target's token into the service env file + this
     process's env (login = the key removed). Codex: the live auth.json back into its own slot, the target's in."""
     from . import auth_rescue
@@ -668,7 +681,11 @@ def switch_sync(root, h: str, ref, *, expected=None) -> dict:
         old = next((i for i in hd["items"] if i["id"] == hd["active"]), None)
         snap = snapshot(root, h, hd.get("switched"))
         if h == "claude":
-            res = _switch_claude(root, it)
+            from . import claude_auth
+            subscribed = owner or claude_auth.subscription_selected(root)
+            res = _switch_claude(root, it, owner=owner, removed_launchd=removed_launchd)
+            if res.get("ok"):
+                hd["subscription"] = subscribed
         else:
             res = _switch_codex(root, d, it, old)
         if not res.get("ok"):
@@ -690,14 +707,23 @@ def switch_sync(root, h: str, ref, *, expected=None) -> dict:
     return {"ok": True, "from": old["id"] if old else None, "to": it["id"], "name": it["name"]}
 
 
-def _switch_claude(root, it: dict) -> dict:
-    from . import auth_rescue, elevate, keys
-    try:
-        bad = auth_rescue.conflicts()
-    except Exception:  # noqa: BLE001
-        bad = []
-    if bad:
-        return {"ok": False, "why": "conflict", "conflict": bad}
+def _conflict_names(sources, *, login):
+    return list(dict.fromkeys(name for names in sources.values() for name in names if login or name != TOKEN_ENV))
+
+
+def _switch_claude(root, it: dict, *, owner=True, removed_launchd=None) -> dict:
+    from . import auth_rescue, claude_auth, elevate, keys, service
+    sources = claude_auth.conflict_sources(root, login=it["method"] == "login", managed_launchd=removed_launchd)
+    if not owner and not claude_auth.subscription_selected(root):
+        managed = claude_auth.managed_api_names()
+        if managed:
+            sources["service env file"] = managed
+        launchd = service.managed_launchd_claude()
+        if launchd:
+            sources["launchd plist"] = list(launchd)
+    if sources:
+        return {"ok": False, "why": "conflict", "conflict": _conflict_names(sources, login=True),
+                "conflict_sources": sources}
     path = auth_rescue.service_env_path()
     if not path:
         return {"ok": False, "why": "io"}
@@ -720,11 +746,10 @@ def _switch_claude(root, it: dict) -> dict:
             for i in range(len(tok)):
                 tok[i] = 0
         return {"ok": True}
-    # login: a token from environment.d / the user manager would still win
-    if auth_rescue.effective_auth_env(process=False, service=False).get(TOKEN_ENV):
-        return {"ok": False, "why": "conflict", "conflict": [TOKEN_ENV]}
     try:
         keys.delete_name(TOKEN_ENV, path)
+        if owner:
+            claude_auth.select_subscription(root)
     except (elevate.Refused, OSError):
         return {"ok": False, "why": "io"}
     os.environ.pop(TOKEN_ENV, None)
@@ -867,7 +892,10 @@ WHY = {"zh": {"not_found": "没有这个账号", "conflict": "环境里有优先
 
 def why_text(res: dict, lang: str = "zh") -> str:
     t = WHY["en" if lang == "en" else "zh"]
-    return t.get(res.get("why"), str(res.get("why"))).format(n=", ".join(res.get("conflict") or []))
+    sources = res.get("conflict_sources")
+    from .claude_auth import describe_sources
+    names = " · ".join(describe_sources(sources) if sources else (res.get("conflict") or []))
+    return t.get(res.get("why"), str(res.get("why"))).format(n=names)
 
 
 def _log(host, h: str, op: str, device, name: str, status=None) -> None:
@@ -880,7 +908,7 @@ async def use(host, h: str, ref, device=None, untrusted=False) -> dict:
     if h not in HARNESSES:
         return {"ok": False, "why": "unsupported"}
     try:
-        res = await asyncio.to_thread(switch_sync, host.st.root, h, ref)
+        res = await asyncio.to_thread(switch_sync, host.st.root, h, ref, owner=not untrusted)
     except AccountError as e:
         res = {"ok": False, "why": e.args[0]}
     except OSError:
@@ -986,12 +1014,128 @@ async def handle(host, req: dict) -> dict:
     return {**res, "view": await asyncio.to_thread(view, host.st.root)}
 
 
+def _launchd_repair_live(host, session):
+    stopping = getattr(host, "stopping", None)
+    paired = getattr(host, "_paired_live", None)
+    return bool(callable(paired) and paired(session) and not host.stopped()
+                and (stopping is None or not stopping.is_set()))
+
+
+async def _offer_launchd_repair(host, session, view):
+    from . import service, wire
+
+    session.claude_launchd_offer = None
+    pending = view.get("claude_launchd_restart_pending") is True
+    if not (pending or view.get("managed_claude_launchd")) or not _launchd_repair_live(host, session):
+        return
+    if pending:
+        rec = await asyncio.to_thread(service.launchd_claude_pending, host.st.root)
+        if rec is None:
+            return
+        expected = rec["plist"]
+    else:
+        expected = await asyncio.to_thread(service.managed_launchd_claude)
+        if list(expected) != view["managed_claude_launchd"]:
+            return
+    pk = host.st.passkey_of_device(session.device)
+    if not pk or not _launchd_repair_live(host, session):
+        return
+    challenges = {}
+    rows = view["claude"]["items"]
+    targets = [(item["id"], item) for item in rows] if rows else [("primary", view["claude"])]
+    for iid, target in targets:
+        challenge = secrets.token_bytes(32)
+        challenges[iid] = challenge
+        target["launchd_repair"] = {"challenge": wire.b64u(challenge), "fa": pk["id"]}
+    session.claude_launchd_offer = (time.monotonic() + 120, expected, pk["id"], challenges, pending)
+
+
+async def _repair_launchd(host, session, iid, obj):
+    from . import claude_auth, keys, passkey, service
+
+    if not _launchd_repair_live(host, session):
+        return {"ok": False, "why": "denied"}
+    if not isinstance(obj.get("fa"), dict):
+        return {"ok": False, "why": "passkey"}
+    offer = getattr(session, "claude_launchd_offer", None)
+    session.claude_launchd_offer = None
+    if offer is None:
+        return {"ok": False, "why": "launchd_override_changed"}
+    expires, expected, credential, challenges, pending = offer
+    pk = host.st.passkey_of_device(session.device)
+    challenge = challenges.get(iid)
+    if time.monotonic() >= expires or challenge is None or not pk or pk["id"] != credential:
+        return {"ok": False, "why": "launchd_override_changed"}
+    try:
+        assertion = passkey.approval_fields(obj["fa"])
+        if assertion["id"] != credential:
+            return {"ok": False, "why": "passkey"}
+        count = passkey.verify_assertion(pk, assertion, challenge)
+        host.st.passkey_count(session.device, credential, count)
+        keys.audit(host, "restart_launchd_claude" if pending else "disable_launchd_claude",
+                   "Claude", "approved", session.device)
+    except (passkey.PasskeyError, ValueError):
+        return {"ok": False, "why": "passkey"}
+    except OSError:
+        return {"ok": False, "why": "io"}
+
+    def live():
+        current = host.st.passkey_of_device(session.device)
+        fields = ("id", "alg", "spki", "rp")
+        return (time.monotonic() < expires and _launchd_repair_live(host, session) and current
+                and all(current.get(field) == pk.get(field) for field in fields))
+
+    def apply():
+        with _locked(host.st.root):
+            registry = load(host.st.root)
+            if iid == "primary":
+                if registry["harness"]["claude"]["items"] or (not pending and not claude_auth.subscription_selected(host.st.root)):
+                    raise AccountError("account_changed")
+            elif not find(registry, "claude", iid):
+                raise AccountError("not_found")
+            if pending:
+                service.schedule_launchd_claude_restart(host.st, expected=expected, live=live)
+            else:
+                with host.st.file_lock(service.CLAUDE_RESTART):
+                    service.disable_launchd_claude(expected, live=live, st=host.st)
+
+    try:
+        await asyncio.to_thread(apply)
+    except (AccountError, service.ServiceError, OSError) as e:
+        reason = e.args[0] if isinstance(e, (AccountError, service.ServiceError)) else "io"
+        return {"ok": False, "why": reason}
+    if pending:
+        return {"ok": True, "restart": "requested"}
+
+    # Once the file is committed, finish the reload even if manual settings block switching accounts.
+    switched = {"ok": True}
+    if iid != "primary" and live():
+        try:
+            switched = await asyncio.to_thread(switch_sync, host.st.root, "claude", iid, owner=True, removed_launchd=expected)
+        except (AccountError, service.ServiceError, OSError):
+            switched = {"ok": False, "why": "io"}
+    try:
+        await asyncio.to_thread(service.schedule_launchd_claude_restart, host.st)
+    except (service.ServiceError, OSError):
+        return {"ok": False, "why": "restart_failed"}
+    if switched.get("ok") or switched.get("why") == "conflict":
+        return {"ok": True, "restart": "requested"}
+    return {"ok": False, "why": switched["why"], "restart": "requested"}
+
+
 async def phone(host, s, t: str, obj: dict) -> dict:
     """acct_* from a paired, ready session → acct_res fields."""
     h, iid = obj.get("harness"), obj.get("id")
+    valid_id = isinstance(iid, str) and ID_RE.fullmatch(iid)
     if t == "acct_get":
         res = {"ok": True}
-    elif h not in HARNESSES or not isinstance(iid, str) or not ID_RE.fullmatch(iid):
+    elif obj.get("repair_launchd") is True:
+        if t != "acct_use" or h != "claude" or not (valid_id or iid == "primary"):
+            return {"ok": False, "why": "unsupported"}
+        res = await _repair_launchd(host, s, iid, obj)
+        if res.get("restart") == "requested" or obj.get("fa") is None:
+            return res  # reply before the worker reloads the service
+    elif h not in HARNESSES or not valid_id:
         res = {"ok": False, "why": "unsupported"}
     elif t == "acct_use":
         res = await use(host, h, iid, device=s.device)
@@ -1006,11 +1150,14 @@ async def phone(host, s, t: str, obj: dict) -> dict:
         res = await remove(host, h, iid, device=s.device, confirm=ok)
     else:
         res = {"ok": False, "why": "unsupported"}
-    out = {"ok": bool(res.get("ok")), "view": await asyncio.to_thread(phone_view, host)}
+    view = await asyncio.to_thread(phone_view, host)
+    await _offer_launchd_repair(host, s, view)
+    out = {"ok": bool(res.get("ok")), "view": view}
     if res.get("why"):
         out["why"] = res["why"]
     if res.get("conflict"):
         out["conflict"] = res["conflict"]
+        out["conflict_sources"] = res.get("conflict_sources", {})
     for k in ("restart", "verified", "live"):
         if res.get(k) is not None:
             out[k] = res[k]
@@ -1088,7 +1235,7 @@ def _call(req: dict) -> dict:
         return {"ok": True, "serve": False, "view": view(root)}
     try:
         if op == "account_use":
-            res = switch_sync(root, h, req.get("ref"))
+            res = switch_sync(root, h, req.get("ref"), owner=True)
         elif op == "account_rename":
             res = rename_sync(root, h, req.get("ref"), req.get("name"))
         else:

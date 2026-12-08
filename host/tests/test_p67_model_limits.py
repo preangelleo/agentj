@@ -60,9 +60,13 @@ class NativeMeterLimits(unittest.IsolatedAsyncioTestCase):
     async def test_claude_native_max_or_used_only_or_clear(self):
         from agentj.agent import ClaudeAgent
         a=object.__new__(ClaudeAgent);a.proc=type('Proc',(),{'returncode':None})();a.cfg={'model':'claude-unknown'};a.meter=mock.Mock()
-        for usage,expected in [({'totalTokens':15,'maxTokens':100},{'used':15,'max':100}),({'totalTokens':15},{'used':15,'max':None}),({'maxTokens':100},None),({'totalTokens':True,'maxTokens':100},None)]:
+        # 36c3a6fac8 (ADR-0313 current context window): a reading is bound to the model and time it was taken, and owned
+        # Claude control usage without a max is unknown (None), not a used-only meter.
+        at=1796600000.0
+        for usage,expected in [({'totalTokens':15,'maxTokens':100},{'used':15,'max':100,'model_id':'claude-unknown','at':at}),({'totalTokens':15},None),({'maxTokens':100},None),({'totalTokens':True,'maxTokens':100},None)]:
             a.control=mock.AsyncMock(return_value=usage)
-            await a.context_meter()
+            with mock.patch('agentj.agent.time.time',return_value=at):
+                await a.context_meter()
             self.assertEqual(a.meter.call_args.kwargs['ctx'],expected)
         a.control=mock.AsyncMock(side_effect=OSError('offline'))
         await a.context_meter();self.assertEqual(a.meter.call_args.kwargs['ctx'],None)
@@ -70,13 +74,19 @@ class NativeMeterLimits(unittest.IsolatedAsyncioTestCase):
     async def test_codex_missing_native_max_provider_explicit_or_unknown(self):
         from agentj.agent_codex import CodexAgent
         a=object.__new__(CodexAgent);a.tid='t';a.research=False;a.persist=True;a.cfg={'model':'gpt-6'};a.meter=mock.Mock()
+        a.proc=None  # 0b683cc62e: codex_children.note reads the live app-server proc
+        # 36c3a6fac8 / 737044fa41 (ADR-0313 current context window): a reading is bound to its session, model and time;
+        # a missing max is unknown (None), never a used-only meter.
+        at=1796600000.0
+        reading=lambda mx:{'used':15,'max':mx,'session_id':'t','model_id':'gpt-6','at':at}
+        clock=mock.patch('agentj.agent_codex.time.time',return_value=at);clock.start();self.addCleanup(clock.stop)
         for config,expected in [({},None),({'model_provider':'openai'},None),({'model_provider':'pool','model_providers':{'pool':{'base_url':'https://agentsrelay.net/v1','experimental_bearer_token':'fixture-private-value'}}},272000),({'model_provider':'direct','model_providers':{'direct':{'base_url':'https://api.openai.com/v1'}}},922000),({'model_context_window':500},500)]:
             a.context_metadata=ml.codex_context_metadata(config)
             self.assertNotIn('fixture-private',str(a.context_metadata))
             a._on_note('thread/tokenUsage/updated',{'threadId':'t','tokenUsage':{'last':{'totalTokens':15}}})
-            self.assertEqual(a.meter.call_args.kwargs['ctx'],{'used':15,'max':expected})
+            self.assertEqual(a.meter.call_args.kwargs['ctx'],reading(expected) if expected else None)
             a._on_note('thread/tokenUsage/updated',{'threadId':'t','tokenUsage':{'last':{'totalTokens':15},'modelContextWindow':800}})
-            self.assertEqual(a.meter.call_args.kwargs['ctx'],{'used':15,'max':800})
+            self.assertEqual(a.meter.call_args.kwargs['ctx'],reading(800))
         a._on_note('thread/tokenUsage/updated',{'threadId':'t','tokenUsage':{'modelContextWindow':800}})
         self.assertEqual(a.meter.call_args.kwargs['ctx'],None)
         a._on_note('thread/tokenUsage/updated',{'threadId':'t','tokenUsage':None})
@@ -86,4 +96,4 @@ class NativeMeterLimits(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(a.usage)
         a.context_metadata=ml.codex_context_metadata({'openai_base_url':'https://api.openai.com.evil.invalid/v1'})
         a._on_note('thread/tokenUsage/updated',{'threadId':'t','tokenUsage':{'last':{'totalTokens':15}}})
-        self.assertEqual(a.meter.call_args.kwargs['ctx'],{'used':15,'max':None})
+        self.assertEqual(a.meter.call_args.kwargs['ctx'],None)

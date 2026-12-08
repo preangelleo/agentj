@@ -39,13 +39,23 @@ class Primary(unittest.TestCase):
         self.assertIn("订阅 → Agent Plan → 使用配置", zh)
         self.assertIn("first choice **Volcano Ark Agent Plan** — buy **Medium** first", en)
         self.assertIn("--plan coding", en)
+        # 0313-open ruling 11: 226e21e57e ("Verify the selected OpenCode provider") replaced `agentj provider ark` +
+        # `agentj agent switch opencode --model ark-agent-plan/…` with one verified preset switch (bare Ark model id);
+        # `agentj provider ark` stays only for Claude Code.
+        switch = "`agentj agent switch opencode --preset ark --plan agent --model doubao-seed-2.1-pro`"
         for text in (zh, en):
-            self.assertIn("agentj provider ark", text)
-            self.assertIn("ark-agent-plan/doubao-seed-2.1-pro", text)
             self.assertIn("¥49.9", text)
-            self.assertLess(text.index("agentj provider ark"), text.index(ai_route.data()["invite_url"]),
+            self.assertNotIn("ark-agent-plan/doubao-seed-2.1-pro", text)
+            self.assertLess(text.index(switch), text.index(ai_route.data()["invite_url"]),
                             "mainland: Ark's steps come before Kimi's")
-            self.assertEqual(text.count("`agentj provider ark`"), 1, "no duplicate Ark line in the alternatives")
+            self.assertEqual(text.count(switch), 1, "no duplicate Ark line in the alternatives")
+            self.assertEqual(text.count("`agentj provider ark --harness claude`"), 1)
+            self.assertEqual(text.count("`agentj provider ark`"), 0)
+        self.assertIn("3. 完成手机配对后运行 " + switch + "。掌枢使用北京 Agent Plan 自定义提供商，实测所选模型。"
+                      "密钥缺失或无效时，主人在手机密钥卡填写专属 key，保存后自动重试。", zh)
+        self.assertIn("3. After pairing the phone, run " + switch + ". Agent J tests the selected model on the Beijing "
+                      "Agent Plan provider. A missing or invalid dedicated key opens a phone key card and saving retries "
+                      "the selection.", en)
 
     def test_hong_kong_macau_is_kimi(self):
         for zone in ("Asia/Hong_Kong", "Asia/Macau"):

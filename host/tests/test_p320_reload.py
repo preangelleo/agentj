@@ -40,7 +40,21 @@ class Tiers(unittest.TestCase):
             self.assertIn(preferences.SCHEMA[k]['apply'], ('restart', 'restart:serve'), k)
         from agentj import serve
         self.assertTrue(set(serve.RELOAD_KEYS).isdisjoint(serve.RESTART_SERVE_KEYS))
-        self.assertEqual({k for k in serve.RELOAD_KEYS}, {k for k, m in preferences.SCHEMA.items() if m['apply'] == 'reload'})
+        # 0313-open ruling 9: current product is the reference. Four reload-tier schema keys are deliberately not serve
+        # RELOAD_KEYS: agent.model is host-state (e92ad8539f — set through the Host's model path, never a JSON5 diff) and
+        # the main-thread guard keys (79ef26e6ad) are read live from host.preferences on every guard check.
+        live = {'agent.model', 'agent.main_thread_guard', 'agent.main_thread_work_calls', 'agent.main_thread_seconds'}
+        reload_tier = {k for k, m in preferences.SCHEMA.items() if m['apply'] == 'reload'}
+        self.assertEqual(set(serve.RELOAD_KEYS), reload_tier - live)
+        self.assertEqual(reload_tier & live, live)
+        self.assertEqual(preferences.SCHEMA['agent.model']['storage'], 'host-state')
+        from types import SimpleNamespace
+        from agentj import main_thread
+        host = SimpleNamespace(preferences={})
+        guard = main_thread.Guard(SimpleNamespace(cfg={}, host=host))
+        self.assertEqual(guard.options(), (True, 8, 180))
+        host.preferences = {'agent': {'main_thread_guard': False, 'main_thread_work_calls': 5, 'main_thread_seconds': 60}}
+        self.assertEqual(guard.options(), (False, 5, 60))
 
     def test_cli_and_help(self):
         p = cli.build_parser() if hasattr(cli, 'build_parser') else None

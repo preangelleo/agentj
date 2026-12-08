@@ -91,10 +91,10 @@ class StablePath(unittest.TestCase):
                        'PATH':'/Applications/ChatGPT.app/Contents/Resources/bin:'+tmp+'/.codex/tmp/arg0/bin'}
                 result = subprocess.CompletedProcess([], 0, '', '')
                 with patch.dict(os.environ, env, clear=True), patch.object(service, 'platform', return_value=plat), \
-                     patch.object(service, '_systemctl', return_value=result), patch.object(service, '_bootstrap', return_value=result), \
+                     patch.object(service, 'status', return_value={'active': 'inactive'}), patch.object(service, '_systemctl', return_value=result), patch.object(service, '_bootstrap', return_value=result), \
                      patch.object(service, 'launchd_disabled', return_value=False), patch.object(service, 'remove_legacy'), \
                      patch.object(service, '_linger', return_value='yes'), patch.object(service, '_register_pair_protocol'):
-                    installed = service.install(SimpleNamespace(root=root))
+                    installed = service.install(SimpleNamespace(root=root, sock_path=root / 'control.sock'))
                     path = Path(installed['path'])
                     self.assertTrue(path.exists())
                     saved_path = service.installed_environment('p529-test')['PATH']

@@ -33,7 +33,7 @@ class Scratch(unittest.IsolatedAsyncioTestCase):
         self.root=self.tmp_root/('claude-'+str(os.getuid()))/slug/self.sid/'scratchpad'
         self.root.mkdir(parents=True)
         self.out=self.root/'preview';self.out.mkdir()
-        self.image=Path(self.f.base.tmp.name)/'synthetic.png';self.image.write_bytes(b'PNG fixture')
+        self.image=Path(self.f.base.tmp.name)/'image-fixture.png';self.image.write_bytes(b'PNG fixture')
         actor.phone_turn=actor.phone_seen=True
         actor.submit=lambda send:setattr(actor,'cur_send',send)
         await self.h._app(self.f.s,{'t':'msg','text':'Synthetic owner scratch maintenance'})
@@ -60,10 +60,13 @@ class Scratch(unittest.IsolatedAsyncioTestCase):
             a.phone_turn=True;a.phone_seen=False
             a.pending_source=a.native_source=source
             a.pending_text=provenance.body(send.text,source)
-            a.native_request=(self.sid,send,a.pending_text)
+            # 6753fe64f7 (0.30.0 shared turn origins): delivery is admitted only from the host-minted attestation;
+            # the transcript record must carry its record id as origin.msg_id in this session.
+            a.native_request=att=shared_turn_origin.mint(a,send,a.pending_text)
+            self.assertIsNotNone(att)
             if not provenance.is_owner(source):a._mark_untrusted('pending')
             text=provenance.envelope('fixture',send.text,source)
-            self.assertTrue(shared_turn_origin.delivered(a,{'isMeta':True,'origin':{'kind':'peer'}},text))
+            self.assertTrue(shared_turn_origin.delivered(a,{'sessionId':self.sid,'isMeta':True,'origin':{'kind':'peer','msg_id':att.record_id}},text))
             a.phone_seen=True
         for label,kind,source in channels:
             with self.subTest(channel=label):
@@ -178,9 +181,18 @@ class Scratch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provenance.unattended_turn(self.actor),'system')
 
     async def test_real_owner_launch_stop_completed_host_ask_without_current_send(self):
+        # ADR-0307 typed source: a background_done notice turn is host_system = host_read (closed read list); an
+        # off-list write from it is refused without a card. The P0285 native-scratch borrowing of the owner's scope is
+        # unreachable since R-0049 S6 (Host.ask = list_approval.ask), so the completion turn no longer allows it.
         self.launch();self.stop_and_complete()
-        result,cards=await self.ask(self.command())
-        self.assertEqual(result['behavior'],'allow');self.assertEqual(cards,[])
+        rec={}
+        with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+            before=len([m for _,m in self.f.base.sent if m.get('t')=='ask'])
+            result=await self.h.ask('Bash',{'command':self.command()},_receipt=rec)
+            cards=[m for _,m in self.f.base.sent if m.get('t')=='ask'][before:]
+        self.assertEqual((result['behavior'],result.get('reason')),('deny','off_list_write_host_read'))
+        self.assertIn('没有弹出确认卡（不是主人拒绝）',result['message'])
+        self.assertEqual((rec['source'],rec['approval_card_shown']),('host_system',False));self.assertEqual(cards,[])
 
     async def test_unknown_replay_and_cancelled_completion_never_borrow_owner(self):
         from agentj import shared_turn_origin,provenance

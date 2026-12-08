@@ -1,5 +1,5 @@
 import { backgroundReport, activityKind, activityFailed, activitySummary, mergeOwnerInputs, ownerInput, ownerQueue, pendingAutomation, queueGone } from './phone-activity.js';
-import {paintRepair,repairOf,replyName,paintFix,oldUpdaterWords} from './repair-actions.js';
+import {paintRepair,repairOf,replyName,paintFix,oldUpdaterWords,upgradeGuideWords} from './repair-actions.js';
 import * as stuckHint from './stuck-updater-hint.js';
 import {ownerFix, supports as cmdSupports} from './cmdrun.js';
 import {waitsForNewRequest,rememberRefusal,waitingText,forgetRefusal,forgetRefusals} from './approval-notice.js';
@@ -69,7 +69,7 @@ import { renderPage as renderMedia, forgetAll as forgetMedia, renderReader as re
 import { toWav, GAP_MIN_MS, GAP_SKIP_MS } from './wav.js';
 import * as LR from './longrec.js';   // P182: long takes kept on the phone until the computer has them
 import { Speaker, configureSpeech, configureSharedSpeech } from './speak.js';
-import { isReady, sendApp, hostId, peer, ask1, gen } from './session.js';
+import { isReady, sendApp, hostId, peer, ask1, gen, channel } from './session.js';
 import { getSealed, putSealed, dbDel } from './store.js';
 import { Outbox, paint as paintOutbox, MAX as OUT_MAX, isEcho } from './outbox.js';
 import { onTheme } from './theme.js';   // P169 (§23)
@@ -98,6 +98,24 @@ let cur = null;          // last rendered snapshot
 const skew = 0;          // host clock = phone clock for display (turn ts come from the host, ms)
 let lastSync = null;     // phone-local time of the last frame we actually received
 let input = null, mainEl = null, deck = null, tray = null, menu = null, menuList = null, sug = null, mic = null;
+
+let editAt = 0, editSentAt = 0, editTimer;
+function sendEditPresence(){
+  clearTimeout(editTimer);
+  if (!editAt || !isReady() || Date.now() - editAt >= 10 * 60 * 1000) return;
+  const wait = editSentAt + 1000 - Date.now();
+  if (wait > 0){ editTimer = setTimeout(sendEditPresence, wait); return; }
+  const at = editAt;
+  editAt = 0;
+  editSentAt = Date.now();
+  // Authenticated presence only. The draft and its length stay on this device.
+  sendApp({t: 'vis', fg: !document.hidden, edit: true}).catch(() => { editAt = Math.max(editAt, at); });
+}
+function onComposerEdit(event){
+  if (!event.isTrusted || (event.target !== input && event.target.id !== 'fsText')) return;
+  editAt = Date.now();
+  sendEditPresence();
+}
 
 // ---- the Agent's words (Markdown, DOM nodes only) -------------------------------------
 let wordsSrc = null, cardReplyKey = null;
@@ -317,6 +335,8 @@ function summarize(sum){
 
 // Which card was folded away. A different card opens again on its own; the same one stays folded until the tag is tapped.
 let foldedCard = null;
+const deferredApprovals = new Set();   // The same pending card can return with a new arrival timestamp after reconnect.
+const deferredKey = id => channel() + ':' + id;
 const cardKey = c => c ? [c.kind, c.id, c.received_at].join("|") : null;
 
 // ---- questions answered from the phone (§10.7; relay M2-ask) -------------------------
@@ -490,7 +510,7 @@ function paintLeft(item){
   }, Math.min(1000, Math.max(0, item.deadline - Date.now())));
 }
 
-function approvalOptions(){return {busy:apprBusy,questioned:()=>toNewest(),fold:()=>{foldedCard=cur?.card?cardKey(cur.card):null;if(cur)renderCard(cur);},open:()=>{foldedCard=null;voidFold=null;if(cur)renderCard(cur);},locate:async src=>{
+function approvalOptions(){return {busy:apprBusy,questioned:()=>toNewest(),fold:()=>{foldedCard=cur?.card?cardKey(cur.card):null;if(cur)renderCard(cur);},open:reopenApprovalSheet,locate:async src=>{
  if(src.session&&String(src.session)!==String(hist.epoch))return;
  const id=Number(src.message_id);if(!Number.isSafeInteger(id)||id<=0)return;
  await jumpToTurn(id);if(currentPage()?.id===id){el('om').classList.add('located541');setTimeout(()=>el('om').classList.remove('located541'),2600);}
@@ -501,7 +521,8 @@ export function approvalQuestioned(m){
 }
 function syncApprovalAnchor(){
  const pending=!!cur?.card,expanded=document.body.dataset.sheet==='1';
- approval541.updateAnchor(C.openCount(),pending&&!expanded,pending&&expanded,()=>{foldedCard=null;if(cur)renderCard(cur);});
+ const submitted=!!apprOpt&&apprOpt.key===cardKey(cur?.card);
+ approval541.updateAnchor(C.openCount()-Number(submitted),pending&&!expanded&&!submitted,pending&&expanded,reopenApprovalSheet);
 }
 function approvalVisibility(s){
  const p=s.approval;if(!approval541.enabled(p))return;
@@ -512,7 +533,17 @@ function approvalVisibility(s){
  el('capText').textContent=t('r.capt.'+(status==='waiting'?'permission':status));paintChrome();
  syncApprovalAnchor();
 }
+function reopenApprovalSheet() {
+  if (cur?.card?.kind === 'permission') deferredApprovals.delete(deferredKey(cur.card.id));
+  foldedCard = null;
+  voidFold = null;
+  if (cur) renderCard(cur);
+}
 function foldApprovalSheet() {
+  if (cur?.card?.kind === 'permission') {
+    deferredApprovals.add(deferredKey(cur.card.id));
+    if (deferredApprovals.size > 256) deferredApprovals.delete(deferredApprovals.values().next().value);
+  }
   foldedCard = cur && cur.card ? cardKey(cur.card) : null;
   if (cur && cur.ask && ASK_FINAL.includes(cur.ask.state)) askDismissed = cur.ask.id;
   if (cur && cur.approval && APPR_FINAL.includes(cur.approval.state)) apprDismissed = cur.approval.id;
@@ -524,7 +555,8 @@ function renderCard(s){
   const pending = !!card;   // P396: a retry card remains usable after its owner cleared the waiting colour
   if (voidFold && (!card || card.id !== voidFold)) voidFold = null;   // P592: the void card is gone / replaced
   if (voidFold) foldedCard = cardKey(card);
-  const folded = pending && foldedCard === cardKey(card);
+  const folded = pending && (foldedCard === cardKey(card)
+    || (card.kind === 'permission' && deferredApprovals.has(deferredKey(card.id))));
   if (!pending) foldedCard = null;
   const fin = !!a && ASK_FINAL.includes(a.state);
   const age = fin && a.final_at ? Date.now() / 1000 - skew - a.final_at : Infinity;
@@ -848,7 +880,7 @@ function toggleCmd(){
 // A UV card cannot offer Allow unless this remote can actually start a fresh assertion.
 const cardNoKey = (p) => !!(p && p.passkey_required && (!p.fa || !p.fa_ch || p.fa_s === "borrowed" || !canAssert()) && !isTV());
 async function apprPost(p, action){
-  if (apprState(p) !== "open") return;
+  if (apprBusy || apprState(p) !== "open") return;
   if(action!=="deny"&&waitsForNewRequest(p.id))return; // UI-only hold after an explicit refusal; never retry the old card.
   if(action!=="deny"&&cardNoKey(p))return;   // P561 追加 17: nothing to confirm with here — the card already says where
   if(action!=="deny"&&p.passkey_required&&phoneConfirmation(!p.fa))return;
@@ -869,8 +901,15 @@ async function apprPost(p, action){
     }
   }
   apprBusy = false;
-  if (r.ok && approval541.enabled(p) && action!=="deny")toNewest();
-  if (r.ok){ apprSent = {id: p.id, card: p, state: action === "batch" ? "batch_sent" : action === "allow" || action === "goaladd" ? "allow_sent" : "deny_sent"}; }
+  if (r.ok) {
+    if (p.passkey_required && action !== 'deny' && cur?.approval === p && cur.card?.id === p.id && !apprFail) {
+      apprOpt = {id: p.id, key: cardKey(cur.card), action};
+      foldedCard = apprOpt.key;
+      apprDismissed = p.id;
+    }
+    apprSent = {id: p.id, card: p, state: action === "batch" ? "batch_sent" : action === "deny" ? "deny_sent" : "allow_sent"};
+    if (approval541.enabled(p) && action !== "deny") toNewest();
+  }
   else {
     // P539: a passkey tap that failed in the browser (r.err) says its own reason, in the block under the buttons
     const why = r.err ? t(failKey(r.err, p.fa_s)) : r.why === 'passkey_required' ? t('ask.passkeyRequired') : r.why === "offline" ? t('r.appr.net') : r.why === "request_ended" ? t('rtaj.approvalElapsed') : t('r.appr.fail');
@@ -887,7 +926,7 @@ async function renewApproval(p) {
   if (p.renewStarted || !p.renewable || p.renewGeneration !== gen()) return;
   p.renewStarted = true;
   const result = await C.api.approvalReview(p, 'renew', innerWidth < 500 ? 'Face ID' : 'Touch ID');
-  toast(t(result.ok && result.state === 'restart_requested' ? 'p541.renewWaiting' : 'rtaj.renewUnavailable'), 5000);
+  toast(t(result.ok && result.state === 'restart_requested' ? approval541.renewalReceiptKey(result) : 'rtaj.renewUnavailable'), 5000);
 }
 
 export function approvalResult(p) {
@@ -905,7 +944,8 @@ export function approvalResult(p) {
 export function answerRefused(m, say) {
   if (apprSent.id === m.id) apprSent = {id: null, state: null};
   if (apprOpt && apprOpt.id === m.id) apprOpt = null;
-  apprDismissed = null; foldedCard = null;
+  if (cur?.card?.id === m.id) foldedCard = null;
+  if (apprDismissed === m.id) apprDismissed = null;
   const text=say||rememberRefusal(m.id,m.why,cur?.hostStatus);   // 0304 R-F5: the caller's own line (the binding prompt)
   apprFail = {id:m.id,text};
   // P592 (chairman 0323 ⑥): a card the host voided (context changed / card replaced) is no longer an approval — put it away
@@ -913,7 +953,10 @@ export function answerRefused(m, say) {
   if(!say&&waitsForNewRequest(m.id)){voidFold=m.id;if(cur)renderCard(cur);}   // by id: snap re-adds the host's copy (a new key)
   return text;
 }
-export const approvalEnded=id=>forgetRefusal(id);
+export function approvalEnded(id) {
+  deferredApprovals.delete(deferredKey(id));
+  forgetRefusal(id);
+}
 /** 0304 r2: a card that ends now goes away at once instead of showing its ended state (a Same-owner card closed by the host). */
 export function foldEnded(id,quiet=false){apprDismissed=id;if(quiet)apprToasted=id;if(cur)renderCard(cur);}   // quiet: friends.js says its own line instead of the generic 「这张卡已处理」
 /** 0304 R-F5: the binding the card asked for landed — the card goes back to its own text (the next 「批准」 tap works). */
@@ -1896,7 +1939,7 @@ function showPage(){
   if (gone === "dropped" && !visibleReply(p)) renderWords(t('p0319.dropped'), false, "", false, false, true);
   else if (absorbed) renderWords(t('p0269.queue.steered'), false, "", false, false, true);
   else if (oldFix) renderWords(oldFix, false, "", false, true, true);
-  else renderWords((silentTurn(p) ? "" : p.reply?.trim()) || (noticeOnly ? t('p0269w4.notice') : qd || p.end === "open" || p.id === null ? "" : t('r.noReply')), open || qd,
+  else renderWords((silentTurn(p) ? "" : (upgradeGuideWords(p) || p.reply)?.trim()) || (noticeOnly ? t('p0269w4.notice') : qd || p.end === "open" || p.id === null ? "" : t('r.noReply')), open || qd,
     qd ? "" : progress, hostWait, sysPage(p), replyDataOnly(p) || noticeOnly);
   { const lg = selfheal.loginOf(p); if (lg) selfheal.linkLogin(el("words"), t('p0269.login.btn'), () => chatheal.relogin(p, lg)); }   // 0.26.9: `/login` = 「重新登录」
   // 0.26.9 #433 #447 · security C-1: never on a friend's report or an owner-channel page (a stranger's words); a fill tap goes
@@ -2576,7 +2619,7 @@ function paintSpeak(){
 // 0371: what the page shows is what is read aloud and what the reader opens: the card's own words on an old-host update
 // failure (repair-actions.oldUpdaterWords), else the reply. Copy stays the host's own text.
 function shownReply(p){
-  const w = p ? oldUpdaterWords(p, liveHostVer) : null;
+  const w = p ? oldUpdaterWords(p, liveHostVer) || upgradeGuideWords(p) : null;
   return w || (p && p.reply || "").trim();
 }
 function speakTap(){
@@ -5506,19 +5549,8 @@ export function init(ctx){
     askArmUntil = 0;
     askPost(a, true);
   });
-  el("sheetClose").addEventListener("click", async () => {   // @ix appr.fold (Esc and internal navigation only fold)
-    const p = apprLive();
-    if (cur?.card?.id === p?.id && p?.envelope_verified === true && p.envelope.close_intent === true) {
-      apprBusy = true;
-      const result = await C.api.approvalReview(p, 'dismiss');
-      apprBusy = false;
-      if (!result.ok) toast(t('p541.reviewFail'), 3500);
-      if (cur) renderCard(cur);
-      return;
-    }
-    foldApprovalSheet();
-  });
-  el("pendTag").addEventListener("click", () => { foldedCard = null; voidFold = null; if (cur) renderCard(cur); });   // @ix app.pending
+  el("sheetClose").addEventListener("click", foldApprovalSheet);   // @ix appr.fold
+  el("pendTag").addEventListener("click", reopenApprovalSheet);   // @ix app.pending
 
   // chrome
   new MutationObserver(() => paintChrome()).observe(document.body,
@@ -5717,6 +5749,9 @@ export function init(ctx){
   input.addEventListener("blur", () => setTimeout(fitViewport, 300));
 
   // composer
+  for (const name of ['input', 'compositionstart', 'compositionupdate', 'compositionend']) {
+    document.addEventListener(name, onComposerEdit, true);
+  }
   input.addEventListener("compositionstart", () => { composing = true; });
   // P302: an IME (Chinese keyboards on Android, pinyin on a Mac) commits 「/」 through a composition — its input events arrive
   // while composing, so the list is opened here, once the text is final
@@ -6354,7 +6389,7 @@ export function init(ctx){
 /** Called when the session becomes ready again (a new host turn source, menu). */
 window.addEventListener('agentj-forward-change', () => { if (C) paintFwd(); });
 export function onForwardChanged(){ paintFwd(); }
-export function onReady(){ syncQueued(); window.dispatchEvent(new Event('agentj-forward-change')); paintVoiceReadiness(); beginHistorySync(peer.p33); paintPlaceholder(); refreshSend(); loadMenu(); paintActs(); renderMenu(); setTimeout(() => recRecover().catch(() => {}), 800); }
+export function onReady(){ sendEditPresence(); syncQueued(); window.dispatchEvent(new Event('agentj-forward-change')); paintVoiceReadiness(); beginHistorySync(peer.p33); paintPlaceholder(); refreshSend(); loadMenu(); paintActs(); renderMenu(); setTimeout(() => recRecover().catch(() => {}), 800); }
 export function onEstop(){ paintPlaceholder(); renderMenu(); refreshSend(); }
 export function rerender(){ paintVoiceReadiness(); if (cur) render(cur); else showPage(); }
 /** For the screens test: internal state worth asserting. */
@@ -6384,7 +6419,7 @@ export function announceTurn(turn,old){
   if(!visibleReply({silent:turn.silent,reply:typeof turn.reply === 'string' ? turn.reply : turn.reply?.text}) || !old || turn.end!=='done' || new URLSearchParams(location.search).has('watcher'))return;
   if (isLearningSpeech(speaker?.id) && ['gen', 'playing'].includes(speaker.st)) return;
   const said=typeof turn.reply==='string'?turn.reply:(turn.reply?.text||'');
-  if(userPreferences.voice?.speak_replies)speaker?.tap(turn.id,oldUpdaterWords({...turn,reply:said},liveHostVer)||cleanSilentMarkers(said));
+  if(userPreferences.voice?.speak_replies)speaker?.tap(turn.id,cleanSilentMarkers(shownReply({...turn,reply:said})));
   else if (userPreferences.voice?.speak_notifications) {
     const tt = userPreferences.tts;
     const deviceVoice = (tt && !tt.legacy_reply ? tt.provider : userPreferences.voice.tts?.mode) === 'phone';

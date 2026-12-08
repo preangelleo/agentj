@@ -4,13 +4,15 @@ Records/logs contain only version, lifecycle state and fixed error codes. No
 credential is copied to job arguments, plists or logs.
 """
 from __future__ import annotations
+import asyncio
+import contextlib
 import json
 import os
 import plistlib
 import subprocess
 import time
 import uuid
-from . import service
+from . import restart_gate, service
 from . import fence
 from pathlib import Path
 
@@ -60,14 +62,14 @@ def record(st, status, target, reason=None, *, external=False, verified_upgrade=
     return rec
 
 
-def launch_job(st, argv, purpose='recovery', *, restart=False, extra_env=None):
+def launch_job(st, argv, purpose='recovery', *, restart=False, extra_env=None, label=None):
     """Ask a manager to spawn; never fork the worker in the host's cgroup/job."""
     from . import olares_supervisor
     if olares_supervisor.enabled():
         if restart:
             raise service.ServiceError('olares_bad_job')
         return olares_supervisor.submit(st, argv, purpose, extra_env)
-    label = 'net.agentj.' + purpose + '.' + uuid.uuid4().hex
+    label = label or 'net.agentj.' + purpose + '.' + uuid.uuid4().hex
     env, _ = service.service_env()
     env['AGENTJ_STATE_DIR'] = str(st.root)
     env.update(extra_env or {})
@@ -189,34 +191,208 @@ def via_host(st, target):
     return 1
 
 
-READY_LIMIT = 600     # s (P142 A12): longest the restart waits for an idle serve; then it restarts anyway
+READY_LIMIT = 600     # Maximum wait for ordinary package maintenance. A timeout leaves the host running.
 READY_POLL = 2.0
 
 
-def wait_ready(st, *, limit=READY_LIMIT, poll=READY_POLL, ctl=None, sleep=time.sleep, purpose=None):
+def wait_ready(st, *, limit=READY_LIMIT, poll=READY_POLL, ctl=None, sleep=time.sleep, purpose=None, job=None, manager_status=None):
     """P142 (A12): before restarting, wait until the running serve has no sudo/secret card, no open approval or question,
     no turn in flight (owned or shared) and no task — `upgrade_ready` over the control socket; an older serve without it
     answers from `status`. Returns idle | not_running | timeout. purpose="upgrade" (0.26.10 #484): serve does not wait on
     the turn that launched the upgrade nor on a stuck turn, and tells the phone it restarts when the task ends."""
     from .names import ServeBusy, ctl_call
     ctl = ctl or ctl_call
+    request = {'cmd': 'upgrade_ready', **({'purpose': purpose} if purpose else {}), **({'job': job} if job else {})}
     end = time.monotonic() + limit
     while True:
         try:
-            r = ctl(st, {'cmd': 'upgrade_ready', **({'purpose': purpose} if purpose else {})}, 10)
-            if r is not None and r.get('ok') is not True:
+            if purpose == restart_gate.PURPOSE:
+                agreed = restart_gate.readiness(lambda message: ctl(st, message, 10))
+                if agreed is None and manager_status is not None:
+                    # Socket absence while the manager still has a process is unknown, including startup.
+                    if manager_status().get('active') not in ('inactive', 'failed', 'not_loaded'):
+                        agreed = False
+                r = None if agreed is None else {'ok': True, 'ready': agreed}
+            else:
+                r = ctl(st, request, 10)
+            if r is not None and r.get('ok') is not True and purpose not in (service.CLAUDE_RESTART, restart_gate.PURPOSE):
                 s = ctl(st, {'cmd': 'status'}, 10)
                 r = None if s is None else {'ok': True, 'ready': s.get('ok') is True and s.get('agent_status') in ('idle', None)
                                                               and not s.get('asks') and not s.get('task_running')}
         except ServeBusy:
+            if job is not None:
+                return 'handoff_unknown'  # the live host can disappear before it returns the receipt
             r = {'ok': True, 'ready': False}
         if r is None:
             return 'not_running'
-        if r.get('ready') is True:
+        if (r.get('ok') is True and r.get('ready') is True
+                and (purpose != service.CLAUDE_RESTART or r.get('purpose') == purpose)):
             return 'idle'
         if time.monotonic() >= end:
             return 'timeout'
         sleep(poll)
+
+
+def _legacy_cutover(st):
+    from .names import ServeBusy, ctl_call
+
+    try:
+        return restart_gate.legacy_source(lambda req: ctl_call(st, req, 6))
+    except ServeBusy:
+        return False
+
+
+def require_maintenance(st, *, limit=READY_LIMIT, manager_status=None, allow_legacy_cutover=False):
+    if allow_legacy_cutover and _legacy_cutover(st):
+        return 'legacy_cutover'  # restart_systemd owns the bounded wait
+    result = wait_ready(st, limit=limit, purpose=restart_gate.PURPOSE,
+                        manager_status=manager_status or service.status)
+    if result not in ('idle', 'not_running'):
+        raise service.ServiceError('maintenance_busy')
+    return result
+
+
+def issue_systemd_maintenance(host, pid, uid, *, gray=False):
+    """Called on the host loop. Admit no phone work between the idle decision and stop."""
+    from . import auto_update, ctl_auth
+
+    unit = service.name() + ".service"
+    try:
+        group = Path("/proc/self/cgroup").read_text().strip()
+    except OSError:
+        return False
+    ready = auto_update.gray_maintenance_ready if gray else auto_update.maintenance_ready
+    if (uid != os.getuid() or not group.endswith("/" + unit)
+            or ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is not None
+            or not ready(host)):
+        return False
+    try:
+        result = service._systemctl("--no-block", "restart", unit, timeout=5)
+    except (service.ServiceError, OSError, subprocess.SubprocessError):
+        return None
+    # RestartUnit can kill the systemctl child in the same cgroup before it exits.
+    if result.returncode <= 0:
+        host._systemd_maintenance_handoff = True
+        host.stopping.set()
+    return True if result.returncode == 0 else None
+
+
+def restart_systemd(st, unit, *, allow_legacy_cutover=True):
+    from .names import ServeBusy, ctl_call
+
+    def current_pid(timeout=5):
+        return service._systemctl("show", unit, "-p", "MainPID", "--value", timeout=timeout).stdout.strip()
+
+    previous = current_pid()
+    if previous.isdecimal() and int(previous) > 0:
+        try:
+            accepted = restart_gate.commit(lambda req: ctl_call(st, req, 6))
+        except (ServeBusy, TimeoutError):  # A stop between issuing the manager request and its receipt cannot be retried blindly.
+            accepted = True
+        if accepted is not None:
+            if not accepted:
+                raise service.ServiceError("maintenance_busy")
+            if not restart_gate.wait_restarted(current_pid, previous):
+                raise service.ServiceError("maintenance_restart_unconfirmed")
+            return
+        def sample(req, *, time_left=None):
+            try:
+                if time_left is None:
+                    return ctl_call(st, req, 6)
+                return ctl_call(st, req, restart_gate.LEGACY_CONTROL_TIMEOUT, time_left=time_left)
+            except ServeBusy:
+                return None
+
+        def query(*args):
+            try:
+                result = service._systemctl(*args, timeout=5)
+            except service.ServiceError as exc:
+                raise OSError("legacy manager query failed") from exc
+            result.check_returncode()
+            return result.stdout
+
+        try:
+            ready = restart_gate.prepare_legacy_restart(
+                sample, query, unit, previous, state=st.root,
+                read_pid=lambda: current_pid(restart_gate.LEGACY_MANAGER_TIMEOUT),
+                allow_cutover=allow_legacy_cutover,
+                poll_call=sample)
+        except (OSError, ServeBusy, service.ServiceError, subprocess.SubprocessError):
+            ready = False
+        if not ready:
+            raise service.ServiceError("maintenance_busy")
+    else:
+        require_maintenance(st, limit=0)
+    service._systemctl("restart", unit, check=True)
+
+
+async def launchd_claude_readiness(host, job, pid, uid):
+    from . import auto_update
+
+    def authorized():
+        if not service.launchd_claude_worker_registered(job, pid) or not service.launchd_claude_service_process():
+            return False
+        rec = service.launchd_claude_pending(host.st.root)
+        return bool(rec and rec.get('job') == job)
+
+    if job is not None and (uid != os.getuid() or not await asyncio.to_thread(authorized)):
+        return False
+    current = getattr(host, '_claude_launchd_handoff', None)
+    if job is not None and current and current[0] == job:
+        return await asyncio.shield(current[1])  # the worker lost its receipt
+    # No await after this final verdict before issuing the manager command. In-flight admissions count too.
+    if host.stopped() or not auto_update.maintenance_ready(host):
+        return False
+    if job is None:
+        return True
+    try:
+        child = service.issue_launchd_claude_bootout()
+    except OSError:
+        return False
+
+    async def finish():
+        if await asyncio.to_thread(child.wait) == 0:
+            return True  # let launchd signal normal shutdown and take down the job definition
+        host._claude_launchd_handoff = None
+        return False
+
+    done = host._bg(finish(), 'claude_launchd_bootout')
+    host._claude_launchd_handoff = (job, done)
+    return await asyncio.shield(done)
+
+
+def launchd_reload_claude_worker(st):
+    """Reload only the verified host plist through launchd, after any active work finishes."""
+    label = os.environ.get('AGENTJ_JOB_LABEL', '')
+    if not service.launchd_claude_worker_registered(label, os.getpid()):
+        return 1
+    status = 'failed'
+    purpose = service.CLAUDE_RESTART
+    try:
+        time.sleep(1)  # let the paired request's acknowledgement leave the service before it is unloaded
+        while True:
+            rec = service.launchd_claude_pending(st.root)
+            if not rec or rec.get('job') != label:
+                return 1
+            waited = wait_ready(st, purpose=purpose)
+            if waited == 'timeout':
+                continue
+            if (waited == 'idle' and service.launchd_claude_pending(st.root) == rec
+                    and service.reload_launchd_claude(snapshot=rec['plist'], handoff=lambda: wait_ready(
+                        st, purpose=purpose, job=label, limit=0))):
+                with st.file_lock(purpose):
+                    if service.launchd_claude_pending(st.root) == rec:
+                        service._claude_restart_path(st.root).unlink(missing_ok=True)
+                status = 'reloaded'
+                return 0
+            time.sleep(READY_POLL)
+    except (OSError, subprocess.SubprocessError, service.ServiceError):
+        return 1
+    finally:
+        with contextlib.suppress(OSError):
+            st.log('claude_launchd_restart', status=status)
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            cleanup_job(st)
 
 
 STABLE_S = 12.0   # ticket U33rz: launchd shows `running` for the half second a crash-looping serve lives (ThrottleInterval 5)
@@ -269,12 +445,21 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
         auto_active = auto_job.get('phase') in ('installing', 'installed', 'rollback')
         pending = None if auto_active else update.read_pending(st, target)
         record(st, 'waiting', target)
-        waited = ready(st) if ready else wait_ready(st, purpose='upgrade')
+        if ready:
+            waited = ready(st)
+        elif service.platform() == 'linux' and _legacy_cutover(st):
+            waited = 'legacy_cutover'
+        else:
+            waited = wait_ready(st, purpose=restart_gate.PURPOSE, manager_status=service.status)
         st.log('upgrade_wait', status=waited)
-        record(st, 'running', target)
+        if waited not in ('idle', 'not_running', 'legacy_cutover'):
+            raise service.ServiceError('maintenance_busy')
+        if waited != 'legacy_cutover':
+            record(st, 'running', target)
         # The marker is the last claim before the restart (P142). The old fenced apply may have written its marker only in a
         # private mount namespace: write the normal marker from this manager-owned job.
-        if not (st.root / update.UPGRADED).exists() and not (st.root / 'phone-update-result.json').exists() and not auto_active:
+        wrote_marker = not (st.root / update.UPGRADED).exists() and not (st.root / 'phone-update-result.json').exists() and not auto_active
+        if wrote_marker:
             # A repair, sibling or package-drift restart has no apply record. The old
             # running service is still available here; the installed CLI is already the target.
             previous = pending.get('from') if pending else process_version(st)
@@ -287,13 +472,20 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
             # and an explicit mismatch is always a hard failure.
             if live != target and (job or live is not None):
                 raise service.ServiceError("recovery_version_mismatch", "live process did not report target version")
-        except Exception:
+        except Exception as error:
+            if isinstance(error, service.ServiceError) and error.reason == 'maintenance_busy':
+                if wrote_marker:
+                    (st.root / update.UPGRADED).unlink(missing_ok=True)
+                raise
             # P142 (B15): the new service did not come up — auto_update's cached-wheel rollback, then the old service.
             if pending and pending.get('old') and isinstance(pending.get('install'), dict):
                 ok = update.roll_back(st, pending['install'], pending['old'], pending['from'], runner or subprocess.run)
                 st.log('upgrade_rollback', status='ok' if ok else 'failed', reason='recovery_inactive')
                 if ok:
-                    (install or service.install)(st)
+                    if install:
+                        install(st)
+                    else:
+                        service.install(st, allow_legacy_cutover=False)
                     stays_up(status or service.status, timeout)
                     record(st, 'rolled_back', target, 'rolled_back')
                     return 1
@@ -381,6 +573,8 @@ def acknowledge_after_start(st, active: bool):
 
 
 def failure_text(rec, *, mobile=False):
+    if rec and rec.get('reason') == 'maintenance_busy':
+        return service.MESSAGES['maintenance_busy']
     if mobile:
         if rec and rec.get('reason') == 'rolled_back':
             return ('新版本服务未启动，已自动回滚，原版本照常可用。可用「修复连接」检查状态。 / '

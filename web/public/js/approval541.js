@@ -88,6 +88,9 @@ export function paint(p, options){
 export function updateAnchor(count,folded,open,fallback){
  setApprovalAnchor('ordinary',{count,collapsed:folded,expanded:open,open:()=>active&&current?review(current,'reopen',hooks):fallback?.()});
 }
+export function renewalReceiptKey(result){
+ return result.original_call_waiting===true?'rtaj.renewOriginalWaiting':'p541.renewWaiting';
+}
 export async function review(p,op,options=hooks){
  if(!p||!options)return;
  if(op==='reopen'&&p.review_state==='pending'&&p.state!=='expired'){
@@ -95,7 +98,7 @@ export async function review(p,op,options=hooks){
  }
  const result=await approvalReview(p,op,innerWidth<500?'Face ID':'Touch ID');
  if(!result.ok){toast(t('p541.reviewFail'),3500);return;}
- if(op==='question'){options.fold();options.questioned?.();}else if(result.state==='restart_requested'){toast(t('p541.renewWaiting'),3500);options.fold();}else options.open();
+ if(op==='question'){options.fold();options.questioned?.();}else if(result.state==='restart_requested'){toast(t(renewalReceiptKey(result)),3500);options.fold();}else options.open();
 }
 export function reopenButton(box,page,lookup,options){
  // Reply text can be cached while request lifecycle changes. Clear the previous control before all early returns.

@@ -56,6 +56,11 @@ class EmptyStop(Rig):
         p = patch.object(shared, "EMPTY_STOP_WAIT", 0.1)
         p.start()
         self.addCleanup(p.stop)
+        # d984441b2f (2026-11-19): an end-tool result is a provisional end that waits WAKEUP_CONTINUATION_WAIT (11 s) for
+        # a late report of the same turn; scaled down here exactly like EMPTY_STOP_WAIT (test_0338_shared_reports does too).
+        w = patch.object(shared, "WAKEUP_CONTINUATION_WAIT", 0.1)
+        w.start()
+        self.addCleanup(w.stop)
 
     async def stop(self, message=""):
         await self.a.hook_event({"hook_event_name": "Stop", "session_id": SID, "last_assistant_message": message})

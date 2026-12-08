@@ -243,14 +243,21 @@ class GoalFlow(unittest.TestCase):
             goals._preauth = Mock(return_value=None)
             async def exercise():
                 result = await goals.propose({'goal':'Synthetic offline task'})
-                self.assertEqual(result['reason'], 'source_denied')
-                self.assertEqual(goal.load(st)['reason'], 'source_denied')
+                self.assertEqual((result['result'], result['reason']), ('declined', 'source_denied'))
+                # 4676679f3a (0.30.0 ADR: "Goal opening is state, not a durable grant"): a refused opening
+                # leaves no goal record, and the ask is awaited in-request whether or not the caller waits.
+                self.assertIsNone(goal.load(st))
                 result = await goals.propose({'goal':'Synthetic offline task'}, wait=False)
-                self.assertEqual(result['result'], 'pending')
+                self.assertEqual((result['result'], result['reason']), ('declined', 'source_denied'))
+                self.assertIsNone(goal.load(st))
                 await asyncio.sleep(0)
                 await asyncio.sleep(0)
                 self.assertIsNone(goals.waiting)
-            asyncio.run(exercise())
+                self.assertEqual(host.ask.await_count, 2)
+            from agentj import application_ingress   # vr-card-precheck-0313: only a counting request reaches the card
+            from unittest.mock import patch
+            with patch.object(application_ingress, 'allowed', return_value=True):
+                asyncio.run(exercise())
 
     def test_absolute_context_and_known_cost_without_price_guessing(self):
         from agentj.heartbeat import Heartbeat

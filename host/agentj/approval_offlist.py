@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import secrets
+from . import uv_list   # 0313-secret-run: the credential refusal names agentj secret run
 
 # Host-owned explicit cards: each one is a concrete host executor's own question / grant, not a harness request.
 # Together with uv_list.required() this IS the card list. A native (harness) request may only use AskUserQuestion.
@@ -104,12 +105,13 @@ def _from_normalized(host, src, send=None):
         scope = provenance.task_scope()
         return dict(_make("scheduled_task", _task_name(host, scope) if isinstance(scope, dict) else "", "host"),
                     owner_dispatch=isinstance(scope, dict) and scope.get("owner") is True)
-    if kind == "friend_task":
+    if kind in ("friend_task", "friend"):     # 0313-open ruling 8: HostFriend normalizes to `friend`
         out = _make("friend", _short(getattr(send, "fid", None) or src.get("relay") or "", 12), "external")
         row = _handoff(host, send)
         if row is not None:     # the owner signed 「交给主 Agent 来办」 for this friend's message (friend_handoff.mark)
             out = _make("friend", row.get("name") or row["fid"][:12], "external")
-            out["handoff_fid"] = row["fid"]
+            if kind == "friend_task":   # 0313-open r2 F2: a HostFriend label never re-opens the no-card handoff reply
+                out["handoff_fid"] = row["fid"]
         return out
     if kind == "same_owner":
         out = _make("same_owner", _short(getattr(send, "fid", None) or src.get("fid") or src.get("relay") or "", 12), "external")
@@ -126,6 +128,14 @@ def _from_normalized(host, src, send=None):
     return _make("unknown", None, "unknown")
 
 
+def _systurn(host, src):
+    """0313: a host system turn may also read what this conversation's owner turns touched (_Touched)."""
+    snap = _touched_snapshot(host)
+    if snap is not None and (snap[0] or snap[1]):
+        src["touched"] = snap
+    return src
+
+
 def _artifacts(src, send, attr):
     """0311-systurn: the paths this host-written turn names (a completion's reports, an automation post's attachments),
     raw — resolved and checked off the loop by _Art when a read asks."""
@@ -135,30 +145,107 @@ def _artifacts(src, send, attr):
     return src
 
 
+# 0313: an output folder on a drive (root, depth); images for the Read tool only (security r1 F3 / F6)
+MOUNT_ROOTS = (("/Volumes", 2), ("/media", 3), ("/run/media", 3))
+_HOMELIKE = ("users", "home", "appdata", "library")
+_MEDIA = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}
+MEDIA_MAX = 20 << 20
+
+
+def media_clean(path) -> bool:
+    """own_clean's no-follow walk and file checks (≤ MEDIA_MAX); the bytes start with the suffix's magic."""
+    import stat as _stat
+    from pathlib import Path
+    magic = _MEDIA.get(os.path.splitext(path)[1].lower())
+    if not magic:
+        return False
+    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in Path(path).parts[1:-1]:
+            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        f = os.open(Path(path).name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        with os.fdopen(f, "rb") as stream:
+            st = os.fstat(stream.fileno())
+            if not _stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid() or st.st_size > MEDIA_MAX:
+                return False
+            return stream.read(8).startswith(magic)
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        os.close(fd)
+
+
+def _clean(real, cwd, image) -> bool:
+    from .background_done import own_clean
+    if os.path.splitext(real)[1].lower() in _MEDIA:
+        return image and media_clean(real)
+    return own_clean(real, cwd)
+
+
+def _bad_part(x):
+    return x.startswith(".") or x.lower() in ("credentials", "secrets")
+
+
+def output_folder(up, cwd, host=None) -> bool:
+    """Under HOME (not HOME, not the working root) or deep enough on a drive; never around HOME or the state dir; no
+    dot / credentials / secrets part, on a drive no home-like part."""
+    from .host_turns import _within
+    home = os.path.realpath(os.path.expanduser("~"))
+    if not os.path.isabs(up) or up != os.path.normpath(up) or up == os.path.realpath(cwd or os.sep):
+        return False
+    if _within(home, up) or any(_within(r, up) or _within(up, r) for r in _private_roots(host)):
+        return False
+    if up.startswith(home + os.sep):
+        return not any(_bad_part(x) for x in os.path.relpath(up, home).split(os.sep))
+    for root, depth in MOUNT_ROOTS:
+        if up.startswith(root + os.sep):
+            parts = os.path.relpath(up, root).split(os.sep)
+            return len(parts) >= depth and not any(_bad_part(x) or x.lower() in _HOMELIKE for x in parts)
+    return False
+
+
+def _kind(real, image, home=None):
+    """#450 text suffixes; PNG / JPEG only for Read and (with `home`) only outside HOME (r2 N2 / N3)."""
+    from .background_done import _SUFFIX
+    return real.lower().endswith(_SUFFIX) or (image and os.path.splitext(real)[1].lower() in _MEDIA
+                                              and not (home and real.startswith(home + os.sep)))
+
+
+def _sibling(real, folders, image):
+    return (os.path.dirname(real) in folders and not os.path.basename(real).startswith(".")
+            and _kind(real, image, os.path.realpath(os.path.expanduser("~"))))
+
+
 class _Art:
     """The turn's own files: a path with no symlink anywhere; for a report also the plain .md/.txt/.json/.log/.csv files
-    directly in its folder when that folder is a non-dot folder under HOME (not HOME itself, not the working root).
-    Every read re-checks the bytes like #455 M3 (one link, own uid, ≤ 1 MiB, no secret) and an attachment's identity."""
+    (and, for Read, images) beside it in an output_folder(). Every read re-checks the bytes and an attachment's identity."""
 
-    def __init__(self, raw, cwd):
+    def __init__(self, raw, cwd, host=None):
         kind, items = raw
-        home = os.path.realpath(os.path.expanduser("~"))
         self.cwd, self.files, self.folders = cwd, {}, set()
+        self.attachments = {}
+        if kind == "notify_paths":
+            self.attachments = {item[0]: item for item in items}
+            return
         for item in items:
             path, ident = (item, None) if isinstance(item, str) else (item[0], tuple(item[1:]))
             if not isinstance(path, str) or not os.path.isabs(path) or os.path.realpath(path) != os.path.normpath(path):
                 continue
             path = os.path.normpath(path)
             self.files[path] = ident
-            up = os.path.dirname(path)
-            parts = os.path.relpath(up, home).split(os.sep)
-            if (kind == "report_paths" and up.startswith(home + os.sep) and up != os.path.realpath(cwd)
-                    and not any(x.startswith(".") or x.lower() in ("credentials", "secrets") for x in parts)):
-                self.folders.add(up)
+            if kind == "report_paths" and output_folder(os.path.dirname(path), cwd, host):
+                self.folders.add(os.path.dirname(path))
 
-    def file(self, real):
-        from .background_done import _SUFFIX, own_clean
-        if real not in self.files and not (os.path.dirname(real) in self.folders and real.lower().endswith(_SUFFIX)):
+    def attachment(self, path, image):
+        from .notify import attachment_identity
+        ident = self.attachments[path]
+        return (attachment_identity(path) == ident and _clean(path, self.cwd, image)
+                and attachment_identity(path) == ident)
+
+    def file(self, real, image=False):
+        if real not in self.files and not _sibling(real, self.folders, image):
             return False
         ident = self.files.get(real)
         try:
@@ -166,7 +253,93 @@ class _Art:
                 return False
         except OSError:
             return False
-        return own_clean(real, self.cwd)
+        return _clean(real, self.cwd, image)
+
+
+# ------------------------------------------------------------------ 0313: what this conversation's owner turns touched
+TOUCHED_MAX = 256
+
+
+def _touched_book(host, create=False):
+    """Per main agent object + history epoch, in-process; /clear drops it."""
+    import threading
+    agent, epoch = getattr(host, "agent", None), str(getattr(getattr(host, "hist", None), "epoch", ""))
+    book = host.__dict__.get("_touched_paths") if host is not None else None
+    if book is None or book["agent"] is not agent or book["epoch"] != epoch:
+        if not create or agent is None:
+            return None
+        book = {"agent": agent, "epoch": epoch, "files": {}, "folders": {}, "lock": threading.Lock()}
+        host.__dict__["_touched_paths"] = book
+    return book
+
+
+def note_touched(host, tool, inp, cwd):
+    """After an owner turn's off-list allow (worker thread): files it read or wrote with a file tool (a shell reader's
+    output may never reach the context — r2/r3 N1) and folders it listed (ls / cd, list only — r1 F1) outside the
+    working root; no link, no `..`, nothing private; never in a turn that read external content."""
+    from . import danger, trust_taint
+    from .host_turns import _within
+    try:
+        if trust_taint.tainted(getattr(host, "agent", None)):
+            return
+        home, work = os.path.realpath(os.path.expanduser("~")), os.path.realpath(cwd or os.sep)
+        files, folders = [], []
+        for word, is_dir in _touch_words(tool, inp)[:256]:
+            if (word.startswith("-") or any(c in word for c in "\n\x00*?[$`") or ".." in word.split("/")
+                    or "/" not in word and not word.startswith("~")):
+                continue
+            path = os.path.normpath(_expand(word, cwd, home))
+            if (not os.path.lexists(path) or os.path.realpath(path) != path or _within(path, work)
+                    or danger.cred_path(path) or _private(host, path)):
+                continue
+            if is_dir and os.path.isdir(path) and output_folder(path, cwd, host):
+                folders.append(path)
+            elif not is_dir and os.path.isfile(path):
+                files.append(path)
+        book = (files or folders) and _touched_book(host, create=True)
+        if not book:
+            return
+        with book["lock"]:
+            for rows, items in ((book["files"], files), (book["folders"], folders)):
+                for item in items:
+                    rows.pop(item, None)
+                    rows[item] = True
+                    while len(rows) > TOUCHED_MAX:
+                        rows.pop(next(iter(rows)))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _touch_words(tool, inp):
+    from . import danger
+    op = _operation(tool)
+    if op in ("read", "read_file", "file_read", "edit", "multiedit", "write", "write_file", "notebookedit"):
+        if "__" in tool or "." in tool:        # r4: an MCP tool's name says nothing about where its bytes go
+            return []
+        return [(inp.get(k), False) for k in _PATH_KEYS[:4] if isinstance(inp.get(k), str)]
+    out = []
+    if op in _SHELL_TOOLS:
+        for command in danger.lex(_command(inp)):
+            for s in danger.unwrap(command):
+                if s.name in ("ls", "cd"):
+                    out += [(w, True) for w in s.args if not w.startswith("-")]
+    return out
+
+
+def _touched_snapshot(host):
+    book = _touched_book(host)
+    if book is None:
+        return None
+    with book["lock"]:
+        return tuple(book["files"]), tuple(book["folders"])
+
+
+class _Touched:
+    def __init__(self, snap, cwd):
+        self.cwd, self.files, self.folders = cwd, set(snap[0]), set(snap[1])
+
+    def file(self, real, image=False):
+        return real in self.files and _kind(real, image) and _clean(real, self.cwd, image)
 
 
 class _SameOwnerSeat:
@@ -298,6 +471,8 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
                            native_notice="owner" if native.launch is not None else True)   # 0311-systurn F2
                 if isinstance(native.launch, continuation.Grant):
                     src["continuation"] = native.launch
+                if native.launch is not None:
+                    _systurn(host, src)
                 return src
             if not native.live() or native.launch is None:
                 return _make("unknown", None, "unknown")
@@ -314,13 +489,16 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
         send = getattr(agent, "cur_send", None)
         if turn in _SYSTEM_KINDS:
             kind, name, trust = _SYSTEM_KINDS[turn]
-            return _artifacts(_make(kind, _SYSTEM_NAMES.get(name) if name else None, trust), send, "report_paths")
+            src = _artifacts(_make(kind, _SYSTEM_NAMES.get(name) if name else None, trust), send, "report_paths")
+            return _systurn(host, src) if turn in ("background_done", "compact_resume") else src
         if getattr(send, "goal_step", None):
             steps = getattr(getattr(host, "goals", None), "steps", None)
             if steps is not None and steps.authorizes(agent, send):
                 return _make("goal_step", f"s{send.goal_step[1] + 1:02}", "host")
             return _make("unknown", None, "unknown")
         src = _from_normalized(host, provenance.turn_source(agent), send)
+        if src["type"] == "host_system" and src["trust"] == "host_read" and provenance.unattended_turn(agent) == "system":
+            _systurn(host, src)     # r1 F2: never while a foreign envelope may run
         from .background_done import CompletionSend
         if src["type"] == "unknown" and type(send) is CompletionSend and host_turns._main_send(host) is send:
             # 0311-systurn: the host's own notice about a job no owner turn launched (P570) or a status-only retry — named,
@@ -459,8 +637,9 @@ def sensitive(host, tool, inp, cwd, *, continuation=False):
 
 
 _REFUSALS = {
-    "credential": ("凭据文件不能由工具直接读取（不弹卡，也不执行）。请走既有凭据入口按名称使用。",
-                   "Credential files cannot be read by a tool (no card, not executed). Use the configured credential entry by name."),
+    "credential": ("凭据文件不能由工具直接读取（不弹卡，也不执行）。请走既有凭据入口按名称使用。" + uv_list.RUN_ZH,
+                   "Credential files cannot be read by a tool (no card, not executed). Use the configured credential entry by name. "
+                   + uv_list.RUN_EN),
     "private_state": ("Agent J 自己的状态目录（登录资料、账户日志、后台原始输出）不能直接读取（不弹卡，也不执行）；"
                       "需要诊断请用 agentj 的只读命令或 host.log。",
                       "Agent J's private state directory (login profiles, account logs, raw job output) cannot be read "
@@ -506,7 +685,7 @@ async def refuse_unowned(host, tool, inp, src, shape, *, receipt=None):
     return {"behavior": "deny", "reason": reason, "message": message}
 
 
-def _record(host, tool, inp, decision, reason, state_subject=None):
+def _record(host, tool, inp, decision, reason, state_subject=None, src=None):
     from . import approvals
     rid = secrets.token_hex(16)
     agent = getattr(getattr(host, "agent", None), "kind", "?")
@@ -516,13 +695,35 @@ def _record(host, tool, inp, decision, reason, state_subject=None):
         record = (lambda **fields: state_subject.record(host, **fields)) if state_subject is not None else (lambda **fields: approvals.record(host.st, **fields))
         saved = record(rid=rid, agent=agent, tool=tool, input_sha256=approvals.input_digest(inp),
                          shown_sha256=approvals.shown_digest(tool, "[off list: no card]"), decision=decision,
-                         reason=reason, cats=[])
+                         reason=reason, cats=[], **({"source": src["type"]} if isinstance(src, dict) and src.get("type") else {}))
         if state_subject is not None and (saved is None or not state_subject.live(host)):
             return None
     except Exception:  # noqa: BLE001 — no unconfirmed subject may become an allow
         if state_subject is not None:
             return None
+    if decision == "allow":
+        _auto_row(host, rid, tool, inp, src)
     return rid, agent
+
+
+def _auto_row(host, rid, tool, inp, src):
+    """#562 + 0313-open ruling 9: an automatic allow is one 「记录」 row — fixed labels from approval_audit (no operands),
+    the typed source and the task — never an owner notification. Presentation never changes the decision."""
+    lang = "en" if str(getattr(host, "lang", "") or "").lower().startswith("en") else "zh"
+    row = {"cats": [], "effects": []}
+    try:
+        from . import approval_audit
+        row.update(approval_audit.presentation({}, tool, inp, lang=lang))
+    except Exception:  # noqa: BLE001 — display only
+        pass
+    src = src if isinstance(src, dict) else {}
+    try:
+        fn = getattr(host, "activity", None)
+        if callable(fn):
+            fn("auto", id=rid, tool=tool, by=src.get("label_en" if lang == "en" else "label") or src.get("type"),
+               source=src.get("type"), task=getattr(host, "task_label", None), **row)
+    except Exception:  # noqa: BLE001 — the activity log never costs anything else
+        pass
 
 
 _LS_FLAGS = frozenset({"-l", "-a", "-A", "-h", "-1", "-la", "-al", "-lh", "-lah", "-alh", "-hl"})
@@ -542,15 +743,22 @@ def _private(host, real):
     return any(real == r or real.startswith(r.rstrip(os.sep) + os.sep) for r in _private_roots(host))
 
 
-def _file_ok(word, here, roots, host=None):
+def _file_ok(word, here, roots, host=None, image=False):
     """A regular, single-link file whose real path is under one of `roots` (no glob / variable: host_turns._path)."""
     import stat
     from .host_turns import _path
     real = _path(word, here)
     if real is None or _private(host, real):
         return False
+    for root in roots:
+        if isinstance(root, _Art) and root.attachments:
+            typed = os.path.normpath(_expand(word, here, os.path.expanduser("~")))
+            if typed in root.attachments:
+                return real == typed and root.attachment(typed, image)
+            if real in root.attachments:
+                return root.attachment(real, image)
     if not _within_any(real, roots):
-        return any(isinstance(r, _Art) and r.file(real) for r in roots)
+        return any(isinstance(r, (_Art, _Touched)) and r.file(real, image) for r in roots)
     try:
         row = os.stat(real)
     except OSError:
@@ -562,7 +770,7 @@ def _dir_ok(word, here, roots, host=None):
     from .host_turns import _path
     real = _path(word, here)
     return (real is not None and os.path.isdir(real) and not _private(host, real)
-            and (_within_any(real, roots) or any(isinstance(r, _Art) and real in r.folders for r in roots)))
+            and (_within_any(real, roots) or any(isinstance(r, (_Art, _Touched)) and real in r.folders for r in roots)))
 
 
 def _cd_target(word, here):
@@ -579,40 +787,53 @@ def _cd_target(word, here):
     return real if typed == real else None
 
 
-def closed_read(host, tool, inp, cwd, trust, extra=None):
+def _quiet(redirs, ok):
+    """0313: `2>/dev/null` for host_read / notice only (R-0056); `2>&1` is no target."""
+    return not redirs or ok and all(r == "/dev/null" for r in redirs)
+
+
+def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None):
     """security r1 C1/C2/H2: the only reads a host_read / external / unknown turn runs without the owner — a closed
     program list on closed flags and verified operands, never danger.readonly's open list. `notice` (a native
-    completion) = host_read without git; `extra` = the turn's own artifacts (_artifacts → _Art)."""
+    completion) = host_read without git; `extra` = the turn's own artifacts (_Art); `touched` → _Touched (0313)."""
     from . import danger, host_turns
     if not isinstance(inp, dict) or not cwd:
         return False
-    roots = [os.path.realpath(cwd)] + ([_Art(extra, cwd)] if extra else [])
+    roots = [os.path.realpath(cwd)] + ([_Art(extra, cwd, host)] if extra else [])
     if trust in ("host_read", "notice"):
-        roots += host_turns._skill_roots()
+        roots += host_turns._skill_roots() + ([_Touched(touched, cwd)] if touched else [])
     op = _operation(tool)
     if op in ("read", "read_file", "file_read"):
-        if set(inp) - {"file_path", "filePath", "path", "offset", "limit"}:
+        if set(inp) - {"file_path", "filePath", "path", "offset", "limit", "pages"}:
             return False
         word = inp.get("file_path") or inp.get("filePath") or inp.get("path")
-        return isinstance(word, str) and _file_ok(word, cwd, roots, host)
+        return isinstance(word, str) and _file_ok(word, cwd, roots, host, image=True)
     if op not in _SHELL_TOOLS:
         return False
     text = _command(inp)
     commands = danger.lex(text) if text else []
     if not commands:
         return False
-    here = cwd
-    for command in commands:
-        if (command.subst or command.heredoc or command.ins or command.piped or command.redirs
-                or getattr(command, "owner", None) is not None):
+    import re
+    if (any(s.name == "cd" for c in commands for s in danger.unwrap(c))
+            and (any(c.piped for c in commands) or re.search(r"[();\n]|\|\||&>|(?<![&>])&(?![&>])", text))):
+        return False      # r1 F5 / r2 L1: cd only joined by && (a failed or backgrounded cd does not move the shell)
+    here, sys_turn = cwd, trust in ("host_read", "notice")
+    for n, command in enumerate(commands):
+        if (command.subst or command.heredoc or command.ins or not _quiet(command.redirs, sys_turn)
+                or getattr(command, "owner", None) is not None or (command.piped and (n == 0 or not sys_turn))):
             return False
         simples = danger.unwrap(command)
         if len(simples) != 1:
             return False
         s = simples[0]
-        if s.ins or s.redirs or s.flags or command.words[:1] != [s.name]:
+        if s.ins or not _quiet(s.redirs, sys_turn) or set(s.flags) - ({"piped"} if command.piped else set()) or command.words[:1] != [s.name]:
             return False
         args = list(s.args)
+        if command.piped:
+            if s.name not in host_turns.READERS or host_turns._operands(s) != []:
+                return False
+            continue
         if s.name == "cd":
             if len(args) != 1 or not _dir_ok(args[0], here, roots, host) or _cd_target(args[0], here) is None:
                 return False
@@ -948,7 +1169,7 @@ def decide(host, tool, inp, cwd, src):
     if trust in ("owner", "host"):
         return "allow", "off_list", None
     tier = ("notice" if src["native_notice"] == "owner" else "unknown") if src.get("native_notice") else trust
-    if closed_read(host, tool, inp, cwd, tier, src.get("artifacts")):
+    if closed_read(host, tool, inp, cwd, tier, src.get("artifacts"), src.get("touched") if tier != "unknown" else None):
         return "allow", "off_list_read", None
     if trust == "external" and _same_owner_live(src) and closed_diag(host, tool, inp, cwd):
         return "allow", "off_list_diag", None      # R-0056: the relation is re-checked here, at decision time
@@ -1007,7 +1228,7 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
         # 董事长 11-11 定: a charge / irreversible call in a headless job or automation follows its harness — no card, no
         # refusal, only this log line (the shape label, never the command text).
         reason = "fingerprint_headless"
-    recorded = await asyncio.to_thread(_record, host, tool, inp, decision, reason, state_subject)
+    recorded = await asyncio.to_thread(_record, host, tool, inp, decision, reason, state_subject, src)
     if recorded is None or not live():
         return changed()
     rid, agent = recorded
@@ -1024,6 +1245,9 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     if not live():
         return changed()
     if decision == "allow":
+        if (src.get("trust") == "owner" and src.get("type") in ("owner_remote", "owner_terminal", "owner_channel")
+                and not grant and not fingerprint):
+            await asyncio.to_thread(note_touched, host, tool, inp, cwd)
         return {"behavior": "allow", "updatedInput": inp}
     zh, en = _REFUSALS[key]
     message = zh.format(**src) + " / " + en.format(**src)

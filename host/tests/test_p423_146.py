@@ -140,7 +140,13 @@ class Probe(unittest.TestCase):
             self.assertIn(want, text)
             self.assertNotIn(never, text)
             self.assertIn(GHOST, text)                              # the harness's own line is still shown
-        self.assertIn("没登录", sw.reason_text("native_failed", "opencode", "zh", line="401 Unauthorized"))
+        # 58c566d4b2 (startup_help.category: "Closed, structured reasons only"): an unclassified native_failed no longer
+        # guesses 「多半是没登录」 from its line; the login hint belongs to the classified code (harness.no_login → not_logged_in).
+        text = sw.reason_text("native_failed", "opencode", "zh", line="401 Unauthorized")
+        self.assertIn("具体原因未确认", text)
+        self.assertIn("401 Unauthorized", text)
+        self.assertNotIn("没登录", text)
+        self.assertIn("opencode auth login", sw.reason_text("not_logged_in", "opencode", "zh", line="401 Unauthorized"))
 
 
 if __name__ == "__main__":

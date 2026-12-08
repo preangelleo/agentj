@@ -108,7 +108,10 @@ class Field(unittest.TestCase):
         net.assert_not_called()
         self.assertEqual(result['checks'][0], {'id': 'ego_browser_cli', 'status': 'fail'})
         self.assertEqual(result['checks'][1]['status'], 'skipped')
-        self.assertIn('Windows', result['repair'])
+        # af74eb3b80: the WSL repair names WSL interop + the signed CLI (no longer the word Windows / Program Files)
+        from agentj import browser_ego
+        self.assertEqual(result['repair'], browser_ego.HINTS['ego_wsl_interop'])
+        self.assertIn('WSL 互操作', result['repair']); self.assertIn('WSL interop', result['repair'])
         self.assertEqual(result['next'], 'agentj browser setup')
 
     def test_wsl_online_uses_vendor_download_page_and_ollama_architecture(self):

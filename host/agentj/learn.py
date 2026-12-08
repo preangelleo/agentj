@@ -36,6 +36,7 @@ import stat
 import sys
 import time
 
+LEARN_RELEASED = False                 # 0342: skill distillation (learn_draft / learn_propose) awaits the owner decision.
 TOOL = "agentj learn"                  # the proposal card's tool name (approvals.log)
 STAGING = (".agentj", "learn-staging")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
@@ -518,7 +519,7 @@ class Learner:
 
     async def handle(self, req: dict) -> dict:
         t = req.get("t")
-        if t in ("learn_draft", "learn_propose"):
+        if t in ("learn_draft", "learn_propose") and not LEARN_RELEASED:
             return LearnError("pending_owner_decision", "学习蒸馏尚待确认后启用 / Skill distillation awaits the owner decision").out()
         from . import provenance
         if self.host.stopped():

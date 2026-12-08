@@ -82,19 +82,24 @@ class ProxyValues(unittest.TestCase):
     def test_cli_config_set_and_alias_without_serve(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": d + "/cfg",
                                                                              "AGENTJ_STATE_DIR": d + "/state"}):
+            # 230e3d150f (0.30.0 approved UV list): proxy.* is a security setting (ctl_auth.SECURITY_PREFIXES, uv_list
+            # "Redirect outbound authenticated service traffic"), so with no running host the alias still resolves to
+            # proxy.https but the offline write is refused (code 3) and nothing is written.
             out = io.StringIO()
             with redirect_stdout(out):
-                self.assertEqual(prefs.command(["set", "代理", "http://127.0.0.1:7890", "--json"]), 0)
+                self.assertEqual(prefs.command(["set", "代理", "http://127.0.0.1:7890", "--json"]), 3)
             res = json.loads(out.getvalue())
-            self.assertEqual((res["key"], res["new"]), ("proxy.https", "http://127.0.0.1:7890"))
+            self.assertEqual((res["ok"], res["key"]), (False, "proxy.https"))
+            self.assertIn("no offline change was written", res["error"])
+            self.assertEqual(prefs.get(prefs.effective(), "proxy.https"), "")
             secret = "pw-" + "z" * 12
             out = io.StringIO()
             with redirect_stdout(out):
                 self.assertEqual(prefs.command(["set", "proxy.https", f"http://u:{secret}@127.0.0.1:7890"]), 1)
             self.assertNotIn(secret, out.getvalue())
             self.assertIn("proxy.https_env", out.getvalue())
-            self.assertNotIn(secret, prefs.path().read_text())
-            self.assertEqual(prefs.get(prefs.effective(), "proxy.https"), "http://127.0.0.1:7890")
+            self.assertFalse(prefs.path().exists() and secret in prefs.path().read_text())
+            self.assertEqual(prefs.get(prefs.effective(), "proxy.https"), "")
             hist = pathlib.Path(d, "state", "config-history")
             self.assertFalse(any(secret in p.read_text() for p in hist.glob("*")) if hist.exists() else False)
 

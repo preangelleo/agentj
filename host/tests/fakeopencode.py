@@ -526,6 +526,11 @@ def guard_ready():
     js = os.path.join(CWD, ".opencode/plugins/agentj-shared.js")
     if not os.path.exists(js):
         return
+    if os.path.exists(os.path.join(CWD, ".fake-guard-once")):   # test marker: only the first serve process's plugin loads
+        done = os.path.join(CWD, ".fake-guard-once.done")
+        if os.path.exists(done):
+            return
+        open(done, "w").close()
     line = next((x for x in open(js).read().splitlines() if x.startswith("const python=")), "")
     m = re.match(r"const python=(\".*?\"), hook=(\".*?\"), channel=(\".*?\");", line)
     if m:

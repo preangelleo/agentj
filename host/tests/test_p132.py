@@ -29,7 +29,8 @@ class Origin(unittest.TestCase):
 class AgentSource(unittest.TestCase):
     def host(self):
         h = SimpleNamespace(added=[], desktop_turn=None, lang='zh', hist_update=lambda *a, **k: [], media_later=lambda tid: None)
-        h.hist_add = lambda src, text, end: (h.added.append((src, text)), {'id': len(h.added)})[1]
+        h.hist_add = lambda src, text, end: (h.added.append((src, text)), {'id': len(h.added), 'ts': 0, 'src': src})[1]
+        h.hist = SimpleNamespace(epoch=1, get=lambda tid: None)   # desktop input is remembered as an approval origin
         for name in ('proactive_turn', '_agent_src', 'desktop_text', 'desktop_end', 'desktop_input'):
             setattr(h, name, getattr(Host, name).__get__(h))
         return h

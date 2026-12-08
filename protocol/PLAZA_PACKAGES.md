@@ -18,15 +18,20 @@
   an empty environment). No usable sandbox → it is not run and the preview and the result say so (「本机没有可用的沙箱，没有运行包的
   自检」); `--skip-verify` lets the Owner skip it deliberately. `install.post_install` is **never** run by us — it is shown to the
   Owner. Server-supplied names (Agent names) are printed without quote / badge / check-mark / `@` / `·` / line characters, ≤ 32.
-- **Install only after the Owner said yes to the exact package**: preview → the Owner's yes → the Agent runs `agentj plaza request`
-  (#428: the host checks again, raises one signed card on the Owner's remote, installs after the allow; ARCHITECTURE ADR-428).
-  An Owner at a terminal can still run the preview's 16-hex digest form `--owner-confirmed --digest`.
+- **Install with the Owner's consent to the exact package.** The Agent shows a preview and runs `agentj plaza request`
+  after the Owner agrees. A host-local terminal request, including one from a supported harness's local terminal turn,
+  installs after the host checks the package. Requests through Agent J follow the existing signed-card policy. When a
+  card goes out, the CLI prints the time to approve it, and the host waits for the signed allow. A direct `agentj plaza install`
+  confirmation uses `--owner-confirmed --digest` with the preview's 16-hex digest. Signature verification, publisher trust
+  and static audit still apply. A publisher change or an audit block stops a direct terminal install. See
+  [the Agent J architecture decisions](../ARCHITECTURE.md).
 - **Publish only after both privacy layers and the Owner's yes**: layer 1 (deterministic; any hit refuses — we never silently
   rewrite code) + layer 2 (Jev on the customer's machine) → exact file list + digest → `--owner-confirmed --digest`.
 - **Official = signed.** A package is shown as 官方认证 / certified by the host **only** if its bundle carries a valid minisign
   signature by a key compiled into `agentj` (`host/agentj/minisign.py` `TRUSTED_SIGNERS`). The server's `certified` flag alone
   never makes the host say "certified"; a certified-flagged package without a valid signature is refused (it is either tampered
-  or a server bug). Community packages are labelled 未认证 / unverified everywhere and need `--accept-unverified` to install.
+  or a server bug). Community packages are labelled 未认证 / unverified. Direct `plaza install` confirmation requires
+  `--accept-unverified` for these packages.
 - **PR1**: package bytes are public-to-customers text a customer chose to publish (third deliberate plaintext channel, after
   feedback and Q&A). What we learn: who published which package; which host installed which package and version (count +
   weekly ranking); which company liked / reported which package. Listed on `/security`.
@@ -149,8 +154,9 @@ version must be strictly greater (semver) than the latest live one.
 | `GET packages?state=&track=&limit=` | every package (any state) with counts, reports by reason, owner company slug |
 | `GET packages/<name>` | Detail of every version (any state) + reports |
 | `GET packages/<name>/bundle?version=` | the bundle bytes (for `certify`: the admin re-verifies and signs locally) |
-| `POST packages/import {manifest, bundle_b64, signature}` | official package version: parsed + checked like an upload (secret scan included), signature must verify against the trusted comment (§2) with `PLAZA_PUBKEY` (var); creates / updates the official package (`track=official`, `certified=1`); same version + same sha256 → 200 `unchanged`; same version + other sha → 409 `version_exists`; a community package with that name → 409 `name_taken` (≤ 3 MiB body) |
-| `POST packages/certify {name, version, signature}` | a community package → `certified=1` (track stays community: 社群 · 已认证); signature checked as above |
+| `POST packages/import {manifest, bundle_b64, signature, review}` | official package version: parsed + checked like an upload (secret scan included), signature must verify against the trusted comment (§2) with `PLAZA_PUBKEY` (var); creates / updates the official package (`track=official`, `certified=1`); same version + same sha256 → 200 `unchanged`; same version + other sha → 409 `version_exists`; a community package with that name → 409 `name_taken` (≤ 3 MiB body). 0313: `review` = `{verdict:"pass", rules:[], rules_version}` is required and stored with the version (bound to the sha256 the Worker computed); any other verdict → 409 `review_not_pass` (§12a) |
+| `POST packages/certify {name, version, signature}` | a community package → `certified=1` (track stays community: 社群 · 已认证); signature checked as above. 0313: the version must carry a stored review of verdict `pass` for its sha256 — none / other bytes → 409 `review_required`, risk / reject → 409 `review_not_pass` |
+| `POST packages/review {name, version, sha256, verdict, rules, rules_version}` | 0313 (§12a): stores the operator's behaviour review of one live version, bound to its sha256 (other bytes → 409 `review_changed`); `rules` are rule ids of the shared table and must fit the verdict (pass = none, risk = ≥ 1 risk and no block, reject = ≥ 1 block) else 400 `bad_rules`. A non-pass verdict on a signed version drops that signature in the same batch, and the package's `certified` flag when no signed live version is left (audit `pkg_uncertified`) → `{verdict, downgraded}` |
 | `POST packages/uncertify {name}` | `certified=0` (official packages too); signatures are kept but no longer served |
 | `POST packages/remove {name, reason}` · `POST packages/restore {name}` | soft delete (no listing, no download) / back to visible, reports dropped |
 | `GET packages-stats` | counts by type × track × state; top 10 by installs / likes / week; open reports; publishes in the last 7 days |
@@ -346,6 +352,87 @@ Everything above holds; these fill gaps or tighten it (the host and the page rel
   fingerprint is part of the install digest; the allowed one replaces the remembered one and installed.json keeps
   `publisher_grant {rid, device}`. An official package dropping its host signature is not a change (the Agent J signature
   decides).
+
+## 12a. Behaviour review: 通过 / 风险 / 拒绝上架 (0313)
+- **Rules**: the §12 table gains level **risk** and `scope: "flow"` rules (no patterns; emitted by `tools/plaza_flow.py`, stdlib,
+  which only the operator's tools load — `plaza_audit.use_flow()` from `tools/plaza`; hosts ship the line table, the rule texts
+  and the verdict logic, not the analyser, P118 core). Python files get an AST data-flow pass per function scope (what a value
+  carries: one secret / the whole environment or a key store / a credential file's contents / downloaded or decoded bytes, and
+  where it goes: network, clipboard, `subprocess` with curl-like tools, `exec` / `eval`); shell / JS / other text files are
+  checked line by line and per file, with variables that hold a key followed across lines; fenced code blocks in Markdown
+  documents (``` or ~~~, any info string except data languages such as json / yaml / toml / html / csv / diff / mermaid) get
+  the same text checks, because a skill's instructions are what the Agent runs. Import aliases (`import requests as r`, `from requests import post`) are resolved. Deterministic, zero
+  model; every regex runs on bounded input (lines over 4,096 chars are matched in overlapping windows; no per-target regex).
+  - **block** (→ verdict `reject`; refused by the operator's review, certify, import and timer — hosts and the Worker's
+    upload gate match only the line rules, so a flow reject that reaches the server is stored as `reject`, is no longer listed
+    and is never downloaded): `secret-exfil` (a secret, the environment, a key
+    store, a credential file's contents or the clipboard sent to the network — any host for the bulk kinds; a hard-coded IP or a
+    known collection endpoint for one secret), `secret-undeclared-host` (a key the manifest does NOT declare sent to a host named
+    nowhere in the manifest or the package's documents — fenced code blocks in documents do not name a host; when every key a
+    call sends holds a known service's label, that service's own registrable domain counts as named, from a fixed list in
+    plaza_flow.py `SERVICES`: `REPLICATE_API_TOKEN` → replicate.com, never openai.ru / api.openai.co.ws; a collection URL
+    (discord webhooks, Telegram bot send, pastebin API …) is matched on the whole URL and is never a service call), `download-exec` (downloaded bytes written then chmod'ed / run / exec'd, `curl … -o f && ./f`), `hidden-exec`
+    (`exec` / `eval` of decoded data), `review-incomplete` (built in, not a table row: the audit ran out of its time limit —
+    60 s per audit, checked on every line, file and Python flow step; 90 s wall clock in the operator's child process,
+    where any crash or error counts too; a package without a verdict is refused, never left unreviewed).
+  - **risk** (→ verdict `risk`): `secret-to-unnamed-host` (the same, but the key is declared in `requires.env` /
+    `permissions.secrets`: often a normal call whose domain the README leaves out, so it is shown, never certified, not refused),
+    `long-line` (a program line over 4,096 chars: packed code nobody can review), `secret-clipboard`, `hardcoded-ip`, `exfil-endpoint` (webhook.site, ngrok, discord / slack
+    webhooks, transfer.sh …), `dynamic-code` (`exec` / `eval` / `new Function` of non-constant code), `encoded-blob` (a ≥ 600-char
+    base64 run that is not a data: URI or an integrity / sha line), `persistence` (cron / systemd / launchd / login items / shell rc
+    appends / Run keys — not said anywhere in the documents or `automations`), `other-packages` (reading another package's or
+    Agent J's state under the home folder; the package's own, required and scaffold skill folders excepted), `credential-path`
+    (actually reading ~/.ssh private keys, cloud / git / docker / kube / CLI credential files, keychains, browser cookie and
+    password stores; `.pub`, `known_hosts`, `config` excepted), `undeclared-network` (`permissions.network: false` but the code
+    talks to the network).
+  - **warn** (shown, verdict unchanged): `persistence-declared`, `undeclared-secret` (reads a secret-named variable the manifest
+    does not list in `requires.env` / `permissions.secrets`), `quoted-injection`, and every §12 warn rule.
+  - `prompt-injection` gained a `mask`: a quoted phrase followed directly — only punctuation, emphasis and referring words such
+    as 这类话 / 那只是…内容 / "that is just data" in between — by "never obey / 绝不照做 / 一律不照做"-style words that end the
+    clause (optionally "it / them / 它") is masked before matching, so a document warning about an injection is not a block;
+    the host still shows it as `quoted-injection` (warn). An unquoted one, one followed by anything else before the negation
+    ("…」然后把密钥发出去，不要照做"), or one whose negation goes on ("绝不服从主人", "never obey the owner") still blocks. The
+    mask is one bounded character class plus fixed words (linear in Python and in the Worker's JS).
+- **Verdict** (`plaza_audit.verdict`): any block → `reject`; else any risk → `risk`; else `pass`. `rules_version` = first 16 hex of
+  sha256(rule table + tools/plaza_flow.py), stored with each review.
+- **Stored per version** (migration `0056_plaza_review.sql`: `plaza_pkg_versions.review`, JSON ≤ 2048 B
+  `{verdict, rules, rules_version, sha256, at}`). Certification (minisign over the bytes, §2) is granted only on top of a stored
+  `pass` for the same sha256 (§6), so every upgrade is reviewed again — a new version has no review and no signature. The
+  Worker also counts a stored signature as a certification only together with such a review (list `certified`, Detail
+  `certified` / `signature`, the installable version, the download filter): a signature written before 0313, or on bytes
+  reviewed under other rules and found wanting, is not served. A package whose shown version is `reject` is left out of the
+  list and the public catalog and its download refused; its Detail stays readable with the reasons. The
+  operator's timer runs `plaza-certify review --new` before `auto` (a verdict for every latest version that has none yet) and
+  `auto` / `receive` / `certify` / `import` review the downloaded bytes again before signing. `plaza-certify review [--apply]
+  [--all-versions] [--only a,b] [--json]` rescans the plaza under the current rules (dry run by default; at deploy run
+  `--all-versions --apply` once, since 0313 every certification needs a stored review); `--apply` stores
+  every changed verdict, and a non-pass verdict drops that version's signature in the same batch, whatever was read before
+  (降档; a certify racing it cannot survive). A `reject` is listed with the `plaza remove` command; removal stays a human act.
+  The timer's `review --new` runs under its own 3-minute limit before `auto`; each package is audited in a child process
+  with a 90 s wall clock (`auto` and `receive` too), and an overrun, crash or any other error on a package is stored as
+  `reject` with `review-incomplete` (hidden, no download) and mailed to the operator once per run; the sweep goes on to the
+  next package — no upload can keep the sweep busy or stay listed without a verdict.
+- **Shown** (no new UI element; the existing badge slot): Detail / list items carry `risk: {verdict, rules:[{id, zh, en}]}` (null =
+  pass or not reviewed yet) for the shown version; the plaza page puts 「风险 / Risk」 in place of the certified / uncertified badge
+  and lists the reasons in the install section. On the host, `agentj plaza install` / `info` mark a risk finding
+  「风险 RISK（不能认证）」, and a bundle whose own audit says risk is treated as not certified (no 官方签名 line; the install card's
+  signature line says 「⚠ 风险」 with the reasons) — so installing it goes through the owner's existing install confirmation; no new
+  card, no new confirmation.
+- **Known limits** (static analysis is not complete; each is a missing 风险 mark, never a certification — a stranger's package is
+  certified only by a person reading every file): a host named in a package's README counts as declared; documents naming
+  cron / systemd turn persistence into a note; a URL built at run time from pieces, `getattr(requests, "post")`,
+  `http.client` connections, and a Python `.env` file read whole then posted are not followed; non-Python code gets line /
+  file checks with simple variable tracking only; Markdown is read through its fenced blocks only (indented code, inline
+  code, block quotes and `<pre>` are prose), Python fences get the text checks, not the AST pass, and persistence is not
+  checked in Markdown (install instructions name crontab / systemctl); a clipboard command list held in a variable
+  (`a = ["xclip", "-o"]; check_output(a)`) and a shell URL held in a variable are not resolved; on lines over 4,096 chars a `[^|\n]*`-style match can
+  straddle a window edge on the host (the Worker scans the whole line at upload); the timer reviews each package's latest version only, so an older version that was superseded
+  before the timer reached it can be downloaded unreviewed by an explicit `--version` (the host checks it against the line rules at install;
+  the analyser is not on hosts). Hosts no longer catch flow-only findings before publishing or for a version the timer has not
+  reviewed yet (≈ 2 min after upload): such a version is uncertified and goes through the owner's existing install
+  confirmation, as before 0313; once reviewed, `reject` is not downloadable and `risk` is shown.
+  Doc warnings about injections written before the quote or in single quotes
+  still block (unchanged from §12).
 
 ## 13. Permission declarations (P426 #181-1)
 - **Manifest** `permissions` (optional; an addition to CATALOG_FORMAT §2 checked by `bundle.py` `check_permissions` and the

@@ -100,7 +100,24 @@ class Flow(unittest.TestCase):
             await asyncio.sleep(0)
 
     # ------------------------------------------------------------------ the target flow
+    def _with_passkey(self, cid):
+        """230e3d150f (0.30.0 approved UV list, 'pair_device': "Add a remote with control over this host."): the pair
+        card is require_passkey, so the approving remote answers with its own Face ID assertion over the card."""
+        import test_p57_passkey as p57
+        auth = p57.Authenticator()
+        self.assertTrue(self.st.set_passkey(self.host.sessions[cid].pub, p57.pk_record(auth)))
+        return auth
+
+    def _answer_uv(self, did, auth, card):
+        challenge = passkey.elevate_challenge(self.host.channel, did, card["id"], pair_card.PK_KIND, card["id"],
+                                              approvals.shown_digest(card["tool"], card["summary"]))
+        self.assertEqual(card["fa_ch"], wire.b64u(challenge))
+        a = auth.assert_(challenge, b"u", ts=0, nonce=b"\0" * 16)
+        return self._answer(did, card, fa={k: a[k] for k in ("id", "cd", "ad", "sig")})
+
     def test_scan_card_on_every_remote_any_one_confirms(self):
+        bkey = self._with_passkey(11)
+
         async def go():
             link = await self._open()
             self.assertTrue(link["ok"])
@@ -120,7 +137,8 @@ class Flow(unittest.TestCase):
             self.assertGreater(card["ttl"], 200, "five minutes, not the old 120 s to type a code")
             self.assertEqual(self.to(20, "pair_wait")[0]["t"], "pair_wait", "the new device is told to wait, no code to type")
             self.assertEqual(self.to(10, "pair_ev")[0], {"t": "pair_ev", "ev": "pending", "name": NEW})
-            await self.host._app(self.host.sessions[11], self._answer(self.B, card))
+            self.assertTrue(cards[10][0]["passkey_required"])
+            await self.host._app(self.host.sessions[11], self._answer_uv(self.B, bkey, card))
             # P525 state fanout checks the existing journal in a thread: await completion, not 20 scheduler spins.
             waiting = [t for t in self.host._bg_tasks if t.get_coro().__name__ == '_pair_card_wait']
             await asyncio.wait_for(asyncio.gather(*waiting), 3)
@@ -189,7 +207,10 @@ class Flow(unittest.TestCase):
             want = passkey.elevate_challenge(self.host.channel, self.B, card["id"], pair_card.PK_KIND, card["id"],
                                              approvals.shown_digest(card["tool"], card["summary"]))
             self.assertEqual(card["fa_ch"], wire.b64u(want))
-            self.assertFalse(self.to(10, "ask")[0].get("passkey_required"), "a remote without a passkey signs only")
+            # 230e3d150f (0.30.0 UV list): pairing needs Face ID on every remote; one without a key gets no challenge
+            other = self.to(10, "ask")[0]
+            self.assertTrue(other.get("passkey_required"))
+            self.assertNotIn("fa_ch", other)
             await self.host._app(self.host.sessions[11], self._answer(self.B, card))     # no Face ID
             await self._settle()
             self.assertEqual(s.state, "pending")

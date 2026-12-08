@@ -127,6 +127,7 @@ class TurnFailedCarriesErrorInfo(unittest.TestCase):
         a = object.__new__(CodexAgent)
         a.cfg = {"model": "gpt-6"}; a.thread = {}; a.models_cache = []; a.unavailable_models = set()
         a.halting = False; a.tid = "t"; a.turn_done = asyncio.Event(); a.meter = Mock(); a.tasks = set()
+        a.proc = None  # 0b683cc62e: codex_children.note reads the live app-server proc
         a.host = SimpleNamespace(lang="zh", turn_failed=Mock(), agent_notice=Mock(), models_changed=Mock())
         a._on_note("turn/completed", {"threadId": "t", "turn": {"status": "failed", "error": {
             "message": "unexpected error", "codexErrorInfo": "usageLimitExceeded",

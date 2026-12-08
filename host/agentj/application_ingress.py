@@ -69,6 +69,7 @@ def _task_tree(host, pid, agent):
             or generation[2] != _session_binding(host, agent)):
         return False
     try:
+        from .approval_material import _fence_init
         from .core.process_evidence import row, start_matches
         session = getattr(agent, 'session', None)
         if isinstance(session, dict) and type(session.get('pid')) is int:
@@ -88,7 +89,9 @@ def _task_tree(host, pid, agent):
             if type(current) is not int or current <= 1 or current in {p for p, _ in chain} or len(chain) >= 64:
                 return False
             evidence = row(current)
-            if not evidence or evidence[1] < generation[3] + SPAN_MARGIN:
+            if not evidence or (evidence[1] < generation[3] + SPAN_MARGIN
+                                and not _harness_pty_hop(agent, pid, current, evidence, anchor)
+                                and not (evidence[0] == anchor and _fence_init(anchor, current))):
                 return False
             chain.append((current, evidence));current = evidence[0]
         return (bool(chain) and row(anchor) == anchor_row
@@ -108,9 +111,10 @@ def _sandboxed(agent):
 
 
 class _Frame:
-    def __init__(self, host, writer, frame, check, kind):
+    def __init__(self, host, writer, frame, check, kind, terminal_turn):
         self.host, self.writer, self.frame = host, writer, frame
         self.check, self.kind = check, kind
+        self.terminal_turn = terminal_turn
         self.task = asyncio.current_task()
         self.state = host.st
         self.host_key = host.kp.pub
@@ -118,12 +122,12 @@ class _Frame:
         self.epoch = str(host.hist.epoch)
         self.closed = False
 
-    def _transport_live(self):
+    def _transport_live(self, check=None):
         try:
             return (not self.closed and self.task is not None and not self.task.done()
                     and self.host.st is self.state and self.host.kp.pub == self.host_key
                     and self.host.channel == self.channel and str(self.host.hist.epoch) == self.epoch
-                    and not self.host.stopped() and not self.host.stopping.is_set() and self.check())
+                    and not self.host.stopped() and not self.host.stopping.is_set() and (check or self.check)())
         except (OSError, ValueError, AttributeError, TypeError):
             return False
 
@@ -142,8 +146,8 @@ class _Frame:
 
 
 @contextlib.contextmanager
-def _enter(host, writer, frame, check, kind):
-    row = _Frame(host, writer, frame, check, kind)
+def _enter(host, writer, frame, check, kind, *, terminal_turn=None):
+    row = _Frame(host, writer, frame, check, kind, terminal_turn)
     token = _CURRENT.set(row)
     try:
         yield
@@ -176,7 +180,10 @@ def native(host, writer, frame, pid, uid):
     scope = approval_material._direct_scope(host, pid) if start else None
     if scope is not None and scope.get('kind') == 'unknown_agent':
         scope = None
-    terminal = bool(start and ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is None and ctl_auth.has_tty(pid))
+    def local_shell():
+        return ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is None and ctl_auth.has_tty(pid)
+
+    terminal = bool(start and local_shell())
     # #0302 (chairman 2026-11-09: outside the UV list we do not block what the harness allows). The strict
     # _direct_scope/_darwin_scope proof needs every hop born after the *current* turn began, so the owner's own background
     # jobs, Codex persistent exec shells and macOS harness helpers were refused (Linux included per Jarvis 15:4x). owner_local admits a kernel same-uid live caller that descends from the live session
@@ -191,14 +198,37 @@ def native(host, writer, frame, pid, uid):
             return (task_local and host.agent is agent and getattr(agent, 'cur_send', None) is send
                     and binding == _session_binding(host, agent) and _task_tree(host, pid, agent))
         if terminal:
-            return ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is None and ctl_auth.has_tty(pid)
+            return local_shell()
         if owner_local:
             return (host.agent is agent and getattr(agent, 'session', None) is session
                     and binding == _session_binding(host, agent) and _owner_tree(host, pid, agent))
         return (host.agent is agent and getattr(agent, 'session', None) is session
                 and not _sandboxed(agent) and binding == _session_binding(host, agent)
                 and scope is not None and approval_material._scope_live(host, scope, pid))
-    return _enter(host, writer, frame, check, 'task_local' if task_local else 'terminal' if terminal else 'owner_local' if owner_local else 'native')
+    def terminal_turn():
+        return (host.agent is agent and not getattr(agent, 'phone_turn', False)
+                and getattr(agent, 'cur_send', None) is None
+                and not getattr(agent, 'peer_low', False)
+                and provenance.turn_source(agent).get('kind') == 'terminal'
+                and not provenance.untrusted_turn(agent)
+                and generation == turn_generation())
+
+    def turn_generation():
+        prompt = getattr(agent, 'turn_prompt_id', None)
+        if prompt:
+            return (prompt,)  # the hook and transcript may observe this same prompt separately
+        return (getattr(host, 'desktop_turn', None), getattr(agent, 'turn_gen', None),
+                getattr(agent, '_desktop_native_id', None), getattr(agent, 'desktop_message_id', None))
+
+    generation = turn_generation()
+    local_turn = (owner_local or (scope is not None and scope.get('kind') == 'desktop')) and terminal_turn()
+    kind = 'task_local' if task_local else 'terminal' if terminal else 'owner_local' if owner_local else 'native'
+    def terminal_check():
+        if terminal:
+            return _process(pid) == start and not writer.is_closing() and local_shell()
+        return terminal_turn() and check()
+
+    return _enter(host, writer, frame, check, kind, terminal_turn=terminal_check if terminal or local_turn else None)
 
 
 SPAN_MARGIN = 0.05     # seconds; widens every non-owner span (clock granularity), always toward refusing
@@ -318,7 +348,7 @@ def _owner_tree(host, pid, agent):
                 return False
             seen.add(current)
             hop = darwin_row(current)
-            if not hop or _guest_born(host, hop[1]):
+            if not hop or (_guest_born(host, hop[1]) and not _harness_pty_hop(agent, pid, current, hop, anchor)):
                 return False
             current = hop[0]
         if not seen:
@@ -326,6 +356,14 @@ def _owner_tree(host, pid, agent):
     except Exception:   # noqa: BLE001 — unknown ancestry is not the owner's
         return False
     return _owner_turn(agent)
+
+
+def _harness_pty_hop(agent, caller, current, hop, anchor):   # ADR-0313-harness-pty
+    from .core.process_evidence import exe, row
+    path = getattr(agent, 'kind', None) == 'opencode' and current != caller and hop[0] == anchor and exe(current)
+    pty = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'opencode/bin/opencode-pty')
+    return (bool(path) and os.path.basename(path) == 'opencode-pty'
+            and os.path.dirname(os.path.dirname(path)) == os.path.realpath(pty) and row(current) == hop)
 
 
 def _owner_turn(agent):
@@ -365,6 +403,16 @@ def current(host):
     return row if type(row) is _Frame and row.host is host and row.live() else None
 
 
+def terminal_request(host):
+    """Return the existing terminal frame's liveness check, scoped to this request."""
+    row = _CURRENT.get()
+    if type(row) is not _Frame or row.host is not host or asyncio.current_task() is not row.task:
+        return None
+    if (row.terminal_turn is not None or row.kind == 'terminal') and row._transport_live(row.terminal_turn):
+        return lambda: row._transport_live(row.terminal_turn)
+    return None
+
+
 def actor(host):
     row = current(host)
     return row.kind if row else None
@@ -372,6 +420,11 @@ def actor(host):
 
 def allowed(host):
     return current(host) is not None
+
+
+def unverified_detail():
+    from . import humane
+    return ' / '.join(humane.template('card.application_ingress_unverified', lang) for lang in ('zh', 'en'))
 
 
 @contextlib.contextmanager

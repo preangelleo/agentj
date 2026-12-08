@@ -186,10 +186,10 @@ def excess(decl: dict, allow: dict | None, approved: dict | None = None) -> list
     for k in ("network", "exec"):
         if decl[k] and not a[k] and not b.get(k):
             out.append({"kind": k, "name": k})
-    for s in decl["secrets"]:
-        if not _has(a["secrets"], s) and not _has(b.get("secrets"), s):
-            out.append({"kind": "secret", "name": s})
-    return out[:MAX_ITEMS]
+    due = [{"kind": "secret", "name": s} for s in decl["secrets"] if not _has(a["secrets"], s) and not _has(b.get("secrets"), s)]
+    # 0313-open r2 A-1: the cap cuts tools / network / exec, never a secret — the owner always sees it on the card; more
+    # secrets than the cap → an over-long list, which serve_card refuses (fail closed)
+    return out[:max(0, MAX_ITEMS - len(due))] + due
 
 
 def merge(*sets) -> dict:
@@ -233,7 +233,7 @@ def describe(decl: dict) -> str:
 
 # ------------------------------------------------------------------ the card (CLI side → serve)
 def ask_owner(st, name: str, version: str, sha: str, items: list[dict], *, call=None, under: bool = False,
-              publisher: dict | None = None, audit: list | None = None) -> dict | None:
+              publisher: dict | None = None, audit: list | None = None, digest=None, out=None) -> dict | None:
     """Ask serve for the signed approval card. → serve's answer ({ok, approved?, rid?, device?, why?}) or None (serve is not
     running: no card can reach the phone). `under`: the package declared less than its content shows; `publisher`:
     {"prev": fp | None, "new": fp | None} when the publisher changed (None = unsigned); `audit`: an officially signed package's
@@ -241,14 +241,26 @@ def ask_owner(st, name: str, version: str, sha: str, items: list[dict], *, call=
     from . import names
     req = {"cmd": "plaza_perm", "name": name, "version": version, "sha256": sha,
            "items": [{"kind": i["kind"], "name": i["name"]} for i in items], "under": bool(under)}
+    if digest is not None:
+        req["digest"] = digest
     if publisher is not None:
         req["publisher"] = {"prev": publisher.get("prev"), "new": publisher.get("new")}
     if audit:
         req["audit"] = [{"rule": a["rule"], "path": a["path"], "line": a["line"]} for a in audit]
-    try:      # #437: the card may queue behind others — serve's keep-alive / "card out" lines are skipped
-        return call(st, req, ASK_TIMEOUT) if call else _call(st, req, ASK_TIMEOUT, lambda ev: None)
+    try:
+        return call(st, req, ASK_TIMEOUT) if call else _call(
+            st, req, ASK_TIMEOUT, lambda ev: card_progress(ev, out))
     except names.ServeBusy as e:
         return {**e.response(), "why": e.response()["error"]}
+
+
+def card_progress(ev, out):
+    if ev.get("stage") != "card":
+        return
+    from . import humane
+    key = "plaza.install." + ("sent" if ev.get("online") else "waiting")
+    secs = ev.get("ttl", 120)
+    print(humane.say(key, "zh", secs=secs) + " / " + humane.say(key, "en", secs=secs), file=out, flush=True)
 
 
 def _call(st, req: dict, timeout: float, progress=None) -> dict | None:
@@ -316,11 +328,14 @@ async def serve_card(host, req: dict, emit=None) -> dict:  # noqa: C901
     """serve's side of `plaza_perm`: rebuild the card text from the item kinds / names (never from free text), raise one approval
     card (batch=False; a host card no approval level auto-allows), and count only an allow signed by a paired device.
     Round 1 (M1): a gated turn is refused here, before shape checks, the card queue or a card."""
+    from . import application_ingress
     from .serve import card_lang
     gate = turn_gate(host)
     if gate["gated"]:
         return gate_refused(host, None, req, gate["why"])
-    items, pub, audit = req.get("items"), req.get("publisher"), req.get("audit")
+    items, pub, audit, digest = (req.get(k) for k in ("items", "publisher", "audit", "digest"))
+    if digest is not None and (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{16}", digest)):
+        return {"ok": False, "why": "bad_request"}
     from .plaza_audit import rule_text
     if audit is not None and not (isinstance(audit, list) and 0 < len(audit) <= MAX_ITEMS and all(
             isinstance(a, dict) and set(a) == {"rule", "path", "line"} and isinstance(a["rule"], str) and rule_text(a["rule"])
@@ -334,11 +349,13 @@ async def serve_card(host, req: dict, emit=None) -> dict:  # noqa: C901
     if not (isinstance(req.get("name"), str) and _NAME.fullmatch(req["name"]) and isinstance(req.get("version"), str)
             and _VER.fullmatch(req["version"]) and isinstance(req.get("sha256"), str) and _FP.fullmatch(req["sha256"])
             and isinstance(items, list) and len(items) <= MAX_ITEMS
-            and (items or pub is not None or audit) and isinstance(req.get("under", False), bool)
+            and (items or pub is not None or audit or digest) and isinstance(req.get("under", False), bool)
             and all(isinstance(i, dict) and i.get("kind") in ("tool", "network", "exec", "secret") and isinstance(i.get("name"), str)
                     and (TOOL.fullmatch(i["name"]) or ENV.fullmatch(i["name"])) for i in items)):
         return {"ok": False, "why": "bad_request"}
     items = [{"kind": i["kind"], "name": i["name"]} for i in items]
+    if application_ingress.terminal_request(host):
+        return terminal_consent(publisher=pub is not None, audit=bool(audit))
     if gate.get("otg") and any(i["kind"] == "secret" for i in items):
         return gate_refused(host, None, req, "owner_grant_scope")   # 0304 A2-②: a secret grant is a UV step (credentials)
     pub = {"prev": pub.get("prev"), "new": pub.get("new")} if pub is not None else None
@@ -346,11 +363,15 @@ async def serve_card(host, req: dict, emit=None) -> dict:  # noqa: C901
     under = bool(req.get("under")) and bool(items)
     en = card_lang(getattr(host, "lang", None)) == "en"
     host.st.log("plaza_perm_card", name=req["name"], n=len(items), publisher=pub is not None, audit=len(audit or ()))
-    return await signed_card(host, req["name"], {"summary": card_text(req["name"], req["version"], items, en, under, pub, audit)
-                                                 + "\nPackage SHA-256: " + req["sha256"],
-                                                 "package": req["name"], "version": req["version"], "sha256": req["sha256"],
-                                                 "items": items, **({"publisher": pub} if pub else {}),
-                                                 **({"audit": audit} if audit else {})}, emit)
+    res = await signed_card(host, req["name"], {"summary": card_text(req["name"], req["version"], items, en, under, pub, audit)
+                                                + "\nPackage SHA-256: " + req["sha256"]
+                                                + ("\nInstall digest: " + digest if digest else ""),
+                                                "package": req["name"], "version": req["version"], "sha256": req["sha256"],
+                                                "items": items, **({"digest": digest} if digest else {}),
+                                                **({"publisher": pub} if pub else {}),
+                                                **({"audit": audit} if audit else {})}, emit)
+    res.pop("proof", None)        # the socket answer is one JSON line (raw sign_pub bytes); rid + device are the receipt
+    return res
 
 
 # Host.ask's deny reason → the receipt's `why` (#422: never 「你没允许」 unless a paired device said no)
@@ -403,19 +424,25 @@ class card_turn:
         self.lock.release()
 
 
+def terminal_consent(*, publisher=False, audit=False):
+    # Local execution waives confirmation of owner intent, not package trust exceptions.
+    return {"ok": False, "why": "package_review"} if publisher or audit else {"ok": True, "terminal": True}
+
+
 def turn_gate(host) -> dict:
     """Who asked, read from the turn source when the request ARRIVES (round 2, L4): gated = a group / outside / OTG turn,
     refused AT ONCE by the caller with `why` (group_source / owner_grant_scope; #436/#437 round 1, M1 — never queued, never
     a card later under another turn); via = an unattended / delegated / owner-channel source (a line on the card)."""
-    from . import provenance
+    from . import application_ingress, provenance
     agent = getattr(host, "agent", None)
-    if agent is None:
+    if agent is None or application_ingress.terminal_request(host):
         return {"gated": False, "via": None, "why": None}
     via = (provenance.unattended_turn(agent) or ("delegated" if provenance.delegated_turn(agent) else None)
            or ("owner_channel" if provenance.owner_channel_turn(agent) else None))
     otg = bool(provenance.owner_grant_required(agent, CARD_TOOL, {}))   # 0304 A2-②: UV steps only (#537 list)
-    from . import application_ingress
-    gated = otg or (not application_ingress.allowed(host) and bool(provenance.untrusted_turn(agent) and not via))
+    source = provenance.turn_source(agent)
+    outside = source["kind"] in ("friend", "friend_task") or getattr(getattr(agent, "cur_send", None), "hook_notice", None)
+    gated = otg or bool(outside) or (not application_ingress.allowed(host) and bool(provenance.untrusted_turn(agent) and not via))
     from .google_api import mail_read
     return {"gated": gated, "via": via, "why": ("owner_grant_scope" if otg else "group_source") if gated else None,
             "mail": mail_read(host), "otg": _otg_source(host)}
@@ -466,6 +493,13 @@ def install_request_live(host, inp, gate):
     return application_ingress.allowed(host)
 
 
+def _halted(host) -> bool:
+    try:
+        return host.stopped() or host.stopping.is_set()
+    except AttributeError:
+        return False
+
+
 async def _signed_card(host, name: str, tool_input: dict, emit, *, require_passkey=False, receipt=None, gate=None) -> dict:
     # Package manifest environment access is a permissions review, not an
     # operation that inputs/replaces a credential. Actual secret entry retains
@@ -476,14 +510,41 @@ async def _signed_card(host, name: str, tool_input: dict, emit, *, require_passk
             return {"ok": False, "why": "authority_changed"}
         if receipt is None:
             receipt = {}
-    answer = await host.ask(CARD_TOOL, tool_input, batch=False, grant_info=True, _receipt=receipt)
+    elif not install_request_live(host, tool_input, gate) and not _halted(host):   # ADR-0313-harness-pty (2)
+        host.st.log("plaza_perm_card_done", name=name, result="deny", why="application_ingress_unverified")
+        return {"ok": False, "why": "application_ingress_unverified"}
+    watcher = None
+    if emit is not None:                     # the caller says where the card waits once it is really out
+        import asyncio
+        import math
+        import time
+        if receipt is None:
+            receipt = {}
+
+        async def watch():
+            while True:
+                ask = host.asks.get(receipt.get("id"))
+                if ask is not None:
+                    emit({"stage": "card", "online": bool(host._online_approvers()),
+                          "ttl": max(0, math.ceil(ask.deadline - time.monotonic()))})
+                    return
+                await asyncio.sleep(0.01)
+        watcher = asyncio.ensure_future(watch())
+    try:                                     # the ask itself stays in the request's own task (its ingress frame)
+        answer = await host.ask(CARD_TOOL, tool_input, batch=False, grant_info=True, _receipt=receipt)
+    finally:
+        if watcher is not None:
+            watcher.cancel()
     proof = answer.get('grant_info') or {}
-    ok = (answer.get('behavior') == 'allow' and install_request_live(host, tool_input, gate)
+    allowed = answer.get('behavior') == 'allow'
+    live = allowed and install_request_live(host, tool_input, gate)
+    ok = (live
           and (not device_task or (receipt.get('reason') == 'device' and receipt.get('id') == proof.get('rid')))
           and bool(proof.get('rid') and proof.get('device') and proof.get('sign_pub'))
           and host.st.sign_key(proof['device']) == proof['sign_pub'])
     return {'ok': ok, **({'rid': proof['rid'], 'device': proof['device'], 'proof': proof} if ok else
-                         {'why': ('denied' if answer.get('reason') == 'device' else answer.get('reason')) or 'no_signature'})}
+                         {'why': ('denied' if answer.get('reason') == 'device' else answer.get('reason'))
+                          or ('authority_changed' if allowed and not live else 'no_signature')})}
 
 
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?")
@@ -627,6 +688,9 @@ def install_card_text(info: dict, en: bool, index=None, *, target_display=None) 
         out.append(MAIL[0 if en else 1])
     if info["certified"]:
         out.append("Signature: Agent J official signature, verified" if en else "签名：Agent J 官方签名，已校验")
+    elif any(a.get("level") == "risk" for a in info.get("audit") or ()):
+        out.append("⚠ RISK: the review found the issues marked RISK below, so it is not certified. Allow = you read why and accept it."
+                   if en else "⚠ 风险：审核发现下面标「风险」的问题，所以没有认证。允许 = 你看过原因，同意安装。")
     else:
         out.append("⚠ UNREVIEWED community package: no Agent J signature, written by another user. Allow = you accept that."
                    if en else "⚠ 未审核的社群包：没有 Agent J 官方签名，内容由别的用户写。允许 = 你同意装未审核的包。")
@@ -654,7 +718,8 @@ def install_card_text(info: dict, en: bool, index=None, *, target_display=None) 
         out.append("Static audit:" if en else "静态审计：")
         for a in audit[:30]:
             t = rule_text(a["rule"]) or (a["rule"], a["rule"])
-            tag = ("BLOCK" if en else "拦截") if a.get("level") == "block" else ("note" if en else "注意")
+            tag = ("BLOCK" if en else "拦截") if a.get("level") == "block" else ("RISK" if en else "风险") if a.get("level") == "risk" \
+                else ("note" if en else "注意")
             p = clean_line(str(a["path"]), 160)
             out.append(f"• [{tag}] {p} line {a['line']}: {t[1]}" if en else f"• [{tag}] {p} 第 {a['line']} 行：{t[0]}")
         if any(a.get("level") == "block" for a in audit):
@@ -726,7 +791,8 @@ def group_card_text(infos: list, en: bool, index=None, failed=(), gsha: str = ""
     warn = False
     for n, i in enumerate(infos, 1):
         pub = i["publisher"]
-        sig = ("official, verified" if en else "官方签名已校验") if i["certified"] else ("⚠ UNREVIEWED community" if en else "⚠ 未审核社群包")
+        sig = ("official, verified" if en else "官方签名已校验") if i["certified"] else ("⚠ RISK" if en else "⚠ 风险") \
+            if any(a.get("level") == "risk" for a in i.get("audit") or ()) else ("⚠ UNREVIEWED community" if en else "⚠ 未审核社群包")
         pubt = (f"⚠ publisher changed {_fp_text(pub.get('prev'), True)[:12]}→{_fp_text(pub.get('fp'), True)[:12]}" if en else
                 f"⚠ 发布方换了 {_fp_text(pub.get('prev'), False)[:12]}→{_fp_text(pub.get('fp'), False)[:12]}") if pub.get("changed") else \
             (("publisher " if en else "发布方 ") + (pub.get("short") or _fp_text(None, en))

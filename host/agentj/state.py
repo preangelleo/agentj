@@ -906,7 +906,8 @@ class State:
                   "into", "uncertain", "outcome", "day",
                   "source_type", "trust", "card", "signed_revision",
                   "epoch",   # 0.31.1 N4: credential revocation epoch, integers only (log() drops any other type); never a fingerprint
-                  "registry", "waiting_for", "menu"}   # 0311: native registry status word, its waitingFor (known phrase / "other"), menu kind — never screen text   # 0.30.7 ADR-0307-offlist: typed source word (enum), trust tier, card shown (bool)   # w2-sec R3-6: msg_steered's target turn id + uncertain flag; bot_handoff outcome word; #0304 inbox day folder
+                  "registry", "waiting_for", "menu",   # 0311: native registry status word, its waitingFor (known phrase / "other"), menu kind — never screen text   # 0.30.7 ADR-0307-offlist: typed source word (enum), trust tier, card shown (bool)   # w2-sec R3-6: msg_steered's target turn id + uncertain flag; bot_handoff outcome word; #0304 inbox day folder
+                  "detail"}   # 0.31.3 hook-session-alias: shared_state_warning's reason (fixed wording, state names, counts); bounded + redacted
 
     def log(self, ev: str, **kw) -> None:
         from .diagnostic_log import record

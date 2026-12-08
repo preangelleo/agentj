@@ -100,21 +100,49 @@ def command(args):
     return 0
 
 
-def touch(st, now=None):
+def touch(st, now=None, *, editing=False):
     with st.config_lock():
-        return _touch(st, now)
+        return _touch(st, now, editing=editing)
 
 
-def _touch(st, now=None):
+def _touch(st, now=None, *, editing=False):
     """Only authenticated phone activity calls this; independent of log/history switches."""
     rec = read(st)
-    rec['phone_at'] = time.time() if now is None else now
+    rec['gray_edit_at' if editing else 'phone_at'] = time.time() if now is None else now
     write(st, rec)
 
 
 def busy(host):
     a = host.agent
     return bool((a and (a.status != 'idle' or (getattr(a, 'q', None) and not a.q.empty()))) or _others_busy(host))
+
+
+def maintenance_ready(host):
+    """Planned restarts wait for both the foreground and all tracked background work."""
+    auth_rescue = getattr(host, "auth_rescue", None)
+    board = getattr(host, "busy", None)
+    if (host.stopping.is_set() or busy(host) or host.scheduler.waiting or host.turn_lock.locked()
+            or getattr(host, "_phone_say_admissions", 0)
+            or getattr(host, "_relay_full", {}).get("active") or getattr(host, "_secret_run", {}).get("procs")
+            or host.term_desk.term or host.term_desk.opening or (auth_rescue and auth_rescue._busy())
+            or (board is not None and board.has_running_work())):
+        return False
+    agent = host.agent
+    native_background_active = getattr(agent, "_background_active", None)
+    if callable(native_background_active) and native_background_active():
+        return False
+    if callable(getattr(agent, "_registry_idle", None)):
+        return not agent.attach_lock.locked() and not agent._reconnect_busy() and agent._registry_idle()
+    return True
+
+
+def gray_maintenance_ready(host):
+    from . import restart_gate
+    now = time.time()
+    return (maintenance_ready(host)
+            and restart_gate.gray_activity_idle(host.st.root, latest=getattr(host, '_gray_phone_at', 0), now=now)
+            and (restart_gate.gray_night(host.st.root, now)
+                 or not any(s.state == 'ready' and s.fg and not s.gray_edit for s in host.sessions.values())))
 
 
 def _others_busy(host):
@@ -843,12 +871,22 @@ def command_line(cmd):
     return ' '.join([*(f'{k}={shlex.quote(str(v))}' for k, v in extra.items()), shlex.join(cmd)])
 
 
-def install_commands(info, wheel):
+def validate_install_kind(info):
     update.require_native_install(info)
     if info.get('legacy') or info['kind'] == 'checkout':
         raise ValueError('unsupported_install')
+
+
+def install_commands(info, wheel):
+    """Plan a verified install. A deferred uv requires private, sealed preparation before execution."""
+    validate_install_kind(info)
     if info['kind'] == 'uv':
-        return [Command([update.installer_binary('uv'), 'tool', 'install', '--force', str(wheel)], install_env(info))]
+        try:
+            uv = update.installer_binary('uv')
+        except FileNotFoundError:
+            # The signed-wheel preparation stage may repair uv. An empty argv[0] cannot resolve through PATH.
+            uv = ''
+        return [Command([uv, 'tool', 'install', '--force', str(wheel)], install_env(info))]
     if info['kind'] == 'pipx':
         return [[update.installer_binary('pipx'), 'install', '--force', str(wheel)]]
     # Plain venvs made by uv need not contain pip. Install into this exact
@@ -860,9 +898,16 @@ def install_commands(info, wheel):
     return [[str(Path(info['where'])/'bin/python'), '-m', 'pip', 'install', '--no-deps', '--force-reinstall', str(wheel)]]
 
 
+def ready_install_commands(info, wheel):
+    cmds = install_commands(info, wheel)
+    if not cmds[0][0]:
+        raise FileNotFoundError('verified uv unavailable')
+    return cmds
+
+
 def recovery_commands(info, wheel):
     """Use the cached old wheel with uv's independent base interpreter, even if --force removed the tool env."""
-    cmds = install_commands(info, wheel)
+    cmds = ready_install_commands(info, wheel)
     if info['kind'] == 'uv':
         base = os.path.realpath(getattr(sys, '_base_executable', sys.executable))
         cmds[0] += ['--python', base]
@@ -1390,28 +1435,30 @@ def notice(r, lang='zh', prefs=None, harness=None):
     if r.get('auto_retry') is True and upgrade_diag.preparation_timed_out(r):
         guide = ((" Automatic updates are on, so the host will try again by itself when it is next idle or overnight."
                   if lang == 'en' else "自动升级已开启，主机之后空闲时或夜间会自动再试。") + guide)
-    reason = dependency or r['reason']
+    reason = r.get('reason')
+    en = lang == 'en'
+    reason = dependency or (upgrade_diag.download_failure_words(r, lang) if reason == 'download_failed' else
+                            upgrade_diag.REASON_WORDS.get(reason, ('升级过程遇到问题', 'the upgrade could not finish'))[en])
     own = (' ' + upgrade_owner.sentence(r, lang)) if r.get('owner_kind') and r.get('fix') else ''   # #475
     if r.get('result') == 'rolled_back':
         return humane.say('update.auto_rollback', lang, prefs, **{'from': r['from'], 'reason': reason}) + own + guide
-    text = (f"Automatic update did not complete ({reason}). Use Repair connection below, or Settings → Emergency repair." if lang == 'en' else
-            f"自动升级未完成，原因：{reason}。使用下方「修复连接」，或前往设置中的「紧急修复」。")
+    text = f"Automatic update did not complete ({reason})." if en else f"自动升级未完成，原因：{reason}。"
     if upgrade_diag.install_unchanged(r):
         frm = r.get('from') or __version__
         return (f"Automatic update did not complete ({reason}); still on {frm}, working as before." if lang == 'en' else
                 f"自动升级未完成，原因：{reason}；Agent J 主机仍是 {frm}，照常可用。") + own + guide   # 0395
     if r.get('reason') == 'rollback_failed' and (dependency or r.get('recover')):
-        text += (" Automatic rollback also failed. Repair connection checks the existing host link; contact AgentJ support if it cannot recover." if lang == 'en' else
-                 " 自动回滚也未完成。「修复连接」会检查现有主机连接；仍未恢复时，请联系 AgentJ 支持。")
+        text += (" Automatic rollback also failed. Repair connection checks the existing host link; contact AgentJ support if it cannot recover." if en else
+                 "自动回滚也未完成。「修复连接」会检查现有主机连接；仍未恢复时，请联系 AgentJ 支持。")
     return text + guide
 
 
-def take_notice(st, lang='zh', prefs=None, harness=_UNSET_HARNESS):
+def take_notice(st, lang='zh', prefs=None, harness=_UNSET_HARNESS, *, with_repair=False):
     with st.config_lock():
-        return _take_notice(st, lang, prefs, harness)
+        return _take_notice(st, lang, prefs, harness, with_repair)
 
 
-def _take_notice(st, lang='zh', prefs=None, harness=_UNSET_HARNESS):
+def _take_notice(st, lang, prefs, harness, with_repair):
     rec = read(st)
     if not rec.get('notice_pending') or not rec.get('result'):
         return None
@@ -1427,8 +1474,9 @@ def _take_notice(st, lang='zh', prefs=None, harness=_UNSET_HARNESS):
         return None
     rec['notice_pending'] = False
     write(st, rec)
-    return notice({**result, 'uv_auto_retry': uv_retry_scheduled(st, result), 'auto_retry': retry_scheduled(st, result)}, lang, prefs,
+    text = notice({**result, 'uv_auto_retry': uv_retry_scheduled(st, result), 'auto_retry': retry_scheduled(st, result)}, lang, prefs,
                   release_notes.current(st) if harness is _UNSET_HARNESS else harness)
+    return (text, upgrade_diag.repair_action(result)) if with_repair else text
 
 
 def quiet(argv, **kw):
@@ -1517,9 +1565,12 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
         from .credential_revoke import require_compatible_version
         require_compatible_version(st, job['to'] if diagnose else job['from'])
         def attempts(pinned):
-            cmds = (recovery_commands(job['install'], pinned.path) if not diagnose else install_commands(job['install'], pinned.path))
+            cmds = (install_commands(job['install'], pinned.path) if diagnose
+                    else recovery_commands(job['install'], pinned.path))
             from . import upgrade_wheels
             preparation = upgrade_wheels.PreparationRetry(clock, sleep, lease_end)
+            if pinned.root is None and not cmds[0][0]:
+                raise FileNotFoundError('verified uv unavailable')
             if pinned.root is not None:
                 try:
                     cmds = ([upgrade_wheels.prepare_update(c, pinned, job['from'], retry=preparation) for c in cmds] if diagnose
@@ -1713,7 +1764,7 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
             # No checkout git pulls or other owner code changes during unattended updates.
             job = {'attempt': secrets.token_hex(16), 'from': __version__, 'to': latest['latest'], 'install': info,
                    'argv': update.new_argv(info), 'when': 'idle' if (read(st).get('schedule') or {}).get('lane') == 'idle' else 'night'}
-            install_commands(info, '/unused.whl')
+            validate_install_kind(info)
             own = upgrade_owner.blocked(gate=True)     # 0395: this worker never stages in ~/.cache/agentj-upgrade
             if own:
                 raise ValueError('not_owner')

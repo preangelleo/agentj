@@ -10,6 +10,10 @@ table, so every entry denied them as unknown — the shared hook even said 「�
 - registered tools keep their behaviour, except Jarvis's 10-27 calls: TodoWrite / update_plan / request_user_input (and
   OpenCode todowrite / question) are ① like TaskCreate; SendMessage stays ①; RemoteTrigger writes stay ③ by default and, at
   the `harness` level, are not one of the four kinds, so the harness decides.
+
+ADR-uv-list (chairman 2026-11-08 11:14, integrated 230e3d150f) superseded the shape rows: main admission is
+`uv_list.required()` (explicit Agent J commands + protected control files), every other tool — unknown names included —
+follows the harness with no Agent J decision. The cases below assert that current contract; the loaders stay free.
 """
 import _hermetic  # noqa: F401,I001
 import contextlib
@@ -22,7 +26,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agentj import approvals, confirm_tier, danger, policy_registry as p, shared_risk
+from agentj import approval_offlist, approvals, confirm_tier, danger, policy_registry as p, shared_risk
 from test_p512_policy import P553_UNKNOWN_BEFORE
 from test_shared_hooks import ClaudeHooks
 
@@ -70,26 +74,40 @@ class Registry(unittest.TestCase):
 
     def test_loading_a_schema_does_not_lower_the_loaded_tool(self):
         self.assertEqual(p.main_requirement("ToolSearch", {"query": "select:RemoteTrigger"}), "allow")
-        self.assertEqual(p.main_requirement("RemoteTrigger", {"action": "create", "body": {}}), "uv")
-        self.assertEqual(p.main_requirement("RemoteTrigger", {"action": "list"}), "allow")
-        self.assertEqual(p.main_requirement("DesignSync", {"method": "write_files"}), "hold")
-        self.assertEqual(p.main_requirement("DesignSync", {"method": "list_files"}), "allow")
-        self.assertEqual(p.main_requirement("Monitor", {"command": "tail -f app.log", "description": "d"}), "allow")
-        self.assertEqual(p.main_requirement("Monitor", {"command": "sudo journalctl -f", "description": "d"}), "hold")   # P573: sudo
-        self.assertEqual(p.main_requirement("Monitor", {"ws": {"url": "wss://example.com/s"}, "description": "d"}), "allow")
-        self.assertEqual(p.main_requirement("ExitWorktree", {"action": "keep"}), "allow")
-        self.assertEqual(p.main_requirement("ExitWorktree", {"action": "remove", "discard_changes": True}), "uv")
+        # ADR-uv-list: the P553 / P573 shape rows (uv / hold) no longer elevate an ordinary call — the harness decides
+        for tool, inp in (("RemoteTrigger", {"action": "create", "body": {}}), ("RemoteTrigger", {"action": "list"}),
+                          ("DesignSync", {"method": "write_files"}), ("DesignSync", {"method": "list_files"}),
+                          ("Monitor", {"command": "tail -f app.log", "description": "d"}),
+                          ("Monitor", {"command": "sudo journalctl -f", "description": "d"}),
+                          ("Monitor", {"ws": {"url": "wss://example.com/s"}, "description": "d"}),
+                          ("ExitWorktree", {"action": "keep"}), ("ExitWorktree", {"action": "remove", "discard_changes": True}),
+                          ("NotebookRead", {"notebook_path": "~/.aws/credentials"}), ("PowerShell", {"command": "dir"})):
+            with self.subTest(tool=tool, inp=inp):
+                self.assertEqual(p.main_requirement(tool, inp), "allow")
         self.assertEqual(confirm_tier.harness_keeps("ExitWorktree", {"action": "remove", "discard_changes": True}), "delete")
-        # P573 (#386 ⑤): a key read for the Agent / code the lexer cannot read are one button now
-        self.assertEqual(p.main_requirement("NotebookRead", {"notebook_path": "~/.aws/credentials"}), "uv")
-        self.assertEqual(p.main_requirement("PowerShell", {"command": "dir"}), "hold")
+        # the key read the old P573 row carded is still refused downstream: off-list credential, no card, from any source
+        key = {"notebook_path": str(Path.home() / ".aws" / "credentials")}
+        for trust in ("owner", "host", "external", "unknown"):
+            with self.subTest(credential_read=trust):
+                self.assertEqual(approval_offlist.decide(None, "NotebookRead", dict(key), str(Path.home()), {"trust": trust}),
+                                 ("deny", "off_list_credential", "credential"))
+        # a loaded tool on the explicit list keeps its own UV: ToolSearch only fetches a schema
+        self.assertEqual(p.main_requirement("Write", {"file_path": str(Path.home() / ".claude" / "settings.json"),
+                                                      "content": "{}"}), "uv")
+        self.assertEqual(p.main_requirement("agentj fn run", {}), "uv")
 
     def test_registered_rows_unchanged(self):
-        for tool, want in (("Read", "allow"), ("Write", "allow"), ("Delete", "uv"), ("WebSearch", "allow"),
-                           ("WebFetch", "allow"), ("Agent", "allow"), ("AskUserQuestion", "hold"),
-                           ("mcp__fs__delete_file", "uv"), ("mcp__unknown", "deny"), ("Invented", "deny")):
+        # ADR-uv-list: an ordinary fixture file is on no list for any tool name (unknown names included) — allow, i.e.
+        # the harness decides; the same tools on a protected control file are UV
+        protected = {"file_path": str(Path.home() / ".claude" / "settings.json")}
+        for tool, want in (("Read", "allow"), ("Write", "allow"), ("Delete", "allow"), ("WebSearch", "allow"),
+                           ("WebFetch", "allow"), ("Agent", "allow"), ("AskUserQuestion", "allow"),
+                           ("mcp__fs__delete_file", "allow"), ("mcp__unknown", "allow"), ("Invented", "allow")):
             with self.subTest(tool=tool):
                 self.assertEqual(p.main_requirement(tool, {"file_path": "fixture.txt"}), want)
+        for tool in ("Write", "Edit"):
+            with self.subTest(tool=tool, target="protected"):
+                self.assertEqual(p.main_requirement(tool, protected), "uv")
 
     def test_unknown_text(self):
         zh, en = p.unknown_text("Foo\nBar", "zh"), p.unknown_text("Foo", "en-US")
@@ -118,19 +136,22 @@ class JarvisCalls(unittest.TestCase):
                 self.assertEqual(p.tool_action(tool), "agent.session")
                 self.assertEqual(p.main_requirement(tool, {"todos": []}), "allow")
                 self.assertEqual(p.decision("channel", p.tool_action(tool)), "deny")       # channels / support still refused
-        self.assertEqual(p.main_requirement("AskUserQuestion", {}), "hold")                  # the question card itself unchanged
+        # the question card itself unchanged: no main-requirement row since ADR-uv-list; it is the one card a native
+        # request may still open (ADR-0307-offlist, b50c9a8eeb)
+        self.assertEqual(p.main_requirement("AskUserQuestion", {}), "allow")
+        self.assertIn("AskUserQuestion", approval_offlist.NATIVE_CARDS)
 
     def test_send_message_stays_free(self):
         self.assertEqual(p.tool_action("SendMessage"), "agent.dispatch")
         self.assertEqual(p.main_requirement("SendMessage", {"to": "peer", "message": "hi"}), "allow")
 
     def test_remote_trigger_default_uv_harness_follows_the_harness(self):
+        # ADR-uv-list: the default level follows the harness too (RemoteTrigger is on no explicit list)
         write = {"action": "create", "body": {"prompt": "x"}}
-        self.assertEqual(p.main_requirement("RemoteTrigger", write), "uv")
+        self.assertEqual(p.main_requirement("RemoteTrigger", write), "allow")
         self.assertIsNone(confirm_tier.harness_keeps("RemoteTrigger", write))
         self.assertIsNone(HookProcess.run_hook(self, [danger.encode_extra([]), "policy-only", "harness"], "RemoteTrigger", write))
-        out = HookProcess.run_hook(self, [danger.encode_extra([])], "RemoteTrigger", write)
-        self.assertEqual(out["permissionDecision"], "ask")
+        self.assertIsNone(HookProcess.run_hook(self, [danger.encode_extra([])], "RemoteTrigger", write))
         self.assertIsNone(HookProcess.run_hook(self, [danger.encode_extra([])], "TodoWrite", {"todos": []}))
 
 
@@ -152,19 +173,32 @@ class HookProcess(unittest.TestCase):
                         self.assertIsNone(self.run_hook(argv, tool, INPUTS[tool], **extra))
 
     def test_unknown_denies_with_the_new_reason(self):
+        # ADR-uv-list ("unknown effects ... no longer elevate ordinary calls"): an unknown name follows the harness at
+        # every level; only the read-only research hook still refuses anything it cannot prove is a read
         x = danger.encode_extra([])
         for argv in ([x], [x, "harness"], [x, "research"]):
             with self.subTest(argv=argv):
                 out = self.run_hook(argv, "mcp__unknown_op" if "research" not in argv else "Invented", {})
-                self.assertEqual(out["permissionDecision"], "deny")
                 if "research" not in argv:
-                    self.assertIn("未知动作，已拒绝：mcp__unknown_op", out["permissionDecisionReason"])
-                    self.assertIn("this is an Agent J defect", out["permissionDecisionReason"])
+                    self.assertIsNone(out)
+                else:
+                    self.assertEqual(out["permissionDecision"], "deny")
+                    self.assertIn("mode: research", out["permissionDecisionReason"])
                     self.assertNotIn(OLD_ASK, out["permissionDecisionReason"])
 
     def test_registered_hold_still_asks(self):
-        out = self.run_hook([danger.encode_extra([])], "Bash", {"command": "git push origin main"})
+        x = danger.encode_extra([])
+        self.assertIsNone(self.run_hook([x], "Bash", {"command": "git push origin main"}))   # ADR-uv-list: the harness asks
+        # what Agent J still lists keeps asking: a protected control file, a money-moving command (#537②), an
+        # irreversible one (ADR-0308 D)
+        with tempfile.TemporaryDirectory() as d:
+            out = self.run_hook([x], "Write", {"file_path": str(Path(d) / ".claude" / "settings.json"), "content": "{}"}, cwd=d)
         self.assertEqual(out["permissionDecision"], "ask")
+        self.assertIn("protected control file", out["permissionDecisionReason"])
+        out = self.run_hook([x], "Bash", {"command": "stripe charges create --amount 100"})
+        self.assertEqual((out["permissionDecision"], "moves money" in out["permissionDecisionReason"]), ("ask", True))
+        out = self.run_hook([x], "Bash", {"command": "git push --force origin main"})
+        self.assertEqual((out["permissionDecision"], "cannot be undone" in out["permissionDecisionReason"]), ("ask", True))
 
 
 class SharedSession(unittest.IsolatedAsyncioTestCase):
@@ -189,22 +223,27 @@ class SharedSession(unittest.IsolatedAsyncioTestCase):
         self.host.ask.assert_not_awaited()
 
     async def test_unknown_is_denied_named_and_logged(self):
-        for lang, frag in (("zh", "未知动作，已拒绝：Invented"), ("en-US", "unknown action, denied: Invented")):
+        # ADR-uv-list: an unknown tool follows the harness in the shared session — no Agent J decision, no card, and so
+        # no policy_denied line (nothing was denied); the harness's own permission flow decides
+        for lang in ("zh", "en-US"):
             self.host.lang = lang
             self.host.st.log.reset_mock()
-            out = (await self.pre("Invented", {"x": 1}))["hookSpecificOutput"]
-            self.assertEqual(out["permissionDecision"], "deny")
-            self.assertIn(frag, out["permissionDecisionReason"])
-            self.assertNotIn(OLD_ASK, out["permissionDecisionReason"])
-            self.assertNotIn("owner confirmation required", out["permissionDecisionReason"])
-            self.host.st.log.assert_any_call("policy_denied", tool="Invented", reason="unknown_action", agent="claude")
+            self.assertEqual(await self.pre("Invented", {"x": 1}), {})
+            self.assertNotIn("policy_denied", [c.args[0] for c in self.host.st.log.call_args_list if c.args])
         self.host.ask.assert_not_awaited()
 
     async def test_registered_ask_keeps_old_text(self):
         self.host.lang = "zh"
-        out = (await self.pre("Write", {"file_path": ".env"}))["hookSpecificOutput"]
-        self.assertEqual(out["permissionDecision"], "ask")
-        self.assertIn(OLD_ASK, out["permissionDecisionReason"])
+        self.assertEqual(await self.pre("Write", {"file_path": ".env"}), {})   # ADR-uv-list: the harness asks, not Agent J
+        self.host.ask.assert_not_awaited()
+        # a listed operation (protected control file) still goes to Host.ask as the harness request
+        target = {"file_path": str(self.f.root / ".claude" / "settings.json"), "content": "{}"}
+        self.assertEqual(await self.pre("Write", target), {})                 # the fixture's Host.ask allows
+        self.host.ask.assert_awaited_once()
+        self.assertEqual(self.host.ask.await_args.args[:2], ("Write", target))
+        self.host.ask.return_value = {"behavior": "deny", "message": "no"}
+        out = (await self.pre("Write", target))["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny")
 
 
 class CodexOpenCodeShared(unittest.IsolatedAsyncioTestCase):
@@ -213,12 +252,16 @@ class CodexOpenCodeShared(unittest.IsolatedAsyncioTestCase):
             st = FakeSt(d)
             host = types.SimpleNamespace(ask=mock.AsyncMock(), stopped=lambda: False, emit=lambda *a, **k: None, st=st, lang="zh")
             guard = shared_risk.RiskGuard(types.SimpleNamespace(host=host, kind="codex", cfg={"shared_session_id": "f"}))
-            self.assertFalse(await guard.check("mcp__unknown_op", {}))
+            # ADR-uv-list: an unknown name follows the harness here too — no refusal, no card, no unknown_action audit line
+            self.assertTrue(await guard.check("mcp__unknown_op", {}))
+            self.assertIsNone(guard.why)
+            self.assertTrue(await guard.check("tool_search", {"query": "x"}))
+            self.assertFalse(st.approvals_path.exists())
+            host.ask.assert_not_awaited()
+            # the named reason text itself (P553) is unchanged where it is still used
+            guard.why = ("unknown", "mcp__unknown_op")
             self.assertTrue(guard.reason().startswith(p.unknown_text("mcp__unknown_op", "zh")))
             self.assertIn("不是主人拒绝的", guard.reason())                    # P539: why and what next stay
-            self.assertTrue(await guard.check("tool_search", {"query": "x"}))
-            self.assertEqual(json.loads(st.approvals_path.read_text())["reason"], "unknown_action")
-            host.ask.assert_not_awaited()
 
 
 class IndependentClaudeLog(unittest.TestCase):

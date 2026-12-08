@@ -151,7 +151,7 @@ class HoldAndReceipt(unittest.TestCase):
         self.assertTrue(self.sent[1]['attach_doctor'])
         self.assertIn('download_failed', self.sent[1]['text'])
         self.assertNotIn('owner_paths', self.sent[1]['text'])
-        self.assertIn('download_failed', au.take_notice(self.st))
+        self.assertIn('下载安装包超时', au.take_notice(self.st))
 
 
 if __name__ == '__main__':

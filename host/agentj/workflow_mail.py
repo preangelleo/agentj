@@ -514,6 +514,9 @@ class Service:
         summary = f"Subject / 主题: {preview}\nTo/Cc / 收件人: {', '.join(recipients)}\nAttachments / 附件: {attachments}\nRetry one workflow email / 补发一次工作流邮件: {wid}\nDelivery: {key}\nManifest: {rec['manifest_sha256']}\nThe first result was uncertain; this may deliver a duplicate. / 首次结果不确定，补发可能重复。"
         if replacement:
             summary += f"\nRemove attachments; keep original R2-link body / 移除附件，保留原R2链接正文\nNew manifest: {target}\nSubject SHA256: {manifest['subject_sha256']}\nBody SHA256: {manifest['body_sha256']}"
+        from . import application_ingress
+        if not application_ingress.allowed(self.host):
+            return {'ok': False, 'why': 'application_ingress_unverified', 'detail': application_ingress.unverified_detail()}
         receipt = {}
         ans = await self.host.ask('agentj mail workflow-retry', {'summary': summary}, batch=False,
                                   always_ask=True, require_passkey=True, grant_info=True, _company_proposal=policy_registry.HOST_CARD,
@@ -523,7 +526,6 @@ class Service:
             return {'ok': False, 'why': 'approval_not_shown' if receipt.get('approval_card_shown') is False else 'denied',
                     'approval_reason': why, 'approval_card_shown': receipt.get('approval_card_shown'),
                     'detail': ans.get('message') or ('批准卡未获确认，邮件没有发出 / The retry was not approved; no mail was sent: ' + why)}
-        from . import application_ingress
         async with self.lock:
             data = await asyncio.to_thread(self.load)
             rec, current = data['deliveries'].get(key), data['grants'].get(wid)

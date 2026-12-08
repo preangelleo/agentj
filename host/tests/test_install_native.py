@@ -91,17 +91,22 @@ class SealedOwner(unittest.IsolatedAsyncioTestCase):
         h._approvers = lambda: [self.s]
         h._online_approvers = h._approvers
         h.push_notify = lambda *a: None
+        h.stopping = asyncio.Event()   # Elevator.on_phone refuses answers while serve stops (Host.stopping)
         st.log = lambda *a, **kw: None
         uv = ec.generate_private_key(ec.SECP256R1())
         pk = {'id':wire.b64u(b'synthetic-credential'), 'alg':passkey.ALG_ES256,
               'rp':'m.agentj.app', 'spki':wire.b64u(uv.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo))}
         st.passkey_of_device = lambda device: pk if device=='owner' else None
         st.passkey_count = lambda *a: None
-        helper = SimpleNamespace(device='helper', pub=b'paired', cid='helper', state='ready')
+        # approval_delivery.deliver reads each session's Noise-bound approval key (serve.Session.sign_pub, default b''
+        # until the pairing record binds it); these stand-in sessions carry that real default.
+        self.s.sign_pub = b''
+        helper = SimpleNamespace(device='helper', pub=b'paired', cid='helper', state='ready', sign_pub=b'')
         h.sessions['helper'] = helper
         sent = []
         async def send(s, obj):
             sent.append((s.device, obj))
+            return True       # Host.send_app's accepted-frame result; approval_delivery (226e21e57e) queues a falsy send
         h.send_app = send
         # Use the real lifecycle; __new__ omitted review_requests/operations and
         # failed before any sealed card could be emitted.

@@ -18,3 +18,11 @@ def snapshot(environ=None) -> dict:
 
 def valid(value) -> bool:
     return isinstance(value, dict) and set(value) == set(NAMES) and all(type(v) is bool for v in value.values())
+
+
+CLAUDE_API_NAMES = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
+
+
+def claude_api_env(environ=None) -> list[str]:
+    env = os.environ if environ is None else environ
+    return [name for name in CLAUDE_API_NAMES if env.get(name)]

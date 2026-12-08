@@ -25,12 +25,17 @@ class Classify(unittest.TestCase):
             self.assertIn("检查代理/VPN 后重发", codex_failure(raw, None)[1])
         for raw in ("HTTP 401", "Unauthorized", "authentication failed", "token expired"):
             self.assertEqual(codex_failure(raw, None)[0], "auth")
-            self.assertIn("codex login", codex_failure(raw, None, "en")[1])
+            # 177fc20893: sign-in recovery is the phone's AI login rescue device-code card, not a host `codex login`.
+            self.assertIn("Open AI login rescue → Codex on your phone, follow the device-code card", codex_failure(raw, None, "en")[1])
     def test_details_are_bounded_redacted_and_do_not_break_fence(self):
         raw = "workspace routing discovery failed Authorization: Bearer TEST_ONLY_FAKE_SECRET_1234567890\n```" + "x" * 5000
         text = codex_failure(raw, None)[1]
         self.assertNotIn("TEST_ONLY_FAKE_SECRET_1234567890", text)
-        self.assertLess(len(text), 4400); self.assertEqual(text.count("```"), 2)
+        # 58c566d4b2 deliberately appends the fixed domestic-route note to network guidance; the old budget is kept
+        # for everything else, and the raw details stay clamped at 4000 characters inside one fence.
+        from agentj.startup_help import domestic_note
+        self.assertLess(len(text), 4400 + len("\n" + domestic_note("zh"))); self.assertEqual(text.count("```"), 2)
+        self.assertLessEqual(len(text.partition("详情:\n```text\n")[2]), 4000 + len("\n```"))
     def test_rpc_nested_detail_not_lost_to_old_200_character_truncation(self):
         err = RPCError({"message": "x" * 250, "data": {"detail": MODEL_ERROR}})
         self.assertEqual(codex_failure(str(err), None)[2], "gpt-6.1-sol")

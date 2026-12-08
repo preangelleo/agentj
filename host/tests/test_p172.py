@@ -141,6 +141,7 @@ class SubAgentCard(unittest.TestCase):
         h.ask = ask
         a = shared.SharedClaudeAgent(h, {"kind": "claude", "dir": str(self.root / "work"), "_workflow_ceo": True,
                                          "high_risk_warnings": True})
+        h.agent = a                          # a real Host serves this agent; approval origins resolve through it
         a.session = {"sessionId": "owner", "pid": os.getpid()}
         a.issue_hook_token()
         a.native_source = {"kind": "terminal", "role": "owner"}
@@ -166,7 +167,9 @@ class SubAgentCard(unittest.TestCase):
             await a.hook_event({"hook_event_name": "SubagentStart", "session_id": "owner", "agent_id": agent_id,
                                 "agent_type": "general-purpose"})
             r = await a.hook_event(ev("PreToolUse", agent_id=agent_id, agent_type="general-purpose"))
-            self.assertEqual(r["hookSpecificOutput"]["permissionDecision"], "ask")
+            # ADR-uv-list (chairman 2026-11-08): ordinary tools follow the harness — no forced "ask"; the harness's own
+            # PermissionRequest below is the phone card
+            self.assertEqual(r, {})
             pr = ev("PermissionRequest", **({"agent_id": agent_id} if pr_has_agent else {}))
             card = asyncio.ensure_future(a.hook_event(pr))
             await asyncio.wait_for(opened.wait(), 2)
@@ -252,6 +255,8 @@ class HostCardOrigin(unittest.TestCase):
 
     def test_origin_line(self):
         from test_danger import Phone, _host, _ready, _state
+        from _listed_cards import listed
+        listed(self, "Bash")      # ADR-0307-offlist: off-list never cards; this test's subject is the card's origin line
         with tempfile.TemporaryDirectory() as d:
             st = _state(d)
             (Path(d) / "work").mkdir()
@@ -266,8 +271,11 @@ class HostCardOrigin(unittest.TestCase):
             asyncio.run(go())
             card = [o for _, o in sent if o["t"] == "ask"][-1]
             lines = card["summary"].split("\n")
-            self.assertIn("rm -rf x", lines[0])
-            self.assertEqual(lines[-1], "来自子 Agent：general-purpose · 写报告")
+            # list-path card details since the 11-08 cutover (230e3d150f): the tool, then the exact input as canonical
+            # JSON — the command is still on the card, on line 2. 0313-open ruling 9: the origin line Host.ask dropped
+            # is restored as the last line (list_approval.ask origin=).
+            self.assertEqual(lines, ["Bash", '{"command": "rm -rf x"}', "来自子 Agent：general-purpose · 写报告"])
+            self.assertEqual(card["envelope"]["details"], card["summary"])
 
 
 if __name__ == "__main__":

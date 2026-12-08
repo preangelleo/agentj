@@ -13,12 +13,17 @@ class State:
         self.device = bytes(range(32))
         self.public = wire.b64u(bytes(range(32, 64)))
         self.active = True
+        self.logs = []
+    def log(self, event, **fields):
+        self.logs.append((event, fields))
     def devices(self):
         return {wire.device_id(self.device): {"sk": self.public}} if self.active else {}
     def is_allowed(self, key):
         return self.active and key == self.device
     def signing_key(self):
         return self.key
+    def sign_key(self, device):
+        return (self.devices().get(device) or {}).get("sk")
 
 
 class PreviewAttestation(unittest.TestCase):
@@ -72,14 +77,18 @@ class PreviewDispatch(unittest.IsolatedAsyncioTestCase):
         sent, closed = [], []
         async def send(s, obj): sent.append(obj)
         async def close(cid, why): closed.append(why)
-        host = SimpleNamespace(st=st, channel=channel, sessions={}, send_app=send, close_cid=close)
+        host = SimpleNamespace(st=st, channel=channel, sessions={}, send_app=send, close_cid=close,
+                               kp=SimpleNamespace(pub=b"fixture-host-public"), hist=SimpleNamespace(epoch=1),
+                               stopped=lambda: False, stopping=asyncio.Event())
+        host._app_frame = lambda s, obj: serve.Host._app_frame(host, s, obj)
         host.on_p33 = lambda s,t,obj: serve.Host.on_p33(host,s,t,obj)
-        s = SimpleNamespace(cid=1, state="ready", pub=st.device, p33=True)
+        s = SimpleNamespace(cid=1, state="ready", pub=st.device, device=wire.device_id(st.device), p33=True)
         host.sessions[1] = s
         await serve.Host._app(host, s, request)
         self.assertEqual(len(sent), 1)
         self.assertTrue(sent[0]["ok"])
         self.assertEqual(sent[0]["t"], "web_preview_proof")
+        self.assertEqual(st.logs, [("preview_attest", {"device": s.device, "ok": True})])
         sent.clear()
         s.state = "pending"
         await serve.Host._app(host, s, request)

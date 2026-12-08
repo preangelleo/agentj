@@ -62,9 +62,10 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "5d8ba1ccf8488e0e846f20d444525fd1adb0877048e4dc31833d8bf4219f7544",
+      "sha256": "275fa1dccbae604680949c671814f0184a3fb94c840ce8c12ebd30b5a02294cc",
       "approved": [
         "r3_final_decision",
+        "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
@@ -87,7 +88,12 @@
         "INCOMING-0311-work-root-phone-fix-1205.md",
         "DECISION-0311-isolation-followups-1206.md",
         "INCOMING-0311-compact-while-busy-1204.md",
-        "INCOMING-0312-mcp-auth-hosted-1206.md"
+        "INCOMING-0312-mcp-auth-hosted-1206.md",
+        "SCOPE-offline-hint-wsl-0313.md",
+        "INCOMING-0313-ios-camera-pair-1207.md",
+        "DESIGN-secret-run-0313.md",
+        "SCOPE-credit-low-fix3-0313.md",
+        "SCOPE-credit-low-fix4-0313.md"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -101,7 +107,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "51002881cfa38b4c1b969a10b2fd1f69158227c3a453f190e56263cc34a4aaad",
+      "sha256": "2a964f4bf0c3683604253554c277a20f322675391fc9968c488784f194bfc0e8",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -124,6 +130,8 @@
         "INCOMING-0391-visual-preexisting-1203.md",
         "INCOMING-0312-isolation-default-off-1205.md",
         "INCOMING-0311-compact-while-busy-1204.md",
+        "SCOPE-offline-hint-wsl-0313.md",
+        "DESIGN-secret-run-0313.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -138,22 +146,26 @@
       }
     },
     "web/public/js/accounts.js": {
-      "sha256": "0c8af63a05189e15ab49874ff406384da22d1b5825df277942c399817bf28f5b",
+      "sha256": "9940aaccfcb876c4020e6f9135d1b35e1724b1181b36b18d37057e9a7de1fe4a",
       "approved": [
-        "r3_final_decision"
+        "r3_final_decision",
+        "SCOPE-credit-low-fix3-0313.md",
+        "SCOPE-credit-low-fix4-0313.md"
       ]
     },
     "web/public/js/approval-layout0281.js": {
-      "sha256": "bcc68442c042667e0b063758f83c4eeaa1fed64d770056079d9dcd49e1bdb702",
+      "sha256": "6c85d9d5aa4c2d2d5da80aff6f4a9b675a4ef1721b34f039e2067457e85a99f3",
       "approved": [
         "r3_final_decision",
-        "INCOMING-0388-ticket-IUrh-1201.md"
+        "INCOMING-0388-ticket-IUrh-1201.md",
+        "SCOPE-approval-card-igBDPF-0313.md"
       ]
     },
     "web/public/js/approval541.js": {
-      "sha256": "ee6b591b689233c554aadcc3fd42c0d71cd119e7a366106e79f608b4ff31e1d5",
+      "sha256": "7f9d368a8807c19aec6259d2b3aa21fad5e331025354f07bd03a879ad3a9afa5",
       "approved": [
         "r3_final_decision",
+        "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "INCOMING-0388-ticket-IUrh-1201.md"
       ]
@@ -202,9 +214,10 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "1e09ab2229f909818be6a2f92e1d1eb0664b6595a4b051f2d5bb2866e67cbae7",
+      "sha256": "2648c950128770470da25fb2ce1db348386a4c36f3734cd6efd3d8cbe25b7eb0",
       "approved": [
         "r3_final_decision",
+        "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
@@ -227,7 +240,12 @@
         "INCOMING-0311-work-root-phone-fix-1205.md",
         "DECISION-0311-isolation-followups-1206.md",
         "INCOMING-0311-compact-while-busy-1204.md",
-        "INCOMING-0312-mcp-auth-hosted-1206.md"
+        "INCOMING-0312-mcp-auth-hosted-1206.md",
+        "SCOPE-offline-hint-wsl-0313.md",
+        "INCOMING-0313-ios-camera-pair-1207.md",
+        "DESIGN-secret-run-0313.md",
+        "SCOPE-credit-low-fix3-0313.md",
+        "SCOPE-credit-low-fix4-0313.md"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -241,9 +259,10 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "fc306327c61d666915cf9a1a0918af154c5d230e67f6c5cb4fca41d193082aff",
+      "sha256": "96284a2781ebaa89a97894e1e06b27b08d5908bf8bb7c0d94da1c64bc8660fba",
       "approved": [
         "r3_final_decision",
+        "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
@@ -266,7 +285,12 @@
         "INCOMING-0311-work-root-phone-fix-1205.md",
         "DECISION-0311-isolation-followups-1206.md",
         "INCOMING-0311-compact-while-busy-1204.md",
-        "INCOMING-0312-mcp-auth-hosted-1206.md"
+        "INCOMING-0312-mcp-auth-hosted-1206.md",
+        "SCOPE-offline-hint-wsl-0313.md",
+        "INCOMING-0313-ios-camera-pair-1207.md",
+        "DESIGN-secret-run-0313.md",
+        "SCOPE-credit-low-fix3-0313.md",
+        "SCOPE-credit-low-fix4-0313.md"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -280,9 +304,10 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "45b7b0a863f0637d944e601c902134bf0863df0af2f002e5dad6ab8a3dd51cdd",
+      "sha256": "6d730a06733ef5f41341f1f7d032dee8f4fc0ad9e33ac87ccd326fde6049c70d",
       "approved": [
         "r3_final_decision",
+        "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
@@ -305,7 +330,12 @@
         "INCOMING-0311-work-root-phone-fix-1205.md",
         "DECISION-0311-isolation-followups-1206.md",
         "INCOMING-0311-compact-while-busy-1204.md",
-        "INCOMING-0312-mcp-auth-hosted-1206.md"
+        "INCOMING-0312-mcp-auth-hosted-1206.md",
+        "SCOPE-offline-hint-wsl-0313.md",
+        "INCOMING-0313-ios-camera-pair-1207.md",
+        "DESIGN-secret-run-0313.md",
+        "SCOPE-credit-low-fix3-0313.md",
+        "SCOPE-credit-low-fix4-0313.md"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -319,9 +349,10 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "7730b81207bb9df61c74f5849720ac9d6484eabd1fcc6014cc95934052bd98e5",
+      "sha256": "930d919c5c2a788cfc103a81a8482ed8f9133e5f2dde48cf5a777415c7df5205",
       "approved": [
         "r3_final_decision",
+        "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.75_night_review",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "0.30.85_scope_review",
@@ -344,7 +375,12 @@
         "INCOMING-0311-work-root-phone-fix-1205.md",
         "DECISION-0311-isolation-followups-1206.md",
         "INCOMING-0311-compact-while-busy-1204.md",
-        "INCOMING-0312-mcp-auth-hosted-1206.md"
+        "INCOMING-0312-mcp-auth-hosted-1206.md",
+        "SCOPE-offline-hint-wsl-0313.md",
+        "INCOMING-0313-ios-camera-pair-1207.md",
+        "DESIGN-secret-run-0313.md",
+        "SCOPE-credit-low-fix3-0313.md",
+        "SCOPE-credit-low-fix4-0313.md"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",

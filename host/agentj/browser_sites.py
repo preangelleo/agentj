@@ -33,6 +33,10 @@ RETRIES = 2
 STABLE = 3.0                    # an out/err/offsite URL must hold this long (single-page apps redirect after load)
 STABLE_IN = 5.0                 # "signed in" must hold longer: an app URL can turn into the sign-in page seconds after load
 STATUSES = ("logged_in", "auth_required", "unknown", "unavailable", "disabled")
+PAGE_SIGNIN_HINT = (
+    "自动体检未能判断登录状态。请打开主人指定的页面，按实际页面判断是否需要登录。 / "
+    "The check could not determine sign-in status. Open the requested page and check whether it asks for sign-in."
+)
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 
 
@@ -324,10 +328,12 @@ def check(st: State, sites=None, if_stale: bool = False, reason: str = "manual",
     if not browser.settings(st)["enabled"]:
         return {"ok": False, "reason": "disabled", "hint": "agentj browser enable"}
     d = load(st)
-    ids = [s for s in (sites or list(d["sites"])) if isinstance(s, str)]
-    unknown = [s for s in ids if s not in d["sites"]]
-    if unknown:
-        return {"ok": False, "reason": "unknown_site", "detail": ", ".join(unknown)}
+    requested = dict.fromkeys(s for s in (sites or d["sites"]) if isinstance(s, str))
+    ids = [s for s in requested if s in d["sites"]]
+    unregistered = [{"site": s, "status": "unknown", "reason": "unknown_site"}
+                    for s in requested if s not in d["sites"]]
+    if unregistered and not ids:
+        return {"ok": True, "checked": 0, "changed": [], "sites": unregistered, "hint": PAGE_SIGNIN_HINT}
     now = time.time()
     if if_stale:
         ids = [s for s in ids if _stale(d["sites"][s], now) or d["sites"][s].get("status") != "logged_in"]
@@ -364,8 +370,13 @@ def check(st: State, sites=None, if_stale: bool = False, reason: str = "manual",
             return {"ok": False, "reason": "browser_profile_changed"}
         changed = _record(st, load(st), results, reason, profile)
     st.log("browser_check", n=len(results), by=reason)
-    return {"ok": True, "checked": len(results), "changed": changed, "sites": summary(st),
-            **(ego_failure(blocked) if blocked else {})}
+    rows = summary(st) + unregistered
+    result = {"ok": True, "checked": len(results), "changed": changed, "sites": rows}
+    if any(row["site"] in requested and row["status"] == "unknown" for row in rows):
+        result["hint"] = PAGE_SIGNIN_HINT
+    if blocked:
+        result.update(ego_failure(blocked))
+    return result
 
 
 def connection(st: State, *, visible: bool = False) -> tuple[dict | None, str | None]:

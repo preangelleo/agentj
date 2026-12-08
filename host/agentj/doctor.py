@@ -1044,14 +1044,15 @@ def check_seat(st: State) -> dict:
               + seatcert.message(v["verdict"], "en", v["url"]))
 
 
-def _serve_status(st: State) -> dict | None:
+def _serve_status(st: State, *, claude_api_auth: bool = False) -> dict | None:
     try:                       # ADR-0269-fenced-doctor: control.sock is hidden in the fence; EPERM there is "not visible"
         if _fenced() or not st.exists():
             return None
     except PermissionError:
         return None
     try:
-        return names.ctl_call(st, {"cmd": "status"}, 5)
+        req = {"cmd": "status", "claude_api_auth": True} if claude_api_auth else {"cmd": "status"}
+        return names.ctl_call(st, req, 5)
     except Exception:  # noqa: BLE001 — busy / not running: the row says so
         return None
 
@@ -1470,17 +1471,12 @@ def check_launchd_environment(svc: dict, environ=None) -> dict | None:
     """Compare configured service context with this terminal; names/booleans only, never values."""
     if svc.get("kind") != "launchd":
         return None
-    import plistlib
     shell = os.environ if environ is None else environ
     hint = ("在手机设置中配置模型代理；安装 CLI 后运行 agentj service install，再运行 agentj doctor --offline。"
             "launchd 不读取终端的 shell 启动文件。/ Configure the model proxy in phone Settings; after installing a CLI, "
             "run agentj service install, then agentj doctor --offline. launchd does not read shell startup files.")
-    try:
-        plist = plistlib.loads(pathlib.Path(svc["path"]).read_bytes())
-        values = plist.get("EnvironmentVariables", {}) if isinstance(plist, dict) else None
-        if not isinstance(values, dict):
-            raise ValueError()
-    except (OSError, ValueError, KeyError):
+    values = service.launchd_environment(svc["path"]) if svc.get("path") else None
+    if values is None:
         return _c("launchd-environment", WARN, "无法读取后台环境 / background environment unavailable", hint)
     names = ("PATH", "HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy")
     # launchd defaults HOME to the account home; its manager may supply additional values we cannot infer here.
@@ -1491,6 +1487,43 @@ def check_launchd_environment(svc: dict, environ=None) -> dict | None:
     return _c("launchd-environment", WARN if different else OK,
               "终端与服务配置不同的变量名 / terminal vs configured service differences: " + (", ".join(different) or "none") +
               "；不含变量值，运行时继承环境未核实 / values hidden; inherited runtime environment unverified", hint)
+
+
+def check_claude_api_auth(st, svc, runtime=None, environ=None):
+    """Names and sources only. A shell assignment does not prove that serve inherited it."""
+    if _fenced():
+        return None
+    cfg = st.agent_config() if st.exists() else None
+    if not cfg or cfg.get("kind") != "claude":
+        return None
+    from . import claude_auth, service_runtime
+
+    shell = os.environ if environ is None else environ
+    live = runtime.get("claude_api_env") if isinstance(runtime, dict) else None
+    sources = {"terminal / 终端": service_runtime.claude_api_env(shell)}
+    if isinstance(live, list):
+        sources["running Agent J service / 运行中的服务"] = [k for k in service_runtime.CLAUDE_API_NAMES if k in live]
+    if svc.get("installed"):
+        path = service.env_file(svc["name"], shell)
+        sources["service env file / 服务环境文件"] = [k for k in service_runtime.CLAUDE_API_NAMES if service.env_file_has(path, k)]
+        if svc.get("kind") == "launchd" and svc.get("path"):
+            sources["launchd plist / 启动配置"] = service.launchd_api_names(svc["path"])
+    settings = runtime.get("claude_api_settings") if isinstance(runtime, dict) else None
+    if isinstance(settings, dict):
+        for source in claude_auth.API_SETTINGS_SOURCES:
+            entry = settings.get(source)
+            if isinstance(entry, list):
+                sources["service " + source] = [k for k in (*service_runtime.CLAUDE_API_NAMES, "apiKeyHelper") if k in entry]
+    for source, variables in claude_auth.api_settings(shell, cfg.get("dir")).items():
+        if variables != sources.get("service " + source):
+            sources[source] = variables
+    found = [f'{source} ({", ".join(variables)})' for source, variables in sources.items() if variables]
+    if not found:
+        return None
+    return _c("claude-api-auth", WARN, "Claude Code API credentials found / 发现 Claude Code API 凭据 · " + " · ".join(found),
+              "要用订阅，请在所列来源停用 API 凭据，在 Claude Code 用订阅账号登录，重启 Agent J 服务或共享会话。"
+              "只看变量名，请勿发送凭据值。 / To use your subscription, disable the listed API credentials at their source, "
+              "sign in to Claude Code with your subscription, and restart the Agent J service or shared session. Never share credential values.")
 
 
 def check_shared_controls(st: State) -> dict | None:
@@ -1707,7 +1740,9 @@ def run(st: State | None = None, offline: bool = False) -> list[dict]:
     out.append(check_skills())
     out.append(check_local_patches())
     out += [check_google(st), check_first_run(st)]
-    out += list(filter(None, [check_launchd_environment(svc), check_service_environment(svc, runtime=_serve_status(st)), check_shared_controls(st)]))
+    runtime = _serve_status(st, claude_api_auth=True)
+    out += list(filter(None, [check_launchd_environment(svc), check_service_environment(svc, runtime=runtime),
+                              check_claude_api_auth(st, svc, runtime), check_shared_controls(st)]))
     login = check_login_session(svc)
     if login:
         out.append(login)
@@ -1848,7 +1883,8 @@ def run_read_only(st=None):
     rows = [check_version(), check_python(), check_platform(), check_state(st), check_heartbeat_prompt()]
     rows += list(filter(None, [check_heartbeat_pickup(st)]))
     rows += list(filter(None, [check_session_mode(st), check_shared_inbound(st, read_only=True),
-                              check_shared_hooks(st, read_only=True), check_shared_statusline(st), check_install_dir()]))
+                              check_shared_hooks(st, read_only=True), check_shared_statusline(st), check_install_dir(),
+                              check_claude_api_auth(st, {})]))
     task_auth = check_claude_task_auth(st, read_only=True)
     if task_auth:
         rows.append(task_auth)

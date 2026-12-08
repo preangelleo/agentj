@@ -208,11 +208,27 @@ class Dumps(unittest.TestCase):
         self.assertTrue(self.ask("find . -type f -exec cat {} +", "clean"))
 
     def test_callers_pass_the_working_folder(self):
+        import ast
         src = pathlib.Path(danger.__file__).parent
-        self.assertIn('cfg.get("approvals", "standard"), cfg.get("dir"), env=env)', (src / "serve.py").read_text())
-        self.assertIn('event.get("cwd") or self.cfg.get("dir")', (src / "shared.py").read_text())
+        # 0.30.0 (230e3d150f): the main owner path no longer classifies at all (Host._classify is presentation-only) and
+        # the shared Claude hook checks the explicit list with its working folder; every remaining shell classifier
+        # call passes the folder it runs in, except the remote-command checks, which have no local folder (④: asks)
+        serve = (src / "serve.py").read_text()
+        self.assertIn("    def _classify(self, tool, tool_input):", serve)
+        self.assertIn("        return danger.Verdict()", serve.split("    def _classify(self, tool, tool_input):", 1)[1][:400])
+        self.assertIn("uv_list.protected_targets(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host))",
+                      (src / "shared.py").read_text())
         self.assertIn("a.cfg.get('dir')", (src / "shared_risk.py").read_text())
         self.assertIn("cwd=event.get('cwd')", (src / "shared_hook.py").read_text())
+        no_folder = []
+        for path in sorted(src.rglob("*.py")):
+            if path.name == "danger.py":
+                continue
+            for node in ast.walk(ast.parse(path.read_text())):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "classify_shared"
+                        and not any(k.arg == "cwd" for k in node.keywords) and len(node.args) < 5):
+                    no_folder.append((path.name, node.lineno))
+        self.assertEqual(sorted({name for name, _ in no_folder}), ["owner_hosts.py"], no_folder)   # proof.remote / remote text
         self.assertTrue(os.path.isdir(self.root / "top"))
 
 
@@ -255,9 +271,14 @@ class TimeoutMessage(unittest.TestCase):
         return d["message"]
 
     def test_shared_hook_forwards_the_hosts_message(self):
+        # 6d737cb59e (0.28.0, refusal provenance): the forwarded host message is prefixed by who refused — here no owner
+        # refusal is established — and kept whole; a message-less denial says only that, never the old fixed line
+        from agentj import refusal_intent
+        unknown = refusal_intent.message("unknown", "zh")
         msg = goal.hold_message("credentials", "zh", "timeout", "把凭据文件 .env 的内容显示到屏幕上")
-        self.assertEqual(self._deny_message({"behavior": "deny", "message": msg}), msg)
-        self.assertEqual(self._deny_message({"behavior": "deny"}), "Denied by paired phone or timeout.")
+        self.assertEqual(self._deny_message({"behavior": "deny", "message": msg}), unknown + " " + msg)
+        self.assertEqual(self._deny_message({"behavior": "deny"}), unknown)
+        self.assertEqual(unknown, "主机未批准本次操作，未确认是主人拒绝。")
 
 
 class GoalHost(unittest.TestCase):
@@ -286,10 +307,16 @@ class GoalHost(unittest.TestCase):
         cmd = "cat ~/.aws/credentials"
         with self.shared():
             res, card = self.run_ask(cmd)                    # nobody answers: ask_ttl = 1 s
-        self.assertEqual(card["goal"], "hold")
-        self.assertEqual(res["behavior"], "deny")
-        for want in ("超时", "主人可能不在", "只读检查", "改或查看密码、密钥"):
-            self.assertIn(want, res["message"])
+        # 28c78764e8 (0.30.0): a goal never holds or grants a card — a plain card that times out is a timeout, nothing
+        # is parked in the goal; the old hold words live on in goal.hold_message (TimeoutMessage above)
+        self.assertNotIn("goal", card)
+        self.assertEqual((res["behavior"], res["reason"], res["outcome"]), ("deny", "timeout", "timeout"))
+        self.assertEqual(res["message"], "确认已过期，未执行 / Approval expired; no operation executed.")
+        self.assertEqual(goal.load(self.st).get("blocked", []), [])
+        self.assertIn("等你决定 0 件", goal.status_text(self.st, goal.load(self.st), "zh"))
+        # ③ the status list itself, from the goal's own record of a held step: tool and plain reason, never the command
+        self.host.goals.block(cmd, "credentials", tool="Bash", cats=["credentials"],
+                              rule=goal.hold_message("credentials", "zh", "timeout", "读取 ~/.aws/credentials"))
         d = goal.load(self.st)
         b = d["blocked"][-1]
         self.assertEqual(b["why"], "credentials")
@@ -303,6 +330,13 @@ class GoalHost(unittest.TestCase):
         self.assertIn("1. [Bash]", en)
 
     def test_shared_mode_0501_command_runs_without_a_card(self):
+        # the real 0.30.7 card list (ADR-0307-offlist, b50c9a8eeb): native Bash is off-list — the owner's turn is
+        # answered without a card; p339's setUp listed Bash only for its card-mechanics cases
+        from agentj import approval_offlist
+        for name in ("NATIVE_CARDS", "CARD_LIST"):
+            patcher = mock.patch.object(approval_offlist, name, getattr(approval_offlist, name) - {"Bash"})
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.start_goal()
         with self.shared():
             n = len(self.asks("Bash"))

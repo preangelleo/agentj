@@ -1,17 +1,9 @@
-"""The agent's permission prompt tool (PROTOCOL §8): a minimal stdio MCP server that Claude Code starts itself
-(`--permission-prompt-tool mcp__agentj__approve`). Every call is forwarded to `agentj serve` over its local socket
-(agentperm/perm.sock, 0600) and blocks until the phone answers or serve's deadline denies. Fails closed: anything unexpected
-= deny.
+"""Claude's stdio MCP permission tool (PROTOCOL §8). Forwards each request to
+serve's private perm.sock and fails closed. A parked request can outlive its card.
 
-L2 (G-A24): the tool *claims* the socket the moment Claude Code starts it — before Claude Code has read the first message,
-so before the model can run anything — with the one-time token serve put in the agent's environment, and then keeps that one
-connection for every request. serve accepts exactly one claim per agent start, so the token the agent can read in its own
-environment is already spent; a second connection is refused and logged. The tool also makes itself non-dumpable, so other
-processes of the same user cannot read its memory or borrow its socket.
-
-Standard library only; started as `python -m agentj.permtool` with AGENTJ_PERM_SOCK / AGENTJ_PERM_TOKEN
-inherited from the agent process (never on a command line). Scheduled tasks use AGENTJ_PERM_CLAIM instead:
-a private 0600 file consumed before the model runs, removed on task shutdown if never claimed.
+L2 (G-A24): the non-dumpable tool claims one connection before Claude reads its
+first input. Serve rejects and logs repeat claims. The token comes from the
+environment or, for scheduled tasks, a private 0600 file consumed at claim.
 """
 from __future__ import annotations
 
@@ -57,7 +49,7 @@ class Link:
     def __init__(self):
         self.sock: socket.socket | None = None
         self.lock = threading.Lock()
-        self.waiting: dict[int, list] = {}    # id → [Event, answer]
+        self.waiting: dict[int, list] = {}    # id → [Event, answer, parked]
         self.calls = {}   # MCP request id → permission connection request id
         self.next_id = 0
         self.dead = False
@@ -93,12 +85,15 @@ class Link:
         try:
             while line := f.readline(MAX_LINE):
                 m = json.loads(line)
-                if isinstance(m, dict) and m.get("t") == "answer":
+                if isinstance(m, dict) and m.get("t") in ("park", "answer"):
                     with self.lock:
                         slot = self.waiting.get(m.get("id"))
                         if slot and not slot[0].is_set():
-                            slot[1] = m
-                            slot[0].set()
+                            if m["t"] == "park":
+                                slot[2] = True
+                            else:
+                                slot[1] = m
+                                slot[0].set()
         except (OSError, ValueError):
             pass
         self._die()
@@ -122,7 +117,7 @@ class Link:
             limit = float(getenv("AGENTJ_PERM_WAIT", "200"))
         except ValueError:
             limit = 200.0
-        slot = [threading.Event(), None]
+        slot = [threading.Event(), None, False]
         with self.lock:
             if self.dead or not self.sock:
                 return {"behavior": "deny", "message": DENY_NO_SERVE}
@@ -139,10 +134,13 @@ class Link:
                 return {"behavior": "deny", "message": DENY_NO_SERVE}
         if started is not None:
             started.set()
-        received = slot[0].wait(limit)
+        if not slot[0].wait(limit):
+            with self.lock:
+                if not slot[2] and not slot[0].is_set():
+                    self._withdraw_locked(rid)
+            # The Host owns parked waits across card expiry.
+            slot[0].wait()
         with self.lock:
-            if not received:
-                self._withdraw_locked(rid)
             self.waiting.pop(rid, None)
             self.calls.pop(mcp_id, None)
             ans = slot[1]

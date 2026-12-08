@@ -299,7 +299,10 @@ class P137Opaque(unittest.TestCase):
         from agentj.policy_registry import main_requirement
         command='X=rm; $X -rf ~/x'
         self.assertIn('delete',danger.classify('Bash',{'command':command}).cats)
-        self.assertEqual(main_requirement('Bash',{'command':command}),'uv')
+        # Name kept from the pre-0.30.0 registry. 230e3d150f: main_requirement = "Main tool admission follows the
+        # harness; explicit Host commands own UV" (uv_list.required); documentation/ARCHITECTURE.md: 「不恢复旧danger/
+        # 不明效果一律升UV」. An ordinary delete outside the protected targets is no longer a UV floor.
+        self.assertEqual(main_requirement('Bash',{'command':command}),'allow')
 
     def test_a2_independent_opaque(self):
         for cmd in self.A2_OPAQUE:
@@ -412,9 +415,12 @@ class Hook(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (0, ""), "automatic row keeps native rules")
         r = self.run_hook("not json")
         self.assertEqual(r.returncode, 2, "fail closed: Claude Code treats exit 2 as a blocking error")
+        # 0.30.0 explicit UV list (230e3d150f; documentation/ARCHITECTURE.md 「普通主Agent原生工具跟随harness … 不恢复旧
+        # danger/不明效果一律升UV」; agentjarvis/ARCHITECTURE.md "UV is an explicit list …, not a danger classifier"):
+        # the owner's extra danger rules no longer raise an ask in the hook; the call keeps the harness's own rules.
         extra = danger.encode_extra([{"category": "send", "bash": "^my-notify"}])
         r = self.run_hook({"tool_name": "Bash", "tool_input": {"command": "my-notify x"}}, extra)
-        self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
 
     def test_the_hook_never_answers_allow(self):
         for tool, x, _ in CASES:
@@ -422,9 +428,14 @@ class Hook(unittest.TestCase):
             self.assertIn(r.danger, (True, False))
         src = (HERE.parent / "agentj" / "danger.py").read_text()
         self.assertNotIn('"permissionDecision": "allow"', src)
-        # Research violations and unknown registry actions both deny.
-        self.assertEqual(src.count('"permissionDecision": "deny"'), 2)
+        self.assertNotIn("'permissionDecision': 'allow'", src)
+        # 0.30.0 (230e3d150f) removed the registry's unknown-action deny (main tools follow the harness); the hook now
+        # denies exactly three ways: research violations (checked first), `agentj delete` of a protected / credential
+        # target, and a main-thread native rm redirected to the trashbin (ADR-0308 C, c6252b4a42).
+        self.assertEqual(src.count('"permissionDecision": "deny"'), 1)
+        self.assertEqual(src.count("'permissionDecision': 'deny'"), 2)
         self.assertLess(src.index('if argv[1:2] == ["research"]:'), src.index('"permissionDecision": "deny"'))
+        self.assertLess(src.index('"permissionDecision": "deny"'), src.index("'permissionDecision': 'deny'"))
 
 
 class Argv(unittest.TestCase):
@@ -576,6 +587,11 @@ class Batch(unittest.TestCase):
         floor = mock.patch.object(policy_registry, 'main_requirement', side_effect=lambda tool, inp=None, **kw: 'allow' if tool == 'Bash' else original_requirement(tool, inp, **kw))
         floor.start(); self.addCleanup(floor.stop)
         self.tmp = tempfile.TemporaryDirectory()
+        # Per-test preferences: since 0.30.0 (230e3d150f) agent.working_root is a listed security setting that only
+        # its first-run record may write offline, so a working root left by the previous case in the module-wide
+        # XDG_CONFIG_HOME refused this case's fixture.
+        prefs = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(pathlib.Path(self.tmp.name) / "config")})
+        prefs.start(); self.addCleanup(prefs.stop)
         self.st = _state(self.tmp.name)
         self.work = pathlib.Path(self.tmp.name) / "work"
         self.work.mkdir()
@@ -606,125 +622,81 @@ class Batch(unittest.TestCase):
             return res
         return asyncio.run(go())
 
-    def test_danger_card_has_categories_and_cannot_be_batched(self):
-        refused = []
+    # Since the chairman's 11-08 explicit-list cutover (serve.Host.ask → list_approval.ask; R-0049 S6 deleted the legacy
+    # engine with its danger cards, batch offers and grants; agentjarvis/ARCHITECTURE.md: "the tests assert on the live
+    # list_approval path") a main-session request off the card list never opens a card from any source and an owner turn
+    # is answered card-free and audited (ADR-0307-offlist, b50c9a8eeb). These cases pin that live answer: no card, no
+    # batch offer, no grant ever created, each request audited on its own, no command text in either log.
+    def audited(self, n):
+        log = approvals.read_log(self.st)[-n:]
+        self.assertEqual([(r["decision"], r["reason"], r["device"], r["sig"], r["cats"]) for r in log],
+                         [("allow", "off_list", None, None, [])] * n)
+        return log
 
-        async def script(ask):
-            self.assertEqual(ask["cat"], ["delete"])
-            self.assertIn("rm", ask["why"])
-            self.assertNotIn("batch", ask)
-            fake_scope = "Bash：rm"
-            await self.host._app(self.s, _sign(self.ph, ask, "allow_batch", fake_scope))   # a valid signature, still refused
-            refused.append(self.st.log_path.read_text().count('"reason": "no_batch"'))
-            await self.host._app(self.s, _sign(self.ph, ask, "allow"))
-        res = self.ask("rm victim.txt", script)
-        self.assertEqual(res["behavior"], "allow")
-        self.assertEqual(refused, [1])
-        rec = approvals.read_log(self.st)[-1]
-        self.assertEqual((rec["decision"], rec["reason"], rec["cats"]), ("allow", "device", ["delete"]))
+    def no_batch_machinery(self):
         self.assertEqual(self.host.grants, {})
+        self.assertEqual([o for _, o in self.sent if o["t"] in ("ask", "grant", "auto", "grant_end")], [])
+
+    def test_danger_card_has_categories_and_cannot_be_batched(self):
+        self.assertEqual(danger.classify("Bash", {"command": "rm victim.txt"}).cats, ["delete"])   # classifier unchanged
+        res = self.ask("rm victim.txt", lambda a: self.fail("an off-list request opened a card"))
+        self.assertEqual(res, {"behavior": "allow", "updatedInput": {"command": "rm victim.txt"}})
+        rec = self.audited(1)[0]
+        # A validly signed allow_batch for that request id (no card was ever offered) creates nothing.
+        asyncio.run(self.host._app(self.s, _sign(self.ph, {"id": rec["id"], "tool": "Bash", "summary": "rm victim.txt"},
+                                                 "allow_batch", "Bash：rm")))
+        self.no_batch_machinery()
+        self.assertEqual(approvals.read_log(self.st)[-1]["id"], rec["id"], "the stray answer is not recorded as an approval")
 
     def test_batch_then_auto_in_the_same_turn_then_gone(self):
-        async def tampered_then_ok(ask):
-            self.assertEqual(ask["cat"], [])
-            self.assertEqual(ask["batch"], "Bash：touch")
-            self.assertEqual((ask["batch_max"], ask["batch_secs"]), (serve.BATCH_MAX, serve.BATCH_SECS))
-            await self.host._app(self.s, _sign(self.ph, ask, "allow_batch", "Bash：touch、rm"))   # widened scope
-            self.assertIn('"reason": "bad_signature"', self.st.log_path.read_text())
-            self.assertEqual(self.host.grants, {}, "a scope the host did not offer does not count")
-            await self.host._app(self.s, _sign(self.ph, ask, "allow_batch", ask["batch"]))
-        res = self.ask("touch one.txt", tampered_then_ok)
-        self.assertEqual(res["behavior"], "allow")
-        self.assertEqual(len(self.host.grants), 1)
-        gid = next(iter(self.host.grants))
-        self.assertEqual(self.of("grant")[-1]["scope"], "Bash：touch")
-        n_ask = len(self.of("ask"))
-        res = self.ask("touch two.txt")                      # same kind, same turn: no card
-        self.assertEqual(res, {"behavior": "allow", "updatedInput": {"command": "touch two.txt"}})
-        self.assertEqual(len(self.of("ask")), n_ask, "no card")
-        auto = self.of("auto")[-1]
-        self.assertEqual((auto["tool"], auto["summary"], auto["grant"]), ("Bash", "touch two.txt", gid))
-        log = approvals.read_log(self.st)
-        self.assertEqual((log[-1]["reason"], log[-1]["auto"], log[-1]["grant"], log[-1]["device"]),
-                         ("batch", "batch", gid, self.ph.did))
-        self.assertEqual(log[-2]["decision"], "allow_batch")
-        self.assertEqual(log[-2]["scope_sha256"], approvals.scope_digest("Bash：touch"))
-        index = {r["id"]: r for r in log if r.get("decision") == "allow_batch"}
-        self.assertEqual(approvals.check_record(self.st, log[-2]), "ok")
-        self.assertEqual(approvals.check_record(self.st, log[-1], index), "auto")
-        forged = dict(log[-1], grant="0" * 32)
-        self.assertEqual(approvals.check_record(self.st, forged, index), "bad")
-        self.assertEqual(self.of("auto").__len__(), 1)
-        # a different command, and a dangerous one, still ask in the same turn
-        self.ask("ls", lambda a: self.host._app(self.s, _sign(self.ph, a, "deny")))
-        self.assertEqual(len(self.of("ask")), n_ask + 1)
-        self.ask("rm two.txt", lambda a: self.host._app(self.s, _sign(self.ph, a, "deny")))
-        self.assertEqual(len(self.of("ask")), n_ask + 2)
-        # turn end: the grant is gone; the same kind asks again
+        for cmd in ("touch one.txt", "touch two.txt"):
+            self.assertEqual(self.ask(cmd), {"behavior": "allow", "updatedInput": {"command": cmd}})
+        one, two = self.audited(2)
+        self.assertNotEqual(one["id"], two["id"], "each request is its own audited decision, never a batch auto line")
+        self.assertEqual([r.get("grant") for r in (one, two)], [None, None])
 
         async def end():
             self.host.agent_turn_end()
             await asyncio.sleep(0.05)
         asyncio.run(end())
-        self.assertEqual(self.host.grants, {})
-        self.assertEqual(self.of("grant_end")[-1], {"t": "grant_end", "id": gid, "why": "turn_end"})
-        self.ask("touch three.txt", lambda a: self.host._app(self.s, _sign(self.ph, a, "deny")))
-        self.assertEqual(len(self.of("ask")), n_ask + 3)
+        self.assertEqual(self.ask("touch three.txt"), {"behavior": "allow", "updatedInput": {"command": "touch three.txt"}})
+        self.audited(3)
+        self.no_batch_machinery()
         self.assertNotIn("touch", self.st.approvals_path.read_text(), "no command text in approvals.log")
-        self.assertNotIn("touch", self.st.log_path.read_text().replace("Bash：touch", ""), "no command text in host.log")
+        self.assertNotIn("touch", self.st.log_path.read_text(), "no command text in host.log")
 
     def test_revoke_limit_expiry_and_device_removal(self):
-        async def grant(ask):
-            await self.host._app(self.s, _sign(self.ph, ask, "allow_batch", ask["batch"]))
-        self.ask("touch a", grant)
-        gid = next(iter(self.host.grants))
-        asyncio.run(self.host._app(self.s, {"t": "grant_off", "id": None}))
-        self.assertEqual(self.host.grants, {})
-        self.assertEqual(self.of("grant_end")[-1]["why"], "revoked")
-        # limit
-        self.ask("touch b", grant)
-        g = next(iter(self.host.grants.values()))
-        g.left = 1
-        self.ask("touch c")
-        self.assertEqual(self.host.grants, {})
-        self.assertEqual(self.of("grant_end")[-1]["why"], "limit")
-        # expiry
-        self.ask("touch d", grant)
-        next(iter(self.host.grants.values())).until = time.monotonic() - 1
-        n = len(self.of("ask"))
-        self.ask("touch e", lambda a: self.host._app(self.s, _sign(self.ph, a, "deny")))
-        self.assertEqual(len(self.of("ask")), n + 1)
-        self.assertEqual(self.of("grant_end")[-1]["why"], "expired")
-        # the granting phone removed
-        self.ask("touch f", grant)
+        self.ask("touch a")
+        asyncio.run(self.host._app(self.s, {"t": "grant_off", "id": None}))     # nothing to revoke
+        self.no_batch_machinery()
+        # The off-list answer needs no paired device: after the only phone is removed and another pairs, the owner
+        # turn is still answered card-free, audited, and nothing is sent to either phone.
         self.st.remove_device(self.ph.did)
         other = Phone(self.st, "另一台")
-        s2 = _ready(self.host, other, cid=12)
-        n = len(self.of("ask"))
-        self.ask("touch g", lambda a: self.host._app(s2, _sign(other, a, "deny")))
-        self.assertEqual(len(self.of("ask")), n + 1)
-        self.assertEqual(self.of("grant_end")[-1]["why"], "device_gone")
-        self.assertNotEqual(gid, None)
+        _ready(self.host, other, cid=12)
+        self.assertEqual(self.ask("touch g", lambda a: self.fail("an off-list request opened a card")),
+                         {"behavior": "allow", "updatedInput": {"command": "touch g"}})
+        self.audited(2)
+        self.no_batch_machinery()
 
     def test_ready_device_gets_live_grants_and_cli_verify(self):
-        async def grant(ask):
-            await self.host._app(self.s, _sign(self.ph, ask, "allow_batch", ask["batch"]))
-        self.ask("touch a", grant)
+        self.ask("touch a")
         self.ask("touch b")
         late = Phone(self.st, "平板")
         s2 = _ready(self.host, late, cid=13)
         asyncio.run(self.host.on_ready(s2, 0))
-        mine = [o for c, o in self.sent if c == 13 and o["t"] == "grant"]
-        self.assertEqual(len(mine), 1)
+        self.assertEqual([o for c, o in self.sent if c == 13 and o["t"] == "grant"], [], "no live grant exists to replay")
+        self.audited(2)
         from agentj import cli
         with mock.patch.dict(os.environ, {"AGENTJ_STATE_DIR": str(self.st.root)}):
             buf = io.StringIO()
             with redirect_stdout(buf):
-                cli.cmd_approvals(mock.Mock(verify=True, json=False, last=0))
-        out = buf.getvalue()
-        self.assertIn("✓签名有效", out)
-        self.assertIn("✓授权签名有效", out)
-        self.assertIn("allow_batch", out)
+                cli.cmd_approvals(mock.Mock(verify=True, json=False, last=0, card=None, interruptions=False))
+        lines = buf.getvalue().splitlines()
+        self.assertEqual(len(lines), 2, lines)
+        for line in lines:
+            self.assertRegex(line, r"^\d\d-\d\d \d\d:\d\d:\d\d  allow\s+Bash\s+off_list$")
+        self.assertNotIn("签名无效", buf.getvalue())
 
 
 @unittest.skipUnless(os.environ.get("AJ_REAL_CLAUDE") == "1", "opt-in: real Claude Code (AJ_REAL_CLAUDE=1)")

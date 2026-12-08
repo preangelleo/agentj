@@ -177,7 +177,8 @@ try {
         await waitFor(p, `!document.getElementById('error-view').hidden`, 30000);
         const ns = await errorView(p);
         assert.notEqual(ns.action, 'keyreset', 'unsupported crypto never offers the reset');
-        assert.ok(ns.text.includes('不支持需要的加密算法'), `unsupported crypto shows error.noCrypto, got ${ns.text}`);
+        // ios-camera-pair-0313: error.noCrypto now has per-platform words (this touch page reads as Android) — any of the family
+        assert.ok(/不支持(需要|配对要用)的加密算法/.test(ns.text), `unsupported crypto shows error.noCrypto, got ${ns.text}`);
         await assert.rejects(evaluate(p, `import('./js/store.js').then(m => m.resetDeviceIdentity())`), /NotSupported|reset-refused/);
         await setFlag(p, null);
         assert.deepEqual(await evaluate(p, SNAP('agentjarvis')), wrapped, 'unsupported crypto: nothing deleted');

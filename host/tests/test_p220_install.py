@@ -89,7 +89,7 @@ class FirstConnect(_Env):
     def test_switch_with_no_agent_connects_and_restarts_the_service(self):
         restarted = []
         with mock.patch.object(service, "status", return_value={"installed": True, "active": "active", "kind": "systemd"}), \
-                mock.patch.object(service, "restart", side_effect=lambda: restarted.append(1) or {}), \
+                mock.patch.object(service, "restart", side_effect=lambda st: restarted.append(1) or {}), \
                 mock.patch.object(switch_harness, "cli", side_effect=AssertionError("no switch job for a first connection")):
             code, out = self.run_cli("agent", "switch", "codex", "--dir", str(self.work))
         self.assertEqual(code, 0, out)

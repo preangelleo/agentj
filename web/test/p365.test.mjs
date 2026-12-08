@@ -71,7 +71,7 @@ test('P365 dictionary: same keys and placeholders in both languages; the owner-g
   assert.equal(over['p365.src.auto'], '来自你的自动化：{name}');
   assert.equal(over['p365.src.about'], '关于自动化：{name}');
   assert.equal(over['p365.nav'], '自动化消息');
-  assert.equal(zh['p365.empty'], '还没有登记的自动化。在 Agent J 主机的终端运行 `agentj notify --allow <名字>` 登记；脚本用 `agentj notify --from <名字> --text …` 发消息。没登记或开关关着的会被拒绝，不会弹窗问你。');
+  assert.equal(zh['p365.empty'], '还没有登记的自动化。打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行 `agentj notify --allow <名字>` 登记；脚本用 `agentj notify --from <名字> --text …` 发消息。没登记或开关关着的会被拒绝，不会弹窗问你。');
 });
 
 test('P365 Settings wiring: entry + sub-page in index.html, pref key, sub-view, hidden unless settable lists notify.enabled', () => {

@@ -340,6 +340,50 @@ SETTINGS_PAGES = {'keys': ('密钥', 'Keys'), 'mail': ('邮件通道', 'Mail cha
                   'provider': ('模型和 API Key', 'Models & API keys'), 'auth': ('AI 账户登录', 'AI account login')}
 
 
+GROUP_CARD_TEXT_MAX = 300      # elevate.js drops a card whose why / purpose is longer than str(…, 300) (UTF-16 units)
+_NAME_DROP = re.compile("[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff「」〔〕]")
+
+
+def _group_name(raw, limit):
+    from .telegram import sanitize_label
+    text = " ".join(_NAME_DROP.sub("", sanitize_label(raw)).split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def group_trigger_line(host) -> str:
+    """0313-open ruling 5 (ADR-uv-list stays: no group pre-refusal): a sudo / secret card a Telegram group turn triggered
+    names that group in its own existing text, so the owner sees at a glance it was not self-initiated. Display only.
+    Short by construction (r2 F1 / F4): name ≤ 24, member ≤ 16, bidi / zero-width / 「」〔〕 removed, no group ID."""
+    from . import provenance
+    s = provenance.turn_source(getattr(host, "agent", None))
+    o = provenance._REQUEST.get()
+    if o is not provenance._UNSET:
+        s = provenance.stricter(s, o)
+    if s.get("kind") != "telegram" or s.get("role") != "group":
+        return ""
+    sender, profile = s["sender"], s.get("profile")
+    rows = ((getattr(host, "preferences", None) or {}).get("telegram") or {}).get("groups") or []
+    row = next((r for r in rows if isinstance(r, dict) and r.get("id") == str(s["chat"])), None)
+    label = _group_name(row.get("label"), 24) if row else ""
+    who = _group_name(((row or {}).get("names") or {}).get(str(sender), ""), 16)
+    who = who + " " if who else ""
+    if str(getattr(host, "lang", "zh")).startswith("en"):
+        what = f"Telegram group 「{label}」" if label else "a Telegram group"
+        return f"〔Triggered by member {who}(ID {sender}) of {what} ({profile}), not by you〕"
+    kind = {"family": "家庭群", "proxy": "报障群"}.get(profile, "群")
+    what = f"Telegram {kind}「{label}」" if label else f"Telegram {kind}"
+    return f"〔由 {what} 成员 {who}(ID {sender}) 的消息触发，不是你本人发起〕"
+
+
+def with_group_line(line, text, limit=GROUP_CARD_TEXT_MAX) -> str:
+    """line + newline + text, cut so the whole stays ≤ limit UTF-16 units; the group line always survives whole."""
+    text = str(text or "")
+    room = limit - wire.units(line) - 1
+    if wire.units(text) > room:
+        text = text.encode("utf-16-le")[:2 * max(0, room - 1)].decode("utf-16-le", "ignore") + "…"
+    return line + "\n" + text
+
+
 def settings_origin(host, card: dict) -> dict:
     """0.30.6: the source of a secret card the owner opened on a live paired Settings page (keys, provider, mail)."""
     en = str(getattr(host, 'lang', 'zh')).startswith('en')
@@ -1680,6 +1724,9 @@ class Elevator:
                 c[key] = _chat_display(c.get(key), limit)
             if c.get('verify_url'):
                 c['verify'] = _chat_verifier(c)
+        if c["kind"] in ("sudo", "secret") and native_authority is None and (line := group_trigger_line(self.host)):
+            key = "why" if c["kind"] == "sudo" else "purpose"     # 0313-open ruling 5: existing card text names the group
+            c[key] = with_group_line(line, c.get(key))           # r2 F1: whole field stays ≤ 300 (web limit)
         if native_authority is not None:
             native_authority.card = c
             from .native_scheduler_control import digest as native_digest
@@ -2629,6 +2676,58 @@ class Elevator:
         self.host.push_setup(res, show=True)
 
 
+    async def _existing_secret_names(self, card, req):
+        spec = card["dest_spec"]
+        if req.get("replace") is True:
+            return []
+        keys = tuple(k for k in _dest_keys(spec) if not self._last_check_failed(k if spec.get("keys") else card["name"]))
+        existing = await asyncio.to_thread(lambda: [k for k in keys if dest_has_value({**spec, "key": k})])
+        if existing and len(existing) != len(_dest_keys(spec)):
+            raise Refused("replace_required", "some keys are already set; request only missing keys or use --replace")
+        return existing
+
+    async def _chat_secret(self, agent, origin, card):
+        from . import approval_special, chat_secret_report
+
+        report = chat_secret_report.Receipt(self.host, (agent, origin))
+        _chat_http_target(card)
+        try:
+            destination = await asyncio.to_thread(self._destination_binding, card["dest_spec"])
+        except (OSError, UnicodeError, approval_special.AuthorityChanged):
+            raise Refused("dest", "the destination is unavailable or changed") from None
+        return _ChatInput(card, agent, str(origin["session"]), origin["message_id"], _chat_target(card), destination, report), report
+
+    async def native_secret_request(self, req, agent, origin, live, published):
+        """Only a completed current native main call can enter here."""
+        from . import approval_review, card_turn
+
+        if not live():
+            return
+        token = None
+        try:
+            with approval_review.origin_scope(origin):
+                token = card_turn.verified(self.host, approval_review.ORIGIN.get())
+                card = norm_secret(req, self.st.root)
+                card["reason"] = card["purpose"]
+                if await self._existing_secret_names(card, req):
+                    result = {"result": "already_saved"}
+                else:
+                    chat, report = await self._chat_secret(agent, origin, card)
+                    async def sent(_card):
+                        report.detach()
+                        if not published.done():
+                            published.set_result(None)
+                    result = await self._request_scoped(card, None, sent, live, _chat=chat)
+                    if report.detached:
+                        return  # Receipt owns the outcome notification after the card was delivered.
+        except Refused as exc:
+            result = {"result": "refused", "why": exc.why}
+        finally:
+            if token is not None:
+                card_turn.VERIFIED.reset(token)
+        if live():
+            self.host.agent_notice("SECRET_REQUEST_RESULT: " + json.dumps(result))
+
     async def on_client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
         gone = asyncio.get_running_loop().create_future()
         watch = None
@@ -2660,7 +2759,7 @@ class Elevator:
                 return
             app_scope = application_ingress.native(self.host, w, line, peer, uid)
             app_scope.__enter__()
-            if isinstance(req, dict) and req.get("t") in ("sudo", "secret", "secret_out", "fn"):
+            if isinstance(req, dict) and req.get("t") in ("sudo", "secret", "secret_out", "fn", "secret_run"):
                 from . import bounded_plan, approval_review, provenance, ctl_auth
                 if peer is None and sys.platform == "darwin":
                     from .core.process_evidence import peer_pid
@@ -2671,14 +2770,14 @@ class Elevator:
                 if req['t'] == 'secret' and uid == os.getuid():
                     from . import approval_material
                     chat_source, chat_proof = await asyncio.to_thread(
-                        approval_material.probe_secret_source, approval_material.verified_phone_chat, self.host, peer)
+                        approval_material.probe_secret_source, approval_material.verified_secret_chat, self.host, peer)
                 if req['t'] == 'secret_out' and uid == os.getuid():
                     incoming_origin = await asyncio.to_thread(approval_material.pickup_caller_origin, self.host, peer)
                 elif chat_source:
                     incoming_origin = chat_source[1]
                 elif req['t'] == 'secret' and uid == os.getuid():
                     incoming_origin, fallback_proof = await asyncio.to_thread(
-                        approval_material.probe_secret_source, bounded_plan.caller_origin, self.host, peer)
+                        approval_material.probe_secret_source, approval_material.secret_request_origin, self.host, peer)
                 else:
                     incoming_origin = await asyncio.to_thread(bounded_plan.caller_origin, self.host, peer)
                 from . import card_turn                  # 0.31.1: a process-proven caller (never the pickup / tty fallbacks)
@@ -2692,6 +2791,18 @@ class Elevator:
             if isinstance(req, dict) and req.get("t") == "fn":
                 from . import functions
                 res = await functions.handle(self.host, req, peer=peer)
+                w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
+                await w.drain()
+                w.close()
+                return
+            if isinstance(req, dict) and req.get("t") in ("secret_run", "secret_runs"):
+                from . import secret_run      # 0313: a script uses a saved secret by name (first use: one Face ID card)
+
+                def emit(ev, w=w):
+                    w.write((json.dumps({"t": "card", **ev}) + "\n").encode())
+                res = ({"ok": False, "status": "refused", "error": "peer_unverified", "started": False} if peer is None else
+                       await secret_run.handle(self.host, req, emit, peer) if req["t"] == "secret_run" else
+                       await secret_run.query(self.host, req))
                 w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
                 await w.drain()
                 w.close()
@@ -2767,9 +2878,9 @@ class Elevator:
                 from . import host_diagnostics, approval_level, provenance, approval_material, privacy_host
                 op = req.get("op")
                 why = host_diagnostics.caller_refusal(req, sock, self.host)
-                if op in ("support", "feedback_send"):
-                    # 0311 always-send (chairman 12-05): no caller / session / mode judgement for the official support
-                    # desk; credential redaction in support.prepare is the only step, a failed send is queued and retried.
+                if op in host_diagnostics.SUPPORT_SUBMISSIONS:
+                    # ADR-0311b: the official support sink owns its delivery receipt independently of any native tool
+                    # or foreground/background lifecycle event. The existing support redaction and transport apply.
                     res = await asyncio.to_thread(host_diagnostics.execute, self.st, req)
                 elif why:
                     res = host_diagnostics.refused(why)
@@ -3116,18 +3227,25 @@ class Elevator:
                     origin = incoming_origin or {}
                     verified = origin.get('verified') is True and not origin.get('suspicious')
                     known_agent = caller == 'agent'
-                    if not verified and (spec.get('keys') or origin or known_agent or caller == 'terminal'):
+                    from . import shared_secret_request
+                    native_receipt = (shared_secret_request.receipt(self.host, req, peer) if uid == os.getuid() else None)
+                    if native_receipt or (shared_secret_request.concurrent(self.host.agent)
+                            and (ctl_auth.refusal(peer, os.getpid(), agent_pids) is not None or not ctl_auth.has_tty(peer))):
+                        if native_receipt is None:
+                            outcome = 'native_main_call_missing' if fallback_proof == 'not_checked' else fallback_proof
+                            self.st.log('secret_source_refused', code=chat_proof, outcome=outcome, status='source_missing')
+                        res = native_receipt or {'result': 'refused', 'why': 'secret_source', 'detail': SECRET_SOURCE_DETAIL}
+                        w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
+                        await w.drain()
+                        w.close()
+                        return
+                    if not verified and (spec.get('keys') or origin or known_agent or caller == 'terminal'
+                                         or fallback_proof == 'secret_request_not_owner'):
                         with contextlib.suppress(Exception):
                             self.st.log('secret_source_refused', code=chat_proof, outcome=fallback_proof,
                                         status='source_untrusted' if origin else 'source_missing')
                         raise Refused('secret_source', SECRET_SOURCE_DETAIL)
-                    existing = []
-                    if req.get('replace') is not True:
-                        keys = tuple(k for k in _dest_keys(spec) if not self._last_check_failed(k if spec.get('keys') else card['name']))
-                        existing = await asyncio.to_thread(
-                            lambda: [k for k in keys if dest_has_value({**spec, 'key': k})])
-                    if existing and len(existing) != len(_dest_keys(spec)):
-                        raise Refused('replace_required', 'some keys are already set; request only missing keys or use --replace')
+                    existing = await self._existing_secret_names(card, req)
                 on_card = None
                 if req.get("early") is True:
                     async def on_card(c):
@@ -3158,15 +3276,7 @@ class Elevator:
                             await inner(c)
                     report = None
                     if chat_source is not None:
-                        from . import approval_special, chat_secret_report
-                        report = chat_secret_report.Receipt(self.host, chat_source)
-                        _chat_http_target(card)
-                        try:
-                            destination = await asyncio.to_thread(self._destination_binding, card['dest_spec'])
-                        except (OSError, UnicodeError, approval_special.AuthorityChanged):
-                            raise Refused('dest', 'the destination is unavailable or changed') from None
-                        chat = _ChatInput(card, chat_source[0], str(chat_source[1]['session']),
-                                          chat_source[1]['message_id'], _chat_target(card), destination, report)
+                        chat, report = await self._chat_secret(*chat_source, card)
                         request = self._request(card, None, note_card, _chat=chat)
                     else:
                         request = self.request(card, None, note_card)
@@ -3473,6 +3583,12 @@ def _sx_cmd(a) -> int:
 
 def cmd_secret(a) -> int:
     from .state import State
+    if a.action in ("run", "runs"):
+        from . import secret_run
+        return secret_run.command(a) if a.action == "run" else secret_run.runs_command(a)
+    if getattr(a, "command", None):
+        print(f"多余的参数 / unexpected arguments: {' '.join(a.command)}", file=sys.stderr)
+        return 2
     names = a.name if isinstance(a.name, list) else [a.name] if a.name else []
     a.name = names[-1] if names else None
     if a.action in ("ask", "give", "grant", "grants"):
@@ -3510,12 +3626,25 @@ def cmd_secret(a) -> int:
               f"waits up to {REQUEST_WAIT} s. If it is interrupted the card stays valid and the outcome reaches you as an "
               f"[Agent J system notice]; or run `agentj secret result {c['id']}` later. Do not send another card.",
               file=sys.stderr, flush=True)
-    key_args = {"names": names} if len(names) > 1 else {"name": a.name}
-    res = client_request(State(), {"t": "secret", **key_args, "purpose": a.purpose, "dest": a.dest,
-                                   "verify_url": a.verify_url or "", "verify_header": a.verify_header or "",
-                                   "verify_cmd": a.verify_cmd or "", "cwd": os.getcwd(), "wait": REQUEST_WAIT,
-                                   "replace": bool(getattr(a, "replace", False))}, on_card=on_card)
+    a.name = names
+    res = client_request(State(), {**secret_request_payload(a, os.getcwd()), "wait": REQUEST_WAIT}, on_card=on_card)
+    if res.get("result") == "native_pending":
+        receipt = json.dumps(res)
+        print(receipt if a.json else "SECRET_TASK_PENDING: " + receipt)
+        if not a.json:
+            print("主机核对本次主会话工具的执行回执后发卡。请等系统提示。 / "
+                  "The host checks this main-session tool receipt before delivering the card. Wait for the host notice.",
+                  file=sys.stderr)
+        return 0
     return _secret_report(res, a.json)
+
+
+def secret_request_payload(args, cwd):
+    names = args.name or []
+    key_args = {"names": names} if len(names) > 1 else {"name": names[0] if names else None}
+    return {"t": "secret", **key_args, "purpose": args.purpose, "dest": args.dest,
+            "verify_url": args.verify_url or "", "verify_header": args.verify_header or "",
+            "verify_cmd": args.verify_cmd or "", "cwd": cwd, "replace": bool(getattr(args, "replace", False))}
 
 
 def _secret_card_delivery_copy(status):
@@ -3531,7 +3660,7 @@ def _secret_card_delivery_copy(status):
 
 
 def _secret_status(a) -> int:
-
+    from . import uv_list
     from .state import State
     name = a.name or a.id or ""
     req = {"t": "secret_status", "name": name, "cwd": os.getcwd()}
@@ -3550,8 +3679,10 @@ def _secret_status(a) -> int:
             when = time.strftime(" %Y-%m-%d %H:%M:%S", time.localtime(res["at"])) if res.get("at") else ""
             dest = f" → {res['dest']}" if res.get("dest") else ""
             bad = " · 上次校验失败 / last check failed" if res.get("verify") == "fail" else ""
+            # The in-process upgrade check can still have the predecessor's uv_list loaded.
+            hint = getattr(uv_list, "SECRET_RUN_HINT", "")
             print(f"SECRET_STATUS: saved — {name}{dest}{when}{bad} · 已保存，直接使用，不要让主人重填。/ Saved; use it, do not ask "
-                  "the owner again.")
+                  "the owner again." + (f" {hint}" if hint else ""))
         elif st == "pending":
             print(f"SECRET_STATUS: pending — {_say({'result': 'pending', 'secs': res.get('secs', ''), 'id': res.get('id', ''), 'name': name}, 'secret')}")
         else:
@@ -3590,6 +3721,10 @@ def add_parser(sub) -> None:
     sp.add_argument("--json", action="store_true")
     sp.add_argument("command", nargs="+", help="-- <command> [args…]")
     sp.set_defaults(fn=lambda a: sys.exit(cmd_sudo(a)))
+    add_secret_parser(sub)
+
+
+def add_secret_parser(sub) -> None:
     sc = sub.add_parser("secret", help="request：请手机上的人把一个 API Key 贴进来，直接存进文件（Agent 看不到值）· send：把主人自己的"
                                        "密钥/配置发到他的手机，Face ID 后领取 · result：查看一张卡的结果 · log / request: the human pastes a "
                                        "key on the phone, saved to a file · send: hand the owner their own secret on the phone (Face ID) · "
@@ -3599,7 +3734,7 @@ def add_parser(sub) -> None:
                                     "interrupted, run `agentj secret result <id>` later. send returns at once; the value never "
                                     "appears in its output. ask / give / grant (PROTOCOL §17.13): one Face ID on this host's remote "
                                     "signs the grant, valid 24 h; the other Same owner host checks that signature itself.")
-    sc.add_argument("action", choices=["request", "send", "result", "status", "log", "ask", "give", "grant", "grants"])
+    sc.add_argument("action", choices=["request", "send", "result", "status", "log", "ask", "give", "grant", "grants", "run", "runs"])
     sc.add_argument("id", nargs="?", help="result：卡片 id（request/send 打印的）；不写 = 最近十张 · status：变量名")
     sc.add_argument("--name", action="append", help="request：可重复传入变量名 · send：手机上显示的名字 / repeat for keys in one env file")
     sc.add_argument("--purpose", help="用途（手机上原样显示）")
@@ -3615,6 +3750,9 @@ def add_parser(sub) -> None:
     sc.add_argument("--peer", help="ask / give：同一个主人的另一台 Agent J 主机（好友名或 ID）/ a Same owner friend")
     sc.add_argument("--why", help="ask / give：为什么要搬这把密钥（卡上原样显示）/ why (shown on the card)")
     sc.add_argument("--src", help="give：本机密钥在哪 env:<文件>#KEY 或 file:<路径>（不写 = 本机登记的位置）· ask：对方主机上的位置")
-    sc.add_argument("--revoke", help="grants：撤回本机签过的一张授权单（编号）/ withdraw a grant this host signed")
+    sc.add_argument("--revoke", help="grants：撤回本机签过的一张授权单（编号）/ withdraw a grant this host signed · runs: revoke one")
+    sc.add_argument("--timeout", type=int, help="run：最长秒数（默认 1800，≤ 7200）")
+    sc.add_argument("command", nargs="*", help="run：-- <解释器> <脚本> [参数…]：让脚本用已存的密钥跑，Agent 只拿到打码后的输出；"
+                                               "首次一张 Face ID 卡，之后同一脚本、同一密钥免卡；脚本一改就要重新授权 · runs：列出 / 撤销")
     sc.add_argument("--json", action="store_true")
     sc.set_defaults(fn=lambda a: sys.exit(cmd_secret(a)))

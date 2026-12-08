@@ -151,8 +151,8 @@ into another card.
 ## Share a card / install a shared one (the plaza)
 Share: `agentj card pack <id> <new folder>` (sample only, never the data folder; a card with a server needs `repo` + `ref`)
 → `agentj plaza publish <folder>` (privacy checks + the owner's yes). Install: `agentj plaza search --type card …`, then
-`agentj plaza install <name>` — show the owner the preview; after their yes `agentj plaza request <name>` (one card on their
-remote, the host installs). The card arrives **switched off**; only the owner turns it on in Settings → Cards after
+`agentj plaza request <name>` when the owner expressly asks to install. It may ask on their paired remote through Agent J.
+Use `agentj plaza install <name>` to preview. The card arrives **switched off**; only the owner turns it on in Settings → Cards after
 reading its summary (`agentj card on` refuses a plaza card). New version: `--replace`; go back: `agentj card rollback <id>`.
 Never install its server unless the owner asks (use exactly `repo` @ `ref`).
 

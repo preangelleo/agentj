@@ -17,6 +17,7 @@ from test_l1 import Phone, _ready
 
 class Reasons(base.CardFixture):
     """The existing `--owner-confirmed --digest` path (web terminal / old Agents): the receipt says what really happened."""
+    INGRESS = "owner"
 
     def test_no_paired_device_says_pair_first(self):
         self.package()
@@ -57,7 +58,9 @@ class Reasons(base.CardFixture):
         self.package(requires={"harness": ["codex"], "env": [{"name": "OPTIONAL_TOKEN", "required": False,
             "secret": True, "description_zh": "可选", "how_to_get": "example.com"}]},
             permissions={"tools": ["WebFetch"], "secrets": ["OPTIONAL_TOKEN"]})
-        self.host.agent.native_source = {"kind": "same_owner", "role": "task", "fid": "synthetic-peer", "otg_required": True}
+        # 294644a5e9: only a host-held HostDelegated source carries otg_required (a plain dict reads as unknown)
+        self.host.agent.native_source = provenance.HostDelegated(
+            {"kind": "same_owner", "role": "task", "fid": "synthetic-peer", "otg_required": True})
         rc, out = self.install_flow()
         self.assertEqual(self.replies[-1]["why"], "owner_grant_scope")
         self.assertIn("发起", out)
@@ -73,9 +76,12 @@ class Reasons(base.CardFixture):
         self.package()
         rc, out = self.install_flow()
         self.assertEqual(rc, 0, out)
-        self.assertEqual(len(self.cards()), 0)
-        self.assertTrue(self.replies[-1]["inherited"])
-        self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "level_harness")
+        # 0.30.19 (4c4228a208): `agentj plaza` is on approval_offlist.CARD_LIST, so a signed full level still sends the
+        # card and only the device's signature counts (the level_harness inherited grant went with 4676679f3a).
+        self.assertEqual(len(self.cards()), 1)
+        self.assertEqual(self.replies[-1]["device"], self.phone.did)
+        self.assertNotIn("inherited", self.replies[-1])
+        self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "device")
 
     def test_fenced_cli_reaches_serve_through_elevate_sock(self):
         """Inside the Agent fence control.sock is hidden: the card request must take elevate.sock, not say 'not running'."""
@@ -106,6 +112,7 @@ def sign_level(t, lv):
 
 class HostRequest(base.CardFixture):
     """`agentj plaza request` → serve (plaza_host.handle) checks, asks ONE signed card, installs."""
+    INGRESS = "owner"
 
     def setUp(self):
         super().setUp()
@@ -124,7 +131,7 @@ class HostRequest(base.CardFixture):
 
         async def go():
             start = len(self.cards())
-            task = asyncio.create_task(plaza_host.handle(self.host, req, progress.append, post=self.srv, get=self.srv.get, **kw))
+            task = asyncio.create_task(self.framed(plaza_host.handle, req, progress.append, post=self.srv, get=self.srv.get, **kw))
             for _ in range(600):
                 await asyncio.sleep(0.005)
                 if len(self.cards()) > start or task.done():
@@ -149,10 +156,14 @@ class HostRequest(base.CardFixture):
         self.assertEqual(res["rc"], 0)
         self.assertEqual(len(self.cards()), 1)
         self.assertTrue(self.installed())
-        self.assertEqual(progress, [{"stage": "card", "online": True, "ttl": 0}])
+        self.assertEqual(progress, [{"stage": "card", "online": True, "ttl": 1}])
         card = self.cards()[0]["summary"]
         rec = market.read_installed(self.st)[0]
-        self.assertTrue(card.startswith("广场安装（Agent 请求，Agent J 主机执行）"), card[:80])    # QA #1: a host card
+        # Since the 0.30.0 explicit-list engine (230e3d150f, list_approval host_summary) a CARD_LIST tool's card is its
+        # name + the canonical signed input; the host-built text is that input's `summary`, first. QA #1: a host card.
+        tool, shown = card.split("\n", 1)
+        self.assertEqual(tool, "agentj plaza")
+        self.assertTrue(json.loads(shown)["summary"].startswith("广场安装（Agent 请求，Agent J 主机执行）"), card[:200])
         self.assertNotIn("Agent 附注", card)
         for needle in ("demo-flow", "1.2.0", "未审核的社群包", "全部权限", "超出你现在允许 Agent 做的", "WebFetch", "静态审计",
                        "installed/demo-flow", rec["sha256"], "Install digest: "):
@@ -171,17 +182,16 @@ class HostRequest(base.CardFixture):
                     self.package(name)
                     before = len(self.cards())
                     res, _ = self.run_host(self.req(name), outcome)
-                    inherited = lv in ("harness", "full")
-                    self.assertEqual(len(self.cards()), before + (0 if inherited else 1))
-                    self.assertEqual(self.installed(name), inherited or outcome == "allow")
-                    if inherited:
-                        self.assertEqual(res["rc"], 0, res)
-                        rec=next(r for r in market.read_installed(self.st) if r["name"] == name)
-                        self.assertTrue(rec["perm_grant"]["inherited"])
-                        self.assertEqual(rec["perm_grant"]["parent_grant"], approval_level.level_grant(self.st))
-                    elif outcome == "allow":
+                    # 0.30.19 (4c4228a208): `agentj plaza` is on approval_offlist.CARD_LIST — every level, harness and
+                    # full included, sends the one card and installs only on the device's signed allow.
+                    self.assertEqual(len(self.cards()), before + 1)
+                    self.assertEqual(self.installed(name), outcome == "allow")
+                    if outcome == "allow":
                         self.assertEqual(res["rc"], 0, res)
                         self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "device")
+                        rec = next(r for r in market.read_installed(self.st) if r["name"] == name)
+                        self.assertEqual(rec["perm_grant"]["device"], self.phone.did)
+                        self.assertNotIn("inherited", rec["perm_grant"])
                     else:
                         self.assertEqual((res["rc"], res["why"]), (market.EXIT_PERMISSION, "denied" if outcome == "deny" else "timeout"))
                         self.assertIn("你已在手机上拒绝" if outcome == "deny" else "确认卡已超时", res["out"])
@@ -240,7 +250,8 @@ class HostRequest(base.CardFixture):
         with provenance.request_source({"kind": "group", "id": "g-synthetic"}):
             res, _ = self.run_host(self.req())
         self.assertEqual(res["why"], "group_source")
-        self.host.agent.native_source = {"kind": "same_owner", "role": "task", "fid": "synthetic-peer", "otg_required": True}
+        self.host.agent.native_source = provenance.HostDelegated(     # 294644a5e9: host-held task authority only
+            {"kind": "same_owner", "role": "task", "fid": "synthetic-peer", "otg_required": True})
         res, _ = self.run_host(self.req())
         self.assertNotEqual(res["why"], "owner_grant_scope", "0304 A2-②: no secret → not a UV step → no grant gate")
         self.assertEqual(self.cards(), [])
@@ -319,12 +330,15 @@ class HostRequest(base.CardFixture):
         res, _ = self.run_host(self.req("shared-flow"))
         self.assertEqual(res["rc"], 0, res)
         self.package("task-flow")
+        self.INGRESS = "injected"     # which grant answers the card is the point, not who may reach serve
         with pv.task_run(), mock.patch.object(self.host, "_parked_take", side_effect=AssertionError("parked consumed")):
             res, _ = self.run_host(self.req("task-flow"))
         self.assertEqual(res["rc"], 0, res)
-        self.assertEqual(len(self.cards()), 0)
+        # 0.30.19 (4c4228a208): CARD_LIST — harness level, shared / native mode and the scheduled scope each still card
+        self.assertEqual(len(self.cards()), 2)
         for rec in market.read_installed(self.st):
-            self.assertTrue(rec["perm_grant"]["inherited"])
+            self.assertEqual(rec["perm_grant"]["device"], self.phone.did)
+            self.assertNotIn("inherited", rec["perm_grant"])
 
     def test_bad_request_shapes(self):
         from agentj import plaza_host
@@ -439,7 +453,13 @@ class SocketEndToEnd(HostRequest):
             loop.run_until_complete(serve())
             loop.run_forever()
         t = threading.Thread(target=run, daemon=True)
-        with mock.patch.object(plaza_host, "handle", new=handle):
+        from agentj import application_ingress
+        # Keep the real Unix socket, request frames and signed device reply; stand in for an admitted remote turn.
+        def native(host, writer, frame, pid, uid):
+            return application_ingress._enter(host, writer, frame, lambda: True, "owner_local")
+
+        self.host.agent.native_source = provenance.phone()
+        with mock.patch.object(plaza_host, "handle", new=handle), mock.patch.object(application_ingress, "native", new=native):
             t.start()
             self.assertTrue(ready.wait(5))
             out = io.StringIO()
@@ -448,7 +468,7 @@ class SocketEndToEnd(HostRequest):
         t.join(5)
         text = out.getvalue()
         self.assertEqual(rc, 0, text)
-        self.assertIn("确认卡已发到你的遥控器", text)
+        self.assertIn("已发确认卡到手机 Agent J，请在 5 秒内点允许", text)
         self.assertIn("已安装 / installed: demo-flow", text)
         self.assertTrue(self.installed())
         self.assertEqual(len(self.cards()), 1)
@@ -654,6 +674,7 @@ class SecurityRound2(HostRequest):
 
     def test_info1_scheduled_source_line_and_info3_autoload_warning(self):
         self.package()
+        self.INGRESS = "injected"     # the card's source line is the point here, not who may reach serve
         with provenance.task_run():
             self.run_host(self.req(workspace=str(self.e.home / ".codex")), "deny")
         summary = self.cards()[-1]["summary"]

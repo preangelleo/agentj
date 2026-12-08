@@ -125,7 +125,7 @@ class HeldReport(unittest.TestCase):
                          ('download_failed', 'ConnectionResetError', result['attempt']))
         self.assertIsNone(self.held())
         self.assertNotIn('retry_at', au.read(self.st))
-        self.assertIn('download_failed', au.take_notice(self.st))
+        self.assertIn('下载安装包失败', au.take_notice(self.st))
         for _ in range(3):
             self.clock += 1800
             self.assertFalse(self.due())
@@ -167,7 +167,7 @@ class HeldReport(unittest.TestCase):
         for key in ('attempt', 'from', 'to', 'result', 'reason', 'step', 'detail', 'exception_type', 'download_attempts'):
             self.assertEqual(self.sent[0][key], held[key], key)
         self.assertIsNone(self.held(again))
-        self.assertIn('download_failed', au.take_notice(again))
+        self.assertIn('下载安装包超时', au.take_notice(again))
         self.clock += 3600
         self.due(again)
         self.assertEqual(len(self.sent), 1)
@@ -223,7 +223,7 @@ class HeldReport(unittest.TestCase):
             self.worker()
         self.assertIsNone(au.take_notice(self.st))
         self.release()
-        self.assertIn('download_failed', au.take_notice(self.st) or '')
+        self.assertIn('下载安装包超时', au.take_notice(self.st) or '')
 
     def test_n4_stale_held_report_is_dropped(self):
         self.worker()

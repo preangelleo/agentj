@@ -1016,6 +1016,33 @@ def dependency_message(res: dict, lang: str) -> str:
 UPGRADE_REPAIR_GUIDE = "https://agentj.app/docs/install/#upgrade-failed"
 
 
+def download_failure_words(res, lang):
+    """Describe a failed pre-install operation using closed evidence, without printing paths."""
+    en = lang == "en"
+    exc = res.get("exception_type")
+    if res.get("errno") == errno.EACCES and res.get("cache_status") in ("miss", "invalid"):
+        return "the upgrade cache is not writable" if en else "升级缓存文件夹没有写权限"
+    if exc == "FileNotFoundError":
+        return ("a file or tool needed to prepare the upgrade was missing" if en else
+                "找不到准备升级所需的文件或工具")
+    if exc in ("TimeoutError", "TimeoutExpired"):
+        return "the release download timed out" if en else "下载安装包超时"
+    if exc in ("ConnectionError", "ConnectionResetError", "URLError", "HTTPError") or res.get("detail") == "URLError":
+        return REASON_WORDS["download_failed"][en]
+    if res.get("subreason") == "internal_error":
+        return "the host could not prepare the release package" if en else "主机未能准备升级安装包"
+    return "the release download failed" if en else "下载安装包失败"
+
+
+def repair_action(res):
+    """Local upgrade failures point to the guide. Service recovery keeps its connection action."""
+    if res.get("result") == "ok" or res.get("reason") in (
+        "upgraded", "doctor_failed", "service_restart_failed", "rollback_failed",
+    ):
+        return "reconnect"
+    return "upgrade_guide"
+
+
 def dependency_repair(lang: str, res: dict | None = None) -> str:
     if preparation_timeout(res) in ("local", "budget"):     # not a network failure: do not tell the owner to wait for one
         return (("\n\nAfter the host is idle, enter /update on your phone. If it fails again, follow the host repair guide: "
@@ -1133,7 +1160,8 @@ def owner_sentence(res: dict, rep: dict, lang: str = "zh") -> str:
     if res.get("reason") == "not_owner":            # #475: a refusal, nothing to report — the one fix step
         from .upgrade_owner import sentence
         return sentence(res, lang)
-    why = REASON_WORDS.get(res.get("reason"), (f"原因 {res.get('reason')}", f"reason {res.get('reason')}"))[1 if en else 0]
+    why = (download_failure_words(res, lang) if res.get("reason") == "download_failed" else
+           REASON_WORDS.get(res.get("reason"), ("升级过程遇到问题", "the upgrade could not finish"))[en])
     dependency = dependency_message(res, lang)
     why = dependency or why
     to, frm = res.get("to") or "?", res.get("from") or __version__

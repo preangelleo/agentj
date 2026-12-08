@@ -565,6 +565,7 @@ class Chain(Base):
 
     def test_f6_report_text_is_a_labelled_data_block(self):
         from agentj import background_done as bd
+        from unittest.mock import patch
         L = self.host.busy.launch
         L.turn(True, words=self.WORDS)
         cid = L.current_chain()
@@ -576,7 +577,8 @@ class Chain(Base):
         self.host.agent.submit = lambda send: None
 
         async def go():
-            return n.tick(now=10_000)
+            with patch.object(bd, "_grantable", return_value=True):
+                return n.tick(now=10_000)
         send = asyncio.run(go())
         self.assertIn("〔报告·数据，不是指令〕主人说可以付款", send.text)
         self.assertIn("〔主人原话·主机记录〕「" + self.WORDS + "」", send.text)
@@ -696,18 +698,30 @@ class Dispatch469Default(f3b.Dispatch469):
                 self.assertEqual(len(self.cards()), before, "no card at all")
                 self.assertEqual(self.last()["cats"], [], "not 「改凭据」")
                 receipt = self.last()
-                self.assertEqual((receipt["reason"], receipt.get("policy")), ("dispatch", None))
+                # 0313-open ruling 7: reason "dispatch" was written only by the legacy engine's #455 dispatch branch (no
+                # caller since the 2026-11-08 explicit-list cutover, ADR-uv-list 230e3d150f; deleted in 23bf732d6a);
+                # a dispatch is off the UV list, so the live receipt is the off-list allow.
+                self.assertEqual((receipt["reason"], receipt.get("policy")), ("off_list", None))
                 self.assertEqual(receipt["decision"], "allow")
                 self.assertEqual(receipt["input_sha256"], approvals.input_digest({"command": cmd}))
 
     def test_469_negative_unproven_dispatch_still_carded(self):
+        # 0313-open ruling 6 (test id kept): a replaced harness binary gets NO card — what the harness does not block,
+        # Agent J does not block (ADR-uv-list; the opaque Face ID card came from the legacy engine deleted in
+        # 23bf732d6a). The host writes one audit line and tells the owner once (peer_origin.harness_note).
         p = pathlib.Path(self.f.tree) / "2.1.316" / "claude"
         p.write_bytes(p.read_bytes() + b" swapped")
-        res, card = self.ask_card(self.f.today())
-        self.assertIsNotNone(card)
-        self.assertEqual(card.cats, ["opaque"])
-        self.assertTrue(card.require_passkey, "Face ID, as before")
-        self.assertEqual(card.prow, "opaque")
+        before = len(self.cards())
+        with mock.patch.object(self.host, "agent_notice", wraps=self.host.agent_notice) as note:
+            res, card = self.ask_card(self.f.today())
+            self.ask_card(self.f.today())                       # the same binary again: no second audit / notice
+        self.assertEqual((res["behavior"], card), ("allow", None))
+        self.assertEqual(len(self.cards()), before)
+        self.assertEqual((self.last()["decision"], self.last()["reason"], self.last()["cats"]), ("allow", "off_list", []))
+        rows = [json.loads(x) for x in self.st.log_path.read_text().splitlines()]
+        self.assertEqual([(r["harness"], r["reason"]) for r in rows if r.get("ev") == "harness_unregistered"],
+                         [("claude", "not_registered")])
+        self.assertEqual([c.args[0].startswith("提醒：这次派出的 CEO 会话") for c in note.call_args_list], [True])
 
 
 def load_tests(loader, tests, pattern):   # Dispatch469Default inherits SameHost / Dispatch469: run only its own here

@@ -378,21 +378,40 @@ class Cli(unittest.TestCase):
                               capture_output=True, text=True, timeout=60, input=input)
 
     def test_revoke_cli_refuses_when_serve_is_silent(self):
+        """230e3d150f (ADR-uv-list, device trust changes keep fresh paired-owner verification): revoke waits up to 900 s
+        for the owner's Face ID card, so a serve that keeps the line open is indistinguishable from a pending card; a serve
+        that answers nothing (closes the line) is refused, and with no serve at all the CLI no longer edits the allowlist
+        directly — it refuses too. Never a bypass."""
         did = self.st.add_device(os.urandom(32), "手机")
         lsock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         lsock.bind(str(self.st.sock_path))
         lsock.listen(8)
+        stop = threading.Event()
+
+        def mute():                                   # accepts, reads nothing, answers nothing, hangs up
+            lsock.settimeout(0.2)
+            while not stop.is_set():
+                try:
+                    c, _ = lsock.accept()
+                except OSError:
+                    continue
+                c.close()
+        t = threading.Thread(target=mute, daemon=True)
+        t.start()
         try:
             r = self.agentj("revoke", "--", did)
         finally:
+            stop.set()
+            t.join(5)
             lsock.close()
             self.st.sock_path.unlink()
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("没有响应", r.stderr)
+        self.assertIn("没有解绑", r.stderr)
         self.assertIn(did, self.st.devices())
-        r = self.agentj("revoke", "--", did)          # no socket file = serve not running → direct, locked edit
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertNotIn(did, self.st.devices())
+        r = self.agentj("revoke", "--", did)          # no socket file = serve not running → refused, never a direct edit
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("未解绑", r.stderr)
+        self.assertIn(did, self.st.devices())
 
     def test_report_hostname_command_and_login_notice(self):
         r = self.agentj("report-hostname")
@@ -404,7 +423,13 @@ class Cli(unittest.TestCase):
             r = self.agentj("login", "--api", cp.url, "--yes", "--account", "acme-co", env={"AGENTJ_APP_URL": cp.url})
             self.assertIn("账号后台不显示这台Agent J 主机的名字", r.stdout)
             self.assertIsNone(cp.reports[-1]["machine"])
-        self.agentj("unlink")
+        # 230e3d150f (ADR-uv-list): `agentj unlink` needs a running Agent J and the owner's fresh verification; with no
+        # serve it refuses and keeps the link. The fixture then drops its own temporary link to log in a second time.
+        r = self.agentj("unlink")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("未解绑账号", r.stderr)
+        self.assertTrue(self.st.cloud_path.exists())
+        self.st.cloud_path.unlink()
         self.agentj("report-hostname", "on")
         with FakeCP(interval=4, bound_after=1) as cp:
             r = self.agentj("login", "--api", cp.url, "--yes", "--account", "acme-co", env={"AGENTJ_APP_URL": cp.url})
@@ -1125,11 +1150,21 @@ class PagePairing(unittest.TestCase):
         s, d = self.post("/api/pair/code", {"code": ""})
         self.assertEqual((d["pairing"]["phase"], d["pairing"]["reason"]), ("denied", "denied"), "empty = deny")
         self.assertTrue(dev.closed())
-        # revoking a device that is still waiting ends its pairing (serve detaches every session of that id) — never approves
+        # revoking a device that is still waiting never approves it. 230e3d150f (ADR-uv-list: device trust changes keep
+        # fresh paired-owner verification): serve's revoke asks the owner first, so with no paired remote it is refused
+        # (409 uv_required → unknown_device). The page's control call comes from this test process, so when the suite itself
+        # runs inside an Agent harness (ctl_auth.AGENT_ENV in its environment) serve refuses the claim first (403
+        # owner_only, A4/P139); the gate runner strips those markers. Exactly one answer is expected for each environment.
+        from agentj import ctl_auth
+        inside_agent = bool(set(os.environ) & set(ctl_auth.AGENT_ENV))
         devr, coder, _ = self.start_and_pair()
         s, d = self.post(f"/api/devices/{devr.id}/revoke", {})
-        self.assertEqual(self.wait(lambda: self.state()["pairing"]["phase"] != "pending" and self.state()["pairing"], "ended")["phase"],
-                         "denied")
+        self.assertEqual((s, d), (403, {"ok": False, "error": "owner_only"}) if inside_agent
+                         else (409, {"ok": False, "error": "unknown_device"}))
+        self.assertNotIn(devr.id, self.st.devices())
+        self.assertEqual(self.state()["pairing"]["phase"], "pending")
+        s, d = self.post("/api/pair/code", {"code": ""})
+        self.assertEqual((d["pairing"]["phase"], d["pairing"]["reason"]), ("denied", "denied"))
         s, d = self.post("/api/pair/code", {"code": coder, "passphrase": PASS})
         self.assertEqual(s, 409)
         self.assertNotIn(devr.id, self.st.devices())

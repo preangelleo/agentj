@@ -44,7 +44,7 @@ class Receipts(unittest.TestCase):
             text=phone_update.text(rec,lang)
             self.assertIn('0.17.3a1',text);self.assertIn('0.17.2a1',text)
             self.assertIn('right' if lang=='en' else '右上角',text)
-            self.assertIn('everything is working' if lang=='en' else '一切正常',text)
+            self.assertIn('host self-check passed at this time' if lang=='en' else '主机本次自检通过',text)  # #514 (e3339e9198): success prose scoped to this check
             self.assertNotIn('reminder',text)
             failed={**rec,'reason':'doctor_failed','counts':[30,0,3],'checks':[{'id':'service','status':'fail','detail':'PRIVATE_CANARY'},{'id':'platform','status':'fail'},{'id':'config','status':'fail'}]}
             text=phone_update.text(failed,lang)

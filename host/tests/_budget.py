@@ -89,10 +89,10 @@ MIN_CEILING = 4096          # smaller numbers in that test are counts, not byte 
 # (≤ 4,965,000 B void line); core = merged measured + 4 KiB = 4,962,836 B, tightened (APPROVAL-0312-p118-budget-night-1207, batch A).
 WIDER = {'combined bounded allocations': 4595969,   # P0269_BUDGET_WAIVER
          'P170 e-mail channel allocation (+ P206 A mail expect) is bounded': 44175,   # P0306_BUDGET_WAIVER
-         'P114 browser package allocation is bounded': 75903,                          # 0.31.0 r5: measured 75,391 B + 512 B (.jarvis/APPROVAL-031-p118-budget-r5-1204.md)
+         'P114 browser package allocation is bounded': 80775,                          # 0.31.3: measured 76,679 B + 4 KiB (贾维斯 12-08 0.31.3 裁决)
          'P155 harness-switch allocation (+ P282 + P312) is bounded': 42352,           # P0369_BUDGET_WAIVER
          # the label is the first 120 characters of the test message
-         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 4972085}   # 0.31.2 st_pvmk: measured 4,967,989 B + 4 KiB (.jarvis/APPROVAL-0312-p118-budget-mcp-auth-1206-SIGNED.md)
+         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 5093900}   # 0.31.3: measured 5,061,132 B + 32 KiB (贾维斯 12-08 0.31.3 裁决)
 
 
 def judge(measured: int, ceiling: int, strict: bool, label: str = '') -> str:

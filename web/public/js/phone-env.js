@@ -34,6 +34,13 @@ export async function probeEnvironment({ua, touch, storage, supported, probe}) {
  return {...env, writable, platformAuth, persistent, persistAvailable: typeof storage?.persist === 'function',
   warn: env.inApp || !writable || !platformAuth || typeof storage?.persist !== 'function' || persistent === false};
 }
+/** ios-camera-pair-0313: which words error.noCrypto (no WebCrypto X25519) gets. On an iPhone every browser is Safari's
+ *  engine, so 「换最新版 Chrome、Safari 或 Firefox」 cannot help — only a newer iOS (17+) can; Android / HarmonyOS → a current
+ *  Chrome / Edge / Firefox; anything else keeps the original sentence. */
+export function noCryptoKey(ua = '', touch = 0) {
+ const os = osOf(ua, touch);
+ return os === 'ios' ? 'error.noCryptoIos' : os === 'android' ? 'error.noCryptoAndroid' : 'error.noCrypto';
+}
 // The pairing fragment is one-use secret material; only copy the public page URL.
 export function publicPhoneLink(href) { const u = new URL(href); u.hash = ''; u.search = ''; return u.href; }
 // P547: where this device keeps its own Face ID / fingerprint key — the wording of the peer-approval sheets (pkp.where.*):

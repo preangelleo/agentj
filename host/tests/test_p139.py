@@ -365,30 +365,53 @@ class HookFiles(Tmp):
                     "cat .env"):
             self.assertIn("credentials", danger.classify_shared("Bash", {"command": cmd}).cats, cmd)
 
+    def in_scope(self):
+        """ADR-uv-list-fix1 (0.30.0): the protected inventory is the harness configuration that governs this session —
+        the active CLAUDE_CONFIG_DIR and the working directory with its ancestors (uv_list.protected_paths)."""
+        return [("Write", {"file_path": str(self.work / ".claude/settings.local.json"), "content": "{}"}),
+                ("Edit", {"file_path": str(self.home / ".claude/settings.json"), "old_string": "a", "new_string": "b"})]
+
     def test_shared_claude_asks_for_hook_writes_even_with_warnings_off_and_every_time(self):
         h = self.host()
         a = self.agent(h, approvals="native")    # P198: native = no five-danger card (the default asks, test_p198)
-        tool, inp = self.WRITES[0]
-        self.assertEqual(asyncio.run(a.hook_event(ev("PreToolUse", tool=tool, inp=inp)))["hookSpecificOutput"]
-                         ["permissionDecision"], "ask")
-        self.assertEqual(asyncio.run(a.hook_event(ev("PreToolUse", inp={"command": "git push origin main"})))["hookSpecificOutput"]["permissionDecision"], "ask")
+        (tool, inp), (tool2, inp2) = self.in_scope()
+        # 0.30.0 (230e3d150f): a protected hook-file write is the owner's Host.ask (UV) from PreToolUse — every time,
+        # whatever the approval level; an ordinary call adds no Agent J decision (ADR-uv-list)
+        self.assertEqual(asyncio.run(a.hook_event(ev("PreToolUse", tool=tool, inp=inp))), {})
+        h.ask.assert_awaited_once()
+        self.assertEqual(h.ask.await_args.args[:2], (tool, inp))
+        self.assertIs(h.ask.await_args.kwargs["_harness_permission"], True)
+        self.assertEqual(asyncio.run(a.hook_event(ev("PreToolUse", inp={"command": "git push origin main"}))), {})
+        self.assertEqual(h.ask.await_count, 1)
         allow = asyncio.run(a.hook_event(ev("PermissionRequest", tool=tool, inp=inp)))
         self.assertEqual(allow["hookSpecificOutput"]["decision"]["behavior"], "allow")
         self.assertNotIn("credentials:hooks", a.permissions)
-        tool2, inp2 = self.WRITES[1]
-        self.assertEqual(asyncio.run(a.hook_event(ev("PreToolUse", tool=tool2, inp=inp2)))["hookSpecificOutput"]
-                         ["permissionDecision"], "ask", "an allowed hook write never pre-approves the next one")
+        count = h.ask.await_count
+        h.ask.return_value = {"behavior": "deny", "message": "no"}
+        out = asyncio.run(a.hook_event(ev("PreToolUse", tool=tool2, inp=inp2)))
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny",
+                         "an allowed hook write never pre-approves the next one")
+        self.assertEqual(h.ask.await_count, count + 1)
+        for tool, inp in self.WRITES[2:5] + self.WRITES[5:]:          # cwd-relative shell / patch writes of hook files
+            with self.subTest(tool=tool, inp=inp):
+                before = h.ask.await_count
+                self.assertEqual(asyncio.run(a.hook_event(ev("PreToolUse", tool=tool, inp=inp)))["hookSpecificOutput"]
+                                 ["permissionDecision"], "deny")
+                self.assertEqual(h.ask.await_count, before + 1)
 
     def test_codex_guard_asks_for_hook_writes_with_warnings_off(self):
         h = self.host()
         ad = Mock(cfg={"high_risk_warnings": False, "approvals": "native", "dir": str(self.work)}, host=h, kind="codex")
         g = RiskGuard(ad)
         self.assertTrue(asyncio.run(g.check("Bash", {"command": "git push origin main"})))
-        h.ask.assert_awaited_once()
+        h.ask.assert_not_awaited()                           # ADR-uv-list: an ordinary call follows the harness
         self.assertTrue(asyncio.run(g.check("Bash", {"command": "echo {} > .codex/hooks.json"})))
         self.assertTrue(asyncio.run(g.check("Bash", {"command": "echo {} > .codex/hooks.json"})))
-        self.assertEqual(h.ask.await_count, 3)
+        self.assertEqual(h.ask.await_count, 2)               # the protected hook file: Host.ask every time
+        self.assertIs(h.ask.await_args.kwargs["_harness_permission"], True)
         self.assertEqual(g.grants, {})
+        h.ask.return_value = {"behavior": "deny", "message": "no"}
+        self.assertFalse(asyncio.run(g.check("Bash", {"command": "echo {} > .codex/hooks.json"})))
 
     def test_serve_puts_removed_hooks_back_and_tells_the_phone(self):
         h = self.host()
@@ -434,20 +457,27 @@ class HookFiles(Tmp):
         self.assertEqual(shared_hook.missing(self.work, chan), [])
 
     def run_hook(self, channel, payload, event, wait="0", timeout=60):
+        # the hook runs under the serve's interpreter, which imports the installed agentj: pin it to the tree under test
+        pythonpath = os.pathsep.join([str(Path(HOOK_PY).resolve().parents[1])] + [x for x in [os.environ.get("PYTHONPATH")] if x])
         p = subprocess.Popen([sys.executable, HOOK_PY, str(channel), event], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             text=True, env={**os.environ, "AGENTJ_HOOK_RECONNECT_S": wait})
+                             text=True, env={**os.environ, "AGENTJ_HOOK_RECONNECT_S": wait, "PYTHONPATH": pythonpath})
         self.children.append(p)
         out, _ = p.communicate(json.dumps(payload), timeout=timeout)
         return json.loads(out)["hookSpecificOutput"] if out.strip() else None
 
     def test_unreachable_host_asks_for_hook_writes_and_keeps_routine_native(self):
+        # 0.30.0 (230e3d150f): with Agent J unreachable a protected hook-file write is denied (no owner to verify it) for
+        # every family; anything else keeps the native decision
         chan = shared_hook.channel_path(self.root, "claude")
-        out = self.run_hook(chan, ev("PreToolUse", *self.WRITES[0]), "PreToolUse")
-        self.assertEqual(out["permissionDecision"], "ask")
+        tool, inp = self.in_scope()[0]
+        out = self.run_hook(chan, ev("PreToolUse", tool, inp, cwd=str(self.work)), "PreToolUse")
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("protected control files require owner verification", out["permissionDecisionReason"])
         self.assertIsNone(self.run_hook(chan, ev("PreToolUse", "Write", {"file_path": "/w/notes.md", "content": "x"}),
                                         "PreToolUse"))
-        self.assertIsNone(self.run_hook(shared_hook.channel_path(self.root, "codex"), ev("PreToolUse", *self.WRITES[2]),
-                                        "PreToolUse"), "Codex cannot ask from PreToolUse: native rules, as before")
+        out = self.run_hook(shared_hook.channel_path(self.root, "codex"), ev("PreToolUse", *self.WRITES[2], cwd=str(self.work)),
+                            "PreToolUse")
+        self.assertEqual(out["permissionDecision"], "deny")
 
     def test_permission_request_reaches_a_recovering_host_and_misses_are_reported(self):
         h = self.host()

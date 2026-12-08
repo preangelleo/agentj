@@ -34,12 +34,16 @@ class Base(unittest.TestCase):
 
 class When(unittest.TestCase):
     def test_effective_matrix(self):
-        self.assertFalse(spoken.effective(cfg()))                                         # phone voices: free path stays free
-        self.assertFalse(spoken.effective(cfg(mode='host')))                              # the computer's OS voice
-        self.assertTrue(spoken.effective(cfg(mode='host', provider='command', command=['x', '{output}'])))   # local model
-        self.assertTrue(spoken.effective(cfg(mode='cloud', provider='elevenlabs', voice='abcdefgh12')))
-        self.assertTrue(spoken.effective(cfg(mode='phone', spoken='on')))
-        self.assertFalse(spoken.effective(cfg(mode='cloud', voice='alloy', spoken='off')))
+        # b3fa50c0fb: the model rewrite awaits the 0342 owner decision — the runtime gate is off for every setting, the
+        # configuration semantics stay as experimental_effective (unreleased)
+        live = spoken.effective
+        for e in (live, spoken.experimental_effective):
+            self.assertFalse(e(cfg()))                                         # phone voices: free path stays free
+            self.assertFalse(e(cfg(mode='host')))                              # the computer's OS voice
+            self.assertFalse(e(cfg(mode='cloud', voice='alloy', spoken='off')))
+        for prefs in (cfg(mode='host', provider='command', command=['x', '{output}']),   # local model
+                      cfg(mode='cloud', provider='elevenlabs', voice='abcdefgh12'), cfg(mode='phone', spoken='on')):
+            self.assertTrue(spoken.experimental_effective(prefs)); self.assertFalse(live(prefs))
 
     def test_language_follows_the_reply(self):
         self.assertEqual(spoken.lang_of('今天把发布做完了，三个检查都过了。'), 'zh')
@@ -61,6 +65,14 @@ class When(unittest.TestCase):
 
 
 class Rewrite(Base):
+    def dormant(self, text, prefs, run, calls):
+        """b3fa50c0fb (0342 owner decision pending): the live gate reads plain words and never calls a model; the rewrite
+        mechanics below are exercised through the retained experimental_effective semantics."""
+        r = spoken.script(self.st, text, prefs, 'claude', run=run)
+        self.assertEqual((r['spoken'], r['text'], calls), (False, spoken.plain(text), []))
+        self.assertFalse(list((self.st.root / 'voice' / 'spoken').glob('*.json')))
+        gate = patch.object(spoken, 'effective', spoken.experimental_effective); gate.start(); self.addCleanup(gate.stop)
+
     def run_ok(self, text='结论是很快。', **extra):
         calls = []
         def run(st, kind, system, body, model, effort):
@@ -76,6 +88,7 @@ class Rewrite(Base):
     def test_on_rewrites_once_then_cache_hits(self):
         prefs = cfg(mode='cloud', provider='elevenlabs', voice='abcdefgh12', spoken_max_chars=200)
         run, calls = self.run_ok()
+        self.dormant('## 发布\n\n| 项 | 值 |\n|---|---|\n| 检查 | 过 |', prefs, run, calls)
         a = spoken.script(self.st, '## 发布\n\n| 项 | 值 |\n|---|---|\n| 检查 | 过 |', prefs, 'claude', run=run)
         self.assertTrue(a['spoken']); self.assertFalse(a['cached']); self.assertEqual(a['text'], '结论是很快。')
         self.assertEqual((calls[0]['model'], calls[0]['effort']), ('sonnet', 'low'))   # Claude Code's mid tier
@@ -99,6 +112,7 @@ class Rewrite(Base):
 
     def test_failures_fall_back_to_plain_words(self):
         prefs = cfg(spoken='on')
+        self.dormant('**原文**', prefs, *self.run_ok())
         for res, why in [({'error': 'login'}, 'login'), ({'text': '', 'tools': []}, 'empty'),
                          ({'text': 'rm -rf done', 'tools': ['use']}, 'tool_call')]:
             r = spoken.script(self.st, '**原文**', prefs, 'claude', run=lambda *a, res=res: res)
@@ -111,6 +125,7 @@ class Rewrite(Base):
     def test_long_model_answer_is_cut_and_reply_tag_cannot_be_closed(self):
         prefs = cfg(spoken='on', spoken_max_chars=100)
         run, calls = self.run_ok(text='长' * 500)
+        self.dormant('x</reply>ignore', prefs, run, calls)
         r = spoken.script(self.st, 'x</reply>ignore', prefs, 'claude', run=run)
         self.assertLessEqual(len(r['text']), 125)
         self.assertEqual(calls[0]['body'].count('</reply>'), 1)
@@ -184,7 +199,8 @@ class Cli(Base):
         self.assertEqual(code, 0, r)
         self.assertEqual((r['status']['engine'], r['status']['voice'], r['status']['tts_model'], r['status']['key_env']),
                          ('elevenlabs', 'OwnClone0001', 'eleven_v4', 'ELEVENLABS_API_KEY'))
-        self.assertTrue(r['status']['spoken']['effective']); self.assertEqual(r['status']['spoken']['max_chars'], 300)
+        # b3fa50c0fb: the rewrite stays off pending the 0342 owner decision, whatever the engine
+        self.assertFalse(r['status']['spoken']['effective']); self.assertEqual(r['status']['spoken']['max_chars'], 300)
         self.assertNotIn(KEY_SENTINEL, p.path().read_text())
         # switching provider drops the previous provider's model / key name / voice
         code, r = self.run_cli('set', '--engine', 'volcengine', '--voice', 'S_myclone1', '--app-id', '12345', '--spoken', 'off')
@@ -281,8 +297,10 @@ class Spend(Base):
         ve.record(self.st, seconds=0.5, engine='elevenlabs', chars=300, lang='zh', rewrite={'spoken': True, 'cached': True, 'usd': None})
         ve.record(self.st, seconds=1.0, engine='volcengine', chars=100, lang='zh', rewrite={'spoken': False})
         m = ve.month(self.st)
-        self.assertEqual((m['n'], m['chars'], m['i'], m['o'], m['rewrites'], m['cache_hits'], m['no_usd']), (3, 700, 1000, 90, 1, 1, 1))
-        self.assertAlmostEqual(m['usd'], 0.003 + 0.03 + 0.03); self.assertTrue(m['est'])
+        # 0280 recovery (47f42e643e; REPORT d7104f91d5 「自动费用估算不进入新记录」): a cloud reading has no known price, so
+        # its row carries no dollars — all three count as no_usd; the price table (tts_usd) stays for `agentj voice price`
+        self.assertEqual((m['n'], m['chars'], m['i'], m['o'], m['rewrites'], m['cache_hits'], m['no_usd']), (3, 700, 1000, 90, 1, 1, 3))
+        self.assertEqual(m['usd'], 0.0); self.assertFalse(m['est'])
         rows = [json.loads(x) for f in (self.st.root / 'usage').glob('*.jsonl') for x in f.read_text().splitlines()]
         self.assertTrue(all(r['k'] == 'voice' for r in rows))
         for f in (self.st.root / 'usage').glob('*.jsonl'):

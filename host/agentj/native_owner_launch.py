@@ -36,17 +36,20 @@ class Launch:
         self.key=self.state.sign_key(self.device) if self.device else None
         if self.device and not self.key:raise ValueError('launch key')
         self.expires=time.monotonic()+CHAIN_TTL
+        self.wall = origin['time'] / 1000 + CHAIN_TTL
         if not self.live(agent):raise ValueError('launch identity')
 
-    def live(self,agent):
+    def live(self,agent=None):
         try:
+            if agent is None:
+                agent = self.agent
             h=self.host
             original=(self.send is not None and self.send.state not in ('cancelled','failed')
                       and provenance.normalize(self.send.source)==self.source and self.send.approval_origin==self.origin
                       or self.send is None and h.__dict__.get('_approval_origins',{}).get(self.terminal_id)==self.origin)
             return (original and agent is self.agent and h.agent is agent and h.st is self.state and not h.stopped()
                 and not h.stopping.is_set() and h.estop is self.estop and str(h.hist.epoch)==self.epoch
-                and (h.channel,h.kp.pub)==self.identity and time.monotonic()<self.expires
+                and (h.channel,h.kp.pub)==self.identity and time.monotonic()<self.expires and time.time()<self.wall
                 and getattr(h,'_pairing_epoch',None)==self.pairing_epoch and not getattr(h,'_unbinding_all',False)
                 and {k:(agent.session or {}).get(k) for k in self.session}==self.session
                 and Path(agent.transcript)==self.transcript
@@ -56,7 +59,7 @@ class Launch:
 
 def capture(agent,origin):
     try:return Launch(agent,origin)
-    except (OSError,ValueError,TypeError,AttributeError):return None
+    except (OSError,ValueError,TypeError,AttributeError,KeyError):return None
 
 
 def activate(agent, rows, binding, successful):
@@ -100,9 +103,13 @@ def before(agent,event,origin):
     seen=agent.__dict__.setdefault('_owner_background_calls',set())
     pending=agent.__dict__.setdefault('_owner_launch_pending',{})
     if key in seen or key in pending or len(seen)>=4096:return
+    from . import continuation
     native=event.get('tool_name') in ('Bash','Agent','Task')
+    owner = capture(agent, origin) if native else None
+    grant = continuation.Grant(agent, (owner,)) if owner is not None else (
+        continuation.permission_grant(agent.host) if native else None)
     pending[key]=(digest,{'origin':copy.deepcopy(origin) if native else None,
-                         'owner_launch':capture(agent,origin) if native else None,
+                         'owner_launch': owner, 'followup': grant,
                          'trusted':native and (not provenance.untrusted_turn(agent) or provenance.unattended_turn(agent) in ('system','scheduled_task'))})
     while len(pending)>64:pending.pop(next(iter(pending)))
 

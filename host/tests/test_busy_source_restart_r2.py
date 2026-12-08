@@ -97,9 +97,12 @@ class NativeHostProcessRestart(unittest.TestCase):
                 return json.loads(line)
             p=start()
             send(p,op='source',owner=owner)
-            initial=send(p,op='hook',event={'hook_event_name':'PostToolUse','session_id':'fixture-session',
-                  'transcript_path':str(transcript),'tool_name':'Bash',
-                  'tool_input':{'description':'Native background owner turn'},'tool_response':{'backgroundTaskId':'native-job'}})
+            # f0f6f7c91b: launch trust comes only from the exact authenticated root PreToolUse matched by its PostToolUse
+            # (same session / tool_use_id / tool / input); a Post-only result is never an owner launch.
+            launch={'session_id':'fixture-session','transcript_path':str(transcript),'tool_name':'Bash',
+                    'tool_use_id':'native-call','tool_input':{'description':'Native background owner turn'}}
+            send(p,op='hook',event={**launch,'hook_event_name':'PreToolUse'})
+            initial=send(p,op='hook',event={**launch,'hook_event_name':'PostToolUse','tool_response':{'backgroundTaskId':'native-job'}})
             key='shared-claude:fixture-session:native-job'
             launched=json.loads((root/'state/busy/native-launches.json').read_text())
             self.assertIs(launched[key],not owner)

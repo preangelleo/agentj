@@ -144,7 +144,8 @@ class HostDispatch572(unittest.TestCase):
             row=await self.observed(host,actor,command)
             self.assertEqual(row['origin']['text'],'human root request')
             self.assertFalse([obj for _,obj in sent if obj.get('t')=='ask'])
-            self.assertFalse(host.peer_launch.units,'native observer does not resurrect historical unit registration')
+            # 0313-open ruling 7: the #455 unit registry is deleted (no writer since 230e3d150f) — nothing to resurrect
+            self.assertFalse(hasattr(host.peer_launch,'units') or (host.st.root/'busy'/'peer_launch.json').exists(),'native observer does not resurrect historical unit registration')
         asyncio.run(go())
 
     def test_572_actual_571_shape_no_card(self):
@@ -300,7 +301,7 @@ sys.stdin.read()
                 self.assertEqual(len(seen),1)
                 self.assertEqual(seen[0]['root_message_id'],row['origin']['root_message_id'])
                 self.assertFalse([obj for _,obj in sent if obj.get('t')=='ask'])
-                self.assertFalse(host.peer_launch.units)
+                self.assertFalse(hasattr(host.peer_launch,'units') or (host.st.root/'busy'/'peer_launch.json').exists())   # 0313-open ruling 7
             finally:
                 if proc is not None:
                     proc.stdin.close()

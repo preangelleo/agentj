@@ -124,6 +124,7 @@ class _Chain(unittest.TestCase):
                 await asyncio.sleep(0.02)
 
         async def go():
+            started = time.time()
             run = asyncio.create_task(host.run())
             await wait(lambda: host.agent is not None)
             s = ready33(host, ph)
@@ -174,7 +175,7 @@ class _Chain(unittest.TestCase):
             async def idle():
                 await wait(lambda: host.agent.status == "idle" and host.agent.q.empty())
             ctx = dict(host=host, sent=sent, of=of, turns=turns, wait=wait, say=say, said=said, res=res, upload=upload,
-                       answer_q=answer_q, idle=idle, s=s, ph=ph, old=old)
+                       answer_q=answer_q, idle=idle, s=s, ph=ph, old=old, started=started)
             try:
                 await script(ctx)
             finally:
@@ -303,12 +304,28 @@ class _Chain(unittest.TestCase):
         for text in ("Which color", "Green", "Mon"):
             self.assertNotIn(text, line)
 
-    async def meters_and_models(self, c, want_ctx, want_h5, want_week):
+    @staticmethod
+    def ctx_reading(c, ctx, want_ctx, model_id=None, session_id=None):
+        """36c3a6fac8 / 737044fa41 / 9fdedb0196 (ADR-0313): a context reading names its model (and, where the harness
+        has one, its native session); the Host binds it to this agent's session key and its measurement time."""
+        from agentj.heartbeat import session_key
+        if not isinstance(ctx, dict) or not isinstance(ctx.get("at"), (int, float)) or not c["started"] <= ctx["at"] <= time.time():
+            return False
+        want = {**want_ctx, "session_key": session_key(c["host"].agent), "at": ctx["at"]}
+        if model_id is not None:
+            want["model_id"] = model_id
+        if session_id is not None:
+            want["session_id"] = session_id(c)
+        return ctx == want
+
+    async def meters_and_models(self, c, want_ctx, want_h5, want_week, model_id=None, session_id=None):
         def bare(w):                           # P433: each window also carries when it was measured ("at")
             return {k: v for k, v in w.items() if k != "at"} if isinstance(w, dict) else w
-        await c["wait"](lambda: c["host"].meter_state.get("ctx") == want_ctx and bare(c["host"].meter_state.get("h5")) == want_h5
+        def reading(ctx):
+            return self.ctx_reading(c, ctx, want_ctx, model_id, session_id)
+        await c["wait"](lambda: reading(c["host"].meter_state.get("ctx")) and bare(c["host"].meter_state.get("h5")) == want_h5
                         and bare(c["host"].meter_state.get("week")) == want_week)
-        await c["wait"](lambda: c["of"]("meter") and c["of"]("meter")[-1].get("ctx") == want_ctx, 6000)
+        await c["wait"](lambda: c["of"]("meter") and reading(c["of"]("meter")[-1].get("ctx")), 6000)
         m = c["of"]("meter")[-1]
         follow = m.get("shared_follow")
         if follow is not None:
@@ -361,7 +378,7 @@ class ClaudeChain(_Chain):
         async def script(c):
             await self.basic(c, self.ECHO)
             await self.meters_and_models(c, {"used": 20761, "max": 200000}, {"pct": 45.0, "reset": 1790946000},
-                                         {"pct": 47.0, "reset": 1791140400})
+                                         {"pct": 47.0, "reset": 1791140400}, model_id="claude-fake-1")
             await c["wait"](lambda: c["host"].agent.models_cache)
             await c["wait"](lambda: c["of"]("models") and c["of"]("models")[-1]["models"])
             mm = c["of"]("models")[-1]
@@ -382,7 +399,9 @@ class ClaudeChain(_Chain):
             self.assertEqual((self.st.agent_config()["model"], self.st.agent_config()["effort"]), (None, None))
             await c["said"]("回到默认")
         self.run_chain(script)
-        starts = [x["argv"] for x in self.logged() if "argv" in x]
+        # 9c4c41b40b (0.28.0 #584): the host's background command-facts detection runs `claude --version`; that probe
+        # is not a session start (the fake logs every exec)
+        starts = [x["argv"] for x in self.logged() if "argv" in x and x["argv"] != ["--version"]]
         controls = [x["control"] for x in self.logged() if "control" in x]
         self.assertEqual(len(starts), 3, "effort = a restart of the idle process (no control request can set it)")
         self.assertNotIn("--effort", starts[0])
@@ -458,7 +477,8 @@ class CodexChain(_Chain):
             await self.attach_quote(c, t, self.ECHO)
             await self.withdraw(c, "SLEEP: 1.5", self.ECHO)
             await self.meters_and_models(c, {"used": 21000, "max": 258400}, {"pct": 7.0, "reset": 1790950000},
-                                         {"pct": 20.0, "reset": 1791046812})
+                                         {"pct": 20.0, "reset": 1791046812}, model_id="gpt-fake",
+                                         session_id=lambda c: c["host"].agent.tid)
             await c["wait"](lambda: c["of"]("models") and c["of"]("models")[-1]["models"])
             mm = c["of"]("models")[-1]
             self.assertEqual([(m["id"], m["efforts"]) for m in mm["models"]],
@@ -505,7 +525,7 @@ class OpenCodeChain(_Chain):
         async def script(c):
             r, t = await self.basic(c, self.ECHO)
             await self.attach_quote(c, t, self.ECHO)
-            await c["wait"](lambda: c["host"].meter_state.get("ctx") == {"used": 8124, "max": 200000})
+            await c["wait"](lambda: self.ctx_reading(c, c["host"].meter_state.get("ctx"), {"used": 8124, "max": 200000}))
             self.assertEqual((c["host"].meter_state["h5"], c["host"].meter_state["week"]), (None, None), "vendor quotas: —")
             await c["host"]._app(c["s"], {"t": "model_set", "r": "o1", "effort": "high"})
             await c["wait"](lambda: any(o["r"] == "o1" for o in c["of"]("model_res")))

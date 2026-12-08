@@ -1,8 +1,120 @@
 """Shared desktop auth is independent from service auth; never copy shell secrets."""
 import json
+import os
 import re
+from pathlib import Path
 
 from . import harness, service
+
+
+API_SETTINGS_SOURCES = ("user settings.json", "project settings.json", "project settings.local.json")
+
+
+def api_settings(environ, cwd=None):
+    """Return only fixed API-setting names from readable native JSON settings."""
+    from .keys_found import Unsafe, read_file
+    from .service_runtime import CLAUDE_API_NAMES
+
+    home = Path(environ.get("HOME") or Path.home())
+    config = Path(environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")
+    paths = [config / "settings.json"]
+    if cwd:
+        paths.extend(Path(cwd) / ".claude" / name for name in ("settings.json", "settings.local.json"))
+    found = {}
+    for source, path in zip(API_SETTINGS_SOURCES, paths):
+        try:
+            settings = json.loads(read_file(str(path)))
+        except (Unsafe, OSError, ValueError, RecursionError):
+            continue
+        if not isinstance(settings, dict):
+            continue
+        env = settings.get("env")
+        names = [k for k in CLAUDE_API_NAMES if isinstance(env, dict) and isinstance(env.get(k), str) and env[k].strip()]
+        if isinstance(settings.get("apiKeyHelper"), str) and settings["apiKeyHelper"].strip():
+            names.append("apiKeyHelper")
+        if names:
+            found[source] = names
+    return found
+
+
+SUBSCRIPTION = "claude-subscription"
+
+
+def select_subscription(root):
+    from .state import _write_private
+    _write_private(Path(root) / SUBSCRIPTION, b"1\n")
+
+
+def subscription_selected(root=None):
+    from . import accounts, auth_rescue
+    from .state import State
+
+    try:
+        root = Path(root) if root is not None else None
+    except TypeError:
+        return False
+    st = State(root)
+    if (st.root / SUBSCRIPTION).is_file():
+        return True
+    account = accounts.load(st.root)["harness"]["claude"]
+    if "subscription" in account:
+        return account["subscription"]
+    if account["active"] and account.get("switched"):
+        return True
+    meta = auth_rescue.read_meta(st).get("claude")
+    return isinstance(meta, dict) and meta.get("route") == "setup_token"
+
+
+def subscription_environment(env, root=None):
+    # The billing choice applies to the child, regardless of how the service inherited the API credentials.
+    return service.claude_subscription_environment(env) if subscription_selected(root) else dict(env)
+
+
+def conflict_sources(root, *, login=False, managed_launchd=None):
+    """Return fixed source labels and supported credential names for subscription switching."""
+    from . import auth_rescue
+    from .state import State
+
+    sources = {}
+    external = auth_rescue.external_auth_sources()
+    process = service.claude_external_environment(os.environ)
+    external["process"] = process
+    if service.platform() == "macos":
+        if managed_launchd is None:
+            managed_launchd = service.managed_launchd_claude()
+        # A launchd EnvironmentVariables value overrides the manager's environment for this job.
+        # Keep manager-defined names as a separate manual source even when the values match.
+        external["launchd environment"] = service.launchd_manager_claude()
+        if managed_launchd and service.launchd_claude_service_process():
+            for name, value in managed_launchd.items():
+                if process.get(name) == value:
+                    process.pop(name, None)
+        if not managed_launchd:
+            names = service.launchd_api_names(service.plist_path(service.name()))
+            if names:
+                sources["launchd plist"] = names
+    for source, env in external.items():
+        names = [name for name in auth_rescue.OUTRANK if env.get(name)]
+        if login and source != "process" and env.get(service.TOKEN_ENV):
+            names.append(service.TOKEN_ENV)
+        if names:
+            sources[source] = names
+    cfg = State(Path(root)).agent_config() or {}
+    cwd = cfg.get("dir") if cfg.get("kind") == "claude" else None
+    sources.update(api_settings(os.environ, cwd))
+    return sources
+
+
+def describe_sources(sources):
+    return [f'{source} ({", ".join(names)})' for source, names in sources.items()]
+
+
+def managed_api_names():
+    from .auth_rescue import service_env_path
+    from .service_runtime import CLAUDE_API_NAMES
+    path = os.environ.get("AGENTJ_SERVICE_ENV_FILE") or service_env_path()
+    loaded = service.loaded_claude_api_names()
+    return [name for name in CLAUDE_API_NAMES if name in loaded or (path and service.env_file_has(path, name))]
 
 
 def available(*, running=False, svc=None):

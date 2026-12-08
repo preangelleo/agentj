@@ -307,6 +307,8 @@ def open_key_card(result: dict, dry_run: bool = False) -> None:
     parser = argparse.ArgumentParser()
     elevate.add_parser(parser.add_subparsers(dest="command"))
     args = parser.parse_args(shlex.split(command)[1:])
+    names = args.name if isinstance(args.name, list) else [args.name] if args.name else []
+    args.name = names[-1] if names else None   # --name is append-only since 2c55911bfa; same flattening as cmd_secret
     if result.get("kept") and result.get("provider"):
         from .provider_runtime import key_name
         if key_name(result["provider"]) != args.name:

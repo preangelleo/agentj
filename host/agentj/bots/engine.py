@@ -31,10 +31,11 @@ def _relay_reserve_extra(provider):
 
 
 class Engine:
-    def __init__(self,store,harness,model=None,model_call=invoke,provider_resolve=resolve,tool_transport=None,approve=None,handoff=None,decision_call=invoke_jev,audit_resolve=None,queue_timeout=30):
+    def __init__(self,store,harness,model=None,model_call=invoke,provider_resolve=resolve,tool_transport=None,approve=None,handoff=None,decision_call=invoke_jev,audit_resolve=None,queue_timeout=30,alert=None):
         self.store=store;self.harness=harness;self.model=model;self.model_call=model_call;self.provider_resolve=provider_resolve
         self.tool_transport=tool_transport;self.approve=approve;self.handoff=handoff
         self.decision_call=decision_call;self.audit_resolve=audit_resolve;self.queue_timeout=queue_timeout
+        self.alert=alert   # (bid, code) → tell the owner once in a while; never changes the route
         self.running=0
     async def call(self,p,bid,vid,rid,messages,kind='model',tools=None,max_output=800):
         # UTF-8 byte count is a conservative bound for content tokenization, plus protocol overhead.
@@ -174,11 +175,19 @@ class Engine:
     async def generate_call(self,c,bid,vid,rid,messages,tools):
         from .provider import resolve_backup
         for entry in [None]+c['provider'].get('chain',[]):
+            p=None
             try:
                 p=self.primary(c,bid) if entry is None else resolve_backup(self.store,bid,entry)
                 p.thinking=c['provider'].get('thinking','off')
                 return await self.call(p,bid,vid,rid,messages,tools=tools)
             except BotError as error:
+                # 0.31.3: a failing AgentsRelay call is reported to the owner, not hidden; only the owner's own next entry is tried.
+                code='relay_unavailable' if str(error)=='model_unavailable' and p is not None and _relay_reserve_extra(p) else None
+                if code:
+                    self.store.event(bid,vid,'provider_alert',code)
+                    if self.alert:
+                        try:self.alert(bid,code)
+                        except Exception:pass   # noqa: BLE001 — an alert never breaks the visitor's turn
                 # Budget/context/safety are hard boundaries. Only model/credential failures try another model.
                 from .native import NativeNotStarted
                 if not isinstance(error,NativeNotStarted) and str(error) not in ('model_unavailable','key_provider_required','provider_unavailable','harness_unavailable','coding_plan_bot'):raise

@@ -47,12 +47,12 @@ SECRET = {
                 '(self.flow or {}).get', 'Path', 'Path(path).parent.mkdir', 'accounts.add_claude_token',
                 'accounts.on_rescue_token', 'date.today', 'date.today().isoformat', 'elevate.fingerprint',
                 'elevate.sink_write_gate', 'elevate.write_secret', 'int', 'isinstance', 'len', 'live_claude', 'meta.get',
-                'outcome.pop', 'range', 're.fullmatch', 'read_meta', 'self.lang', 'self.why', 'service_env_path',
+                'outcome.pop', 'range', 're.fullmatch', 'read_meta', 'select_subscription', 'self.lang', 'self.why', 'service_env_path',
                 'time.time', 'tok.decode', 'token_due', 'write_meta'}},
         # flow.submit: the host-built ClaudeFlow (Rescue._claude: ClaudeFlow(route)); its target is Claude's own login.
         # 0312: or the host-built McpFlow (Rescue._claude_mcp: name = the host-held notice hint, plan = Rescue._mcp_plan).
         'writes': {'flow.submit': (), 'elevate.write_secret': (0,), 'accounts.add_claude_token': (0, 1),
-                   'accounts.on_rescue_token': (0,), 'write_meta': (0,), 'Path(path).parent.mkdir': ()},
+                   'accounts.on_rescue_token': (0,), 'write_meta': (0,), 'select_subscription': (0,), 'Path(path).parent.mkdir': ()},
         'origins': {'path': {'service_env_path()'}, 'acct': {'(self.flow or {}).get(\'account\')'},
                     'meta': {'read_meta(self.host.st)'}, 'flow': {'ClaudeFlow(route)', 'McpFlow(name, *plan)'}},
         'gate_before': {'Rescue._store_token': ('live_claude', 'accounts.add_claude_token')},

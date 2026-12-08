@@ -1,7 +1,7 @@
 """Internal cancellation/timeout must never become a cached owner refusal."""
 import _hermetic
 import asyncio,unittest
-from agentj import shared
+from agentj import refusal_intent, shared
 import test_shared_hooks as fixtures
 
 class RefusalIntent(unittest.IsolatedAsyncioTestCase):
@@ -30,9 +30,16 @@ class RefusalIntent(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(f.host.ask.await_count,2)
                 self.assertEqual(second['hookSpecificOutput']['decision']['behavior'],'allow')
     async def test_genuine_owner_denial_keeps_same_actor_category_refusal(self):
-        f=await self.fixture(['device'])
-        await self.request(f,'first.pem');second=await self.request(f,'second.pem')
-        self.assertEqual(f.host.ask.await_count,1);self.assertEqual(second['hookSpecificOutput']['decision']['behavior'],'deny')
+        # Name kept from the danger-category era. 0.30.0 (230e3d150f; documentation/ARCHITECTURE.md 「普通主Agent原生工具
+        # 跟随harness … 不恢复旧danger」) stopped the shared pre-tool guard raising danger categories, so no PermissionRequest
+        # carries a category any more and the same-category cache (risk_denied) is never filled: a confirmed owner
+        # denial refuses exactly that request, and the next request is decided by Host.ask again, never by a cache.
+        f=await self.fixture(['device','device'])
+        first=await self.request(f,'first.pem');second=await self.request(f,'second.pem')
+        self.assertEqual(f.host.ask.await_count,2)
+        for answer in (first,second):
+            self.assertEqual(answer['hookSpecificOutput']['decision'],{'behavior':'deny','message':refusal_intent.message('device','zh','fixture host refusal')})
+        self.assertEqual((f.a.risk_denied,f.a.risk_child_denied),(set(),{}))
     async def test_child_owner_refusal_never_blocks_main_or_other_child(self):
         f=await self.fixture(['device','allowed','allowed'])
         await self.request(f,'first.pem','child-a')
@@ -65,16 +72,25 @@ class RiskCache(unittest.IsolatedAsyncioTestCase):
         from types import SimpleNamespace as NS
         from unittest.mock import Mock,AsyncMock
         from agentj.shared_risk import RiskGuard
+        # 0.30.0 (230e3d150f): RiskGuard is a pre-tool observer that answers most calls itself and sends only
+        # protected-target and fingerprint-list calls to Host.ask (agentjarvis/ARCHITECTURE.md), without a receipt and
+        # without any denial cache. A home-directory key outside the closed credential inventory is the harness's call,
+        # so the case uses a fingerprint-list (money-moving) call: every attempt reaches Host.ask, whatever the refusal.
+        from agentj.list_approval import NativeContext
         for why in ('timeout','agent_gone','serve_stop','unknown','device'):
             host=Mock();host.lang='en';host.stopped.return_value=False;host.st.sign_key.return_value='fixture'
             adapter=NS(host=host,cfg={'dir':'/tmp'},kind='codex')
             async def ask(*args,**kwargs):
-                kwargs['_receipt']['reason']=why
+                if isinstance(kwargs.get('_receipt'),dict):kwargs['_receipt']['reason']=why
                 return {'behavior':'deny'}
             host.ask=AsyncMock(side_effect=ask)
             guard=RiskGuard(adapter)
-            for _ in range(2):self.assertFalse(await guard.check('Read',{'file_path':'~/.ssh/id_rsa'}))
-            self.assertEqual(host.ask.await_count,1 if why=='device'else 2,why)
+            for _ in range(2):self.assertFalse(await guard.check('Bash',{'command':'stripe charges create --amount 100'}))
+            self.assertEqual(host.ask.await_count,2,why)
+            for call in host.ask.await_args_list:
+                self.assertEqual((call.kwargs['batch'],call.kwargs['_harness_permission']),(False,True))
+                self.assertIsInstance(call.kwargs['_native_context'],NativeContext)
+            self.assertEqual(guard.denied,set())
 
 class HostReceipt(unittest.IsolatedAsyncioTestCase):
     async def test_actual_host_receipt_distinguishes_timeout_from_cancel(self):

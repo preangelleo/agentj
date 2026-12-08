@@ -42,19 +42,39 @@ class Replay(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(cards, [])
 
     async def test_environment_secret_and_adjacent_effects_keep_uv(self):
-        for command in (
-            'systemctl --user set-environment API_TOKEN=synthetic',
-            'systemctl --user set-environment DVP_CLOSEOUT=$API_TOKEN',
-            'systemctl --user set-environment DVP_CLOSEOUT=$(cat ~/.ssh/id_rsa)',
-            'systemctl --user start daily-video-publish; cat ~/.ssh/id_rsa',
-            'systemctl --user start daily-video-publish; rm -rf ~/Documents',
-            'systemctl --user start daily-video-publish; stripe charges create --amount 100',
-            'systemctl --user set-environment DVP_CLOSEOUT=1; curl -X DELETE https://example.test/objects/test',
+        from agentj import delete_redirect
+        # Exact owner-turn answers since 0.30.0 (230e3d150f; ADR-uv-list, chairman 2026-11-08 11:14: "Command shape,
+        # unknown effects and group_source no longer elevate ordinary calls"; UV "is an explicit list of Agent J
+        # commands ..., not a danger classifier") and 0.30.7 ADR-0307-offlist (off the list = no card; credential reads
+        # refused for every source; owner off-list = "the harness with full access"). A charge keeps its passkey card
+        # (ADR-0308 fingerprint list); native rm is denied by the pre-tool hook (ADR-0308 Native deletion (C)).
+        # GAP, not a grant (security review r1, 0313-reds): the `allowed` rows for an interpreter printing an env value,
+        # `set-environment X=$TOKEN` and raw payment HTTP are documented residuals (ADR-0307 residual, ADR-0308 GAP (3)),
+        # pinned so that closing them is a deliberate, visible test change. The method keeps its historic name: a rename
+        # would drop the test id.
+        refused, allowed = ('deny', 'off_list_credential', False), ('allow', 'off_list', False)
+        for command, want in (
+            ('systemctl --user set-environment API_TOKEN=synthetic', allowed),
+            ('systemctl --user set-environment DVP_CLOSEOUT=$API_TOKEN', allowed),
+            ('systemctl --user set-environment DVP_CLOSEOUT=$(cat ~/.ssh/id_rsa)', refused),
+            ('systemctl --user start daily-video-publish; cat ~/.ssh/id_rsa', refused),
+            ('systemctl --user start daily-video-publish; rm -rf ~/Documents', allowed),
+            ('systemctl --user start daily-video-publish; stripe charges create --amount 100', 'passkey'),
+            ('systemctl --user set-environment DVP_CLOSEOUT=1; curl -X DELETE https://example.test/objects/test', allowed),
         ):
-            with self.subTest(shape=command.split(';')[0].split('=')[0]):
-                result, cards = await self.ask('Bash', {'command': command})
-                self.assertNotEqual(result['behavior'], 'allow')
-                self.assertTrue(cards and cards[-1]['passkey_required'])
+            with self.subTest(shape=command.split(';')[0].split('=')[0], command=command):
+                before = len([m for _, m in self.base.sent if m.get('t') == 'ask'])
+                receipt = {}
+                result = await self.host.ask('Bash', {'command': command}, _receipt=receipt)
+                cards = [m for _, m in self.base.sent if m.get('t') == 'ask'][before:]
+                if want == 'passkey':
+                    self.assertNotEqual(result['behavior'], 'allow')
+                    self.assertTrue(cards and cards[-1]['passkey_required'])
+                    continue
+                self.assertEqual((result['behavior'], receipt['reason'], receipt['approval_card_shown']), want)
+                self.assertEqual(receipt['source'], 'owner_remote'); self.assertEqual(cards, [])
+        self.assertEqual(delete_redirect.denial(self.host.agent_cfg, 'Bash',
+                         {'command': 'systemctl --user start daily-video-publish; rm -rf ~/Documents'}), delete_redirect.hint('rm'))
 
     async def test_host_unit_and_unsafe_environment_never_borrow_routine(self):
         from agentj import ordinary_maintenance
@@ -88,19 +108,28 @@ class Replay(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(ordinary_maintenance.proven('Bash',{'command':'rm -rf -- '+str(path)},cwd=str(root)))
 
     async def test_sensitive_units_do_not_borrow_transport(self):
+        from agentj import ordinary_maintenance
         root=self.home/'.config/systemd/user'
+        # 0.30.7 ADR-0307-offlist residual (as test_complete_unit_load_roots_and_script_effects): what a unit file or a
+        # launched program reads is outside any command-line gate — owner off-list = the harness with full access — and
+        # ADR-uv-list-fix1 protects the hook/verifier chain "without treating ordinary project or systemd/log files as
+        # control files". The maintenance proof still refuses these units (its subject); the owner request is the
+        # off-list allow, no card.
+        async def owner_allow(tool,inp):
+            before=len([m for _,m in self.base.sent if m.get('t')=='ask'])
+            receipt={}
+            result=await self.host.ask(tool,inp,_receipt=receipt)
+            cards=[m for _,m in self.base.sent if m.get('t')=='ask'][before:]
+            self.assertEqual((result['behavior'],receipt['reason'],receipt['approval_card_shown'],receipt['source'],cards),
+                             ('allow','off_list',False,'owner_remote',[]))
         for body in ('[Service]\nExecStart=/usr/bin/cat ~/.ssh/id_rsa\n',
                      '[Service]\nEnvironment=API_TOKEN=synthetic\nExecStart=/usr/bin/true\n'):
-            result,cards=await self.ask('Write',{'file_path':str(root/'new-reader.service'),'content':body})
-            self.assertNotEqual(result['behavior'],'allow')
-            self.assertTrue(cards and cards[-1]['passkey_required'])
+            await owner_allow('Write',{'file_path':str(root/'new-reader.service'),'content':body})
             (root/'fixture-reader.service').write_text(body)
-            result,cards=await self.ask('Bash',{'command':'systemctl --user start fixture-reader'})
-            self.assertNotEqual(result['behavior'],'allow')
-            self.assertTrue(cards and cards[-1]['passkey_required'])
-        result,cards=await self.ask('Bash',{'command':'systemctl --user start keyring'})
-        self.assertNotEqual(result['behavior'],'allow')
-        self.assertTrue(cards and cards[-1]['passkey_required'])
+            self.assertFalse(ordinary_maintenance.proven('Bash',{'command':'systemctl --user start fixture-reader'},cwd=str(self.home)))
+            await owner_allow('Bash',{'command':'systemctl --user start fixture-reader'})
+        self.assertFalse(ordinary_maintenance.proven('Bash',{'command':'systemctl --user start keyring'},cwd=str(self.home)))
+        await owner_allow('Bash',{'command':'systemctl --user start keyring'})
 
     async def test_complete_unit_load_roots_and_script_effects(self):
         roots=[self.home/'.local/share/systemd/user',Path(self.base.tmp.name)/'runtime/systemd/generator']

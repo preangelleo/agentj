@@ -9,8 +9,10 @@ from dataclasses import dataclass
 from . import approval_review, continuation, provenance, trust_taint
 
 KEEP = 512
+LAUNCH_TTL = 3600
 HOLD_SILENCE = 30     # s of stream silence that ends the hold (ADR-0311-native-turn-bracket)
 HOLD_MAX = 120        # s one Host input waits at most
+CHILD_WAIT = 2.0
 UNKNOWN = object()
 _ACTIVE = contextvars.ContextVar('claude_native_approval', default=None)
 
@@ -31,7 +33,7 @@ class Launch:
     expired: bool = False
 
     @classmethod
-    def capture(cls, roster, send, ttl=3600):
+    def capture(cls, roster, send, ttl=LAUNCH_TTL):
         host = roster.agent.host
         if send is None or roster.agent.cur_send is not send:
             return None
@@ -54,10 +56,13 @@ class Launch:
         return cls(roster, send, source, copy.deepcopy(origin), epoch, host.estop, host.st, device, key, until, wall)
 
     def live(self):
+        self.expired |= time.monotonic() >= self.until or time.time() >= self.wall
+        return not self.expired and self.authority_live()
+
+    def authority_live(self):
         from .approval_material import feedback_pairing_live
         host = self.roster.agent.host
-        self.expired |= time.monotonic() >= self.until or time.time() >= self.wall
-        return (not self.expired and self.roster.live() and host.st is self.state
+        return (self.roster.live() and host.st is self.state
                 and host.estop is self.estop and str(host.hist.epoch) == self.epoch
                 and self.send.state not in ('cancelled', 'failed')
                 and self.source == provenance.normalize(self.send.source)
@@ -71,11 +76,16 @@ class Child:
     launch: Launch | None
     task: str
     run: str
+    parent_call: str
     external_read: bool = False
     ended: bool = False
+    background: bool = False
+    owner_background: bool = False
 
     def live(self):
-        return not self.ended and self.launch is not None and self.launch.live()
+        return (not self.ended and self.launch is not None
+                and self.launch.roster.children.get(self.parent_call) is self
+                and (self.launch.authority_live() if self.owner_background else self.launch.live()))
 
 
 @dataclass
@@ -92,6 +102,8 @@ class Call:
     bracket: object = None
     started: bool = False
     isolated: bool = False
+    owner_send: object = None
+    waiting: bool = False
 
 
 class Roster:
@@ -124,6 +136,29 @@ class Roster:
         rows[key] = value
         if len(rows) > KEEP:
             rows.pop(next(iter(rows)))
+
+    def _trim_children(self):
+        if len(self.children) > KEEP:
+            oldest_ended = next((key for key, child in self.children.items() if child.ended), None)
+            if oldest_ended is not None:
+                del self.children[oldest_ended]
+
+    def _trim_calls(self):
+        if len(self.calls) > KEEP:
+            history = [key for key, call in self.calls.items() if not call.waiting
+                       and ((child := self.children.get(key)) is None or child.ended)]
+            for key in history[:-KEEP]:
+                del self.calls[key]
+
+    @contextlib.contextmanager
+    def permission_wait(self, ident):
+        call = self.calls[ident]
+        call.waiting = True
+        try:
+            yield
+        finally:
+            call.waiting = False
+            self._trim_calls()
 
     def sent(self, uuid, send):
         self.accept(send)
@@ -255,7 +290,7 @@ class Roster:
                 if self.turn == 'host' and launch is None and (row := self.started.get(run)):
                     # Step 1b also accepts the runtime echo without a separate notification.
                     self.started[run] = None
-                    launch = row[2]
+                    launch = row[2] if row[0].tool in ('Bash', 'Monitor') else None
                 if (launch is not None and launch.live() and self._owner_launch()
                         and trust_taint.mark(self.agent, 'external') is not None):
                     self.agent.host.st.log('claude_native_notice', result='owner_turn')
@@ -275,6 +310,8 @@ class Roster:
                         self.agent.host.st.log('claude_native_turn', result='untracked')
                     self.send = self.pending[1]
                     self.pending = self.notice = None
+                    if isinstance(getattr(self.send, 'continuation', None), continuation.Grant):
+                        continuation.link(self.agent.host)
             elif event.get('isReplay') is True or isinstance(origin, dict) or _foreign_user(event):
                 self.idle = False
                 self.revoke()
@@ -305,21 +342,23 @@ class Roster:
         started = subtype == 'task_started'
         local_agent = event.get('task_type') == 'local_agent'
         root = not (parent or event.get('parent_task_id') or event.get('agent_id'))
-        if started and not local_agent:
+        if started:
             made = self.calls.get(call) if ids else None
             if (root and event.get('is_backgrounded') is True and made and not made.is_child
                     and not made.conflicting and not made.started and made.bracket is self.bracket
-                    and made.tool in ('Bash', 'Monitor') and not made.isolated and run not in self.started and len(self.started) < KEEP):
+                    and made.tool in (('Agent', 'Task') if local_agent else ('Bash', 'Monitor'))
+                    and not made.isolated and run not in self.started and len(self.started) < KEEP):
                 made.started = True
                 launch = self._owner_launch()
-                grant = self.grant()
+                grant = self.grant() or continuation.current(self.agent.host)
                 if launch:
                     grant = continuation.Grant(self.agent, (Launch.capture(self, self.send, continuation.TTL),))
                 if self.fused or not grant or not grant.live() or grant.hop >= 3:
                     grant = None
                 if launch or grant:
                     self.started[run] = (made, task, launch, grant)
-            return
+            if not local_agent:
+                return
         if not ids:
             if not started and self.turn is None:
                 self._batch(None, None)
@@ -328,10 +367,15 @@ class Roster:
             old = self.children.get(call)
             if old is not None and (task, run) != (old.task, old.run):
                 old.ended = True
+                self._trim_children()
             if call in self.offers:
-                launch, parent, external_read = self.offers.pop(call)
+                launch, parent, external_read, background = self.offers.pop(call)
                 if event.get('parent_task_id') == parent:
-                    self._put(self.children, call, Child(launch, task, run, external_read))
+                    background = event.get('is_backgrounded', background) is True
+                    owner_background = background and parent is None and launch is not None and launch.live()
+                    self.children.setdefault(call, Child(launch, task, run, call, external_read,
+                                                         background=background, owner_background=owner_background))
+                    self._trim_children()
             return
         row = self.started.get(run)
         launch = grant = None
@@ -340,8 +384,11 @@ class Roster:
             made, task_id, prior_launch, prior_grant = row
             if (root and (made.ident, task_id) == (call, task) and self.calls.get(call) is made
                     and not made.conflicting and event.get('is_backgrounded', True) is True
-                    and event.get('status') == 'completed'):
-                launch, grant = prior_launch, prior_grant
+                    and event.get('status') in ('completed', 'failed')):
+                # Local Agent results can open an idle restricted follow-up, but do not
+                # reclassify an already-running owner turn as if a main-thread Bash returned.
+                launch = prior_launch if made.tool in ('Bash', 'Monitor') else None
+                grant = prior_grant
         if self.turn is None:
             self._batch(run, grant)
         elif grant or launch:
@@ -354,6 +401,8 @@ class Roster:
                     self.completed[run] = None
                 else:
                     self._put(self.completed, run, child.launch)
+            self._trim_children()
+            self._trim_calls()
         if self.brackets and self.turn is None:
             self.due = time.monotonic() + 2     # the notification's own turn opens next
         self.agent.host.st.log('claude_native_completion', result='matched' if run in self.completed else 'unverified')
@@ -392,16 +441,21 @@ class Roster:
                     self.offers.pop(ident, None)
                     if ident in self.children:
                         self.children[ident].ended = True
+                        self._trim_children()
                 continue
             if child and not child.external_read and trust_taint.tool_kind(tool, inp) is not None:
                 child.external_read = True
             if tool in ('Agent', 'Task') and ident not in self.children and not inp.get('isolation'):
-                launch = child.launch if child and child.live() else None
+                launch = child.launch if child and child.live() and child.launch.live() else None
                 if not parent and self.turn != 'native':
                     launch = Launch.capture(self, self.send)
                 external_read = bool(child and child.external_read or trust_taint.tainted(self.agent))
-                self._put(self.offers, ident, (launch, child.task if child else None, external_read))
-            self._put(self.calls, ident, Call(ident, identity, tool, digest, bool(parent), child, self.notice, bracket=self.bracket, isolated=bool(inp.get('isolation'))))
+                self._put(self.offers, ident, (launch, child.task if child else None, external_read,
+                                               inp.get('run_in_background') is True))
+            self.calls[ident] = Call(ident, identity, tool, digest, bool(parent), child, self.notice,
+                                     bracket=self.bracket, isolated=bool(inp.get('isolation')),
+                                     owner_send=self.send if not parent else None)
+            self._trim_calls()
         self.observed.set()
         self.observed = asyncio.Event()
 
@@ -413,8 +467,11 @@ class Roster:
         ambiguous = strict or self.notice or self.offers or any(not c.ended for c in self.children.values())
         if not isinstance(ident, str):
             return UNKNOWN if ambiguous else None
-        deadline = time.monotonic() + 0.2
-        while ident not in self.calls and ambiguous and self.live():
+        # 0313: a live sub-agent's call may beat its stream line; wait longer for that evidence only
+        wait = CHILD_WAIT if any(c.live() for c in self.children.values()) else 0.2
+        deadline = time.monotonic() + wait
+        root = self._phone_root_send()
+        while ident not in self.calls and (ambiguous or root is not None) and self.live():
             try:
                 await asyncio.wait_for(self.observed.wait(), max(0, deadline - time.monotonic()))
             except asyncio.TimeoutError:
@@ -432,6 +489,34 @@ class Roster:
         return None
 
 
+    def _phone_root_send(self):
+        send = self.send
+        if (send is not None and self.agent.cur_send is send and self.notice is None and self.turn != 'native'
+                and (not self.brackets or (self.turn == 'host' and self.opener is send))
+                and provenance.normalize(send.source).get('kind') == 'phone'):
+            return send
+        return None
+
+    def root_wait(self, ident, tool, inp):
+        # Serving the local permission socket alone does not prove a main owner request.
+        call = self.calls.get(ident) if isinstance(ident, str) else None
+        send = self._phone_root_send()
+        if (send is None or call is None or call.is_child or call.notice or call.claimed or call.conflicting
+                or (call.tool, call.digest) != (tool, approval_review.digest(inp))
+                or call.owner_send is not send or self.bracket is not call.bracket):
+            return None
+        launch = Launch.capture(self, send)
+        if launch is None:
+            return None
+        call.claimed = True
+
+        def live():
+            return (launch.authority_live() and self._phone_root_send() is send and self.bracket is call.bracket
+                    and self.calls.get(ident) is call and not call.conflicting)
+
+        return live
+
+
 @dataclass(frozen=True)
 class Request:
     roster: Roster
@@ -442,9 +527,10 @@ class Request:
     task: object
 
     def live(self):
-        return (self.roster.live() and (self.launch is None or self.launch.live())
+        return (self.roster.live()
                 and (self.call is None or (self.roster.calls.get(self.call.ident) is self.call and not self.call.conflicting))
                 and (self.child is None or not self.child.ended)
+                and (self.launch is None or (self.child.live() if self.child else self.launch.live()))
                 and (self.notice is None or self.roster.notice is self.notice))
 
 
@@ -484,8 +570,11 @@ def scope(roster, binding):
         return
     call = None if binding is UNKNOWN else binding
     child, notice = (call.child, call.notice if not call.is_child else None) if call else (None, roster.notice)
-    launch = child.launch if child and child.live() else notice[1] if notice else None
-    launch = launch if call and launch is not None and launch.live() else None
+    launch = None
+    if child and child.live():
+        launch = child.launch
+    elif notice and call and notice[1] is not None and notice[1].live():
+        launch = notice[1]
     origin = copy.deepcopy(launch.origin) if isinstance(launch, Launch) else {}
     if child and launch:
         origin['chain'] = [*origin.get('chain', []), {'kind': 'subagent', 'id': child.task}][-16:]

@@ -3,7 +3,8 @@ owner can pre-authorize 「这台遥控器上 Computer Use 免问」 — narrow,
 
 - pk_reg's advisory `aa` / `plat` → pk.local / pk.plat; pk_restore's `aa` (or `att`) → local False / True / unchanged;
   `pk_state` to the remote and `pk` on every devs row; `fa_s` beside every `fa`.
-- ask_done `why`; the Agent's timeout line says what to do next.
+- ask_done `why`; the Agent's timeout line says what to do next (0313-open: explicit-list cards close with `reason`;
+  `_done_why` still serves the pairing / passphrase-reset / parked cards).
 - computer.control: the computer-use servers' every operation + exact pointer / keyboard names; unknown stays denied.
 - 「免问」 pre-authorization (preauth.py) is gone (0372, decision 0300 item 2 option A): the grant could no longer be
   created since 0.30.0; its list / revoke handlers, the module and their tests were removed. Mail picks unchanged.
@@ -73,11 +74,13 @@ class Units(unittest.TestCase):
         for t in (CU, "mcp__computer-use__screenshot", "mcp__computer_use__type_text", "mcp__unified-computer-use__scroll",
                   "mcp__anything__left_click", "mcp__x__press_key", "computer.control"):
             self.assertEqual(P.tool_action(t), "computer.control", t)
-            self.assertEqual(P.main_requirement(t, {}), "hold", t)   # P573: Computer Use is one button
+            # ADR-uv-list (chairman 2026-11-08, 230e3d150f): main admission follows the harness, UV only for the explicit
+            # list; ADR-0372 item 2 option A (chairman 2026-11-23): Computer Use on owner turns stays card-free
+            self.assertEqual(P.main_requirement(t, {}), "allow", t)
         for t in ("mcp__x__click", "mcp__x__screenshot", "mcp__computer-use__", "mcp____click", "mcp__computer-use__a__b",
                   "computer-use", "click", "mcp__x__unknown"):
             self.assertNotEqual(P.tool_action(t), "computer.control", t)
-            self.assertEqual(P.main_requirement(t, {}), "hold" if t in ("mcp__x__click", "mcp__x__screenshot", "mcp__x__unknown") else "deny", t)
+            self.assertEqual(P.main_requirement(t, {}), "allow", t)   # ADR-uv-list: unknown effects no longer elevate
         self.assertEqual(P.decision("channel", "computer.control"), "handoff")
         self.assertEqual(P.decision("friend", "computer.control"), "handoff")
         self.assertEqual(P.decision("support", "computer.control"), "deny")
@@ -148,11 +151,16 @@ class Units(unittest.TestCase):
 
     def test_codex_other_thread_and_unannounced_are_declined(self):
         cx, answers, _, _ = self.codex()
+        # 9aded67c48: another thread's request is dispatched on a background task inside its (here: unproven) child scope
+        children = []
+        cx._bg = children.append
         cx._on_note("item/started", {"threadId": "sub", "item": {"type": "mcpToolCall", "id": "i1", "server": "computer-use",
                                                                  "tool": "click", "status": "inProgress", "arguments": {}}})
         with mock.patch.object(cx, "_decide") as dec:
             cx._on_request({"method": "mcpServer/elicitation/request", "id": 1, "params": self.ELI})
             cx._on_request({"method": "mcpServer/elicitation/request", "id": 2, "params": {**self.ELI, "threadId": "sub"}})
+            self.assertEqual(len(children), 1)
+            asyncio.run(children.pop())
             dec.assert_not_called()
         self.assertEqual(answers, [(1, {"action": "decline"}), (2, {"action": "decline"})])
 
@@ -189,8 +197,8 @@ class Units(unittest.TestCase):
         self.assertTrue(P.codex_cu_lifecycle("mcp__cua_repl__turn_ended", BIND))
         self.assertFalse(P.codex_cu_lifecycle("mcp__cua_repl__turn_ended", None))
         self.assertFalse(P.codex_cu_lifecycle(JS, BIND))
-        # by name alone the plugin's tools are unknown (deny), as before
-        self.assertEqual(P.main_requirement(JS, {"code": "x"}), "hold")   # P573: a name is no proof of the three classes
+        # by name alone the plugin's tools are not on the UV list: main admission follows the harness (ADR-uv-list, 230e3d150f)
+        self.assertEqual(P.main_requirement(JS, {"code": "x"}), "allow")
 
     def test_claude_code_computer_use_ops(self):
         """Claude Code's own server is `computer-use` (`mcp__computer-use__*`, from the installed claude binary): every
@@ -243,8 +251,10 @@ class Units(unittest.TestCase):
 # ------------------------------------------------------------------ the passkey record (P57 harness, methods reused)
 class Record(unittest.TestCase):
     setUp, tearDown = P57.HostLevel.setUp, P57.HostLevel.tearDown
-    run_, to, paired, handshake, restore = (P57.HostLevel.run_, P57.HostLevel.to, P57.HostLevel.paired,
-                                            P57.HostLevel.handshake, P57.HostLevel.restore)
+    # e449ab6682: HostLevel.restore also reads the sealed data frames it sent (decode_data)
+    run_, to, paired, handshake, restore, decode_data = (P57.HostLevel.run_, P57.HostLevel.to, P57.HostLevel.paired,
+                                                         P57.HostLevel.handshake, P57.HostLevel.restore,
+                                                         P57.HostLevel.decode_data)
 
     def reg(self, extra):
         kp, _, did = self.paired()
@@ -390,21 +400,32 @@ class Flow(unittest.TestCase):
         self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "off_list")
 
     def test_ask_done_why_timeout_and_denied(self):
+        from _listed_cards import listed
+        listed(self, CU)        # ADR-0307-offlist: off-list never cards; this test's subject is ask_done's `why` on a card
         host, ph, s = self.host_phone()
         res = asyncio.run(self.run_card(host, s, CU, {}))
-        self.assertEqual(self.cards("ask_done")[-1]["why"], "timeout")
-        self.assertIn("设置 → Agent 与遥控器 → 本机 Face ID / 指纹", res["message"])
+        # 0313-open: the explicit-list core (list_approval.ask, 230e3d150f) closes a card with `reason`, which the web
+        # reads (web/public/js/snap.js askDone: reason timeout → 「已过期」); `why` stays for dismissed /
+        # verification_failed only. Computer Use is off the UV list (ADR-uv-list), so no Face ID hint is owed here.
+        self.assertEqual({k: v for k, v in self.cards("ask_done")[-1].items() if k != "id"},
+                         {"t": "ask_done", "result": "deny", "reason": "timeout"})
+        self.assertEqual(res, {"behavior": "deny", "reason": "timeout", "outcome": "timeout",
+                               "message": "确认已过期，未执行 / Approval expired; no operation executed."})
         asyncio.run(self.run_card(host, s, CU, {}, lambda ask: self.signed(ph, host, ask, ok=False)))
-        self.assertEqual(self.cards("ask_done")[-1]["why"], "denied")
-        self.assertEqual(self.cards("ask_done")[-1]["result"], "deny")
+        self.assertEqual({k: v for k, v in self.cards("ask_done")[-1].items() if k != "id"},
+                         {"t": "ask_done", "result": "deny", "reason": "device"})
 
     def test_mail_offer_unchanged(self):
+        # 0313-open ruling 1: ADR-uv-list (230e3d150f) and uv_list.required() — `agentj mail send` is not on the
+        # fingerprint list: the caller's require_passkey / allow_offer raise no card (no UV, no offer); without a live
+        # application request the ordinary Host command is refused card-free (ADR-0300).
         host, ph, s = self.host_phone()
         res = asyncio.run(self.run_card(host, s, "agentj mail send", {"summary": "发邮件给：a@x.example\n标题：s"},
                                         lambda ask: self.signed(ph, host, ask, ["a@x.example"]),
                                         allow_offer=["a@x.example"]))
-        self.assertEqual(self.cards()[-1]["allow_offer"], ["a@x.example"], "nothing added to a red-line card's offer")
-        self.assertEqual((res["behavior"], res["allow_add"]), ("allow", ["a@x.example"]))
+        self.assertEqual(self.cards(), [], "no mail card, so nothing can be added to an offer")
+        self.assertEqual(res, {"behavior": "deny", "reason": "application_ingress_unverified",
+                               "message": "No live authenticated application request; no operation executed."})
 
 
 

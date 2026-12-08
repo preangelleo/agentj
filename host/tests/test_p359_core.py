@@ -51,8 +51,15 @@ class Tmp(unittest.TestCase):
         self.proj.mkdir()
         (self.proj / "README.md").write_text("# demo project\nRun `ls` to verify.\n")
         self.preset = presets.resolve("agentsrelay", "ceo", KEYENV)
+        # 0342 (b3fa50c0fb): production launch / resume / dispatch-new refuse with pending_owner_decision
+        # (pinned by test_0280_pending_scopes). These cases exercise the dormant implementation, test-local only.
+        self.assertFalse(dispatcher.ORDERS_RELEASED)
+        released = mock.patch.object(dispatcher, "ORDERS_RELEASED", True)
+        released.start()
+        self.addCleanup(released.stop)
 
     def order(self, **kw):
+
         a = dict(project=str(self.proj), prompt_text="do it", brief=json.loads(json.dumps(BRIEF)), title="demo",
                  st_root=self.st, model="agentsrelay")
         a.update(kw)
@@ -1119,8 +1126,19 @@ class Dispatch(Tmp):
         dispatcher.stop(a, grace=0.5)
 
     def test_normal_guardian_exit_automatically_drains_same_project_queue(self):
+        # The drain runs in the owned runner child (_order_runner → dispatcher.drain → launch): carry the test-local
+        # 0342 release flag into that child through a sitecustomize shim ahead of the source root on its PYTHONPATH.
+        from agentj import agent
+        shim = self.d / "released-shim"
+        shim.mkdir()
+        (shim / "sitecustomize.py").write_text("from agentj.core import dispatcher\ndispatcher.ORDERS_RELEASED = True\n")
+        src = agent.source_root() or str(HERE.parent)
+        p = mock.patch.object(agent, "source_root", lambda: str(shim) + os.pathsep + src)
+        p.start()
+        self.addCleanup(p.stop)
         a, b = self.order(), self.order()
         self.assertEqual(dispatcher.launch(a, environ={**self.env, "FAKE_SLEEP": "0.6"}, st_root=self.st), "started")
+
         self.assertTrue(dispatcher.wait_started(a))
         self.assertEqual(dispatcher.launch(b, environ=self.env, st_root=self.st), "queued")
         end = time.monotonic() + 15  # same original startup ceiling

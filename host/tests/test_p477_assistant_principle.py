@@ -11,7 +11,7 @@ import pathlib
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from agentj import background_done as done, busy, main_identity, shared, wizard
 
@@ -92,15 +92,21 @@ class Core(unittest.TestCase):
         self.assertIn("Follow an owner request or personal preference to do the work yourself", main_identity.IDENTITY_REMINDER["en"])
         for lang in ("zh", "en"):
             self.assertLess(len(main_identity.IDENTITY_REMINDER[lang]), 600)
-        self.assertIn("后台活已结束：核对归你，跑验收命令看结论", main_identity.HEARTBEAT_LINE["zh"])
-        self.assertIn("checking is yours, never the owner's: run the dispatch's acceptance command", main_identity.HEARTBEAT_LINE["en"])
+        self.assertIn("主人派发的后台活：跑验收、读报告，该返修就直接派，该继续就继续", main_identity.HEARTBEAT_LINE["zh"])
+        self.assertIn("签名审批照旧", main_identity.HEARTBEAT_LINE["zh"])
+        self.assertIn("run acceptance checks, read the evidence, dispatch fixes or continue as needed", main_identity.HEARTBEAT_LINE["en"])
+        self.assertIn("Existing signed approvals apply", main_identity.HEARTBEAT_LINE["en"])
 
 
 class BackgroundDone(unittest.TestCase):
     """Product mechanism: the host's job-ended notice hands the check to the main Agent, never to the owner."""
 
-    def notice(self, lang):
-        with tempfile.TemporaryDirectory() as td:
+    def notice(self, lang, foreign=False, granted=False):
+        # P570 / b463f42398: only an owner-launched job (foreign False) hands the check over; a live follow-up grant
+        # (owner chain + continuation) adds the acceptance-command sentence.
+        chain = {"ids": ["c1"], "words": [], "at": 0} if granted else None
+        with patch.object(done, "owner_chain", return_value=chain), patch.object(done, "_grantable", return_value=granted), \
+                tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             a = SimpleNamespace(status="idle", q=asyncio.Queue(), is_down=lambda: False, native_busy=lambda: False,
                                 cfg={"session_mode": "shared"})
@@ -109,19 +115,41 @@ class BackgroundDone(unittest.TestCase):
                                 busy=busy.Board(root), stopped=lambda: False, _open_question=lambda: False,
                                 hist_add=Mock(return_value={"id": 1}))
             n = done.Notifier(h)
-            h.busy.finish(busy.item("run:one", "掌枢", "ceo", "测试报告", since=100, report="/tmp/report.md"), 0, 125)
+            job = busy.item("run:one", "掌枢", "ceo", "测试报告", since=100, report="/tmp/report.md")
+            if not foreign:
+                job["foreign"] = False
+                if granted:
+                    job["chain"] = "c1"
+            h.busy.finish(job, 0, 125)
             send = n.tick(now=1000)
             self.assertIsNotNone(send)
             return send.text
 
     def test_notice_wording(self):
-        zh = self.notice("zh")
-        for n in ("核对归你，不推给主人", "先跑派单写好的验收命令", "派回原执行者补齐，不要自己下场排查", "不凭退出码判断成功"):
-            self.assertIn(n, zh)
-        en = self.notice("en")
-        for n in ("Checking this is your job, not the owner's", "run the acceptance command written into the dispatch",
-                  "send it back to whoever ran the job", "do not investigate it yourself"):
-            self.assertIn(n, en)
+        # f55e93f4c0: a missing report / unknown outcome goes back to the original worker without an automatic replay
+        zh, en = self.notice("zh", granted=True), self.notice("en", granted=True)
+        for phrase in ("跑派单写好的验收命令", "读实际报告与证据", "该返修就直接派", "该继续就继续",
+                       "退出码不能代替验收", "结果未知先核对交付证据", "签名审批及指纹操作照原规则"):
+            self.assertIn(phrase, zh)
+        for phrase in ("Run the acceptance command from the original dispatch", "read the reports and evidence",
+                       "Dispatch fixes and continue the original work", "Check delivery evidence before retrying",
+                       "Existing signed approvals and fingerprint checks apply"):
+            self.assertIn(phrase, en)
+
+        zh, en = self.notice("zh"), self.notice("en")
+        for phrase in ("核对归你，不推给主人", "读实际报告与证据", "先向原执行者核对交付证据",
+                       "不凭退出码判断成功", "写入、联网和其他命令主机会拦下"):
+            self.assertIn(phrase, zh)
+        self.assertNotIn("跑派单写好的验收命令", zh)
+        for phrase in ("Checking this is your job, not the owner's", "read the actual reports and evidence",
+                       "ask the original worker to reconcile delivery evidence first", "infer success from an exit code",
+                       "the host refuses writes, network and other commands"):
+            self.assertIn(phrase, en)
+        self.assertNotIn("Run the acceptance command", en)
+        # b463f42398: a job no owner turn launched promises no acceptance run and does not hand the check to the Agent
+        zh, en = self.notice("zh", foreign=True), self.notice("en", foreign=True)
+        self.assertIn("不能跑验收命令或改动任何东西", zh); self.assertNotIn("核对归你", zh)
+        self.assertIn("not run acceptance commands or change anything", en); self.assertNotIn("Checking this is your job", en)
 
 
 class SkillsAndTemplates(unittest.TestCase):

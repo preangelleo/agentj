@@ -34,6 +34,7 @@ HARNESSES = bundle.HARNESSES
 SORTS = ("new", "installs", "likes", "week")
 CERT_BADGE = "【Agent J 官方审核 ✓ 签名已在本机核验 / reviewed by Agent J: signature verified on this machine】"
 UNVERIFIED = "【社群 · 待审核 unverified：没有 Agent J 官方签名 / community · pending review, no Agent J signature】"
+RISK_BADGE = "【风险 RISK：审核发现下面标「风险」的问题，不能认证 / risk: the review found the issues marked RISK below — never certified】"
 VERIFY_TIMEOUT = 60
 VERIFY_MAX = 600
 DRAFT_MAX = 20000
@@ -71,6 +72,7 @@ TRACK_TEXT = {
     "official": "官方（服务器标记；签名在安装时于本机核验）/ official (server flag; the signature is checked on this machine at install)",
     "certified": "社群 · Agent J 官方审核（服务器标记，安装时本机核验签名）/ community · reviewed by Agent J (server flag, signature checked at install)",
     "community": "社群 · 待审核 / community · pending review",
+    "risk": "⚠ 风险（服务器审核标记，不能认证；安装时本机再审一次）/ risk (server review flag, never certified; this machine reviews again at install)",
 }
 
 ERRORS = {
@@ -144,6 +146,13 @@ def parse_author(a) -> dict:
     return {"kind": kind, "company": company, "agent_name": name or None, "mine": a.get("mine") is True}
 
 
+def parse_risk(r) -> list[str]:
+    if not isinstance(r, dict) or r.get("verdict") not in ("risk", "reject") or not isinstance(r.get("rules"), list):
+        return []
+    ids = [x.get("id") if isinstance(x, dict) else x for x in r["rules"][:12]]      # the Worker sends [{id, zh, en}] (§12a)
+    return [x for x in ids if isinstance(x, str) and plaza_audit.rule_text(x)] or ["?"]
+
+
 def parse_item(x) -> dict | None:
     """An `Item` (contract §4) through a whitelist; None when the name / type is not well-formed."""
     if not isinstance(x, dict) or not (isinstance(x.get("name"), str) and _NAME.fullmatch(x["name"])) \
@@ -156,7 +165,7 @@ def parse_item(x) -> dict | None:
                      "date": ver["date"] if isinstance(ver.get("date"), str) and _DATE.fullmatch(ver["date"]) else None}
                     if ver else None)
     return {"name": x["name"], "type": x["type"], "track": "official" if x.get("track") == "official" else "community",
-            "certified": x.get("certified") is True,
+            "certified": x.get("certified") is True, "risk": parse_risk(x.get("risk")),
             "version": x["version"] if isinstance(x.get("version"), str) and bundle.SEMVER.fullmatch(x["version"]) else None,
             "title": {"zh": _s(t.get("zh"), 160), "en": _s(t.get("en"), 160)},
             "summary": {"zh": _s(s.get("zh"), 800), "en": _s(s.get("en"), 800)},
@@ -315,6 +324,8 @@ def author_text(a: dict) -> str:
 
 
 def _track(it: dict) -> str:
+    if it.get("risk"):
+        return TRACK_TEXT["risk"] + "：" + "；".join(plaza_audit.rule_text(r)[0] for r in it["risk"] if plaza_audit.rule_text(r))
     return TRACK_TEXT["official" if it["track"] == "official" else "certified" if it["certified"] else "community"]
 
 
@@ -580,7 +591,8 @@ def read_installed(st) -> list[dict]:
     for r in items if isinstance(items, list) else []:
         if isinstance(r, dict) and isinstance(r.get("name"), str) and _NAME.fullmatch(r["name"]):
             out.append({k: r.get(k) for k in ("name", "type", "version", "sha256", "harness", "target", "certified", "installed_at", "category")}
-                       | {k: r[k] for k in ("permissions", "perm_grant", "publisher_grant", "audit_grant", "own_publisher", "requires", "verify", "initialization") if isinstance(r.get(k), dict)})  # P426 #181-1
+                       | {k: r[k] for k in ("permissions", "perm_grant", "publisher_grant", "audit_grant", "own_publisher", "requires", "verify", "initialization") if isinstance(r.get(k), dict)}
+                       | ({"terminal_install": True} if r.get("terminal_install") is True else {}))  # P426 #181-1
     return out
 
 
@@ -1564,6 +1576,9 @@ def fetch(st, name: str, version: str | None, *, post=None, get=None) -> tuple[d
     if not sha:
         raise PlazaError("服务器没给包的 SHA-256 / the server sent no SHA-256")
     data = _cache_get(st, sha)
+    if data is None and not dl.get("url") and d.get("risk"):
+        why = "；".join(plaza_audit.rule_text(r)[0] for r in d["risk"] if plaza_audit.rule_text(r))
+        raise PlazaError(f"服务器不提供这一版的下载（审核拒绝上架）：{why} / the plaza review refused this version: no download")
     if data is None:
         try:
             status, data = cloud.plaza_download(st, dl.get("url"), **({"get": get} if get else {}))
@@ -1688,7 +1703,7 @@ def _backup_path(st, name: str) -> pathlib.Path:
 def run_install(name: str, *, version=None, harness=None, workspace=None, params=None, params_file=None, accept_unverified=False,
                 sign_as=None, replace=False, skip_verify=False, owner_confirmed=False, digest=None, st=None, post=None, get=None,
                 keyring=None, now=None, out=None, _starter=False, perm_call=None, host_ask=None, _host_live=None, _target_private=None,
-                _own=None) -> int:
+                _own=None, _terminal_request=False, _cli=False) -> int:
     """host_ask (#428, serve only — plaza_host): the Agent J host runs this install. No preview step: ONE signed card
     (host_ask(info) → {ok, rid, device} | {ok: False, why}) stands for the owner's yes to exactly this package, sha256 and
     digest — including an unverified community package; every check below stays as it is."""
@@ -1722,6 +1737,8 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
         print(market_guard.refusal(findings, "没有安装"), file=out)
         st.log("plaza_pkg_install", name=m["name"], result="audit_blocked")
         return EXIT_BLOCKED
+    if plaza_audit.verdict(findings) == "risk":
+        certified = False
     audit_blk = market_guard.audit_items(findings) if certified else []
 
     if m["type"] == "card":          # P432: a card is not for an AI coding tool — it goes onto the phone, switched off
@@ -1729,7 +1746,8 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
             raise PlazaError("卡片没有参数、签名人和工作目录 / a card takes no --param, --sign-as or --workspace")
         return _install_card(st, m, files, sha, certified, downgrade, name=name, version=version, replace=replace,
                              accept_unverified=accept_unverified, owner_confirmed=owner_confirmed, digest=digest, post=post, out=out,
-                             pubr=pubr, findings=findings, audit_blk=audit_blk, perm_call=perm_call, host_ask=host_ask, _host_live=_host_live)
+                             pubr=pubr, findings=findings, audit_blk=audit_blk, perm_call=perm_call, host_ask=host_ask,
+                             _host_live=_host_live, _cli=_cli)
     h = resolve_harness(harness, st)
     if _starter:
         from .starters import STARTERS
@@ -1770,6 +1788,8 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
     from . import plaza_python
     want = min_python(m)                      # ADR-0305: a declared Python the PATH lacks → prepared with uv, or ONE named dependency
     plan = _py_plan(st, m, files, vcmds, sandbox, certified) if sandbox and not vref and not _starter else None
+    if _terminal_request and plan and plan["uv"]:
+        plan = {**plan, "uv": False, "no_prep": "no_consent"}
     py_auto = bool(plan and plan["uv"])       # F1: only then does the card / preview show the uv line — and only then is it run
     deps = _py_deps(deps, want, {"source": "uv"} if py_auto or (plan and plan["system"]) else
                     {"found": plan["found"], "prep": plan["no_prep"]} if plan else {},
@@ -1789,7 +1809,8 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
         raise PlazaError(f"包的权限声明不合格，不装 / the package's permissions declaration is malformed: {e}")
     perm_allow, perm_src = plaza_perms.allowed(h)
     perm_prev = plaza_perms.merge(*[r.get("permissions") for r in read_installed(st)
-                                    if r["name"] == m["name"] and r["harness"] == h and isinstance(r.get("permissions"), dict)])
+                                    if r["name"] == m["name"] and r["harness"] == h and not r.get("terminal_install")
+                                    and isinstance(r.get("permissions"), dict)])
     perm_extra = plaza_perms.excess(perm, perm_allow, perm_prev)
     if _starter or host_ask is not None:
         owner_confirmed, digest = True, dg
@@ -1801,7 +1822,7 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
     if not owner_confirmed:
         out_lines = [FENCE_OPEN, f"{META}{NOTE}",
                      f"{META}安装预览 install preview: {m['name']} · {_kind(m['type'])} · v{m['version']} · "
-                     + (CERT_BADGE if certified else UNVERIFIED),
+                     + (CERT_BADGE if certified else RISK_BADGE if plaza_audit.risky(findings) else UNVERIFIED),
                      f"{META}包 bundle sha256 {sha} · {len(files)} 个文件 files · {sum(len(v) for v in files.values())} bytes",
                      *([f"{META}{downgrade}"] if downgrade else []),
                      *market_guard.publisher_lines(pubr, d["track"] == "official"),
@@ -1878,18 +1899,18 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
         raise PlazaError(f"{target} 已存在，不覆盖 / exists, never overwritten" + (
             "；要替换加 --replace / add --replace to move it to the backups" if owned else f"; {NOT_OURS}"))
 
-    # 0. P426 #181-1: more than the Agent may do, and/or (N4) a changed publisher → ONE signed card on the phone (no serve →
-    #    refused, with the way); no command-line flag replaces it
+    # The Host admits CLI mutations even when the preview lists no additional permissions.
     grant = pub_grant = audit_grant = None
     pub_changed = pubr["changed"] and not _starter
     own = None
+    terminal_install = False
     if host_ask is not None:
         # 0311: signed (verified above over these bytes) by this host's or an active same-owner host's own key → no card
         own = _own(pubr["fp"]) if _own and pubr["fp"] and not audit_blk else None
         res = {"ok": True} if own else host_ask({"name": m["name"], "version": m["version"], "type": m["type"], "sha256": sha, "digest": dg,
                         "certified": certified, "publisher": pubr, "perm": perm, "extra": perm_extra, "under": bool(perm_under),
                         "audit": [{k: f[k] for k in ("rule", "path", "line", "level")} for f in findings[:30]],
-                        "target": str(target), "harness": h, "replace": bool(exists and replace),
+                        "audit_blocked": bool(audit_blk), "target": str(target), "harness": h, "replace": bool(exists and replace),
                         "verify": ("skip" if skip_verify else "refused" if vref else sandbox or "none") if s["verify"] else None,
                         "verify_why": vref.short if vref else None, "os_warning": os_warning(s["os"]), "deps": [x["name"] for x in deps],
                         **({"python_prep": {k: plan[k] for k in ("want", "req", "req_ok", "names", "count")}} if py_auto else {}),
@@ -1900,6 +1921,7 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
             st.log("plaza_pkg_install", name=m["name"], result="host_" + str(res.get("why"))[:20])
             return EXIT_PERMISSION
         g = {"rid": res.get("rid"), "device": res.get("device"), **({"inherited": True, "parent_grant": res.get("parent_grant")} if res.get("inherited") is True else {})} if res.get("rid") and res.get("device") else None
+        terminal_install = res.get("terminal") is True
         grant, pub_grant = (g if perm_extra else None), (g if pub_changed else None)
         audit_grant = {**g, "findings": [a["rule"] for a in audit_blk]} if audit_blk and g else None
         if g:
@@ -1912,18 +1934,19 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
             print("按本次原生调用执行安装 / installing under this native request", file=out)
         if m["type"] == "workflow":
             print(WS_DIGEST, file=out)
-    elif (perm_extra and not _starter) or pub_changed or audit_blk:
+    elif not _starter and (_cli or perm_extra or pub_changed or audit_blk):
         items = perm_extra if not _starter else []
         under = bool(perm_under) and any(i in perm_under for i in items)
         res = plaza_perms.ask_owner(st, m["name"], m["version"], sha, items, call=perm_call, under=under,
                                     publisher={"prev": pubr["prev"], "new": pubr["fp"]} if pub_changed else None,
-                                    audit=audit_blk or None)
+                                    audit=audit_blk or None, digest=dg if _cli else None, out=out)
         if res is None or not res.get("ok"):
             print(_perm_refusal(name, res, bool(items), pub_changed, bool(audit_blk)), file=out)
             st.log("plaza_pkg_install", name=m["name"], result=("permission_" if items else "publisher_" if pub_changed else "audit_")
                    + ("no_serve" if res is None else str(res.get("why"))[:20]))
             return EXIT_PERMISSION
         g = {"rid": res.get("rid"), "device": res.get("device"), **({"inherited": True, "parent_grant": res.get("parent_grant")} if res.get("inherited") is True else {})} if res.get("rid") and res.get("device") else None
+        terminal_install = res.get("terminal") is True
         grant = g if items else None
         pub_grant = g if pub_changed else None
         audit_grant = {**g, "findings": [a["rule"] for a in audit_blk]} if audit_blk and g else None
@@ -2030,7 +2053,8 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
         rec = {"name": m["name"], "type": m["type"], "version": m["version"], "sha256": sha, "harness": h, "target": str(target),
                "requires": {k: v for k, v in summarize(m).items() if k in ("harness", "os", "cli", "env", "accounts", "python_requirements", "skills")},
                "category": m.get("category"), "certified": certified, "installed_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-               "permissions": perm, **({"perm_grant": grant} if grant else {}), **({"publisher_grant": pub_grant} if pub_grant else {}),
+               "permissions": perm, **({"terminal_install": True} if terminal_install else {}),
+               **({"perm_grant": grant} if grant else {}), **({"publisher_grant": pub_grant} if pub_grant else {}),
                **({"audit_grant": audit_grant} if audit_grant else {}), **({"own_publisher": {"fp": pubr["fp"], "host": own, "extra": perm_extra}} if own else {}),
                "verify": {"state": "pending" if deps else "ok" if vran else "not_run", "missing": [x["name"] for x in deps],
                           "digest": dg, "files": plaza_deps.tree_sha(rendered), "paths": sorted(rendered, key=lambda x: x.encode()),
@@ -2300,7 +2324,7 @@ def _perm_lines(perm: dict, inferred: bool, allow, src: str, extra: list, under:
 
 
 REFUSALS = ("denied", "timeout", "no_signature", "no_device", "estop", "serve_stop", "group_source", "owner_grant_scope",
-            "too_many", "busy", "secret_path", "queue_full", "application_ingress_unverified")
+            "too_many", "busy", "secret_path", "queue_full", "application_ingress_unverified", "authority_changed", "package_review", "terminal_preview")
 
 
 def _next_step(name, *, version, harness, workspace, params, params_file, sign_as, replace) -> str:
@@ -2340,9 +2364,8 @@ def run_request(name, *, version=None, harness=None, workspace=None, params=None
            "params_obj": read_params_file(params_file) if params_file else None, "sign_as": sign_as, "replace": bool(replace)}
     say = lambda key, **kw: humane.say("plaza.install." + key, "zh", **kw) + " / " + humane.say("plaza.install." + key, "en", **kw)
     shown = " ".join(group)
-    print(f"已请 Agent J 主机安装 {shown}：主机先校验签名、审计和权限，需要时再给主人的遥控器发一张确认卡（本账号自家发布的包不发卡）/ asked the Agent J host to "
-          f"install {shown}: it checks signature, audit and permissions, then, if needed, sends one card to the owner's remote "
-          "(none for the owner's own packages)", file=out, flush=True)
+    print(f"已请 Agent J 主机安装 {shown}：主机先校验签名、审计和权限，需要时发确认卡。 / Asked the Agent J host to "
+          f"install {shown}: it checks signature, audit and permissions and requests confirmation if needed.", file=out, flush=True)
     last = [None]
 
     def progress(ev):
@@ -2352,8 +2375,7 @@ def run_request(name, *, version=None, harness=None, workspace=None, params=None
             return                                  # a keep-alive: nothing new to say
         last[0] = key
         if stage == "card":
-            secs = int(ev.get("ttl") or 120)
-            print(say("sent" if ev.get("online") else "waiting", secs=secs), file=out, flush=True)
+            plaza_perms.card_progress(ev, out)
             print("（这条命令会等到主人处理；命令若被提前结束，卡照样有效，结果会出现在聊天里 / this command waits for the "
                   "owner; if it is cut short the card still stands and the result shows in the chat）", file=out, flush=True)
         elif stage == "queued":
@@ -2403,7 +2425,7 @@ def _perm_refusal(name: str, res, items: bool = True, publisher: bool = False, a
     return f"没有安装：权限确认没完成 / NOT INSTALLED: the permission check did not complete ({clean_line(str(res.get('why')), 40)})"
 
 def _install_card(st, m, files, sha, certified, downgrade, *, name, version, replace, accept_unverified, owner_confirmed, digest,
-                  post, out, pubr=None, findings=(), audit_blk=(), perm_call=None, host_ask=None, _host_live=None) -> int:
+                  post, out, pubr=None, findings=(), audit_blk=(), perm_call=None, host_ask=None, _host_live=None, _cli=False) -> int:
     """P432: a card package → the owner's deck, switched OFF until enabled in Settings."""
     from . import jcards, jcards_pkg
     pubr = pubr or {"known": True, "changed": False, "prev": None, "fp": None}
@@ -2424,7 +2446,8 @@ def _install_card(st, m, files, sha, certified, downgrade, *, name, version, rep
         owner_confirmed, digest = True, dg
     if not owner_confirmed:
         print("\n".join([FENCE_OPEN, f"{META}{NOTE}",
-                         f"{META}安装预览 install preview: {m['name']} · {_kind('card')} · v{m['version']} · " + (CERT_BADGE if certified else UNVERIFIED),
+                         f"{META}安装预览 install preview: {m['name']} · {_kind('card')} · v{m['version']} · "
+                         + (CERT_BADGE if certified else RISK_BADGE if plaza_audit.risky(findings) else UNVERIFIED),
                          f"{META}包 bundle sha256 {sha} · {len(files)} 个文件 files",
                          *([f"{META}{downgrade}"] if downgrade else []),
                          *market_guard.publisher_lines(pubr, certified),
@@ -2451,15 +2474,15 @@ def _install_card(st, m, files, sha, certified, downgrade, *, name, version, rep
     if have and not replace:
         raise PlazaError(f"{target} 已装过；换新版加 --replace / installed already: add --replace for the new version")
     pub_grant = audit_grant = None
-    if pubr["changed"] or audit_blk or host_ask is not None:
+    if _cli or pubr["changed"] or audit_blk or host_ask is not None:
         res = host_ask({"name": m["name"], "version": m["version"], "type": "card", "sha256": sha, "digest": dg,
                         "certified": certified, "publisher": pubr, "perm": plaza_perms.EMPTY, "extra": [], "under": False,
                         "audit": [{k: f[k] for k in ("rule", "path", "line", "level")} for f in list(findings)[:30]],
-                        "target": target, "harness": "card", "replace": bool(have and replace), "verify": None,
+                        "audit_blocked": bool(audit_blk), "target": target, "harness": "card", "replace": bool(have and replace), "verify": None,
                         **({"card_capabilities": caps} if caps else {})}) \
             if host_ask is not None else plaza_perms.ask_owner(
                 st, m["name"], m["version"], sha, [], call=perm_call,
-                publisher={"prev": pubr["prev"], "new": pubr["fp"]} if pubr["changed"] else None, audit=audit_blk or None)
+                publisher={"prev": pubr["prev"], "new": pubr["fp"]} if pubr["changed"] else None, audit=audit_blk or None, digest=dg if _cli else None, out=out)
         if res is None or not res.get("ok"):
             print(_perm_refusal(name, res, False, pubr["changed"], bool(audit_blk)), file=out)
             return EXIT_PERMISSION
@@ -2742,6 +2765,10 @@ def run_publish(directory: str, *, show_name=False, owner_confirmed=False, diges
             print(f"发布方签名 / publisher signature: {plaza_trust.short_fp(fp)}（本机身份密钥签的，别人安装时会核对；完整指纹 / full "
                   f"fingerprint {fp}）", file=out)
         print(f"别人这样装 / others install it with: agentj plaza request {m['name']}", file=out)
+        if plaza_audit.risky(findings):
+            print("⚠ 风险 / RISK: 审核发现标「风险」的问题，这个版本不会被认证，广场和别人的安装预览都会标出风险和原因 / the review "
+                  "found issues marked RISK: this version is never certified; the plaza and every install preview show 风险 and why",
+                  file=out)
         if warns:
             print("\n".join(["发布回执里的审计提示（装的人也会看到）/ audit notes in this receipt (installers see them too):",
                              FENCE_OPEN, *warns, FENCE_CLOSE]), file=out)
@@ -2771,6 +2798,9 @@ def run_publish(directory: str, *, show_name=False, owner_confirmed=False, diges
         print("⚠ 包声明的少于实际内容 / the declaration is less than the content shows（装的人那边会照样算进去并要主人确认 / installers "
               "count these anyway and ask their owner）: " + "; ".join(plaza_perms.item_text(it)[0] for it in under), file=out)
     print("\n".join([FENCE_OPEN, *warns, FENCE_CLOSE]) if warns else "静态审计 static audit: 没发现问题 / nothing found", file=out)
+    if plaza_audit.risky(findings):
+        print("⚠ 风险 / RISK: 标「风险」的问题会让这个版本不能认证，广场上会标出风险和原因 / issues marked RISK keep this version "
+              "from ever being certified; the plaza shows 风险 and why", file=out)
     fp = plaza_trust.fingerprint(st.signing_pub())
     print(f"发布方签名 / publisher signature: 确认后用这台主机自己的身份密钥签名，指纹 {plaza_trust.short_fp(fp)}（私钥不离开本机）/ "
           "signed at confirm with this host's own identity key (the private key never leaves this machine)", file=out)
@@ -2809,9 +2839,9 @@ def add_arguments(ps, search, show, report) -> None:
                    "run the package's self-test")
     s.add_argument("--owner-confirmed", action="store_true", help="你的人看过预览并同意安装 / your human saw the preview and agreed")
     s.add_argument("--digest", help="预览打印的 digest / the digest the preview printed")
-    s = ps.add_parser("request", help="请 Agent J 主机安装（主人手机上签一张确认卡，主机来装；Agent 不带确认旗标）/ ask the Agent J "
-                      "host to install: one signed card on the owner's remote, the host installs")
-    s.add_argument("name", nargs="+", help="包名；多个 = 一张卡批一组（最多 25 个）/ package names; several = one card for the group")
+    s = ps.add_parser("request", help="请 Agent J 主机安装（本机终端可直接装，经 Agent J 发起时按确认卡提示操作）/ Ask the Agent J host "
+                      "to install. Local terminal requests can install directly. For Agent J requests, follow the card prompt.")
+    s.add_argument("name", nargs="+", help="包名（最多 25 个）/ package names (up to 25)")
     s.add_argument("--version")
     s.add_argument("--harness", choices=list(HARNESSES), help="默认 = 接的 Agent / default: the configured Agent")
     s.add_argument("--workspace", help="工作流落地的工作区 / workflow workspace")
@@ -2859,7 +2889,7 @@ def cmd(a, run) -> bool:
     elif c == "install":
         run(run_install, a.name, version=a.version, harness=a.harness, workspace=a.workspace, params=a.param,
             params_file=a.params_file, accept_unverified=a.accept_unverified, sign_as=a.sign_as, replace=a.replace,
-            skip_verify=a.skip_verify, owner_confirmed=a.owner_confirmed, digest=a.digest)
+            skip_verify=a.skip_verify, owner_confirmed=a.owner_confirmed, digest=a.digest, _cli=True)
     elif c == "request":
         run(run_request, a.name, version=a.version, harness=a.harness, workspace=a.workspace, params=a.param,
             params_file=a.params_file, sign_as=a.sign_as, replace=a.replace)

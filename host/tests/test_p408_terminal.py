@@ -618,9 +618,13 @@ class Gate(Rig):
                 self.assertTrue(await self.host._ctl_gate(w, {"cmd": "terminal_cfg", "op": "allow", "claim": "tok"}, 4242))
         asyncio.run(go())
         self.assertIn("terminal_cfg", ctl_auth.SENSITIVE)
-        from agentj import approval_level
+        from agentj import approval_level, approval_policy
         self.assertIn(terminal.TOOL, approval_level.HOST_CARDS)
-        self.assertTrue(approval_level.host_card(terminal.TOOL))
+        # 0.30.0 explicit UV list (230e3d150f): main admission no longer classifies host cards ("explicit Host commands own
+        # UV"); the terminal executor raises its own card (term_cli.host_card, passkey: test_enable_card_needs_a_passkey_remote)
+        # and the card shows the admin row, never an automatic one
+        self.assertFalse(approval_level.host_card(terminal.TOOL))
+        self.assertEqual(approval_policy.card_row(terminal.TOOL, None), "admin")
 
     def test_enable_card_needs_a_passkey_remote(self):
         other = Phone(self.st, name="旧手机")

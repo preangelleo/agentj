@@ -247,7 +247,12 @@ class Completion(unittest.TestCase):
         for harness in ("claude", "codex", "opencode"):
             for lang in ("zh", "en"):
                 text = main_identity.prompt({"language": lang}, harness)
-                self.assertIn("后台活已结束" if lang == "zh" else "background-job-ended", text)
+                if lang == "zh":
+                    self.assertIn("主人派发的后台活：跑验收、读报告", text)
+                    self.assertIn("签名审批照旧", text)
+                else:
+                    self.assertIn("On a verified owner-dispatched completion, run acceptance checks, read the evidence", text)
+                    self.assertIn("Existing signed approvals apply", text)
 
 
 # Exercise the inherited queue with real adapters and local harness stand-ins.

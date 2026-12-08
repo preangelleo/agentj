@@ -16,8 +16,13 @@ class SocketCommands(unittest.IsolatedAsyncioTestCase, SignedTable):
     def setUp(self):
         SignedTable.setUp(self)
         self.fixture()
-        self.host = NS(owner_hosts=self.desk, st=self.st)
+        # 0.30.0 native ingress (4676679f3a) frames every ctl line against the Host's live agent;
+        # no agent session here, so the caller is an ordinary same-uid local process.
+        self.host = NS(owner_hosts=self.desk, st=self.st, agent=None, agent_cfg={}, kp=NS(pub=b'h' * 32),
+                       channel='test-channel', hist=NS(epoch='test-epoch'), stopped=lambda: False,
+                       stopping=asyncio.Event())
         self.host._ctl_send = Host._ctl_send.__get__(self.host)
+        self.host._agent_pids = Host._agent_pids.__get__(self.host)
         self.origin = patch.object(bounded_plan, 'caller_origin', return_value=None)
         self.origin.start()
         self.addCleanup(self.origin.stop)

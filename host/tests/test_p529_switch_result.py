@@ -87,7 +87,9 @@ class Result(unittest.TestCase):
         with patch.object(host_diagnostics, 'agent_side', return_value=True), patch.object(elevate, 'client_request', side_effect=OSError) as call, contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(host_diagnostics.request('support', wait=0), 1)
         self.assertLessEqual(call.call_args.kwargs['timeout'], 90)
-        self.assertIn('ticket', out.getvalue())
+        call.assert_called_once()
+        self.assertIn('Submission is unconfirmed', out.getvalue())
+        self.assertIn('agentj support list', out.getvalue())
 
     def test_feedback_snapshot_uses_inspection_not_active_probes(self):
         from agentj import doctor

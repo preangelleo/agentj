@@ -1578,7 +1578,8 @@ agentj busy --help
 ```
 
 ```text
-usage: agentj busy [-h] {list,start,run,delegate,capacity,show,stop} ...
+usage: agentj busy [-h]
+                   {list,start,run,register,delegate,capacity,show,stop} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -1645,6 +1646,46 @@ usage: agentj busy list [-h] [--json] [--no-units]
 | `--json` | `false` | false | — | `` |
 | `--no-units` | `false` | false | — | `skip systemd units` |
 
+### agentj busy register
+
+```text
+register an owner-turn dispatch
+```
+
+```bash
+agentj busy register --help
+```
+
+```text
+usage: agentj busy register [-h] [--who WHO] [--label LABEL]
+                            [--kind {ceo,temp}] [--report REPORT]
+                            [--harness HARNESS] [--model MODEL]
+                            [--workflow WORKFLOW] [--role ROLE]
+                            [--parent PARENT] [--ok-exit 0,1]
+                            --token-file TOKEN_FILE --unit UNIT [--inspection]
+                            [--repair]
+                            ...
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--who` | `""` | false | — | `谁（CEO 名字；空 = 临时助理）/ who (empty = a helper)` |
+| `--label` | `""` | false | — | `在干什么（一句话标题，最多 120 字）/ what (a one-line title, ≤ 120 characters)` |
+| `--kind` | `"ceo"` | false | `ceo`, `temp` | `` |
+| `--report` | `null` | false | — | `the REPORT file whose first line the phone shows when this row is tapped` |
+| `--harness` | `null` | false | — | `self-reported display metadata (not detection): harness` |
+| `--model` | `null` | false | — | `self-reported display metadata (not detection): model` |
+| `--workflow` | `null` | false | — | `self-reported display metadata (not detection): workflow` |
+| `--role` | `null` | false | — | `self-reported display metadata (not detection): role` |
+| `--parent` | `null` | false | — | `self-reported display metadata (not detection): parent` |
+| `--ok-exit` | `null` | false | — | `exit codes declared expected at dispatch (e.g. diff's 1): the notice says so instead of a failure` |
+| `--token-file` | `null` | true | — | `new private ticket file in a 0700 directory` |
+| `--unit` | `null` | true | — | `destination user systemd service` |
+| `--inspection` | `false` | false | — | `permit one construction and one inspection repair registration` |
+| `--repair` | `false` | false | — | `require a live registered inspector ancestor` |
+| `command` | `null` | false | — | `` |
+
 ### agentj busy run
 
 ```text
@@ -1659,6 +1700,8 @@ agentj busy run --help
 usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
                        [--report REPORT] [--harness HARNESS] [--model MODEL]
                        [--workflow WORKFLOW] [--role ROLE] [--parent PARENT]
+                       [--ok-exit 0,1]
+                       [--dispatch-token-file DISPATCH_TOKEN_FILE]
                        [--todo TODO] [--watch WATCH] [--watch-git] [--detach]
                        ...
 ```
@@ -1675,6 +1718,8 @@ usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
 | `--workflow` | `null` | false | — | `self-reported display metadata (not detection): workflow` |
 | `--role` | `null` | false | — | `self-reported display metadata (not detection): role` |
 | `--parent` | `null` | false | — | `self-reported display metadata (not detection): parent` |
+| `--ok-exit` | `null` | false | — | `exit codes declared expected at dispatch (e.g. diff's 1): the notice says so instead of a failure` |
+| `--dispatch-token-file` | `null` | false | — | `consume the registered private dispatch ticket` |
 | `--todo` | `null` | false | — | `linked To-do id (tN); completion requires separate acceptance and an explicit todo done` |
 | `--watch` | `[]` | false | — | `explicit bounded directory metadata progress` |
 | `--watch-git` | `false` | false | — | `watch working directory .git metadata only` |
@@ -2570,12 +2615,14 @@ usage: agentj card todo [-h] [--page PAGE] [--entry ID] [--text TEXT]
                         [--by {agent,owner}] [--source SOURCE] [--note NOTE]
                         [--json]
                         {add,edit,done,cancel,reopen,start,toggle,list,due,archive}
+                        [TITLE ...]
 ```
 
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `op` | `null` | true | `add`, `edit`, `done`, `cancel`, `reopen`, `start`, `toggle`, `list`, `due`, `archive` | `add 新加 · edit 改字段 · done 完成 · cancel 取消 · reopen 撤回 · start 开始做 · toggle 完成/撤回 · list 全部 · due 现在该处理的` |
+| `words` | `null` | false | — | `add: = --text` |
 | `--page` | `0` | false | — | `archive page, starting at 0` |
 | `--entry` | `null` | false | — | `哪一条（t3）/ which item (t3)` |
 | `--text` | `null` | false | — | `the title, one line` |
@@ -4678,6 +4725,7 @@ usage: agentj hook create [-h]
                           [--encoding {hex,base64}] [--prefix PREFIX]
                           [--signed {body,ts.body}] [--ts-header TS_HEADER]
                           [--id-header ID_HEADER] [--ip IP] [--note NOTE]
+                          [--notify {immediate,digest}]
                           [--secret-file SECRET_FILE]
                           [--secret-out SECRET_OUT] [--order ORDER]
                           [--encrypt] [--file FILE] [--json]
@@ -4701,6 +4749,7 @@ usage: agentj hook create [-h]
 | `--id-header` | `null` | false | — | `去重用的事件 id 请求头` |
 | `--ip` | `null` | false | — | `CIDR 白名单（可重复）` |
 | `--note` | `null` | false | — | `给主 Agent 的一句话用途说明（≤ 200 字）` |
+| `--notify` | `null` | false | `immediate`, `digest` | `digest: routine successes wait for 21:00` |
 | `--secret-file` | `null` | false | — | `用别人生成的密钥（如 Stripe 的 whsec_…），从这个文件读` |
 | `--secret-out` | `null` | false | — | `生成的密钥写到 file:<路径> 或 env:<文件>#KEY（默认 ~/.local/share/agentj-hooks/<id>.secret）` |
 | `--order` | `null` | false | — | `sub-agent：给自己的单建（默认读 AGENTJ_ORDER_ID）` |
@@ -4927,8 +4976,10 @@ agentj hook update --help
 ```text
 usage: agentj hook update [-h] [--order ORDER] [--json] [--name NAME]
                           [--target TARGET] [--ttl TTL] [--note NOTE]
-                          [--life {resident}] [--ip IP] [--no-ip] [--enable |
-                          --disable] [--encrypt | --no-encrypt]
+                          [--notify {immediate,digest}]
+                          [--notify-unit NOTIFY_UNIT] [--life {resident}]
+                          [--ip IP] [--no-ip] [--enable | --disable]
+                          [--encrypt | --no-encrypt]
                           id
 ```
 
@@ -4942,6 +4993,8 @@ usage: agentj hook update [-h] [--order ORDER] [--json] [--name NAME]
 | `--target` | `null` | false | — | `` |
 | `--ttl` | `null` | false | — | `` |
 | `--note` | `null` | false | — | `` |
+| `--notify` | `null` | false | `immediate`, `digest` | `digest: routine successes wait for 21:00` |
+| `--notify-unit` | `null` | false | — | `per-unit override` |
 | `--life` | `null` | false | `resident` | `改成常驻（要主人手机批准）` |
 | `--ip` | `null` | false | — | `` |
 | `--no-ip` | `false` | false | — | `去掉 IP 白名单（常驻要批准）` |
@@ -6121,7 +6174,7 @@ usage: agentj plaza report [-h]
 ### agentj plaza request
 
 ```text
-请 Agent J 主机安装（主人手机上签一张确认卡，主机来装；Agent 不带确认旗标）/ ask the Agent J host to install: one signed card on the owner's remote, the host installs
+请 Agent J 主机安装（本机终端可直接装，经 Agent J 发起时按确认卡提示操作）/ Ask the Agent J host to install. Local terminal requests can install directly. For Agent J requests, follow the card prompt.
 ```
 
 ```bash
@@ -6140,7 +6193,7 @@ usage: agentj plaza request [-h] [--version VERSION]
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `name` | `null` | true | — | `包名；多个 = 一张卡批一组（最多 25 个）/ package names; several = one card for the group` |
+| `name` | `null` | true | — | `包名（最多 25 个）/ package names (up to 25)` |
 | `--version` | `null` | false | — | `` |
 | `--harness` | `null` | false | `claude_code`, `codex`, `opencode` | `default: the configured Agent` |
 | `--workspace` | `null` | false | — | `workflow workspace` |
@@ -7212,15 +7265,15 @@ usage: agentj secret [-h] [--name NAME] [--purpose PURPOSE] [--dest DEST]
                      [--verify-cmd VERIFY_CMD] [--file FILE]
                      [--value-from VALUE_FROM] [--ttl TTL] [--wait]
                      [--replace] [--peer PEER] [--why WHY] [--src SRC]
-                     [--revoke REVOKE] [--json]
-                     {request,send,result,status,log,ask,give,grant,grants}
-                     [id]
+                     [--revoke REVOKE] [--timeout TIMEOUT] [--json]
+                     {request,send,result,status,log,ask,give,grant,grants,run,runs}
+                     [id] [command ...]
 ```
 
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `action` | `null` | true | `request`, `send`, `result`, `status`, `log`, `ask`, `give`, `grant`, `grants` | `` |
+| `action` | `null` | true | `request`, `send`, `result`, `status`, `log`, `ask`, `give`, `grant`, `grants`, `run`, `runs` | `` |
 | `id` | `null` | false | — | `result：卡片 id（request/send 打印的）；不写 = 最近十张 · status：变量名` |
 | `--name` | `null` | false | — | `repeat for keys in one env file` |
 | `--purpose` | `null` | false | — | `用途（手机上原样显示）` |
@@ -7236,7 +7289,9 @@ usage: agentj secret [-h] [--name NAME] [--purpose PURPOSE] [--dest DEST]
 | `--peer` | `null` | false | — | `give：同一个主人的另一台 Agent J 主机（好友名或 ID）/ a Same owner friend` |
 | `--why` | `null` | false | — | `give：为什么要搬这把密钥（卡上原样显示）/ why (shown on the card)` |
 | `--src` | `null` | false | — | `give：本机密钥在哪 env:<文件>#KEY 或 file:<路径>（不写 = 本机登记的位置）· ask：对方主机上的位置` |
-| `--revoke` | `null` | false | — | `grants：撤回本机签过的一张授权单（编号）/ withdraw a grant this host signed` |
+| `--revoke` | `null` | false | — | `grants：撤回本机签过的一张授权单（编号）/ withdraw a grant this host signed · runs: revoke one` |
+| `--timeout` | `null` | false | — | `run：最长秒数（默认 1800，≤ 7200）` |
+| `command` | `null` | false | — | `run：-- <解释器> <脚本> [参数…]：让脚本用已存的密钥跑，Agent 只拿到打码后的输出；首次一张 Face ID 卡，之后同一脚本、同一密钥免卡；脚本一改就要重新授权 · runs：列出 / 撤销` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj send
@@ -7302,6 +7357,7 @@ usage: agentj service [-h] [--json]
 | `--json` | `false` | false | — | `machine-readable status` |
 | `--deferred` | `null` | false | — | `internal option (hidden from --help)` |
 | `--recovery-worker` | `null` | false | — | `internal option (hidden from --help)` |
+| `--launchd-reload-worker` | `false` | false | — | `internal option (hidden from --help)` |
 | `--peer-upgrade-job` | `null` | false | — | `internal option (hidden from --help)` |
 
 ### agentj setup
@@ -10205,7 +10261,8 @@ agentj busy --help
 ```
 
 ```text
-usage: agentj busy [-h] {list,start,run,delegate,capacity,show,stop} ...
+usage: agentj busy [-h]
+                   {list,start,run,register,delegate,capacity,show,stop} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -10272,6 +10329,46 @@ usage: agentj busy list [-h] [--json] [--no-units]
 | `--json` | `false` | false | — | `` |
 | `--no-units` | `false` | false | — | `不看 systemd 的 agentj-p* 单元` |
 
+### agentj busy register
+
+```text
+从当前主人回合登记一次性派发
+```
+
+```bash
+agentj busy register --help
+```
+
+```text
+usage: agentj busy register [-h] [--who WHO] [--label LABEL]
+                            [--kind {ceo,temp}] [--report REPORT]
+                            [--harness HARNESS] [--model MODEL]
+                            [--workflow WORKFLOW] [--role ROLE]
+                            [--parent PARENT] [--ok-exit 0,1]
+                            --token-file TOKEN_FILE --unit UNIT [--inspection]
+                            [--repair]
+                            ...
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--who` | `""` | false | — | `谁（CEO 名字；空 = 临时助理）/ who (empty = a helper)` |
+| `--label` | `""` | false | — | `在干什么（一句话标题，最多 120 字）/ what (a one-line title, ≤ 120 characters)` |
+| `--kind` | `"ceo"` | false | `ceo`, `temp` | `` |
+| `--report` | `null` | false | — | `报告文件路径：手机点开这一条时显示它的第一行` |
+| `--harness` | `null` | false | — | `self-reported display metadata (not detection): harness` |
+| `--model` | `null` | false | — | `self-reported display metadata (not detection): model` |
+| `--workflow` | `null` | false | — | `self-reported display metadata (not detection): workflow` |
+| `--role` | `null` | false | — | `self-reported display metadata (not detection): role` |
+| `--parent` | `null` | false | — | `self-reported display metadata (not detection): parent` |
+| `--ok-exit` | `null` | false | — | `派活时声明的预期退出码（如 diff 的 1），完成提示写「声明为预期」不按失败` |
+| `--token-file` | `null` | true | — | `new private ticket file in a 0700 directory` |
+| `--unit` | `null` | true | — | `destination user systemd service` |
+| `--inspection` | `false` | false | — | `permit one construction and one inspection repair registration` |
+| `--repair` | `false` | false | — | `require a live registered inspector ancestor` |
+| `command` | `null` | false | — | `` |
+
 ### agentj busy run
 
 ```text
@@ -10286,6 +10383,8 @@ agentj busy run --help
 usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
                        [--report REPORT] [--harness HARNESS] [--model MODEL]
                        [--workflow WORKFLOW] [--role ROLE] [--parent PARENT]
+                       [--ok-exit 0,1]
+                       [--dispatch-token-file DISPATCH_TOKEN_FILE]
                        [--todo TODO] [--watch WATCH] [--watch-git] [--detach]
                        ...
 ```
@@ -10302,6 +10401,8 @@ usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
 | `--workflow` | `null` | false | — | `self-reported display metadata (not detection): workflow` |
 | `--role` | `null` | false | — | `self-reported display metadata (not detection): role` |
 | `--parent` | `null` | false | — | `self-reported display metadata (not detection): parent` |
+| `--ok-exit` | `null` | false | — | `派活时声明的预期退出码（如 diff 的 1），完成提示写「声明为预期」不按失败` |
+| `--dispatch-token-file` | `null` | false | — | `consume the registered private dispatch ticket` |
 | `--todo` | `null` | false | — | `linked To-do id (tN); completion requires separate acceptance and an explicit todo done` |
 | `--watch` | `[]` | false | — | `explicit bounded directory metadata progress` |
 | `--watch-git` | `false` | false | — | `watch working directory .git metadata only` |
@@ -11197,12 +11298,14 @@ usage: agentj card todo [-h] [--page PAGE] [--entry ID] [--text TEXT]
                         [--by {agent,owner}] [--source SOURCE] [--note NOTE]
                         [--json]
                         {add,edit,done,cancel,reopen,start,toggle,list,due,archive}
+                        [TITLE ...]
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `op` | `null` | true | `add`, `edit`, `done`, `cancel`, `reopen`, `start`, `toggle`, `list`, `due`, `archive` | `add 新加 · edit 改字段 · done 完成 · cancel 取消 · reopen 撤回 · start 开始做 · toggle 完成/撤回 · list 全部 · due 现在该处理的` |
+| `words` | `null` | false | — | `add: = --text` |
 | `--page` | `0` | false | — | `归档页码，从 0 开始` |
 | `--entry` | `null` | false | — | `哪一条（t3）/ which item (t3)` |
 | `--text` | `null` | false | — | `标题，一行` |
@@ -13305,6 +13408,7 @@ usage: agentj hook create [-h]
                           [--encoding {hex,base64}] [--prefix PREFIX]
                           [--signed {body,ts.body}] [--ts-header TS_HEADER]
                           [--id-header ID_HEADER] [--ip IP] [--note NOTE]
+                          [--notify {immediate,digest}]
                           [--secret-file SECRET_FILE]
                           [--secret-out SECRET_OUT] [--order ORDER]
                           [--encrypt] [--file FILE] [--json]
@@ -13328,6 +13432,7 @@ usage: agentj hook create [-h]
 | `--id-header` | `null` | false | — | `去重用的事件 id 请求头` |
 | `--ip` | `null` | false | — | `来源 IP` |
 | `--note` | `null` | false | — | `给主 Agent 的一句话用途说明（≤ 200 字）` |
+| `--notify` | `null` | false | `immediate`, `digest` | `immediate：每条都交主 Agent；digest：成功的例行报告进每晚 21:00 摘要，失败、部分完成、要动作的仍即时` |
 | `--secret-file` | `null` | false | — | `用别人生成的密钥（如 Stripe 的 whsec_…），从这个文件读` |
 | `--secret-out` | `null` | false | — | `生成的密钥写到 file:<路径> 或 env:<文件>#KEY（默认 ~/.local/share/agentj-hooks/<id>.secret）` |
 | `--order` | `null` | false | — | `派单 CEO` |
@@ -13554,8 +13659,10 @@ agentj hook update --help
 ```text
 usage: agentj hook update [-h] [--order ORDER] [--json] [--name NAME]
                           [--target TARGET] [--ttl TTL] [--note NOTE]
-                          [--life {resident}] [--ip IP] [--no-ip] [--enable |
-                          --disable] [--encrypt | --no-encrypt]
+                          [--notify {immediate,digest}]
+                          [--notify-unit NOTIFY_UNIT] [--life {resident}]
+                          [--ip IP] [--no-ip] [--enable | --disable]
+                          [--encrypt | --no-encrypt]
                           id
 ```
 
@@ -13569,6 +13676,8 @@ usage: agentj hook update [-h] [--order ORDER] [--json] [--name NAME]
 | `--target` | `null` | false | — | `` |
 | `--ttl` | `null` | false | — | `` |
 | `--note` | `null` | false | — | `` |
+| `--notify` | `null` | false | `immediate`, `digest` | `immediate：每条都交主 Agent；digest：成功的例行报告进每晚 21:00 摘要，失败、部分完成、要动作的仍即时` |
+| `--notify-unit` | `null` | false | — | `单元=immediate\|digest，可重复，单元= 删掉单独设置` |
 | `--life` | `null` | false | `resident` | `改成常驻（要主人手机批准）` |
 | `--ip` | `null` | false | — | `` |
 | `--no-ip` | `false` | false | — | `去掉 IP 白名单（常驻要批准）` |
@@ -14748,7 +14857,7 @@ usage: agentj plaza report [-h]
 ### agentj plaza request
 
 ```text
-请 Agent J 主机安装（主人手机上签一张确认卡，主机来装；Agent 不带确认旗标）/ ask the Agent J host to install: one signed card on the owner's remote, the host installs
+请 Agent J 主机安装（本机终端可直接装，经 Agent J 发起时按确认卡提示操作）/ Ask the Agent J host to install. Local terminal requests can install directly. For Agent J requests, follow the card prompt.
 ```
 
 ```bash
@@ -14767,7 +14876,7 @@ usage: agentj plaza request [-h] [--version VERSION]
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `name` | `null` | true | — | `包名；多个 = 一张卡批一组（最多 25 个）/ package names; several = one card for the group` |
+| `name` | `null` | true | — | `包名（最多 25 个）/ package names (up to 25)` |
 | `--version` | `null` | false | — | `` |
 | `--harness` | `null` | false | `claude_code`, `codex`, `opencode` | `默认 = 接的 Agent` |
 | `--workspace` | `null` | false | — | `工作流落地的工作区` |
@@ -15839,15 +15948,15 @@ usage: agentj secret [-h] [--name NAME] [--purpose PURPOSE] [--dest DEST]
                      [--verify-cmd VERIFY_CMD] [--file FILE]
                      [--value-from VALUE_FROM] [--ttl TTL] [--wait]
                      [--replace] [--peer PEER] [--why WHY] [--src SRC]
-                     [--revoke REVOKE] [--json]
-                     {request,send,result,status,log,ask,give,grant,grants}
-                     [id]
+                     [--revoke REVOKE] [--timeout TIMEOUT] [--json]
+                     {request,send,result,status,log,ask,give,grant,grants,run,runs}
+                     [id] [command ...]
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `action` | `null` | true | `request`, `send`, `result`, `status`, `log`, `ask`, `give`, `grant`, `grants` | `` |
+| `action` | `null` | true | `request`, `send`, `result`, `status`, `log`, `ask`, `give`, `grant`, `grants`, `run`, `runs` | `` |
 | `id` | `null` | false | — | `result：卡片 id（request/send 打印的）；不写 = 最近十张 · status：变量名` |
 | `--name` | `null` | false | — | `request：可重复传入变量名 · send：手机上显示的名字` |
 | `--purpose` | `null` | false | — | `用途（手机上原样显示）` |
@@ -15863,7 +15972,9 @@ usage: agentj secret [-h] [--name NAME] [--purpose PURPOSE] [--dest DEST]
 | `--peer` | `null` | false | — | `ask` |
 | `--why` | `null` | false | — | `ask` |
 | `--src` | `null` | false | — | `give：本机密钥在哪 env:<文件>#KEY 或 file:<路径>（不写 = 本机登记的位置）· ask：对方主机上的位置` |
-| `--revoke` | `null` | false | — | `grants：撤回本机签过的一张授权单（编号）/ withdraw a grant this host signed` |
+| `--revoke` | `null` | false | — | `grants：撤回本机签过的一张授权单（编号）/ withdraw a grant this host signed · runs: revoke one` |
+| `--timeout` | `null` | false | — | `run：最长秒数（默认 1800，≤ 7200）` |
+| `command` | `null` | false | — | `run：-- <解释器> <脚本> [参数…]：让脚本用已存的密钥跑，Agent 只拿到打码后的输出；首次一张 Face ID 卡，之后同一脚本、同一密钥免卡；脚本一改就要重新授权 · runs：列出 / 撤销` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj send
@@ -15929,6 +16040,7 @@ usage: agentj service [-h] [--json]
 | `--json` | `false` | false | — | `status 的机器可读输出` |
 | `--deferred` | `null` | false | — | `内部参数（--help 隐藏）` |
 | `--recovery-worker` | `null` | false | — | `内部参数（--help 隐藏）` |
+| `--launchd-reload-worker` | `false` | false | — | `内部参数（--help 隐藏）` |
 | `--peer-upgrade-job` | `null` | false | — | `内部参数（--help 隐藏）` |
 
 ### agentj setup

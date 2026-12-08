@@ -32,6 +32,8 @@
     "e2e": {"type": "boolean", "description": "end-to-end encrypted delivery: the sender seals the body to `seal.pub` (RFC 9180 HPKE base, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305; info \"agentj-hook-seal-v1\\n\" + id; body = enc ‖ ciphertext; header X-AgentJ-Seal: v1; kid=<kid>) and our relay forwards ciphertext only. Needs auth.kind hmac (signed over the plaintext). false (default) = the request crosses our relay in the clear, in memory only"},
     "seal": {"type": ["object", "null"], "readOnly": true, "properties": {"pub": {"type": "string", "description": "X25519 public key, b64url (not a secret)"}, "kid": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8}$"}}},
     "note": {"type": "string", "maxLength": 200, "description": "one line for the main Agent: what this hook is for"},
+    "notify": {"enum": ["immediate", "digest"], "description": "immediate: every delivery wakes the main Agent; digest: routine status-ok reports wait for the 21:00 digest (failure, partial, asks for an action stay immediate)"},
+    "notify_units": {"type": "object", "maxProperties": 64, "additionalProperties": {"enum": ["immediate", "digest"]}, "description": "per automation-report unit, when notify is digest"},
     "created": {"type": "object", "readOnly": true},
     "approved": {"type": ["object", "null"], "readOnly": true},
     "state": {"enum": ["active", "pending", "used", "revoked", "expired"], "readOnly": true}

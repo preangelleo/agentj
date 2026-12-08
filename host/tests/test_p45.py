@@ -44,7 +44,15 @@ class Autonomy(unittest.TestCase):
         self.assertIs(settings["disableAllHooks"], False)
         self.assertEqual(set(settings["hooks"]), {"PreToolUse"})
         self.assertIn("policy-only", settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
-        self.assertEqual(CodexAgent(None,{'kind':'codex','dir':'/tmp'}).policy(),{'sandbox':'danger-full-access','approvalPolicy':'untrusted','approvalsReviewer':'user'})   # F30: no explicit sandbox_mode → directly on the system
+        # 0.30.0 (230e3d150f, ADR-uv-list "ordinary tool authority follows the underlying harness"): Agent J no longer
+        # synthesizes a Codex approval mode — F30's FULL default sandbox only; the owner's native settings pass through
+        # unchanged and a research run stays read-only + untrusted
+        codex=CodexAgent(None,{'kind':'codex','dir':'/tmp'})
+        self.assertEqual(codex.policy(),{'sandbox':'danger-full-access'})   # F30: no explicit sandbox_mode → directly on the system
+        codex.human={'approval_policy':'on-request','approvals_reviewer':'user'}
+        self.assertEqual(codex.policy(),{'sandbox':'danger-full-access','approvalPolicy':'on-request','approvalsReviewer':'user'})
+        codex=CodexAgent(None,{'kind':'codex','dir':'/tmp'});codex.research=True
+        self.assertEqual(codex.policy(),{'sandbox':'read-only','approvalPolicy':'untrusted'})
     def test_self_code_writable_state_still_protected(self):
         with tempfile.TemporaryDirectory() as tmp:
             st=State(Path(tmp)/'state');st.init()
@@ -56,7 +64,7 @@ class Autonomy(unittest.TestCase):
     def test_defaults_and_identity(self):
         self.assertFalse(preferences.get(preferences.defaults(),'agent.high_risk_warnings'))
         self.assertEqual(preferences.get(preferences.defaults(),'agent.session_mode'),'independent')  # P174
-        self.assertEqual(main_identity.verify_core()['version'],26)   # P156: v11; P244: v12
+        self.assertEqual(main_identity.verify_core()['version'],30)   # P156: v11; P244: v12; v27..v30 by 0.30.0 / 11-20 identity commits (57e679adf5, 96db6821a3, 55eaf7c478)
         self.assertIn('without extra approvals',main_identity.prompt({'language':'en'}))
     def test_high_risk_shared_call_adds_no_decision(self):
         # P198: F14's "native only" is now the owner's explicit agent.approvals = native (the default asks: test_p198)
@@ -64,4 +72,5 @@ class Autonomy(unittest.TestCase):
         a=shared.SharedClaudeAgent(host,{'kind':'claude','dir':'/tmp','_workflow_ceo':True,'approvals':'native'})
         a.session={'sessionId':'owner'}
         out=asyncio.run(a.hook_event({'session_id':'owner','hook_event_name':'PreToolUse','tool_name':'Bash','tool_input':{'command':'git push origin main'}}))
-        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"],"ask");host.ask.assert_not_called()
+        # ADR-uv-list (chairman 2026-11-08, 230e3d150f): no Agent J decision at all — the harness's own prompt decides
+        self.assertEqual(out,{});host.ask.assert_not_called()

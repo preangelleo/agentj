@@ -907,14 +907,14 @@ class ReadOnlyToday(Flow):
         return typed, result
 
     async def test_idle_continuation_without_a_qualifying_notification_stays_read_only(self):
-        """Closed reads stay available without a qualifying Bash or Monitor completion."""
+        """Closed reads stay available when the notification disqualifies the recorded background launch."""
         for name in ('background_bash_idle', 'background_agent_idle', 'monitor_idle'):
             with self.subTest(stream=name):
                 self.note('system', subtype='init', session_id='reset')
                 self.note('system', subtype='init')
                 inits = []
                 def invalid(ev):
-                    if ev.get('subtype') == 'task_notification' and name != 'background_agent_idle':
+                    if ev.get('subtype') == 'task_notification':
                         ev['is_backgrounded'] = False
                     return ev
                 self.feed(name, until=lambda ev: ev.get('subtype') == 'init' and (inits.append(1) or len(inits) == 2),

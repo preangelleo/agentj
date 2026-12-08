@@ -84,7 +84,8 @@ class AbsentKeyHint(unittest.TestCase):
                 with contextlib.suppress(SystemExit):
                     cli.main()
             a = m.call_args[0][0]
-            self.assertEqual((a.action, a.name), ("request", key))
+            # 2c55911bfa: --name is action="append" (batch cards); cmd_secret normalises the one-element list.
+            self.assertEqual((a.action, a.name), ("request", [key]))
             self.assertTrue(a.purpose and a.dest.endswith("#" + key))
 
 

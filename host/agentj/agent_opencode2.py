@@ -217,7 +217,7 @@ class OpenCodeV2Agent(OpenCodeAgent):
         turn = getattr(self, "turn_done", None)
         created = event.get("created")
         message, call = p.get("assistantMessageID"), p.get("id")
-        if (broker is None or turn is None or turn.is_set()
+        if (broker is None or self.sid is None or p.get("sessionID") != self.sid or turn is None or turn.is_set()
                 or type(created) not in (int, float) or created < self.turn_t0
                 or not all(isinstance(x, str) and 0 < len(x) <= 512 for x in (message, call))):
             return
@@ -256,7 +256,7 @@ class OpenCodeV2Agent(OpenCodeAgent):
         if row is None or row[0] is not self.turn_done or self.turn_done.is_set() or row[1] is None:
             return None
         cid, policy, raw, native, shell = row[1]
-        if req.get("patterns") != [shell[0]]:
+        if req.get("patterns") != [shell[0]] or (req.get("metadata") or {}).get("command") != shell[0]:
             return None
         return cid, policy, raw, native, shell
 
@@ -425,7 +425,8 @@ class OpenCodeV2Agent(OpenCodeAgent):
                 if card is not None and self._req_src(sid) is not None and self._refused():
                     card = None                         # S3: a group member's sub-agent asks the owner nothing
                 if card is not None:
-                    outcome, picks = await self.host.question(card, gone, task=getattr(self.host, "task_label", None))
+                    from .continuation import agent_question
+                    outcome, picks = await agent_question(self, card, gone)
                     autonomous = outcome == "autonomous"
                     if outcome == "answer" and picks:
                         answer = {}

@@ -179,6 +179,38 @@ class SystemTurnReads(LaunchSource):
         self.report.symlink_to(self.out / "evidence.log")
         self.assert_refused((("Read", {"file_path": str(self.report)}),))
 
+    def test_systurn_notify_attachment_rewrite_belongs_only_to_the_new_post(self):
+        self.away()
+        got = []
+        self.host.agent.submit = got.append
+
+        async def post(title):
+            return notify.hand_to_agent(self.host, "nightly", title, "", [str(self.report)])
+
+        self.assertEqual(asyncio.run(post("first")), "queued")
+        self.host.agent.cur_send = got[0]
+        read = (("Read", {"file_path": str(self.report)}), ("Bash", {"command": f"cat {self.report}"}))
+        self.assert_reads(read)
+
+        other = self.secret_dir / self.report.name
+        other.write_text("belongs to a different location")
+        target = self.secret_dir / "nested"
+        target.mkdir()
+        (self.out / "alias").symlink_to(target, target_is_directory=True)
+        aliased = self.out / "alias" / ".." / self.report.name
+        self.assert_refused((("Read", {"file_path": str(aliased)}),))
+
+        # Same inode and byte count. Restoring the mtime still leaves the attachment changed.
+        original = self.report.stat()
+        self.report.write_bytes(b"x" * original.st_size)
+        os.utime(self.report, ns=(original.st_atime_ns, original.st_mtime_ns))
+        self.assertEqual(self.report.stat().st_ino, original.st_ino)
+        self.assert_refused(read)
+
+        self.assertEqual(asyncio.run(post("second")), "queued")
+        self.host.agent.cur_send = got[1]
+        self.assert_reads(read)
+
     # ---------------------------------------------------------------- 4: the compaction recovery
     def test_systurn_compact_resume_runs_due_lists(self):
         self.away()

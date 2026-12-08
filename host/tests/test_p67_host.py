@@ -27,6 +27,21 @@ def diagnostic_host(case, agent, meter=None):
     return host
 
 
+def paired_host(case, agent):
+    """4676679f3a: Host._app binds each paired frame to its live session through application_ingress.paired (State,
+    host key, channel, history epoch, signing key), so authenticated-frame cases use a real Host and a really paired,
+    registered phone Session instead of attribute stand-ins."""
+    from agentj.serve import Session
+    host = diagnostic_host(case, agent)
+    host.send_app = mock.AsyncMock()
+    pub = os.urandom(32)
+    session = Session(cid=1, state='ready', pub=pub, device=host.st.add_device(pub, 'phone'), p33=True,
+                      provenance={'kind': 'phone', 'role': 'owner'})
+    host.sessions[session.cid] = session
+    case.assertTrue(host.st.is_allowed(pub))
+    return host, session
+
+
 class Runtime(unittest.TestCase):
     def test_builtin_auth_errors_use_phone_path_and_one_language(self):
         a = object.__new__(oc.OpenCodeAgent)
@@ -44,7 +59,10 @@ class Runtime(unittest.TestCase):
     def test_provider_failed_verification_never_overwrites_key(self):
         from agentj import elevate
         e = object.__new__(elevate.Elevator)
-        with mock.patch.object(elevate, 'verify_secret', return_value={'verify':'fail','detail':'HTTP 401'}), mock.patch.object(elevate, 'write_secret') as write:
+        # 7aa9024978 re-checks the card's live source authority in _save before (and after) verification. Hold that
+        # check open here so the failed verification is the only thing between the value and the write.
+        source = mock.patch.object(elevate.Elevator, '_source_allows', return_value=True)
+        with source, mock.patch.object(elevate, 'verify_secret', return_value={'verify':'fail','detail':'HTTP 401'}), mock.patch.object(elevate, 'write_secret') as write:
             result = e._save({'verify_before_write':True}, bytearray(b'test-fixture-invalid'))
         self.assertEqual(result['why'], 'verify')
         write.assert_not_called()
@@ -97,6 +115,9 @@ class AsyncRuntime(unittest.IsolatedAsyncioTestCase):
             fake=Path(__file__).with_name('fakeopencode2.py')
             wrapper.write_text(f'#!/bin/sh\nexec {sys.executable} {fake} "$@"\n'); wrapper.chmod(0o700)
             st=State(root/'state'); st.init(relay='ws://127.0.0.1:1')
+            # Per-test preferences: agent.working_root is a listed security setting since 230e3d150f; only its
+            # first-run record may write offline, so a root left by an earlier case refused this fixture.
+            prefs=mock.patch.dict(os.environ, {'XDG_CONFIG_HOME':str(root/'config')}); prefs.start(); self.addCleanup(prefs.stop)
             st.set_agent_config('opencode', str(work), model='opencode/test', fence=False)
             host=Host(st, read_stdin=False)
             host.agent_notice=mock.Mock()
@@ -126,6 +147,7 @@ class AsyncRuntime(unittest.IsolatedAsyncioTestCase):
             root = Path(td)
             work = root/'work'; work.mkdir()
             st = State(root/'state'); st.init(relay='ws://127.0.0.1:1')
+            prefs = mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': str(root/'config')}); prefs.start(); self.addCleanup(prefs.stop)
             st.set_agent_config('opencode', str(work), model='relay/m', fence=False)
             host = Host(st, read_stdin=False)
             with mock.patch.object(pr, 'configured', return_value={'relay':{'models':{'m':{'name':'M'}}}}):
@@ -162,7 +184,14 @@ class AsyncRuntime(unittest.IsolatedAsyncioTestCase):
         def set_model(model):
             a.cfg['model'] = model
         a.host = SimpleNamespace(set_model=set_model)
-        self.assertIsNone(await a.apply_model('other/new', None))
+        # 58c566d4b2: a switch must name a provider OpenCode can route (configured / connected / usable); an unknown
+        # one is refused as model_missing before anything changes.
+        with mock.patch.object(pr, 'configured', return_value={}):
+            self.assertEqual(await a.apply_model('other/new', None), 'model_missing')
+            self.assertEqual(a.cfg['model'], 'relay/old')
+            a.meter.assert_not_called()
+            a.config_providers = ['other']
+            self.assertIsNone(await a.apply_model('other/new', None))
         self.assertEqual(a.cfg['model'], 'other/new')
         self.assertEqual(a.meter.call_args.kwargs, {'ctx':None,'quota_windows':[]})
 
@@ -183,10 +212,17 @@ class AsyncRuntime(unittest.IsolatedAsyncioTestCase):
     async def test_unapproved_or_revoked_devices_cannot_run_new_actions(self):
         from agentj.serve import Host
         for t in ('provider_get', 'provider_key', 'models_get', 'asr_install', 'ping'):
-            host = SimpleNamespace(on_p33=mock.AsyncMock(), close_cid=mock.AsyncMock(), st=SimpleNamespace(is_allowed=lambda _:False))
-            await Host._app(host, SimpleNamespace(state='pending'), {'t':t,'r':'test-1'})
+            # 4676679f3a: Host._app binds every paired frame to its session through application_ingress.paired (State,
+            # host key, channel, history epoch, signing key) before dispatch: a real Host and real Sessions, none of
+            # them paired (State.is_allowed is False for both keys).
+            from agentj.serve import Session
+            host = diagnostic_host(self, None)
+            host.on_p33, host.close_cid = mock.AsyncMock(), mock.AsyncMock()
+            pending, unapproved = Session(cid=2, state='pending', pub=b'p' * 32), Session(cid=1, state='ready', pub=b'u' * 32)
+            self.assertFalse(host.st.is_allowed(pending.pub) or host.st.is_allowed(unapproved.pub))
+            await Host._app(host, pending, {'t':t,'r':'test-1'})
             host.on_p33.assert_not_awaited()
-            await Host._app(host, SimpleNamespace(state='ready',pub=b'unapproved',cid=1), {'t':t,'r':'test-1'})
+            await Host._app(host, unapproved, {'t':t,'r':'test-1'})
             host.on_p33.assert_not_awaited()
             host.close_cid.assert_awaited_once_with(1, 'revoked')
 
@@ -325,10 +361,7 @@ class IsolationDiagnostic(unittest.TestCase):
 class Heartbeat(unittest.IsolatedAsyncioTestCase):
     async def test_authenticated_ping_replies_request_id_without_model_calls(self):
         from agentj.serve import Host
-        host=SimpleNamespace(send_app=mock.AsyncMock(), agent=SimpleNamespace(refresh_models=mock.AsyncMock()))
-        session=SimpleNamespace(state='ready',pub=b'paired',cid=1,p33=True)
-        host.st=SimpleNamespace(is_allowed=lambda _:True)
-        host.on_p33=lambda s,t,obj: Host.on_p33(host,s,t,obj)
+        host,session=paired_host(self, SimpleNamespace(refresh_models=mock.AsyncMock()))
         await Host._app(host,session,{'t':'ping','r':'heartbeat-1'})
         host.send_app.assert_awaited_once_with(session,{'t':'pong','r':'heartbeat-1'})
         host.agent.refresh_models.assert_not_awaited()
@@ -344,9 +377,7 @@ class Heartbeat(unittest.IsolatedAsyncioTestCase):
 class ProviderDispatch(unittest.IsolatedAsyncioTestCase):
     async def test_provider_get_replies_even_when_configured_catalogue_empty(self):
         from agentj.serve import Host
-        host=SimpleNamespace(send_app=mock.AsyncMock(), st=SimpleNamespace(is_allowed=lambda _:True))
-        host.on_p33=lambda s,t,obj: Host.on_p33(host,s,t,obj)
-        session=SimpleNamespace(state='ready',pub=b'paired',cid=1,p33=True)
+        host,session=paired_host(self, None)
         with mock.patch.object(pr,'configured',return_value={}):
             await Host._app(host,session,{'t':'provider_get','r':'provider-test-1'})
         host.send_app.assert_awaited_once_with(session,{'t':'providers','r':'provider-test-1','providers':[]})
@@ -391,9 +422,8 @@ class CatalogueBackground(unittest.IsolatedAsyncioTestCase):
             await release.wait()
             raise OSError('native metadata is unavailable')
         agent=SimpleNamespace(kind='opencode',_set_models=mock.Mock(),refresh_models=slow_refresh)
-        host=SimpleNamespace(agent=agent,send_app=mock.AsyncMock(),_models_msg=lambda:{'t':'models','models':[{'id':'local/chosen'}]},st=SimpleNamespace(is_allowed=lambda _:True))
-        host.on_p33=lambda s,t,obj: Host.on_p33(host,s,t,obj)
-        session=SimpleNamespace(state='ready',pub=b'paired',cid=1,p33=True)
+        host,session=paired_host(self, agent)
+        host._models_msg=lambda:{'t':'models','models':[{'id':'local/chosen'}]}
         try:
             with mock.patch.object(pr,'configured',return_value={}):
                 start=time.monotonic()

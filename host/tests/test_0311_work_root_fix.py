@@ -1,6 +1,6 @@
 """0311 (st_Rg9r follow-up, chairman 12-05): 「把工作文件夹改成默认并重启」 — the work-folder refusal fixed from the phone.
 
-Customer case (洪碧聪, 0.31.0): the independent session refused to start the AI because its work folder was unusable; the
+Customer case (0.31.0): the independent session refused to start the AI because its work folder was unusable; the
 only fix was a terminal command at the Mac. Now:
 
 - the refusal (main_identity.launch_block → root_home / root_system / root_missing / root_unreadable / root_protected /

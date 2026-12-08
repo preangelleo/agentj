@@ -174,7 +174,8 @@ class OneLine(unittest.TestCase):
         # A remembered owner label alone is not a live application request.
         # Enter the same authenticated paired request/frame guards as
         # serve._op(DATA) -> Host._app, keeping the frame live through install.
-        # No card is expected for this already-allowed permission set.
+        # 0.30.19 (4c4228a208, `agentj plaza` on approval_offlist.CARD_LIST): even this already-allowed permission set
+        # gets the one signed install card (#428); the owner allows it on the phone.
         from agentj import application_ingress, provenance
         t466.need_sandbox(self)
         rows, updates = [], []
@@ -188,13 +189,23 @@ class OneLine(unittest.TestCase):
         self.assertFalse((t.e.home / ".claude" / "skills" / "demo-skill").exists())
         async def install():
             start = len(t.cards())
-            with provenance.paired_request(lambda: t.host._paired_live(t.s)):
-                with application_ingress.paired(t.host, t.s, {"t": "plaza_install"}):
-                    res = await asyncio.wait_for(plaza_host.handle(
-                        t.host, {"name": "demo-skill", "harness": "claude_code"},
-                        post=t.srv, get=t.srv.get), 10)
+
+            async def phone():                    # the owner allows the one card once it is on the phone
+                while len(t.cards()) == start:
+                    await asyncio.sleep(0.005)
+                await t.host._app(t.s, t.phone.answer(t.cards()[-1], True))
+            answering = asyncio.ensure_future(phone())
+            try:
+                with provenance.paired_request(lambda: t.host._paired_live(t.s)):
+                    with application_ingress.paired(t.host, t.s, {"t": "plaza_install"}):
+                        res = await asyncio.wait_for(plaza_host.handle(
+                            t.host, {"name": "demo-skill", "harness": "claude_code"},
+                            post=t.srv, get=t.srv.get), 10)
+            finally:
+                answering.cancel()
             self.assertTrue(res["ok"], res)
-            self.assertEqual(len(t.cards()), start, "this owner install needs no approval card")
+            self.assertEqual(len(t.cards()), start + 1, "one signed install card")
+            self.assertEqual(t.cards()[-1]["tool"], "agentj plaza")
             return res
 
         with mock.patch.object(t.host.agent, "submit", new=lambda s: None, create=True), \

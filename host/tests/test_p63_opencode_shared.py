@@ -31,14 +31,17 @@ import test_p60_opencode as p60  # noqa: E402
 HERE = pathlib.Path(__file__).resolve().parent
 
 
-async def approve_uv(c):
-    """Real owner signature + synthetic WebAuthn UV, no permission bypass."""
+async def approve_uv(c, auth=None):
+    """Real owner signature + synthetic WebAuthn UV, no permission bypass. Pass the returned authenticator back in to
+    approve a later card with the same registered passkey."""
     from test_p57_passkey import Authenticator, pk_record
     from agentj import passkey
-    auth=Authenticator();c.host.st.set_passkey(c.ph.pub,pk_record(auth))
+    if auth is None:
+        auth=Authenticator();c.host.st.set_passkey(c.ph.pub,pk_record(auth))
     card=c.asks()[-1];a=c.host.asks[card['id']]
     challenge=passkey.elevate_challenge(c.host.channel,c.ph.did,a.rid,a.pk_kind,a.rid,a.digest)
     await c.host._app(c.s,{**c.ph.answer(card,True),'fa':auth.assert_(challenge,b'0',nonce=b'0')})
+    return auth
 
 
 def _default_mode_host(extra=None):
@@ -206,8 +209,22 @@ class OwnerV2(_DefaultMode, p60.V2Chain):
         self.extra["shared_session_id"] = sid
         self.owner_sid = sid
         self.log.write_text("")                         # only what Agent J sends from here on
+        # 230e3d150f (0.30.0 UV list) attaches only once the owner's server has loaded Agent J's installed plugin and
+        # it authenticated SharedGuardReady (ADR-579: Agent J never reloads an external server). The stand-in server
+        # started above, before the plugin existed; emulate the owner's server loading the freshly installed plugin.
+        import threading
+        from _native_hook_fixture import opencode_command, opencode_event
+        self._guard_stop = threading.Event()
+        def load_plugin():
+            while not self._guard_stop.wait(0.1):
+                if opencode_command(str(self.work)) and opencode_event(str(self.work), "SharedGuardReady"):
+                    return
+        self._guard_loader = threading.Thread(target=load_plugin, daemon=True)
+        self._guard_loader.start()
 
     def tearDown(self):
+        self._guard_stop.set()
+        self._guard_loader.join(10)
         if self.saved_pw is not None:
             os.environ["OPENCODE_SERVER_PASSWORD"] = self.saved_pw
         self.owner.kill()
@@ -243,24 +260,49 @@ class OwnerV2(_DefaultMode, p60.V2Chain):
             self.assertFalse(a.owned_server or a.owns_harness())
             self.assertEqual(a.sid, self.owner_sid)
             self.assertFalse(any(m for m in c.msgs() if "没关系" in m or "尚未接入" in m))
-            # a card on the phone; approve runs it
-            await c.say("RUN: echo hi-owner")
-            await c.wait(lambda: len(c.asks()) == 1)
-            await approve_uv(c)
-            await c.wait(lambda: "OUT: hi-owner" in c.msgs())
+            # ADR-0307-offlist (b50c9a8eeb): an ordinary native ask in the owner's turn is answered without a card ...
+            await c.say("RUN: echo plain-owner")
+            await c.wait(lambda: "OUT: plain-owner" in c.msgs())
             await c.idle()
+            self.assertEqual(c.asks(), [])
+            # ... while the closed real-charge list (6c4073a66a) still puts a passkey card on the phone; approve runs it
+            stub = self.work / "stripe"
+            stub.write_text("#!/bin/sh\nprintf hi-owner\n")
+            stub.chmod(0o700)
+            # (the native permission and the installed pre-tool guard each take their own request-bound UV)
+            await c.say("RUN: ./stripe charges create")
+            approved, auth = 0, None
+            while "OUT: hi-owner" not in c.msgs():
+                await c.wait(lambda: len(c.asks()) > approved or "OUT: hi-owner" in c.msgs())
+                if len(c.asks()) > approved:
+                    self.assertIs(c.asks()[-1]["passkey_required"], True)
+                    auth = await approve_uv(c, auth)
+                    approved += 1
+            self.assertEqual(approved, 2, "one UV for the native permission, one for the installed guard — never more")
+            await c.idle()
+            phone_cards = len(c.asks())
             # the owner types on the desktop: mirrored as desktop input + reply, not as a phone turn
             self.owner_call("POST", f"/api/session/{self.owner_sid}/prompt", {"text": "typed at the desk"})
             await c.wait(lambda: ("text", "ECHO: typed at the desk") in mirror)
             self.assertIn(("in", "typed at the desk"), mirror)
             await c.wait(lambda: mirror[-1] == ("end",))
             self.assertNotIn("ECHO: typed at the desk", c.msgs())
-            # the desktop approves a request the phone was also shown: the card resolves, no tampering, still attached
-            self.owner_call("POST", f"/api/session/{self.owner_sid}/prompt", {"text": "RUN: echo desk-ok"})
-            await c.wait(lambda: len(c.asks()) == 2)
+            # an ordinary step typed at the desk (owner_terminal): no card, runs, mirrored
+            self.owner_call("POST", f"/api/session/{self.owner_sid}/prompt", {"text": "RUN: echo desk-plain"})
+            await c.wait(lambda: ("text", "OUT: desk-plain") in mirror)
+            self.assertEqual(len(c.asks()), phone_cards)
+            # the desktop approves a charge request the phone was also shown: the card resolves, no tampering, still
+            # attached (the installed pre-tool guard then takes its own phone UV)
+            stub.write_text("#!/bin/sh\nprintf desk-ok\n")
+            self.owner_call("POST", f"/api/session/{self.owner_sid}/prompt", {"text": "RUN: ./stripe charges create"})
+            await c.wait(lambda: len(c.asks()) == phone_cards + 1)
             pending = self.owner_call("GET", f"/api/session/{self.owner_sid}/permission")["data"]
             self.owner_call("POST", f"/api/session/{self.owner_sid}/permission/{pending[0]['id']}/reply", {"decision": "once"})
-            await c.wait(lambda: ("text", "OUT: desk-ok") in mirror)
+            while ("text", "OUT: desk-ok") not in mirror:
+                await c.wait(lambda: len(c.asks()) > phone_cards + 1 or ("text", "OUT: desk-ok") in mirror)
+                if len(c.asks()) > phone_cards + 1:
+                    phone_cards += 1
+                    auth = await approve_uv(c, auth)
             await asyncio.sleep(0.3)
             self.assertIs(c.host.agent.proc is not None, True)
             # P88: session/model selection remains desktop-owned; native compact
@@ -278,7 +320,7 @@ class OwnerV2(_DefaultMode, p60.V2Chain):
         reqs = self.requests()
         self.assertTrue(reqs and all(r["p"].startswith("/api/") for r in reqs), [r["p"] for r in reqs])
         agentj = [r for r in reqs if not (r["p"].endswith("/prompt") and r["b"] and r["b"].get("text") in
-                                          ("typed at the desk", "RUN: echo desk-ok"))]
+                                          ("typed at the desk", "RUN: echo desk-plain", "RUN: ./stripe charges create"))]
         self.assertFalse([r for r in agentj if r["p"] == "/api/session" and r["m"] == "POST"], "never a new session")
         self.assertFalse([r for r in agentj if r["m"] == "PATCH" or (r["m"] == "PUT" and not r["p"].endswith("/agentj.language"))], "owner keeps rules and identity; phone language entry only")
         self.assertFalse([r for r in agentj if r["p"].endswith("/model") and r["m"] == "POST"], "the owner's model stays")
@@ -386,7 +428,13 @@ class SharedV1Owned(p59.Chain):
                 c.host.send_app=capture
                 await c.say('hello')
                 await c.wait(lambda:any('ECHO: hello' in x for x in c.msgs()))
-                await c.wait(lambda:any(x.get('ctx')=={'used':8124,'max':200000} and len(x.get('quota_windows') or [])==2 for x in meters))
+                # 36c3a6fac8/9fdedb0196 (ADR-0313): the phone's reading is bound to this session and its measurement time.
+                from agentj.heartbeat import session_key
+                def reading(x):
+                    ctx=x.get('ctx') or {}
+                    return ({k:v for k,v in ctx.items() if k not in ('at','session_key')}=={'used':8124,'max':200000}
+                            and ctx.get('session_key')==session_key(c.host.agent) and isinstance(ctx.get('at'),(int,float)))
+                await c.wait(lambda:any(reading(x) and len(x.get('quota_windows') or [])==2 for x in meters))
                 prompts=[x['body'] for x in self.posts() if x['path'].endswith('/prompt_async')]
                 self.assertEqual(prompts[-1]['model'],{'providerID':'opencode','modelID':'big-pickle'})
                 self.assertEqual(prompts[-1]['system'],main_identity.prompt(c.host.agent.cfg))

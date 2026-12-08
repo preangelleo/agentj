@@ -442,16 +442,16 @@ class UpgradeWait(unittest.TestCase):
         h.asks = {'a': NS(fut=NS(done=lambda: False))}
         self.assertEqual(auto_update.restart_ready(h), (False, 'busy'), 'an open card still waits')
 
-    def test_recovery_worker_asks_with_purpose_upgrade(self):
+    def test_recovery_worker_asks_with_strict_maintenance_purpose(self):
         seen = []
 
         def ctl(st, req, timeout):
             seen.append(req)
-            return {'ok': True, 'ready': True}
-        self.assertEqual(service_recovery.wait_ready(None, ctl=ctl, purpose='upgrade'), 'idle')
-        self.assertEqual(seen, [{'cmd': 'upgrade_ready', 'purpose': 'upgrade'}])
+            return {'ok': True, 'ready': True, 'purpose': 'maintenance'}
+        self.assertEqual(service_recovery.wait_ready(None, ctl=ctl, purpose='maintenance'), 'idle')
+        self.assertEqual(seen, [{'cmd': 'upgrade_ready', 'purpose': 'maintenance'}])
         src = pathlib.Path(service_recovery.__file__).read_text()
-        self.assertIn("wait_ready(st, purpose='upgrade')", src)
+        self.assertIn("wait_ready(st, purpose=restart_gate.PURPOSE", src)
 
 
 class QueuedSurvivesUpgrade(base.OwnedHarness):

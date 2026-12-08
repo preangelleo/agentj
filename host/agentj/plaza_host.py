@@ -151,6 +151,9 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
         return {"ok": False, "rc": market.EXIT_ERROR, "why": "bad_request", "out": ""}
     names = spec.pop("names")
     group, first = len(names) > 1, names[0]
+    terminal = application_ingress.terminal_request(host) if _device_task is None else None
+    if terminal:
+        live = terminal
     gate = plaza_perms.turn_gate(host)            # round 2 (L4): the asker's source when the request arrives
     if _device_task is not None:
         gate["device_task"] = _device_task
@@ -158,10 +161,11 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
         plaza_perms.gate_refused(host, first, {"names": names}, gate["why"])
         return _refuse(host, first, gate["why"], market)
     def ingress_live():
-        return application_ingress.allowed(host) if _device_task is None else live()
+        return live() if terminal or _device_task is not None else application_ingress.allowed(host)
 
     early = ("estop" if host.stopped() else "serve_stop" if host.stopping.is_set() else
-             "application_ingress_unverified" if not ingress_live() else None)
+             "application_ingress_unverified" if not ingress_live() else
+             "no_device" if not terminal and not host._approvers() else None)
     flight = host.__dict__.setdefault("_plaza_installing", set())
     todo = [n for n in names if n not in flight]
     if early is None and not todo:
@@ -226,6 +230,14 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
             # skills). Either hit makes the target opaque on every external surface.
             info = {**info, "private_target": private[n] or _path_hit(index, str(info["target"]))}
             private[n] = info["private_target"]
+            if terminal:
+                if not live():
+                    return {"ok": False, "why": "authority_changed"}
+                result = (plaza_perms.terminal_consent(publisher=info["publisher"]["changed"], audit=info["audit_blocked"])
+                          if info["certified"] or info["publisher"]["changed"] else {"ok": False, "why": "terminal_preview"})
+                if not result["ok"]:
+                    pre[n] = result["why"]
+                return result
             f = concurrent.futures.Future()
             waits[n] = f
             infos[n] = {**info, "via": gate["via"], "mail": gate.get("mail")}
@@ -272,7 +284,8 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
                                       params=spec["params"] or [], params_file=spec["params_obj"], sign_as=spec["sign_as"],
                                       replace=bool(spec["replace"]), st=host.st, out=bufs[n], host_ask=asker(n),
                                       _host_live=live,
-                                      _target_private=lambda target: classify_target(n, target), _own=own(n), **run_kw)
+                                      _target_private=lambda target: classify_target(n, target),
+                                      _own=None if terminal else own(n), _terminal_request=bool(terminal), **run_kw)
         except plaza.PlazaError as e:
             print("没有安装 / NOT installed" if private[n] else f"agentj plaza: {e}", file=bufs[n])
             return market.EXIT_ERROR

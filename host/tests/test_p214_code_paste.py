@@ -182,7 +182,7 @@ class AfterBind(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=False), \
                 mock.patch.object(service, "status", return_value=status), \
                 mock.patch.object(service, "start", side_effect=lambda st: calls.append("start") or {"name": "agentj"}), \
-                mock.patch.object(service, "restart", side_effect=lambda: calls.append("restart") or {"name": "agentj"}), \
+                mock.patch.object(service, "restart", side_effect=lambda st: calls.append("restart") or {"name": "agentj"}), \
                 mock.patch.object(cli.cloud, "app_url", return_value="https://agentj.app/account"), \
                 contextlib.redirect_stdout(out):
             for k in [k for k in ("AGENTJ_STATE_DIR", "AGENTJ_SERVICE_NAME") if k not in env]:

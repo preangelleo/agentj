@@ -1,7 +1,7 @@
 ---
 title: Installing Agent J
 nav: Installing
-summary: Pick the Agent J host (Windows, macOS, Linux), then one way to install: one command yourself, the AI on the Agent J host, the cloud installation assistant, or a helper.
+summary: Windows, macOS and Linux install options and service checks before pairing.
 order: 2
 ---
 
@@ -339,7 +339,7 @@ It may need you here:
 The AI installs `agentj`, the program on the Agent J host, at one fixed version:
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.31.2#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.31.3#subdirectory=host"
 agentj doctor
 ```
 
@@ -529,12 +529,12 @@ You can turn the master switch off in Settings → Safety and explicitly confirm
 Agent J uses a named, Developer ID-signed app with its own icon in macOS Login Items & Extensions. Host keeps the phone connected; Rescue watchdog helps when the host is stuck. Keep both enabled. Weekly tasks run on their schedules; disable tasks you no longer need. Upgrades rewrite Host and Rescue entries and migrate old weekly notification jobs. If the signed app download fails, go online and retry `agentj service install`.
 
 
-First remote: use Add a remote on the account-page seat card, or run `agentj pair` in your terminal. The local 127.0.0.1 settings page only links to the account page. Keep the account page open after it shows the QR: scanning automatically brings up the waiting remote, six-digit confirmation code and Approve. Compare the codes on both screens before approving. Later remotes open https://m.agentj.app to request pairing; a paired remote scans, compares the codes and approves.
+Pair your first remote from the account-page seat card or your terminal. Local settings (127.0.0.1) link to the account page. Keep it open when you scan so you can compare the six-digit codes and approve. To add later remotes, request pairing at https://m.agentj.app and approve from a paired remote.
 
 **First remote — choose your situation:**
-- **Own account**: open `account_url` returned by `agentj pair --check --json`, choose Add a remote on this host's seat card, scan, compare the six digits and approve.
+- **Own account**: On the host (Windows: open Ubuntu or type `wsl` in PowerShell), run `agentj pair --check --json`. If `serve: false`, run `agentj service status`, then `agentj service install` if stopped, and recheck. Only with `serve: true` and `route: account`, open `account_url` and choose Add a remote on the host’s seat card. Scan, compare the six digits and approve.
 - **Seat only**: type this line yourself in the host's terminal: `agentj pair`. Set and enter your own remote pairing password (at least 8 characters), then enter the remote's six digits; AI must never set, read or type the password for you.
-- **Someone else opened the account**: ask the account manager to approve on the account page. If you have no account and prefer not to use the terminal, ask that manager for help.
+- **Someone else opened the account**: On the host (Windows: open Ubuntu or type `wsl` in PowerShell), run `agentj pair --check --json`. If `serve: false`, run `agentj service status`, then `agentj service install` if stopped, and recheck. Only with `serve: true` and `route: account`, ask the account manager to open `account_url` and approve on the account page for this host’s seat. The manager can also help with the pre-check.
 
 `agentj pair` shows both QR and link by default; `--link` remains compatible. Way 1: scan with your phone. Way 2: paste the same link into a computer browser's address bar. The link is a pairing key, valid for 5 minutes and one use; never share it with anyone or an AI. On iPhone paste into the pairing-link box inside the Home Screen icon.
 

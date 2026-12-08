@@ -25,7 +25,11 @@ class HostDiagnostics(unittest.IsolatedAsyncioTestCase):
         self.checked = Path(self.drafts.name) / 'draft.checked.json'
         self.checked.write_text(json.dumps(dict(stage='other', host_form='mac', os='macOS', agent_kind='codex',
             agent_version='1', install_md_version='1', problem='Connection check', resolved=False, owner_informed=True)))
-        self.el = elevate.Elevator(SimpleNamespace(st=self.st, preferences={}, agent=SimpleNamespace(native_source={'kind':'terminal','role':'owner'})))
+        # ADR-0300 (4676679f3a): a native ingress frame binds the host's key / channel / epoch / stop state and asks for its
+        # Agent PIDs (this synthetic host runs none) — the same synthetic-host fields as test_p194_owner_direct._Svc
+        self.el = elevate.Elevator(SimpleNamespace(st=self.st, preferences={}, agent=SimpleNamespace(native_source={'kind':'terminal','role':'owner'}),
+                                                   _agent_pids=lambda: set(), kp=self.st.host_keypair(), channel=self.st.config()['channel'],
+                                                   hist=SimpleNamespace(epoch=0), stopped=lambda: False, stopping=asyncio.Event()))
         self.env = patch.dict(os.environ, {})
         self.env.start()
         await self.el.start()
@@ -104,30 +108,31 @@ elif command == 'feedback': cli.main(['feedback', 'send', sys.argv[2]])
         self.assertTrue((st.root / 'support' / 'threads.json').exists())
 
     async def test_denied_state_legacy_feedback_host_owns_bearer_and_receipt(self):
+        # 0311 always-send (f0e7c7b2ab, chairman 12-05): `agentj feedback send` is a support `report` through the host's
+        # outbox and the host's own channel (signed, or the install session) — the denied child never holds the bearer.
+        st = self.st
         session = Path(self.tmp.name) / 'feedback-id'
         token = 'aji_' + 'a'*43
         session.write_text(token)
-        receipts = Path(self.tmp.name) / 'feedback' / 'receipts.json'
-        calls = []
-        def http(method, url, headers, body):
-            self.assertEqual(headers['Authorization'], 'Bearer ' + token)
-            calls.append(json.loads(body))
-            return 201, json.dumps({'id': 'fb_' + 'a'*22, 'receipt': 'ajr_' + 'b'*43}).encode()
+        sent = []
+        class Channel:
+            signed = True
+            def __init__(self): self.st = st
+            def send(self, fields):
+                st.signing_key()  # real host key read, impossible inside the child
+                sent.append(fields)
+                return 201, {'thread': 'st_' + 'b'*22, 'seq': 1}
         with patch.object(feedback, 'SESSION_FILE', str(session)), \
-             patch.object(feedback, 'http', side_effect=http), \
-             patch.object(feedback, 'receipts_path', return_value=receipts), \
-             patch.object(feedback.privacy, 'layer2', return_value=SimpleNamespace(status='ok', reason='ok', kind=None)):
-            # The function default remains the published default, so redirect that exact host-only path.
-            old = feedback.run_send
-            def send(*a, **kw): return old(*a, **kw, session_file=str(session))
-            with patch.object(feedback, 'run_send', side_effect=send):
-                for mode in ('codex-macos', 'codex-linux', 'opencode', 'claude'):
-                    rc, out, err = await self.child('feedback', mode)
-                    self.assertEqual(rc, 0, (out, err))
-                    self.assertIn('fb_' + 'a'*22, out)
-                    self.assertNotIn(token, out + err)
-        self.assertEqual(len(calls), 4)
-        self.assertEqual(len(json.loads(receipts.read_text())['receipts']), 4)
+             patch.object(support, 'channel_for', return_value=Channel()):
+            for mode in ('codex-macos', 'codex-linux', 'opencode', 'claude'):
+                rc, out, err = await self.child('feedback', mode)
+                self.assertEqual(rc, support.EXIT_PENDING, (out, err))
+                self.assertIn('st_' + 'b'*22, out)
+                self.assertNotIn(token, out + err)
+        self.assertEqual(len(sent), 4)
+        self.assertTrue(all(item['kind'] == 'report' and 'Agent J feedback request' in item['body'] for item in sent), sent)
+        self.assertNotIn(token, json.dumps(sent))
+        self.assertTrue((st.root / 'support' / 'threads.json').exists())
 
     async def test_unknown_fields_and_paths_refused_before_execution(self):
         for req in ({'op': 'reconnect', 'path': '/etc/passwd'}, {'op': 'support', 'wait': 999},

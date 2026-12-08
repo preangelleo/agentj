@@ -139,6 +139,24 @@ def start_matches(expected, row):
         return False
 
 
+def exe(pid):
+    """Real executable path of a live same-uid process (Linux /proc exe, macOS proc_pidpath), or None."""
+    if type(pid) is not int or pid <= 1:
+        return None
+    try:
+        if sys.platform.startswith('linux'):
+            path = os.readlink(f'/proc/{pid}/exe')
+            return None if path.endswith(' (deleted)') else os.path.realpath(path)
+        if sys.platform == 'darwin':
+            import ctypes
+            buf = ctypes.create_string_buffer(4096)
+            n = ctypes.CDLL('/usr/lib/libproc.dylib').proc_pidpath(pid, buf, 4096)
+            return os.path.realpath(buf.raw[:n].decode('utf-8', 'surrogateescape')) if n > 0 else None
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return None
+
+
 def darwin_row(pid):
     """XNU PROC_PIDTBSDINFO: stable same-user parent/start evidence, no argv or fork.
 

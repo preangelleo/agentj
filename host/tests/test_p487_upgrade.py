@@ -115,9 +115,11 @@ class Failures(_Env):
         result = self.rollback_verify(broken=True)
         self.assertEqual((result['result'], result['reason']), ('failed', 'rollback_failed'))
         self.assertIn('recover', result)
-        self.assertIn('自动回滚也未完成', au.notice(result))
-        self.assertIn('紧急修复', au.notice(result))
-        self.assertIn('rollback_failed', au.notice(result))
+        notice = au.notice(result)
+        self.assertIn('自动回滚也未完成', notice)
+        self.assertIn('「修复连接」会检查现有主机连接', notice)
+        self.assertIn('联系 AgentJ 支持', notice)
+        self.assertNotIn('rollback_failed', notice)
 
     def test_installer_unclassified_exception_is_fixed_and_redacted(self):
         self.prepare()

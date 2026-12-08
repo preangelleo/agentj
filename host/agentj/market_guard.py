@@ -127,7 +127,7 @@ def audit_lines(findings: list, signed: bool) -> list[str]:
     for f in findings[:30]:
         # Jarvis ruling 3: a signed package's block finding is refused too, unless the owner signs it off on the phone
         tag = ("BLOCK（官方包也拦，要你在手机上签名放行 / official: your signed yes needed）" if signed else "拒绝 BLOCK") \
-            if f["level"] == "block" else "注意 WARN"
+            if f["level"] == "block" else "风险 RISK（不能认证 / never certified）" if f["level"] == "risk" else "注意 WARN"
         out.append(f"{META}[{tag}] {clean_line(f['path'], 160)} 第 {f['line']} 行 line {f['line']}：{f['zh']} / {f['en']}")
         out += _t(f["excerpt"]) if f["excerpt"] else []
     if len(findings) > 30:

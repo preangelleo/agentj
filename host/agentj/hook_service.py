@@ -5,7 +5,7 @@ Pipeline for one public request (fixed order; the first failure answers the send
   hook known & live (else 404 / 410) → enabled and not stopped (423) → source IP (403) → end-to-end hooks: open the sealed
   body (400) → signature + replay (401) → dedupe
   (200 duplicate) → per-hook minute (429) → seat day quota (429) → written to disk → `once` used up → delivered to its target
-  (main · owner · wait · order:<id> · bot:<id>) AND the main Agent's triage notice (always; ≤ 3 a minute per hook, then one
+  (main · owner · wait · order:<id> · bot:<id>) AND the main Agent's triage notice (ordinary notices: ≤ 3 a minute per hook, then one
   merged notice) → 200.
 The relay socket is opened only while at least one hook is live (no extra relay connection for hosts that never use hooks).
 It authenticates with the friends seat certificate (§17.3; `PeerService._cert`) under its own signature prefix.
@@ -25,7 +25,7 @@ import struct
 import sys
 import time
 
-from . import hooks, privacy, relaydiag, wire
+from . import event_inbox, hooks, privacy, relaydiag, wire
 
 SOCK_NAME = "hooks.sock"
 ENV = "AGENTJ_HOOKS_SOCK"
@@ -34,6 +34,7 @@ REQ_MAX = 256 * 1024
 WAIT_MAX = 86400
 WAITERS_MAX = 8                     # concurrent `agentj hook wait` per hook
 MERGE = 3                           # triage notices per hook per minute before they merge
+WAKE_WAIT = 20
 RECONNECT = (1.0, 60.0)
 SECRET_DIR = "~/.local/share/agentj-hooks"
 
@@ -94,9 +95,11 @@ class HookService:
         from .external_mcp import Service
         self.mcp = Service(self)
         self.orders = orders or OrderSink(self.st.root)
+        self._wake_task = None
         self.queues: dict[str, collections.deque] = {}           # hook id → deliveries waiting for `agentj hook wait`
         self.waiters: dict[str, list[asyncio.Future]] = {}
         self.minute: dict[str, collections.deque] = {}           # hook id → accepted times (per-hook minute limit)
+        self.digest_pending: set[tuple[str, str]] = set()
         self.notes: dict[str, dict] = {}                         # hook id → triage notice merge state
         self.ws = None
         self.up = False
@@ -333,6 +336,9 @@ class HookService:
         if self.store.seen_any(hid, keys):
             self.log("hook_duplicate", hook=hid[:8])
             return 200, {"ok": True, "duplicate": True}
+        delivery_keys = {(hid, key) for key in keys}
+        if not self.digest_pending.isdisjoint(delivery_keys):
+            return 503, {"error": "digest_pending", "retry": 5}
         q = self.minute.setdefault(hid, collections.deque())
         now = self.clock()
         while q and now - q[0] >= 60:
@@ -340,21 +346,46 @@ class HookService:
         if len(q) >= hooks.PER_MIN:
             self.store.put_refusal(hid, meta.get("m"), 429, "rate")
             return 429, {"error": "rate", "retry": 60}
+        routine = not test and h["target"] in ("main", "owner", "wait") and self._routine(h, body)
+        if h["target"] == "main" and not test and not routine:
+            if meta.get("local"):
+                if not await self.main_up():
+                    self.log("hook_main_down", hook=hid[:8])
+                    return 503, {"error": "main_agent_unavailable", "retry": 300}
+            elif callable(getattr(self.host.agent, "wake", None)) and not self.host.agent.readiness().get("ready"):
+                self._wake_keep = asyncio.ensure_future(self.main_up())
         if not test and not self.store.take_day(hid):
             self.store.put_refusal(hid, meta.get("m"), 429, "quota")
             self.log("hook_refused", hook=hid[:8], reason="quota")
             return 429, {"error": "quota", "retry": 3600}
         q.append(now)
-        self.store.remember(hid, keys)
+        if routine:
+            quota_day = self.store.doc["usage"]["day"]
+            self.digest_pending.update(delivery_keys)
+        else:
+            self.store.remember(hid, keys)
         once = h["life"] == "once" and not test
         if once:                      # review M1: used up before the first await — a concurrent second delivery gets 410
             h["state"] = "used"
+        delivery_hook = h.copy()       # Keep the routing decision consistent across the disk write.
         try:
-            rec = await asyncio.to_thread(self.store.put_delivery, hid, meta, body, "ok", h)
-        except Exception:
+            rec = await asyncio.to_thread(self.store.put_delivery, hid, meta, body, "ok", delivery_hook)
+            if routine:
+                # Publish neither dedupe key until the quiet delivery has a queue row.
+                await self.deliver(delivery_hook, rec, test)
+                self.store.remember(hid, keys)
+        except event_inbox.DigestQueueError:
+            if once:
+                h["state"] = "active"
+            self.store.refund_day(hid, quota_day)
+            return 503, {"error": "digest_unavailable", "retry": 60}
+        except (Exception, asyncio.CancelledError):
             if once:
                 h["state"] = "active"
             raise
+        finally:
+            if routine:
+                self.digest_pending.difference_update(delivery_keys)
         h["last"] = {"at": round(now), "result": "ok"}
         h["count"] = int(h.get("count") or 0) + 1
         if once:
@@ -363,9 +394,28 @@ class HookService:
         else:
             self.store.save()
         self.log("hook_in", hook=hid[:8], bytes=len(body), target=h["target"].split(":")[0])
-        await self.deliver(h, rec, test)
+        if not routine:
+            await self.deliver(delivery_hook, rec, test)
         self.changed()
         return 200, {"ok": True}
+
+    async def main_up(self) -> bool:
+        a = getattr(self.host, "agent", None)
+        if a is None:
+            return False
+        try:
+            ready = getattr(a, "readiness", None)
+            if callable(ready) and ready().get("ready"):
+                return True
+            wake = getattr(a, "wake", None)
+            if not callable(wake):
+                return not (callable(getattr(a, "is_down", None)) and a.is_down())
+            task = self._wake_task
+            if task is None or task.done():
+                task = self._wake_task = asyncio.ensure_future(wake("hook"))
+            return bool(await asyncio.wait_for(asyncio.shield(task), WAKE_WAIT))
+        except Exception:  # noqa: BLE001
+            return False
 
     def _fail_warn(self, h: dict) -> None:
         f = h.get("fails") or {}
@@ -382,7 +432,16 @@ class HookService:
         t = h["target"]
         where = {"zh": "送到了主 Agent（就是你）", "en": "it was addressed to you, the main Agent"}
         env_text = None
-        if t == "owner":
+        ib = getattr(self.host, "notice_inbox", None)
+        rep = event_inbox.report(rec.get("body")) if rec.get("enc") == "utf8" else None
+        key = event_inbox.key_of(rep, "d:" + rec["id"])
+        severity = event_inbox.classify(h, rep, key, test)
+        managed = ib is not None and not test and t in ("main", "owner", "wait")
+        routine = managed and severity == 0
+        ask = any((rep or {}).get(field) for field in event_inbox.ASK)
+        ticket = event_inbox.ticket_report(h, rep, key)
+        quiet = managed and self._quiet(ib, h, rec, rep, key, severity, ticket, ask)
+        if t == "owner" and not quiet:
             text = hooks.owner_text(self.lang, h, rec, test)
             self.host.hist_add(hooks.input_source(h, rec, test), "", "done")
             with contextlib.suppress(Exception):
@@ -401,8 +460,20 @@ class HookService:
             where = {"zh": f"属于接待员 {t[4:12]}（不会进访客对话）", "en": f"it belongs to reception bot {t[4:12]} (not sent to any visitor)"}
         elif t == "wait":
             where = {"zh": "交给了等它的进程（agentj hook wait）", "en": "handed to the process waiting for it (agentj hook wait)"}
-        self._enqueue(h, rec, env_text or hooks.envelope(self.lang, h, rec, where[self.lang], test=test))
-        self._triage(h, rec, where[self.lang], test)
+        self._enqueue(h, rec, env_text or hooks.envelope(self.lang, h, rec, where[self.lang], test=test, routine=routine))
+        if quiet:
+            return
+        if ib is not None and not test and event_inbox.is_report(h, rep) and (
+            severity == 2 or event_inbox.status_of(rep) == "partial" or ask or event_inbox.publish_links(rep or {})
+        ):
+            body = hooks.envelope(self.lang, h, rec, where[self.lang])
+            src = hooks.input_source(h, rec, test)
+            hid = h["id"]
+            ib.immediate("hook:" + hid, body, src, lambda t, s, pending: self._to_agent(t, hid, s, batch=pending))
+        else:
+            shared = (ib is not None and not test and t in ("main", "owner") and not ask
+                      and (h.get("preset") == "automation-report" or ticket) and self._can_share(h["id"]))
+            self._triage(h, rec, where[self.lang], test, shared)
 
     def _enqueue(self, h: dict, rec: dict, text: str) -> None:
         fs = [f for f in self.waiters.get(h["id"], []) if not f.done()]
@@ -414,17 +485,39 @@ class HookService:
         q = self.queues.setdefault(h["id"], collections.deque(maxlen=hooks.QUEUE_MAX))
         q.append(item)
 
-    def _triage(self, h: dict, rec: dict, where: str, test: bool) -> None:
-        """One notice per delivery, ≤ MERGE a minute per hook; more within the minute → one merged notice at its end."""
+    def _quiet(self, ib, h, rec, rep, key, severity, ticket, ask) -> bool:
+        if severity == 2 and key.startswith("ticket:"):
+            # Keep a first failure actionable even when a sibling ticket notice already woke.
+            failure_key = f"failed:{h['id']}:{key}"
+            failure_sig = event_inbox.sig(rep) if ask else "*"
+            if ask and not ib.admit(f"{failure_key}:{failure_sig}", severity)[0]:
+                return True
+            if not ib.admit(failure_key, severity, failure_sig)[0]:
+                return True
+        signature = None if ask or (ticket and severity == 2) else "*" if ticket else event_inbox.sig(rep)
+        digest_row = event_inbox.row(h["name"], rep, rec["id"]) if severity == 0 else None
+        wake, _ = ib.admit(key if ticket else h["id"] + ":" + key, severity, signature, digest_row=digest_row)
+        if severity and wake:
+            return False
+        status = event_inbox.status_of(rep)
+        if ticket and status == "partial":
+            # The sibling notice was already handed over. Keep a reference, never the partial report.
+            ib.fold(event_inbox.row(h["name"], {"summary": "同一工单已通知"}, rec["id"], "supp"))
+        elif severity and status not in ("partial", "failed") and not event_inbox.publish_links(rep or {}):
+            ib.fold(event_inbox.row(h["name"], rep, rec["id"], "supp"))
+        self.log("hook_quiet", hook=h["id"][:8], result="folded" if severity else "digest", dup=not wake or None)
+        return True
+
+    def _triage(self, h, rec, where, test, shared=False) -> None:
         st = self.notes.setdefault(h["id"], {"times": collections.deque(), "held": None, "n": 0, "task": None})
         now = self.clock()
         while st["times"] and now - st["times"][0] >= 60:
             st["times"].popleft()
         if len(st["times"]) < MERGE:
             st["times"].append(now)
-            self._to_agent(hooks.envelope(self.lang, h, rec, where, test=test), h["id"], hooks.input_source(h, rec, test))
+            self._wake(hooks.envelope(self.lang, h, rec, where, test=test), h["id"], hooks.input_source(h, rec, test), test, shared)
             return
-        st["held"], st["n"] = (h, rec, where, test), st["n"] + 1
+        st["held"], st["n"] = (h, rec, where, test, shared), st["n"] + 1
         if st["task"] is None or st["task"].done():
             delay = max(1.0, 60 - (now - st["times"][0]))
 
@@ -433,26 +526,52 @@ class HookService:
                 held, n = st["held"], st["n"]
                 st["held"], st["n"] = None, 0
                 if held:
-                    hh, rr, ww, tt = held
+                    hh, rr, ww, tt, ss = held
                     st["times"].append(self.clock())
-                    self._to_agent(hooks.envelope(self.lang, hh, rr, ww, more=n - 1, test=tt), hh["id"], hooks.input_source(hh, rr, tt))
+                    self._wake(hooks.envelope(self.lang, hh, rr, ww, more=n - 1, test=tt), hh["id"], hooks.input_source(hh, rr, tt), tt, ss)
             st["task"] = asyncio.ensure_future(flush())
 
-    def _to_agent(self, body: str, hid: str, src: dict | None = None) -> str:
+    def _routine(self, h: dict, body: bytes) -> bool:
+        if getattr(self.host, "notice_inbox", None) is None:
+            return False
+        rep = event_inbox.report(body)
+        return event_inbox.classify(h, rep, event_inbox.key_of(rep, "")) == 0
+
+    def _can_share(self, hid: str) -> bool:
+        from . import automation_grant
+        try:
+            return automation_grant.live_for(automation_grant.load(self.st), "hook", hid)[0] is None
+        except (OSError, ValueError, AttributeError):
+            return False
+
+    def _wake(self, body: str, hid: str, src: dict, test: bool = False, shared: bool = False) -> None:
+        ib = getattr(self.host, "notice_inbox", None)
+        if ib is None or test:
+            return self._to_agent(body, hid, src)
+        ib.batch("hook:" + hid, body, src, lambda t, s, batch: self._to_agent(t, hid, s, batch=batch), shared=shared)
+
+    def _to_agent(self, body: str, hid: str, src: dict | None = None, *, batch=None) -> str:
         a = getattr(self.host, "agent", None)
         if a is None or not callable(getattr(a, "submit", None)):
-            self.log("hook_agent", hook=hid[:8], result="no_agent")
+            if batch is None:
+                self.log("hook_agent", hook=hid[:8], result="no_agent")
             return "no_agent"
         try:
             from . import provenance
             from .compose import Send
-            page = self.host.hist_add(src or {"k": "agent", "via": "hook", "text": privacy.owner_text(body)}, "", "open")
-            s = Send("hook", secrets.token_urlsafe(16), page["id"], text=body, by="hook")
+            page = batch["page"] if batch is not None else None
+            if page is None:
+                page = self.host.hist_add(src or {"k": "agent", "via": "hook", "text": privacy.owner_text(body)}, "", "open")["id"]
+                if batch is not None:
+                    batch["page"] = page
+            s = Send("hook", secrets.token_urlsafe(16), page, text=body, by="hook")
             s.source = provenance.system()
             s.hook_notice = hid
             a.submit(s)
             return "queued"
-        except Exception as e:  # noqa: BLE001 — the delivery is on disk and at its target; the notice is best effort
+        except Exception as e:  # noqa: BLE001 — direct notices are best effort; the inbox retries its batches
+            if batch is not None:
+                raise
             self.log("hook_agent", hook=hid[:8], result="failed", err=type(e).__name__)
             return "failed"
 
@@ -500,7 +619,8 @@ class HookService:
 
     def view(self, h: dict) -> dict:
         v = {k: h.get(k) for k in ("id", "name", "preset", "life", "expires", "target", "auth", "ip_allow", "enabled", "note",
-                                   "created", "approved", "state", "ended", "last", "count", "seal")}
+                                   "created", "approved", "state", "ended", "last", "count", "seal",
+                                   "notify", "notify_units")}
         v["e2e"] = bool(h.get("e2e"))      # false = the body crosses our relay in the clear (said on the CLI and the phone)
         v["url"] = self.url(h)
         return v
@@ -593,6 +713,8 @@ class HookService:
             spec["ttl"] = min(hooks.parse_duration(spec.get("ttl"), min(cap, hooks.ONCE_DEF), hooks.TTL_MAX), cap)
             by = "order:" + oid
         h = hooks.build(spec, by, self.clock())
+        h["notify"] = hooks.PRESETS[h["preset"]].get("notify", "immediate")
+        event_inbox.set_mode(h, {k: spec[k] for k in ("notify", "notify_units") if k in spec})
         if h["target"].startswith("order:") and not self.orders.live(h["target"][6:]):
             return {"ok": False, "why": "bad_target", "detail": "no such live order"}
         # the stored key = the exact secret string the sender holds (HMAC key bytes / the bearer or URL token)
@@ -649,6 +771,9 @@ class HookService:
             h["e2e"] = True
             self.store.save()
             self.log("hook_e2e", hook=h["id"][:8], on=True)
+        if event_inbox.set_mode(h, u):                     # quieter ok reports only: at once, no card
+            self.store.save()
+            self.log("hook_notify", hook=h["id"][:8], mode=h["notify"] if "notify" in u else None)
         widen = False
         new = dict(h)
         if u.get("e2e") is False and h.get("e2e"):         # back to plain through the relay: a widening (resident → card)
@@ -697,12 +822,14 @@ class HookService:
             pend = dict(new)
             if h["id"] in self.widening:
                 return {"ok": False, "why": "pending"}
+            from . import application_ingress
+            if not application_ingress.allowed(self.host):
+                return {"ok": False, "why": "application_ingress_unverified"}
             self.widening.add(h["id"])
 
             try:
                 text = hooks.card_text(pend, self.url(pend), self.lang, plain_again=bool(h.get("e2e")) and not pend.get("e2e"))
                 answer = await self.host.ask(TOOL, {"card": text, "hook": h['id'], "update": True}, batch=False)
-                from . import application_ingress
                 cur = self.store.get(h['id'])
                 if (answer.get('behavior') != 'allow' or not application_ingress.allowed(self.host)
                         or cur is None or cur['state'] != 'active' or not all(cur.get(k) == v for k, v in base.items())):
@@ -792,7 +919,6 @@ class HookService:
                 await asyncio.sleep(0.02)
             if h["id"] in self.widening:
                 return {"ok": False, "why": "pending"}
-        self.widening.add(h["id"])
         import hashlib
         from . import approval_review
         new = key or hooks.new_secret()
@@ -812,6 +938,10 @@ class HookService:
             except OSError:
                 return None
         before_keys = generation()
+        if self.host.stopped() or h["state"] != "active" or before_keys is None:
+            return {"ok": False, "why": "stopped" if self.host.stopped() else "gone" if h["state"] != "active"
+                    else "key_unreadable"}
+        self.widening.add(h["id"])
         bound = {'hook': h['id'], 'rotate': True, 'destination': target,
                  'replacement_sha256': hashlib.sha256(new).hexdigest(), 'grace': grace,
                  'hook_sha256': before_hook, 'key_generation': approval_review.digest(before_keys)}
@@ -952,13 +1082,8 @@ class HookService:
         if not wire.is_rid(r):
             return
         if t == "hook_set" and str(obj.get("op", "")).startswith("mcp-"):
-            async def manage():
-                result = await self.mcp.manage(obj.get("op"), obj)
-                await self.host.send_app(s, {"t": "hook_list_res", "r": r, **result, "connectors": self.mcp.views()})
-            task = asyncio.ensure_future(manage())
-            self.cards.add(task)
-            task.add_done_callback(self.cards.discard)
-            return
+            result = await self.mcp.manage(obj.get("op"), obj, device=s.device)
+            return await self.host.send_app(s, {"t": "hook_list_res", "r": r, **result, "connectors": self.mcp.views()})
         if t == "hook_set":
             h = self.store.find(obj.get("id"))
             op = obj.get("op")
@@ -1060,6 +1185,7 @@ WHY = {
     "bad_ip": "IP 白名单格式：1.2.3.4 或 1.2.3.0/24，最多 64 条 / bad IP list",
     "bad_secret": "密钥文件内容不对（8–512 个字符；URL 令牌方式不收外来密钥）/ bad secret file",
     "bad_order": "单号格式不对 / bad order id", "not_yours": "这个 hook 不是这张派单建的 / not this order's hook",
+    "bad_notify": "通知方式只能是 immediate · digest，单元写成 单元=immediate|digest / notify is immediate or digest",
     "too_long": "说明太长（≤ 200 字）/ note too long", "no_delivery": "找不到这条投递 / no such delivery",
     "bad_triage": "分诊：<投递号> continue|ask|spam / triage: <delivery> continue|ask|spam",
     "no_secret": "这个 hook 还没有密钥（Stripe：先 agentj hook rotate <id> --secret-file <whsec 文件>）/ no secret yet",
@@ -1070,12 +1196,16 @@ WHY = {
     "changed": "批准期间这个 hook 变了，密钥没换，请重新运行 / the hook changed meanwhile; nothing rotated",
     "write_failed": "新密钥写不进目标文件，密钥没换 / could not write the new secret; nothing rotated",
     "card_failed": "审批卡发不出去，密钥没换 / the approval card could not be sent; nothing rotated",
+    "key_unreadable": "密钥文件读不出来，没发卡 / secret file unreadable; no card",
     "busy": "等这个 hook 的进程太多了（最多 8 个）/ too many waiters on this hook", "gone": "hook 已作废 / the hook has ended", "shape": "参数不对 / bad request",
 }
 
 
 def _why(res: dict) -> str:
     w = res.get("why")
+    if w == "application_ingress_unverified":
+        from .application_ingress import unverified_detail
+        return unverified_detail()
     return WHY.get(w, str(w)) + (f"（{res['detail']}）" if res.get("detail") else "")
 
 
@@ -1156,7 +1286,9 @@ def _fmt_hook(h: dict) -> str:
     mode = (f"端到端加密 / end-to-end encrypted（kid {h['seal']['kid']}）" if h.get("e2e") and h.get("seal")
             else "明文经过中继 / plain through the relay")
     return (f"{state} {h['id'][:8]}  {h['name']}  [{h['preset']} · {h['life']} · {auth} → {h['target']}]{exp}\n"
-            f"    {h['url']}\n    {mode}\n    最近：{lt} · 共 {h.get('count') or 0} 条")
+            f"    {h['url']}\n    {mode}\n    最近：{lt} · 共 {h.get('count') or 0} 条"
+            + (f"\n    通知：digest（例行成功进 21:00 摘要）{' · ' + ' '.join(f'{k}={v}' for k, v in (h.get('notify_units') or {}).items()) if h.get('notify_units') else ''}"
+               if event_inbox.mode(h) == "digest" else ""))
 
 
 def _seal_lines(h: dict) -> str:
@@ -1187,7 +1319,7 @@ def cmd_hook(a) -> None:
             except (OSError, ValueError):
                 raise SystemExit("✗ --file 读不到或不是 JSON / --file unreadable or not JSON")
             spec = {k: v for k, v in spec.items() if k not in ("id", "created", "approved", "state")}
-        for k in ("preset", "name", "life", "ttl", "target", "note"):
+        for k in ("preset", "name", "life", "ttl", "target", "note", "notify"):
             if getattr(a, k, None) is not None:
                 spec[k] = getattr(a, k)
         auth = dict(spec.get("auth") or {})
@@ -1276,9 +1408,11 @@ def cmd_hook(a) -> None:
         res = _call({"t": "revoke", **base})
     elif sub == "update":
         u = {}
-        for k in ("name", "target", "ttl", "note", "life"):
+        for k in ("name", "target", "ttl", "note", "life", "notify"):
             if getattr(a, k, None) is not None:
                 u[k] = getattr(a, k)
+        if a.notify_unit:
+            u["notify_units"] = a.notify_unit
         if a.enable or a.disable:
             u["enabled"] = bool(a.enable)
         if a.ip or a.no_ip:
@@ -1364,6 +1498,7 @@ def add_parser(sub) -> None:
     c.add_argument("--id-header", dest="id_header", help="去重用的事件 id 请求头")
     c.add_argument("--ip", action="append", help="来源 IP / CIDR 白名单（可重复）")
     c.add_argument("--note", help="给主 Agent 的一句话用途说明（≤ 200 字）")
+    c.add_argument("--notify", choices=("immediate", "digest"), help="immediate：每条都交主 Agent；digest：成功的例行报告进每晚 21:00 摘要，失败、部分完成、要动作的仍即时 / digest: routine successes wait for 21:00")
     c.add_argument("--secret-file", dest="secret_file", help="用别人生成的密钥（如 Stripe 的 whsec_…），从这个文件读")
     c.add_argument("--secret-out", dest="secret_out", help=f"生成的密钥写到 file:<路径> 或 env:<文件>#KEY（默认 {SECRET_DIR}/<id>.secret）")
     c.add_argument("--order", help="派单 CEO / sub-agent：给自己的单建（默认读 AGENTJ_ORDER_ID）")
@@ -1397,6 +1532,9 @@ def add_parser(sub) -> None:
             p.add_argument("--target")
             p.add_argument("--ttl")
             p.add_argument("--note")
+            p.add_argument("--notify", choices=("immediate", "digest"), help="immediate：每条都交主 Agent；digest：成功的例行报告进每晚 21:00 摘要，失败、部分完成、要动作的仍即时 / digest: routine successes wait for 21:00")
+            p.add_argument("--notify-unit", dest="notify_unit", action="append",
+                           help="单元=immediate|digest，可重复，单元= 删掉单独设置 / per-unit override")
             p.add_argument("--life", choices=("resident",), help="改成常驻（要主人手机批准）")
             p.add_argument("--ip", action="append")
             p.add_argument("--no-ip", dest="no_ip", action="store_true", help="去掉 IP 白名单（常驻要批准）")

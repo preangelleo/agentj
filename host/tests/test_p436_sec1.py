@@ -23,7 +23,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import test_p436_google_all as T
-from agentj import google, provenance
+from agentj import application_ingress, google, provenance
 
 GROUP = {"kind": "group", "id": "g-synthetic"}
 LOCAL = "p436-synthetic-local-0001"          # a value only this host's .env knows (not a known credential shape)
@@ -34,12 +34,42 @@ class Host(T.FakeHost):
         super().__init__(st, work, answer)
         self.agent = SimpleNamespace(cur_send=None, native_source=source or provenance.phone())
         self.cur_turn = 1
+        # What serve's application-ingress frame binds to (application_ingress._Frame): host key, channel, history
+        # epoch, running state. Synthetic values; nothing here is read for any other purpose.
+        self.kp = SimpleNamespace(pub="p436-synthetic-host-key")
+        self.channel = "p436-synthetic-channel"
+        self.hist = SimpleNamespace(epoch=1)
+        self.stopping = threading.Event()
+
+    def stopped(self):
+        return False
+
+
+def delegated(task):
+    """A same-owner task source as the host mints it (same_owner.ForwardSend → provenance.HostDelegated). Since
+    294644a5e9 / c2da9e292b (2026-11-14) the wire-shaped dict alone is `unknown`: refused as group_source."""
+    return provenance.HostDelegated(task)
 
 
 class Gate(T.Adapter):
     def api(self, host, **req):
+        """The request as serve's elevate socket loop runs it: inside a live application-ingress frame (0.30.0,
+        4676679f3a — google_api.card counts an allow only while application_ingress.allowed(host)). Stand-in for the
+        kernel process-tree proof a same-process test cannot have: the frame is live only while the turn is the owner's
+        own (owner_local, the CardFixture predicate) or a host-minted delegated task (task_local). Reads (no card) stay
+        unframed, so their assertions keep proving the source rule in google_api.refusal by itself."""
         from agentj import google_api
-        return asyncio.run(google_api.serve(host, self.st, {"t": "google_api", **req}))
+        if req.get("op") not in google_api.TOOLS:
+            return asyncio.run(google_api.serve(host, self.st, {"t": "google_api", **req}))
+        agent = host.agent
+        task = provenance.turn_source(agent).get("kind") == "same_owner"
+        live = ((lambda: provenance.delegated_turn(agent)) if task else
+                (lambda: application_ingress._owner_turn(agent) and not provenance.untrusted_turn(agent)))
+
+        async def go():
+            with application_ingress._enter(host, mock.Mock(), {}, live, "task_local" if task else "owner_local"):
+                return await google_api.serve(host, self.st, {"t": "google_api", **req})
+        return asyncio.run(go())
 
     def gapi(self, host, src, **req):
         from agentj import google_api
@@ -64,8 +94,8 @@ class Gate(T.Adapter):
         self.assertEqual(len(self.calls()), gog, "no gog call from a group turn")
         self.assertEqual(len(self.srv.calls), http_, "no HTTP call from a group turn")
         self.assertEqual(h.asked, [])
-        otg = Host(self.st, self.work, T.ALLOW, {"kind": "same_owner", "role": "task", "fid": "synthetic-peer",
-                                                  "otg_required": True})
+        otg = Host(self.st, self.work, T.ALLOW, delegated({"kind": "same_owner", "role": "task", "fid": "synthetic-peer",
+                                                            "otg_required": True}))
         self.assertEqual(len(self.calls()), gog)
         self.assertTrue(self.api(h, op="drive_ls")["ok"], "the owner's own turn still reads")
         # 0304 A2-②: a same-owner grant task needs its grant only for UV steps; a Google read follows the delegated rule.
@@ -114,6 +144,12 @@ class Gate(T.Adapter):
         r = self.api(h, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="y" * 1500)
         self.assertTrue(r["ok"], r)
         self.assertIn("y" * 1500, h.asked[-1][1]["summary"], "the card shows the whole body")
+        from agentj import google_api                # 0.30.0 (4676679f3a): an allow outside a live ingress frame is no allow
+        asked = len(h.asked)                         # vr-card-precheck-0313: and it gets no card, it gets the reason
+        r = asyncio.run(google_api.serve(h, self.st, {"t": "google_api", "op": "gmail_send", "to": ["friend.p436@example.org"],
+                                                      "subject": "Hi", "body": "y" * 1500}))
+        self.assertEqual((r["ok"], r["why"]), (False, "application_ingress_unverified"))
+        self.assertEqual(len(h.asked), asked)
 
     def test_m2_local_secret_index_refused(self):
         self.full("gmail-send")
@@ -130,8 +166,16 @@ class Gate(T.Adapter):
 
     def test_l2_card_names_a_delegated_source(self):
         self.full("gmail-send")
-        h = Host(self.st, self.work, T.ALLOW, {"kind": "same_owner", "role": "task", "fid": "synthetic-peer"})
-        r = self.api(h, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="b")
+        from agentj import google_api
+        task = {"kind": "same_owner", "role": "task", "fid": "synthetic-peer"}
+        send = {"op": "gmail_send", "to": ["friend.p436@example.org"], "subject": "Hi", "body": "b"}
+        wire = Host(self.st, self.work, T.ALLOW, task)
+        self.assertEqual(google_api.refusal(wire.agent, wire, "gmail_send", {"t": "google_api", **send})["why"], "group_source",
+                         "a plain task-shaped dict is not a delegated task")
+        h = Host(self.st, self.work, T.ALLOW, delegated(task))
+        self.assertIsNone(google_api.refusal(h.agent, h, "gmail_send", {"t": "google_api", **send}),
+                          "the host-minted delegated task passes the turn gate on its own, without a frame")
+        r = self.api(h, **send)
         self.assertTrue(r["ok"], r)
         self.assertIn("来源：委托任务", h.asked[-1][1]["summary"])
 

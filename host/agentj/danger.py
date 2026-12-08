@@ -503,6 +503,9 @@ def unwrap(cmd: Cmd, depth: int = 0) -> list[Simple]:
                         k += 2
                     elif "=" in w and w.split("=", 1)[0] in vals:
                         k += 1
+                    elif w.split("=", 1)[0] == "--ok-exit" and re.fullmatch(   # ADR-0313: exit codes only
+                            r"\d{1,3}(?:,\d{1,3}){0,15}", w[10:] if "=" in w else " ".join(rest[k + 1:k + 2])):
+                        k += 1 if "=" in w else 2
                     else:
                         return out + [Simple(_DEEP, [], [], [], flags)]
                 if k >= len(rest):

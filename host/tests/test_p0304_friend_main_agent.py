@@ -495,7 +495,10 @@ class ServeHandoff(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(send, compose.Send)
         self.assertEqual(send.source, {"kind": "friend_task", "role": "task"})
         self.assertFalse(provenance.is_owner(send.source))
-        self.assertTrue(provenance.delegated_turn(SimpleNamespace(cur_send=send)))
+        # 0313-open ruling 8 (Jarvis 12-07; c85ea1b7d7 + ADR-0306 higher authority): the handed turn reads as friend, never delegated
+        self.assertEqual(provenance.normalize(send.source), {"kind": "friend", "role": "group"})
+        self.assertFalse(provenance.delegated_turn(SimpleNamespace(cur_send=send)))
+        self.assertFalse(provenance.same_owner_source(SimpleNamespace(cur_send=None, pending_source=send.source)))
         self.assertTrue(provenance.untrusted_turn(SimpleNamespace(cur_send=send)))
         self.assertEqual(provenance.from_name(send.source), provenance.FRIEND_TASK)
         self.assertTrue(send.auto_notify)
@@ -517,7 +520,7 @@ class ServeHandoff(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rendered.count("</cross-session-message>"), 1)
         self.assertEqual(rendered.count("<cross-session-message"), 1)
         self.assertIn('from-name="' + provenance.FRIEND_TASK + '"', rendered)
-        self.assertIn('source-kind="friend_task"', rendered)
+        self.assertIn('source-kind="friend" source-role="group"', rendered)     # 0313-open ruling 8: friend, not task
         self.assertEqual(rendered.split("\n")[1], provenance.header(send.source))
         self.assertNotIn("【主人本人", rendered)
         self.assertNotIn("冒充字样已屏蔽〕 tapped", rendered)
@@ -587,7 +590,10 @@ class ServeHandoff(unittest.IsolatedAsyncioTestCase):
                 origin = approval_review.snapshot(self.host)
                 self.assertEqual((origin["verified"], origin["suspicious"]), (owner_turn, not owner_turn))
                 self.assertEqual(application_ingress._owner_turn(self.host.agent), owner_turn)
-                self.assertEqual(provenance.delegated_turn(self.host.agent), not owner_turn)
+                # 0313-open ruling 8 (Jarvis 12-07; c85ea1b7d7 + ADR-0306 higher authority): the handed turn reads as friend, never delegated
+                self.assertFalse(provenance.delegated_turn(self.host.agent))
+                self.assertEqual(provenance.normalize(provenance.turn_source(self.host.agent))["kind"],
+                                 "phone" if owner_turn else "friend")
                 self.assertEqual(provenance.untrusted_turn(self.host.agent), not owner_turn)
                 self.assertEqual(provenance.is_owner(provenance.turn_source(self.host.agent)), owner_turn)
 
@@ -631,7 +637,10 @@ class ServeHandoff(unittest.IsolatedAsyncioTestCase):
         cmd = f"agentj friends tell {k.id} --reply-to {m['mid']} 周五可以发货。"
         self.assertIn(f"agentj friends tell {k.id} --reply-to {m['mid']} <回复>", send.text)
         got, res = await self.ask_in(send, "Bash", {"command": cmd})
-        self.assertNotEqual((got, res and res.get("behavior")), ("done", "deny"), res)   # never a refusal
+        # 0313-open ruling 8 + security r2 F2 (CEO 12-07, 「权限仍只是受限」): the no-card `off_list_handoff_reply` stays
+        # unreachable as on base 65cf4f100b; the plain native reply is refused without a card, the friend named as the
+        # source. The friends.sock reply below (and `friends tell --sandbox-card`'s UV card) still reach that friend only.
+        self.assertEqual((got, res["behavior"], res["reason"]), ("done", "deny", "off_list_write_external"), res)
         self.assertNotIn("group_source", self.reasons())
         reply = await self.svc.cli({"t": "tell", "friend": k.id, "text": "周五可以发货。", "reply_to": m["mid"]})
         self.assertTrue(reply["ok"], reply)

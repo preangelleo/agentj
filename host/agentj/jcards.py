@@ -1166,6 +1166,7 @@ def parser() -> argparse.ArgumentParser:
     x = ps.add_parser("todo", help="待办卡：加、改、标完成 / 取消，列出现在该处理的 / the To-do card: add, change, close, list what is due")
     x.add_argument("op", choices=["add", "edit", "done", "cancel", "reopen", "start", "toggle", "list", "due", "archive"],
                    help="add 新加 · edit 改字段 · done 完成 · cancel 取消 · reopen 撤回 · start 开始做 · toggle 完成/撤回 · list 全部 · due 现在该处理的")
+    x.add_argument("words", nargs="*", metavar="TITLE", help="add: = --text")
     x.add_argument('--page', type=int, default=0, help='归档页码，从 0 开始 / archive page, starting at 0')
     x.add_argument("--entry", metavar="ID", help="哪一条（t3）/ which item (t3)")
     x.add_argument("--text", help="标题，一行 / the title, one line")

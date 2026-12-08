@@ -7,10 +7,16 @@ Agent J executor owns the fresh UV check.
 from types import MappingProxyType
 
 CREDENTIAL_READ_REASON = 'credential_file_read_forbidden'
+# 0313-secret-run: the sanctioned way for a script to use a saved secret (appended to every credential refusal)
+RUN_ZH = '脚本要用已存的密钥：agentj secret run --name <变量名> -- <解释器> <脚本>（首次一张卡，之后免卡，Agent 看不到值）。'
+RUN_EN = ('A script that needs a saved secret: agentj secret run --name <NAME> -- <interpreter> <script> (one card the '
+          'first time, then none; the Agent never sees the value).')
+SECRET_RUN_HINT = RUN_ZH + ' / ' + RUN_EN
 CREDENTIAL_READ_HINT = ('凭据文件不能由工具直接读取（包括计数）。请走既有凭据入口按名称使用；'
                         '给主人交付秘密请用 agentj secret send，它会单独核验。 / '
                         'Tools cannot directly read credential files, including counts. Use the configured credential '
-                        'entry by name; owner secret delivery uses agentj secret send with its own verification.')
+                        'entry by name; owner secret delivery uses agentj secret send with its own verification. '
+                        + SECRET_RUN_HINT)
 
 
 def credential_paths(host=None, *, env=None):
@@ -170,6 +176,7 @@ COMMANDS = MappingProxyType({
     'agentj fn add': 'Register or replace an owner-selected high-risk function.',
     'agentj fn run': 'Execute an explicitly registered high-risk function.',
     'agentj fn remove': 'Remove a function from the owner-selected UV list.',
+    'agentj secret run': 'Authorize a script to use a saved secret (first use per script content; later runs reuse the grant until revoked).',
 })
 
 

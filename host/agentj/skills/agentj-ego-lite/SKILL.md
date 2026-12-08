@@ -31,7 +31,7 @@ The owner runs the vendor CLI and scripts locally in Ego Lite's process. Select 
 
 ## Sign-in and site actions
 
-Use `agentj browser check --site <site> --if-stale --json` for a registered site's sign-in status. Use `agentj browser login <site> --wait --json` when the owner needs to sign in. Show sign-in QR codes only through Agent J's login card on the paired phone. Keep QR images and payloads out of chat, Telegram, screenshots and logs. Let the owner handle passwords, codes and challenges on the site, then verify sign-in with `check`.
+Use `agentj browser check --site <site> --if-stale --json` for a registered site's sign-in status. If it returns `unknown` or the site has no built-in check, open the requested page and have the owner check whether it shows the editor or asks for sign-in. Use `agentj browser login <site> --wait --json` when the registered site needs its sign-in flow. Show sign-in QR codes only through Agent J's login card on the paired phone. Keep QR images and payloads out of chat, Telegram, screenshots and logs. Let the owner handle passwords, codes and challenges on the site, then verify with the built-in check when available, or by reopening the requested page.
 
 A signed-in account identifies the session. Publishing, sending, deleting, paying and changing account settings still require the applicable Agent J authorization. For purchases, orders and money movement, ask on the paired phone every time.
 

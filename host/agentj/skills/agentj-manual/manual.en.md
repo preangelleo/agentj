@@ -496,7 +496,7 @@ Open Settings → "Agent tools" → "Backup AI accounts" to manage the backup ac
 - Or just say “switch to my Claude backup account” in the chat. At the Agent J host, `agentj account list` shows the accounts and `agentj account use claude Backup` switches; to add one, run `agentj account add claude Backup` in your own terminal.
 - Quota is kept per account: the account in use shows its live reading, the others the last one read.
 - The account in use can't be deleted; switch to another first. Deleting asks on a confirmation card and also removes that account's saved login.
-- If the Agent J host's environment sets `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, it overrides the Claude account chosen here and switching stays off until it is removed.
+- Claude Code can give priority to `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, or `apiKeyHelper`. If you hit an API credit or billing limit, run `agentj doctor` on the host to see the credential name and source. To use your subscription, disable the API credential at its source, sign in with your subscription account, and restart the Agent J service or shared session. The 5-hour subscription window and API credits are tracked separately.
 - Never paste a token into the chat.
 
 ## Remotes
@@ -919,6 +919,8 @@ Audio and captions decrypt only on the phone and host; the relay continues to ca
 ### Managed background work
 
 `agentj busy run --detach --report REPORT.md -- <command…>` registers a one-shot background job. Busy run waits for resource capacity, lowers child priority and checks that an explicit report is nonempty with exit status 0 before marking delivery. A failed manager response is never automatically retried. A fenced session refuses a manager launch that would escape its sandbox. Detached native AI coding tools and shell wrappers are refused while the current session sandbox/approval policy cannot be verified; use session-managed dispatch for those jobs. After ten minutes without observed output or bounded work-directory metadata changes, the job records `stalled`; this never kills the task or grants automatic wakeup authority. Check the job before replaying an unknown outcome.
+
+`agentj busy run --ok-exit 0,1 -- <command…>` declares expected exit codes at dispatch (for example diff's 1 when the files differ): the completion notice says "exit code 1 (declared expected at dispatch)" instead of treating it as a failure, and the report check still applies; an undeclared non-zero code is still a failure. When the main Agent runs busy run as a Claude Code background command, Claude's own completion notification is the only one: busy run exits with the job's real code (a declared code counts as 0) and ends its output with the real exit code, the report and what to check, and the host sends no separate notice.
 
 
 AI login rescue inserts or replaces login credentials and is on the explicit verification list. Every request requires fresh in-person verification; a check from the last five minutes is not reused.

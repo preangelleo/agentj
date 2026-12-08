@@ -685,12 +685,18 @@ class Desk:
         h.push_notify("reply")
 
 
-def allowed_request(host):
-    send = getattr(getattr(host, "agent", None), "cur_send", None)
+def allowed_request(host, *, child=None):
+    from . import claude_children
+    child = child or claude_children.request(host)
+    bound = (type(child) is claude_children.Request and child.roster.agent.host is host
+             and child.child is not None and type(child.launch) is claude_children.Launch)
+    if bound and not child.live():
+        return False
+    send = child.launch.send if bound else getattr(getattr(host, "agent", None), "cur_send", None)
     if not getattr(send, "failover_job", None):
         return True
     delivery = getattr(getattr(host, "failover", None), "delivery", None)
-    return (provenance._paired_source() is not provenance._UNSET
+    return ((not bound and provenance._paired_source() is not provenance._UNSET)
             or (delivery is not None and delivery[1] is send and send.delivery_allowed()))
 
 

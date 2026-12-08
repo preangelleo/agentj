@@ -2,9 +2,9 @@
   "schema": 2,
   "authority": "component-ownership.json + current explicit HTML + verified dynamic constructors; no ID prefix inference",
   "sourceHashes": {
-    "public/index.html": "51002881cfa38b4c1b969a10b2fd1f69158227c3a453f190e56263cc34a4aaad",
+    "public/index.html": "2a964f4bf0c3683604253554c277a20f322675391fc9968c488784f194bfc0e8",
     "component-ownership.json": "a7aa1d8c5c701ae442b5badd66a595077bd3fcde6f02180b3f678388cc757096",
-    "public/js/relay.js": "df2dfd96ab3c0a2c84b2c05b37b55b30ef9e3694bafde20bf0e9244c59b0e21d"
+    "public/js/relay.js": "db7e562faedaf2c548b72907116876ec0989d8ebc40f42df44fe81133ceafef7"
   },
   "idOwners": {
     "version-notice": {
@@ -11876,7 +11876,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2773,
+      "line": 2816,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."
@@ -11885,7 +11885,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2773,
+      "line": 2816,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."
@@ -11894,7 +11894,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2773,
+      "line": 2816,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."
@@ -11903,7 +11903,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2773,
+      "line": 2816,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."
@@ -11912,7 +11912,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2773,
+      "line": 2816,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."
@@ -11921,7 +11921,7 @@
       "owner": "aj-reader",
       "method": "explicit-dynamic-constructor",
       "source": "public/js/relay.js",
-      "line": 2773,
+      "line": 2816,
       "constructor": "rdBuildActs",
       "rootId": "rdActs",
       "evidence": "Reader creates local clones of business controls with an independent reader visual owner; source callback/state mirroring is shared."

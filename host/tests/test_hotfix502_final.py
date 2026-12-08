@@ -49,12 +49,20 @@ class Policy(LaunchSource):
         self.away(); self.harness()
         self.host.agent.cur_send = self.owner()
         self.host.agent.cur_send.source = provenance.system()
+        # 0.30.7 ADR-0307-offlist: a host system turn is host_read whatever the level — compound commands, variables
+        # and substitutions are outside closed_read and refused without a card; ADR-0372 item 3: restarting Agent J
+        # is an ordinary off-list write, refused for host_read without a card (no parked card any more).
         for cmd in ('systemctl --user status agentj-p502.service; git status',
-                    'R=$(ls reports/*.md | head -1); sed -n 1,5p "$R"'):
-            self.assertEqual(self.ask(cmd)['behavior'], 'allow', cmd)
+                    'R=$(ls reports/*.md | head -1); sed -n 1,5p "$R"',
+                    'systemctl --user restart agentj.service'):
+            receipt = {}
+            res = asyncio.run(self.host.ask('Bash', {'command': cmd}, _receipt=receipt))
+            self.assertEqual((res['behavior'], receipt['reason'], receipt['source']), ('deny', 'off_list_write_host_read', 'host_system'), cmd)
+        receipt = {}
+        res = asyncio.run(self.host.ask('Bash', {'command': 'git status'}, _receipt=receipt))
+        self.assertEqual((res['behavior'], receipt['reason']), ('allow', 'off_list_read'))
         self.assertEqual(self.cards(), [])
-        self.ask('systemctl --user restart agentj.service')
-        self.assertTrue(self.host.asks)
+        self.assertFalse(self.host.asks)
 
     def test_policy_reclassification_keeps_cwd_and_real_credential_floor(self):
         cmd = 'R=$(ls reports/*.md | head -1); sed -n 1,5p "$R"'
@@ -84,7 +92,8 @@ class DirectCEO(Dispatch469):
     def test_direct_busy_codex_proven_and_no_peer_unit_record(self):
         cmd=self.f.today().split(f'-p WorkingDirectory={self.f.ws} ',1)[1].replace('claude -p --permission-mode bypassPermissions','codex exec --dangerously-bypass-approvals-and-sandbox')
         self.assertEqual(peer_origin.check(cmd,str(self.f.ws),None,self.f.ctx())[1], 'ok')
-        self.assertEqual(peer_origin.units(cmd,str(self.f.ws),self.f.ctx()), [])
+        # 0313-open ruling 7: peer_origin.units() / the #455 unit record are deleted (no writer since 230e3d150f), so
+        # "no peer unit record" holds by construction; the proof and the no-card answer below stay.
         res, card=self.ask_card(cmd)
         self.assertEqual((res['behavior'],card),('allow',None))
 

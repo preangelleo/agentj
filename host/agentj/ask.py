@@ -25,8 +25,8 @@ OTHER = {"zh": "其他（我在聊天框里写）", "en": "Other (I'll type it i
 OPEN = {"zh": "好，我在聊天框里回答", "en": "OK, I'll answer in the chat"}
 
 NOTE = {
-    "autonomous": {"zh": "全放行：卡片未弹出，主人没有作答。按已有目标自主选择合理默认并继续，不等待回复；UV动作走原权限通道。",
-                   "en": "Full access: no card was shown and the owner did not answer. Choose a reasonable default and continue without a reply; use the existing permission channel for UV actions."},
+    "autonomous": {"zh": "卡片未弹出，主人没有作答。按已有目标自主选择合理默认并继续，不等待回复；UV动作走原权限通道。",
+                   "en": "No card was shown and the owner did not answer. Choose a reasonable default and continue without a reply; use the existing permission channel for UV actions."},
     "answered": {"zh": "主人已在手机上作答，按上面的答案继续。",
                  "en": "The owner answered on the phone; carry on with the answers above."},
     "typed": {"zh": "主人选择在聊天框里写答案：现在结束这一轮，等主人的下一条消息，不要替主人填写。",
@@ -185,12 +185,15 @@ class CliAsks:
                 break
             self.items.pop(old)
 
-    async def open(self, req: dict) -> dict:
+    async def open(self, req: dict, *, autonomous=False) -> dict:
         h = self.host
         try:
             card, meta = build(req.get("questions"), h.lang)
         except AskError as e:
             return self.view(None, "bad", detail=str(e))
+        if autonomous:
+            h.st.log('ask_done', tool='agentj ask', decision='deny', reason='autonomous', card=False)
+            return self.view(None, "autonomous")
         self._sweep()
         rec = {"card": card, "meta": meta, "waiters": 0, "delivered": False}
         before = set(h.questions)               # the card's id is serve's own (Question.qid): the one that appears now

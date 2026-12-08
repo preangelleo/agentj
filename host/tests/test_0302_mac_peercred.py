@@ -108,12 +108,15 @@ class OwnerLocalIngress(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(PE, 'darwin_row', lambda pid: rows.get(pid)),
                 mock.patch.object(PE, 'linux_row', lambda pid: rows.get(pid)),
                 mock.patch.object(AI.provenance, 'untrusted_turn', lambda agent: untrusted),
-                mock.patch.object(AI.provenance, 'turn_source', lambda agent: {'kind': kind, 'role': 'owner' if kind in ('phone', 'terminal', 'system') else 'task'}),
+                # 294644a5e9: owner sources are host-held provenance tokens; a plain owner dict normalizes to unknown.
+                mock.patch.object(AI.provenance, 'turn_source', lambda agent: (
+                    {'phone': AI.provenance.phone, 'terminal': AI.provenance.terminal, 'system': AI.provenance.system}[kind]()
+                    if kind in ('phone', 'terminal', 'system') else {'kind': kind, 'role': 'task'})),
                 mock.patch('agentj.approval_material._direct_scope', lambda host, pid: None),
                 mock.patch.object(AI.ctl_auth, 'refusal', lambda *a: 'agent'),
                 mock.patch.object(AI.ctl_auth, 'has_tty', lambda pid: False)]
 
-    async def frame_allowed(self, uid=None, *, rows=None, spans=None, floor=0.0, send=None, foreign=False, **kw):
+    async def frame_allowed(self, uid=None, *, rows=None, spans=None, floor=0.0, send=None, foreign=False, stamp=True, **kw):
         uid = os.getuid() if uid is None else None if uid == 'unknown' else uid
         # R-0052 r1: the session's in-process inventory was reported by its own main Stop (nothing running)
         host = host_with(NS(session={'pid': self.ANCHOR, 'procStart': 'S'}, cur_send=send, untrusted_foreign=foreign,
@@ -124,13 +127,22 @@ class OwnerLocalIngress(unittest.IsolatedAsyncioTestCase):
         with contextlib.ExitStack() as stack:
             for p in self.patches(rows or self.rows(), **kw):
                 stack.enter_context(p)
+            if send is not None and stamp:
+                # R-0052 r1 F3 (97bb6078e5): owner_local refuses a current Send never stamped as the executing turn;
+                # Host.agent_turn_start stamps it through approval_material.turn_start.
+                from agentj import approval_material
+                approval_material.turn_start(host, send)
             with AI.native(host, Writer(), b'{}', self.PEER, uid):
                 return AI.allowed(host), AI.actor(host)
 
     async def test_owner_job_born_after_the_guest_turn_ended_is_allowed(self):
         self.assertEqual(await self.frame_allowed(), (True, 'owner_local'))
-        self.assertTrue((await self.frame_allowed(untrusted=True, kind='same_owner'))[0])
-        self.assertTrue((await self.frame_allowed(untrusted=True, kind='system', send=NS(hook_notice=None)))[0])
+        # df10add97e (ADR 0306 superseding contract): "no owner-local fallback for TASK" -- a same-owner task turn is
+        # admitted only by task_local (claimed live ForwardSend + activation-generation process tree), never owner_local.
+        self.assertEqual(await self.frame_allowed(untrusted=True, kind='same_owner'), (False, None))
+        self.assertEqual(await self.frame_allowed(untrusted=True, kind='system', send=NS(hook_notice=None)), (True, 'owner_local'))
+        self.assertEqual(await self.frame_allowed(untrusted=True, kind='system', send=NS(hook_notice=None), stamp=False),
+                         (False, None))
 
     async def test_f1_process_born_during_a_guest_turn_is_refused_in_a_later_owner_turn(self):
         self.assertFalse((await self.frame_allowed(rows=self.rows(mid_born=150.0)))[0])     # r2 B1 timeline
@@ -187,12 +199,14 @@ class OwnerLocalIngress(unittest.IsolatedAsyncioTestCase):
 
 class PrivacyBroker(unittest.TestCase):
     def test_owner_local_origin_fallback(self):
+        # f429b42e42 removed the #0302 owner_local privacy fallback: "Do not infer owner identity from process
+        # ancestry". Even a live owner-tree caller gets no privacy origin without the strict caller proof.
         host = host_with(NS())
         with mock.patch('agentj.approval_material.verified_caller_origin', lambda h, p: None), \
                 mock.patch.object(AI, '_process', lambda pid: 'tok'), \
                 mock.patch.object(AI, '_owner_tree', lambda h, p, agent: True):
             origin = privacy_host._origin(host, 4242)
-        self.assertTrue(origin['verified'] and origin['owner_local'])
+        self.assertIsNone(origin)
 
     def test_guest_or_other_uid_gets_no_origin(self):
         host = host_with(NS())
@@ -214,7 +228,8 @@ class PrivacyBroker(unittest.TestCase):
                 mock.patch.object(AI.provenance, 'untrusted_turn', lambda a: False):
             self.assertIsNone(privacy_host._origin(host, 700))
             rows[600] = (500, 190.0, 'M')
-            self.assertTrue(privacy_host._origin(host, 700)['owner_local'])
+            # f429b42e42: an owner-born child is no privacy origin either (no ancestry fallback)
+            self.assertIsNone(privacy_host._origin(host, 700))
 
     def test_strict_origin_wins_when_available(self):
         host = host_with(NS())
@@ -299,7 +314,9 @@ class SharedSessionSpans(unittest.TestCase):
         from agentj import shared, provenance
         clock = [100.0]
         with mock.patch.object(PE, 'now', lambda: clock[0]):
-            for src in (provenance.normalize(None), {'kind': 'same_host', 'role': 'peer'}, {'kind': 'friend_task', 'role': 'task'}):
+            # df10add97e (ADR 0306): "TASK is never an owner birth span" -- a same-owner task turn keeps guest-birth tracking
+            for src in (provenance.normalize(None), {'kind': 'same_host', 'role': 'peer'}, {'kind': 'friend_task', 'role': 'task'},
+                        {'kind': 'same_owner', 'role': 'task'}):
                 host = span_host()
                 span_native(host, src)
                 self.assertEqual(host._nonowner_spans, [[100.0, None]], src)
@@ -307,7 +324,7 @@ class SharedSessionSpans(unittest.TestCase):
                 host._nonowner_floor = 0.0
                 self.assertTrue(AI._guest_born(host, 120.0))      # born in that native turn: never owner_local later
                 self.assertFalse(AI._guest_born(host, 160.0))     # born in a later owner turn: fine
-            for owner in (provenance.terminal(), provenance.phone(), {'kind': 'same_owner', 'role': 'task'}):
+            for owner in (provenance.terminal(), provenance.phone()):
                 host = span_host()
                 span_native(host, owner)
                 self.assertFalse(host.__dict__.get('_nonowner_spans'), owner)

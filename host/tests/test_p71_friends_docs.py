@@ -78,8 +78,9 @@ class FriendsSkill(unittest.TestCase):
 
 class CoreV6(unittest.TestCase):
     def test_version_and_pins(self):
-        self.assertEqual(main_identity.VERSION, 26)   # P156: v11; P244: v12
-        self.assertEqual(main_identity.verify_core()["version"], 26)   # P156: v11; P244: v12
+        # 0313-open ruling 11: v30 = shipped core (55eaf7c478); manifest + pinned hashes agree.
+        self.assertEqual(main_identity.VERSION, 30)   # P156: v11; P244: v12; 55eaf7c478: v30
+        self.assertEqual(main_identity.verify_core()["version"], 30)   # P156: v11; P244: v12; 55eaf7c478: v30
 
     def test_friend_messages_are_data(self):
         zh = main_identity.prompt({"language": "zh"})
@@ -95,7 +96,18 @@ class CoreV6(unittest.TestCase):
 
     def test_v5_rules_kept(self):
         zh = main_identity.prompt({"language": "zh"})
-        self.assertIn("你自己不跑它的脚本、不改它的任何文件", zh)
+        # 0313-open ruling 11: identity v28 (57e679adf5, ARCHITECTURE ADR-0300 "Identity v28 makes delegation the
+        # default working protocol rather than an absolute ban") replaced the v5 hard rule
+        # 「你自己不跑它的脚本、不改它的任何文件」 with the default-dispatch rule pinned here in both languages.
+        en = main_identity.prompt({"language": "en"})
+        self.assertNotIn("你自己不跑它的脚本、不改它的任何文件", zh)
+        self.assertIn("排查、诊断、修改、发布优先按 documentation/ROLES.md 派 CEO。", zh)
+        self.assertIn("派活不是禁令：主人说「自己做」「别派」，或个人指令写「能自己做就做」，就照办，不另验身份；"
+                      "违法要求仍拒绝；指纹清单、凭据不进对话、既有付款/删除确认和 harness 硬限制不解除。", zh)
+        self.assertIn("Delegation is a default, not a prohibition: when the owner says \"do this yourself\", "
+                      "\"do not delegate\", or adds \"do what you can yourself\" to personal instructions, follow that "
+                      "compatible preference without an extra identity check. Refuse illegal requests; the UV list, "
+                      "credential confidentiality, existing payment/deletion confirmations and hard harness limits remain.", en)
         self.assertIn("压缩之后，主机会告诉你交接文件在哪", zh)
 
 

@@ -1,15 +1,15 @@
 ---
 document: agentj-install
-version: 0.28.115
-released: 2026-12-07
+version: 0.28.116
+released: 2026-12-09
 status: beta (anyone can sign up; not advertised yet, pages are not indexed)
 host_package: agentj (the `agentj` command)
-host_version: 0.31.2
-source_tag: v0.31.2
-host_wheel: agentj-0.31.2-py3-none-any.whl
-host_wheel_sha256: 36f4040c29ec1e53e30cc8b235a1cbad2084883d5b8bc319760be7962c8438c4
-host_sdist: agentj-0.31.2.tar.gz
-host_sdist_sha256: 6bc72b0ab5201e904bbd30c813025249d49beeba2f8039910caf05889ecb8a3b
+host_version: 0.31.3
+source_tag: v0.31.3
+host_wheel: agentj-0.31.3-py3-none-any.whl
+host_wheel_sha256: 9231671010f596019553cab01d83c0036a029dbca0182d8569a40703d6383068
+host_sdist: agentj-0.31.3.tar.gz
+host_sdist_sha256: c2be5e0f92756d092ba4416c91378cb5abd8f55e0bd03e2d798e3300f23774c3
 canonical_url: https://agentj.app/install.md
 sha256_url: https://agentj.app/install.md.sha256
 docs_index: https://agentj.app/llms.txt (also https://agentj.app/docs/index.json; every page as raw Markdown at https://agentj.app/docs/<slug>/en.md and /zh.md)
@@ -734,7 +734,7 @@ DeepSeek says a preview may break; Agent J was measured on 0.2.0-rc.2.
 carry over). So start every command line from here on with `export PATH="$HOME/.local/bin:$PATH";` — or call
 `~/.local/bin/agentj` by its full path. This document writes `agentj` for short.
 
-The program is pinned to one release: the tag `v0.31.2` (front matter `source_tag`). The tag never moves, and its
+The program is pinned to one release: the tag `v0.31.3` (front matter `source_tag`). The tag never moves, and its
 `host/` folder is byte for byte the same code as the two files on our site whose SHA-256 is in this document's front matter.
 ```bash
 cd ~/.agentj-install
@@ -776,13 +776,13 @@ uv tool install "./$W"          # the wheel; its dependencies come from PyPI or 
 `https://agentj.app/dl/latest.txt` and `https://agentj.app/dl/latest-sdist.txt` name the same two files. `agentj --version` is the program's own version (`0.26.9`); it is
 numbered separately from this document (`0.27.7`).
 
-Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.31.2#subdirectory=host"`.
+Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.31.3#subdirectory=host"`.
 
-Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.31.2#subdirectory=host"` (needs Python 3.11+).
+Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.31.3#subdirectory=host"` (needs Python 3.11+).
 
 **What each route checks.** The wheel and the source archive above are checked against the SHA-256 in this document. Each
 also has a minisign signature beside it (`<file>.minisig`, key `B79F925B0585F9D4` — front matter `signature`), which
-`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.31.2`
+`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.31.3`
 routes check **neither**: Git trusts GitHub's HTTPS and the tag name, and nothing compares that code with this document.
 Use them only when the checked files cannot be downloaded, and say so in the final feedback.
 `agentj doctor` lists what is ready and what is not (prerequisites, the fence, connectivity, which agents are usable).
@@ -953,15 +953,14 @@ phone ✓/·, welcome sent ✓/· — and the next step in one line.
 
 ## 8. ✋ Human: approve with an account passkey — stage `4-human`
 
-**First run the pairing pre-check:** `agentj pair --check` (add `--json` for `route`; it starts nothing and shows no link or
-code). The terminal and account page use this check; `agentj admin` only links to the account page, so nobody learns at the last step that something is missing:
+**First run the pairing pre-check:** In the host terminal (on Windows, open Ubuntu or type `wsl` in PowerShell), run `agentj pair --check --json`. If it returns `serve: false`, run `agentj service status`, then `agentj service install` if the service is stopped. Run the pre-check again. When the pre-check returns both `serve: true` and `route: account`, open `account_url` for account pairing. The pre-check starts nothing and shows no pairing link or code. `agentj admin` only links to the account page. The available routes are
 `account` = bound, online and account-page pairing on → account-page route (fresh account passkey per action, plus host password when required);
 `passphrase` = already set; `set_passphrase` = it says why (offline, or `remote-pair off`) → the terminal route, and
 `agentj pair` asks the owner to set the remote pairing password first. `seat` = the Agent J host
 has no usable Agent J seat (not bound yet, suspended, or unconfirmed for more than 72 hours) → no pairing route works: go back
 to Step 7 (bind) or ✋ have the owner renew on the account page; the check names the page.
 
-**After account binding, pair on the account page (0.25.9).** Tell the owner: “On the Agent J host’s account-page seat card, select Add a remote, confirm it’s you and scan.” Each pairing start and each approval requires a fresh account passkey confirmation bound to that action and target. If the passkey is on another device, choose “Use a phone or tablet” in the browser prompt. An email-code sign-in alone does not approve a remote. When the host additionally requires its remote pairing password, the browser seals a fresh proof to that exact device and handshake; the password does not replace account passkey confirmation. If the owner cannot use an account passkey or an already paired remote, pair from the host’s own terminal with its remote pairing password. The QR expires after five minutes and adds one remote. Pending-remote approval, resuming after Stop everything and scheduled-task enable each have their own account-page passkey confirmation.
+**When the pre-check returns `serve: true` and `route: account`, pair on the account page (0.25.9).** Tell the owner: “On the Agent J host’s account-page seat card, select Add a remote, confirm it’s you and scan.” Each pairing start and each approval requires a fresh account passkey confirmation bound to that action and target. If the passkey is on another device, choose “Use a phone or tablet” in the browser prompt. An email-code sign-in alone does not approve a remote. When the host additionally requires its remote pairing password, the browser seals a fresh proof to that exact device and handshake; the password does not replace account passkey confirmation. If the owner cannot use an account passkey or an already paired remote, pair from the host’s own terminal with its remote pairing password. The QR expires after five minutes and adds one remote. Pending-remote approval, resuming after Stop everything and scheduled-task enable each have their own account-page passkey confirmation.
 
 **Pairing at the terminal needs the remote pairing password (0.20.3 — replaces 0.20.0's “a bound computer's keyboard
 is enough”).** `agentj pair` / `agentj pair --link` without one first asks the owner to set it (at least 8 characters,
@@ -1369,9 +1368,10 @@ code and the passkey belong to the account dashboard in Step 6, not to the phone
 **Ask now, if you don't know yet: iPhone or Android?** It is the only question of this step — the two phones add the page
 to the Home Screen differently and use a different pairing command (below).
 
-**Pairing needs Agent J running** (Step 10). Check first: `agentj service status`. If it is not running, `agentj pair`
-stops at once with `✗ Agent J 现在没在这台Agent J 主机上运行，所以没法配对手机。…` (and the same in English) — run
-`agentj service install`, then pair again. This is also the first thing to check when the human pairs a new phone later.
+**Pairing needs Agent J running** (Step 10). On Windows, open Ubuntu or type `wsl` in PowerShell before running the
+Agent J commands. Check with `agentj service status`. If the service is stopped, `agentj pair` reports
+`✗ Agent J 服务没在运行。` / `Agent J is not running.` Run `agentj service install`, then try pairing again.
+Check the service first when the human adds another phone later too.
 
 **Your pairing message to your human must keep these four points** — shorten anything else, never these:
 1. **The pairing link is the key:** never send it through WeChat, a group chat, email or any chat with an AI (this
@@ -1388,18 +1388,18 @@ stops at once with `✗ Agent J 现在没在这台Agent J 主机上运行，所�
 After pairing or unbinding, open pages update the remote count, pairing suggestion and pairing rows in the checklist automatically. Reconnecting catches up without a page reload. A closed checklist stays closed.
 
 **首台遥控器，按你的情况选：**
-- **有账号**：打开 `agentj pair --check --json` 返回的 `account_url`，在这台主机的席位卡点「添加遥控器」，扫码后核对六位码并批准。
+- **有账号**：在主机终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 `wsl`）运行 `agentj pair --check --json`。如果返回 `serve: false`，先运行 `agentj service status`，服务没在运行就运行 `agentj service install`，然后重新预检。只有返回 `serve: true` 且 `route: account` 时才打开 `account_url`，在这台主机的席位卡点「添加遥控器」，扫码后核对六位码并批准。
 - **只有席位**：请你本人在主机终端敲下面这一行：`agentj pair`。你亲自设置并输入遥控器配对密码（至少 8 位），再输入遥控器显示的六位码；AI 不得代设、读取或代输密码。
-- **账号是别人开的**：请公司的账号负责人在账号页批准。没有账号、又不愿操作终端时，请负责人协助。
+- **账号是别人开的**：在主机终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 `wsl`）运行 `agentj pair --check --json`。如果返回 `serve: false`，先运行 `agentj service status`，服务没在运行就运行 `agentj service install`，然后重新预检。只有返回 `serve: true` 且 `route: account` 时，才请公司的账号负责人打开 `account_url`，在账号页这台主机的席位卡上批准配对。不方便操作终端时，请负责人协助预检。
 
 `agentj pair` 默认同时显示二维码与链接；`--link` 保留兼容。方法一：手机扫码。方法二：把同一个链接粘到电脑浏览器地址栏直接打开。链接 5 分钟、一次有效，是配对密钥，不要发给别人或 AI；iPhone 请粘到主屏幕图标内的配对链接框。
 
 **首台配好后**：手机先配 → 建议在常用电脑浏览器打开 https://m.agentj.app，用已配对手机扫电脑显示的码，核对后在手机确认；电脑先配 → 建议在电脑浏览器的「设置 → 遥控器管理 → 添加遥控器（配对新遥控器）」打开二维码，用手机遥控器扫码，核对后在电脑浏览器上确认。两台都配好并验收首条消息再结束安装。
 
 **First remote — choose your situation:**
-- **Own account**: open `account_url` returned by `agentj pair --check --json`, choose Add a remote on this host's seat card, scan, compare the six digits and approve.
+- **Own account**: In the host terminal (on Windows, open Ubuntu or type `wsl` in PowerShell), run `agentj pair --check --json`. If it returns `serve: false`, run `agentj service status`, then `agentj service install` if the service is stopped. Run the pre-check again. When the pre-check returns both `serve: true` and `route: account`, open `account_url` and choose Add a remote on this host's seat card. Scan, compare the six digits and approve.
 - **Seat only**: type this line yourself in the host's terminal: `agentj pair`. Set and enter your own remote pairing password (at least 8 characters), then enter the remote's six digits; AI must never set, read or type the password for you.
-- **Someone else opened the account**: ask the account manager to approve on the account page. If you have no account and prefer not to use the terminal, ask that manager for help.
+- **Someone else opened the account**: On the host (Windows: open Ubuntu or type `wsl` in PowerShell), run `agentj pair --check --json`. If `serve: false`, run `agentj service status`, then `agentj service install` if stopped, and recheck. Only with `serve: true` and `route: account`, ask the account manager to open `account_url` and approve on the account page for this host’s seat. The manager can also help with the pre-check.
 
 `agentj pair` shows both QR and link by default; `--link` remains compatible. Way 1: scan with your phone. Way 2: paste the same link into a computer browser's address bar. The link is a pairing key, valid for 5 minutes and one use; never share it with anyone or an AI. On iPhone paste into the pairing-link box inside the Home Screen icon.
 
@@ -1408,13 +1408,13 @@ After pairing or unbinding, open pages update the remote count, pairing suggesti
 ### 11a. Two required remotes, one after the other (host 0.15.8+)
 
 Pair **two** remotes before you call the install finished, in either order — you lead, your human should not have to ask:
-1. **The Agent J host's browser.** Run `agentj pair --check --json`, open its `account_url` and select **Add a remote** on this host’s seat card. Open **https://m.agentj.app** in another tab and the owner pastes the pairing link there. The account page automatically replaces the QR with a waiting-remote notice, six-digit confirmation code and **Approve**. Compare the two screens, then approve. Do not open the local admin page for installation pairing. If a terminal QR was already scanned, approve that waiting phone on the same seat card; do not start another pairing. The terminal alternative is for the owner to run `agentj pair` (SSH: `agentj pair --link`) and approve there; an Agent must never do that for them.
+1. **The Agent J host's browser.** In the host terminal (on Windows, open Ubuntu or type `wsl` in PowerShell), run `agentj pair --check --json`. If it returns `serve: false`, run `agentj service status`, then `agentj service install` if the service is stopped. Run the pre-check again. When the pre-check returns both `serve: true` and `route: account`, open `account_url` and select **Add a remote** on this host’s seat card. Open **https://m.agentj.app** in another tab and the owner pastes the pairing link there. The account page automatically replaces the QR with a waiting-remote notice, six-digit confirmation code and **Approve**. Compare the two screens, then approve. Do not open the local admin page for installation pairing. If a terminal QR was already scanned, approve that waiting phone on the same seat card; do not start another pairing. The terminal alternative is for the owner to run `agentj pair` (SSH: `agentj pair --link`) and approve there; an Agent must never do that for them.
 2. **Their phone remote** — open https://m.agentj.app there and request pairing. Scan that self-service code with the browser just paired, compare the six digits and approve on that paired browser (P190 reverse pairing). The steps below also cover a phone used as the first remote.
 
 Other phones, tablets or computers: **only when your human asks** — do not offer them now.
 
 What to say (in your human's language; keep it this short):
-- Before ①: 「席位已经激活。接下来配两个遥控器：你的常用电脑浏览器和手机遥控器，哪台方便先配哪台。我先在这台Agent J 主机上打开配对页。」 /
+- Before ①, when the pre-check returns `serve: true` and `route: account`: 「席位已经激活。接下来配两个遥控器：你的常用电脑浏览器和手机遥控器，哪台方便先配哪台。我先在这台Agent J 主机上打开配对页。」 /
   "The seat is active. Next we pair two remotes: your usual computer browser and phone remote, in whichever order is convenient. I'll open the pairing
   page here."
 - After ① (or whichever came first): 「第一个遥控器好了，看那个窗口——你的董事长助理会在那里跟你打招呼，一步一步带你认识界面。
@@ -1809,7 +1809,7 @@ agentj doctor
 The matching published tag is another source, after verifying the tag object against the upgrade email (no signature or
 hash check on this route — Step 4):
 ```bash
-uv tool install --force "git+https://github.com/preangelleo/agentj@v0.31.2#subdirectory=host"
+uv tool install --force "git+https://github.com/preangelleo/agentj@v0.31.3#subdirectory=host"
 ```
 **0.14 independent session** (`agent.session_mode=independent`): 0.14's fence keeps Agent J's own program read-only and
 hides the service manager, so the Agent on the phone cannot reinstall or restart from inside it (measured: the install
@@ -2529,7 +2529,7 @@ While the Codex App holds a session, the phone follows its actual model from loc
 
 **账号管付钱，席位管功能。** 一个邮箱一个账号，一个账号可以买多个席位；要几份账单就用几个不同邮箱开账号。席位是付费名额，Agent 是绑定在席位上的Agent J 主机或服务器，手机或浏览器是遥控器。账号页在「Agent（席位）」标题右侧增加席位：先确认单价、优惠与 Stripe 本期补差价，再购买。空席位的安装提示词显示 ••••，点击「复制安装提示词」时签发 7 天单次码并作废旧码；不要把码写进报告、日志或 git。
 
-**绑定成功后不要停下来，也不能宣布安装完成。** 运行 `agentj onboarding --json` 和 `agentj devices --json`，继续第 11、12 步：先这台 Agent J 主机的浏览器，再手机遥控器；至少配好遥控器并验收首条消息才报完成。先运行 `agentj pair --check --json`，打开返回的 `account_url`，在目标席位卡点「添加遥控器」。扫码后账号页自动显示「有遥控器等待配对」、六位确认码和「批准」，主人核对两边数字一致后批准，不需要点「查看待批准的遥控器」。首台只有账号页与主人终端 `agentj pair` 两个入口；本地 127 设置页只给账号页跳转。不要代主人确认、索要配对材料或写进报告。之后的遥控器打开 https://m.agentj.app 自助申请，由已配对遥控器扫码、核对并批准。首台成功后的欢迎和逐步导览照旧只发一次。
+**绑定成功后不要停下来，也不能宣布安装完成。** 运行 `agentj onboarding --json` 和 `agentj devices --json`，继续第 11、12 步：先这台 Agent J 主机的浏览器，再手机遥控器；至少配好遥控器并验收首条消息才报完成。在主机终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 `wsl`）运行 `agentj pair --check --json`。如果返回 `serve: false`，先运行 `agentj service status`，服务没在运行就运行 `agentj service install`，然后重新预检。只有返回 `serve: true` 且 `route: account` 时才打开 `account_url`，在目标席位卡点「添加遥控器」。扫码后账号页自动显示「有遥控器等待配对」、六位确认码和「批准」，主人核对两边数字一致后批准，不需要点「查看待批准的遥控器」。首台只有账号页与主人终端 `agentj pair` 两个入口；本地 127 设置页只给账号页跳转。不要代主人确认、索要配对材料或写进报告。之后的遥控器打开 https://m.agentj.app 自助申请，由已配对遥控器扫码、核对并批准。首台成功后的欢迎和逐步导览照旧只发一次。
 
 转移到另一台Agent J 主机时，旧Agent J 主机直到新Agent J 主机绑定成功前照常工作，新Agent J 主机绑定成功后旧Agent J 主机解绑。遥控器必须重新配对；聊天记录留在旧Agent J 主机。取消席位到期后不再收费并自动解绑；更多菜单的「只解绑、保留空席位」继续计费并保留优惠，暂停续费在账单区。
 
@@ -2537,7 +2537,7 @@ While the Codex App holds a session, the phone follows its actual model from loc
 
 **Accounts pay; seats provide the features.** Each email has one account; buy multiple seats on it. Use separate email accounts for separate bills. A seat is a paid slot, an Agent is its computer or server, and a remote is a phone or browser. Confirm the unit price, existing price adjustment and Stripe's prorated charge before adding a seat. Empty cards show a masked installation prompt; copying issues a single-use seven-day code and revokes its previous unused code.
 
-**Do not finish installation at account binding.** Run `agentj onboarding --json` and `agentj devices --json`, then continue Steps 11–12 for the host browser and phone remote. Run `agentj pair --check --json`, open `account_url` and choose Add a remote on the target seat card. After scanning, the page automatically shows the waiting remote, six-digit code and Approve. Compare, then approve. Do not open the local admin page for installation pairing; it only links to the account page. The other first-remote entry is `agentj pair` in the owner’s terminal. If a phone is already waiting, approve that waiting phone on the same seat without restarting pairing. Later devices request at https://m.agentj.app and a paired remote approves. Verify the first message before declaring setup complete. Moving a seat requires new pairing and leaves history on the old computer. Cancelling ends billing and unbinds at the paid boundary; unbinding alone keeps billing and the price adjustment.
+**Do not finish installation at account binding.** Run `agentj onboarding --json` and `agentj devices --json`, then continue Steps 11–12 for the host browser and phone remote. In the host terminal (on Windows, open Ubuntu or type `wsl` in PowerShell), run `agentj pair --check --json`. If it returns `serve: false`, run `agentj service status`, then `agentj service install` if the service is stopped. Run the pre-check again. When the pre-check returns both `serve: true` and `route: account`, open `account_url` and choose Add a remote on the target seat card. After scanning, the page automatically shows the waiting remote, six-digit code and Approve. Compare, then approve. Do not open the local admin page for installation pairing; it only links to the account page. The other first-remote entry is `agentj pair` in the owner’s terminal. If a phone is already waiting, approve that waiting phone on the same seat without restarting pairing. Later devices request at https://m.agentj.app and a paired remote approves. Verify the first message before declaring setup complete. Moving a seat requires new pairing and leaves history on the old computer. Cancelling ends billing and unbinds at the paid boundary; unbinding alone keeps billing and the price adjustment.
 
 **Moved to a new computer with Migration Assistant (or Time Machine):** the copy stops by itself and says it came from another computer; never let both run the same Agent J. Keeping the old one: run `agentj pair --new-host` on the new one to pair it as a host of its own (it needs its own seat). Retiring the old one: while it is still on, tap "Move this seat to another Agent J host" on a remote and, after `agentj pair --new-host` on the new one, give it the transfer prompt; or run `agentj service uninstall` on the old computer to stop it (this unbinds nothing and does not stop billing).
 

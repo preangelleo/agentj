@@ -40,7 +40,12 @@ class GatedNow(hi.HostRequest):
         self.assertEqual(self.cards(), [], "no card, also not later under the owner's turn")
         self.assertEqual(self.host.__dict__.get("_plaza_installing", set()), set(), "no queue slot")
         self.assertFalse(self.installed())
-        self.host.agent.native_source = {"kind": "same_owner", "role": "task", "fid": "synthetic-peer", "otg_required": True}
+        task = {"kind": "same_owner", "role": "task", "fid": "synthetic-peer", "otg_required": True}
+        # Host-held provenance (294644a5e9 / c2da9e292b, 2026-11-14): only the host-minted HostDelegated carries task
+        # authority; the wire-shaped dict is `unknown` and stays gated like any unverified turn.
+        self.host.agent.native_source = task
+        self.assertTrue(plaza_perms.turn_gate(self.host)["gated"], "a plain task-shaped dict is not a delegated task")
+        self.host.agent.native_source = provenance.HostDelegated(task)
         # 0304 A2-②: a grant task's install without a secret is not a UV step → not owner_grant_scope (and not gated);
         # this fixture has no live application frame, so the next ordinary gate answers, still before any fetch or card.
         self.assertFalse(plaza_perms.turn_gate(self.host)["gated"])

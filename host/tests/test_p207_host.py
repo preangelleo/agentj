@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, patch
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
-from agentj import contacts as C, controls, heartbeat as hb, mail as M, preferences, serve  # noqa: E402
+from agentj import contacts as C, controls, heartbeat as hb, mail as M, preference_data, preferences, serve  # noqa: E402
 import test_p156_heartbeat as hbt  # noqa: E402
 from test_controls import sign  # noqa: E402
 from test_l1 import Phone, _owner_host as _host, _ready, _state  # noqa: E402
@@ -57,7 +57,9 @@ class DailyPure(unittest.TestCase):
 
     def test_schema_and_settable(self):
         m = preferences.SCHEMA["heartbeat.daily_at"]
-        self.assertEqual((m["type"], m["default"], m["tier"]), ("string", "08:00", "user"))
+        # 0.30.23 (3afd96ce70): the schema keeps the legacy "" bytes for 0.30.21/22 readers; this reader supplies 08:00
+        self.assertEqual((m["type"], m["default"], m["tier"]), ("string", preference_data.LEGACY_DAILY_DEFAULT, "user"))
+        self.assertEqual((preference_data.LEGACY_DAILY_DEFAULT, preference_data.DAILY_REVIEW_DEFAULT), ("", "08:00"))
         self.assertEqual(preferences.defaults()["heartbeat"]["daily_at"], "08:00")
         self.assertIn("heartbeat.daily_at", serve.PREF_SET_KEYS)
         for good in ("07:30", "", "00:00", "23:59"):

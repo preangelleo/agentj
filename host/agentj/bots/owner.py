@@ -406,6 +406,18 @@ class Manager:
             ttl=min(120,remaining),origin=('Customer service' if str(getattr(self.host,'lang','zh')).lower().startswith('en') else '客服'),
             _company_proposal=policy_registry.COMPANY_PROPOSAL)
         return answer.get('behavior')=='allow'
+    ALERTS={'relay_unavailable':('the AgentsRelay call failed, so visitors got the "unavailable" reply unless a backup answered. Check the AgentsRelay key and balance',
+                                 '调用 AgentsRelay 失败，没有备用路接住时访客会看到暂时无法回答的提示。请检查 AgentsRelay 的 key 和余额')}
+    def alert(self,bid,code):
+        """0.31.3: tell the owner about a model-route problem — at most once per bot and problem every 6 hours."""
+        store=self.state()
+        if code not in self.ALERTS:return False
+        if store.db.execute("SELECT 1 FROM activity WHERE bot=? AND kind='provider_alert_sent' AND outcome=? AND created>?",(bid,code,store.now()-21600)).fetchone():return False
+        store.event(bid,'','provider_alert_sent',code)
+        from ..text import pick
+        en,zh=self.ALERTS[code];title=store.get(bid)['title']
+        self.host.agent_notice(pick(getattr(self.host,'lang','zh'),'客服 bot '+title+'：'+zh+'。','Bot '+title+': '+en+'.'))   # P128: one language
+        return True
     async def handoff(self,bid,vid,rid):
         store=self.state()
         store.db.execute("UPDATE handoffs SET status='expired' WHERE bot=? AND visitor=? AND status='pending' AND created<=?",(bid,vid,store.now()-store.get(bid)['handoff']['reply_window_h']*3600))

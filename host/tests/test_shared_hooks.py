@@ -72,17 +72,23 @@ class ClaudeHooks(unittest.IsolatedAsyncioTestCase):
     async def event(self,name,tool='Bash',inp=None,sid='owner'):
         return await self.a.hook_event({'session_id':sid,'hook_event_name':name,'prompt':'owner input' if name=='UserPromptSubmit' else '', 'tool_name':tool,'tool_input':inp or {'command':'git push origin main'}})
     async def test_pretool_can_only_ask_never_allow_and_same_category_one_card(self):
+        # ADR-uv-list (chairman 2026-11-08 11:14, 230e3d150f): ordinary tool authority follows the harness — PreToolUse adds
+        # no Agent J decision (never allow); the native PermissionRequest is the one that reaches Host.ask, every time.
         await self.event('UserPromptSubmit')
-        ask=await self.event('PreToolUse')
-        self.assertEqual(ask['hookSpecificOutput']['permissionDecision'],'ask')
+        self.assertEqual(await self.event('PreToolUse'),{})
+        self.host.ask.assert_not_awaited()
         allow=await self.event('PermissionRequest')
         self.assertEqual(allow['hookSpecificOutput']['decision']['behavior'],'allow')
-        reused=await self.event('PreToolUse',inp={'command':'git push other branch'})
-        self.assertEqual(reused,{})  # same-category grant preserves native authority; it never returns auto-allow
-        self.assertNotEqual(reused.get('hookSpecificOutput',{}).get('permissionDecision'),'allow')
         self.host.ask.assert_awaited_once()
+        self.assertEqual(self.a.permissions,set())  # a signed answer grants no category
+        reused=await self.event('PreToolUse',inp={'command':'git push other branch'})
+        self.assertEqual(reused,{})  # preserves native authority; it never returns auto-allow
+        self.assertNotEqual(reused.get('hookSpecificOutput',{}).get('permissionDecision'),'allow')
+        await self.event('PermissionRequest',inp={'command':'git push other branch'})
+        self.assertEqual(self.host.ask.await_count,2)  # the next native ask is its own card, never the earlier answer
         await self.event('UserPromptSubmit')
-        self.assertEqual((await self.event('PreToolUse'))['hookSpecificOutput']['permissionDecision'],'ask')
+        self.assertEqual(await self.event('PreToolUse'),{})
+        self.assertEqual(self.host.ask.await_count,2)
     async def test_native_ask_not_auto_allowed_by_risk_grant(self):
         await self.event('PreToolUse');await self.event('PermissionRequest')
         await self.event('PermissionRequest',inp={'command':'git push second branch'})
@@ -92,8 +98,11 @@ class ClaudeHooks(unittest.IsolatedAsyncioTestCase):
         self.host.ask.assert_not_awaited()
     async def test_revocation_invalidates_same_category_grant(self):
         await self.event('PreToolUse');await self.event('PermissionRequest')
+        self.assertEqual(self.a.permissions,set())  # ADR-uv-list: no category grant exists to outlive a revocation
         self.host.st.sign_key.return_value=None
-        self.assertEqual((await self.event('PreToolUse'))['hookSpecificOutput']['permissionDecision'],'ask')
+        self.assertEqual(await self.event('PreToolUse'),{})
+        await self.event('PermissionRequest')
+        self.assertEqual(self.host.ask.await_count,2)  # after the revocation the native ask reaches Host.ask again
     async def test_deny_does_not_grant_risk_category(self):
         self.host.ask.return_value={'behavior':'deny'}
         await self.event('PreToolUse');ans=await self.event('PermissionRequest')
@@ -109,19 +118,25 @@ class ClaudeHooks(unittest.IsolatedAsyncioTestCase):
         await entered.wait();await self.event('UserPromptSubmit');release.set()
         self.assertEqual((await old)['hookSpecificOutput']['decision']['behavior'],'allow')
         self.assertEqual(self.a.permissions,set())
-        self.assertEqual((await self.event('PreToolUse'))['hookSpecificOutput']['permissionDecision'],'ask')
+        self.assertEqual(await self.event('PreToolUse'),{})  # ADR-uv-list: no Agent J decision; nothing carried over
+        await self.event('PermissionRequest')
+        self.assertEqual(self.host.ask.await_count,2)  # the next turn's native ask is a new card, not the late answer
 
     async def test_same_category_denial_does_not_generate_another_card(self):
         async def owner_deny(*args,**kwargs):
             kwargs['_receipt']['reason']='device'
             return {'behavior':'deny'}
         self.host.ask.side_effect=owner_deny
-        for path in ('first.pem','second.pem'):
-            self.assertEqual((await self.event('PreToolUse',tool='Read',inp={'file_path':path}))['hookSpecificOutput']['permissionDecision'],'ask')
+        # ADR-uv-list: no category layer — PreToolUse adds nothing and each native ask is answered by Host.ask on its own
+        # (ADR-0307-offlist decides there whether it carries a card); an owner denial is never turned into an allow.
+        for n,path in enumerate(('first.pem','second.pem'),1):
+            self.assertEqual(await self.event('PreToolUse',tool='Read',inp={'file_path':path}),{})
             self.assertEqual((await self.event('PermissionRequest',tool='Read',inp={'file_path':path}))['hookSpecificOutput']['decision']['behavior'],'deny')
-        self.host.ask.assert_awaited_once()
-        await self.event('UserPromptSubmit');await self.event('PreToolUse');await self.event('PermissionRequest')
-        self.assertEqual(self.host.ask.await_count,2)
+            self.assertEqual(self.host.ask.await_count,n)
+        self.assertEqual(self.a.permissions,set())
+        await self.event('UserPromptSubmit');await self.event('PreToolUse')
+        self.assertEqual((await self.event('PermissionRequest'))['hookSpecificOutput']['decision']['behavior'],'deny')
+        self.assertEqual(self.host.ask.await_count,3)
 
     async def test_native_routine_permission_preserved(self):
         self.assertEqual(await self.event('PreToolUse',tool='Read',inp={'file_path':'notes.md'}),{})
@@ -215,14 +230,23 @@ class NativeRiskHooks(unittest.IsolatedAsyncioTestCase):
     async def test_category_denial_is_one_card_until_next_turn(self):
         from agentj.shared_risk import RiskGuard
         async def owner_deny(*args,**kwargs):
-            kwargs['_receipt']['reason']='device'  # only an authenticated owner refusal populates this Host receipt
+            if '_receipt' in kwargs:
+                kwargs['_receipt']['reason']='device'  # only an authenticated owner refusal populates this Host receipt
             return {'behavior':'deny'}
         host=Mock();host.stopped.return_value=False;host.ask=AsyncMock(side_effect=owner_deny)
         a=types.SimpleNamespace(kind='codex',v2=False,cfg={'high_risk_warnings':True},host=host)
         guard=RiskGuard(a)
-        self.assertFalse(await guard.check('Read',{'file_path':'first.pem'}))
-        self.assertFalse(await guard.check('Read',{'file_path':'second.pem'}));a.host.ask.assert_awaited_once()
-        guard.reset();self.assertFalse(await guard.check('Read',{'file_path':'third.pem'}));self.assertEqual(a.host.ask.await_count,2)
+        # ADR-uv-list (chairman 2026-11-08, 230e3d150f): an ordinary read is no Agent J category card any more ...
+        for path in ('first.pem','second.pem','third.pem'):
+            self.assertTrue(await guard.check('Read',{'file_path':path}))
+        a.host.ask.assert_not_awaited();self.assertEqual((guard.grants,guard.denied),({},set()))
+        # ... a protected control-file write is, every time: an owner denial refuses it and is never cached
+        a.cfg['dir']=str(Path(TEST_TMP))
+        target={'file_path':str(Path(TEST_TMP)/'.claude'/'settings.json'),'content':'{}'}
+        self.assertFalse(await guard.check('Write',target))
+        self.assertFalse(await guard.check('Write',target));self.assertEqual(a.host.ask.await_count,2)
+        guard.reset();self.assertFalse(await guard.check('Write',target));self.assertEqual(a.host.ask.await_count,3)
+        self.assertEqual((guard.grants,guard.denied),({},set()))
 
     async def test_codex_and_opencode_same_category_reset_and_native_routine(self):
         from agentj.shared_risk import RiskGuard
@@ -236,26 +260,32 @@ class NativeRiskHooks(unittest.IsolatedAsyncioTestCase):
                 guard=RiskGuard(a)
                 def ev(command):return {'hook_event_name':'PreToolUse','session_id':'owner','tool_name':'exec_command' if family=='codex' else 'Bash','tool_input':{'cmd':command} if family=='codex' else {'command':command}}
                 self.assertEqual(await guard.hook_event(ev('git commit -m local')),{});a.host.ask.assert_not_awaited()
+                # ADR-uv-list (chairman 2026-11-08, 230e3d150f): reads follow the harness — no Agent J card, never allow
                 self.assertEqual(await guard.hook_event(ev('cat demo.pem')),{})
-                self.assertEqual(await guard.hook_event(ev('cat second.pem')),{});self.assertEqual(a.host.ask.await_count,2)
-                guard.reset('next');await guard.hook_event(ev('cat third.pem'));self.assertEqual(a.host.ask.await_count,3)
+                self.assertEqual(await guard.hook_event(ev('cat second.pem')),{});a.host.ask.assert_not_awaited()
+                # a protected control-file write reaches Host.ask on every call, before and after a turn reset
+                self.assertEqual(await guard.hook_event(ev('echo {} > .claude/settings.json')),{});self.assertEqual(a.host.ask.await_count,1)
+                guard.reset('next');await guard.hook_event(ev('rm .codex/hooks.json'));self.assertEqual(a.host.ask.await_count,2)
+                self.assertEqual(guard.grants,{})
                 a.host.ask.return_value={'behavior':'deny'};guard.reset('deny')
-                result=await guard.hook_event(ev('cat denied.pem'))
+                result=await guard.hook_event(ev('echo {} > .claude/settings.json'))
                 self.assertEqual(result['hookSpecificOutput']['permissionDecision'],'deny')
+                self.assertEqual(a.host.ask.await_count,3)
 
     async def test_unknown_timeout_and_internal_cancel_are_not_cached_as_owner_denial(self):
         from agentj.shared_risk import RiskGuard
         for reason in (None,'timeout','agent_gone','serve_stop','superseded','unknown'):
             with self.subTest(reason=reason):
                 async def denied(*args,**kwargs):
-                    if reason is not None:
+                    if reason is not None and '_receipt' in kwargs:
                         kwargs['_receipt']['reason']=reason
                     return {'behavior':'deny'}
                 host=Mock();host.stopped.return_value=False;host.ask=AsyncMock(side_effect=denied)
-                a=types.SimpleNamespace(kind='codex',v2=False,cfg={'high_risk_warnings':True},host=host)
+                a=types.SimpleNamespace(kind='codex',v2=False,cfg={'high_risk_warnings':True,'dir':str(Path(TEST_TMP))},host=host)
                 guard=RiskGuard(a)
-                for path in ('first.pem','second.pem'):
-                    self.assertFalse(await guard.check('Read',{'file_path':path}))
+                # ADR-uv-list: the vehicle is a protected control-file write (an ordinary .pem read no longer asks)
+                for name in ('settings.json','settings.local.json'):
+                    self.assertFalse(await guard.check('Write',{'file_path':str(Path(TEST_TMP)/'.claude'/name),'content':'{}'}))
                 self.assertEqual(host.ask.await_count,2)
                 self.assertEqual(guard.denied,set())
 
@@ -263,16 +293,27 @@ class NativeRiskHooks(unittest.IsolatedAsyncioTestCase):
         from agentj.shared_risk import RiskGuard
         a=types.SimpleNamespace(kind='opencode',v2=True,host=Mock(),
             cfg={'dir':'/var/tmp','shared_session_id':'owner','high_risk_warnings':True})
-        a.host.busy=None;a.host.preferences={}
-        a.host.ask=AsyncMock()
+        a.host.busy=None;a.host.preferences={};a.host.stopped.return_value=False
+        a.host.ask=AsyncMock(return_value={'behavior':'deny'})
         guard=RiskGuard(a)
-        guard.check=AsyncMock(side_effect=AssertionError('V2 hook must not perform permission.asked approval'))
         result=await guard.hook_event({'hook_event_name':'PreToolUse','session_id':'owner',
             'tool_name':'Bash','tool_input':{'command':'cat demo.pem'}})
         self.assertEqual(result,{})
         self.assertNotEqual(result.get('hookSpecificOutput',{}).get('permissionDecision'),'allow')
-        a.host.ask.assert_not_awaited()
-        guard.check.assert_not_awaited()
+        a.host.ask.assert_not_awaited()   # native permission.asked still owns every ordinary approval
+        # 0.30.0 (230e3d150f, ADR-uv-list) removed the v2 early return: the explicit list (protected control files) applies
+        # to the v2 hook too, as Host.ask's harness request — and a refusal there is a deny, never an allow
+        result=await guard.hook_event({'hook_event_name':'PreToolUse','session_id':'owner',
+            'tool_name':'Bash','tool_input':{'command':'rm .codex/hooks.json'}})
+        self.assertEqual(result['hookSpecificOutput']['permissionDecision'],'deny')
+        a.host.ask.assert_awaited_once()
+        self.assertTrue(a.host.ask.await_args.kwargs['_harness_permission'])
+
+# The hook script runs under the serve's interpreter, which imports the installed agentj package. Pin the child to
+# the package under test: a shared dev venv's editable .pth may point at another (or a deleted) tree.
+HOOK_ENV={**os.environ,'PYTHONPATH':os.pathsep.join([str(Path(shared_hook.__file__).resolve().parents[1])]
+                                                     +([os.environ['PYTHONPATH']] if os.environ.get('PYTHONPATH') else []))}
+
 
 class DisconnectedHooks(unittest.TestCase):
     """F11 / ADR-A146: the real hook script with no host listening on its channel."""
@@ -293,7 +334,7 @@ class DisconnectedHooks(unittest.TestCase):
         argv=[sys.executable,shared_hook.__file__,channel]+([event] if event else [])
         r=subprocess.run(argv,input=payload if isinstance(payload,str) else json.dumps(payload),
                          text=True,capture_output=True,check=True,timeout=60,
-                         env={**os.environ,'AGENTJ_HOOK_RECONNECT_S':'0'})
+                         env={**HOOK_ENV,'AGENTJ_HOOK_RECONNECT_S':'0'})
         return json.loads(r.stdout)['hookSpecificOutput'] if r.stdout.strip() else None
 
     @staticmethod
@@ -301,16 +342,18 @@ class DisconnectedHooks(unittest.TestCase):
         return None if out is None else out.get('permissionDecision',(out.get('decision') or {}).get('behavior'))
 
     def test_disconnected_bridge_keeps_native_authority_for_every_family(self):
-        # P139 (A5): Claude's high-risk PreToolUse is never silently handed back to native rules — it asks (a person at
-        # this computer confirms); everything else keeps native authority (no decision), and nothing ever allows.
+        # 0.30.0 (230e3d150f, ADR-uv-list, chairman 2026-11-08) replaced P139's offline 'ask' for Claude's high-risk
+        # PreToolUse: ordinary calls keep native authority (no decision) for every family; only a protected control-file
+        # operation is denied while Agent J is unreachable (PreToolUse); nothing ever allows.
+        protected = ('Write', {'file_path': str(self.root/'.claude'/'settings.json'), 'content': '{}'})
         for family in ('claude', 'codex', 'opencode', None):
             for name in ('PreToolUse', 'PermissionRequest'):
-                for tool, inp in self.DANGER + self.ROUTINE:
+                for tool, inp in self.DANGER + self.ROUTINE + [protected]:
                     with self.subTest(family=family, name=name, tool=tool):
-                        out = self.run_hook(family, {'hook_event_name':name, 'tool_name':tool, 'tool_input':inp}, None if family=='opencode' else name)
-                        if family == 'claude' and name == 'PreToolUse' and (tool, inp) in self.DANGER:
-                            self.assertEqual(self.decision(out), 'ask')
-                            self.assertIn('Agent J offline', out['permissionDecisionReason'])
+                        out = self.run_hook(family, {'hook_event_name':name, 'cwd':str(self.root), 'tool_name':tool, 'tool_input':inp}, None if family=='opencode' else name)
+                        if name == 'PreToolUse' and (tool, inp) == protected:
+                            self.assertEqual(self.decision(out), 'deny')
+                            self.assertIn('Agent J is unavailable; protected control files', out['permissionDecisionReason'])
                         else:
                             self.assertIsNone(out)
         for payload in self.MALFORMED:
@@ -338,7 +381,7 @@ class DisconnectedHooks(unittest.TestCase):
             "try{await h['tool.execute.before']({tool:'bash',sessionID:'s'},{args:{command}});out.push('ran')}"
             "catch(e){out.push('blocked:'+e.message)}}console.log(JSON.stringify(out));")
         r=subprocess.run([node,'--input-type=module','-e',js,plugin.as_uri(),'git commit -m local','git push origin main'],
-                         capture_output=True,text=True,timeout=60)
+                         capture_output=True,text=True,timeout=60,env=HOOK_ENV)
         self.assertEqual(r.returncode,0,r.stderr)
         self.assertEqual(json.loads(r.stdout),['ran','ran'])
 
@@ -357,11 +400,12 @@ class ConnectedPhoneDenyUnchanged(unittest.IsolatedAsyncioTestCase):
         try:
             async def hook(name):
                 proc=await asyncio.create_subprocess_exec(sys.executable,shared_hook.__file__,str(chan.path),name,
-                    stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,env=HOOK_ENV)
                 out,_=await proc.communicate(json.dumps({'hook_event_name':name,'session_id':'owner','tool_name':'Bash',
                     'tool_input':{'command':'git push origin main'}}).encode())
-                return json.loads(out)['hookSpecificOutput']
-            self.assertEqual((await hook('PreToolUse'))['permissionDecision'],'ask')
+                self.assertEqual(proc.returncode,0)
+                return json.loads(out)['hookSpecificOutput'] if out.strip() else None
+            self.assertIsNone(await hook('PreToolUse'))   # ADR-uv-list: no Agent J decision on an ordinary call
             self.assertEqual((await hook('PermissionRequest'))['decision']['behavior'],'deny')
             host.ask.assert_awaited_once()
         finally:await chan.stop()

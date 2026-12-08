@@ -167,6 +167,30 @@ def _main_peer(host, pid, table):
     return False
 
 
+def main_launch_chain(host, pid, table):
+    """Only a fresh descendant in the current trusted launch window can attach its job to that window."""
+    from .busy_launch import MARGIN
+    launch = host.busy.launch
+    if not launch.current_chain() or not _main_peer(host, pid, table):
+        return None
+    agent = host.agent
+    session = getattr(agent, 'session', None)
+    root = session.get('pid') if isinstance(session, dict) else getattr(agent.proc, 'pid', None)
+    if pid == root:
+        return None
+    with launch.lock:
+        window = launch.open
+        if not window or not window[1] or not window[2] or any(end is None for _, end in launch.taint):
+            return None
+        while pid != root:  # _main_peer already proved a bounded path to this pinned root in the same table
+            parent, _, _, started = table[pid]
+            if started < window[0] or any(start - MARGIN <= started <= end + MARGIN
+                                          for start, end in launch.taint):
+                return None
+            pid = parent
+        return window[2]
+
+
 def policy(host, req, pid, uid):
     from . import approval_material, busy_launch, codex_perm, ctl_auth
     if uid != os.getuid() or type(pid) is not int or pid <= 1:
@@ -226,7 +250,7 @@ def policy(host, req, pid, uid):
 
 
 async def start(host, req, pid, uid, *, relay_profile=None):
-    from . import busy, approval_review
+    from . import busy, approval_review, busy_launch
     if host.stopped():
         raise ValueError('Stop everything is on; native dispatch was not started')
     key = req.get('key')
@@ -250,9 +274,10 @@ async def start(host, req, pid, uid, *, relay_profile=None):
     busy.write_item(host.st.root, it)
     # Host-held source, without pinning the Host PID as a worker ancestor.
     launch = host.busy.launch
+    table = busy_launch.procs()
+    chain = main_launch_chain(host, pid, table) if table.get(pid, (None, None, None))[2] == proc_start else None
     with launch.lock:
         launch.jobs[key] = {f: str(it.get(f) or '')[:400] for f in ('who', 'label', 'report')} | busy.restart_meta(it)
-        chain = launch.open[2] if launch.open and launch.open[1] and len(launch.open) > 2 else None
         if chain:
             launch.jobs[key]['chain'] = chain
         launch.dirty = True

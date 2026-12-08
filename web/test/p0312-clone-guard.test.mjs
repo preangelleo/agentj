@@ -104,8 +104,8 @@ test('0312: the offline dialog says "cloned" instead of "down" — same timing, 
 });
 
 // zh: the §5 text with 「电脑」 → 「Agent J 主机」 (static.test 「主机」 rule; coordinator 12-06)
-const SPEC_ZH = '这份 Agent J 是从另一台 Agent J 主机复制来的（比如用迁移助理整机搬过来），不能和原来那台同时使用。请在这台 Agent J 主机上运行 `agentj pair --new-host` 重新配对成新的 Agent J 主机，或回到原来那台使用。原来那台不再用了：在原来那台用「转移席位到另一台 Agent J 主机」把席位转给这台，或在原来那台运行 `agentj service uninstall`。';
-const SPEC_EN = 'This copy of Agent J was copied from another computer (for example by Migration Assistant) and can\'t run alongside the original. On this computer run `agentj pair --new-host` to pair it as a new host, or go back to the original computer. Retiring the original? On it, use “Move this seat to another Agent J host” to move its seat here, or run `agentj service uninstall` there.';
+const SPEC_ZH = '这份 Agent J 是从另一台 Agent J 主机复制来的（比如用迁移助理整机搬过来），不能和原来那台同时使用。可以回到原来那台使用。要把这台配对为新的 Agent J 主机，请在这台打开终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行 `agentj pair --new-host`。原来那台不再用了？可以在原来那台用「转移席位到另一台 Agent J 主机」把席位转给这台，或在原来那台打开终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行 `agentj service uninstall`。';
+const SPEC_EN = 'This copy of Agent J was copied from another computer (for example by Migration Assistant) and cannot run alongside the original. You can go back to the original computer. To pair this one as a new host, open its terminal (on Windows, open Ubuntu or type wsl in PowerShell), then run `agentj pair --new-host`. Retiring the original? On the original, use “Move this seat to another Agent J host” to move its seat here, or open its terminal (on Windows, open Ubuntu or type wsl in PowerShell), then run `agentj service uninstall`.';
 
 test('0312: the §5 words, one language each, the command as code (copy button through fillText)', () => {
   const zh = JSON.parse(read('../i18n/web.zh.json')), en = JSON.parse(read('../i18n/web.en.json'));

@@ -14,7 +14,11 @@ Send a report after every run. Suggested `status` values are `success`, `failure
 {"status":"success","automation":"nightly-backup","unit":"nightly-backup.service","summary":"Backup completed","report_path":"reports/backup.md","links":["https://example.com/runs/42"]}
 ```
 
-By default, send every status to the main thread. For success, the Agent gives a short summary and “FYI, no action needed.” For failure, it arranges investigation and repair within existing authorization and permissions, then reports the problem and actual progress. When it cannot resolve the issue, it says exactly what you need to do in the Web App. Accepted is not repaired; never claim a dispatch before it exists. Expand the input card for the original report; read the plain-language receipt for the result.
+Send every status. Failures and partial results reach the Agent immediately. It reports the issue and what it actually did under existing authorization. If it needs you, it says what to do in the Web App. Routine successes arrive in one message at 21:00 in your time zone, grouped by automation. The default is `Asia/Tokyo`. Set another IANA time zone with `agentj config set notify.digest_timezone America/New_York`.
+
+### What wakes the Agent
+
+The `automation-report` preset uses digest mode by default, including older hooks without a notification setting. Older hooks also default to digest for payloads declaring `schema: automation-report.v1`. Immediate reports include failures, partial results, tickets, linked publication receipts, missing status, units set to immediate, and reports with an owner action (`next`, `needs_owner`, `action`, `action_required`, or `decision`) or `"notify": "immediate"`. Put the published link in `publish_url`, or use `run_url` for a publication unit such as `youtube-status`. Routine successes wait for the digest even with target `owner`. Reading them with `agentj hook wait` requires no individual reply. Set `--notify immediate` to turn off digest mode. Set `--notify-unit <unit>=immediate` to deliver a unit immediately and clear it with `--notify-unit <unit>=`. An empty day sends nothing.
 
 ### Local and remote senders
 
@@ -81,5 +85,6 @@ GitHub Actions example (save the sender as `scripts/report.py`; a cloud function
 
 Hosted requests pass through relay memory in the clear by default. Use this page's end-to-end encryption route for private bodies, or your own entry. Send only necessary redacted excerpts and links, never secrets, full environments or unbounded logs. A host-local report path may not be accessible from the cloud or phone. An offline host returns 503; the sender must retry under its own policy. An accepted receipt does not mean the Agent has finished processing.
 
-**Optional variant: failures to the Agent, successes to Telegram.** Filter `status` at the sender and deliver success over your existing authorized Telegram channel, while failures/partial results go to the main Agent. Telegram is neither required nor the preset default. Without Telegram, keep sending all reports to the main thread.
+**Optional variant: failures to the Agent, successes to Telegram.** Filter `status` at the sender and deliver success over your existing authorized Telegram channel, while failures/partial results go to the main Agent. Telegram is neither required nor the preset default. Without Telegram, keep sending all reports.
 
+Use the same `event_key`, `unit` + `run_id`, or `event_id` on retries to deduplicate a hook’s notices for 30 minutes. A support ticket’s initial notices share its thread ID across the ticket watcher and support desk, in either arrival order. New failures, owner actions, and handoff or refusal notices still reach the Agent.

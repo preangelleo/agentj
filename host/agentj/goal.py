@@ -1620,6 +1620,9 @@ class Goals:
                 raise GoalError("source", "a live owner turn and working directory are required")
             send.goal_plan_asked = True
             answer = await self.plan_card(gid, dg, text)
+        elif not application_ingress.allowed(h):
+            return {"result": "declined", "id": gid, "reason": "application_ingress_unverified",
+                    "detail": application_ingress.unverified_detail()}
         else:
             answer = await h.ask(TOOL, {"goal": gid, "digest": dg, "card": text}, batch=False, grant_info=True)
         if answer.get('behavior') != 'allow' or not application_ingress.allowed(h):

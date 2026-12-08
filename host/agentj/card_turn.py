@@ -174,13 +174,18 @@ def _capture(host, origin, typed, owner, harness):
     return Issued(host, owner)
 
 
-def live(host, issued, *, questioned=False) -> bool:
+def live(host, issued, *, questioned=False, child=None) -> bool:
     """The card's issuing turn still stands. Deadline, signature, UV and input digest stay with each controller."""
     if (type(issued) is not Issued or issued.host is not host or host.agent is not issued.agent
             or str(host.hist.epoch) != issued.epoch or host.__dict__.get('task_epoch') != issued.task_epoch
             or getattr(host.agent, 'kind', None) != issued.kind or (host.agent_cfg or {}).get('dir') != issued.dir
             or host.stopped() or host.stopping.is_set()):
         return False
+    if child is not None:
+        from . import claude_children
+        return (type(child) is claude_children.Request and child.roster.agent is issued.agent
+                and child.child is not None and type(child.launch) is claude_children.Launch
+                and child.live() and revocations(host) == issued.revoked)
     if issued.owner:
         return revocations(host) == issued.revoked
     return issued.strict is not _UNKNOWN and (questioned or _authority(host) == issued.strict)

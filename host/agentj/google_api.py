@@ -285,9 +285,12 @@ async def card(host, st, tool: str, text: str, zh: bool = True) -> dict:
         count = 4 if len(rows) > 3 and rows[3].startswith(("定时公开：", "Goes public at: ")) else 3
         front = {"title": "确认 YouTube 上传", "title_en": "Confirm YouTube upload",
                  "reason" if zh else "reason_en": "\n".join(rows[:count])}
+    from . import application_ingress
+    if not application_ingress.allowed(host):
+        st.log("google_api_card", tool=tool, result="deny", reason="application_ingress_unverified")
+        return {"ok": False, "why": "application_ingress_unverified", "detail": application_ingress.unverified_detail()}
     ans = await host.ask(tool, tool_input, batch=False, grant_info=True, always_ask=True,
                          _company_proposal=policy_registry.HOST_CARD, _front=front)
-    from . import application_ingress
     ok = isinstance(ans, dict) and ans.get("behavior") == "allow" and application_ingress.allowed(host)
     if ok and per_upload:
         # An ordinary ingress allow carries no paired-device proof.
@@ -344,8 +347,9 @@ async def serve(host, st, req: dict) -> dict:
                 return {"ok": False, "why": "application_ingress_unverified"}
             approved_file = _file_state(f[0])
         zh = str(getattr(host, "lang", "zh")).startswith("zh")
-        if not (await card(host, st, TOOLS[op], summary(op, req, f, zh), zh))["ok"]:
-            return {"ok": False, "why": "denied", "detail": "the owner did not allow it on a paired device"}
+        answer = await card(host, st, TOOLS[op], summary(op, req, f, zh), zh)
+        if not answer["ok"]:
+            return {"ok": False, "why": "denied", "detail": "the owner did not allow it on a paired device", **answer}
         def execute():
             if approved_file is not None and not _same_upload_file(st, workdir, req["file"], f, approved_file):
                 return {"ok": False, "why": "file_changed", "detail": "The file changed before upload. Request a new approval."}

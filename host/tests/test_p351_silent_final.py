@@ -14,6 +14,7 @@ import _hermetic  # noqa: F401,I001
 import asyncio
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -67,6 +68,18 @@ class HostLevel(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         p = patch.dict(os.environ, {"XDG_CONFIG_HOME": str(pathlib.Path(self.tmp.name) / "cfg")})
+        p.start()
+        self.addCleanup(p.stop)
+        # 0.31.3: the beat needs one due reason. These cases used to get it from the machine's real
+        # `systemctl --user --failed` (a degraded user manager on the developer machine); with no user manager
+        # (Olares, containers) the beat stayed quiet. The probe is now a fixed stand-in: one failed unit.
+        real_run = subprocess.run
+
+        def run(argv, *a, **k):
+            if isinstance(argv, (list, tuple)) and argv and os.path.basename(str(argv[0])) == "systemctl" and "--failed" in argv:
+                return subprocess.CompletedProcess(argv, 0, "fixture.service loaded failed failed Fixture\n", "")
+            return real_run(argv, *a, **k)
+        p = patch.object(subprocess, "run", side_effect=run)
         p.start()
         self.addCleanup(p.stop)
 

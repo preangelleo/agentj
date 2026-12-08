@@ -101,7 +101,7 @@ let refusals = 0, removalProbe = false;
 // A transport refusal may offer an owner-initiated passkey check; only an authenticated frame can revoke access.
 export const repeatedRefusals = () => refusals >= 2;
 export const peer = { heartbeat: false, p33: false, asr: 'off', hist: 'off', tgfwd: false, wxfwd: false, wxbound: false, tgbound: false, wxknown: false, tgknown: false, pair1: false, tgfile: false, busyget: false, contacts: false, hfind: false, systasks: false, plat: null, boot: null };
-const CLIENT_CAPS = Object.freeze(['p33', 'lt1', 'pair1', 'card_receipt1', 'card_ask_receipt1', 'card_special_receipt1']);
+const CLIENT_CAPS = Object.freeze(['p33', 'lt1', 'pair1', 'card_receipt1', 'card_ask_receipt1', 'card_special_receipt1', 'gray_edit1']);
 export function configure(hooks) { H = hooks; }
 export const current = () => sess;
 export const isReady = () => !!sess && sess.phase === 'ready';

@@ -12,7 +12,7 @@ class Models(unittest.IsolatedAsyncioTestCase):
         for cls in (CodexAgent, SharedCodexAgent):
             a=object.__new__(cls)
             a.cfg={}; a.thread={}; a.human={}; a.models_cache=[]; a.unavailable_models=set()
-            a.proc=Mock(); a.host=SimpleNamespace(); a.meter=Mock()
+            a.proc=Mock(); a.host=SimpleNamespace(); a.meter=Mock(); a.persist=True  # 9c4c41b40b: refresh_models reads persist (main thread)
             a.call=AsyncMock(side_effect=[{'data':[{'id':'gpt-6.1-sol','isDefault':True}]},{}])
             await a.refresh_models()
             self.assertEqual(a.cur_model(),'gpt-6.1-sol')
@@ -24,6 +24,7 @@ class Models(unittest.IsolatedAsyncioTestCase):
 
     async def test_first_turn_model_backfill(self):
         a=object.__new__(CodexAgent);a.tid='thread';a.thread={};a.cfg={};a.human={};a.models_cache=[]
+        a.proc=None  # 0b683cc62e: codex_children.note reads the live app-server proc
         a.meter=Mock();a.turn_done=None;a.halting=False
         a._on_note('turn/completed',{'threadId':'thread','turn':{'status':'completed','model':'gpt-6.1-sol'}})
         self.assertEqual(a.cur_model(),'gpt-6.1-sol')

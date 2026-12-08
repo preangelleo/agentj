@@ -9,6 +9,14 @@ from test_zero_tail_mail_migrate import Migration
 from agentj import workflow_mail as wm
 
 class Replacement(Migration):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        # The retry is requested inside a live application-ingress frame (ADR-0300). Since vr-card-precheck-0313 an
+        # unframed retry is refused before the card, so these card / stale assertions need the frame they assume.
+        from agentj import application_ingress
+        framed = patch.object(application_ingress, 'allowed', return_value=True)
+        framed.start(); self.addCleanup(framed.stop)
+
     async def prepared(self):
         old = await self.legacy()
         # Historical SMTP attempt predates the new sender binding.

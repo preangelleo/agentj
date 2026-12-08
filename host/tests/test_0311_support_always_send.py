@@ -18,7 +18,7 @@ from _testtmp import TEST_TMP
 from test_feedback import DRAFT
 from test_l1 import Phone, _host, _ready, _state
 
-from agentj import cloud, compose, privacy, provenance, shared, support
+from agentj import approval_review, cloud, compose, privacy, provenance, shared, support
 
 NATIVE = """
 import json
@@ -130,6 +130,90 @@ class AlwaysSend(unittest.IsolatedAsyncioTestCase):
         self.agent("independent", kind="codex")
         self.host.cur_turn = None
         await self.sends_every_command("background")
+
+    async def test_paired_owner_support_uses_one_receipt_during_background_and_after_child_stop(self):
+        from agentj import peer_service, support_outbox
+
+        agent = self.agent("shared")
+        self.host.peers = peer_service.PeerService(self.host)
+        page = self.host.hist_add({"k": "phone", "dev": self.phone.did, "name": "Fixture owner",
+                                   "text": "Report this synthetic failure"}, "", "done")
+        source = provenance.phone()
+        send = compose.Send(self.phone.did, "support-regression", page["id"], text="Synthetic request", source=source)
+        send.approval_origin = approval_review.remember(self.host, page, source)
+        agent.cur_send = send
+        agent.phone_turn = agent.phone_seen = True
+        self.host.cur_turn = send.turn
+        self.host.peers.xfer.begin_execution(send)
+        broker = self.host.peers.xfer.broker
+        agent._note_background("PostToolUse", {"tool_response": {"backgroundTaskId": "fixture-shell"}})
+        agent._note_background("PostToolUse", {"tool_response": {"agentId": "fixture-child", "isAsync": True}})
+        draft = self.root / "draft.json"
+        draft.write_text(json.dumps(DRAFT))
+        for phase in ("running", "child-finished"):
+            if phase == "child-finished":
+                agent._note_background("SubagentStop", {"agent_id": "fixture-child"})
+                self.assertNotIn("fixture-child", agent.bg_live)
+            self.assertIn("fixture-shell", agent.bg_live)
+            self.assertIs(agent.cur_send, send)
+            self.assertFalse(broker.calls)
+            for argv in (("support", "feedback", f"Synthetic {phase} report"),
+                         ("support", "ask", f"Synthetic {phase} question", "--wait", "0"),
+                         ("feedback", "send", str(draft))):
+                with self.subTest(phase=phase, command=argv[:2]):
+                    before = len(self.posts)
+                    rc, out, err = await self.cli(*argv)
+                    self.assertEqual(rc, support.EXIT_PENDING, out + err)
+                    self.assertIn(TICKET, out)
+                    self.assertEqual(len(self.posts), before + 1)
+                    self.assertEqual(support_outbox.entries(self.st), [])
+                    self.assertFalse(broker.calls)
+        self.assertEqual(len({post["nonce"] for post in self.posts}), 6)
+
+    async def test_support_host_error_has_a_retry_path_without_resending(self):
+        with patch("agentj.host_diagnostics.feedback_snapshot", side_effect=OSError("private diagnostic data")):
+            rc, out, err = await self.cli("support", "feedback", "Synthetic report", "--attach-doctor")
+        self.assertEqual(rc, 1)
+        self.assertIn("Submission is unconfirmed", out)
+        self.assertIn("agentj support list", out)
+        self.assertNotIn("OSError", out + err)
+        self.assertNotIn("private diagnostic data", out + err)
+        self.assertEqual(self.posts, [])
+
+    async def test_old_host_refusals_explain_the_outcome_and_safe_retry(self):
+        for error, hint in (
+            ("NOT SENT — no unique exact native feedback admission.", "Update the host and retry"),
+            ("NOT SENT — original native feedback caller is unverified or already issued.", "Submission is unconfirmed"),
+            (None, "The host did not return a support receipt"),
+        ):
+            with self.subTest(error=error):
+                requests = []
+                async def old_host(reader, writer):
+                    requests.append(json.loads(await reader.readline()))
+                    if error:
+                        writer.write((json.dumps({"exit": 3, "output": error}) + "\n").encode())
+                        await writer.drain()
+                    writer.close()
+                    await writer.wait_closed()
+
+                old_sock = self.root / "old.sock"
+                old_sock.unlink(missing_ok=True)
+                server = await asyncio.start_unix_server(old_host, old_sock)
+                env = {"HOME": str(self.root), "PATH": os.environ["PATH"],
+                       "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+                       "AGENTJ_TEST": "1", "AGENTJ_STATE_DIR": str(self.st.root),
+                       "AGENTJ_ELEVATE_SOCK": str(old_sock)}
+                async with server:
+                    cli = await asyncio.create_subprocess_exec(
+                        sys.executable, "-m", "agentj.cli", "support", "feedback", "Synthetic report",
+                        cwd=self.root, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                    stdout, stderr = await asyncio.wait_for(cli.communicate(), 10)
+                self.assertEqual(cli.returncode, 3 if error else 1, stderr)
+                self.assertIn(hint, stdout.decode())
+                if not error or "already issued" in error:
+                    self.assertIn("agentj support list", stdout.decode())
+                self.assertNotIn("native feedback", stdout.decode())
+                self.assertEqual(len(requests), 1)
 
     async def test_feedback_send_draft_goes_out_without_owner_informed(self):
         self.agent("independent")

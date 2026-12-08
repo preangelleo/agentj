@@ -635,7 +635,7 @@
         <img src="brand/img/shield-256.png?v=2f7e6841" width="96" height="96" alt="">
         <div class="aj-lang pair__lang" data-aj-lang-switch>中文 / EN</div>
       </div>
-      <p id="pair-wiped" class="note" role="status" data-i18n="pair.wiped" hidden data-aj-owner="aj-pairing" data-aj-page-copy>这个浏览器清掉了本机保存的配对数据（比如无痕浏览的标签页关掉了，或者浏览器清理了网站数据）。Agent J 主机没有移除这台设备。在Agent J 主机上运行 agentj pair，重新配对一次就好；iPhone 上别用无痕浏览，最好添加到主屏幕，从图标打开。</p>
+      <p id="pair-wiped" class="note" role="status" data-i18n="pair.wiped" hidden data-aj-owner="aj-pairing" data-aj-page-copy>这个浏览器清掉了本机保存的配对数据（比如无痕浏览的标签页关掉了，或者浏览器清理了网站数据）。Agent J 主机没有移除这台设备。打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行 agentj pair，重新配对一次就好；iPhone 上别用无痕浏览，最好添加到主屏幕，从图标打开。</p>
       <p id="pair-rv" class="note" role="status" data-i18n="rv.needPaired" hidden data-aj-owner="aj-pairing" data-aj-page-copy>这是另一台设备的配对码，要用已经配对好的 Agent J 来扫：打开它，点右上角的扫码图标。</p>
       <p id="pair-friends" class="note" role="status" data-i18n="fr.unpaired" hidden data-aj-owner="aj-pairing" data-aj-page-copy>好友页要在已经配对的手机或浏览器上打开。先在下面配对这台设备，配好后会自动打开好友页。</p>
       <h1 data-i18n="pair.title" data-aj-owner="aj-pairing">连上你的Agent J 主机</h1>
@@ -669,9 +669,9 @@
         <h2 id="pm-term-h" data-i18n="pair.m2.title" data-aj-owner="aj-pairing">在Agent J 主机的终端里运行 agentj pair</h2>
         <p class="pm__when" data-i18n="pair.m2.when" data-aj-owner="aj-pairing" data-aj-page-copy>适合：第一次配对，或者手边没有配好的遥控器。每个人都能用。</p>
         <ol class="steps">
-          <li><span><span id="pair-step1" data-i18n="pair.m2.s1">在Agent J 主机上打开终端，运行下面这条命令，终端里会出现一个二维码。</span>
+          <li><span><span id="pair-step1" data-i18n="pair.m2.s1">请打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行下面这条命令，终端里会出现二维码。</span>
             <span class="pm-cmd"><code id="pm-cmd" data-cc="ext" data-aj-owner="aj-pairing">agentj pair</code><button type="button" id="pm-copy" class="pm-copy" data-pm-copy="pm-cmd" data-i18n-attr="aria-label=pair.copy,title=pair.copy" aria-label="复制命令" title="复制命令" data-aj-owner="aj-pairing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></span>
-            <span class="pm__where" data-i18n="pair.m2.where">终端在哪：macOS 打开「终端」（Terminal）；Windows 打开 PowerShell 或 Windows Terminal；Linux 打开「终端」。</span></span></li>
+            <span class="pm__where" data-i18n="pair.m2.where">在 macOS 或 Linux 上打开「终端」。在 Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl，再运行命令。</span></span></li>
           <li><span id="pair-step2" data-i18n="pair.m2.s2">在这台设备上点下面的「扫二维码」，对准终端里的二维码。手机也可以直接用自带相机扫。</span></li>
           <li><span data-i18n="pair.m2.s3">这台设备上会出现 6 位安全码：在Agent J 主机的终端里输入它，按回车；设过批准口令的，再输入批准口令。</span></li>
         </ol>
@@ -682,7 +682,7 @@
         <p id="scan-hint" class="small" hidden data-aj-owner="aj-pairing" data-aj-page-copy></p>
         <div id="pair-controls" class="pm__alt">
           <h3 class="pm__alth" data-i18n="pair.m2.altTitle" data-aj-owner="aj-pairing">扫不了码？改用链接</h3>
-          <p class="pm__altp" data-i18n="pair.m2.alt" data-aj-owner="aj-pairing" data-aj-page-copy>① 在任意一台已配对的遥控器上打开「设置 → 遥控器管理 → 添加遥控器」，点二维码下方的「复制配对链接」。② 或在 Agent J 主机终端运行下方的 agentj pair --link。把链接传到这台设备，粘贴到下面，再点「开始配对」。链接 5 分钟内有效，只能用一次。</p>
+          <p class="pm__altp" data-i18n="pair.m2.alt" data-aj-owner="aj-pairing" data-aj-page-copy>① 在已配对的遥控器上，打开「设置 → 遥控器管理 → 添加遥控器」，点二维码下的「复制配对链接」。② 或打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行 agentj pair --link。把链接传到这台设备，粘贴后点「开始配对」。链接 5 分钟内有效，只能用一次。</p>
           <span class="pm-cmd"><code id="pm-cmd-link" data-cc="ext" data-aj-owner="aj-pairing">agentj pair --link</code><button type="button" id="pm-copy-link" class="pm-copy" data-pm-copy="pm-cmd-link" data-i18n-attr="aria-label=pair.copy,title=pair.copy" aria-label="复制命令" title="复制命令" data-aj-owner="aj-pairing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></span>
           <label for="pair-link" class="label" data-i18n="pair.or">或者粘贴配对链接</label>
           <textarea id="pair-link" class="aj-textarea" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" data-i18n-attr="placeholder=pair.placeholder" placeholder="粘贴配对链接（以 https:// 开头）" data-aj-owner="aj-pairing"></textarea>
@@ -813,7 +813,7 @@
     <section id="revoked-view" class="aj-flow view state-view" hidden>
       <img src="brand/img/status/logo-offline.png" width="72" height="72" alt="">
       <h1 id="revoked-title" data-i18n="revoked.title" data-aj-owner="aj-recovery">这台设备已被Agent J 主机移除</h1>
-      <p id="revoked-lead" class="lead" data-i18n="revoked.lead" data-aj-owner="aj-recovery" data-aj-page-copy>Agent J 主机不再认这台设备。要继续用，先在Agent J 主机上运行 agentj pair，再重新配对。</p>
+      <p id="revoked-lead" class="lead" data-i18n="revoked.lead" data-aj-owner="aj-recovery" data-aj-page-copy>Agent J 主机不再认这台设备。要继续用，先打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行 agentj pair，再重新配对。</p>
       <!-- 0.30.7 (preview-frset): Safari and the Home Screen app are two remotes on iOS and push each other out; said once (js/twoid.js) -->
       <div id="revoked-twoid" class="twoid" role="note" hidden data-aj-owner="aj-recovery"><p class="twoid__t" data-i18n="p0307.twoid.title" data-aj-owner="aj-recovery" data-aj-page-copy>检查配对记录</p>
         <p class="small" data-i18n="p0307.twoid.text" data-aj-owner="aj-recovery" data-aj-page-copy>Safari 和主屏幕图标打开的 Agent J 可能使用不同的配对身份。如果你没有切换入口，请在 Agent J 主机上核对已配对的遥控器。</p></div>
@@ -911,7 +911,7 @@
             <!-- P547 (PASSKEY-SEAT-MODEL §3): move this seat to a new Agent J host from the remote. js/seatxfer.js (hidden until the host answers seat_xfer_state) -->
             <button type="button" id="set-seat-xfer" class="setnav" hidden data-aj-owner="aj-settings"><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="9" height="6.5" rx="1.5"/><rect x="12.5" y="13.5" width="9" height="6.5" rx="1.5"/><path d="M7 13v2.5a2 2 0 0 0 2 2h1M8.5 15.5l2 2-2 2"/></svg><span><b data-i18n="sxf.row">转移席位到另一台 Agent J 主机</b><small data-i18n="sxf.rowNote" data-aj-owner="aj-settings">换新的 Agent J 主机时用：席位和遥控器都跟过去。</small><small id="set-seat-xfer-state" class="sxf-state" hidden data-aj-owner="aj-settings"></small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
             <div class="setacts" id="set-seat-xfer-acts" hidden><button type="button" id="set-seat-xfer-cancel" class="aj-action aj-action--sm" data-i18n="sxf.cancelBtn" data-aj-owner="aj-action" data-aj-action-context="dialog">撤销</button></div>
-            <p class="setnote" data-i18n="set.computerNote">这台设备一次只配对一台Agent J 主机。给 Agent 改名：在Agent J 主机上运行 agentj name &lt;新名字&gt;。你所有的 Agent 都能在<a class="hint__link" data-aj-owner="aj-prose" href="https://agentj.app/account/" target="_blank" rel="noopener noreferrer">账号后台</a>看到。</p>
+            <p class="setnote" data-i18n="set.computerNote">这台设备一次只配对一台Agent J 主机。给 Agent 改名：打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行 agentj name &lt;新名字&gt;。你所有的 Agent 都能在<a class="hint__link" data-aj-owner="aj-prose" href="https://agentj.app/account/" target="_blank" rel="noopener noreferrer">账号后台</a>看到。</p>
             <p class="setlinks"><a href="https://agentj.app/account/" target="_blank" rel="noopener" data-i18n="set.computerSeats" data-aj-owner="aj-settings">在账号后台查看所有 Agent</a></p>
             <div class="setacts">
               <button type="button" id="scan-repair" class="aj-action aj-action--sm" data-i18n="set.rescan" hidden data-aj-owner="aj-action" data-aj-action-context="dialog">重新扫码配对</button>
@@ -1207,8 +1207,8 @@
             <!-- #0304 A3: 「自动化外发授权」 — webhooks / scheduled tasks the owner allowed to send mail (host `automation_grants`); hidden until the host answers -->
             <div class="setrow preauth" id="set-autogrant-row" hidden>
               <span class="setlab" data-i18n="p0304.ag.title">自动化外发授权</span>
-              <p class="setnote" data-i18n="p0304.ag.note">下面这些 Webhook 和定时任务可以不经你确认，给列出的收件人发邮件。自动化一改就要重新授权；撤销立即生效。</p>
-              <p class="setnote" id="set-autogrant-empty" data-i18n="p0304.ag.empty">还没有授权任何自动化对外发邮件。</p>
+              <p class="setnote" data-i18n="p0304.ag.note">下面这些自动化可以不经你确认地运行：Webhook 和定时任务给列出的收件人发邮件，脚本使用已存的密钥（Agent 看不到密钥本身）。自动化或脚本一改就要重新授权；撤销立即生效。</p>
+              <p class="setnote" id="set-autogrant-empty" data-i18n="p0304.ag.empty">还没有授权任何自动化对外发信或使用密钥。</p>
               <ul class="preauth__list" id="set-autogrant-list"></ul>
             </div>
             <div class="setrow" data-paired id="set-gnc-row" hidden>
@@ -1334,7 +1334,7 @@
               <p class="setnote" id="set-term-state"></p>
               <div class="setacts" id="set-term-external" hidden><button type="button" id="set-term-external-open" class="aj-action aj-action--primary" data-i18n="olaresTerm.open" data-aj-owner="aj-action" data-aj-action-context="dialog">打开 Olares 网页终端</button></div>
               <div class="setacts" id="set-term-en" hidden><button type="button" id="set-term-enable" class="aj-action aj-action--primary" data-i18n="p417.enable" data-aj-owner="aj-action" data-aj-action-context="dialog">开启并打开网页终端</button></div>
-              <p class="setnote" id="set-term-or" data-i18n="p417.orCli" hidden>也可以在 Agent J 主机上运行下面这行：</p>
+              <p class="setnote" id="set-term-or" data-i18n="p417.orCli" hidden>也可以打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行下面这行。</p>
               <p class="setcmd" id="set-term-cmdline" hidden><code id="set-term-cmd" data-cc="ext" data-aj-owner="aj-settings"></code><button type="button" class="setcopy" data-copy="set-term-cmd" data-i18n-attr="aria-label=set.copy,title=set.copy" aria-label="复制命令" title="复制命令" data-aj-owner="aj-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="ic-copy" x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path class="ic-copy" d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/><path class="ic-done" d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></p>
               <div class="setacts" id="set-term-acts" hidden><button type="button" id="set-term-open" class="aj-action aj-action--primary" data-i18n="p408.open" data-aj-owner="aj-action" data-aj-action-context="dialog">打开网页终端</button><button type="button" id="set-term-forget" class="aj-action" data-i18n="p408.forget" data-aj-owner="aj-action" data-aj-action-context="dialog">清除已记住的 Agent J 主机登录密码</button></div>
               <div id="set-term-pk" hidden><p class="setnote"><button type="button" id="set-term-faceid" class="setlink pkgo" data-i18n="p561.pk.goUp" data-aj-owner="aj-settings">先在上面设置 Face ID</button></p></div>
@@ -1660,7 +1660,7 @@
               <input type="text" id="ntf-register-name" class="aj-input" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" required data-aj-owner="aj-settings">
               <button type="submit" id="ntf-register" class="aj-action aj-action--primary" data-i18n="p0386.notify.allow" data-aj-owner="aj-action" data-aj-action-context="dialog">登记并允许</button>
             </form>
-            <p class="setnote" id="ntf-autos-empty" data-i18n="p0386.notify.empty" hidden>还没有登记的脚本。在上面输入名字后点「登记并允许」。脚本用 agentj notify --from &lt;名字&gt; --text … 发消息。也可以在 Agent J 主机的终端用 agentj notify --allow &lt;名字&gt; 登记。</p>
+            <p class="setnote" id="ntf-autos-empty" data-i18n="p0386.notify.empty" hidden>还没有登记的脚本。在上面输入名字后点「登记并允许」。脚本用 agentj notify --from &lt;名字&gt; --text … 发消息。也可打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行 agentj notify --allow &lt;名字&gt; 登记。</p>
             <p class="setnote" id="ntf-how" data-i18n="p0386.notify.how" hidden>添加脚本时，输入名字并点「登记并允许」。脚本用 agentj notify --from &lt;名字&gt; --text … 发消息。Agent J 会拒绝未登记或已关闭的脚本发来的消息。</p>
             <h3 class="setg" id="ntf-tasks-h" data-i18n="p365.gTasks" data-aj-owner="aj-settings">定时任务</h3>
             <div id="ntf-tasks" class="ntflist aj-card-stack-list" data-aj-card-stack></div>
@@ -1757,7 +1757,7 @@
           <section class="setcard" aria-labelledby="rm-list-h">
             <h3 class="setg" id="rm-list-h" data-i18n="rm.list" data-aj-owner="aj-settings">已绑定的遥控器</h3>
             <ul id="rm-list" class="rmlist aj-card-stack-list" tabindex="0" aria-labelledby="rm-list-h" data-aj-owner="aj-remotes" data-aj-card-stack></ul>
-            <p id="rm-legacy" class="setnote" hidden data-i18n="rm.legacy">Agent J 主机上的程序还不支持在手机上管理遥控器，这里只能查看。要添加、改名或解绑，在 Agent J 主机上运行 agentj pair、agentj devices 或 agentj revoke &lt;设备&gt;。</p>
+            <p id="rm-legacy" class="setnote" hidden data-i18n="rm.legacy">Agent J 主机上的程序还不支持在手机上管理遥控器，这里只能查看。要添加、改名或解绑，打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行 agentj pair、agentj devices 或 agentj revoke &lt;设备&gt;。</p>
           </section>
         </div>
       </div>

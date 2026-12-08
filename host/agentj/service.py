@@ -2,15 +2,22 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
+from itertools import count
+import json
 import os
 import plistlib
 import re
+import secrets
 import shutil
 import shlex
 import stat
 from pathlib import Path
 import subprocess
 import sys
+import threading
+import time
+from xml.parsers.expat import ExpatError
 
 from .envcompat import getenv, isset, legacy_name as legacy_env_name
 from . import macapp, resource_policy
@@ -90,6 +97,9 @@ def remove_legacy() -> dict | None:
     if not s.get("installed"):
         return None
     n, path = s["name"], s["path"]
+    from . import service_recovery
+    from .state import State, legacy_state
+    service_recovery.require_maintenance(State(legacy_state()), manager_status=legacy_status)
     if platform() == "linux":
         _systemctl("disable", "--now", f"{n}.service")
         os.unlink(path)
@@ -295,6 +305,310 @@ def installed_environment(n: str) -> dict:
         return {}
 
 
+_PLIST_ERRORS = (OSError, ValueError, AttributeError, IndexError, OverflowError, RecursionError, ExpatError)
+
+
+def launchd_environment(path):
+    from .keys_found import Unsafe, read_bytes
+    try:
+        values = plistlib.loads(read_bytes(path)).get("EnvironmentVariables", {})
+    except (Unsafe, *_PLIST_ERRORS):
+        return None
+    return values if isinstance(values, dict) else None
+
+
+def launchd_api_names(path):
+    from .service_runtime import claude_api_env
+    return claude_api_env(launchd_environment(path) or {})
+
+
+def _managed_launchd_document(n, raw):
+    """Recognize the installer-generated host job, including its signed app wrapper."""
+    doc = plistlib.loads(raw)
+    if not isinstance(doc, dict) or doc.get("Label") != n or "Program" in doc:
+        return None
+    if doc.get("RunAtLoad") is not True or doc.get("KeepAlive") is not True or doc.get("StandardInPath") != "/dev/null":
+        return None
+    argv = doc.get("ProgramArguments")
+    serve = agentj_argv() + SERVE_ARGS
+    if argv not in (serve, [str(macapp.exe_path()), *serve]):
+        return None
+    if not isinstance(doc.get("EnvironmentVariables", {}), dict):
+        return None
+    return doc
+
+
+def _launchd_claude_values(doc):
+    from .service_runtime import CLAUDE_API_NAMES
+    values = doc.get("EnvironmentVariables", {})
+    return {key: values[key] for key in CLAUDE_API_NAMES if isinstance(values.get(key), str) and values[key]}
+
+
+def _plist_stamp(s):
+    return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+
+def _read_managed_launchd(dfd, leaf, n):
+    from .keys_found import MAX_BYTES, Unsafe, _open_file
+    fd, info = _open_file(dfd, leaf)
+    with os.fdopen(fd, "rb") as src:
+        raw = src.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES or _plist_stamp(info) != _plist_stamp(os.fstat(src.fileno())):
+            raise Unsafe("changed")
+    return _managed_launchd_document(n, raw), raw, info
+
+
+class _LaunchdClaudeOffer(dict):
+    def __init__(self, doc, raw, info):
+        super().__init__(_launchd_claude_values(doc))
+        self.stamp = _plist_stamp(info), hashlib.sha256(raw).digest()
+
+
+def managed_launchd_claude():
+    """Return only the owned plist's Claude API overrides, for in-process use."""
+    from .keys_found import Unsafe, open_dir
+    if platform() != "macos":
+        return {}
+    n = name()
+    path = Path(plist_path(n))
+    try:
+        dfd = open_dir(str(path.parent))
+        try:
+            doc, raw, info = _read_managed_launchd(dfd, path.name, n)
+        finally:
+            os.close(dfd)
+        return _LaunchdClaudeOffer(doc, raw, info) if doc is not None else {}
+    except (Unsafe, *_PLIST_ERRORS):
+        return {}
+
+
+def same_launchd_claude_offer(before, after):
+    return isinstance(before, _LaunchdClaudeOffer) and isinstance(after, _LaunchdClaudeOffer) and before.stamp == after.stamp
+
+
+def _launchd_registration(n, path, *, pid=None, process=False):
+    listed = _launchctl("print", f"{_gui()}/{n}", timeout=5)
+    if listed.returncode != 0:
+        return None
+    sources = re.findall(r"^(?:\t| {4})path = ([^\n]+)$", listed.stdout, re.M)
+    pids = re.findall(r"^(?:\t| {4})pid = ([0-9]+)$", listed.stdout, re.M)
+    if process and sources == [path] and len(pids) == 1:
+        return int(pids[0])
+    return sources == [path] and (pid is None or pids == [str(pid)])
+
+
+def launchd_claude_service_process():
+    """Distinguish this launchd execution from a terminal using the same credentials."""
+    if platform() != "macos":
+        return False
+    n = name()
+    try:
+        return _launchd_registration(n, plist_path(n), pid=os.getpid()) is True
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return False
+
+
+def launchd_manager_claude():
+    """Read fixed credential names from the user's launchd environment, never mutate it."""
+    from .service_runtime import CLAUDE_API_NAMES
+    if platform() != "macos":
+        return {}
+    values = {}
+    for key in (*CLAUDE_API_NAMES, TOKEN_ENV):
+        try:
+            result = _launchctl("getenv", key, timeout=2)
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            continue
+        if result.returncode == 0 and result.stdout.rstrip("\n"):
+            values[key] = result.stdout.rstrip("\n")
+    return values
+
+
+CLAUDE_RESTART = "claude-launchd-restart"
+
+
+def _claude_restart_path(root):
+    return root / (CLAUDE_RESTART + ".json")
+
+
+def launchd_claude_pending(root):
+    """The edited LaunchAgent snapshot still awaiting reload, with no credential values."""
+    from .keys_found import Unsafe, read_bytes
+    if platform() != "macos":
+        return None
+    try:
+        rec = json.loads(read_bytes(str(_claude_restart_path(root))))
+        current = managed_launchd_claude()
+        if isinstance(rec, dict) and isinstance(current, _LaunchdClaudeOffer) and not current:
+            identity = [*current.stamp[0][:2], current.stamp[1].hex()]
+            if rec.get("plist") == identity:
+                return rec
+    except (Unsafe, OSError, ValueError):
+        pass
+    return None
+
+
+def disable_launchd_claude(expected, *, live=None, st=None):
+    """Remove exactly the offered overrides in the current instance's verified plist."""
+    from .keys_found import Unsafe, open_dir
+    if platform() != "macos" or not expected:
+        raise ServiceError("launchd_override_changed")
+    n = name()
+    path = Path(plist_path(n))
+    try:
+        dfd = open_dir(str(path.parent))
+        try:
+            doc, raw, before = _read_managed_launchd(dfd, path.name, n)
+            fresh = _LaunchdClaudeOffer(doc, raw, before) if doc is not None else None
+            if not same_launchd_claude_offer(expected, fresh) or fresh != expected:
+                raise ServiceError("launchd_override_changed")
+            for key in fresh:
+                del doc["EnvironmentVariables"][key]
+            fmt = plistlib.FMT_BINARY if raw.startswith(b"bplist00") else plistlib.FMT_XML
+            updated = plistlib.dumps(doc, fmt=fmt, sort_keys=False)
+            tmp = "." + path.name + ".agentj-" + secrets.token_hex(8)
+            tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=dfd)
+            try:
+                with os.fdopen(tfd, "wb") as dst:
+                    dst.write(updated)
+                    dst.flush()
+                    os.fchmod(dst.fileno(), stat.S_IMODE(before.st_mode) & 0o777)
+                    os.fsync(dst.fileno())
+                    saved = os.fstat(dst.fileno())
+                if st is not None:
+                    identity = [saved.st_dev, saved.st_ino, hashlib.sha256(updated).hexdigest()]
+                    st.write_private(_claude_restart_path(st.root), json.dumps({"plist": identity}).encode())
+                current = os.stat(path.name, dir_fd=dfd, follow_symlinks=False)
+                if _plist_stamp(current) != _plist_stamp(before) or (live is not None and not live()):
+                    raise ServiceError("launchd_override_changed")
+                os.replace(tmp, path.name, src_dir_fd=dfd, dst_dir_fd=dfd)
+            finally:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(tmp, dir_fd=dfd)
+        finally:
+            os.close(dfd)
+    except (Unsafe, *_PLIST_ERRORS):
+        raise ServiceError("launchd_override_changed") from None
+    return True
+
+
+def schedule_launchd_claude_restart(st, *, expected=None, live=None):
+    """Have launchd own the reloader so it survives the host's own bootout."""
+    from . import service_recovery
+    if platform() != "macos":
+        raise ServiceError("unsupported_os")
+    with st.file_lock(CLAUDE_RESTART):
+        rec = launchd_claude_pending(st.root)
+        if not rec or (expected is not None and rec["plist"] != expected) or (live is not None and not live()):
+            raise ServiceError("launchd_override_changed")
+        label = rec.get("job")
+        if isinstance(label, str) and JOB_RX.fullmatch(label) and label.startswith("net.agentj.recovery."):
+            path = Path(job_plist_path(label))
+            if path.is_file() and (_job_running(label) or time.time() - path.stat().st_mtime < JOB_GRACE):
+                return
+        label = "net.agentj.recovery." + secrets.token_hex(16)
+        rec["job"] = label
+        st.write_private(_claude_restart_path(st.root), json.dumps(rec).encode())
+        try:
+            service_recovery.launch_job(st, agentj_argv() + ["service", "restart", "--launchd-reload-worker"], label=label)
+        except (OSError, subprocess.SubprocessError, ServiceError):
+            raise ServiceError("restart_failed") from None
+
+
+def launchd_claude_worker_registered(label, pid):
+    if platform() != "macos" or type(pid) is not int or pid <= 1 or not isinstance(label, str):
+        return False
+    try:
+        return bool(JOB_RX.fullmatch(label) and label.startswith("net.agentj.recovery.")
+                    and _launchd_registration(label, job_plist_path(label), pid=pid) is True)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return False
+
+
+def issue_launchd_claude_bootout():
+    # No async yield between serve's final idle verdict and handing the stop to launchd.
+    return subprocess.Popen(["/bin/launchctl", "bootout", f"{_gui()}/{name()}"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def reload_launchd_claude(*, snapshot=None, handoff=None):
+    """Load the edited file from disk. A kickstart alone retains the old environment."""
+    from .keys_found import Unsafe, open_dir
+    if platform() != "macos":
+        raise ServiceError("unsupported_os")
+    n = name()
+    path = plist_path(n)
+
+    def verify_file():
+        file = Path(path)
+        dfd = open_dir(str(file.parent))
+        try:
+            doc, raw, info = _read_managed_launchd(dfd, file.name, n)
+        finally:
+            os.close(dfd)
+        if doc is None or _launchd_claude_values(doc):
+            raise ServiceError("launchd_override_changed")
+        if snapshot is not None and snapshot != [info.st_dev, info.st_ino, hashlib.sha256(raw).hexdigest()]:
+            raise ServiceError("launchd_override_changed")
+
+    def manager_status(**kwargs):
+        while True:
+            try:
+                return _launchd_registration(n, path, **kwargs)
+            except (OSError, subprocess.SubprocessError):
+                if handoff is None:
+                    raise
+                time.sleep(2)
+
+    try:
+        registration = _launchd_registration(n, path, process=handoff is not None)
+        if (handoff is not None and type(registration) is not int) or not registration:
+            raise ServiceError("launchd_override_changed")
+        verify_file()
+        if handoff is not None:
+            outcome = handoff()
+            if outcome not in ("idle", "handoff_unknown"):
+                return False
+            end = time.monotonic() + BOOTOUT_WAIT
+            while (registered := manager_status(process=True)) is not None:
+                if not registered:
+                    raise ServiceError("launchd_override_changed")
+                if type(registered) is int and registered != registration:
+                    # An unsuccessful bootout can leave launchd's KeepAlive definition in place.
+                    return False
+                if outcome == "handoff_unknown" and time.monotonic() >= end:
+                    outcome = handoff()
+                    if outcome == "timeout":
+                        return False  # serve is reachable, busy, and has not accepted this handoff
+                    if outcome != "idle":
+                        outcome = "handoff_unknown"
+                        end = time.monotonic() + BOOTOUT_WAIT
+                time.sleep(0.25)
+        elif not _bootout_wait(n):
+            raise ServiceError("restart_failed")
+        for attempt in count():
+            verify_file()
+            try:
+                if _launchctl("bootstrap", _gui(), path).returncode == 0:
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                if handoff is None:
+                    raise
+            registered = manager_status()
+            if registered is not None:
+                if registered:  # a partial bootstrap already loaded the edited file
+                    if handoff is not None and manager_status(pid=registration) is True:
+                        return False  # a failed manager query was mistaken for the original process leaving
+                    return True
+                raise ServiceError("launchd_override_changed")
+            if handoff is None and attempt == 1:
+                break
+            time.sleep(2 if attempt >= 1 else 0.25)
+    except (Unsafe, *_PLIST_ERRORS, subprocess.SubprocessError):
+        raise ServiceError("restart_failed") from None
+    raise ServiceError("restart_failed")
+
+
 def installed_binary_env(n: str) -> dict:
     return {k: v for k, v in installed_environment(n).items() if k in CAPTURED_ENV[1:]}
 
@@ -399,12 +713,72 @@ def private_env(path: str, allowed, reason="bad_service_env") -> dict:
         raise ServiceError(reason, MESSAGES[reason]) from None
 
 
+_launch_env_lock = threading.Lock()
+_launch_claude_overrides: dict[str, tuple[str | None, str]] = {}
+
+
+def claude_subscription_environment(env):
+    from .service_runtime import CLAUDE_API_NAMES
+    with _launch_env_lock:
+        return {key: value for key, value in env.items() if key not in CLAUDE_API_NAMES}
+
+
+def claude_external_environment(env):
+    """Undo only the assignments made by this loader, including same-value overrides."""
+    with _launch_env_lock:
+        env = dict(env)
+        for key, (prior, applied) in _launch_claude_overrides.items():
+            if env.get(key) == applied:
+                if prior is None:
+                    env.pop(key, None)
+                else:
+                    env[key] = prior
+    return env
+
+
+def loaded_claude_api_names():
+    with _launch_env_lock:
+        return [key for key, (_, applied) in _launch_claude_overrides.items() if os.environ.get(key) == applied]
+
+
+def capture_systemd_claude_env():
+    # systemd applies this unit's EnvironmentFile before exec. A shell descendant is not the ExecStart process.
+    if os.environ.get("SYSTEMD_EXEC_PID") != str(os.getpid()):
+        return
+    from .service_runtime import CLAUDE_API_NAMES
+    with _launch_env_lock, contextlib.suppress(ServiceError):
+        for key, value in private_env(env_file(name()), CLAUDE_API_NAMES).items():
+            if os.environ.get(key) == value:
+                _launch_claude_overrides[key] = None, value
+
+
+def _apply_service_env(path, cfg) -> list[str]:
+    from .service_runtime import CLAUDE_API_NAMES
+    with _launch_env_lock:
+        fresh = private_env(path, _service_env_names(cfg))
+        changed = {k for k, v in fresh.items() if os.environ.get(k) != v}
+        # Withdraw only overrides this loader applied. An inherited value retains its precedence.
+        for name in CLAUDE_API_NAMES:
+            current = os.environ.get(name)
+            prior, applied = _launch_claude_overrides.get(name, (current, current))
+            original = prior if current == applied else current
+            if name in fresh:
+                _launch_claude_overrides[name] = original, fresh[name]
+            elif _launch_claude_overrides.pop(name, None) is not None and original != current:
+                if original is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = original
+                changed.add(name)
+        os.environ.update(fresh)
+        return sorted(changed)
+
+
 def load_launch_binary_env(cfg=None) -> None:
     # Launchd has no EnvironmentFile. The plist contains only the private file's path.
     path = os.environ.get("AGENTJ_SERVICE_ENV_FILE")
-    if not path:
-        return
-    os.environ.update(private_env(path, _service_env_names(cfg)))
+    if path:
+        _apply_service_env(path, cfg)
 
 
 def _service_env_names(cfg=None) -> set:
@@ -427,11 +801,8 @@ def _service_env_names(cfg=None) -> set:
 
 def reload_service_env(cfg=None) -> list:
     """Reference: documentation/notes/inline-media-docstrings.md (service.py: reload_service_env)."""
-    path = os.environ.get("AGENTJ_SERVICE_ENV_FILE") or env_file(name())
-    fresh = private_env(path, _service_env_names(cfg))
-    changed = sorted(k for k, v in fresh.items() if os.environ.get(k) != v)
-    os.environ.update(fresh)
-    return changed
+    path = os.environ.get("AGENTJ_SERVICE_ENV_FILE")
+    return _apply_service_env(path or env_file(name()), cfg)
 
 
 def claude_env(path: str) -> dict:
@@ -922,8 +1293,9 @@ def _register_pair_protocol(notes):
         notes.append("本机配对链接注册失败：运行 agentj protocol install 重试；仍可用 agentj admin 配对 / Pairing link registration failed: retry agentj protocol install, or use agentj admin")
 
 
-def install(st) -> dict:
+def install(st, *, allow_legacy_cutover=True) -> dict:
     """Write + enable + start. → {"kind", "name", "path", "argv", "notes"}; raises ServiceError."""
+    from . import service_recovery
     n, plat = name(), platform()
     argv = agentj_argv()
     notes = []
@@ -940,13 +1312,14 @@ def install(st) -> dict:
         path = os.path.join(d, f"{n}.service")
         env, selected_notes = prepare_binary_env(n, previous=previous_binary_selection(st, n))
         notes.extend(selected_notes)
+        service_recovery.require_maintenance(st, allow_legacy_cutover=allow_legacy_cutover)
         old = remove_legacy()         # stops the old serve first: its state directory can then move (migrate.py)
         if old:
             notes.append(f"旧服务 {old['name']} 已停止并删除 / the old service {old['name']} was stopped and removed")
         _write(path, unit_text(n, argv, env).encode(), 0o644)
         _systemctl("daemon-reload", check=True)
         _systemctl("enable", f"{n}.service", check=True)
-        _systemctl("restart", f"{n}.service", check=True)   # starts it, or picks up a rewritten unit (reinstall / upgrade)
+        service_recovery.restart_systemd(st, f"{n}.service", allow_legacy_cutover=allow_legacy_cutover)
         remember_binary_selection(st, n)
         _register_pair_protocol(notes)
         _browser_note(st, notes)      # P521: migrate browser policy without opening a window
@@ -960,6 +1333,7 @@ def install(st) -> dict:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         env, selected_notes = prepare_binary_env(n, previous=previous_binary_selection(st, n))
         notes.extend(selected_notes)
+        service_recovery.require_maintenance(st)
         old = remove_legacy()
         if old:
             notes.append(f"旧服务 {old['name']} 已停止并删除 / the old service {old['name']} was stopped and removed")
@@ -974,6 +1348,7 @@ def install(st) -> dict:
         if launchd_disabled(n) is True:
             _launchctl("enable", f"{_gui()}/{n}")
             _remember_enabled(st, n)
+        service_recovery.require_maintenance(st, limit=0)
         r = _bootstrap(n, path)
         if r.returncode != 0:
             raise ServiceError("launchctl_failed", (r.stderr or r.stdout).strip()[:300])
@@ -1225,15 +1600,20 @@ def _restore_disabled(st, n: str) -> bool:
     return True
 
 
-def restart() -> dict:
-    """Restart only the named Agent J service; never a relay or foreign harness."""
-    from . import olares_supervisor
+def restart(st=None) -> dict:
+    """Restart the named service. Maintenance callers supply its state for the idle gate."""
+    from . import olares_supervisor, service_recovery
+    if st is not None:
+        service_recovery.require_maintenance(st)
     if olares_supervisor.enabled():
         olares_supervisor.call({"cmd": "restart"})
         return {"name": name(), "kind": "olares"}
     n = name()
     if platform() == "linux":
-        _systemctl("restart", f"{n}.service", check=True)
+        if st is None:
+            _systemctl("restart", f"{n}.service", check=True)
+        else:
+            service_recovery.restart_systemd(st, f"{n}.service", allow_legacy_cutover=False)
     elif platform() == "macos":
         r = _launchctl("kickstart", "-k", f"{_gui()}/{n}")
         if r.returncode and os.path.exists(plist_path(n)):
@@ -1264,7 +1644,8 @@ def needs_deferred_install(cgroup=None) -> bool:
         units = {name() + ".service"}
         if legacy_name():
             units.add(legacy_name() + ".service")
-        return any(units.intersection(line.split(":", 2)[-1].split("/")) for line in text.splitlines())
+        parts = {part for line in text.splitlines() for part in line.split(":", 2)[-1].split("/")}
+        return bool(units.intersection(parts) or any(re.fullmatch(r"agentj-(?:work|shared)-[1-9][0-9]*\.scope", part) for part in parts))
     return False
 
 
@@ -1321,7 +1702,14 @@ def stop() -> dict:
             raise ServiceError("launchctl_failed")
     else:
         raise ServiceError("unsupported_os")
+    _shutdown_shared_terminal()
     return {"name": n}
+
+
+def _shutdown_shared_terminal(st=None):
+    from . import shared_pty
+    from .state import State
+    shared_pty.shutdown((st or State()).root)
 
 
 def uninstall(st=None) -> dict:
@@ -1338,6 +1726,8 @@ def uninstall(st=None) -> dict:
             os.unlink(path)
         _systemctl("daemon-reload")
         _systemctl("reset-failed", f"{n}.service")
+        if existed:
+            _shutdown_shared_terminal(st)
         return {"kind": "systemd", "name": n, "path": path, "removed": existed}
     if plat == "macos":
         path = plist_path(n)
@@ -1353,6 +1743,8 @@ def uninstall(st=None) -> dict:
         with contextlib.suppress(OSError):
             os.rmdir(job_dir())
         app = macapp.remove_if_unused()           # P327: the launcher app goes with the last LaunchAgent using it
+        if existed:
+            _shutdown_shared_terminal(st)
         return {"kind": "launchd", "name": n, "path": path, "removed": existed, "restored_disabled": restored,
                 "jobs_removed": len(jobs), "app_removed": app}
     raise ServiceError("unsupported_os")
@@ -1433,6 +1825,7 @@ def _write(path: str, data: bytes, mode: int) -> None:
 
 
 MESSAGES = {
+    "maintenance_busy": "当前任务仍在运行或无法确认空闲，已延后重启。空闲后重试 / service restart deferred while busy or unconfirmed; retry when idle",
     "bad_service_env": "Service env must be an owner-owned regular 0600 file with valid assignments; no symlinks. Fix ~/Library/LaunchAgents/net.agentj.host.env locally (chmod 600), then run `agentj service restart`; never paste values in chat",
     "bad_key_name": "变量名不合规（大写字母、数字、下划线）/ not a variable name (A–Z, 0–9, _)",
     "bad_claude_env": "Claude 服务 env 文件须为主人所有的普通 0600 文件，且赋值格式正确 / Claude service env must be an owner-owned regular 0600 file with valid assignments",

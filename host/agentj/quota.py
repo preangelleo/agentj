@@ -658,6 +658,11 @@ def alarmed(a: dict) -> bool:
     return (a.get("h5") or {}).get("used_pct", 0) >= H5_WARN_PCT or (a.get("status") in ("ok", "partial") and a["used_pct"] >= WEEK_WARN_PCT)
 
 
+def auto_switch_main_on(prefs: dict | None) -> bool:
+    from . import preferences
+    return preferences.get(prefs or {}, "quota.auto_switch_main", False) is True
+
+
 def auto_switch_on(prefs: dict | None) -> bool:
     from . import preferences
     return preferences.get(prefs or {}, "quota.auto_switch", False) is True

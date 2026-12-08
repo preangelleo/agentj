@@ -334,10 +334,15 @@ def secret_input_context_allows(card, host, *, expired=False):
     return bool(own and _context_allows(adapter, host))
 
 
+def external_material(source):
+    """CONSTITUTION #537: the envelope source carries external material (support / friend / unknown external text)."""
+    return source.get('role') in ('unknown_external', 'external_advice') or any(source.get(key) for key in (
+        'material_unknown', 'material_ref', 'trigger_record', 'external_message_id', 'authorization_origin'))
+
+
 def pickup_source_allowed(source):
     """Allow verified owner origins and genuinely unknown provenance to reach the UV check."""
-    if source.get('role') in ('unknown_external', 'external_advice') or any(source.get(key) for key in (
-            'material_unknown', 'material_ref', 'trigger_record', 'external_message_id', 'authorization_origin')):
+    if external_material(source):
         return False
     if source.get('verified') is True and source.get('suspicious') is not True:
         return True

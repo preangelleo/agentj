@@ -3,7 +3,7 @@ import _hermetic
 import copy,os
 from types import SimpleNamespace
 from unittest.mock import patch
-from agentj import workflow_mail as wm
+from agentj import application_ingress, workflow_mail as wm
 from test_workflow_mail_subset import SubsetDelivery
 
 class Union(SubsetDelivery):
@@ -28,7 +28,9 @@ class Union(SubsetDelivery):
         key,new,retry=await self.prepared_unknown(self.cc)
         # The new owner-signed retry may narrow the original recipients, never broaden them.
         narrowed=copy.deepcopy(retry);narrowed['cc']=self.cc[:2];narrowed['delivery_manifest']['cc']=self.cc[:2]
-        approved=await self.service.control(narrowed,os.getpid());self.assertTrue(approved['ok'],approved)
+        with application_ingress._enter(self.host, SimpleNamespace(is_closing=lambda: False), b'', lambda: True, 'native'):
+            approved = await self.service.control(narrowed, os.getpid())
+        self.assertTrue(approved['ok'], approved)
         self.assertEqual((await self.service.send(new,os.getpid()))['why'],'retry_manifest_changed')
         new['cc']=self.cc[:2];new['delivery_manifest']['cc']=self.cc[:2]
         status=(await self.service.control({'op':'status','workflow_id':'story','delivery':key},os.getpid()))
@@ -42,7 +44,9 @@ class Union(SubsetDelivery):
 
     async def test_subset_unknown_retry_card_displays_actual_selected_cc(self):
         key,new,retry=await self.prepared_unknown(self.cc[:2])
-        result=await self.service.control(retry,os.getpid());self.assertTrue(result['ok'],result)
+        with application_ingress._enter(self.host, SimpleNamespace(is_closing=lambda: False), b'', lambda: True, 'native'):
+            result = await self.service.control(retry, os.getpid())
+        self.assertTrue(result['ok'], result)
         summary=self.ask.await_args.args[1]['summary']
         for address in self.cc[:2]:self.assertIn(address,summary)
         for address in self.cc[2:]:self.assertNotIn(address,summary)

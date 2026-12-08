@@ -489,7 +489,13 @@ class PhoneLogin(unittest.IsolatedAsyncioTestCase):
     async def assert_consumer_routes(self, owner):
         key = await self.call_req(self.worker, {"t": "secret", "name": "FIXTURE_ONLY", "purpose": "QA",
                                               "dest": "file:" + str(self.root / "unused-secret-target"), "wait": 2})
-        self.assertEqual(key, {"result": "fixture", "chat": owner})
+        if owner:
+            self.assertEqual(key, {"result": "fixture", "chat": True})
+        else:
+            # 2c55911bfa / 8c0d51f8d8: a secret request whose caller origin is not a verified owner turn is
+            # refused at the socket before any card (test_0355_feedback_owner pins the same refusal).
+            from agentj.elevate import SECRET_SOURCE_DETAIL
+            self.assertEqual(key, {"result": "refused", "why": "secret_source", "detail": SECRET_SOURCE_DETAIL})
         switch = await self.call_req(self.worker, {"t": "harness_job", "kind": "switch", "target": "opencode"})
         self.assertEqual(switch, {"ok": False, "phone": owner})
         feedback = await self.call_req(self.worker, {"t": "privacy_check", "gate": "feedback",

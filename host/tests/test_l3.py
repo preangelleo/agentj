@@ -471,7 +471,9 @@ class WheelInstall(unittest.TestCase):
         browser_entries = [i for i in zipfile.ZipFile(self.wheel).infolist()
                            if i.filename.startswith(browser_prefixes)]
         browser_bytes=sum(i.compress_size+76+2*len(i.filename.encode())+2*len(i.extra)+len(i.comment) for i in browser_entries)
-        self.assertLessEqual(browser_bytes,49152,'P114 browser package allocation is bounded; no browser binary ships')
+        # Keep the browser failure while collecting the independent core and combined budgets.
+        with self.subTest(allocation="P114 browser"):
+            self.assertLessEqual(browser_bytes,49152,'P114 browser package allocation is bounded; no browser binary ships')
         # P115 (0.18.0): an explicit bounded 32 KiB allocation for the first-run checklist and the Google tools module + their
         # two skills; the gog binary itself is downloaded (pinned SHA-256), never shipped in the wheel.
         p115=[i for i in zipfile.ZipFile(self.wheel).infolist() if i.filename.startswith(('agentj/first_run.py','agentj/google.py',

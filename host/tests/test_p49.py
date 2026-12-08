@@ -192,7 +192,8 @@ class OpenCodeAuthentication(unittest.IsolatedAsyncioTestCase):
         from agentj.agent_opencode2 import OpenCodeV2Agent
         class Attached(OpenCodeAgent):
             pass
-        agent=object.__new__(Attached);agent.failed_start=False;agent.cfg={'model':'deepseek/chat'};agent.fail_notice=Mock()
+        # 230e3d150f: cold plugin loading is serialised per working folder, so a real cfg always names its 'dir'
+        agent=object.__new__(Attached);agent.failed_start=False;agent.cfg={'model':'deepseek/chat','dir':tempfile.gettempdir()};agent.fail_notice=Mock()
         agent.host=SimpleNamespace(st=SimpleNamespace(log=Mock()))
         with patch('agentj.olares_runtime.prepare',return_value=True) as prepare,patch('agentj.agent_opencode._bin',return_value='/var/tmp/fake-opencode'),patch('agentj.harness.selected_version',return_value='opencode v2.0.23'),patch('asyncio.create_subprocess_exec') as spawn:
             self.assertFalse(await agent._spawn())

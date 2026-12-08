@@ -86,35 +86,39 @@ def native_plan(harness,current_model=None):
 # (a file in this bot's secret directory: never the main Agent's key, never overwritten by it) and the console that issues
 # the key. 'other' = the owner's own OpenAI-compatible address, key BOT_MODEL_KEY (also every bot saved before P348).
 RELAY_BOT_MODEL='gpt-6.1-sol'   # relay 2026-12-04: gpt-5-mini 404, gpt-5.4-mini chat 502 twice; sol is the one live 200
+GEMINI_BOT_MODEL='gemini-3.5-flash-lite'   # 2026-12-07 AI Studio models page: stable Flash-Lite, recommended for new projects
 VENDORS={
- 'ark':('火山方舟（按量付费）','Volcano Ark (pay as you go)','https://ark.cn-beijing.volces.com/api/v3','chat','doubao-seed-1-6-flash-250828','BOT_ARK_API_KEY','https://console.volcengine.com/ark'),
+ 'ark':('火山方舟（按量付费）','Volcano Ark (pay as you go)','https://ark.cn-beijing.volces.com/api/v3','chat','doubao-seed-2-0-mini-260428','BOT_ARK_API_KEY','https://console.volcengine.com/ark'),
  'dashscope':('阿里云百炼 / 千问（按量付费）','Alibaba Cloud Bailian / Qwen (pay as you go)','https://dashscope.aliyuncs.com/compatible-mode/v1','chat','qwen-flash','BOT_DASHSCOPE_API_KEY','https://bailian.console.aliyun.com/'),
  'deepseek':('DeepSeek','DeepSeek','https://api.deepseek.com/v1','chat','deepseek-chat','BOT_DEEPSEEK_API_KEY','https://platform.deepseek.com/api_keys'),
- 'moonshot':('Kimi / Moonshot 开放平台（按量付费）','Kimi / Moonshot platform (pay as you go)','https://api.moonshot.cn/v1','chat','kimi-k2-turbo-preview','BOT_MOONSHOT_API_KEY','https://platform.moonshot.cn/console/api-keys'),
+ 'moonshot':('Kimi / Moonshot 开放平台（按量付费）','Kimi / Moonshot platform (pay as you go)','https://api.moonshot.cn/v1','chat','kimi-k3.1-pro','BOT_MOONSHOT_API_KEY','https://platform.moonshot.cn/console/api-keys'),
  'zhipu':('智谱 GLM（按量付费）','Zhipu GLM (pay as you go)','https://open.bigmodel.cn/api/paas/v4','chat','glm-4.5-flash','BOT_ZHIPU_API_KEY','https://open.bigmodel.cn/usercenter/apikeys'),
- 'minimax':('MiniMax（按量付费）','MiniMax (pay as you go)','https://api.minimaxi.com/v1','chat','MiniMax-M2','BOT_MINIMAX_API_KEY','https://platform.minimaxi.com/'),
+ 'minimax':('MiniMax（按量付费）','MiniMax (pay as you go)','https://api.minimaxi.com/v1','chat','MiniMax-M3.1-Flash','BOT_MINIMAX_API_KEY','https://platform.minimaxi.com/'),
  'openrouter':('OpenRouter','OpenRouter','https://openrouter.ai/api/v1','chat','deepseek/deepseek-chat','BOT_OPENROUTER_API_KEY','https://openrouter.ai/keys'),
  # P0389 (ticket st_Pu-w7): China Telecom — Tianyi Cloud TokenHub (pay as you go, AppKey) and TeleAI's 星辰 MaaS (TeleChat)
  'tianyi':('天翼云 TokenHub（天翼 AI，按量付费）','China Telecom Tianyi Cloud TokenHub (pay as you go)','https://ai.ctaigw.cn/v1','chat','DeepSeek-V3-0324','BOT_TIANYI_API_KEY','https://www.ctyun.cn/document/11061839/11062312'),
  'teleai':('天翼AI开放平台 · 星辰大模型（按量付费）','TeleAI open platform · TeleChat (pay as you go)','https://api-maas.teleai.com.cn/v1','chat','Xing4.0-29B-A4B','BOT_TELEAI_API_KEY','https://console.teleai.com.cn'),
  'agentsrelay':('AgentsRelay','AgentsRelay','https://agentsrelay.net/v1','chat',RELAY_BOT_MODEL,'BOT_AGENTSRELAY_API_KEY','https://agentsrelay.net/'),
  'openai':('OpenAI','OpenAI','https://api.openai.com/v1','responses','gpt-6.1-terra','BOT_OPENAI_API_KEY','https://platform.openai.com/api-keys'),
+ # 0.31.3 (chairman 12-07): Google Gemini on AI Studio's official OpenAI-compatible endpoint, pay-as-you-go key
+ 'gemini':('Google Gemini（AI Studio，按量付费）','Google Gemini (AI Studio, pay as you go)','https://generativelanguage.googleapis.com/v1beta/openai','chat',GEMINI_BOT_MODEL,'BOT_GEMINI_API_KEY','https://aistudio.google.com/apikey'),
  'anthropic':('Anthropic（Claude）','Anthropic (Claude)','https://api.anthropic.com/v1','anthropic','claude-haiku-5-5','BOT_ANTHROPIC_API_KEY','https://console.anthropic.com/settings/keys'),
 }
 OTHER_KEY='BOT_MODEL_KEY'
+# 0.31.3 (2026-12-07 vendor model pages): preset defaults the provider has taken offline; a bot saved on one runs on today's default
+# (Moonshot's kimi-k2-turbo-preview is offline too, but its successor kimi-k3.1-pro is the flagship: no silent move to a dearer tier.)
+GONE_DEFAULTS={'ark':('doubao-seed-1-6-flash-250828',),'minimax':('MiniMax-M2',),
+               'agentsrelay':('gpt-5-mini','gpt-5-mini-2025-08-07'),'openai':('gpt-5-mini','gpt-5-mini-2025-08-07')}
 
 def vendor_route(vendor, model):
     """Return the model and API for the selected preset, including saved OpenAI defaults."""
     _, _, _, api, default, _, _ = VENDORS[vendor]
     model = model or default
-    if vendor == 'agentsrelay' and model == 'gpt-5-mini':
+    if model in GONE_DEFAULTS.get(vendor, ()):
         model = default
-    if vendor == 'openai':
-        if model in ('gpt-5-mini', 'gpt-5-mini-2025-08-07'):
-            model = default
-        # Terra tools require Responses. Other OpenAI models keep their existing chat route.
-        if model != default:
-            api = 'chat'
+    # Terra tools require Responses. Other OpenAI models keep their existing chat route.
+    if vendor == 'openai' and model != default:
+        api = 'chat'
     return model, api
 
 def vendor_key(own):
@@ -195,9 +199,10 @@ def invoke(p,messages,tools=None,max_output=800,transport=request_json):
     else:
         body={'model':p.model,'messages':messages,'max_tokens':max_output}
         if p.thinking=='off':
-            if p.name in ('ark','dashscope'):body['enable_thinking']=False
-            elif p.name=='deepseek':body['thinking']={'type':'disabled'}
+            if p.name=='dashscope':body['enable_thinking']=False
+            elif p.name in ('ark','deepseek'):body['thinking']={'type':'disabled'}   # Ark ignores enable_thinking (live 12-07: 477 reasoning tokens)
             elif p.name=='openrouter':body['reasoning']={'enabled':False}
+            elif p.name=='gemini':body['reasoning_effort']='minimal'   # Gemini 3 thinking cannot be turned off; minimal is its floor
         if tools:body.update(tools=tools,tool_choice='auto')
         v=transport(p.base_url+'/chat/completions','POST',body,{'Authorization':'Bearer '+p.key},timeout=30)
         message=v.get('choices',[{}])[0].get('message',{});text=message.get('content') or ''
@@ -235,7 +240,9 @@ def invoke_jev(p,messages,tools=None,max_output=32,transport=request_json):
 
 def resolve_backup(store,bid,entry):
     """Each preset reads only its exact bot-local secret. No main Agent key or plan routes."""
-    vendor=entry['vendor'];v=VENDORS[vendor]
+    vendor=entry['vendor']
+    if vendor not in VENDORS:raise BotError('invalid_provider')
+    v=VENDORS[vendor]
     try:key=provider_profiles.secure_read(store.secrets(bid)/v[5],8192).decode().strip()
     except (OSError,ValueError,UnicodeError):raise BotError('key_provider_required') from None
     model, api = vendor_route(vendor, entry['model'])

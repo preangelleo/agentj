@@ -48,10 +48,11 @@ class RestartWithoutStop(unittest.IsolatedAsyncioTestCase):
                 h.busy.claude_transcripts[OWNER]=str(transcript)
                 return h,a
             h,a=host();a.native_source=provenance.phone() if owner else provenance.normalize(None)
-            await a.hook_event({'hook_event_name':'PostToolUse','session_id':SID,
-                'transcript_path':str(transcript),'tool_name':'Bash',
-                'tool_input':{'description':'Native background owner turn'},
-                'tool_response':{'backgroundTaskId':'native-job'}})
+            # f0f6f7c91b: launch trust comes only from the exact authenticated root PreToolUse matched by its PostToolUse.
+            launch={'session_id':SID,'transcript_path':str(transcript),'tool_name':'Bash','tool_use_id':'native-call',
+                    'tool_input':{'description':'Native background owner turn'}}
+            await a.hook_event({**launch,'hook_event_name':'PreToolUse'})
+            await a.hook_event({**launch,'hook_event_name':'PostToolUse','tool_response':{'backgroundTaskId':'native-job'}})
             original=dict(h.busy.mem[KEY])
             self.assertIs(h.busy.launched[KEY],not owner)
             h,a=host()  # no Stop, no running hook, no owner input
@@ -129,10 +130,10 @@ class NativeProcessWithoutStop(unittest.TestCase):
                 return json.loads(p.stdout.readline())
             p=launch();first=p.pid
             send(p,op='source',owner=True)
-            initial=send(p,op='hook',event={'hook_event_name':'PostToolUse','session_id':SID,
-                'transcript_path':str(transcript),'tool_name':'Bash',
-                'tool_input':{'description':'Native background owner turn'},
-                'tool_response':{'backgroundTaskId':'native-job'}})
+            call={'session_id':SID,'transcript_path':str(transcript),'tool_name':'Bash','tool_use_id':'native-call',
+                  'tool_input':{'description':'Native background owner turn'}}
+            send(p,op='hook',event={**call,'hook_event_name':'PreToolUse'})   # exact Pre + Post pair (f0f6f7c91b)
+            initial=send(p,op='hook',event={**call,'hook_event_name':'PostToolUse','tool_response':{'backgroundTaskId':'native-job'}})
             p.terminate();p.wait(timeout=10)
             self.assertIsNone(child.poll())
             p=launch();second=p.pid;self.assertNotEqual(first,second)

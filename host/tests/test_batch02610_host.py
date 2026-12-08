@@ -103,10 +103,18 @@ class Mail(Delivery):
         self.assertEqual((await self.service.control({'op':'retry','workflow_id':'story','delivery':key},os.getpid()))['why'], 'workflow_source')
         self.host.agent.cur_send.source={'kind':'phone','role':'owner'}
         self.ask.side_effect = None
-        self.ask.return_value = {'behavior': 'deny'}
-        self.assertEqual((await self.service.control({'op':'retry','workflow_id':'story','delivery':key},os.getpid()))['why'], 'denied')
+        self.ask.reset_mock()
         self.ask.return_value = {'behavior':'allow'}
-        self.assertTrue((await self.service.control({'op':'retry','workflow_id':'story','delivery':key},os.getpid()))['retry_once'])
+        # ADR-0300 (4676679f3a): a retry needs the live authenticated transport frame at the effect; vr-card-precheck-0313:
+        # without one it is refused before any card, with the reason
+        self.assertEqual((await self.service.control({'op':'retry','workflow_id':'story','delivery':key},os.getpid()))['why'], 'application_ingress_unverified')
+        self.ask.assert_not_awaited()
+        from agentj import application_ingress
+        with application_ingress._enter(self.host, SimpleNamespace(is_closing=lambda: False), b'', lambda: True, 'native'):
+            self.ask.return_value = {'behavior': 'deny'}
+            self.assertEqual((await self.service.control({'op':'retry','workflow_id':'story','delivery':key},os.getpid()))['why'], 'denied')
+            self.ask.return_value = {'behavior':'allow'}
+            self.assertTrue((await self.service.control({'op':'retry','workflow_id':'story','delivery':key},os.getpid()))['retry_once'])
         self.assertTrue(self.ask.await_args.kwargs['require_passkey'])
         altered=copy.deepcopy(self.req)
         altered['body']='changed body'

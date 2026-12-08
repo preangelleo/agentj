@@ -1,0 +1,71 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.3",
+ "items": [
+  {
+   "zh": {
+    "what": "后台任务可以在原会话接着做，完成时只通知一次。需要你拍板的事项会立即通知，例行状态汇总到晚间。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Background jobs can continue in the original session and send one completion notice. Requests that need your decision arrive immediately, and routine status updates go into the evening digest.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "API 额度不足时，Agent J 会指出受影响的账号，并给出恢复步骤。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When API credit runs low, Agent J identifies the affected account and explains how to recover.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "主机短暂掉线或重启后，共享 Claude 会话会自动接回。遥控器在等待期间会显示连接状态。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Shared Claude sessions reconnect after a brief host outage or restart. The remote shows the connection status while you wait.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "已批准的请求在连续操作后仍能查到回执。共享 Claude 会话忙碌时，从已配对遥控器发起的凭据请求也能收到确认卡。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Receipts for approved requests remain available after a burst of activity. Credential requests started from a paired remote can now reach you while a shared Claude session is busy.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复 macOS 下载更新时卡住的问题，并改进未知网站诊断与客服反馈回执。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed stalled update downloads on macOS and improved unlisted-site diagnostics and support receipts.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

@@ -741,14 +741,38 @@ def snapshot(host, source):
 
 def verified_caller_origin(host, peer):
     """Existing fixed brokers use the same live kernel/root proof; no mutable latest-owner fallback."""
+    return _verified_caller_origin(host, peer)
+
+
+def _verified_caller_origin(host, peer, *, secret_request=False):
     scope = _direct_scope(host, peer)
     if scope is None or scope['kind'] == 'unknown_agent':
         return _source_failure('scope_unproven')
+    if secret_request and (scope['kind'] == 'unit' or not _secret_turn(scope['agent'], scope['send'])):
+        return _source_failure('secret_request_not_owner')
     if not _scope_live(host, scope, peer):
         return _source_failure('scope_changed')
     source = copy.deepcopy(scope['origin'])
     resolved = snapshot(host, source)
     return resolved if resolved is not None else source
+
+
+def secret_request_origin(host, peer):
+    return _verified_caller_origin(host, peer, secret_request=True)
+
+
+def _secret_turn(agent, send):
+    from . import provenance
+    source = provenance.turn_source(agent)
+    if not provenance.owner_intent(source, send):
+        return False
+    native = getattr(agent, 'native_source', None)
+    if isinstance(getattr(agent, 'session', None), dict) and getattr(agent, 'phone_turn', False):
+        # Native task/peer input can advance the shared harness independently
+        # of the Host queue. An inherited display origin cannot prove it is
+        # still executing this owner's input.
+        return provenance.normalize(native) == source
+    return True
 
 
 def pickup_caller_origin(host, peer):
@@ -811,6 +835,15 @@ async def observe_phone_delivery(host, peer):
 def verified_phone_chat(host, peer):
     """Only a live chat descendant of the exact host-recorded phone Send can carry this proof."""
     return _verified_phone_chat(host, peer, feedback_pairing_live)
+
+
+def verified_secret_chat(host, peer):
+    proof = verified_phone_chat(host, peer)
+    if proof is not None and _secret_turn(proof[0], getattr(proof[0], 'cur_send', None)):
+        return proof
+    if proof is not None:
+        _source_failure('secret_request_not_owner')
+    return None
 
 
 def _verified_phone_chat(host, peer, pairing_live):

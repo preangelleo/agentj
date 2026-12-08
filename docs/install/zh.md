@@ -1,7 +1,7 @@
 ---
 title: 安装
 nav: 安装
-summary: 先选你的Agent J 主机（Windows、macOS、Linux），再选一种装法：自己一条命令、让Agent J 主机上的 AI 装、云端安装助手，或者请人帮你装。
+summary: 在 Windows、macOS 或 Linux 上通过命令、本机 AI、云端安装助手或他人协助安装，并在配对前检查主机服务。
 order: 2
 ---
 
@@ -328,7 +328,7 @@ Ubuntu 24.04 还会检查 AppArmor 对用户命名空间的限制，并实际试
 AI 安装Agent J 主机端程序 `agentj`，装的是固定的一个版本：
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.31.2#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.31.3#subdirectory=host"
 agentj doctor
 ```
 
@@ -522,9 +522,9 @@ macOS「登录项与扩展」中的 Agent J 使用带名字、图标和开发者
 第一台遥控器只有两个入口：账号页席位卡「添加遥控器」，或自己在终端运行 `agentj pair`。本地 127.0.0.1 设置页只给账号页跳转。账号页出二维码后保持打开，扫码后自动显示等待配对的遥控器、六位确认码和「批准」按钮；核对两边一致再批准。之后的遥控器打开 https://m.agentj.app 自助申请，由已配对遥控器扫码、核对并批准。
 
 **首台遥控器，按你的情况选：**
-- **有账号**：打开 `agentj pair --check --json` 返回的 `account_url`，在这台主机的席位卡点「添加遥控器」，扫码后核对六位码并批准。
+- **有账号**：在主机终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 `wsl`）运行 `agentj pair --check --json`。如果返回 `serve: false`，先运行 `agentj service status`，服务没在运行就运行 `agentj service install`，然后重新预检。只有返回 `serve: true` 且 `route: account` 时才打开 `account_url`，在这台主机的席位卡点「添加遥控器」，扫码后核对六位码并批准。
 - **只有席位**：请你本人在主机终端敲下面这一行：`agentj pair`。你亲自设置并输入遥控器配对密码（至少 8 位），再输入遥控器显示的六位码；AI 不得代设、读取或代输密码。
-- **账号是别人开的**：请公司的账号负责人在账号页批准。没有账号、又不愿操作终端时，请负责人协助。
+- **账号是别人开的**：在主机终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 `wsl`）运行 `agentj pair --check --json`。如果返回 `serve: false`，先运行 `agentj service status`，服务没在运行就运行 `agentj service install`，然后重新预检。只有返回 `serve: true` 且 `route: account` 时，才请公司的账号负责人打开 `account_url`，在账号页这台主机的席位卡上批准配对。不方便操作终端时，请负责人协助预检。
 
 `agentj pair` 默认同时显示二维码与链接；`--link` 保留兼容。方法一：手机扫码。方法二：把同一个链接粘到电脑浏览器地址栏直接打开。链接 5 分钟、一次有效，是配对密钥，不要发给别人或 AI；iPhone 请粘到主屏幕图标内的配对链接框。
 

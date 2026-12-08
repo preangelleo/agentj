@@ -202,7 +202,8 @@ class FaceIdRecognize(unittest.TestCase):
         m = self.state_msg(s)
         other = p57.Authenticator()
         self.run_(self.host._app(s, {"t": "pk_check", "n": m["n"], "fa": self.fa(other, wire.unb64u(m["fa_ch"]))}))
-        self.assertEqual(self.to(s, "pk_check_res")[-1], {"t": "pk_check_res", "ok": False})
+        # 57e679adf5 (0.30.0): a failed self-check names its reason
+        self.assertEqual(self.to(s, "pk_check_res")[-1], {"t": "pk_check_res", "ok": False, "why": "credential"})
         good = self.fa(a, wire.unb64u(m["fa_ch"]))
         self.run_(self.host._app(s, {"t": "pk_check", "n": m["n"], "fa": good}))
         self.assertEqual(self.to(s, "pk_check_res")[-1]["ok"], False, "one challenge, one try")
@@ -216,10 +217,12 @@ class FaceIdRecognize(unittest.TestCase):
     def test_only_keyed_remote_lost_its_key_terminal_approves(self):
         old = p57.Authenticator()
         _, did, s = self.device("iPhone Air", old)                  # the owner's only remote with a key; the key is gone
-        self.device("iPad")                                          # another remote, no key
+        _, _, ipad = self.device("iPad")                             # another remote, no key
         self.run_(self.host._app(s, {"t": "pk_peer_req", "r": "r1"}))
         res = self.to(s, "pk_peer_res")[-1]
-        self.assertEqual((res["ok"], res["mode"], res["online"], res["host"]), (True, "peer", 0, 1))
+        # a19c2f69bf (test_p575_enrollment): online counts recipients; the keyless iPad only gets a needs-setup card
+        self.assertEqual((res["ok"], res["mode"], res["online"], res["host"]), (True, "peer", 1, 1))
+        self.assertTrue(self.to(ipad, "pk_peer_ask")[-1]["needs_setup"])
         wrong = "000000" if res["code"] != "000000" else "111111"
         self.assertEqual(self.run_(self.host.pkpeer.host_approve(wrong)), {"ok": False, "error": "no_request"})
         self.assertEqual(self.run_(self.host.pkpeer.host_approve(None)), {"ok": False, "error": "no_request"})

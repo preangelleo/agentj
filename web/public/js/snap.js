@@ -6,7 +6,7 @@ import { useOf } from './useof.js';
 // that did not announce p33 — turns built here in memory from §8's msg stream (never stored).
 import { carry as selfhealCarry } from './selfheal.js';
 import { assistCarry } from './assistsrc.js';   // 0.26.9 #468 (§B3): a turn an official remote assist task started
-import { channel, peer, request, done as reqDone } from './session.js';
+import { channel, gen, peer, request, done as reqDone } from './session.js';
 import { sanitize as mediaOf } from './mediawire.js';   // F21 (§13)
 import { sanitize as formOf } from './formwire.js';         // P212 (§29)
 import { preauthOffer, faState, whyKey } from './pkrules.js';   // P539
@@ -35,7 +35,10 @@ let onHistoryHint = () => {};
 let prepareOwnerConfirm = null;
 export function configure(h) { onChange = h.onChange; onTurn = h.onTurn; onHistoryHint = h.onHistoryHint || (() => {}); prepareOwnerConfirm = h.prepareOwnerConfirm || null; }
 const nowS = () => Date.now() / 1000;
-const settledCommands = new Set();  // Ignore a queued snapshot of one of these terminal command approvals.
+// Remember authoritative terminal receipts for the life of this paired page.
+// A later receipt, including one delivered ahead of its card, must not evict an earlier one.
+const settledApprovals = new Set();
+export const clearSettledApprovals = () => settledApprovals.clear();
 const CATS = ['spend', 'delete', 'send', 'credentials', 'price', 'opaque', 'service'];
 
 // ---------------------------------------------------------------- requests that need a human
@@ -51,7 +54,7 @@ export function goalWords(m) {
   return { goal_who: oneLine(m.goal_who, 60), goal_what: oneLine(m.goal_what, 160), goal_add: add };
 }
 export function addAsk(m) {
-  if (settledCommands.has(m.id)) return false;
+  if (settledApprovals.has(channel() + ':' + m.id)) return false;
   if(m.approval_v!==undefined&&m.approval_v!==2||Number(m.minimum_approval_protocol)>2)return false;
   if (typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id) || typeof m.tool !== 'string' || typeof m.summary !== 'string') return;
   const existing=S.asks.get(m.id);
@@ -174,16 +177,16 @@ export function answerRefused(m) {
 }
 // P417 #186: 0.25.0a1 hosts close friend / same-owner cards with `ended` — accept it as well as `gone`.
 const ASK_RESULT = { allow: 'approved', main: 'main', deny: 'denied', timeout: 'timeout', expired: 'expired', gone: 'ended', ended: 'ended', stopped: 'stopped' };
-export function askDone(m) {
+export function askDone(m, fromHost = false) {
   const final = m.result === 'gone' && ['dismissed', 'verification_failed'].includes(m.reason);
-  if (final && typeof m.id === 'string' && /^[0-9a-f]{32}$/.test(m.id)) {
-    settledCommands.add(m.id);
-    if (settledCommands.size > 256) settledCommands.delete(settledCommands.values().next().value);
-  }
-  const a = S.asks.get(m.id);
   const result = m.result === 'deny' && m.reason === 'timeout' ? 'timeout'
     : m.result === 'deny' && m.reason === 'agent_gone' ? 'gone' : m.result;
-  if (!a || !ASK_RESULT[result]) return;
+  if (!Object.hasOwn(ASK_RESULT, result)) return;
+  if (fromHost && typeof m.id === 'string' && /^[a-f0-9]{32}$/.test(m.id)) {
+    settledApprovals.add(channel() + ':' + m.id);
+  }
+  const a = S.asks.get(m.id);
+  if (!a) return;
   a.state = ASK_RESULT[result]; a.final_at = nowS();
   a.renewable = result === 'timeout' && m.renewable === true;
   a.outcome = final ? m.reason : null;
@@ -248,12 +251,21 @@ export function openItem() {
 export const openCount = () => S.order.length;
 
 // ---------------------------------------------------------------- status / meter / models
+const sessionHelpReasons = new WeakMap();
+export function sessionHelpForLink() {
+  const current = gen();
+  // Wait for an authenticated status from this connection before offering repair.
+  return current && sessionHelpReasons.has(current) ? sessionHelpReasons.get(current) : false;
+}
+
 export function setStatus(m) {
   if (S.agent !== (m.agent || null)) {
     S.meter = null; S.meterAt = 0; S.models = null;
   }
   const ok = ['none', 'idle', 'working', 'compacting', 'waiting', 'down', 'stopped'];
   S.status = ok.includes(m.s) ? m.s : 'none';
+  const current = gen();
+  if (current) sessionHelpReasons.set(current, m.session_help);
   if (S.status !== 'waiting') S.handledWaiting = false;
   S.agent = ['claude', 'codex', 'opencode'].includes(m.agent) ? m.agent : null;
   S.kind = m.kind === 'question' ? 'question' : null;
@@ -353,9 +365,11 @@ export function toPage(t) {
   const att = Array.isArray(src.att) ? src.att.slice(0, 10).filter((a) => a && typeof a.name === 'string')
     .map((a) => ({ name: a.name.slice(0, 128), mime: typeof a.mime === 'string' ? a.mime : '', bytes: Number(a.bytes) || 0, kind: ['image', 'file', 'audio'].includes(a.kind) ? a.kind : 'file', ...asrOf(a.asr) })) : [];
   const reply = t.reply && typeof t.reply === 'object' ? t.reply : { text: typeof t.reply === 'string' ? t.reply : '' };
+  const updateSource = src.k === 'sys' || src.k === 'cmd';
   return {
     id: t.id, ts: typeof t.ts === 'number' ? t.ts / 1000 : null,
-    source: { k, ...(typeof src.source_kind === 'string' && typeof src.source_role === 'string' ? {source_kind:src.source_kind.slice(0,32),source_role:src.source_role.slice(0,24)} : {}), ...(src.k === 'sys' && src.repair === 'reconnect' ? {repair:'reconnect'} : {}), ...(k === 'sys' && ['wsl', 'loop'].includes(src.guide) ? { guide: src.guide } : {}), dev: typeof src.dev === 'string' ? src.dev : null, name: typeof src.name === 'string' ? src.name.slice(0, 64) : '',
+    source: { k, ...(typeof src.source_kind === 'string' && typeof src.source_role === 'string' ? {source_kind:src.source_kind.slice(0,32),source_role:src.source_role.slice(0,24)} : {}), ...(src.k === 'sys' && ['reconnect', 'upgrade_guide'].includes(src.repair) ? {repair:src.repair} : {}), ...(k === 'sys' && ['wsl', 'loop'].includes(src.guide) ? { guide: src.guide } : {}), dev: typeof src.dev === 'string' ? src.dev : null, name: typeof src.name === 'string' ? src.name.slice(0, 64) : '',
+      ...(updateSource && src.forward ? {forward: true} : {}), ...(updateSource && src.via ? {via: 'forwarded'} : {}),
       text: typeof src.text !== 'string' ? '' : k === 'telegram' ? src.text.replace(TG_SOURCE_LINE, '') : src.text, quote: q, att, local: src.local === true, ...(k === 'sys' && typeof src.notice_id === 'string' && /^[A-Za-z0-9_-]{22}$/.test(src.notice_id) ? {notice_id:src.notice_id} : {}), ...(src.via === 'hook' ? {via:'hook'} : {}), ...(k === 'agent' && ['loop', 'task', 'quota', 'auto', 'hook', 'heartbeat', 'api', 'mcp', 'background_done'].includes(src.via) ? {via: src.via} : {}), ...(k === 'task' && src.via === 'same-owner' ? {via: src.via} : {}),
       ...(src.form && typeof src.form.id === "string" ? {form: {id: src.form.id.slice(0, 18), title: String(src.form.title || "").slice(0, 80)}} : {}),
       ...assistCarry(src),   // 0.26.9 #468: k = official_assist (+ the task id) whichever way the host wrote it

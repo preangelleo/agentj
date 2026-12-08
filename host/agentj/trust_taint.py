@@ -234,7 +234,7 @@ def ingress_kind(send) -> str | None:
             return None
     except Exception:  # noqa: BLE001 — an unreadable source is not vouched for
         return "external"
-    if kind == "friend_task":
+    if kind in ("friend_task", "friend"):
         return "friend"
     if kind == "email":
         return "mail"

@@ -229,7 +229,8 @@ def stage(st, path: str) -> dict:
     finally:
         os.close(fd)
     return {"name": safe[:media.NAME_MAX], "mime": mime, "kind": kind, "bytes": c.st_size, "sha256": sha, "ref": safe,
-            "root": str(d), "parts": [safe], "dev": c.st_dev, "ino": c.st_ino, "mtime": c.st_mtime_ns}
+            "root": str(d), "parts": [safe], "dev": c.st_dev, "ino": c.st_ino, "mtime": c.st_mtime_ns,
+            "_source_identity": _file_version(real, s) if opened == real == os.path.normpath(path) else None}
 
 
 def drop(recs) -> None:
@@ -291,6 +292,7 @@ async def post(host, req: dict, uid) -> dict:
     page = page_text(title, text)
     t = host.hist_add({"k": "auto", "name": name, "text": page}, "", "open" if getattr(host, "agent", None) else "done")
     tid = t.get("id") if isinstance(t, dict) else None
+    attachments = [identity for r in recs if (identity := r.pop("_source_identity")) is not None]
     items = [host.media.register(r, tid) for r in recs] if tid is not None else []
     if items:
         host.hist_update(tid, media=(items, []))
@@ -299,7 +301,7 @@ async def post(host, req: dict, uid) -> dict:
     delivered = sum(1 for s in list(host.sessions.values()) if s.state == "ready" and host.st.is_allowed(s.pub))
     host.push_notify("reply")
     size = sum(r["bytes"] for r in recs)
-    agent = hand_to_agent(host, name, title, text, files, turn=tid)
+    agent = hand_to_agent(host, name, title, text, files, turn=tid, attachments=attachments)
     if agent != "queued" and tid is not None:
         host.hist_update(tid, end="done")
     st.log("notify", name=name, files=len(recs), bytes=size, count=delivered, agent=agent)   # never the text / file names
@@ -336,21 +338,25 @@ def agent_text(lang: str, name: str, title: str, text: str, paths: list) -> str:
     return head + f"\n\n<<<自动化消息 {tag}\n" + body + files + f"{tag} 自动化消息>>>"
 
 
-def _identities(paths) -> list:
-    """(path, dev, ino) of each attachment that is a regular file reached without a symlink, as staged just now."""
-    import stat
-    out = []
-    for p in paths:
-        try:
-            st = os.lstat(p)
-            if os.path.isabs(p) and os.path.realpath(p) == os.path.normpath(p) and stat.S_ISREG(st.st_mode):
-                out.append((p, st.st_dev, st.st_ino))
-        except (OSError, TypeError, ValueError):
-            continue
-    return out
+def _file_version(path, st):
+    return (path, st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
 
 
-def hand_to_agent(host, name: str, title: str, text: str, paths: list, *, turn: int | None = None) -> str:
+def attachment_identity(path):
+    """Identify the original regular file version, including changes that keep the same inode."""
+    try:
+        if not os.path.isabs(path) or os.path.realpath(path) != os.path.normpath(path):
+            return None
+        st = os.lstat(path)
+        if stat.S_ISREG(st.st_mode):
+            return _file_version(os.path.normpath(path), st)
+    except (OSError, TypeError, ValueError):
+        pass
+    return None
+
+
+def hand_to_agent(host, name: str, title: str, text: str, paths: list, *, turn: int | None = None,
+                  attachments: list | None = None) -> str:
     """Queue the post for the main Agent (one turn; its page is `via: auto`, silent when the reply is 〔静默消息〕).
     → "queued" | "no_agent" | "failed". Never blocks the phone's page."""
     a = getattr(host, "agent", None)
@@ -366,7 +372,9 @@ def hand_to_agent(host, name: str, title: str, text: str, paths: list, *, turn: 
         s = Send("auto", secrets.token_urlsafe(16), tid, text=body, by="notify")
         s.source = provenance.automation(name)        # data, never the owner: approvals refused this turn (B1)
         s.auto_notify = name
-        s.notify_paths = _identities(paths)      # 0311-systurn: this turn may read exactly these files
+        if attachments is None:
+            attachments = [identity for path in paths if (identity := attachment_identity(path)) is not None]
+        s.notify_paths = tuple(attachments)  # 0311-systurn: bind the original file version to this Send
         a.submit(s)
         return "queued"
     except Exception:  # noqa: BLE001 — the phone already has the message; the Agent copy is best effort

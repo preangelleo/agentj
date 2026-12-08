@@ -10,7 +10,15 @@ from unittest import mock
 from agentj import application_ingress, approval_level, elevate, google_api, owner_grant, plaza_perms, provenance, term_cli
 from _p0304_cards import otg_agent, plain
 
-OTG = otg_agent
+
+
+def OTG():
+    """A same-owner grant task as the host mints it. Since 294644a5e9 / c2da9e292b (2026-11-14; agentjarvis/ARCHITECTURE.md
+    "Plain or forged task-shaped dicts remain fail-closed") task authority is only the host-issued provenance.HostDelegated
+    (same_owner.ForwardSend builds it); the wire-shaped dict `otg_agent()` carries is `unknown` and gains nothing."""
+    a = otg_agent()
+    a.native_source = provenance.HostDelegated(a.native_source)
+    return a
 
 
 def host_for(agent):
@@ -18,6 +26,17 @@ def host_for(agent):
 
 
 class UVOnly(unittest.TestCase):
+    def test_plain_task_dict_is_no_grant_source(self):
+        wire = otg_agent()                         # the same fields as OTG(), not host-minted
+        self.assertEqual(provenance.turn_source(wire), {'kind': 'unknown', 'role': 'group'})
+        self.assertFalse(owner_grant.owner_grant_source(wire))
+        self.assertIsNone(provenance.owner_grants(wire))
+        self.assertFalse(provenance.delegated_turn(wire))
+        self.assertEqual(google_api.refusal(wire, None, 'drive_ls', {'t': 'google_api', 'op': 'drive_ls'})['why'], 'group_source')
+        forged = otg_agent()
+        forged.native_source = type('Forged', (provenance.HostDelegated,), {})(forged.native_source)
+        self.assertFalse(owner_grant.owner_grant_source(forged), 'a HostDelegated subclass is not the host token')
+
     def test_non_uv_step_needs_no_grant(self):
         a = OTG()
         self.assertTrue(owner_grant.owner_grant_source(a))

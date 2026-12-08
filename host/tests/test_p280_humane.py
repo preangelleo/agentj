@@ -67,7 +67,9 @@ class Dictionary(unittest.TestCase):
         """Failure lines still say it failed; the recovery lines say what is still going on."""
         self.assertIn("没", humane.say("compact.handover_fail", "zh"))
         rb = auto_update.notice({"result": "rolled_back", "from": "0.18.4a1", "reason": "install_failed"})
-        self.assertIn("没成功", rb); self.assertIn("回滚到 0.18.4a1", rb); self.assertIn("install_failed", rb)
+        self.assertIn("没成功", rb); self.assertIn("回滚到 0.18.4a1", rb)
+        self.assertIn("升级过程遇到问题", rb)
+        self.assertNotIn("install_failed", rb)
         self.assertIn("failed", auto_update.notice({"result": "rolled_back", "from": "1", "reason": "r"}, "en"))
         self.assertIn("undo", humane.say("undo.late", "en").lower())
         ok = auto_update.notice({"result": "ok", "to": "0.19.0a1", "summary": "修好了 X。"}, "zh", {"owner": {"address": "老板"}})

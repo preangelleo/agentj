@@ -48,6 +48,15 @@ class HostClosure(unittest.IsolatedAsyncioTestCase):
         patch = mock.patch.object(learn, 'skills_root', return_value=self.skillroot)
         patch.start()
         self.addCleanup(patch.stop)
+        # 0342 (b3fa50c0fb): production learn_draft / learn_propose and form send refuse with pending_owner_decision
+        # (pinned by test_0280_pending_scopes / test_p212_socket_recovery); these cases exercise the dormant
+        # implementation, test-local only.
+        self.assertFalse(learn.LEARN_RELEASED)
+        self.assertFalse(forms.FORMS_RELEASED)
+        for flag in (mock.patch.object(learn, 'LEARN_RELEASED', True), mock.patch.object(forms, 'FORMS_RELEASED', True)):
+            flag.start()
+            self.addCleanup(flag.stop)
+
 
     async def asyncTearDown(self):
         from agentj import diskq
@@ -68,7 +77,13 @@ class HostClosure(unittest.IsolatedAsyncioTestCase):
         card = next(o for _, o in self.sent if o['t'] == 'ask')
         self.assertIn('Use synthetic fixtures.', card['summary'])
         self.assertIn('Proposal SHA-256:', card['summary'])
-        self.assertTrue(card['passkey_required'])
+        # UV list (chairman-approved, 230e3d150f; .jarvis/REPORT-uv-list-diff-review.md: 「保存普通技能agentj learn …
+        # 不在UV清单 … 保留普通tap」): the learn proposal stays an explicit card (approval_offlist.CARD_LIST) answered by
+        # a signed tap from the paired remote, with no Face ID challenge.
+        self.assertIn(learn.TOOL, __import__('agentj.approval_offlist').approval_offlist.CARD_LIST)
+        self.assertNotIn('passkey_required', card)
+        self.assertNotIn('fa_ch', card)
+
         self.assertEqual(self.h.asks[card['id']].digest, approvals.shown_digest(learn.TOOL, card['summary']))
         return task, card
 
@@ -109,8 +124,14 @@ class HostClosure(unittest.IsolatedAsyncioTestCase):
         for kw in ({}, {'_learn_proposal': {}}, {'_learn_proposal': object()}):
             result = await self.h.ask(learn.TOOL, {'learn': 'abcdefghijkm', 'card': SKILL}, **kw)
             self.assertEqual(result['behavior'], 'deny')
-        self.assertEqual((await self.h.ask('unknown-fixture', {}))['behavior'], 'deny')
+        # ADR-0307-offlist (b50c9a8eeb, chairman 11-08/11-10; documentation/ARCHITECTURE.md): a name off the card list
+        # never opens a card from any source; an owner-turn request is answered card-free by the off-list decision
+        # ("owner / host trust → allow") and audited with approval_card_shown=False.
+        receipt = {}
+        self.assertEqual(await self.h.ask('unknown-fixture', {}, _receipt=receipt), {'behavior': 'allow', 'updatedInput': {}})
+        self.assertEqual((receipt['reason'], receipt['approval_card_shown'], receipt['source']), ('off_list', False, 'owner_terminal'))
         self.assertFalse(any(o['t'] == 'ask' for _, o in self.sent))
+
 
     async def test_missing_signature_and_wrong_device_do_not_answer(self):
         task, card = await self.proposal()
@@ -125,14 +146,19 @@ class HostClosure(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((self.skillroot / 'fixture-skill').exists())
 
     async def test_valid_signature_without_uv_does_not_write(self):
+        # Name kept from the pre-0.30.0 Face ID card. The chairman-approved UV list (230e3d150f,
+        # .jarvis/REPORT-uv-list-diff-review.md: 「保存普通技能agentj learn … 不在UV清单 … 保留普通tap，不伪造UV证明」)
+        # made the learn proposal a signed tap: no Face ID challenge is offered, and the paired remote's valid
+        # signature over the shown card alone installs exactly the reviewed bytes; nothing is written before it.
         task, card = await self.proposal()
         answer = self.phone.answer(card, True)
-        answer.pop('fa')
-        await self.answer(card, answer)
+        self.assertNotIn('fa', answer)
         self.assertFalse(task.done())
         self.assertFalse((self.skillroot / 'fixture-skill').exists())
-        await self.answer(card, self.phone.answer(card, False))
-        self.assertEqual((await task)['result'], 'declined')
+        await self.answer(card, answer)
+        self.assertEqual((await task)['result'], 'applied')
+        self.assertEqual((self.skillroot / 'fixture-skill/SKILL.md').read_text(), SKILL)
+
 
     async def test_replaced_target_same_bytes_refused(self):
         dest = self.skillroot / 'fixture-skill'

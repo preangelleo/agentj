@@ -5,7 +5,7 @@ import copy
 import os
 from types import SimpleNamespace
 from unittest.mock import patch
-from agentj import policy_registry, workflow_mail as wm
+from agentj import application_ingress, policy_registry, workflow_mail as wm
 from test_workflow_fixed_mail import FixedDelivery
 
 class Retry(FixedDelivery):
@@ -27,7 +27,8 @@ class Retry(FixedDelivery):
 
     async def test_retry_narrows_cc_and_binds_exact_manifest_once(self):
         req = await self.retry_input()
-        res = await self.service.retry(req, os.getpid())
+        with application_ingress._enter(self.host, SimpleNamespace(is_closing=lambda: False), b'', lambda: True, 'native'):
+            res = await self.service.retry(req, os.getpid())
         self.assertTrue(res.get('ok'), res)
         self.assertEqual(res['retry_manifest_sha256'], wm.digest(req['delivery_manifest']))
         self.assertTrue(self.ask.await_args.kwargs['always_ask'])
@@ -52,7 +53,8 @@ class Retry(FixedDelivery):
             kw['_receipt'].update(reason='unknown_action', approval_card_shown=False)
             return {'behavior':'deny','message':'Policy refused before any card'}
         self.ask.side_effect = refused
-        result = await self.service.retry(req, os.getpid())
+        with application_ingress._enter(self.host, SimpleNamespace(is_closing=lambda: False), b'', lambda: True, 'native'):
+            result = await self.service.retry(req, os.getpid())
         self.assertEqual(result['why'], 'approval_not_shown')
         self.assertEqual(result['approval_reason'], 'unknown_action')
         self.assertFalse(result['approval_card_shown'])

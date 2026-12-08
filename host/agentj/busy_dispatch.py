@@ -147,6 +147,8 @@ def detach(root, a, cmd, key):
         argv += ['--watch', path]
     if getattr(a, 'watch_git', False):
         argv += ['--watch-git']
+    if getattr(a, 'ok_exit', None):
+        argv += ['--ok-exit', ','.join(map(str, a.ok_exit))]
     argv += ['--', *cmd]
     # Managers do not inherit the caller environment. Pin only the busy state
     # root; never ask the manager to copy credentials or authentication config.

@@ -1,11 +1,11 @@
 import { friendsTellCard } from './friends-tell-card.js';
 // Display-only projection. The full signed action remains below the title.
 import { lang, t } from './t.js';
-export function paintClose(button, dismiss) {
- const label=t(dismiss?'approval.closeRequest':'r.sheet.fold');
+export function paintClose(button, cross) {
+ const label=t('r.sheet.fold');
  button.setAttribute('aria-label',label);
  button.setAttribute('title',label);
- button.querySelector('svg path')?.setAttribute('d', dismiss ? 'M6 6l12 12M18 6L6 18' : 'm6 9 6 6 6-6');
+ button.querySelector('svg path')?.setAttribute('d', cross ? 'M6 6l12 12M18 6L6 18' : 'm6 9 6 6 6-6');
 }
 const hash=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 function plazaDetails(e,context) {

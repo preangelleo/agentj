@@ -159,7 +159,9 @@ class Guards(Base):
         # The exact Host-held record grants handoff scope, not a raw dictionary cast.
         self.assertFalse(provenance.delegated_turn(SimpleNamespace(cur_send=send)))
         self.assertFalse(provenance.same_owner_source(SimpleNamespace(cur_send=None, pending_source=send.source)))
-        self.assertEqual(provenance.from_name(send.source), provenance.UNKNOWN)
+        # 0313-open ruling 8 (Jarvis 12-07, higher authority c85ea1b7d7 + ADR-0306): source = friend, no delegated / same_owner
+        self.assertEqual(provenance.from_name(send.source), provenance.FRIEND_TASK)
+        self.assertEqual(provenance.normalize(send.source), {'kind': 'friend', 'role': 'group'})
         return row
 
     async def test_hold_requires_signed_phone_and_allows_only_one_main_delivery(self):
@@ -205,7 +207,9 @@ class Guards(Base):
                 self.assertFalse(provenance.is_owner(send.source))
                 self.assertFalse(provenance.delegated_turn(r.host.agent))
                 self.assertFalse(provenance.same_owner_source(SimpleNamespace(cur_send=None, pending_source=send.source)))
-                self.assertEqual(provenance.from_name(send.source), provenance.UNKNOWN)
+                # 0313-open ruling 8 (Jarvis 12-07, higher authority c85ea1b7d7 + ADR-0306): source = friend, no delegated / same_owner
+                self.assertEqual(provenance.from_name(send.source), provenance.FRIEND_TASK)
+                self.assertEqual(provenance.normalize(send.source), {'kind': 'friend', 'role': 'group'})
                 self.assertIs(friend_handoff.current(r.host, r.host.agent, svc), False)
                 self.assertEqual(svc.guards.row(fid, m['mid'])['state'], 'pending')
                 self.assertTrue(await sends[0].wait_ready())

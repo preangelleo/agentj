@@ -303,7 +303,7 @@ def _own_card(args):
         return True
     # P574: ask / give / grant open the one owner-grant card (Face ID) themselves; grants only lists or narrows
     return args[:1] in (["secret"], ["secrets"]) and args[1:2] in (["request"], ["result"], ["status"], ["log"], ["ask"],
-                                                                   ["give"], ["grant"], ["grants"])
+                                                                   ["give"], ["grant"], ["grants"], ["run"], ["runs"])
 
 
 def main_requirement(tool, tool_input=None, *, env=None, cwd=None):

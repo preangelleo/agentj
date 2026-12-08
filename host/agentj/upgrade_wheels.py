@@ -792,12 +792,14 @@ def _prepare_checked(cmd, pin, previous_version, *, retry=None):
         secure_uv_installation(cmd, pin)
         cmd = cached_runtime(cmd, pin)
         try:
+            if not cmd[0]:
+                raise PreparationFailure('installer_missing', 'resolve')
             return _prepare_update(cmd, pin, previous_version, retry=retry)
         except PreparationFailure as error:
             from . import auto_update
             detail = error.fields.get('uv_resolve_detail')
             python_issue = detail in ('interpreter_missing', 'requires_python', 'wheel_tags')
-            old_uv = str(error) == 'installer_incompatible'
+            repair_uv = str(error) in ('installer_incompatible', 'installer_missing')
             repairable = (str(error) in ('installer_incompatible', 'installer_missing', 'uv_failed',
                                           'python_incompatible', 'python_missing', 'dependency_conflict')
                           or detail == 'resolver_output_invalid'
@@ -808,7 +810,7 @@ def _prepare_checked(cmd, pin, previous_version, *, retry=None):
                     or retry.deadline - retry.clock() < auto_update.INSTALL_MIN_ATTEMPT):
                 raise
         original_detail = detail
-        repairing = old_uv
+        repairing = repair_uv
         retry.isolated_temp = True
         repaired = with_runtime(cmd, upgrade_uv.runtime(pin, retry))
         py = upgrade_uv.repair_python(pin, repaired[0], retry) if python_issue else None
@@ -818,7 +820,7 @@ def _prepare_checked(cmd, pin, previous_version, *, retry=None):
             raise retry.stamp(PreparationFailure('installer_timeout', 'resolve'))
         retry.count += 1
         result = _prepare_update(repaired, pin, previous_version, retry=retry, python=py)
-        if old_uv:
+        if repair_uv:
             result.uv_repaired = True
         return result
     except PreparationFailure as error:

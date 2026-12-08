@@ -192,13 +192,19 @@ export function paintPreauth(row, list, items, revoke) {
 export const AG_STATES = ['live', 'expired', 'stale', 'revoked', 'used_up'];
 const agClean = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '').slice(0, n) : '');
 const agInt = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+/** 0313: `secret` = a script allowed to use saved keys (host `agentj secret run`, ids `sr-…`); same revoke message. */
+const AG_KINDS = ['hook', 'task', 'secret'];
+const AG_KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 /** Host `{t:'automation_grants', items:[{id, kind, target, actions, to, domains, expires, permanent, max_uses, uses, created, state}]}`
  *  → clean rows (≤ 100, the host's cap; rows without an id or a known kind are dropped; unknown state → 'stale', i.e. not shown as in force). */
 export function automationGrantItems(m) {
   const items = Array.isArray(m?.items) ? m.items : [];
   const list = (v, n) => (Array.isArray(v) ? v.map((x) => agClean(x, 254)).filter(Boolean).slice(0, n) : []);
-  return items.slice(0, 100).filter((x) => x && /^[A-Za-z0-9_-]{1,64}$/.test(String(x.id ?? '')) && ['hook', 'task'].includes(x.kind)).map((x) => ({
-    id: String(x.id), kind: x.kind, target: agClean(x.target, 120), actions: list(x.actions, 8), to: list(x.to, 50), domains: list(x.domains, 50),
+  // 0313 secret run: a `secret` row's actions are saved-key variable names (never values); anything else is dropped
+  const names = (v) => (Array.isArray(v) ? v.slice(0, 64).map((x) => agClean(x, 254)).filter((x) => AG_KEY_NAME.test(x)).slice(0, 8) : []);
+  return items.slice(0, 100).filter((x) => x && /^[A-Za-z0-9_-]{1,64}$/.test(String(x.id ?? '')) && AG_KINDS.includes(x.kind)).map((x) => ({
+    id: String(x.id), kind: x.kind, target: agClean(x.target, 120), actions: x.kind === 'secret' ? names(x.actions) : list(x.actions, 8),
+    to: x.kind === 'secret' ? [] : list(x.to, 50), domains: x.kind === 'secret' ? [] : list(x.domains, 50),
     // contract-a3 (security r1): `permanent` = no expiry (an older host omits it: then expires === null says the same)
     expires: agInt(x.expires) || null, permanent: x.permanent === true || (x.permanent !== false && !agInt(x.expires)), max_uses: agInt(x.max_uses), uses: agInt(x.uses) ?? 0, created: agInt(x.created) || null,
     state: AG_STATES.includes(x.state) ? x.state : 'stale',
@@ -211,17 +217,21 @@ const agDate = (s) => new Date(s * 1000).toLocaleDateString(lang() === 'en' ? 'e
 const AG_REVOCABLE = ['live', 'stale'];
 /** The words of one grant: [title, lines…]. */
 export function automationGrantLines(x) {
-  const title = t(x.kind === 'hook' ? 'p0304.ag.hook' : 'p0304.ag.task', { name: x.target || x.id });
-  // 'mail+files' (contract-a3): the grant may also carry attachments — its own action, off by default
-  const acts = x.actions.map((a) => { const k = 'p0304.ag.act.' + (a === 'mail+files' ? 'mailFiles' : a), s = t(k); return s === k ? a : s; }).join(' · ');
+  const secret = x.kind === 'secret';
+  const title = t(secret ? 'p0313.sr.title' : x.kind === 'hook' ? 'p0304.ag.hook' : 'p0304.ag.task', { name: x.target || x.id });
   const sep = lang() === 'en' ? ', ' : '、';
+  // 'mail+files' (contract-a3): the grant may also carry attachments — its own action, off by default
+  const acts = secret ? '' : x.actions.map((a) => { const k = 'p0304.ag.act.' + (a === 'mail+files' ? 'mailFiles' : a), s = t(k); return s === k ? a : s; }).join(' · ');
   const lines = [
-    [acts, x.to.length && t('p0304.ag.to', { list: x.to.join(sep) }), x.domains.length && t('p0304.ag.domains', { list: x.domains.map((d) => '@' + d.replace(/^@/, '')).join(sep) })].filter(Boolean).join(' · '),
+    // 0313: a script's row names the keys it may use (variable names as they are — never mail actions)
+    secret ? (x.actions.length ? t('p0313.sr.keys', { list: x.actions.join(sep) }) : '')
+      : [acts, x.to.length && t('p0304.ag.to', { list: x.to.join(sep) }), x.domains.length && t('p0304.ag.domains', { list: x.domains.map((d) => '@' + d.replace(/^@/, '')).join(sep) })].filter(Boolean).join(' · '),
     [x.permanent || !x.expires ? t('p0304.ag.noExpiry') : t('p0304.ag.expires', { d: agDate(x.expires) }),
       x.max_uses != null ? t('p0304.ag.uses', { n: x.uses, max: x.max_uses }) : t('p0304.ag.usesOpen', { n: x.uses }),
       t('p0304.ag.st.' + x.state)].join(' · '),
   ];
-  if (x.state === 'stale') lines.push(t('p0304r2.ag.staleHint'));   // 0304 r2: how to get it back
+  // 0304 r2: how to get it back; 0313: a script is asked about again on its next run, no chat request needed
+  if (x.state === 'stale') lines.push(t(secret ? 'p0313.sr.staleHint' : 'p0304r2.ag.staleHint'));
   return [title, lines];
 }
 /** Settings → 安全 → 「自动化外发授权」: hidden until the Agent J host answers (an older host never does); then the list or the

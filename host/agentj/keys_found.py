@@ -121,8 +121,8 @@ def _checked(path: str) -> str:
     return p
 
 
-def read_file(path: str) -> str:
-    """The text of one safe file (the walk above). Raises Unsafe."""
+def read_bytes(path: str) -> bytes:
+    """Read one safe file through the checked directory walk. Raises Unsafe."""
     p = _checked(path)
     dfd = open_dir(os.path.dirname(p))
     try:
@@ -133,7 +133,11 @@ def read_file(path: str) -> str:
         data = f.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise Unsafe("too_large")
-    return data.decode("utf-8", errors="replace")
+    return data
+
+
+def read_file(path: str) -> str:
+    return read_bytes(path).decode("utf-8", errors="replace")
 
 
 def parse(text: str) -> dict:

@@ -34,6 +34,8 @@ for line in sys.stdin:
   emit({'method':'item/completed','params':{'threadId':'order-only','turnId':'t1','item':{'id':'msg','type':'agentMessage','text':head+' '+answer}}})
   emit({'method':'turn/completed','params':{'threadId':'order-only','turn':{'id':'t1','status':'completed'}}})
   continue
+ elif method=='hooks/list':
+  sys.path.insert(0,@TESTS@); from _native_hook_fixture import codex_listing; r=codex_listing(m['params'].get('cwds',[]))
  elif method=='thread/inject_items': r={}
  elif method=='turn/interrupt': r={}
  else: r={}
@@ -61,12 +63,30 @@ for line in sys.stdin:
 '''
 
 CLAUDE = CLAUDE.replace('@HOST_SOURCE@', str(Path(__file__).resolve().parents[1]))
+CODEX = CODEX.replace('@TESTS@', repr(str(Path(__file__).resolve().parent)))
+# The stand-in argv keeps the adapter's own `-c hooks.PreToolUse=…` pair (real argv), so the fake app-server can list
+# the exact protected-path hook the adapter verifies through hooks/list before any thread starts.
+KEEP_HOOKS = '''
+def keep_hooks(real, *head):
+    def argv(self, *a, **kw):
+        full = real(self, *a, **kw)
+        return [*head, *[x for i, x in enumerate(full) if x.startswith('hooks.PreToolUse=')
+                         or (x == '-c' and full[i+1:i+2] and full[i+1].startswith('hooks.PreToolUse='))]]
+    return argv
+'''
+exec(KEEP_HOOKS)
 
 class Native(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name); self.project=self.root/'project'; self.project.mkdir()
         self.state=self.root/'state'; self.asked=[]
+        # 0342 (b3fa50c0fb): production order launch / resume refuse with pending_owner_decision (pinned by
+        # test_0280_pending_scopes); these cases exercise the dormant implementation, test-local only.
+        from agentj.core import dispatcher
+        self.assertFalse(dispatcher.ORDERS_RELEASED)
+        released=mock.patch.object(dispatcher,'ORDERS_RELEASED',True); released.start(); self.addCleanup(released.stop)
+
     def order(self, kind):
         o=orders.create(project=str(self.project), prompt_text='synthetic', title='native', brief=BRIEF,
                         harness=kind, model='host-frozen-model', fence=False, st_root=self.state)
@@ -83,7 +103,7 @@ class Native(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await client.connect())
         cls=ClaudeAgent if kind=='claude' else CodexAgent
         try:
-            with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(cls,'argv',lambda *a,**kw:[sys.executable,str(script),HEAD]):
+            with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(cls,'argv',keep_hooks(cls.argv,sys.executable,str(script),HEAD)):
                 r=await asyncio.wait_for(native_order.run(o,client,self.state,'full prompt'),15)
             self.assertEqual(r['code'],0,r)
             self.assertIn(('allow' if kind=='claude' else 'accept') if answer=='allow' else ('deny' if kind=='claude' else 'decline'),r['text'])
@@ -118,7 +138,8 @@ from agentj.agent import ClaudeAgent
 from agentj.agent_codex import CodexAgent
 from agentj.core import ceo
 cls=ClaudeAgent if sys.argv[2]=='claude' else CodexAgent
-with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(cls,'argv',lambda *a,**kw:[sys.executable,sys.argv[3],sys.argv[4],sys.argv[5]]):
+'''+KEEP_HOOKS+'''
+with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(cls,'argv',keep_hooks(cls.argv,sys.executable,sys.argv[3],sys.argv[4],sys.argv[5])):
  raise SystemExit(ceo.main([sys.argv[1]]))
 ''')
                 calls=[]
@@ -218,7 +239,7 @@ with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.obj
     async def test_started_adapter_without_approval_chain_denies_native(self):
         o=self.order('codex'); script=self.root/'unlinked.py'; script.write_text(CODEX)
         client=askbridge.Client(o,self.state)
-        with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(CodexAgent,'argv',lambda *a:[sys.executable,str(script),HEAD]):
+        with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(CodexAgent,'argv',keep_hooks(CodexAgent.argv,sys.executable,str(script),HEAD)):
             r=await asyncio.wait_for(native_order.run(o,client,self.state,'go'),10)
         self.assertEqual(r['code'],0)
         self.assertIn('decline',r['text'])
@@ -228,7 +249,7 @@ with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.obj
         o=self.order('codex'); script=self.root/'wrong-thread.py'
         script.write_text(CODEX.replace("'params':{'threadId':'order-only','turnId':'t1','command'", "'params':{'threadId':'other-order','turnId':'t1','command'"))
         async def ask(*a): self.fail('wrong thread reached approval')
-        with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(CodexAgent,'argv',lambda *a:[sys.executable,str(script),HEAD]):
+        with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(CodexAgent,'argv',keep_hooks(CodexAgent.argv,sys.executable,str(script),HEAD)):
             r=await asyncio.wait_for(native_order.run(o,ask,self.state,'go'),10)
         self.assertEqual(r['code'],0)
         self.assertIn('decline',r['text'])
@@ -238,7 +259,7 @@ with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.obj
         m=o.meta; m['budget']['tokens']=12; orders._write(o.path/'order.json',json.dumps(m))
         script=self.root/'meter.py'; script.write_text(CODEX)
         async def deny(*a): return {'behavior':'deny'}
-        with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(CodexAgent,'argv',lambda *a:[sys.executable,str(script),HEAD]):
+        with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(CodexAgent,'argv',keep_hooks(CodexAgent.argv,sys.executable,str(script),HEAD)):
             r=await asyncio.wait_for(native_order.run(o,deny,self.state,'go'),10)
         self.assertEqual(r['usage'],{'input':10,'output':3})
         self.assertEqual(r['reason'],'budget')
@@ -262,7 +283,8 @@ from agentj.agent import ClaudeAgent
 from agentj.agent_codex import CodexAgent
 from agentj.core import ceo
 cls=ClaudeAgent if sys.argv[2]=='claude' else CodexAgent
-with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(cls,'argv',lambda *a,**kw:[sys.executable,sys.argv[3],sys.argv[4]]):
+'''+KEEP_HOOKS+'''
+with mock.patch('agentj.agent._bin',return_value=sys.executable), mock.patch.object(cls,'argv',keep_hooks(cls.argv,sys.executable,sys.argv[3],sys.argv[4])):
  raise SystemExit(ceo.main([sys.argv[1]]))
 ''')
                 entered=asyncio.Event()

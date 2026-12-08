@@ -77,7 +77,7 @@ def apply_fn(wheel: Path, target: str):
         return {"current": update.__version__, "latest": target, "status": "newer", "why": None}
 
     def plan(st, info, to):
-        return auto_update.install_commands(info, wheel)
+        return auto_update.ready_install_commands(info, wheel)
     return lambda st, **kw: update.apply(st, target, check_fn=check, plan_fn=plan, **kw)
 
 

@@ -27,6 +27,10 @@ class St:
     def exists(self):
         return True
 
+    @property
+    def tasks_path(self):          # tasks.load (#506 reads the run journal to route a finished run)
+        return self.root / "tasks.json"
+
 
 class Prices(unittest.TestCase):
     def test_model_ids_normalise_and_price(self):
@@ -106,19 +110,28 @@ class TurnMath(unittest.TestCase):
         t = usage.Turn("codex")
         t.put("codex", {"i": 1_000_000, "o": 0, "cr": 0, "cw": 0}, None, "claude-sonnet-5-5")
         u = t.finish()
-        self.assertEqual((u["usd"], u["est"]), (2.0, True))
+        # 50b63633af (PROTOCOL §29): the price-table estimate lives only in `usd_est`; it is never `usd` and carries no `est`.
+        self.assertEqual(u["usd_est"], 2.0)
+        self.assertNotIn("usd", u)
+        self.assertNotIn("est", u)
 
     def test_a_zero_cost_for_real_tokens_is_no_price(self):
+        # 50b63633af: an OpenCode-reported `cost: 0` is still a report — kept as `usd`, never re-estimated.
         t = usage.Turn("opencode")
         t.put("msg:1", {"i": 1_000_000, "o": 0}, 0, "claude-sonnet-5-5")
         u = t.finish()
-        self.assertEqual((u["usd"], u["est"]), (2.0, True))
+        self.assertEqual(u["usd"], 0.0)
+        self.assertNotIn("usd_est", u)
+        self.assertNotIn("est", u)
 
     def test_a_zero_cost_for_real_tokens_is_no_price(self):
+        # 50b63633af: an OpenCode-reported `cost: 0` is still a report — kept as `usd`, never re-estimated.
         t = usage.Turn("opencode")
         t.put("msg:1", {"i": 1_000_000, "o": 0}, 0, "claude-sonnet-5-5")
         u = t.finish()
-        self.assertEqual((u["usd"], u["est"]), (2.0, True))
+        self.assertEqual(u["usd"], 0.0)
+        self.assertNotIn("usd_est", u)
+        self.assertNotIn("est", u)
 
     def test_no_row_no_dollars(self):
         t = usage.Turn("codex")
@@ -287,10 +300,16 @@ class BackgroundTasks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             st = St(d)
             st.log = Mock()
+            # fc62ebc79a (#506): only an owner-approved schedule run (owner_notify in the host's run journal) gets a
+            # phone page; this test covers that page, so the journal carries such a run.
+            rid = "a" * 32
+            st.tasks_path.write_text(json.dumps({"runs": {rid: {"id": "weekly", "trigger": "schedule", "owner_notify": True}}}))
             h = SimpleNamespace(st=st, grants={}, end_grant=Mock(), emit=Mock(), activity=Mock(), _remember=Mock(), _post=Mock(),
                                 _send_legacy=None, _render=None, hist_add=Mock(return_value={"id": 5}), media_later=Mock(),
-                                hist_update=Mock(), push_notify=Mock(), usage_today_cache=("x", {}))
-            Host.task_finished(h, {"id": "weekly", "title": "周报", "verdict": "pass", "line": "ok", "use": {"s": 4.0, "o": 9, "b": "api", "usd": 0.01}})
+                                hist_update=Mock(), push_notify=Mock(), usage_today_cache=("x", {}), lang="zh")
+            Host.task_finished(h, {"id": "weekly", "run_id": rid, "title": "周报", "verdict": "pass", "line": "ok",
+                                   "use": {"s": 4.0, "o": 9, "b": "api", "usd": 0.01}})
+            h.hist_add.assert_called_once()
             h.hist_update.assert_called_with(5, use={"s": 4.0, "o": 9, "b": "api", "usd": 0.01})
             self.assertIsNone(h.usage_today_cache)
             self.assertEqual(usage.summary(st, 1)["by_kind"]["task"]["n"], 1)
@@ -343,6 +362,7 @@ class CodexAdapter(unittest.TestCase):
         host = SimpleNamespace(turn_use=Mock(), agent_phase=Mock())
         a.host, a.cfg, a.kind, a.tid, a.research, a.persist = host, {}, "codex", "th1", False, True
         a.items, a.turn_done, a.thread = {}, None, {}
+        a.proc = None                  # 0b683cc62e: codex_children.note pins native children to the live app-server proc
         a.cur_model = lambda: "gpt-6"
         a.meter = Mock()
         a.context_metadata = None

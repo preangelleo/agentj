@@ -294,7 +294,7 @@ class SourceLive(unittest.IsolatedAsyncioTestCase):
             if real_host:
                 from agentj.serve import Host
                 host = Host.__new__(Host)
-                host.__dict__.update(values)
+                host.__dict__.update(values, kp=NS(pub=b'fixture-host-public'), stopping=asyncio.Event())
             else:
                 host = NS(**values)
                 host._task_id = lambda: host.cur_turn

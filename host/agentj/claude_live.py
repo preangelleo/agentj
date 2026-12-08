@@ -118,7 +118,9 @@ def where(host):
 def session_env(host, kind: str, a) -> dict | None:
     if kind == "owned":                       # ClaudeAgent._spawn's steps (only auth names matter)
         from .proxy import environment
-        env = environment(os.environ, getattr(host, "preferences", None))
+        from .claude_auth import subscription_environment
+        root = getattr(getattr(host, "st", None), "root", None)
+        env = environment(subscription_environment(os.environ, root), getattr(host, "preferences", None))
         cfg = getattr(a, "cfg", None) or {}
         from . import fence
         env = fence.launch_environment(env, cfg.get("docker", False), "claude")

@@ -575,12 +575,16 @@ class Agent:
 
     def fail_notice(self, text: str, *, recovery=False) -> None:
 
+        from . import fallback
+        signal = fallback.API_CREDIT_LOW if fallback.credit_low(text) else None
+        if signal:
+            text = fallback.credit_help(getattr(self.host, "lang", self.cfg.get("language", "zh")))
         fn = getattr(self.host, "turn_failed", None)
         if fn:
             fn()
         capture = getattr(self.host, "fallback_failure", None)
         if capture:
-            capture(text)
+            capture(signal or text)
         own = getattr(self.host, "owner_failure", None)
         if not recovery and own and self.own_turns() and own(text):   # never a task / avatar / busy runner's failure
             return
@@ -1334,6 +1338,7 @@ class ClaudeAgent(Agent):
         self.ctl: dict[str, asyncio.Future] = {}   # control request id → its control_response
         self.capture: list | None = None           # a local command (/compact, /cost): its text is the card, not a reply
         self.last_result: dict = {}
+        self._api_credit_failure = False
         self._report_candidate: tuple[str | None, str | None] | None = None
         self._restart_result: dict | None = None
         self._restart_had_tools = False
@@ -1356,6 +1361,10 @@ class ClaudeAgent(Agent):
         # never put on sys.path, so a `agentj/` or `json.py` planted there cannot stand in for the permission tool
         mcp = {"mcpServers": {"agentj": {"type": "stdio", "command": sys.executable,
                                               "args": ["-P", "-m", "agentj.permtool"]}}}
+        native_roster = not (self.cfg.get("_workflow_ceo") or research) and getattr(self.host, "agent", None) is self
+        if native_roster:
+            # Claude applies this server's timeout as its idle floor too.
+            mcp["mcpServers"]["agentj"]["timeout"] = 2**31 - 1
         from . import delete_redirect
         settings = hook_settings(
             self.cfg.get("danger_extra"), research, warnings=self.cfg.get("high_risk_warnings", False),
@@ -1368,7 +1377,7 @@ class ClaudeAgent(Agent):
              "--settings", json.dumps(with_reminder(settings, self.cfg), separators=(",", ":"))]
         if not self.cfg.get("_workflow_ceo"):
             a += ["--append-system-prompt", main_identity.prompt(self.cfg)]
-            if getattr(self.host, "agent", None) is self and not research:
+            if native_roster:
                 a += ["--replay-user-messages"]
         if self.cfg.get("model"):
             a += ["--model", self.cfg["model"]]
@@ -1404,12 +1413,16 @@ class ClaudeAgent(Agent):
             self.failed_start = True
             return False
         from .proxy import environment
-        env = environment(os.environ, self.host.preferences)
+        from .claude_auth import subscription_environment
+        env = environment(subscription_environment(os.environ, self.host.st.root), self.host.preferences)
         env.update(self.host.new_perm_env(cwd=self.cfg["dir"]))
         src = source_root()
         if src:   # a source checkout (launcher + PYTHONPATH): the tool must import this same package
             env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-        env["MCP_TOOL_TIMEOUT"] = str(int((self.host.ask_ttl + 60) * 1000))   # never cut a pending approval short
+        tool_wait = self.host.ask_ttl + 60
+        if "--replay-user-messages" in argv:
+            tool_wait = max(tool_wait, 3630)  # keep the existing default for other MCP servers
+        env["MCP_TOOL_TIMEOUT"] = str(int(tool_wait * 1000))
         from . import fence
         if self.cfg.get("_workflow_ceo"):
             env = fence.auxiliary_environment(env, self.kind, extra_keep=("AGENTJ_PERM_SOCK", "AGENTJ_PERM_CLAIM", "AGENTJ_PERM_WAIT", "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME", "OPENCODE_CONFIG_CONTENT"), plan_keys=True, host_state=self.host.st)   # P348
@@ -1580,11 +1593,16 @@ class ClaudeAgent(Agent):
                                       "Agent J could not read Claude Code's output, so this turn was stopped safely and "
                                       "nothing further ran. You can send it again."))
             elif not quiet and not self.halting:
-                from . import claude_auth
-                if not self.record_hello_error(claude_auth.switch_failure(self.err_tail + "\n" + self.raw_tail)):
-                    self._auth_signal(last)
-                    self.fail_notice(claude_auth.failure_notice(self.cfg.get("language", "zh")) if claude_auth.login_failure(last) else
-                                     f"Claude Code 退出了（{code}）" + (f"：{last}" if last else ""))
+                from . import claude_auth, fallback
+                detail = self.err_tail + "\n" + self.raw_tail
+                if not self.record_hello_error(claude_auth.switch_failure(detail)):
+                    if self._api_credit_failure or fallback.credit_low(detail):
+                        self._auth_signal(fallback.API_CREDIT_LOW)
+                        self.fail_notice(fallback.API_CREDIT_LOW)
+                    else:
+                        self._auth_signal(last)
+                        self.fail_notice(claude_auth.failure_notice(self.cfg.get("language", "zh")) if claude_auth.login_failure(last) else
+                                         f"Claude Code 退出了（{code}）" + (f"：{last}" if last else ""))
             self.turn_done.set()
 
     def _observe_restart_result(self, proc, event):
@@ -1690,6 +1708,11 @@ class ClaudeAgent(Agent):
                 return  # only a real model reply can certify the switch
             if synthetic and self.replay:          # the kept segment re-sent after a compact_boundary: not a new reply
                 return
+            if not child and self.capture is None and (synthetic or ev.get("isApiErrorMessage") is True):
+                from . import fallback
+                if any(isinstance(block, dict) and fallback.credit_low(block.get("text")) for block in msg.get("content") or []):
+                    self._api_credit_failure = True
+                    return
             if synthetic and self.capture is None and any(
                     isinstance(b, dict) and str(b.get("text", "")).startswith("API Error") for b in msg.get("content") or []):
                 return     # P219: the turn's result carries the same error (its notice, or the model fallback) — not a reply
@@ -1752,9 +1775,13 @@ class ClaudeAgent(Agent):
             sample(self, 'result', inp, out)
             if (ev.get("is_error") or ev.get("subtype") not in ("success", None)) and not self.halting and self.capture is None:
                 r = ev.get("result")
-                from . import claude_auth
+                from . import claude_auth, fallback
+                detail = claude_auth.result_failure(ev)
                 if self.switch_hello():
-                    self.record_hello_error(claude_auth.switch_failure(claude_auth.result_failure(ev)))
+                    self.record_hello_error(claude_auth.switch_failure(detail))
+                elif self._api_credit_failure or fallback.credit_low(detail):
+                    self._auth_signal(fallback.API_CREDIT_LOW)
+                    self.fail_notice(fallback.API_CREDIT_LOW)
                 elif not self._unsupported_model(ev):   # P219: ordinary turns retry an unavailable model on the default
                     self._auth_signal(r)
                     self.fail_notice(claude_auth.failure_notice(self.cfg.get("language", "zh")) if claude_auth.login_failure(r) else
@@ -1777,6 +1804,7 @@ class ClaudeAgent(Agent):
                 result = ev.get("result")
                 candidate = self._report_candidate[1] if self._report_candidate else None
                 self.host.agent_text(result if isinstance(result, str) and result.strip() else candidate or "[silent]")
+            self._api_credit_failure = False
             self._report_candidate = None
             if self.turn_done:
                 self.turn_done.set()
@@ -1931,6 +1959,7 @@ class ClaudeAgent(Agent):
             if self.proc is None:
                 continue
             self.turn_done, self.turn_proc = asyncio.Event(), self.proc
+            self._api_credit_failure = False
             self._report_candidate = None
             self._restart_result, self._restart_had_tools = None, False
             frame = {"type": "user", "message": {"role": "user", "content": text}}

@@ -83,6 +83,7 @@ def pidns() -> str:
         return ""
 
 
+RECEIPT_MAX = 16384            # ADR-0313: a finished receipt's byte cap (written and read)
 HEARTBEAT = 30                 # `agentj busy run` in another PID namespace touches its file this often …
 STALE = 120                    # … and serve drops it after this long without one
 
@@ -269,13 +270,15 @@ def read_items(root, now: float | None = None) -> list[dict]:
             raw = it
             it = item(it["key"], it.get("who"), it.get("kind"), it.get("label", ""), it.get("lk"), it.get("since"),
                       it.get("pid"), it.get("session"), it.get("ns"), it.get("report"), **task_meta(it))
-            it.update(restart_meta(raw))
+            it.update(restart_meta(raw), **end_meta(raw))
             if raw.get("status") in ("queued", "running", "stalled"):
                 it["status"] = raw["status"]
             if raw.get("status") == "stalled":
                 it["stall_action"] = "notify-owner"
                 if type(raw.get("stalled_at")) in (int, float):
                     it["stalled_at"] = raw["stalled_at"]
+            if raw.get("dispatch_bound") is True:
+                it["dispatch_bound"] = True
             it["self_reported"] = True
             it["_ctime"] = p.stat().st_ctime        # hotfix #455 R2-S1: kernel-set, judged at first sight, never kept
             if isinstance(raw.get("proc_start"), str):
@@ -767,15 +770,20 @@ def restart_meta(v):
     return out
 
 
+def _unit_in_cgroup(cgroup):
+    from . import service
+    excluded = {"agentj.service", service.LEGACY_UNIT + ".service", service.name() + ".service"}
+    unit = next((p for p in reversed((cgroup or "").split("/")) if p.endswith(".service")), None)
+    return unit if unit not in excluded else None
+
+
+def current_unit_of(pid):
+    from .busy_launch import _cgroup
+    return _unit_in_cgroup(_cgroup(pid))
+
+
 def current_unit():
-    try:
-        parts = _own_cg(Path("/proc")).split("/")
-        from . import service
-        excluded = {"agentj.service", service.LEGACY_UNIT + ".service", service.name() + ".service"}
-        unit = next((p for p in reversed(parts) if p.endswith(".service")), None)
-        return unit if unit not in excluded else None
-    except (OSError, AttributeError):
-        return None
+    return _unit_in_cgroup(_own_cg(Path("/proc")))
 
 
 def delivery_status(it, code):
@@ -783,11 +791,14 @@ def delivery_status(it, code):
     if not it.get("report"):
         return {}
     result = {"delivery": "unfinished", "delivery_reason": "exit_not_successful"}
-    if type(code) is not int or code != 0:
+    if type(code) is not int or code != 0 and code not in it.get("ok_exit", ()):
         return result
     path = Path(it["report"])
     if not path.is_absolute():
-        path = Path(it.get("cwd") or os.getcwd()) / path
+        base = it.get("cwd") or os.getcwd()
+        if base.startswith("~"):      # stored redacted (~/…): the wrapper itself runs in that folder
+            base = os.getcwd() if os.getcwd().endswith(base[1:]) else os.path.expanduser(base)
+        path = Path(base) / path
     try:
         info = path.lstat()
         valid = (stat.S_ISREG(info.st_mode) and info.st_size > 0
@@ -809,8 +820,12 @@ def write_finished(root, it, code):
     it = dict(it)
     if isinstance(it.get("log_tail"), str):
         it["log_tail"] = redact(it["log_tail"], paths=True)[-2048:]
-    _write_private(d / (_safe(it["key"]) + ".json"),
-                   json.dumps({**it, **delivery_status(it, code), "ended": time.time(), "exit_code": code}, ensure_ascii=False).encode())
+    while True:     # ADR-0313: a receipt the reader skips loses the real exit code (a CJK / many-line tail passed 4 KB)
+        data = json.dumps({**it, **delivery_status(it, code), "ended": time.time(), "exit_code": code}, ensure_ascii=False).encode()
+        if len(data) <= RECEIPT_MAX or not it.get("log_tail"):
+            break
+        it["log_tail"] = it["log_tail"][len(it["log_tail"]) // 2 + 1:]
+    _write_private(d / (_safe(it["key"]) + ".json"), data)
 
 
 def finished_items(root):
@@ -819,13 +834,15 @@ def finished_items(root):
     for p in sorted(d.glob("*.json"))[:256]:
         try:
             info = p.lstat()
-            if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
+            if not stat.S_ISREG(info.st_mode) or info.st_size > RECEIPT_MAX:
                 continue
             v = json.loads(p.read_text())
             if not isinstance(v, dict) or not isinstance(v.get("key"), str):
                 continue
             it = item(v["key"], v.get("who"), v.get("kind"), v.get("label"), lk=v.get("lk"), since=v.get("since"), session=v.get("session"), report=v.get("report"), **task_meta(v))
-            it.update(restart_meta(v))
+            it.update(restart_meta(v), **end_meta(v))
+            if v.get("dispatch_bound") is True:
+                it["dispatch_bound"] = True
             if v.get("delivery") in ("delivered", "unfinished"):
                 it["delivery"] = v["delivery"]
                 it["delivery_reason"] = clean(v.get("delivery_reason"), 80)
@@ -898,8 +915,74 @@ def notification_exit(body):
     match = re.search(r"<exit-code>\s*(-?\d{1,4})\s*</exit-code>", body)
     if match is None:
         summary = re.search(r"<summary>(.*?)</summary>", body, re.S)
-        match = re.search(r"\(exit code (-?\d{1,4})\)\s*$", summary.group(1)) if summary else None
-    return int(match.group(1)) if match else None
+        match = re.search(r"(?:\(exit code (-?\d{1,4})(?::[^()\r\n]*)?\)|with exit code (-?\d{1,4}))\s*$",
+                          summary.group(1)) if summary else None
+    return int(match.group(match.lastindex)) if match else None
+
+
+def event_exit(ev):
+    """ADR-0313: a stream task_notification's exit code — its own field, else the summary Claude writes."""
+    code = ev.get("exit_code")
+    return code if type(code) is int else notification_exit("<summary>" + str(ev.get("summary") or "") + "</summary>")
+
+
+_TASK_OUT = re.compile(r"/tasks/([A-Za-z0-9_-]{4,80})\.output")
+
+
+def harness_task():
+    """ADR-0313: the Claude Code background task this process reports into (stdout / stderr = …/tasks/<id>.output).
+    Hermetic tests run from such a task too: they opt in (AGENTJ_TEST_HARNESS_TASK=1)."""
+    if os.environ.get("AGENTJ_TEST") == "1" and os.environ.get("AGENTJ_TEST_HARNESS_TASK") != "1":
+        return None
+    for fd in (1, 2):
+        with contextlib.suppress(OSError, ValueError, TypeError):
+            if sys.platform == "darwin":
+                import fcntl
+                path = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).split(b"\0", 1)[0].decode()
+            else:
+                path = os.readlink(f"/proc/self/fd/{fd}")
+            if m := _TASK_OUT.fullmatch(path[path.rfind("/tasks/"):]):
+                return m.group(1)
+    return None
+
+
+def end_meta(v):
+    """ADR-0313: the declared expected exit codes and the harness task of a `busy run` (item → receipt → notice)."""
+    out = {}
+    ok = v.get("ok_exit")
+    if isinstance(ok, list) and 0 < len(ok) <= 16 and all(type(c) is int and 0 <= c <= 255 for c in ok):
+        out["ok_exit"] = sorted(set(ok))
+    if isinstance(v.get("harness_task"), str) and re.fullmatch(r"[A-Za-z0-9_-]{4,80}", v["harness_task"]):
+        out["harness_task"] = v["harness_task"]
+    return out
+
+
+def ok_exit(text):
+    try:
+        codes = sorted({int(x) for x in str(text).split(",") if x.strip()})
+    except ValueError:
+        codes = []
+    if not codes or len(codes) > 4 or not all(0 <= c <= 255 for c in codes):
+        raise argparse.ArgumentTypeError("用逗号分隔的 0–255 退出码，例如 0,1 / comma-separated exit codes 0–255, e.g. 0,1")
+    return codes
+
+
+def harness_note(it, code):
+    """ADR-0313: Claude's own <task-notification> is the one notice for this job — busy run's last lines (in the task's
+    output) carry what the host would have said. Returns this process's exit status: 0 for a declared code."""
+    ok = code == 0 or code in it.get("ok_exit", ())
+    secs = max(0, int(time.time() - it.get("started", it["since"])))
+    note = ("（派活时声明为预期）", " (declared expected at dispatch)") if ok and code else ("", "")
+    got = delivery_status(it, code).get("delivery") == "delivered"
+    # security L1: no job-chosen text (label, report path) in this host line
+    lines = [f"agentj busy: 后台活已结束（用时 {secs} 秒，退出码 {code}{note[0]}）· 报告{'已生成' if got else '没有生成或为空'} / "
+             f"Background job ended ({secs}s, exit code {code}{note[1]}) · report {'present' if got else 'missing or empty'}"]
+    lines.append("agentj busy: 主机不再另发完成提示，就是这一条。核对归你：读报告与证据，再用一两句向主人汇报；不凭退出码判断成功；"
+                 "这一轮做不了的步骤说明还差什么，留到主人下一条消息。 / The host sends no separate completion notice; this is it. "
+                 "Checking is yours: read the report and evidence, then tell the owner in one or two sentences; never infer "
+                 "success from an exit code; say what is left for the owner's next message when this turn cannot do a step.")
+    print("\n".join(lines), file=sys.stderr, flush=True)
+    return 0 if ok else code if 0 < code < 256 else 128 - code if code < 0 else 1
 
 
 # 0393 (ticket RGnP): Claude Code 2.1.3xx writes "…including the agentId below…\nagentId: <id>" into an async launch's
@@ -1066,6 +1149,8 @@ class Board:
 
     @_board_locked
     def finish(self, it, exit_code=None, ended=None, fg=False, outcome=None, end_reason=None):
+        if it.get("inventory_only"):
+            return  # The inventory proves liveness; completion delivery requires a recorded launch.
         fg = (fg or it.get("fg") is True) and not it.get("bg")
         why = {**({"outcome": outcome} if outcome in OUTCOMES else {}),
                **({"end_reason": end_reason} if isinstance(end_reason, str) and _REASON.fullmatch(end_reason) else {})}
@@ -1251,27 +1336,31 @@ class Board:
                     self.stop(key, fg=True)   # P426: its result came back inside this turn
         elif t == "system" and ev.get("subtype") == "background_tasks_changed" and isinstance(ev.get("tasks"), list):
             # 0393: the harness's own list of live background tasks — the reconciliation source (see live_tasks)
-            self.live_tasks(scope, {clean(str(x.get("task_id")), 80) for x in ev["tasks"]
-                                    if isinstance(x, dict) and x.get("task_id")})
+            self.live_tasks(scope, {tid for x in ev["tasks"] if isinstance(x, dict) and x.get("status") not in BG_DONE
+                                    and (tid := clean(x.get("task_id"), 80))})
         elif t == "system" and ev.get("subtype") == "task_started":
             tid = clean(ev.get("task_id"), 80)
-            if tid and f"{scope}:task:{tid}" not in self.mem and ev.get("task_type") in (None, "local_agent", "agent", "local_bash"):
-
-                self.start(f"{scope}:task:{tid}", None, "temp", ev.get("description") or "", session=scope,
+            key = f"{scope}:task:{tid}"
+            previous = self.mem.get(key)
+            inventory_only = previous and previous.get("inventory_only")
+            if tid and (previous is None or inventory_only) and ev.get("task_type") in (None, "local_agent", "agent", "local_bash"):
+                if inventory_only:
+                    self.mem.pop(key)
+                self.start(key, None, "temp", ev.get("description") or "", session=scope,
                            **({"role": "shell"} if ev.get("task_type") == "local_bash" else {}))
-                if ev.get("is_backgrounded") is True:
-                    self.mem[f"{scope}:task:{tid}"]["bg_task"] = True    # 0393: judged by the harness's live-task list
+                if inventory_only or ev.get("is_backgrounded") is True:
+                    self.mem[key]["bg_task"] = True    # 0393: judged by the harness's live-task list
                     # 0393 QA: the launch's own entry (keyed by tool_use id) is the same job — one robot, not two
-                    self.launched_task(f"{scope}:tu:{clean(ev.get('tool_use_id'), 80)}", f"{scope}:task:{tid}")
+                    self.launched_task(f"{scope}:tu:{clean(ev.get('tool_use_id'), 80)}", key)
         elif t == "system" and ev.get("subtype") == "task_updated":
             status = (ev.get("patch") or {}).get("status") if isinstance(ev.get("patch"), dict) else None
             if status in BG_DONE:
                 self.task_ended(scope, ev.get("task_id"), ev.get("tool_use_id"), outcome=NATIVE_OUTCOME.get(status),
                                 end_reason="task_updated")
         elif t == "system" and ev.get("subtype") == "task_notification":
-            if ev.get("status") in ("completed", "failed", "stopped", "killed", "error"):
+            if ev.get("status") in BG_DONE:
                 self.task_ended(scope, ev.get("task_id"), ev.get("tool_use_id"), outcome=NATIVE_OUTCOME.get(ev["status"]),
-                                end_reason="task_notification")
+                                end_reason="task_notification", exit_code=event_exit(ev))
 
     @_board_locked
     def launched_task(self, key: str, new: str) -> None:
@@ -1279,7 +1368,7 @@ class Board:
         launch entry is the same job — dropped silently (no completion record), its tool_use id aliased to the task."""
         if new == key or key not in self.mem:
             return
-        if new in self.mem:
+        if new in self.mem and not self.mem[new].get("inventory_only"):
             self.mem.pop(key)
             self._alias(key, new)
             self.last.pop(key, None)
@@ -1300,22 +1389,36 @@ class Board:
             keys += [tu, self.alias.get(tu, tu)]
         for k in dict.fromkeys(keys):
             self.stop(k, exit_code=exit_code, ended=ended, outcome=outcome, end_reason=end_reason)
+        for f in self.finished if exit_code is not None else ():   # ADR-0313: task_updated ended it first, without a code
+            if f["key"] in keys and f.get("exit_code") is None:
+                f["exit_code"] = exit_code
 
     @_board_locked
     def live_tasks(self, scope, live: set, now: float | None = None) -> None:
-        """0393 reconciliation: the harness's authoritative list of live background tasks for `scope`. A background
-        entry of that scope it does not list is marked absent (items() removes it RECONCILE_AFTER seconds later unless a
-        later list names it again). Only entries known to be background tasks are judged: a foreground sub-agent is never
-        on that list."""
+        """Reconcile Claude's authoritative background list, including jobs first seen in it."""
         now = time.time() if now is None else now
+        prefix = f"{scope}:task:"
+        if scope == "own":
+            for tid in live:
+                key = prefix + tid
+                if key not in self.mem:
+                    # This evidence blocks maintenance without creating launch provenance.
+                    self.mem[key] = {**item(key, None, "temp", since=now, session=scope, harness="claude"),
+                                     "inventory_only": True, "bg_task": True}
         for k, v in self.mem.items():
             if v.get("session") != scope:
                 continue
-            if k.rsplit(":", 1)[-1] in live:
+            tid = k[len(prefix):] if k.startswith(prefix) else k.rsplit(":", 1)[-1]
+            if tid in live:
                 v.pop("absent_at", None)
                 v["bg_task"] = True
             elif v.get("bg_task"):
                 v.setdefault("absent_at", now)
+
+    def _expire_absent(self, now: float) -> None:
+        # Silence avoids duplicating the harness's own completion notice.
+        for k in [k for k, v in self.mem.items() if "absent_at" in v and now - v["absent_at"] >= RECONCILE_AFTER]:
+            del self.mem[k]
 
     def session_gone(self, scope: str = "own") -> None:
 
@@ -1534,7 +1637,7 @@ class Board:
         for it in files:
             it.pop("_ctime", None)
         def known(it):
-            if L is not None and L.ok(it["key"]):
+            if L is not None and not it.get("dispatch_bound") and L.ok(it["key"]):
                 base = {k: v for k, v in it.items() if k not in ("restart_label", "unit", "started")}
                 return {**base, **L.fields(it["key"]), "foreign": False}
             return {**it, "foreign": True}
@@ -1581,7 +1684,7 @@ class Board:
             receipted = {v["key"] for v in self.finished}
             for it in self.outside:
                 if not it["key"].startswith("unit:") and it["key"] not in live and it["key"] not in receipted:
-                    self.finish(known(it))   # unwrapped pid/stop: exit code is unknowable
+                    self.finish(known(it), end_reason="no_receipt" if it["key"].startswith("run:") else None)   # unwrapped pid/stop: exit code is unknowable
             changed = got != self.outside
             if live - {it["key"] for it in self.outside}:
                 self.started_n = self.__dict__.get("started_n", 0) + 1     # N-S1: an outside job appeared (todo_provenance)
@@ -1732,9 +1835,16 @@ class Board:
         with lock:                                   # snapshot (N-H1: the /proc pass below runs with no Board lock held)
             rows = [dict(v) for v in list(self.mem.values()) + self.outside]
         processes = processes or Processes()
-        found = {}
+        found, exited = {}, []
         for v in rows:
             had = v.get("pid")
+            if (v.get("native_child") and (v.get("session") or "").startswith("shared-claude:")
+                    and isinstance(had, int) and had > 1):
+                start = v.get("proc_start")
+                live = processes.identity(had)
+                if (live and start and live != start) or (not live and not _alive(had)):
+                    exited.append(v)
+                    continue
             if v.get("cg") and not had:
                 pids = cg_pids(v["cg"])
                 if pids:
@@ -1744,6 +1854,10 @@ class Board:
                 found[v["key"]] = (had, v.get("pid"), f)
         with lock:                                   # apply, by key: the loop may have replaced an item's dict meanwhile
             now = {v["key"]: v for v in list(self.mem.values()) + self.outside}
+            for v in exited:
+                current = self.mem.get(v["key"])
+                if current and all(current.get(k) == v.get(k) for k in ("pid", "proc_start", "generation")):
+                    self.stop(v["key"], outcome="unknown", end_reason="process_ended")
             evidence = {}
             for key, (had, pid, f) in found.items():
                 v = now.get(key)
@@ -1761,6 +1875,12 @@ class Board:
 
 
     @_board_locked
+    def has_running_work(self) -> bool:
+        # A live entry can precede the source scan or fall beyond the phone's display limit.
+        self._expire_absent(time.time())
+        return bool(self.mem or self.outside)
+
+    @_board_locked
     def items(self, now: float | None = None) -> list[dict]:
         now = time.time() if now is None else now
         def uncertain(v):
@@ -1768,12 +1888,14 @@ class Board:
         for v in self.mem.values():
             if uncertain(v):
                 v["status"] = "running" if (v.get("native_status") == "running" and now - v.get("checked_at", 0) <= TEMP_TTL) else "unknown"
-        for k in [k for k, v in self.mem.items() if v["kind"] == "temp" and now - max(v["since"], v.get("activity_at", 0), v.get("checked_at", 0)) > TEMP_TTL and (k not in self.evidence or uncertain(v))]:
-            del self.mem[k]
-        # 0393: a background task its harness has stopped listing for RECONCILE_AFTER seconds is over, however it ended.
-        # Silent (no finished record): the harness already told its own main thread; a second notice would duplicate it.
-        for k in [k for k, v in self.mem.items() if v.get("absent_at") and now - v["absent_at"] >= RECONCILE_AFTER]:
-            del self.mem[k]
+        # Known Claude background work can be quiet for longer than TEMP_TTL. Its terminal event,
+        # native task inventory or session end retires it, rather than time since the last tool call.
+        for k, v in list(self.mem.items()):
+            if (v["kind"] == "temp" and now - max(v["since"], v.get("activity_at", 0), v.get("checked_at", 0)) > TEMP_TTL
+                    and (k not in self.evidence or uncertain(v))
+                    and not (v.get("harness") == "claude" and (v.get("bg") or v.get("bg_task")))):
+                del self.mem[k]
+        self._expire_absent(now)
         for k in [k for k in self.last if k not in self.mem]:
             del self.last[k]
         all_ = sorted([v for v in list(self.mem.values()) + self.outside if not self.verify_sources or v["key"] in self.evidence], key=lambda v: (v["since"], v["key"]))[:MAX_ITEMS]
@@ -2125,7 +2247,7 @@ def cmd_busy(a) -> int:
         result = result or {"ok": False, "error": "host_unreachable"}
         print(json.dumps(result, ensure_ascii=False))
         return 0 if result.get("ok") else 1
-    if a.busy_cmd == "run":
+    if a.busy_cmd in ("run", "register"):
         cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
         if not cmd:
             print("用法 / usage: agentj busy run --who 掌枢 --label 发布收尾 -- <command…>", file=sys.stderr)
@@ -2136,7 +2258,14 @@ def cmd_busy(a) -> int:
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 2
+        if a.busy_cmd == "register":
+            from .busy_registration import register_cli
+            return register_cli(root, a, cmd)
         key = "run:" + uuid.uuid4().hex[:12]
+        dispatch_file = getattr(a, "dispatch_token_file", None)
+        if dispatch_file and (getattr(a, "detach", False) or getattr(a, "launch_token", None)):
+            print("Agent J: dispatch ticket requires a single foreground wrapper", file=sys.stderr)
+            return 2
         token = getattr(a, "launch_token", None)
         if token is not None and not re.fullmatch(r"run:[a-f0-9]{12}", token):
             return 2
@@ -2153,13 +2282,24 @@ def cmd_busy(a) -> int:
         except OSError:
             print("工作目录不可写，未启动 / work directory write probe failed; not started", file=sys.stderr)
             return 1
+        dispatch = None
+        if dispatch_file:
+            from . import busy_registration
+            dispatch = busy_registration.claim_cli(root, a, cmd)
+            if not dispatch.get("ok"):
+                print("Agent J: dispatch ticket refused, command not started", file=sys.stderr)
+                return 1
+            key = dispatch["key"]
         path = None
         try:
             print("派新任务前先运行 agentj quota --pick（内容创作加 --task content，Agent J 开发加 --task agentj）/ Check dispatch quota first", file=sys.stderr)
             it = item(key, a.who, a.kind, a.label, pid=os.getpid(), ns=pidns(), report=a.report, cwd=os.getcwd(), **task_meta({k:v for k,v in vars(a).items() if k != "cwd"}))
             it.update(started=time.time(), restart_label=hashlib.sha256(a.label.encode()).hexdigest() if a.label else None,
-                      unit=current_unit())
+                      unit=current_unit(), **end_meta({"ok_exit": getattr(a, "ok_exit", None),
+                                                       "harness_task": None if getattr(a, "managed", False) else harness_task()}))
             it = {**it, **restart_meta(it), "status": "queued"}
+            if dispatch:
+                it.update(dispatch_bound=True, since=dispatch["since"])
             path = write_item(root, it)
             if token:
                 from .state import _write_private
@@ -2168,7 +2308,7 @@ def cmd_busy(a) -> int:
         except OSError as e:              # never launch work that cannot be registered
             print(f"agentj busy: 登记失败，未启动 / registration failed; not started ({e.__class__.__name__})", file=sys.stderr)
             return 1
-        if path is not None:
+        if path is not None and not dispatch:
             from . import names
             from .state import State
             with contextlib.suppress(OSError, ValueError, names.ServeBusy):
@@ -2211,9 +2351,32 @@ def cmd_busy(a) -> int:
             env["AGENTJ_BUSY_KIND"] = it.get("kind", "temp")
             print("busy: Nice>=10 CPUWeight=20 (where supported); sandbox/approval=native unchanged; no bypass", file=sys.stderr)
             it["delivery_started"] = time.time()
-            child = subprocess.Popen(work_argv(cmd), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+            # An inspection's payload may register its repair at once: hold it in the trampoline
+            # until Host has pinned this exact process as the supervisor, so request order cannot matter.
+            gate = release = None
+            if dispatch and dispatch.get("inspection"):
+                gate, release = os.pipe()
+            try:
+                child = subprocess.Popen(work_argv(cmd) if gate is None else work_argv(cmd, gate), env=env,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+                                         pass_fds=() if gate is None else (gate,))
+            except BaseException:
+                if release is not None:
+                    os.close(release)
+                raise
+            finally:
+                if gate is not None:
+                    os.close(gate)
             from .busy_probe import start_id
             it.update(child_pid=child.pid, child_start=start_id(child.pid), status="running")
+            if release is not None:
+                try:
+                    if not busy_registration.start_cli(root, key, child.pid):
+                        print("Agent J: inspector supervisor not pinned; trusted repair unavailable", file=sys.stderr)
+                finally:
+                    with contextlib.suppress(OSError):
+                        os.write(release, b"1")
+                    os.close(release)
             with contextlib.suppress(OSError):
                 write_item(root, it)
             if terminated:
@@ -2261,9 +2424,28 @@ def cmd_busy(a) -> int:
                         with contextlib.suppress(Exception):
                             from .state import State
                             State(root).log("busy_stopped", reason=it.get("stop_reason") or "sigterm", kind=it.get("kind"))
+                    if dispatch and child is not None:
+                        busy_registration.finish_cli(root, it, code)
                     write_finished(root, it, code)
             remove_item(root, key)
+            if it.get("harness_task") and type(code) is int:
+                with contextlib.suppress(OSError, ValueError):
+                    a.harness_exit = harness_note(it, code)
     return 2
+
+
+def _run(a) -> int:
+    """`busy run`: inside a Claude background task its exit status is the job's (ADR-0313); elsewhere unchanged."""
+    code = cmd_busy(a)
+    if getattr(a, "harness_exit", None) is not None:
+        sys.exit(a.harness_exit)
+    if getattr(a, "dispatch_token_file", None):
+        sys.exit(code)
+    return code
+
+
+def _register(a):
+    sys.exit(cmd_busy(a))
 
 
 def add_parser(sub) -> None:
@@ -2273,7 +2455,9 @@ def add_parser(sub) -> None:
     x = ps.add_parser("list", help="现在谁在干活 / who is working now")
     x.add_argument("--json", action="store_true")
     x.add_argument("--no-units", action="store_true", help="不看 systemd 的 agentj-p* 单元 / skip systemd units")
-    for n, h in (("start", "登记一件在办事项 / add an item"), ("run", "登记、运行命令、结束时撤下 / add, run a command, remove")):
+    for n, h in (("start", "登记一件在办事项 / add an item"),
+                 ("run", "登记、运行命令、结束时撤下 / add, run a command, remove"),
+                 ("register", "从当前主人回合登记一次性派发 / register an owner-turn dispatch")):
         x = ps.add_parser(n, help=h)
         x.add_argument("--who", default="", help="谁（CEO 名字；空 = 临时助理）/ who (empty = a helper)")
         x.add_argument("--label", default="", help="在干什么（一句话标题，最多 120 字）/ what (a one-line title, ≤ 120 characters)")
@@ -2282,14 +2466,27 @@ def add_parser(sub) -> None:
                                                      "line the phone shows when this row is tapped")
         for field in ("harness", "model", "workflow", "role", "parent"):
             x.add_argument("--" + field, default=None, help="self-reported display metadata (not detection): " + field)
+        if n != "start":
+            x.add_argument("--ok-exit", type=ok_exit, default=None, metavar="0,1",
+                           help="派活时声明的预期退出码（如 diff 的 1），完成提示写「声明为预期」不按失败 / exit codes declared "
+                                "expected at dispatch (e.g. diff's 1): the notice says so instead of a failure")
         if n == "start":
             x.add_argument("--key", default="", help="稍后 stop 用的名字 / the name to stop it with")
             x.add_argument("--pid", type=int, default=None, help="这个进程结束就自动撤下 / removed when this pid ends")
+        elif n == "register":
+            x.add_argument("--token-file", required=True, help="new private ticket file in a 0700 directory")
+            x.add_argument("--unit", required=True, help="destination user systemd service")
+            x.add_argument("--inspection", action="store_true", help="permit one construction and one inspection repair registration")
+            x.add_argument("--repair", action="store_true", help="require a live registered inspector ancestor")
+            x.add_argument("command", nargs=argparse.REMAINDER)
+            x.set_defaults(fn=_register)
         else:
+            x.add_argument("--dispatch-token-file", help="consume the registered private dispatch ticket")
             x.add_argument("--todo", default=None, help="linked To-do id (tN); completion requires separate acceptance and an explicit todo done")
             x.add_argument("--watch", action="append", default=[], help="explicit bounded directory metadata progress")
             x.add_argument("--watch-git", action="store_true", help="watch working directory .git metadata only")
             x.add_argument("--detach", action="store_true", help="一次性托管并登记 / managed one-shot background run")
+            x.set_defaults(fn=_run)
             x.add_argument("--launch-token", default=None, help=argparse.SUPPRESS)
             x.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
             x.add_argument("command", nargs=argparse.REMAINDER)

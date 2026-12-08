@@ -36,7 +36,7 @@ class Runtime:
         except Exception:return True
     def engine(self):
         agent=self.host.agent
-        return Engine(self.manager.state(),getattr(agent,'kind',None) or (self.host.agent_cfg or {}).get('kind'),agent.cur_model() if agent and hasattr(agent,'cur_model') else None,approve=self.manager.approve,handoff=self.manager.handoff)
+        return Engine(self.manager.state(),getattr(agent,'kind',None) or (self.host.agent_cfg or {}).get('kind'),agent.cur_model() if agent and hasattr(agent,'cur_model') else None,approve=self.manager.approve,handoff=self.manager.handoff,alert=self.manager.alert)
     async def run(self):
         try:
             while not self.stopping:

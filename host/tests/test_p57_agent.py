@@ -238,21 +238,22 @@ class Recall(unittest.TestCase):
 # ------------------------------------------------------------------ identity
 class Identity(unittest.TestCase):
     def test_core_v4_rules_and_hashes(self):
-        self.assertEqual(main_identity.verify_core()["version"], 26)   # P156: v11; P244: v12
+        self.assertEqual(main_identity.verify_core()["version"], 30)   # P156: v11; P244: v12; 55eaf7c478: v30
         man = json.loads((main_identity.DATA / "manifest.json").read_text())
         self.assertEqual(man, {"version": main_identity.VERSION, "hashes": main_identity.HASHES})
         zh = main_identity.prompt({"language": "zh"})
         en = main_identity.prompt({"language": "en"})
-        for needle in ("每几分钟或里程碑报一句进度", "重来", "换个说法", "接着昨天那件事", "agentj recall", "那个 xx 项目", "/compact", "交接", "不刷工具过程"):
+        # the progress rule survives the core's compressions (f7aee0e3aa, d95cdf9aed) as 「简报，不刷」 / "report milestones, not a tool stream"
+        for needle in ("简报，不刷", "重来", "换个说法", "接着昨天那件事", "agentj recall", "那个 xx 项目", "/compact", "交接"):
             self.assertIn(needle, zh)
-        for needle in ("3/5", "redo", "say it differently", "agentj-recall", "agentj recall", "That xx project", "/compact",
-                       "handover", "never a tool stream"):
+        for needle in ("report milestones, not a tool stream", "redo", "say it differently", "agentj-recall", "agentj recall",
+                       "That xx project", "/compact", "handover"):
             self.assertIn(needle, en)
         with tempfile.TemporaryDirectory() as td:
             from test_l1 import _state
             rows = doctor.check_main_identity(_state(td))
         self.assertEqual((rows[0]["id"], rows[0]["status"]), ("main-core", "ok"))
-        self.assertIn("core v26:", rows[0]["summary"])
+        self.assertIn("core v30:", rows[0]["summary"])
 
     def test_bare_word_compact_is_the_command_only_when_alone(self):
         for t in ("压缩", "压缩一下", " 压缩。", "compact", "Compact"):
@@ -267,8 +268,11 @@ class _Prep(_Chain):
     ENV: dict = {}
 
     def setUp(self):
-        for k, v in self.ENV.items():
-            os.environ[k] = v
+        # _Chain.setUp's patch.dict(os.environ) (519f95a0fc) snapshots ENV and restores it after tearDown's pops: scope
+        # ENV with its own patch.dict, started first so its cleanup runs last (FAKE_NO_HANDOVER leaked into later classes)
+        env = patch.dict(os.environ, self.ENV)
+        env.start()
+        self.addCleanup(env.stop)
         super().setUp()
         self.p_to = patch.object(compactprep, "PREP_TIMEOUT", 300.0)
         self.p_to.start()
@@ -394,10 +398,16 @@ class _Prep(_Chain):
             await talk("三")
             self.assertEqual(self.notes(), [remind], "≤ once per epoch")
             await c["cmd"]("compact")
-            await talk("四")                       # the meter is low right after the compaction: the handover note only
-            self.assertEqual(self.notes()[1:], [compactprep.NOTE["zh"].format(path=self.handovers()[0])])
-            await talk("五")
+            # #0303 (f6ac44ec6b): the host's own recovery turn runs right after the compaction; the meter is low then,
+            # so it carries the handover note only
+            note = lambda: [compactprep.NOTE["zh"].format(path=h) for h in self.handovers()[:1]]
+            await c["wait"](lambda: self.handovers() and self.notes()[1:] == note())
+            await c["idle"]()
+            self.assertEqual(self.notes()[1:], note())
+            await talk("四")                       # past half again after that turn: reminded anew
             self.assertEqual(self.notes()[2:], [remind], "reset by the compaction")
+            await talk("五")
+            self.assertEqual(self.notes()[2:], [remind], "≤ once per epoch")
             await c["cmd"]("clear", confirm=True)
             await talk("六")                       # a new conversation: nothing yet (its first turn sets the meter)
             self.assertEqual(len(self.notes()), 3)

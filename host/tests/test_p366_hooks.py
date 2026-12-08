@@ -85,6 +85,18 @@ class FakeOrders(hook_service.OrderSink):
         return True
 
 
+def verified():
+    """0.30.0: a resident hook is off the card list, so creating one opens no card from any source (ADR-0307-offlist,
+    b50c9a8eeb, chairman 11-08/11-10); what remains is the live authenticated transport frame (4676679f3a,
+    application_ingress.ordinary). The real paired / native frame binding is exercised in test_0300_application_ingress;
+    here it is stood in for at the module's own seam."""
+    from agentj import application_ingress
+    stack = __import__("contextlib").ExitStack()
+    stack.enter_context(patch.object(application_ingress, "allowed", return_value=True))
+    stack.enter_context(patch.object(application_ingress, "actor", return_value="paired"))
+    return stack
+
+
 def svc(tmp, orders=None, clock=None):
     host = FakeHost(tmp)
     s = hook_service.HookService(host, orders=orders or FakeOrders(), clock=clock or time.time)
@@ -283,7 +295,8 @@ class Review(unittest.TestCase):
         host, s = svc(self.tmp)
 
         async def flow():
-            r = await s.cli({"t": "create", "hook": {"preset": "alert"}})
+            with verified():
+                r = await s.cli({"t": "create", "hook": {"preset": "alert"}})
             await asyncio.gather(*s.cards)
             hid = r["hook"]["id"]
             old = s.store.keys(hid)
@@ -295,14 +308,19 @@ class Review(unittest.TestCase):
         hid, old, rr = run(flow())
         self.assertEqual(rr["why"], "not_approved")      # hotfix 2026-11-10: the request waits for the card's answer
         self.assertNotIn("secret", rr)
-        self.assertEqual(host.ask.call_args.args[0], hook_service.TOOL)
+        # 0.30.0 (4676679f3a, ADR-uv-list "secret ... entry retain fresh paired-owner verification"): the owner's card is
+        # the UV-listed secret request, bound to this hook and rotation
+        host.ask.assert_called_once()
+        self.assertEqual(host.ask.call_args.args[0], "agentj secret request")
+        self.assertEqual((host.ask.call_args.args[1]["hook"], host.ask.call_args.args[1]["rotate"]), (hid, True))
         self.assertEqual(s.store.keys(hid), old)               # denied: unchanged
 
     def test_m2_the_first_stripe_secret_needs_no_second_card(self):
         host, s = svc(self.tmp)
 
         async def flow():
-            r = await s.cli({"t": "create", "hook": {"preset": "stripe"}})
+            with verified():
+                r = await s.cli({"t": "create", "hook": {"preset": "stripe"}})
             await asyncio.gather(*s.cards)
             host.ask.reset_mock()
             return r["hook"]["id"], await s.cli({"t": "rotate", "id": r["hook"]["id"], "grace": 0, "secret": "whsec_" + "k" * 30})
@@ -323,28 +341,42 @@ class Review(unittest.TestCase):
                 await ev.wait()
                 return {"behavior": "allow", "grant": {"device": "d"}}
             host.ask.side_effect = slow
-            r = await s.cli({"t": "create", "hook": {"preset": "stripe"}})
+            with verified():
+                r = await s.cli({"t": "create", "hook": {"preset": "stripe"}})
             hid = r["hook"]["id"]
-            during = await s.cli({"t": "update", "id": hid, "set": {"target": "wait"}})
-            await asyncio.sleep(0)
-            ev.set()
-            await asyncio.gather(*s.cards)
+            # 0.30.0: the creation no longer opens a card — the hook is active at once; a re-route widens it, so it waits
+            # on the owner's card inside the request (both the card and the live frame), and a second update meanwhile
+            # is refused as pending
+            with verified():
+                widening = asyncio.ensure_future(s.cli({"t": "update", "id": hid, "set": {"target": "wait"}}))
+                for _ in range(100):
+                    if host.ask.await_count:
+                        break
+                    await asyncio.sleep(0.005)
+                during = await s.cli({"t": "update", "id": hid, "set": {"target": "main"}})
+                ev.set()
+                first = await widening
             host.ask.side_effect = None
             host.ask.return_value = {"behavior": "allow"}
-            moved = await s.cli({"t": "update", "id": hid, "set": {"target": "main"}})
+            with verified():
+                moved = await s.cli({"t": "update", "id": hid, "set": {"target": "main"}})
             await s.cli({"t": "update", "id": hid, "set": {"name": "x"}})           # not a widening: applies now
             await asyncio.gather(*s.cards)
-            return hid, during, moved
-        hid, during, moved = run(flow())
+            return hid, during, first, moved
+        hid, during, first, moved = run(flow())
         self.assertEqual(during["why"], "pending")
-        self.assertTrue(moved["pending"])
+        self.assertEqual((first["ok"], first["hook"]["target"]), (True, "wait"))
+        self.assertEqual((moved["ok"], moved["hook"]["target"]), (True, "main"))
+        self.assertEqual(host.ask.call_count, 2)
         self.assertEqual(s.store.get(hid)["target"], "main")    # allowed on the card, and nothing else moved meanwhile
+        self.assertEqual(s.store.get(hid)["name"], "x")
 
     def test_m3_a_pause_meanwhile_is_never_undone_by_an_older_card(self):
         host, s = svc(self.tmp)
 
         async def flow():
-            r = await s.cli({"t": "create", "hook": {"preset": "alert", "ip_allow": ["198.51.100.0/24"]}})
+            with verified():
+                r = await s.cli({"t": "create", "hook": {"preset": "alert", "ip_allow": ["198.51.100.0/24"]}})
             await asyncio.gather(*s.cards)
             hid = r["hook"]["id"]
             ev = asyncio.Event()
@@ -353,12 +385,19 @@ class Review(unittest.TestCase):
                 await ev.wait()
                 return {"behavior": "allow"}
             host.ask.side_effect = slow
-            await s.cli({"t": "update", "id": hid, "set": {"ip_allow": []}})       # widening → card
-            s.store.get(hid)["ip_allow"] = ["203.0.113.0/24"]                      # changed meanwhile
-            ev.set()
+            with verified():
+                widening = asyncio.ensure_future(s.cli({"t": "update", "id": hid, "set": {"ip_allow": []}}))  # widening → card
+                for _ in range(100):
+                    if host.ask.await_count:
+                        break
+                    await asyncio.sleep(0.005)
+                s.store.get(hid)["ip_allow"] = ["203.0.113.0/24"]                  # changed meanwhile
+                ev.set()
+                out = await widening
             await asyncio.gather(*s.cards)
-            return hid
-        hid = run(flow())
+            return hid, out
+        hid, out = run(flow())
+        self.assertFalse(out["ok"])
         self.assertEqual(s.store.get(hid)["ip_allow"], ["203.0.113.0/24"])
 
     def test_m5_content_type_five_brackets_and_format_characters(self):
@@ -409,7 +448,9 @@ class Review(unittest.TestCase):
         src = (Path(hooks.__file__).with_name("serve.py")).read_text()
         # R-0049 S6: the legacy engine that computed host_card in serve.py was unreachable and is deleted; the live
         # path hands the caller-set host_card straight to the explicit-list core, and neither file lets Jev judge.
-        self.assertIn("return await list_approval.ask(self, Ask, tool, tool_input, gone=gone, ttl=ttl,", src)
+        # 0313-open ruling 6: the result is held for one harness_note (audit + notice), then returned unchanged.
+        self.assertIn("res = await list_approval.ask(self, Ask, tool, tool_input, gone=gone, ttl=ttl,", src)
+        self.assertIn("await peer_origin.harness_note(self, tool_input.get(\"command\"))\n        return res\n", src)
         self.assertIn("only=only, host_card=_host_card,", src)
         self.assertNotIn("approval_level.host_card(tool)", src)
         self.assertNotIn("approval_jev.judge(", src)  # no model authorizes any approval card
@@ -500,17 +541,18 @@ class Pipeline(unittest.TestCase):
         host, s = svc(self.tmp)
         host.ask.return_value = {"behavior": "allow", "grant": {"device": "dev1"}}
         async def flow():
-            r = await s.cli({"t": "create", "hook": {"preset": "alert", "name": "线上告警2"}})
+            with verified():
+                r = await s.cli({"t": "create", "hook": {"preset": "alert", "name": "线上告警2"}})
             await asyncio.gather(*s.cards)
             return r
         r = run(flow())
         h2 = s.store.get(r["hook"]["id"])
         self.assertEqual(h2["state"], "active")
-        self.assertEqual(h2["approved"]["device"], "dev1")
-        tool, inp = host.ask.call_args.args[:2]
-        self.assertEqual(tool, hook_service.TOOL)
-        self.assertIn("常驻 Webhook", inp["card"])
-        self.assertIs(host.ask.call_args.kwargs["batch"], False)
+        # 0.30.0 (4676679f3a, ADR-0300-application-ingress): the live authenticated frame is the approval — no second card,
+        # and the record names the real actor, never a device grant
+        self.assertEqual(h2["approved"]["actor"], "paired")
+        self.assertNotIn("device", h2["approved"])
+        host.ask.assert_not_called()
         n0 = len(host.agent.sent)
         self.assertEqual(self._post(s, h2, body=b'{"alert":"disk 95%"}')[0], 200)
         self.assertIn("disk 95%", host.pages[-1]["text"])
@@ -524,18 +566,33 @@ class Pipeline(unittest.TestCase):
         host.ask.return_value = {"behavior": "deny"}
 
         async def flow():
-            r = await s.cli({"t": "create", "hook": {"preset": "stripe"}})
+            r = await s.cli({"t": "create", "hook": {"preset": "stripe"}})       # no live authenticated frame
             await asyncio.gather(*s.cards)
             return r
         r = run(flow())
-        self.assertEqual(r["secret_source"], "stripe_later")
+        # 0.30.0 (ADR-0300-application-ingress): without the owner's live frame the resident hook is dropped at once
+        self.assertEqual(r, {"ok": False, "why": "application_ingress_unverified"})
         self.assertNotIn("secret", r)
-        self.assertEqual(s.store.get(r["hook"]["id"])["state"], "revoked")
-        self.assertEqual(run(s.handle({"h": r["hook"]["id"], "m": "POST"}, b"{}"))[0], 410)
+        (hid,) = [h["id"] for h in s.store.all()]
+        self.assertEqual(s.store.get(hid)["state"], "revoked")
+        self.assertEqual(run(s.handle({"h": hid, "m": "POST"}, b"{}"))[0], 410)
+        host.ask.assert_not_called()
 
     def test_resident_card_is_a_host_card(self):
+        from agentj import application_ingress, uv_list
         self.assertIn(hook_service.TOOL, approval_level.HOST_CARDS)
-        self.assertTrue(approval_level.host_card(hook_service.TOOL))
+        # ADR-uv-list / ADR-0300-application-ingress: not on the UV list, so no main host card — it is an ordinary Host
+        # application command, admitted only by a live authenticated frame
+        self.assertFalse(approval_level.host_card(hook_service.TOOL))
+        self.assertFalse(uv_list.required(hook_service.TOOL, {"card": "x", "hook": "h"}))
+        host = MagicMock()
+        host.stopped.return_value = False
+        with patch.object(application_ingress, "allowed", return_value=False):
+            self.assertEqual(application_ingress.ordinary(host, hook_service.TOOL, {"card": "x", "hook": "h"})["reason"],
+                             "application_ingress_unverified")
+        with patch.object(application_ingress, "allowed", return_value=True):
+            self.assertEqual(application_ingress.ordinary(host, hook_service.TOOL, {"card": "x", "hook": "h"})["behavior"],
+                             "allow")
         self.assertIn(hook_service.TOOL, goal.SOFT_EXEMPT)
 
     def test_wait_queue_waiter_timeout_and_estop(self):
@@ -638,19 +695,24 @@ class Pipeline(unittest.TestCase):
 
         async def flow():
             host.ask.return_value = {"behavior": "allow", "grant": {"device": "d"}}
-            r = await s.cli({"t": "create", "hook": {"preset": "alert", "ip_allow": ["198.51.100.0/24"]}})
+            with verified():
+                r = await s.cli({"t": "create", "hook": {"preset": "alert", "ip_allow": ["198.51.100.0/24"]}})
             await asyncio.gather(*s.cards)
             hid = r["hook"]["id"]
             host.ask.reset_mock()
             host.ask.return_value = {"behavior": "deny"}
             n = await s.cli({"t": "update", "id": hid, "set": {"enabled": False}})       # narrowing: at once
-            w = await s.cli({"t": "update", "id": hid, "set": {"enabled": True}})        # widening: the card (denied)
+            with verified():
+                w = await s.cli({"t": "update", "id": hid, "set": {"enabled": True}})    # widening: the card (denied)
             await asyncio.gather(*s.cards)
             return hid, n, w
         hid, n, w = run(flow())
         self.assertNotIn("pending", n)
-        self.assertTrue(w["pending"])
+        self.assertTrue(n["ok"])
+        # hotfix 2026-11-10: the card is awaited inside the request — a denial is the answer, not a pending marker
+        self.assertEqual(w, {"ok": False, "why": "application_ingress_unverified"})
         self.assertEqual(host.ask.call_count, 1)
+        self.assertEqual(host.ask.call_args.args[0], hook_service.TOOL)
         self.assertFalse(s.store.get(hid)["enabled"])
 
     def test_forward_checks_the_hook_method_again(self):
@@ -929,7 +991,8 @@ class E2E(unittest.TestCase):
         host, s = svc(self.tmp)
 
         async def mk():
-            r = await s.cli({"t": "create", "hook": {"preset": "hmac", "life": "resident", "e2e": True}})
+            with verified():
+                r = await s.cli({"t": "create", "hook": {"preset": "hmac", "life": "resident", "e2e": True}})
             await asyncio.gather(*s.cards)
             return s.store.get(r["hook"]["id"])
         h = run(mk())
@@ -958,19 +1021,21 @@ class E2E(unittest.TestCase):
         host, s = svc(self.tmp)
 
         async def flow():
-            r = await s.cli({"t": "create", "hook": {"preset": "hmac", "life": "resident", "auth": {"signed": "ts.body"}}})
+            with verified():
+                r = await s.cli({"t": "create", "hook": {"preset": "hmac", "life": "resident", "auth": {"signed": "ts.body"}}})
             await asyncio.gather(*s.cards)
             hid = r["hook"]["id"]
             host.ask.reset_mock()
             on = await s.cli({"t": "update", "id": hid, "set": {"e2e": True}})
             host.ask.return_value = {"behavior": "deny"}
-            off = await s.cli({"t": "update", "id": hid, "set": {"e2e": False}})
+            with verified():
+                off = await s.cli({"t": "update", "id": hid, "set": {"e2e": False}})
             await asyncio.gather(*s.cards)
             return hid, on, off
         hid, on, off = run(flow())
         self.assertTrue(on["hook"]["e2e"])
         self.assertNotIn("pending", on)
-        self.assertTrue(off["pending"])
+        self.assertEqual(off, {"ok": False, "why": "application_ingress_unverified"})   # denied inside the request
         self.assertEqual(host.ask.call_count, 1)
         self.assertIn("明文经过中继", host.ask.call_args[0][1]["card"])
         self.assertTrue(host.ask.call_args[0][1]["card"].startswith("关闭端到端加密"))      # review L4: the downgrade comes first

@@ -16,6 +16,7 @@ MAX_WAIT = 8 * 86400         # a reset further away than this is not believed
 MIN_LEAD = 30                # a reset this close (or past) is a stale reading: unknown
 EXHAUSTED = 95.0
 SWITCH_DELAY = 20            # the rerun on another account starts after this many seconds (time to cancel)
+SWITCH_GAP = 1800
 NAMES = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "kimi": "Kimi Code", "qwen": "Qwen Code", "dsh": "DeepSeek Harness"}
 
 # P433 (#196): the words Claude Code 2.1.296 itself writes when a subscription window refuses a turn — 「You've hit your
@@ -243,6 +244,13 @@ def host_when(at: float, lang: str = "zh", now: float | None = None) -> str:
 
 def continue_text(rec: dict, lang: str = "zh") -> str:
     name = NAMES.get(rec.get("harness"), rec.get("harness") or "AI")
+    if rec.get("account"):
+        if lang == "en":
+            return (f"Continue. 〔switched account〕 The last turn stopped because this {name} account's usage limit was used "
+                    "up; Agent J switched to another registered account of the owner, so carry on with what was left "
+                    "unfinished. Sent automatically by Agent J, not new words from the owner; it grants nothing new.")
+        return (f"继续。〔已换号〕上一轮因为这个 {name} 账号额度用完停下了，Agent J 已切到主人登记的另一个账号，请接着把没做完的做完。"
+                "这句由 Agent J 自动发送，不是主人新的指令，不授予任何新权限。")
     if lang == "en":
         return (f"Continue. 〔quota reset〕 The last turn stopped because the {name} usage limit was used up; the limit has "
                 "reset now, so carry on with what was left unfinished. Sent automatically by Agent J, not new words from "
@@ -274,18 +282,20 @@ def limit_label(harness: str, limit: str | None, lang: str = "zh") -> str:
     return f"{name} usage limit" if lang == "en" else f"{name} 额度"
 
 
-def switch_advice(harness: str, limit: str | None, lang: str = "zh") -> str:
+def switch_advice(harness: str, limit: str | None, lang: str = "zh", chat: bool = True) -> str:
     """P433: a per-model cap leaves the others free — say which model to switch to (Claude Code's own advice)."""
     if harness != "claude" or limit not in MODEL_LIMITS:
         return ""
     if limit == "fast":
-        return (" Other models and normal mode still work: send /fast to turn fast mode off, then 「继续」." if lang == "en"
-                else "其他模式不受影响：发 /fast 关掉快速模式，再发一句「继续」就能马上接着做。")
+        return ((" Other models and normal mode still work: send /fast to turn fast mode off"
+                 + (", then tap “Continue” below." if chat else ".")) if lang == "en"
+                else "其他模式不受影响：发 /fast 关掉快速模式" + ("，再点下面的「继续」就能马上接着做。" if chat else "。"))
     to = MODEL_LIMITS[SWITCH_TO[limit]]
-    return (f" Only {MODEL_LIMITS[limit]} is capped; your 5H / WEEKLY allowance still has room. To go on now, tap the model name "
-            f"at the top and pick {to} (or send /model {SWITCH_TO[limit]}), then 「继续」." if lang == "en" else
+    return ((f" Only {MODEL_LIMITS[limit]} is capped; your 5H / WEEKLY allowance still has room. To go on now, tap the model "
+             f"name at the top and pick {to} (or send /model {SWITCH_TO[limit]})"
+             + (", then tap “Continue” below." if chat else ".")) if lang == "en" else
             f"只有 {MODEL_LIMITS[limit]} 被限，5H / WEEKLY 总额度还有余量。想马上接着做：点顶部的模型名换成 {to}"
-            f"（或发 /model {SWITCH_TO[limit]}），再发一句「继续」。")
+            f"（或发 /model {SWITCH_TO[limit]}）" + ("，再点下面的「继续」。" if chat else "。"))
 
 
 def stale_note(seen: dict | None, lang: str = "zh", harness: str = "claude") -> str:
@@ -330,6 +340,8 @@ class Resumer:
         self.timers: dict[str, asyncio.Task] = {}
         self.fired: dict[str, float] = {}       # scope → the reset of the continue already sent (no loop on a stale one)
         self.loaded = False
+        self.switched_at = 0.0
+        self.switch_task = None
 
     @property
     def path(self) -> Path:
@@ -390,8 +402,9 @@ class Resumer:
         if scope != "main" or harness != "codex":
             return False
         self.drop(scope, "owner_required")
-        self._notice(scope, None, "Codex quota recovery needs a new message from you; the old request will not replay automatically."
-                     if self.lang() == "en" else "Codex 额度恢复后，请你发一条新消息继续；旧请求不会自动重放。")
+        self._notice(scope, None, "Once Codex quota recovers, tap “Continue” below or send a new message; the old request "
+                     "will not replay automatically." if self.lang() == "en" else
+                     "Codex 额度恢复后，点下面的「继续」或发一条新消息接着做；旧请求不会自动重放。", go=True)
         return True
 
     # ---- marking
@@ -422,17 +435,21 @@ class Resumer:
             prev = self.fired.get(scope)
             if prev is not None and (at is None or at <= prev + 60):
                 self.host.st.log("quota_resume", scope=scope.split(":")[0], result="again_no_later_reset")
-                self._notice(scope, title, (f"{name} is still out of quota after the automatic continue; not retrying. "
-                                            "Send 「继续」 yourself once it recovers." if lang == "en" else
-                                            f"自动继续以后 {name} 额度还是用完的状态，不再自动重试；恢复后你自己发一句「继续」就行。"))
+                chat = scope == "main"
+                self._notice(scope, title, (f"{name} is still out of quota after the automatic continue; not retrying."
+                                            + (" Once it recovers, tap “Continue” below." if chat else "") if lang == "en" else
+                                            f"自动继续以后 {name} 额度还是用完的状态，不再自动重试"
+                                            + ("；恢复后点下面的「继续」就行。" if chat else "。")), go=chat)
                 return None
         if at is None and not to:
             self.host.st.log("quota_resume", scope=scope.split(":")[0], result="no_reset_time", agent=harness)
+            chat = scope == "main"   # t339: the chat's 「继续」 reruns no workflow
             self._notice(scope, title, (f"{limit_label(harness, limit, lang)} is used up, and it did not say when it resets — "
-                                        "nothing is scheduled. Once it recovers, send 「继续」." if lang == "en" else
+                                        "nothing is scheduled." + (" Once it recovers, tap “Continue” below." if chat else "")
+                                        if lang == "en" else
                                         f"{limit_label(harness, limit, lang)}用完了，它没给重置时间，所以没有安排自动继续。"
-                                        "恢复后发一句「继续」就行。") + switch_advice(harness, limit, lang)
-                         + self._extra(harness, limit, stale, lang))
+                                        + ("恢复后点下面的「继续」就行。" if chat else ""))
+                         + switch_advice(harness, limit, lang, chat) + self._extra(harness, limit, stale, lang), go=chat)
             return None
         rec = {"id": old["id"] if old and old.get("at") == at and old.get("to") == to else secrets.token_hex(8),
                "harness": harness, "at": float(at), "created": time.time(), **({"limit": limit} if limit else {})}
@@ -462,9 +479,8 @@ class Resumer:
             text = (f"{lab} is used up. Workflow {what} reruns automatically {when}. Tap ✕ on the bar above "
                     "to cancel." if lang == "en" else
                     f"{lab}用完了，工作流{what}预计{when}自动重跑。不需要的话点上方横条的 ✕ 取消。")
-        if not to:
-            text += switch_advice(harness, limit, lang)
-        self._notice(scope, title, text + self._extra(harness, limit, stale, lang))
+        advice = switch_advice(harness, limit, lang, scope == "main") if not to else ""
+        self._notice(scope, title, text + advice + self._extra(harness, limit, stale, lang), go=bool(advice) and scope == "main")
         self._arm(scope)
         self.push()
         return rec
@@ -472,9 +488,10 @@ class Resumer:
     def _extra(self, harness: str, limit: str | None, stale: dict | None, lang: str) -> str:
         return stale_note(stale, lang, harness) + reset_hint(harness, limit, getattr(self.host.st, "root", None), lang)
 
-    def _notice(self, scope: str, title, text: str) -> None:
+    def _notice(self, scope: str, title, text: str, go: bool = False) -> None:
+        from . import humane
         with contextlib.suppress(Exception):
-            self.host.agent_notice(text)
+            humane.continue_notice(self.host, text) if go else self.host.agent_notice(text)
 
     # ---- dropping
     def cancel(self, rid: str, by: str = "phone") -> bool:
@@ -504,6 +521,43 @@ class Resumer:
         return rec
 
     # ---- timers
+    def account_switch(self, harness: str, alt: dict, at: float | None, limit: str | None = None,
+                       frm_resume: str | None = None) -> bool:
+        if time.time() - self.switched_at < SWITCH_GAP:
+            return False
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return False
+        self.switched_at = time.time()
+        self.switch_task = loop.create_task(self._switch(harness, alt, at, limit, frm_resume))
+        return True
+
+    async def _switch(self, harness, alt, at, limit, frm_resume) -> None:
+        from . import accounts
+        try:
+            res = await accounts.use(self.host, harness, alt["id"], device="auto:quota")
+        except Exception as e:  # noqa: BLE001
+            res = {"ok": False, "why": type(e).__name__}
+        if not res.get("ok"):
+            self.host.st.log("quota_resume", scope="main", result="switch_failed", agent=harness, reason=str(res.get("why"))[:32])
+            self.hit("main", harness, at, frm_resume=frm_resume, limit=limit)
+            return
+        self.load()
+        rec = {"id": secrets.token_hex(8), "harness": harness, "at": time.time() + SWITCH_DELAY, "created": time.time(),
+               "to": harness, "account": True, **({"limit": limit} if limit else {})}
+        self.items["main"] = rec
+        self._save()
+        self.host.st.log("quota_resume", scope="main", result="account_switched", agent=harness, wait=SWITCH_DELAY)
+        lang, name = self.lang(), str(alt.get("name") or "")[:24]
+        self._notice("main", None, (f"{limit_label(harness, limit, lang)} is used up. Switched to your other account 「{name}」; "
+                                    f"the conversation continues there in {SWITCH_DELAY} s. Tap ✕ on the bar above to cancel."
+                                    if lang == "en" else
+                                    f"{limit_label(harness, limit, lang)}用完了，已自动切到你登记的另一个账号「{name}」，"
+                                    f"{SWITCH_DELAY} 秒后在新账号上接着做。不需要的话点上方横条的 ✕ 取消。"))
+        self._arm("main")
+        self.push()
+
     def start(self) -> None:
         """Serve start: re-arm what survived; a chat record made on another harness fires at once (the owner switched)."""
         self.load()
@@ -641,7 +695,29 @@ def main_hit(agent, harness: str, text=None, rate: dict | None = None) -> None:
     from . import provenance    # P570: only an owner / host turn resumes
     if not (provenance.is_owner(provenance.turn_source(agent)) or provenance.unattended_turn(agent) == "system"):
         return host.st.log("quota_resume", result="skipped_source", agent=harness)
-    r.hit("main", harness, v["at"], frm_resume=getattr(send, "quota_resume_id", None), limit=v["limit"], stale=v.get("stale"))
+    frm = getattr(send, "quota_resume_id", None)
+    if harness == "claude" and v.get("limit") not in MODEL_LIMITS:
+        from . import quota
+        alt = alternate_account(host.st.root, harness) if quota.auto_switch_main_on(getattr(host, "preferences", None)) else None
+        if alt is not None and r.account_switch(harness, alt, v["at"], v["limit"], frm):
+            return
+    r.hit("main", harness, v["at"], frm_resume=frm, limit=v["limit"], stale=v.get("stale"))
+
+
+def alternate_account(root, harness: str, now: float | None = None) -> dict | None:
+    from . import accounts
+    try:
+        hd = accounts.load(root)["harness"].get(harness) or {}
+    except Exception:  # noqa: BLE001
+        return None
+    now = time.time() if now is None else now
+    for it in hd.get("items", []):
+        q = it.get("last_quota")
+        if it.get("id") == hd.get("active") or not isinstance(q, dict):
+            continue
+        if (_num(q.get("reset_at")) and q["reset_at"] <= now) or (_num(q.get("pct")) and q["pct"] < EXHAUSTED):
+            return it
+    return None
 
 
 def mark_stale(host, harness: str, v: dict | None) -> None:

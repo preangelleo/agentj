@@ -10,7 +10,7 @@ import errno
 import json
 import socket
 
-from . import cloud
+from . import cloud, restart_gate
 from .text import NEW_NAME_UNITS, agent_name_units, new_agent_name_problem, normalise_agent_name
 
 CTL_TIMEOUT = 5
@@ -37,10 +37,11 @@ def transport_failure(code: str) -> dict:
     return {'ok': False, 'error': code, 'detail': detail}
 
 
-def ctl_call(st, req: dict, timeout: float | None = None, max_bytes: int = 64 * 1024, progress=None, on_sent=None) -> dict | None:
+def ctl_call(st, req: dict, timeout: float | None = None, max_bytes: int = 64 * 1024, progress=None, on_sent=None, *, time_left=None) -> dict | None:
     """One request/answer on serve's control socket. None only when serve is certainly not running (no socket file, or
     connection refused); raises ServeBusy when it is there but does not answer in time. A4 (P139): a command that changes
-    safety state (ctl_auth.SENSITIVE) first asks for a one-time claim on the same connection; serve refuses it to an Agent."""
+    safety state (ctl_auth.SENSITIVE) first asks for a one-time claim on the same connection; serve refuses it to an Agent.
+    time_left optionally bounds the entire request, including fragmented replies."""
     from .ctl_auth import SENSITIVE
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(CTL_TIMEOUT if timeout is None else timeout)
@@ -48,6 +49,7 @@ def ctl_call(st, req: dict, timeout: float | None = None, max_bytes: int = 64 * 
 
     def line() -> dict:
         while b"\n" not in buf[0] and len(buf[0]) < max_bytes:
+            restart_gate.bound_socket_timeout(s, time_left)
             chunk = s.recv(4096)
             if not chunk:
                 break
@@ -60,6 +62,7 @@ def ctl_call(st, req: dict, timeout: float | None = None, max_bytes: int = 64 * 
 
     try:
         try:
+            restart_gate.bound_socket_timeout(s, time_left)
             s.connect(str(st.sock_path))
         except (FileNotFoundError, ConnectionRefusedError):
             return None
@@ -67,10 +70,12 @@ def ctl_call(st, req: dict, timeout: float | None = None, max_bytes: int = 64 * 
             raise ServeBusy('PermissionError' if e.errno in (errno.EPERM, errno.EACCES) else type(e).__name__) from None
         try:
             if req.get("cmd") in SENSITIVE and "claim" not in req:
+                restart_gate.bound_socket_timeout(s, time_left)
                 s.sendall(b'{"cmd": "claim"}\n')
                 claim = line()
                 if claim.get("ok") and isinstance(claim.get("claim"), str):
                     req = {**req, "claim": claim["claim"]}
+            restart_gate.bound_socket_timeout(s, time_left)
             s.sendall((json.dumps(req) + "\n").encode())
             obj = line()
             while (progress or on_sent) and obj.get("sent"):     # P570b QA L3: serve's card is out, the answer follows

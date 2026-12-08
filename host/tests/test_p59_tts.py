@@ -113,9 +113,11 @@ class P59TTS(unittest.TestCase):
 
     def test_tier_follows_existing_mechanism(self):
         schema = json.loads((ROOT/'host/agentj/config/schema.json').read_text())['keys']
-        # Human tier is only the four pairing/relay pointers (A-P45b); the speech command keys are user tier (A166).
+        # Human tier is the four pairing/relay pointers (A-P45b) plus agent.model, which e92ad8539f added as host-state
+        # ("config get/set/unset uses existing Host state, never a JSON5 override"); the speech command keys are user tier (A166).
         self.assertEqual(sorted(k for k, m in schema.items() if m['tier'] == 'human'),
-                         ['human.devices', 'human.relay', 'human.remote_unbind', 'human.web'])
+                         ['agent.model', 'human.devices', 'human.relay', 'human.remote_unbind', 'human.web'])
+        self.assertEqual(schema['agent.model']['storage'], 'host-state')
         for key in ('voice.tts.command', 'voice.tts.command_timeout', 'voice.tts.provider', 'voice.tts.mode'):
             self.assertEqual(schema[key]['tier'], 'user', key)
         self.assertIn('command', schema['voice.tts.provider']['enum'])

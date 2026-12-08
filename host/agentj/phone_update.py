@@ -116,41 +116,52 @@ def text(rec, lang="zh", web="older", machine=None):
         from . import humane
         return humane.say("update.current", lang, to=rec["to"])
     from . import upgrade_diag
+    en = lang == "en"
     reason = rec.get("reason")
+    guide = upgrade_diag.UPGRADE_REPAIR_GUIDE
     if reason == "read_only":
-        guide = upgrade_diag.UPGRADE_REPAIR_GUIDE
         return (f"The host program directory is read-only. Follow the [host upgrade repair guide]({guide}) to keep your pairings."
-                if lang == "en" else f"主机程序目录只读。请按[升级修复步骤]({guide})处理，现有配对可以保留。")
-    if reason in ("launch_failed", "receipt_timeout"):
-        guide = upgrade_diag.UPGRADE_REPAIR_GUIDE
-        if lang == "en":
-            status = "The host could not start the upgrade." if reason == "launch_failed" else "The host has not confirmed the upgrade result."
-            return f"{status} Once the host reconnects, send /update. If it still fails, follow the [host upgrade repair guide]({guide})."
-        status = "主机未能启动升级。" if reason == "launch_failed" else "主机尚未确认升级结果。"
-        return f"{status} 主机重新连上后，在这台遥控器发 /update。若仍失败，请[查看升级修复步骤]({guide})。"
+                if en else f"主机程序目录只读。请按[升级修复步骤]({guide})处理，现有配对可以保留。")
+    if reason == "launch_failed":
+        if rec.get("exception_type") == "FileNotFoundError":
+            status = ("The host could not find a file or tool needed to start the upgrade." if en else
+                      "主机找不到启动升级所需的文件或工具。")
+        else:
+            status = "The host could not start the background upgrade job." if en else "主机未能启动后台升级任务。"
+        return status + (f" Follow the [host upgrade repair guide]({guide})." if en else f"请[查看升级修复步骤]({guide})。")
+    if reason == "receipt_timeout":
+        return (f"The host has not confirmed the upgrade result. Try /update again in a moment. If the problem continues, see the [host upgrade repair guide]({guide})."
+                if en else f"主机尚未确认升级结果。请稍后再发 /update。若仍失败，请[查看升级修复步骤]({guide})。")
     if rec.get("tell_owner") or upgrade_diag.resolution_failed(rec):          # P277: the plain sentence (what failed, where the Agent J host is, whether support has it)
         return upgrade_diag.owner_sentence(rec, _rep_of(rec), lang)
-    en = lang == "en"
     # Receipt fields may come from an older updater. Only fixed vocabulary crosses into owner-visible text.
     if reason == "estop":
         return ("Upgrade paused. Turn off Emergency stop on your paired remote, then open Settings → Update." if en else
                 "升级已暂停。请在配对遥控器上解除急停，再从设置打开升级。")
     if reason == "unknown":
         why = "could not check the latest version (network unavailable or the release site unreachable)" if en else "暂时查不到新版（网络不通或发布站连不上）"
-    elif (rec.get("step") == "download" and rec.get("errno") == 13
-          and rec.get("cache_status") in ("miss", "invalid")):
-        why = "the upgrade cache is not writable" if en else "升级缓存文件夹没有写权限"
+    elif reason == "download_failed":
+        why = upgrade_diag.download_failure_words(rec, lang)
     else:
         why = upgrade_diag.REASON_WORDS.get(reason, ("升级过程遇到问题", "the upgrade could not finish"))[en]
     import re
     err = rec.get("error")
-    if isinstance(err, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,48}", err):   # a type name only, never its message
+    if reason != "download_failed" and isinstance(err, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,48}", err):
         why += f" ({err})" if en else f"（{err}）"
     if rec.get("installed") and reason == "service_restart_failed":
         why += (f"; {rec['installed']} is installed, the old version is still running" if en else
                 f"；{rec['installed']} 已装好，仍在运行旧版本")
+    if upgrade_diag.repair_action(rec) == "upgrade_guide":
+        return (f"Upgrade failed: {why}. Follow the [host upgrade repair guide]({guide})." if en else
+                f"升级未完成：{why}。请[查看升级修复步骤]({guide})。")
     return (f"Upgrade failed: {why}. Use Repair connection below, or Settings → Emergency repair. If the host is offline, wake that computer first." if en else
             f"升级未完成：{why}。使用下方「修复连接」，或前往设置中的「紧急修复」。主机离线时，请先唤醒 Agent J 主机。")
+
+
+def receipt(rec, lang="zh", web="older", machine=None):
+    from . import slash, upgrade_diag
+    kind = "info" if rec.get("reason") == "already_current" else "ok" if rec.get("result") == "ok" else "error"
+    return slash.Result(text(rec, lang, web, machine), kind, repair=upgrade_diag.repair_action(rec))
 
 def _rep_of(rec):
     import re

@@ -247,7 +247,7 @@ class Peer(so06.Journey):
         rc, out, cards = await self.request("peer-flow")
         self.assertEqual(rc, 0, out)
         self.assertEqual(cards, [])
-        self.assertIn("需要时再给主人的遥控器发一张确认卡", out)          # QA r1: the first line no longer promises a card
+        self.assertIn("需要时发确认卡", out)          # QA r1: the first line no longer promises a card
         self.assertNotIn("再给主人的遥控器发一张确认卡 /", out)
         # QA r1 / security r1 note 6: a peer that proved another key is not waited for again (stranger → card at once)
         self.flow("their-flow", Ed25519PrivateKey.generate())

@@ -25,6 +25,7 @@ from agentj import elevate  # noqa: E402
 
 from test_f17 import answer, enroll  # noqa: E402
 from test_l1 import Phone, _owner_host as _host, _ready, _state  # noqa: E402
+from test_p73_secret import owner_phone_turn  # noqa: E402
 
 KEY = "p423-test-key-DO-NOT-LEAK-0123456789abcdef"
 MAIN = "import sys; from agentj.cli import main; sys.exit(main())"
@@ -73,7 +74,7 @@ class Units(unittest.TestCase):
             self.assertNotIn("deadbeef", t)
         self.assertIn("不提供", elevate.secret_notice({"result": "denied", "name": "K", "id": "b" * 32}))
         said = elevate._say({"result": "pending", "secs": 500, "id": "c" * 32, "name": "K"}, "secret")
-        self.assertIn("agentj secret status K", said)
+        self.assertIn(f"agentj secret result {'c' * 32} --wait", said)   # 2c55911bfa: one id-based next step (batch cards)
         self.assertIn("不要再发卡", said)
         self.assertIn("--replace", elevate._say({"result": "already_saved", "name": "K", "dest": "~/.env"}, "secret"))
 
@@ -175,8 +176,15 @@ class Flows(unittest.TestCase):
                 await self.host._app(self.s, answer(self.ph, first, False))
                 await self.wait_for("elev_done")
                 await asyncio.sleep(0.1)
-                self.host.agent.submit.assert_called_once()              # nobody was waiting: 「不提供」 handed over
-                self.assertIn("不提供", self.host.agent.submit.call_args[0][0].text)
+                # 0313-open ruling 9: two distinct host events, each sent once — the #541 deny review event every
+                # denied v2 card gets (elevate → review_adapter.denied(), 7aa5df0687; deduplicated by event_id) and,
+                # because nobody was waiting, P423's 「不提供」 handover (74ee82363e; once per settled card)
+                sends = [c.args[0] for c in self.host.agent.submit.call_args_list]
+                self.assertEqual([(x.device, x.by) for x in sends], [("approval-review", "approval-review"), ("agentj-secret", "Agent J")])
+                self.assertTrue(sends[0].text.startswith("主人拒绝了这张卡；操作未获批准\n"))
+                self.assertEqual(sends[0].approval_review["id"], first["id"])
+                self.assertEqual(sends[1].sid, first["id"])
+                self.assertIn("不提供", sends[1].text)
                 self.host.agent.submit.reset_mock()
                 self.sent.clear()
                 elevate.remember(self.st, "e" * 32, {"receipt": {"name": "K", "dest": "x", "verify": "ok"}})
@@ -222,12 +230,15 @@ class Flows(unittest.TestCase):
         async def go():
             await self.host.elevate.start()
             try:
-                p = await asyncio.create_subprocess_exec(
-                    sys.executable, "-c", MAIN, "secret", "request", "--name", "K", "--purpose", "配音",
-                    "--dest", f"env:{self.env}#K", env=cli_env(self.st), cwd=str(work),
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                line = (await asyncio.wait_for(p.stderr.readline(), 30)).decode()
-                card = await self.wait_for("elev")
+                self.host.agent.kind = "claude"              # the phone chat's harness and its native session: the chat
+                self.st.set_agent_session("claude", "fixture-native-session")   # receipt resumes only that same session
+                with owner_phone_turn(self.host, self.s):     # 2c55911bfa: from the owner's paired-phone conversation
+                    p = await asyncio.create_subprocess_exec(
+                        sys.executable, "-c", MAIN, "secret", "request", "--name", "K", "--purpose", "配音",
+                        "--dest", f"env:{self.env}#K", env=cli_env(self.st), cwd=str(work),
+                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                    line = (await asyncio.wait_for(p.stderr.readline(), 30)).decode()
+                    card = await self.wait_for("elev")
                 p.send_signal(signal.SIGTERM)
                 await asyncio.wait_for(p.wait(), 10)
                 await asyncio.sleep(0.3)
@@ -238,6 +249,10 @@ class Flows(unittest.TestCase):
                         break
                     await asyncio.sleep(0.01)
                 self.host.agent.submit.assert_called_once()
+                # a phone-chat card resumes the waiting task through its chat receipt (chat_secret_report.Continuation)
+                snd = self.host.agent.submit.call_args[0][0]
+                self.assertEqual((snd.device, snd.source), ("agentj-secret", __import__("agentj.provenance", fromlist=["system"]).system()))
+                self.assertIn("密钥已保存", snd.text)
                 out = await asyncio.to_thread(subprocess.run, [sys.executable, "-c", MAIN, "secret", "status", "K"],
                                               env=cli_env(self.st), capture_output=True, text=True, timeout=30)
                 miss = await asyncio.to_thread(subprocess.run, [sys.executable, "-c", MAIN, "secret", "status", "NOPE"],

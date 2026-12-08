@@ -181,7 +181,9 @@ class Refusal(_Mac):
         with mock.patch.object(update, "_host", return_value=None):
             res = self.apply(fenced=True)
         self.assertEqual((res["result"], res["reason"], res["exit"]), ("refused", "fenced_read_only", 2))
-        self.assertIn("next: reconnect the original paired phone, then send /update", update.result_block(res))
+        self.assertEqual(res["offer_state"], "no_host")
+        self.assertIn("next: reconnect your paired Agent J remote, then send /update in the chat on your paired Agent J remote. Tap Upgrade now if prompted",
+                      update.result_block(res))
         self.assertNotIn("fix", res)
 
     def test_installer_permission_error_gets_the_fix(self):

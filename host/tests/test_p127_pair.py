@@ -186,7 +186,7 @@ class Terminal(Base):
         self.assertNotIn("#p=", out)
         code, out, _ = self.run_pair("check")      # no serve at all: still answers, from local state
         self.assertIn(code, (0, None))
-        self.assertIn("添加遥控器", out)
+        self.assertIn("agentj service install", out)   # 0313: start the service first, not the account page
 
 
 class Page(Base):

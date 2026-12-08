@@ -159,8 +159,9 @@ class LaunchJob(unittest.TestCase):
 
     def test_cli_os_error_is_a_sentence(self):
         from agentj import cli
-        a = mock.Mock(mode="restart", recovery_worker=None, deferred=None, json=False)
-        with mock.patch.object(service, "restart", side_effect=FileNotFoundError(2, "x")), self.assertRaises(SystemExit) as e:
+        a = mock.Mock(mode="restart", recovery_worker=None, deferred=None, json=False, launchd_reload_worker=False)
+        with mock.patch.object(service, "needs_deferred_install", return_value=False), \
+                mock.patch.object(service, "restart", side_effect=FileNotFoundError(2, "x")), self.assertRaises(SystemExit) as e:
             cli.cmd_service(a)
         self.assertIn("FileNotFoundError", str(e.exception.code))
 

@@ -470,6 +470,11 @@ class CodexAgent(Agent):
                                        self.config_stale(), bool(getattr(self, "rate_retried", False)))
 
     def fail_notice(self, text: str) -> None:
+        from . import fallback
+        if fallback.credit_low(text):
+            self._auth_signal(fallback.API_CREDIT_LOW)
+            super().fail_notice(fallback.API_CREDIT_LOW)
+            return
         kind, notice, blocked = self.failure(text)
         fn = getattr(self.host, "auth_rescue", None)
         if fn is not None and kind in ("auth", "quota", "usage", "rate") and not self.cfg.get("_workflow_ceo"):
@@ -1086,7 +1091,8 @@ class CodexAgent(Agent):
                 # #398: turn/completed proves acceptance. Even a rate/quota failure
                 # may have side effects; never submit another turn on its behalf.
                 self.rate_retry = False
-                self._quota_completed = info in ("usageLimitExceeded", "usage_limit_reached")
+                from . import fallback
+                self._quota_completed = info in ("usageLimitExceeded", "usage_limit_reached") and not fallback.credit_low(why)
                 desk = getattr(self.host, "failover", None)
                 if self._quota_completed and desk:
                     desk.quota(self, {"at": None})
@@ -1296,7 +1302,8 @@ class CodexAgent(Agent):
         ans = {"answers": {}}
         autonomous = False
         try:
-            outcome, picks = await self.host.question(card, gone, task=getattr(self.host, "task_label", None))
+            from .continuation import agent_question
+            outcome, picks = await agent_question(self, card, gone)
             autonomous = outcome == "autonomous"
             if outcome == "answer" and picks:
                 # the label comes from the signed card itself (P33-X04), the id from the request at the same position

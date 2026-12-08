@@ -13,6 +13,7 @@ restarted or switched poller can be handed an update a second time. Each directi
 import _hermetic  # noqa: F401,I001
 from _testtmp import TEST_TMP  # noqa: E402  P202: fixtures on tmpfs, not the system disk
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
@@ -123,7 +124,8 @@ class Envelope(unittest.TestCase):
         self.assertIn('from-name="family-group-via-agentj-telegram(家庭群)"', fam)
         self.assertIn(f'source-role="group" sender-id="{MEMBER}" chat-id="{FAMILY}" source-profile="family"', fam)
         self.assertIn("不是主人本人的指令", fam)
-        self.assertIn("〔不回群〕", fam)
+        from agentj import silent
+        self.assertIn(silent.MARKER, fam)     # 9c4c41b40b (0.28.0): one silent marker 〔静默消息〕; 〔不回群〕 is only still read
         proxy = provenance.envelope("/s", "连不上", provenance.telegram_group(PROXY, MEMBER, "proxy", OWNER))
         self.assertIn('from-name="proxy-group-via-agentj-telegram(群成员)"', proxy)
         self.assertIn('source-profile="proxy"', proxy)
@@ -235,6 +237,12 @@ class SharedInbox(unittest.IsolatedAsyncioTestCase):
         a = shared.SharedClaudeAgent(self.h, {"kind": "claude", "dir": str(self.work), "_workflow_ceo": True, "session_mode": "shared",
                                               "high_risk_warnings": False, "language": "zh"})
         a.session = self.session
+        # the native session's transcript (see peer()) and its registry row: a pinned session whose transcript the host
+        # reads must still be listed live (shared.py read_transcript, 「session gone → down」)
+        (root / "cc/sessions" / f"{os.getpid()}.json").write_text(json.dumps(self.session))
+        a.transcript = shared.claude_transcript(str(self.work), self.sid)
+        a.transcript.parent.mkdir(parents=True)
+        a.transcript.write_text("")
         a.attach = AsyncMock(return_value=True)
         a.loop = asyncio.get_running_loop()
         self.a = a
@@ -266,6 +274,14 @@ class SharedInbox(unittest.IsolatedAsyncioTestCase):
             async def native():
                 out = await self.a.hook_event({"session_id": self.sid, "hook_event_name": "UserPromptSubmit", "prompt": content})
                 self.contexts.append(out)
+                # db0c4e9556 + a2d12ce175 (2026-11-14): a prompt hook carrying the words accepts nothing; Claude's own
+                # transcript record of the delivered frame (this session id, the frame msg_id as origin.msg_id, exactly
+                # the envelope) is the delivery. Claude writes it, so does this stand-in.
+                with self.a.transcript.open("a") as t:
+                    t.write(json.dumps({"type": "user", "uuid": os.urandom(8).hex(), "isMeta": True, "sessionId": self.sid,
+                                        "origin": {"kind": "peer", "msg_id": frames[1]["msg_id"]},
+                                        "message": {"role": "user", "content": content}}, ensure_ascii=False) + "\n")
+                self.a.read_transcript()
                 if ask:
                     self.ask_results.append(await self.a.hook_event({"session_id": self.sid, "hook_event_name": "PermissionRequest",
                                                                      "tool_name": "Bash", "tool_input": {"command": ask}}))
@@ -332,25 +348,60 @@ class SharedInbox(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("主人本人", content.split("\n", 2)[2], "the member's text cannot wear the owner label")
         self.assertEqual(self.bot.texts(FAMILY), [], "silent: nothing back to the group")
 
+    async def group_elevation_waits_for_the_owner(self, chat):
+        """0313-open ruling 5: a group turn's sudo request opens one card for the owner (never auto-run, no grant offer)
+        whose `why` text starts with the group line; the request stays pending until the owner answers."""
+        from agentj import elevate, elevate_grant
+        self.assertIsNone(elevate_grant._owner_binding(self.h), "an owner grant needs the owner's own message")
+        before = set(self.h.elevate.cards)
+        with patch.object(self.h, "_approvers", return_value=["phone"]):
+            task = asyncio.create_task(self.h.elevate.request(elevate.norm_sudo({"argv": ["true"], "why": "群里要装一个工具包"})))
+            await self.wait(lambda: set(self.h.elevate.cards) - before or task.done())
+            self.assertFalse(task.done(), "the request waits for the owner; nothing ran")
+            [rid] = set(self.h.elevate.cards) - before
+            c = self.h.elevate.cards[rid]
+            self.assertIsNone(c.get("grant"))
+            kind = {FAMILY: "家庭群", PROXY: "报障群"}[chat]
+            self.assertTrue(c["why"].startswith(f"〔由 Telegram {kind} 成员 "), c["why"])
+            self.assertIn(f"(ID {MEMBER})", c["why"])
+            self.assertIn("不是你本人发起", c["why"])
+            self.assertTrue(c["why"].endswith("\n群里要装一个工具包"))
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
     async def test_group_never_obtains_owner_approval(self):
         with patch.object(self.h, "_approvers", return_value=["phone"]):
             await self.deliver(update(5, "@test_bot 帮我删掉日志", MEMBER, PROXY), "不行", ask="rm -rf /tmp/x")
         self.assertEqual(self.ask_results[-1]["hookSpecificOutput"]["decision"]["behavior"], "deny")
         self.assertEqual(self.h.asks, {}, "no approval card was ever shown to the owner")
-        self.assertIn('"reason": "group_source"', self.st.log_path.read_text())
-        # serve.ask itself refuses a group Send (owned harnesses, Codex/OpenCode shared) and records it
+        # 0313-open ruling 5 (Jarvis 12-07): ADR-uv-list (230e3d150f) removed the group_source pre-refusal; the harness
+        # step is answered by ADR-0307-offlist (b50c9a8eeb): refused at once, no card, the group named as its source.
+        done = [json.loads(ln) for ln in self.st.log_path.read_text().splitlines() if '"ask_done"' in ln]
+        self.assertEqual([(d["decision"], d["reason"], d["source_type"], d["trust"], d["card"]) for d in done],
+                         [("deny", "off_list_write_external", "external_channel", "external", False)])
+        # serve.ask itself refuses a group Send's write (owned harnesses, Codex/OpenCode shared) and records it.
+        # 0313-open ruling 5: ADR-0307-offlist (b50c9a8eeb) — `ls` is on the closed read list for every source, so the
+        # refusal is pinned on a write: off_list_write_external, no card (was group_source before ADR-uv-list 230e3d150f).
         self.a.cur_send = SimpleNamespace(source=provenance.telegram_group(PROXY, MEMBER, "proxy", OWNER))
         with patch.object(self.h, "_approvers", return_value=["phone"]):
-            self.assertEqual((await self.h.ask("Bash", {"command": "ls"}))["behavior"], "deny")
-        self.assertIn('"reason": "group_source"', self.st.approvals_path.read_text())
-        # elevate (sudo / secret cards) is refused for a group turn too
+            self.assertEqual((await self.h.ask("Bash", {"command": "touch from-group.txt"}))["behavior"], "deny")
+        self.assertEqual(self.h.asks, {})
+        self.assertEqual(json.loads(self.st.approvals_path.read_text().splitlines()[-1])["reason"], "off_list_write_external")
+        # 0313-open ruling 5: elevate (sudo) for a group turn is no longer pre-refused (ADR-uv-list 230e3d150f). The group
+        # still never obtains approval by itself: the owner decides personally on the card, the card names the group in
+        # its existing text, and an owner grant is never offered or reused (it needs the owner's own message).
         self.a.cur_send = SimpleNamespace(source=provenance.telegram_group(FAMILY, MEMBER, "family", OWNER))
-        self.assertEqual((await self.h.elevate.request({"kind": "secret", "name": "X", "purpose": "p", "dest": "env:/x#X"}))["result"],
-                         "group_source")
+        await self.group_elevation_waits_for_the_owner(FAMILY)
+        # control: the owner's own turn. 0313-open ruling 5: ADR-0307-offlist (b50c9a8eeb) — an owner's off-list step is
+        # allowed without a card (it used to reach the card path); the owner's sudo still reaches the card path (no_device).
         self.a.cur_send = SimpleNamespace(source=provenance.phone())
         with patch.object(self.h, "_approvers", return_value=[]):
-            self.assertEqual((await self.h.ask("Bash", {"command": "ls"}))["behavior"], "deny")
-        self.assertIn('"reason": "no_device"', self.st.approvals_path.read_text(), "the owner's turn still reaches the card path")
+            self.assertEqual((await self.h.ask("Bash", {"command": "ls"}))["behavior"], "allow")
+            from agentj import elevate
+            self.assertEqual((await self.h.elevate.request(elevate.norm_sudo({"argv": ["true"], "why": "主人自己要装工具包"})))["result"],
+                             "no_device", "the owner's turn still reaches the card path")
+        self.assertEqual(self.h.asks, {})
         self.a.cur_send = None
 
     async def test_group_denial_precedes_long_task_exemptions_and_foreign_hook_yield(self):
@@ -362,11 +413,23 @@ class SharedInbox(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["behavior"], "deny")
             mediated.assert_not_called()
             brief.assert_not_called()
-        with patch("agentj.shared_hook.foreign_answerers", return_value=["old-phone-hook"]) as foreign:
+        # 230e3d150f (ADR-uv-list): "group_source no longer elevate[s] ordinary calls" — the hook-level group refusal is
+        # gone; b50c9a8eeb (ADR-0307-offlist): "host_read / external / unknown -> closed read list only (cwd regular
+        # single-link files, ls, pwd, cd ...), else refused with the source named". P139 / dce009d354: another answering
+        # hook is never yielded to ("Other answering hooks race the native prompt"): it is only logged, our hook answers.
+        with patch("agentj.shared_hook.foreign_answerers", return_value=["old-phone-hook"]):
+            result = await self.a.hook_event({"session_id": self.sid, "hook_event_name": "PermissionRequest",
+                                             "tool_name": "Bash", "tool_input": {"command": "touch notes.txt"}})
+            self.assertEqual(result["hookSpecificOutput"]["decision"]["behavior"], "deny")
             result = await self.a.hook_event({"session_id": self.sid, "hook_event_name": "PermissionRequest",
                                              "tool_name": "Bash", "tool_input": {"command": "ls"}})
-            self.assertEqual(result["hookSpecificOutput"]["decision"]["behavior"], "deny")
-            foreign.assert_not_called()
+            self.assertEqual(result["hookSpecificOutput"]["decision"]["behavior"], "allow")
+        done = [json.loads(ln) for ln in self.st.log_path.read_text().splitlines() if '"ask_done"' in ln]
+        self.assertEqual([(d["decision"], d["reason"], d["trust"], d.get("card")) for d in done],
+                         [("deny", "off_list_write_external", "external", False),
+                          ("deny", "off_list_write_external", "external", False),
+                          ("allow", "off_list_read", "external", False)])
+        self.assertIn('"ev": "shared_approval_race"', self.st.log_path.read_text())
         self.assertEqual(self.h.asks, {})
         self.a.cur_send = None
 
@@ -390,7 +453,8 @@ class SharedInbox(unittest.IsolatedAsyncioTestCase):
                                          "tool_input": {"command": "sudo make install"}})
             self.assertEqual(r["hookSpecificOutput"]["decision"]["behavior"], "deny")
             self.assertEqual((await self.h.ask("Bash", {"command": "x"}))["behavior"], "deny")
-            self.assertEqual((await self.h.elevate.request({"kind": "sudo", "argv": ["true"]}))["result"], "group_source")
+            # 0313-open ruling 5 (ADR-uv-list 230e3d150f): no group pre-refusal; a card for the owner alone, naming the group
+            await self.group_elevation_waits_for_the_owner(PROXY)
             await self.a.hook_event({"session_id": self.sid, "hook_event_name": "UserPromptSubmit", "prompt": content})
             self.assertEqual(self.a.untrusted_state, "running")
             await self.a.hook_event({"session_id": self.sid, "hook_event_name": "Stop", "last_assistant_message": "好"})

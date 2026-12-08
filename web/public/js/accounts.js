@@ -7,9 +7,11 @@ import * as relayKeys from './keys.js';
 import { t } from './t.js';
 import { resetCreditText } from './reset-credits.js';
 import { el, mk, toast, notify } from './ui.js';
-import { ask1, isReady } from './session.js';
+import { ask1, gen, isReady } from './session.js';
 import * as authrescue from './authrescue.js';
 import { scrollToPkRow } from './pkassist.js';
+import { approve, canAssert } from './faceid.js';
+import { unb64u } from '../proto/wire.js';
 
 /** The harnesses this page knows, in order: [view key, label, the login route a new account takes]. */
 export const KINDS = [['claude', 'Claude Code', 'setup_token'], ['codex', 'Codex', 'device']];
@@ -22,6 +24,9 @@ let form = null;          // {harness, id?} — the name field open for a new ac
 let adding = null;        // {harness, name, seen} — a login flow for a new account is running
 let poll = null, loadId = 0, watching = false;
 let addGeneration = 0;   // monotonic even after an attempt ends (adding returns to null)
+let repairing = null;     // the current page's passkey request
+let launchdRestart = null;  // this page is waiting for the host's reload
+let launchdPoll = null, launchdRefresh = null;
 let deleting = '';        // the id whose removal waits for the owner's answer on the host's confirmation card
 
 const tw = (k, fb) => { const s = t(k); return s === k ? (fb || '') : s; };
@@ -58,19 +63,60 @@ export function quotaText(q, active) {
   return lead + ' ' + t('acct.used', { p: String(Math.round(Math.min(100, Math.max(0, q.pct)))) }) + (tail ? ' · ' + tail : '');
 }
 
+function launchdPending(next = view) { return next?.claude_launchd_restart_pending === true; }
+
+function stopLaunchdWatch() {
+  clearInterval(launchdPoll); launchdPoll = null; launchdRestart = null;
+}
+
+function watchLaunchd() {
+  launchdRestart = loadId;
+  // Renew the 120 s offer ahead of a tap so native verification starts with a fresh challenge.
+  launchdPoll ??= setInterval(() => refreshLaunchd(), 45000);
+}
+
+function acceptView(next) {
+  if (launchdPending(next)) watchLaunchd();
+  else if (launchdPending()) stopLaunchdWatch();
+  view = next;
+  render();
+}
+
+async function refreshLaunchd({ afterRequest = false, reconnect = false } = {}) {
+  const owner = loadId, connection = gen();
+  if (launchdRestart !== owner || !isReady()
+      || (launchdRefresh?.owner === owner && launchdRefresh.connection === connection)
+      || (!afterRequest && !reconnect && (document.hidden || repairing === owner || form || adding || deleting))) return;
+  const refresh = launchdRefresh = { owner, connection };
+  if (launchdPending()) render();
+  let m;
+  try {
+    m = await ask1({ t: 'acct_get' }, 'acct_res', 15000);
+  } finally {
+    if (launchdRefresh === refresh) launchdRefresh = null;
+  }
+  if (owner !== loadId || connection !== gen()) return;
+  if (m?.ok && m.view && (reconnect || launchdPending() || launchdPending(m.view))) {
+    if (reconnect && !launchdPending(m.view)) stopLaunchdWatch();
+    acceptView(m.view);
+    if (reconnect || !launchdPending(m.view)) say('');
+  } else if (launchdPending()) render();
+}
+
 async function call(obj, ms = 15000) {
   if (!isReady()) { say(t('set.offline'), true); return null; }
   const owner = loadId;
   const m = await ask1(obj, 'acct_res', ms);
   if (owner !== loadId) return null;   // closing/reopening invalidates an older page response
   if (m.t !== 'acct_res') { say(m.t === 'timeout' ? t('acct.noAnswer') : t('set.offline'), true); return null; }
-  if (m.view && typeof m.view === 'object') { view = m.view; render(); }
-  if (!m.ok) say(whyText(m.why), true);
+  if (m.view && typeof m.view === 'object') acceptView(m.view);
+  if (!m.ok) say(m.why === 'conflict' && m.conflict?.length
+    ? manualConflict(conflictDetail(m.conflict_sources, m.conflict), m.conflict_sources) : whyText(m.why), true);
   return m;
 }
 
 export async function load() {
-  stop(); relayKeys.loadRelay(el('acct-relay-keys')).catch(() => {}); const id = ++loadId; view = null; form = null;
+  stop(); stopLaunchdWatch(); relayKeys.loadRelay(el('acct-relay-keys')).catch(() => {}); const id = ++loadId; view = null; form = null;
   el('acct-list')?.replaceChildren(); el('acct-primary')?.replaceChildren(); say(t('ar.checking'));
   watchFlow();
   const m = await call({ t: 'acct_get' });
@@ -80,7 +126,8 @@ export async function load() {
   const attempt = adding, generation = addGeneration;   // a pre-add snapshot cannot finish a newer same-name attempt
   if (isReady()) ask1({ t: 'auth_get', check: false }, 'auth_res', 15000).then((r) => { if (id === loadId && generation === addGeneration && adding === attempt && r?.t === 'auth_res') authrescue.onPush(r); });
 }
-export function close() { relayKeys.unmount(el('acct-relay-keys')); ++loadId; stop(); form = null; }
+export function close() { relayKeys.unmount(el('acct-relay-keys')); ++loadId; stop(); stopLaunchdWatch(); form = null; }
+export function onReady() { refreshLaunchd({ reconnect: true }); }
 /** Settings' Esc / Back (layers.js owns Esc in the capture phase): an open name field is put away first → true. */
 export function escape() {
   if (!form) return false;
@@ -92,6 +139,7 @@ function stop() { clearInterval(poll); poll = null; }
 
 function watchFlow() {
   if (watching) return; watching = true;
+  document.addEventListener('visibilitychange', () => refreshLaunchd());
   authrescue.watch((v) => {
     if (!adding?.accepted) return;
     const f = v && v.flow;
@@ -132,6 +180,41 @@ async function use(harness, it) {
   const m = await call({ t: 'acct_use', harness, id: it.id });
   if (m && m.ok) toast(t('acct.switched', { name: it.name }), 5000);
 }
+async function repairLaunchd(id, offer) {
+  if (launchdButtonBusy() || !isReady()) return;
+  const owner = loadId, connection = gen();
+  repairing = owner;
+  say('');
+  render();
+  try {
+    let fa;
+    try {
+      const { challenge, fa: credential } = offer;
+      fa = await approve(unb64u(challenge), credential);
+    } catch {
+      if (owner === loadId) say(t('why.passkey_failed'), true);
+      return;
+    }
+    if (owner !== loadId) return;
+    if (connection !== gen()) {
+      say(t('acct.why.launchd_override_changed'), true);
+      if (isReady()) await call({ t: 'acct_get' });
+      return;
+    }
+    const m = await call({ t: 'acct_use', harness: 'claude', id, repair_launchd: true, fa });
+    if (m?.restart === 'requested') {
+      watchLaunchd();
+      if (m.ok && !launchdPending()) say(t('acct.launchdRestarting'));
+      if (isReady() && connection !== gen()) onReady();
+      else await refreshLaunchd({ afterRequest: true });
+      if (m.ok && owner === loadId && launchdPending()) say('');
+    }
+  } finally {
+    if (repairing === owner) repairing = null;
+    if (owner === loadId) render();
+  }
+}
+
 async function rename(harness, it, name) {
   const m = await call({ t: 'acct_rename', harness, id: it.id, name });
   if (m && m.ok) { form = null; say(''); render(); }
@@ -144,9 +227,34 @@ async function remove(harness, it) {
   deleting = ''; render();
   if (m && m.ok) { say(''); toast(t('acct.deleted', { name: it.name })); }
 }
-/** view.conflict, variable names only (anything else is dropped). */
-function conflictNames() {
-  return view && Array.isArray(view.conflict) ? view.conflict.filter((n) => typeof n === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(n)) : [];
+const CONFLICT_SOURCES = {
+  process: 'acct.conflictSource0',
+  'environment.d': 'acct.conflictSource1',
+  systemd: 'acct.conflictSource2',
+  'launchd plist': 'acct.conflictSource3',
+  'user settings.json': 'acct.conflictSource4',
+  'project settings.json': 'acct.conflictSource5',
+  'project settings.local.json': 'acct.conflictSource6',
+  'launchd environment': 'acct.conflictSource7',
+};
+
+function credentialNames(names, login = true) {
+  return Array.isArray(names) ? names.filter((n) => ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'apiKeyHelper'].includes(n)
+    || (login && n === 'CLAUDE_CODE_OAUTH_TOKEN')) : [];
+}
+
+function conflictDetail(sources, fallback, login = true) {
+  const labels = Object.entries(CONFLICT_SOURCES).flatMap(([source, key]) => {
+    const names = credentialNames(sources?.[source], login);
+    return names.length ? [t(key) + ' (' + names.join(', ') + ')'] : [];
+  });
+  return (labels.length ? labels : credentialNames(fallback, login)).join(' · ');
+}
+
+function manualConflict(detail, sources, login = true) {
+  const names = credentialNames(sources?.['launchd environment'], login);
+  const steps = names.map(name => 'launchctl unsetenv ' + name).join(' · ');
+  return t(steps ? 'acct.launchdExternal' : 'acct.conflict', { n: detail, steps });
 }
 
 function btn(label, cls, fn) {
@@ -156,6 +264,31 @@ function btn(label, cls, fn) {
   return b;
 }
 const note = (text, cls) => mk('p', 'setnote' + (cls ? ' ' + cls : ''), text);
+
+function launchdState(offer, login = true) {
+  const pending = launchdPending();
+  const names = credentialNames(view.managed_claude_launchd, false).join(', ');
+  const blocked = conflictDetail(view.conflict_sources, view.conflict, login);
+  const allowed = (pending || !!names) && typeof offer?.challenge === 'string' && !!offer.challenge
+    && typeof offer.fa === 'string' && !!offer.fa && canAssert();
+  const description = [
+    pending ? t('acct.launchdPending') : names ? t(allowed ? 'acct.launchdManaged' : 'acct.launchdManual', { n: names }) : '',
+    blocked ? manualConflict(blocked, view.conflict_sources, login) : '',
+  ].filter(Boolean).join(' ');
+  return { names, pending, blocked, allowed, description };
+}
+
+function launchdButtonBusy() {
+  return repairing === loadId || launchdRefresh?.owner === loadId || (launchdRestart === loadId && !launchdPending());
+}
+
+function launchdButton(id, offer, { allowed, pending }) {
+  const button = btn(t(pending ? 'acct.launchdRetry' : 'acct.launchdRepair'), 'aj-action--primary acctuse', () => repairLaunchd(id, offer));
+  button.disabled = !allowed || launchdButtonBusy();
+  button.setAttribute('aria-describedby', 'acct-cf-' + id);
+  return button;
+}
+
 
 /** The inline name field (a new account, or a rename of `it`). Enter = go on, Esc = put it away. */
 function nameForm(harness, label, route, items, it) {
@@ -209,11 +342,14 @@ function itemRow(harness, label, route, h, it) {
   if (harness === 'codex') li.append(note(resetCreditText(it.reset_credits ?? it.quota?.reset_credits), 'acctcredits'));
   if (form && form.harness === harness && form.id === it.id) { li.append(nameForm(harness, label, route, h.items, it)); return li; }
   const p = mk('p', 'mailbtns');
-  // CEO 11-03: an ANTHROPIC_* variable overrides Claude's account → 设为当前 greyed, the reason (names only) right below it
-  const blocked = harness === 'claude' && !active ? conflictNames() : [];
-  if (!active) {
+  const launchd = harness === 'claude' ? launchdState(it.launchd_repair, it.method === 'login') : null;
+  const saved = launchd && !active && credentialNames(view.managed_claude_api, false).join(', ');
+  const description = launchd?.description || (saved ? t('acct.managedConflict', { n: saved }) : '');
+  if (launchd?.names || launchd?.pending) p.append(launchdButton(it.id, it.launchd_repair, launchd));
+  else if (!active) {
     const u = btn(t('acct.use'), 'aj-action--primary acctuse', () => use(harness, it));
-    if (blocked.length) { u.disabled = true; u.setAttribute('aria-describedby', 'acct-cf-' + it.id); }
+    u.disabled = !!launchd?.blocked;
+    if (description) u.setAttribute('aria-describedby', 'acct-cf-' + it.id);
     p.append(u);
   }
   p.append(btn(t('acct.rename'), 'acctren', () => { form = { harness, id: it.id }; say(''); render(); }));
@@ -222,7 +358,11 @@ function itemRow(harness, label, route, h, it) {
   else if (deleting) del.disabled = true;
   p.append(del);
   li.append(p);
-  if (blocked.length) { const n = note(t('acct.conflict', { n: blocked.join(', ') }), 'ardanger acctconflict'); n.id = 'acct-cf-' + it.id; li.append(n); }
+  if (description) {
+    const n = note(description, launchd?.blocked ? 'ardanger acctconflict' : 'acctconflict');
+    n.id = 'acct-cf-' + it.id;
+    li.append(n);
+  }
   if (active && h.items.length > 1) { const n = note(t('acct.delActive'), 'acctdelnote'); n.id = 'acct-delnote-' + harness; li.append(n); }
   else if (active) { const n = note(t('acct.delOnly'), 'acctdelnote'); n.id = 'acct-delnote-' + harness; li.append(n); }
   return li;
@@ -234,7 +374,12 @@ function harnessCard([harness, label, route]) {
   const box = mk('div', 'setrow arrow acctgrp'); box.dataset.kind = harness;
   const head = mk('div', 'arhead'); head.append(mk('b', '', label));
   box.append(head);
-  if (!items.length && !view.primary && h.in_use && typeof h.in_use === 'object') { const ul = mk('ul', 'acctlist'); ul.append(inUseRow(h.in_use)); box.append(ul); }
+  const primary = harness === 'claude' && !items.length ? launchdState(h.launchd_repair) : null;
+  if (primary?.description) {
+    const n = note(primary.description, primary.blocked ? 'ardanger acctconflict' : 'acctconflict');
+    n.id = 'acct-cf-primary';
+    box.append(n);
+  } else if (!items.length && !view.primary && h.in_use && typeof h.in_use === 'object') { const ul = mk('ul', 'acctlist'); ul.append(inUseRow(h.in_use)); box.append(ul); }
   else if (!items.length) box.append(note(t('acct.none')));
   else {
     const ul = mk('ul', 'acctlist');
@@ -244,9 +389,13 @@ function harnessCard([harness, label, route]) {
   if (form && form.harness === harness && !form.id) box.append(nameForm(harness, label, route, items));
   else {
     const p = mk('p', 'mailbtns');
-    const add = btn(t(items.length || h.in_use || view.primary?.[harness]?.state === 'in' ? 'p0269w4.addAnother' : 'acct.add'), 'acctadd', () => { form = { harness }; say(''); render(); });   // #452: another account, not a re-login
-    if (items.length >= ITEMS_MAX || adding) add.disabled = true;
-    p.append(add); box.append(p);
+    if (primary?.allowed || primary?.pending) p.append(launchdButton('primary', h.launchd_repair, primary));
+    else {
+      const add = btn(t(items.length || h.in_use || view.primary?.[harness]?.state === 'in' ? 'p0269w4.addAnother' : 'acct.add'), 'acctadd', () => { form = { harness }; say(''); render(); });   // #452: another account, not a re-login
+      if (items.length >= ITEMS_MAX || adding) add.disabled = true;
+      p.append(add);
+    }
+    box.append(p);
     if (items.length >= ITEMS_MAX) box.append(note(t('acct.full', { n: String(ITEMS_MAX) })));
   }
   return box;

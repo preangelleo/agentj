@@ -122,11 +122,18 @@ class ApplicationFrames(unittest.IsolatedAsyncioTestCase):
             seen.append(result)
             return result
         server = await asyncio.start_unix_server(self.h.on_ctl, path=str(path))
+        # 0313-open ruling 10 (fixture, not product): since b50c9a8eeb (0.30.7 ADR-0307-offlist) `agentj plaza` is on
+        # approval_offlist.CARD_LIST — every plaza_perm is a signed card even inside a live application frame — and since
+        # dd7d353653 serve sends the {"sent": true, "stage": "card"} line before the answer, which the real client
+        # (names.ctl_call) skips. The fixture client now reads like ctl_call and the paired phone answers each card.
         inner = """import json,socket,sys
 s=socket.socket(socket.AF_UNIX);s.connect(sys.argv[1]);f=s.makefile('rwb')
 for _ in range(2):
  req={'cmd':'plaza_perm','name':'fixture-package','version':'1.0.0','sha256':'0'*64,'items':[{'kind':'secret','name':'SERVICE_KEY'}]}
- f.write((json.dumps(req)+'\\n').encode());f.flush();r=json.loads(f.readline());assert r['ok'],r
+ f.write((json.dumps(req)+'\\n').encode());f.flush();r=json.loads(f.readline());print(json.dumps(r),flush=True)
+ while r.get('sent'):
+  r=json.loads(f.readline());print(json.dumps(r),flush=True)
+ assert r['ok'],r
 s.close()
 """
         script = "import subprocess,sys;sys.stdin.readline();sys.exit(subprocess.call([sys.executable,'-c',sys.argv[2],sys.argv[1]]))"
@@ -134,16 +141,36 @@ s.close()
                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         old = self.h.agent
         self.h.agent = NS(kind='claude',session={'sessionId':'entry-test','pid':proc.pid,'procStart':codex_procs.start_token(proc.pid)},
-                          native_source=provenance.system(),research=False,phone_turn=False,cfg={'kind':'claude','dir':str(self.st.root)})
+                          native_source=provenance.system(),research=False,phone_turn=False,status='idle',cfg={'kind':'claude','dir':str(self.st.root)})
         self.h.desktop_turn = self.origin['message_id']
         try:
             with patch('agentj.plaza_perms.serve_card', side_effect=controller):
                 await asyncio.sleep(.03)
                 proc.stdin.write(b'go\n');await proc.stdin.drain()
-                out, err = await asyncio.wait_for(proc.communicate(), 10)
+                answered = []
+
+                async def phone():          # the paired phone allows each plaza card as it appears
+                    while True:
+                        for rid, ask in list(self.h.asks.items()):
+                            if rid not in answered and ask.tool == 'agentj plaza':
+                                answered.append(rid)
+                                await self.h._answer(self.s, self.ph.answer(self.h._ask_msg(ask, self.s), True))
+                        await asyncio.sleep(.005)
+                tapper = asyncio.ensure_future(phone())
+                try:
+                    out, err = await asyncio.wait_for(proc.communicate(), 10)
+                finally:
+                    tapper.cancel();await asyncio.gather(tapper, return_exceptions=True)
                 self.assertEqual(proc.returncode, 0, err.decode())
             self.assertEqual(len(seen), 2)
             self.assertTrue(all('grant_info' not in result for result in seen))
+            lines = [json.loads(x) for x in out.decode().splitlines()]
+            stage = {'sent': True, 'stage': 'card', 'online': True, 'ttl': int(self.h.ask_ttl)}
+            self.assertEqual([x for x in lines if x.get('sent')], [stage] * (len(lines) - 2))
+            finals = [x for x in lines if not x.get('sent')]
+            self.assertEqual(len(answered), 2)
+            self.assertEqual(finals, [{'ok': True, 'rid': rid, 'device': self.s.device} for rid in answered])
+            self.assertEqual(seen, finals)
             for _ in range(100):
                 if previous[-1].closed: break
                 await asyncio.sleep(.005)

@@ -251,10 +251,28 @@ class Service(unittest.IsolatedAsyncioTestCase):
             self.sent.append(obj)
             return True
         self.host.send_app = send_app
-        self.host.agent = SimpleNamespace(passthrough=lambda c: True, submit=self.submitted.append, kind="claude", cur_send=None)
+        # P509 (8ed207e76d): a missing source is no longer the owner; the owner's turn carries explicit provenance.
+        self.host.agent = SimpleNamespace(passthrough=lambda c: True, submit=self.submitted.append, kind="claude", cur_send=None,
+                                          native_source={"kind": "phone", "role": "owner"})
+        # 0342 (b3fa50c0fb): production form send refuses with pending_owner_decision (pinned by
+        # test_p212_socket_recovery / test_0280_pending_scopes); these cases exercise the dormant implementation,
+        # test-local only (ADR-MQ-host-compatibility-recovery).
+        self.assertFalse(F.FORMS_RELEASED)
+        released = mock.patch.object(F, "FORMS_RELEASED", True)
+        released.start()
+        self.addCleanup(released.stop)
 
     def session(self, device="d" * 16, name="iPhone"):
-        return SimpleNamespace(cid=1, device=device, name=name, state="ready", p33=True, pub=b"x")
+        # 13cbc5db5e: a form answer is admitted only from a live paired phone session (Host._paired_live:
+        # registered in host.sessions, ready, an allowed device key, phone provenance). One real pairing per label.
+        known = self.__dict__.setdefault("_paired", {})
+        if device not in known:
+            pub = hashlib.sha256(device.encode()).digest()
+            s = serve.Session(cid=len(known) + 1, provenance={"kind": "phone", "role": "owner"}, state="ready",
+                              device=self.st.add_device(pub, name), name=name, pub=pub, p33=True)
+            self.host.sessions[s.cid] = s
+            known[device] = s
+        return known[device]
 
     async def send(self, raw, **kw):
         return await self.host.forms.agent({"op": "send", "form": raw, **kw})

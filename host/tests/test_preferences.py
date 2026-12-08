@@ -16,7 +16,14 @@ class PreferencesTest(unittest.TestCase):
         self.st=State(); self.st.init()
     def test_bilingual_aliases_resolve_and_unknown_reset_is_rejected(self):
         import io
+        from agentj import card_reminder
         for key,meta in p.SCHEMA.items():
+            if key=='notify.card_reminders':
+                # 0313-open ruling 9: a dormant saved-order key (ddcf50a9f4 added it with no aliases; 02a6bd7be3 keeps
+                # card reminders off in 0.30.78) — exactly no aliases while card_reminder.ENABLED is False
+                self.assertIs(card_reminder.ENABLED,False)
+                self.assertEqual(meta['aliases'],[])
+                continue
             self.assertTrue(any(any('\u3400'<=c<='\u9fff' for c in alias) for alias in meta['aliases']),key)
             self.assertTrue(any(alias.isascii() for alias in meta['aliases']),key)
         self.assertEqual(p.resolve_key('唤醒词'),'voice.wake_word')

@@ -43,7 +43,13 @@ class Upgrade(unittest.IsolatedAsyncioTestCase):
             with patch.object(update,"check",return_value={"status":status,"latest":"0.16.2a1"}),patch.object(phone_update,"launch") as launch:
                 await self.h.phone_upgrade(1,"Owner")
                 launch.assert_not_called()
-                self.assertIn("最新" if status=="current" else "修复连接",self.h.cmd_card.call_args.args[1].text)
+                receipt = self.h.cmd_card.call_args.args[1]
+                if status == "current":
+                    self.assertIn("最新", receipt.text)
+                else:
+                    self.assertIn("暂时查不到新版", receipt.text)
+                    self.assertIn("https://agentj.app/docs/install/#upgrade-failed", receipt.text)
+                    self.assertEqual(receipt.repair, "upgrade_guide")
     async def test_new_version_launches_and_reports_apply_failure(self):
         with patch.object(update,"check",return_value={"status":"newer","latest":"0.16.3a1"}),patch.object(phone_update,"launch") as launch,patch.object(phone_update,"take",return_value={"result":"failed","reason":"install_failed"}),patch("agentj.serve.asyncio.sleep",new=AsyncMock()):
             await self.h.phone_upgrade(1,"Owner");launch.assert_called_once_with(self.st)

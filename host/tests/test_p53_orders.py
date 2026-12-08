@@ -29,6 +29,10 @@ class Authority(unittest.IsolatedAsyncioTestCase):
                        st=NS(root=self.root/'state',agent_session=lambda kind:self.sid,log=lambda *a,**kw:self.log.append((a,kw))))
         env = mock.patch.dict(os.environ,{'AGENTJ_CORE':'1','AGENTJ_ORDER_LAUNCHER':'proc'})
         env.start(); self.addCleanup(env.stop)
+        # 0342 (b3fa50c0fb): production order launch / resume / dispatch new refuse with pending_owner_decision (pinned by
+        # test_0280_pending_scopes and below); these cases exercise the dormant implementation, test-local only.
+        self.assertFalse(dispatcher.ORDERS_RELEASED)
+        released = mock.patch.object(dispatcher,'ORDERS_RELEASED',True); released.start(); self.addCleanup(released.stop)
     async def call(self,args):
         return await order_host.handle(self.host,{'args':args,'nonce':secrets.token_hex(16)},internal=self.ag)
     def order(self):
@@ -51,6 +55,13 @@ orders._write(p/'report.md',sys.argv[2])
 o.write_result({'state':state,'exit_code':0,'head':orders.parse_head(sys.argv[2]),'verdict':'done'})
 ''')
         with mock.patch.object(dispatcher,'ceo_argv',lambda o:[sys.executable,str(script),o.id,HEAD]), mock.patch.object(dispatcher,'STOP_GRACE',.5):
+            with mock.patch.object(dispatcher,'ORDERS_RELEASED',False):   # the shipped answer of the same host call
+                self.assertEqual(await self.call({'action':'new','project':str(self.project),'prompt':'synthetic','brief':BRIEF}),
+                                 {'result':'refused','why':'pending_owner_decision'})
+                made=orders.all_orders(self.host.st.root)                               # an inert record, never launched
+                self.assertEqual(len(made),1)
+                self.assertEqual([e['ev'] for e in made[0].events()],['origin'])
+                self.assertFalse((made[0].path/'pid').exists())
             r=await self.call({'action':'new','project':str(self.project),'prompt':'synthetic','brief':BRIEF})
             self.assertEqual(r['result'],'ok',r); oid=r['id']; o=orders.get(oid,self.host.st.root)
             try:

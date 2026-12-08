@@ -378,7 +378,11 @@ class PhoneSigned(unittest.TestCase):
     def test_elevate_socket_records_by_agent(self):
         from agentj import elevate
         e = elevate.Elevator.__new__(elevate.Elevator)
-        e.host = types.SimpleNamespace(agent_cfg={"kind": "claude"}, lang="zh", preferences={})
+        # 0.30.0 (4676679f3a): on_client wraps every request in application_ingress.native, which reads the Host's
+        # Agent and the frame identity (state, host key, channel, history epoch). No Agent and no kernel peer here.
+        e.host = types.SimpleNamespace(agent_cfg={"kind": "claude"}, lang="zh", preferences={}, agent=None, st=self.st,
+                                       kp=types.SimpleNamespace(pub=b"synthetic-host-key"), channel="synthetic-channel",
+                                       hist=types.SimpleNamespace(epoch=1))
         e.st = self.st
         out, seen = [], []
 

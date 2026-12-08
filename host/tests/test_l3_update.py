@@ -153,7 +153,8 @@ class InstallKind(unittest.TestCase):
             k = update.install_kind(d)       # this test runs from the source checkout: no installer files in that prefix
             self.assertEqual(k["kind"], "checkout")
             c = update.commands(k)
-            self.assertEqual(c[0][:2] + c[0][3:], ["git", "-C", "pull", "--ff-only"])
+            self.assertEqual(c[0], [update.installer_binary("git"), "-C", k["where"], "pull", "--ff-only"])
+            self.assertTrue(pathlib.Path(c[0][0]).is_absolute())
             self.assertEqual(c[1][1:3], ["sync", "--project"])
             with mock.patch("agentj.agent.source_root", return_value=None):
                 k = update.install_kind(d)

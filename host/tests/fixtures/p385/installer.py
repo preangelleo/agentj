@@ -543,22 +543,38 @@ ACCOUNT_PAIR = ("首台遥控器：有账号→打开 https://agentj.app/account
 
 
 def pair_phone(agentj, *, show=None, run=None):
-    """The pairing QR code on this screen. A cancelled or expired pairing is not an installation failure.
-    P221: offer the optional remote pairing password first (Enter skips); a terminal pairing needs it, so without one the
-    first remote is added from the account page (passkey) instead."""
+    """Offer the optional remote pairing password and pair on this screen when it is set."""
     show = show or (lambda args: subprocess.run(args, check=True))
-    print(ACCOUNT_PAIR)
+
+    def preflight():
+        if run is None:
+            return {}
+        try:
+            result = json.loads(run([str(agentj), 'pair', '--check', '--json']) or b'{}')
+        except (InstallError, ValueError, TypeError, subprocess.CalledProcessError, OSError):
+            return {}
+        return result if isinstance(result, dict) else {}
+
+    def service_stopped(check):
+        if check.get('serve') is not False:
+            return False
+        print('Agent J 服务没在运行。Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl。'
+              '运行 agentj service status，必要时运行 agentj service install，再重新预检。\n'
+              'Agent J is not running. On Windows, open Ubuntu or type wsl in PowerShell first. '
+              'Run agentj service status, then agentj service install if needed, and recheck.')
+        return True
+
+    if service_stopped(preflight()):
+        return False
     try:
         show([str(agentj), 'passphrase', 'offer'])
     except (subprocess.CalledProcessError, OSError, KeyboardInterrupt):
         pass
-    chk = {}
-    if run is not None:
-        try:
-            chk = json.loads(run([str(agentj), 'pair', '--check', '--json']) or b'{}')
-        except (InstallError, ValueError, TypeError, subprocess.CalledProcessError, OSError):
-            chk = {}
-    if not (isinstance(chk, dict) and chk.get('passphrase_set')):
+    chk = preflight()
+    if service_stopped(chk):
+        return False
+    print(ACCOUNT_PAIR)
+    if not chk.get('passphrase_set'):
         return False
     print('用手机扫下面的二维码（Agent J 网页里点「扫二维码」，或手机相机）。截图发给别人前先遮住二维码。'
           ' / Scan the QR code with your phone; cover it before sharing a screenshot.')

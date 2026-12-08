@@ -8,7 +8,6 @@ import json
 import os
 import pathlib
 import shlex
-import socket
 import sys
 import tempfile
 import time
@@ -18,8 +17,12 @@ from unittest.mock import patch
 HUMAN = '这个会话是升级前开的，请在本机对它 /clear 或开新会话。'
 
 HARNESS = r'''
-import json,sys,subprocess,pathlib,time
-hook,path,transcript,command,wd,prompt,flush=sys.argv[1:]
+import json,sys,socket,subprocess,pathlib,time
+hook,path,transcript,command,wd,prompt,flush,owner_record,messaging_path=sys.argv[1:]
+messaging=socket.socket(socket.AF_UNIX)
+messaging.bind(messaging_path)
+messaging.listen(8)
+print('fixture-ready',flush=True)
 sys.stdin.readline()
 event={'session_id':'0268a2a2-0000-4000-8000-000000000001','cwd':wd,'tool_name':'Bash','tool_input':{'command':command},'tool_use_id':'toolu_card'}
 def run(kind,**extra):
@@ -30,7 +33,7 @@ def line(rec):
     with open(transcript,'a') as f: f.write(json.dumps(rec)+'\n')
 if prompt!='-':
     emit('UserPromptSubmit',{'session_id':event['session_id'],'cwd':wd,'prompt':prompt})
-    line({'type':'user','isMeta':True,'uuid':'u-owner','origin':{'kind':'peer'},'message':{'role':'user','content':prompt}})
+    line(json.loads(owner_record))
 p=run('PermissionRequest')
 p.stdin.write(json.dumps(dict(event,hook_event_name='PermissionRequest')));p.stdin.close()
 if flush!='never':
@@ -91,8 +94,6 @@ class RestartedServeOldSharedSession(unittest.IsolatedAsyncioTestCase):
         self.hookpath = self.st.root / 'claude-hook.sock'
         self.native.channel = shared_hook.Channel(self.native, self.hookpath)
         await self.native.channel.start(); self.addAsyncCleanup(self.native.channel.stop)
-        self.messaging = socket.socket(socket.AF_UNIX); self.addCleanup(self.messaging.close)
-        self.messaging.bind(str(self.root / 'native.sock'))
 
     async def owner_call(self, flush, prompt=True):
         from agentj import shared_hook, provenance
@@ -104,11 +105,25 @@ class RestartedServeOldSharedSession(unittest.IsolatedAsyncioTestCase):
         env.update(PATH=str(binary) + ':/usr/bin:/bin', AGENTJ_TEST='1', AGENTJ_SKILL_LINK='off', AGENTJ_HARNESS_PREPARE='off',
                    AGENTJ_STATE_DIR=str(self.st.root), AGENTJ_ELEVATE_SOCK=str(self.host.elevate.sock_path),
                    PYTHONDONTWRITEBYTECODE='1', PYTHONPATH=str(pathlib.Path(__file__).resolve().parents[1]))
-        text = '<cross-session-message from-name="' + provenance.PHONE + '">show the file</cross-session-message>'
+        from agentj import shared_turn_origin
+        # 0.30.0 (6753fe64f7, shared turn origins): the owner's turn is admitted only from the host-held delivery
+        # attestation — the host mints a UUID record id when it delivers the message, and Claude Code's transcript
+        # record carries it as origin.msg_id with the exact host envelope. The pre-0.30 fixture wrote a bare peer record.
+        self.native.cur_send = self.send
+        self.native.pending_source = provenance.phone()
+        self.native.pending_text = 'show the file'
+        self.native.session = {'sessionId': self.SID, 'messagingSocketPath': str(self.root / 'native.sock')}
+        att = shared_turn_origin.mint(self.native, self.send, self.native.pending_text)
+        self.assertIsNotNone(att)
+        text = provenance.envelope(str(self.root / 'native.sock'), att.body, att.source)
+        record = {'type': 'user', 'sessionId': self.SID, 'isMeta': True, 'uuid': 'u-owner',
+                  'origin': {'kind': 'peer', 'msg_id': att.record_id}, 'message': {'role': 'user', 'content': text}}
         proc = await asyncio.create_subprocess_exec(sys.executable, '-c', HARNESS, str(pathlib.Path(shared_hook.__file__)),
-            str(self.hookpath), str(self.transcript), command, str(self.work), text if prompt else '-', str(flush), env=env,
+            str(self.hookpath), str(self.transcript), command, str(self.work), text if prompt else '-', str(flush),
+            json.dumps(record), str(self.root / 'native.sock'), env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
+            self.assertEqual(await asyncio.wait_for(proc.stdout.readline(), 5), b'fixture-ready\n')
             registry = self.claude / 'sessions'; registry.mkdir(parents=True, exist_ok=True)
             (registry / 'live.json').write_text(json.dumps({'sessionId': self.SID, 'pid': proc.pid, 'cwd': str(self.work),
                 'messagingSocketPath': str(self.root / 'native.sock'), 'status': 'idle'}))
@@ -119,6 +134,9 @@ class RestartedServeOldSharedSession(unittest.IsolatedAsyncioTestCase):
             self.native.phone_turn = True
             self.native.pending_text = 'show the file'
             self.native.pending_source = self.native.native_source = provenance.phone()
+            # Only a delivered owner message carries the host attestation; without it no owner turn exists to wait for
+            # (shared.observe_phone_delivery waits NATIVE_FLUSH_WAIT only for a minted, not-yet-flushed record).
+            self.native.native_request = att if prompt else None
             self.host.peers.xfer.begin_execution(self.send)
             t0 = time.monotonic()
             proc.stdin.write(b'go\n'); await proc.stdin.drain()

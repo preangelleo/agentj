@@ -285,8 +285,13 @@ class SharedOwnRead(Base):
         g = shared_risk.RiskGuard(a)
         with patch("agentj.approvals.record") as rec:
             self.assertTrue(asyncio.run(g.check("Read", {"file_path": str(self.file)})))
-        self.assertEqual(rec.call_args.kwargs["reason"], "own_handoff")
+        # 0313-open ruling 9. dce009d354 (ADR-uv-list 230e3d150f): RiskGuard is a pre-tool observer with no permission
+        # layer, so it grants no own-handoff exemption and writes no row of its own — the harness decides; a native
+        # request that reaches Host.ask gets approval_offlist's `own_handoff` audit row there (P539 #301).
+        rec.assert_not_called()
+        host.st.log.assert_not_called()
         host.ask.assert_not_called()
+        self.assertIsNone(g.why)
         self.assertNotIn(str(self.file), repr(host.st.log.call_args_list) + repr(rec.call_args))
 
 
@@ -304,24 +309,30 @@ class RiskReasons(unittest.IsolatedAsyncioTestCase):
         return r["hookSpecificOutput"]["permissionDecisionReason"]
 
     async def test_each_deny_says_why_and_what_next(self):
-        danger = SimpleNamespace(danger=True, cats=["delete"])
-        with patch.object(shared_risk.danger, "classify_shared", return_value=danger), \
-                patch.object(shared_risk.danger, "shared_keys", return_value=["delete"]), \
-                patch.object(shared_risk.policy_registry, "main_requirement", return_value="allow"):
-            g = self.guard({"behavior": "deny", "message": "The owner denied it on Pixel."})
+        # ADR-uv-list (chairman 2026-11-08, 230e3d150f) + dce009d354: RiskGuard is a pre-tool observer with no extra
+        # permission layer — an ordinary shared-session call (this mv) follows the harness; only protected-target /
+        # fingerprint-list calls reach Host.ask ("They answer most calls themselves and send only protected-target and
+        # fingerprint-list calls to Host.ask", ARCHITECTURE 0.30.25 known limits)
+        g = self.guard({"behavior": "deny", "message": "The owner denied it on Pixel."})
+        self.assertEqual(await g.hook_event({"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Bash",
+                                             "tool_input": {"command": "mv /tmp/agentj-fixture /tmp/agentj-fixture.old"}}), {})
+        g.adapter.host.ask.assert_not_called()
+        with patch("agentj.uv_list.native_verification_required", return_value=True):      # a protected target
             t = await self.deny_text(g)
             self.assertIn("The owner denied it on Pixel.", t); self.assertIn("approve it on the phone again", t)
-            self.assertIn("denied this kind of step earlier", await self.deny_text(g))
             g = self.guard({"behavior": "deny"})
-            self.assertIn("did not approve it (denied, or no answer in time)", await self.deny_text(g))
+            self.assertIn("Owner verification required.", await self.deny_text(g))
             g = self.guard({"behavior": "allow"}, stopped=True)
             self.assertIn("emergency stop", await self.deny_text(g))
-            g = self.guard({"behavior": "allow", "risk_grant": {"device": "d", "sign_pub": "old"}})
-            self.assertIn("unpaired", await self.deny_text(g))
-        with patch.object(shared_risk.policy_registry, "main_requirement", return_value="deny"):
-            t = await self.deny_text(self.guard())
-            self.assertIn("without showing the owner a card", t)
-        self.assertNotIn("Paired phone denied or timed out", t)
+            g.adapter.host.ask.assert_not_called()
+        # the remaining reason texts still say why and what next when a refusal of that kind is recorded
+        for kind, needle in (("denied_before", "denied this kind of step earlier"), ("revoked", "unpaired"),
+                             ("host", "did not approve it (denied, or no answer in time)")):
+            g.why = (kind, "")
+            self.assertIn(needle, g.reason(), kind)
+        g.why = ("unknown", "mcp__x__y")
+        self.assertIn("without showing the owner a card", g.reason())
+        self.assertNotIn("Paired phone denied or timed out", g.reason())
 
 
 if __name__ == "__main__":

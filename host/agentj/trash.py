@@ -93,11 +93,21 @@ def _write_private(path: Path, data: bytes) -> None:
     tmp = path.with_name(path.name + "." + secrets.token_hex(4) + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
-        os.write(fd, data)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+        try:
+            remaining = memoryview(data)
+            while remaining:
+                written = os.write(fd, remaining)
+                if written == 0:
+                    raise OSError(errno.EIO, "metadata write stalled")
+                remaining = remaining[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 # ------------------------------------------------------------------ who deleted (host-held env only)
@@ -471,13 +481,27 @@ def entries(base: Path | None = None) -> list[dict]:
     return sorted(out, key=lambda m: (m["deleted_at"], m["id"]))
 
 
+def _io_failure(error: BaseException | None, stage: str, status: str = "failed", **fields) -> dict:
+    number = getattr(error, "errno", None)
+    if isinstance(error, shutil.Error) and error.args and isinstance(error.args[0], list):
+        # copytree aggregates child errors as strings. Only recover a numeric errno, never paths or raw text.
+        for _, _, detail in error.args[0]:
+            match = re.match(r"\[Errno (\d{1,5})\]", detail)
+            if match:
+                number = int(match[1])
+                break
+    return {"status": status, "stage": stage, "why": errno.errorcode.get(number, "os_error"), **fields}
+
+
 def put(raw: str, *, base: Path | None = None, now: float | None = None, environ=None) -> dict:
     """Move one path into the trashbin. {'status': 'trashed', 'id'} or another status; never a permanent deletion."""
     if sys.platform not in ("linux", "darwin"):
         return {"status": "unsupported"}
     now = time.time() if now is None else now
+    stage = "open_trash"
     try:
         base = ensure(base)
+        stage = "inspect_source"
         path = check(raw, base)
         st = os.lstat(path)
         if _kind(st.st_mode) == "other":
@@ -485,25 +509,36 @@ def put(raw: str, *, base: Path | None = None, now: float | None = None, environ
         size, newest = measure(str(path))
     except Refused as r:
         return {"status": "refused", "why": str(r)}
-    except OSError:
-        return {"status": "failed"}
-    eid = _new_id(now)
-    entry = base / ENTRIES / eid
-    entry.mkdir(mode=0o700)
+    except OSError as e:
+        return _io_failure(e, stage)
+    try:
+        eid = _new_id(now)
+        entry = base / ENTRIES / eid
+        entry.mkdir(mode=0o700)
+    except OSError as e:
+        return _io_failure(e, "create_entry")
     meta = {"v": 1, "id": eid, "path": str(path), "name": path.name, "deleted_at": int(now), "by": who(environ),
             "size": size, "kind": _kind(st.st_mode), "mtime": newest, "status": "held", "method": None}
-    _save_meta(entry, meta)
+    try:
+        _save_meta(entry, meta)
+    except OSError as e:
+        with contextlib.suppress(OSError):
+            entry.rmdir()
+        return _io_failure(e, "create_entry")
     try:
         meta["method"] = transfer(str(path), str(entry / ITEM))
-    except SourceLeft:
+        result = {"status": "trashed", "id": eid, "method": meta["method"]}
+    except SourceLeft as e:
         meta.update(method="copy", source_left=True)
-        _save_meta(entry, meta)
-        return {"status": "source_left", "id": eid}
+        result = _io_failure(e.__cause__, "remove_source", "source_left", id=eid)
     except (OSError, Refused) as e:
         _discard(entry)
-        return {"status": "refused", "why": str(e)} if isinstance(e, Refused) else {"status": "failed"}
-    _save_meta(entry, meta)
-    return {"status": "trashed", "id": eid, "method": meta["method"]}
+        return {"status": "refused", "why": str(e)} if isinstance(e, Refused) else _io_failure(e, "move_to_trash")
+    try:
+        _save_meta(entry, meta)
+    except OSError as e:
+        return _io_failure(e, "save_entry", "metadata_failed", id=eid)
+    return result
 
 
 def _discard(entry: Path) -> None:
@@ -975,9 +1010,43 @@ LABELS = {
     "source_left": ("已完整复制进回收站，但原路径没能全部删掉，请检查", "copied into the trashbin, but the source could not be fully removed; inspect it"),
     "refused": ("没有操作", "refused; nothing changed"),
     "failed": ("失败，原路径未改动", "failed; the source is unchanged"),
+    "metadata_failed": ("条目已保存在回收站，更新记录失败", "item in the trashbin, but the record update failed"),
     "unsupported": ("此系统尚不支持", "unsupported platform"),
     "restored": ("已恢复", "restored"),
     "confirmed": ("已确认，下次凌晨清理时永久删除", "confirmed; deleted at the next early-morning sweep"),
+}
+
+STAGES = {
+    "open_trash": "打开回收站 / open trashbin",
+    "inspect_source": "检查原路径 / inspect source",
+    "create_entry": "创建回收站条目 / create trash entry",
+    "move_to_trash": "移入回收站 / move to trashbin",
+    "remove_source": "清理原路径 / remove source",
+    "save_entry": "更新条目记录 / update trash record",
+}
+REASONS = {
+    "invalid": "路径格式无效 / invalid path",
+    "root": "系统根目录受保护 / filesystem root is protected",
+    "home": "用户主目录及其上级受保护 / home directory and its parents are protected",
+    "trashbin": "回收站目录受保护 / the trashbin is protected",
+    "trash_symlink": "回收站目录是符号链接 / trash directory is a symbolic link",
+    "state_dir": "Agent J 状态目录受保护 / Agent J state directory is protected",
+    "protected": "此路径包含受保护的配置 / path contains protected configuration",
+    "credential": "此路径涉及受保护的凭据 / path involves protected credentials",
+    "parent_unreadable": "无法访问上级目录 / cannot access the parent directory",
+    "missing": "原路径不存在 / source path does not exist",
+    "unsupported_kind": "含有回收站不支持的文件类型 / contains an unsupported file type",
+    "verify_failed": "回收站副本校验失败 / trash copy failed verification",
+    "EEXIST": "目标位置已被占用 / a file or directory already exists at the destination",
+    "ENOTDIR": "路径中的一项不是目录 / a path component is not a directory",
+    "EACCES": "权限不足 / permission denied",
+    "EPERM": "系统不允许此操作 / operation not permitted",
+    "ENOSPC": "磁盘空间不足 / no space left",
+    "EDQUOT": "磁盘配额用尽 / disk quota exceeded",
+    "EROFS": "文件系统为只读 / read-only filesystem",
+    "ENOENT": "文件或目录已不存在 / file or directory disappeared",
+    "EBUSY": "文件或目录正被系统占用 / file or directory is busy",
+    "os_error": "系统未提供具体原因 / the filesystem gave no further details",
 }
 
 
@@ -996,7 +1065,11 @@ def _print(results: list, as_json: bool) -> None:
         return
     for i, r in enumerate(results, 1):
         zh, en = LABELS.get(r["status"], (r["status"], r["status"]))
-        extra = " ".join(_esc(x) for x in (r.get("id") or "", r.get("why") or "", r.get("path") or "") if x)
+        why = r.get("why", "")
+        number = getattr(errno, why, None)
+        reason = REASONS.get(why) or (os.strerror(number) if isinstance(number, int) else why)
+        detail = " — ".join(x for x in (STAGES.get(r.get("stage")), reason) if x)
+        extra = " ".join(_esc(x) for x in (r.get("id"), detail, r.get("path")) if x)
         print(f"{i}: {zh} / {en}" + (f" ({extra})" if extra else ""))
 
 

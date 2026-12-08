@@ -282,6 +282,58 @@ class ControlSocket(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("请扫码登录", raw)
         self.assertNotIn("视频号掉线", raw)
 
+    async def test_notify_read_stays_bound_to_the_file_staged_for_the_post(self):
+        from agentj import approval_offlist
+
+        got = []
+        self.host.agent = type("A", (), {"kind": "claude", "submit": lambda _, send: got.append(send)})()
+        await self.allow("wechat-login-push")
+        report = self.root / "notice.md"
+        report.write_text("report A")
+        stage = notify.stage
+
+        def stage_then_replace(st, path):
+            record = stage(st, path)
+            report.write_text("report B")
+            return record
+
+        with patch.object(notify, "stage", side_effect=stage_then_replace):
+            result = await notify.post(self.host, self.req(files=[str(report)]), os.getuid())
+        self.assertEqual(result["agent"], "queued")
+        self.host.agent.cur_send = got[0]
+        source = approval_offlist.source(self.host)
+        self.assertEqual(source["type"], "automation")
+        self.assertFalse(approval_offlist.closed_read(
+            self.host, "Read", {"file_path": str(report)}, str(self.root / "work"), source["trust"],
+            source.get("artifacts")))
+
+    async def test_notify_staged_path_swap_cannot_fall_back_to_workspace_read(self):
+        from agentj import approval_offlist
+
+        got = []
+        self.host.agent = type("A", (), {"kind": "claude", "submit": lambda _, send: got.append(send)})()
+        await self.allow("wechat-login-push")
+        work = self.root / "work"
+        work.mkdir()
+        report, other = work / "notice.md", work / "other.md"
+        report.write_text("report A")
+        other.write_text("report B")
+        scan = media._hash_and_scan
+
+        def swap_after_scan(*args, **kwargs):
+            result = scan(*args, **kwargs)
+            report.unlink()
+            report.symlink_to(other)
+            return result
+
+        with patch.object(media, "_hash_and_scan", side_effect=swap_after_scan):
+            result = await notify.post(self.host, self.req(files=[str(report)]), os.getuid())
+        self.assertEqual(result["agent"], "queued")
+        self.host.agent.cur_send = got[0]
+        source = approval_offlist.source(self.host)
+        self.assertFalse(approval_offlist.closed_read(
+            self.host, "Read", {"file_path": str(report)}, str(work), source["trust"], source.get("artifacts")))
+
     async def test_main_agent_gets_one_silent_capable_turn(self):
         """追加 2: the post also goes to the main Agent — its own `via: auto` page, system provenance, data envelope."""
         got = []

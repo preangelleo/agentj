@@ -72,7 +72,11 @@ class Profiles(unittest.TestCase):
         state_env=patch.dict(os.environ,AGENTJ_STATE_DIR=str(self.home/'.local/state/agentj'))
         state_env.start();self.addCleanup(state_env.stop)
         st=State();st.init(force=True)
-        host=SimpleNamespace(st=st)
+        # Fixture follows 4676679f3a (0.30.0 native ingress): every host-socket request is framed against the live host
+        # (agent, host key, channel, history epoch, stop state) before its handler runs; same stand-in as test_p554_asr_usage.
+        host=SimpleNamespace(st=st,agent=SimpleNamespace(session=None,cur_send=None,proc=None,kind='claude'),agent_cfg={},
+                             _agent_pids=lambda:set(),kp=SimpleNamespace(pub=b'h'*32),channel='synthetic-channel',
+                             hist=SimpleNamespace(epoch='synthetic'),stopped=lambda:False,stopping=asyncio.Event())
         server=elevate.Elevator(host)
         env=dict(os.environ,PYTHONPATH=str(Path(__file__).resolve().parents[1]))
         argv=fence.wrap(st,[sys.executable,'-m','agentj.cli','provider','profile','use','example'],str(work))

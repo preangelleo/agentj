@@ -265,8 +265,10 @@ class OwnerIngress(unittest.IsolatedAsyncioTestCase):
                      patch('agentj.report_privacy.privacy.local_identity', return_value=('', '')):
                     result = await asyncio.to_thread(host_diagnostics.execute,st, {'op':'support', 'kind':'report',
                         'text':'Owner asks to report source failure. api_key='+secret, 'wait':0})
-                self.assertEqual(len(semantic_calls),1)
-                backend.assert_called_once_with(semantic_calls[0]['draft'],gate='feedback',_host=True)
+                # ADR-0311b support always sends (0.31.1, chairman 12-05): support report runs no Jev/privacy review;
+                # credential redaction is the only pre-send step (asserted below).
+                self.assertEqual(semantic_calls, [])
+                backend.assert_not_called()
                 self.assertIn('st_'+'a'*22, result['output'])
                 self.assertNotIn(secret, result['output']+json.dumps(sent))
                 self.assertEqual(len(sent), 1)

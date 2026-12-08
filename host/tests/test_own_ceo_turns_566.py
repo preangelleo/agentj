@@ -42,10 +42,16 @@ class OwnCEO566(_SameHost):
                               ({'file_path': str(self.work / 'PROMPT-566.md'), 'content': 'Continue incident diagnosis.'}, 'Write'),
                               (pinned('systemd-run --user --collect --unit=agentj-p566-ceo claude -p "read PROMPT-566.md"'), 'Bash')):
             with self.subTest(tool=tool):
+                # 0313-open ruling 7 + CEO decision (b): the busy-pinned report is same_host (above), and a same_host turn
+                # is answered by the frozen off-list core — ADR-0307-offlist b50c9a8eeb types it `same_owner` / trust
+                # `external`: writes are refused with no card (was: allow, from the #455 same_host policy deleted in
+                # 23bf732d6a).
                 out, _ = self.permission(command, tool)
-                self.assertEqual(out['behavior'], 'allow', out)
-        self.assertIn('agentj-p566-ceo.service', self.host.peer_launch.units)
+                self.assertEqual((out['behavior'], self.last()['decision'], self.last()['reason']),
+                                 ('deny', 'deny', 'off_list_write_external'), out)
+        # 0313-open ruling 7: the #455 unit record (peer_launch.units) is deleted — it had no writer since 230e3d150f.
         self.assertFalse(self.cards())
+        self.assertFalse(self.host.asks)
         self.assertIsNone(proc.poll())
 
     def test_untrusted_busy_prompting_and_claimed_name_stay_unknown(self):

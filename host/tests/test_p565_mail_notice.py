@@ -11,6 +11,7 @@ from _testtmp import TEST_TMP  # noqa: E402
 import asyncio
 import email
 import email.policy
+import json
 import pathlib
 import re
 import sys
@@ -169,7 +170,10 @@ class Flow(_Base):
         self.assertEqual(s["routes"], {}, "no reply route")
         self.assertEqual(s["counts"]["delivered"], 1)
         log = (self.st.root / "host.log").read_text()
-        self.assertIn('"ev": "mail_notice", "reason": "auto_submitted"', log)
+        # 0.27.1 (5efc3bcd45): the notice row also carries the mail id (mail_read's legacy scan reads it back)
+        rows = [json.loads(line) for line in log.splitlines() if line.strip()]
+        self.assertIn({"ev": "mail_notice", "id": mid, "reason": "auto_submitted"},
+                      [{k: v for k, v in r.items() if k != "ts"} for r in rows])
         self.assertNotIn(ALERT, log)
         self.assertNotIn("Etherscan", log)
 

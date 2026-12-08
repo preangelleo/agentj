@@ -9,6 +9,7 @@ import plistlib
 import socket
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 import sys
@@ -260,14 +261,19 @@ class Statusline(unittest.TestCase):
     def test_session_bound_meter_age_compaction_and_adapter(self):
         from agentj import claude_statusline as tap
         tap.set_enabled(True,self.home/'st');self.assertEqual(self.invoke(json.dumps(self.blob()).encode()).returncode,0)
-        file=self.home/'st/claude-statusline/session-fixture.json';os.utime(file,(1000,1000))
-        m=tap.read(self.home/'st','session-fixture');self.assertEqual(m['source_at'],1000)
+        # 36c3a6fac8 (ADR-0313): a context reading is bound to its session, model and time, and one older than STALE_S
+        # is dropped; the fixture reading is therefore recent (a fixed mtime a minute ago), and the old epoch-1000
+        # reading is asserted to lose its context.
+        file=self.home/'st/claude-statusline/session-fixture.json';at=float(int(time.time())-60);os.utime(file,(at,at))
+        m=tap.read(self.home/'st','session-fixture');self.assertEqual(m['source_at'],at)
         self.assertEqual(m['model_name'],'Opus 4.6');self.assertEqual(m['week']['pct'],60);self.assertEqual(m['h5']['pct'],25)
-        self.assertEqual(m['ctx'],{'pct':34.5,'max':200000})
+        self.assertEqual(m['ctx'],{'pct':34.5,'max':200000,'at':at,'session_id':'session-fixture','model_id':'claude-opus-4-6'})
         self.assertIsNone(tap.read(self.home/'st','other-session')['model'])
         self.assertIsNone(tap.read(self.home/'st',None)['model'])
-        self.assertIsNone(tap.read(self.home/'st','session-fixture',1000)['ctx'])
-        self.assertIsNotNone(tap.read(self.home/'st','session-fixture',999)['ctx'])
+        self.assertIsNone(tap.read(self.home/'st','session-fixture',at)['ctx'])
+        self.assertIsNotNone(tap.read(self.home/'st','session-fixture',at-1)['ctx'])
+        os.utime(file,(1000,1000));old=tap.read(self.home/'st','session-fixture')
+        self.assertEqual((old['source_at'],old['ctx'],old['week']['pct']),(1000,None,60))
         host=Mock();host.st.root=self.home/'st';a=shared.SharedClaudeAgent(host,{'kind':'claude','dir':str(self.home),'_workflow_ceo':True})
         a.cfg.pop('_workflow_ceo'); a.cfg['shared_identity']=False; host.agent=a
         a.session={'sessionId':'session-fixture'};a.read_statusline();self.assertEqual(host.meter_update.call_args.kwargs['model_name'],'Opus 4.6')
@@ -278,7 +284,8 @@ class Statusline(unittest.TestCase):
         import shlex
         blob=self.blob();blob['rate_limits']['five_hour']['used_percentage']=float('nan')
         blob['context_window']['used_percentage']=True
-        m=tap.measured(blob);self.assertIsNone(m['h5']);self.assertNotIn('pct',m['ctx'])
+        # 36c3a6fac8/737044fa41: with no valid percent and no used tokens there is no context reading at all (was: a ctx without pct)
+        m=tap.measured(blob);self.assertIsNone(m['h5']);self.assertIsNone(m['ctx'])
         root=self.home/'blocked';root.write_text('file')
         p=inbound.path();p.parent.mkdir();p.write_text(json.dumps({'statusLine':{'type':'command','command':'printf preserved'}}))
         tap.set_enabled(True,root);r=self.invoke(json.dumps(self.blob()).encode())

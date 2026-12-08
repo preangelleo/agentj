@@ -75,6 +75,14 @@ class AuditLabels(unittest.TestCase):
                                              isinstance(v, ast.Constant) and v.value == 'auto' for k, v in zip(child.keys, child.values)))
 
 
+# 0313-open ruling 9. ADR-0307-offlist (b50c9a8eeb): every request off the card list is answered by
+# approval_offlist.answer — approvals.log reason `off_list` (the old route reasons dispatch / same_owner /
+# level_harness belonged to the legacy engine, unreachable since the 11-08 cutover 230e3d150f and deleted in R-0049 S6
+# 23bf732d6a). The route is the turn's typed source: restored here as approvals.log `source` and as the 「记录」 `auto`
+# row (by = the source label, source = its type, fixed approval_audit labels), never a notice.
+OWNER = ('owner_terminal', '主人消息 · 本机终端')
+
+
 class HostAudit562(Base):
     def test_real_full_access_keeps_audit_but_sends_no_auto_message(self):
         self.harness()
@@ -84,9 +92,10 @@ class HostAudit562(Base):
                 self.sent.clear()
                 result = self.ask({'cmd': command}, tool='exec_command')
                 self.assertEqual(result['behavior'], 'allow', result)
-                self.assertEqual(self.last()['reason'], 'level_harness')
+                self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list', OWNER[0]))
                 rows = activity.all_since(self.st)
                 row = [r for r in rows if r.get('k') == 'auto'][-1]
+                self.assertEqual((row['id'], row['by'], row['source']), (self.last()['id'], OWNER[1], OWNER[0]))
                 self.assertEqual(row['summary'], expected)
                 self.assertEqual(row['cats'], [])
                 self.assertEqual(row['effects'], [])
@@ -96,12 +105,12 @@ class HostAudit562(Base):
     def test_registered_bash_dispatch_is_silent_and_still_audited(self):
         self.harness()
         self.sent.clear()
-        with mock.patch.object(self.host, '_dispatch_check', return_value=('registered.service', 'ok')), \
-                mock.patch.object(self.host, '_peer_launch_note', new=mock.AsyncMock()):
+        with mock.patch.object(self.host, '_dispatch_check', return_value=('registered.service', 'ok')) as check:
             self.assertEqual(self.ask(DISPATCH)['behavior'], 'allow')
-        self.assertEqual(self.last()['reason'], 'dispatch')
+        check.assert_not_called()      # the registry route is not an approval input on the list path
+        self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list', OWNER[0]))
         row = [r for r in activity.all_since(self.st) if r.get('k') == 'auto'][-1]
-        self.assertEqual(row['summary'], '派出后台活')
+        self.assertEqual((row['summary'], row['by'], row['source']), ('派出后台活', OWNER[1], OWNER[0]))
         self.assertEqual(row['cats'], [])
         self.assertFalse(any(msg.get('t') in ('auto', 'agent_notice', 'ask') for _, msg in self.sent))
 
@@ -109,10 +118,10 @@ class HostAudit562(Base):
         # Standard mode reaches the registry branch, before any Full access path.
         result = self.ask({'description': 'Check a report', 'prompt': 'Read the ordinary report'}, tool='Agent')
         self.assertEqual(result['behavior'], 'allow', result)
-        self.assertEqual(self.last()['reason'], 'dispatch')
+        self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list', OWNER[0]))
         rows = [r for r in activity.all_since(self.st) if r.get('k') == 'auto']
         self.assertEqual(len(rows), 1)
-        self.assertEqual((rows[0]['summary'], rows[0]['by'], rows[0]['cats']), ('派出后台活', 'dispatch', []))
+        self.assertEqual((rows[0]['summary'], rows[0]['by'], rows[0]['source'], rows[0]['cats']), ('派出后台活', OWNER[1], OWNER[0], []))
         self.assertFalse(any(msg.get('t') in ('auto', 'agent_notice', 'ask') for _, msg in self.sent))
 
     def test_same_owner_authorized_route_retains_one_audit_row(self):
@@ -128,12 +137,14 @@ class HostAudit562(Base):
         with mock.patch('agentj.serve._same_owner_turn', return_value=True):
             result = self.ask(inp, tool='Write')
         self.assertEqual(result['behavior'], 'allow', result)
-        self.assertEqual(self.last()['reason'], 'same_owner')
-        self.assertEqual(self.last()['peer_proof'], proof)
-        authorized.assert_called_once()
+        # the legacy same-owner proof route is gone (23bf732d6a): the verifier is not consulted, no peer_proof is
+        # recorded; the source is the turn's own typed source
+        self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list', OWNER[0]))
+        self.assertNotIn('peer_proof', self.last())
+        authorized.assert_not_called()
         rows = [r for r in activity.all_since(self.st) if r.get('k') == 'auto']
         self.assertEqual(len(rows), 1)
-        self.assertEqual((rows[0]['summary'], rows[0]['by'], rows[0]['cats']), ('写派单文件', 'same_owner', []))
+        self.assertEqual((rows[0]['summary'], rows[0]['by'], rows[0]['source'], rows[0]['cats']), ('写派单文件', OWNER[1], OWNER[0], []))
         self.assertFalse(any(msg.get('t') in ('auto', 'agent_notice', 'ask') for _, msg in self.sent))
 
     def test_unregistered_dispatch_keeps_its_existing_uv_boundary(self):
@@ -148,8 +159,13 @@ class HostAudit562(Base):
         self.harness()
         with mock.patch('agentj.approval_audit.presentation', side_effect=ValueError('display failure')):
             self.assertEqual(self.ask({'cmd': STOP}, tool='exec_command')['behavior'], 'allow')
+        row = [r for r in activity.all_since(self.st) if r.get('k') == 'auto'][-1]
+        self.assertEqual((row['by'], row['cats'], row['effects']), (OWNER[1], [], []))
+        self.assertNotIn('summary', row)          # the display failed; the decision and its audit row did not
         self.assertEqual(self.ask('cat ~/.ssh/id_rsa')['behavior'], 'deny')
-        self.assertTrue(self.cards()[-1]['passkey_required'])
+        # ADR-0307-offlist: a credential read is refused for every source, audited, never a card
+        self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list_credential', OWNER[0]))
+        self.assertEqual(self.cards(), [])
 
     def test_existing_signed_root_is_not_changed_by_audit_projection(self):
         self.harness()

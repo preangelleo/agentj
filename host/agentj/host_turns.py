@@ -31,10 +31,14 @@ def _main_send(host):
     return getattr(agent, "cur_send", None)
 
 
+def is_native_completion(host):
+    native = _NATIVE_COMPLETION.get()
+    return native is not None and native[0] is host and native[1] is asyncio.current_task()
+
+
 def is_completion(host):
     """A main-thread completion, including a source-unknown status-only retry."""
-    native = _NATIVE_COMPLETION.get()
-    if native is not None and native[0] is host and native[1] is asyncio.current_task():
+    if is_native_completion(host):
         return True
     from .background_done import CompletionSend
     return type(_main_send(host)) is CompletionSend

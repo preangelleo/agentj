@@ -2177,6 +2177,9 @@ P177: `start` while the one pairing slot holds an account-page QR nobody connect
 `slash {cmd:"update",n,ts,sig}` requires the paired device control signature (action `update`, object text `latest`).
 An unsigned `say /update` is refused. The host returns progress and persists completion across restart in chat history.
 `menu.upgrade` contains `current` and last checked `latest` (null if unknown). Sending or clicking authorizes F14 apply/restart/doctor.
+A final upgrade error card or automated upgrade notice may carry `repair:"upgrade_guide"`.
+The existing receipt action opens the fixed Agent J upgrade guide. The existing `reconnect` action continues
+to use the signed repair flow. The guide action has no command payload.
 
 
 ### P80 meter extension (backwards compatible)
@@ -3057,6 +3060,8 @@ confirm card (paired-request bound). **Adding** reuses the rescue flow: `auth_st
 the same ChatGPT account twice → `same_account`); `flow.account` = the name being added; the flow ends `stage:"done"`,
 `last.result:"added"`, no harness restart. `auth_press` / `auth_cancel` / `auth_res` are unchanged. The first account added
 turns the login in use into 「主号」 / "Main"; with no account added the wire is exactly 0.26.6.
+
+Claude account rows may include `launchd_repair: {challenge, fa}` when Agent J can identify its own LaunchAgent override and the paired device has a passkey. For an already selected subscription with no saved slots, the offer is on `view.claude` and uses the reserved repair-only ID `primary`. The card's existing action sends `acct_use` for that Claude row with `repair_launchd: true` and `fa` containing the WebAuthn assertion. The host verifies a fresh one-use challenge bound to that Noise session, account and local plist snapshot. It rechecks pairing and records approval before atomically withdrawing the fixed API entries. A successful `restart: "requested"` response means a launchd reload has been scheduled. External conflicts remain in the account view for manual handling.
 
 ### 31.1 「重新登录」 under a reply — login from the chat, proven in the main session (0.26.9, #464 / #462; ADR-0269-login)
 

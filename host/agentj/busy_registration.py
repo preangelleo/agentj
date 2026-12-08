@@ -1,0 +1,345 @@
+"""Process-local handoff for owner-authorized jobs launched outside the main harness."""
+import argparse
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import select
+import stat
+import sys
+import time
+
+from . import approval_review, busy, busy_launch, busy_native, continuation, names, provenance
+from .state import State
+
+LIMIT = 128
+TOKEN = re.compile(r"[a-f0-9]{64}")
+UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@:-]{0,230}\.service")
+MAX_REPAIRS = 3
+DISPLAY = ("who", "kind", "label", "report", "harness")
+# The inspection payload stays gated while the wrapper waits: wait for Host's definitive pin answer, not a
+# short client timeout, so Host cannot pin a supervisor whose payload already ran (fix2b-fix1).
+START_WAIT = 120
+
+
+def _digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _contract(args, command, cwd):
+    return {"argv": _digest(json.dumps(command, ensure_ascii=True)), "cwd": cwd, "ok_exit": getattr(args, "ok_exit", None),
+            **{field: getattr(args, field, None) for field in DISPLAY}}
+
+
+def _ctl(root, operation, timeout=5, **data):
+    try:
+        return (names.ctl_call(State(root), {"cmd": "busy_dispatch_" + operation, **data}, timeout)
+                or {"ok": False, "error": "not_running"})
+    except (OSError, ValueError, names.ServeBusy):
+        return {}
+
+
+def register_cli(root, args, command):
+    path = Path(args.token_file)
+    try:
+        # Fail before minting if the caller cannot safely receive the credential.
+        parent = path.parent.lstat()
+        if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid()
+                or stat.S_IMODE(parent.st_mode) != 0o700):
+            raise ValueError
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        keep = False
+        try:
+            with os.fdopen(fd, "w", encoding="ascii") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                result = _ctl(root, "register", contract=_contract(args, command, os.getcwd()),
+                              inspection=args.inspection, repair=args.repair, unit=args.unit)
+                token = result.get("ticket")
+                if isinstance(token, str) and TOKEN.fullmatch(token):
+                    stream.write(token)
+            if isinstance(token, str) and TOKEN.fullmatch(token):
+                keep = True
+                return 0
+            if result.get("error") in ("no_owner_dispatch", "not_running") and not args.repair:
+                return 3
+        finally:
+            if not keep:
+                path.unlink(missing_ok=True)
+    except (OSError, ValueError, AttributeError):
+        pass
+    print("Agent J: dispatch registration unavailable or refused", file=sys.stderr)
+    return 1
+
+
+def claim_cli(root, args, command):
+    path = Path(args.dispatch_token_file)
+    try:
+        parent = path.parent.lstat()
+        if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid()
+                or stat.S_IMODE(parent.st_mode) != 0o700):
+            return {}
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1 or info.st_size != 64):
+                return {}
+            token = stream.read(65).decode("ascii")
+            if not TOKEN.fullmatch(token) or not os.path.samestat(info, path.lstat()):
+                return {}
+            path.unlink()
+        return _ctl(root, "claim", ticket=token, contract=_contract(args, command, os.getcwd()))
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def start_cli(root, key, child):
+    return _ctl(root, "start", START_WAIT, key=key, child=child).get("ok") is True
+
+
+def peer_waiting(writer):
+    """True while the requesting wrapper still holds its control connection open (kernel view, no read)."""
+    hangup = select.POLLHUP | select.POLLERR | select.POLLNVAL | getattr(select, "POLLRDHUP", 0)
+    try:
+        poll = select.poll()
+        poll.register(writer.get_extra_info("socket").fileno(), select.POLLIN | hangup)
+        # The wrapper sends nothing after its request: readable now means EOF.
+        return not any(events & (hangup | select.POLLIN) for _, events in poll.poll(0))
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def finish_cli(root, it, code):
+    from .privacy import redact
+    _ctl(root, "finish", key=it["key"], code=code, **busy.delivery_status(it, code),
+         stop_signal=it.get("stop_signal"), stop_reason=it.get("stop_reason"), harness_task=it.get("harness_task"),
+         log_tail=redact(it.get("log_tail", ""), paths=True)[-2048:])
+
+
+@dataclass
+class Ticket:
+    contract: dict
+    chain: str
+    grant: continuation.Grant
+    inspection: bool
+    unit: str
+    depth: int
+    issue_tick: int
+
+
+@dataclass
+class Run:
+    ticket: Ticket
+    pid: int
+    start: str
+    item: dict
+    children: set[bool]
+    supervisor: tuple[int, str] | None = None
+
+
+class Book:
+    """Called on the Host event loop after the process table has been sampled."""
+    def __init__(self, host):
+        self.host = host
+        self.tickets = {}
+        self.runs = {}
+
+    def _live(self, ticket):
+        book = self.host.agent.__dict__.get("_continuation_chains", {})
+        return (book.get(ticket.chain) is ticket.grant and ticket.grant.live()
+                and self.host.busy.launch.chain(ticket.chain) is not None)
+
+    @staticmethod
+    def _cwd(pid, expected):
+        try:
+            return os.readlink(f"/proc/{pid}/cwd") == expected
+        except OSError:
+            return False
+
+    @staticmethod
+    def _pin(run, table):
+        return run.pid in table and table[run.pid][2] == run.start
+
+    def _owner(self, pid, table):
+        host = self.host
+        agent = host.agent
+        if agent is None:
+            return None
+        chain = busy_native.main_launch_chain(host, pid, table)
+        send = agent.cur_send
+        if chain is None or send is None:
+            return None
+        grant = agent.__dict__.get("_continuation_chains", {}).get(chain)
+        if provenance.owner_intent(getattr(send, "source", None), send) and not provenance.untrusted_turn(agent):
+            opening = agent.__dict__.get("_continuation_opening")
+            if opening is not None and grant and any(root.roster is opening and root.send is send for root in grant.roots):
+                opening.bind()
+        else:
+            # The socket's request origin is not the main adapter's completion source.
+            # A fresh main peer and the current launch window were proved above.
+            origin = approval_review.ORIGIN.set(None)
+            try:
+                if continuation.current(host) is not grant:
+                    return None
+            finally:
+                approval_review.ORIGIN.reset(origin)
+        return (chain, grant) if grant and grant.live() else None
+
+    def _parent(self, pid, table, contract, inspection):
+        for run in self.runs.values():
+            if (run.supervisor is None or inspection in run.children or run.ticket.depth >= MAX_REPAIRS
+                    or contract["cwd"] != run.ticket.contract["cwd"] or not self._pin(run, table)
+                    or not self._live(run.ticket)):
+                continue
+            supervisor, start = run.supervisor
+            if supervisor not in table or table[supervisor][2] != start:
+                continue
+            ancestor = table[pid][0]
+            seen = {pid}
+            while ancestor in table and ancestor not in seen and len(seen) < 64:
+                if ancestor == supervisor:
+                    return run
+                seen.add(ancestor)
+                ancestor = table[ancestor][0]
+        return None
+
+    def register(self, req, pid, table):
+        contract = req.get("contract")
+        inspection, repair, unit = req.get("inspection"), req.get("repair"), req.get("unit")
+        if (not _valid_contract(contract) or type(inspection) is not bool or type(repair) is not bool
+                or not isinstance(unit, str) or not UNIT.fullmatch(unit) or not self._cwd(pid, contract["cwd"])):
+            return {"ok": False, "error": "dispatch_contract"}
+        parent = self._parent(pid, table, contract, inspection) if repair else None
+        if repair:
+            owner = (parent.ticket.chain, parent.ticket.grant) if parent else None
+        else:
+            owner = self._owner(pid, table)
+        if owner is None:
+            return {"ok": False, "error": "no_owner_dispatch"}
+        self.tickets = {key: row for key, row in self.tickets.items() if self._live(row)}
+        self.runs = {key: run for key, run in self.runs.items() if self._pin(run, table) and self._live(run.ticket)}
+        if len(self.tickets) >= LIMIT or len(self.runs) >= LIMIT:
+            return {"ok": False, "error": "dispatch_capacity"}
+        token = secrets.token_hex(32)
+        tick = int(time.clock_gettime(time.CLOCK_BOOTTIME) * busy_launch.HZ)
+        depth = parent.ticket.depth + 1 if parent else 0
+        self.tickets[_digest(token)] = Ticket(contract, *owner, inspection, unit, depth, tick)
+        if parent:
+            parent.children.add(inspection)
+        self.host.st.log("busy_dispatch_registered", inspection=inspection, repair=repair)
+        return {"ok": True, "ticket": token}
+
+    def claim(self, req, pid, table):
+        token = req.get("ticket")
+        ticket = self.tickets.pop(_digest(token), None) if isinstance(token, str) and TOKEN.fullmatch(token) else None
+        if (ticket is None or not self._live(ticket) or req.get("contract") != ticket.contract
+                or int(table[pid][2]) < ticket.issue_tick or len(self.runs) >= LIMIT
+                or busy.current_unit_of(pid) != ticket.unit
+                or not _matches_wrapper(pid, ticket.contract)):
+            return {"ok": False, "error": "dispatch_ticket"}
+        key = "run:" + secrets.token_hex(6)
+        if key in self.runs or self.host.busy.launch.ok(key):
+            return {"ok": False, "error": "dispatch_capacity"}
+        fields = {field: ticket.contract[field] for field in DISPLAY}
+        it = busy.item(key, **fields, cwd=ticket.contract["cwd"])
+        label = fields["label"]
+        it.update(started=table[pid][3], unit=ticket.unit,
+                  restart_label=_digest(label) if label else None, **busy.end_meta(ticket.contract))
+        self.runs[key] = Run(ticket, pid, table[pid][2], it, set())
+        self.host.st.log("busy_dispatch_claimed", task_id=key, inspection=ticket.inspection)
+        return {"ok": True, "key": key, "since": it["since"], "inspection": ticket.inspection}
+
+    def start(self, req, pid, table):
+        key, child = req.get("key"), req.get("child")
+        run = self.runs.get(key) if isinstance(key, str) else None
+        row = table.get(child) if type(child) is int else None
+        if (run is None or run.pid != pid or not self._pin(run, table) or not self._live(run.ticket)
+                or not run.ticket.inspection or run.supervisor is not None or row is None or row[0] != pid):
+            return {"ok": False, "error": "dispatch_start"}
+        run.supervisor = child, row[2]
+        return {"ok": True}
+
+    def finish(self, req, pid, table):
+        key, code = req.get("key"), req.get("code")
+        run = self.runs.get(key) if isinstance(key, str) else None
+        if (run is None or run.pid != pid or not self._pin(run, table)
+                or type(code) is not int or not -255 <= code <= 255):
+            return {"ok": False, "error": "dispatch_finish"}
+        del self.runs[key]
+        if not self._live(run.ticket):
+            return {"ok": False, "error": "dispatch_finish"}
+        it = dict(run.item, foreign=False, chain=run.ticket.chain)
+        it.update(busy.restart_meta({k: req.get(k) for k in ("stop_signal", "stop_reason")}))
+        it.update(busy.end_meta({"harness_task": req.get("harness_task")}))
+        if req.get("delivery") in ("delivered", "unfinished"):
+            it.update(delivery=req["delivery"], delivery_reason=busy.clean(req.get("delivery_reason"), 80),
+                       log_tail=req["log_tail"][-2048:] if isinstance(req.get("log_tail"), str) else "")
+        self.host.busy.finish(it, exit_code=code)
+        self.host.st.log("busy_dispatch_finished", task_id=key, code=code, inspection=run.ticket.inspection)
+        return {"ok": True}
+
+    def handle(self, req, pid, uid, table, peer_waiting=None):
+        if uid != os.getuid() or type(pid) is not int:
+            return {"ok": False, "error": "dispatch_peer"}
+        if req["cmd"] == "busy_dispatch_register":
+            if not sys.platform.startswith("linux") or self.host.agent is None:
+                return {"ok": False, "error": "no_owner_dispatch"}
+            if pid in table:
+                return self.register(req, pid, table)
+        if pid not in table or self.host.agent is None:
+            return {"ok": False, "error": "dispatch_peer"}
+        if req["cmd"] == "busy_dispatch_claim":
+            return self.claim(req, pid, table)
+        if req["cmd"] == "busy_dispatch_start":
+            # A wrapper that stopped waiting already released its payload; a late pin could follow a
+            # refused repair. Checked on the loop together with the pin, so no request slips between.
+            if peer_waiting is not None and not peer_waiting():
+                self.host.st.log("busy_dispatch_start_abandoned")
+                return {"ok": False, "error": "dispatch_start"}
+            return self.start(req, pid, table)
+        if req["cmd"] == "busy_dispatch_finish":
+            return self.finish(req, pid, table)
+        return {"ok": False, "error": "dispatch_peer"}
+
+
+def _valid_contract(contract):
+    return (isinstance(contract, dict) and contract.keys() == {"argv", "cwd", "ok_exit", *DISPLAY}
+            and isinstance(contract["argv"], str) and TOKEN.fullmatch(contract["argv"])
+            and isinstance(contract["cwd"], str) and contract["cwd"].startswith("/") and len(contract["cwd"]) <= 4096
+            and contract["kind"] in ("ceo", "temp")
+            and (contract["ok_exit"] is None or bool(busy.end_meta(contract)))
+            and all(contract[key] is None or isinstance(contract[key], str) and len(contract[key]) <= limit
+                    for key, limit in (("who", 255), ("label", 512), ("report", 4096), ("harness", 128))))
+
+
+class _QuietParser(argparse.ArgumentParser):
+    def exit(self, status=0, message=None):
+        raise ValueError("dispatch argv")
+
+    def error(self, message):
+        raise ValueError("dispatch argv")
+
+
+def _matches_wrapper(pid, contract):
+    """Check the live console invocation independently of the claim payload."""
+    proc = Path("/proc") / str(pid)
+    try:
+        with (proc / "cmdline").open("rb") as stream:
+            words = stream.read(256 * 1024).split(b"\0")
+        if len(words) < 6 or words[-1] or words[2:4] != [b"busy", b"run"]:
+            return False
+        console = Path(sys.executable).with_name("agentj")
+        if not (proc / "exe").samefile(sys.executable) or not console.samefile(os.fsdecode(words[1])):
+            return False
+        if b"--help" in words[4:words.index(b"--", 4)] or b"-h" in words[4:words.index(b"--", 4)]:
+            return False
+        parser = _QuietParser(add_help=False)
+        busy.add_parser(parser.add_subparsers(dest="cmd", required=True, parser_class=_QuietParser))
+        args = parser.parse_args([os.fsdecode(word) for word in words[2:-1]])
+        return (bool(args.dispatch_token_file) and args.command[0] == "--" and not args.detach
+                and _contract(args, args.command[1:], os.readlink(proc / "cwd")) == contract)
+    except (OSError, ValueError, IndexError):
+        return False

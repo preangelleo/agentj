@@ -107,7 +107,9 @@ class Nightly(unittest.TestCase):
     def test_completed_nightly_job_preserves_manual_recovery_notice(self):
         from agentj import service_recovery, update
         au.write(self.st, {'phase': 'done'}, au.JOB)
-        rc = service_recovery.run(self.st, __version__, install=lambda st: None, status=lambda: {'active': 'active'})
+        # The isolated host is stopped before the simulated restart and active afterward.
+        with patch.object(service_recovery.service, 'status', return_value={'active': 'inactive'}):
+            rc = service_recovery.run(self.st, __version__, install=lambda st: None, status=lambda: {'active': 'active'})
         self.assertEqual(rc, 0)
         self.assertTrue((self.st.root / update.UPGRADED).exists())
 

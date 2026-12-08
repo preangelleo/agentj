@@ -198,7 +198,7 @@ class Launch:
             pid = row[0]
         return False
 
-    def accept_verified(self, it, table=None):
+    def accept_verified(self, it, table=None, *, chain=None):
         """Host-only caller proof. Freeze wrapper identity and completion fields before it runs."""
         table = procs() if table is None else table
         pid, key = it.get("pid"), it.get("key")
@@ -213,6 +213,8 @@ class Launch:
                 self.jobs[key] = {f: str(it.get(f) or "")[:400] for f in FIELDS} | {"pid": pid, "proc_start": row[2]} | restart_snapshot(it, pid, row[3])
                 self.dirty = True
             self.jobs[key].update(pid=pid, proc_start=row[2])
+            if chain and self.open and self.open[1] and self.open[2] == chain:
+                self.jobs[key]["chain"] = chain
             self.dirty = True
             while len(self.jobs) > 4 * KEEP:
                 self.jobs.pop(next(iter(self.jobs)))
@@ -220,6 +222,8 @@ class Launch:
 
     def judge(self, it, contexts, table=None, sids=None):
         """First sight of an outside item: remember whether it was launched by this harness in a trusted turn."""
+        if it.get("dispatch_bound"):
+            return  # Registered dispatch completion requires the original wrapper on ctl.
         key = it.get("key")
         with self.lock:
             if not isinstance(key, str) or key in self.jobs:
@@ -290,6 +294,18 @@ class Launch:
             from .busy import restart_meta
             return ({f: v[f] or None for f in FIELDS} | {f: x for f, x in restart_meta(v).items() if f not in ("stop_reason", "stop_signal")}
                     | ({"chain": v["chain"]} if v.get("chain") else {})) if isinstance(v, dict) else {}
+
+    def follow(self, at, words):
+        """Record an attested follow-up's launch window without renewing the original deadline."""
+        import secrets
+        with self.lock:
+            if not self.open or not self.open[1] or self.open[2] is not None:
+                return None
+            cid = secrets.token_hex(8)
+            self.open[2] = cid
+            self.chains[cid] = [at, " ".join(words)[:CHAIN_WORDS]]
+            self.dirty = True
+            return cid
 
     def current_chain(self):
         """E2: the owner chain of the turn running now (None outside an owner turn)."""

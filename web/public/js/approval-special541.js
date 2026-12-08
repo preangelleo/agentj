@@ -76,17 +76,8 @@ export function decorateSpecial(root,c,{title,metadata=[],allow,deny,fold,repain
  }
  ui.hidden=false;box.querySelector('.special-buttons541').hidden=false;
  const close=ui.querySelector('.special-fold541');
- const dismiss=c.kind==='sudo'&&c.envelope_verified===true&&e.close_intent===true&&!c.running&&!c.sending&&!c.started;
- paintClose(close,dismiss);
- close.onclick=async()=>{
-  if(c.dismissPending)return;
-  if(dismiss&&!c.running&&!c.sending&&!c.started){
-   c.dismissPending=true;
-   try { await reviewSpecial(c,'dismiss'); } finally { c.dismissPending=false; }
-   return;
-  }
-  c.collapsed=true;fold();refreshSpecialVisibility();
- };
+ paintClose(close,c.kind==='sudo'&&c.envelope_verified===true&&e.close_intent===true&&!c.running&&!c.sending&&!c.started);
+ close.onclick=()=>{c.collapsed=true;fold();refreshSpecialVisibility();};
  const trustedSource=c.envelope_verified===true&&src.verified===true&&!src.suspicious;
  const warning=ui.querySelector('.auth-warn541');warning.hidden=trustedSource;warning.textContent=t(src.suspicious?'p541.suspicious':'p541.unknown');
  const source=ui.querySelector('.auth-source541');source.replaceChildren();

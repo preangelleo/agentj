@@ -1,24 +1,17 @@
-"""#455 same_host peer proof: kernel facts tied to an owner-signed launch, else external (ARCHITECTURE ADR-#455)."""
+"""#455 CEO-dispatch shape + F3 B harness registry; #566 same_host peer proof (busy pin), else external (ARCHITECTURE ADR-#455)."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import shlex
 import stat
 import sys
-import threading
 import time
 from pathlib import Path
 from . import fence
 
-WINDOW = 120.0
-MARGIN = 1.0
-KEEP = 64
-TTL = 48 * 3600
-MEMBERS = 512
 UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.@-]{0,120}")
-HZ = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+HZ = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100   # clock ticks (local_service_notice)
 HARNESS = {"claude": ("-p", "--print"), "codex": ("exec",), "opencode": ("run",)}
 OPS = frozenset({">", ">>", "&>", "<", ">&"})
 CONTROL = frozenset({"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md"})
@@ -211,7 +204,10 @@ def _prove(tok, name, side, ctx):   # → None (proven) | reason
         e = AGENTJ or os.path.join(os.path.dirname(sys.executable), "agentj")
         return None if os.path.realpath(hit) == os.path.realpath(e) and _pin(target) else "not_host_entry"
     if name in HARNESS:
-        return None if _harness(target, name) else "not_registered"
+        if _harness(target, name):
+            return None
+        ctx.setdefault("unregistered", []).append((name, os.path.realpath(target)))   # 0313-open ruling 6 (harness_note)
+        return "not_registered"
     return None if _pin(target) else "not_sealed"
 
 
@@ -710,6 +706,50 @@ WHY = {"not_registered": ("不是主机登记的 {w}", "not the {w} this host re
        "unit_env": ("服务环境设了 BASH_ENV / LD_* / PYTHON*", "the unit env sets BASH_ENV / LD_* / PYTHON*")}
 
 
+NOTE = ("提醒：这次派出的 CEO 会话会运行 {p}，它不是 Agent J 启动时登记的那个 {w}（可能被替换或更新过）。"
+        "Agent J 没有拦它，照常运行；如果不是你换的，请检查这个文件。",
+        "Heads-up: this CEO dispatch runs {p}, which is not the {w} Agent J registered at start (it may have been "
+        "replaced or updated). Agent J did not block it; if you did not change it, please check that file.")
+
+
+def _unregistered(host, command):   # → (unit, [(name, shown path, identity)]); off the loop: /proc and stat reads
+    ctx = host._dispatch_ctx()
+    unit, _ = check_batch(command, (getattr(host, "agent_cfg", None) or {}).get("dir"), str(host.st.root), ctx)
+    home, out = os.path.expanduser("~"), []
+    for name, real in ctx.get("unregistered", ()) if unit else ():
+        try:
+            s = os.stat(real)
+        except OSError:
+            continue
+        shown = "~" + real[len(home):] if _under(real, home) else real
+        out.append((name, shown, (name, real) + tuple(getattr(s, k) for k in _KEY)))
+    return unit, out
+
+
+async def harness_note(host, command):
+    """0313-open ruling 6: a dispatch whose harness file is not the one the F3 B registry recorded runs with no card and
+    no refusal (what the harness does not block, Agent J does not block). The host writes one host.log audit line and
+    tells the owner once per binary identity (real path + stat key), never once per call. Never fails the answer.
+    The dedupe lives in this serve: after a restart register() records the files then present (TOFU, ADR-#455 F3 B)."""
+    if not isinstance(command, str) or not re.search(r"\bsystemd-run\b|\bbusy\s+run\b", command):
+        return
+    import asyncio
+    try:
+        unit, hits = await asyncio.to_thread(_unregistered, host, command)
+        seen = host.__dict__.setdefault("_harness_noted", set())
+        for name, shown, ident in hits:
+            if ident in seen:
+                continue
+            seen.add(ident)                                # on the loop, no await in between: concurrent asks see it
+            import hashlib                                 # host.log carries no paths (LOG_FIELDS): the identity's sha8
+            host.st.log("harness_unregistered", harness=name, reason="not_registered",
+                        sha=hashlib.sha256(repr(ident).encode()).hexdigest()[:8])
+            host.agent_notice(NOTE[0].format(p=shown, w=name) + " / " + NOTE[1].format(p=shown, w=name))
+    except Exception as e:  # noqa: BLE001 — an informational notice never changes the answer
+        from . import bg
+        bg.swallowed(getattr(getattr(host, "st", None), "log", None), "harness_note_failed", e)
+
+
 def unproven(why, lang="zh"):
     """#469 ②: an unproven dispatch names its class (opaque) and why; rule cred.service keeps every floor."""
     from . import danger
@@ -721,18 +761,6 @@ def unproven(why, lang="zh"):
     en = "Dispatches a CEO session (systemd-run): " + en.format(w=w or "program")
     return danger.Verdict(cats=["opaque"], rules=["opaque.dispatch", "cred.service"], why=zh[:200], why_en=en[:200],
                           items=[("opaque", "opaque.dispatch", zh[:200])])
-
-
-def units(command, root=None, ctx=None) -> list:
-    if isinstance(root, str) and root:
-        unit, why = _prompt_dispatch(command, os.path.realpath(root), None, ctx)
-        if unit and why == "ok":
-            return [unit]
-    c = _one(command)
-    if c and c.words[1:3] == ["busy", "run"]:
-        return []  # direct wrapper proof never authorises a systemd peer unit
-    u = dispatch(command, root, ctx=ctx)
-    return [u] if u else []
 
 
 _RO = frozenset({"pwd", "whoami", "id", "uname", "true", "echo", "printf", "which", "nproc", "uptime", "df", "free",
@@ -926,16 +954,6 @@ def _uid(proc, pid):
     return None
 
 
-def _cgroup(proc, pid):
-    try:
-        for line in (proc / str(pid) / "cgroup").read_text().splitlines():
-            if line.startswith("0::/"):
-                return line[3:].strip()
-    except OSError:
-        pass
-    return None
-
-
 def _ns(proc=Path("/proc")):
     try:
         return os.readlink(proc / "self" / "ns" / "pid").split(":", 1)[1]
@@ -944,56 +962,13 @@ def _ns(proc=Path("/proc")):
 
 
 class Launches:
+    """#566: a peer message is same-host only when the host's live busy pin proves the sender process.
 
-    def __init__(self, root):
-        self.path = Path(root) / "busy" / "peer_launch.json"
-        self.lock = threading.Lock()
-        self.units, self.dirty = {}, False
-        try:
-            d = json.loads(self.path.read_text())
-            self.units = {str(k): ([float(v), None, None] if not isinstance(v, list) else
-                                   [float(v[0]), v[1] if type(v[1]) is int else None, v[2] if isinstance(v[2], str) else None])
-                          for k, v in (d.get("units") or {}).items() if UNIT.fullmatch(str(k))}
-        except (OSError, ValueError, TypeError, AttributeError):
-            pass
+    The ADR-#455 owner-signed unit record (busy/peer_launch.json, written by Host._peer_launch_note) lost its only
+    writer with the 2026-11-08 explicit-list cutover (230e3d150f; caller deleted in R-0049 S6, 23bf732d6a) and was
+    removed in 0313-open ruling 7; the busy pin (476124bba3) is the one proof left."""
 
-    def note(self, command, root=None, at=None, ctx=None) -> list:
-        names = units(command, root, ctx)        # M1: only the whitelisted dispatch shape, lexed (never a word anywhere)
-        if names:
-            at = time.time() if at is None else at
-            with self.lock:
-                for n in names:
-                    self.units.pop(n, None)
-                    self.units[n] = [at, None, None]
-                old = at - TTL
-                self.units = dict([kv for kv in self.units.items() if kv[1][0] >= old][-KEEP:])
-                self.dirty = True
-        return names
-
-    def save(self):
-        with self.lock:
-            if not self.dirty:
-                return
-            body, self.dirty = json.dumps({"units": self.units}).encode(), False
-        try:
-            from .state import _write_private
-            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            _write_private(self.path, body)
-        except OSError:
-            pass
-
-    def verified_process(self, pid, proc=Path("/proc"), cgroup=Path("/sys/fs/cgroup")):
-        """SO_PEERCRED caller → existing signed unit proof; never accept request-origin fields."""
-        sender, receiver, ns = _stat(proc, pid), _stat(proc, os.getpid()), _ns(proc)
-        if sender is None or receiver is None or ns is None:
-            return False
-        origin = {"kind": "peer", "fromMode": "bypass", "verifiedPeerPid": pid,
-                  "verifiedPeerProcStart": sender[2]}
-        session = {"pid": os.getpid(), "procStart": receiver[2], "pidDomain": "host:pid:" + ns}
-        unit, _ = self.verify(origin, session, proc=proc, cgroup=cgroup, ns=ns)
-        return unit is not None
-
-    def verify(self, origin, session, proc=Path("/proc"), cgroup=Path("/sys/fs/cgroup"), uid=None, ns=None, busy=None):
+    def verify(self, origin, session, proc=Path("/proc"), uid=None, ns=None, busy=None):
         if not sys.platform.startswith("linux"):
             return None, "platform"
         if not isinstance(origin, dict) or origin.get("kind") != "peer":
@@ -1014,51 +989,10 @@ class Launches:
             return None, "sender_gone"
         if _uid(proc, pid) != uid:
             return None, "sender_uid"
-        # #566: the host's live IPC-verified busy pin also proves a CEO report.
-        # Permission mode is not provenance; prompting is valid only on this
-        # independently pinned chain. Request fields cannot supply `busy`.
+        # #566: the host's live IPC-verified busy pin proves a CEO report.
+        # Permission mode is not provenance. Request fields cannot supply `busy`.
         if busy is not None and busy.known_process(pid):
             if _stat(proc, pid) != me or _uid(proc, pid) != uid:
                 return None, "sender_changed"
             return "busy:" + str(pid) + ":" + start, "ok"
-        if origin.get("fromMode") != "bypass":
-            return None, "relayed_or_mode"
-        path = _cgroup(proc, pid)
-        name = path.rsplit("/", 1)[-1] if path else ""
-        if not path or path != f"/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{name}":   # M1: exact, no nesting
-            return None, "sender_cgroup"
-        with self.lock:
-            rec = self.units.get(name)
-        if rec is None:
-            return None, "no_owner_launch"
-        at = rec[0]
-        try:
-            raw = (cgroup / path.lstrip("/") / "cgroup.procs").read_text().split()
-        except OSError:
-            return None, "unit_unreadable"
-        if len(raw) > MEMBERS:
-            return None, "unit_too_large"
-        try:
-            members = {int(p) for p in raw}
-        except ValueError:
-            return None, "unit_unreadable"
-        rows = {p: _stat(proc, p) for p in members}
-        rows = {p: r for p, r in rows.items() if r is not None}
-        if pid not in rows:
-            return None, "sender_cgroup"
-        roots = [p for p, r in rows.items() if r[1] not in rows]
-        if len(roots) != 1:
-            return None, "unit_not_one_tree"
-        try:
-            up = float((proc / "uptime").read_text().split()[0])
-        except (OSError, ValueError, IndexError):
-            return None, "clock"
-        began = time.time() - (up - int(rows[roots[0]][2]) / HZ)
-        if not at - MARGIN <= began <= at + WINDOW:
-            return None, "unit_outside_launch"
-        with self.lock:                     # M1: the first verified root is pinned (pid + start ticks); a later root is refused
-            if rec[1] is None:
-                rec[1], rec[2], self.dirty = roots[0], rows[roots[0]][2], True
-            elif (rec[1], rec[2]) != (roots[0], rows[roots[0]][2]):
-                return None, "unit_root_changed"
-        return name, "ok"
+        return None, "no_owner_launch"

@@ -1,4 +1,4 @@
-# Agent J v0.31.2
+# Agent J v0.31.3
 
 Continue prompts name the next step, copied hosts cannot take over, and Windows passkey and Claude usage reporting are clearer.
 

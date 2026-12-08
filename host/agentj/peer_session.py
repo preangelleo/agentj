@@ -459,7 +459,11 @@ class PeerSessions:
         return build_prompt(name, lang, friend, group, list(never), self.store.profile_text(), ctx)
 
     def execution_env(self, kind, cfg):
-        return clean_env(kind, os.environ, getattr(self.host, "preferences", None),
+        env = os.environ
+        if kind == "claude":
+            from .claude_auth import subscription_environment
+            env = subscription_environment(env, getattr(getattr(self.host, "st", None), "root", None))
+        return clean_env(kind, env, getattr(self.host, "preferences", None),
                          extra_keep=[(codex_user_model(os.environ).get("provider_table") or {}).get("env_key") or ""]
                          if kind == "codex" else ())
 

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import tempfile
 import unittest
 from unittest import mock
@@ -29,12 +30,21 @@ class AttachBinding(unittest.IsolatedAsyncioTestCase):
                 a=SharedClaudeAgent(h,h.agent_cfg);h.agent=a
                 return h,a
             h,a=host();a.session={"sessionId":sid,"pid":0};a.native_source=provenance.phone()
-            await a.hook_event({'hook_event_name':'PostToolUse','session_id':sid,'transcript_path':str(transcript),
-                'tool_name':'Bash','tool_input':{'description':'QA owner task'},'tool_response':{'backgroundTaskId':'native-job'}})
+            # f0f6f7c91b: launch trust comes only from the exact authenticated root PreToolUse matched by its PostToolUse.
+            launch={'session_id':sid,'transcript_path':str(transcript),'tool_name':'Bash','tool_use_id':'native-call',
+                    'tool_input':{'description':'QA owner task'}}
+            await a.hook_event({**launch,'hook_event_name':'PreToolUse'})
+            await a.hook_event({**launch,'hook_event_name':'PostToolUse','tool_response':{'backgroundTaskId':'native-job'}})
             original=h.busy.native_starts[key].copy()
             # New Host; no hook and no direct map assignment after restart.
             h,a=host(); self.assertFalse(h.busy.claude_transcripts);self.assertFalse(h.busy.mem)
-            session={'sessionId':sid,'pid':0,'status':'idle','startedAt':0}
+            listener = socket.socket(socket.AF_UNIX)
+            self.addCleanup(listener.close)
+            socket_path = str(root / 'claude.sock')
+            listener.bind(socket_path)
+            listener.listen()
+            session = {'sessionId': sid, 'pid': os.getpid(), 'status': 'idle', 'startedAt': 0,
+                       'messagingSocketPath': socket_path}
             with mock.patch.dict(os.environ,{'CLAUDE_CONFIG_DIR':str(config)}), \
                  mock.patch('agentj.shared.claude_sessions',return_value=[session]), \
                  mock.patch.object(a,'prepare_channel',new=mock.AsyncMock()), \

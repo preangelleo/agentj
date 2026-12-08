@@ -161,7 +161,12 @@ class DeviceSocket(unittest.IsolatedAsyncioTestCase):
             st.init()
             st.write_private(st.devices_path, json.dumps({'dev-two':{'name':'phone','paired_at':1,'pk':{'fake':'not-exported'}}}).encode())
             await diskq.aflush()
-            el = elevate.Elevator(N(st=st))
+            # 0.30.0 native ingress (4676679f3a) frames every elevate line against the Host's live agent and
+            # identity fields; this stand-in has no agent session, so the CLI child is an ordinary same-uid caller.
+            host = N(st=st, agent=None, agent_cfg={}, kp=N(pub=b'h' * 32), channel='test-channel',
+                     hist=N(epoch='test-epoch'), stopped=lambda: False, stopping=asyncio.Event())
+            host._agent_pids = lambda: set()
+            el = elevate.Elevator(host)
             await el.start()
             async def ctl(reader, writer):
                 await reader.readline()

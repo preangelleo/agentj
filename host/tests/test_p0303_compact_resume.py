@@ -25,7 +25,7 @@ import test_p151_handoff as p151  # noqa: E402
 from test_p57_agent import _Prep  # noqa: E402
 
 READING = humane.say("recover.compact", "zh")
-STALLED = humane.say("recover.stalled", "zh")
+STALLED = humane.say("recover.stalled", "zh") + humane.continue_line("zh")   # 0.31.3 t339: ends in the 「继续」 button
 
 
 class _Shared(unittest.IsolatedAsyncioTestCase):

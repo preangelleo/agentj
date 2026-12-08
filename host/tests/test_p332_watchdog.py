@@ -455,7 +455,9 @@ class Units(Base):
         return calls, ctl
 
     def _install_patches(self, ctl):
+        from agentj import names
         return [patch.object(service, "platform", return_value="linux"), patch.object(service, "_systemctl", ctl),
+                patch.object(names, "ctl_call", return_value={"ok": True, "ready": True, "purpose": "maintenance"}),
                 patch.object(service, "_register_pair_protocol", lambda notes: None),
                 patch.object(service, "_linger", lambda: "yes"),
                 patch.object(service, "prepare_binary_env", lambda n, previous=None: ({"PATH": "/usr/bin:/bin"}, [])),

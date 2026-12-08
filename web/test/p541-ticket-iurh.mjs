@@ -43,6 +43,16 @@ try {
 
   const closable = await offer(54102);
   writeFileSync(OUT + '/iurh-390-trigger.png', await shoot(page));
+  const beforeClose = fake.log.length;
+  await touch(page, '#sheetClose');
+  await waitFor(page, 'document.body.dataset.sheet === "0" && !document.getElementById("pending541").hidden');
+  await fake.ask(closable);
+  await sleep(150);
+  assert.equal(await ev(page, 'document.body.dataset.sheet'), '0');
+  assert.deepEqual(fake.log.slice(beforeClose).filter(m => ['answer', 'approval_review'].includes(m.t)), []);
+  await touch(page, '#pending541');
+  await waitFor(page, 'document.body.dataset.sheet === "1"');
+  // Exercise the old protocol explicitly, independently of this client's close button.
   const reviews = [];
   fake.st.onApp = async (session, message, send) => {
     if (message.t !== 'approval_review') return false;
@@ -59,7 +69,8 @@ try {
       event_id: message.event_id, ok: true, state: 'dismissed' });
     return true;
   };
-  await touch(page, '#sheetClose');
+  await ev(page, `Promise.all([import('./js/api.js'), import('./js/snap.js')]).then(([api, snap]) =>
+    api.approvalReview(snap.S.asks.get('${closable.id}'), 'dismiss'))`);
   await waitFor(page, 'document.body.dataset.sheet === "0" && document.getElementById("pending541").hidden');
   await fake.ask(closable);
   await sleep(150);
@@ -107,11 +118,17 @@ try {
     ttl: 120, cmd: command, why: 'Copy the source video into the test folder', effect: '',
     approval_v: 2, envelope, envelope_sha256: await wire.approvalEnvelopeDigest(envelope), revision: envelope.revision });
   await waitFor(page, 'document.querySelector("#elev .auth-action541")?.textContent.includes("cp clip.mp4 copy.mp4")');
+  const beforeAdminClose = fake.log.length;
+  await touch(page, '#elev .special-fold541');
+  await waitFor(page, 'document.getElementById("elev").hidden && !document.getElementById("pending541").hidden');
+  assert.deepEqual(fake.log.slice(beforeAdminClose).filter(m => ['elev_answer', 'approval_review'].includes(m.t)), []);
+  await touch(page, '#pending541');
+  await waitFor(page, '!document.getElementById("elev").hidden');
   await fake.send({ t: 'elev_done', id, result: 'bad_password', why: 'password_rejected' });
   await waitFor(page, 'document.getElementById("elev").hidden && document.body.innerText.includes("未接受输入的管理员密码")');
   writeFileSync(OUT + '/iurh-390-password-failure.png', await shoot(page));
   await page.dispose();
-  console.log('PASS: old X folds, signed X settles, command trigger and terminal failure messages shown');
+  console.log('PASS: regular and administrator close both defer, command trigger and terminal failure messages shown');
 } finally {
   await B.close();
   await fake.stop();

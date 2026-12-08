@@ -713,7 +713,7 @@ class CardPackage(Base):
             async def request():
                 writer = Mock()
                 writer.is_closing.return_value = False
-                with application_ingress._enter(host, writer, {}, lambda: True, "terminal"):
+                with application_ingress._enter(host, writer, {}, lambda: True, "owner_local"):
                     return await plaza_host.handle(host, {"names": names}, post=self.srv, get=self.srv.get)
 
             task = asyncio.create_task(request())

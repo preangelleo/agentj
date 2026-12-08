@@ -18,6 +18,11 @@ class HostDispatch(unittest.IsolatedAsyncioTestCase):
         host.st, host.sessions = self.h.st, {}
         host.channel, host.nonces = self.h.channel, self.h.nonces
         host.stopped = lambda: False
+        # Since 0.30.0 (4676679f3a) Host._app runs a paired request inside application_ingress.paired, whose frame pins
+        # the Host's identity (host key, channel, history epoch) and checks it is not stopping.
+        host.kp = SimpleNamespace(pub=b'synthetic-host-key')
+        host.hist = SimpleNamespace(epoch=1)
+        host.stopping = asyncio.Event()
         owner = Session(cid=1, state='ready', device='owner', pub=b'paired', p33=True)
         owner.provenance = provenance.phone()
         host.sessions[1] = owner

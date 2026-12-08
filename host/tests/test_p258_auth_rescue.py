@@ -362,6 +362,29 @@ class Manager(Base, unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(token, (pathlib.Path(self.st.root) / ar.META).read_text())
                 self.assertEqual(supplied, bytearray(len(supplied)))
 
+    async def test_store_token_marker_failure_keeps_committed_state_in_sync(self):
+        from agentj import claude_auth
+
+        ar.write_meta(self.st, {"claude": {"minted": "2026-01-01"}, "health": {"claude": {"ok": False}}})
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_OAUTH_TOKEN": OAT02, "FAKE258_GOOD_TOKEN": GOOD}):
+            with mock.patch.object(claude_auth, "select_subscription", side_effect=OSError("fixture")):
+                outcome = {}
+                res = await asyncio.to_thread(self.r._store_token, bytearray(GOOD.encode()), outcome)
+            self.assertEqual(res, {"result": "failed", "why": "io"})
+            self.assertEqual(outcome, {"why": "io"})
+            self.assertTrue(GOOD in self.env_text(), "service credential committed")
+            self.assertTrue(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") == GOOD, "live process synchronized")
+            self.assertTrue(ar.read_meta(self.st)["health"]["claude"]["ok"])
+            self.assertEqual(ar.read_meta(self.st)["claude"]["minted"], date.today().isoformat())
+            self.assertFalse((self.st.root / claude_auth.SUBSCRIPTION).exists())
+
+            res = await asyncio.to_thread(self.r._store_token, bytearray(GOOD.encode()), {})
+            self.assertEqual(res["result"], "saved")
+            self.assertTrue((self.st.root / claude_auth.SUBSCRIPTION).is_file())
+            self.assertTrue(GOOD in self.env_text())
+            self.assertTrue(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") == GOOD)
+            self.assertTrue(ar.read_meta(self.st)["health"]["claude"]["ok"])
+
     async def test_store_token_refusals_write_nothing(self):
         for value, why in ((b"hello", "bad_token"), (API_KEY.encode(), "bad_token"),
                            (("sk-ant-oat01-" + "B" * 96).encode(), "verify")):

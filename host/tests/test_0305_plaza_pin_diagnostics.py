@@ -62,7 +62,7 @@ class UpgradeJourney(CardFixture):
         async def go():
             async def call():
                 writer=mock.Mock();writer.is_closing.return_value=False
-                with application_ingress._enter(self.host,writer,{},lambda:True,'terminal'):
+                with application_ingress._enter(self.host,writer,{},lambda:True,'owner_local'):
                     return await plaza_host.handle(self.host,{'name':'demo-flow','harness':'codex',
                         'workspace':str(self.target.parent),'replace':True},keyring=self.review.keyring)
             task=asyncio.create_task(call())

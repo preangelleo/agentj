@@ -40,10 +40,10 @@ class RepairServiceUv(unittest.TestCase):
         state.mkdir()
         for plat in ('linux', 'macos'):
             with self.subTest(platform=plat), patch.object(service,'platform',return_value=plat), \
-                 patch.object(service,'_systemctl',return_value=result), patch.object(service,'_bootstrap',return_value=result), \
+                 patch.object(service,'status',return_value={'active':'inactive'}), patch.object(service,'_systemctl',return_value=result), patch.object(service,'_bootstrap',return_value=result), \
                  patch.object(service,'launchd_disabled',return_value=False), patch.object(service,'remove_legacy'), \
                  patch.object(service,'_linger',return_value='yes'), patch.object(service,'_register_pair_protocol'):
-                service.install(SimpleNamespace(root=state))
+                service.install(SimpleNamespace(root=state, sock_path=state / 'control.sock'))
                 path = service.installed_environment('repair-test')['PATH']
                 selected = shutil.which('uv',path=path)
                 self.assertNotEqual(selected,str(self.bad/'uv'))

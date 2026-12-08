@@ -336,9 +336,14 @@ class FriendRequest(Base):
         terminal = self.with_serve(lambda: self.run_cli(agent=None))
         self.agent_tree = {os.getpid()}
         self.host.agent.cur_send = owner_send()
-        owner = self.with_serve(lambda: self.run_cli())
+        with mock.patch.object(serve.Host, "phone_upgrade", new=mock.AsyncMock()) as job:
+            owner = self.with_serve(lambda: self.run_cli())
+        self.assertEqual(terminal[2], {"agentj.update.apply": 1}, "the owner's terminal: the ordinary apply path")
+        # 0313 (ADR-0313-update-in-session): the served Agent's own apply is the host's /update job, not in-process
+        self.assertEqual(owner[2], {})
+        self.assertIn("reason: handed_to_host", owner[1])
+        job.assert_called_once()
         for code, block, calls in (terminal, owner):
-            self.assertEqual(calls, {"agentj.update.apply": 1}, "the ordinary apply path")
             self.assertNotIn("friend_request", block)
         self.assertEqual(self.got("upg_card"), [])
         self.assertEqual(self.notices, [])
@@ -368,8 +373,11 @@ class FriendRequest(Base):
                 self.check_refused(*self.with_serve(lambda: self.run_cli()))
                 self.assertIn(line, self.notices[-1])
         self.host.agent.cur_send = NS(source=provenance.HostDelegated({"kind": "scheduled_task", "role": "task"}))
-        code, block, calls = self.with_serve(lambda: self.run_cli())
-        self.assertEqual(calls, {"agentj.update.apply": 1})
+        with mock.patch.object(serve.Host, "phone_upgrade", new=mock.AsyncMock()) as job:
+            code, block, calls = self.with_serve(lambda: self.run_cli())
+        self.assertEqual(calls, {}, "0313: not gated — handed to the host's /update job")
+        self.assertIn("reason: handed_to_host", block)
+        job.assert_called_once()
         self.assertEqual(upgrade_friend.KINDS, ("same_owner", "friend_task", "wechat_task", "official_assist"))
 
 

@@ -109,12 +109,14 @@ class AuditRules(unittest.TestCase):
             self.assertEqual(plaza_audit.first_hit(c["text"]), c["hit"], c["text"])
 
     def test_every_rule_has_a_positive_vector_and_negatives_exist(self):
-        ids = {r["id"] for r in plaza_audit.load_rules()}
+        # 0313: `scope: flow` rules have no patterns (plaza_flow raises them); their samples live in test_0313_plaza_review
+        ids = {r["id"] for r in plaza_audit.load_rules() if r["scope"] != "flow"}
         hits = {c["hit"] for c in plaza_audit.cases()}
         self.assertEqual(ids - hits, set(), "a rule without a positive case")
         self.assertIn(None, hits)
         self.assertGreaterEqual(sum(c["hit"] is None for c in plaza_audit.cases()), 15)
-        self.assertEqual({r["level"] for r in plaza_audit.load_rules()}, {"block", "warn"})
+        self.assertEqual({r["level"] for r in plaza_audit.load_rules() if r["scope"] != "flow"}, {"block", "warn"})
+        self.assertEqual({r["level"] for r in plaza_audit.load_rules()}, {"block", "risk", "warn"})
 
     def test_a_stray_non_utf8_byte_hides_nothing(self):
         """Security review S2: one 0xFF byte used to make the whole file skip the audit."""
@@ -519,6 +521,12 @@ class PermissionUnits(unittest.TestCase):
                           {"kind": "exec", "name": "exec"}, {"kind": "secret", "name": "DEMO_TOKEN"}])
 
     def test_serve_card_counts_only_a_device_signed_allow(self):
+        # 0313 plaza-install-sig: a request that could not count gets no card (test_0313_plaza_install_sig); this test is
+        # about the answer, so the request counts here and only the device signature decides.
+        live = mock.patch.object(plaza_perms, "install_request_live", return_value=True)
+        live.start()
+        self.addCleanup(live.stop)
+
         class Host:
             lang = "zh"
 
@@ -533,8 +541,9 @@ class PermissionUnits(unittest.TestCase):
         h = Host({"behavior": "allow", "grant_info": {"rid": "r", "device": "d", "sign_pub": b"x"}})
         # A stand-in Host has no live authenticated application frame: even a fabricated
         # grant_info must not authorize installation. Real signed positives use CardFixture.
+        # 4c4228a208 (0.30.19): such an answer is reported as no_signature (it was application_ingress_unverified).
         self.assertEqual(asyncio.run(plaza_perms.serve_card(h, req)),
-                         {"ok": False, "why": "application_ingress_unverified"})
+                         {"ok": False, "why": "no_signature"})
         tool, inp, kw = h.asked[0]
         self.assertEqual((tool, kw["batch"], kw["grant_info"]), ("agentj plaza", False, True))
         self.assertNotIn("always_ask", kw, "Host.ask uses the signed card's registered policy")
@@ -547,7 +556,7 @@ class PermissionUnits(unittest.TestCase):
         for ans in ({"behavior": "deny"}, {"behavior": "allow"}):
             # Neither a forged allow nor an unverified deny may stand in for a phone decision.
             self.assertEqual(asyncio.run(plaza_perms.serve_card(Host(ans), req)),
-                             {"ok": False, "why": "application_ingress_unverified"})
+                             {"ok": False, "why": "no_signature"})
         self.assertEqual(asyncio.run(plaza_perms.serve_card(Host({}), {**req, "items": [{"kind": "tool", "name": "a b"}]})),
                          {"ok": False, "why": "bad_request"})
         # S1: the card says the package declared less; N4: a publisher change rides on the same card (or alone)
@@ -559,7 +568,7 @@ class PermissionUnits(unittest.TestCase):
             self.assertIn(want, summ)
         h = Host({"behavior": "allow", "grant_info": {"rid": "r", "device": "d"}})
         self.assertEqual(asyncio.run(plaza_perms.serve_card(h, {**req, "items": [], "publisher": {"prev": None, "new": b}})),
-                         {"ok": False, "why": "application_ingress_unverified"})
+                         {"ok": False, "why": "no_signature"})
         self.assertIn("旧指纹：未签名", h.asked[0][1]["summary"])
         self.assertEqual(h.asked[0][1]["publisher"], {"prev": None, "new": b})
         for bad in ({"prev": a, "new": a}, {"prev": "x", "new": b}, {"new": b, "evil": 1}, "a"):
@@ -569,6 +578,10 @@ class PermissionUnits(unittest.TestCase):
 
     def test_serve_card_lists_audit_findings_from_the_rule_table_only(self):
         """Jarvis ruling 3: serve rebuilds the audit lines from rule ids (never free text) and rejects unknown shapes."""
+        live = mock.patch.object(plaza_perms, "install_request_live", return_value=True)   # 0313: see the test above
+        live.start()
+        self.addCleanup(live.stop)
+
         class Host:
             lang = "zh"
 
@@ -582,7 +595,7 @@ class PermissionUnits(unittest.TestCase):
                "audit": [{"rule": "prompt-injection", "path": "README.md", "line": 3}]}
         h = Host({"behavior": "allow", "grant_info": {"rid": "r", "device": "d"}})
         self.assertEqual(asyncio.run(plaza_perms.serve_card(h, req)),
-                         {"ok": False, "why": "application_ingress_unverified"})
+                         {"ok": False, "why": "no_signature"})
         summ = h.asked[0][1]["summary"]
         self.assertIn("静态审计拦下了这个官方签名包（官方签名不豁免）", summ)
         self.assertIn("• README.md 第 3 行：" + plaza_audit.rule_text("prompt-injection")[0], summ)

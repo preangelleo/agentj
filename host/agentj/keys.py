@@ -187,10 +187,10 @@ def in_use_names(host, environ: dict | None = None) -> set:
     return set()
 
 
-def _login_state(which: str) -> str:
+def _login_state(which: str, environ=None) -> str:
     from . import harness
     try:
-        r = harness.claude_login() if which == "claude" else harness.codex_login()
+        r = harness.claude_login(environ) if which == "claude" else harness.codex_login()
     except Exception:  # noqa: BLE001 — a status hint only
         return "out"
     return "in" if r[0] in ("ok", "env") else "out"
@@ -262,15 +262,22 @@ def scan(host, path: str | None = None, tid: str | None = None) -> dict:
         srcs = kf.sources(host, managed)
     except Exception:  # noqa: BLE001 — a scan problem never takes the managed keys off the page
         srcs = []
+    from . import claude_auth
+    from .service_runtime import CLAUDE_API_NAMES
+    selected = claude_auth.subscription_selected(host.st.root)
     live = dict(os.environ)
-    used = in_use_names(host, {**live, **env})
+    claude_live = claude_auth.subscription_environment(live, host.st.root) if selected else live
+    claude_saved = {k: v for k, v in env.items() if k not in CLAUDE_API_NAMES} if selected else env
+    is_claude = (getattr(host, "agent_cfg", None) or {}).get("kind") == "claude"
+    used = in_use_names(host, {**claude_live, **claude_saved} if is_claude else {**live, **env})
     base = []
     for vid, vname, rows in CATALOG:
         out = []
         for typ, name in rows:
             if typ == "oauth":
-                st = _login_state(name)
-                out.append({"type": "oauth", "name": name, "set": st == "in", "state": st, **_use(name, env, live, srcs)})
+                saved, running = (claude_saved, claude_live) if name == "claude" else (env, live)
+                st = _login_state(name, running)
+                out.append({"type": "oauth", "name": name, "set": st == "in", "state": st, **_use(name, saved, running, srcs)})
             else:
                 out.append(_row(typ, name, env, used, srcs, live, tid))
         base.append({"id": vid, "name": dict(vname), "rows": out})

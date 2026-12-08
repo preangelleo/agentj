@@ -1,6 +1,7 @@
 """Explicit-list approval adapter; existing wire signatures and UV verifier remain owners."""
 import asyncio
 import copy
+from collections.abc import Callable
 import json
 import os
 from dataclasses import dataclass
@@ -8,6 +9,8 @@ import secrets
 import stat
 import time
 from . import approval_review, approvals, card_turn, policy_registry, uv_list
+
+PARKED_RENEW_GRACE = 30  # time for the existing phone action before refreshing unattended
 
 
 @dataclass(frozen=True)
@@ -86,7 +89,9 @@ def waiter_unavailable(ask):
 
 def unavailable_receipt(host, ask):
     frame = getattr(ask, 'unavailable_receipt', None)
-    if (frame and getattr(ask, 'offer_renewal', False) and approval_review.renewal_live(host, ask)
+    parked_renewal = getattr(ask, 'parked_renewal', None)
+    if (frame and (parked_renewal[1]() if parked_renewal else getattr(ask, 'offer_renewal', False))
+            and approval_review.renewal_live(host, ask)
             and not getattr(ask, 'review_renew_event', None)):
         return {**frame, 'renewable': True}
     return frame
@@ -180,6 +185,8 @@ class PermissionContext:
     writer: object
     cwd: str
     process: object = None
+    wait_id: int | None = None
+    root_wait: Callable[[], bool] | None = None
 
     @property
     def session(self):
@@ -203,7 +210,7 @@ def _retry_display_matches(tool, cwd, inp, summary):
 
 
 async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
-              receipt=None, only=None, host_card=False, settings_session=None, bounded_context=None, harness_permission=False, task_actions=None, task_target=None, native_context=None, settings_context=None, front=None, background=None, order_owner=False, issued=None):
+              receipt=None, only=None, host_card=False, settings_session=None, bounded_context=None, harness_permission=False, task_actions=None, task_target=None, native_context=None, settings_context=None, front=None, background=None, order_owner=False, issued=None, origin=None):
     from . import claude_children, goal_steps, host_turns
     child_request = claude_children.request(host)
     step_agent = host.agent
@@ -247,16 +254,19 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         return {'behavior': 'deny', 'reason': 'native_context_changed'}
     if harness_permission and background is None and settings_context is None:
         from . import approval_offlist, continuation
-        grant = (child_request.launch if child_request is not None else continuation.current(host))
+        grant = continuation.permission_grant(host)
         if isinstance(grant, continuation.Grant):
             def live_continuation():
                 return (task_actions is None and (gone is None or not gone.done())
                         and (native_context is None or native_context.live(host))
-                        and (child_request.live() if child_request is not None else continuation.current(host) is grant))
+                        and continuation.permission_grant(host) is grant)
 
             src = approval_offlist.source(host)
             if src['type'] != 'host_system' or not live_continuation():
                 return {'behavior': 'deny', 'reason': 'authority_changed'}
+            if tool == 'AskUserQuestion':
+                host.st.log('ask_done', tool=tool, decision='deny', reason='autonomous', card=False)
+                return continuation.choose()
             src['continuation'] = grant
             return await approval_offlist.answer(host, tool, inp, _seam_cwd(host, cwd), src=src, receipt=receipt,
                                                  state_subject=state_subject, request_live=live_continuation)
@@ -419,25 +429,42 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     issued = None if settings_context else issued if type(issued) is card_turn.Issued else card_turn.capture(
         host, request_origin, request_typed, harness=bool(harness_permission and child_request is None and background is None))
     request_authority = settings_context.binding if settings_context else issued.strict
+    child_wait = (child_request is not None and child_request.child is not None and child_request.child.background
+                  and child_request.call is not None and isinstance(child_request.launch, claude_children.Launch))
+    root_wait = (native_context.root_wait if type(native_context) is PermissionContext and issued is not None
+                 and issued.owner and child_request is None else None)
+    # The claimed MCP socket and exact native tool ID identify one live waiter.
+    # An expired card resolves only its own future; this call remains pending.
+    renew = (harness_permission and not (host_card or goal_card or goal_step or settings_context
+            or task_actions is not None or bounded_context or retry or completion)
+            and type(native_context) is PermissionContext and native_context.wait_id is not None
+            and gone is not None and (child_wait or root_wait is not None)
+            and only is None and background is None and not grant_info)
+    if renew:
+        inp = json.loads(input_json)
+
     def subject_live():
-        return (state_subject.live(host) and not host.stopped() and not host.stopping.is_set() and allowed_request(host)
+        return (state_subject.live(host) and not host.stopped() and not host.stopping.is_set()
+                and allowed_request(host, child=child_request)
                 and (child_request is None or child_request.live())
                 and (gone is None or not gone.done())
                 and (not goal_step or host.goals.steps.authorizes(step_agent, request_send))
                 and (native_context is None or native_context.live(host))
-                and (settings_context.live(host) if settings_context else card_turn.live(host, issued)))
+                and (not renew or root_wait is None or root_wait())
+                and (settings_context.live(host) if settings_context else card_turn.live(host, issued, child=child_request if renew else None)))
     if not subject_live():
         return refused('authority_changed', 'Request authority changed; no operation executed.')
     from . import action_policy, peer_guard
+
+    async def projector():
+        index = await asyncio.to_thread(peer_guard.SecretIndex.build, workdir=cwd or os.getcwd(), fragment_size=8)
+        await asyncio.to_thread(index.require_complete)
+        normalizer = await asyncio.to_thread(action_policy.display_normalizer, lang=host.lang, workdir=cwd, index=index)
+        return index, normalizer
+
     try:
-        # Pin one inventory to this request. Every approval display, including
-        # host-owned summaries and computer-use plans, must use this same
-        # complete inventory rather than silently rebuilding a weaker one.
-        secret_index = await asyncio.to_thread(peer_guard.SecretIndex.build, workdir=cwd or os.getcwd(), fragment_size=8)
-        await asyncio.to_thread(secret_index.require_complete)
-        # This is display-only: the untouched inp still feeds inventory, frozen
-        # executor inputs and input_sha. Never redact an already signed frame.
-        display = await asyncio.to_thread(action_policy.display_normalizer, lang=host.lang, workdir=cwd, index=secret_index)
+        # Use one complete inventory for each card's display, never for the actual tool input.
+        secret_index, display = await projector()
         if not harness_permission and tool == 'agentj secret grant':
             from .owner_grant import typed_plan_display
             display = typed_plan_display(inp, display)
@@ -445,6 +472,10 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         if (goal_card or retry) and safe_input != inp:
             return refused('invalid_display', 'Cannot show the exact tool input safely.')
         raw_summary = safe_input['summary'] if host_summary else tool + '\n' + (('Working directory: '+cwd+'\n') if native_context else '') + approval_review.canonical(safe_input)
+        if tool == 'SandboxOnce' and not harness_permission:
+            # 0313-open ruling 9: the host's own why / repair / meaning head (P138), the exact input stays below it
+            from . import fence
+            raw_summary = fence.once_card_text(getattr(host, 'lang', 'zh'), inp.get('reason')) + '\n' + raw_summary
     except OSError as exc:
         if str(exc) == 'local_secret_scan_incomplete':
             return refused('invalid_display', '本地密钥扫描不完整，已拒绝 / local secret scan incomplete; refused')
@@ -458,6 +489,9 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     # JSON serialization already quotes controls. Avoid a second regex pass
     # that can eat unrelated query/form effects such as &scope=write.
     summary = raw_summary
+    if isinstance(origin, str) and origin.strip() and not (goal_card or retry):
+        # P172 + 0313-open ruling 9: who asked (e.g. 「来自子 Agent：…」) is the card's last line, one line, display only
+        summary += '\n' + ' '.join(origin.split())[:120]
     if len(summary.encode()) > 24000:
         return refused('too_large', '审批内容过长，无法完整显示 / Approval is too large to display.')
     plan_scope = None
@@ -488,129 +522,207 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         return refused('invalid_display', '无法安全显示请求，未执行 / Request cannot be displayed safely; no operation executed.')
     if len(summary.encode('utf-8')) > 24000 or (plan_scope is not None and len(summary.encode('utf-8'))+len(plan_scope.encode('utf-8')) > 14000):
         return refused('too_large','审批清单过长，无法完整显示 / Approval plan is too large to display.')
-    rid = secrets.token_hex(16)
     digest = approvals.shown_digest(tool, summary)
     isha = approvals.input_digest(inp)
-    a = Ask(rid, tool, summary, digest, inp, isha,
-            time.monotonic() + (ttl if ttl else host.ask_ttl),
-            asyncio.get_running_loop().create_future(), require_passkey=uv,
-            only=only, host_card=host_card, settings_session=settings_session,
-            reason=tool)
-    a.state_subject = state_subject
-    a.request_gone = gone
-    a.list_model = True
-    a.close_intent = bool(harness_permission and not task_actions and not bounded_context
-                          and tool != 'AskUserQuestion')
-    a.confirmation_trigger = trigger
-    a.confirmed_outbound = confirmed_outbound
-    a._list_display_snapshot = summary
-    a.display_normalizer = display
-    a.settings_context = settings_context
-    a.list_resume_context = resume_context
-    a.task_scope = plan_scope
-    a.tg_plan_only = task_actions is not None
-    a.bounded_plan = bounded_context
-    # 0304 QA scene 3: a host-summary card (host-authored text, verbatim) may carry a host-built one-line front
-    # (title / reason, zh + en). Display only: it joins the signed envelope; the details stay the exact summary.
-    a.front = ({k: v for k, v in front.items() if k in ('title', 'title_en', 'reason', 'reason_en') and isinstance(v, str)}
-               if (host_summary or (not harness_permission and tool == 'agentj config')
-                   or (tool == 'agentj mail send' and inp.get('friend_handoff'))) and isinstance(front, dict) else None)
-    if bounded_context is not None:
-        bounded_context.rid = a.rid
-    # A source label never grants authority. Unknown/external labels are retained
-    # honestly; the paired signature and (for list entries) fresh UV decide.
-    approval_review.bind(host, a, origin=settings_context.origin(origin_summary) if settings_context else request_origin,
-                         typed=request_typed)
-    a.card_issued = issued
-    a.review_request_source = approval_review.digest(request_origin) if request_origin is not None else approval_review.digest(approval_review.snapshot(host))
-    if goal_step and not goal_card:
-        host.goals.steps.mark_approval(request_agent, request_send)
-    host.asks[rid] = a
-    base = dict(rid=rid, agent=getattr(host.agent,'kind','?'), tool=tool,
-                input_sha256=isha, shown_sha256=digest, cats=[])
-    host.st.log('ask', id=rid, tool=tool, kind='danger' if uv else 'low', tier='uv' if uv else 'hold',
-                source_type=request_typed['type'], trust=request_typed['trust'], card=True)
-    host.activity('ask', id=rid, tool=tool, cats=[], summary=summary, task=host.task_label)
-    host.emit('ask', id=rid, tool=tool, summary=summary)
-    if any(getattr(s, 'ask_receipt', False) is True for s in getattr(host, 'sessions', {}).values()):
-        from . import approval_delivery
-        a.delivery_subject_live = subject_live
-        remind = request_typed['type'] in ('owner_remote', 'owner_terminal') or settings_context is not None
-        host._post(approval_delivery.deliver_observed, host, a, remind)
-    else:
-        host._post(lambda fn: host._send_ready(lambda s: fn(s) if not only or only == s.device else None),
-                   lambda s: host._ask_msg(a,s))
-    host.status_changed()
-    host.push_notify('ask')
-    if isinstance(receipt,dict):
-        receipt.update(id=rid, reason='pending', approval_card_shown=None)
-    try:
-        waits = {a.fut, a.review_pause} | ({gone} if gone is not None else set())
-        done,_ = await asyncio.wait(waits, timeout=max(0,a.deadline-time.monotonic()), return_when=asyncio.FIRST_COMPLETED)
+
+    async def issue(previous):
+        normalizer = display
+        if previous is not None:
+            if confirmed_outbound or (fingerprint and uv):
+                decision, reason, key = await asyncio.to_thread(
+                    approval_offlist.decide, host, tool, inp, _seam_cwd(host, cwd), request_typed)
+                if decision != 'allow':
+                    zh, en = approval_offlist._REFUSALS[key]
+                    return refused(reason, zh.format(**request_typed) + ' / ' + en.format(**request_typed))
+            try:
+                _, normalizer = await projector()
+                if (normalizer(inp) != safe_input
+                        or approval_review.display_text(origin_summary, normalizer) != summary
+                        or approval_review.display_text(', '.join(triggers), normalizer)[:440] != trigger):
+                    raise ValueError('display changed')
+            except (OSError, ValueError, TypeError, RecursionError):
+                return refused('invalid_display', '无法安全重新显示请求 / Request can no longer be displayed safely.')
+            if not subject_live():
+                return refused('agent_gone' if gone.done() else 'authority_changed',
+                               'Request authority changed; no operation executed.')
+        rid = secrets.token_hex(16)
+        deadline = time.monotonic() + (ttl or host.ask_ttl)
+        a = Ask(rid, tool, summary, digest, inp, isha, deadline,
+                asyncio.get_running_loop().create_future(), require_passkey=uv,
+                only=only, host_card=host_card, settings_session=settings_session,
+                reason=tool)
+        a.state_subject = state_subject
+        a.request_gone = gone
+        a.list_model = True
+        a.close_intent = bool(harness_permission and not task_actions and not bounded_context
+                              and tool != 'AskUserQuestion')
+        a.confirmation_trigger = trigger
+        a.confirmed_outbound = confirmed_outbound
+        a._list_display_snapshot = summary
+        a.display_normalizer = normalizer
+        a.settings_context = settings_context
+        a.list_resume_context = resume_context
+        a.task_scope = plan_scope
+        a.tg_plan_only = task_actions is not None
+        a.bounded_plan = bounded_context
+        # 0304 QA scene 3: a host-summary card (host-authored text, verbatim) may carry a host-built one-line front
+        # (title / reason, zh + en). Display only: it joins the signed envelope; the details stay the exact summary.
+        a.front = ({k: v for k, v in front.items() if k in ('title', 'title_en', 'reason', 'reason_en') and isinstance(v, str)}
+                   if (host_summary or (not harness_permission and tool == 'agentj config')
+                       or (tool == 'agentj mail send' and inp.get('friend_handoff'))) and isinstance(front, dict) else None)
+        if bounded_context is not None:
+            bounded_context.rid = a.rid
+        # A source label never grants authority. Unknown/external labels are retained
+        # honestly; the paired signature and (for list entries) fresh UV decide.
+        approval_review.bind(host, a, origin=settings_context.origin(origin_summary) if settings_context else request_origin,
+                             typed=request_typed)
+        if previous is not None and any(a.envelope[k] != value for k, value in previous.envelope.items()
+                                        if k not in ('request_id', 'revision', 'nonce', 'expires_at')):
+            return refused('invalid_display', '无法安全重新显示请求 / Request can no longer be displayed safely.')
+        a.card_issued = issued
+        if renew:
+            a.parked_wait_live = subject_live
+        a.review_request_source = approval_review.digest(request_origin) if request_origin is not None else approval_review.digest(approval_review.snapshot(host))
+        if goal_step and not goal_card:
+            host.goals.steps.mark_approval(request_agent, request_send)
+        host.asks[rid] = a
+        base = dict(rid=rid, agent=getattr(host.agent,'kind','?'), tool=tool,
+                    input_sha256=isha, shown_sha256=digest, cats=[])
+        host.st.log('ask', id=rid, tool=tool, kind='danger' if uv else 'low', tier='uv' if uv else 'hold',
+                    source_type=request_typed['type'], trust=request_typed['trust'], card=True)
+        host.activity('ask', id=rid, tool=tool, cats=[], summary=summary, task=host.task_label)
+        host.emit('ask', id=rid, tool=tool, summary=summary)
+        if any(getattr(s, 'ask_receipt', False) is True for s in getattr(host, 'sessions', {}).values()):
+            from . import approval_delivery
+            a.delivery_subject_live = subject_live
+            remind = previous is None and (request_typed['type'] in ('owner_remote', 'owner_terminal') or settings_context is not None)
+            host._post(approval_delivery.deliver_observed, host, a, remind)
+        else:
+            host._post(lambda fn: host._send_ready(lambda s: fn(s) if not only or only == s.device else None),
+                       lambda s: host._ask_msg(a,s))
+        host.status_changed()
+        if previous is None:
+            host.push_notify('ask')
+        if isinstance(receipt,dict):
+            receipt.update(id=rid, reason='pending', approval_card_shown=None)
+        try:
+            waits = {a.fut, a.review_pause} | ({gone} if gone is not None else set())
+            while True:
+                left = max(0, a.deadline - time.monotonic())
+                done, _ = await asyncio.wait(waits, timeout=min(left, .5) if renew else left,
+                                             return_when=asyncio.FIRST_COMPLETED)
+                if done or time.monotonic() >= a.deadline or (renew and not subject_live()):
+                    break
+            if not state_subject.live(host):
+                return state_changed(host, a)
+            if gone is not None and gone.done():
+                decision,did,sk,sig = 'deny',None,None,None
+                reason = 'agent_gone'
+            elif a.review_pause in done and not a.fut.done():
+                if child_request is None and not (goal_card or goal_step):
+                    return host._park(a,base,summary,host._park_key(tool,isha),None,why='question')
+                decision,did,sk,sig = 'deny',None,None,None
+                reason = 'authority_changed'
+            elif a.fut in done:
+                decision,did,sk,sig = a.fut.result()
+                reason = getattr(a, 'nonapproval_reason', None) or (
+                    'device' if did else 'estop' if host.stopped() else getattr(a, 'withdrawn', None) or 'serve_stop')
+            else:
+                decision,did,sk,sig = 'deny',None,None,None
+                reason = 'authority_changed' if renew and not subject_live() else 'timeout'
+            if not a.fut.done():
+                a.fut.set_result((decision,did,sk,sig))
+            # Never turn a task grant, parked old grant, or a simulated answer into UV.
+            if decision == 'allow' and time.monotonic() >= a.deadline and not getattr(a, 'parked_accepted_in_time', False):
+                decision,reason = 'deny','timeout'
+                did = sk = sig = None
+            if decision == 'allow' and (reason != 'device' or not sk or host.st.sign_key(did) != sk
+                    or not subject_live()
+                    or (uv and not a.uv_ok) or (native_context is not None and not native_context.live(host))
+                    or (settings_context is not None and not settings_context.live(host))):
+                decision,reason = 'deny','authority_changed'
+        finally:
+            if not a.parked:
+                host.asks.pop(rid,None)
+            if renew:
+                a.parked_wait_live = None
+                if not a.parked:
+                    a.delivery_subject_live = lambda: False
+                    a.display_normalizer = None
         if not state_subject.live(host):
             return state_changed(host, a)
-        if gone is not None and gone.done():
-            decision,did,sk,sig = 'deny',None,None,None
-            reason = 'agent_gone'
-        elif a.review_pause in done and not a.fut.done():
-            if child_request is None and not (goal_card or goal_step):
-                return host._park(a,base,summary,host._park_key(tool,isha),None,why='question')
-            decision,did,sk,sig = 'deny',None,None,None
-            reason = 'authority_changed'
-        elif a.fut in done:
-            decision,did,sk,sig = a.fut.result()
-            reason = getattr(a, 'nonapproval_reason', None) or (
-                'device' if did else 'estop' if host.stopped() else getattr(a, 'withdrawn', None) or 'serve_stop')
-        else:
-            decision,did,sk,sig = 'deny',None,None,None
-            reason = 'timeout'
-        if not a.fut.done():
-            a.fut.set_result((decision,did,sk,sig))
-        # Never turn a task grant, parked old grant, or a simulated answer into UV.
-        if decision == 'allow' and time.monotonic() >= a.deadline:
-            decision,reason = 'deny','timeout'
-            did = sk = sig = None
-        if decision == 'allow' and (reason != 'device' or not sk or host.st.sign_key(did) != sk
-                or not subject_live()
-                or (uv and not a.uv_ok) or (native_context is not None and not native_context.live(host))
-                or (settings_context is not None and not settings_context.live(host))):
-            decision,reason = 'deny','authority_changed'
-    finally:
-        if not a.parked:
-            host.asks.pop(rid,None)
-    if not state_subject.live(host):
-        return state_changed(host, a)
-    approval_review.finished(host,a,decision,reason)
-    if getattr(a,'answer_v',None) == 2:
-        base.update(shown_sha256=a.answer_digest, approval_v=2)
-    recorded = state_subject.record(host,**base,decision=decision,reason=reason,device=did,sign_pub=sk,sig=sig,
-        task_scope=a.task_scope,task_uv=bool(uv and a.uv_ok) if a.task_scope else None,
-        task_id=host._task_id() if a.task_scope else None)
-    if recorded is None or not state_subject.live(host):
-        return state_changed(host, a)
-    host.st.log('ask_done',id=rid,tool=tool,decision=decision,reason=reason,device=did)
-    host.activity('decision',id=rid,tool=tool,result=decision,reason=reason,cats=[],summary=summary)
-    host.emit('ask_done',id=rid,result=decision,reason=reason,device=did)
-    done_frame = {'t':'ask_done','id':rid,'result':decision,'reason':reason}
-    if reason in ('timeout', 'agent_gone'):
-        a.unavailable_receipt = done_frame
-    from . import provenance
-    # This is only an offer to send a new signed request asking the same Agent
-    # to check and re-request. It does not authorize the old action or replay it.
-    a.offer_renewal = (reason == 'timeout' and a.fut.result()[0] == 'deny'
-        and gone is not None and harness_permission and background is None
-        and not host_card and not grant_info and task_actions is None
-        and request_typed['type'] in ('owner_remote', 'owner_terminal')
-        and request_origin is not None and request_origin.get('verified') is True and not request_origin.get('suspicious')
-        and provenance._REQUEST.get() is provenance._UNSET and provenance._shared_child(request_agent) is provenance._UNSET
-        and type(native_context) is not PermissionContext)
-    if reason in ('dismissed', 'verification_failed'):
-        done_frame['result'] = 'gone'  # Older remotes already render this as ended.
-        done_frame['why'] = getattr(a, 'verification_why', None) or reason
-        a.unavailable_receipt = done_frame
-    host._post(host._send_ready, lambda s: (unavailable_receipt(host, a) or done_frame)
-               if not only or only == s.device else None)
-    host.status_changed()
+        approval_review.finished(host,a,decision,reason)
+        if renew:
+            # Even after expiry this card cannot dispatch a main-thread retry.
+            a.review_waiter_ended = False
+        if getattr(a,'answer_v',None) == 2:
+            base.update(shown_sha256=a.answer_digest, approval_v=2)
+        recorded = state_subject.record(host,**base,decision=decision,reason=reason,device=did,sign_pub=sk,sig=sig,
+            task_scope=a.task_scope,task_uv=bool(uv and a.uv_ok) if a.task_scope else None,
+            task_id=host._task_id() if a.task_scope else None)
+        if recorded is None or not state_subject.live(host):
+            return state_changed(host, a)
+        host.st.log('ask_done',id=rid,tool=tool,decision=decision,reason=reason,device=did)
+        host.activity('decision',id=rid,tool=tool,result=decision,reason=reason,cats=[],summary=summary)
+        host.emit('ask_done',id=rid,result=decision,reason=reason,device=did)
+        done_frame = {'t':'ask_done','id':rid,'result':decision,'reason':reason}
+        if reason in ('timeout', 'agent_gone'):
+            a.unavailable_receipt = done_frame
+        from . import provenance
+        # This is only an offer to send a new signed request asking the same Agent
+        # to check and re-request. It does not authorize the old action or replay it.
+        a.offer_renewal = (reason == 'timeout' and a.fut.result()[0] == 'deny'
+            and gone is not None and harness_permission and background is None
+            and not host_card and not grant_info and task_actions is None
+            and request_typed['type'] in ('owner_remote', 'owner_terminal')
+            and request_origin is not None and request_origin.get('verified') is True and not request_origin.get('suspicious')
+            and provenance._REQUEST.get() is provenance._UNSET and provenance._shared_child(request_agent) is provenance._UNSET
+            and type(native_context) is not PermissionContext)
+        if reason in ('dismissed', 'verification_failed'):
+            done_frame['result'] = 'gone'  # Older remotes already render this as ended.
+            done_frame['why'] = getattr(a, 'verification_why', None) or reason
+            a.unavailable_receipt = done_frame
+        if renew and reason == 'timeout' and a.fut.result() == ('deny', None, None, None):
+            a.parked_renewal = (asyncio.get_running_loop().create_future(), subject_live)
+        host._post(host._send_ready, lambda s: (unavailable_receipt(host, a) or done_frame)
+                   if not only or only == s.device else None)
+        host.status_changed()
+        return a, decision, reason, did, sk, sig
+
+    if renew:
+        await host._perm_send(native_context.writer, {'t': 'park', 'id': native_context.wait_id})
+        if not subject_live():
+            return refused('authority_changed', 'Request authority changed; no operation executed.')
+    previous = None
+    while True:
+        result = await issue(previous)
+        if isinstance(result, dict):   # state changed or review asked
+            return result
+        a, decision, reason, did, sk, sig = result
+        renewal = getattr(a, 'parked_renewal', None)
+        if renewal is None:
+            break
+        requested, _ = renewal
+        parked = host.__dict__.setdefault('_approval_parked_waits', {})
+        parked[a.rid] = a
+        refresh_at = time.monotonic() + PARKED_RENEW_GRACE
+        was_offline = False
+        try:
+            while subject_live() and host._approvers():
+                online = bool(host._online_approvers())
+                if online and (requested.done() or was_offline or time.monotonic() >= refresh_at):
+                    break
+                was_offline |= not online
+                # A reconnect needs a fresh actionable card even if it has no old card in memory.
+                wake = {gone} if requested.done() else {gone, requested}
+                await asyncio.wait(wake, timeout=.5, return_when=asyncio.FIRST_COMPLETED)
+            else:
+                reason = 'agent_gone' if gone.done() else 'authority_changed'
+                break
+        finally:
+            parked.pop(a.rid, None)
+            a.parked_renewal = None
+        previous = a
     if isinstance(receipt,dict):
         receipt.update(reason=reason,approval_card_shown=None)
     if goal_step and not goal_card and decision != "allow":

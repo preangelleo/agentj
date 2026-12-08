@@ -592,18 +592,53 @@ class GogUse(Base):
         from agentj import google_api
         return asyncio.run(google_api.serve(host, self.st, {"t": "google_api", **req}))
 
+    # 0313-open ruling 11: ADR-0300 (4676679f3a) — google_api.card counts an allow only inside the live authenticated
+    # application request (the elevate / control socket frame the CLI's request arrives in), as test_batch02610_host does.
+    # Gmail send / Drive upload are not on the fingerprint list (ADR-uv-list 230e3d150f, uv_list.required): no UV.
+    def framed_host(self, answer=None):
+        from test_l1 import _owner_host
+        host = _owner_host(self.st, self.sent)
+        host.agent_cfg = {"kind": "claude", "dir": str(self.work)}
+        host.asked = []
+        if answer is not None:
+            async def ask(tool, tool_input, **kw):
+                host.asked.append((tool, tool_input, kw))
+                return answer
+            host.ask = ask
+        return host
+
+    def api_framed(self, host, **req):
+        from agentj import application_ingress, google_api
+
+        async def go():
+            with application_ingress._enter(host, SimpleNamespace(is_closing=lambda: False), b"", lambda: True, "native"):
+                return await google_api.serve(host, self.st, {"t": "google_api", **req})
+        return asyncio.run(go())
+
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+
     def test_gmail_send_needs_the_owner_and_only_gmail_send(self):
         self.full("gmail-send")
-        no = FakeHost(self.st, self.work, {"behavior": "deny"})
-        r = self.api(no, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="Hello there")
+        no = self.framed_host({"behavior": "deny"})   # vr-card-precheck-0313: only a live request reaches the card
+        r = self.api_framed(no, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="Hello there")
         self.assertEqual(r["why"], "denied")
         self.assertFalse([c for c in self.calls() if c["argv"][-6:-4] == ["gmail", "send"] or "--body-file=-" in c["argv"]])
         self.assertEqual(no.asked[0][0], "agentj google gmail send")
         self.assertIn("friend.p436@example.org", no.asked[0][1]["summary"])
         self.assertIn("Hello there", no.asked[0][1]["summary"])
-        r = self.api(FakeHost(self.st, self.work, ALLOW), op="gmail_send", to=["friend.p436@example.org"], subject="Hi",
-                     body="Hello there")
-        self.assertEqual((r["ok"], r["id"]), (True, "m1"))
+        from agentj import uv_list
+        self.assertFalse(uv_list.required(*no.asked[0][:2]))                   # 0313-open ruling 11: not on the list
+        self.assertEqual(r, {"ok": False, "why": "denied", "detail": "the owner did not allow it on a paired device"})
+        unframed = FakeHost(self.st, self.work, ALLOW)                          # ADR-0300: an allow outside the live request
+        r = self.api(unframed, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="Hello there")
+        self.assertEqual((r["ok"], r["why"], unframed.asked), (False, "application_ingress_unverified", []))   # no card
+        self.assertFalse([c for c in self.calls() if c["argv"][-6:-4] == ["gmail", "send"] or "--body-file=-" in c["argv"]])
+        h = self.framed_host(ALLOW)
+        r = self.api_framed(h, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="Hello there")
+        self.assertEqual(r, {"ok": True, "id": "m1"})
+        self.assertEqual([a[0] for a in h.asked], ["agentj google gmail send"])
         send = [c for c in self.calls() if c["argv"][-6:-4] == ["gmail", "send"] or "--body-file=-" in c["argv"]][-1]
         self.assertEqual(send["argv"], ["--client", "agentj-gmail-send", "-a", "auto", "--json", "--no-input",
                                         "--enable-commands-exact", "gmail.send", "gmail", "send",
@@ -612,6 +647,10 @@ class GogUse(Base):
         r = self.api(FakeHost(self.st, self.work, ALLOW), op="gmail_send", to=["friend.p436@example.org"], subject="k",
                      body="key sk-ant-api03-" + "B" * 90)
         self.assertEqual(r["why"], "secret", "a credential never leaves by mail")
+        real = self.framed_host()             # the real explicit-list Host.ask: an ordinary request, no card, no UV
+        r = self.api_framed(real, op="gmail_send", to=["friend.p436@example.org"], subject="Hi2", body="Hello again")
+        self.assertEqual(r, {"ok": True, "id": "m1"})
+        self.assertEqual([o for _, o in self.sent if o.get("t") == "ask"], [])
 
     def test_gmail_read_and_drive(self):
         self.full("gmail-read")
@@ -628,11 +667,18 @@ class GogUse(Base):
         self.assertEqual(h.asked, [])
         doc = self.work / "notes.txt"
         doc.write_text("plain notes\n")
-        no = FakeHost(self.st, self.work, {"behavior": "deny"})
-        self.assertEqual(self.api(no, op="drive_upload", file=str(doc))["why"], "denied")
+        no = self.framed_host({"behavior": "deny"})   # vr-card-precheck-0313: only a live request reaches the card
+        self.assertEqual(self.api_framed(no, op="drive_upload", file=str(doc))["why"], "denied")
         self.assertFalse([c for c in self.calls() if "upload" in c["argv"]])
         r = self.api(h, op="drive_upload", file=str(doc))
+        self.assertEqual((r["ok"], r["why"]), (False, "application_ingress_unverified"))   # refused before any card
+        self.assertFalse([c for c in self.calls() if "upload" in c["argv"]])   # ADR-0300: no live request → no upload
+        framed = self.framed_host(ALLOW)
+        r = self.api_framed(framed, op="drive_upload", file=str(doc))
         self.assertTrue(r["ok"], r)
+        from agentj import uv_list
+        self.assertEqual([a[0] for a in framed.asked], ["agentj google drive upload"])
+        self.assertFalse(uv_list.required(*framed.asked[0][:2]))               # 0313-open ruling 11: not on the list
         up = [c for c in self.calls() if "upload" in c["argv"]][-1]
         self.assertEqual(up["argv"][-4:], ["drive", "upload", "/dev/stdin", "--name=notes.txt"])
         self.assertEqual(up["argv"][up["argv"].index("--enable-commands-exact") + 1], "drive.upload")
@@ -646,7 +692,7 @@ class GogUse(Base):
         named.write_text("plain notes\n")
         n = len(self.calls())
         self.assertEqual(self.api(h, op="drive_upload", file=str(named))["why"], "secret")
-        self.assertTrue(self.api(h, op="drive_upload", file=str(named), name="notes.txt")["ok"])
+        self.assertTrue(self.api_framed(framed, op="drive_upload", file=str(named), name="notes.txt")["ok"])
         self.assertEqual(len([c for c in self.calls()[n:] if "upload" in c["argv"]]), 1)
 
     def test_cli_parses_and_reads_nothing(self):

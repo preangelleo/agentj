@@ -1,5 +1,6 @@
 // Inspect actual surfaces in the paired client. Placement is measured from the card, not its data-popup-system marker.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -260,6 +261,8 @@ async function staticAudit(page) {
 }
 
 async function sendApproval(page, youtube, settings = false) {
+  // Each scenario represents a new request after the prior terminal receipt.
+  const id = randomBytes(16).toString('hex');
   const tool = settings ? 'AuthRescue' : youtube ? 'agentj google youtube upload' : 'Bash';
   if (youtube) {
     const envelope = { v: 2, channel: host.channel, session: String(host.st.epoch), request_id: id,

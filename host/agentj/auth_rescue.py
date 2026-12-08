@@ -134,7 +134,7 @@ def scrub(text: str) -> str:
 
 
 # ------------------------------------------------------------------ classification
-_BALANCE = ("creditbalanceistoolow", "insufficient_quota", "insufficientquota", "insufficientbalance", "outofcredits",
+_BALANCE = ("api_credit_low", "creditbalanceistoolow", "insufficient_quota", "insufficientquota", "insufficientbalance", "outofcredits",
             "credits_depleted", "quotaexceeded", "paymentrequired", "checkyourplanandbilling", "balanceistoolow",
             "余额不足", "额度用完", "充值")
 _RATE = ("ratelimit", "rate_limit", "toomanyrequests", "usagelimit", "usage_limit", "limitreached", "限流",
@@ -272,14 +272,10 @@ def service_env_path() -> str | None:
         return None
 
 
-def effective_auth_env(process: bool = True, service: bool = True) -> dict:
-    """Read only exact Claude auth names. Loaded environment.d and set-environment are reflected by the user manager;
-    the service EnvironmentFile overrides manager values. Values stay in memory, never in views/logs or metadata.
-    #427: process=False / service=False = only the sources Agent J does not write (a token there outlives a switch)."""
-    use_service = service
-    from . import service
+def external_auth_sources():
+    """Values stay in memory. A file and the live user manager can each override a subscription."""
     keys = (*OUTRANK, "CLAUDE_CODE_OAUTH_TOKEN")
-    result = {k: os.environ[k] for k in keys if k in os.environ} if process else {}
+    files = {}
     from . import keys_found
     # Reuse the existing no-follow/owner/size-checked source reader; no new credential parser or storage.
     try:
@@ -292,16 +288,25 @@ def effective_auth_env(process: bool = True, service: bool = True) -> dict:
         for n in names:
             try:
                 values = keys_found.parse(keys_found.read_file(str(folder / n)))
-                result.update({k: values[k] for k in keys if k in values})
+                files.update({k: values[k] for k in keys if k in values})
             except (keys_found.Unsafe, OSError):
                 pass
     except (keys_found.Unsafe, OSError):
         pass
     manager = keys_found.manager_env()
-    result.update({k: manager[k] for k in keys if k in manager})
-    path = service_env_path() if use_service else None
+    return {"environment.d": files, "systemd": {k: manager[k] for k in keys if k in manager}}
+
+
+def effective_auth_env(process: bool = True, service: bool = True) -> dict:
+    """Read exact Claude auth names in precedence order. Values stay in memory."""
+    from .service import private_env
+    keys = (*OUTRANK, "CLAUDE_CODE_OAUTH_TOKEN")
+    result = {k: os.environ[k] for k in keys if k in os.environ} if process else {}
+    for values in external_auth_sources().values():
+        result.update(values)
+    path = service_env_path() if service else None
     if path:
-        result.update(service.private_env(path, keys, "bad_claude_env"))
+        result.update(private_env(path, keys, "bad_claude_env"))
     return result
 
 
@@ -1525,7 +1530,8 @@ class Rescue:
                     r["login"] = harness.claude_login()[0]
                 except Exception:  # noqa: BLE001
                     pass
-                r["conflicts"] = conflicts()
+                from .claude_auth import conflict_sources, describe_sources
+                r["conflicts"] = describe_sources(conflict_sources(self.host.st.root))
             if k in self.last and not (checking or invalid):
                 r["last"] = self.last[k]
             rows.append(r)
@@ -1562,6 +1568,9 @@ class Rescue:
         except RuntimeError:
             return
 
+        status_changed = getattr(self.host, "status_changed", None)
+        if status_changed is not None:
+            status_changed()
         async def go():
             v = await asyncio.to_thread(self.view)
             post(send, lambda s, v=v: {"t": "auth_rescue", "view": v})
@@ -1866,6 +1875,12 @@ class Rescue:
                 self.flow["saved"] = True
                 if outcome.get("item"):
                     return self._account_added("claude", outcome["item"])
+                if route == "login":
+                    from .claude_auth import select_subscription
+                    try:
+                        await asyncio.to_thread(select_subscription, self.host.st.root)
+                    except OSError:
+                        return self._end("claude", "failed", "io")
                 return await self.recover("claude", route=route)
             if self.cancel.is_set():
                 return None                       # cancel_flow already ended it
@@ -2107,6 +2122,13 @@ class Rescue:
             h["claude"] = {"at": int(time.time()), "ok": True}
             meta["health"] = h
             write_meta(self.host.st, meta)
+            # The service token is committed. Keep the process and health in sync even if the marker needs a retry.
+            from .claude_auth import select_subscription
+            try:
+                select_subscription(self.host.st.root)
+            except OSError:
+                outcome["why"] = "io"
+                return {"result": "failed", "why": "io"}
             outcome["ok"] = True
             return {"result": "saved", "receipt": {"name": "CLAUDE_CODE_OAUTH_TOKEN", "dest": "service env", "length": len(tok),
                                                    "fingerprint": elevate.fingerprint(tok), "verify": "ok"}}
@@ -2152,8 +2174,16 @@ class Rescue:
             await asyncio.to_thread(harness_setup.prepare, kind, wd)
             if replaced():
                 return {"ok": False, "why": "session_changed"}
-        if kind == "claude" and route != "login":
-            bad = conflicts()
+        if kind == "claude":
+            from . import claude_auth
+            bad = []
+            if claude_auth.subscription_selected(self.host.st.root):
+                sources = await asyncio.to_thread(claude_auth.conflict_sources, self.host.st.root, login=route == "login")
+                bad = claude_auth.describe_sources(sources)
+            elif route != "login":
+                bad = conflicts()
+            if replaced():
+                return {"ok": False, "why": "session_changed"}
             if bad:
                 self._end(kind, "partial", "conflict", fmt={"n": "、".join(bad) if self.lang() == "zh" else ", ".join(bad)})
                 self.host.agent_notice(self.t("partial", h=LABEL[kind], why=self.why("conflict", n=", ".join(bad))))

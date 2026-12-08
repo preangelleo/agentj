@@ -24,11 +24,30 @@ from ..state import State
 from . import askbridge, dispatcher, orders, process_evidence
 
 
+# 0313-open ruling 9: the shapes order_host records for an unattended origin (provenance.system() /
+# owner_grant.resume_source, peer_origin SameHost). Read back from events.jsonl they are plain JSON, which
+# provenance.normalize rightly refuses as authority (c2da9e292b); frozen_source only compares the record with the
+# parent class frozen beside it and grants nothing.
+_RECORDED = {'system': ('owner', {'kind', 'role', 'otg_resume'}), 'same_host': ('peer', {'kind', 'role', 'unit'})}
+
+
+def _recorded_kind(source):
+    if type(source) in (provenance.HostSystem, provenance.SameHost):
+        return provenance.normalize(source)['kind']
+    if type(source) is not dict or source.get('kind') not in _RECORDED:
+        return None
+    role, keys = _RECORDED[source['kind']]
+    if source.get('role') != role or not set(source) <= keys or any(
+            not isinstance(source[k], str) for k in keys - {'kind', 'role'} if k in source):
+        return None
+    return source['kind']
+
+
 def frozen_source(order, source):
     parent = order.meta.get('parent') or {}
     return provenance.is_owner(source) or (order.meta.get('origin') == 'task'
         and parent.get('kind') == 'task' and parent.get('source_class') in ('system', 'same_host')
-        and provenance.normalize(source)['kind'] == parent['source_class'])
+        and _recorded_kind(source) == parent['source_class'])
 
 
 def _namespace_digest(identity):
@@ -187,6 +206,7 @@ class Host:
     peers = None
     goals = None
     task_label = None
+    channel = None
 
     def __init__(self, order, client, st_root):
         self.order, self.client, self.st_root = order, client, st_root
@@ -358,7 +378,9 @@ class Host:
             claim.unlink()
         self.srv = await asyncio.start_unix_server(self.on_perm, path=str(self.st.perm_sock_path))
 
-    def new_perm_env(self):
+    def new_perm_env(self, background=None, *, cwd=None):
+        if cwd is not None and os.path.realpath(cwd) != os.path.realpath(self.meta['project']):
+            raise orders.OrderError('native_perm_cwd')
         self.st.prepare_perm()
         for claim in self.st.perm_dir.glob('task-claim-*'):
             claim.unlink()

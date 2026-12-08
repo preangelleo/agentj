@@ -251,7 +251,8 @@ class Upgrade(Base):
                 await self.host.phone_upgrade(3, "fixture")
                 result = self.host.cmd_card.call_args.args[1]
                 self.assertEqual(result.kind, "error")
-                self.assertIn("/update", result.text)
+                self.assertIn("主机未能启动后台升级任务", result.text)
+                self.assertNotIn("/update", result.text)
                 self.assertIn("https://agentj.app/docs/install/#upgrade-failed", result.text)
                 self.assertNotIn("fixture private detail", result.text)
                 release.assert_called_once_with(self.st)

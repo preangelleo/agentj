@@ -26,6 +26,9 @@ class ForwardSend(Send):
         if not approved and not (data or {}).get('irt') and not (data or {}).get('end'):
             from .provenance import HostDelegated
             self.source = HostDelegated(self.source)
+        elif approved and not (data or {}).get('irt') and not (data or {}).get('end'):
+            from .provenance import HostFriend          # 0313-open: friend label for approval_offlist only, no authority
+            self.source = HostFriend(self.source)
         self.owner, self.fid, self.token = owner, fid, token
         self.data, self.approved = data or {}, approved
         self.payload = payload if payload is not None else self.data.get("text") or ""

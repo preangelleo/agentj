@@ -305,6 +305,13 @@ class AgentState:
     def _foreground_open(self) -> int:
         return sum(1 for v in self._agents.values() if not v) + self._subagent_depth
 
+    def named_foreground(self):
+        """IDs that can settle an empty inventory, only if every tracked child is named and foreground."""
+        with self._lock:
+            if self._subagent_depth or any(self._agents.values()):
+                return None
+            return frozenset(self._agents)
+
     def _close_agent(self, aid) -> bool:
         """Returns True if the closed agent was known to be background."""
         if aid and aid in self._agents:

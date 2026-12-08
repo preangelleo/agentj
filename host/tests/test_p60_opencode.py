@@ -144,19 +144,33 @@ class V2Pieces(unittest.TestCase):
         agent = oc2.rules_from_v2([{"action": "*", "resource": "*", "effect": "allow"},
                                    {"action": "subagent", "resource": "*", "effect": "allow"}])
         self.assertEqual(agent[1]["permission"], "task")
-        hi = oc2.rules_to_v2(oc.session_rules(agent + [oc._rule("write", "secret/*", "deny")]))
+        # ADR-uv-list (chairman 2026-11-08 11:14, 230e3d150f: "Preserve native permission rules and bypass settings";
+        # REPORT-uv-list-diff-review: 普通工具由底层harness决定 … agent_opencode.py 继承原生permission rules): the owner
+        # session — high_risk_warnings or not — sends the human's own rules unchanged, only renamed to v2's names.
+        human = agent + [oc._rule("write", "secret/*", "deny")]
+        self.assertEqual(oc.session_rules(human), human)
+        hi = oc2.rules_to_v2(oc.session_rules(human))
+        self.assertEqual(hi, [{"action": "*", "resource": "*", "effect": "allow"},
+                              {"action": "subagent", "resource": "*", "effect": "allow"},
+                              {"action": "edit", "resource": "secret/*", "effect": "deny"}])
         self.assertNotIn("task", {r["action"] for r in hi})
         self.assertNotIn("bash", {r["action"] for r in hi})
         for sub in ("general", "explore", "my-reviewer"):
-            self.assertEqual(ev("subagent", sub, hi), "deny")
-        self.assertTrue(wholly_off("subagent", hi))
-        self.assertEqual(ev("shell", "rm -rf x", hi), "ask")
+            self.assertEqual(ev("subagent", sub, hi), "allow")             # the human's own subagent allow
+        self.assertFalse(wholly_off("subagent", hi))
+        self.assertEqual(ev("shell", "rm -rf x", hi), "allow")
         self.assertEqual(ev("shell", "ls -la", hi), "allow")
         self.assertEqual(ev("edit", "secret/a.txt", hi), "deny")          # v1 write → v2 edit, still deny
-        self.assertEqual(ev("edit", "src/a.py", hi), "ask")
-        self.assertEqual(ev("read", ".env", hi), "ask")
-        self.assertEqual(ev("execute", "*", hi), "ask")                   # Code Mode on, each inner call asks itself
+        self.assertEqual(ev("edit", "src/a.py", hi), "allow")
+        self.assertEqual(ev("read", ".env", hi), "allow")
+        self.assertEqual(ev("execute", "*", hi), "allow")
         self.assertFalse(wholly_off("execute", hi))
+        # P357's point on the owner session: a human's subagent deny arrives with v2's name, so it still matches
+        denied = oc2.rules_to_v2(oc.session_rules(agent + [oc._rule("task", "*", "deny")]))
+        self.assertEqual(denied[-1], {"action": "subagent", "resource": "*", "effect": "deny"})
+        for sub in ("general", "explore", "my-reviewer"):
+            self.assertEqual(ev("subagent", sub, denied), "deny")
+        self.assertTrue(wholly_off("subagent", denied))
         research = oc2.rules_to_v2(oc.session_rules(agent, research=True))
         self.assertEqual(ev("subagent", "general", research), "deny")
         self.assertTrue(wholly_off("execute", research))                  # read-only run: no Code Mode at all
@@ -208,6 +222,13 @@ class Provider(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = {"XDG_CONFIG_HOME": self.tmp.name}
         self.file = pathlib.Path(self.tmp.name) / "opencode" / "opencode.json"
+        # Since 58c566d4b2 remove() clears the Host's own selection under the state's config_lock (real State(), real
+        # flock): give it an initialised, empty per-test state root (no selected model → nothing on the Host to unset).
+        state_root = pathlib.Path(self.tmp.name) / "state"
+        state_root.mkdir(mode=0o700)
+        patched = mock.patch.dict(os.environ, {"AGENTJ_STATE_DIR": str(state_root)})
+        patched.start()
+        self.addCleanup(patched.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -232,7 +253,9 @@ class Provider(unittest.TestCase):
         ls = ocp.listing({**self.env, "MYRELAY_API_KEY": "set"})
         me = next(p for p in ls if p["provider"] == "myrelay")
         self.assertEqual((me["key_env"], me["key_set_here"], me["inline_key"]), ("MYRELAY_API_KEY", True, False))
-        self.assertTrue(ocp.remove("myrelay", self.env)["removed"])
+        removed = ocp.remove("myrelay", self.env)
+        self.assertTrue(removed["removed"])
+        self.assertTrue((pathlib.Path(os.environ["AGENTJ_STATE_DIR"]) / "config.lock").exists())  # the real lock was taken
         self.assertNotIn("myrelay", json.loads(self.file.read_text())["provider"])
 
     def test_refusals_leave_the_file_alone(self):
@@ -334,19 +357,25 @@ class V2Chain(unittest.TestCase):
             created = next(r for r in self.requests() if r["p"] == "/api/session" and r["m"] == "POST")
             self.assertEqual(created["b"]["model"], {"id": "chat", "providerID": "deepseek"})
             sid = c.host.agent.sid
-            # 2. a shell request → a card on the phone → approve → it runs; reject → the model is told
+            # 2. ADR-0307-offlist (b50c9a8eeb): an ordinary shell request in the owner's turn is answered "once" without
+            #    a card and runs; a real charge (closed list, 6c4073a66a) puts a passkey card on the phone; reject → the
+            #    model is told and the local stub never runs
             await c.say("RUN: echo hi-v2")
-            await c.wait(lambda: len(c.asks()) == 1)
-            self.assertEqual(c.asks()[-1]["tool"], "Bash")
-            self.assertEqual(json.loads(c.asks()[-1]["summary"].split("\n", 1)[1].split("\nRequest SHA-256:", 1)[0]), {"command": "echo hi-v2"})
-            self.assertRegex(c.asks()[-1]["summary"], r"Request SHA-256: [a-f0-9]{64}$")
-            await c.host._app(c.s, c.ph.answer(c.asks()[-1], True))
             await c.wait(lambda: "OUT: hi-v2" in c.msgs())
             await c.idle()
-            await c.say("RUN: echo no")
-            await c.wait(lambda: len(c.asks()) == 2)
+            self.assertEqual(c.asks(), [])
+            stub = self.work / "stripe"
+            stub.write_text("#!/bin/sh\nprintf synthetic > charged.txt\n")
+            stub.chmod(0o700)
+            await c.say("RUN: ./stripe charges create")
+            await c.wait(lambda: len(c.asks()) == 1)
+            self.assertEqual(c.asks()[-1]["tool"], "Bash")
+            self.assertEqual(json.loads(c.asks()[-1]["summary"].split("\n", 1)[1]), {"command": "./stripe charges create"})
+            self.assertRegex(c.asks()[-1]["envelope"]["input_sha256"], r"^[a-f0-9]{64}$")
+            self.assertIs(c.asks()[-1]["passkey_required"], True)
             await c.host._app(c.s, c.ph.answer(c.asks()[-1], False))
             await c.wait(lambda: any(m.startswith("REJECTED: ") for m in c.msgs()))
+            self.assertFalse((self.work / "charged.txt").exists())
             replies = [r for r in self.requests() if "/permission/" in r["p"]]
             self.assertEqual([r["b"]["decision"] for r in replies], ["once", "reject"])
             await c.idle()

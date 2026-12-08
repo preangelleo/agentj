@@ -83,10 +83,17 @@ def execute(d, args):
             raise ValueError('runtime')
         # A dynamically linked system Python may use /usr/lib via its RPATH.
         # Bind only its selected public libpython, never a new library directory.
+        # 0313-open: a static Debian/Ubuntu interpreter reports a libpython under
+        # /usr/lib/<multiarch> that is not installed (Olares, Ubuntu 24.04): nothing
+        # to bind. The multiarch directory is already inside the /lib bind below.
         library = None
-        if libname and __import__('re').fullmatch(r'libpython3\.[0-9]{1,2}\.so(?:\.[0-9]+)*', libname):
+        if libname and __import__('re').fullmatch(r'libpython3\.[0-9]{1,2}\.so(?:\.[0-9]+)*', libname) \
+                and os.path.lexists(Path(libdir) / libname):
             candidate = (Path(libdir) / libname).resolve()
-            if candidate.parent not in (Path('/usr/lib'), Path('/usr/lib64')) or not candidate.is_file():
+            system = (Path('/usr/lib'), Path('/usr/lib64'))
+            if not ((candidate.parent in system or candidate.parent.parent == system[0]
+                     and __import__('re').fullmatch(r'[a-z0-9_]+-linux-gnu[a-z0-9_]*', candidate.parent.name))
+                    and candidate.is_file()):
                 raise ValueError('runtime')
             library = str(candidate)
     except (OSError, ValueError, subprocess.SubprocessError):

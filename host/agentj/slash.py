@@ -121,6 +121,7 @@ class Result:
     undo: bool = False                             # 「撤销清空」 offered on this card
     sep: bool = False                              # a divider in the chat (clear / undo)
     open: str = ""                                 # P73: a page button — "fr_card" | "fr_add" | "fr_add:<Agent ID>"
+    repair: str = ""                               # local action metadata on final /update receipts
 
 
 def tokens(n) -> str:

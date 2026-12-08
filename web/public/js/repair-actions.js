@@ -5,11 +5,42 @@ import {copyable} from './copycode.js';
 import {OLD_UPDATER_FIX} from './old-updater-line.js';
 export function repairOf(page) {
  const s=page?.source,c=page?.card;
- if(!s||s.quote||page.assist||page.end==='open')return false;
- return s.k==='sys'&&s.repair==='reconnect'||s.k==='cmd'&&c?.cmd==='update'&&['ok','error'].includes(c.kind)&&c.repair==='reconnect';
+ if(!s||s.quote||s.via||s.forward||page.assist||page.end==='open')return false;
+ if(s.k==='sys')return ['reconnect','upgrade_guide'].includes(s.repair);
+ if(s.k!=='cmd'||c?.cmd!=='update')return false;
+ return c.repair==='upgrade_guide'?c.kind==='error':c.repair==='reconnect'&&['ok','error'].includes(c.kind);
 }
 export const replyName=(page,normal)=>repairOf(page)?'AgentJ':normal;
 const upgradeGuide = 'https://agentj.app/docs/install/#upgrade-failed';
+const LEGACY_DOWNLOAD = [
+ ['自动升级未完成，原因：download_failed','自动升级未完成，主机未能准备升级安装包'],
+ ['Automatic update did not complete (download_failed)','Automatic update did not complete (could not prepare the release package)'],
+];
+const LEGACY_LAUNCH = [
+ ['主机未能启动升级。 主机重新连上后，在这台遥控器发 /update。','主机未能启动后台升级任务。请稍后在这台遥控器再发 /update。'],
+ ['The host could not start the upgrade. Once the host reconnects, send /update.','The host could not start the background upgrade job. Try /update again in a moment.'],
+ ['主机尚未确认升级结果。 主机重新连上后，在这台遥控器发 /update。','主机尚未确认升级结果。请稍后在这台遥控器再发 /update。'],
+ ['The host has not confirmed the upgrade result. Once the host reconnects, send /update.','The host has not confirmed the upgrade result. Try /update again in a moment.'],
+];
+function repairAction(page) {
+ return page.source.k==='sys'?page.source.repair:page.card.repair;
+}
+export function legacyUpgradeWords(page) {
+ if(!repairOf(page)||repairAction(page)!=='reconnect'||typeof page.reply!=='string')return null;
+ if(page.source.k==='cmd'&&page.card.kind!=='error')return null;
+ const pairs=page.source.k==='sys'?LEGACY_DOWNLOAD:LEGACY_LAUNCH;
+ const swap=pairs.find(([before])=>page.reply.startsWith(before));
+ return swap?swap[1]+page.reply.slice(swap[0].length):null;
+}
+export function upgradeGuideWords(page) {
+ if(!repairOf(page))return null;
+ const legacy=legacyUpgradeWords(page);
+ if(!legacy&&repairAction(page)!=='upgrade_guide')return null;
+ // Keep the fixed URL in the stored receipt for text-only clients. The browser has the guide button.
+ return (legacy||page.reply||'')
+  .replace(/\[([^\]\r\n]+)\]\(https:\/\/agentj\.app\/docs\/install\/#upgrade-failed\)/g,'$1')
+  .replaceAll(': '+upgradeGuide,'.').replaceAll('：'+upgradeGuide,'。').replaceAll(upgradeGuide,'');
+}
 function guideLink() {
  const link=mk('a','aj-upgrade-repair-guide',t('p0353.repair.guide'),'aj-reply');
  link.href=upgradeGuide;link.target='_blank';link.rel='noopener noreferrer';
@@ -68,10 +99,23 @@ function paintOldUpdaterFix(box,page,ctx) {
  const raw=mk('details','cmdresume');raw.dataset.oldUpdaterRaw='1';
  raw.append(mk('summary','',t('p0371.oldfix.raw'),'aj-reply'),mk('p','',page.reply));box.append(raw);
 }
+function repairDetails(box,command,guide) {
+ const more=mk('details','cmdresume');
+ more.append(mk('summary','',t('p339.details'),'aj-reply'));
+ if(guide)more.append(guide);
+ more.append(copyable(mk('code','',command)));box.append(more);
+}
 export function paintRepair(box,page,ctx) {
  if(!repairOf(page))return false;
  // 「修复连接」 restarts the link to the relay; this failure is in the updater, with the link up: not offered on this card.
  if(oldCardVersion(page,ctx.hostVersion?.())){paintOldUpdaterFix(box,page,ctx);return true;}
+ if(repairAction(page)==='upgrade_guide'||legacyUpgradeWords(page)){
+  const b=mk('button','cmdundo',t('p0353.repair.guide'),'aj-reply');b.type='button';b.dataset.repair='upgrade_guide';
+  b.addEventListener('click',()=>window.open(upgradeGuide,'_blank','noopener,noreferrer'));
+  box.append(b);
+  repairDetails(box,'agentj update check');
+  return true;
+ }
  const guide=repairGuide(page);
  if(guide&&page.source.k==='cmd')box.append(guide);
  const b=mk('button','cmdundo',t('p0284.repair.button'),'aj-reply');b.type='button';b.dataset.repair='reconnect';
@@ -80,10 +124,8 @@ export function paintRepair(box,page,ctx) {
  b.addEventListener('click',()=>{if(ctx.ready()&&ctx.supported())ctx.run();});
  box.append(b);
  if(blocked)box.append(mk('p','small',blocked));
- const more=mk('details','cmdresume'),label=mk('summary','',t('p339.details'),'aj-reply');
- more.append(label);
- if(guide&&page.source.k==='sys')more.append(guide);
- more.append(copyable(mk('code','','agentj doctor --reconnect')));box.append(more);return true;
+ repairDetails(box,'agentj doctor --reconnect',page.source.k==='sys'?guide:null);
+ return true;
 }
 // 0.30.7: a Codex sandbox refusal caused by the owner's own config.toml carries the host's typed card.fix — never inferred
 // from the page's text (the notice also shows the terminal commands). One button: the signed cmd_run by NAME + Face ID.

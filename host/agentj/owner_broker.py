@@ -147,7 +147,7 @@ class Broker:
         execution = getattr(x, 'execution', None)
         if not req or not isinstance(call, str) or not execution or not execution.live or execution.send is None:
             return
-        if req['t'] == 'file_show' and native_shell is not None:
+        if native_shell is not None:
             old = self.calls.get(call)
             if old and old['execution'] is execution and old.get('native') == native:
                 if old.get('native_shell') != native_shell or old['request'] != req:
@@ -185,7 +185,7 @@ class Broker:
                             'source':provenance.turn_source(x.svc.host.agent), 'native':native,
                             'project_root': os.path.realpath((x.svc.host.agent_cfg or {}).get('dir') or '')}
         row = self.calls[call]
-        if req['t'] == 'file_show' and native_shell is not None:
+        if native_shell is not None:
             row.update(native_shell=native_shell, native_live=native_live, decision_ready=asyncio.Event())
             if require_start:
                 row['start_ready'] = asyncio.Event()
@@ -217,7 +217,7 @@ class Broker:
                    or call is None and row.get('native_shell') is None and row['input'] == inp]
         if not matches:
             if any(row.get('native_shell') is not None for _, row in candidates):
-                return {'behavior': 'deny', 'message': 'No matching native file-call admission'}
+                return {'behavior': 'deny', 'message': 'No matching native shell-call admission'}
             missing = parse(tool, inp, (getattr(self.xfer.svc.host, 'agent_cfg', None) or {}).get('dir') or os.getcwd())
             if missing is None and self.feedback_applicable():
                 from . import feedback_native
@@ -238,16 +238,16 @@ class Broker:
             return {'behavior':'deny', 'message':'Ambiguous native secret call'}
         _, row = matches[0]
         if row.get('invalid_native_shell'):
-            return {'behavior': 'deny', 'message': 'Conflicting native file-call evidence'}
+            return {'behavior': 'deny', 'message': 'Conflicting native shell-call evidence'}
         if row.get('awaiting_native'):
             return {'behavior':'deny', 'message':'No live native feedback admission'}
         if row['request']['t'] == 'support_native':
             return await self._approve_feedback(row, tool, inp, gone)
         if row.get('native_shell') is not None:
-            return await self._decide_native_file(row, tool, inp, gone)
+            return await self._decide_native_shell(row, tool, inp, gone)
         return await self._execute_row(row, tool, inp, gone)
 
-    async def _decide_native_file(self, row, tool, inp, gone):
+    async def _decide_native_shell(self, row, tool, inp, gone):
         ready = row['decision_ready']
         if row.get('decision_started'):
             await ready.wait()
@@ -256,9 +256,9 @@ class Broker:
                 return answer
             if row['check']() and (gone is None or not gone.done()):
                 return {'behavior': 'allow', 'updatedInput': inp}
-            return {'behavior': 'deny', 'message': 'Native file call expired'}
+            return {'behavior': 'deny', 'message': 'Native shell call expired'}
         row['decision_started'] = True
-        row['native_decision'] = {'behavior': 'deny', 'message': 'Native file call expired'}
+        row['native_decision'] = {'behavior': 'deny', 'message': 'Native shell call expired'}
         try:
             answer = await self._execute_row(row, tool, inp, gone)
             row['native_decision'] = answer

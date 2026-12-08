@@ -99,7 +99,12 @@ class Rules(unittest.TestCase):
             self.assertEqual(ev(perm, pat), want, (perm, pat))
 
     def test_read_only_bash_list_agrees_with_the_danger_list(self):
-        rules = oc.session_rules(fakeopencode.DEFAULT_RULES)
+        # ADR-uv-list (chairman 2026-11-08 11:14, 230e3d150f): an owner session keeps the human's native rules unchanged
+        # (no Agent J gate; `agentj service restart` is an ordinary off-list write, ADR-0372 item 3). Agent J's own
+        # ruleset now governs only the read-only research run, where every ask is a deny: there the read-only list
+        # still runs and no dangerous command of test_danger's table ever runs.
+        self.assertEqual(oc.session_rules(fakeopencode.DEFAULT_RULES), fakeopencode.DEFAULT_RULES)
+        rules = oc.session_rules(fakeopencode.DEFAULT_RULES, research=True)
         for cmd in ["ls", "ls -la src", "pwd", "cat README.md", "git status", "git status --short", "git diff", "git diff HEAD~1",
                     "git log --oneline -5"]:
             self.assertTrue(runs_without_card(cmd, rules), cmd)
@@ -118,14 +123,18 @@ class Rules(unittest.TestCase):
             {"permission": "bash", "pattern": "cat *", "action": "deny"}, {"permission": "*", "pattern": "*", "action": "allow"},
             {"permission": "external_directory", "pattern": "/h/.local/share/opencode/tool-output/*", "action": "allow"},
             {"permission": "external_directory", "pattern": "/srv/u/projects/*", "action": "allow"}]
-        r = oc.session_rules(human)
-        self.assertEqual(r[0], {"permission": "*", "pattern": "*", "action": "ask"})
+        # ADR-uv-list (230e3d150f): the owner session keeps the human's native rules exactly (allows and denies).
+        self.assertEqual(oc.session_rules(human), human)
+        # Agent J's merged ruleset applies to the read-only research run, where its every "ask" becomes "deny".
+        r = oc.session_rules(human, research=True)
+        self.assertEqual(r[0], {"permission": "*", "pattern": "*", "action": "deny"})
         ev = lambda p, s: oc.evaluate(p, s, human, r)  # noqa: E731
-        self.assertEqual(ev("bash", "rm x"), "ask", "the human's allow becomes a question to the phone")
+        self.assertEqual(ev("bash", "rm x"), "deny", "the human's allow does not survive a research run")
         self.assertEqual(ev("bash", "cat a"), "deny", "the human's deny stays deny (although cat is on our read-only list)")
-        self.assertEqual(ev("edit", "a"), "ask", "the human's '*': allow does not survive")
+        self.assertEqual(ev("bash", "ls -la"), "allow", "our read-only list still runs")
+        self.assertEqual(ev("edit", "a"), "deny", "the human's '*': allow does not survive")
         self.assertEqual(ev("external_directory", "/h/.local/share/opencode/tool-output/x"), "allow")
-        self.assertEqual(ev("external_directory", "/srv/u/projects/x"), "ask", "only OpenCode's own folders stay allowed")
+        self.assertEqual(ev("external_directory", "/srv/u/projects/x"), "deny", "only OpenCode's own folders stay allowed")
         self.assertEqual(ev("plan_enter", "*"), "deny")
         self.assertTrue(oc.ends_with_ours([{"permission": "bash", "pattern": "*", "action": "allow"}] + r, r))
         self.assertFalse(oc.ends_with_ours(r + [{"permission": "bash", "pattern": "*", "action": "allow"}], r))
@@ -291,16 +300,24 @@ class Chain(unittest.TestCase):
         asyncio.run(go())
 
     def test_message_danger_card_reject_approve_batch_and_rules(self):
-        # Native matcher/lexer mechanics with an explicit automatic floor.
-        # Real independent Bash UV composition is covered by test_p512_policy.
+        # Current contract (owner turn, native OpenCode rules):
+        # - ADR-uv-list (chairman 2026-11-08 11:14, 230e3d150f): the session keeps the human's own native rules; Agent J
+        #   adds no rules of its own, so what the human allows runs and what the human denies OpenCode refuses itself.
+        # - ADR-0307-offlist (b50c9a8eeb, 0.30.7; restated by ADR-0372 item 2): a native ask in an owner turn that is off
+        #   the card list is answered at once without a card; a sensitive target (credential) is refused without a card.
+        # - The closed real-charge list (#537②, 6c4073a66a) still opens a card; the stand-in `./stripe` is a local stub.
         from agentj import policy_registry
         floor = mock.patch.object(policy_registry, 'NATIVE_TOOLS', {**policy_registry.NATIVE_TOOLS, 'Bash': 'file.read'})
         floor.start(); self.addCleanup(floor.stop)
-        (self.work / "victim.txt").write_text("keep me")
         (self.work / "secret.txt").write_text("s")
         (self.work / ".env").write_text("K=v\n")
+        stub = self.work / "stripe"
+        stub.write_text("#!/bin/sh\nprintf synthetic > charged.txt\n")
+        stub.chmod(0o700)
         os.environ["FAKE_OC_AGENT_RULES"] = json.dumps(fakeopencode.DEFAULT_RULES + [
-            {"permission": "bash", "pattern": "rm *", "action": "allow"},          # the human allows rm …
+            {"permission": "bash", "pattern": "*", "action": "ask"},               # the human asks for every bash …
+            {"permission": "bash", "pattern": "ls *", "action": "allow"},          # … except a listing
+            {"permission": "edit", "pattern": "*", "action": "ask"},
             {"permission": "bash", "pattern": "cat secret*", "action": "deny"}])   # … and denies reading one file
 
         async def script(c):
@@ -309,53 +326,56 @@ class Chain(unittest.TestCase):
             await c["wait"](lambda: any(m["text"] == "ECHO: 你好" for m in c["msgs"]()))
             await c["wait"](lambda: c["statuses"]()[-1:] == ["idle"])
             self.assertIn("working", c["statuses"]())
-            # 2. rm (allowed by the human's own rules) → a danger card anyway → reject → file stays, the model is told why
-            await c["say"]("RUN: rm victim.txt")
+            # 2. a real charge (closed list) → a card → reject → nothing ran, the model is told why
+            await c["say"]("RUN: ./stripe charges create")
             await c["wait"](lambda: len(c["asks"]()) == 1)
             ask = c["asks"]()[-1]
-            self.assertEqual((ask["tool"], ask["cat"]), ("Bash", ["delete"]))
-            self.assertEqual(json.loads(ask["summary"].split("\n", 1)[1].split("\nRequest SHA-256:", 1)[0]), {"command": "rm victim.txt"})
-            self.assertRegex(ask["summary"], r"Request SHA-256: [a-f0-9]{64}$")
+            self.assertEqual(ask["tool"], "Bash")
+            self.assertEqual(json.loads(ask["summary"].split("\n", 1)[1]), {"command": "./stripe charges create"})
+            # the v2 signed envelope binds the card to the exact request and names the charge; it needs the passkey
+            self.assertRegex(ask["envelope"]["input_sha256"], r"^[a-f0-9]{64}$")
+            self.assertEqual(ask["envelope"]["confirmation_trigger"], "stripe charges create")
+            self.assertIs(ask["passkey_required"], True)
             self.assertNotIn("batch", ask, "a dangerous card offers no batch approval")
             self.assertEqual(c["statuses"]()[-1], "waiting")
             await c["host"]._app(c["s"], c["ph"].answer(ask, False))
-            await c["wait"](lambda: any(m["text"].startswith("被拒绝: 用户在手机上拒绝") for m in c["msgs"]()))
-            self.assertTrue((self.work / "victim.txt").exists())
-            # 3. P198 (P157 layer 1, like Claude's danger hook): a low-risk command runs without a card — "once" at once
+            await c["wait"](lambda: any(m["text"].startswith("被拒绝: 主人在手机上拒绝了") for m in c["msgs"]()))
+            self.assertFalse((self.work / "charged.txt").exists())
+            # 3. an ordinary native ask in the owner's turn: no card, answered "once" at once
             await c["say"]("RUN: touch made.txt")
             await c["wait"](lambda: any(m["text"] == "ran: touch made.txt" for m in c["msgs"]()))
             self.assertTrue((self.work / "made.txt").exists())
             self.assertEqual(len(c["asks"]()), 1)
-            # 4. low risk in the same turn: no card; rm in the same turn still asks
-            await c["say"]("RUNSEQ: touch b1.txt ;; touch b2.txt ;; rm victim.txt")
+            # 4. ordinary steps in the same turn: no card; the charge in the same turn still asks
+            await c["say"]("RUNSEQ: touch b1.txt ;; touch b2.txt ;; ./stripe charges create")
             await c["wait"](lambda: len(c["asks"]()) == 2)
             self.assertTrue((self.work / "b2.txt").exists())
-            self.assertEqual(c["asks"]()[-1]["cat"], ["delete"])
             await c["host"]._app(c["s"], c["ph"].answer(c["asks"]()[-1], False))
             await c["wait"](lambda: c["statuses"]()[-1:] == ["idle"])
-            # 5. read-only: no card; the human's deny: no card, refused by OpenCode itself
+            self.assertFalse((self.work / "charged.txt").exists())
+            # 5. read-only: no ask; the human's deny: no card, refused by OpenCode itself
             await c["say"]("RUN: ls")
             await c["wait"](lambda: any(m["text"] == "ran: ls" for m in c["msgs"]()))
             await c["say"]("RUN: cat secret.txt")
             await c["wait"](lambda: any(m["text"] == "被规则拒绝: cat secret.txt" for m in c["msgs"]()))
             self.assertEqual(len(c["asks"]()), 2)
-            # 6. nobody answers → deny after the ttl (an edit of a credential file: still a card)
+            # 6. an edit of a credential file: refused without a card, the file is unchanged
             await c["say"]("EDIT: .env")
-            await c["wait"](lambda: len(c["asks"]()) == 3)
-            self.assertEqual(c["asks"]()[-1]["tool"], "Edit")
             await c["wait"](lambda: any(m["text"] == "被拒绝: edit" for m in c["msgs"]()), 15000)
+            self.assertEqual(len(c["asks"]()), 2)
             self.assertEqual((self.work / ".env").read_text(), "K=v\n")
         self.run_chain(script)
         rq = self.reqs()
         replies = [r["body"] for r in rq if r.get("path", "").startswith("/permission/") and r["method"] == "POST"]
         self.assertEqual([r["reply"] for r in replies], ["reject", "once", "once", "once", "reject", "reject"])
         self.assertTrue(all(r["reply"] != "always" for r in replies), "never always")
-        self.assertIn("用户在手机上拒绝", replies[0]["message"])
+        self.assertIn("主人在手机上拒绝了", replies[0]["message"])   # list_approval fixed denial text
         self.assertFalse(any("/permissions/" in r.get("path", "") for r in rq), "only the documented reply endpoint")
         self.assertFalse(any(r.get("status") == 401 for r in rq), "serve always had the password")
         made = next(r for r in rq if r["method"] == "POST" and r["path"] == "/session")
         rules = json.loads(os.environ.get("FAKE_OC_AGENT_RULES") or "null") or fakeopencode.DEFAULT_RULES
         self.assertEqual(made["body"]["permission"], oc.session_rules(rules))
+        self.assertEqual(made["body"]["permission"], rules)           # ADR-uv-list: the human's native rules, unchanged
         self.assertEqual(made["body"]["permission"][-1], {"permission": "bash", "pattern": "cat secret*", "action": "deny"})
         env = json.loads(self.envlog.read_text())
         self.assertEqual(env["OPENCODE_SERVER_PASSWORD"], "set")
@@ -369,9 +389,13 @@ class Chain(unittest.TestCase):
         self.assertEqual(content, {"autoupdate": False, "share": "disabled"})
         log = self.st.log_path.read_text()
         self.assertNotIn("victim", log)
-        self.assertEqual([(x["decision"], x["reason"]) for x in approvals.read_log(self.st)],
-                         [("deny", "device"), ("deny", "device"), ("deny", "timeout")])   # P198: low risk is no card
-        self.assertEqual(log.count('"ev": "perm_low"'), 3)
+        self.assertNotIn("charges create", log)
+        # every native ask is audited: the two charge cards the owner denied, three off-list owner steps, the credential
+        # edit refused without a card; P198's perm_low auto-pass is retired (approval_jev.low_risk_pass, 230e3d150f)
+        self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in approvals.read_log(self.st)],
+                         [("Bash", "deny", "device"), ("Bash", "allow", "off_list"), ("Bash", "allow", "off_list"),
+                          ("Bash", "allow", "off_list"), ("Bash", "deny", "device"), ("Edit", "deny", "off_list_credential")])
+        self.assertEqual(log.count('"ev": "perm_low"'), 0)
 
     def test_wrong_password_reconnect_foreign_reply_resume_and_exit(self):
         # Only this temporary executable can run: no real CLI, network or key.

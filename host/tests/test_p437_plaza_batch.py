@@ -127,7 +127,8 @@ class Burst(hi.HostRequest):
         seen, done, peak, ttl_ok = {}, set(), [0], []
 
         async def go():
-            tasks = [asyncio.create_task(plaza_host.handle(self.host, r, ev.append, post=self.srv, get=self.srv.get, **kw))
+            # each request in its own socket stand-in (hi.HostRequest.INGRESS: the live application-ingress frame)
+            tasks = [asyncio.create_task(self.framed(plaza_host.handle, r, ev.append, post=self.srv, get=self.srv.get, **kw))
                      for r, ev in zip(reqs, events)]
             end = time.monotonic() + 60
             while not all(t.done() for t in tasks) and time.monotonic() < end:
@@ -189,7 +190,7 @@ class Queue(Burst):
         async def go():
             reqs = [{"cmd": "plaza_perm", "name": f"old-{i}", "version": "1.0.0", "sha256": f"{i:064x}",
                      "items": [{"kind": "tool", "name": "WebFetch"}]} for i in range(n)]
-            tasks = [asyncio.create_task(plaza_perms.serve_card(self.host, r)) for r in reqs]
+            tasks = [asyncio.create_task(self.framed(plaza_perms.serve_card, r)) for r in reqs]   # as burst()
             peak, done = 0, set()
             end = time.monotonic() + 60
             while not all(t.done() for t in tasks) and time.monotonic() < end:
@@ -356,19 +357,15 @@ class WorkspaceDigest(hi.HostRequest):
         self.assertIn("--workspace", out)
 
     def test_refused_verify_is_on_the_card_and_install_goes_on(self):
-        from test_l1 import Phone, _ready
         self.add_skill(manifest={"install": {"skill_dir_name": "demo-skill", "post_install": [],
                                              "verify": "python3 scripts/demo.py; touch pwned"}})
-        # The unchanged package requests DEMO_TOKEN. A plain device signature cannot
-        # authorize this real secret scope, even though its refused verify is skipped.
-        refused, _ = self.run_host({"name": "demo-skill", "harness": "claude_code"})
-        self.assertEqual((refused["rc"], refused["why"]), (market.EXIT_PERMISSION, "timeout"))
-        self.assertFalse((self.e.home / ".claude" / "skills" / "demo-skill").exists())
-        self.phone = Phone(self.st, with_passkey=True)
-        self.s = _ready(self.host, self.phone, cid=12)
+        # The unchanged package requests DEMO_TOKEN. 董事长 2026-12-07 19:57 决定（经贾维斯）：广场包要密钥不弹 Face ID，
+        # 安全放在广场审核 — 「只要他都是正常的业务逻辑……就不要谈这个指纹了」:
+        # the plain signed tap installs it; the card carries no passkey_required. Was: plain tap refused (timeout), then a
+        # fingerprint phone (pre-0.30.0 needs_uv).
         res, _ = self.run_host({"name": "demo-skill", "harness": "claude_code"})
         self.assertEqual(res["rc"], 0, res)
-        self.assertTrue(self.cards()[-1]["passkey_required"])
+        self.assertNotIn("passkey_required", self.cards()[-1])
         card = self.cards()[-1]["summary"]
         self.assertIn("自检：格式不被接受", card)
         self.assertIn("已跳过自检，安装继续", card)

@@ -84,3 +84,26 @@ def clear_resume(host, kind: str, sid: str | None = None) -> dict | None:
     if not row or not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,127}", sid):
         return None
     return {"title": row[lang], "command": row["command"] + " " + sid}
+
+
+
+# 0.31.3 t339: a real 「继续」 ask ends in this one-tap button on the Agent's page (serve.agent_notice; sys stays words).
+CONTINUE = {"zh": "\n\n[继续](reply:继续)", "en": "\n\n[Continue](reply:Continue)"}
+
+
+def continue_line(lang="zh") -> str:
+    return CONTINUE[_lang(lang)]
+
+
+def continue_tail(text) -> str:
+    return next((v for v in CONTINUE.values() if isinstance(text, str) and text.endswith(v)), "")
+
+
+def continue_notice(host, text: str):
+    if not continue_tail(text):
+        text += continue_line(getattr(host, "lang", "zh"))
+    host.notice_continue = True
+    try:
+        return host.agent_notice(text)
+    finally:
+        host.notice_continue = False

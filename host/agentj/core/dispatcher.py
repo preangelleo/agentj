@@ -28,6 +28,7 @@ from . import orders
 from .orders import Order, OrderError
 from .. import fence
 
+ORDERS_RELEASED = False  # 0342: new core orders (launch / resume / dispatch new) await the owner decision.
 STOP_GRACE = 30
 # The existing systemctl hard-stop ceiling is shared with exit confirmation, never added per phase.
 _STOP_HARD = 30
@@ -445,7 +446,9 @@ def paused(st_root=None) -> bool:
 
 
 def launch(o: Order, **kw) -> str:
-    raise OrderError("pending_owner_decision")
+    if not ORDERS_RELEASED:
+        raise OrderError("pending_owner_decision")
+    return experimental_launch(o, **kw)
 
 def experimental_launch(o: Order, **kw) -> str:
     with _claim(o):
@@ -645,7 +648,9 @@ def stop(o: Order, *, grace: float | None = None, run=subprocess.run) -> str:
 
 
 def resume(o: Order, text: str | None = None, **kw) -> str:
-    raise OrderError("pending_owner_decision")
+    if not ORDERS_RELEASED:
+        raise OrderError("pending_owner_decision")
+    return experimental_resume(o, text, **kw)
 
 def experimental_resume(o: Order, text: str | None = None, **kw) -> str:
     if paused(kw.get("st_root")):
@@ -715,7 +720,7 @@ def tool(args: dict, *, parent: dict, allowed_roots, st_root=None, environ=None,
          origin: str = "owner_turn", fence: bool = True, danger_extra: list | None = None) -> str:
     """The main Agent's one tool, six actions (12.5). Returns short text for the model (12.8 budgets)."""
     act = args.get("action")
-    if act in ("new", "resume"):
+    if act in ("new", "resume") and not ORDERS_RELEASED:
         return "Error: pending_owner_decision"
     if paused(st_root) and act in ("new", "resume"):
         return "Error: stopped"

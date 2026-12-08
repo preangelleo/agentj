@@ -107,10 +107,15 @@ class Peer(unittest.TestCase):
 
     def test_lone_keyed_device_has_no_approver(self):
         _, _, s = self.device("Mac Chrome", p57.Authenticator())
-        self.device("iPad", None)                        # another remote, but without a key
-        # P555: never a dead end — the request opens with nobody online; the Agent J host's terminal can approve it
+        _, _, ipad = self.device("iPad", None)           # another remote, but without a key
+        # P555: never a dead end — the request opens with no approver; the Agent J host's terminal can approve it.
+        # a19c2f69bf (test_p575_enrollment): delivery is not authority — the keyless iPad is told (online counts
+        # recipients) but its card only says it needs its own key set up first.
         res = self.req(s)
-        self.assertEqual((res["ok"], res["mode"], res["online"], res["host"]), (True, "peer", 0, 1))
+        self.assertEqual((res["ok"], res["mode"], res["online"], res["host"]), (True, "peer", 1, 1))
+        ask = self.to(ipad, "pk_peer_ask")[-1]
+        self.assertTrue(ask["needs_setup"])
+        self.assertNotIn("bootstrap", ask)
 
     def test_replace_lost_key_with_peer_approval(self):
         old, phone_key, other_key = p57.Authenticator(), p57.Authenticator(), p57.Authenticator()
@@ -171,7 +176,8 @@ class Peer(unittest.TestCase):
         self.assertEqual(self.answer(sB, None, ask)["why"], "passkey_failed", "ok without fa")
         self.assertEqual(self.answer(sB, p57.Authenticator(), ask)["why"], "passkey_failed", "another key")
         self.assertEqual(self.answer(sB, bkey, ask, challenge=os.urandom(32))["why"], "passkey_failed", "another challenge")
-        self.assertEqual(self.answer(sD, bkey, ask)["why"], "not_approver", "D cannot approve itself")
+        # a19c2f69bf: D is never a recipient of its own request, so its answer is refused before the approver check
+        self.assertEqual(self.answer(sD, bkey, ask)["why"], "gone", "D cannot approve itself")
         self.assertEqual(self.to(sD, "pk_offer"), [])
         self.assertFalse(self.host.pkpeer.approved(D, res["id"]))
         # a forged peer id in an offer is worthless: nothing this host approved
@@ -210,7 +216,13 @@ class Peer(unittest.TestCase):
 
     def test_lone_device_without_a_key_gets_the_direct_offer_request(self):
         _, A, sA = self.device("iPhone")
-        self.device("iPad")                                     # another remote, no key either
+        kpI, I, sI = self.device("iPad")                        # another remote, no key either
+        # a19c2f69bf (test_p575_enrollment): while another paired remote is online the first key is enrolled through
+        # it (sealed bootstrap), never by a direct offer; with it offline the direct offer stays (P575 offline case)
+        self.run_(self.host._app(sA, {"t": "pk_offer_req"}))
+        self.assertEqual(self.to(sA, "pk_offer"), [])
+        self.assertEqual(self.to(sA, "pk_reg_res")[-1], {"t": "pk_reg_res", "ok": False, "why": "peer_required"})
+        del self.host.sessions[sI.cid]
         self.run_(self.host._app(sA, {"t": "pk_offer_req"}))
         offer = self.to(sA, "pk_offer")[-1]
         self.assertNotIn("peer", offer)
@@ -316,13 +328,24 @@ class Peer(unittest.TestCase):
         self.run_(self.host.pkpeer.on_ready(sB))
         ask = self.to(sB, "pk_peer_ask")[-1]
         self.assertEqual(ask["id"], res["id"])
-        del self.host.sessions[sD.cid]                     # D went away; the approval is not void
-        self.answer(sB, bkey, ask)
+        # a19c2f69bf (test_p575_matrix target reconnect / replaced target): the request is bound to D's live
+        # session, so D going away voids it; the reconnected D asks again under a fresh id.
+        del self.host.sessions[sD.cid]
+        self.assertEqual(self.answer(sB, bkey, ask)["why"], "gone")
         sD2 = self.connect(kpD, D)
         self.run_(self.host.pkpeer.on_ready(sD2))
-        self.assertEqual(self.to(sD2, "pk_peer_done")[-1]["ok"], True)
+        self.assertEqual(self.to(sD2, "pk_peer_done"), [])
+        self.assertEqual(self.to(sD2, "pk_offer"), [])
+        self.assertFalse(self.host.pkpeer.approved(D, res["id"]))
+        res2 = self.req(sD2)
+        self.assertNotEqual(res2["id"], res["id"])
+        self.assertEqual(res2["online"], 1)
+        ask = self.to(sB, "pk_peer_ask")[-1]
+        self.assertEqual(ask["id"], res2["id"])
+        self.answer(sB, bkey, ask)
+        self.assertEqual(self.to(sD2, "pk_peer_done")[-1], {"t": "pk_peer_done", "id": res2["id"], "ok": True, "by": "iPhone"})
         offer = self.to(sD2, "pk_offer")[-1]
-        self.assertEqual(offer["peer"], res["id"])
+        self.assertEqual(offer["peer"], res2["id"])
         new = p57.Authenticator()
         self.run_(self.host._app(sD2, new.register(wire.unb64u(offer["n"]))))
         self.assertEqual(self.to(sD2, "pk_reg_res")[-1]["ok"], True)

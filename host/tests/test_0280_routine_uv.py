@@ -5,6 +5,9 @@ from pathlib import Path
 from unittest import mock
 from agentj import approval_level,danger,policy_registry,routine_uv,uv_effect
 
+
+DISK_TMP_SUBJECT = "routine UV shapes are judged with HOME and the work folder inside a disk temp root (/var/tmp)"   # 0.31.3: reviewed exception to test_p202 (fixtures stay off disk otherwise)
+
 class RoutineUV(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(dir='/var/tmp');self.addCleanup(self.tmp.cleanup)
@@ -57,12 +60,14 @@ class RoutineUV(unittest.TestCase):
             self.assertFalse(routine_uv.proven_routine('Bash',{'command':command},cwd=str(self.work)))
     def test_own_service_restart_is_not_credential_delivery(self):
         inp={'command':'systemd-run --user --on-active=2 agentj service restart'}
-        # Restarting Agent J itself remains protected until restart_guard's
-        # live proof; it must not be projected as an ordinary syntax-only action.
+        # Restarting Agent J is never projected as a syntax-only routine (restart_guard.prove keeps the live
+        # proof for control.sock). Since ADR-0372 item 3 (chairman 2026-11-23) it is an ordinary off-list write:
+        # no UV card on the main requirement; non-owner sources are refused by approval_offlist.decide
+        # (pinned per source by test_0372_unfenced_confirm.RestartBySource).
         self.assertFalse(routine_uv.proven_routine('Bash',inp,cwd=str(self.work)))
         effect=uv_effect.assess('Bash',inp,cwd=str(self.work))
         self.assertEqual((effect.reason,effect.effects),('hooks',('approval_root',)))
-        self.assertEqual(policy_registry.main_requirement('Bash',inp,cwd=str(self.work)),'uv')
+        self.assertEqual(policy_registry.main_requirement('Bash',inp,cwd=str(self.work)),'allow')
         self.assertFalse(routine_uv.proven_routine('Bash',{'command':'agentj service restart; cat ~/.ssh/id_rsa'},cwd=str(self.work)))
 
     def test_literal_unit_polling_does_not_bind_an_unknown_path(self):

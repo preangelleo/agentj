@@ -165,7 +165,8 @@ class NativeFlows(unittest.IsolatedAsyncioTestCase):
         self.native.loop = asyncio.get_running_loop()
         self.host.cur_turn = self.page['id']
         self.host.peers.xfer.begin_execution(self.send)
-        self.notices = []; self.host.agent_notice = self.notices.append
+        # Host.agent_notice takes keyword options (card since 05b84af8d9); the stub records the text only.
+        self.notices = []; self.host.agent_notice = lambda text, **_: self.notices.append(text)
         await self.host.elevate.start()
         self.addAsyncCleanup(self.host.elevate.stop)
         self.addCleanup(self.host.stopping.set)
@@ -185,14 +186,15 @@ class NativeFlows(unittest.IsolatedAsyncioTestCase):
         if delivery is None and self.native.phone_seen:
             delivery = 'show the file'
         if delivery is not None:
-            from agentj import provenance
+            from agentj import provenance, shared_turn_origin
             self.native.phone_seen = False
             self.native.session = {'sessionId': 'file-session', 'pid': os.getpid(), 'cwd': str(self.work)}
-            self.native.native_request = ('file-session', self.send, delivery)
             self.native.pending_text = delivery
             self.native.pending_source = self.native.native_source = provenance.phone()
-            self.transcript.write_text(json.dumps({'type': 'user', 'isMeta': True,
-                'origin': {'kind': 'peer', 'name': provenance.PHONE},
+            # Since a2d12ce175 only the host-minted record attestation (origin.msg_id nonce) binds the delivery.
+            att = self.native.native_request = shared_turn_origin.mint(self.native, self.send, delivery)
+            self.transcript.write_text(json.dumps({'type': 'user', 'isMeta': True, 'sessionId': 'file-session',
+                'origin': {'kind': 'peer', 'name': provenance.PHONE, 'msg_id': att.record_id},
                 'message': {'content': provenance.envelope('synthetic-socket', delivery, provenance.phone())}}) + '\n')
             self.native.read_transcript()
             self.assertTrue(self.native.phone_seen, 'Host-bound peer delivery must be observed')
@@ -212,9 +214,13 @@ event={'session_id':'file-session','cwd':wd,'tool_name':'Bash','tool_input':{'co
 def emit(kind,**extra):
     p=subprocess.run([sys.executable,hook,path,kind],input=json.dumps(dict(event,hook_event_name=kind,**extra)),capture_output=True,text=True)
     return json.loads(p.stdout or '{}')
-answer=emit('PreToolUse' if pretool=='1' else 'PermissionRequest');print(json.dumps(answer),flush=True)
+answer=emit('PreToolUse' if pretool=='1' else 'PermissionRequest')
+if pretool=='1' and answer.get('hookSpecificOutput',{}).get('permissionDecision')=='ask':
+    # Claude Code: a PreToolUse "ask" opens the permission flow, so PermissionRequest hooks run next
+    answer=dict(emit('PermissionRequest'),pre='ask')
+print(json.dumps(answer),flush=True)
 if (answer.get('hookSpecificOutput',{}).get('decision',{}).get('behavior')=='allow' or
-    pretool=='1' and answer.get('hookSpecificOutput',{}).get('permissionDecision')!='deny'):
+    pretool=='1' and 'pre' not in answer and answer.get('hookSpecificOutput',{}).get('permissionDecision')!='deny'):
     p=subprocess.run(command,shell=True,capture_output=True,text=True,cwd=wd)
     print(json.dumps({'exit':p.returncode,'stdout':p.stdout}),flush=True)
     sys.stdin.readline()
@@ -236,8 +242,11 @@ if (answer.get('hookSpecificOutput',{}).get('decision',{}).get('behavior')=='all
             proc.stdin.write(b'go\n'); await proc.stdin.drain()
             answer = json.loads(await asyncio.wait_for(proc.stdout.readline(), 8))
             hook_output = answer.get('hookSpecificOutput', {})
-            behavior = (('deny' if hook_output.get('permissionDecision') == 'deny' else 'allow') if pretool
-                        else hook_output.get('decision', {}).get('behavior'))
+            if pretool:
+                # Since b268211871 (ADR st-kdpq) the PreToolUse hook answers "ask" for a file show, so a native
+                # Bash allow can no longer skip the PermissionRequest where the owner broker decides.
+                self.assertEqual(answer.get('pre'), 'ask', answer)
+            behavior = hook_output.get('decision', {}).get('behavior')
             if behavior != 'allow':
                 await asyncio.wait_for(proc.communicate(), 8)
                 return behavior, None
@@ -262,10 +271,11 @@ if (answer.get('hookSpecificOutput',{}).get('decision',{}).get('behavior')=='all
     async def test_clear_handoff_label_is_not_authenticated_owner_delivery(self):
         from agentj import provenance, shared_turn_origin
         self.native.session = {'sessionId': 'served-session', 'pid': os.getpid()}
-        self.native.native_request = ('served-session', self.send, 'read handoff')
         self.native.pending_text = 'read handoff'
         self.native.pending_source = self.native.native_source = provenance.phone()
-        item = {'type': 'user', 'isMeta': True, 'origin': {'name': provenance.PHONE}}
+        # a2d12ce175: the delivery proof is the host-minted record attestation (origin.msg_id nonce)
+        att = self.native.native_request = shared_turn_origin.mint(self.native, self.send, 'read handoff')
+        item = {'type': 'user', 'isMeta': True, 'sessionId': 'served-session', 'origin': {'name': provenance.PHONE}}
         text = 'read handoff'
         self.assertFalse(shared_turn_origin.delivered(self.native, item, text))
         self.assertFalse(self.native._phone_echo(item, text))
@@ -279,58 +289,94 @@ if (answer.get('hookSpecificOutput',{}).get('decision',{}).get('behavior')=='all
         self.native.session = {'sessionId': 'forked-session', 'pid': os.getpid()}
         self.assertFalse(self.native._phone_echo(item, text))
         self.native.session = {'sessionId': 'served-session', 'pid': os.getpid()}
-        self.native.native_request = ('served-session', self.send, 'read handoff')
         self.native.native_source = self.native.pending_source = provenance.phone()
-        valid = {'type': 'user', 'isMeta': True, 'origin': {'kind': 'peer'}}
+        valid = {'type': 'user', 'isMeta': True, 'sessionId': 'served-session',
+                 'origin': {'kind': 'peer', 'msg_id': att.record_id}}
         envelope = provenance.envelope('synthetic-socket', 'read handoff', provenance.phone())
-        self.assertTrue(shared_turn_origin.delivered(self.native, valid, envelope))
-        self.assertTrue(self.native._phone_echo(valid, envelope))
+        # The exact envelope from a peer record without the host nonce is still no delivery.
+        self.assertFalse(shared_turn_origin.delivered(self.native, {**valid, 'origin': {'kind': 'peer'}}, envelope))
         self.native.session = {'sessionId': 'resumed-other-session', 'pid': os.getpid()}
+        self.assertFalse(shared_turn_origin.delivered(self.native, valid, envelope))
+        self.assertFalse(self.native.phone_seen)
+        self.native.session = {'sessionId': 'served-session', 'pid': os.getpid()}
+        self.assertTrue(shared_turn_origin.delivered(self.native, valid, envelope))
+        self.assertTrue(self.native.phone_seen)
+        # db0c4e9556: hook records never attest a phone turn, even the exact envelope.
         self.assertFalse(self.native._phone_echo(valid, envelope))
 
     async def test_file_show_denial_messages_distinguish_source_registration_and_session(self):
-        from agentj import provenance
+        # db0c4e9556 moved the file-show decision out of PreToolUse; since b268211871 (ADR st-kdpq) PreToolUse
+        # always answers "ask" so the PermissionRequest broker decides, and only that answer names the cause.
+        from agentj import provenance, shared_turn_origin
         self.native.phone_seen = False
         self.native.session = {'sessionId': 'file-session', 'pid': os.getpid()}
-        event = {'hook_event_name': 'PreToolUse', 'session_id': 'file-session', 'tool_name': 'Bash',
-                 'tool_input': {'command': 'agentj file show ~/work/a.png --json'}, 'tool_use_id': 'missing'}
-        async def decide():
-            return await self.native._hook_event(event)
+        tool_input = {'command': 'agentj file show ~/work/a.png --json'}
+        async def decide(kind):
+            event = {'hook_event_name': kind, 'session_id': 'file-session', 'tool_name': 'Bash',
+                     'tool_input': tool_input, 'tool_use_id': 'missing'}
+            return (await self.native._hook_event(event))['hookSpecificOutput']
+        def pre(out):
+            self.assertEqual(out, {'hookEventName': 'PreToolUse', 'permissionDecision': 'ask',
+                'permissionDecisionReason': 'Agent J checks the current owner page for this file operation.'})
+        from agentj.text import pick
+        upgrade = pick(self.host.lang, '这个会话是升级前开的，请在本机对它 /clear 或开新会话。',
+                       'This session was opened before the upgrade: run /clear in it on this computer, or open a new session.')
         # No hook channel is started; this exercises the Host's exact decision seam.
         with patch.object(self.host.peers.xfer.broker, 'execute', return_value={'behavior': 'deny',
                 'message': 'No live native secret-call admission'}):
-            source = (await decide())['hookSpecificOutput']['permissionDecisionReason']
-            self.assertIn('paired-phone', source)
-            self.native.phone_seen = True
-            self.native.native_request = ('other-session', self.send, 'show the file')
-            session = (await decide())['hookSpecificOutput']['permissionDecisionReason']
-            self.assertIn('another session', session)
-            self.native.session = {'sessionId': 'file-session', 'pid': os.getpid()}
-            self.native.native_request = ('file-session', self.send, 'show the file')
-            self.native.pending_source = self.native.native_source = provenance.phone()
-            registration = (await decide())['hookSpecificOutput']['permissionDecisionReason']
-            self.assertIn('PreToolUse', registration)
-
-    async def test_resume_fork_and_other_session_require_exact_phone_delivery(self):
-        from agentj import provenance
-        for sid in ('resumed-session', 'fork-session'):
-            self.native.session = {'sessionId': sid, 'pid': os.getpid()}
-            self.native.native_request = (sid, self.send, 'show the file')
+            # source: no verified paired-phone delivery in this session
+            pre(await decide('PreToolUse'))
+            source = (await decide('PermissionRequest'))['decision']
+            self.assertEqual(source, {'behavior': 'deny', 'message': 'No live native secret-call admission'})
+            # session: the attested delivery belongs to another session and cannot open an owner call here
+            self.native.session = {'sessionId': 'other-session', 'pid': os.getpid()}
             self.native.pending_text = 'show the file'
             self.native.pending_source = self.native.native_source = provenance.phone()
+            att = self.native.native_request = shared_turn_origin.mint(self.native, self.send, 'show the file')
+            self.native.session = {'sessionId': 'file-session', 'pid': os.getpid()}
+            record = {'type': 'user', 'isMeta': True, 'sessionId': att.session_id,
+                      'origin': {'kind': 'peer', 'msg_id': att.record_id}}
+            self.assertFalse(shared_turn_origin.delivered(self.native, record,
+                provenance.envelope('synthetic-socket', 'show the file', provenance.phone())))
+            self.assertFalse(self.native.phone_seen)
+            pre(await decide('PreToolUse'))
+            session = (await decide('PermissionRequest'))['decision']
+            self.assertEqual(session, {'behavior': 'deny', 'message': 'No live native secret-call admission'})
+            # registration: owner call open in this session, but the call was never registered from the transcript
+            self.native.phone_seen = True
+            self.assertTrue(self.native._owner_call_open())
+            pre(await decide('PreToolUse'))
+            registration = (await decide('PermissionRequest'))['decision']
+            self.assertEqual(registration, {'behavior': 'deny', 'message': upgrade})
+
+    async def test_resume_fork_and_other_session_require_exact_phone_delivery(self):
+        from agentj import provenance, shared_turn_origin
+        def record(att):
+            # a2d12ce175: Claude keeps the host frame id as origin.msg_id on the delivered peer record
+            return json.dumps({'type': 'user', 'isMeta': True, 'sessionId': att.session_id,
+                'origin': {'kind': 'peer', 'name': provenance.PHONE, 'msg_id': att.record_id},
+                'message': {'content': provenance.envelope('synthetic-socket', 'show the file', provenance.phone())}}) + '\n'
+        for sid in ('resumed-session', 'fork-session'):
+            self.native.session = {'sessionId': sid, 'pid': os.getpid()}
+            self.native.pending_text = 'show the file'
+            self.native.pending_source = self.native.native_source = provenance.phone()
+            att = self.native.native_request = shared_turn_origin.mint(self.native, self.send, 'show the file')
             self.native.phone_seen = False
             self.native.transcript = self.root / (sid + '.jsonl')
             self.native.offset = 0
-            self.native.transcript.write_text(json.dumps({'type': 'user', 'isMeta': True,
-                'origin': {'kind': 'peer', 'name': provenance.PHONE},
-                'message': {'content': provenance.envelope('synthetic-socket', 'show the file', provenance.phone())}}) + '\n')
+            self.native.transcript.write_text(record(att))
             self.native.read_transcript()
             self.assertTrue(self.native.phone_seen, sid)
             self.native.phone_seen = False
+            # a fresh, unconsumed attestation for this session must still not bind in another session
+            self.native.session = {'sessionId': sid, 'pid': os.getpid()}
+            att = self.native.native_request = shared_turn_origin.mint(self.native, self.send, 'show the file')
+            self.native.transcript.write_text(record(att))
             self.native.session = {'sessionId': 'different-session', 'pid': os.getpid()}
             self.native.offset = 0
             self.native.read_transcript()
             self.assertFalse(self.native.phone_seen, sid)
+            self.assertFalse(att.consumed, sid)
         self.assertFalse(self.native._owner_call_open() and self.native.phone_seen)
 
     async def test_bypass_mode_does_not_turn_handoff_into_file_admission(self):

@@ -6,6 +6,16 @@ import io
 import os
 
 
+SUPPORT_SUBMISSIONS = ("support", "feedback_send")
+SUPPORT_UNCONFIRMED = (
+    "还没确认是否提交。请稍后用 agentj support list 查看工单，主机可能仍在排队。确认未提交后再重试。 / "
+    "Submission is unconfirmed. Check agentj support list later. The host may still have it queued. "
+    "Retry only once you know it was not sent.\n"
+)
+LEGACY_NO_ADMISSION = "NOT SENT — no unique exact native feedback admission"
+LEGACY_ISSUANCE_UNCERTAIN = "NOT SENT — original native feedback caller is unverified or already issued"
+
+
 def agent_side():
     from . import elevate, fence
     return bool(os.environ.get(elevate.ENV)) or fence.inside()
@@ -52,14 +62,27 @@ def request(op, **fields):
         fields['selected_instance'] = instance.current()
     try:
         res = elevate.client_request(st, {"t": "host_diagnostics", "op": op, **fields},
-                                     timeout=(90 + min(max(fields.get("wait", 0), 0), 180) if op in ("support", "feedback_send") else 30 if op in READ_ONLY else 300), path=os.environ.get(elevate.ENV) or names.elevate_sock(st))
+                                     timeout=(90 + min(max(fields.get("wait", 0), 0), 180) if op in SUPPORT_SUBMISSIONS else 30 if op in READ_ONLY else 300), path=os.environ.get(elevate.ENV) or names.elevate_sock(st))
     except (OSError, ValueError) as e:
         res = {"error": type(e).__name__}  # class name only
     if bound and (not isinstance(res, dict) or type(res.get('host_instance')) is not int or res.get('host_instance') != instance.current()):
         res = unavailable(fields.get('as_json'))
     if isinstance(res, dict) and type(res.get("exit")) is int and isinstance(res.get("output"), str):
-        print(res["output"], end="")
+        output = res["output"]
+        if op in SUPPORT_SUBMISSIONS and res["exit"] == 3:
+            reason = res.get("reason")
+            legacy_output = output.strip().removesuffix(".")
+            if reason == "already_pending" or legacy_output == LEGACY_ISSUANCE_UNCERTAIN:
+                output = SUPPORT_UNCONFIRMED
+            elif legacy_output == LEGACY_NO_ADMISSION or reason in ("admission_missing", "admission_ambiguous", "caller_unverified"):
+                output = ("这次没有提交。旧版主机无法核实本次发送。请更新 Agent J 主机，再从主对话重试。 / "
+                          "The message was not sent. The older Agent J host could not verify this submission. "
+                          "Update the host and retry from the main chat.\n")
+        print(output, end="")
         return res["exit"]
+    if op in SUPPORT_SUBMISSIONS:
+        print("主机没有返回客服回执。 / The host did not return a support receipt. " + SUPPORT_UNCONFIRMED, end="")
+        return 1
     why = str(res.get("error") or "")[:40] if isinstance(res, dict) else ""
     if op in READ_ONLY:          # #467: never an empty list / "no tasks" when the host did not answer
         print(f"({why}) " * bool(why) + fence.hidden_state("主机这次没有回答，稍后再试。 / The host did not answer this time; "
@@ -273,5 +296,9 @@ def execute(st, req, *, _support_binding=None, _reconnect_ctl=None):
             st.log("host_diagnostics_failed", action=op, exception_type=name)
         except OSError:
             pass
-        print(f"后台请求出错（{name}），不是还没回复 / Background request failed ({name}); not 'no reply yet'", file=out)
+        if op in SUPPORT_SUBMISSIONS:
+            print("主机处理客服请求时出错。 / The host hit a problem handling the support request. "
+                  + SUPPORT_UNCONFIRMED, end="", file=out)
+        else:
+            print(f"后台请求出错（{name}），不是还没回复 / Background request failed ({name}); not 'no reply yet'", file=out)
     return {"exit": rc, "output": out.getvalue()}

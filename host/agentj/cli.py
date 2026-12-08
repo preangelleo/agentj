@@ -220,6 +220,8 @@ def cmd_serve(a) -> None:
     seen = clone_guard.check(st)
     if seen["state"] == "cloned":
         return asyncio.run(clone_guard.serve_cloned(st, seen, events=a.events))
+    from .service import capture_systemd_claude_env
+    capture_systemd_claude_env()
     from .config_migrations import run
     from . import preferences
     try:
@@ -392,10 +394,9 @@ def _remote_session(environ=None) -> bool:
     return bool(e.get("SSH_CONNECTION") or e.get("SSH_TTY")) and not (e.get("DISPLAY") or e.get("WAYLAND_DISPLAY"))
 
 
-SERVE_NOT_RUNNING = ("✗ Agent J 现在没在这台Agent J 主机上运行，所以没法配对手机。先运行 `agentj service start` 让它一直在后台运行"
-                     "（想看它在不在跑：`agentj service status`），然后再运行一次 `agentj pair`。/ Agent J is not running on this "
-                     "computer, so a phone cannot be paired. Run `agentj service install` to keep it running in the background "
-                     "(check with `agentj service status`), then run `agentj pair` again.")
+SERVE_NOT_RUNNING = ("✗ Agent J 服务没在运行。先运行 `agentj service status` 检查，必要时运行 `agentj service install`，"
+                     "然后再运行 `agentj pair`。/ Agent J is not running. Check with `agentj service status`, run "
+                     "`agentj service install` if needed, then run `agentj pair` again.")
 SERVE_BUSY = ("✗ Agent J 在运行，但没有响应。运行 `agentj service status` 看看，或者重启它（`agentj service install`），再配对。"
               "/ Agent J is running but not answering: check `agentj service status` or restart it with `agentj service install`, "
               "then pair again.")
@@ -512,10 +513,13 @@ def cmd_pair(a) -> None:
     if getattr(a, "check", False):   # P127: the shared pre-check only (install helper, agentj-pair skill) — no pairing starts
         try:
             status = names.ctl_call(st, {"cmd": "status"}, 3)
+            down = status is None
         except names.ServeBusy:
-            status = None
-        chk = _pair_check(st, status)
-        print(json.dumps({**chk, "serve": status is not None}) if getattr(a, "json", False) else pairprep.both(chk))
+            status = down = None
+        chk = _pair_check(st, {} if down else status)
+        if down:
+            chk.update(why="service", account_url=None)
+        print(json.dumps({**chk, "serve": not down}) if getattr(a, "json", False) else SERVE_NOT_RUNNING if down else pairprep.both(chk))
         return
     chk = _pair_check(st, _serve_or_exit(st))
     if chk["route"] == "seat":          # P185: no usable seat → no pairing; say where to bind / renew
@@ -1669,7 +1673,7 @@ def _after_bind(st: State) -> None:
         try:
             s = service.status()
             if s["kind"] != "none":
-                service.restart() if s.get("installed") and s.get("active") == "active" else service.start(st)
+                service.restart(st) if s.get("installed") and s.get("active") == "active" else service.start(st)
                 started = True
                 print("✓ 后台服务已启动，这台Agent J 主机上线了 / the background service is running: the Agent J host is online")
         except Exception as e:      # ServiceError, a missing user manager …: say the command, never fail the bind
@@ -2285,7 +2289,7 @@ def _first_connect(st: State, a) -> bool:
     try:
         sv = service.status()
         if sv.get("installed") and sv.get("active") == "active":
-            service.restart()
+            service.restart(st)
             print("✓ 后台服务已重启，手机发一句「你好」试试 / background service restarted: say hello from the phone", flush=True)
         else:
             print("还差一步：运行 agentj service install 让它在后台运行 / one more step: agentj service install", flush=True)
@@ -3106,6 +3110,9 @@ def cmd_service(a) -> None:
     import subprocess
     from . import service
     try:
+        if a.mode == "restart" and getattr(a, "launchd_reload_worker", False):
+            from . import service_recovery
+            raise SystemExit(service_recovery.launchd_reload_claude_worker(State()))
         if getattr(a, "recovery_worker", None):
             from . import service_recovery
             job = getattr(a, "peer_upgrade_job", None)
@@ -3171,7 +3178,13 @@ def cmd_service(a) -> None:
                   + (f"  ({service.tilde(s['path'])})" if s["installed"] else ""))
             return
         if a.mode == "restart":
-            r = service.restart()
+            st = State()
+            if service.platform() == "linux" and service.needs_deferred_install():
+                from . import service_recovery
+                service_recovery.launch_job(st, service.agentj_argv() + ["service", "restart"], "maintenance")
+                print("✓ 服务将在当前任务结束后重启 / service restart queued until idle")
+                return
+            r = service.restart(st)
             print(f"✓ 已重启 / restarted: {r['name']}")
             return
         if a.mode == "uninstall":
@@ -3430,6 +3443,11 @@ def cmd_update(a) -> None:
             print(update.result_block(held))
             raise SystemExit(update._exit_of(held["reason"]))
     st = State()
+    if r.get("status") == "newer" and a.version in (None, r.get("latest")):
+        handed = _update_in_session(st, r)
+        if handed:
+            print(update.result_block(handed))
+            raise SystemExit(handed["exit"])
     res = update.apply(st, a.version, check_fn=lambda: r, say=print)
     _upgrade_failed(st, res)
     print(update.result_block(res))
@@ -3455,6 +3473,30 @@ def _upgrade_failed(st, res: dict) -> None:
         upgrade_diag.after_failure(st, res, lang=_lang(st))
     except Exception:  # noqa: BLE001
         pass
+
+
+def _update_in_session(st, r: dict) -> dict | None:
+    """ADR-0313-update-in-session: serve runs the /update job (no exit 137). None = the in-process apply."""
+    from . import ctl_auth, fence, update, upgrade_friend
+    from .names import ctl_call
+    if not set(os.environ) & set(ctl_auth.AGENT_ENV) or fence.inside():
+        return None
+    try:
+        ans = ctl_call(st, {"cmd": "upgrade_session", "caller": "agent"}, 20)
+    except Exception:  # noqa: BLE001 — refused below, nothing installed
+        ans = None
+    why = ans.get("why") if isinstance(ans, dict) and ans.get("ok") is False else None
+    base = {"from": update.__version__, "to": r.get("latest"), "service": "unchanged"}
+    if isinstance(ans, dict) and ans.get("ok") is True and ans.get("accepted") is True:
+        return {**base, "result": "accepted", "reason": "handed_to_host", "exit": 0}
+    if why == "not_hosted":
+        return None
+    if why == "market_managed":
+        return update.market_result()
+    if why == "friend_request":
+        return upgrade_friend._refused("friend_request", r.get("latest") or "", False)
+    why = why if why in ("upgrade_in_progress", "estop") else "host_unverified"
+    return {**base, "result": "refused", "reason": why, "exit": update._exit_of(why)}
 
 
 def _upgrade_gate(r: dict) -> dict | None:
@@ -3851,6 +3893,7 @@ def main(argv=None) -> None:
     sv.add_argument("--json", action="store_true", help="status 的机器可读输出 / machine-readable status")
     sv.add_argument("--deferred", help=argparse.SUPPRESS)
     sv.add_argument("--recovery-worker", help=argparse.SUPPRESS)
+    sv.add_argument("--launchd-reload-worker", action="store_true", help=argparse.SUPPRESS)
     sv.add_argument("--peer-upgrade-job", help=argparse.SUPPRESS)
     sv.set_defaults(fn=cmd_service)
     rs = sub.add_parser("rescue", help="救援守护（手机「紧急修复」在 Agent J 没响应时也能用）：status · install · uninstall / "

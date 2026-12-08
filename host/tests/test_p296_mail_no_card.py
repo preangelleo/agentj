@@ -5,7 +5,8 @@
 - the attachment floor still refuses a credential file, card or no card;
 - declined / timed out → `why: denied`, the CLI exits 1 and prints one plain sentence on stderr;
 - the card offers non-allowlisted recipients as unticked boxes; ticked ones ride in the SAME signature (allow_add) and join
-  the allowlist as guests; picks outside the offer, or unsigned, are refused;
+  the allowlist as guests; picks outside the offer, or unsigned, are refused (0313-open ruling 1: since ADR-uv-list the
+  real Host raises no mail card and carries no offer — SignedPicks pins that; the friend-handoff UV card offers nothing);
 - `agentj mail allow <address>` from inside an Agent waits for its card: not signed / declined → nothing changes, exit 1;
   allowed → applied, exit 0.
 Local fake SMTP only (tests/mailfake.py).
@@ -107,7 +108,15 @@ class NoCard(_Svc):
 
 
 class SignedPicks(unittest.TestCase):
-    """The real Host: `allow_add` must be signed with the allow and be an ordered subset of the card's own offer."""
+    """The real Host: `allow_add` must be signed with the allow and be an ordered subset of the card's own offer.
+
+    0313-open ruling 1: ADR-uv-list (230e3d150f) and `uv_list.required()` — `agentj mail send` is not on the fingerprint
+    list, so the explicit-list Host.ask raises no card for it (no UV, no 「加入白名单」 offer: Host.ask no longer carries
+    `allow_offer`, the legacy engine that showed it was deleted in 23bf732d6a). The one listed exception is a handed
+    friend turn's mail (`friend_handoff`, set host-side by agent_send): a UV card whose offer is empty, so every signed pick
+    on it is refused like a pick outside the offer."""
+
+    SUMMARY = "发邮件给：a@x.example、b@x.example\n标题：s"
 
     def setUp(self):
         from test_l1 import _state
@@ -116,28 +125,38 @@ class SignedPicks(unittest.TestCase):
         self.st = _state(self.tmp.name)
         self.sent = []
 
-    def run_card(self, answer):
+    def frames(self, t):
+        return [o for _, o in self.sent if o.get("t") == t]
+
+    def host_phone(self):
         from test_l1 import Phone, _owner_host as _host, _ready
         ph = Phone(self.st)
         from test_p57_passkey import Authenticator, pk_record
-        from agentj import passkey
-        auth = Authenticator(); self.st.set_passkey(ph.pub, pk_record(auth))
+        self.auth = Authenticator(); self.st.set_passkey(ph.pub, pk_record(self.auth))
         host = _host(self.st, self.sent)
         s = _ready(host, ph)
         host.ask_ttl = 1
+        return host, ph, s
+
+    def run_card(self, answer):
+        """The listed exception: a friend-handoff mail card (UV); `answer` replies to it."""
+        from agentj import passkey
+        host, ph, s = self.host_phone()
 
         async def go():
-            t = asyncio.create_task(host.ask("agentj mail send", {"summary": "发邮件给：a@x.example、b@x.example\n标题：s"},
+            t = asyncio.create_task(host.ask("agentj mail send", {"summary": self.SUMMARY, "friend_handoff": "一位好友"},
                                              batch=False, allow_offer=["a@x.example", "b@x.example"]))
-            while not [o for _, o in self.sent if o.get("t") == "ask"] and not t.done():
+            while not self.frames("ask") and not t.done():
                 await asyncio.sleep(0.01)
-            ask = [o for _, o in self.sent if o.get("t") == "ask"][-1]
-            self.assertEqual(ask["allow_offer"], ["a@x.example", "b@x.example"])
+            ask = self.frames("ask")[-1]
+            self.assertIs(ask["passkey_required"], True)        # uv_list.required: friend_handoff mail keeps UV
+            self.assertNotIn("allow_offer", ask)                # the offer is never carried to the card
+            self.assertEqual(ask["envelope"]["controls"]["allow_offer"], [])
             obj = answer(ph, ask)
             if obj.get('ok'):
                 card = next(a for a in host.asks.values() if a.rid == ask['id'])
                 challenge = passkey.elevate_challenge(host.channel, ph.did, card.rid, card.pk_kind, card.rid, card.digest)
-                obj['fa'] = auth.assert_(challenge, b'0', nonce=b'0')
+                obj['fa'] = self.auth.assert_(challenge, b'0', nonce=b'0')
             await host._app(s, obj)
             return await t
         return asyncio.run(go())
@@ -149,25 +168,55 @@ class SignedPicks(unittest.TestCase):
         msg += ("\n" + approvals.allow_add_line(picks if sign_picks is None else sign_picks)).encode()
         return {"t": "answer", "id": ask["id"], "ok": True, "allow_add": picks, "sig": wire.b64u(ph.sk.sign(msg))}
 
+    TIMEOUT = {"behavior": "deny", "reason": "timeout", "outcome": "timeout",
+               "message": "确认已过期，未执行 / Approval expired; no operation executed."}
+
     def test_signed_picks_come_back_and_verify_in_the_log(self):
-        res = self.run_card(lambda ph, ask: self.signed(ph, ask, ["b@x.example"]))
-        self.assertEqual((res["behavior"], res["allow_add"]), ("allow", ["b@x.example"]))
+        # 0313-open ruling 1: ADR-uv-list (230e3d150f) — mail send is not on the list: no card, so no picks come back.
+        # Outside a live application request the ordinary Host command is refused without a card (ADR-0300); inside
+        # one it runs without a card. Either way no UV and no offer.
+        host, _ph, _s = self.host_phone()
+        receipt = {}
+        res = asyncio.run(host.ask("agentj mail send", {"summary": self.SUMMARY}, batch=False,
+                                   allow_offer=["a@x.example", "b@x.example"], _receipt=receipt))
+        self.assertEqual(res, {"behavior": "deny", "reason": "application_ingress_unverified",
+                               "message": "No live authenticated application request; no operation executed."})
+        self.assertEqual((receipt["reason"], receipt["approval_card_shown"]), ("application_ingress_unverified", False))
+        self.assertEqual(self.frames("ask"), [])
         rec = approvals.read_log(self.st)[-1]
-        self.assertEqual(rec["scope_sha256"], approvals.allow_add_line(["b@x.example"]))
-        self.assertEqual(approvals.check_record(self.st, rec), "ok")
+        self.assertEqual((rec["tool"], rec["decision"], rec["reason"], rec["device"]),
+                         ("agentj mail send", "deny", "application_ingress_unverified", None))
+        self.assertEqual(approvals.check_record(self.st, rec), "unsigned")
+        from agentj import application_ingress
+        from types import SimpleNamespace
+
+        async def framed():
+            with application_ingress._enter(host, SimpleNamespace(is_closing=lambda: False), b'', lambda: True, 'native'):
+                return await host.ask("agentj mail send", {"summary": self.SUMMARY}, batch=False,
+                                      allow_offer=["a@x.example"], _receipt=receipt)
+        res = asyncio.run(framed())
+        self.assertEqual(res, {"behavior": "allow", "updatedInput": {"summary": self.SUMMARY}})
+        self.assertEqual((receipt["reason"], receipt["approval_card_shown"]), ("harness", False))
+        self.assertEqual(self.frames("ask"), [])
 
     def test_picks_outside_the_offer_are_refused(self):
+        # 0313-open ruling 1: on the only mail card left (friend_handoff, UV) the offer is empty — any pick is outside it.
         res = self.run_card(lambda ph, ask: self.signed(ph, ask, ["evil@x.example"]))
-        self.assertEqual(res["behavior"], "deny", "refused answer → the card times out")
+        self.assertEqual(res, self.TIMEOUT, "refused answer → the card times out")
+        self.assertEqual([f["why"] for f in self.frames("answer_refused")], ["allow_add"])
 
     def test_picks_signed_differently_are_refused(self):
         res = self.run_card(lambda ph, ask: self.signed(ph, ask, ["a@x.example", "b@x.example"], sign_picks=["a@x.example"]))
-        self.assertEqual(res["behavior"], "deny")
+        self.assertEqual(res, self.TIMEOUT)
+        self.assertEqual([f["why"] for f in self.frames("answer_refused")], ["allow_add"])
 
     def test_plain_allow_without_picks_adds_nobody(self):
         res = self.run_card(lambda ph, ask: ph.answer(ask, True))
         self.assertEqual(res["behavior"], "allow")
         self.assertNotIn("allow_add", res)
+        rec = approvals.read_log(self.st)[-1]
+        self.assertEqual((rec["tool"], rec["reason"], rec.get("scope_sha256")), ("agentj mail send", "device", None))
+        self.assertEqual(approvals.check_record(self.st, rec), "ok")
 
 
 class AllowFromAgent(unittest.IsolatedAsyncioTestCase):

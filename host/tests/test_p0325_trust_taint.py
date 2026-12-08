@@ -387,9 +387,9 @@ class ClaudeSeam(_Settled):
                         self.read_external()
                     seen = []
                     real = approval_offlist._record
-                    def record(host, tool, i, decision, why, subject, _seen=seen, _real=real):
-                        _seen.append((decision, why))
-                        return _real(host, tool, i, decision, why, subject)
+                    def record(host, tool, i, decision, why, subject, *src, _seen=seen, _real=real):
+                        _seen.append((decision, why))       # 0313-open ruling 9: _record also takes the typed source
+                        return _real(host, tool, i, decision, why, subject, *src)
                     with mock.patch.object(approval_offlist, '_record', side_effect=record):
                         kind, _, answers = await self.ask(send, 'Bash', inp)
                     self.assertEqual('none', kind)

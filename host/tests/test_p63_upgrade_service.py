@@ -63,15 +63,29 @@ class ApplyServiceFailed(unittest.TestCase):
         self.assertIn("reason: something_new", update.result_block(
             {"result": "failed", "reason": "something_new", "from": "1", "to": "2", "service": "x"}))
 
+    def test_missing_installer_explains_how_to_recover(self):
+        block = update.result_block({
+            "result": "failed", "reason": "installer_missing", "from": "1", "to": "2", "service": "x",
+        })
+        self.assertIn("reason: installer_missing", block)
+        self.assertIn("找不到安装工具，请先恢复 uv / pipx", block)
+        self.assertIn("the installer is missing; restore uv / pipx first", block)
+
     def test_cli_prints_the_block_and_exits_1(self):
         import contextlib
         import io
         from agentj import cli
         res = {"from": "1", "to": "9.9.9", "service": "failed", "result": "failed", "reason": "service_failed", "exit": 1}
         out = io.StringIO()
-        a = mock.Mock(mode="apply", authorization=None, from_email=None, version="9.9.9", json=False)
+        a = mock.Mock(mode="apply", authorization=None, from_email=None, version="9.9.9", json=False,
+                      wheel=None, reinstall=False, yes=True)   # argparse defaults of --wheel (07357b2e19) / --reinstall
+        from agentj import ctl_auth
+        # R-0060 (095fdefa97): the owner at a terminal (no Agent env, no running host) is not friend-gated; the runner may
+        # itself be an Agent, so its markers are cleared here
+        owner_env = {k: v for k, v in os.environ.items() if k not in ctl_auth.AGENT_ENV}
         with mock.patch.object(update, "check", return_value={"status": "newer", "latest": "9.9.9"}), \
                 mock.patch.object(update, "apply", return_value=res), mock.patch.object(cli, "State"), \
+                mock.patch.dict(os.environ, owner_env, clear=True), \
                 contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as e:
             cli.cmd_update(a)
         self.assertEqual(e.exception.code, 1)
@@ -130,6 +144,9 @@ class LaunchdBootstrap(unittest.TestCase):
         with mock.patch.object(service, "_launchctl", ld):
             service.install(self.st)
         v = [c for c in ld.calls if c != "print-disabled"]
+        bootout = v.index("bootout")
+        self.assertEqual(v[:bootout], ["print"] * bootout)
+        v = v[bootout:]
         self.assertEqual(v[0], "bootout")
         self.assertEqual(v[-1], "bootstrap")
         self.assertEqual(v.count("bootstrap"), 1, "bootstrap only once the label is gone (no error 5)")

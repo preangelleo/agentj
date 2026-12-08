@@ -1231,6 +1231,21 @@
    "verify": "agentj config get quota.auto_switch",
    "since": "0.21.0"
   },
+  "quota.auto_switch_main": {
+   "type": "boolean",
+   "default": false,
+   "tier": "user",
+   "description": "When the main conversation's Claude Code account has used up its limit and another signed-in Claude account last read below 95 % (or its window has reset), switch the main conversation to it and continue there (at most once per 30 min; a per-model cap never switches) / 主对话的 Claude 账号额度用完、另一个已登记账号还有余量时，自动换号并接着做",
+   "aliases": [
+    "main conversation auto switch",
+    "主对话自动换号",
+    "额度用完自动换号"
+   ],
+   "needs": [],
+   "apply": "hot",
+   "verify": "agentj config get quota.auto_switch_main",
+   "since": "0.31.3"
+  },
   "ui.card_hot_action": {
    "type": "string",
    "default": "web-page-report",
@@ -1533,6 +1548,18 @@
    "apply": "hot",
    "verify": "agentj notify --list",
    "since": "0.23.0"
+  },
+  "notify.digest_timezone": {
+   "type": "string",
+   "default": "Asia/Tokyo",
+   "tier": "user",
+   "description": "Owner IANA time zone for the 21:00 automation digest / 每晚 21:00 自动化摘要使用的主人时区",
+   "aliases": ["digest-timezone", "摘要时区"],
+   "needs": [],
+   "apply": "hot",
+   "verify": "agentj config get notify.digest_timezone",
+   "since": "0.31.3",
+   "maxLength": 64
   },
   "notify.automations": {
    "type": "array",

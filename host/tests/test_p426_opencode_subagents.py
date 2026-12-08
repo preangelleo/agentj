@@ -6,8 +6,9 @@ interleaving keys or a wildcard name keep that agent denied, `task <n> allow` on
 deny; adapter pieces with a stand-in client: a child's request (parentID) → the card names the sub-agent and the answer goes
 to the child's own route (v2), a child's question / form, an unknown child adopted through its parent, a v2 child without
 our rules is stopped, usage counted, the background "子 Agent 完成" line, status / doctor text.
-Chains (stand-ins fakeopencode.py / fakeopencode2.py with sub-agents): high-risk mode opens general / explore, a sub-agent's
-`rm` is a card naming it → reject → the file stays; a primary agent as a sub-agent is refused by the rules; default mode
+Chains (stand-ins fakeopencode.py / fakeopencode2.py with sub-agents): high-risk mode opens general / explore; since
+ADR-uv-list (230e3d150f) it adds none of our rules and a sub-agent's request in the owner's turn is answered off the card
+list (ADR-0307-offlist, no card) — 0313-open g7; a primary agent as a sub-agent is refused by the rules; default mode
 routes a v2 child's request (before: dropped, the child hung). The real 1.18.34 / 2.0.31 / 2.1.1 rule probes are in
 reports/qa/p426/opencode/.
 """
@@ -48,11 +49,18 @@ def from_config(obj):
 
 class Rules(unittest.TestCase):
     def test_task_allow_only_for_named_agents_and_never_in_research(self):
-        r = oc.session_rules(fakeopencode.DEFAULT_RULES, subagents=["general"])
-        self.assertEqual(oc.evaluate("task", "general", r), "allow")
-        for other in ("build", "plan", "explore", "x*"):
+        # ADR-uv-list (chairman 2026-11-08 11:14, 230e3d150f: "Preserve native permission rules and bypass settings"):
+        # an owner session keeps the human's native rules exactly, named sub-agents or not; Agent J's own rules (named
+        # `task <n> allow` only, everything else denied) apply to the read-only research run, where no task runs at all.
+        self.assertEqual(oc.session_rules(fakeopencode.DEFAULT_RULES, subagents=["general"]), fakeopencode.DEFAULT_RULES)
+        r = oc.session_rules(fakeopencode.DEFAULT_RULES, True, ["general"])
+        for other in ("general", "build", "plan", "explore", "x*"):
             self.assertEqual(oc.evaluate("task", other, r), "deny", other)
         self.assertEqual(oc.evaluate("task", "general", oc.session_rules(fakeopencode.DEFAULT_RULES, True, ["general"])), "deny")
+        mine = oc.our_rules(["general"])                              # the named allow itself is still ours alone
+        self.assertEqual(oc.evaluate("task", "general", mine), "allow")
+        for other in ("build", "plan", "explore", "x*"):
+            self.assertEqual(oc.evaluate("task", other, mine), "deny", other)
         self.assertEqual(oc.our_rules(), oc.our_rules(()))           # the default is unchanged (task * deny)
 
     def test_agent_rules_keep_denies_and_are_never_looser_than_ours(self):
@@ -466,7 +474,9 @@ class Source(unittest.TestCase):
         host = SimpleNamespace(agent=SimpleNamespace(cur_send=SimpleNamespace(source=provenance.phone())), goals=None, st=SimpleNamespace(log=mock.Mock()),
                                _classify=lambda t, i: SimpleNamespace(danger=False, cats=[]))
         cfg = {"high_risk_warnings": True}
-        self.assertTrue(low_risk_pass(host, cfg, "Read", {"file_path": "fixture.txt"}))
+        # 230e3d150f (0.30.0 UV list): "A native request for confirmation must reach the ordinary phone card. Advisory
+        # effect judgments no longer answer it automatically." — low_risk_pass never passes, not even the owner's own.
+        self.assertFalse(low_risk_pass(host, cfg, "Read", {"file_path": "fixture.txt"}))
         for src in (FRIEND, GROUP, {"kind": "same_owner", "role": "task"}):
             with provenance.request_source(src):
                 self.assertFalse(low_risk_pass(host, cfg, "Read", {"file_path": "fixture.txt"}), src)
@@ -475,8 +485,15 @@ class Source(unittest.TestCase):
 
     def check_wake_not_goal_approved(self, cls):
         """The main session OpenCode wakes after a friend's background sub-agent finished: a real Host.ask under a live
-        goal whose tier says "low" — a card (delegated), never goal-approved; the owner's own wake still is."""
+        goal whose tier says "low" — never goal-approved. ADR-0307-offlist (b50c9a8eeb, 0.30.7: off-list = zero cards
+        from any source, typed turn sources): a friend's / group's / unknown wake is refused without a card; the owner's
+        own wake runs (off-list, no card)."""
         from agentj import approval_jev, approvals, goal
+        # each wake host owns its first-init preferences (agent.working_root is a security setting, 230e3d150f)
+        config = tempfile.TemporaryDirectory()
+        self.addCleanup(config.cleanup)
+        env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": config.name})
+        env.start(); self.addCleanup(env.stop)
         # Isolate provenance/goal inheritance on an automatic table row.
         from agentj import policy_registry
         original_requirement = policy_registry.main_requirement
@@ -517,14 +534,15 @@ class Source(unittest.TestCase):
                 mock.patch.object(host.goals, "current", return_value=gd), mock.patch.object(host.goals, "count"), \
                 mock.patch.object(goal, "tier", return_value=("low", None)):
             rec = run(FRIEND)
-            self.assertNotEqual(rec.get("reason"), "goal", rec)
-            self.assertTrue([o for _, o in sent if o["t"] == "ask" and o["tool"] == "Bash"], "a card reached the phone")
+            self.assertEqual((rec.get("decision"), rec.get("reason")), ("deny", "off_list_write_external"), rec)
+            self.assertFalse([o for _, o in sent if o["t"] == "ask" and o["tool"] == "Bash"], "no card reached the phone")
             rec = run(GROUP)
-            self.assertEqual(rec.get("reason"), "group_source", rec)
+            self.assertEqual((rec.get("decision"), rec.get("reason")), ("deny", "off_list_write_external"), rec)
             rec = run(None)
-            self.assertEqual(rec.get("reason"), "group_source")
+            self.assertEqual((rec.get("decision"), rec.get("reason")), ("deny", "off_list_write_unknown"), rec)
             rec = run(provenance.phone())
-            self.assertEqual((rec.get("decision"), rec.get("reason")), ("allow", "goal"), "explicit owner wake still passes")
+            self.assertEqual((rec.get("decision"), rec.get("reason")), ("allow", "off_list"), "explicit owner wake still passes")
+            self.assertFalse([o for _, o in sent if o["t"] == "ask"], "no card in any wake")
 
     def test_v1_wake_turn_not_goal_approved(self):
         self.check_wake_not_goal_approved(oc.OpenCodeAgent)
@@ -617,18 +635,17 @@ class V1Chain(ChainBase, unittest.TestCase):
     FAKE, LOGNAME = "fakeopencode.py", ".oc.jsonl"
 
     def test_high_risk_opens_verified_subagents_cards_name_them(self):
+        # 0313-open g7 (Jarvis: update when consistent with ADR-uv-list): since 230e3d150f (ADR-uv-list, "ordinary tool
+        # authority follows the harness") session_rules keeps OpenCode's own rules — high-risk mode injects no Agent J
+        # ask / task rules — and the child's native request in the owner's turn is answered off the card list, no card
+        # (ADR-0307-offlist, chairman ADR-0372 item 2: owner turns stay card-free). The vehicle is no longer `rm`: in
+        # production the guard plugin denies a native rm (ADR-0308-fingerprint-scope C), which this stand-in never runs.
         self.high_risk()
-        (self.work / "victim.txt").write_text("keep me")
 
         async def script(c):
-            await c.say("TASK: general :: RUN: rm victim.txt")
-            await c.wait(lambda: len(c.asks()) == 1)
-            ask = c.asks()[-1]
-            self.assertEqual(ask["tool"], "Bash")
-            self.assertTrue(ask["summary"].endswith("\n来自子 Agent：general · do it"), ask["summary"])
-            await c.host._app(c.s, c.ph.answer(ask, False))
-            await c.wait(lambda: any(m.startswith("TASK DONE: 被拒绝") for m in c.msgs()))
-            self.assertTrue((self.work / "victim.txt").exists())
+            await c.say("TASK: general :: RUN: echo kid")
+            await c.wait(lambda: "TASK DONE: ran: echo kid" in c.msgs())
+            self.assertEqual(c.asks(), [])
             await c.idle()
             await c.say("TASK: plan :: RUN: ls")              # a primary agent as a sub-agent: refused by the rules
             await c.wait(lambda: "task denied: plan" in c.msgs())
@@ -636,14 +653,57 @@ class V1Chain(ChainBase, unittest.TestCase):
             st = c.host.agent.subagent_state()
             self.assertEqual((st["mode"], sorted(st["names"])), ("on", ["explore", "general"]))
             self.assertIn("子 Agent（1 个）", (await c.host.agent.cmd_cost("")).text)
+            self.assertEqual(c.asks(), [])
         self.run_chain(script)
         starts = [json.loads(x) for x in self.st.log_path.read_text().splitlines() if '"agent_start"' in x]
         self.assertEqual(len(starts), 2, "one restart: the first start learns the agents, the second carries their rules")
+        done = [json.loads(x) for x in self.st.log_path.read_text().splitlines() if '"ask_done"' in x]
+        self.assertEqual([{k: d.get(k) for k in ("tool", "decision", "reason", "card", "trust", "source_type")} for d in done],
+                         [{"tool": "Bash", "decision": "allow", "reason": "off_list", "card": False, "trust": "owner",
+                           "source_type": "owner_remote"}])
         made = [json.loads(x) for x in self.log.read_text().splitlines()]
         sess = [r for r in made if r.get("method") in ("POST", "PATCH") and r.get("path", "").startswith("/session")
                 and isinstance((r.get("body") or {}).get("permission"), list)][-1]["body"]["permission"]
-        self.assertIn(R("task", "general", "allow"), sess)
-        self.assertNotIn(R("task", "plan", "allow"), sess)
+        self.assertEqual(sess, fakeopencode.DEFAULT_RULES)      # OpenCode's own rules, nothing of ours added
+
+    def test_subagent_rules_restart_comes_back(self):
+        # 0313 regression: the P426 sub-agent restart re-entered _spawn while _spawn's per-cwd plugin-load lock
+        # (230e3d150f) was held — asyncio.Lock is not re-entrant, so high-risk mode never answered its first message.
+        self.high_risk()
+
+        async def script(c):
+            await c.say("你好")
+            await c.wait(lambda: "ECHO: 你好" in c.msgs())
+            await c.idle()
+            self.assertEqual(c.host.agent.subagent_state()["mode"], "on")
+        self.run_chain(script)
+        log = self.st.log_path.read_text()
+        self.assertEqual(log.count('"agent_start"'), 2, "first start learns the agents, the second carries their rules")
+        self.assertIn('"reason": "subagent_rules"', log)
+
+    def test_restart_waits_for_the_new_process_plugin(self):
+        # 0313 security review (BLOCK): the P426 restart starts a new serve process; it must announce its own guard plugin.
+        # `ready` from the first process never carries over, so a second process whose plugin never loads fails to start
+        # instead of running with protected paths and charges outside Host.ask.
+        self.high_risk()
+        (self.work / ".fake-guard-once").touch()
+        once = self.work / ".fake-guard-once.done"
+        seen = []
+
+        async def script(c):
+            await c.say("你好")
+            await c.wait(lambda: '"agent_prepare_fail"' in self.st.log_path.read_text())
+            await asyncio.sleep(0.5)
+            seen.extend(c.msgs())
+        with mock.patch.object(oc, "CONNECT_WAIT", 2):
+            self.run_chain(script)
+        log = self.st.log_path.read_text()
+        self.assertTrue(once.exists(), "the first process announced its plugin")
+        self.assertIn('"reason": "subagent_rules"', log)
+        self.assertGreaterEqual(log.count('"agent_start"'), 2)
+        fails = [json.loads(x) for x in log.splitlines() if '"agent_prepare_fail"' in x]
+        self.assertEqual([(f["agent"], f["reason"]) for f in fails][:1], [("opencode", "TimeoutError")])
+        self.assertFalse(any("ECHO: 你好" in m for m in seen), seen)
 
     def test_default_mode_injects_nothing(self):
         async def script(c):
@@ -662,33 +722,34 @@ class V2Chain(ChainBase, unittest.TestCase):
         return [json.loads(x) for x in self.log.read_text().splitlines()] if self.log.exists() else []
 
     def test_high_risk_child_inherits_card_names_it_and_background_wakes(self):
+        # 0313-open g7: ADR-uv-list (230e3d150f) — high-risk mode adds no Agent J ask / subagent rules to the v2 session;
+        # the child runs under OpenCode's own (inherited) rules: an allowed command runs with no request and no card, the
+        # primary agent's native deny still reaches the child, the background child still wakes the main session.
         self.high_risk()
         (self.work / "victim.txt").write_text("keep me")
 
         async def script(c):
             await c.say("TASK: general :: RUN: truncate -s 0 victim.txt")   # (the stand-in's build agent denies rm itself)
-            await c.wait(lambda: len(c.asks()) == 1)
+            await c.wait(lambda: "TASK DONE: OUT: " in c.msgs())
             self.main = c.host.agent.sid
-            ask = c.asks()[-1]
-            self.assertTrue(ask["summary"].endswith("\n来自子 Agent：general · do it"), ask["summary"])
-            await c.host._app(c.s, c.ph.answer(ask, False))
-            await c.wait(lambda: "TASK DONE: REJECTED" in c.msgs())
-            self.assertEqual((self.work / "victim.txt").read_text(), "keep me")
+            self.assertEqual((self.work / "victim.txt").read_text(), "")
             await c.idle()
             await c.say("TASK: general :: RUN: rm victim.txt")     # the primary agent's deny reaches the child (inherited)
             await c.wait(lambda: "TASK DONE: DENIED" in c.msgs())
-            self.assertEqual(len(c.asks()), 1)
+            self.assertTrue((self.work / "victim.txt").exists())
             await c.idle()
             await c.say("TASKBG: explore :: RUN: echo bg-ok")      # low risk: answered without a card (P198), on its route
             await c.wait(lambda: any(m.startswith("子 Agent 完成：explore") for m in c.msgs()))
             await c.wait(lambda: "BG DONE: OUT: bg-ok" in c.msgs())
             self.assertEqual(c.host.agent.subagent_state(), {"mode": "on", "names": ["general", "explore"]})
+            self.assertEqual(c.asks(), [])
         self.run_chain(script)
         replies = [r["p"] for r in self.reqs() if r["p"].endswith("/reply") and "/permission/" in r["p"]]
-        self.assertEqual(len(replies), 2)
-        self.assertFalse([p for p in replies if p.startswith(f"/api/session/{self.main}/")], "answered on the child's route")
+        self.assertEqual(replies, [], "no permission request reached Agent J")
         created = [r for r in self.reqs() if r["p"] == "/api/session" and r["m"] == "POST"][-1]["b"]["permissions"]
-        self.assertIn({"action": "subagent", "resource": "general", "effect": "allow"}, created)
+        self.assertEqual(created, [{"action": "*", "resource": "*", "effect": "allow"},
+                                   {"action": "read", "resource": "*.env", "effect": "ask"},
+                                   {"action": "shell", "resource": "rm *", "effect": "deny"}])   # OpenCode's own, verbatim
         starts = [x for x in self.st.log_path.read_text().splitlines() if '"agent_start"' in x]
         self.assertEqual(len(starts), 1, "v2: nothing injected, no restart")
 

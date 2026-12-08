@@ -24,9 +24,10 @@ if mode=='phone':
  c,_=s.accept(); f=c.makefile(); auth=json.loads(f.readline()); frame=json.loads(f.readline())
  assert auth=={'type':'auth','token':'synthetic-peer-token'} and frame['type']=='user'
  text=frame['message']['content']
- row={'type':'user','isMeta':True,'origin':{'kind':'peer','name':'Agent J Phone'},'message':{'content':text}}
+ # Claude Code 2.1.3xx keeps a UUID-shaped frame msg_id as the record's origin.msg_id
+ row={'type':'user','isMeta':True,'sessionId':'voye-session','origin':{'kind':'peer','name':'Agent J Phone','msg_id':frame['msg_id']},'message':{'content':text}}
 else:
- row={'type':'user','isMeta':True,'origin':{'name':'Agent J Phone'},'message':{'content':'show the file'}}
+ row={'type':'user','isMeta':True,'sessionId':'voye-session','origin':{'name':'Agent J Phone'},'message':{'content':'show the file'}}
 pathlib.Path(transcript).write_text(json.dumps(row)+'\n');print('delivered',flush=True)
 sys.stdin.readline()
 block={'type':'tool_use','id':'voye-call','name':'Bash','input':{'command':command}}
@@ -37,8 +38,11 @@ def emit(kind,**extra):
  assert p.returncode==0,(p.stderr,p.stdout)
  # A native-allowed PreToolUse emits no output: this is not a grant.
  return json.loads(p.stdout) if p.stdout.strip() else {}
-a=emit('PreToolUse');decision=a.get('hookSpecificOutput',{}).get('permissionDecision')
-print(json.dumps({'decision':decision}),flush=True)
+a=emit('PreToolUse');pre=decision=a.get('hookSpecificOutput',{}).get('permissionDecision')
+if pre=='ask':
+ # Claude Code: a PreToolUse "ask" opens the permission flow, so PermissionRequest hooks run next
+ decision=emit('PermissionRequest').get('hookSpecificOutput',{}).get('decision',{}).get('behavior')
+print(json.dumps({'pre':pre,'decision':decision}),flush=True)
 if decision!='deny':
  p=subprocess.run(command,shell=True,capture_output=True,text=True,cwd=work,timeout=8)
  print(json.dumps({'exit':p.returncode,'stdout':p.stdout}),flush=True)
@@ -90,12 +94,18 @@ class RealProcessPhone(unittest.IsolatedAsyncioTestCase):
             (registry / 'owner.json').write_text(json.dumps(self.native.session))
             key = registry / f'{proc.pid}.{hashlib.sha256(str(peer).encode()).hexdigest()}.key'
             key.write_text(json.dumps({'peerToken': 'synthetic-peer-token'})); key.chmod(0o600)
-            self.native.native_request = ('voye-session', self.send, 'show the file')
+            from agentj import shared_turn_origin
             self.native.pending_text = 'show the file'
             self.native.pending_source = self.native.native_source = provenance.phone()
+            # a2d12ce175: the Host mints the record attestation and claude_send carries its id as the frame msg_id
+            self.native.native_request = shared_turn_origin.mint(self.native, self.send, 'show the file')
             if mode == 'phone':
-                await asyncio.wait_for(asyncio.to_thread(__import__('agentj.shared', fromlist=['claude_send']).claude_send,
-                    self.native.session, 'show the file', provenance.phone()), 8)
+                self.native.session['_agentj_transcript_attestation'] = self.native.native_request
+                try:
+                    await asyncio.wait_for(asyncio.to_thread(__import__('agentj.shared', fromlist=['claude_send']).claude_send,
+                        self.native.session, 'show the file', provenance.phone()), 8)
+                finally:
+                    self.native.session.pop('_agentj_transcript_attestation', None)
             self.assertEqual(await asyncio.wait_for(proc.stdout.readline(), 8), b'delivered\n')
             self.native.read_transcript()
             if mode == 'phone':
@@ -110,7 +120,11 @@ class RealProcessPhone(unittest.IsolatedAsyncioTestCase):
             if not line:
                 err = await proc.stderr.read()
                 self.fail('child exited before hook decision: ' + err.decode()[:1200])
-            decision = json.loads(line)['decision']
+            answer = json.loads(line)
+            # b268211871 (ADR st-kdpq): PreToolUse asks for every file show in the served session, so the
+            # PermissionRequest broker decides; a foreign session's hook gets no answer at all.
+            self.assertEqual(answer['pre'], 'ask' if session == 'voye-session' else None, answer)
+            decision = answer['decision']
             if decision != 'deny':
                 result = json.loads(await asyncio.wait_for(proc.stdout.readline(), 8))
                 receipt = json.loads(result['stdout'].splitlines()[-1])

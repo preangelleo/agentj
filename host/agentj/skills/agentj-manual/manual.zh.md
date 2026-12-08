@@ -425,7 +425,7 @@ Agent J 主机上的 Claude Code 或 Codex 登录过期，Agent 就回不了话�
 - 也可以直接在聊天里说「换 Claude 备用账号」。在 Agent J 主机上：`agentj account list` 看账号，`agentj account use claude 备用` 切换；添加账号用 `agentj account add claude 备用`，要在你自己的终端里运行。
 - 额度按账号分开记：正在用的账号显示实时读数，其他账号显示上次读到的。
 - 正在用的账号不能删除，先切到另一个。删除前会弹确认卡，这个账号存的登录凭据也一起删掉。
-- Agent J 主机的环境里设了 `ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN` 时，它会盖过这里选的 Claude 账号，暂时不能切换。
+- Claude Code 可能优先用 `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN` 或 `apiKeyHelper`。遇到 API 余额或账单上限错误时，在主机运行 `agentj doctor` 查看凭据名称和来源。要用订阅，请在该来源停用 API 凭据，登录订阅账号后重启 Agent J 服务或共享会话。订阅的 5 小时用量和 API 余额分开计算。
 - 不要把 token 发进聊天。
 
 ## 遥控器管理
@@ -842,6 +842,8 @@ Olares 应用内的 AI 工具扫描、切换、重启与失败恢复由镜像内
 ### 托管后台任务
 
 `agentj busy run --detach --report REPORT.md -- <命令…>` 登记一次性后台任务。busy run 按资源容量等待、降低子进程优先级，并核对明确指定的报告非空且退出码为 0 后才标记交付。管理器返回失败不自动重试；隔离会话拒绝可能逃出沙箱的管理器启动。当前会话 sandbox/approval 策略无法核验时，当前版本拒绝原生 AI 编程工具和 shell 包装的脱离启动；这些任务继续使用会话托管派单。十分钟没有观察到输出或有界工作目录元数据变化时记录 `stalled`；不会杀任务，也不会据此获得自主唤醒权限。未知结果先核对，不自动重放。
+
+`agentj busy run --ok-exit 0,1 -- <命令…>` 在派活时声明预期退出码（例如 diff 有差异时的 1）：完成提示写「退出码 1（派活时声明为预期）」，不按失败处理，报告核对照常；没声明的非 0 退出码仍按失败。主 Agent 用 Claude Code 的后台命令运行 busy run 时，Claude 自己的完成通知就是唯一一条：busy run 以任务的真实退出码结束（声明过的码按 0），在输出末尾写明真实退出码、报告和核对要求，主机不再另发完成提示。
 
 
 登录救援会填入或替换登录凭据，属于明确指纹清单；每次发起都要当场验证，不复用五分钟内的旧验证。

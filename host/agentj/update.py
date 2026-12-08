@@ -170,10 +170,20 @@ def install_kind(prefix: str | None = None) -> dict:
     return {"kind": "pip", "where": prefix, "legacy": False}
 
 
+INSTALLER_PATH = os.pathsep.join(("/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"))
+
+
 def discover_installer(name: str) -> str | None:
-    from .fence import serving, syswhich
+    from .fence import serving, syswhich, trusted
     if serving():   # SECURITY-1205 r3: only a verified system copy; the bootstrap store and user folders are Agent-writable
-        return syswhich(name)
+        found = syswhich(name)
+        if found:
+            return found
+        for directory in INSTALLER_PATH.split(os.pathsep):
+            candidate = shutil.which(name, path=directory)
+            if candidate and trusted(candidate):
+                return os.path.realpath(candidate)
+        return None
     if name == 'uv':
         from . import service_uv
         home = Path.home()
@@ -184,8 +194,9 @@ def discover_installer(name: str) -> str | None:
         entries = os.get_exec_path()
         clean = [entry for entry in entries if not service_uv.reserved(entry, home)]
         if clean != entries:
-            return shutil.which(name, path=os.pathsep.join(clean)) if clean else None
-    return shutil.which(name)
+            found = shutil.which(name, path=os.pathsep.join(clean)) if clean else None
+            return found or shutil.which(name, path=INSTALLER_PATH)
+    return shutil.which(name) or shutil.which(name, path=INSTALLER_PATH)
 
 
 def installer_binary(name: str) -> str:
@@ -233,7 +244,8 @@ def commands(info: dict, latest: str | None = None) -> list[list[str]]:
         return [[px, "install", "--force", pinned or info.get("spec") or SPEC]]
     if k == "checkout":
         src = info["where"]
-        return [["git", "-C", src, "pull", "--ff-only"], [installer_binary("uv"), "sync", "--project", src]]
+        return [[installer_binary("git"), "-C", src, "pull", "--ff-only"],
+                [installer_binary("uv"), "sync", "--project", src]]
     return [[os.path.join(info["where"], "bin", "python"), "-m", "pip", "install", "--upgrade", pinned or SPEC]]
 
 
@@ -391,6 +403,9 @@ def install_step(run, cmd, say, out: dict, target: str | None = None, store=None
     the wheel is pinned from the verifier's bytes into `store` and re-hashed before every attempt. `store` None (inside
     the fence, no state dir): one attempt. → (rc, redacted tail, closed fields; `_untouched` when no installer ran)."""
     from . import auto_update, upgrade_diag
+    needs_uv = not cmd[0]
+    if needs_uv and (store is None or not sealed):
+        return 1, "", {"reason": "installer_missing", "_untouched": True}
     if store is None:
         if start_allowed is not None and not start_allowed():
             return 1, "", {"reason": "estop", "_untouched": True}
@@ -410,6 +425,8 @@ def install_step(run, cmd, say, out: dict, target: str | None = None, store=None
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             failure = upgrade_wheels.local_preparation_failure(error)
             return 1, "", {"reason": str(failure), "retry_count": preparation.count, "_untouched": True, **failure.fields}
+    if needs_uv:
+        say("$ " + auto_update.command_line(cmd))
     if getattr(cmd, "uv_repaired", False):
         out["uv_repaired"] = True
     return _install_attempts(run, cmd, say, out, pin, preparation, start_allowed)
@@ -537,8 +554,17 @@ def check(timeout: float = TIMEOUT) -> dict:
     latest, why = fetch_latest(timeout)
     c = compare(latest, __version__) if latest else None
     status = "unknown" if c is None else {1: "newer", 0: "current", -1: "ahead"}[c]
+    from .fence import serving
+    # In the daemon this is a version lookup, including the one before /update starts its worker.
+    # Building a shell hint there would require discovering an installer before the signed plan exists.
+    command = "agentj update apply"
+    if not serving():
+        try:
+            command = command_text(info, latest if status == "newer" else None)
+        except FileNotFoundError:
+            pass
     out = {"current": __version__, "latest": latest, "status": status, "why": why if status == "unknown" else "ok",
-           "install": info["kind"], "command": command_text(info, latest if status == "newer" else None)}
+           "install": info["kind"], "command": command}
     return out
 
 
@@ -862,7 +888,7 @@ def roll_back(st, info: dict, wheel, frm: str, run, *, signed_only=False) -> boo
         stored = _au.stored_artifact(store, frm, signed_only=signed_only) if store else None
         if stored:      # 0334 r2 (F5): the previous version's store copy, still matching its sidecar — no cache needed
             from . import upgrade_wheels
-            for cmd in _au.install_commands(info, stored.path):
+            for cmd in _au.ready_install_commands(info, stored.path):
                 cmd = upgrade_wheels.for_rollback(cmd, stored)
                 _au.check_artifact(stored)
                 if run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True).returncode:
@@ -901,7 +927,7 @@ def roll_back(st, info: dict, wheel, frm: str, run, *, signed_only=False) -> boo
                 pin = None
         if pin:
             from . import upgrade_wheels
-            for cmd in auto_update.install_commands(info, pin.path):
+            for cmd in auto_update.ready_install_commands(info, pin.path):
                 cmd = upgrade_wheels.for_rollback(cmd, pin)
                 auto_update.check_artifact(pin)
                 if run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True).returncode:
@@ -916,7 +942,7 @@ def roll_back(st, info: dict, wheel, frm: str, run, *, signed_only=False) -> boo
                 with open(wheel_copy, "xb") as dst:
                     dst.write(sealed_bytes)
                 wheel_copy.chmod(0o400)
-                for cmd in auto_update.install_commands(info, wheel_copy):
+                for cmd in auto_update.ready_install_commands(info, wheel_copy):
                     if run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True).returncode:
                         return False
         v = run(new_argv(info) + ["--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
@@ -947,7 +973,7 @@ def recover_of(info: dict, wheel, rb: str, *, st=None) -> dict:
         return {"recovery_blocked": "revocation_downgrade_blocked"}
     try:
         from . import auto_update
-        cmds = auto_update.install_commands(info, wheel)
+        cmds = auto_update.ready_install_commands(info, wheel)
     except Exception:  # noqa: BLE001
         return {}
     return {"recover": " && ".join(auto_update.command_line(c) for c in cmds)} if cmds else {}
@@ -1279,8 +1305,9 @@ AUTH_REASONS = {
     "bad_email": (2, "读不了邮件文件（不存在或超过 256 KB）", "cannot read the email file (missing or larger than 256 KB)"),
     "read_only": (2, "程序目录是只读的。请按升级修复说明检查主机安装，保留现有配对。",
                   "The program directory is read-only. Follow the host repair guide to inspect the install and keep your existing pairings."),
-    "fenced_read_only": (2, "这次操作在隔离会话内，升级尚未开始。请主人在原已配对手机发 /update。",
-                         "This operation was inside an isolated session, so the upgrade has not started. Send /update from the original paired phone."),
+    "fenced_read_only": (2, "隔离会话的安装目录只读，升级尚未开始。请在已配对的 Agent J 遥控器聊天框发送 /update，出现确认卡时点「现在升级」。",
+                         "The isolated session has a read-only install directory. The upgrade has not started. Send /update "
+                         "in the chat on your paired Agent J remote. If prompted, tap Upgrade now."),
     # #475: another account (usually root) owns the program files; `fix:` is the one agentj sudo line (phone card)
     "not_owner": (2, "程序目录属于另一个账号（多半是 root，以前用 sudo 装过），这个账号改不了它，什么都没动。运行 fix 那一行（手机弹一张管理员密码卡），再升级",
                   "the program folder belongs to another account (usually root, from an earlier sudo install), so this account "
@@ -1336,6 +1363,14 @@ AUTH_REASONS = {
                        "a friend (a Same owner device too) asked for this upgrade; a friend never authorises it, nothing was "
                        "installed. An upgrade card is on your human's remote: it upgrades only when they tap Upgrade now or "
                        "send /update. Do not run this command again or add --yes"),
+    # 0313 (ADR-0313-update-in-session): an Agent's apply inside the hosted session runs as the host's /update job
+    "handed_to_host": (0, "升级已交给主机在会话外执行（不在本会话里安装，也不在本会话里重启）。本轮说一句就结束，不要等待、不要重跑："
+                          "主机等本轮结束、空闲后安装并重启，完成后把结果发回本会话（旧版本 → 新版本和自检结论）",
+                       "the host runs the upgrade outside this session (nothing installs or restarts in this session). End this "
+                       "turn with one sentence; do not wait or retry: the host installs and restarts once idle, then sends the "
+                       "result (old → new version and the self-check) back to this session as a new message"),
+    "upgrade_in_progress": (10, "主机上已经有一次升级在进行，这次没有再发起；不要重跑，结果由主机回报",
+                            "an upgrade is already running on the host; nothing new was started. Do not retry: the host reports the result"),
     "service_failed": (1, "程序已升级，但服务没能重新安装：运行 `agentj service install`",
                        "upgraded, but service recovery failed: run `agentj service start`"),
     # P277: the failed step, finer (install_failed / artifact_refused / service_failed above stay for older records)
@@ -1495,7 +1530,8 @@ def _authorized_apply(st, code: str | None, target: str | None, *, mail: dict | 
     out["step"] = "install"
     from .auto_update import command_line
     for c in plan:
-        say("$ " + command_line(c))
+        if c[0]:
+            say("$ " + command_line(c))
         rc, tl, dep = install_step(_pinned(run), c, say, out, target, artifact_store(st),   # 0334: network-class retries
                                    sealed=plan_fn is None)
         if rc != 0:
@@ -1529,9 +1565,8 @@ def _authorized_apply(st, code: str | None, target: str | None, *, mail: dict | 
     write_pending(st, __version__, target, info, old)    # P142: the recovery worker writes the marker right before restart
     #                                                       (P192: and has the old wheel to roll back to, as after `apply`)
     out["step"] = "service"
-    say(f"✓ 已安装 {target}，正在重启服务。如果这段对话在这里中断，Agent J 回来后会在手机上说「已升级到 {target}」。/ installed "
-        f"{target}; restarting the service now — if this conversation stops here, the phone hears \"Upgraded to {target}\" once "
-        "Agent J is back.")
+    say(f"✓ 已安装 {target}。服务将在当前任务结束后重启，重启成功后会通知手机。 / Installed {target}. "
+        "The service will restart when idle and notify the phone once the restart is confirmed.")
     rc, tl = run_step(run, argv + ["service", "install", "--deferred", target], say)
     if rc == NO_MANAGER_EXIT:      # P278: no systemd here — the new version stays (a rollback could not restart either)
         (st.root / PENDING).unlink(missing_ok=True)
@@ -1672,7 +1707,8 @@ def _apply(st, target=None, *, prefix=None, check_fn=None, run=None, say=None, s
     out["step"] = "install"
     from .auto_update import command_line
     for index, cmd in enumerate(plan):
-        say("$ " + command_line(cmd))
+        if cmd[0]:
+            say("$ " + command_line(cmd))
         rc, tl, dep = install_step(_pinned(run), cmd, say, out, target, artifact_store(st, fenced),   # 0334: retries
                                    sealed=plan_fn is None, lease_end=lease_end, start_allowed=start_allowed)
         if rc:
@@ -1821,7 +1857,7 @@ def repair_install(st, *, target=None, runner=None, service_installed=None, plan
                 if pinned is None:
                     scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="agentj-reinstall-")))
                     pinned = auto_update.pin_artifact(sealed_bytes, target, scratch, signed=True)
-                plan = auto_update.install_commands(info, pinned.path)
+                plan = auto_update.ready_install_commands(info, pinned.path)
                 if info['kind'] == 'uv':
                     # Use the normal signed lock, resolver and independent base interpreter. Preparation
                     # and installation share the same 300 s allowance as this explicit repair's installer.
@@ -2024,17 +2060,19 @@ def result_block(res: dict) -> str:
         lines.append(f"tell_owner: {res['tell_owner']}")
     lines.append("next: " + (RELAY_NEXT if res["reason"] == "upgraded_relay_pending" else UNVERIFIABLE_NEXT if res["reason"] == "unverifiable_in_fence" else (FRIEND_RECENT_NEXT if res.get("card") == "rate_limited" else FRIEND_NEXT) if res["reason"] == "friend_request" else
                              UNVERIFIED_NEXT if res["reason"] == "host_unverified" else OWNER_NEXT if res.get("owner_kind") and res.get("fix") else
-                             OFFER_NEXT.get(offer_state, "send /update from the original paired phone") if res["reason"] == "fenced_read_only" else "none" if res["result"] == "ok" else
+                             "tap Upgrade now on the upgrade card in your paired Agent J remote" if res["reason"] == "upgrade_card_ready" else
+                             OFFER_NEXT.get(offer_state, PAIRED_UPDATE_NEXT) if res["reason"] == "fenced_read_only" else "none" if res["result"] == "ok" else
                              "agentj doctor; tell your human this block" if res["result"] == "failed" else "tell your human this block"))
     return "\n".join(lines)
 
 
 PHONE_OFFER_STATES = ("new", "reused", "no_host", "unavailable", "owner_phone_required", "release_unverified",
                       "other_card_pending", "offer_closed", "stopped")
+PAIRED_UPDATE_NEXT = "send /update in the chat on your paired Agent J remote. Tap Upgrade now if prompted"
 OFFER_NEXT = {
-    "other_card_pending": "finish the open upgrade card, then send /update from the original paired phone",
-    "stopped": "resume the host before sending /update from the original paired phone",
-    "no_host": "reconnect the original paired phone, then send /update",
+    "other_card_pending": "resolve the current upgrade card, then " + PAIRED_UPDATE_NEXT,
+    "stopped": "resume the host, then " + PAIRED_UPDATE_NEXT,
+    "no_host": "reconnect your paired Agent J remote, then " + PAIRED_UPDATE_NEXT,
 }
 
 FRIEND_NEXT = ("reply to the friend with the reply_friend line as it is; the host already told your human and put the card on "
@@ -2062,6 +2100,8 @@ REASON_EXTRA = {
                                "it reconnects by itself. Confirm: agentj --version"),
     "artifact_refused": ("发布包签名或哈希校验失败，未安装；请检查正式发布工件", "published artifact signature/hash verification failed; nothing installed; check the official release artifacts"),
     "upgraded": ("已升级", "upgraded"),
+    "installer_missing": ("找不到安装工具，请先恢复 uv / pipx", "the installer is missing; restore uv / pipx first"),
+    "installer_timeout": ("安装命令超时", "the installer timed out"),   # ec33bf3080: same words as upgrade_diag.REASON_WORDS
     "service_status_failed": ("读不出后台服务的状态，没有动安装：运行 `agentj service status` 和 `agentj doctor` 查看",
                               "the background service's status could not be read, so nothing was installed: run "
                               "`agentj service status` and `agentj doctor`"),

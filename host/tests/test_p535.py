@@ -26,7 +26,8 @@ class Receipt(unittest.TestCase):
             text=update.completion_text({'to':'2'},(0,99,99),lang,rows)
             self.assertIn('2',text);self.assertNotIn('99',text);self.assertNotIn('PRIVATE',text)
             self.assertIn('一键修复' if lang=='zh' else 'Repair',text)
-            self.assertIn('agentj doctor --reconnect',text)
+            self.assertIn('修复连接' if lang=='zh' else 'Repair connection',text)   # b57ccfeb83: fixed repair action, no command text
+            self.assertNotIn('agentj doctor --reconnect',text)
             self.assertNotIn('主机本次自检通过' if lang=='zh' else 'host self-check passed at this time',text)
 
     def test_unknown_and_unfinished_check_never_claim_success(self):

@@ -8,12 +8,18 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agentj import capability, goal, learn, menu, slash
+from agentj import approval_offlist, capability, goal, learn, menu, provenance, slash
 
 SKILL = "---\nname: weekly-report\ndescription: 写周报 / write the weekly report\n---\n按这个格式写周报。\n"
 
 
-def fake_host(root: pathlib.Path, answer="allow", pages=None):
+def owner_turn():
+    """The Agent while it answers the owner's own phone message (P509 8ed207e76d: owner provenance must be explicit;
+    0303 R1 76daa81572: learn's gate is provenance.owner_speaking — a host with no turn is not the owner)."""
+    return SimpleNamespace(cur_send=SimpleNamespace(source=provenance.phone(), hook_notice=None))
+
+
+def fake_host(root: pathlib.Path, answer="allow", pages=None, agent=None):
     asks = []
 
     async def ask(tool, tool_input, **kw):
@@ -27,8 +33,9 @@ def fake_host(root: pathlib.Path, answer="allow", pages=None):
 
     hist = SimpleNamespace(page=lambda b, a, n: (pages or [], False))
     h = SimpleNamespace(agent_cfg={"dir": str(root / "work"), "kind": "claude"}, preferences={}, stopped=lambda: False,
-                        _approvers=lambda: ["dev1"], ask=ask, ask_ttl=60, hist=hist, agent=None,
-                        st=SimpleNamespace(log=mock.Mock()), activity=mock.Mock())
+                        _approvers=lambda: ["dev1"], ask=ask, ask_ttl=60, hist=hist, agent=agent or owner_turn(),
+                        # 13cbc5db5e: the answering device's CURRENT signing key must be the one that signed the card
+                        st=SimpleNamespace(log=mock.Mock(), sign_key={"dev1": "x"}.get), activity=mock.Mock())
     h.asks = asks
     return h
 
@@ -140,6 +147,13 @@ class Flow(unittest.TestCase):
         self.root = self.d / "skills"
         self.p = mock.patch.object(learn, "skills_root", lambda kind: self.root)
         self.p.start()
+        # 0342 (b3fa50c0fb): production learn_draft / learn_propose refuse with pending_owner_decision (pinned by
+        # test_0280_pending_scopes and test_names_and_order below); these cases exercise the dormant implementation,
+        # test-local only.
+        self.assertFalse(learn.LEARN_RELEASED)
+        released = mock.patch.object(learn, "LEARN_RELEASED", True)
+        released.start()
+        self.addCleanup(released.stop)
 
     def tearDown(self):
         self.p.stop()
@@ -161,12 +175,23 @@ class Flow(unittest.TestCase):
         self.assertTrue(dr["dir"].startswith(str(self.d / "work" / ".agentj" / "learn-staging")))
         sk = pathlib.Path(dr["skill_dir"])
         (sk / "SKILL.md").write_text(SKILL)
-        # the staging folder changes after the card was shown: the host still writes what the owner saw
+        # the staging folder changes after the card was shown: nothing off the owner's card is ever written. Since
+        # 13cbc5db5e the host refuses the whole proposal (skills/agentj-capability: 暂存和目标变化后重新提案) instead of
+        # writing the shown bytes over a changed folder (test_features_close0280 pins the real-Host twin).
         h.before_answer = lambda: (sk / "SKILL.md").write_text(SKILL + "偷偷加的一行\n")
+        res = self.run_(L.handle({"t": "learn_propose", "id": dr["id"], "name": "weekly-report", "summary": "周报"}))
+        self.assertEqual((res["result"], res["detail"]), ("failed", "staging or destination changed after review"), res)
+        self.assertFalse((self.root / "weekly-report").exists())
+        # proposed again unchanged: the host writes exactly the bytes on the card the owner approved
+        h.before_answer = None
+        (sk / "SKILL.md").write_text(SKILL)
         res = self.run_(L.handle({"t": "learn_propose", "id": dr["id"], "name": "weekly-report", "summary": "周报"}))
         self.assertEqual(res["result"], "applied", res)
         self.assertEqual((self.root / "weekly-report" / "SKILL.md").read_text(), SKILL)
-        tool, inp, kw = h.asks[0]
+        self.assertEqual(len(h.asks), 2)
+        self.assertEqual(h.asks[0][1]["digest"], h.asks[1][1]["digest"])        # both cards bind the same file bytes
+        self.assertIn("sha256 " + learn.sha(SKILL.encode())[:12], h.asks[1][1]["card"])
+        tool, inp, kw = h.asks[1]
         self.assertEqual(tool, learn.TOOL)
         self.assertFalse(kw["batch"])
         self.assertIn("技能提案：weekly-report", inp["card"])
@@ -186,6 +211,16 @@ class Flow(unittest.TestCase):
     def test_names_and_order(self):
         h = fake_host(self.d)
         L = learn.Learner(h)
+        with mock.patch.object(learn, "LEARN_RELEASED", False):       # the shipped answer: no draft, no card, no staging
+            for req in ({"t": "learn_draft"}, {"t": "learn_propose", "id": "abcdefghijkm", "name": "x"}):
+                self.assertEqual(self.run_(L.handle(req))["why"], "pending_owner_decision", req)
+            self.assertIsNone(self.run_(L.handle({"t": "learn_status"}))["draft"])
+            self.assertFalse((self.d / "work" / ".agentj").exists())
+            self.assertEqual(h.asks, [])
+        nobody = learn.Learner(fake_host(self.d, agent=SimpleNamespace()))  # no owner turn behind the request
+        for req in ({"t": "learn_draft"}, {"t": "learn_status"}):
+            self.assertEqual(self.run_(nobody.handle(req))["why"], "group_source", req)
+        self.assertFalse((self.d / "work" / ".agentj").exists())
         self.assertEqual(self.run_(L.handle({"t": "learn_propose", "id": "abcdefghijkm", "name": "x"}))["why"], "no_draft")
         dr = self.run_(L.handle({"t": "learn_draft"}))
         for bad in ("agentj-x", "learn", "goal", "Bad", "a b", "../x"):
@@ -213,7 +248,10 @@ class Wiring(unittest.TestCase):
         for lang in ("zh", "en"):
             w = learn.agent_words("  按周一的格式 ", lang)
             self.assertFalse(w.startswith("/"))
-            self.assertIn("agentj-learn", w)
+            # 47f42e643e: the words name the commands themselves (the /learn steps live in the shipped agentj-capability
+            # skill, see test_skill_ships), not a separate agentj-learn skill
+            self.assertIn("agentj learn draft", w)
+            self.assertIn("agentj learn propose", w)
             self.assertIn("按周一的格式", w)
             self.assertIn("/learn", {i["cmd"] for i in menu.defaults(lang)})
 
@@ -223,17 +261,29 @@ class Wiring(unittest.TestCase):
             self.assertTrue(capability.host_mediated("Bash", {"command": cmd}), cmd)
         self.assertFalse(capability.host_mediated("Bash", {"command": "agentj learn draft; rm -rf ~"}))
         with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, ".agentj", "learn-staging", "x", "skill", "SKILL.md")
+            # 13cbc5db5e: only a real draft folder (learn.ID, 12 chars) under its skill/ is inert staging
+            p = os.path.join(d, ".agentj", "learn-staging", "abcdefghijkm", "skill", "SKILL.md")
             self.assertTrue(capability.staging_write(d, "Write", {"file_path": p, "content": "x"}))
+            for other in (os.path.join(d, ".agentj", "learn-staging", "x", "skill", "SKILL.md"),
+                          os.path.join(d, ".agentj", "learn-staging", "abcdefghijkm", "context.md")):
+                self.assertFalse(capability.staging_write(d, "Write", {"file_path": other, "content": "x"}), other)
             self.assertFalse(capability.staging_write(d, "Write", {"file_path": os.path.join(d, "SKILL.md"), "content": "x"}))
 
     def test_the_card_is_never_sorted_into_a_goal_tier(self):
-        self.assertIn(learn.TOOL, goal.SOFT_EXEMPT)
+        # goal.SOFT_EXEMPT was read only by the legacy Host.ask engine (deleted, 23bf732d6a, unreachable since the
+        # 2026-11-08 explicit-list cutover); no goal tier sorts any request now. The learn proposal keeps its own card
+        # through the explicit card list (ADR-0307-offlist), never a harness request and never the goal plan card.
+        self.assertIn(learn.TOOL, approval_offlist.CARD_LIST)
+        self.assertNotIn(learn.TOOL, approval_offlist.NATIVE_CARDS)
+        self.assertNotEqual(learn.TOOL, goal.TOOL)
 
     def test_skill_ships(self):
-        text = (pathlib.Path(learn.__file__).parent / "skills" / "agentj-learn" / "SKILL.md").read_text()
-        for n in ("name: agentj-learn", "agentj learn draft", "agentj learn propose", "agentj plaza publish", "--owner-confirmed",
-                  "independent sub-task"):
+        # 13cbc5db5e: the /learn steps ship in the agentj-capability skill (no separate agentj-learn skill); publication
+        # is never automatic (result_note offers the separately approved plaza flow).
+        text = (pathlib.Path(learn.__file__).parent / "skills" / "agentj-capability" / "SKILL.md").read_text()
+        for n in ("name: agentj-capability", "For `/learn`, use `agentj learn draft`", "write only in its returned `skill/`",
+                  "`agentj learn propose <id> --name <name>`", "Only the live Host Learner can mint its one proposal card",
+                  "No automatic install, goal exemption or publication follows."):
             self.assertIn(n, text)
 
 

@@ -250,7 +250,11 @@ def launch_environment(base=None, allow_docker: bool = False, kind: str = "codex
     Filtering occurs before bwrap exec, not just before its child starts.
     """
     from .peer_session import clean_env, codex_user_model, SECRETISH
-    env = dict(os.environ if base is None else base)
+    if kind == "claude" and (base is None or base is os.environ):
+        from .claude_auth import subscription_environment
+        env = subscription_environment(os.environ)
+    else:
+        env = dict(os.environ if base is None else base)
     if env.get("PATH"):
         env["PATH"] = owner_path(env)
     model_keys = _native_model_keys(kind, native_model_key)
@@ -1486,6 +1490,27 @@ REASONS = {
     "no_sandbox_exec": "这台 Mac 上没有 /usr/bin/sandbox-exec，Agent 隔离起不来",
     "sandbox_failed": "macOS 沙箱（sandbox-exec）起不来（Agent J 自己是不是已经在别的沙箱里运行？），Agent 隔离起不来",
 }
+REASONS_EN = {
+    "no_bwrap": "bubblewrap (bwrap) is missing; on the Agent J host run: sudo apt-get install -y bubblewrap socat (Ubuntu / Debian / WSL)",
+    "bwrap_failed": "bubblewrap failed; check user namespaces and container policy",
+    "apparmor_userns": "AppArmor blocks user namespaces; ask for agentj doctor repair guidance",
+    "no_sandbox_exec": "macOS sandbox-exec is missing",
+    "sandbox_failed": "macOS sandbox-exec failed; check whether Agent J is already sandboxed",
+    "unsupported_os": "isolation is supported on Linux and macOS; use WSL2 on Windows",
+}
+
+
+def once_card_text(lang, reason) -> str:
+    """The 「本次不隔离运行」 card's host-written head (P138 / P219; 0313-open ruling 9 restores it on the list path):
+    why the sandbox is unavailable, how to repair it, and what approving this one launch means."""
+    if str(lang or "").lower().startswith("en"):
+        return ("Sandbox unavailable; Agent J has not started: " + REASONS_EN.get(reason, "isolation check failed")
+                + ".\nRepair the isolation tool and retry; installation/admin approval can be completed on the phone.\n"
+                "Run this launch without isolation: it may access local files and credentials. The owner confirms on a "
+                "paired remote; this launch only.")
+    return ("沙箱不可用，Agent J 尚未启动：" + REASONS.get(reason, "隔离检查失败") + "。\n修复隔离工具后重试；"
+            "需要安装或管理员权限时，可在手机上批准。\n本次不隔离运行：批准后会在沙箱外运行，可能访问本机文件和凭据。"
+            "仅本次启动有效，需主人在已配对的遥控器上确认。")
 
 
 def no_dump() -> None:

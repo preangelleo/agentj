@@ -38,12 +38,12 @@ class Grant:
                 and enabled(self.agent) and all(root.live() for root in self.roots))
 
 
-def merge(agent, grants, *, hop):
+def merge(agent, grants, *, hop, exact=False):
     if any(g is None or not g.live() for g in grants):
         return None
     depth = max(g.hop + hop for g in grants)
     roots = tuple({id(root): root for g in grants for root in g.roots}.values())
-    return Grant(agent, roots, depth) if depth <= 3 else None
+    return Grant(agent, roots, depth) if exact or depth <= 3 else None
 
 
 def accepted(agent, send, *, starting=False):
@@ -71,6 +71,12 @@ class HostLaunch:
     def __init__(self, agent):
         self.agent, self.initial, self.identity = agent, _session(agent), None
 
+    def bind(self):
+        identity = _session(self.agent)
+        if self.identity is None and all(identity[:2]) and all(
+                a is None or a == b for a, b in zip(self.initial, identity)):
+            self.identity = identity
+
     def live(self):
         agent, host = self.agent, self.agent.host
         return (self.identity is not None and host.agent is agent and self.identity == _session(agent)
@@ -93,9 +99,7 @@ def remember(agent, send, cid):
 def seal(agent):
     opening = agent.__dict__.pop('_continuation_opening', None)
     if opening is not None:
-        identity = _session(agent)
-        if all(identity[:2]) and all(a is None or a == b for a, b in zip(opening.initial, identity)):
-            opening.identity = identity
+        opening.bind()
 
 
 def _host_chain(agent):
@@ -111,13 +115,39 @@ def begin(host, send):
     if agent is None or getattr(agent, 'cur_send', None) is not send or getattr(agent, 'host', None) is not host:
         return
     from .background_done import CompletionSend
-    if type(send) is not CompletionSend:
+    if type(send) is not CompletionSend or hasattr(send, 'continuation'):
         return
     ids = _host_chain(agent)
     book = agent.__dict__.get('_continuation_chains', {})
-    send.continuation = merge(agent, [book.pop(cid, None) for cid in dict.fromkeys(ids)], hop=1) if ids else None
+    exact = send is getattr(getattr(host, 'background_done', None), 'inflight', None)
+    send.continuation_checked = exact
+    lookup = book.get if exact else book.pop
+    send.continuation = merge(agent, [lookup(cid, None) for cid in dict.fromkeys(ids)], hop=1, exact=exact) if ids else None
     if send.continuation is not None:
         host.st.log('host_continuation', id=send.turn, hop=send.continuation.hop, result='open')
+        link(host)
+
+
+def link(host):
+    """Attach a new launch window to the same original authority once the adapter proves delivery."""
+    from .claude_children import Roster
+    grant = current(host)
+    if grant is None:
+        return
+    send = host.agent.cur_send
+    if send is not getattr(host.background_done, 'inflight', None) or getattr(send, 'continuation_linked', False):
+        return
+    launch = host.busy.launch
+    chain = send.owner_chain
+    if cid := launch.follow(chain['at'], chain['words']):
+        Roster._put(host.agent._continuation_chains, cid, grant)
+        send.continuation_linked = True
+
+
+def choose():
+    from .ask import note
+    return {'behavior': 'deny', 'reason': 'autonomous',
+            'message': note('autonomous', 'zh') + ' / ' + note('autonomous', 'en')}
 
 
 def current(host):
@@ -143,6 +173,50 @@ def current(host):
     return grant
 
 
+def shared_current(host):
+    """Only the main-thread request tied to the attested native completion prompt."""
+    from . import host_turns
+    agent = getattr(host, 'agent', None)
+    if agent is None or not host_turns.is_native_completion(host) or getattr(agent, 'phone_turn', False):
+        return None
+    binding = agent.__dict__.get('_native_followup')
+    if (not binding or agent.__dict__.get('_owner_cancel_overflow')
+            or provenance.unattended_turn(agent) != 'system'
+            or provenance._shared_child(agent) is not provenance._UNSET):
+        return None
+    grant, session, prompt, generation, tasks = binding
+    if ((session, prompt, generation) != ((agent.session or {}).get('sessionId'), agent.turn_prompt_id, agent.turn_gen)
+            or not grant.live()):
+        return None
+    board = host.busy
+    if all(key not in agent.__dict__.get('_owner_cancelled_tasks', ()) and board.launched.get(key) is False
+           and board.native_starts.get(key, {}).get('generation') == ident for key, ident in tasks):
+        return grant
+
+
+def permission_grant(host):
+    from . import claude_children
+    native = claude_children.request(host)
+    if native is not None:
+        return native.launch if isinstance(native.launch, Grant) and native.live() else None
+    return current(host) or shared_current(host)
+
+
+async def agent_question(agent, card, gone):
+    host = agent.host
+    task = getattr(host, 'task_label', None)
+    if getattr(host, 'agent', None) is agent and permission_grant(host):
+        return await host.question(card, gone, task=task, agent_choice=True)
+    return await host.question(card, gone, task=task)
+
+
+def cli_question(host, pid, uid):
+    """A shell question can return control to the Agent, without granting the caller any operation."""
+    from . import busy_launch, busy_native
+    if uid != os.getuid() or type(pid) is not int or current(host) is None:
+        return False
+    return bool(busy_native.main_launch_chain(host, pid, busy_launch.procs()))
+
 def decided(host, native, send, decision, act):
     if native is not None:
         roster = native.roster
@@ -150,7 +224,7 @@ def decided(host, native, send, decision, act):
         host.st.log('claude_continuation', id=roster.first, hop=native.launch.hop,
                     allow=roster.counts[0], deny=roster.counts[1], result='decision')
     else:
-        host.st.log('host_continuation', id=send.turn, allow=int(decision == 'allow'), deny=int(decision == 'deny'))
+        host.st.log('host_continuation', id=getattr(send, 'turn', None), allow=int(decision == 'allow'), deny=int(decision == 'deny'))
     if decision == 'deny':
         held(host, native, send, *act)
 
@@ -194,7 +268,10 @@ def held(host, native, send, tool, inp, why=None):
     naming that step, with one reply button. No card from this turn (ADR-0307); the step runs again in the owner's
     turn. Credential / private-state steps stay refused in the owner's turn too → nothing to tap, nothing posted."""
     told = native.roster if native is not None else send
-    if why in ('credential', 'private_state') or getattr(told, 'told', False):
+    if told is None:
+        return
+    if (why in ('credential', 'private_state') or getattr(told, 'told', False)
+            or getattr(send, 'continuation_checked', False) and why not in _WHAT):
         return
     try:
         shown, hosts = _shown(tool, inp if isinstance(inp, dict) else {})

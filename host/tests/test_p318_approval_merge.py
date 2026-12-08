@@ -79,8 +79,15 @@ class ConfigCards(unittest.IsolatedAsyncioTestCase):
         return [json.loads(x) for x in self.st.log_path.read_text().splitlines() if f'"{ev}"' in x]
 
     async def test_same_key_twice_is_one_card_and_the_allow_applies(self):
+        # 7aa5df0687 (541 lifecycle): an identical repeat keeps the card only when it comes from the same verified task
+        # origin (an unidentified caller replaces it instead — test_p541_ctl_source); here both come from one task
+        import copy
+        from agentj import approval_review, provenance
+        origin = approval_review.remember(self.host, self.host.hist_add({"k": "phone", "name": "你", "text": "允许 Docker"},
+                                                                          "", "done"), provenance.phone())
         for _ in range(2):                         # an identical repeat keeps the pending card (no second push)
-            out = await self.agent_set("agent.allow_docker", True)
+            with patch("agentj.bounded_plan.caller_origin", return_value=copy.deepcopy(origin)):
+                out = await self.agent_set("agent.allow_docker", True)
             self.assertEqual(out["code"], "owner_approval")
             await self.settle(lambda: len(self.cards) >= 1)
         self.assertEqual(len(self.cards), 1)

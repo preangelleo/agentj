@@ -1169,8 +1169,8 @@ def items(host) -> list[dict]:
         try:
             data = load(st)
         except (ValueError, OSError):
-            return []
-        rows = list(data['grants'].items())
+            data = None
+        rows = list(data['grants'].items()) if data else []
     from . import mail as M
     try:
         account = account_of(M.read_config(st))
@@ -1190,7 +1190,9 @@ def items(host) -> list[dict]:
                     'uses': int(row.get('uses') or 0),
                     'created': c['created'], 'state': state})
     out.sort(key=lambda x: (x['state'] != 'live', -x['created']))
-    return out[:100]
+    from . import secret_run    # 0313: script secret grants share this list (kind 'secret'); live ones first, the phone shows 100
+    sec = secret_run.items(host)
+    return ([r for r in sec if r['state'] == 'live'] + out + [r for r in sec if r['state'] != 'live'])[:100]
 
 
 def revoke(st, gid, by=None) -> bool:
@@ -1229,7 +1231,8 @@ async def on_phone(host, s, t: str, obj: dict) -> None:
         return
     if t == 'automation_grant_revoke':
         gid = obj.get('id')
-        if await asyncio.to_thread(revoke, host.st, gid, s.device):
+        from . import secret_run            # 0313: an `sr-` id is a script secret grant
+        if await asyncio.to_thread(secret_run.revoke if str(gid).startswith('sr-') else revoke, host.st, gid, s.device):
             with contextlib.suppress(Exception):
                 host.activity('automation_grant_revoke', id=gid, by=host._dname(s.device))
             await push(host)

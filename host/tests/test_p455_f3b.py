@@ -5,9 +5,10 @@
 - the host registry (peer_origin.register, outside the fence) records the harness files inside those trees; "sealed" =
   root-owned chain OR inside / on the pinned way to a read-only tree, and the stat identity equals the registry record;
 - bare words in today's real dispatch command resolve through PATHs the HOST reads (the shared session's /proc environ,
-  serve's own PATH, the user manager's environment) — proven → no card (owner turn and same_host); not proven → the card
-  names its class (opaque, never 「改凭据」) and why; negative controls: a fake claude earlier on PATH, a writable
-  directory before the hit (fenced caller), owner / hash / new-version mismatch, a mise shim, BASH_ENV → card;
+  serve's own PATH, the user manager's environment) — proven or not, Host.ask answers a dispatch off-list with no card
+  (ADR-uv-list); an unregistered harness binary gets one host.log line + one owner notice (0313-open ruling 6);
+  registry negative controls: a fake claude earlier on PATH, a writable directory before the hit (fenced caller),
+  owner / hash / new-version mismatch, a mise shim, BASH_ENV → not proven;
 - a harness's own update failing on the read-only tree inside the fence says so (zh / en), never silent.
 No real unit, user manager, state or live fence is touched (systemctl / systemd-run spawns fail the test).
 """
@@ -429,32 +430,29 @@ class Dispatch469(sh.SameHost):
         self.assertEqual((res["behavior"], card), ("allow", None))
         self.assertEqual(len(self.cards()), before, "no card at all")
         self.assertEqual(self.last()["cats"], [], "not 「改凭据」")
-        self.assertIn("agentj-p469-ceo.service", json.loads((self.st.root / "busy" / "peer_launch.json").read_text())["units"])
-
-    def test_same_host_today_command_no_card(self):
-        self.owner_launch(self.f.today())
-        self.away()
-        self.peer_message(self.ceo_unit("agentj-p469-ceo")[1])
-        self.assertEqual(provenance.unattended_turn(self.native), "same_host")
-        before = len(self.cards())
-        d, _ = self.permission(self.f.today("agentj-p470-ceo"))
-        self.assertEqual((d.get("behavior"), self.last()["reason"], self.last()["cats"]), ("allow", "same_host", []))
-        self.assertEqual(len(self.cards()), before)
-        self.assertIn("agentj-p470-ceo.service", json.loads((self.st.root / "busy" / "peer_launch.json").read_text())["units"])
+        # 0313-open ruling 7: the #455 unit record (busy/peer_launch.json) has no writer since the 2026-11-08 explicit-list
+        # cutover (ADR-uv-list 230e3d150f; Host._peer_launch_note deleted); the live answer is the off-list allow.
+        self.assertEqual((self.last()["decision"], self.last()["reason"]), ("allow", "off_list"))
 
     def test_unproven_dispatch_card_names_class_and_why(self):
         self.harness()
         p = pathlib.Path(self.f.tree) / "2.1.316" / "claude"
         p.write_bytes(p.read_bytes() + b" swapped")
-        res, card = self.ask_card(self.f.today())
-        self.assertIsNotNone(card, "the pinned folder's claude is not the registered file → the card")
-        self.assertTrue(card.require_passkey, "Face ID, as before")
-        self.assertEqual(card.cats, ["opaque"])
-        self.assertIn("不是主机登记的 claude", card.why)
+        with mock.patch.object(self.host, "agent_notice", wraps=self.host.agent_notice) as note:
+            res, card = self.ask_card(self.f.today())
+        # Chairman 2026-11-08 (serve.Host.ask: "main approval is explicit-list only"; the legacy engine that raised the
+        # 'opaque' dispatch card was unreachable from then and deleted in R-0049 S6, 23bf732d6a): a dispatch is off the
+        # UV list and not a fingerprint_command (ADR-0308-fingerprint-scope), so it runs without any card.
+        self.assertEqual((res["behavior"], card), ("allow", None))
+        self.assertEqual({k: self.last()[k] for k in ("tool", "decision", "reason", "cats")},
+                         {"tool": "Bash", "decision": "allow", "reason": "off_list", "cats": []})
         self.assertNotIn("credentials", approvals.read_log(self.st)[-1]["cats"])
-        self.assertFalse((self.st.root / "busy" / "peer_launch.json").exists()
-                         and "agentj-p469-ceo.service" in (self.st.root / "busy" / "peer_launch.json").read_text(),
-                         "an unproven launch is not recorded")
+        # 0313-open ruling 6 (was: "an unproven launch is not recorded" — the unit record is gone, ruling 7): no card is
+        # correct; the host writes exactly one audit line and tells the owner once (test_0313_open_harness_binary_notice).
+        rows = [json.loads(x) for x in self.st.log_path.read_text().splitlines()]
+        self.assertEqual([(r["harness"], r["reason"]) for r in rows if r.get("ev") == "harness_unregistered"],
+                         [("claude", "not_registered")])
+        self.assertEqual([c.args[0].startswith("提醒：这次派出的 CEO 会话") for c in note.call_args_list], [True])
 
 
 def load_tests(loader, tests, pattern):   # Dispatch469 inherits SameHost's tests: run only its own here

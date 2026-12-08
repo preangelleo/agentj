@@ -882,6 +882,9 @@ class OpenCodeAgent(Agent):
         from . import workflow_mail
         workflow_mail.pin_current(proc)
         self.proc, self.client, self.sid = proc, None, None
+        guard = getattr(getattr(self, '_control_channel', None), 'adapter', None)
+        if guard is not None:   # every new serve process proves its own plugin (a restart never inherits `ready`)
+            guard.ready.clear()
         self._live_binary = None
         ready = False
         try:
@@ -966,7 +969,8 @@ class OpenCodeAgent(Agent):
                 self._sub_again = True
                 await self._kill(proc)
                 try:
-                    return await self._spawn()
+                    # already inside _spawn's per-cwd plugin-load lock (asyncio.Lock is not re-entrant): re-enter below it
+                    return await self._spawn_native()
                 finally:
                     self.__dict__.pop("_sub_again", None)
             if self.proc is proc:
@@ -1575,7 +1579,8 @@ class OpenCodeAgent(Agent):
                 if card is not None and self._req_src(sid) is not None and self._refused():
                     card = None                         # S3: a group member's sub-agent asks the owner nothing
                 if card is not None:
-                    outcome, picks = await self.host.question(card, gone, task=getattr(self.host, "task_label", None))
+                    from .continuation import agent_question
+                    outcome, picks = await agent_question(self, card, gone)
                     if outcome == "autonomous":
                         from .ask import note
                         instruction = "[Host policy; no owner answer] " + note("autonomous", getattr(self.host, "lang", "zh"))
@@ -1682,7 +1687,7 @@ class OpenCodeAgent(Agent):
         raw = {"command": inp["command"]}
         from .owner_broker import parse
         req = parse("Bash", raw, cwd)
-        if not req or req["t"] != "file_show":
+        if not req or (req["t"] != "file_show" and not (self.v2 and req["t"] == "sx" and req["op"] == "ask")):
             return None
         if isinstance(inp.get("description"), str):
             raw["description"] = inp["description"]
@@ -1691,20 +1696,24 @@ class OpenCodeAgent(Agent):
         encoded = json.dumps([sid, message, call], separators=(",", ":"))
         native, shell = (sid, message), (raw["command"], cwd)
         broker = self._owner_shell_broker()
-        if observe and broker is not None:
+        if observe:
             owner = self._sync_owner()
             send, turn = getattr(self, "cur_send", None), owner[-1]
             proc = owner[0]
-            if (send is not None and turn is not None and not turn.is_set()
-                    and proc is not None and proc.returncode is None):
-                def live():
-                    return (self._sync_current(owner) and self.host.agent is self and self.cur_send is send
-                            and proc.returncode is None)
+            if (broker is None or send is None or turn is None or turn.is_set()
+                    or proc is None or proc.returncode is not None):
+                return None
 
-                row = broker.register(encoded, "Bash", policy, cwd, raw=raw, native=native,
-                                      prehook=True, native_shell=shell, native_live=live)
-                if row is not None:
-                    self._bg(broker.execute("Bash", policy, encoded))
+            def live():
+                return (self._sync_current(owner) and self.host.agent is self and self.cur_send is send
+                        and proc.returncode is None)
+
+            row = broker.register(encoded, "Bash", policy, cwd, raw=raw, native=native,
+                                  prehook=True, native_shell=shell, native_live=live)
+            if row is None:
+                return None
+            if req["t"] == "file_show":
+                self._bg(broker.execute("Bash", policy, encoded))
         return encoded, policy, raw, native, shell
 
     def _owner_tool_part(self, part, state):
@@ -1765,7 +1774,8 @@ class OpenCodeAgent(Agent):
                     native_shell = self._owner_permission_shell(req, sid)
                     if native_shell:
                         call, inp, secret_raw, native, shell = native_shell
-                        broker.register(call, name, inp, shell[1], raw=secret_raw, native=native, native_shell=shell)
+                        if not self.v2:  # v2 must use the row pinned by the observed local shell event.
+                            broker.register(call, name, inp, shell[1], raw=secret_raw, native=native, native_shell=shell)
                     elif not self.v2:
                         broker.register(call, name, inp, wd or self.cfg["dir"], raw=secret_raw)
                     else:

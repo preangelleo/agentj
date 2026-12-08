@@ -67,11 +67,14 @@ class Service:
                 {'scope': 'request-only', 'url': self.service.url({'id': c['id']})}
                 for c in self.doc['connectors'].values()]
 
-    async def manage(self, op, obj):
-        """Called only by paired phone dispatch. The signed card is still required."""
+    async def manage(self, op, obj, device=None):
+        """Called only by paired phone dispatch, awaited in that request's frame."""
+        from . import application_ingress
         async with self.lock:
             if op not in ('mcp-create', 'mcp-rotate', 'mcp-revoke'):
                 return {'ok': False, 'why': 'shape'}
+            if not application_ingress.allowed(self.host):
+                return {'ok': False, 'why': 'application_ingress_unverified'}
             c = self.get(obj.get('id')) if isinstance(obj.get('id'), str) else None
             if op == 'mcp-create':
                 try:
@@ -90,6 +93,8 @@ class Service:
                 self.store.save(); self.save()
             elif c is None:
                 return {'ok': False, 'why': 'not_found'}
+            elif op == 'mcp-rotate' and c.get('state') != 'active':
+                return {'ok': False, 'why': 'gone'}
             text = ('External assistant / 单向外部助理: ' + c['name'] + '\n' + op + '\n' +
                     'Scope / 范围: request-only; no replies/results leave Agent J.\n' +
                     '请求正文经过托管中继内存；回复和结果只留在主机与手机。\nOrigins: ' + ', '.join(c['origins']))
@@ -97,7 +102,6 @@ class Service:
                 answer = await self.host.ask('AgentJHook', {'card': text, 'hook': c['id'], 'mcp': op}, batch=False, grant_info=True)
             except Exception:
                 answer = {}
-            from . import application_ingress
             if answer.get('behavior') != 'allow' or not application_ingress.allowed(self.host):
                 if op == 'mcp-create':
                     c['state'] = 'revoked'; self.store.end(self.store.get(c['id']), 'revoked'); self.save()
@@ -129,7 +133,7 @@ class Service:
                     self.store.end(h, 'revoked'); self.save()
                     self.service.changed(); self.service.ensure_net()
                     return {'ok': False, 'why': 'pickup_failed'}
-            self.service.log('mcp_connector', op=op, connector=c['id'][:8])
+            self.service.log('mcp_connector', op=op, connector=c['id'][:8], device=device)
             self.service.changed(); self.service.ensure_net()
             return {'ok': True}
 

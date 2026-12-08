@@ -1,0 +1,741 @@
+"""0.31.3 `agentj secret run` (ADR-0313-secret-run): a script uses saved secrets by name; the Agent gets masked output.
+One Face ID card per script content (core), then reuse until the code changes, revocation or the signer is unpaired."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import hashlib
+import json
+import os
+import re
+import secrets
+import select
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import quote, quote_plus
+
+TOOL = "agentj secret run"
+FILE = "secret-run-grants.json"
+ID = re.compile(r"sr-[0-9a-f]{24}")
+NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+INTERP = re.compile(r"python(?:3(?:\.\d{1,2})?)?|node|bash|sh|zsh|ruby|perl")
+CODE = (".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".sh", ".bash", ".zsh", ".command", ".rb", ".pl", ".pm", ".mts", ".cts", ".so", ".dylib", ".pyd", ".node", ".pyc")
+SKIP, VENV = frozenset(("node_modules", ".git", "__pycache__")), frozenset((".venv", "venv"))   # __pycache__: unused (pyc prefix)
+SYSTEM = ("/usr", "/bin", "/sbin", "/opt/homebrew", "/System", "/Library", "/etc")
+DROP = frozenset(("PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "NODE_OPTIONS", "NODE_PATH", "BASH_ENV", "ENV", "LD_PRELOAD",
+                  "LD_LIBRARY_PATH", "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB"))
+MAX_NAMES, MAX_ARGS, MAX_ARG_BYTES, MAX_FILE, MAX_CODE, MAX_GRANTS = 4, 64, 8192, 2 << 20, 200, 64
+TIMEOUT, TIMEOUT_MAX, KEEPALIVE, CAPTURE, RUNNING = 1800, 7200, 15, 256 * 1024, 4
+FIELDS = {"t", "names", "argv", "cwd", "timeout", "early"}
+_LOCK = threading.Lock()
+WITHHELD = "‹withheld: output and errors joined show a saved secret / 输出与错误拼起来会露出密钥，已隐去›\n"
+
+
+class Refused(Exception):
+    def __init__(self, why: str, detail: str | None = None):
+        super().__init__(why)
+        self.why, self.detail = why, detail
+
+
+def variants(v: str) -> list[str]:
+    """raw, hex, URL (± '/', %xx either case), JSON, base64 std / urlsafe ± padding, and base64's alignment-stable middle at offsets 0–2."""
+    b = v.encode()
+    url = (quote(v, safe=""), quote(v, safe="/"), quote_plus(v))
+    out = {v, b.hex(), b.hex().upper(), *url, *(re.sub("%[0-9A-F]{2}", lambda m: m[0].lower(), u) for u in url),
+           json.dumps(v)[1:-1], json.dumps(v, ensure_ascii=False)[1:-1]}
+    for enc in (base64.b64encode, base64.urlsafe_b64encode):
+        full = enc(b).decode()
+        out |= {full, full.rstrip("=")}
+        for k in range(3):
+            mid = enc(b"\0" * k + b).decode()[(8 * k + 5) // 6:8 * (k + len(b)) // 6]
+            if len(mid) >= 8:
+                out.add(mid)
+    return sorted(out, key=len, reverse=True)
+
+
+def mask(text: str, values: dict) -> str:
+    for s, n in sorted(((s, n) for n, v in values.items() for s in variants(v)), key=lambda p: -len(p[0])):
+        text = text.replace(s, f"‹secret:{n}›")
+    return text
+
+
+def _plain(s) -> bool:
+    return isinstance(s, str) and s != "" and not any(ord(c) < 32 or ord(c) == 127 for c in s)
+
+
+def check(st, req) -> dict:
+    from .fence import _under, owner_path
+    if not isinstance(req, dict) or set(req) - FIELDS:
+        raise Refused("bad_request")
+    names, argv, cwd, timeout = req.get("names"), req.get("argv"), req.get("cwd"), req.get("timeout", TIMEOUT)
+    if not (isinstance(names, list) and 1 <= len(names) <= MAX_NAMES and len(set(map(str, names))) == len(names)
+            and all(isinstance(n, str) and NAME.fullmatch(n) for n in names)):
+        raise Refused("bad_names")
+    if not (isinstance(argv, list) and argv and all(map(_plain, argv))):
+        raise Refused("bad_argv")
+    if type(timeout) is not int or not 1 <= timeout <= TIMEOUT_MAX:
+        raise Refused("bad_timeout")
+    if not (isinstance(cwd, str) and cwd.startswith("/") and os.path.realpath(cwd) == cwd and os.path.isdir(cwd)):
+        raise Refused("cwd_invalid")
+    first, opts = os.path.basename(argv[0]), []
+    if INTERP.fullmatch(first):
+        interp = os.path.normpath(os.path.join(cwd, argv[0])) if "/" in argv[0] else shutil.which(argv[0], path=owner_path() or None)
+        if not interp or not os.path.isfile(interp) or not os.access(interp, os.X_OK):
+            raise Refused("interpreter_missing", argv[0])
+        rest = argv[1:]
+        if first.startswith("python") and rest[:1] == ["-u"]:
+            opts, rest = ["-u"], rest[1:]
+        if not rest or rest[0].startswith("-"):
+            raise Refused("inline_code_refused")
+        script, args = rest[0], rest[1:]
+    elif "/" in argv[0]:
+        interp, script, args = None, argv[0], argv[1:]
+    else:
+        raise Refused("not_a_script")
+    if len(args) > MAX_ARGS or sum(len(a.encode()) for a in args) > MAX_ARG_BYTES:
+        raise Refused("bad_argv")
+    script = os.path.normpath(os.path.join(cwd, script))
+    if os.path.islink(script):
+        raise Refused("script_symlink")
+    real = os.path.realpath(script)
+    if any(_under(real, d) for d in SYSTEM):
+        raise Refused("script_in_system_dir")
+    if _under(real, os.path.realpath(str(st.root))):
+        raise Refused("script_in_state")
+    if interp is None and not os.access(real, os.X_OK):
+        raise Refused("script_not_executable")
+    return {"names": list(names), "interpreter": interp, "opts": opts, "script": real, "args": list(args), "cwd": cwd,
+            "timeout": timeout}
+
+
+def _sha(path: str, own: bool) -> str:
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | (os.O_NOFOLLOW if own else 0))
+    try:
+        s = os.fstat(fd)
+        if not stat.S_ISREG(s.st_mode) or (own and s.st_uid != os.getuid()):
+            raise Refused("script_invalid")
+        if s.st_size > MAX_FILE:
+            raise Refused("script_too_large" if own else "too_many_code_files")
+        h = hashlib.sha256()
+        while chunk := os.read(fd, 1 << 16):
+            h.update(chunk)
+        return h.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def _raise(e):
+    raise e
+
+
+def _top(path: str, name: str) -> str:
+    """.venv / venv (thousands of files): its entry names, pyvenv.cfg and the code files at its top level only."""
+    h = hashlib.sha256()
+    for n in sorted(os.listdir(path)):
+        p = os.path.join(path, n)
+        h.update(n.encode(errors="surrogateescape") + b"\0")
+        if (n == "pyvenv.cfg" or n.lower().endswith(CODE)) and os.path.isfile(p):
+            h.update(_sha(p, False).encode())
+    return f"{name}/\0{h.hexdigest()}\n"
+
+
+def core_of(spec: dict) -> tuple[dict, int]:
+    """(grant core, code files in the script's folder and its subfolders ≤ 4 deep, SKIP aside, VENV top level only);
+    re-read on every run."""
+    try:
+        own, folder, rows = _sha(spec["script"], True), os.path.dirname(spec["script"]), []
+        for d, subs, files in os.walk(folder, onerror=_raise, followlinks=True):     # an unreadable folder: refused
+            rel = os.path.relpath(d, folder)
+            deep, keep = rel.count(os.sep) + (rel != ".") >= 4, []
+            for n in sorted(set(subs) - SKIP):
+                if n in VENV:
+                    if len(rows) >= MAX_CODE:
+                        raise Refused("too_many_code_files")
+                    rows.append(_top(os.path.join(d, n), os.path.normpath(os.path.join(rel, n))))
+                elif not deep:
+                    keep.append(n)
+            subs[:] = keep
+            for f in files:
+                name, p = os.path.normpath(os.path.join(rel, f)), os.path.join(d, f)
+                if not f.lower().endswith(CODE) or os.path.isdir(p):
+                    continue
+                if len(rows) >= MAX_CODE:
+                    raise Refused("too_many_code_files")
+                try:
+                    rows.append(f"{name}\0{_sha(p, False)}\n")
+                except Refused as e:
+                    if e.why == "too_many_code_files":
+                        raise
+                    rows.append(f"{name}\0!\n")          # not a regular file: its presence still counts
+                except OSError:
+                    rows.append(f"{name}\0!\n")
+        rows.sort()
+    except OSError:
+        raise Refused("script_invalid") from None
+    i = spec["interpreter"]
+    return {"v": 1, "names": sorted(spec["names"]), "script": spec["script"], "script_sha256": own,
+            "siblings_sha256": hashlib.sha256("".join(rows).encode()).hexdigest(), "interpreter": i,
+            "interpreter_real": i and os.path.realpath(i)}, len(rows)     # a re-pointed venv link is another core
+
+
+def core_sha(core: dict) -> str:
+    return hashlib.sha256(json.dumps(core, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def read_values(st, names) -> dict:
+    from . import secret_xfer
+    out = {}
+    for n in names:
+        spec = secret_xfer.registry_dest(st, n)
+        raw = secret_xfer.read_value(spec) if spec else None
+        try:
+            v = bytes(raw).decode() if raw is not None else None
+        except UnicodeDecodeError:
+            v = None
+        finally:
+            if raw is not None:
+                raw[:] = b"\0" * len(raw)
+        if not v or "\0" in v:
+            raise Refused("secret_missing", n)
+        if len(v) < 8:
+            raise Refused("secret_too_short_to_mask", n)
+        out[n] = v
+    return out
+
+
+def stored_values(st) -> dict:
+    from .elevate import read_results
+    out = {}
+    for n in {r.get("name") for r in read_results(st).values() if r.get("result") == "saved"}:
+        if isinstance(n, str) and NAME.fullmatch(n):
+            with contextlib.suppress(Refused):
+                out.update(read_values(st, [n]))
+    return out
+
+
+def child_env(values: dict, base=None, pyc: str | None = None) -> dict:
+    """`pyc`: a path the isolation hides (under the state dir, never created), so no planted __pycache__ / .pyc is
+    loaded in place of the bound source."""
+    from . import fence
+    env = fence.launch_environment(base, kind="secret_run")       # the Agent's base, never the CLI's
+    return {**{k: v for k, v in env.items() if k not in DROP and not k.startswith(("DYLD_", "AGENTJ_PERM_"))}, **values,
+            **({"PYTHONPYCACHEPREFIX": pyc, "PYTHONDONTWRITEBYTECODE": "1"} if pyc else {})}
+
+
+def fence_prefix(host, cwd: str) -> list[str]:
+    """The Agent's own isolation ([] when the owner turned it off), started in `cwd`."""
+    from . import fence
+    cfg = getattr(host, "agent_cfg", None) or {}
+    if not cfg.get("fence", True):
+        return []
+    work = cfg.get("dir")
+    if not work or fence.problem(host.st, work):
+        raise Refused("isolation_unavailable")
+    a = fence.fence_argv(host.st, work, allow_docker=bool(cfg.get("docker")))
+    if sys.platform != "darwin":
+        if a[-3:-2] != ["--chdir"] or a[-1] != "--":
+            raise Refused("isolation_unavailable")
+        a[-2] = cwd
+    return a
+
+
+def _mac() -> bool:
+    return sys.platform == "darwin"
+
+
+MAC_READ = ("import ctypes,ctypes.util,sys\nm,n=sys.stdin.read().encode(),ctypes.c_size_t(1<<20)\nb=ctypes.create_string_buffer(1<<20)\n"
+            "c=ctypes.CDLL(ctypes.util.find_library('c'))\nok=c.sysctl((ctypes.c_int*3)(1,49,int(sys.argv[1])),3,b,ctypes.byref(n),None,0)==0\n"
+            "print('seen' if ok and m in b.raw[:n.value] else 'unseen')")
+
+
+HOLDER, PROBE_WAIT = "import time\nprint('r', flush=True)\ntime.sleep(60)", 30     # a child like the real one
+
+
+def read_other(prefix: list, pid: int, marker: str, code: str = MAC_READ) -> bool | None:
+    """From a second instance of the Agent's isolation: can it read `pid`'s environment? None = no clear answer."""
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        r = subprocess.run([*prefix, sys.executable, "-I", "-c", code, str(pid)], input=marker, capture_output=True,
+                           text=True, timeout=PROBE_WAIT, env=child_env({}))
+        return {"seen": True, "unseen": False}.get(r.stdout.strip())
+    return None
+
+
+def env_visible(host, cwd: str, reader=None) -> bool:
+    """macOS (KERN_PROCARGS2, no /proc): once per serve and isolation setting, start a child like the real one with a
+    fake marker in its environment and read it from another instance of the same isolation. Seen or unclear → True."""
+    key = ("env_probe", bool((getattr(host, "agent_cfg", None) or {}).get("fence", True)))
+    cache = _rt(host)
+    if key not in cache:
+        marker, seen = "AJ" + secrets.token_hex(16), None
+        with contextlib.suppress(Refused, OSError):
+            prefix = fence_prefix(host, cwd)
+            p = subprocess.Popen([*prefix, sys.executable, "-I", "-c", HOLDER], env={**child_env({}), "AJ_PROBE": marker},
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            try:
+                if select.select([p.stdout], [], [], PROBE_WAIT)[0] and p.stdout.readline().strip() == b"r":   # inside
+                    seen = (reader or read_other)(prefix, p.pid, marker)
+            finally:
+                p.kill()
+                p.wait()
+                p.stdout.close()
+        cache[key] = seen is not False
+    return cache[key]
+
+
+def load(st) -> dict:
+    try:
+        fd = os.open(os.path.join(str(st.root), FILE), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return {"v": 1, "grants": []}
+    except OSError:
+        raise Refused("state_unsafe") from None
+    with os.fdopen(fd, "rb") as f:
+        s = os.fstat(f.fileno())
+        if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
+            raise Refused("state_unsafe")
+        d = json.loads(f.read(1 << 20))
+    if not isinstance(d, dict) or d.get("v") != 1 or not isinstance(d.get("grants"), list):
+        raise Refused("state_unsafe")
+    return d
+
+
+def save(st, d: dict) -> None:
+    st.write_private(os.path.join(str(st.root), FILE), json.dumps(d, sort_keys=True, ensure_ascii=False).encode())
+
+
+def stale(st, row: dict, log=None) -> bool:
+    """Live only while the signer is paired and its signed approval was for exactly this card (this core)."""
+    from . import approvals
+    if not st.sign_key(str(row.get("device"))):
+        return True
+    rows = [r for r in (approvals.read_log(st) if log is None else log) if r.get("id") == row.get("rid")]
+    card, core = row.get("input"), row.get("core")
+    return not (len(rows) == 1 and isinstance(card, dict) and isinstance(core, dict)
+                and rows[0].get("tool") == TOOL and rows[0].get("device") == row.get("device")
+                and rows[0].get("decision") == "allow" and rows[0].get("reason") == "device"
+                and rows[0].get("input_sha256") == row.get("input_sha256") == approvals.input_digest(card)
+                and card.get("core_sha256") == row.get("core_sha256") == core_sha(core)
+                and approvals.check_record(st, rows[0]) == "ok")
+
+
+def find(st, csha: str) -> dict | None:
+    with _LOCK:
+        rows = [r for r in load(st)["grants"] if r.get("core_sha256") == csha and not r.get("revoked")]
+    return next((r for r in rows if not stale(st, r)), None)
+
+
+def add(st, core: dict, rid: str, device: str, card: dict) -> str:
+    from .approvals import input_digest
+    gid, now = "sr-" + secrets.token_hex(12), int(time.time())
+    with _LOCK:
+        d = load(st)
+        for r in d["grants"]:            # an older version of the same script + names is replaced
+            if not r.get("revoked") and (r["core"]["script"], r["core"]["names"]) == (core["script"], core["names"]):
+                r.update(revoked=True, revoked_at=now, revoked_by="replaced")
+        live = [r for r in d["grants"] if not r.get("revoked")]
+        if len(live) >= MAX_GRANTS:
+            raise Refused("too_many_grants")
+        gone = [r for r in d["grants"] if r.get("revoked") and r.get("revoked_by") != "replaced"]
+        d["grants"] = gone[-MAX_GRANTS:] + live + [{
+            "id": gid, "core": core, "core_sha256": core_sha(core), "rid": rid, "device": device, "created": now,
+            "input": card, "input_sha256": input_digest(card),
+            "uses": 0, "last_used": None, "revoked": False, "revoked_at": None, "revoked_by": None}]
+        save(st, d)
+    return gid
+
+
+def use(st, gid: str) -> bool:
+    """Count one run; False when revoked meanwhile (same lock, right before spawn)."""
+    with _LOCK:
+        d = load(st)
+        row = next((r for r in d["grants"] if r.get("id") == gid), None)
+        if row is None or row.get("revoked"):
+            return False
+        row.update(uses=int(row.get("uses") or 0) + 1, last_used=int(time.time()))
+        save(st, d)
+    return True
+
+
+def revoke(st, gid, by=None) -> bool:
+    if not isinstance(gid, str) or not ID.fullmatch(gid):
+        return False
+    with _LOCK:
+        try:
+            d = load(st)
+        except (Refused, OSError, ValueError):
+            return False
+        row = next((r for r in d["grants"] if r.get("id") == gid and not r.get("revoked")), None)
+        if row is None:
+            return False
+        row.update(revoked=True, revoked_at=int(time.time()), revoked_by=str(by or "cli")[:64])
+        save(st, d)
+    st.log("secret_run_revoke", id=gid, by=str(by or "cli")[:16])
+    return True
+
+
+def items(host) -> list[dict]:
+    """Settings → Safety → automation grants rows (kind 'secret')."""
+    from . import approvals
+    st = host.st
+    try:
+        with _LOCK:
+            rows = load(st)["grants"]
+    except (Refused, OSError, ValueError):
+        return []
+    log, out = approvals.read_log(st), []
+    for r in rows:
+        if r.get("revoked_by") == "replaced" or not isinstance(r.get("core"), dict):
+            continue
+        out.append({"id": r["id"], "kind": "secret", "target": os.path.basename(r["core"]["script"]),
+                    "actions": list(r["core"]["names"]), "to": [], "domains": [], "expires": None, "permanent": True,
+                    "max_uses": None, "uses": int(r.get("uses") or 0), "created": r.get("created"),
+                    "state": "revoked" if r.get("revoked") else "stale" if stale(st, r, log) else "live"})
+    out.sort(key=lambda x: (x["state"] != "live", -(x["created"] or 0)))
+    return out[:100]
+
+
+def _home(p):
+    h = os.path.expanduser("~")
+    return "~" + p[len(h):] if p and h != "/" and (p == h or p.startswith(h + "/")) else p
+
+
+def card_input(core: dict, files: int) -> dict:
+    return {
+        "action": ("Let this script use saved secrets by name. Later runs of the same script use them without asking "
+                   "again. Revoke in Settings → Safety → Automation send grants. / 允许这个脚本按名字使用已存的密钥。之后"
+                   "同一脚本自动使用、不再问你；可在 设置 → 安全 → 自动化外发授权 撤销。"),
+        "names": core["names"], "script": _home(core["script"]),
+        "interpreter": _home(core["interpreter"]) or "(the script itself / 脚本自身)",
+        "script_sha256": core["script_sha256"][:12], "code_files_in_folder": files,
+        "limit": ("A change to the script or the code in its folder (subfolders included, up to 4 levels deep) asks you "
+                  "again; in .venv / venv only the top level (pyvenv.cfg and its entries) is checked. Dependencies in "
+                  "node_modules, installed in virtual environments or in the system are not in the fingerprint; they can "
+                  "use these keys just like the script. The Agent only sees masked output. / 脚本和它目录里（含子目录，最深 4 层）"
+                  "的代码改了会重新请你确认；.venv / venv 只核对顶层（pyvenv.cfg 和目录清单）；node_modules / 虚拟环境里装的包 / "
+                  "系统里的依赖不在指纹里，它们和脚本一样能用这把密钥。Agent 只看到打码后的输出。"),
+        "core_sha256": core_sha(core),
+    }
+
+
+def _verified(host, answer: dict, tool_input: dict, csha: str) -> str | None:
+    """relay_full._verified for this tool: a paired device's signed allow with fresh UV for this exact card."""
+    from . import approvals
+    if answer.get("behavior") != "allow":
+        r = answer.get("reason")
+        return "denied" if r == "device" else (r if isinstance(r, str) and re.fullmatch(r"[a-z_]{1,40}", r) else "not_approved")
+    proof = answer.get("grant_info") or {}
+    rid, device, pub = proof.get("rid"), proof.get("device"), proof.get("sign_pub")
+    if not (rid and device and pub and proof.get("uv") is True and host.st.sign_key(device) == pub):
+        return "fresh_owner_uv_required"
+    rows = [r for r in approvals.read_log(host.st) if r.get("id") == rid]
+    if not (tool_input.get("core_sha256") == csha and len(rows) == 1 and rows[0].get("tool") == TOOL
+            and rows[0].get("decision") == "allow" and rows[0].get("reason") == "device"
+            and rows[0].get("device") == device and rows[0].get("input_sha256") == approvals.input_digest(tool_input)
+            and approvals.check_record(host.st, rows[0]) == "ok"):
+        return "approval_not_bound"
+    used = _rt(host)["used"]
+    if rid in used:
+        return "approval_used"
+    used.add(rid)
+    return None
+
+
+def _rt(host) -> dict:
+    return host.__dict__.setdefault("_secret_run", {"used": set(), "procs": {}, "stops": {}})
+
+
+def _caller(host, first: bool, auto) -> str | None:
+    """Group / OTG turns never; a card needs a live application-ingress frame (as relay_full); a reuse also runs from
+    the owner's scheduled task when the caller is a process of that very run (automation_grant.identity kind task)."""
+    from . import application_ingress, plaza_perms
+    gate = plaza_perms.turn_gate(host)
+    if gate["gated"]:
+        return gate["why"]
+    if application_ingress.allowed(host) or (not first and (auto or {}).get("kind") == "task"):
+        return None
+    return "application_ingress_unverified"
+
+
+def _refused(host, why: str, detail=None, **log) -> dict:
+    with contextlib.suppress(Exception):
+        host.st.log("secret_run", result=why, **log)
+    return {"ok": False, "status": "refused", "error": why, "started": False, **({"detail": detail} if detail else {})}
+
+
+async def handle(host, req: dict, emit=None, peer=None) -> dict:
+    """→ {ok, status: completed|failed|timeout|stopped|refused|unknown, exit_code, stdout, stderr, grant, card, started}."""
+    mark = {"started": False}
+    try:
+        return await _handle(host, req, emit, mark, peer)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001 — a fixed answer, never a traceback or a value
+        with contextlib.suppress(Exception):
+            host.st.log("secret_run", result="host_error", error=type(e).__name__)
+        return {"ok": False, "status": "unknown" if mark["started"] else "refused", "error": "host_error",
+                "started": mark["started"]}
+
+
+async def _handle(host, req, emit, mark, peer) -> dict:
+    from . import fence
+
+    def say(ev):
+        with contextlib.suppress(Exception):
+            emit and emit(ev)
+    st = host.st
+    try:
+        spec = await asyncio.to_thread(check, st, req)
+        if host.stopped() or host.stopping.is_set():
+            raise Refused("estop" if host.stopped() else "serve_stop")
+        if fence.SHARED_PROC[0]:
+            raise Refused("shared_proc_exposes_env")
+        if _mac() and await asyncio.to_thread(env_visible, host, spec["cwd"]):
+            raise Refused("env_visible_on_this_mac")
+        values = await asyncio.to_thread(read_values, st, spec["names"])
+        known = {**await asyncio.to_thread(stored_values, st), **values}
+        if any(mask(a, known) != a for a in spec["args"]):
+            raise Refused("secret_in_argv")
+        core, files = await asyncio.to_thread(core_of, spec)
+        csha = core_sha(core)
+        await asyncio.to_thread(fence_prefix, host, spec["cwd"])
+        row = await asyncio.to_thread(find, st, csha)
+    except Refused as e:
+        return _refused(host, e.why, e.detail)
+    from . import automation_grant
+    auto = row and await asyncio.to_thread(automation_grant.identity, host, peer)
+    why = _caller(host, row is None, auto)
+    if why:
+        return _refused(host, why)
+    log = {"core_sha256": csha[:12], "keys": core["names"], "name": _home(core["script"])}
+    carded, rid, gid = row is None, row and row.get("rid"), row and row["id"]
+    if carded:
+        if len(_rt(host)["procs"]) >= RUNNING:
+            return _refused(host, "busy")
+        tool_input = card_input(core, files)
+        say({"stage": "card"})
+        ask = asyncio.ensure_future(host.ask(TOOL, tool_input, batch=False, grant_info=True, always_ask=True,
+                                             require_passkey=True))
+        try:
+            while not ask.done():
+                await asyncio.wait({ask}, timeout=KEEPALIVE)
+                ask.done() or say({"stage": "card", "waiting": True})
+        finally:
+            ask.cancel()
+        answer = ask.result()
+        why = await asyncio.to_thread(_verified, host, answer, tool_input, csha)
+        if why:
+            return _refused(host, why, **log)
+        rid, device = answer["grant_info"]["rid"], answer["grant_info"]["device"]
+        try:
+            gid = await asyncio.to_thread(add, st, core, rid, device, tool_input)
+        except Refused as e:
+            return _refused(host, e.why, request=rid, **log)
+        with contextlib.suppress(Exception):
+            host.activity("grant", by=host._dname(device), scope=f"{TOOL} {' '.join(core['names'])} → "
+                                                                  f"{os.path.basename(core['script'])}")
+    try:                                   # what runs is what was bound: re-read after any card, right before spawn
+        if core_sha((await asyncio.to_thread(core_of, spec))[0]) != csha:
+            raise Refused("script_changed")
+        values = await asyncio.to_thread(read_values, st, spec["names"])
+        prefix = await asyncio.to_thread(fence_prefix, host, spec["cwd"])
+        if fence.SHARED_PROC[0]:                      # problem() may have opened it since the first look
+            raise Refused("shared_proc_exposes_env")
+        if host.stopped() or host.stopping.is_set():
+            raise Refused("estop" if host.stopped() else "serve_stop")
+        if len(_rt(host)["procs"]) >= RUNNING:
+            raise Refused("busy")
+        if not await asyncio.to_thread(use, st, gid):
+            raise Refused("grant_revoked")
+    except Refused as e:
+        return _refused(host, e.why, e.detail, id=gid, **log)
+    argv = [*prefix, *([spec["interpreter"], *spec["opts"]] if spec["interpreter"] else []), spec["script"], *spec["args"]]
+    mark["started"] = True
+    res = await _run(host, argv, child_env(values, pyc=os.path.join(str(st.root), "no-pycache")), spec,
+                     {**known, **values}, say)
+    res.update(grant=gid, card=carded)
+    ms = res.pop("_ms")
+    with contextlib.suppress(Exception):
+        st.log("secret_run", id=gid, result=res["status"], code=res.get("exit_code"), ms=ms, card=carded, request=rid, **log)
+    if not carded:
+        with contextlib.suppress(Exception):
+            host.activity("auto", tool=TOOL, t=os.path.basename(core["script"]))
+    return res
+
+
+async def _run(host, argv, env, spec, values, say) -> dict:
+    """`values` = every readable stored secret (output masking); the child's env holds only the asked ones."""
+    from . import relay_full
+    rt, began, run_id = _rt(host), time.monotonic(), secrets.token_hex(8)
+    try:
+        proc = await asyncio.create_subprocess_exec(*argv, cwd=spec["cwd"], env=env, stdin=asyncio.subprocess.DEVNULL,
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                                                    start_new_session=True)
+    except OSError:
+        return {"ok": False, "status": "failed", "error": "spawn_failed", "exit_code": None, "stdout": "", "stderr": "",
+                "started": True, "_ms": 0}
+    wait_t = asyncio.ensure_future(proc.wait())
+    rt["procs"][run_id] = (proc, wait_t)
+    if host.stopped() or host.stopping.is_set():       # stop-everything landed while it was starting
+        rt["stops"][run_id] = "estop" if host.stopped() else "serve_stop"
+        await relay_full._stop(proc, wait_t, 3)
+    say({"stage": "started"})
+
+    async def pump(stream, buf):
+        while chunk := await stream.read(65536):
+            buf += chunk
+            del buf[:max(0, len(buf) - CAPTURE)]
+    out_b, err_b = bytearray(), bytearray()
+    pumps = (asyncio.ensure_future(pump(proc.stdout, out_b)), asyncio.ensure_future(pump(proc.stderr, err_b)))
+    timed_out = False
+    try:
+        while not wait_t.done():
+            left = began + spec["timeout"] - time.monotonic()
+            if left <= 0:
+                timed_out = True
+                await relay_full._stop(proc, wait_t, 3)
+                break
+            await asyncio.wait({wait_t}, timeout=min(KEEPALIVE, left))
+            wait_t.done() or say({"stage": "running", "seconds": int(time.monotonic() - began)})
+        relay_full._group_kill(proc)
+        await relay_full._drain(pumps)
+    except asyncio.CancelledError:
+        await relay_full._stop(proc, wait_t, 3)
+        for t in pumps:
+            t.cancel()
+        raise
+    finally:
+        rt["procs"].pop(run_id, None)
+    rc, stop = proc.returncode, rt["stops"].pop(run_id, None)
+
+    def shown():
+        o, e = (mask(b.decode("utf-8", "replace"), values) for b in (out_b, err_b))
+        if mask(o + e, values) != o + e or mask(e + o, values) != e + o:     # a value split across the two streams
+            o = e = WITHHELD
+        return [relay_full.redact_output(x, spec["cwd"], list(values.values())) for x in (o, e)]
+    out, err = await asyncio.to_thread(shown)
+    status = "stopped" if stop else "timeout" if timed_out else "completed" if rc is not None and rc >= 0 else "failed"
+    return {"ok": status == "completed" and rc == 0, "status": status, "exit_code": rc if rc is None or rc >= 0 else 128 - rc,
+            "stdout": out, "stderr": err,
+            "seconds": round(time.monotonic() - began, 1), "started": True, **({"why": stop} if stop else {}),
+            "_ms": int((time.monotonic() - began) * 1000)}
+
+
+async def stop_all(host, why: str) -> int:
+    """Stop-everything / serve stopping: each running child's process group gets TERM, then KILL."""
+    from . import relay_full
+    rt = _rt(host)
+    jobs = list(rt["procs"].items())
+    for run_id, _ in jobs:
+        rt["stops"][run_id] = why
+    await asyncio.gather(*(relay_full._stop(p, w, relay_full.STOP_GRACE) for _, (p, w) in jobs), return_exceptions=True)
+    if jobs:
+        with contextlib.suppress(Exception):
+            host.st.log("secret_run", result="stopped", why=why, count=len(jobs))
+    return len(jobs)
+
+
+async def query(host, req: dict) -> dict:
+    """elevate.sock `{t: secret_runs, op: list | revoke, id}`; revoking only narrows."""
+    from . import automation_grant, plaza_perms
+    if plaza_perms.turn_gate(host)["gated"]:
+        return {"ok": False, "error": "group_source"}
+    op = req.get("op") if isinstance(req, dict) else None
+    if op == "revoke":
+        ok = await asyncio.to_thread(revoke, host.st, req.get("id"), "cli")
+        if ok:
+            host.activity("grant_end", why=f"revoked {req.get('id')}")
+            with contextlib.suppress(Exception):
+                await automation_grant.push(host)
+        return {"ok": ok, **({} if ok else {"error": "not_found"}), "items": await asyncio.to_thread(items, host)}
+    if op == "list":
+        return {"ok": True, "items": await asyncio.to_thread(items, host)}
+    return {"ok": False, "error": "bad_request"}
+
+
+HINT = {"secret_missing": "agentj secret request --name {d}",
+        "inline_code_refused": "script files only, no -c / -e / -m / stdin / 只能运行脚本文件",
+        "not_a_script": "<interpreter> <script> | ./<script>",
+        "secret_in_argv": "no secret values in arguments; read the variable / 参数里不能带密钥值"}
+
+
+def _call(path, req: dict, progress, timeout: float) -> tuple[str, dict | None]:
+    """('ok', answer) · ('not_running', None): never sent · ('unknown', None): sent, no answer (never resent)."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(timeout)
+        try:
+            s.connect(str(path))
+        except OSError:
+            return "not_running", None
+        try:
+            s.sendall((json.dumps(req, ensure_ascii=False) + "\n").encode())
+            f = s.makefile("rb")
+            while line := f.readline(16 * CAPTURE):
+                obj = json.loads(line)
+                if not (isinstance(obj, dict) and obj.get("t") == "card"):
+                    return ("ok", obj) if isinstance(obj, dict) else ("unknown", None)
+                progress(obj)
+        except (OSError, ValueError):
+            pass
+        return "unknown", None
+
+
+def _progress(ev: dict) -> None:
+    stage = "waiting" if ev.get("waiting") else ev.get("stage")
+    line = {"card": "确认卡已发到遥控器，等主人 Face ID（首次授权）/ card sent to the owner's remote (first use)",
+            "waiting": "确认卡仍在等主人处理 / the card is still waiting", "started": "已开始 / started",
+            "running": f"仍在运行 / still running {ev.get('seconds')} s"}.get(stage)
+    line and print("SECRET_RUN: " + line, file=sys.stderr, flush=True)
+
+
+def command(a) -> int:
+    from . import names as nm
+    from .state import State
+    argv = ([a.id] if a.id else []) + list(getattr(a, "command", None) or [])
+    if not a.name or not argv:
+        print("usage: agentj secret run --name <NAME> -- <interpreter> <script> [args…]", file=sys.stderr)
+        return 2
+    req = {"t": "secret_run", "names": a.name, "argv": argv, "cwd": os.path.realpath(os.getcwd()),
+           "timeout": a.timeout or TIMEOUT}
+    st = State()
+    how, res = _call(nm.elevate_sock(st), req, (lambda ev: None) if a.json else _progress, KEEPALIVE * 8)
+    res = res or {"ok": False, "status": "refused" if how == "not_running" else "unknown",
+                  "error": "host_unreachable" if how == "not_running" else "outcome_unknown", "started": how != "not_running"}
+    if a.json:
+        print(json.dumps(res, ensure_ascii=False))
+    else:
+        sys.stdout.write(res.get("stdout") or "")
+        sys.stdout.flush()
+        sys.stderr.write(res.get("stderr") or "")
+        why = res.get("error") or res.get("why") or ""
+        hint = HINT.get(why, "").format(d=res.get("detail") or "<NAME>")
+        print(f"SECRET_RUN: {res.get('status')} exit={res.get('exit_code')} grant={res.get('grant', '-')} "
+              f"card={'yes' if res.get('card') else 'no'}" + (f" — {why}" if why else "") + (f" · {hint}" if hint else ""),
+              file=sys.stderr)
+    if res.get("status") in ("completed", "failed") and isinstance(res.get("exit_code"), int):
+        return res["exit_code"] & 255
+    return {"unknown": 4, "timeout": 124, "stopped": 124}.get(res.get("status"), 2)
+
+
+def runs_command(a) -> int:
+    from . import names as nm
+    from .state import State
+    if getattr(a, "command", None) or a.id:
+        print("usage: agentj secret runs [--revoke <id>] [--json]", file=sys.stderr)
+        return 2
+    st = State()
+    req = {"t": "secret_runs", "op": "revoke", "id": a.revoke} if a.revoke else {"t": "secret_runs", "op": "list"}
+    how, res = _call(nm.elevate_sock(st), req, lambda ev: None, 30)
+    res = res or {"ok": False, "error": "host_unreachable"}
+    if a.json or a.revoke:
+        print(json.dumps(res, ensure_ascii=False))
+    else:
+        for it in res.get("items") or []:
+            print(f"{it['id']}  {it['state']:<8} {it['target']}  {','.join(it['actions'])}  uses={it['uses']}")
+    return 0 if res.get("ok") else 2

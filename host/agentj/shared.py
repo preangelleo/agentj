@@ -1,7 +1,7 @@
 
 from __future__ import annotations
 
-from . import resource_policy, shared_turn_origin, native_owner_launch, claude_auto_retry
+from . import resource_policy, shared_turn_origin, native_owner_launch, claude_auto_retry, restart_gate
 
 import asyncio
 import contextlib
@@ -230,7 +230,8 @@ def claude_sessions(directory: str, sid: str = "", owner_only: bool = False) -> 
             sock = d.get("messagingSocketPath")
             if not isinstance(sock, str) or not Path(sock).is_socket():
                 continue
-            out.append(copy.deepcopy(d))
+            if d not in out:
+                out.append(copy.deepcopy(d))
         except (OSError, ValueError, TypeError):
             continue
     return sorted(out, key=lambda d: (int(d.get("updatedAt") or 0), int(d.get("startedAt") or 0),
@@ -238,8 +239,14 @@ def claude_sessions(directory: str, sid: str = "", owner_only: bool = False) -> 
 
 
 CLAUDE_SID = re.compile(r"[0-9a-fA-F-]{8,64}")
+SHELLS = {d + "/" + n for d in ("/bin", "/usr/bin") for n in ("sh", "bash", "zsh", "dash")}
 # P418 (#183 ①): pins whose reboot resume this serve process already tried (once each; a failure is not retried)
 REBOOT_TRIED: set[str] = set()
+OWNER_ENDED: set[str] = set()
+OWN_NATIVE = ".own_native"
+WAKE_GAP = 300
+STOP_EXITS = (129, 130, 137, 143)
+READY_WATCH = (60, 240)
 
 
 def claude_transcript(directory: str, sid: str) -> Path:
@@ -367,6 +374,7 @@ class SharedClaudeAgent(Agent):
         self._native_idle_since = None  # P198: monotonic start of "native_turn, yet the session and its registry entry are idle"
         self.bg_parent = {}             # 0.26.8a2: background shell id → the sub-agent that launched it
         self.bg_live = {}               # P243: background task id → type ("shell" / "subagent" / …), main thread's own
+        self.bg_live_gen = None         # only the bound Claude process generation owns this inventory
         # Main Stop can attest the process generation that reported the background list.
         self.bg_known = None
         self.bg_nested = {}             # R-0052 r1 F3: async sub-agents launched BY a sub-agent (agent_id set); approval only
@@ -375,6 +383,7 @@ class SharedClaudeAgent(Agent):
         self.bg_overflow = None         # (pid, procStart) whose nested inventory overflowed: unknown for that generation
         self.main_seen_at = __import__("time").monotonic()   # P243: main thread's last hook event / transcript line (start = now)
         self.pending_text = ""
+        self._pending_envelope = None
         self.last_phone_prompt = None    # P539: the owner's phone Send the latest main-thread prompt carried
         self.pending_source = provenance.normalize(None)
         self.native_source = provenance.normalize(None)
@@ -385,6 +394,8 @@ class SharedClaudeAgent(Agent):
         self.peer_low = False           # #455 B1: this turn already met outside input — no peer record lifts it before turn end
         self.untrusted_at = 0.0
         self.failed_start = False
+        self.session_help = False
+        self._attach_wait_since = None
         self._observe_errors = 0       # P142 (B17): consecutive failed observe passes
         self._observe_error = None     # P192 (B17): the last failed pass's exception type (doctor shows it)
         self._observe_down = False
@@ -434,7 +445,18 @@ class SharedClaudeAgent(Agent):
         self.heal_told = None
         self.healed = None              # P147: (old sid, new sid, how) to announce once the new session is attached
         self._managed_attempted = False  # one automatic startup per serve; an owner repair may retry
+        self._wake_requested = False
+        self._wake_at = None
+        self._ready_watch = None
         self._upgrade_restart = False
+        self._cutover_session = None
+        self._startup_reconnect_until = 0.0
+        if self._service_terminal():
+            self._cutover_session = restart_gate.cutover_session(self.host.st.root)
+            saved = self.host.st.agent_session(self.kind)
+            pin = cfg.get('shared_session_id')
+            if saved and (pin == saved or not pin and self._owns_saved_session(saved)):
+                self._startup_reconnect_until = time.monotonic() + 45
         with contextlib.suppress(OSError, TypeError, ValueError):
             from . import update
             self._upgrade_restart = bool(update.upgrade_due(self.host.st))
@@ -597,7 +619,7 @@ class SharedClaudeAgent(Agent):
         from . import application_ingress
         application_ingress.close_native_span(self)   # #0302 r4 C2: not while a non-owner send is pending
         self.native_turn = self.peer_low = self.untrusted_foreign = False
-        self._native_approval_origin = None
+        self._native_approval_origin = self._native_followup = None
         self._limit_check(reply)
         if self.phone_turn and (self.phone_seen or self.phone_claim or shared_turn_origin.display_received(self)):
             self.phone_reply_seen = True
@@ -625,14 +647,26 @@ class SharedClaudeAgent(Agent):
         sid = event.get("session_id")
         served = sid == self.session.get("sessionId") or (
             event.get("hook_event_name") == "SessionStart" and event.get("source") == "clear")
-        if not served:
-            return True
         why = None
         tok = event.get("_agentj_token")
         import time
         prev = getattr(self, "hook_token_prev", None)
         ok = isinstance(tok, str) and (bool(self.hook_token) and hmac.compare_digest(tok, self.hook_token) or bool(
             prev and time.monotonic() < prev[1] and hmac.compare_digest(tok, prev[0])))    # hooks already in flight at /clear
+        if not served:      # alias only under the current token: a late hook from before /clear keeps its old id
+            if not (isinstance(tok, str) and self.hook_token and hmac.compare_digest(tok, self.hook_token)):
+                return True
+            if (why := self._hook_alias(event, sid)) is None:
+                event["session_id"] = self.session["sessionId"]
+                event["_agentj_main_hook"] = True
+                return True
+            told = self.__dict__.get("alias_told")
+            if not told or told[0] != self.hook_token:
+                told = self.alias_told = (self.hook_token, set())
+            if str(sid)[:64] not in told[1] and len(told[1]) < 64:
+                told[1].add(str(sid)[:64])     # never silent again: the served process's own hook under another id
+                self.host.st.log("shared_hook_alias", event=str(event.get("hook_event_name"))[:32], result="refused", reason=why)
+            return True
         if not ok:
             why = "token"
         else:
@@ -646,7 +680,40 @@ class SharedClaudeAgent(Agent):
             emit = getattr(self.host, "emit", None)
             if emit:
                 emit("shared_hook_refused", reason=why, hook=str(event.get("hook_event_name") or "?")[:32])
+        if (why is None and isinstance(tok, str) and self.hook_token and hmac.compare_digest(tok, self.hook_token)
+                and event.get("hook_event_name") in ("Stop", "SubagentStop", "PreToolUse", "PostToolUse", "PostToolUseFailure")
+                and self._own_hook_process(event)):
+            event["_agentj_main_hook"] = True
         return why is None
+
+    def _own_hook_process(self, event):
+        from .core.process_evidence import exe
+        pid, chain = self.session.get("pid"), event.get("_agentj_chain")
+        return (type(pid) is int and isinstance(chain, list) and
+                (chain[1:2] == [pid] or (chain[2:3] == [pid] and exe(chain[1]) in SHELLS)))
+
+    def _hook_alias(self, event, sid):
+        # 0.31.3 hook-session-alias: Claude Code can publish another id in its registry than in its hooks for the same
+        # process; its own hook (token + kernel parent, one id per token) then counts as the served session.
+        pid = self.session.get("pid")
+        if not isinstance(sid, str) or not CLAUDE_SID.fullmatch(sid) or event.get("hook_event_name") == "SessionStart":
+            return "shape"
+        if not self._own_hook_process(event):
+            return "process"     # Claude's own hook (maybe via /bin/sh), never a headless child below it
+        alias = self.__dict__.get("hook_alias")
+        mine = alias and alias[0] == self.hook_token
+        if mine and alias[1] != sid:
+            return "second"
+        if mine and time.monotonic() - alias[2] < 5:
+            return None                    # the registry was read < 5 s ago: no scan on every hook
+        rows = claude_sessions(self.cfg["dir"])
+        if any(d.get("sessionId") == sid for d in rows) or [d.get("sessionId") for d in rows
+                                                            if d["pid"] == pid] != [self.session.get("sessionId")]:
+            return "registry"
+        if not mine:
+            self.host.st.log("shared_hook_alias", event=str(event.get("hook_event_name"))[:32], result="adopted")
+        self.hook_alias = (self.hook_token, sid, time.monotonic())
+        return None
 
     async def _background_child(self, event, gone=None) -> dict:
 
@@ -777,20 +844,24 @@ class SharedClaudeAgent(Agent):
         if not aid:
             self.main_seen_at = time.monotonic()
         self._note_unseen_agent(name, aid, event)
-        if name == "Stop" and not aid and isinstance(event.get("background_tasks"), list):
-            self.bg_live = {str(t.get("id")): str(t.get("type") or "task") for t in event["background_tasks"]
-                            if isinstance(t, dict) and t.get("id") and t.get("status") in (None, "running", "pending")}
-            # r3 F1: a fake Stop (a foreground sub-agent still open; shared_state holds it as _deferred_stop) is not the
-            # main turn ending — it never reconciles the inventory or moves the clean point.
+        self._settle_foreground_inventory(name, event)
+        if (name == "Stop" and not (aid or event.get("agent_type") or event.get("parent_tool_use_id"))
+                and isinstance(event.get("background_tasks"), list)):
+            live = {str(t.get("id")): str(t.get("type") or "task") for t in event["background_tasks"]
+                    if isinstance(t, dict) and t.get("id") and t.get("status") in (None, "running", "pending")}
             if not self._foreground_open():
-                session = self.session if isinstance(self.session, dict) else {}
-                self.bg_known = (session.get("pid"), session.get("procStart")) if session.get("pid") else None
-                # r2 F2: an empty background list alone is not absence — pending Agent calls, nested / unseen
-                # sub-agents or an overflowed inventory keep the clean boundary where it was.
-                if (self.bg_known and not self.bg_live and not self.__dict__.get("bg_nested") and not self.sub_pending
-                        and self.__dict__.get("bg_overflow") != self.bg_known):
-                    from .core.process_evidence import now
-                    self.bg_clean = (*self.bg_known, now())     # nothing in-process ran here at this instant
+                self.bg_live = live
+                self._known_background_inventory()
+            else:
+                # A held Stop can report new live work. It cannot retire known work.
+                self.bg_live.update(live)
+                saved = self.__dict__.get("stop_event_context")
+                if (event.get("_agentj_main_hook") is True and saved and saved[0] == id(event) and not event["background_tasks"]
+                        and not self.bg_parent and self._empty_background_inventory()):
+                    named = self.state.named_foreground()
+                    if named:
+                        # Wait for exact native terminal events for every named blocker.
+                        self._pending_bg_inventory = (self._generation(), saved[1], named, {})
         elif name == "PostToolUse" and not aid:
             resp = event.get("tool_response") if isinstance(event.get("tool_response"), dict) else {}
             inp = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
@@ -823,6 +894,69 @@ class SharedClaudeAgent(Agent):
         while len(self.bg_live) > 64:
             self.bg_live.pop(next(iter(self.bg_live)))
             self.bg_known = None                 # R-0052 r1: a forgotten entry could be running guest work
+
+    def _empty_background_inventory(self):
+        return (not (self.bg_live or self.sub_pending or self.__dict__.get("bg_nested"))
+                and self.__dict__.get("bg_overflow") != self._generation())
+
+    def _known_background_inventory(self):
+        from .core.process_evidence import now
+        generation = self._generation()
+        self.bg_known = generation if generation[0] is not None else None
+        if self.bg_known and self._empty_background_inventory():
+            self.bg_clean = (*generation, now())
+
+    def _settle_foreground_inventory(self, name, event):
+        pending = self.__dict__.pop("_pending_bg_inventory", None)
+        if pending is None:
+            return
+        generation, context, remaining, tools = pending
+        aid = event.get("agent_id")
+        if (event.get("_agentj_main_hook") is not True
+                or not isinstance(aid, str) or aid not in remaining
+                or self._generation() != generation or self._stop_context() != context
+                or self.bg_parent or not self._empty_background_inventory()
+                or self.state.named_foreground() != remaining):
+            return
+        if name != "SubagentStop":
+            if self._track_inventory_tool(name, event, aid, tools):
+                self._pending_bg_inventory = pending
+            return
+        if aid in tools:
+            return  # a missing completion might have hidden a background launch
+        remaining = remaining - {aid}
+        if remaining:
+            self._pending_bg_inventory = (generation, context, remaining, tools)
+        else:
+            self._known_background_inventory()
+
+    @staticmethod
+    def _track_inventory_tool(name, event, aid, tools):
+        """Keep the held snapshot across a tracked child's synchronous Bash or native Read."""
+        tool, call_id, inp = event.get("tool_name"), event.get("tool_use_id"), event.get("tool_input")
+        if (name not in ("PreToolUse", "PostToolUse") or tool not in ("Bash", "Read")
+                or not isinstance(call_id, str) or not call_id or not isinstance(inp, dict)
+                or inp.get("run_in_background") not in (None, False)):
+            return False
+        if tool == "Bash" and not isinstance(inp.get("command"), str):
+            return False
+        if tool == "Read" and not (isinstance(inp.get("file_path"), str) and inp["file_path"]):
+            return False
+        call = (call_id, card_digest(tool, inp))
+        if name == "PreToolUse":
+            if aid in tools:
+                return False
+            tools[aid] = call
+            return True
+        resp = event.get("tool_response")
+        if tool == "Read":
+            file = resp.get("file") if isinstance(resp, dict) else None
+            if not (isinstance(file, dict) and isinstance(file.get("filePath"), str) and file["filePath"]):
+                return False
+        return (tools.pop(aid, None) == call and isinstance(resp, dict)
+                and not any(resp.get(key) for key in ("backgroundTaskId", "agentId", "isAsync", "interrupted", "is_error"))
+                and resp.get("status") != "async_launched"
+                and resp.get("exitCode") in (None, 0) and resp.get("exit_code") in (None, 0))
 
     def _foreground_open(self) -> int:
         """Foreground sub-agents shared_state still counts open (unknown state → treated as open)."""
@@ -1038,6 +1172,9 @@ class SharedClaudeAgent(Agent):
             pending = (str(ti.get("subagent_type") or ""), str(ti.get("description") or ""))
             if pending in self.sub_pending:
                 self.sub_pending.remove(pending)
+        if isinstance(event, dict) and event.pop("_agentj_main_hook", False):
+            from . import shared_secret_request
+            await shared_secret_request.observe(self, event, result)
         context = event.pop('_agentj_dispatch_context',None) if isinstance(event,dict) else None
         if context:
             output = dict(result.get('hookSpecificOutput') or {})
@@ -1165,7 +1302,8 @@ class SharedClaudeAgent(Agent):
                 return {"hookSpecificOutput": {"hookEventName": name,
                         **({"permissionDecision": "deny", "permissionDecisionReason": reason} if name == "PreToolUse" else
                            {"decision": {"behavior": "deny", "message": reason}})}}
-        if not aid and name in ("SessionStart", "SessionEnd"):
+        if not aid and name in ("SessionStart", "SessionEnd") and not (name == "SessionStart" and event.get("source") == "compact"):
+            # 0313: a compaction keeps the conversation; running sub-agents keep their launch source
             self.child_sources.clear()
             self.child_approval_origins.clear()
             self.child_pending_origins.clear()
@@ -1311,6 +1449,7 @@ class SharedClaudeAgent(Agent):
             self.clear_seen = sid
             self.issue_hook_token()                 # A14: a new session generation, a new token
             self.host.st.set_agent_session(self.kind, sid)
+            self._mark_own(sid, (self.session or {}).get("pid"))
             root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
             slug = re.sub(r"[^A-Za-z0-9]", "-", self.cfg["dir"])
             self.transcript = root / "projects" / slug / (sid + ".jsonl")
@@ -1359,6 +1498,14 @@ class SharedClaudeAgent(Agent):
                 tail = "\n\n" + reminder if reminder else ""
                 ctx = prov + self.identity_context(sid, "phone", reserve=len(prov) + len(tail)) + tail
                 return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": ctx}}
+            if (self.phone_turn and not event.get("agent_id") and isinstance(getattr(self, "_pending_envelope", None), str)
+                    and str(event.get("prompt", "")) == self._pending_envelope):
+                # 0313-open: Claude's prompt for the host's own cross-session envelope (exact string). Context only — the
+                # transcript record stays the delivery proof (db0c4e9556): no input_seen / phone_seen / last_phone_prompt.
+                prov = provenance.hook_context(self.pending_source)
+                tail = "\n\n" + reminder if reminder else ""
+                ctx = prov + self.identity_context(sid, "phone", reserve=len(prov) + len(tail)) + tail
+                return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": ctx}}
             # P426 #181-4: a desktop instruction counts too; the one-time offer rides here
             offer = self._skill_offer(event) if not event.get("agent_id") else ""
             if reminder or offer:                   # P159: a desktop turn of the served session gets the same hidden line
@@ -1403,6 +1550,16 @@ class SharedClaudeAgent(Agent):
                 if answer.get('behavior') != 'allow':
                     return {'hookSpecificOutput': {'hookEventName':'PreToolUse', 'permissionDecision':'deny',
                         'permissionDecisionReason':answer.get('message') or 'Owner verification required for protected control files.'}}
+            elif not uv_list.fingerprint_command(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host),
+                                                 host=self.host):
+                # ADR-0308 C (0313-open ruling 4): the attached session is the owner's main thread — native deletion is
+                # denied with the trashbin hint, no card, like RiskGuard; IRREVERSIBLE shapes keep the native ask.
+                from . import delete_redirect
+                if (text := delete_redirect.denial(self.cfg, tool, inp)) is not None:
+                    self.host.st.log('ask_done', agent=getattr(self, 'kind', 'claude'), tool=tool, decision='deny',
+                                     reason=delete_redirect.REASON, card=False)
+                    return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                                                   'permissionDecisionReason': text}}
             prior = await retry.before(event, gone) if retry is not None else {}
             if prior:
                 return prior
@@ -1672,31 +1829,36 @@ class SharedClaudeAgent(Agent):
                                  reason=",".join(r["skipped"]) or None, why="ordinary_start")
             except Exception as e:  # noqa: BLE001 — never blocks the start; prepare itself never raises
                 self.host.st.log("harness_prepare_failed", agent=self.kind, error=type(e).__name__)
-        master, slave = pty.openpty()
-        import fcntl, termios, struct
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
-        env = {k: v for k, v in os.environ.items() if k not in
+        from .claude_auth import subscription_environment
+        source = subscription_environment(os.environ, self.host.st.root)
+        env = {k: v for k, v in source.items() if k not in
                ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_AGENT_SDK_SESSION_ID",
                 "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
                 "CLAUDE_PID", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_EFFORT", "CLAUDE_CODE_EXECPATH")}
         from .proxy import environment
         env = environment(env, self.host.preferences)
         env["TERM"] = "xterm-256color"
-        try:
-            argv = [exe, *(getattr(self, "_phone_restart_flags", ()) if extra_flags is None else extra_flags)]
-            if self.cfg.get("model"):
-                argv += ["--model", self.cfg["model"]]
-            if resume:
-                argv += ["--resume", resume]
-            self.native = await asyncio.create_subprocess_exec(*resource_policy.work_argv(argv), cwd=self.cfg["dir"], env=env,
-                stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
-        finally:
-            os.close(slave)
-        self.master = master
-        from .shared_menu import Screen
-        self.menu_desk.surface = Screen()
-        os.set_blocking(master, False)
-        self.loop.add_reader(master, self._drain_terminal)
+        argv = [exe, *(getattr(self, "_phone_restart_flags", ()) if extra_flags is None else extra_flags)]
+        if self.cfg.get("model"):
+            argv += ["--model", self.cfg["model"]]
+        if resume:
+            argv += ["--resume", resume]
+        if self._service_terminal():
+            from . import shared_pty
+            self.native, master = await shared_pty.start(self.host.st.root, argv, cwd=self.cfg["dir"], env=env)
+        else:
+            master, slave = pty.openpty()
+            import fcntl, termios, struct
+            try:
+                fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+                self.native = await asyncio.create_subprocess_exec(*resource_policy.work_argv(argv), cwd=self.cfg["dir"],
+                    env=env, stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+            except BaseException:
+                os.close(master)
+                raise
+            finally:
+                os.close(slave)
+        self._watch_terminal(master)
         for _ in range(120):
             sessions = claude_sessions(self.cfg["dir"])
             if any(d["pid"] == self.native.pid for d in sessions):
@@ -1705,6 +1867,24 @@ class SharedClaudeAgent(Agent):
                 break
             await asyncio.sleep(.25)
         raise ValueError("ordinary Claude startup unconfirmed")
+
+    def _watch_terminal(self, master):
+        from .shared_menu import Screen
+        self.master = master
+        self.menu_desk.surface = Screen()
+        os.set_blocking(master, False)
+        self.loop.add_reader(master, self._drain_terminal)
+
+    def _close_terminal(self):
+        from . import shared_pty
+        if self.master is not None:
+            if self.loop:
+                self.loop.remove_reader(self.master)
+            os.close(self.master)
+            self.master = None
+        if isinstance(self.native, shared_pty.Terminal):
+            self.native.close()
+        self.native = None
 
     def _drain_terminal(self):
         # Keep only the bounded visible surface for native-modal detection; hooks own turns.
@@ -2192,8 +2372,74 @@ class SharedClaudeAgent(Agent):
         if self.session is not None:
             self.lost_started = int(self.session.get("startedAt") or 0)
             self.host.st.log("shared_lost", agent="claude", session=str(self.session.get("sessionId", ""))[:8])
+        if not self._ended_by_stop():
+            sid = (self.session or {}).get("sessionId")
+            if isinstance(sid, str):
+                OWNER_ENDED.add(sid)
+            native = self.native
+            if not (native is not None and native.pid == (self.session or {}).get("pid") and native.returncode is None):
+                self._mark_own(None)
         self._clear_texts()
         self.session = None
+
+    def _ended_by_stop(self) -> bool:
+        stopping = getattr(self.host, "stopping", None)
+        if callable(getattr(stopping, "is_set", None)) and stopping.is_set() is True:
+            return True
+        native, pid = self.native, (self.session or {}).get("pid")
+        if native is None or pid != native.pid:
+            return False
+        rc = native.returncode
+        return isinstance(rc, int) and (rc < 0 or rc in STOP_EXITS)
+
+    def _mark_own(self, sid, pid=None):
+        native = self.native
+        own = sid if sid and native is not None and native.returncode is None and pid == native.pid else None
+        with contextlib.suppress(OSError, TypeError, ValueError):
+            if own or self.host.st.agent_session(self.kind + OWN_NATIVE):
+                self.host.st.set_agent_session(self.kind + OWN_NATIVE, own)
+
+    def _may_bring_back(self, pinned) -> bool:
+        if not pinned or pinned in OWNER_ENDED:
+            return False
+        if pinned in REBOOT_TRIED:
+            return True
+        with contextlib.suppress(OSError, TypeError, ValueError):
+            return self.host.st.agent_session(self.kind + OWN_NATIVE) == pinned
+        return False
+
+    async def wake(self, why="delivery") -> bool:
+        if self.session is not None and self._alive(self.session):
+            return self.readiness()["ready"]
+        if getattr(self.host, "stopped", lambda: False)():
+            return False
+        now = time.monotonic()
+        if self._wake_at is not None and now - self._wake_at < WAKE_GAP:
+            return False
+        pinned = self.cfg.get("shared_session_id", "")
+        if not self._may_bring_back(pinned):
+            self.host.st.log("shared_wake", agent=self.kind, why=str(why)[:24], result="not_ours")
+            return False
+        self._wake_at = now
+        ok = await self._bring_back(why)
+        self.host.st.log("shared_wake", agent=self.kind, why=str(why)[:24], result="attached" if ok else "down")
+        return ok
+
+    async def _bring_back(self, why) -> bool:
+        async with self.attach_lock:
+            if self.session is not None and not self._alive(self.session):
+                self._lost()
+            pinned = self.cfg.get("shared_session_id", "")
+            if self.session is None:
+                if not self._may_bring_back(pinned):
+                    return False
+                REBOOT_TRIED.discard(pinned)
+                self._wake_requested = why
+                try:
+                    await self._attach_selected(True)
+                finally:
+                    self._wake_requested = False
+        return self.session is not None and self.readiness()["ready"]
 
     def _repin(self, old, new, how):
         sid = new["sessionId"]
@@ -2280,7 +2526,8 @@ class SharedClaudeAgent(Agent):
         if (anchor == peer or not owner_session(selected) or not self._reconnect_process(selected, chain[anchor])
                 or not all(row(p) == evidence for p, evidence in chain.items())):
             return None
-        if anchor != (self.session or {}).get("pid") and os.getpid() in chain:
+        from . import shared_pty
+        if anchor != (self.session or {}).get("pid") and (os.getpid() in chain or shared_pty.helper_pid(self.host.st.root) in chain):
             return None                           # a child started by Agent J cannot take over the phone
         return selected, chain[anchor]
 
@@ -2326,6 +2573,7 @@ class SharedClaudeAgent(Agent):
             # Unknown pins are never resumed; fresh startup retains the configured folder and permissions.
             pinned = self.cfg.get("shared_session_id", "")
             REBOOT_TRIED.discard(pinned)
+            OWNER_ENDED.discard(pinned)
             self._resume_requested = True
             try:
                 ok = await self._attach_selected(True)
@@ -2360,6 +2608,20 @@ class SharedClaudeAgent(Agent):
             known = last_served == pinned and transcript.is_file()
             if getattr(self, "_resume_requested", False):
                 return "resume_requested" if known else "new_managed"
+            if pinned in OWNER_ENDED:
+                return None
+            if getattr(self, "_wake_requested", False):
+                if not known:
+                    return None
+                return "resume_after_restart" if self._wake_requested == "ready_watch" else "resume_for_delivery"
+            if known and getattr(self, "_cutover_session", None) == pinned:
+                if getattr(self.host, "stopped", lambda: False)():
+                    return None
+                return "resume_after_upgrade"
+            if self.host.st.agent_session(self.kind + OWN_NATIVE) == pinned:
+                if getattr(self.host, "stopped", lambda: False)():
+                    return None
+                return "resume_after_restart" if known else "new_managed"
             from . import update
             if self._upgrade_restart or update.upgrade_due(self.host.st):
                 return "resume_after_upgrade" if known else "new_managed"
@@ -2377,11 +2639,11 @@ class SharedClaudeAgent(Agent):
             return None
         return "resume" if mtime < boot else None
 
-    async def _reboot_resume(self, pinned) -> list:
+    async def _reboot_resume(self, pinned, *, same_only=False) -> list:
 
         last = self.host.st.agent_session(self.kind)
         plan = await asyncio.to_thread(self._reboot_plan, pinned, last if isinstance(last, str) else None)
-        if plan is None:
+        if plan is None or (same_only and not plan.startswith("resume")):
             return []
         REBOOT_TRIED.add(pinned)
 
@@ -2402,6 +2664,10 @@ class SharedClaudeAgent(Agent):
             await self._drop_native()
             return []
         new = rows[0]
+        if same_only and new["sessionId"] != pinned:
+            log("session_changed")
+            self._repair_reason("session_changed")
+            return []
         if plan.startswith("resume") and new["sessionId"] == pinned:
             log("same")
             lang = getattr(self.host, "lang", "zh")
@@ -2409,6 +2675,11 @@ class SharedClaudeAgent(Agent):
                 notice = pick(lang, f"Agent J 主机重启过，Agent J 已在后台重新打开你之前的 Claude Code 会话（{pinned[:8]}）并接上了。",
                                         f"The computer restarted; Agent J reopened your previous Claude Code session ({pinned[:8]}) "
                                         "in the background and is attached to it.")
+            elif plan in ("resume_after_restart", "resume_for_delivery"):
+                notice = pick(lang, f"Agent J 已在后台重新打开主 Agent 之前的 Claude Code 会话（{pinned[:8]}）并接上了"
+                                    + ("（Agent J 服务重启过）。" if plan == "resume_after_restart" else "（有报告要交给它）。"),
+                              f"Agent J reopened the main Agent's previous Claude Code session ({pinned[:8]}) in the background "
+                              + ("after the Agent J service restarted." if plan == "resume_after_restart" else "to hand it a report."))
             else:
                 notice = pick(lang, "程序升级或重新连接后，之前的 Claude 会话已重新接上。",
                               "Your previous Claude session is attached again after the upgrade or reconnect.")
@@ -2429,13 +2700,42 @@ class SharedClaudeAgent(Agent):
                 with contextlib.suppress(ProcessLookupError):
                     self.native.kill()
                 await self.native.wait()
-        if self.master is not None:
-            if self.loop:
-                self.loop.remove_reader(self.master)
-            with contextlib.suppress(OSError):
-                os.close(self.master)
-            self.master = None
-        self.native = None
+        self._close_terminal()
+
+    def _service_terminal(self):
+        return self.host.__dict__.get("read_stdin") is False and not self.cfg.get("_workflow_ceo")
+
+    def _owns_saved_session(self, saved):
+        return saved in (self._cutover_session, self.host.st.agent_session(self.kind + OWN_NATIVE))
+
+    def startup_reconnecting(self):
+        return self.session is None and time.monotonic() < self._startup_reconnect_until
+
+    def _finish_startup_reconnect(self):
+        if self._startup_reconnect_until:
+            self._startup_reconnect_until = 0.0
+            self.host.push_status()
+
+    def _repair_reason(self, reason):
+        if self.session_help != reason:
+            self.session_help = reason
+            push = getattr(self.host, "push_status", None)
+            if push is not None:
+                push()
+
+    async def _adopt_terminal(self, selected):
+        if self.native is not None or not self._service_terminal():
+            return
+        sid, pid = selected["sessionId"], selected["pid"]
+        if self.host.st.agent_session(self.kind + OWN_NATIVE) != sid:
+            return
+        from . import shared_pty
+        try:
+            self.native, master = await asyncio.to_thread(shared_pty.connect, self.host.st.root, pid)
+        except (OSError, ValueError):
+            return   # external terminal or legacy managed session; the native IPC is independent of the PTY
+        self._watch_terminal(master)
+        self.host.st.log("shared_pty_reattached", agent=self.kind, session=sid[:8])
 
     async def _attach_selected(self, allow_start=True):
         ok = await self._attach_once(allow_start)
@@ -2448,16 +2748,34 @@ class SharedClaudeAgent(Agent):
         if self.native is not None and self.native.returncode is not None:
             await self._drop_native()
         pinned = self.cfg.get("shared_session_id", "")
+        strict = self._service_terminal() and not getattr(self, "_resume_requested", False)
+        if strict and not pinned:
+            saved = self.host.st.agent_session(self.kind)
+            if saved and self._owns_saved_session(saved):
+                pinned = self.cfg["shared_session_id"] = saved
         if pinned and pinned == self.host.st.agent_session(self.kind + ".clear_from"):
             self.cfg["shared_session_id"] = self.host.st.agent_session(self.kind) or pinned
         pinned = self.cfg.get("shared_session_id", "")
         self.heal_choices = []
-        sessions = claude_sessions(self.cfg["dir"], pinned, not pinned)
-        if not sessions and pinned and not (self.native and self.native.returncode is None):
-            sessions = self._heal(pinned)       # P147: the pinned session is gone → follow the owner to the new one
-        if (not sessions and pinned and not self.heal_choices and self.native is None and allow_start
-                and pinned not in REBOOT_TRIED):
-            sessions = await self._reboot_resume(pinned)    # P418 (#183 ①): gone because the computer restarted
+        sessions = claude_sessions(self.cfg["dir"], pinned, strict or not pinned)
+        if not sessions and pinned and not strict and (getattr(self, "_resume_requested", False)
+                or not (self.native and self.native.returncode is None)):
+            sessions = self._heal(pinned)
+        resumed_cutover = False
+        if not sessions and pinned and not self.heal_choices and self.native is None and allow_start and pinned not in REBOOT_TRIED:
+            sessions = await self._reboot_resume(pinned, same_only=True) if strict else await self._reboot_resume(pinned)
+            resumed_cutover = bool(sessions and strict and getattr(self, "_cutover_session", None) == pinned)
+        if strict and pinned and len(sessions) != 1:
+            now = time.monotonic()
+            if self._attach_wait_since is None:
+                self._attach_wait_since = now
+            # A registry file and the native messaging socket can reappear on different ticks.
+            if now - self._attach_wait_since >= 3:
+                others = claude_sessions(self.cfg["dir"], owner_only=True)
+                reason = "session_changed" if len(sessions) > 1 or any(row.get("sessionId") != pinned for row in others) else False
+                self._repair_reason(reason)
+            self.failed_start = True
+            return False
         if (not sessions and not self.cfg.get("shared_session_id") and self.native is None and allow_start
                 and not self._managed_attempted):
             self._managed_attempted = True
@@ -2483,7 +2801,14 @@ class SharedClaudeAgent(Agent):
                 self.local_fail(pick(getattr(self.host, "lang", "zh"), "Claude 会话没接上。请点「一键修复」；若仍未接上，点「请客服帮忙」。", "The Claude session is disconnected. Tap Repair; if it remains disconnected, tap Ask support."))
             self.failed_start = True
             return False
-        return await self._bind_session(sessions[0])
+        attached = await self._bind_session(sessions[0], reattaching=bool(strict and pinned))
+        if attached and strict and pinned and getattr(self, "_cutover_session", None) == pinned:
+            self._cutover_session = None
+            with contextlib.suppress(OSError):
+                (self.host.st.root / restart_gate.CUTOVER_RECEIPT).unlink(missing_ok=True)
+            if resumed_cutover:
+                self.host.st.log("agent_reconnect", result="ok")
+        return attached
 
     def _loss_for_choice(self, old, sid, pid):
         if (old.get("sessionId"), old.get("pid")) == (sid, pid):
@@ -2496,7 +2821,7 @@ class SharedClaudeAgent(Agent):
         self._observe_down = False
         self.meter(ctx=None, source_at=None)
 
-    async def _bind_session(self, selected, *, exact=False, caller_identity=None):
+    async def _bind_session(self, selected, *, exact=False, caller_identity=None, reattaching=False):
         sid, pid = selected.get("sessionId"), selected.get("pid")
         if not isinstance(sid, str) or not CLAUDE_SID.fullmatch(sid):
             return False
@@ -2518,6 +2843,32 @@ class SharedClaudeAgent(Agent):
             if getattr(self.host, "agent", self) is not self or getattr(self.host, "stopped", lambda: False)():
                 return False
             selected = live
+        if reattaching:
+            from .core.process_evidence import row
+
+            def current():
+                match = [d for d in claude_sessions(self.cfg["dir"], sid, True)
+                         if d.get("pid") == pid and d.get("procStart") == selected.get("procStart")
+                         and d.get("messagingSocketPath") == selected.get("messagingSocketPath")]
+                evidence = row(pid)
+                if (len(match) == 1 and self._reconnect_process(match[0], evidence)
+                        and self._reconnect_process({**match[0], "procStart": None}, evidence)
+                        and evidence == row(pid)):
+                    return match[0], evidence
+                return None
+
+            before = await asyncio.to_thread(current)
+            if before is None:
+                return False
+            prior_native = self.native
+            await self._adopt_terminal(before[0])
+            after = await asyncio.to_thread(current)
+            if (after is None or after[1] != before[1] or getattr(self.host, "agent", self) is not self
+                    or self.host.stopped() or self.host.stopping.is_set()):
+                if self.native is not prior_native:
+                    self._close_terminal()
+                return False
+            selected = after[0]
         transcript = claude_transcript(self.cfg["dir"], sid)
         # A fresh terminal may not write its first transcript line until the first prompt.
         try:
@@ -2537,6 +2888,10 @@ class SharedClaudeAgent(Agent):
         if self.held and (self.session or {}).get("pid") not in (None, pid):
             native_advisory.clear_held(self.host, self)   # 0378: another process now — unconfirmed, never held for good
         self.session = selected
+        generation = self._generation()
+        if getattr(self, "bg_live_gen", None) != generation:
+            self.bg_live.clear()
+            self.bg_live_gen = generation
         if self.channel and claude_auto_retry.supported(selected):
             shared_hook.install(self.cfg["dir"], self.channel.path, denial_hook=True)
         if pid != self.hook_token_pid:
@@ -2549,13 +2904,22 @@ class SharedClaudeAgent(Agent):
         if busy is not None:
             busy.claude_transcripts[f"shared-{self.kind}:{sid}"] = str(self.transcript)
         self.host.st.set_agent_session(self.kind, sid)
+        if not reattaching or self.native is not None:
+            self._mark_own(sid, pid)
         book = getattr(getattr(self.host, "background_done", None), "recovery", None)
         if book is not None and self.transcript.is_file():   # 0.26.8a2: once per earlier record, off the event loop
             self._native_scan = asyncio.create_task(asyncio.to_thread(book.scan_native, self.transcript, f"shared-{self.kind}:{sid}"))
         self.failed_start = False
         self.heal_told = None
-        if self.status == "down":
+        self._attach_wait_since = None
+        self._repair_reason(False)
+        self._retained_turn = reattaching and selected.get("status") in ("busy", "working", "waiting", "compacting")
+        if self._retained_turn:
+            self.native_turn = True
+            self.set_status("working")
+        elif self.status == "down":
             self.set_status("idle")
+        self._finish_startup_reconnect()
         if self.healed and self.healed[1] == sid:
             self.healed = None
             self.host.agent_notice(humane.of(self, "shared.reattached", sid=sid[:8]))
@@ -2570,6 +2934,30 @@ class SharedClaudeAgent(Agent):
     def start(self):
         super().start()
         self.observer = asyncio.create_task(self.observe())
+        self._ready_watch = asyncio.create_task(self.ready_watch())
+
+    async def ready_watch(self, delays=None) -> str:
+        # chairman 12-07: 「修复链接做的那件事，主机重启后必须自动做，不能等人点」
+        if delays is None:
+            delays = (5, *READY_WATCH) if self.startup_reconnecting() else READY_WATCH
+        result = "skipped"
+        for delay in delays:
+            await asyncio.sleep(delay)
+            if self.session is not None and self._alive(self.session):
+                return result if result != "skipped" else "ready"
+            if getattr(self.host, "stopped", lambda: False)() or getattr(self, "halting", False):
+                return "stopped"
+            if not self._may_bring_back(self.cfg.get("shared_session_id", "")):
+                return "skipped"
+            try:
+                ok = await self._bring_back("ready_watch")
+            except Exception:  # noqa: BLE001
+                ok = False
+            result = "repaired" if ok else "down"
+            self.host.st.log("shared_ready_watch", agent=self.kind, after=delay, result=result)
+            if ok:
+                return result
+        return result
 
     async def observe(self):
         while True:
@@ -2613,9 +3001,16 @@ class SharedClaudeAgent(Agent):
                     self.done.set()
                 elif self._observe_errors < OBSERVE_RETRIES:
                     self.host.st.log("shared_observe_retry", exception_type=type(e).__name__, count=self._observe_errors)
+            if self._startup_reconnect_until and not self.startup_reconnecting():
+                self._finish_startup_reconnect()
             await asyncio.sleep(5 if self.session is None else 0.25 if not self._observe_errors else min(5, 0.25 * 2 ** self._observe_errors))
 
     def validate_session(self, status):
+        if getattr(self, "_retained_turn", False) and status == "idle":
+            self._retained_turn = False
+            self.native_turn = False
+            if not self.phone_turn and self.state.status in ("idle", "none"):
+                self.set_status("idle")
         if self.state.validate_against(status):
             self.native_turn = False
             if not self.phone_turn and self.status == "working":
@@ -2755,6 +3150,8 @@ class SharedClaudeAgent(Agent):
                         self.stop_since_end = False
                         self._turn_begins(item.get("promptId"))  # pre-delivery prose cannot answer this Send
                         self.receipt_gen = self.turn_gen
+                        if delivery_echo:
+                            self.phone_anchored = True   # a2d12ce175: anchoring is granted only by delivered()
                     from .transcript_input import human_input, proactive_origin
                     if item.get("isMeta") and self._from_phone(item, text):
                         self._held_seen(text)
@@ -2773,13 +3170,17 @@ class SharedClaudeAgent(Agent):
                             self.untrusted_foreign = self.peer_low = True   # P570; #455 B1
                             from . import application_ingress
                             application_ingress.open_span(self.host)        # #0302 r2: guest-content harness turn
-                        shared_turn_origin.completed(self, ids, provenance.unattended_turn(self) == "system",
-                            successful=bool(ids) and re.findall(r"<status>([^<]*)</status>", text)==["completed"]*len(ids))
                         self.native_turn = True
-                        self.stop_since_end = False   # P151: a harness-started turn begins (loop tick, task notification)
+                        self.stop_since_end = False
                         self._turn_begins(item.get("promptId"))
-                        if ids and item.get("sessionId") == sid and proactive_origin(item) == "task":
+                        official = ids and item.get("sessionId") == sid and proactive_origin(item) == "task"
+                        if official:
                             self._native_completion_prompt = (sid, item.get("promptId"))
+                        statuses = re.findall(r"<status>([^<]*)</status>", text)
+                        shared_turn_origin.completed(self, ids, provenance.unattended_turn(self) == "system",
+                            successful=bool(ids) and statuses == ["completed"] * len(ids),
+                            finished=len(statuses) == len(ids) and all(s in ("completed", "failed") for s in statuses),
+                            prompt=item.get("promptId") if official else None)
                         self.turn_began_at = handoff.now()
                         mark = getattr(self.host, "proactive_turn", None)   # P132: the next agent-only page says where it came from
                         if mark:
@@ -2830,6 +3231,7 @@ class SharedClaudeAgent(Agent):
         live = claude_sessions(self.cfg["dir"], self.session["sessionId"])
         if not live and not any(d['pid'] == self.session['pid'] for d in claude_sessions(self.cfg['dir'])):
             self.failed_start = True
+            self._repair_reason(False)
             self.set_status("down")
             self.done.set()
             self._lost()
@@ -2866,9 +3268,6 @@ class SharedClaudeAgent(Agent):
             unit, why = launches.verify(o, self.session, busy=getattr(getattr(self.host, "busy", None), "launch", None)) if launches is not None else (None, "off")
             if unit:
                 src = peer_origin.source(unit)
-                if launches.dirty:                       # M1: the pinned unit root survives a restart
-                    with contextlib.suppress(RuntimeError):
-                        asyncio.get_running_loop().run_in_executor(None, launches.save)
         self.peer_low = self.peer_low or src["kind"] != "same_host"
         self.native_source = src
         application_ingress_span(self)           # #0302 r3: peer (same-host or unverified) native turn
@@ -3330,7 +3729,7 @@ class SharedClaudeAgent(Agent):
             began, gen = self.turn_began_at, getattr(self, "turn_gen", 0)
             await asyncio.sleep(handoff.RECOVER_GAP)
         self.host.st.log("shared_handoff_recover", kind=kind, result="gave_up", handoff=bool(has))
-        self.host.agent_notice(humane.say("recover.stalled", lang))
+        humane.continue_notice(self.host, humane.say("recover.stalled", lang))
 
     async def _handoff_prep(self) -> bool:
 
@@ -3385,6 +3784,9 @@ class SharedClaudeAgent(Agent):
         reg = live[0].get("status")
         return reg == "idle" or (reg in ("shell", "busy") and (reg == "shell" or bool(self.bg_live))
                                  and self.state.status in ("idle", "none") and not self.phone_turn)
+
+    def _background_active(self) -> bool:
+        return bool((self.bg_live and self.bg_live_gen == self._generation()) or self._nested_now())
 
     def _registry_idle(self) -> bool:
         live = claude_sessions(self.cfg["dir"], (self.session or {}).get("sessionId", "")) if self.session else []
@@ -3446,6 +3848,9 @@ class SharedClaudeAgent(Agent):
         shared_turn_origin.prepare(self, source)
         self.pending_source = self.native_source = source
         self.pending_text = provenance.body(text, source)   # what the transcript / prompt will show
+        # 0313-open: the exact envelope claude_send writes — the prompt hook may add its context for it (never a latch)
+        addr = self.session.get("messagingSocketPath") if isinstance(self.session, dict) else None
+        self._pending_envelope = provenance.envelope(addr, text, source) if isinstance(addr, str) else None
         self.native_request = shared_turn_origin.mint(self, self.cur_send, self.pending_text)
         if getattr(self.cur_send, "background_done_ids", None):
             self.cur_send.await_background_readback = True
@@ -3510,6 +3915,7 @@ class SharedClaudeAgent(Agent):
                 self.fail_notice(text)
         finally:
             self.phone_turn = self.phone_claim = False
+            self._pending_envelope = None
             native_advisory.turn_ended(self)
             self.wait_more = None
             note = getattr(self.host, "turn_wait_note", None)
@@ -3735,6 +4141,10 @@ class SharedClaudeAgent(Agent):
 
     async def stop(self):
         self._clear_texts()
+        if self._ready_watch is not None:
+            self._ready_watch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._ready_watch
         await self.menu_desk.stop()
         self.meter(model=None, model_name=None, effort=None, ctx=None, h5=None, week=None, source_at=None)
         # Dispose only the actor we launched. Never call Agent.halt on an owner TUI.
@@ -3757,17 +4167,13 @@ class SharedClaudeAgent(Agent):
             self.hook_token = self.hook_token_pid = None
         if self.channel:
             await self.channel.stop()
-        if self.native and self.native.returncode is None:
-            self.native.terminate()
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self.native.wait(), 5)
-            if self.native.returncode is None:
-                self.native.kill()
-                await self.native.wait()
-        if self.master is not None:
-            self.loop.remove_reader(self.master)
-            os.close(self.master)
-            self.master = None
+        from . import shared_pty
+        stopping = getattr(self.host, "stopping", None)
+        if isinstance(self.native, shared_pty.Terminal) and stopping is not None and stopping.is_set():
+            self._close_terminal()
+        else:
+            await self._drop_native()
+
 
 
 class _ExternalServer:

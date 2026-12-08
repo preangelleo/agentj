@@ -19,8 +19,10 @@ class NativeReader(unittest.IsolatedAsyncioTestCase):
         state=NS(root=Path(self.tmp.name),sign_key=lambda _:self.key[0],is_allowed=lambda _:True,
                  passkey_of_device=lambda _:self.pk,passkey_count=Mock())
         self.host=NS(st=state,channel='fixture-channel',agent=object(),hist=NS(epoch=1),
+            kp=NS(pub=b'fixture-host-public'),stopped=lambda:False,stopping=asyncio.Event(),
             task_epoch='task-epoch',_pairing_epoch=1,estop={'on':False},live_task='original-task',
             sessions={1:self.session},nonces=controls.Nonces(),_ctl_res=AsyncMock(),_phone_touch=Mock())
+        self.host._app_frame=lambda s,o:Host._app_frame(self.host,s,o)
         # Real _current_context must clear a frozen origin_scope before this read.
         self.host._task_id=lambda:(approval_review.ORIGIN.get()or{}).get('fake_task',self.host.live_task)
         self.queued=[];self.running=[]

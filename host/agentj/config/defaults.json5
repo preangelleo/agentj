@@ -231,6 +231,8 @@
     "reminders": true,
     // New tasks to another AI account when quota runs low, without asking / 额度告警时新任务自动交给其他 AI 账号; default=false
     "auto_switch": false,
+    // P0313: the main conversation's Claude account used up → another registered account with room, continue there / 主对话额度用完自动换号; default=false
+    "auto_switch_main": false,
   },
   "api_keys":
   {
@@ -242,6 +244,7 @@
   {
     // Master switch / 总开关; default=true
     "enabled": true,
+    "digest_timezone": "Asia/Tokyo",
     // [{"id": "<--from name | task.<task id>>", "allow": true|false}]; not listed = refused / 每个自动化的开关; default=[]
     "automations": [],
     // Card reminders are unavailable in this release; saved choices are retained.

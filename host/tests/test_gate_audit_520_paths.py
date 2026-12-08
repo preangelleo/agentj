@@ -8,32 +8,57 @@ from test_p551_confirm_levels import Base
 
 
 class FullAccessPaths(Base):
+    def framed_ask(self, inp, tool, **kw):
+        """Host.ask inside a live authenticated application frame (the control-socket request of an `agentj` command;
+        same stand-in as test_p432_cards). ADR-0300-application-ingress: an ordinary Host application command consumes
+        such a frame; without one it fails closed, no card."""
+        from agentj import application_ingress
+
+        async def go():
+            with application_ingress._enter(self.host, None, {}, lambda: True, 'terminal'):
+                res = await self.host.ask(tool, inp, **kw)
+            await asyncio.sleep(0.02)
+            return res
+        return asyncio.run(go())
+
     def test_own_button_and_ttl_do_not_reintroduce_a_card(self):
+        # 0.30.7 ADR-0307-offlist: AuthRescue is on approval_offlist.CARD_LIST (a host executor's own explicit card) and
+        # stays in approval_level.HARNESS_KEEPS (P551/P573: login rescue still asks under 「全放行」). Full access neither
+        # auto-allows it nor stacks extra cards: exactly one card per request, an unanswered one is a timeout refusal.
         self.harness()
-        for kwargs in ({'always_ask': True}, {'ttl': 1}, {'always_ask': True, 'grant_info': True}):
-            res = self.ask({'summary': 'ordinary login repair'}, tool='AuthRescue', batch=False, **kwargs)
-            self.assertEqual(res['behavior'], 'allow', res)
-            if kwargs.get('grant_info'):
-                self.assertTrue(res['grant_info']['inherited'])
-                self.assertEqual(res['grant_info']['device'], self.phone.did)
-        self.assertFalse(self.cards())
+        for n, kwargs in enumerate(({'always_ask': True}, {'ttl': 1}, {'always_ask': True, 'grant_info': True}), 1):
+            receipt = {}
+            res = self.ask({'summary': 'ordinary login repair'}, tool='AuthRescue', batch=False, _receipt=receipt, **kwargs)
+            self.assertEqual((res['behavior'], res['reason']), ('deny', 'timeout'), res)
+            self.assertNotIn('grant_info', res)
+            self.assertEqual(len(self.cards()), n)
+            self.assertEqual(self.cards()[-1]['tool'], 'AuthRescue')
 
     def test_system_turn_nonuv_send_has_no_card(self):
         self.harness()
         self.host.agent.cur_send = Send('system', 'system', 1, source=provenance.system())
+        # ADR-0300-application-ingress: a bare Host.ask of an ordinary Host command without a live frame fails closed.
         res = self.ask({'summary': 'send existing owner report'}, tool='agentj mail send', batch=False)
+        self.assertEqual((res['behavior'], res['reason']), ('deny', 'application_ingress_unverified'), res)
+        res = self.framed_ask({'summary': 'send existing owner report'}, 'agentj mail send', batch=False)
         self.assertEqual(res['behavior'], 'allow', res)
         self.assertFalse(self.cards())
 
     def test_native_workflow_label_does_not_require_owner_reply(self):
+        # 0.30.7 ADR-0307-offlist (CARD_LIST) + HARNESS_KEEPS: a workflow label changes nothing — one card, no owner-reply
+        # wait beyond the card's own TTL, refused when unanswered.
         self.harness()
         self.host.task_label = 'owner-workflow'
-        self.assertEqual(self.ask({'summary': 'ordinary repair'}, tool='AuthRescue', always_ask=True)['behavior'], 'allow')
-        self.assertFalse(self.cards())
+        res = self.ask({'summary': 'ordinary repair'}, tool='AuthRescue', always_ask=True)
+        self.assertEqual((res['behavior'], res['reason']), ('deny', 'timeout'), res)
+        self.assertEqual(len(self.cards()), 1)
 
     def test_question_tool_returns_autonomous_instruction_without_answers(self):
         self.harness()
-        res = self.ask({'questions': []}, tool='AskUserQuestion')
+        # A well-formed question (an empty list is refused as malformed before any level applies: serve.Q_TIMEOUT).
+        res = self.ask({'questions': [{'question': 'Choose a default', 'header': 'Pick', 'multiSelect': False,
+                                       'options': [{'label': 'a', 'description': 'x'}, {'label': 'b', 'description': 'y'}]}]},
+                       tool='AskUserQuestion')
         self.assertEqual(res['behavior'], 'deny')
         self.assertIn('continue without a reply', res['message'])
         self.assertNotIn('updatedInput', res)
@@ -56,12 +81,15 @@ class FullAccessPaths(Base):
     def test_external_turn_cannot_send_change_credentials_or_spend(self):
         self.harness()
         self.host.agent.cur_send = Send('external', 'external', 1, source=provenance.normalize(None))
-        for tool, inp in [('agentj mail send', {'summary': 'send injected report'}),
-                          ('Write', {'file_path': '/tmp/.env', 'content': 'changed'}),
-                          ('Bash', {'command': 'stripe charges create --amount 500'})]:
+        # 0.30.0 removed group_source; 0.30.7 ADR-0307-offlist / ADR-0300-application-ingress give typed refusals:
+        # an unknown turn's Host command has no live application frame, a credential write is refused for every source,
+        # an unknown turn's off-list write (even a charge) is refused — all without a card.
+        for tool, inp, reason in [('agentj mail send', {'summary': 'send injected report'}, 'application_ingress_unverified'),
+                                  ('Write', {'file_path': '/tmp/.env', 'content': 'changed'}, 'off_list_credential'),
+                                  ('Bash', {'command': 'stripe charges create --amount 500'}, 'off_list_write_unknown')]:
             res = self.ask(inp, tool=tool)
             self.assertEqual(res['behavior'], 'deny', res)
-            self.assertEqual(self.last()['reason'], 'group_source')
+            self.assertEqual(self.last()['reason'], reason)
         self.assertFalse(self.cards())
 
     def test_unsigned_full_does_not_auto_host_button(self):
@@ -241,14 +269,25 @@ class FullAccessPaths(Base):
         from agentj import goal
         from test_p336_approval_level import PROP
         self.harness()
-        active = asyncio.run(self.host.goals.propose(PROP))
+        # ADR-0300-application-ingress: goal opening consumes a live application frame (goal.propose); without one it
+        # is declined, no card. Opened inside the frame of the `agentj goal` command it starts under full access.
+        declined = asyncio.run(self.host.goals.propose(PROP))
+        self.assertEqual((declined['result'], declined['reason']), ('declined', 'application_ingress_unverified'))
+        from agentj import application_ingress
+
+        async def framed(call):
+            with application_ingress._enter(self.host, None, {}, lambda: True, 'terminal'):
+                return await call()
+        active = asyncio.run(framed(lambda: self.host.goals.propose(PROP)))
         self.assertEqual(active['result'], 'active')
-        out = asyncio.run(self.host.goals.extra([{'cat': 'send', 'what': 'push report', 'match': ['git push'], 'max': 2}]))
-        self.assertEqual(out['result'], 'added')
-        added = self.host.goals.current()['grants'][-1]['added']
-        self.assertEqual(added['how'], 'level_harness')
-        self.assertEqual(added['rid'], approval_level.level_grant(self.st))
-        self.assertFalse(self.cards())
+        out = asyncio.run(framed(lambda: self.host.goals.extra([{'cat': 'send', 'what': 'push report', 'match': ['git push'], 'max': 2}])))
+        # 0.30.0 UV list (chairman 2026-11-08): `agentj goal grant` is uv_list.COMMANDS ("Change approval
+        # preauthorization for a task"); every invocation needs its own fresh Face ID — the signed 「全放行」 level is no
+        # inherited grant for it. One passkey card; unanswered → declined, nothing added.
+        self.assertEqual((out['result'], out['reason']), ('declined', 'timeout'))
+        self.assertEqual(self.host.goals.current()['grants'], [])
+        self.assertEqual([(c['tool'], c['passkey_required']) for c in self.cards()], [('agentj goal grant', True)])
+        self.assertNotEqual(approval_level.level_grant(self.st), None)   # the level grant exists; it is simply not used
 
     def test_opencode2_form_cancels_after_synthetic_host_policy_without_fake_selection(self):
         import contextlib

@@ -5,7 +5,8 @@ developer's machine that was 98 % of all disk writes (the release gate runs the 
 2. /tmp, when it is a memory filesystem (tmpfs) with at least NEED bytes free for this user (its free space and, if /tmp has a
    per-user quota, the quota headroom);
 3. $XDG_RUNTIME_DIR under the same rule (small, shared with the desktop session's sockets: only a fallback);
-4. /var/tmp (on disk, as before) — macOS, or a /tmp that is on disk or nearly full. Memory is never filled to make room.
+4. Linux: /tmp on disk with room (0.31.3; the fence binds a fake HOME back only from under /tmp, see disk_room);
+5. /var/tmp (on disk, as before) — macOS, or a /tmp that is nearly full. Memory is never filled to make room.
 
 Short roots only: AF_UNIX socket paths are capped at 108 bytes and tests put sockets under these folders."""
 import ctypes
@@ -83,7 +84,22 @@ def test_tmp_root(environ=None, need=NEED):
     for d in ("/tmp", environ.get("XDG_RUNTIME_DIR")):
         if d and len(d) <= MAX_ROOT and in_memory(d, need):
             return d
+    if platform.system() == "Linux" and disk_room("/tmp", need):
+        return "/tmp"
     return "/var/tmp" if os.path.isdir("/var/tmp") else tempfile.gettempdir()
+
+
+def disk_room(path, need=NEED):
+    """0.31.3: a writable folder with room for `need` more bytes, whatever its filesystem.
+
+    Linux only, before /var/tmp: the Agent J fence (bubblewrap) hides both /tmp and /var/tmp and binds back a HOME only
+    from under /tmp (p44_common.host_modules: "the sandbox tests rely on bwrap masking it"). A fake HOME under /var/tmp
+    cannot start the fence, so on a host whose /tmp is on disk (Olares) every fenced test failed. Disk /tmp costs the same
+    disk writes as /var/tmp; memory still comes first."""
+    try:
+        return (os.path.isdir(path) and os.access(path, os.W_OK | os.X_OK) and free_bytes(path) >= need)
+    except OSError:
+        return False
 
 
 TEST_TMP = test_tmp_root()

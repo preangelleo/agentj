@@ -29,7 +29,7 @@ import { describeDevice } from './js/device-label.js';
 // history is kept in memory only.
 import { parsePairing as parseLink } from './proto/wire.js';
 import VERSION from './version.js';
-import {probeEnvironment, publicPhoneLink} from './js/phone-env.js';
+import {probeEnvironment, publicPhoneLink, noCryptoKey} from './js/phone-env.js';
 import { t, lang, fillText, plain, applyStatic, onLang } from './js/t.js';
 import { el, toast, toastOff, toastAction, executionToast, notify, noticeSheet, confirmSheet, closeConfirm, reloadStoppedNotice } from './js/ui.js';
 import { dbGet, dbPut, dbDel, deviceKey, signKey, wipeLocal, installId, markPaired, wasPaired, askPersist, adoptRootStore, rootHost, markRootMoved, dropRootPairing, copyToSeat, isStorageError, resetDeviceIdentity, lastHost } from './js/store.js';
@@ -50,6 +50,7 @@ import * as twoid from './js/twoid.js';            // 0.30.7: Safari + Home Scre
 import * as relay from './js/relay.js';
 import * as sfx from './js/sfx.js';   // P575: the first tap / key unlocks the sounds (see unlockSounds)
 import * as settings from './js/settings.js';
+import * as accounts from './js/accounts.js';
 import { createReloadGuard } from './js/reload-guard.js';
 import { watchPreviewFailure } from './js/preview-failure.js';
 const reloadGuard = createReloadGuard({
@@ -439,6 +440,7 @@ session.configure({
     openFriendsWanted();
     reversePairing = false;
     if (pendingRv) { const c = pendingRv; pendingRv = null; rvpair.approve(c).catch(() => {}); }
+    if (readyCh && readyCh !== session.channel()) snap.clearSettledApprovals();
     passkey.setChannel(session.channel());            // P566 (#350): own-key get() asks only for this computer's keys
     readyCh = session.channel();                      // P566 review N1: the computer the cards on screen came from
     if (!api.canSign()) api.initSign().catch(() => {});   // N-W2: the approval key could not be read at load — read it now
@@ -451,6 +453,7 @@ session.configure({
     if (!session.peer.rescue) {                       // P332: the rescue watchdog answers nothing else — ask it nothing else
       fivePages.refresh();
       setupcard.onReady();
+      accounts.onReady();
       setTimeout(() => cardsync.sync(true), 1200);    // P203: after the host's own replay — fills gaps, drops cards that ended
     }
     // P189: the file cards' 「转发到邮箱」 icon (P183, mailfwd.js) opens P184's dialog — only on a host with `contacts`
@@ -465,7 +468,7 @@ session.configure({
   onPairFailed: pairFailed,
   onRestoreFailed: pkFailed,
   onProtocolFail(wasPair, e) {
-    if (e && e.name === 'NotSupportedError') return fatal('error.noCrypto');
+    if (e && e.name === 'NotSupportedError') return fatal(noCrypto());
     if (keyUnusable(e)) return fatalKey();
     setStatus('error', 'st.error');
     showError(wasPair ? 'error.pairBad' : 'error.dataBad', wasPair ? 'error.back' : 'error.reconnect', wasPair ? 'idle' : 'resume');
@@ -536,7 +539,7 @@ function onApp(m) {
     case 'approval_questioned': specialQuestioned(m); snap.approvalQuestioned(m); relay.approvalQuestioned(m); return;
     case 'ask_done': {
       const card = snap.S.asks.get(m.id);
-      relay.approvalEnded(m.id); friends.answerDone(m); snap.askDone(m); relay.approvalResult(card);
+      relay.approvalEnded(m.id); friends.answerDone(m); snap.askDone(m, true); relay.approvalResult(card);
       cardReceipt.drop('ask', m.id); pkhandin.answered('ask:' + m.id); rosterbind.grantEnded(m.id);
       return;
     }
@@ -716,6 +719,7 @@ function takeoverNote(key) {
  *  uploads, queued and in-flight sends, the tray, the quote, the field and ↑↓ history; then the sealed records and their key. */
 async function forgetLocal() {
   cardReceipt.clear();
+  snap.clearSettledApprovals();
   showPairGuide(null);
   pkhandin.reset();                                   // P566 review N3: no hand-in of the old pairing goes out after it
   forgetShare();
@@ -735,6 +739,8 @@ async function forgetLocal() {
   browserProfile.clear();
   await wipeLocal();
 }
+// ios-camera-pair-0313: no WebCrypto X25519 → the words for this platform (an iPhone needs iOS 17, not another browser)
+const noCrypto = () => noCryptoKey(navigator.userAgent, navigator.maxTouchPoints);
 function fatal(key) {
   session.closeSession();
   setStatus('error', 'st.unusable');
@@ -1837,7 +1843,7 @@ async function main() {
   if ('serviceWorker' in navigator && window.isSecureContext) push.registration().catch(() => {});
   try { await bootRead(deviceKey); } catch (e) {
     if (keyUnusable(e)) return fatalKey();
-    return fatal(e && e.name === 'NotSupportedError' ? 'error.noCrypto' : 'error.noStore');
+    return fatal(e && e.name === 'NotSupportedError' ? noCrypto() : 'error.noStore');
   }
   await api.initSign();
   rvpair.configure({ allowRelay, pair: pairFromRemote,

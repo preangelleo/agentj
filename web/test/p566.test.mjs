@@ -123,7 +123,7 @@ test('#364 every get() path hands its answer in (static)', () => {
   assert.match(api, /H\.handed\?\.\(p\.id\);/, 'the held 「正在补交…」 goes when the hand-in ends');
   assert.match(app, /handed: \(\) => \{ if \(approveHanding\) \{ approveHanding = false; toastOff\(\); \} \}/);
   const askDone = app.slice(app.indexOf("case 'ask_done':"), app.indexOf("case 'answer_refused':"));
-  assert.match(askDone, /relay\.approvalEnded\(m\.id\); friends\.answerDone\(m\); snap\.askDone\(m\);/);
+  assert.match(askDone, /relay\.approvalEnded\(m\.id\); friends\.answerDone\(m\); snap\.askDone\(m, true\);/);
   assert.match(askDone, /cardReceipt\.drop\('ask', m\.id\); pkhandin\.answered\('ask:' \+ m\.id\);/);
   // a Face ID confirmation (controls.signedWriteFa): resent on the reconnected session, same computer
   assert.match(ctl, /return fa \? commandFa\(\{ \.\.\.obj, fa \}, ch\) : \{ ok: false, why: 'cancel' \};/);

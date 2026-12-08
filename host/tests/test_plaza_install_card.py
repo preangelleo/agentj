@@ -4,13 +4,20 @@ import asyncio
 import json
 from unittest import mock
 
-from agentj import approval_jev, approval_level, approvals, market, plaza_perms, preferences
+from agentj import application_ingress, approval_jev, approval_level, approval_offlist, approvals, market, plaza_perms, preferences, provenance
 from test_l1 import Phone, _owner_host, _ready
 from test_market import Base as MarketBase
 
 
 class CardFixture(MarketBase):
     """Fixture only (no tests): reused by test_plaza_host_install.py."""
+    # How the request reaches serve. None (default, older users of this fixture): the handler is called directly.
+    # "owner" / "terminal": a stand-in for serve's control / elevate socket loop, which runs each request inside a live
+    # application-ingress frame (0.30.0, 4676679f3a; ARCHITECTURE ADR-1205e: plaza install keeps that transport check)
+    # and answers with one JSON line. "owner" = the Agent's own CLI process in the owner's live session (the product's
+    # owner_local frame; the kernel process-tree proof is the part a same-process test cannot have), live only while
+    # the turn is the owner's own and trusted. "terminal" = the owner typing the command in their own terminal.
+    INGRESS = None
     def harness(self):
         from test_p551_confirm_levels import sign
         from agentj import controls
@@ -64,6 +71,22 @@ class CardFixture(MarketBase):
             "install": {"post_install": [], "verify": None},
             "permissions": {"tools": ["WebFetch"]}, **over})
 
+    async def framed(self, handler, req, *args, **kw):
+        """Run a serve request handler as the socket loop does for `self.INGRESS` (see the class note): the frame is
+        entered in the handler's own task, like test_p0305_plaza_uninstall."""
+        if self.INGRESS is None:
+            return await handler(self.host, req, *args, **kw)
+        writer = mock.Mock()
+        writer.is_closing.return_value = False
+        agent = self.host.agent
+        live = ((lambda: True) if self.INGRESS == "terminal" else
+                (lambda: application_ingress._owner_turn(agent) and not provenance.untrusted_turn(agent)))
+        if self.INGRESS == "injected":
+            live = lambda: True
+        kind = "terminal" if self.INGRESS == "terminal" else "owner_local"
+        with application_ingress._enter(self.host, writer, {}, live, kind):
+            return await handler(self.host, req, *args, **kw)
+
     def control(self, outcome="allow"):
         def call(st, req, timeout):
             self.requests.append(req)
@@ -71,7 +94,7 @@ class CardFixture(MarketBase):
                 self.host.sessions.clear()
             async def run():
                 start = len(self.cards())
-                task = asyncio.create_task(plaza_perms.serve_card(self.host, req))
+                task = asyncio.create_task(self.framed(plaza_perms.serve_card, req))
                 for _ in range(80):
                     await asyncio.sleep(0.002)
                     if len(self.cards()) > start or task.done():
@@ -95,6 +118,10 @@ class CardFixture(MarketBase):
                             session = _ready(self.host, Phone(self.st), cid=12)
                         await self.host._app(session, answer)
                 res = await asyncio.wait_for(task, 1)
+                if self.INGRESS is not None:
+                    # serve answers the CLI with one JSON line (serve._ctl_send / elevate's plaza_perm branch): the
+                    # stand-in socket carries exactly what that line can carry.
+                    res = json.loads(json.dumps(res, ensure_ascii=False))
                 self.replies.append(res)
                 return res
             return asyncio.run(run())
@@ -117,17 +144,19 @@ class CardFixture(MarketBase):
         print(json.dumps({"level": level, "mode": mode, "approvals_mode": approvals_mode, "rc": rc, "cards": len(self.cards()),
                           "receipt": self.replies, "reason": approvals.read_log(self.st)[-1]["reason"]}, ensure_ascii=False))
         self.assertEqual(rc, 0, out)
-        self.assertEqual(len(self.cards()), before + (0 if level == "harness" else 1))
+        # 0.30.19 (4c4228a208): `agentj plaza` is on approval_offlist.CARD_LIST — every level, harness included, asks
+        # the one signed card; the 0.30.0 explicit-list cutover (4676679f3a) dropped the level_harness inherited grant.
+        self.assertEqual(len(self.cards()), before + 1)
         records = market.read_installed(self.st)
         self.assertTrue(any(r["name"] == name and r["perm_grant"]["device"] == self.phone.did for r in records))
-        if level == "harness":
-            self.assertTrue(records[-1]["perm_grant"]["inherited"])
-            self.assertEqual(records[-1]["perm_grant"]["parent_grant"], approval_level.level_grant(self.st))
-        else:
-            self.assertEqual(approvals.check_record(self.st, approvals.read_log(self.st)[-1]), "ok")
+        self.assertNotIn("inherited", records[-1]["perm_grant"])
+        self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "device")
+        self.assertEqual(approvals.check_record(self.st, approvals.read_log(self.st)[-1]), "ok")
 
 
 class InstallCard(CardFixture):
+    INGRESS = "owner"
+
     def test_harness_signed_install(self):
         self.check_signed_install("harness")
 
@@ -138,7 +167,10 @@ class InstallCard(CardFixture):
         real = self.host.ask
 
         async def unsigned_allow(tool, inp, **kw):
-            self.assertEqual((tool, kw.get("grant_info"), kw.get("always_ask")), ("agentj plaza", True, True))
+            # always_ask is gone (Host.ask ignores it since the 2026-11-08 explicit-list cutover): `agentj plaza` is a
+            # CARD_LIST tool, asked one card at a time (batch=False) with the signed grant info.
+            self.assertEqual((tool, kw.get("grant_info"), kw.get("batch")), ("agentj plaza", True, False))
+            self.assertIn(tool, approval_offlist.CARD_LIST)
             return {"behavior": "allow", "updatedInput": inp}
         self.host.ask = unsigned_allow
         rc, out = self.install_flow()
@@ -147,13 +179,15 @@ class InstallCard(CardFixture):
         self.assertIn("未取得有效的手机签名授权", out)
         self.assertNotIn("你已在手机上拒绝", out)
         self.assertFalse((self.e.root / "installed" / "demo-flow").exists())
-        res = asyncio.run(plaza_perms.signed_card(self.host, "demo-flow", {"summary": "x", "package": "demo-flow"}))
+        with mock.patch.object(plaza_perms, "install_request_live", return_value=True):   # 0313: the request counts
+            res = asyncio.run(plaza_perms.signed_card(self.host, "demo-flow", {"summary": "x", "package": "demo-flow"}))
         self.assertEqual(res, {"ok": False, "why": "no_signature"})       # #428 host request path: same reason
         self.host.ask = real
-        rc, out = self.install_flow()                                    # full access inherits its real signed parent grant
+        rc, out = self.install_flow()                                    # the real ask sends the one signed card
         self.assertEqual(rc, 0, out)
-        self.assertEqual(len(self.cards()), 0)
-        self.assertTrue(self.replies[-1]["inherited"])
+        self.assertEqual(len(self.cards()), 1)
+        self.assertNotIn("inherited", self.replies[-1])
+        self.assertEqual(self.replies[-1]["device"], self.phone.did)
         self.assertEqual(market.read_installed(self.st)[-1]["perm_grant"]["device"], self.phone.did)
 
     def test_standard_positive_control(self):
@@ -275,6 +309,8 @@ class InstallCard(CardFixture):
 
     def test_scheduled_task_cannot_borrow_background_or_parked_grant(self):
         from agentj import provenance
+        # The injected caller already has a live transport. Check what its card accepts.
+        self.INGRESS = "injected"
         self.harness()
         self.package()
         with provenance.task_run(), \
@@ -282,39 +318,46 @@ class InstallCard(CardFixture):
              mock.patch.object(self.host, "_task_grant_use", side_effect=AssertionError("task consumed")):
             rc, out = self.install_flow()
         self.assertEqual(rc, 0, out)
-        self.assertEqual(len(self.cards()), 0)
-        self.assertTrue(self.replies[-1]["inherited"])
-        self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "level_harness")
+        self.assertEqual(len(self.cards()), 1)                       # its own signed card (CARD_LIST, 4c4228a208)
+        self.assertEqual(self.replies[-1]["device"], self.phone.did)
+        self.assertNotIn("inherited", self.replies[-1])
+        self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "device")
 
     def test_same_owner_plan_does_not_replace_plaza_signature(self):
         from types import SimpleNamespace
+        # The injected caller already has a live transport. Check what its card accepts.
+        self.INGRESS = "injected"
         self.harness()
         self.package()
-        self.host.agent.native_source = {"kind": "same_owner", "role": "task"}
+        # 294644a5e9: task authority is a host-held HostDelegated token (a wire-shaped dict reads as unknown)
+        self.host.agent.native_source = provenance.HostDelegated({"kind": "same_owner", "role": "task"})
         plan = mock.Mock(side_effect=AssertionError("same owner plan consumed"))
         self.host.peers = SimpleNamespace(same_owner=SimpleNamespace(explicit_plan=lambda d: False, authorized=plan),
             answer=lambda *a, **kw: False)
         rc, out = self.install_flow()
         self.assertEqual(rc, 0, out)
         plan.assert_not_called()
-        self.assertEqual(len(self.cards()), 0)
-        self.assertTrue(self.replies[-1]["inherited"])
+        self.assertEqual(len(self.cards()), 1)                       # the plaza signature itself, not the plan
+        self.assertEqual(self.replies[-1]["device"], self.phone.did)
+        self.assertNotIn("inherited", self.replies[-1])
 
     def test_background_order_still_needs_own_signature(self):
         self.harness()
         self.package()
         original = self.host.ask
         async def background_ask(*args, **kwargs):
-            self.assertTrue(kwargs["always_ask"])
+            self.assertNotIn("always_ask", kwargs)                    # CARD_LIST asks every time (4c4228a208)
+            self.assertTrue(kwargs["grant_info"])
             self.assertFalse(kwargs["batch"])
             return await original(*args, **kwargs, background="order")
         self.host.ask = background_ask
         with mock.patch.object(self.host, "_parked_take", side_effect=AssertionError("parked consumed")):
             rc, out = self.install_flow()
         self.assertEqual(rc, 0, out)
-        self.assertEqual(len(self.cards()), 0)
-        self.assertTrue(self.replies[-1]["inherited"])
-        self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "level_harness")
+        self.assertEqual(len(self.cards()), 1)
+        self.assertEqual(self.replies[-1]["device"], self.phone.did)
+        self.assertNotIn("inherited", self.replies[-1])
+        self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "device")
 
     def test_risk_category_state_is_not_consulted_for_install_card(self):
         class Poison(dict):
@@ -342,7 +385,9 @@ class InstallCard(CardFixture):
         self.package(requires={"harness": ["codex"], "env": [{"name": "OPTIONAL_TOKEN", "required": False,
             "secret": True, "description_zh": "可选", "how_to_get": "example.com"}]},
             permissions={"tools": ["WebFetch"], "secrets": ["OPTIONAL_TOKEN"]})
-        self.host.agent.native_source = {"kind": "same_owner", "role": "task", "fid": "synthetic-peer", "otg_required": True}
+        # 294644a5e9: only a host-held HostDelegated source carries otg_required (a plain dict reads as unknown)
+        self.host.agent.native_source = provenance.HostDelegated(
+            {"kind": "same_owner", "role": "task", "fid": "synthetic-peer", "otg_required": True})
         rc, out = self.install_flow()
         self.assertEqual(rc, market.EXIT_PERMISSION, out)
         self.assertEqual(self.replies[-1]["why"], "owner_grant_scope")
@@ -386,10 +431,19 @@ class InstallCard(CardFixture):
         self.assertNotIn("perm_grant", market.read_installed(self.st)[0])
 
     def test_existing_unattended_uv_retry_still_checks_parked_signature(self):
-        from agentj import provenance
         self.harness()
+        # The parked-grant retry lived in Host.ask's legacy engine, unreachable since the 2026-11-08 explicit-list cutover
+        # and deleted in 23bf732d6a: no parked allow (UV or not) is consulted. Bash off the UV list in a scheduled run is
+        # the list engine's own off_list answer (list_approval: scheduled runs have no runtime fingerprint gate, 0.30.11).
         with provenance.task_run(), mock.patch.object(self.host, "_parked_take", wraps=self.host._parked_take) as parked:
-            asyncio.run(self.host.ask("Bash", {"command": "rm -rf ~/Documents/synthetic-only"},
-                                      require_passkey=True, background="task"))
-        self.assertTrue(parked.called)
-        self.assertEqual(parked.call_args.kwargs, {"uv": True})
+            key = self.host._park_key("Bash", approvals.input_digest({"command": "rm -rf ~/Documents/synthetic-only"}))
+            self.host._parked_ok = {key: {"until": float("inf"), "device": self.phone.did, "rid": "synthetic-parked",
+                                          "sk": self.st.sign_key(self.phone.did), "uv": False}}
+            res = asyncio.run(self.host.ask("Bash", {"command": "rm -rf ~/Documents/synthetic-only"},
+                                            require_passkey=True, background="task"))
+        parked.assert_not_called()
+        self.assertIn(key, self.host._parked_ok)                      # the parked allow was not consumed
+        self.assertEqual(res["behavior"], "allow")
+        row = approvals.read_log(self.st)[-1]
+        self.assertEqual((row["tool"], row["decision"], row["reason"], row["device"]), ("Bash", "allow", "off_list", None))
+        self.assertEqual(self.cards(), [])

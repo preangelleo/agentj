@@ -176,12 +176,15 @@ def delivered(agent, item, text):
             from . import application_ingress
             att.attested_prompt = prompt
             application_ingress.attest_phone_span(agent.host, att, prompt)
+    if getattr(att.send, 'continuation', None):
+        from . import continuation
+        continuation.link(agent.host)
     return True
 
 def prepare(agent, source):
     """A fresh Host system delivery may resume only its session's proven owner context."""
     agent._native_approval_origin = None
-    agent._native_owner_launch = None
+    agent._native_owner_launch = agent._native_followup = None
     owner = agent.__dict__.get('_owner_approval_origin')
     if (source == provenance.system() and not agent.untrusted() and owner
             and owner[0] == (agent.session or {}).get('sessionId') and _valid(agent, owner[1])):
@@ -194,7 +197,7 @@ def launched(agent, name, event):
         agent.__dict__.pop('_native_task_origins', None)
         agent.__dict__.pop('_owner_approval_origin', None)
         agent._native_approval_origin = None
-        agent._native_owner_launch = None
+        agent._native_owner_launch = agent._native_followup = None
         agent.__dict__.pop('_owner_launch_pending',None)
         agent.__dict__.pop('_owner_background_calls',None)
         agent.__dict__.pop('_owner_cancelled_tasks',None)
@@ -217,9 +220,11 @@ def launched(agent, name, event):
             if len(cancelled)<4096:cancelled.add(key)
             elif key not in cancelled:agent._owner_cancel_overflow=True
             row=agent.__dict__.get('_native_task_origins',{}).get(key)
-            if row is not None:row['owner_launch']=None
+            if row is not None:
+                row['owner_launch'] = row['followup'] = None
             active=getattr(agent,'_native_owner_launch',None)
             if active and any(k==key for _,k,_ in active[1]):agent._native_owner_launch=None
+            agent._native_followup = None
     tid = response.get('backgroundTaskId') or (response.get('agentId') if response.get('isAsync') or response.get('status') == 'async_launched' else None)
     exact=native_owner_launch.after(agent,event,isinstance(tid,str) and bool(tid))
     if name!='PostToolUse':exact=None
@@ -236,7 +241,7 @@ def launched(agent, name, event):
     # This runs before Board.hook_event; save the origin with the exact native
     # launch and resolve its generation after the Board commits that same event.
     rows = agent.__dict__.setdefault('_native_task_origins', {})
-    rows[key] = {'origin': copy.deepcopy(origin), 'generation': None, 'owner_launch':owner_launch,'trusted':bool(exact and exact['trusted']) and not agent.__dict__.get('_owner_cancel_overflow') and key not in agent.__dict__.get('_owner_cancelled_tasks',set())}
+    rows[key] = {'followup': exact.get('followup') if exact else None, 'origin': copy.deepcopy(origin), 'generation': None, 'owner_launch':owner_launch,'trusted':bool(exact and exact['trusted']) and not agent.__dict__.get('_owner_cancel_overflow') and key not in agent.__dict__.get('_owner_cancelled_tasks',set())}
     while len(rows) > 64:
         rows.pop(next(iter(rows)))
 
@@ -255,24 +260,35 @@ def committed_launch(agent, event):
         row['generation'] = getattr(board, 'native_starts', {}).get(key, {}).get('generation')
 
 
-def completed(agent, ids, trusted, *, successful=False):
+def completed(agent, ids, trusted, *, successful=False, finished=False, prompt=None):
     """Consume exact native launches once; external/unknown launches never inherit owner."""
     board = getattr(agent.host, 'busy', None)
     sid = (agent.session or {}).get('sessionId')
     rows = agent.__dict__.get('_native_task_origins', {})
-    origins = []
-    owners = []
-    agent._native_owner_launch = None
+    from . import continuation
+    origins, owners, grants, tasks = [], [], [], []
+    agent._native_owner_launch = agent._native_followup = None
+    exact = trusted and bool(ids)
     for tid in ids:
         key = f'shared-{agent.kind}:{sid}:{tid}'
         row = rows.pop(key, None)
         start = getattr(board, 'native_starts', {}).get(key, {})
-        if (not row or not row['generation'] or row['generation'] != start.get('generation')
-                or not _valid(agent, row['origin'])):
+        if not row or not row['generation'] or row['generation'] != start.get('generation'):
+            exact = trusted = False
+            continue
+        exact = exact and row.get('trusted') is True and board.launched.get(key) is False
+        cap = row.get('owner_launch')
+        grants.append(row.get('followup'))
+        tasks.append((key, row['generation']))
+        if not _valid(agent, row['origin']):
             trusted = False
         else:
             origins.append(row['origin'])
-            owners.append((row.get('owner_launch'),key,row['generation']))
+            owners.append((cap,key,row['generation']))
+    if exact and prompt and (successful or finished):
+        grant = continuation.merge(agent, grants, hop=1, exact=True)
+        if grant is not None:
+            agent._native_followup = (grant, sid, prompt, agent.turn_gen, tuple(tasks))
     agent._native_approval_origin = None
     if trusted and origins and all(o == origins[0] for o in origins):
         origin = copy.deepcopy(origins[0])

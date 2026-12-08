@@ -28,6 +28,44 @@ def new_code() -> str:
     return "ajt_" + secrets.token_urlsafe(32)   # 32 bytes → 43 base64url characters
 
 
+class OwnerUV:
+    """230e3d150f (0.30.0 approved UV list, uv_list 'agentj unlink'): unlink first asks the running serve for fresh
+    owner verification over control.sock (`uv_security`, bound to the link's digest). This stands in for serve's
+    answer at that socket only; the verification itself is serve's list_approval.security, tested elsewhere."""
+
+    def __init__(self, st, ok=True):
+        import socket
+        import threading
+        self.st, self.ok, self.requests = st, ok, []
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.bind(str(st.sock_path))
+        self.sock.listen(4)
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn, conn.makefile("rwb") as f:
+                for line in f:
+                    req = json.loads(line)
+                    self.requests.append(req)
+                    f.write((json.dumps({"ok": self.ok} if req.get("cmd") == "uv_security"
+                                        else {"ok": False, "error": "unknown command"}) + "\n").encode())
+                    f.flush()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.sock.close()
+        os.unlink(self.st.sock_path)
+        self.thread.join(5)
+
+
 class Shape(unittest.TestCase):
     def test_code_shape(self):
         c = new_code()
@@ -300,7 +338,21 @@ class SeatCli(unittest.TestCase):
         with FakeCP() as cp:
             cp.seat_tokens.add(self.code)
             self.assertEqual(self.agentj("login", "--api", cp.url, "--seat", self.code, "--name", "Leaver").returncode, 0)
+            # without fresh owner verification nothing leaves and nothing is removed
             r = self.agentj("unlink")
+            self.assertEqual((r.returncode, r.stderr.strip()),
+                             (1, "主人验证未完成，未解绑账号 / Fresh owner verification unavailable; account unchanged."))
+            self.assertTrue(self.st.cloud_path.exists())
+            self.assertEqual(cp.seat_leaves, [])
+            from agentj.approval_review import digest
+            target = digest(cloud.read_cloud(self.st))
+            with OwnerUV(self.st, ok=False) as uv:
+                self.assertEqual(self.agentj("unlink").returncode, 1)
+            self.assertTrue(self.st.cloud_path.exists())
+            self.assertEqual(cp.seat_leaves, [])
+            with OwnerUV(self.st) as uv:
+                r = self.agentj("unlink")
+            self.assertEqual(uv.requests, [{"cmd": "uv_security", "command": "agentj unlink", "target_sha256": target}])
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("已经把这台Agent J 主机移出账号 acme-co", r.stdout)
             self.assertNotIn("还要在账号后台里把这台Agent J 主机移除", r.stdout)
@@ -321,7 +373,8 @@ class SeatCli(unittest.TestCase):
                     cp.seat_channel_bound.clear()
                     self.assertEqual(self.agentj("login", "--api", cp.url, "--seat", code3, "--name", f"N{len(cp.seat_leaves)}").returncode, 0)
                 cp.leave_script = [step]
-                r = self.agentj("unlink")
+                with OwnerUV(self.st):
+                    r = self.agentj("unlink")
                 self.assertEqual(r.returncode, 0, (step, r.stderr))
                 self.assertIn(text, r.stdout, step)
                 self.assertFalse(self.st.cloud_path.exists(), step)
@@ -334,7 +387,8 @@ class SeatCli(unittest.TestCase):
             cp.seat_tokens.add(self.code)
             self.assertEqual(self.agentj("login", "--api", cp.url, "--seat", self.code, "--name", "Gone").returncode, 0)
         # the fake control plane is gone now
-        r = self.agentj("unlink")
+        with OwnerUV(self.st):
+            r = self.agentj("unlink")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("没能通知账号后台", r.stdout)
         self.assertIn("收回这个席位", r.stdout)
@@ -344,7 +398,8 @@ class SeatCli(unittest.TestCase):
         with FakeCP() as cp:
             cloud.write_cloud(self.st, {"api": cp.url, "host_id": "h_1", "tenant": {"slug": "acme-co", "name": "A"},
                                         "linked_at": 1, "last_seq": 0, "via": "code"})
-            r = self.agentj("unlink")
+            with OwnerUV(self.st):
+                r = self.agentj("unlink")
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(cp.seat_leaves, [], "a code-bound link sends nothing")
             self.assertIn("还要在账号后台里把这台Agent J 主机移除", r.stdout)

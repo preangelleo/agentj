@@ -460,6 +460,12 @@ def renewal_live(host, ask):
             and ask.review_thread == thread_ref(host.agent))
 
 
+def finished_ask(host, rid):
+    if not isinstance(rid, str):
+        return None
+    return host.__dict__.get('_approval_parked_waits', {}).get(rid) or host.__dict__.get('_approval_finished', {}).get(rid)
+
+
 async def on_phone(host, s, obj):
     from . import approval_trace, list_approval, wire
     rid, op = obj.get('id'), obj.get('op')
@@ -481,7 +487,7 @@ async def on_phone(host, s, obj):
         observed('expired' if why == 'expired' else 'refused')
         await host.send_app(s, {**result, 'why': why})
     if ask is None:
-        ask = host.__dict__.get('_approval_finished', {}).get(rid)
+        ask = finished_ask(host, rid)
     if ask is None or not hasattr(ask, 'envelope'):
         return await refuse('gone')
     if ask.only and ask.only != s.device:
@@ -516,13 +522,23 @@ async def on_phone(host, s, obj):
     if op == 'renew':
         if not renewal_live(host, ask):
             return await refuse('authority_changed')
-        if ask.review_state != 'expired' or not ask.fut.done() or not getattr(ask, 'review_waiter_ended', False):
+        if ask.review_state != 'expired' or not ask.fut.done():
             return await refuse('not_safely_expired')
-        # The host is an authorization broker, not the arbitrary tool's executor. Never approve an empty replacement:
-        # dispatch a new owner request to the original main thread, which must re-evaluate and request a fresh card.
-        if not getattr(ask, 'review_renew_event', None):
-            ask.review_renew_event = eid
-            submit_event(host, ask, 'renew', eid, device=s.device)
+        if parked_renewal := getattr(ask, 'parked_renewal', None):
+            requested, live = parked_renewal
+            if not host._paired_live(s) or not live():
+                return await refuse('authority_changed')
+            if not requested.done():
+                ask.review_renew_event = eid
+                requested.set_result(None)
+            result['original_call_waiting'] = True
+        elif getattr(ask, 'review_waiter_ended', False):
+            # An ended call can only use the existing request to the original main thread.
+            if not getattr(ask, 'review_renew_event', None):
+                ask.review_renew_event = eid
+                submit_event(host, ask, 'renew', eid, device=s.device)
+        else:
+            return await refuse('not_safely_expired')
         result.update(ok=True, queued_event_id=ask.review_renew_event, state='restart_requested', why='new_request_required')
     elif ask.fut.done() or time.monotonic() >= ask.deadline:
         return await refuse('expired')

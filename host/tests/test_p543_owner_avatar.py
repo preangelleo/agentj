@@ -247,16 +247,27 @@ class Approvals(Base):
         # P559 (chairman 10-27): 「全放行」 is the owner's own level — an avatar's step passes like the main one; the four ③
         # kinds keep their Face ID card, named for the avatar
         self.full()
-        self.ask("git push origin main")                            # P556: not one of the four kinds (rm -rf build is)
-        self.ask("ls -la", avatar="来自微信分身")                     # an avatar's low step
-        self.assertEqual(self.cards("Bash"), [])                    # main conversation and the avatar's low step: no card
-        # This legacy fixture stubs the composed registry; ordinary non-UV full steps remain automatic.
-        self.assertEqual(self.ask("rm -rf build", avatar="来自微信分身")["behavior"], "allow")
-        self.assertEqual(self.cards("Bash"), [])
-        res = self.ask("rm -rf build", avatar="来自微信分身", answer=False, require_passkey=True)
+        # 0.30.7 ADR-0307-offlist (b50c9a8eeb): Base lists Bash only as a card vehicle; with the real list a native Bash
+        # request is off-list — answered at once, never a card, whatever the level
+        from agentj import approval_offlist
+        with mock.patch.object(approval_offlist, "NATIVE_CARDS", approval_offlist.NATIVE_CARDS - {"Bash"}), \
+                mock.patch.object(approval_offlist, "CARD_LIST", approval_offlist.CARD_LIST - {"Bash"}):
+            self.assertEqual(self.ask("git push origin main")["behavior"], "allow")        # the owner's main conversation
+            self.assertEqual(self.ask("ls -la", avatar="来自微信分身")["behavior"], "allow")  # an avatar's low step (a read)
+            self.assertEqual(self.cards("Bash"), [])                                       # main and avatar: no card
+            # an avatar's off-list write is refused at once (off_list_write_host_read), also without a card
+            res = self.ask("rm -rf build", avatar="来自微信分身")
+            self.assertEqual((res["behavior"], res.get("reason")), ("deny", "off_list_write_host_read"))
+            self.assertEqual(self.cards("Bash"), [])
+        # 0.30.0 explicit UV list (230e3d150f): Face ID comes from uv_list.required (a caller's require_passkey is no longer
+        # read) — removing a protected harness settings file is on it, so the avatar's step gets the Face ID card
+        res = self.ask("rm ~/.claude/settings.json", avatar="来自微信分身", answer=False)
         self.assertEqual(res["behavior"], "deny")
         card = self.cards("Bash")[-1]
-        self.assertIn("来自微信分身", card["summary"])
+        # approval v2: a native request's summary is its canonical arguments; the signed envelope names the avatar
+        self.assertEqual(card["summary"], 'Bash\n{"command": "rm ~/.claude/settings.json"}')
+        self.assertIn("来自微信分身", card["envelope"]["title"])
+        self.assertEqual(card["envelope"]["source"]["source_label"], "已核实 · 主人通道分身 来自微信分身")
         self.assertTrue(card.get("passkey_required"))
 
     def test_denied_card_is_a_deny_and_question_cards_are_refused(self):

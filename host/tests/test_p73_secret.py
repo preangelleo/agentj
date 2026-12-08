@@ -47,6 +47,23 @@ def cli_env(st) -> dict:
     return dict(os.environ, PYTHONPATH=HOST_DIR, AGENTJ_STATE_DIR=str(st.root))
 
 
+def owner_phone_turn(host, s):
+    """2c55911bfa: a secret card is requested from the owner's current paired-phone conversation. The host-recorded
+    phone Send is real; the kernel/process proof seam (approval_material.verified_phone_chat) is stubbed to that exact
+    Send, as in test_0335_secret_validation (the proof itself is covered by its own tests). → the patch to enter."""
+    from unittest.mock import patch
+    from agentj import approval_material, approval_review, compose, provenance
+    source = provenance.phone()
+    turn = host.hist_add({"k": "phone", "dev": s.device, "text": "Synthetic voice setup"}, "", "open")
+    origin = approval_review.remember(host, turn, source)
+    send = compose.Send(s.device, "voice", turn["id"], source=source)
+    send.approval_origin = origin
+    host.cur_turn = turn["id"]
+    host.agent.cur_send = send
+    approval_material.turn_start(host, send)
+    return patch.object(approval_material, "verified_phone_chat", return_value=(host.agent, origin))
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -67,6 +84,9 @@ class Base(unittest.TestCase):
                 return self.of(t)[n - 1]
             await asyncio.sleep(0.01)
         raise AssertionError(f"no {t}")
+
+    def phone_turn(self, host, s):
+        return owner_phone_turn(host, s)
 
     def no_leak(self, *values, extra=""):
         files = [self.st.log_path, elevate.log_path(self.st), elevate.results_path(self.st)]
@@ -90,23 +110,24 @@ class OutlivesCli(Base):
         async def go():
             await host.elevate.start()
             try:
-                p = await asyncio.create_subprocess_exec(
-                    sys.executable, "-c", MAIN, "secret", "request", "--name", "ELEVENLABS_API_KEY", "--purpose", "配音",
-                    "--dest", f"env:{work / '.env'}#ELEVENLABS_API_KEY", env=cli_env(self.st), cwd=str(work),
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                line = await asyncio.wait_for(p.stderr.readline(), 30)
-                card = await self.wait_for("elev")
-                p.send_signal(sig)
-                await asyncio.wait_for(p.wait(), 10)
-                await asyncio.sleep(0.3)                           # the host notices the hang-up — and keeps the card
-                self.assertIn(card["id"], host.elevate.cards, "the card is still open after the CLI died")
-                self.assertEqual(self.of("elev_done"), [], "nothing told the phone the card ended")
-                await host._app(s, answer(ph, card, ok, value if ok else None))
-                for _ in range(500):
-                    if self.of("elev_done"):
-                        break
-                    await asyncio.sleep(0.01)
-                return line.decode(), card
+                with self.phone_turn(host, s):
+                    p = await asyncio.create_subprocess_exec(
+                        sys.executable, "-c", MAIN, "secret", "request", "--name", "ELEVENLABS_API_KEY", "--purpose", "配音",
+                        "--dest", f"env:{work / '.env'}#ELEVENLABS_API_KEY", env=cli_env(self.st), cwd=str(work),
+                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                    line = await asyncio.wait_for(p.stderr.readline(), 30)
+                    card = await self.wait_for("elev")
+                    p.send_signal(sig)
+                    await asyncio.wait_for(p.wait(), 10)
+                    await asyncio.sleep(0.3)                           # the host notices the hang-up — and keeps the card
+                    self.assertIn(card["id"], host.elevate.cards, "the card is still open after the CLI died")
+                    self.assertEqual(self.of("elev_done"), [], "nothing told the phone the card ended")
+                    await host._app(s, answer(ph, card, ok, value if ok else None))
+                    for _ in range(500):
+                        if self.of("elev_done"):
+                            break
+                        await asyncio.sleep(0.01)
+                    return line.decode(), card
             finally:
                 await host.elevate.stop()
         line, card = asyncio.run(go())
@@ -372,7 +393,18 @@ class Pickup(Base):
         self.sent.clear()
 
         async def decline(host, s, ph, res, s2, other):
+            # 7aa5df0687: a bare decline binds no shown revision and is refused (stale_revision); the page declines with
+            # a signed approval_review(op=deny) over the card's revision and envelope
+            card = self.of("secret_out")[-1]
             await host._app(s, {"t": "secret_out_decline", "id": res["id"]})
+            self.assertEqual(self.of("secret_out_err")[-1]["why"], "stale_revision")
+            self.assertIn(res["id"], host.elevate.out.cards)
+            from agentj import approval_review
+            obj = {"t": "approval_review", "id": card["id"], "op": "deny", "revision": card["revision"],
+                   "envelope_sha256": card["envelope_sha256"], "event_id": "e" * 32}
+            obj["sig"] = wire.b64u(ph.sk.sign(approval_review.review_message(
+                ph.channel, ph.did, card["id"], "deny", obj["revision"], obj["event_id"], obj["envelope_sha256"])))
+            await host._app(s, obj)
             await asyncio.sleep(0.02)
             self.assertEqual(self.of("secret_out_done")[-1]["result"], "declined")
         self.run_out({"name": "n", "kind": "text", "value": SS}, decline)
@@ -396,13 +428,15 @@ class Pickup(Base):
                 return await orig(sess, obj)
             host.send_app = refuse_val
             await host._app(s, {"t": "secret_out_open", "id": res["id"], "n": card["n"], "fa": fa_out(self.a, ph, card)})
-            self.assertIn(res["id"], host.elevate.out.cards, "not delivered → still open")
-            self.assertEqual(self.of("secret_out_err")[-1]["why"], "send")
-            again = self.of("secret_out")[-1]
-            self.assertNotEqual(again["n"], card["n"], "a fresh nonce")
+            # 7aa5df0687 (541 lifecycle): a failed write may already have delivered bytes — delivery is unknown, the card
+            # ends `unknown` and is never re-offered with a fresh nonce (test_p541_special covers the wipe)
+            await asyncio.sleep(0.02)
+            self.assertNotIn(res["id"], host.elevate.out.cards, "delivery unknown → closed, never transferable")
+            self.assertEqual(self.of("secret_out_done")[-1]["result"], "unknown")
+            self.assertEqual(len(self.of("secret_out")), 1, "no fresh nonce, no second offer")
             host.send_app = orig
-            await host._app(s, {"t": "secret_out_open", "id": res["id"], "n": again["n"], "fa": fa_out(self.a, ph, again)})
-            self.assertEqual(len(self.val_to()), 1)
+            await host._app(s, {"t": "secret_out_open", "id": res["id"], "n": card["n"], "fa": fa_out(self.a, ph, card)})
+            self.assertEqual(self.val_to(), [])
         self.run_out({"name": "n", "kind": "text", "value": SS}, failed_send)
         self.no_leak(SS)
 

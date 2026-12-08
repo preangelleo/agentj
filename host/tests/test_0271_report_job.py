@@ -7,6 +7,9 @@ import unittest
 from unittest.mock import patch
 from agentj import report_host as h, report_local as local
 
+
+DISK_TMP_SUBJECT = "frozen host report jobs must work on a disk TMPDIR (/var/tmp) and keep public path refusal there"   # 0.31.3: reviewed exception to test_p202 (fixtures stay off disk otherwise)
+
 class FrozenJob(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(prefix='agentj-report-host-',dir='/var/tmp')

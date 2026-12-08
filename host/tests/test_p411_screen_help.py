@@ -208,6 +208,14 @@ class FakeHost:
         self.approvers = list(approvers)
         self.sessions = {1: Sess("dev1")}
         self.stop_on = False
+        # ADR-0300 (4676679f3a): every elevate.sock request opens a native ingress frame bound to the host's Agent, key,
+        # channel, conversation epoch and stop state; this fake host runs no Agent
+        from types import SimpleNamespace
+        self.agent, self.channel = None, "p411-channel"
+        self.kp, self.hist, self.stopping = SimpleNamespace(pub=b"p" * 32), SimpleNamespace(epoch=0), asyncio.Event()
+
+    def _agent_pids(self):
+        return set()
 
     def stopped(self):
         return self.stop_on

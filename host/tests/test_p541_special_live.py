@@ -6,7 +6,7 @@ import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock,Mock,patch
-from agentj import approval_special,approval_review,elevate,serve,wire
+from agentj import approval_special,approval_review,card_turn,elevate,serve,wire
 import test_p541_special as fixture
 intent=fixture.intent
 from test_f17 import answer
@@ -30,6 +30,11 @@ class Live(unittest.TestCase):
         c=self.host.elevate.out.cards[card['id']]
         self.assertTrue(approval_special.source_allows(c,self.host))
         self.mutate(kind)
+        if kind=='source':
+            # 0.31.1 card_turn (003eff414a, chairman 12-05): a later turn never voids the owner's card; only an explicit
+            # owner withdrawal (or a changed Agent / conversation / task, stop, deadline) does
+            self.assertTrue(approval_special.source_allows(c,self.host))
+            self.assertTrue(card_turn.owner_said(self.host,'撤回那张卡'))
         self.assertFalse(approval_special.source_allows(c,self.host))
         await self.host._app(self.sa,{'t':'secret_out_open','id':card['id'],'n':card['n'],'fa':fa_out(self.a.auth,self.a,card)})
         self.assertFalse(self.messages('secret_out_val'))
@@ -45,7 +50,9 @@ class Live(unittest.TestCase):
             card=await self.pickup();c=self.host.elevate.out.cards[card['id']]
             with approval_review.origin_scope(c['review_adapter'].review_origin):
                 self.mutate('source')
-                self.assertFalse(approval_special.source_allows(c,self.host))
+                self.assertTrue(approval_special.source_allows(c,self.host))   # 0.31.1 card_turn: the issuing turn decides
+                self.assertTrue(card_turn.owner_said(self.host,'撤回那张卡'))       # the owner's withdrawal is not hidden by
+                self.assertFalse(approval_special.source_allows(c,self.host))  # a frozen request context either
             self.host.elevate.out.end_all('stopped');await asyncio.sleep(.01)
         asyncio.run(run())
 

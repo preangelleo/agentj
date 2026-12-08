@@ -57,7 +57,7 @@ test('#155: the pill — 已送达 grace, the stop worded as a stop, a message t
   assert.match(r, /if \(shown === "delivered" \|\| now === "delivered"\)\{ toast\(t\('r\.say\.tooLate'\), 2600\); return; \}/);
   assert.match(r, /if \(now === "turn" \|\| !now\) return;/, 'the thumb aimed at a message: never a stop in its place');
   assert.match(r, /activeTurn = q\.turn; sawDelivered\(\); dequeue\(m\.sid\);/);
-  assert.match(r, /export function onReady\(\)\{ syncQueued\(\);/, 'a reconnect asks the host where the queued sends are');
+  assert.match(r, /export function onReady\(\)\{ sendEditPresence\(\); syncQueued\(\);/, 'a reconnect asks the host where the queued sends are');
   assert.match(r, /else if \(m\.s === "done"\) dequeue\(m\.sid\);/);
   const a = src('js/api.js');
   assert.match(a, /t: 'say_sync', sids: sids\.slice\(0, 32\)/);

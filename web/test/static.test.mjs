@@ -126,9 +126,16 @@ test('no URLs to anywhere in shipped files except links to agentj.app pages', ()
         if (rel(f) === 'js/repair-actions.js' && m[0] === 'https://agentj.app/docs/install/#upgrade-failed') {
           assert.match(s, /const link=mk\('a',/);
           assert.match(s, /link\.href=upgradeGuide;link\.target='_blank';link\.rel='noopener noreferrer'/);
-          // Account for every reference: declaration, duplicate check, and anchor destination.
           assert.match(s, /page\.reply\?\.includes\(upgradeGuide\)/);
-          assert.equal(s.match(/\bupgradeGuide\b/g)?.length, 3);
+          // Every reference is the constant, text cleanup, deduplication, or
+          // an owner-triggered navigation with opener and referrer isolation.
+          assert.deepEqual(s.split('\n').filter(line => /\bupgradeGuide\b/.test(line)).map(line => line.trim()), [
+            "const upgradeGuide = 'https://agentj.app/docs/install/#upgrade-failed';",
+            ".replaceAll(': '+upgradeGuide,'.').replaceAll('：'+upgradeGuide,'。').replaceAll(upgradeGuide,'');",
+            "link.href=upgradeGuide;link.target='_blank';link.rel='noopener noreferrer';",
+            "if(s.via||s.forward||page.reply?.includes(upgradeGuide))return null;",
+            "b.addEventListener('click',()=>window.open(upgradeGuide,'_blank','noopener,noreferrer'));",
+          ]);
           continue;
         }
         // 0311 (0.31.1): the stuck-updater line — the website's one fixed repair command (text the owner copies, never
@@ -334,7 +341,7 @@ test('app.js + js/*.js: only WebSocket egress, non-extractable keys, no plaintex
   assert.match(STORE, /export async function putSealed\(name, obj\) \{\n  const w = wipes;\n  const rec = await seal\(obj\);\n  if \(w === wipes\) await dbPut\(name, rec\);\n\}/, 'putSealed writes only ciphertext, and never after a wipe');
   // §10.14 / P33-X13: revoke wipes like unpair — drafts, history, the sealing key, and everything in memory
   assert.match(APP, /async function revoked\(why = 'revoked', moved = false\) \{\n  session\.closeSession\(\);\n[^}]*await forgetLocal\(\);/, 'revoked() wipes local records');   // 0.15.1: + why; 0.30.7: + moved (two-identity hint, PROTOCOL §3)
-  assert.match(APP, /async function forgetLocal\(\) \{\n  cardReceipt\.clear\(\);\n  showPairGuide\(null\);\n  pkhandin\.reset\(\);[^\n]*\n  forgetShare\(\);\n  relay\.forgetLocal\(\);\n  friends\.forget\(\);\n  snap\.S\.touched\.clear\(\); snap\.S\.handledWaiting = false;\n  blobs\.forgetAll\(\);\n  elevate\.clear\(\);\n  contacts\.clear\(\);\n  secretout\.clear\(\);\n  longtask\.clear\(\);\n  clearSpecialApprovals\(\);\n  logincard\.clear\(\);\n  wechat\.reset\(\);\n  helpcard\.clear\(\);\n  setupcard\.clear\(\);\n  browserProfile\.clear\(\);\n  await wipeLocal\(\);\n\}/);   // F17: open sudo / secret cards go too; 0.16: the friends page's data too; F32: pickup cards (+ a shown value); 0.18: opening cards; P184: contact cards + the forward dialog; P411: screen-help cards
+  assert.match(APP, /async function forgetLocal\(\) \{\n  cardReceipt\.clear\(\);\n  snap\.clearSettledApprovals\(\);\n  showPairGuide\(null\);\n  pkhandin\.reset\(\);[^\n]*\n  forgetShare\(\);\n  relay\.forgetLocal\(\);\n  friends\.forget\(\);\n  snap\.S\.touched\.clear\(\); snap\.S\.handledWaiting = false;\n  blobs\.forgetAll\(\);\n  elevate\.clear\(\);\n  contacts\.clear\(\);\n  secretout\.clear\(\);\n  longtask\.clear\(\);\n  clearSpecialApprovals\(\);\n  logincard\.clear\(\);\n  wechat\.reset\(\);\n  helpcard\.clear\(\);\n  setupcard\.clear\(\);\n  browserProfile\.clear\(\);\n  await wipeLocal\(\);\n\}/);   // F17: open sudo / secret cards go too; 0.16: the friends page's data too; F32: pickup cards (+ a shown value); 0.18: opening cards; P184: contact cards + the forward dialog; P411: screen-help cards
   assert.doesNotMatch(APP.slice(APP.indexOf('async function revoked('), APP.indexOf('async function revoked(')+700), /saveDraft/, 'revocation never saves the draft');
   assert.match(STORE, /generateKey\(\{ name: 'AES-GCM', length: 256 \}, false, \['encrypt', 'decrypt'\]\)/, 'sealing key not extractable');
   assert.match(STORE, /for \(const k of \['draft', 'ihist', 'outbox', 'srch', 'forms', 'local'\]\)/, 'unpair / re-pair wipes drafts, history, the offline queue, the search pages and the sealing key');

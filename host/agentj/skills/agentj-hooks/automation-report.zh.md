@@ -14,7 +14,11 @@ agentj hook create --preset automation-report --name automation-reports
 {"status":"success","automation":"nightly-backup","unit":"nightly-backup.service","summary":"Backup completed","report_path":"reports/backup.md","links":["https://example.com/runs/42"]}
 ```
 
-默认全部进主线程：成功由主 Agent 总结，告诉你「FYI，无需处理」；失败由它在已有授权和权限内安排检查、修复，给你一句问题和实际进度；处理不了则在 Web App 说清要你做什么。不要把「已接收」当作「已修复」，也不要把未经安排的工作写成「已派人」。原始报告可在输入卡展开，人话回执是你平时看的入口。
+每种状态都照投。失败和部分完成即时交给主 Agent，由它在已有授权内处理并告诉你问题和实际进度。需要你出手时，它会在 Web App 说清要做什么。例行成功按自动化分组，在你的时区每晚 21:00 汇成一条消息。默认用 `Asia/Tokyo`，可用 `agentj config set notify.digest_timezone Asia/Shanghai` 改成自己的 IANA 时区。
+
+### 哪些报告会叫醒 Agent
+
+`automation-report` 默认用摘要方式（digest），未设置通知方式的旧 hook 也适用。旧 hook 收到声明 `schema: automation-report.v1` 的报告，同样采用此默认值。失败、部分完成、客服工单、带链接的作品发布回执、缺少状态、设为即时的单元，以及有主人动作字段（`next`、`needs_owner`、`action`、`action_required`、`decision`）或 `"notify": "immediate"` 的报告都会即时送达。作品链接填 `publish_url`，`youtube-status` 等发布单元也可用 `run_url`。目标是 `owner` 的例行成功也等摘要，通过 `agentj hook wait` 读到无需单独回复。 用 `--notify immediate` 关闭摘要，用 `--notify-unit <unit>=immediate` 指定单元即时送达，用 `--notify-unit <unit>=` 清除单元设置。当天没有摘要内容就不发。
 
 ### 本机与远端各怎么接
 
@@ -81,5 +85,6 @@ GitHub Actions 示例（将已保存的投递脚本放在 `scripts/report.py`；
 
 托管请求默认明文经过中继内存；需要保密的正文用本页的端到端加密接法，或自建入口。本机/远端只投必要的脱敏片段和链接，不投密钥、整份环境或无界日志；本机路径在远端和手机上不一定可访问。主机离线会返回 503，发送方须按自己的重试策略补投；成功收据仅表示接收，不保证 Agent 已完成处理。
 
-**可选变体：只投失败，成功走 Telegram。** 在发送方过滤 `status`，成功用你已有并已授权的 Telegram 通道，失败/部分失败投主 Agent。Telegram 不是前提，也不是预置默认；不用 Telegram 时，保持全部投主线程即可。
+**可选变体：只投失败，成功走 Telegram。** 在发送方过滤 `status`，成功用你已有并已授权的 Telegram 通道，失败/部分失败投主 Agent。Telegram 不是前提，也不是预置默认；不用 Telegram 时，照样全部投递就行。
 
+同一个 hook 重试时沿用 `event_key`、`unit` + `run_id` 或 `event_id`，30 分钟内的重复通知会合并。同一张客服工单的首批通知按会话号去重，工单监控和客服台谁先到都一样。新失败、要主人拍板的事、转人工或拒绝通知仍会送达。

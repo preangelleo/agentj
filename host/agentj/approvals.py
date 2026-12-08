@@ -85,7 +85,8 @@ def input_digest(tool_input) -> str:
 def record(st, *, rid: str, agent: str, tool: str, input_sha256: str, shown_sha256: str, decision: str, reason: str,
            device: str | None = None, sign_pub: bytes | None = None, sig: bytes | None = None, cats: list | None = None,
            scope: str | None = None, grant: str | None = None, auto: str = "batch", control: dict | None = None,
-           scope_sha256: str | None = None, fa: dict | None = None, task_scope: str | None = None, task_action: dict | None = None, task_id: str | None = None, peer_proof: dict | None = None, task_uv: bool | None = None, policy: str | None = None, approval_v: int | None = None, order_origin: str | None = None) -> dict:
+           scope_sha256: str | None = None, fa: dict | None = None, task_scope: str | None = None, task_action: dict | None = None, task_id: str | None = None, peer_proof: dict | None = None, task_uv: bool | None = None, policy: str | None = None, approval_v: int | None = None, order_origin: str | None = None,
+           source: str | None = None) -> dict:
     """Append metadata only (0600): signed device/control decisions and their exact-scope automatic children.
     task_uv records the actual local requirement; task_scope signs the authorization ceiling. Never log tool input.
     fa contains assertion hashes only. The cloud cannot read this log.
@@ -95,6 +96,8 @@ def record(st, *, rid: str, agent: str, tool: str, input_sha256: str, shown_sha2
            "device": device, "sk": wire.b64u(sign_pub) if sign_pub else None, "sig": wire.b64u(sig) if sig else None}
     if order_origin is not None:
         rec["order_origin"] = str(order_origin)[:600]
+    if source is not None:                  # 0313-open ruling 9: an off-list answer names the turn's typed source
+        rec["source"] = str(source)[:40]
     if approval_v is not None:
         rec["approval_v"] = approval_v
     if task_uv is not None:

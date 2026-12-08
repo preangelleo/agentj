@@ -20,11 +20,24 @@ PING_TIMEOUT = 90
 OPEN_TIMEOUT = 30
 
 
-def work_argv(argv):
-    return [sys.executable, "-I", str(Path(__file__).resolve()), "--", *argv]
+def work_argv(argv, gate=None):
+    """`gate`: inherited pipe read end; the payload waits for the launcher's release byte (busy run inspections)."""
+    return [sys.executable, "-I", str(Path(__file__).resolve()), *(() if gate is None else ("--gate", str(gate))), "--", *argv]
 
 
-def _work_scope():
+def _await_gate(fd):
+    # EOF means the launcher died before releasing the payload: never run it unannounced.
+    try:
+        released = os.read(fd, 1) == b"1"
+    except OSError:
+        released = False
+    with contextlib.suppress(OSError):
+        os.close(fd)
+    if not released:
+        raise SystemExit(126)
+
+
+def _work_scope(*, detached=False):
     """Move THIS trampoline into a low-weight sibling scope before exec/fork.
 
     Unlike wrapping the payload in systemd-run, manager failure cannot lose a task
@@ -34,7 +47,7 @@ def _work_scope():
     bus = "/usr/bin/busctl" if os.access("/usr/bin/busctl", os.X_OK) else None
     if not bus:
         return False
-    unit = f"agentj-work-{os.getpid()}.scope"
+    unit = f"agentj-{'shared' if detached else 'work'}-{os.getpid()}.scope"
     try:
         parts = Path("/proc/self/cgroup").read_text().strip().split("/")
         # `busy run --kind temp` is explicitly independent background work;
@@ -42,7 +55,7 @@ def _work_scope():
         # existing service boundary for CEO work, which is intentionally unchanged.
         parent = next((x for x in reversed(parts) if x.endswith(".service") and not x.startswith("user@")), None)
         lifetime = (["BindsTo", "as", "1", parent, "After", "as", "1", parent]
-                    if parent and os.environ.get("AGENTJ_BUSY_KIND", "ceo") != "temp" else [])
+                    if parent and not detached and os.environ.get("AGENTJ_BUSY_KIND", "ceo") != "temp" else [])
         r = subprocess.run([bus, "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
                             "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))",
                             unit, "fail", str(5 + (2 if lifetime else 0)), "Description", "s", "Agent J background work",
@@ -160,4 +173,8 @@ def status(svc):
 
 
 if __name__ == "__main__":
-    exec_work(sys.argv[2:] if sys.argv[1:2] == ["--"] else [])
+    args = sys.argv[1:]
+    if args[:1] == ["--gate"] and args[1:2] and args[1].isdecimal():
+        _await_gate(int(args[1]))
+        args = args[2:]
+    exec_work(args[1:] if args[:1] == ["--"] else [])

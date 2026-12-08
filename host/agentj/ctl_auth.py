@@ -20,7 +20,9 @@ Same-uid code can always reach the owner's own terminal by other means; this clo
 """
 from __future__ import annotations
 
+import contextlib
 import os
+from pathlib import Path
 import subprocess
 import sys
 
@@ -92,6 +94,14 @@ def refusal(pid, serve_pid: int, agent_pids, never_paired: bool = False) -> str 
     chain = ancestors(pid)
     if not chain:
         return "unverifiable"
+    from . import shared_pty
+    from .state import state_dir
+    if shared_pty.helper_pid(state_dir()) in chain:
+        return "agent"   # A detached managed Claude remains an Agent before the new serve binds it.
+    if sys.platform.startswith("linux"):
+        with contextlib.suppress(OSError):
+            if "/agentj-shared-" in Path(f"/proc/{pid}/cgroup").read_text():
+                return "agent"
     if pid != serve_pid and serve_pid in chain[1:]:
         return "agent"                       # a child of serve: owned Agent, scheduled task, bot, peer session
     if set(chain) & {p for p in agent_pids if isinstance(p, int) and p > 1}:

@@ -23,11 +23,35 @@ class Trash(unittest.TestCase):
                 self.assertIn('credentials', danger.classify_shared('Bash', {'command': cmd}).cats, cmd)
 
     def test_reversible_trash_keeps_permanent_and_secret_floors(self):
-        from agentj import confirm_tier
+        # 0313-open ruling 4 (Jarvis 2026-12-07): ADR-uv-list (230e3d150f) — none of these is on the fingerprint list, so
+        # the policy floor is exactly 'none' (the harness decides, no card). The floors moved to ADR-0308-fingerprint-scope
+        # C: the main thread's native deletion is denied with the `agentj delete` hint (Agent J trashbin, restorable), and
+        # emptying the OS trash — irreversible, so per ruling 3 — is denied the same way; a host-marked user automation
+        # keeps real deletion. `agentj trash ~/.ssh/<key>` really lands in the trashbin and restores (below).
+        from agentj import confirm_tier, delete_redirect
         for command in ('agentj trash -- sample.txt', 'gio trash -- sample.txt', 'trash-put sample.txt'):
             self.assertNotEqual(confirm_tier.agent_requirement('Bash', {'command': command}), 'uv', command)
-        for command in ('trash --empty', 'gio trash --empty', 'rm ~/owner-notes.txt', 'agentj trash ~/.ssh/id_ed25519'):
-            self.assertEqual(confirm_tier.agent_requirement('Bash', {'command': command}), 'uv', command)
+            self.assertIsNone(delete_redirect.denial(None, 'Bash', {'command': command}), command)
+        for command, shape in (('trash --empty', 'trash --empty'), ('gio trash --empty', 'gio trash --empty'),
+                               ('rm ~/owner-notes.txt', 'rm')):
+            self.assertEqual(confirm_tier.agent_requirement('Bash', {'command': command}), 'none', command)
+            self.assertEqual(delete_redirect.denial(None, 'Bash', {'command': command}), delete_redirect.hint(shape), command)
+            self.assertIsNone(delete_redirect.denial({'_delete_mode': 'real'}, 'Bash', {'command': command}), command)
+        self.assertEqual(confirm_tier.agent_requirement('Bash', {'command': 'agentj trash ~/.ssh/id_ed25519'}), 'none')
+        self.assertIsNone(delete_redirect.denial(None, 'Bash', {'command': 'agentj trash ~/.ssh/id_ed25519'}))
+        # what the redirect leads to: `agentj trash|delete <path>` = trash.put — in the bin, then restored byte-identical
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMP")) as d, self._env(d):
+            home = pathlib.Path(d) / 'home'
+            (home / '.ssh').mkdir()
+            for path, body in ((home / '.ssh' / 'id_ed25519', b'synthetic key'), (home / 'owner-notes.txt', b'notes')):
+                path.write_bytes(body)
+                result = trash.put(str(path))
+                self.assertEqual(result['status'], 'trashed', path.name)
+                self.assertFalse(path.exists(), path.name)
+                self.assertEqual([(e['id'], e['present']) for e in trash.entries()], [(result['id'], True)], path.name)
+                self.assertEqual(trash.restore(result['id'])['status'], 'restored', path.name)
+                self.assertEqual(path.read_bytes(), body, path.name)
+                self.assertEqual(trash.entries(), [], path.name)
 
     # 0.30.8 #1 (chairman 11-11): `agentj trash <path>` now moves into Agent J's own trashbin (24 h, `agentj trash
     # restore <id>`) instead of the OS trash; the zero-tail guarantees below carry over (test_p0308_trashbin has the rest).

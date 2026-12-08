@@ -162,13 +162,15 @@ def validate(doc,raw=''):
         if k=='channels.items':
             for x in effective:
                 if x.get('type') not in ('phone','telegram'): raise ConfigError(k,'supported channels: phone, telegram')
-    zone = get(out, 'heartbeat.memory_tidy_timezone', '')
-    if zone:
-        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-        try:
-            ZoneInfo(zone)
-        except (ValueError, ZoneInfoNotFoundError):
-            raise ConfigError('heartbeat.memory_tidy_timezone', 'unknown IANA time zone')
+    for key in ('heartbeat.memory_tidy_timezone', 'notify.digest_timezone'):
+        name = get(out, key, '')
+        if name:
+            from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+            try:
+                if key == 'heartbeat.memory_tidy_timezone' or name != 'Asia/Tokyo':
+                    ZoneInfo(name)
+            except (ValueError, ZoneInfoNotFoundError):
+                raise ConfigError(key, 'unknown IANA time zone')
     if get(out, 'heartbeat.memory_tidy_start') == get(out, 'heartbeat.memory_tidy_end'):
         raise ConfigError('heartbeat.memory_tidy_end', 'start and end must be different')
     groups = get(out, 'telegram.groups', [])
