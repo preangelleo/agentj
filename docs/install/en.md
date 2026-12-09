@@ -339,7 +339,7 @@ It may need you here:
 The AI installs `agentj`, the program on the Agent J host, at one fixed version:
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.31.3#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.31.4#subdirectory=host"
 agentj doctor
 ```
 
@@ -551,7 +551,7 @@ On an ordinary host, first run `agentj update apply`, then check `agentj --versi
 
 ## When an automatic upgrade fails {#upgrade-failed}
 
-If downloading, verification or installation preparation fails, Agent J reports that the previous version remains installed. Ask your Agent to run `agentj doctor` and check the cause. Keep your configuration, account binding and existing seat.
+On 0.31.1–0.31.3, if `/update` cannot start the upgrade, see [the section below](/docs/install/#uv-missing). If downloading, verification or installation preparation fails, Agent J reports that the previous version remains installed. Ask your Agent to run `agentj doctor` and check the cause. Keep your configuration, account binding and existing seat.
 
 After a rollback, a working old program counts as a successful rollback; any remaining service or health-check problem is reported separately and still needs attention. Older updaters gain these improvements only after installing the new version successfully. If an old uv updater cannot finish, use the repair command in the [old-updater FAQ](/docs/faq/) from the computer's terminal as the same system user. It needs no new installation code and preserves configuration and bindings. Update Olares Market apps through Market.
 
@@ -563,6 +563,25 @@ When a failed upgrade tells you to run the repair command in the host repair gui
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://agentj.app/install-assistant.sh | sh -s -- --upgrade-only --repair-index
 ```
+
+### 0.31.1–0.31.3 cannot upgrade: upgrade uv missing {#uv-missing}
+
+These versions upgrade only with a uv in Agent J's hidden folder whose SHA-256 matches the release record. A standard install has only your own uv, which the service does not run. So `/update` says the host could not start the upgrade, and the nightly upgrade stops at download. Settings, pairing and seats are kept.
+
+0.31.4 and later, and usually 0.31.3, fix this by themselves. Otherwise send this to your Agent from your phone, then send `/update` when it is done:
+
+```text
+Following https://agentj.app/docs/install/#uv-missing, download this platform's uv archive listed there, check its SHA-256, put the uv file from it at ~/.local/share/agentj/upgrade-bin/uv, make it executable, and tell me the result.
+```
+
+| Platform | uv 0.12.7 file at agentj.app/dl/ | SHA-256 |
+|---|---|---|
+| Mac (Apple chip) | `uv-aarch64-apple-darwin.tar.gz` | `127ebdda7ad953cdf198e964b570ea5771b85467ea93eb7cb6d6f8e6f55408f3` |
+| Mac (Intel) | `uv-x86_64-apple-darwin.tar.gz` | `06b8ae1da8c2661c5434507a66f8c2b0b835933bf955b5958a9ac357a37d1959` |
+| Linux / WSL (x86_64) | `uv-x86_64-unknown-linux-gnu.tar.gz` | `788f18abea7c5f55d6216e4f5613fd89d4d59b631efeec117b2b07fe72f1da21` |
+| Linux (ARM64) | `uv-aarch64-unknown-linux-gnu.tar.gz` | `66393193038dd7eb108abd7a218d9cec04ac70ab98242b0720fa94de19223b7c` |
+
+The file inside is `uv-<platform>/uv`. The host checks it again and never runs anything else in that folder. Keep your own uv. With a terminal, run `agentj update apply` once instead.
 
 ### How do I upgrade when it says the verified package changed or was replaced before installing? {#old-updater-fix}
 

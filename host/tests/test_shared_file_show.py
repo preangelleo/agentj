@@ -457,7 +457,8 @@ if (answer.get('hookSpecificOutput',{}).get('decision',{}).get('behavior')=='all
     async def test_shared_native_failure_never_attaches(self):
         await self.shared_call('agentj file show ~/work/a.png --json', success=False)
         self.assertFalse(self.page.get('media'))
-        self.assertFalse(self.notices)
+        # st_AJrC fix1: a reported native failure is one plain failure line for the owner, never an attachment.
+        self.assertEqual([json.loads(n.removeprefix('FILE_SHOW_RESULT: '))['why'] for n in self.notices], ['native_failed'])
 
     async def test_shared_expired_execution_never_attaches(self):
         await self.shared_call('agentj file show ~/work/a.png --json', mutate=self.host.peers.xfer.end_execution)

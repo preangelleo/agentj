@@ -173,6 +173,16 @@ def install_kind(prefix: str | None = None) -> dict:
 INSTALLER_PATH = os.pathsep.join(("/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"))
 
 
+def program_missing(program: str) -> FileNotFoundError:
+    """vr-update-air-fnf-1209: the upgrade needs `program` and no usable copy was found. A plain FileNotFoundError (every
+    existing handler and type-name mapping keeps working) carrying `program`, a fixed name, so the receipt and host.log
+    can say which program."""
+    from .upgrade_diag import MISSING_PROGRAMS
+    error = FileNotFoundError(f"verified {program} unavailable")
+    error.program = program if program in MISSING_PROGRAMS else None
+    return error
+
+
 def discover_installer(name: str) -> str | None:
     from .fence import serving, syswhich, trusted
     if serving():   # SECURITY-1205 r3: only a verified system copy; the bootstrap store and user folders are Agent-writable
@@ -199,8 +209,11 @@ def discover_installer(name: str) -> str | None:
     return shutil.which(name) or shutil.which(name, path=INSTALLER_PATH)
 
 
-def installer_binary(name: str) -> str:
-    """Prefer the authenticated repair runtime, then standard executable discovery."""
+def installer_binary(name: str, *, fetch: bool = False, retry=None) -> str:
+    """Prefer the authenticated repair runtime, then standard executable discovery. `fetch` (upgrade workers and the
+    explicit repair only, never the serve loop): in serve, a missing uv is downloaded as the pinned, hash-checked copy
+    into the hidden state folder, within `retry` (the caller's lease-bound PreparationRetry) or a fresh one. A failed
+    download raises its own PreparationFailure (network vs. a changed file stay distinguishable)."""
     from .fence import serving
     if serving():   # SECURITY-1205: never run a uv a fenced Agent could write — only the pinned copy in the hidden state folder
         from .state_paths import state_dir
@@ -208,7 +221,12 @@ def installer_binary(name: str) -> str:
         found = (name == 'uv' and serve_uv(state_dir())) or discover_installer(name)
         if found:
             return found
-        raise FileNotFoundError(f'verified {name} unavailable')
+        if name == 'uv' and fetch:      # upgrade-uv-hotfix-1209
+            from .upgrade_wheels import PreparationRetry
+            found = serve_uv(state_dir(), retry=retry or PreparationRetry())
+            if found:
+                return found
+        raise program_missing(name)
     found = discover_installer(name)
     if found:
         return found
@@ -220,7 +238,7 @@ def installer_binary(name: str) -> str:
     if name == 'uv':
         from . import service_uv
         if any(service_uv.reserved(entry, Path.home()) for entry in os.get_exec_path()):
-            raise FileNotFoundError('verified uv unavailable')
+            raise program_missing('uv')
     return name
 
 
@@ -973,7 +991,7 @@ def recover_of(info: dict, wheel, rb: str, *, st=None) -> dict:
         return {"recovery_blocked": "revocation_downgrade_blocked"}
     try:
         from . import auto_update
-        cmds = auto_update.ready_install_commands(info, wheel)
+        cmds = auto_update.ready_install_commands(info, wheel)   # a hint: offline (fetch defaults off)
     except Exception:  # noqa: BLE001
         return {}
     return {"recover": " && ".join(auto_update.command_line(c) for c in cmds)} if cmds else {}
@@ -1857,7 +1875,7 @@ def repair_install(st, *, target=None, runner=None, service_installed=None, plan
                 if pinned is None:
                     scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="agentj-reinstall-")))
                     pinned = auto_update.pin_artifact(sealed_bytes, target, scratch, signed=True)
-                plan = auto_update.ready_install_commands(info, pinned.path)
+                plan = auto_update.ready_install_commands(info, pinned.path, fetch=True)   # explicit repair: may fetch uv
                 if info['kind'] == 'uv':
                     # Use the normal signed lock, resolver and independent base interpreter. Preparation
                     # and installation share the same 300 s allowance as this explicit repair's installer.

@@ -15,6 +15,8 @@ import subprocess
 import sys
 import time
 
+from . import keep_awake
+
 DIR = "setup"
 FILE = "checklist.json"
 TTL = {"browser": 15 * 60, "default": 24 * 3600}      # P86 freshness: browser 15 min, credentials / machine 24 h
@@ -28,13 +30,11 @@ GROUP_TITLE = {"core": ("基本连接", "Your connection"), "machine": ("电源�
 CHOICES = ("selected", "unused", "undecided")
 STATES = ("pending", "waiting_local", "verified", "attention", "deferred", "unsupported", "not_applicable")
 # What the card's buttons may ask for (setup_mark, signed). "later" = deferred (kept as unfinished), "unused" = "I won't use this".
-MARKS = ("selected", "unused", "later", "start_exit",
-         "install_browser", "adopt_browser", "open_login")     # P131: owner actions (the host performs them after the mark)
-ACTIONS = MARKS[4:]
+ACTIONS = ("install_browser", "adopt_browser", "open_login")  # P131: the host performs them after the mark
+MARKS = ("selected", "unused", "later", "start_exit", keep_awake.CONFIRM_WINDOWS_AWAKE) + ACTIONS
 REQUEST_EGO = "request_ego_profile"
 
-# The 30 items (P92 INVENTORY.md / inventory.json). need: required | conditional | optional. where: auto | local | phone.
-# Titles and the one-line "what you do" are the card's text; the Agent explains more in chat.
+# need: required | conditional | optional. where: auto | local | phone.
 ITEMS = [
     ("seat", "core", "required", "local", [], "账号与席位绑定", "Account and seat",
      "用设置码把这台Agent J 主机加入你的 Agent J 账号。", "Join the Agent J host to your Agent J account with the setup code."),
@@ -208,7 +208,6 @@ def _save(st, rec: dict) -> None:
 
 # ------------------------------------------------------------------ probes (read-only; never log in, never show a QR)
 def _system() -> str:
-    from . import keep_awake
     return keep_awake.system()
 
 
@@ -297,13 +296,7 @@ def probe(st, iid: str, ctx: dict) -> tuple[str, str | None]:
             return "attention", "pam_unreadable"
         return ("attention", "local_touch_id") if risk else ("verified", None)
     if iid == "awake":
-        from . import keep_awake
-        s = keep_awake.status()
-        if s.get("awake") is True:
-            return "verified", None
-        if s.get("awake") is False:
-            return "waiting_local", "sleep_enabled"
-        return ("waiting_local", "windows_host") if s.get("system") == "wsl" else ("unsupported", "platform")
+        return keep_awake.checklist_status()
     if iid == "service":
         from . import service
         svc = ctx.get("service") or service.status()
@@ -403,6 +396,8 @@ def run_checks(st, rec: dict, only: list[str] | None = None, serve: dict | None 
         if row["choice"] == "unused":
             continue
         state, reason = probe(st, iid, ctx)
+        if reason == keep_awake.WINDOWS_UNREADABLE and row["reason"] == "owner_confirmed" and fresh(row, now):
+            continue
         if row["state"] == "deferred" and state not in ("verified", "not_applicable"):
             state, reason = "deferred", row["reason"]       # "later" stays later until it passes or the owner picks it again
         exp = now + TTL["browser" if BY_ID[iid][1] == "browser" else "default"] if state == "verified" else None
@@ -636,6 +631,8 @@ def snapshot(rec: dict) -> dict:
                       "state": "verified" if fresh(row) else ("stale" if row["state"] == "verified" else row["state"]),
                       "reason": row["reason"], "checked_at": row["checked_at"], "explain": explain(rec, iid),
                       "required": need == "required", "guide": iid in GUIDE})
+        if iid == "awake":
+            keep_awake.checklist_view(items[-1])
     gi = GROUPS.index(BY_ID[cur][1]) + 1 if cur else len(GROUPS)
     action = rec.get("action")
     return {"revision": rec["revision"], "items": items, "current": cur, "counts": counts(rec), "group": gi,
@@ -777,7 +774,9 @@ def mark(st, item: str, choice: str, revision: int, decision_ref: str, serve: di
             if need == "required":
                 raise SetupError("invalid")
             row.update(choice="unused", state="pending", reason="owner_unused", expires_at=None)
-        elif choice == "selected":
+        elif choice in ("selected", keep_awake.CONFIRM_WINDOWS_AWAKE):
+            if choice != "selected" and (item != "awake" or _system() != "wsl"):
+                raise SetupError("invalid")
             row["choice"] = "selected"
             if row["state"] == "deferred":
                 row["state"] = "pending"
@@ -799,9 +798,12 @@ def mark(st, item: str, choice: str, revision: int, decision_ref: str, serve: di
             if row["state"] == "deferred":
                 row["state"] = "pending"
             rec["action"] = {"item": item, "choice": choice, "state": "running", "at": _now()}
-        row["owner_decision_ref"] = decision_ref[:64]
+        if choice != keep_awake.CONFIRM_WINDOWS_AWAKE:
+            row["owner_decision_ref"] = decision_ref[:64]
         if choice not in ("later",) + ACTIONS:
             run_checks(st, rec, [item], serve=serve)
+        if choice == keep_awake.CONFIRM_WINDOWS_AWAKE:
+            keep_awake.confirm_checklist(row, decision_ref, TTL["default"])
         rec["revision"] += 1
         _save(st, rec)
     return {"ok": True, **snapshot(rec)}

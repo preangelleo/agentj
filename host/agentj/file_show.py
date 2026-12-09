@@ -29,12 +29,31 @@ def cli(args):
     if result.get('result') == 'unavailable':
         result = failure('broker_unavailable')
     hints = SEND_FAILURE_HINTS if getattr(args, 'delivery', None) == 'wechat' else FAILURE_HINTS
-    if hint := hints.get(result.get('why')):
+    if (hint := hints.get(result.get('why'))) and 'hint' not in result:
         result['hint'] = hint
     print(json.dumps(result, ensure_ascii=False) if args.json else result.get('result', 'failure') + ': ' + result.get('why', ''))
     if not args.json and (result.get('result') == 'queued' or 'hint' in result):
         print(result.get('hint') or json.dumps(result, ensure_ascii=False))
     sys.exit(0 if result.get('result') in ('queued', 'attached_to_page') else 1)
+
+
+def status_cli(args):
+    """st_AJrC: the final result of one queued file show / send, read back by its ticket (waits up to STATUS_WAIT s)."""
+    from . import elevate, names
+    from .state import State
+    st = State()
+    try:
+        result = elevate.client_request(st, {'t': 'file_status', 'ticket': args.ticket}, timeout=STATUS_WAIT + 15,
+                                        path=os.environ.get(elevate.ENV) or names.elevate_sock(st))
+    except (OSError, ValueError):
+        result = failure('broker_unavailable')
+    if result.get('result') == 'unavailable':
+        result = failure('broker_unavailable')
+    # The host words each final failure for its own channel (page or WeChat); add nothing here (review F2).
+    print(json.dumps(result, ensure_ascii=False) if args.json else
+          result.get('result', 'failure') + (': ' + result['why'] if result.get('why') else '') +
+          ('\n' + result['hint'] if result.get('hint') else ''))
+    sys.exit(1 if result.get('result') == 'failure' else 0)
 
 
 def add_parser(sub):
@@ -53,6 +72,12 @@ def add_parser(sub):
     send.add_argument('--to', required=True, choices=['wechat'])
     send.add_argument('--json', action='store_true')
     send.set_defaults(fn=cli, label='', delivery='wechat')
+    status = actions.add_parser('status', help='一次附件推送的最终结果 / Final result of one queued file show or send',
+        description='queued only means pending. Run this with the ticket from the queued receipt to read attached_to_page, '
+                    'sent_to_wechat or failure (with a plain-language hint). Waits up to 30 s.')
+    status.add_argument('ticket')
+    status.add_argument('--json', action='store_true')
+    status.set_defaults(fn=status_cli)
 
 
 HINT = '请在当前主人回合让 Agent 单独运行 `agentj file show PATH --json`，不要加 cd、&&、管道或重定向。'
@@ -88,6 +113,14 @@ SEND_FAILURE_HINTS = {
     'invalid_file_name': '文件名含微信无法安全接收的字符。 / This filename contains characters that cannot safely be sent to WeChat.',
     'provider_too_large': '微信服务拒绝了这个附件的大小。 / WeChat rejected this attachment because of its size.',
     'send_failed': '微信附件发送未获确认，请查看回执中的 delivery_unknown。 / WeChat did not confirm the file. Check delivery_unknown before retrying.',
+    # st_AJrC fix1: WeChat never reports a download, so a sent file ends here after the deadline, in plain words.
+    'download_unconfirmed': ('微信已经收下这个文件，但微信不会告诉 Agent J 你的手机有没有下载它，所以没法确认送到。请在微信里看一眼：'
+                             '看到了就不用重发，看不到再让 Agent 重发。 / WeChat accepted the file, but WeChat never tells Agent J '
+                             'whether your phone downloaded it, so delivery is not confirmed. Check WeChat: if it is there, do not '
+                             'resend; if not, ask the Agent to send it again.'),
+    'send_timeout': ('微信发送过了很久还没有结果，可能已经送出，也可能没有。请先在微信里看一眼，看不到再让 Agent 重发。 '
+                     '/ The WeChat send took too long to report a result; it may or may not have gone out. Check WeChat first, '
+                     'and ask the Agent to resend only if it is not there.'),
 }
 
 WECHAT_FILE_HINTS = {
@@ -96,6 +129,94 @@ WECHAT_FILE_HINTS = {
     'wechat_origin_invalid': ('请在已绑定的微信私聊中亲自发一条新消息来要文件。群聊、引用和转发消息不能用于这项操作。 '
                               '/ Ask for the file in a new message in your bound WeChat chat. Group, quoted and forwarded messages cannot request this operation.'),
 }
+
+
+STATUS_WAIT = 30           # s a `file status` call waits for a still-pending ticket
+RESULT_SECS = 30           # s from a queued receipt to the native harness reporting that call; never answered → not_confirmed
+
+_SESSION_GONE = ('这一轮主人对话在文件附上前已经结束或切换，文件没有附上。请主人在遥控器上再发一条消息，然后让 Agent 单独重新运行附件命令。',
+                 'The owner turn ended or changed before the file was attached, so nothing was sent. '
+                 'Ask the owner to send a new message from the remote, then run the file command again on its own.')
+_SECRET = ('这个文件可能含密钥或私密内容，不能附到手机。', 'This file may contain keys or private data, so it cannot be attached to the phone.')
+# One plain sentence per final failure (st_AJrC). Owner notices pick one language; the Agent's CLI gets both halves.
+PAGE_FAILURES = {
+    'too_big': ('文件{size_zh}超过手机可显示的 {limit} MiB 上限，没有附上。请先压缩（例如转成 JPEG 或缩小尺寸）后再附。',
+                'The file{size_en} is over the {limit} MiB limit the phone can show, so it was not attached. '
+                'Compress it first (for example convert to JPEG or scale it down), then attach the copy.'),
+    'type': ('这种文件类型不能附到手机页面，或文件后缀与内容不符，没有附上。',
+             'This file type cannot be attached to the phone page, or its extension does not match its content.'),
+    'outside': ('文件不在本会话的工作目录内，没有附上。请先复制到工作目录，再对副本运行附件命令。',
+                'The file is outside this session\u2019s working folder, so it was not attached. Copy it into the folder first.'),
+    'gone': ('找不到这个文件（路径不对或已被删除），没有附上。', 'The file was not found (wrong path or deleted), so nothing was attached.'),
+    'shape': ('附件命令里的路径或说明格式不对，没有附上。', 'The path or label in the file command is malformed, so nothing was attached.'),
+    'secret': _SECRET, 'private': _SECRET, 'key_file': _SECRET, 'key_content': _SECRET, 'masked': _SECRET,
+    'too_many': ('这一页的附件已达上限，没有再附上。请在新的一轮里再附。',
+                 'This page already holds the maximum number of attachments. Attach it in a new turn.'),
+    'failed': ('Agent J 主机读取或保存这个文件时出错，没有附上。请稍后重试一次。',
+               'The Agent J host could not read or store the file, so it was not attached. Try once more later.'),
+    'expired': _SESSION_GONE, 'owner_page_inactive': _SESSION_GONE, 'project_changed': _SESSION_GONE,
+    'native_context_missing': _SESSION_GONE, 'no_owner_session': _SESSION_GONE, 'native_admission_expired': _SESSION_GONE,
+    'not_confirmed': ('AI 工具在 {secs} 秒内没有回报这条附件命令的结果，文件没有附上。请在当前回合让 Agent 单独重新运行一次。',
+                      'The AI tool did not report this file command within {secs} s, so nothing was attached. '
+                      'Run the file command again on its own in the current turn.'),
+    'native_failed': ('AI 工具报告附件命令没有正常结束，文件没有附上。请让 Agent 单独重新运行一次。',
+                      'The AI tool reported that the file command did not finish normally, so nothing was attached. Run it again on its own.'),
+    'not_downloaded': ('文件已附在对话里，但手机在 {secs} 秒内没有取走它（手机可能不在线、没打开这个对话，或大图要点一下才加载），所以还不能算送到。'
+                       '请主人打开对话看一眼；一直取不到的话，让 Agent 重新附一次。',
+                       'The file is on the conversation page, but the phone did not fetch it within {secs} s (the phone may be '
+                       'offline, the conversation not open, or a large picture waits for a tap), so it does not count as delivered. '
+                       'Ask the owner to open the conversation; if it still will not load, attach it again.'),
+    'attach_stuck': ('Agent J 主机处理这个文件超过 {secs} 秒还没完成，已经停止，文件没有附上。请让 Agent 单独重新运行一次。',
+                     'The Agent J host did not finish preparing the file within {secs} s and stopped, so nothing was attached. '
+                     'Run the file command again on its own.'),
+    'unknown_ticket': ('Agent J 主机上没有这次附件的记录（可能主机已重启或已超过 10 分钟）。请在当前回合重新运行附件命令。',
+                       'The Agent J host has no record of this file request (it may have restarted or the ticket is over 10 minutes old). '
+                       'Run the file command again in the current turn.'),
+}
+
+
+# st_AJrC fix2: the owner's own line when the turn already ended before the phone fetched the file.
+_OWNER_NOT_DOWNLOADED = ('手机 {secs} 秒内没有取走刚才附在对话里的文件（可能不在线、没打开那个对话，或大图要点一下才加载）。'
+                         '文件还留在原对话里，打开后点一下就能重新加载。',
+                         'The phone did not fetch the file attached to the conversation within {secs} s (it may be offline, '
+                         'the conversation not open, or a large picture waits for a tap). It is still on that page; open it and tap to load it again.')
+
+
+def owner_not_downloaded(lang):
+    from .text import pick
+    return pick(lang, *(x.format(secs=RESULT_SECS) for x in _OWNER_NOT_DOWNLOADED))
+
+
+def human(lang, result, *, both=False):
+    """A failure result → the same result with a plain-language `hint` (kept when one is already there)."""
+    if result.get('result') != 'failure' or result.get('hint') or result.get('why') not in PAGE_FAILURES:
+        return result
+    zh, en = PAGE_FAILURES[result['why']]
+    limit = result.get('max_bytes')
+    size = f"{result['bytes'] / media.MIB:.1f} MiB" if isinstance(result.get('bytes'), int) else ''
+    fill = {'limit': limit // media.MIB if isinstance(limit, int) else '', 'secs': RESULT_SECS,
+            'size_zh': f'（{size}）' if size else '', 'size_en': f' ({size})' if size else ''}
+    zh, en = zh.format(**fill), en.format(**fill)
+    from .text import pick
+    return {**result, 'hint': zh + ' ' + en if both else pick(lang, zh, en)}
+
+
+def page_preflight(host, req, root):
+    """st_AJrC: after native admission and before a queued ticket, refuse what attach() would refuse anyway for the file's
+    own content — over the phone's size cap, or an unsupported / mismatched type — so the Agent hears it from the command
+    itself. Path, secret and session refusals keep the queued → final result path (`agentj file status`)."""
+    try:
+        ref, why = _request_ref(req, root)
+        if why:
+            return None
+        rec, why = host.media.check(ref, owner=True, root=root, preflight=True)
+    except Exception:  # noqa: BLE001 — never decide here what the full completion path can report
+        return None
+    if why == 'too_big' and rec:
+        return human(host.lang, {**failure(why), 'max_bytes': rec['max_bytes'], 'bytes': rec.get('bytes')}, both=True)
+    if why == 'type':
+        return human(host.lang, failure(why), both=True)
+    return None
 
 
 def source_refusal(host, req, source, send, binding):
@@ -234,13 +355,15 @@ async def attach(host, req, check, admitted_root=None, delivery_binding=None):
     if why:
         if to_wechat and why == 'too_big':
             return size_failure(rec['max_bytes'])
+        if why == 'too_big' and rec:
+            return {**failure(why), 'max_bytes': rec['max_bytes'], 'bytes': rec.get('bytes')}
         return failure(why)
     existing = {item['mid']: item for pid in ids for item in (host.hist.get(pid) or {}).get('media', [])}
     retained = [item for item in existing.values() if item.get('ref') != rec['ref']]
     if len(retained) >= media.MAX_ITEMS:
         return failure('too_many')
     if sum(item.get('bytes', 0) for item in retained) + rec['bytes'] > media.PAGE_BYTES:
-        return size_failure(media.PAGE_BYTES, scope='page') if to_wechat else failure('too_big')
+        return size_failure(media.PAGE_BYTES, scope='page') if to_wechat else {**failure('too_big'), 'max_bytes': media.PAGE_BYTES}
     with host.media.lock:
         old = next(((mid, r) for mid, r in host.media.table.items() if r.get('page') == owner_page
                     and r.get('ref') == rec['ref'] and r.get('sha256') == rec['sha256']), None)

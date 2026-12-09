@@ -25,7 +25,9 @@ def check(st, *, now=None, rand=secrets.randbelow, check_fn=update.check):
     # Network outside the config lock and event loop; even disabled/busy/stopped hosts check and report.
     try:
         latest = check_fn()
-    except Exception:
+    except Exception as e:  # noqa: BLE001 — vr-update-air-fnf-1209: still reported as unavailable, but the cause is in host.log
+        from . import upgrade_diag
+        upgrade_diag.log_exception(st, 'update_check_failed', e, 'check')
         latest = {'latest': None, 'why': 'unavailable'}
     rec = update.read_rec(st)
     version = latest.get('latest')

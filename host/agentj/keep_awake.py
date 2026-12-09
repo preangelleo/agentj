@@ -29,6 +29,39 @@ OFFER = 'keep-awake-offer.json'
 LID_EFFECT = ('Lid closed on AC power no longer sleeps; shut down before travel / 插电合盖也不睡；出门、长时间不用请主动关机')
 WINDOWS = 'WSL cannot configure Windows host sleep. In Windows PowerShell: powercfg /query SCHEME_CURRENT SUB_SLEEP; powercfg /change standby-timeout-ac 0; powercfg /change hibernate-timeout-ac 0; then query again. Lid closed on AC: powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0; powercfg /setactive SCHEME_CURRENT. Save original values first; restore those values afterwards. Battery: use -dc only deliberately. / WSL 内不能设置宿主防休眠，请在 Windows 主机操作（插电合盖不睡：LIDACTION 0），先记录原值，完成后读回验证；电池参数用 -dc。'
 
+# The default WSL Windows mount works even when the user service lacks the Windows PATH.
+WINDOWS_POWERCFG = r'C:\Windows\System32\powercfg.exe'
+WSL_POWERCFG = '/mnt/c/Windows/System32/powercfg.exe'
+# Setting GUID → (field, count of hex lines including the last two: current AC and DC).
+WINDOWS_POWER_SETTINGS = {
+    '29f6c1db-86da-48c5-9fdb-f2b67b1f44da': ('standby', 5),
+    '9d7815a6-7ee4-497e-8888-515a05f02364': ('hibernate', 5),
+    '5ca83367-6e45-459f-a27b-476b1d01c936': ('lid', 2),
+}
+
+
+CONFIRM_WINDOWS_AWAKE = 'confirm_windows_awake'
+WINDOWS_UNREADABLE = 'windows_readback_unavailable'
+WINDOWS_AWAKE_HINT = {
+    'zh': '请保持接电源，在 Windows 里关闭接电源时的待机和休眠，并将合盖动作设为「不采取任何操作」。',
+    'en': 'Keep the computer plugged in. In Windows, turn off sleep and hibernation on AC and set closing the lid to Do nothing.',
+}
+WINDOWS_AWAKE_FACT = {
+    WINDOWS_UNREADABLE: {
+        'zh': 'Agent J 读不到完整的 Windows 电源设置。设好后可在这里确认。',
+        'en': "Agent J couldn't read all Windows power settings. You can confirm here after setting them.",
+    },
+    'windows_sleep_enabled': {
+        'zh': 'Windows 接电源时仍启用了待机、休眠或合盖动作。设好后点「检查」。',
+        'en': 'Windows still has an AC sleep timer, hibernation timer, or lid action enabled. Adjust them, then tap Check.',
+    },
+}
+WINDOWS_AWAKE_SOURCE_LABEL = {
+    'host_readback': {'zh': '已核对 Windows 设置', 'en': 'Windows settings checked'},
+    'owner_confirmed': {'zh': '已由主人确认', 'en': 'Owner confirmed'},
+}
+WINDOWS_AWAKE_CONFIRM_LABEL = {'zh': '我已在 Windows 侧设置好', 'en': 'I’ve set this up in Windows'}
+
 
 def read(argv):
     p = subprocess.run(argv, capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
@@ -48,6 +81,42 @@ def system():
             pass
         return 'linux' if Path('/run/systemd/system').is_dir() else 'unsupported'
     return 'unsupported'
+
+
+def _windows_power_ac() -> dict[str, int]:
+    # /qh is the read-only query that includes hidden settings such as LIDACTION.
+    options = {'capture_output': True, 'timeout': 3, 'stdin': subprocess.DEVNULL}
+    query = ['/qh', 'SCHEME_CURRENT']
+    try:
+        try:
+            result = subprocess.run([WSL_POWERCFG, *query], **options)
+        except FileNotFoundError:
+            # Resolve a customized WSL automount root without using PATH to find the executable.
+            mapped = subprocess.run(['/usr/bin/wslpath', '-u', WINDOWS_POWERCFG], **options)
+            path = os.fsdecode(mapped.stdout).strip()
+            if mapped.returncode or not os.path.isabs(path):
+                return {}
+            result = subprocess.run([path, *query], **options)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {}
+    if result.returncode:
+        return {}
+
+    # Labels are localized, but the GUIDs and hex indices are ASCII. PowerCfg can
+    # also emit UTF-16 when redirected. Scope indices to each setting's GUID block.
+    raw = result.stdout
+    output = raw.decode('utf-16' if b'\0' in raw else 'utf-8', errors='replace')
+    sections = re.split(r'(?im)^[^:\n：]+[:：][ \t]+([0-9a-f-]{36})(?=[ \t(\r]|$)[^\n]*$', output)
+    values = {}
+    for guid, body in zip(sections[1::2], sections[2::2]):
+        setting = WINDOWS_POWER_SETTINGS.get(guid.lower())
+        if setting is None:
+            continue
+        key, count = setting
+        indices = re.findall(r'(?im)[:：][ \t]*0x([0-9a-f]{8})[ \t\r]*$', body)
+        if len(indices) == count:
+            values[key] = int(indices[-2], 16)
+    return values
 
 
 def status():
@@ -90,13 +159,55 @@ def status():
             result.update(targets=states, logind=lid, awake=all(v == 'masked' for v in states.values()),
                           lid_awake=lid.get('HandleLidSwitchExternalPower', lid.get('HandleLidSwitch')) == 'ignore',
                           lid_owned=os.path.lexists(LID_DROPIN))
-        elif kind in ('wsl', 'windows'):
+        elif kind == 'wsl':
+            values = _windows_power_ac()
+            result.update(guidance=WINDOWS, windows_ac=values)
+            if any(values.values()):
+                result['awake'] = False
+            elif len(values) == len(WINDOWS_POWER_SETTINGS):
+                result['awake'] = True
+        elif kind == 'windows':
             result['guidance'] = WINDOWS
         else:
             result['guidance'] = 'No supported systemd host detected; configure the host power manager. / 未检测到支持的 systemd 主机，请设置宿主电源管理。'
     except (OSError, subprocess.TimeoutExpired, ValueError) as e:
         result['error'] = str(e)
     return result
+
+
+def checklist_status() -> tuple[str, str | None]:
+    current = status()
+    awake = current.get('awake')
+    if current['system'] == 'wsl':
+        if awake is True:
+            return 'verified', 'host_readback'
+        return 'waiting_local', 'windows_sleep_enabled' if awake is False else WINDOWS_UNREADABLE
+    if awake is True:
+        return 'verified', None
+    if awake is False:
+        return 'waiting_local', 'sleep_enabled'
+    return 'unsupported', 'platform'
+
+
+def checklist_view(item: dict) -> None:
+    reason = item['reason']
+    label = WINDOWS_AWAKE_SOURCE_LABEL.get(reason)
+    fact = WINDOWS_AWAKE_FACT.get(reason)
+    if label or fact:
+        item['hint'] = WINDOWS_AWAKE_HINT
+    if label and item['state'] == 'verified':
+        item.update(source=reason, source_label=label)
+    if fact and item['explain']:
+        item['explain'].update(fact=fact, next=['check'])
+        if reason == WINDOWS_UNREADABLE:
+            item['explain']['next'].append(CONFIRM_WINDOWS_AWAKE)
+            item['explain']['confirm_label'] = WINDOWS_AWAKE_CONFIRM_LABEL
+
+
+def confirm_checklist(row: dict, decision_ref: str, ttl: int) -> None:
+    if row['reason'] == WINDOWS_UNREADABLE:
+        row.update(state='verified', reason='owner_confirmed', expires_at=row['checked_at'] + ttl,
+                   owner_decision_ref=decision_ref[:64])
 
 
 def load(path):

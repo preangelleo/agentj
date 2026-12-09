@@ -996,6 +996,7 @@ class Xfer:
         execution = getattr(self, "execution", None)
         if execution:
             execution.live = False
+            execution.turn_ended = True   # st_AJrC fix2: ended by the turn's own end, not replaced or stopped
 
     def task_scope(self) -> str | None:
         from . import owner_call

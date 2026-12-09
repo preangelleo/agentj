@@ -130,6 +130,9 @@ async def codex_prehook(agent, event, tool, inp):
 class Broker:
     def __init__(self, xfer):
         self.xfer, self.calls, self.receipts, self.jobs = xfer, {}, {}, set()
+        self.file_results = {}     # st_AJrC: ticket → {'result', 'done', 'until'}; every queued file ticket ends here once
+        # st_AJrC fix1: page media id → tickets still waiting for the phone to fetch it; media ids a phone already fetched.
+        self.downloads, self.delivered = {}, {}
         self.feedback_proc, self.feedback_seen = None, set()
 
     def feedback_applicable(self):
@@ -415,14 +418,31 @@ class Broker:
         if tool is not None and (tool != row['tool'] or inp != row['input'] or os.path.abspath(cwd or '') != row['request']['cwd']):
             return
         self.calls.pop(call)
+        # st_AJrC: an issued file ticket that cannot complete still ends (readable via `agentj file status`). The native
+        # tool already shows its own failure to the Agent, and an expired or conflicting call never adds a phone notice
+        # (security review F1: only a still-live original execution may notify the owner).
+        file_call = row['request']['t'] == 'file_show'
         if not success or (row.get('native_shell') is not None and row['native_shell'] != native_shell):
+            if file_call:
+                # st_AJrC fix1: the native tool reporting failure is told to the owner too (while the original execution
+                # is live). A completion for a different command under this call id stays silent: it is not this call.
+                same = row.get('native_shell') is None or row['native_shell'] == native_shell
+                self._settle(row, {'result': 'failure', 'why': 'native_failed', 'client_downloaded': False},
+                             notice=not success and same and row['check']())
             return
         pending = _pending(row)
         if not _contains(output, pending):
+            if file_call:
+                self._settle(row, {'result': 'failure', 'why': 'native_failed', 'client_downloaded': False},
+                             notice=row['check']())
             return
         if not row['check']():
+            if file_call:
+                self._settle(row, {'result': 'failure', 'why': 'native_admission_expired', 'client_downloaded': False},
+                             notice=False)
             return
-        job = asyncio.create_task(self._finish(row))
+        row['finishing'] = True
+        job = row['job'] = asyncio.create_task(self._finish(row))
         self.jobs.add(job)
         job.add_done_callback(self.jobs.discard)
 
@@ -447,22 +467,201 @@ class Broker:
         with owner_call.request(row['check']), provenance.request_source(row['source']):
             from . import file_show
             if req['t'] == 'file_show':
-                result = await file_show.attach(x.svc.host, req, row['check'], row['project_root'], row.get('file_delivery'))
+                try:
+                    result = await file_show.attach(x.svc.host, req, row['check'], row['project_root'], row.get('file_delivery'))
+                except Exception:  # noqa: BLE001 — st_AJrC: a queued ticket always ends in a result, never silence
+                    result = file_show.failure('failed')
             elif req['t'] == 'tell':
                 result = await x.svc.tell(req['friend'], req['text'], grant=req['grant'])
             else:
                 result = await x.cli(req, req['cwd'])
-        if req['t'] != 'file_show':
-            self.receipts[key(req)] = (time.monotonic() + 120, result)
-        elif req.get('delivery') == 'wechat':
-            why = result.get('why')
-            if hint := file_show.SEND_FAILURE_HINTS.get(why) or file_show.WECHAT_FILE_HINTS.get(why):
-                from .text import one
-                result.setdefault('hint', one(x.svc.host.lang, hint))
-            self._record_wechat_result(row, result)
+        if req['t'] == 'file_show':
+            if row.get('settled'):
+                # st_AJrC fix1: a WeChat send that outlived its deadline was reported as delivery_unknown; the real
+                # outcome stays readable through `file status`, with no second owner notice.
+                return self._publish(row['ticket'], self._worded(row, result))
+            return self._settle(row, result)
+        self.receipts[key(req)] = (time.monotonic() + 120, result)
         while len(self.receipts) > 64:
             self.receipts.pop(next(iter(self.receipts)))
-        x.svc.host.agent_notice(('FILE_SEND_RESULT: ' if req.get('delivery') == 'wechat' else 'FILE_SHOW_RESULT: ' if req['t'] == 'file_show' else 'SECRET_TASK_RESULT: ') + json.dumps(result, ensure_ascii=False))
+        x.svc.host.agent_notice('SECRET_TASK_RESULT: ' + json.dumps(result, ensure_ascii=False))
+
+    def _arm(self, row):
+        """st_AJrC: an issued file ticket gets one final result. If the native harness never reports the call that printed
+        it (no completion, a sub-agent, a dropped event), it ends as not_confirmed instead of staying queued forever."""
+        from .file_show import RESULT_SECS
+        ticket = row['ticket']
+        self.file_results[ticket] = {'result': _pending(row), 'done': asyncio.Event(), 'until': time.monotonic() + 600,
+                                     'wechat': row['request'].get('delivery') == 'wechat',
+                                     'version': 0, 'seen': 0, 'final': False, 'changed': asyncio.Event()}
+        for old in [t for t, e in self.file_results.items() if e['until'] < time.monotonic()][:64]:
+            self.file_results.pop(old, None)
+        while len(self.file_results) > 128:
+            self.file_results.pop(next(iter(self.file_results)))
+
+        async def watch():
+            await asyncio.sleep(RESULT_SECS)
+            if not row.get('finishing'):
+                self.calls.pop(next((c for c, r in self.calls.items() if r is row), None), None)
+                # The Agent's `file status` call keeps its turn (and this execution) live until here; an execution that
+                # already ended stays readable through status but never posts into a later page (review F1).
+                self._settle(row, {'result': 'failure', 'why': 'not_confirmed', 'client_downloaded': False},
+                             notice=row['check']())
+            elif row['request'].get('delivery') != 'wechat':
+                # st_AJrC fix1: attaching to the page is local work; past the deadline it is stuck. Cancel it so it can
+                # never attach after the owner and the Agent were told it failed.
+                if (job := row.get('job')) is not None:
+                    job.cancel()
+                self._settle(row, {'result': 'failure', 'why': 'attach_stuck', 'client_downloaded': False},
+                             notice=row['check']())
+            else:
+                # A WeChat upload is network work and may legitimately be slow: it gets three more windows, then ends as
+                # delivery_unknown (never cancelled mid-send — it may already have gone out).
+                await asyncio.sleep(3 * RESULT_SECS)
+                self._settle(row, {'result': 'failure', 'why': 'send_timeout', 'client_downloaded': False,
+                                   'delivery_unknown': True}, notice=row['check']())
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return                                   # a synchronous caller (tests); the completion path still settles
+        # Not in self.jobs: drain() waits for real work, never for a timer.
+        row['watch'] = loop.create_task(watch())
+
+    def _worded(self, row, result):
+        """A final result with its one plain sentence: the channel's own hint for WeChat, the page wording otherwise."""
+        from . import file_show
+        from .text import one
+        host = self.xfer.svc.host
+        if row['request'].get('delivery') == 'wechat':
+            why = result.get('why')
+            if hint := file_show.SEND_FAILURE_HINTS.get(why) or file_show.WECHAT_FILE_HINTS.get(why):
+                result.setdefault('hint', one(host.lang, hint))
+        return file_show.human(host.lang, result)
+
+    def _notify(self, row, result):
+        self.xfer.svc.host.agent_notice(('FILE_SEND_RESULT: ' if row['request'].get('delivery') == 'wechat'
+                                         else 'FILE_SHOW_RESULT: ') + json.dumps(result, ensure_ascii=False))
+
+    def _publish(self, ticket, result, *, final=True):
+        """Store a ticket's newest state for `file status` and wake a status call waiting for news."""
+        entry = self.file_results.get(ticket)
+        if entry is None:
+            return
+        entry.update(result={**result, 'ticket': ticket}, version=entry.get('version', 0) + 1,
+                     final=entry.get('final') or final)
+        entry['done'].set()
+        changed = entry.get('changed')
+        entry['changed'] = asyncio.Event()
+        if changed is not None:
+            changed.set()
+
+    def _settle(self, row, result, *, notice=True):
+        """The one place a queued file ticket ends: stored for `agentj file status`, a plain sentence for the owner."""
+        if row.get('settled'):
+            return
+        row['settled'] = True
+        watch = row.get('watch')
+        if watch is not None and watch is not asyncio.current_task():
+            watch.cancel()
+        result = self._worded(row, result)
+        wechat = row['request'].get('delivery') == 'wechat'
+        if wechat and notice:
+            self._record_wechat_result(row, result)
+        # st_AJrC fix1: attached / sent is not yet a download. The ticket stays open until the phone fetched the file
+        # (page) or, for WeChat (no download receipt exists), until the deadline says so in plain words.
+        waiting = result.get('result') in ('attached_to_page', 'sent_to_wechat') and not result.get('client_downloaded')
+        if waiting and not wechat and result.get('mid') in self.delivered:
+            result, waiting = {**result, 'client_downloaded': True}, False
+        stored = ({**result, 'download': 'waiting', 'next': f"agentj file status {row['ticket']} --json"}
+                  if waiting else result)
+        if row.get('ticket') in self.file_results:
+            self._publish(row['ticket'], stored, final=not waiting)
+        if notice:
+            self._notify(row, result)
+        if waiting and row.get('ticket') in self.file_results:
+            self._await_download(row, result)
+
+    def _await_download(self, row, result):
+        from .file_show import RESULT_SECS, failure
+        ticket, mid = row['ticket'], result.get('mid')
+        wechat = row['request'].get('delivery') == 'wechat'
+        if not wechat:
+            # Bounded: tickets that already expired leave, and one media id keeps at most 16 waiting tickets.
+            waiting = [t for t in self.downloads.pop(mid, []) if t in self.file_results][-15:]
+            self.downloads[mid] = [*waiting, ticket]
+            while len(self.downloads) > 128:
+                self.downloads.pop(next(iter(self.downloads)))
+
+        async def watch():
+            await asyncio.sleep(RESULT_SECS)
+            if not wechat:
+                entry = self.file_results.get(ticket)
+                if entry is None or entry['result'].get('download') != 'waiting':
+                    return                                    # the phone fetched it meanwhile
+                # The ticket stays in self.downloads: a fetch after the deadline still turns the status into downloaded.
+                late = {**failure('not_downloaded'), **{k: result[k] for k in ('page', 'mid', 'mime', 'bytes') if k in result}}
+            else:
+                late = {**failure('download_unconfirmed'), 'platform_accepted': True,
+                        **{k: result[k] for k in ('files', 'mime', 'bytes') if k in result}}
+            late = self._worded(row, late)
+            self._publish(ticket, late)
+            # Review F1 holds: an execution that already ended stays readable through status, never posts a notice —
+            # except (st_AJrC fix2, Jarvis ruling 12-09) a page file nobody fetched after its turn ended normally (not
+            # replaced, not during a stop): the attachment stays on its page, so the owner hears it once in plain words,
+            # once per file (the newest waiting ticket of that media id speaks). WeChat stays Agent-only.
+            host = self.xfer.svc.host
+            if row['check']():
+                self._notify(row, late)
+            elif (not wechat and getattr(row.get('execution'), 'turn_ended', False) and not host.stopped()
+                  and (self.downloads.get(mid) or [ticket])[-1] == ticket):
+                from .file_show import owner_not_downloaded
+                self._notify(row, {**late, 'hint': owner_not_downloaded(host.lang)})
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(watch())
+        self.file_results[ticket]['download_watch'] = task
+
+    def media_delivered(self, mid):
+        """st_AJrC fix1: serve sent the last chunk of `mid` to a ready paired phone — the host-side download receipt."""
+        self.delivered[mid] = True
+        while len(self.delivered) > 256:
+            self.delivered.pop(next(iter(self.delivered)))
+        for ticket in self.downloads.pop(mid, []):
+            entry = self.file_results.get(ticket)
+            if entry is None:
+                continue
+            if (task := entry.get('download_watch')) is not None and task is not asyncio.current_task():
+                task.cancel()
+            done = {k: v for k, v in entry['result'].items() if k not in ('download', 'next', 'why', 'hint', 'ticket')}
+            if done.get('result') == 'failure':        # fetched after the not_downloaded deadline
+                done['result'] = 'attached_to_page'
+            self._publish(ticket, {**done, 'client_downloaded': True})
+
+    async def file_status(self, req):
+        """Read-only: the final (or still pending) result of one ticket this host issued; waits up to STATUS_WAIT s."""
+        from .file_show import PAGE_FAILURES, STATUS_WAIT, failure, human
+        ticket = req.get('ticket')
+        entry = self.file_results.get(ticket) if isinstance(ticket, str) and len(ticket) == 32 else None
+        if entry is None:
+            return human(self.xfer.svc.host.lang, failure('unknown_ticket'), both=True)
+        # Long poll: wait (≤ STATUS_WAIT) only when the caller already saw the newest state and more is still to come —
+        # queued → attached / failure, then attached → downloaded / not_downloaded (st_AJrC fix1).
+        if not entry.get('final') and entry.get('seen', 0) == entry.get('version', 0):
+            changed = entry.get('changed') or entry['done']
+            try:
+                async with asyncio.timeout(STATUS_WAIT):
+                    await changed.wait()
+            except TimeoutError:
+                pass
+        entry['seen'] = entry.get('version', 0)
+        result = dict(entry['result'])
+        # Page failures get both languages for the Agent; a WeChat result keeps its own channel hint (review F2:
+        # e.g. send_failed's "check delivery_unknown before retrying" must survive).
+        if result.get('result') == 'failure' and not entry['wechat'] and result.get('why') in PAGE_FAILURES:
+            result = human(self.xfer.svc.host.lang, {k: v for k, v in result.items() if k != 'hint'}, both=True)
+        return result
 
     def feedback_receipt(self, req, peer):
         """Only an exact admitted payload produces a pending result; never HTTP here."""
@@ -482,7 +681,10 @@ class Broker:
 
     async def drain(self):
         if self.jobs:
-            await asyncio.gather(*list(self.jobs))
+            # st_AJrC fix1: a stuck attach cancelled at its deadline must not cancel the turn that drains it.
+            for result in await asyncio.gather(*list(self.jobs), return_exceptions=True):
+                if isinstance(result, Exception):
+                    raise result
 
     async def file_receipt(self, req):
         """Wait only on exact pending calls already observed on a native channel."""
@@ -514,6 +716,18 @@ class Broker:
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
         if req.get('delivery') != 'wechat':
+            from . import file_show
+            row, denied = self._receipt_row(req)
+            if denied:
+                return denied
+            result = await asyncio.to_thread(file_show.page_preflight, self.xfer.svc.host, req, row['project_root'])
+            current, denied = self._receipt_row(req)
+            if denied or current is not row:
+                return denied or file_show.failure('native_admission_expired')
+            if result:
+                # Consumed: a corrected retry gets its own admission instead of an ambiguous pair.
+                self.calls.pop(next((c for c, r in self.calls.items() if r is row), None), None)
+                return result
             return self.receipt(req)
         from . import file_show, wechat_forward
         row, denied = self._receipt_row(req)
@@ -532,6 +746,7 @@ class Broker:
         row['issued'] = True
         result = _pending(row)
         self._record_wechat_result(row, result)
+        self._arm(row)
         return result
 
     @staticmethod
@@ -551,6 +766,8 @@ class Broker:
         if denied:
             return denied
         row['issued'] = True
+        if row['request']['t'] == 'file_show':
+            self._arm(row)
         return _pending(row)
 
     def _receipt_row(self, req):
@@ -601,7 +818,7 @@ def _pending(row):
     if row['request']['t'] == 'support_native':
         result['payload_sha256'] = row['feedback'].body_sha256
     if row['request']['t'] == 'file_show':
-        result.update(result='queued', client_downloaded=False)
+        result.update(result='queued', client_downloaded=False, next=f"agentj file status {row['ticket']} --json")
     if row['request']['t'] == 'tell':
         result['ok'] = True
     return result

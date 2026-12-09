@@ -416,13 +416,50 @@ def exception_fields(res):
     value = res.get("failure_at")
     if type(value) is int and 0 <= value < 253402300800:  # UTC through year 9999
         out["failure_at"] = value
+    if res.get("missing_program") in MISSING_PROGRAMS:     # vr-update-air-fnf-1209: which program, a fixed name only
+        out["missing_program"] = res["missing_program"]
     return out
 
 
+MISSING_PROGRAMS = ("uv", "git", "pipx")
+
+
+def missing_program_words(res, lang):
+    """vr-update-air-fnf-1209: the program the upgrade could not find, by its fixed name; None when unknown."""
+    name = res.get("missing_program")
+    if name not in MISSING_PROGRAMS:
+        return None
+    return f"the program the upgrade needs ({name}) was not found" if lang == "en" else f"找不到升级要用的程序 {name}"
+
+
+def log_exception(st, ev, exc, stage, **fields):
+    """vr-update-air-fnf-1209: an upgrade step that failed before any job ran leaves its cause in host.log — the exception
+    type, errno, the missing program and the exception's own text (redacted here, bounded and redacted again by the log)."""
+    try:
+        name = type(exc).__name__
+        if isinstance(exc, subprocess.SubprocessError):
+            # its str() carries the whole argv (a busctl fallback: Environment K=V): only the program's file name
+            cmd = getattr(exc, "cmd", None)
+            first = cmd[0] if isinstance(cmd, (list, tuple)) and cmd else cmd if isinstance(cmd, str) else ""
+            text = f"{name}: {os.path.basename(str(first).split()[0]) if str(first).strip() else '?'}"
+            for key in ("timeout", "returncode"):
+                if type(getattr(exc, key, None)) in (int, float):
+                    text += f" {key}={getattr(exc, key)}"
+        else:
+            text = redact(f"{name}: {exc}")[:300]     # redact before the cut: a cut never splits an unredacted value
+        program = getattr(exc, "program", None)
+        st.log(ev, upgrade_stage=stage, exception_type=name,
+               errno=exc.errno if type(getattr(exc, "errno", None)) is int else None,
+               program=program if program in MISSING_PROGRAMS else None, detail=text or name, **fields)
+    except Exception:  # noqa: BLE001 — logging never changes the owner's answer
+        pass
+
+
 def exception_evidence(exc, stage):
+    # vr-update-air-fnf-1209: update.program_missing also names the program (a fixed word)
     return exception_fields({"exception_type": type(exc).__name__ if type(exc).__name__ in EXCEPTION_TYPES else "Exception",
                              "errno": getattr(exc, "errno", None), "failure_stage": stage,
-                             "failure_at": int(time.time())})
+                             "failure_at": int(time.time()), "missing_program": getattr(exc, "program", None)})
 
 
 def plan_reason(e: BaseException) -> str:
@@ -430,6 +467,8 @@ def plan_reason(e: BaseException) -> str:
     large) is download_failed; the installation kind auto-update cannot handle is unsupported_install; every other refusal
     of the bytes (hash, minisign, wheel identity, a broken archive) is signature_or_hash_mismatch."""
     import http.client
+    if isinstance(e, FileNotFoundError) and getattr(e, "program", None) in MISSING_PROGRAMS:
+        return "installer_missing"      # vr-update-air-fnf-1209: a missing uv is not a failed download
     if isinstance(e, (OSError, http.client.IncompleteRead)) or (isinstance(e, ValueError) and str(e) in ("artifact_too_large", "insecure_update_redirect")):
         return "download_failed"
     if isinstance(e, ValueError) and str(e) == "unsupported_install":
@@ -506,6 +545,8 @@ def plan_fields(e):
     import http.client
     if isinstance(e, http.client.IncompleteRead):
         out['subreason'] = 'truncated'
+    if plan_reason(e) == 'installer_missing':     # vr-update-air-fnf-1209: the program is named; no artifact was refused
+        return out
     if 'subreason' not in out:
         codes = {'artifact_hash_mismatch': 'hash_mismatch', 'artifact_signature_mismatch': 'comment_mismatch',
                  'artifact_identity_mismatch': 'identity_mismatch', 'upgrade_cache_unreadable': 'cache_receipt_invalid'}
@@ -1014,12 +1055,15 @@ def dependency_message(res: dict, lang: str) -> str:
 
 
 UPGRADE_REPAIR_GUIDE = "https://agentj.app/docs/install/#upgrade-failed"
+UV_MISSING_GUIDE = "https://agentj.app/docs/install/#uv-missing"   # upgrade-uv-hotfix-1209: put the checked uv in place
 
 
 def download_failure_words(res, lang):
     """Describe a failed pre-install operation using closed evidence, without printing paths."""
     en = lang == "en"
     exc = res.get("exception_type")
+    if missing_program_words(res, lang):
+        return missing_program_words(res, lang)
     if res.get("errno") == errno.EACCES and res.get("cache_status") in ("miss", "invalid"):
         return "the upgrade cache is not writable" if en else "升级缓存文件夹没有写权限"
     if exc == "FileNotFoundError":

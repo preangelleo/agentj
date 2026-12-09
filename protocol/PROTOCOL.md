@@ -4089,7 +4089,8 @@ picker, success-based destination memory, cross-channel fallback or automatic re
 `sent`); never credentials/context values. `status.channels={tg_bound,tg_forward}` updates Telegram binding/eligibility.
 
 A paired allowed p33 ready session sends `{t:"wx_fwd",r:<rid>,id:<finished turn id>}`; no reply words travel upstream.
-Host answers that same live session `{t:"wx_fwd_res",r,ok,why?}`. Reasons: `not_configured`, `not_found`, `in_flight`,
+Host answers that same live session `{t:"wx_fwd_res",r,ok,why?}`; when files went out it also carries `files` and
+`file show`'s send fields `result:"sent_to_wechat"`, `platform_accepted:true`, `client_downloaded:false` (WeChat reports no download; no owner notice). Reasons: `not_configured`, `not_found`, `in_flight`,
 `recently_sent`, `rate_limited`, `send_failed`. Validate current session/device/stop, current account generation, context
 and completed non-silent reply; owner-redact secrets. Six attempts/device/minute, one concurrent request per turn,
 30-second success dedupe. Over 4000 UTF-8 bytes uses a complete text attachment; revalidate after upload, then exactly one

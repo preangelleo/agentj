@@ -236,7 +236,9 @@ logind 的 `HandleLidSwitch`、`HandleLidSwitchExternalPower`、`HandleLidSwitch
 
 ### 命令行做法（含 WSL 宿主）
 
-下面的命令必须在 **Windows 宿主的 PowerShell** 执行。WSL 中的 `agentj keep-awake`（以及 `agentj keep-awake setup`）只输出这些步骤，不修改 Windows，也不弹本机 UAC 窗口。若设备策略要求管理员权限，请在Agent J 主机前完成宿主侧操作；Agent J 的 Unix 手机 sudo 卡不能批准 Windows UAC。
+请在 **Windows 宿主的 PowerShell** 里运行下面的命令。WSL 中的 `agentj keep-awake setup` 会给出操作步骤，Windows 电源设置由你在宿主系统修改。若设备要求管理员权限，请在主机前完成 Windows 的 UAC 确认。
+
+从 Agent J 0.31.4 起，在手机首次准备清单的「接电源、不睡眠」一项点「检查」。Agent J 用普通用户权限读取 Windows 当前电源计划，接电源时的待机、休眠与合盖动作都设为 0，就会显示「已核对 Windows 设置」。如果读到有一项需要调整，先在 Windows 改好再点「检查」。如果读不全，设好后可点「我已在 Windows 侧设置好」，清单会显示「已由主人确认」。也可以在 WSL 里用 `agentj keep-awake status --json` 只读检查。
 
 记录当前电源计划、休眠/冬眠和合盖设置：
 

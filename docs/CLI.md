@@ -3325,7 +3325,7 @@ agentj file --help
 ```
 
 ```text
-usage: agentj file [-h] {show,send} ...
+usage: agentj file [-h] {show,send,status} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -3372,6 +3372,26 @@ usage: agentj file show [-h] [--label LABEL] [--json] path
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `path` | `null` | true | — | `` |
 | `--label` | `""` | false | — | `` |
+| `--json` | `false` | false | — | `` |
+
+### agentj file status
+
+```text
+Final result of one queued file show or send
+```
+
+```bash
+agentj file status --help
+```
+
+```text
+usage: agentj file status [-h] [--json] ticket
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `ticket` | `null` | true | — | `` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj files
@@ -12008,7 +12028,7 @@ agentj file --help
 ```
 
 ```text
-usage: agentj file [-h] {show,send} ...
+usage: agentj file [-h] {show,send,status} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -12055,6 +12075,26 @@ usage: agentj file show [-h] [--label LABEL] [--json] path
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `path` | `null` | true | — | `` |
 | `--label` | `""` | false | — | `` |
+| `--json` | `false` | false | — | `` |
+
+### agentj file status
+
+```text
+一次附件推送的最终结果
+```
+
+```bash
+agentj file status --help
+```
+
+```text
+usage: agentj file status [-h] [--json] ticket
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `ticket` | `null` | true | — | `` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj files

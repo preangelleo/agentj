@@ -108,6 +108,7 @@ class Phone(Contract):
             self.addCleanup(sys.modules.pop, spec.name, None)
             setattr(sys.modules['recovery_fixture'], name, mod)
             return mod
+        load('fence')
         self.ar=load('auth_rescue'); self.lf=load('login_flow')
         self.modules['recovery_fixture.accounts'].AccountError=type('AccountError',(Exception,),{})
         ac=self.modules['recovery_fixture.accounts']
@@ -231,9 +232,12 @@ class Entrypoints(Phone):
         self.assertTrue(any(m['view'].get('code')=='FAKE-CODE' for m in self.ui))
         self.assertEqual(len(self.commits),1)
     async def test_actual_serve_upgrade_text_enters_phone_ui(self):
+        from agentj.serve import Host
+
         self.h.send_app=AsyncMock(); self.h.receipts=None
         self.h.sends=N(used=lambda *a:False, full=lambda *a:False,add=Mock())
         self.h.stopped=lambda:False; self.h.seat_refusal=lambda:None
+        self.h._quick_switch = types.MethodType(Host._quick_switch, self.h)
         admit=self.method('serve.py','_admit_say',wire=N(is_id22=lambda _:True,text_problem=lambda *a:None,
             units=len,MAX_TEXT_P33=10000),compose=N(EXCERPT_MAX=1000,Send=lambda *a,**k:N()),
             meeting=N(parse=lambda _:None),slash=N(parse=lambda _:None),_rcpt_recv=AsyncMock(),_rcpt=Mock())
@@ -351,6 +355,8 @@ class AdapterGuard(unittest.TestCase):
     def test_actual_fail_notice_cannot_schedule_quota_resume_after_acceptance(self):
         import ast
         import contextlib
+        from agentj import fallback
+
         path=Path(__file__).parents[1]/'agentj'/'agent_codex.py'
         tree=ast.parse(path.read_text())
         cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='CodexAgent')
@@ -363,7 +369,8 @@ class AdapterGuard(unittest.TestCase):
         exec(compile(module,str(path),'exec'),scope)
         package=types.ModuleType('guard_fixture'); package.__path__=[]
         resume=N(main_hit=Mock())
-        with patch.dict(sys.modules,{'guard_fixture':package,'guard_fixture.quota_resume':resume}):
+        with patch.dict(sys.modules,{'guard_fixture':package,'guard_fixture.quota_resume':resume,
+                                     'guard_fixture.fallback':fallback}):
             a=scope['CodexAgent'](); a.kind='codex'; a.cfg={}; a.host=N(auth_rescue=N(signal=Mock()))
             a.failure=lambda _:('usage','quota exhausted',None); a._quota_no_replay=True
             a.fail_notice('usageLimitExceeded')

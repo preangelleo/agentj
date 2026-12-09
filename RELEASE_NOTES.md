@@ -1,5 +1,5 @@
-# Agent J v0.31.3
+# Agent J v0.31.4
 
-Continue prompts name the next step, copied hosts cannot take over, and Windows passkey and Claude usage reporting are clearer.
+Background upgrades work again: the host fetches and verifies the uv it upgrades with. WSL first-run checks Windows power settings.
 
-续做提示写明下一步，防止复制的主机抢占连接，改进 Windows 通行密钥提示，同步本周 Claude 用量。
+修复 0.31.1 起后台升级无法启动：主机会自己下载并核对升级用的 uv；Windows 首次准备会自动核对电源设置。

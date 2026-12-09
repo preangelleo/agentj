@@ -79,6 +79,10 @@ def _why(wc):
     return None if d['context'] else 'needs_message'
 
 
+def _sent(files):
+    """st_AJrC fix2: forwarded files carry `file show`'s WeChat send fields — WeChat never reports a download."""
+    return {'files': files, 'result': 'sent_to_wechat', 'platform_accepted': True, 'client_downloaded': False} if files else {}
+
 async def forward(wc, turn_id, device, *, valid=lambda: True):
     res = await _forward(wc, turn_id, device, valid=valid)
     wc.last_forward = {**res, 'at': int(wc.clock())}
@@ -131,9 +135,9 @@ async def _forward(wc, turn_id, device, *, valid=lambda: True):
         wc.fwd_sent[turn_id] = time.monotonic()
         if skips:
             wc.h.st.log('wechat_forward', device=device, id=turn_id, result='partial', files=files, skipped=len(skips))
-            return {'ok': False, 'why': skips[0]['why'], 'files': files, 'skips': skips, 'text_sent': True}
+            return {'ok': False, 'why': skips[0]['why'], **_sent(files), 'files': files, 'skips': skips, 'text_sent': True}
         wc.h.st.log('wechat_forward', device=device, id=turn_id, result='ok', files=files, skipped=0)
-        return {'ok': True, **({'files':files} if files else {})}
+        return {'ok': True, **_sent(files)}
     except Exception as e:
         if getattr(e, 'code', None) in ('context_rejected', 'no_context'):   # WeChat refused: message ClawBot first
             # P559: which one, the platform's ret (an integer; 10-27 TB: -2 at 29 h after a 23 h send passed) and the age of the

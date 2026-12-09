@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import platform
 import stat
-import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -76,22 +75,28 @@ def _from_seed(output, binary, binary_hash):
         with os.fdopen(fd, 'rb') as stream:
             info = os.fstat(stream.fileno())
             if stat.S_ISREG(info.st_mode) and 0 < info.st_size <= 128_000_000:
+                left = info.st_size     # bounded: a seed an Agent keeps appending to cannot fill the state disk
                 with output.open('wb') as copy:
-                    shutil.copyfileobj(stream, copy, length=1024 * 1024)
-                if verified_file(output, binary_hash):
+                    while left > 0 and (chunk := stream.read(min(left, 1024 * 1024))):
+                        copy.write(chunk)
+                        left -= len(chunk)
+                if not left and not stream.read(1) and verified_file(output, binary_hash):
                     output.chmod(0o500)
                     os.replace(output, binary)
                     return True
     return False
 
 
-def serve_uv(root):
+def serve_uv(root, retry=None):
     """SECURITY-1205: the uv serve runs (upgrade, plaza) is only <state>/install-artifacts/upgrade-runtime/uv-<pin> — the
-    fence hides the state folder, so a fenced Agent can neither swap it nor see it. A pinned seed is adopted offline;
-    None when no seed hashes to the pin — serve then has no uv and unattended upgrade stops (a manual one still works)."""
+    fence hides the state folder, so a fenced Agent can neither swap it nor see it. A pinned seed is adopted offline.
+    Without one: None, unless `retry` is given (an upgrade worker, never the serve loop) — then the pinned archive is
+    downloaded and both pins are checked before the copy is kept (upgrade-uv-hotfix-1209: 0.31.1–0.31.3 hosts whose only
+    uv was the owner's ~/.local/bin/uv could not upgrade at all). A failed download raises its PreparationFailure."""
     from . import auto_update
     from .upgrade_wheels import private_dir
-    binary_hash = PINS.get(target_platform(), (None, None))[1]
+    target = target_platform()
+    archive_hash, binary_hash = PINS.get(target, (None, None))
     if not binary_hash:
         return None
     try:
@@ -106,9 +111,37 @@ def serve_uv(root):
                   and verified_file(binary, binary_hash))
             return str(binary) if ok else None
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
-            return str(binary) if _from_seed(Path(tmp) / 'uv', binary, binary_hash) else None
+            if _from_seed(Path(tmp) / 'uv', binary, binary_hash):
+                return str(binary)
     except (OSError, ValueError):
         return None
+    if retry is None:
+        return None
+    # Every mode in _download is explicit (0700 temp folder, 0500 binary): no process-wide umask change in serve.
+    return _download(folder, binary, target, archive_hash, binary_hash, retry)
+
+
+def _download(folder, binary, target, archive_hash, binary_hash, retry):
+    """The pinned archive from agentj.app/dl (GitHub as the fallback): the archive hash, then the extracted binary's
+    hash, before our own 0500 copy replaces `binary`. Nothing unverified is ever executed or kept."""
+    from .upgrade_wheels import PreparationFailure
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        output = Path(tmp) / 'uv'
+        archive = Path(tmp) / 'uv.tar.gz'
+        fetch_archive(f'uv-{target}.tar.gz', archive, retry)
+        if not verified_file(archive, archive_hash):
+            raise PreparationFailure('install_artifact_changed', 'download')
+        with tarfile.open(archive, 'r:gz') as tar:
+            member = tar.getmember(f'uv-{target}/uv')
+            if not member.isfile() or not 0 < member.size <= 128_000_000:
+                raise PreparationFailure('install_artifact_changed', 'download')
+            with tar.extractfile(member) as stream:
+                output.write_bytes(stream.read(member.size))
+        if not verified_file(output, binary_hash):
+            raise PreparationFailure('install_artifact_changed', 'download')
+        output.chmod(0o500)
+        os.replace(output, binary)
+    return str(binary)
 
 
 def runtime(pin, retry=None):
@@ -136,25 +169,9 @@ def runtime(pin, retry=None):
             return str(binary)
         raise PreparationFailure('install_artifact_changed', 'resolve')
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
-        output = Path(tmp) / 'uv'
-        if _from_seed(output, binary, binary_hash):
+        if _from_seed(Path(tmp) / 'uv', binary, binary_hash):
             return str(binary)
-        archive = Path(tmp) / 'uv.tar.gz'
-        filename = f'uv-{target}.tar.gz'
-        fetch_archive(filename, archive, retry)
-        if not verified_file(archive, archive_hash):
-            raise PreparationFailure('install_artifact_changed', 'download')
-        with tarfile.open(archive, 'r:gz') as tar:
-            member = tar.getmember(f'uv-{target}/uv')
-            if not member.isfile() or not 0 < member.size <= 128_000_000:
-                raise PreparationFailure('install_artifact_changed', 'download')
-            with tar.extractfile(member) as stream:
-                output.write_bytes(stream.read(member.size))
-        if not verified_file(output, binary_hash):
-            raise PreparationFailure('install_artifact_changed', 'download')
-        output.chmod(0o500)
-        os.replace(output, binary)
-    return str(binary)
+    return _download(folder, binary, target, archive_hash, binary_hash, retry)
 
 
 # Matches the exact CPython used by support/installation/bootstrap.sh.in.

@@ -1,7 +1,7 @@
 // P115 (P92, ADR-A196) + P131: the first-run checklist. The host owns the journal and every check; this page only shows the
 // host's snapshot (same revision on the phone and this computer's browser) and sends the owner's own taps:
-//   Use / I won't use this / Later / Start the leaving check / install the browser / use the browser already running here /
-//   open the sign-in page on the computer → a signed `setup_mark` (agentjarvis-control-v1 over item, choice, revision — a
+//   Use / I won't use this / Later / start the leaving check / confirm Windows power settings / install or adopt a browser /
+//   open a sign-in page → a signed `setup_mark` (agentjarvis-control-v1 over item, choice, revision — a
 //   stale revision comes back `changed` and the page re-reads); "Check" → `setup_get` with check:true (a read-only re-probe:
 //   the owner's word is a request to check, never proof). Nothing but the ✕ flag below is stored here; no secrets, QR codes or links ever appear.
 //   The Ego Lite installation request is ordinary chat. Its dedicated profile uses the same UV card from chat or this page.
@@ -27,6 +27,7 @@ const GROUPS = ['core', 'machine', 'browser', 'google', 'privacy', 'optional'];
 const WHERE = ['auto', 'local', 'phone'];
 const STATES = ['verified', 'pending', 'waiting_local', 'attention', 'deferred', 'unsupported', 'not_applicable', 'stale'];
 const EGO_REQUEST = 'request_ego_profile';
+const WINDOWS_AWAKE_CONFIRM = 'confirm_windows_awake';
 const NEXT = ['install_browser', 'adopt_browser', 'open_login', 'check'];
 const stateText = (s) => (STATES.includes(s) ? t('setup.st.' + s) : String(s));
 const el = (id) => document.getElementById(id);
@@ -228,11 +229,20 @@ const hasEgoOffer = (i) => i.id === 'browser' && i.reason === 'ego_profile_offer
 const needsEgoRetry = (i) => i.id === 'browser' && i.reason === 'ego_profile_retry';
 const needsEgoRequest = (i) => i.id === 'browser' && Array.isArray(i.explain?.next) && i.explain.next.includes(EGO_REQUEST);
 const needsEgoHost = (i) => i.id === 'browser' && ['ego_not_running', 'ego_profile_unknown', 'ego_unreachable'].includes(i.reason);
+const hasWindowsAwakeHint = (i) => i.id === 'awake' &&
+  ['windows_readback_unavailable', 'windows_sleep_enabled', 'host_readback', 'owner_confirmed'].includes(i.reason);
+
+function itemStateText(i) {
+  if (i.id === 'awake' && i.state === 'verified' && ['host_readback', 'owner_confirmed'].includes(i.source)) {
+    return pick(i.source_label) || stateText(i.state);
+  }
+  return stateText(i.state);
+}
 
 function whereTag(i) {
   if (i.state === 'unsupported') return t('setup.where.unsupported');
   if (needsEgoInstall(i)) return t(EGO_INSTALL + '.where');
-  if (needsEgoHost(i)) return t('setup.where.local');
+  if (needsEgoHost(i) || hasWindowsAwakeHint(i)) return t('setup.where.local');
   if (hasEgoOffer(i) || needsEgoRetry(i) || needsEgoRequest(i)) return t(EGO_RETRY + '.where');
   const w = ['browser', 'phone', 'exit', 'google'].includes(i.id) ? 'phone' : i.where;   // placement follows the actual owner action, not a legacy state name
   return t('setup.where.' + (WHERE.includes(w) ? w : 'local'));
@@ -267,12 +277,15 @@ function nextButtons(row, i) {
     return true;
   }
   const ex = i.explain;
+  const canConfirmAwake = i.id === 'awake' && i.state === 'waiting_local' && i.reason === 'windows_readback_unavailable' && !!pick(ex?.confirm_label);
   const list = (ex && Array.isArray(ex.next) ? ex.next : []).filter((n) =>
-    NEXT.includes(n) && !(n === 'adopt_browser' && S.browser_source?.backend === 'ego-lite'));
+    (NEXT.includes(n) && !(n === 'adopt_browser' && S.browser_source?.backend === 'ego-lite')) ||
+    (canConfirmAwake && n === WINDOWS_AWAKE_CONFIRM));
   list.forEach((n, k) => {
     const cls = k === 0 ? 'aj-action--primary' : '';
     if (n === 'check') row.append(btn(cls, t('setup.check'), () => refresh(true, i.id), 'setup-check'));
-    else row.append(btn(cls, t('setup.next.' + n), () => mark(i.id, n), 'setup-' + n.replace('_', '-')));
+    else row.append(btn(cls, n === WINDOWS_AWAKE_CONFIRM ? pick(ex.confirm_label) : t('setup.next.' + n),
+      () => mark(i.id, n), 'setup-' + n.replaceAll('_', '-')));
   });
   return list.length > 0;
 }
@@ -326,7 +339,7 @@ function instructions(box, i, current = false) {
   box.appendChild(pageCopy(mk('p', 'setup-hint', pick(i.hint), 'aj-setup')));
   const key = ['seat', 'harness', 'desktop', 'phone', 'passkey', 'phonepermissions', 'sudo', 'awake', 'service', 'network', 'updates', 'keyring', 'files', 'macfiles', 'browser', 'google', 'fda', 'accessibility', 'automation', 'screen', 'hardware', 'tg', 'wx', 'botkey', 'exit'].includes(i.id) ? i.id
     : ['gmail', 'youtube', 'bili', 'douyin', 'wechat', 'sites'].includes(i.id) ? 'login' : null;
-  if (key && !(key === 'browser' && S.browser_source?.backend === 'ego-lite'))
+  if (key && !hasWindowsAwakeHint(i) && !(key === 'browser' && S.browser_source?.backend === 'ego-lite'))
     box.appendChild(pageCopy(mk('p', 'setup-step', t('setup.step.' + key), 'aj-setup')));
   if (i.explain) for (const k of ['fact', 'effect']) {
     const text = pick(i.explain[k]);
@@ -351,7 +364,7 @@ function overview(box) {
         : hasEgoOffer(i) ? t('setup.installLane.egoPending')
         : i.choice === 'undecided' && i.state !== 'verified' && i.state !== 'not_applicable'
           ? t('setup.st.undecided') + (i.state === 'unsupported' ? ' · ' + stateText('unsupported') : '')
-          : stateText(i.state);
+          : itemStateText(i);
       li.dataset.state = i.choice === 'unused' ? 'unused' : i.state;
       li.dataset.id = i.id;
       const name = mk('span', 'setup-name', pick(i.title));
@@ -454,7 +467,7 @@ function renderPage() {
     if (un.length) box.appendChild(pageCopy(mk('p', 'setup-note', t('setup.notEnabled', { list: un.join(lang() === 'en' ? ', ' : '、') }), 'aj-setup')));
   } else if (cur) {
     const ego = needsEgoInstall(cur);
-    const state = ego ? t(EGO_INSTALL + '.state') : stateText(cur.state);
+    const state = ego ? t(EGO_INSTALL + '.state') : itemStateText(cur);
     const where = pageCopy(mk('p', 'setup-where', whereTag(cur) + ' · ' + state, 'aj-setup')); where.id = 'setup-where';
     box.append(where);
     instructions(box, { ...cur, explain: null }, true);

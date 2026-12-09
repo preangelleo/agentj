@@ -94,6 +94,8 @@ class FileShow(unittest.TestCase):
                             before = json.dumps(page, sort_keys=True)
                             with mock.patch.object(h.media, method, side_effect=error('synthetic failure')):
                                 failed = await admitted(image)
+                            # st_AJrC: a final failure also carries one plain sentence for the owner.
+                            self.assertTrue(failed.pop('hint'))
                             self.assertEqual(failed, {'result': 'failure', 'why': 'failed', 'client_downloaded': False})
                             self.assertEqual(json.dumps(page, sort_keys=True), before)
                     for path in (root / 'link.png', root / '.env', outside, secret_name):

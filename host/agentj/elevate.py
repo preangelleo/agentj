@@ -3208,6 +3208,11 @@ class Elevator:
                 res = reading.result()
             elif isinstance(req, dict) and req.get("t") == "secret_status":
                 res = await self.status_of(req)
+            elif isinstance(req, dict) and req.get("t") == "file_status":
+                # st_AJrC: read-only final result of one queued file show / send ticket.
+                peers = getattr(self.host, "peers", None)
+                res = ({"result": "failure", "why": "broker_unavailable", "client_downloaded": False} if peers is None
+                       else await peers.xfer.broker.file_status(req))
             elif isinstance(req, dict) and req.get("t") in ("sx", "file_show"):
                 peers = getattr(self.host, "peers", None)
                 cwd = req.get("cwd") if isinstance(req.get("cwd"), str) and os.path.isabs(req["cwd"]) else None

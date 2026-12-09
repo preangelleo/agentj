@@ -236,7 +236,9 @@ Illustration, not a real screenshot. This Linux machine has no GNOME/KDE power s
 
 ### Command line (Windows host, including WSL users)
 
-Run these in **Windows PowerShell on the host**. WSL's `agentj keep-awake` (and `agentj keep-awake setup`) prints these steps and does not execute Windows power changes or open a local UAC prompt. If elevated rights are required by your policy, perform that host-side step while at the Agent J host; Agent J's Unix phone sudo card cannot approve Windows UAC.
+Run the commands below in **Windows PowerShell on the host**. In WSL, `agentj keep-awake setup` shows the steps. Apply the changes in Windows and handle any Windows UAC prompt at the computer.
+
+Starting in Agent J 0.31.4, tap “Check” under “Plugged in, no sleep” in the first-run checklist on your phone. Agent J reads the active Windows power plan with standard user permissions. When the sleep timer, hibernation timer, and lid action on AC power are all set to 0, the checklist shows “Windows settings checked.” If any setting needs adjusting, change it in Windows and check again. If Agent J cannot read all three settings, finish setting them up in Windows and tap “I’ve set this up in Windows.” The checklist shows “Owner confirmed.” You can also run `agentj keep-awake status --json` in WSL to read the settings.
 
 Record the active plan and its sleep/hibernate/lid values:
 

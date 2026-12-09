@@ -898,16 +898,21 @@ def install_commands(info, wheel):
     return [[str(Path(info['where'])/'bin/python'), '-m', 'pip', 'install', '--no-deps', '--force-reinstall', str(wheel)]]
 
 
-def ready_install_commands(info, wheel):
+def ready_install_commands(info, wheel, *, fetch=False, retry=None):
+    """install_commands with a runnable uv. upgrade-uv-hotfix-1209: `fetch=True` only where a missing uv may be
+    downloaded (the upgrade worker's rollback, the explicit repair) — the pinned, hash-checked copy, within `retry`.
+    Default offline: serve-thread rollbacks and hints never touch the network."""
     cmds = install_commands(info, wheel)
     if not cmds[0][0]:
-        raise FileNotFoundError('verified uv unavailable')
+        if not fetch:
+            raise update.program_missing('uv')
+        cmds[0] = Command([update.installer_binary('uv', fetch=True, retry=retry), *cmds[0][1:]], cmds[0].env)
     return cmds
 
 
-def recovery_commands(info, wheel):
+def recovery_commands(info, wheel, *, fetch=False, retry=None):
     """Use the cached old wheel with uv's independent base interpreter, even if --force removed the tool env."""
-    cmds = ready_install_commands(info, wheel)
+    cmds = ready_install_commands(info, wheel, fetch=fetch, retry=retry)
     if info['kind'] == 'uv':
         base = os.path.realpath(getattr(sys, '_base_executable', sys.executable))
         cmds[0] += ['--python', base]
@@ -1438,6 +1443,7 @@ def notice(r, lang='zh', prefs=None, harness=None):
     reason = r.get('reason')
     en = lang == 'en'
     reason = dependency or (upgrade_diag.download_failure_words(r, lang) if reason == 'download_failed' else
+                            upgrade_diag.missing_program_words(r, lang) if reason == 'installer_missing' and r.get('missing_program') else
                             upgrade_diag.REASON_WORDS.get(reason, ('升级过程遇到问题', 'the upgrade could not finish'))[en])
     own = (' ' + upgrade_owner.sentence(r, lang)) if r.get('owner_kind') and r.get('fix') else ''   # #475
     if r.get('result') == 'rolled_back':
@@ -1565,12 +1571,13 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
         from .credential_revoke import require_compatible_version
         require_compatible_version(st, job['to'] if diagnose else job['from'])
         def attempts(pinned):
-            cmds = (install_commands(job['install'], pinned.path) if diagnose
-                    else recovery_commands(job['install'], pinned.path))
             from . import upgrade_wheels
             preparation = upgrade_wheels.PreparationRetry(clock, sleep, lease_end)
-            if pinned.root is None and not cmds[0][0]:
-                raise FileNotFoundError('verified uv unavailable')
+            cmds = (install_commands(job['install'], pinned.path) if diagnose
+                    else recovery_commands(job['install'], pinned.path, fetch=True, retry=preparation))
+            if pinned.root is None and not cmds[0][0]:   # no sealed store to repair uv in: fetch the pinned copy now
+                cmds[0] = Command([update.installer_binary('uv', fetch=True, retry=preparation), *cmds[0][1:]],
+                                  cmds[0].env)
             if pinned.root is not None:
                 try:
                     cmds = ([upgrade_wheels.prepare_update(c, pinned, job['from'], retry=preparation) for c in cmds] if diagnose

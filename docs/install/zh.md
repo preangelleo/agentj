@@ -328,7 +328,7 @@ Ubuntu 24.04 还会检查 AppArmor 对用户命名空间的限制，并实际试
 AI 安装Agent J 主机端程序 `agentj`，装的是固定的一个版本：
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.31.3#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.31.4#subdirectory=host"
 agentj doctor
 ```
 
@@ -541,7 +541,7 @@ macOS「登录项与扩展」中的 Agent J 使用带名字、图标和开发者
 
 ## 自动升级没成功怎么办 {#upgrade-failed}
 
-下载、校验或安装准备失败时，Agent J 会提示仍是原版本。先让你的 Agent 运行 `agentj doctor` 看原因，不要删除配置、解绑账号或重新建席位。
+0.31.1 到 0.31.3 的主机发 `/update` 后说未能启动升级时，先看[下面这一节](/docs/install/#uv-missing)。下载、校验或安装准备失败时，Agent J 会提示仍是原版本。先让你的 Agent 运行 `agentj doctor` 看原因，不要删除配置、解绑账号或重新建席位。
 
 如果升级后已经回滚，旧版程序能运行就会记为回滚成功；后台服务或自检仍有问题时会单独列出，继续处理这些问题即可。旧更新器只有成功安装新版后才能得到这些改进。旧版 uv 安装仍无法升级时，在 Agent J 主机的终端里按 [旧更新器自救步骤](/docs/faq/) 运行当前安装器的修复升级命令；不需要新安装码，保留配置和绑定。Olares Market 应用通过 Market 升级。
 
@@ -553,6 +553,25 @@ macOS「登录项与扩展」中的 Agent J 使用带名字、图标和开发者
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://agentj.app/install-assistant.sh | sh -s -- --upgrade-only --repair-index
 ```
+
+### 0.31.1 到 0.31.3 的主机升级不了：找不到升级用的 uv {#uv-missing}
+
+这几个版本只用一份 uv 升级：它放在 Agent J 自己的隐藏文件夹里，指纹（SHA-256）要和发行记录一致。普通安装时，主机上只有你自己的 uv，后台服务有意不运行它。所以手机发 `/update` 会回复主机未能启动升级（0.31.3 回复「主机未能启动后台升级任务」或「主机找不到启动升级所需的文件或工具」），夜间自动升级也停在下载这一步。配置、配对和席位都不受影响，主机照常可用。
+
+0.31.4 起的主机会自己处理，0.31.3 一般也能。其他情况就在手机上把下面这段发给你的 Agent，它说放好了，再发 `/update`：
+
+```text
+请按 https://agentj.app/docs/install/#uv-missing 给这台主机放好升级用的 uv：下载页面表格里本机平台的 uv 压缩包，核对 SHA-256，把里面的 uv 文件放到 ~/.local/share/agentj/upgrade-bin/uv 并设为可执行，然后告诉我结果。
+```
+
+| 平台 | agentj.app/dl/ 上的 uv 0.12.7 文件 | SHA-256 |
+|---|---|---|
+| Mac（Apple 芯片） | `uv-aarch64-apple-darwin.tar.gz` | `127ebdda7ad953cdf198e964b570ea5771b85467ea93eb7cb6d6f8e6f55408f3` |
+| Mac（Intel） | `uv-x86_64-apple-darwin.tar.gz` | `06b8ae1da8c2661c5434507a66f8c2b0b835933bf955b5958a9ac357a37d1959` |
+| Linux / WSL（x86_64） | `uv-x86_64-unknown-linux-gnu.tar.gz` | `788f18abea7c5f55d6216e4f5613fd89d4d59b631efeec117b2b07fe72f1da21` |
+| Linux（ARM64） | `uv-aarch64-unknown-linux-gnu.tar.gz` | `66393193038dd7eb108abd7a218d9cec04ac70ab98242b0720fa94de19223b7c` |
+
+压缩包里的文件是 `uv-<平台>/uv`。主机会再核对一次指纹，那个文件夹里的其他文件一律不运行。你自己的 uv 不用换，也不要删。有终端时，也可以在这台主机上运行一次 `agentj update apply`。
 
 ### 提示「已校验的安装包在安装前被改动或替换」，怎样升级？ {#old-updater-fix}
 

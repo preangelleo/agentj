@@ -123,12 +123,29 @@ def text(rec, lang="zh", web="older", machine=None):
         return (f"The host program directory is read-only. Follow the [host upgrade repair guide]({guide}) to keep your pairings."
                 if en else f"主机程序目录只读。请按[升级修复步骤]({guide})处理，现有配对可以保留。")
     if reason == "launch_failed":
-        if rec.get("exception_type") == "FileNotFoundError":
+        # vr-update-air-fnf-1209: say what was missing and at which step; the cause's own text is in host.log
+        prog = rec.get("missing_program") if rec.get("missing_program") in upgrade_diag.MISSING_PROGRAMS else None
+        if prog:
+            status = (f"The host could not find the program the upgrade needs ({prog}); the background upgrade job did not start."
+                      if en else f"主机找不到升级要用的程序 {prog}，后台升级任务没有启动。")
+        elif rec.get("exception_type") == "FileNotFoundError":
             status = ("The host could not find a file or tool needed to start the upgrade." if en else
                       "主机找不到启动升级所需的文件或工具。")
         else:
             status = "The host could not start the background upgrade job." if en else "主机未能启动后台升级任务。"
-        return status + (f" Follow the [host upgrade repair guide]({guide})." if en else f"请[查看升级修复步骤]({guide})。")
+        step = {"check": ("checking for the new version", "查新版本"),
+                "service": ("starting the background job", "启动后台任务")}.get(rec.get("failure_stage"))
+        if step:
+            status += f" Failed step: {step[0]}." if en else f"出错的步骤：{step[1]}。"
+        if prog == "uv":    # upgrade-uv-hotfix-1209: the one-time fix needs no terminal
+            fix = upgrade_diag.UV_MISSING_GUIDE
+            return status + (f" Next: ask your Agent to put the upgrade uv in place as [this guide]({fix}) describes, then "
+                             f"upgrade again. Your settings and pairings stay as they are." if en else
+                             f"下一步：请你的 Agent 按[这份说明]({fix})放好升级用的 uv，然后再升级一次。设置和配对都不受影响。")
+        # a fenced Agent cannot read host.log: the original error is for the owner's terminal / support
+        return status + (f" Next: follow the [host upgrade repair guide]({guide}); the original error is in host.log "
+                         f"(update_launch_failed) on this host." if en else
+                         f"下一步：按[升级修复步骤]({guide})处理；原因原文记在这台主机 host.log 的 update_launch_failed 记录里。")
     if reason == "receipt_timeout":
         return (f"The host has not confirmed the upgrade result. Try /update again in a moment. If the problem continues, see the [host upgrade repair guide]({guide})."
                 if en else f"主机尚未确认升级结果。请稍后再发 /update。若仍失败，请[查看升级修复步骤]({guide})。")
@@ -142,6 +159,8 @@ def text(rec, lang="zh", web="older", machine=None):
         why = "could not check the latest version (network unavailable or the release site unreachable)" if en else "暂时查不到新版（网络不通或发布站连不上）"
     elif reason == "download_failed":
         why = upgrade_diag.download_failure_words(rec, lang)
+    elif reason == "installer_missing" and upgrade_diag.missing_program_words(rec, lang):
+        why = upgrade_diag.missing_program_words(rec, lang)
     else:
         why = upgrade_diag.REASON_WORDS.get(reason, ("升级过程遇到问题", "the upgrade could not finish"))[en]
     import re

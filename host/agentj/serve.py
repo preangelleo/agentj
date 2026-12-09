@@ -5145,6 +5145,8 @@ class Host:
                 return
             if not await self.send_app(s, {"t": "media_chunk", "mid": mid, "o": off, "d": wire.b64u(data), "last": last}):
                 return
+            if last and self.peers is not None:   # st_AJrC fix1: the host-side download receipt for `agentj file status`
+                self.peers.xfer.broker.media_delivered(mid)
             await asyncio.sleep(1 / media_mod.FPS)
 
     def status_changed(self) -> None:
@@ -8218,6 +8220,7 @@ class Host:
                 await told({"result": "failed", "reason": e.reason}, _svc.MESSAGES[e.reason])
                 return
             reason = "receipt_timeout" if launched else "launch_failed"
+            upgrade_diag.log_exception(self.st, "update_launch_failed", e, stage, reason=reason)   # vr-update-air-fnf-1209
             await report({"result": "failed", "reason": reason, **upgrade_diag.exception_evidence(e, stage)})
         finally:
             if job and not launched:
