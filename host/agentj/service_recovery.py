@@ -245,14 +245,53 @@ def _legacy_cutover(st):
         return False
 
 
-def require_maintenance(st, *, limit=READY_LIMIT, manager_status=None, allow_legacy_cutover=False):
+def _observed_ctl():   # co-aa0545: remembers the last answer: not_idle | no_answer
+    from .names import ServeBusy, ctl_call
+    last = ['not_idle']
+
+    def ctl(st, req, timeout):
+        try:
+            answer = ctl_call(st, req, timeout)
+        except ServeBusy:
+            last[0] = 'no_answer'
+            raise
+        last[0] = 'no_answer' if answer is None else 'not_idle'
+        return answer
+    return ctl, last
+
+
+def _refused(st, why, where):
+    with contextlib.suppress(OSError):
+        st.log('upgrade_gate', status='refused', reason=why, where=where)
+    return service.ServiceError('maintenance_busy')
+
+
+def require_maintenance(st, *, limit=READY_LIMIT, manager_status=None, allow_legacy_cutover=False, until=None):
     if allow_legacy_cutover and _legacy_cutover(st):
         return 'legacy_cutover'  # restart_systemd owns the bounded wait
+    if until is not None:     # co-aa0545: the worker's one READY_LIMIT, not a second full wait
+        limit = max(0, min(limit, until - time.monotonic()))
+    ctl, last = _observed_ctl()
     result = wait_ready(st, limit=limit, purpose=restart_gate.PURPOSE,
-                        manager_status=manager_status or service.status)
+                        manager_status=manager_status or service.status, ctl=ctl)
     if result not in ('idle', 'not_running'):
-        raise service.ServiceError('maintenance_busy')
+        raise _refused(st, last[0], 'wait')
     return result
+
+
+def confirm_maintenance(st, *, manager_status=None):
+    """co-aa0545: the last idle check before unloading the serve. One busy / unanswered sample is no refusal: recheck for
+    LEGACY_RECHECK s (as co-086342). READY_LIMIT + LEGACY_RECHECK + start stays inside the old updater's 90 s + READY_LIMIT."""
+    end = time.monotonic() + restart_gate.LEGACY_RECHECK
+    ctl, last = _observed_ctl()
+    while True:
+        result = wait_ready(st, limit=0, purpose=restart_gate.PURPOSE,
+                            manager_status=manager_status or service.status, ctl=ctl)
+        if result in ('idle', 'not_running'):
+            return result
+        if time.monotonic() + restart_gate.LEGACY_POLL > end:
+            raise _refused(st, last[0], 'final')
+        time.sleep(restart_gate.LEGACY_POLL)
 
 
 def issue_systemd_maintenance(host, pid, uid):
@@ -331,7 +370,7 @@ def restart_systemd(st, unit, *, allow_legacy_cutover=True):
                 st.log('upgrade_gate', status='refused', reason=why[-1] if why else 'not_idle')
             raise service.ServiceError("maintenance_busy")
     else:
-        require_maintenance(st, limit=0)
+        confirm_maintenance(st)       # co-aa0545
     service._systemctl("restart", unit, check=True)
 
 
@@ -446,6 +485,7 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
     recovered = False
     record(st, 'running', target)
     pending = None
+    until = time.monotonic() + READY_LIMIT    # co-aa0545: one idle-wait budget per job
     try:
         if __version__ != target:
             raise service.ServiceError('recovery_version_mismatch')
@@ -456,15 +496,16 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
             auto_job.get('phase') == 'done' and auto_job.get('failure') and auto_job.get('from') == target)
         pending = None if auto_active else update.read_pending(st, target)
         record(st, 'waiting', target)
+        ctl, last = _observed_ctl()
         if ready:
             waited = ready(st)
         elif service.platform() == 'linux' and _legacy_cutover(st):
             waited = 'legacy_cutover'
         else:
-            waited = wait_ready(st, purpose=restart_gate.PURPOSE, manager_status=service.status)
+            waited = wait_ready(st, purpose=restart_gate.PURPOSE, manager_status=service.status, ctl=ctl)
         st.log('upgrade_wait', status=waited)
         if waited not in ('idle', 'not_running', 'legacy_cutover'):
-            raise service.ServiceError('maintenance_busy')
+            raise _refused(st, last[0], 'wait')
         if waited != 'legacy_cutover':
             record(st, 'running', target)
         # The marker is the last claim before the restart (P142). The old fenced apply may have written its marker only in a
@@ -476,7 +517,10 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
             previous = pending.get('from') if pending else process_version(st)
             update.write_marker(st, previous if isinstance(previous, str) and update.parse(previous) else None, target)
         try:
-            (install or service.install)(st)
+            if install:
+                install(st)
+            else:
+                service.install(st, ready_until=until)
             stays_up(status or service.status, timeout)
             live = process_version(st)
             # Older test/host control endpoints have no version field; the current endpoint does,

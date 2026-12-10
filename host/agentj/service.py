@@ -1309,7 +1309,7 @@ def _register_pair_protocol(notes):
         notes.append("本机配对链接注册失败：运行 agentj protocol install 重试；仍可用 agentj admin 配对 / Pairing link registration failed: retry agentj protocol install, or use agentj admin")
 
 
-def install(st, *, allow_legacy_cutover=True) -> dict:
+def install(st, *, allow_legacy_cutover=True, ready_until=None) -> dict:
     """Write + enable + start. → {"kind", "name", "path", "argv", "notes"}; raises ServiceError."""
     from . import service_recovery
     n, plat = name(), platform()
@@ -1328,7 +1328,7 @@ def install(st, *, allow_legacy_cutover=True) -> dict:
         path = os.path.join(d, f"{n}.service")
         env, selected_notes = prepare_binary_env(n, previous=previous_binary_selection(st, n))
         notes.extend(selected_notes)
-        service_recovery.require_maintenance(st, allow_legacy_cutover=allow_legacy_cutover)
+        service_recovery.require_maintenance(st, allow_legacy_cutover=allow_legacy_cutover, until=ready_until)
         old = remove_legacy()         # stops the old serve first: its state directory can then move (migrate.py)
         if old:
             notes.append(f"旧服务 {old['name']} 已停止并删除 / the old service {old['name']} was stopped and removed")
@@ -1349,7 +1349,7 @@ def install(st, *, allow_legacy_cutover=True) -> dict:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         env, selected_notes = prepare_binary_env(n, previous=previous_binary_selection(st, n))
         notes.extend(selected_notes)
-        service_recovery.require_maintenance(st)
+        service_recovery.require_maintenance(st, until=ready_until)
         old = remove_legacy()
         if old:
             notes.append(f"旧服务 {old['name']} 已停止并删除 / the old service {old['name']} was stopped and removed")
@@ -1364,7 +1364,7 @@ def install(st, *, allow_legacy_cutover=True) -> dict:
         if launchd_disabled(n) is True:
             _launchctl("enable", f"{_gui()}/{n}")
             _remember_enabled(st, n)
-        service_recovery.require_maintenance(st, limit=0)
+        service_recovery.confirm_maintenance(st)   # co-aa0545
         r = _bootstrap(n, path)
         if r.returncode != 0:
             raise ServiceError("launchctl_failed", (r.stderr or r.stdout).strip()[:300])

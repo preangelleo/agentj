@@ -1,5 +1,5 @@
-# Agent J v0.31.7
+# Agent J v0.31.8
 
-Upgrades from 0.30.x no longer roll back when the old service is slow or briefly busy; hosts with no background service no longer fail on old restart records.
+macOS upgrades no longer roll back on one brief busy or silent moment before the restart; one waiting limit, and refusals say why.
 
-修复旧版（0.30.x）升级时旧服务回应慢或短暂忙碌就回滚；没有后台服务的主机不再因旧的重启失败记录而升级失败。
+修复 macOS 升级时重启前碰上一次短暂忙碌或没回应就回滚；整个升级的等待合为一个时限，拒绝时日志写明原因。
