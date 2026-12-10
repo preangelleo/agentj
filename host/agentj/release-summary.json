@@ -1,5 +1,5 @@
 {
-  "version": "0.31.6",
-  "zh": "修复 0.31.3 起 Linux 旧版主机升不上来：空闲的旧服务不再被误判为忙，用 su 进入的终端也能启动升级，失败时说明原因。",
-  "en": "Fixes Linux hosts stuck below 0.31.2 since 0.31.3: idle old services are no longer seen as busy, su terminals can upgrade, failures say why."
+  "version": "0.31.7",
+  "zh": "修复旧版（0.30.x）升级时旧服务回应慢或短暂忙碌就回滚；没有后台服务的主机不再因旧的重启失败记录而升级失败。",
+  "en": "Upgrades from 0.30.x no longer roll back when the old service is slow or briefly busy; hosts with no background service no longer fail on old restart records."
 }

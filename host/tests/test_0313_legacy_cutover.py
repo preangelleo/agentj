@@ -15,6 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'release'))
 import local_install
 
 
+def setUpModule():     # 0.31.7 (co-086342): these cases pin the single-sample legacy gate; the re-sampling window
+    patcher = patch.object(restart_gate, "LEGACY_RECHECK", 0)    # has its own tests (test_0317_legacy_gate_recheck)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 class LegacyCutover(unittest.TestCase):
     unit = 'agentj.service'
     scope = 'agentj-work-23.scope'
@@ -49,7 +55,7 @@ class LegacyCutover(unittest.TestCase):
         fdinfo.mkdir(parents=True)
         if owned_terminal:
             (fdinfo / '8').write_text('pos:\t0\ntty-index:\t4\n')
-        st = SimpleNamespace(root=root, sock_path=root / 'control.sock')
+        st = SimpleNamespace(root=root, sock_path=root / 'control.sock', log=lambda *a, **k: None)   # 0.31.7: restart_systemd logs a refusal
         backend = local_install.Backend(state=root)
         events = []
         active = 'idle'

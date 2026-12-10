@@ -287,16 +287,6 @@ def restart_systemd(st, unit, *, allow_legacy_cutover=True):
 
     previous = current_pid()
     if previous.isdecimal() and int(previous) > 0:
-        try:
-            accepted = restart_gate.commit(lambda req: ctl_call(st, req, 6))
-        except (ServeBusy, TimeoutError):  # A stop between issuing the manager request and its receipt cannot be retried blindly.
-            accepted = True
-        if accepted is not None:
-            if not accepted:
-                raise service.ServiceError("maintenance_busy")
-            if not restart_gate.wait_restarted(current_pid, previous):
-                raise service.ServiceError("maintenance_restart_unconfirmed")
-            return
         def sample(req, *, time_left=None):
             try:
                 if time_left is None:
@@ -305,6 +295,19 @@ def restart_systemd(st, unit, *, allow_legacy_cutover=True):
             except ServeBusy:
                 return None
 
+        until = time.monotonic() + restart_gate.LEGACY_RECHECK   # co-086342: one budget for both waits below
+        try:
+            accepted = restart_gate.commit(lambda req: ctl_call(st, req, 6))
+        except (ServeBusy, TimeoutError):  # A stop between issuing the manager request and its receipt cannot be retried blindly.
+            accepted = restart_gate.unanswered_commit(sample, until=until)   # co-086342: … unless it has no commit protocol
+            if accepted is None and current_pid() != previous:
+                return      # the manager already replaced that serve (a rollback's crashed new serve): nothing to restart
+        if accepted is not None:
+            if not accepted:
+                raise service.ServiceError("maintenance_busy")
+            if not restart_gate.wait_restarted(current_pid, previous):
+                raise service.ServiceError("maintenance_restart_unconfirmed")
+            return
         def query(*args):
             try:
                 result = service._systemctl(*args, timeout=5)
@@ -313,15 +316,19 @@ def restart_systemd(st, unit, *, allow_legacy_cutover=True):
             result.check_returncode()
             return result.stdout
 
+        why = []
         try:
             ready = restart_gate.prepare_legacy_restart(
                 sample, query, unit, previous, state=st.root,
                 read_pid=lambda: current_pid(restart_gate.LEGACY_MANAGER_TIMEOUT),
                 allow_cutover=allow_legacy_cutover,
-                poll_call=sample)
+                poll_call=sample, why=why, until=until)
         except (OSError, ServeBusy, service.ServiceError, subprocess.SubprocessError):
             ready = False
+            why.append('gate_error')
         if not ready:
+            with contextlib.suppress(OSError):    # co-086342: which check refused; a log write never changes the outcome
+                st.log('upgrade_gate', status='refused', reason=why[-1] if why else 'not_idle')
             raise service.ServiceError("maintenance_busy")
     else:
         require_maintenance(st, limit=0)
@@ -595,11 +602,28 @@ def failure_text(rec, *, mobile=False):
             'The upgraded service did not finish starting. Run `agentj service start`, then `agentj doctor`.')
 
 
+def _no_service(svc) -> bool:
+    """vr-0316-notinstalled: the manager answered (outside the Agent fence) that neither the unit / LaunchAgent nor a
+    legacy one is installed. A restart record (no_systemd from `--deferred`, or left by `service uninstall`) then says
+    nothing about this host, and no-service hosts can never clear it: it must not fail every later upgrade."""
+    if not isinstance(svc, dict) or svc.get('installed') is not False or svc.get('active') == 'bad_name' or \
+            svc.get('kind') not in ('systemd', 'launchd', 'none') or fence.inside():
+        return False
+    try:
+        return service.legacy_status().get('installed') is False
+    except Exception:  # noqa: BLE001 — cannot tell: keep the failure
+        return False
+
+
 def health(st, svc):
     """Read-only doctor view; legacy failed/rolled_back receipts remain recognizable."""
     rec = failure(st)
     if not rec:
         return None
+    if _no_service(svc):
+        return ('warn', '有一条旧的服务重启失败记录，但这台主机没有安装后台服务，升级不需要重启服务，不影响升级。 / '
+                'An old service-restart failure is on record, but no background service is installed on this host, so '
+                'upgrades need no service restart and are not affected.')
     recovered = (rec.get('status') == 'rolled_back' or rec.get('reason') == 'rolled_back')
     if recovered and svc.get('active') == 'active':
         return ('warn', '已自动退回旧版、服务正常。 / Agent J automatically rolled back to the previous version; '

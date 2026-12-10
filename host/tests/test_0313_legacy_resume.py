@@ -44,6 +44,12 @@ while True:
 """
 
 
+def setUpModule():     # 0.31.7 (co-086342): these cases pin the single-sample legacy gate; the re-sampling window
+    patcher = patch.object(restart_gate, "LEGACY_RECHECK", 0)    # has its own tests (test_0317_legacy_gate_recheck)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 @unittest.skipUnless(sys.platform == 'linux', 'Linux systemd cutover')
 class LegacyResume(unittest.IsolatedAsyncioTestCase):
     async def test_old_pty_cutover_at_deadline_automatically_resumes(self):

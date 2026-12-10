@@ -1,0 +1,32 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.7",
+ "items": [
+  {
+   "zh": {
+    "what": "修复从 0.30.x 等旧版升级时仍会回滚的问题：重启交接那一刻，旧版服务回应慢了或正好短暂忙碌，升级就被判失败并退回旧版。现在会在限定时间内再看几次，确认空闲就重启；一直在忙才顺延，日志里会写明是哪一项让它等待。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed upgrades from older versions such as 0.30.x that still rolled back: if the old service answered late or was briefly busy at the moment of the restart, the upgrade failed and went back to the old version. It now checks again for a short while and restarts once the service is idle; only a service that stays busy postpones the upgrade, and the log names what it waits for.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复没有安装后台服务的主机升级失败的问题：以前留下的一条服务重启失败记录，会让升级后的自检一直不通过。没有后台服务时，这条旧记录现在只作提示，不再阻止升级。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed upgrades failing on hosts that run without a background service: an old record of a failed service restart kept the post-upgrade check failing. On such hosts that old record is now only a warning and no longer blocks upgrades.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

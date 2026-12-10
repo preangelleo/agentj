@@ -16,6 +16,7 @@ LEGACY_WAIT = 300
 LEGACY_POLL = 2
 LEGACY_CONTROL_TIMEOUT = 2
 LEGACY_MANAGER_TIMEOUT = 4
+LEGACY_RECHECK = 30   # co-086342 (0.31.7): a pre-0.31.2 serve is sampled again for this long, not once
 CUTOVER_RECEIPT = "legacy-cutover.json"
 
 
@@ -64,6 +65,24 @@ def commit(call):
     if scheduled is None:
         raise TimeoutError("maintenance handoff outcome unknown")
     return scheduled is True
+
+
+def unanswered_commit(call, *, until=None):
+    """co-086342 (0.31.7): a commit whose receipt timed out may have queued the restart, unless the serve predates the
+    commit protocol: such a serve ignores `commit` and cannot have. Ask again without commit for up to LEGACY_RECHECK s.
+    A legacy answer → None (take the legacy path). A current answer or no answer → True (wait for the restart, as before).
+    `until`: a monotonic deadline shared with the legacy re-sampling (one LEGACY_RECHECK budget for both)."""
+    end = time.monotonic() + LEGACY_RECHECK if until is None else until
+    while True:
+        answer = call({"cmd": "upgrade_ready", "purpose": PURPOSE})
+        if isinstance(answer, dict) and answer.get("purpose") == PURPOSE:
+            return True
+        if (isinstance(answer, dict) and answer.get("ok") is True and isinstance(answer.get("ready"), bool)
+                and "purpose" not in answer):
+            return None
+        if time.monotonic() + LEGACY_POLL > end:
+            return True
+        time.sleep(LEGACY_POLL)
 
 
 def _legacy_probe(call):
@@ -186,12 +205,33 @@ def _registered_child(previous, sid):
     return matches[0] if len(matches) == 1 else None
 
 
-def prepare_legacy_restart(call, systemctl, unit, previous, *, state, read_pid, poll_call, allow_cutover=True):
+def prepare_legacy_restart(call, systemctl, unit, previous, *, state, read_pid, poll_call, allow_cutover=True, why=None,
+                           until=None):
     """Poll for a safe 0.31.2 cutover, then allow one restart of that generation."""
     ready, status = _legacy_probe(call)
     idle = ready and _legacy_status_idle(status)
     if not allow_cutover or not _is_0312(status):
-        return idle and _preserve_and_confirm_idle(call, systemctl, unit, previous)
+        # co-086342 (0.31.7): one busy or unanswered sample right after the idle wait rolled the whole upgrade back.
+        # Sample again until `until` (default LEGACY_RECHECK s); every pass keeps all the fail-closed checks, and the
+        # serve must stay the same process (`previous`, same start time). `why` gets the last refusal (closed words).
+        end = time.monotonic() + LEGACY_RECHECK if until is None else until
+        start = _process_start(previous) if previous.isdecimal() else None
+        while True:
+            if idle and _preserve_and_confirm_idle(call, systemctl, unit, previous, why=why):
+                return True
+            if not idle and why is not None:
+                why.append('not_idle' if isinstance(status, dict) else 'no_answer')
+            if time.monotonic() + LEGACY_POLL > end:
+                return False
+            time.sleep(LEGACY_POLL)
+            if start is None or read_pid() != previous or _process_start(previous) != start:
+                if why is not None:
+                    why.append('serve_replaced')
+                return False
+            ready, status = _legacy_probe(call)
+            idle = ready and _legacy_status_idle(status)
+            if allow_cutover and _is_0312(status):
+                break               # a 0.31.2 serve whose first probe went unanswered: its own cutover branch below
     if not previous.isdecimal() or int(previous) <= 0:
         return False
     start = _process_start(previous)
@@ -236,8 +276,9 @@ def prepare_legacy_restart(call, systemctl, unit, previous, *, state, read_pid, 
     return True
 
 
-def _preserve_and_confirm_idle(call, systemctl, unit, previous, *, end=None):
+def _preserve_and_confirm_idle(call, systemctl, unit, previous, *, end=None, why=None):
     """Move legacy work out of the stop transaction, then sample idle again."""
+    note = why.append if why is not None else (lambda word: None)
     if end is not None and time.monotonic() >= end:
         return False
     # 0.31.2 owns its PTY master in serve itself and terminates that child
@@ -247,11 +288,19 @@ def _preserve_and_confirm_idle(call, systemctl, unit, previous, *, end=None):
             pty = _owns_pty(previous, end=end)
         except PermissionError:    # co-086342: serve is non-dumpable (fence.no_dump); its fdinfo is closed to us
             pty = _child_on_pty(previous)
-        if pty or not _preserve_scopes(systemctl, unit, end=end):
+        if pty:
+            note('pty_child')
+            return False
+        if not _preserve_scopes(systemctl, unit, end=end):
+            note('work_scope')
             return False
     except (OSError, subprocess.SubprocessError):
+        note('proc_unreadable')
         return False
-    return (end is None or time.monotonic() < end) and readiness(call) is True
+    if (end is None or time.monotonic() < end) and readiness(call) is True:
+        return True
+    note('recheck_busy')
+    return False
 
 
 def _owns_pty(previous, *, end=None):
