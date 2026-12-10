@@ -243,7 +243,11 @@ def _preserve_and_confirm_idle(call, systemctl, unit, previous, *, end=None):
     # 0.31.2 owns its PTY master in serve itself and terminates that child
     # explicitly on shutdown. A cgroup move alone cannot hand off that PTY.
     try:
-        if _owns_pty(previous, end=end) or not _preserve_scopes(systemctl, unit, end=end):
+        try:
+            pty = _owns_pty(previous, end=end)
+        except PermissionError:    # co-086342: serve is non-dumpable (fence.no_dump); its fdinfo is closed to us
+            pty = _child_on_pty(previous)
+        if pty or not _preserve_scopes(systemctl, unit, end=end):
             return False
     except (OSError, subprocess.SubprocessError):
         return False
@@ -259,6 +263,33 @@ def _owns_pty(previous, *, end=None):
                 return True
         except FileNotFoundError:
             continue
+    return False
+
+
+def _child_on_pty(previous):
+    """A PTY master serve keeps is for a child on the slave: a terminal tty or a /dev/pts fd 0-2. A child we cannot
+    read counts as on one (fail closed)."""
+    for task in (PROC_ROOT / previous / 'task').iterdir():
+        try:
+            kids = (task / 'children').read_text().split()
+        except FileNotFoundError:
+            if task.exists():       # no CONFIG_PROC_CHILDREN / an emulated /proc: no list is not «no PTY child»
+                return True
+            continue
+        for kid in kids:
+            try:
+                if (PROC_ROOT / kid / 'stat').read_text().rsplit(')', 1)[1].split()[4] != '0':
+                    return True
+            except FileNotFoundError:
+                continue
+            for n in ('0', '1', '2'):
+                try:
+                    if os.readlink(PROC_ROOT / kid / 'fd' / n).startswith('/dev/pts/'):
+                        return True
+                except FileNotFoundError:
+                    continue
+                except PermissionError:
+                    return True
     return False
 
 

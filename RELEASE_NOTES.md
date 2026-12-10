@@ -1,5 +1,5 @@
-# Agent J v0.31.5
+# Agent J v0.31.6
 
-Heartbeat watches web pages; results show the rule that sent them; own entry points register by fingerprint; busy hosts postpone upgrades, no rollback.
+Fixes Linux hosts stuck below 0.31.2 since 0.31.3: idle old services are no longer seen as busy, su terminals can upgrade, failures say why.
 
-心跳可盯网页变化，结果说明来自哪条规则；自建入口经指纹登记为主人通道；主机忙时升级顺延，不再等满十分钟后回滚；兼容 Claude Code 2.1.341。
+修复 0.31.3 起 Linux 旧版主机升不上来：空闲的旧服务不再被误判为忙，用 su 进入的终端也能启动升级，失败时说明原因。

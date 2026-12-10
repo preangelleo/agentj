@@ -75,28 +75,24 @@ def launch_job(st, argv, purpose='recovery', *, restart=False, extra_env=None, l
     env.update(extra_env or {})
     env['HOME'] = os.path.expanduser('~')
     env['AGENTJ_JOB_LABEL'] = label
+    service.user_runtime_dir()      # co-086342: a missing or another uid's XDG_RUNTIME_DIR → ours, before it is copied
     for key in ('XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR'):
         if os.environ.get(key):
             env[key] = os.environ[key]
     if os.environ.get('AGENTJ_SERVICE_NAME'):
         env['AGENTJ_SERVICE_NAME'] = service.name()
     if service.platform() == 'linux':
+        why = []    # co-086342: each launcher's own reason, shown under the error line
         cmd = ['systemd-run', '--user', '--collect', '--quiet', '--unit=' + label]
         if restart:
             cmd += ['--property=Restart=on-failure', '--property=RestartSec=5']
-        # P191 B26: names only on the command line (`--setenv=NAME` copies the value from systemd-run's own environment,
-        # systemd-run(1)); values never appear in /proc/<pid>/cmdline or ps. They are non-secret anyway (paths, label,
-        # credential-free proxies: service.service_env), and the busctl fallback below must still pass them as arguments.
         cmd += ['--setenv=' + k for k in env]
         try:
             r = subprocess.run(fence.sysargv(cmd) + argv, capture_output=True, timeout=15, env={**os.environ, **env})
-        except OSError:     # P278: no systemd-run (a container, WSL without systemd): the bus, then a plain reason
+        except OSError:
             r = None
         if r is None or r.returncode:
-            # F14's PID namespace cannot authenticate on systemd's private socket;
-            # the user's D-Bus broker can authenticate the same uid correctly.
-            # `--` ends busctl's own options: the job's argv (`--recovery-worker`, `--worker --job …`) follows as plain
-            # arguments; without it busctl took them for its own flags and refused (P155, found in a real fence on QA-J)
+            why.append(_said('systemd-run', r))
             bus = ['busctl', '--user', '--', 'call', 'org.freedesktop.systemd1',
                    '/org/freedesktop/systemd1', 'org.freedesktop.systemd1.Manager',
                    'StartTransientUnit', 'ssa(sv)a(sa(sv))', label + '.service', 'replace', str(7 if restart else 5),
@@ -111,11 +107,11 @@ def launch_job(st, argv, purpose='recovery', *, restart=False, extra_env=None, l
             except OSError:
                 r = None
             if r is None or r.returncode:
-                # P278: say why when there is no systemd user manager at all (never a traceback)
-                why = service.systemd_problem()
-                raise service.ServiceError(why if why in service.NO_MANAGER else 'recovery_launch_failed')
+                why.append(_said('busctl', r))
+                no = service.systemd_problem()
+                raise service.ServiceError(no if no in service.NO_MANAGER else 'recovery_launch_failed', '; '.join(why))
     elif service.platform() == 'macos':
-        path = Path(service.job_plist_path(label))    # P323: never in ~/Library/LaunchAgents (a Login Items row each)
+        path = Path(service.job_plist_path(label))
         path.parent.mkdir(parents=True, exist_ok=True)
         env['AGENTJ_JOB_PLIST'] = str(path)
         job = {'Label': label, 'ProgramArguments': argv, 'EnvironmentVariables': env,
@@ -129,6 +125,13 @@ def launch_job(st, argv, purpose='recovery', *, restart=False, extra_env=None, l
             raise service.ServiceError('recovery_launch_failed')
     else:
         raise service.ServiceError('unsupported_os')
+
+
+def _said(tool, r):
+    err = getattr(r, 'stderr', None)
+    err = err.decode(errors='replace') if isinstance(err, bytes) else err if isinstance(err, str) else ''
+    line = err.strip().splitlines()[:1] or ['could not be started' if r is None else f'exit {r.returncode}']
+    return f'{tool}: ' + ''.join(c if c.isprintable() else '?' for c in line[0][:200])   # printed on the owner's terminal
 
 
 def cleanup_job(st):

@@ -1105,8 +1105,15 @@ def user_runtime_dir(environ=None) -> str | None:
     """Reference: documentation/notes/inline-media-docstrings.md (service.py: user_runtime_dir)."""
     import stat
     e = os.environ if environ is None else environ
-    if e.get("XDG_RUNTIME_DIR") or platform() != "linux" or not hasattr(os, "getuid"):
+    cur = e.get("XDG_RUNTIME_DIR")
+    if platform() != "linux" or not hasattr(os, "getuid"):
         return None
+    if cur:   # co-086342: `su` without a login keeps the caller's dir; another uid's dir never reaches our manager
+        try:
+            if os.lstat(cur).st_uid == os.getuid():
+                return None
+        except OSError:
+            return None
     d = f"/run/user/{os.getuid()}"
     try:
         st = os.lstat(d + "/bus")
@@ -1114,6 +1121,8 @@ def user_runtime_dir(environ=None) -> str | None:
         return None
     if st.st_uid != os.getuid() or not stat.S_ISSOCK(st.st_mode):
         return None
+    if cur and e.get("DBUS_SESSION_BUS_ADDRESS"):
+        e["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={d}/bus"
     e["XDG_RUNTIME_DIR"] = d
     return d
 

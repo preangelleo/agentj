@@ -1,0 +1,32 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.6",
+ "items": [
+  {
+   "zh": {
+    "what": "修复 0.31.3 起部分 Linux 主机升不上来的问题：服务还是 0.31.2 以前版本的主机，升级时会把空闲的旧服务误判为「忙」并回滚，自动升级、手机 /update、终端和安装器都受影响。现在会正确识别空闲，交接重启后两个实例都能升到新版。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed Linux hosts that could not upgrade since 0.31.3: when the running service was older than 0.31.2, an idle service was mistaken for a busy one and the upgrade rolled back, whether it came from nightly updates, /update on the phone, the terminal or the installer. Idle services are now recognised and every instance moves to the new version.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "在用 su 切换过来的终端里升级，现在会连到本账户自己的服务管理器；后台重启任务起不来时，终端会显示具体原因。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Upgrading from a terminal reached through su now talks to this account's own service manager, and if the background restart job cannot start, the terminal shows why.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}
