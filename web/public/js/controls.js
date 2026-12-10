@@ -10,6 +10,7 @@ import { el, mk, toast, executionToast, toastAction, confirmSheet, pageCopy } fr
 import { approve as passkeyApprove } from './faceid.js';
 import { copyable } from './copycode.js';   // P292
 import { faState, webauthnErr, failNotice } from './pkassist.js';   // P539: why a passkey tap failed, said with one way on
+import { focusRule } from './notification-trigger.js';
 
 let H = null;          // {show(view), estopChanged(), friends()}
 export function configure(h) { H = h; el('set-estop')?.addEventListener('click', onEstop); // @ix app.stop_all
@@ -103,7 +104,7 @@ const WHY_CODES = ['changed', 'unknown_item', 'bad_signature', 'no_key', 'stale'
 const why = (code) => (WHY_CODES.includes(code) ? t('why.' + code) : String(code ?? ''));
 export const whyText = why;
 
-export function openPanel(v) {
+export function openPanel(v, taskRef) {
   if (!['chat', 'mem', 'act', 'tasks', 'friends', 'bots', 'setup'].includes(v)) return;
   panel = v;
   H.show(v === 'chat' ? 'chat' : v);
@@ -111,7 +112,7 @@ export function openPanel(v) {
   if (v === 'friends') H.friends();                   // §17.7: the friends page re-reads on every open / reconnect
   if (v === 'mem') loadMemory();
   if (v === 'act') loadActivity(true);
-  if (v === 'tasks') loadTasks();
+  if (v === 'tasks') loadTasks(taskRef);
   el('pages').scrollTop = 0;
 }
 export function reloadPanel() { if (isReady() && panel !== 'chat') openPanel(panel); }
@@ -302,17 +303,21 @@ export function loadActivity(fresh) {
 }
 
 // ---- 定时任务 (scheduled tasks)
-export function loadTasks() {
+let taskListGeneration = 0;
+export function loadTasks(taskRef) {
+  const generation = ++taskListGeneration;
   loadSysTasks();
   el('tasks-status').textContent = t('tasks.loading');
   const ul = el('tasks-list'); ul.replaceChildren();
   const r = request({ t: 'task_list' }, (m) => {
     if (m.t !== 'tasks') return;
+    if (generation !== taskListGeneration) { done(r); return; }
     for (const x of Array.isArray(m.items) ? m.items : []) ul.append(taskCard(x, m.paused === true));
     if (m.more === false) {
       done(r);
       const n = ul.children.length;
       el('tasks-status').textContent = (m.paused ? t('tasks.paused') : '') + (n ? '' : (m.agent ? t('tasks.none') : t('tasks.noAgent')));
+      if (taskRef && panel === 'tasks' && !focusRule(ul, taskRef)) toast(t('trigger.ruleMissing'), 4000);
     }
   });
 }

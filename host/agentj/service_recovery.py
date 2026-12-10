@@ -252,7 +252,7 @@ def require_maintenance(st, *, limit=READY_LIMIT, manager_status=None, allow_leg
     return result
 
 
-def issue_systemd_maintenance(host, pid, uid, *, gray=False):
+def issue_systemd_maintenance(host, pid, uid):
     """Called on the host loop. Admit no phone work between the idle decision and stop."""
     from . import auto_update, ctl_auth
 
@@ -261,10 +261,9 @@ def issue_systemd_maintenance(host, pid, uid, *, gray=False):
         group = Path("/proc/self/cgroup").read_text().strip()
     except OSError:
         return False
-    ready = auto_update.gray_maintenance_ready if gray else auto_update.maintenance_ready
     if (uid != os.getuid() or not group.endswith("/" + unit)
             or ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is not None
-            or not ready(host)):
+            or not auto_update.maintenance_ready(host)):
         return False
     try:
         result = service._systemctl("--no-block", "restart", unit, timeout=5)
@@ -442,7 +441,9 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
             raise service.ServiceError('recovery_version_mismatch')
         from . import update, auto_update
         auto_job = auto_update.read(st, auto_update.JOB)
-        auto_active = auto_job.get('phase') in ('installing', 'installed', 'rollback')
+        auto_active = auto_job.get('phase') in ('installing', 'installed', 'rollback') or (
+            # vr-upgrade-svc-restart-1210: the restart a busy rollback left to this worker is not an upgrade to announce
+            auto_job.get('phase') == 'done' and auto_job.get('failure') and auto_job.get('from') == target)
         pending = None if auto_active else update.read_pending(st, target)
         record(st, 'waiting', target)
         if ready:

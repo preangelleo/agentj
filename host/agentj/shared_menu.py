@@ -216,7 +216,7 @@ _BOX = '│┃|╭╮╰╯─━┌┐└┘ \t'
 _NAME = r'[A-Za-z0-9][A-Za-z0-9 .\-]{0,39}'
 
 
-_OFFER_HINT = re.compile(r'↑/↓ choose · ←/→ change size · enter confirm · esc not now')
+_OFFER_HINT = re.compile(r'↑/↓ choose · ←/→ change size · enter confirm · esc not now', re.I)   # vr-cc2341: hints change case
 _OFFER_ROW = re.compile(r'(❯\s*)?(?:Keep auto \([0-9.]+[km]? tokens\)|Autocompact at ‹ [0-9.]+[km]? › tokens)')
 
 
@@ -242,7 +242,7 @@ def _autocompact_offer(lines):
 
 
 _PANEL_TOP = re.compile(r'^(?:▔{6,}|─{6,})$')   # QA r1 D2: 2.1.336 draws the same panel with either top border
-_PANEL_HINT = re.compile(r'↑/↓ to navigate(?: · [^·]{1,40}){1,2} · Esc to cancel')
+_PANEL_HINT = re.compile(r'↑/↓ to navigate(?: · [^·]{1,40}){1,2} · Esc to cancel', re.I)   # 2.1.341: `esc to cancel`
 PANEL_ROWS = 24
 
 
@@ -330,8 +330,8 @@ def parse_menu(lines):
         else: rows[k]['d'] = (rows[k]['d'] + ' ' + lines[j]).strip()
     head = []
     for j in range(first - 1, max(-1, first - 5), -1):
-        if _RULE.match(lines[j]) or re.match(r'^[❯>](?!\s*\d{1,2}\.)', lines[j]): break
-        head.insert(0, lines[j])
+        if _RULE.match(lines[j]) or _PANEL_TOP.fullmatch(lines[j]) or re.match(r'^[❯>](?!\s*\d{1,2}\.)', lines[j]): break
+        head.insert(0, lines[j])   # vr-cc2341: the ▔ border (2.1.336+) ends the title too
     hint = ' · '.join(lines[last + 1:end + 1])
     title = head[0] if head else 'Claude Code'
     info = {'kind': 'menu', 'reset': '', 'keys': [], 'title': _clip(title, 120), 'sub': _clip(' '.join(head[1:]), 300),

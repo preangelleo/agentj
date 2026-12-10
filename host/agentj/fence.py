@@ -1201,6 +1201,10 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     socks = [p for p in socks if not any(_under(p, d) for d in states)]
     for p in socks[:MAX_SOCKETS]:
         a += ["--ro-bind", "/dev/null", p]
+    from .hooks import owner_secret_paths       # R-0081 r1: an owner channel's secret is not the Agent's to read
+    for p in owner_secret_paths(root, home):
+        if os.path.isfile(p) and not os.path.islink(p) and visible(p):
+            a += ["--ro-bind", "/dev/null", p]
     for d in g["other"]:     # a second (old) state directory: hidden whole; the legacy symlink resolves to root
         if visible(d):
             a += ["--tmpfs", d]

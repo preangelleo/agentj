@@ -50,6 +50,18 @@ SEAL_SUITE = "HPKE base · DHKEM(X25519, HKDF-SHA256) · HKDF-SHA256 · ChaCha20
 SEAL_INFO = b"agentj-hook-seal-v1\n"
 KID_RE = re.compile(r"[A-Za-z0-9_-]{8}")
 ID_HEADERS = ("webhook-id", "idempotency-key", "x-request-id", "x-event-id", "svix-id")
+def owner_secret_paths(root, home: str) -> list[str]:
+    """R-0081 r1: the default secret file of every hook registered as an owner channel (credential list, fence hides them)."""
+    try:
+        with open(pathlib.Path(root) / "hooks" / "hooks.json", encoding="utf-8") as f:
+            hs = json.load(f).get("hooks")
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    return [os.path.join(home, ".local/share/agentj-hooks", h["id"] + ".secret") for h in (hs.values() if isinstance(hs, dict) else ())
+            if isinstance(h, dict) and h.get("owner") and isinstance(h.get("id"), str) and ID_RE.fullmatch(h["id"])]
+
+
+OWNER_FIELDS = ("id", "name", "preset", "life", "auth", "ip_allow", "target", "e2e", "seal", "note")   # R-0081 binding
 
 PRESETS = {   # scenario → defaults (every field can be overridden on the command line)
     "automation-report": {"life": "resident", "auth": {"kind": "bearer"}, "target": "main", "notify": "digest",
@@ -511,7 +523,38 @@ class Store:
         return self._doc
 
     def save(self) -> None:
+        for h in self.doc["hooks"].values():      # R-0081: any change under an owner-channel registration ends it for good
+            if h.get("owner") and (not isinstance(h["owner"], dict) or h["owner"].get("binding") != self.owner_binding(h)):
+                self.void_owner(h, "changed")
         self._write(self.dir / "hooks.json", self.doc)
+
+    def owner_binding(self, h: dict) -> str:
+        """R-0081: the hook's identity, sender-facing configuration, delivery key pair and current secret (one-way tag)."""
+        cur = str(self._read(self._key_path(h["id"]), {}).get("cur") or "")
+        tag = hashlib.sha256(b"agentj-owner-channel-key\n" + cur.encode()).hexdigest()
+        return hashlib.sha256(json.dumps([{k: h.get(k) for k in OWNER_FIELDS}, tag], sort_keys=True,
+                                         ensure_ascii=False).encode()).hexdigest()
+
+    def void_owner(self, h: dict | None, why: str) -> bool:
+        o = h.pop("owner", None) if h else None
+        if not o:
+            return False
+        rid = o.get("proof", {}).get("rid") if isinstance(o, dict) and isinstance(o.get("proof"), dict) else None
+        if isinstance(rid, str):        # security r1 M3: outside hooks.json, so restoring that file cannot revive this proof
+            fd = os.open(self._mk(self.dir) / "owner-off.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(json.dumps(rid) + "\n")
+        h["owner_off"] = {"at": round(self.clock()), "why": why}
+        return True
+
+    def owner_revoked(self, rid) -> bool:
+        try:
+            with open(self.dir / "owner-off.log", encoding="utf-8") as f:
+                return json.dumps(rid) + "\n" in f
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
 
     # hooks ----------------------------------------------------------------
     def get(self, hid) -> dict | None:
@@ -549,6 +592,7 @@ class Store:
 
     def end(self, h: dict, state: str) -> None:
         h["state"], h["ended"] = state, round(self.clock())
+        self.void_owner(h, state)
         self.drop_key(h["id"])
         self.save()
         cb = self.__dict__.get("on_end")      # 0304 A3 F8: HookService revokes this hook's automation send grants
@@ -566,6 +610,8 @@ class Store:
         if grace and old.get("cur"):
             rec.update(old=old["cur"], old_until=round(now + grace))
         self._write(self._key_path(hid), rec)
+        if self.void_owner(self.doc["hooks"].get(hid), "secret"):
+            self.save()
 
     def keys(self, hid: str) -> list[bytes]:
         rec = self._read(self._key_path(hid), {})
@@ -593,6 +639,7 @@ class Store:
         """A fresh delivery key pair for an end-to-end hook (create, `--encrypt`, `rotate --enc-key`). The private half goes
         to secrets/<id>.seal.json (the old one kept for `grace` s, kid included); the public half is on the hook."""
         priv, pub = seal_keypair()
+        self.void_owner(h, "enc_key")
         old = self._read(self._seal_path(h["id"]), {})
         rec = {"cur": b64u(priv), "kid": seal_kid(pub), "old": None, "old_kid": None, "old_until": None}
         if grace and old.get("cur"):
@@ -767,7 +814,12 @@ def with_suppress_unlink(p: pathlib.Path) -> None:
 def input_source(h: dict, rec: dict, test: bool = False) -> dict:
     """Display the trigger, separate from the Agent envelope; never an authority source."""
     body = rec.get("body") or "" if rec.get("enc") == "utf8" else f"(binary payload, {rec.get('bytes', 0)} bytes)"
-    return {"k": "agent", "via": "hook", "name": h["name"] + ("（测试 / test）" if test else ""), "text": privacy.owner_text(body)}
+    source = {"k": "agent", "via": "hook", "name": h["name"] + ("（测试 / test）" if test else ""),
+              "text": privacy.owner_text(body)}
+    hid = h.get("id")
+    if isinstance(hid, str) and ID_RE.fullmatch(hid):
+        source["trigger"] = {"kind": "webhook", "ref": hid, "reason": "test" if test else "event"}
+    return source
 
 
 def inert(text: str) -> str:

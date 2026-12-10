@@ -265,7 +265,6 @@ class Session:
     pending_since: float = 0.0    # monotonic; when the human started being asked (reported as wall time, §7)
     sign_pub: bytes = b""         # the device's Ed25519 approval key from the pairing msg1 (PROTOCOL §8)
     fg: bool = True               # the page is visible (device "vis"); no push while a visible session is ready
-    gray_edit: bool = False       # this page reports composer edits without sending draft content
     p33: bool = False             # the device announced capability "p33" in its hello (PROTOCOL §10.0)
     fitness_cards: bool = False   # the ready device requested fitness cards in its catalogue
     lt1: bool = False             # 0.18 (ADR-A193): the page renders long-task cards (lt_card / lt_caps)
@@ -1321,11 +1320,6 @@ class Host:
         if lane.get("refused"):
             return                               # N-H3: this connection was refused for its backlog and is being closed
         entry = Host._relay_entry(self, lane, cid, f)
-        if entry[0] == "app":
-            obj = entry[2]
-            if obj["t"] in ("msg", "say", "slash") or (obj["t"] == "vis" and obj.get("edit") is True):
-                if Host._paired_live(self, entry[1]):
-                    self._gray_phone_at = time.time()
         urgent = entry[0] == "app" and entry[2]["t"] in PHONE_URGENT_TYPES
         if urgent and entry[2]["t"] in ("answer", "elev_answer"):
             # A decision is keyed by `id` (serve asks, wechat / external-channel held cards, friend cards and sudo / secret
@@ -1610,7 +1604,6 @@ class Host:
             s.special_receipt = s.card_receipt and "card_special_receipt1" in caps[:16]
             s.bprof1 = s.p33 and "bprof1" in caps[:16]
             s.login_qr_cli = s.p33 and "login_qr_cli" in caps[:16]
-            s.gray_edit = isinstance(caps, list) and "gray_edit1" in caps[:16]
             s.rc = _reconnect_reason(obj.get("rc"))
             h = obj.get("hist")
             if s.p33 and isinstance(h, dict) and type(h.get("epoch")) is int and type(h.get("last")) is int:
@@ -1788,8 +1781,6 @@ class Host:
             await self.send_app(s, ack)
         elif t == "vis" and isinstance(obj.get("fg"), bool):
             s.fg = obj["fg"]
-            if obj.get("edit") is True and self._paired_live(s):
-                self._phone_touch(editing=True)
         elif t == "grant_off":          # take a batch approval back (narrows only: any ready, paired device may)
             gid = obj.get("id")
             for g in list(self.grants.values()):
@@ -2602,21 +2593,18 @@ class Host:
         with contextlib.suppress(OSError):
             self.st.touch_seen(did)
 
-    def _phone_touch(self, *, editing=False) -> None:
-        self._gray_phone_at = time.time()
-        pending = self.__dict__.setdefault("_pending_phone_touch", {})
-        pending[editing] = self._gray_phone_at
+    def _phone_touch(self) -> None:
+        self._pending_phone_touch = time.time()
         if getattr(self, "_touching", None) is not None:
             return
         from . import auto_update
 
         async def run():
             try:
-                while pending:
-                    is_edit, at = pending.popitem()
+                while (at := self._pending_phone_touch) is not None:
+                    self._pending_phone_touch = None
                     with contextlib.suppress(Exception):
-                        kwargs = {"editing": True} if is_edit else {}
-                        await asyncio.to_thread(auto_update.touch, self.st, at, **kwargs)
+                        await asyncio.to_thread(auto_update.touch, self.st, at)
             finally:
                 self._touching = None
         self._touching = self._bg(run(), "phone_touch")
@@ -3067,15 +3055,11 @@ class Host:
                         continue
                     elif req.get("purpose") == "maintenance":
                         if req.get("commit") is True:
-                            if req.get("gray") is True:
-                                scheduled = service_recovery.issue_systemd_maintenance(self, pid, puid, gray=True)
-                            else:
-                                scheduled = service_recovery.issue_systemd_maintenance(self, pid, puid)
+                            scheduled = service_recovery.issue_systemd_maintenance(self, pid, puid)
                             await self._ctl_send(w, {"ok": scheduled, "scheduled": scheduled, "purpose": "maintenance"})
                         else:
-                            gray = req.get("gray") is True
-                            ready = auto_update.gray_maintenance_ready(self) if gray else auto_update.maintenance_ready(self)
-                            await self._ctl_send(w, {"ok": True, "ready": ready, "purpose": "maintenance", **({"gray": True} if gray else {})})
+                            ready = auto_update.maintenance_ready(self)
+                            await self._ctl_send(w, {"ok": True, "ready": ready, "purpose": "maintenance"})
                         continue
                     elif req.get("purpose") == "upgrade":
                         ready, why = auto_update.restart_ready(self)
@@ -3105,8 +3089,7 @@ class Host:
                     from . import auto_update
                     rec = auto_update.read(self.st)
                     await self._ctl_send(w, {"ok": True, "ready": auto_update.enabled(self.st) and
-                        not self.stopped() and not auto_update.busy(self) and not auto_update.impact(self) and
-                        not getattr(self, "_phone_say_admissions", 0) and
+                        not self.stopped() and auto_update.install_ready(self) and
                         time.time() - rec.get("phone_at", time.time()) >= auto_update.IDLE})
                 elif cmd == "owner_hosts_commands":
                     from . import owner_hosts
@@ -3389,7 +3372,7 @@ class Host:
                     await self._ctl_send(w, {"ok": True, "on": self.hist.on})
                 elif cmd == "notify":                # P365: the owner's own automation → one page on the phones
                     from . import notify
-                    await self._ctl_send(w, await notify.post(self, req, puid))
+                    await self._ctl_send(w, await notify.post(self, req, puid, pid))
                 elif cmd == "switch_result":
                     from . import switch_report
                     await self._ctl_send(w, switch_report.receive(self, req, pid, puid))
@@ -5661,7 +5644,7 @@ class Host:
                     from . import trash as trash_mod
                     await asyncio.to_thread(trash_mod.tick, self.st)
                 idle_newer = auto_update.newer_known(self.st)
-                blocked = auto_update.busy(self) or bool(auto_update.impact(self)) or bool(getattr(self, "_phone_say_admissions", 0))
+                blocked = not auto_update.install_ready(self)
                 if await asyncio.to_thread(auto_update.due, self.st, blocked=blocked, stopped=self.stopped(), newer=idle_newer):
                     auto_update.launch(self.st)
                 note = nightly["notice"] if nightly is not None else await asyncio.to_thread(update.daily, self.st)
@@ -5795,8 +5778,9 @@ class Host:
         if getattr(self, "heartbeat", None) is not None:
             self.heartbeat.usage_start(send)
         if (launch := getattr(getattr(self, "busy", None), "launch", None)) is not None:
-            owner_words = (text if send is not None and provenance.is_owner(getattr(send, "source", None))
-                           and isinstance(text, str) else None)
+            from .hook_service import owner_send          # R-0081: a registered owner channel opens an owner chain too
+            owner_words = (text if send is not None and (provenance.is_owner(getattr(send, "source", None))
+                                                         or owner_send(self, send)) and isinstance(text, str) else None)
             launch.turn(self.busy.trusted(), words=privacy.redact(owner_words) if owner_words else None)
             if (cid := launch.current_chain()) is not None and agent is not None:
                 continuation.remember(agent, send, cid)
@@ -7196,11 +7180,16 @@ class Host:
         self.hist_add({"k": "sys", "text": ""}, note, "done")
         self.scheduler.wake.set()
 
-    def task_notice(self, text: str, guide: str | None = None) -> None:
+    def task_notice(self, text: str, guide: str | None = None, *, trigger: dict | None = None) -> None:
 
         e = self._remember("notice", clean(text, wire.MAX_TEXT))
         self._post(self._send_legacy, lambda s, e=e: self._render(e, s))
-        self.hist_add({"k": "sys", "text": "", **({"guide": guide} if guide in ("wsl", "loop") else {})}, clean(text, wire.MAX_TEXT_P33), "done")
+        src = {"k": "sys", "text": ""}
+        if guide in ("wsl", "loop"):
+            src["guide"] = guide
+        if trigger:
+            src["trigger"] = trigger
+        self.hist_add(src, clean(text, wire.MAX_TEXT_P33), "done")
         self.push_notify("reply")
 
     def task_finished(self, res: dict) -> None:
@@ -7235,7 +7224,9 @@ class Host:
         page = text
         if res.get("deliver") and not res.get("stopped"):   # 0.18: the brief's owner deliverables, offered as files (§13)
             page += "\n\n" + "\n".join(f"[{os.path.basename(p)}]({p})" for p in res["deliver"][:5])
-        t = self.hist_add({"k": "task", "name": clean(str(title), 64), "text": ""}, clean(page, wire.MAX_TEXT_P33),
+        src = {"k": "task", "name": clean(str(title), 64), "text": "",
+               "trigger": {"kind": "scheduled_task", "ref": run["id"], "reason": run["trigger"]}}
+        t = self.hist_add(src, clean(page, wire.MAX_TEXT_P33),
                           "stopped" if res.get("stopped") or res.get("status") == "interrupted" else "done",
                           **({"card": {"activity_failure": True}} if state != "ok" else {}))
         if isinstance(t, dict) and isinstance(res.get("resume"), dict):
@@ -7505,7 +7496,7 @@ class Host:
     async def _setup_round_trip(self, s: Session) -> None:
 
         from . import first_run, onboarding
-        if getattr(s, "source_kind", None) in ("telegram", "wechat", "external_mcp"):
+        if getattr(s, "source_kind", None) in ("telegram", "wechat", "external_mcp", "hook"):
             return
         try:
             snap = await asyncio.to_thread(first_run.phone_round_trip, self.st, onboarding.kind_of(s.name or ""),
@@ -10578,10 +10569,13 @@ class Host:
         from . import support, support_outbox    # 0311 always-send: queued support messages retried until delivered
         support.AGENT_DIR = lambda: (self.agent_cfg or {}).get("dir")
         jobs.append(asyncio.create_task(support_outbox.loop(self)))
+        from . import notify_pending
+        jobs.append(asyncio.create_task(notify_pending.resume(self, 20)))
         jobs.append(asyncio.create_task(self._approval_watch()))   # P552 (#325 ①): a lapsed signed switch is told to the owner
         jobs.append(asyncio.create_task(self.scheduler.loop()))
         jobs.append(asyncio.create_task(self.event_loop()))
         jobs.append(asyncio.create_task(self.heartbeat.loop()))
+        jobs.append(asyncio.create_task(self.heartbeat.watch.loop()))
         try:
             self.goals.steps.recover(self.agent)
         except (OSError, ValueError, KeyError, TypeError) as err:

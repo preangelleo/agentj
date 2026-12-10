@@ -1286,6 +1286,10 @@ NOTIFY_WHY = {   # P365: `agentj notify` refusals — what happened and the one 
     "secret": "这个文件像是凭据（.env / 密钥文件，或文本里有密钥），不会发 / looks like a credential: not sent",
     "private": "Agent J 自己的状态目录里的文件不能发 / files in Agent J's state directory are not sent",
     "busy": "已急停：恢复之前不发 / stopped: nothing is sent until resume",
+    "full": "暂存已满（每个 5 条、共 50 条），没有保存 / held queue full (5 per name, 50 in all)",
+    "owner_turn": "只有主人自己的回合能发登记卡 / owner's own turn only",
+    "context": "批量批准或目标进行中 / inside a batch or goal",
+    "cards": "手机上已有 3 张登记卡，处理后再试 / 3 cards open, retry later",
 }
 
 
@@ -1325,6 +1329,13 @@ def cmd_notify(a) -> None:
                    False: f"✓ 已关掉「{name}」：它再发会被拒绝",
                    None: f"✓ 已删除「{name}」的登记"}[allow])
             return
+    if a.request:
+        from .elevate import client_request
+        res = client_request(st, {"t": "notify_request", "name": a.request}, timeout=30)
+        if not res.get("ok"):
+            sys.exit("✗ " + NOTIFY_WHY.get(res.get("why"), str(res.get("why") or res.get("result"))).format(name=a.request))
+        print(json.dumps(res) if a.json else "✓ 已登记" if res.get("registered") else "✓ 登记卡已发到手机 / card sent")
+        return
     if a.list:
         prefs = preferences.effective(st)
         rows = notify.rows(prefs)
@@ -1364,6 +1375,8 @@ def cmd_notify(a) -> None:
     if a.json:
         print(json.dumps(res, ensure_ascii=False))
         return
+    if res.get("held"):
+        return print("未登记：已暂存，主人在手机上允许后补发 / held until the owner allows it")
     print(f"已发到手机（{res.get('delivered', 0)} 台在线；不在线的打开就能看到）" + (f"，附 {res['files']} 个文件" if res.get("files") else ""))
 
 
@@ -3977,6 +3990,7 @@ def main(argv=None) -> None:
     ng.add_argument("--allow", metavar="NAME", help="登记并打开一个自动化（建自动化时就决定）")
     ng.add_argument("--deny", metavar="NAME", help="关掉一个自动化（它再发会被拒绝）")
     ng.add_argument("--forget", metavar="NAME", help="删除一个自动化的登记")
+    ng.add_argument("--request", metavar="NAME", help="向手机发登记卡（主人回合）")
     nt.set_defaults(fn=cmd_notify)
     ss = sub.add_parser("status", help="serve 的状态")
     ss.add_argument("--json", action="store_true", help="只输出 JSON / JSON only (P147)")

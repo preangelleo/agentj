@@ -1,7 +1,6 @@
 """Maintenance handoff shared by package and repository installers."""
 
 import json
-from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import re
@@ -18,46 +17,6 @@ LEGACY_POLL = 2
 LEGACY_CONTROL_TIMEOUT = 2
 LEGACY_MANAGER_TIMEOUT = 4
 CUTOVER_RECEIPT = "legacy-cutover.json"
-GRAY_IDLE = 10 * 60
-
-
-def gray_night(state, now):
-    local = datetime.fromtimestamp(now)
-    if 2 <= local.hour < 7:
-        return True
-    # Good Morning and explicit Good Night already share the nightly report.
-    for day in (local.date(), local.date() - timedelta(days=1)):
-        try:
-            report = (state / f"night-report-{day}.md").read_text()
-        except OSError:
-            continue
-        for line in reversed(report.splitlines()):
-            marker = re.match(r"^GOOD (NIGHT|MORNING) (\d{4}-\d{2}-\d{2} \d{2}:\d{2})", line)
-            if marker:
-                try:
-                    age = now - datetime.fromisoformat(marker[2]).timestamp()
-                except ValueError:
-                    continue
-                if 0 <= age < 24 * 3600:
-                    return marker[1] == "NIGHT"
-    return False
-
-
-def gray_activity_idle(state, *, latest=0, now=None):
-    """Only the daytime idle lease is bypassed during night watch."""
-    now = time.time() if now is None else now
-    if gray_night(state, now):
-        return True
-    try:
-        record = json.loads((state / "auto-update.json").read_text())
-    except FileNotFoundError:
-        record = {}
-    except (OSError, ValueError):
-        return False
-    if not isinstance(record, dict):
-        return False
-    return all(type(at) in (int, float) and now - at >= GRAY_IDLE
-               for at in (latest, record.get("phone_at", 0), record.get("gray_edit_at", 0)))
 
 
 def bound_socket_timeout(sock, time_left):
@@ -93,11 +52,9 @@ def _legacy_status_idle(status):
                 and "task_running" in status and status["task_running"] is None)
 
 
-def commit(call, *, gray=False):
+def commit(call):
     """A current host queues the restart itself in the same idle decision."""
     request = {"cmd": "upgrade_ready", "purpose": PURPOSE, "commit": True}
-    if gray:
-        request["gray"] = True
     answer = call(request)
     if answer is None:
         raise TimeoutError("maintenance handoff receipt missing")

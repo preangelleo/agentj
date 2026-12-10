@@ -922,8 +922,11 @@ def notification_exit(body):
 
 def event_exit(ev):
     """ADR-0313: a stream task_notification's exit code — its own field, else the summary Claude writes."""
-    code = ev.get("exit_code")
-    return code if type(code) is int else notification_exit("<summary>" + str(ev.get("summary") or "") + "</summary>")
+    for key in ("exit_code", "exitCode"):
+        code = ev.get(key)
+        if type(code) is int:
+            return code
+    return notification_exit("<summary>" + str(ev.get("summary") or "") + "</summary>")
 
 
 _TASK_OUT = re.compile(r"/tasks/([A-Za-z0-9_-]{4,80})\.output")
@@ -1156,6 +1159,12 @@ class Board:
                **({"end_reason": end_reason} if isinstance(end_reason, str) and _REASON.fullmatch(end_reason) else {})}
         self.finished.append({**it, "ended": ended or time.time(), "exit_code": exit_code, "fg": fg, **why})
 
+    @_board_locked
+    def drain_finished(self):
+        receipts = list(self.finished)
+        self.finished.clear()
+        return receipts
+
     def mark_bg(self, key) -> None:
         key = self.alias.get(key, key)
         if key in self.mem:
@@ -1266,7 +1275,7 @@ class Board:
                 if isinstance(t, dict) and t.get("id") and t.get("status") not in BG_DONE:
                     live.add(self._background(scope, sid, t, True))
                 elif isinstance(t, dict) and t.get("id"):      # ADR-0305: its listed final status is the outcome
-                    self.stop(f"{scope}:{sid}:{clean(str(t.get('id')), 80)}", fg=True,
+                    self.stop(f"{scope}:{sid}:{clean(str(t.get('id')), 80)}", fg=True, exit_code=event_exit(t),
                               outcome=NATIVE_OUTCOME.get(t.get("status")), end_reason="stop_hook")
 
             self.stop_where(lambda k, v: v.get("session") == f"{scope}:{sid}" and k not in live, fg=True)
@@ -1353,10 +1362,11 @@ class Board:
                     # 0393 QA: the launch's own entry (keyed by tool_use id) is the same job — one robot, not two
                     self.launched_task(f"{scope}:tu:{clean(ev.get('tool_use_id'), 80)}", key)
         elif t == "system" and ev.get("subtype") == "task_updated":
-            status = (ev.get("patch") or {}).get("status") if isinstance(ev.get("patch"), dict) else None
+            patch = ev.get("patch") if isinstance(ev.get("patch"), dict) else {}
+            status = patch.get("status")
             if status in BG_DONE:
                 self.task_ended(scope, ev.get("task_id"), ev.get("tool_use_id"), outcome=NATIVE_OUTCOME.get(status),
-                                end_reason="task_updated")
+                                end_reason="task_updated", exit_code=event_exit(patch))
         elif t == "system" and ev.get("subtype") == "task_notification":
             if ev.get("status") in BG_DONE:
                 self.task_ended(scope, ev.get("task_id"), ev.get("tool_use_id"), outcome=NATIVE_OUTCOME.get(ev["status"]),
@@ -1389,9 +1399,26 @@ class Board:
             keys += [tu, self.alias.get(tu, tu)]
         for k in dict.fromkeys(keys):
             self.stop(k, exit_code=exit_code, ended=ended, outcome=outcome, end_reason=end_reason)
-        for f in self.finished if exit_code is not None else ():   # ADR-0313: task_updated ended it first, without a code
-            if f["key"] in keys and f.get("exit_code") is None:
-                f["exit_code"] = exit_code
+        self._backfill_exit(keys, exit_code, outcome, end_reason)
+
+    def _backfill_exit(self, keys, code, outcome, reason):
+        """A native result may follow the earlier terminal status, even after a Board poll."""
+        if type(code) is not int:
+            return
+        for key in dict.fromkeys(keys):
+            started = self.native_starts.get(key)
+            if not started:
+                continue
+            generation = started["generation"]
+            for row in reversed(self.finished):
+                if row["key"] == key and row.get("generation") == generation:
+                    if row.get("exit_code") is None:
+                        row.update(exit_code=code, outcome=outcome, end_reason=reason)
+                    break
+            else:
+                # Metadata only: can update a matching receipt; cannot create a new result.
+                self.finished.append({"key": key, "since": started["since"], "generation": generation,
+                                      "exit_code": code, "outcome": outcome, "end_reason": reason, "exit_backfill": True})
 
     @_board_locked
     def live_tasks(self, scope, live: set, now: float | None = None) -> None:
@@ -1800,6 +1827,7 @@ class Board:
                                       end_reason="task_notification")
                             self.stop(key, exit_code=code, ended=recovered_end,
                                       outcome=NATIVE_OUTCOME.get(status.group(1)), end_reason="task_notification")
+                            self._backfill_exit((task_key, key), code, NATIVE_OUTCOME.get(status.group(1)), "task_notification")
                             tu = re.search(r"<tool-use-id>([A-Za-z0-9_-]{1,80})</tool-use-id>", notification)
                             if tu:       # 0393: an entry still keyed by its launch (tool_use id) ends with it too
                                 self.task_ended(owner, None, tu.group(1), exit_code=code,

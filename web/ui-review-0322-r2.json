@@ -25,7 +25,7 @@
   "retained_manifest": "deferred/0.30.22/manifest.json",
   "active": {
     "web/public/app.css": {
-      "sha256": "25d3f4ce415dd5a5b6f887b02d8d4b8ed06c136fb78507af01540e82a560bcb5",
+      "sha256": "fa52a3537142fcc60298c2c8622af7d6898c33ca93d17716bb842eeaadcf6e25",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -62,7 +62,7 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "275fa1dccbae604680949c671814f0184a3fb94c840ce8c12ebd30b5a02294cc",
+      "sha256": "2a2829c2f3cb64a31e2c91595f4c434dfcfd92d37cbc0368190522ceec67c1cf",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -107,7 +107,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "2a964f4bf0c3683604253554c277a20f322675391fc9968c488784f194bfc0e8",
+      "sha256": "72e5e90a5afa30006680b7d61805401027114a689398267ba54b92212d0b6d5b",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -214,7 +214,7 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "2648c950128770470da25fb2ce1db348386a4c36f3734cd6efd3d8cbe25b7eb0",
+      "sha256": "cc92d3b753b3349bc71d705fd77a29eaae38023ffce54042a01d76b78086c451",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -259,7 +259,7 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "96284a2781ebaa89a97894e1e06b27b08d5908bf8bb7c0d94da1c64bc8660fba",
+      "sha256": "e81b0c641e93a9dff2cdb30939354ca6df4667a102783311dfabb0e2c538792d",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -304,7 +304,7 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "6d730a06733ef5f41341f1f7d032dee8f4fc0ad9e33ac87ccd326fde6049c70d",
+      "sha256": "e603454d97eb6d9120b462a8028afe3d3557bc04bc305b9f569465af3e1dc0d9",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -349,7 +349,7 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "930d919c5c2a788cfc103a81a8482ed8f9133e5f2dde48cf5a777415c7df5205",
+      "sha256": "357fa8a98266f17cc70522bc136f93912c34f4a40c7334c8e8c182a0fb24dce2",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -412,7 +412,7 @@
       ]
     },
     "web/public/js/authcard.js": {
-      "sha256": "9c6e3856e55b3004d7a19048cdde744974c5f76a19714b8bc740964fca98842a",
+      "sha256": "3ebb1d34114cc763fa1214ced267342c6d31c0eeda2eafd1ca3466e918dff33e",
       "approved": [
         "r3_final_decision",
         "INCOMING-0312-mcp-auth-hosted-1206.md"
@@ -468,7 +468,7 @@
       ]
     },
     "web/public/js/popup-layout.js": {
-      "sha256": "58ffff41ae5915792b35199ff98375802d142b7e7283b63208ff1460769ec92c",
+      "sha256": "fc69f57d8969cd54fbed8538b3953a606c65b5a20a200a747b5fa9e0f77b8a48",
       "approved": [
         "r3_final_decision",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs"
@@ -490,7 +490,7 @@
       ]
     },
     "web/public/js/settings.js": {
-      "sha256": "5ede1e2f7997d172240ce5849bf197bc1e3bc10831f9b1bf007ae69cc7b448f8",
+      "sha256": "b49d443cbfdf84722ef50fb960a9647fde24d2808a6681502a8b94cf94959758",
       "approved": [
         "r3_final_decision",
         "SCOPE-0.30.87.md",

@@ -1,5 +1,5 @@
 {
-  "version": "0.31.4",
-  "zh": "修复 0.31.1 起后台升级无法启动：主机会自己下载并核对升级用的 uv；Windows 首次准备会自动核对电源设置。",
-  "en": "Background upgrades work again: the host fetches and verifies the uv it upgrades with. WSL first-run checks Windows power settings."
+  "version": "0.31.5",
+  "zh": "心跳可盯网页变化，结果说明来自哪条规则；自建入口经指纹登记为主人通道；主机忙时升级顺延，不再等满十分钟后回滚；兼容 Claude Code 2.1.341。",
+  "en": "Heartbeat watches web pages; results show the rule that sent them; own entry points register by fingerprint; busy hosts postpone upgrades, no rollback."
 }

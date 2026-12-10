@@ -27,6 +27,10 @@ def credential_paths(host=None, *, env=None):
     home = env.get('HOME') or os.path.expanduser('~')
     paths = [os.path.join(home, 'coding', '.env'), provider_runtime.env_path(), str(shared_tts.credential_file())]
     paths += keys_found.extra_files(getattr(host, 'preferences', None))
+    root = getattr(getattr(host, 'st', None), 'root', None)
+    if root is not None:                       # R-0081 r1: a registered owner channel's hook secret
+        from .hooks import owner_secret_paths
+        paths += owner_secret_paths(root, home)
     return [p for p in (_credential_path(p, home, home) for p in paths) if p]
 
 
@@ -141,6 +145,7 @@ COMMANDS = MappingProxyType({
     'FriendsTellOnce': 'Send exactly one approved message to one fixed friend without widening the native sandbox.',
     'agentj mail workflow-grant': 'Create a durable delegation allowing a workflow to send mail to the owner.',
     'agentj automation grant': 'Create a durable grant letting one webhook / scheduled task mail listed third-party recipients.',
+    'agentj hook owner-channel': 'Let one self-built webhook entry speak as the owner in the main conversation (R-0081).',
     'AuthRescue': 'Insert or replace AI account login credentials in the host settings.',
     'owner_hosts_set': 'Change cross-host trust and secret-routing peers.',
     'security_begin': 'Begin a paired-device or credential trust-root rotation.',

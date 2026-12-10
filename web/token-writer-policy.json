@@ -254,6 +254,57 @@
         "--popup-top",
         "--popup-width"
       ]
+    },
+    {
+      "path": "js/cardplace.js",
+      "line": 198,
+      "sourceSha256": "7d5dd7cbe992747b7b62018495a9d2ab2e2f07046ad7e9b670d6c1a7431db708",
+      "kind": "finite-layout-vars",
+      "purpose": "R-0078/79 secret-card viewport and copy layout use the existing finite set of CSS tokens.",
+      "tokenNames": [
+        "--host-stage-height",
+        "--host-stage-left",
+        "--host-stage-top",
+        "--host-stage-width"
+      ]
+    },
+    {
+      "path": "js/popup-layout.js",
+      "line": 41,
+      "sourceSha256": "fc69f57d8969cd54fbed8538b3953a606c65b5a20a200a747b5fa9e0f77b8a48",
+      "kind": "finite-layout-vars",
+      "purpose": "R-0078/79 secret-card viewport and copy layout use the existing finite set of CSS tokens.",
+      "tokenNames": [
+        "--ink",
+        "--pg"
+      ]
+    },
+    {
+      "path": "js/popup-layout.js",
+      "line": 42,
+      "sourceSha256": "fc69f57d8969cd54fbed8538b3953a606c65b5a20a200a747b5fa9e0f77b8a48",
+      "kind": "finite-layout-vars",
+      "purpose": "R-0078/79 secret-card viewport and copy layout use the existing finite set of CSS tokens.",
+      "tokenNames": [
+        "--ink",
+        "--pg"
+      ]
+    },
+    {
+      "path": "js/popup-layout.js",
+      "line": 57,
+      "sourceSha256": "fc69f57d8969cd54fbed8538b3953a606c65b5a20a200a747b5fa9e0f77b8a48",
+      "kind": "finite-layout-vars",
+      "purpose": "R-0078/79 secret-card viewport and copy layout use the existing finite set of CSS tokens.",
+      "tokenNames": [
+        "--popup-card-left",
+        "--popup-card-width",
+        "--popup-center",
+        "--popup-height",
+        "--popup-left",
+        "--popup-top",
+        "--popup-width"
+      ]
     }
   ]
 }

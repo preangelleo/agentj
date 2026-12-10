@@ -1,0 +1,136 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.5",
+ "items": [
+  {
+   "zh": {
+    "what": "心跳可以盯一个公开网页：内容真的变了才通知一次，空白和格式变化不打扰；可以暂停和删除。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Heartbeat can watch a public web page: you get one notice when the content really changes, not for whitespace or formatting; watches can be paused and removed.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "收到心跳、定时任务或 Webhook 的结果时，点开「为什么收到」可以看到是哪一条规则发来的，并直接找到对应设置。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Results from a heartbeat, scheduled task or webhook now show “Why you got this”, naming the rule that sent it and linking to its setting.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "在 Linux 主机上，你自己搭的入口（例如自己的 X Bot）可以登记为你本人的通道：在手机上用指纹批准后，从它发来的消息按你本人的指令处理；随时可以撤销。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "On Linux hosts, an entry point you built yourself, such as your own X bot, can be registered as your own channel: approve it with a fingerprint on the phone, and its messages count as yours. You can revoke it at any time.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "后台任务完成后，Agent 可以在原任务范围内查看它自己启动的进程和服务状态，不用你再确认；换对象、超时或要删除、付款时仍会先问你。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "After a background job finishes, the Agent can check the processes and services that job started without asking you again; new targets, expired jobs, deletions and payments still ask first.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "需要凭据卡而共享 Claude 会话正忙时，请求会排队，空下来后再给你发卡；被拒的请求会说明原因和怎么重试。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When a credential card is needed while the shared Claude session is busy, the request waits and the card arrives once it is free; refused requests say why and how to retry.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "未登记的程序发来的通知会先暂存，手机弹出登记卡，你批准后才补发；doctor 会列出定时任务里还没登记的通知来源。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Notices from a program that is not registered are held, and the phone shows a registration card; they are delivered only after you approve. doctor lists unregistered notice senders in scheduled jobs.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "密钥卡支持系统粘贴，粘贴时草稿不会丢；复制按钮改为实底，「已复制」显示在按钮原位。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Secret cards accept the system paste without losing the draft; the copy button is now solid and shows “Copied” in place.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "对话开头保持稳定，长会话能更多命中模型缓存。附件处理成功时，后台动态会用中英文写清结果。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The start of each conversation stays stable, so long sessions hit the model cache more often. Successful attachment handling is described in plain words in the activity log.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复主机有后台任务时升级会等满 10 分钟再回滚的问题：主机忙时这次升级会顺延到空闲时，回滚后手机会说明原因。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed upgrades that waited ten minutes and then rolled back while the host had a background job: a busy host now postpones the upgrade until it is idle, and the phone explains any rollback.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "兼容 Claude Code 2.1.341：菜单按键提示和模型选择界面的新样式都能正确识别。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Compatible with Claude Code 2.1.341: the new menu key hints and model picker are recognised.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

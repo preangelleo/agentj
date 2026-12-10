@@ -1,20 +1,20 @@
 {
   "current": {
-    "version": "0.31.4",
+    "version": "0.31.5",
     "paths": [
-      "app.25d3f4ce415dd5a5b6f887b02d8d4b8ed06c136fb78507af01540e82a560bcb5.css.gz",
+      "app.fa52a3537142fcc60298c2c8622af7d6898c33ca93d17716bb842eeaadcf6e25.css.gz",
       "brand/base.b673a446b1d49a091f866fb004014cc3aebf576d6130ada9706d5ec5789e2048.css.gz",
-      "js/locale-en.68eb9ec203b0a325e429a027dec5f7e660200dea91224f73edd21ac32b83fb59.js",
-      "js/locale-zh.4215ffe60a96043839670857cd0ee2754c9475e380959fca13b3ebf3d0443a79.js"
+      "js/locale-en.270531847fec8dca9c1931096c4e2a975d20701600293bebee375f3929c2c853.js",
+      "js/locale-zh.c031ab628362dd65996803d464a1b34c617038f8590ab68aaaa97faec54a3f3b.js"
     ]
   },
   "previous": {
-    "version": "0.31.3",
+    "version": "0.31.4",
     "paths": [
-      "app.25d3f4ce415dd5a5b6f887b02d8d4b8ed06c136fb78507af01540e82a560bcb5.css.gz",
+      "app.fa52a3537142fcc60298c2c8622af7d6898c33ca93d17716bb842eeaadcf6e25.css.gz",
       "brand/base.b673a446b1d49a091f866fb004014cc3aebf576d6130ada9706d5ec5789e2048.css.gz",
-      "js/locale-en.68eb9ec203b0a325e429a027dec5f7e660200dea91224f73edd21ac32b83fb59.js",
-      "js/locale-zh.4215ffe60a96043839670857cd0ee2754c9475e380959fca13b3ebf3d0443a79.js"
+      "js/locale-en.270531847fec8dca9c1931096c4e2a975d20701600293bebee375f3929c2c853.js",
+      "js/locale-zh.c031ab628362dd65996803d464a1b34c617038f8590ab68aaaa97faec54a3f3b.js"
     ]
   }
 }

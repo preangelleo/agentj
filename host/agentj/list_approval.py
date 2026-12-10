@@ -414,7 +414,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     # Only concrete Host executors own these historical display/proof strings.
     # Native tool parameters may contain a model-authored summary: always show
     # their actual canonical arguments instead of trusting that field.
-    host_summary = goal_card or (not harness_permission and tool in ('agentj mail workflow-grant','agentj automation grant','agentj secret grant','AuthRescue','AgentJBoundedPlan',
+    host_summary = goal_card or (not harness_permission and tool in ('agentj mail workflow-grant','agentj automation grant','agentj hook owner-channel','agentj secret grant','AuthRescue','AgentJBoundedPlan','agentj notify allow',
                                                  'agentj google youtube upload')
                     and isinstance(inp.get('summary'),str))
     # Privacy scanning is awaited I/O. Pin the request's real subject before

@@ -263,7 +263,8 @@ class ControlSocket(unittest.IsolatedAsyncioTestCase):
 
     async def test_unregistered_then_allowed_posts_one_auto_page_with_a_file_card(self):
         out, = await self.outside([self.req(text="扫码登录", files=[str(self.png)])])
-        self.assertEqual(out["error"], "unknown")
+        self.assertEqual({k: out.get(k) for k in ("ok", "held", "delivered", "error")},   # R-0087: held, not dropped
+                         {"ok": True, "held": True, "delivered": 0, "error": None})
         await self.allow("wechat-login-push", False)
         out, = await self.outside([self.req(text="扫码登录")])
         self.assertEqual(out["error"], "denied")

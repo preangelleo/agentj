@@ -1549,6 +1549,20 @@
    "verify": "agentj notify --list",
    "since": "0.23.0"
   },
+  "notify.staging": {
+   "type": "boolean",
+   "default": true,
+   "tier": "user",
+   "description": "Hold an unregistered automation's post and ask on the phone; off = refuse / 未登记的自动化消息先暂存并在手机上问；关 = 直接拒绝",
+   "aliases": [
+    "notify staging",
+    "暂存未登记通知"
+   ],
+   "needs": [],
+   "apply": "hot",
+   "verify": "agentj config get notify.staging",
+   "since": "0.31.5"
+  },
   "notify.digest_timezone": {
    "type": "string",
    "default": "Asia/Tokyo",

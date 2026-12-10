@@ -670,7 +670,8 @@ def ran_notice(host, tid) -> None:
                           f"{_reason({'reason': 'changed'}, 'en')}.") if last.get("why") == "changed" else
                      pick(lang, f"定时任务「{title}」（系统定时）" + ("通过：" if ok else "没有通过："),
                           f'Scheduled task "{title}" (system scheduler) ' + ("passed: " if ok else "did not pass: ")) +
-                     owner_text(v[13:].strip(" :—-"))[:300])
+                     owner_text(v[13:].strip(" :—-"))[:300],
+                     trigger={"kind": "scheduled_task", "ref": tid, "reason": "native"})
 
 
 # ------------------------------------------------------------------ the result notice, the confirm card

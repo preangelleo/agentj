@@ -1,6 +1,6 @@
 // P492: only host-supplied official authorization metadata; never a chat/draft value.
 import { t } from './t.js';
-import { copyNow } from './copycode.js';
+import { copyButton } from './copycode.js';
 // 0.31.2 (st_pvmk): a remote MCP server's own OAuth page. Unlike the official Claude / OpenAI / Kimi hosts below, its
 // authorization server is third-party by nature, so ANY https host passes — and the page always shows that host (`host`,
 // as the browser itself parses it: punycode, with a non-default port) so the owner sees where the button goes.
@@ -38,11 +38,16 @@ export function paintAuth(box, a) {
   const actions = document.createElement('p'); actions.className = 'mailbtns';
   const link = document.createElement('a'); link.setAttribute('data-aj-owner', 'aj-action'); link.setAttribute('data-aj-action-context','dialog'); link.href = a.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
   link.className = 'aj-action aj-action--primary'; link.textContent = mcp ? t('p0312.mcp.open', { host: a.host }) : t('ar.openLink');
-  const copy = document.createElement('button'); copy.setAttribute('data-aj-owner', 'aj-action'); copy.setAttribute('data-aj-action-context','dialog'); copy.type = 'button'; copy.className = 'aj-action'; copy.textContent = t('ar.copy');
-  const result = document.createElement('span'); result.setAttribute('role','status');
-  copy.addEventListener('click', async () => { result.textContent = t(await copyNow(a.url) ? 'ar.copied' : 'r.copy.fail'); });
-  actions.append(link, copy, result); box.append(p, actions);
-  if (a.code) { const c = document.createElement('p'); c.className = 'arcode'; c.textContent = a.code; const b = copy.cloneNode(); b.textContent = t('ar.copy'); b.addEventListener('click', async()=>{ result.textContent=t(await copyNow(a.code)?'ar.copied':'r.copy.fail'); }); box.append(c,b); }
+  const copy = (value) => {
+    const b = document.createElement('button');
+    b.setAttribute('data-aj-owner', 'aj-action');
+    b.setAttribute('data-aj-action-context', 'dialog');
+    b.type = 'button'; b.className = 'aj-action'; b.textContent = t('ar.copy');
+    b.addEventListener('click', () => copyButton(value, b, undefined, { inline: true }));
+    return b;
+  };
+  actions.append(link, copy(a.url)); box.append(p, actions);
+  if (a.code) { const c = document.createElement('p'); c.className = 'arcode'; c.textContent = a.code; box.append(c, copy(a.code)); }
   const round = document.createElement('p'); round.textContent = t('ar.round', { n:a.round, max:a.rounds }); box.append(round);
   const note = document.createElement('p'); note.textContent = t(mcp ? 'p0312.mcp.cardStep' : a.kind === 'kimi' ? 'ar.kimiLinkOnly' : 'ar.cardStep'); box.append(note);
 }

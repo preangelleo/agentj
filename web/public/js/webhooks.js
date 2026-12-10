@@ -10,6 +10,7 @@ import { t, lang, locale, onLang } from './t.js';
 import { mk, toast, confirmSheet } from './ui.js';
 import { ask1, isReady, peer } from './session.js';
 import { RelayMD } from './md.js';
+import { focusRule } from './notification-trigger.js';
 
 export const DEBOUNCE_MS = 250;
 export const TOKEN_TAIL = '/<令牌/token>';
@@ -101,11 +102,16 @@ let D = { ask: ask1, ready: isReady, supported: () => peer.p33 !== true || peer.
 /** Tests replace the session / dialog / clipboard seams; the page uses the real ones. */
 export function configure(deps) { D = { ...D, ...deps }; }
 
-let root = null, S = null, open = false, seq = 0, busy = false, timer = null, err = '';
+let root = null, S = null, open = false, seq = 0, busy = false, timer = null, err = '', pendingRef;
 
 /** settings.js: the sub-page opened (`box` = #hooks-box) → read the list. */
-export function show(box) { root = box || root || globalThis.document?.getElementById('hooks-box') || null; open = true; return load(); }
-export function close() { open = false; clearTimeout(timer); timer = null; }
+export function show(box) {
+  root = box || root || globalThis.document?.getElementById('hooks-box') || null;
+  open = true;
+  return load();
+}
+export function focusOnNextShow(ref) { pendingRef = ref; }
+export function close() { open = false; pendingRef = undefined; clearTimeout(timer); timer = null; }
 export const isOpen = () => open;
 /** app.js: `hook_changed` from the host → re-read once if the page is open (several changes in a burst = one read). */
 export function changed() {
@@ -122,8 +128,8 @@ function whyOf(m) {
 export async function load() {
   if (!root) return;
   const my = ++seq;
-  if (!D.ready()) { err = 'p366.offline'; S = null; return draw(); }
-  if (!D.supported()) { err = 'p366.old'; S = null; return draw(); }   // an older computer without `hooks1`: say so at once
+  if (!D.ready()) { pendingRef = undefined; err = 'p366.offline'; S = null; return draw(); }
+  if (!D.supported()) { pendingRef = undefined; err = 'p366.old'; S = null; return draw(); }   // an older computer without `hooks1`: say so at once
   if (!S) { err = ''; draw(t('p366.loading')); }
   const m = await D.ask({ t: 'hook_list' }, 'hook_list_res', 15000);
   if (my !== seq || !open) return;
@@ -133,6 +139,10 @@ function take(m) {
   const s = parse(m);
   if (s) { S = s; err = ''; } else { err = whyOf(m); if (m.t !== 'hook_list_res') S = null; }
   draw();
+  if (s && pendingRef) {
+    if (!focusRule(root, pendingRef)) D.toast(t('trigger.ruleMissing'), 4000);
+    pendingRef = undefined;
+  }
 }
 
 async function setOp(h, op) {

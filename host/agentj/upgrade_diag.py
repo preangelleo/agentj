@@ -1002,6 +1002,34 @@ _DOWNLOAD_SYMPTOM = {
 }
 
 
+# vr-upgrade-svc-restart-1210: why the service restart step failed — the recovery receipt's closed code (service_recovery.run)
+# or the upgrade worker's own; any other text (an exception type name) becomes restart_worker_failed.
+SERVICE_RESTART_WORDS = {
+    "maintenance_busy": ("Agent J 主机一直有任务在运行（例如后台任务或手机终端），没等到空闲，所以没有重启",
+                         "the Agent J host stayed busy with work such as a background task or the phone terminal, so it did not restart"),
+    "maintenance_restart_unconfirmed": ("后台服务是否已重启没能确认", "the background service restart could not be confirmed"),
+    "recovery_launch_failed": ("系统没能启动后台重启任务", "the operating system could not start the background restart job"),
+    "launchctl_failed": ("macOS 没能载入 Agent J 后台服务", "macOS could not load the Agent J background service"),
+    "systemctl_failed": ("Linux 没能重启 Agent J 后台服务", "Linux could not restart the Agent J background service"),
+    "recovery_inactive": ("后台服务启动后没能持续运行", "the background service did not stay running"),
+    "recovery_version_mismatch": ("后台服务没能切换到目标版本", "the background service did not switch to the target version"),
+    "restart_receipt_timeout": ("等待后台服务确认重启超时", "the background service did not confirm its restart in time"),
+    "restart_command_failed": ("主机未能安排后台服务重启", "the host could not schedule the background service restart"),
+    "restart_worker_failed": ("后台重启任务出错", "the background restart job failed"),
+}
+BUSY_RETRY = ("之后主机空闲时或夜间会自动再试；也可以等手头任务结束后在手机发 /update。",
+              " It tries again by itself when the host is idle or overnight; or send /update from the phone once its work is done.")
+
+
+def restart_code(value):
+    return value if isinstance(value, str) and value in SERVICE_RESTART_WORDS else "restart_worker_failed"
+
+
+def restart_failure_words(reason, lang):
+    words = SERVICE_RESTART_WORDS.get(reason) if isinstance(reason, str) else None
+    return words[lang == "en"] if words else None
+
+
 def preparation_timeout(res: dict):
     """Which kind of preparation ran out of time, before any change to the program — or None (the installer itself).
     network: a step that reads the package host was cut off. local: the offline check or a local helper was cut off.
@@ -1207,9 +1235,12 @@ def owner_sentence(res: dict, rep: dict, lang: str = "zh") -> str:
     why = (download_failure_words(res, lang) if res.get("reason") == "download_failed" else
            REASON_WORDS.get(res.get("reason"), ("升级过程遇到问题", "the upgrade could not finish"))[en])
     dependency = dependency_message(res, lang)
-    why = dependency or why
+    why = dependency or restart_failure_words(res.get("detail"), lang) or why
     to, frm = res.get("to") or "?", res.get("from") or __version__
-    if res.get("rollback") == "ok" or install_unchanged(res):
+    if res.get("rollback_check") == "version_unchanged" and res.get("rollback_failure") == "service_restart_failed":
+        where = (f"{frm} is installed again, but the service restart is unconfirmed" if en else
+                 f"已装回 {frm}，后台服务是否重启仍待确认")
+    elif res.get("rollback") == "ok" or install_unchanged(res):
         where = f"still on {frm}, working as before" if en else f"Agent J 主机仍是 {frm}，照常可用"
     elif res.get("service") == "no_systemd":     # P278
         where = (f"{to} is installed, but the Agent J host has no systemd to restart the background service: turn it on as the "

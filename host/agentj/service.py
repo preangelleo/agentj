@@ -285,13 +285,24 @@ def prepare_binary_env(n: str, environ=None, previous=None) -> tuple[dict, list[
     return env, notes
 
 
+_PLIST_ERRORS = (OSError, ValueError, AttributeError, IndexError, OverflowError, RecursionError, ExpatError)
+
+
+def _plist_environment(raw: bytes) -> dict | None:
+    doc = plistlib.loads(raw)
+    values = doc.get("EnvironmentVariables", {}) if isinstance(doc, dict) else None
+    return values if isinstance(values, dict) else None
+
+
 def installed_environment(n: str) -> dict:
     """Read only PATH and executable paths; never return credential variables."""
     path = Path(unit_dir()) / (n + ".service") if platform() == "linux" else Path(plist_path(n))
     allowed = ("PATH", *CAPTURED_ENV[1:])
     try:
         if platform() == "macos":
-            values = plistlib.loads(path.read_bytes()).get("EnvironmentVariables", {})
+            # A running LaunchAgent may outlive a damaged disk copy. Previous paths are optional;
+            # install rebuilds the managed plist from the owner's saved service env and current paths.
+            values = _plist_environment(path.read_bytes()) or {}
         else:
             values = {}
             for line in path.read_text().splitlines():
@@ -301,20 +312,16 @@ def installed_environment(n: str) -> dict:
                         if sep and key in allowed:
                             values[key] = value.replace("%%", "%")
         return {k: v for k, v in values.items() if k in allowed and isinstance(v, str)}
-    except (OSError, ValueError):
+    except _PLIST_ERRORS:
         return {}
-
-
-_PLIST_ERRORS = (OSError, ValueError, AttributeError, IndexError, OverflowError, RecursionError, ExpatError)
 
 
 def launchd_environment(path):
     from .keys_found import Unsafe, read_bytes
     try:
-        values = plistlib.loads(read_bytes(path)).get("EnvironmentVariables", {})
+        return _plist_environment(read_bytes(path))
     except (Unsafe, *_PLIST_ERRORS):
         return None
-    return values if isinstance(values, dict) else None
 
 
 def launchd_api_names(path):

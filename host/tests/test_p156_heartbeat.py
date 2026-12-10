@@ -172,7 +172,10 @@ class Decide(unittest.TestCase):
         self.assertTrue(send.text.startswith("〔Agent J 心跳〕"))
         self.assertIn("醒来以后按顺序做", send.text)
         page = self.host.hist.get(send.turn)
-        self.assertEqual(page["src"], {"k": "agent", "via": "heartbeat", "text": privacy.owner_text(send.text)})
+        self.assertEqual(page["src"], {
+            "k": "agent", "via": "heartbeat", "text": privacy.owner_text(send.text),
+            "trigger": {"kind": "heartbeat", "reasons": self.h.last_precheck["reasons"]},
+        })
         self.assertTrue(hb.prompt_path().exists(), "the default template is written on the first beat")
         send.state = "delivered"
         self.assertIsNone(asyncio.run(self.h.tick(t + 60)), "not due again within the interval")

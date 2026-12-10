@@ -173,7 +173,8 @@ class Book:
         if chain is None or send is None:
             return None
         grant = agent.__dict__.get("_continuation_chains", {}).get(chain)
-        if provenance.owner_intent(getattr(send, "source", None), send) and not provenance.untrusted_turn(agent):
+        from .hook_service import owner_turn
+        if provenance.owner_intent(getattr(send, "source", None), send) and (not provenance.untrusted_turn(agent) or owner_turn(agent)):
             opening = agent.__dict__.get("_continuation_opening")
             if opening is not None and grant and any(root.roster is opening and root.send is send for root in grant.roots):
                 opening.bind()

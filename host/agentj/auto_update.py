@@ -100,16 +100,12 @@ def command(args):
     return 0
 
 
-def touch(st, now=None, *, editing=False):
-    with st.config_lock():
-        return _touch(st, now, editing=editing)
-
-
-def _touch(st, now=None, *, editing=False):
+def touch(st, now=None):
     """Only authenticated phone activity calls this; independent of log/history switches."""
-    rec = read(st)
-    rec['gray_edit_at' if editing else 'phone_at'] = time.time() if now is None else now
-    write(st, rec)
+    with st.config_lock():
+        rec = read(st)
+        rec['phone_at'] = time.time() if now is None else now
+        write(st, rec)
 
 
 def busy(host):
@@ -136,13 +132,11 @@ def maintenance_ready(host):
     return True
 
 
-def gray_maintenance_ready(host):
-    from . import restart_gate
-    now = time.time()
-    return (maintenance_ready(host)
-            and restart_gate.gray_activity_idle(host.st.root, latest=getattr(host, '_gray_phone_at', 0), now=now)
-            and (restart_gate.gray_night(host.st.root, now)
-                 or not any(s.state == 'ready' and s.fg and not s.gray_edit for s in host.sessions.values())))
+def install_ready(host):
+    """vr-upgrade-svc-restart-1210: an unattended install starts only when the restart gate would let it finish; otherwise
+    the package is replaced, the restart is refused (maintenance_busy) and the attempt rolls back."""
+    return (not busy(host) and not impact(host) and not getattr(host, "_phone_say_admissions", 0)
+            and maintenance_ready(host))
 
 
 def _others_busy(host):
@@ -1349,6 +1343,8 @@ def finish(st, result, diag=None, hold=False):
     result.update(upgrade_diag.dependency_fields(diag or {}))     # 0334
     if (diag or {}).get('step') == 'download':
         result.update(step='download', detail=diag.get('detail', 'Exception'))
+    elif (diag or {}).get('step') == 'service' and upgrade_diag.restart_code(diag.get('detail')) == diag.get('detail'):
+        result['detail'] = diag['detail']      # vr-upgrade-svc-restart-1210: a closed code the notice can say in words
     elif result.get('phase') == 'prepared' and (diag or {}).get('step') == 'install':
         result['step'] = 'install'
     if result.get('result') != 'ok' and (diag or {}).get('failure') in ('permission_denied', 'not_owner'):
@@ -1442,7 +1438,9 @@ def notice(r, lang='zh', prefs=None, harness=None):
                   if lang == 'en' else "自动升级已开启，主机之后空闲时或夜间会自动再试。") + guide)
     reason = r.get('reason')
     en = lang == 'en'
-    reason = dependency or (upgrade_diag.download_failure_words(r, lang) if reason == 'download_failed' else
+    if r.get('detail') == 'maintenance_busy' and r.get('result') == 'rolled_back':
+        guide = upgrade_diag.BUSY_RETRY[en] + guide     # vr-upgrade-svc-restart-1210
+    reason = dependency or upgrade_diag.restart_failure_words(r.get('detail'), lang) or (upgrade_diag.download_failure_words(r, lang) if reason == 'download_failed' else
                             upgrade_diag.missing_program_words(r, lang) if reason == 'installer_missing' and r.get('missing_program') else
                             upgrade_diag.REASON_WORDS.get(reason, ('升级过程遇到问题', 'the upgrade could not finish'))[en])
     own = (' ' + upgrade_owner.sentence(r, lang)) if r.get('owner_kind') and r.get('fix') else ''   # #475
@@ -1710,21 +1708,33 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
                 diag.update(update.version_diag(v, version, job.get('from'), job['install']))
             raise ValueError('version_mismatch')
         stage = 'service'
+
+        def restart_failed(code):
+            if diagnose:        # vr-upgrade-svc-restart-1210: the recovery receipt's closed code, not a bare ValueError
+                diag['detail'] = upgrade_diag.restart_code(code)
+            return ValueError('restart_failed')
         if restart:
             restart(version)
         else:
             r = runner(argv + ['service', 'install', '--deferred', version])
+            # vr-upgrade-svc-restart-1210: the busy host refused the upgrade's restart and the previous version still
+            # serves. Its own worker rewrites the service definition and restarts once idle; do not wait for it here
+            # (the same busy host would refuse again and the rollback would be reported as failed).
+            busy_old = (not diagnose and diag.get('detail') == 'maintenance_busy' and not r.returncode
+                        and service_recovery.process_version(st) == version)
             if r.returncode:
                 from .upgrade_diag import tail
                 (diag if diagnose else rb)['stderr_tail'] = tail(getattr(r, 'stderr', '') or '')
-                raise ValueError('restart_failed')
+                raise restart_failed('restart_command_failed')
             end = time.monotonic() + 90 + service_recovery.READY_LIMIT   # P142: the worker may wait for an idle serve
-            while True:
+            while not busy_old:
                 rec = service_recovery.read(st) or {}
                 if rec.get('target') == version and rec.get('status') == 'ok':
                     break
-                if rec.get('status') in ('failed', 'rolled_back') or time.monotonic() >= end:
-                    raise ValueError('restart_failed')
+                if rec.get('status') in ('failed', 'rolled_back'):
+                    raise restart_failed(rec.get('reason') if rec.get('target') == version else None)
+                if time.monotonic() >= end:
+                    raise restart_failed('restart_receipt_timeout')
                 time.sleep(.25)
         stage = 'health'
         for attempt in range(SELF_CHECK_TRIES):

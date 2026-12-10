@@ -1875,6 +1875,16 @@ async function main() {
     saidOld: (text) => snap.synthSaid(text, api.myIdSync()),
     settings: settings.toggleFromKey,
     openSettings: () => settings.open(),
+    openNotificationTrigger: ({ kind, ref, reasons }) => {
+      if (kind === 'heartbeat') {
+        const loc = reasons.includes('daily_schedule') ? 'hb-daily' : reasons.includes('prompt_changed') ? 'hb-prompt' : 'hb-row';
+        settings.go(loc, { jumpOnly: true });
+      } else if (kind === 'webhook') settings.openHookRule(ref);
+      else if (kind === 'scheduled_task') {
+        settings.close();
+        controls.openPanel('tasks', ref);
+      }
+    },
     openShotSetting: () => settings.openShot(),     // P398 (#156): the 「自动放入 · 设置里可关」 chip
     repairSupported: () => cmdrun.supports('reconnect'),
     repairConnection: () => { settings.openRescue(); cmdrun.run('reconnect'); },

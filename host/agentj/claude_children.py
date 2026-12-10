@@ -61,12 +61,14 @@ class Launch:
 
     def authority_live(self):
         from .approval_material import feedback_pairing_live
+        from .hook_service import owner_send
         host = self.roster.agent.host
         return (self.roster.live() and host.st is self.state
                 and host.estop is self.estop and str(host.hist.epoch) == self.epoch
                 and self.send.state not in ('cancelled', 'failed')
                 and self.source == provenance.normalize(self.send.source)
                 and self.send.approval_origin == self.origin
+                and (self.source.get('kind') != 'hook' or owner_send(host, self.send))   # R-0081
                 and (not self.device or (self.state.sign_key(self.device) == self.key
                                          and feedback_pairing_live(host, self.send))))
 

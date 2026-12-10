@@ -15,7 +15,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from . import bg, compact_status, compactprep, danger, fence, humane, slash, main_identity
+from . import bg, claude_account_resume, compact_status, compactprep, danger, fence, humane, slash, main_identity
 from .slash import Result
 from .envcompat import getenv
 from .text import clean, clean_line, text_units, pick
@@ -1132,6 +1132,8 @@ class Agent:
         st = self.host.st
         cleared = not st.agent_session(self.kind) and bool(st.agent_session(self.kind + ".prev"))
         st.set_agent_session(self.kind, sid)
+        if hasattr(self, "_start_account"):
+            claude_account_resume.record(st, self.kind, sid, self._start_account)
         if cleared:
             self.host.clear_resume(self.kind, sid)
 
@@ -1390,6 +1392,8 @@ class ClaudeAgent(Agent):
             a += ["--permission-mode", "default"]
         if resume:
             a += ["--resume", resume]
+            if resume == getattr(self, "_switch_sid", None):   # vr-cc2341: only after Agent J's own registered switch
+                a.append(claude_account_resume.FLAG)
         return a
 
     async def _spawn(self) -> bool:
@@ -1408,7 +1412,10 @@ class ClaudeAgent(Agent):
         if self.start_refused():
             self.failed_start = True
             return False
-        argv = await self.authorized_launch_argv(self.argv(self.host.st.agent_session(self.kind)))
+        sid = self.host.st.agent_session(self.kind)
+        self._start_account, allow = await asyncio.to_thread(claude_account_resume.plan, self.host.st, self.kind, sid, exe)
+        self._switch_sid = sid if allow else None
+        argv = await self.authorized_launch_argv(self.argv(sid))
         if argv is None:
             self.failed_start = True
             return False
@@ -1784,7 +1791,9 @@ class ClaudeAgent(Agent):
                     self.fail_notice(fallback.API_CREDIT_LOW)
                 elif not self._unsupported_model(ev):   # P219: ordinary turns retry an unavailable model on the default
                     self._auth_signal(r)
-                    self.fail_notice(claude_auth.failure_notice(self.cfg.get("language", "zh")) if claude_auth.login_failure(r) else
+                    self.fail_notice(claude_account_resume.NOTICE[pick(self.cfg.get("language", "zh"), "zh", "en")]
+                                     if claude_account_resume.refused(r) else   # vr-cc2341: before login_failure ("sign in again")
+                                     claude_auth.failure_notice(self.cfg.get("language", "zh")) if claude_auth.login_failure(r) else
                                      "Agent J 这一轮没有正常完成" + (f"：{clean(r, 300)}" if isinstance(r, str) and r else "。"))
                     from . import quota_resume
                     if quota_resume.claude_limit(r):

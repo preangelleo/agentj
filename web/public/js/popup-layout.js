@@ -47,7 +47,12 @@ export function layoutPopups(roots) {
   const growBottom=settingsFrame?Math.min(edgeBottom,settingsFrame.bottom):quota?.height>0?Math.min(edgeBottom,quota.top):bottom;
   const cardHeight=grow?Math.max(44,growBottom-top):height;
   const settingCenter=settings&&!grow,viewLeft=vv?.offsetLeft||0,viewWidth=vv?.width||innerWidth;
-  const geometry=settingCenter?{top:edgeTop,left:viewLeft,width:viewWidth,height:edgeBottom-edgeTop,cardWidth:Math.min(30*parseFloat(getComputedStyle(document.documentElement).fontSize),viewWidth-2*GUTTER),center:(edgeTop+edgeBottom)/2}:{top,left:grow?0:frame.left,width:grow?innerWidth:frame.width,height:cardHeight,cardWidth:grow?innerWidth:width,cardLeft:grow?0:frame.left+(frame.width-width)/2,center:top+height/2};
+  // iOS can blur a password input while its Paste menu is open. Use the live
+  // keyboard viewport until it grows back, even if the reading floor moves.
+  const secretKeyboard=grow&&root.matches('#elev.secret')&&document.documentElement.dataset.ios==='1'&&vv&&innerHeight-vv.height>120;
+  const geometry=secretKeyboard?{
+    top:edgeTop,left:viewLeft,width:viewWidth,height:vv.height,cardWidth:viewWidth,cardLeft:viewLeft,center:edgeTop+vv.height/2
+  }:settingCenter?{top:edgeTop,left:viewLeft,width:viewWidth,height:edgeBottom-edgeTop,cardWidth:Math.min(30*parseFloat(getComputedStyle(document.documentElement).fontSize),viewWidth-2*GUTTER),center:(edgeTop+edgeBottom)/2}:{top,left:grow?0:frame.left,width:grow?innerWidth:frame.width,height:cardHeight,cardWidth:grow?innerWidth:width,cardLeft:grow?0:frame.left+(frame.width-width)/2,center:top+height/2};
   if(settingCenter)geometry.cardLeft=viewLeft+(viewWidth-geometry.cardWidth)/2;
   for(const[k,v]of Object.entries(geometry)){const prop='--popup-'+k.replace(/[A-Z]/g,m=>'-'+m.toLowerCase()),value=v+'px';if(root.style.getPropertyValue(prop)!==value)root.style.setProperty(prop,value);}
   // ontop's fixed approval stays in the browser top layer, but must not inherit

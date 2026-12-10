@@ -5,6 +5,11 @@ from . import preference_values, provenance
 
 TTL = 86400
 KEY = 'agent.background_continuation'
+# R-0080 / R-0083: the only process / unit reads a completion turn adds. Exact argv; PID / UNIT are the ones the host
+# recorded at launch for that notice's own owner-chain jobs (never notice, report or tool text). No job logs (security
+# r1 HIGH-1: native output is not redacted; the notice's log_tail is). Anything else naming these programs is held.
+TASK_READS = (('ps', '-p', 'PID'), ('systemctl', '--user', 'is-active', 'UNIT'))
+TASK_PROGRAMS = frozenset({'ps', 'systemctl', 'journalctl', 'kill', 'pkill', 'killall'})
 
 
 def enabled(agent):
@@ -84,6 +89,48 @@ class HostLaunch:
                 and getattr(getattr(agent, 'proc', None), 'returncode', None) is None)
 
 
+class Tasks:
+    """R-0080: one completion notice's own jobs (one owner chain, all host-known), bound to the turn that reads them."""
+
+    def __init__(self, host, send):
+        self.host, self.send, self.rows = host, send, send.tasks
+        self.gen = self._gen()
+
+    def _gen(self):
+        host = self.host
+        agent = host.agent
+        return (agent, agent.kind, _session(agent)[0], str(host.hist.epoch), agent.__dict__.get('_continuation_epoch'),
+                tuple(sorted((d, host.st.sign_key(d)) for d in host.st.devices())))     # any pairing change ends it
+
+    def live(self):
+        host, launch = self.host, self.host.busy.launch
+        return (getattr(host.agent, 'cur_send', None) is self.send and self.send.state not in ('cancelled', 'failed')
+                and self._gen() == self.gen and not host.stopped() and not host.stopping.is_set()
+                and all(launch.chain(row[1]) and launch.task(row[0]) == row[1:] for row in self.rows))
+
+
+def _alive_as(pid, start):
+    try:
+        with open('/proc/%d/stat' % pid) as f:
+            return f.read().rsplit(')', 1)[1].split()[19] == start
+    except (OSError, IndexError):
+        return None
+
+
+def task_read(tasks, name, args):
+    if not isinstance(tasks, Tasks) or not tasks.live():
+        return False
+    pids = {str(r[2]): r[3] for r in tasks.rows if type(r[2]) is int and r[2] > 1}
+    units = {r[4] for r in tasks.rows if r[4] and not r[4].startswith('-')}
+    for shape in TASK_READS:
+        if (shape[0], len(shape) - 1) != (name, len(args)):
+            continue
+        if all(got in pids and _alive_as(int(got), pids[got]) is not False if want == 'PID' else got in units
+               if want == 'UNIT' else got == want for want, got in zip(shape[1:], args)):
+            return True
+    return False
+
+
 def remember(agent, send, cid):
     if getattr(getattr(agent, 'host', None), 'agent', None) is not agent:
         return
@@ -117,6 +164,7 @@ def begin(host, send):
     from .background_done import CompletionSend
     if type(send) is not CompletionSend or hasattr(send, 'continuation'):
         return
+    send.job_reads = Tasks(host, send) if getattr(send, 'tasks', ()) else None
     ids = _host_chain(agent)
     book = agent.__dict__.get('_continuation_chains', {})
     exact = send is getattr(getattr(host, 'background_done', None), 'inflight', None)
@@ -235,7 +283,8 @@ _WHAT = {'card': ('需要审批卡的操作', 'an action that needs an approval 
          'credentials': ('碰凭据', 'touching credentials'),
          'opaque': ('跑一条看不出效果的命令', 'a command whose effect cannot be read'),
          'service': ('动系统服务', 'touching a system service'),
-         'startup': ('改设置、定时任务或启动项', 'changing settings, schedules or startup files')}
+         'startup': ('改设置、定时任务或启动项', 'changing settings, schedules or startup files'),
+         'scope': ('超出这项后台活范围的一步', 'a step outside this background job')}
 
 
 def owner_work(native, send):
@@ -303,7 +352,7 @@ def fused(host):
     host.hist_add({'k': 'agent', 'text': ''}, en if host.lang == 'en' else zh, 'done')
 
 
-def restricted(host, tool, inp, cwd, grant):
+def restricted(host, tool, inp, cwd, grant, tasks=None):
     """→ why the step is held for the owner (a _WHAT key, truthy), or False."""
     from . import approval_offlist, danger, policy_registry, trust_taint, uv_list
 
@@ -322,10 +371,18 @@ def restricted(host, tool, inp, cwd, grant):
     for cat in ('credentials', 'opaque', 'service'):
         if cat in cats:
             return cat
+    if 'delete' in cats:
+        return 'fingerprint'      # R-0080: a deletion waits for the owner, like any irreversible step
     if native == 'Bash':
         for cmd in danger.lex(data['command']):
             for simple in danger.unwrap(cmd):
-                args = uv_list._agentj_args(simple.name, simple.args)
+                args, argv = uv_list._agentj_args(simple.name, simple.args), list(simple.args)
+                if simple.name in TASK_PROGRAMS:
+                    if not (task_read(tasks, simple.name, argv)
+                            or simple.name == 'systemctl' and approval_offlist._systemctl_ok(argv)
+                            or simple.name == 'journalctl' and approval_offlist._journal_ok(argv)):
+                        return 'scope'
+                    continue
                 if (args and args[:2] == ['config', 'set']
                         or simple.name == 'crontab' and list(simple.args) != ['-l']
                         or simple.name == 'systemd-run' and '--user' in simple.args
@@ -339,10 +396,14 @@ def restricted(host, tool, inp, cwd, grant):
         '.zshrc', '.zlogin', '.zlogout', '.kshrc', '.cshrc', '.tcshrc', '.login', '.logout')}
     trees = (config + '/fish', config + '/systemd/user', home + '/.local/share/systemd/user',
              home + '/.config/systemd/user', '/etc/systemd/user', '/usr/lib/systemd/user', '/var/spool/cron')
+    import tempfile
+    roots = [os.path.realpath(d) for d in (cwd, tempfile.gettempdir()) if d and os.path.realpath(d) != '/']
     for target in uv_list.write_targets(tool if op in ('exec_command', 'shell_command', 'execute_command') else native,
                                         data | {k: inp[k] for k in ('workdir',) if k in inp}, cwd=cwd, lexical=True):
         if target and (target in startup or target in ('/etc/crontab', '/etc/anacrontab')
                        or any(target == d or target.startswith(d + '/') for d in trees)
                        or '/.git/hooks/' in target + '/' or target.startswith('/etc/cron.')):
             return 'startup'
+        if target and not all(any(t == r or t.startswith(r + '/') for r in roots) for t in (target, os.path.realpath(target))):
+            return 'scope'        # R-0080: a new object outside the working folder and the temp folder
     return False

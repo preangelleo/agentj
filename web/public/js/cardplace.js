@@ -213,6 +213,9 @@ export function initCardPlace(t) {
   if (typeof MutationObserver !== 'undefined') new MutationObserver(go).observe(document.body, { subtree: true, childList: true, attributes: true,
     attributeFilter: ['hidden', 'open', 'class', 'data-view', 'data-sheet'] });
   addEventListener('resize', go);
+  for (const event of ['resize', 'scroll']) window.visualViewport?.addEventListener(event, () => {
+    if (document.documentElement.dataset.ios === '1' && document.querySelector('#elev.secret:not([hidden])')) go();
+  });
   if(typeof ResizeObserver!=='undefined'&&$('stage'))new ResizeObserver(go).observe($('stage'));
   sync();
 }

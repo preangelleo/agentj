@@ -4938,6 +4938,8 @@ body:has(#elev.secret:not([hidden])) #tools{visibility:hidden}
 /* Metadata fields keep their own inset and a complete, independently rounded copy control. */
 .elev .elev-rows dd.mono.cc-in{min-height:calc(var(--ui-tap) + 2 * var(--sp-2));padding-right:calc(var(--ui-tap) + 2 * var(--sp-2));display:flex;align-items:center}
 .elev .cc-in>.cc-btn{width:var(--ui-tap);height:var(--ui-tap);top:var(--sp-2);right:var(--sp-2);border-radius:var(--r-md)}
+#elev.secret .elev-auth button.aj-action{background:var(--lotion);color:var(--noir);border:0}
+#elev.secret .cc-in>.cc-btn.cc-feedback>.cc-result{bottom:auto;top:50%;left:auto;right:calc(100% + var(--sp-1));transform:translateY(-50%)}
 /* Keep the existing secret actions reachable on a short portrait display. */
 @media(max-width:600px){
   #elev.secret .elev-hide{top:var(--ui-space-control)}

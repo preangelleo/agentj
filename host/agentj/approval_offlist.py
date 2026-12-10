@@ -14,7 +14,7 @@ from . import uv_list   # 0313-secret-run: the credential refusal names agentj s
 # Together with uv_list.required() this IS the card list. A native (harness) request may only use AskUserQuestion.
 CARD_LIST = frozenset({"FriendsTellOnce", "AskUserQuestion", "SandboxOnce", "AuthRescue", "AgentJBoundedPlan", "company.write",
                        "agentj core mcp add", "agentj learn", "agentj plaza", "agentj local record", "agentj local relink",
-                       "agentj relay", "agentj google youtube upload"})
+                       "agentj relay", "agentj google youtube upload", "agentj notify allow"})
 NATIVE_CARDS = frozenset({"AskUserQuestion"})
 
 TRUST = ("owner", "host", "host_read", "external", "unknown")
@@ -94,7 +94,8 @@ def _from_normalized(host, src, send=None):
         return _make("owner_terminal", None, "owner")
     channel = provenance.owner_channel(src)
     if channel is not None:
-        return _make("owner_channel", _CHANNEL_NAMES.get(channel, (channel, channel)), "owner")
+        return _make("owner_channel", ("Webhook " + src["hook"][:8],) * 2 if channel == "hook"
+                     else _CHANNEL_NAMES.get(channel, (channel, channel)), "owner")
     if kind == "system":
         if send is not None and getattr(send, "hook_notice", None):
             return _make("webhook", _short(send.hook_notice, 12), "external")
@@ -490,6 +491,8 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
         if turn in _SYSTEM_KINDS:
             kind, name, trust = _SYSTEM_KINDS[turn]
             src = _artifacts(_make(kind, _SYSTEM_NAMES.get(name) if name else None, trust), send, "report_paths")
+            if turn == "background_done" and getattr(send, "job_reads", None) is not None:
+                src["tasks"] = send.job_reads       # R-0080: host-recorded jobs of this notice, checked live at use
             return _systurn(host, src) if turn in ("background_done", "compact_resume") else src
         if getattr(send, "goal_step", None):
             steps = getattr(getattr(host, "goals", None), "steps", None)
@@ -792,11 +795,11 @@ def _quiet(redirs, ok):
     return not redirs or ok and all(r == "/dev/null" for r in redirs)
 
 
-def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None):
+def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None, tasks=None):
     """security r1 C1/C2/H2: the only reads a host_read / external / unknown turn runs without the owner — a closed
     program list on closed flags and verified operands, never danger.readonly's open list. `notice` (a native
     completion) = host_read without git; `extra` = the turn's own artifacts (_Art); `touched` → _Touched (0313)."""
-    from . import danger, host_turns
+    from . import continuation, danger, host_turns
     if not isinstance(inp, dict) or not cwd:
         return False
     roots = [os.path.realpath(cwd)] + ([_Art(extra, cwd, host)] if extra else [])
@@ -860,7 +863,8 @@ def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None):
             operands = host_turns._operands(s)
             if not operands or not all(_file_ok(w, here, roots, host) for w in operands):
                 return False
-        else:
+        elif not (s.name in ("ps", "systemctl") and _exe_ok(host, s.name, cwd)
+                  and continuation.task_read(tasks, s.name, args)):       # R-0080: exact, bound to this notice's jobs
             return False
     return True
 
@@ -873,7 +877,7 @@ _DIAG_LS = frozenset("lahAt1SrdFpinsgoGcuUXv")          # read-only ls letters; 
 _DIAG_LS_LONG = frozenset({"--all", "--almost-all", "--human-readable", "--full-time"})
 _DIAG_FIND = {"-name": "pattern", "-iname": "pattern", "-path": "pattern", "-type": "type", "-maxdepth": "depth",
               "-mtime": "number", "-size": "size", "-print": None}
-_DIAG_SYSTEM = frozenset({"journalctl", "systemctl", "ls", "find", "cat", "head", "tail", "nl", "wc"})
+_DIAG_SYSTEM = frozenset({"journalctl", "systemctl", "ps", "ls", "find", "cat", "head", "tail", "nl", "wc"})
 
 
 def _diag_units():
@@ -1162,14 +1166,15 @@ def decide(host, tool, inp, cwd, src):
         return "deny", "off_list_" + hit, hit
     if grant := src.get("continuation"):
         from . import continuation
-        if held := not grant.live() or continuation.restricted(host, tool, inp, cwd, grant):
+        if held := not grant.live() or continuation.restricted(host, tool, inp, cwd, grant, src.get("tasks")):
             src["held"] = held
             return "deny", "off_list_write_host_read", "write"
         return "allow", "off_list_continuation", None
     if trust in ("owner", "host"):
         return "allow", "off_list", None
     tier = ("notice" if src["native_notice"] == "owner" else "unknown") if src.get("native_notice") else trust
-    if closed_read(host, tool, inp, cwd, tier, src.get("artifacts"), src.get("touched") if tier != "unknown" else None):
+    if closed_read(host, tool, inp, cwd, tier, src.get("artifacts"), src.get("touched") if tier != "unknown" else None,
+                   src.get("tasks") if tier == "host_read" else None):
         return "allow", "off_list_read", None
     if trust == "external" and _same_owner_live(src) and closed_diag(host, tool, inp, cwd):
         return "allow", "off_list_diag", None      # R-0056: the relation is re-checked here, at decision time

@@ -16,6 +16,7 @@ import argparse
 import asyncio
 import collections
 import contextlib
+import contextvars
 import json
 import os
 import pathlib
@@ -25,7 +26,7 @@ import struct
 import sys
 import time
 
-from . import event_inbox, hooks, privacy, relaydiag, wire
+from . import event_inbox, hooks, privacy, provenance, relaydiag, wire
 
 SOCK_NAME = "hooks.sock"
 ENV = "AGENTJ_HOOKS_SOCK"
@@ -37,6 +38,10 @@ MERGE = 3                           # triage notices per hook per minute before 
 WAKE_WAIT = 20
 RECONNECT = (1.0, 60.0)
 SECRET_DIR = "~/.local/share/agentj-hooks"
+OWNER_TOOL = "agentj hook owner-channel"     # R-0081: the owner-channel registration card (uv_list.COMMANDS)
+PROOF_KEYS = ("rid", "device", "sig", "fa", "summary", "kind", "channel", "approval_v", "envelope")
+_PEER = contextvars.ContextVar("agentj_hook_peer", default=None)     # hooks.sock kernel peer pid (on_client)
+_PEER_FD = contextvars.ContextVar("agentj_hook_peer_fd", default=None)   # its SO_PEERPIDFD (Linux), closed with the connection
 
 
 class OrderSink:
@@ -108,6 +113,8 @@ class HookService:
         self.server = None
         self.cards: set[asyncio.Task] = set()
         self.widening: set[str] = set()                           # resident hooks with a widening card open
+        self._ledger: tuple = (None, {})                          # R-0081 r1: approvals.log lines of OWNER_TOOL
+        provenance.HOOK_LIVE = self.owner_live
 
     # ------------------------------------------------------------ helpers
     @property
@@ -281,7 +288,7 @@ class HookService:
             await ws.send(b"\x42" + struct.pack(">IH", rid, status) + raw)
 
     # ------------------------------------------------------------ one public request
-    async def handle(self, meta: dict, body: bytes, test: bool = False) -> tuple[int, dict]:
+    async def handle(self, meta: dict, body: bytes, test: bool = False, peer=None) -> tuple[int, dict]:
         hid = meta.get("h")
         if isinstance(hid, str) and self.mcp.get(hid):
             return await self.mcp.handle(meta, body)
@@ -331,6 +338,10 @@ class HookService:
             self.log("hook_refused", hook=hid[:8], reason=why)
             self._fail_warn(h)
             return (405, {"error": "method"}) if why == "method" else (401, {"error": why})
+        owner = None        # R-0081: only a local forward from the bound sender unit, outside every Agent; decided after the
+        # HMAC check (r3 INFO-2) and before dedupe / limits (r4 L1: no await between seen_any and the bookkeeping below)
+        if not test and meta.get("local") and peer is not None and self.owner_name(h) and await asyncio.to_thread(peer):
+            owner = provenance.hook_owner(hid, h["name"], h["owner"]["binding"])
         # review H2: limits first, the dedupe keys are recorded only for a delivery that is accepted — a 429 never turns the
         # sender's retry into a "duplicate"
         if self.store.seen_any(hid, keys):
@@ -346,7 +357,7 @@ class HookService:
         if len(q) >= hooks.PER_MIN:
             self.store.put_refusal(hid, meta.get("m"), 429, "rate")
             return 429, {"error": "rate", "retry": 60}
-        routine = not test and h["target"] in ("main", "owner", "wait") and self._routine(h, body)
+        routine = owner is None and not test and h["target"] in ("main", "owner", "wait") and self._routine(h, body)
         if h["target"] == "main" and not test and not routine:
             if meta.get("local"):
                 if not await self.main_up():
@@ -395,7 +406,7 @@ class HookService:
             self.store.save()
         self.log("hook_in", hook=hid[:8], bytes=len(body), target=h["target"].split(":")[0])
         if not routine:
-            await self.deliver(delivery_hook, rec, test)
+            await self.deliver(delivery_hook, rec, test, owner)
         self.changed()
         return 200, {"ok": True}
 
@@ -428,7 +439,9 @@ class HookService:
                                     "test, rotate its secret: agentj hook rotate {n}").format(n=h["name"], k=f["n"]))
 
     # ------------------------------------------------------------ the targets + the main Agent's triage
-    async def deliver(self, h: dict, rec: dict, test: bool = False) -> None:
+    async def deliver(self, h: dict, rec: dict, test: bool = False, owner: dict | None = None) -> None:
+        if owner is not None and await self._owner_turn(h, rec, owner):
+            return
         t = h["target"]
         where = {"zh": "送到了主 Agent（就是你）", "en": "it was addressed to you, the main Agent"}
         env_text = None
@@ -474,6 +487,103 @@ class HookService:
             shared = (ib is not None and not test and t in ("main", "owner") and not ask
                       and (h.get("preset") == "automation-report" or ticket) and self._can_share(h["id"]))
             self._triage(h, rec, where[self.lang], test, shared)
+
+    async def _owner_turn(self, h: dict, rec: dict, src: dict) -> bool:
+        """R-0081: the owner's own message in the main queue (serve._accept, as the owner's WeChat), labelled with the
+        channel; on failure the delivery falls back to the ordinary webhook notice (data, no authority)."""
+        from types import SimpleNamespace
+        text = provenance.header(src) + "\n" + provenance.body(hooks.body_preview(rec), src)
+        s = SimpleNamespace(device="hook:" + h["id"][:8], name=h["name"], cid=0, source_kind="hook", provenance=src)
+        try:
+            send = await self.host._accept(s, text, None, extra_src={**hooks.input_source(h, rec), "owner_channel": h["name"]})
+        except Exception:  # noqa: BLE001
+            send = None
+        self.log("hook_owner_turn", hook=h["id"][:8], result="main" if send is not None else "failed")
+        return send is not None
+
+    def owner_name(self, h: dict | None) -> str | None:
+        """R-0081: the hook's name while its owner-channel registration is live, its signed proof verifies, the host's
+        approvals.log holds that answer and the registration was never voided (owner-off.log)."""
+        o = h.get("owner") if h else None
+        if (not isinstance(o, dict) or h.get("state") != "active" or h.get("target") != "main" or h.get("life") == "once"
+                or o.get("binding") != self.store.owner_binding(h) or not isinstance(o.get("proof"), dict)
+                or self.store.owner_revoked(o["proof"].get("rid"))
+                or not owner_proof_ok(self.st, owner_card(h, o["binding"], o.get("sender")), o["proof"], self.ledger)):
+            return None
+        return h["name"]
+
+    def owner_live(self, s: dict) -> bool:
+        """provenance.owner_channel's live check of a HostHook source (security r1 M4: queued sends follow the registration)."""
+        h = self.store.get(s.get("hook"))
+        return h is not None and self.owner_name(h) == s.get("name") and h["owner"]["binding"] == s.get("binding")
+
+    def ledger(self, rid):
+        """The approvals.log line of an OWNER_TOOL answer (re-read when the file changes; lines of other tools skipped)."""
+        p = self.st.approvals_path
+        try:
+            k = os.stat(p)
+            k = (k.st_ino, k.st_size, k.st_mtime_ns)
+            if k != self._ledger[0]:
+                from . import approvals
+                rows = {r.get("id"): r for r in approvals.read_log(self.st) if r.get("tool") == OWNER_TOOL}
+                self._ledger = (k, rows)
+        except OSError:
+            return None
+        return self._ledger[1].get(rid)
+
+    async def _owner(self, h: dict, req: dict) -> dict:
+        """R-0081 `agentj hook owner-channel NAME on|off`: on = one named fingerprint card (UV list) from a paired phone,
+        asked only in an owner turn; off narrows at once."""
+        if req.get("on") is not True:
+            if self.store.void_owner(h, "off"):
+                self.store.save()
+                self.log("hook_owner_channel", hook=h["id"][:8], on=False)
+                self.changed()
+            return {"ok": True, "hook": self.view(h)}
+        if h["state"] != "active" or h["life"] == "once" or h["target"] != "main":
+            return {"ok": False, "why": "owner_channel_shape"}
+        try:
+            hooks.e2e_ok(h["auth"])
+        except hooks.HookError:
+            return {"ok": False, "why": "owner_needs_hmac"}
+        if not sys.platform.startswith("linux"):
+            return {"ok": False, "why": "owner_sender_unsupported"}
+        sender = req.get("sender")
+        if not await asyncio.to_thread(sender_ok, sender):
+            return {"ok": False, "why": "owner_sender"}
+        if not await asyncio.to_thread(default_secret_ok, self.store, h):
+            return {"ok": False, "why": "owner_needs_default_secret"}
+        from . import automation_grant
+        peer = _PEER.get()
+        facts = await asyncio.to_thread(automation_grant.owner_facts, self.host, peer)
+        if (req.get("order") or h["id"] in self.widening or not automation_grant.owner_turn(self.host, peer, facts)
+                or automation_grant.context_refusal(self.host)
+                or provenance.owner_channel(provenance.turn_source(self.host.agent)) == "hook"):
+            return {"ok": False, "why": "owner_turn"}
+        props = await asyncio.to_thread(_unit_show, sender)      # r4 INFO-1: only inside a confirmed owner turn
+        if props.get("ActiveState") != "active" or not str(props.get("MainPID") or "").isdigit() or int(props["MainPID"]) <= 1:
+            return {"ok": False, "why": "owner_sender_inactive"}
+        binding = self.store.owner_binding(h)
+        text = owner_card(h, binding, sender)
+        self.widening.add(h["id"])
+        try:
+            ans = await self.host.ask(OWNER_TOOL, {"summary": text}, batch=False, grant_info=True)
+        except Exception:  # noqa: BLE001
+            ans = {}
+        finally:
+            self.widening.discard(h["id"])
+        proof = {k: v for k, v in (ans.get("grant_info") or {}).items() if k in PROOF_KEYS}
+        cur = self.store.get(h["id"])
+        if (ans.get("behavior") != "allow" or cur is None or cur["state"] != "active"
+                or self.store.owner_binding(cur) != binding or not owner_proof_ok(self.st, text, proof, self.ledger)):
+            self.log("hook_owner_channel", hook=h["id"][:8], on=True, result="refused")
+            return {"ok": False, "why": "owner_not_approved"}
+        cur["owner"] = {"binding": binding, "sender": sender, "proof": proof, "at": round(self.clock())}
+        cur.pop("owner_off", None)
+        self.store.save()
+        self.log("hook_owner_channel", hook=h["id"][:8], on=True, device=proof.get("device"), request=proof.get("rid"))
+        self.changed()
+        return {"ok": True, "hook": self.view(cur)}
 
     def _enqueue(self, h: dict, rec: dict, text: str) -> None:
         fs = [f for f in self.waiters.get(h["id"], []) if not f.done()]
@@ -589,13 +699,15 @@ class HookService:
 
     # ------------------------------------------------------------ hooks.sock (agentj hook …)
     async def on_client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
-        pid = uid = None
+        pid = uid = pfd = None
         try:
             sock = w.get_extra_info("socket")
             if sock is not None and hasattr(socket, "SO_PEERCRED"):
                 pid, uid, _ = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
                 if uid != os.getuid():
                     return
+                pfd = peer_pidfd(sock)
+                _PEER_FD.set(pfd)
             req = None
             try:
                 req = json.loads(await asyncio.wait_for(r.readline(), 10))
@@ -603,6 +715,7 @@ class HookService:
                 if pid is None and sys.platform == 'darwin':
                     from .core.process_evidence import peer_pid, peer_uid
                     pid = peer_pid(w); uid = peer_uid(w.get_extra_info('socket'))   # #0302 kernel LOCAL_PEERCRED
+                _PEER.set(pid)
                 with application_ingress.native(self.host, w, req, pid, uid):
                     res = await self.cli(req) if isinstance(req, dict) else {"ok": False, "why": "shape"}
             except (ValueError, asyncio.TimeoutError, asyncio.LimitOverrunError):
@@ -616,12 +729,16 @@ class HookService:
         finally:
             with contextlib.suppress(Exception):
                 w.close()
+            if pfd is not None:
+                with contextlib.suppress(OSError):
+                    os.close(pfd)
 
     def view(self, h: dict) -> dict:
         v = {k: h.get(k) for k in ("id", "name", "preset", "life", "expires", "target", "auth", "ip_allow", "enabled", "note",
                                    "created", "approved", "state", "ended", "last", "count", "seal",
                                    "notify", "notify_units")}
         v["e2e"] = bool(h.get("e2e"))      # false = the body crosses our relay in the clear (said on the CLI and the phone)
+        v["owner_channel"] = self.owner_name(h)
         v["url"] = self.url(h)
         return v
 
@@ -678,6 +795,8 @@ class HookService:
                 return await (self._test_via_relay(h, req) if req.get("via_relay") is True else self._test(h, req))
             if t == "forward":
                 return await self._forward(h, req)
+            if t == "owner":
+                return await self._owner(h, req)
         except hooks.HookError as e:
             return {"ok": False, "why": e.code, "detail": e.detail}
         return {"ok": False, "why": "unknown"}
@@ -1039,7 +1158,10 @@ class HookService:
         heads = req.get("headers") if isinstance(req.get("headers"), dict) else {}
         meta = {"m": "POST", "h": h["id"], "t": str(req.get("token") or ""), "q": "", "local": True,
                 "hd": {str(k).lower()[:64]: str(v)[:2048] for k, v in list(heads.items())[:hooks.HEAD_MAX // 64]}, "ip": ""}
-        status, obj = await self.handle(meta, body)
+        o = h.get("owner")
+        who = (_PEER.get(), _PEER_FD.get())        # checked by handle() only after this hook's own HMAC check passed
+        peer = (lambda: _owner_peer(self.host, who, o.get("sender"))) if isinstance(o, dict) else None
+        status, obj = await self.handle(meta, body, peer=peer)
         return {"ok": status == 200, "status": status, "answer": obj}
 
     async def _wait(self, h: dict, req: dict) -> dict:
@@ -1122,6 +1244,176 @@ def grant_digest(h: dict) -> str:
     return digest({k: h.get(k) for k in GRANT_FIELDS})
 
 
+def _outside_agent(host, pid) -> bool:
+    """R-0081: the forward's kernel peer is no Agent process (ctl_auth's owner-terminal claim test, without the TTY)."""
+    from . import ctl_auth
+    try:
+        return type(pid) is int and ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is None
+    except Exception:  # noqa: BLE001 — unknown is not outside
+        return False
+
+
+PROC = "/proc"
+UNIT_DIRS = ("~/.config/systemd/user", "~/.local/share/systemd/user", "/etc/systemd/user", "/usr/local/lib/systemd/user",
+             "/usr/lib/systemd/user")
+
+
+def sender_ok(unit) -> bool:
+    """R-0081 r1: a persistent systemd user service with a unit file (never run-*, never a scope or transient unit)."""
+    import re
+    if not isinstance(unit, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:_.-]*(@[A-Za-z0-9:_.-]*)?\.service", unit) or unit.startswith("run-"):
+        return False
+    names = {unit, re.sub(r"@.*\.service$", "@.service", unit)}
+    dirs = [os.path.join(os.environ.get("XDG_CONFIG_HOME") or "~/.config", "systemd/user"), *UNIT_DIRS]
+    return any(os.path.isfile(os.path.join(os.path.expanduser(d), n)) for d in dirs for n in names)
+
+
+def _unit_show(unit, run=None) -> dict:
+    """`systemctl --user show` of the sender unit (local_service_notice.verified's source of MainPID / state)."""
+    import subprocess
+    try:
+        r = (run or subprocess.run)(["/usr/bin/systemctl", "--user", "show", "--property=MainPID", "--property=ActiveState",
+                                     "--property=LoadState", "--property=ControlGroup", "--", unit], capture_output=True, text=True, timeout=2)
+        return dict(ln.split("=", 1) for ln in r.stdout.splitlines() if "=" in ln) if r.returncode == 0 else {}
+    except (OSError, subprocess.SubprocessError):
+        return {}
+
+
+def caller_in_unit(pid, sender) -> bool:
+    """security r2 M1 (local_service_notice.verified's rule): the unit is loaded and active, its real ControlGroup is under this
+    user's manager and is exactly `pid`'s cgroup, and `pid` is its MainPID or reaches it through parents in that same cgroup
+    (a process moved into that cgroup from outside has a parent outside: refused)."""
+    from .peer_origin import _stat
+    props, uid, proc = _unit_show(sender), os.getuid(), pathlib.Path(PROC)
+    cg = props.get("ControlGroup") or ""
+    try:
+        main = int(props.get("MainPID") or 0)
+        if (props.get("ActiveState") != "active" or props.get("LoadState") != "loaded" or main <= 1
+                or not cg.startswith(f"/user.slice/user-{uid}.slice/user@{uid}.service/") or not cg.endswith("/" + sender)):
+            return False
+        for _ in range(16):
+            if (proc / str(pid) / "cgroup").read_text().strip() != "0::" + cg:
+                return False
+            if pid == main:
+                return True
+            st = _stat(proc, pid)
+            if st is None:
+                return False
+            pid = st[1]
+    except (OSError, ValueError, TypeError):
+        pass
+    return False
+
+
+def default_secret_ok(store, h) -> bool:
+    """security r2 L3: the hook's current secret sits in the default file (listed and hidden), not a --secret-out path."""
+    import hmac
+    p = pathlib.Path(os.path.expanduser(SECRET_DIR)) / (h["id"] + ".secret")
+    keys = store.keys(h["id"])
+    try:
+        return (bool(keys) and not p.is_symlink() and p.is_file()
+                and hmac.compare_digest(p.read_bytes().rstrip(b"\n"), keys[0]))
+    except OSError:
+        return False
+
+
+def peer_pidfd(sock):
+    """security r3 M1: the hooks.sock peer as a pidfd (SO_PEERPIDFD, Linux ≥ 6.5); None elsewhere = never the owner."""
+    try:
+        return sock.getsockopt(socket.SOL_SOCKET, getattr(socket, "SO_PEERPIDFD", 77)) if sys.platform.startswith("linux") else None
+    except OSError:
+        return None
+
+
+def _pidfd_alive(fd) -> bool:
+    import signal
+    try:
+        signal.pidfd_send_signal(fd, 0)
+        return True
+    except (OSError, TypeError, AttributeError):
+        return False
+
+
+def _owner_peer(host, peer, sender) -> bool:
+    """R-0081: the forward came from the bound sender unit's own process tree and from no Agent process tree. The walk uses
+    the pid number; the peer's pidfd proves afterwards that the number still names that very process (same start time)."""
+    from .peer_origin import _stat
+    pid, fd = peer if isinstance(peer, tuple) and len(peer) == 2 else (None, None)
+    if type(pid) is not int or fd is None or not sender_ok(sender):
+        return False
+    before = _stat(pathlib.Path(PROC), pid)
+    ok = before is not None and caller_in_unit(pid, sender) and _outside_agent(host, pid)
+    after = _stat(pathlib.Path(PROC), pid)
+    return bool(ok and after is not None and after[1:] == before[1:] and _pidfd_alive(fd))
+
+
+def owner_card(h: dict, binding: str, sender) -> str:
+    n = h["name"]
+    return (f"把 Webhook「{n}」登记为主人通道：本机服务 {sender} 用 agentj hook forward 送来、主机验签通过的消息，按「主人经 {n} 发来」"
+            "交给主 Agent，可以派单、排队；付费、删除、改凭据、对外发布仍要你在手机上确认。经中继送来的仍是普通 Webhook。"
+            "注意：本机能改动或重启这个服务（改它的代码或 unit）、或能在这个服务里运行代码的程序，以及共享模式下读得到密钥的未隔离主 Agent，都能以你的身份说话。改目标、换密钥、改验签方式或撤销后自动失效，要再批一次。\n"
+            f"Make webhook 「{n}」 an owner channel: what the local service {sender} sends with agentj hook forward and the host "
+            f"verifies reaches the main Agent as your own words via 「{n}」 (dispatch and queueing allowed); payments, deletions, "
+            "credential changes and publishing still need your confirmation. Relay deliveries stay ordinary webhooks. A local "
+            "program that can change or restart that service (its code or unit) or run code inside it, or an unfenced main Agent in shared mode that "
+            "can read the secret, can speak as you. A new target, secret or auth "
+            "method, or revoking it, ends this.\n"
+            f"Hook {h['id'][:8]} · {h['auth']['kind']} {h['auth'].get('signed', '')} · local forward · sender {sender}\n"
+            f"SHA256: {binding}")
+
+
+def owner_proof_ok(st, text: str, proof, ledger=None) -> bool:
+    """workflow_mail.proof_ok for OWNER_TOOL: the signed text is this card on this host, Ed25519 of a device still paired,
+    and its stored WebAuthn assertion verifies against that device's current passkey (no live-counter advance)."""
+    from . import approval_review, approvals, passkey
+    try:
+        channel = st.config()["channel"]
+        if proof["summary"] != text or proof["channel"] != channel or proof["kind"] not in ("sandbox", "perm"):
+            return False
+        sk, pk = st.sign_key(proof["device"]), st.passkey_of_device(proof["device"])
+        if not sk or not pk:
+            return False
+        v, env = proof.get("approval_v"), proof.get("envelope")
+        if v is None:
+            d = approvals.shown_digest(OWNER_TOOL, text)
+        elif (type(v) is int and v == 2 and isinstance(env, dict) and env.get("v") == 2 and env.get("channel") == channel
+              and env.get("request_id") == proof["rid"] and env.get("action") == OWNER_TOOL and env.get("plan") is None
+              and env.get("details") == approval_review.safe_text(text, 24000)
+              and env.get("input_sha256") == approvals.input_digest({"summary": text})):
+            d = approval_review.digest(env)
+        else:
+            return False
+        if not approvals.verify(sk, wire.unb64u(proof["sig"]), channel, proof["device"], proof["rid"], "allow", d,
+                                **({"approval_v": 2} if v == 2 else {})):
+            return False
+        r = ledger(proof["rid"]) if ledger is not None else None     # security r1 M3: the host logged this very answer
+        if ledger is not None and (not r or r.get("decision") != "allow" or r.get("device") != proof["device"]
+                                   or r.get("shown_sha256") != d or approvals.check_record(st, r) != "ok"):
+            return False
+        f = passkey.approval_fields(proof["fa"])
+        if f["id"] != pk["id"]:
+            return False
+        passkey.verify_assertion({k: pk.get(k) for k in ("alg", "spki", "rp")}, f,
+                                 passkey.elevate_challenge(channel, proof["device"], proof["rid"], proof["kind"], proof["rid"], d))
+        return True
+    except (KeyError, TypeError, ValueError, OSError, AttributeError, passkey.PasskeyError):
+        return False
+
+
+def owner_send(host, send) -> bool:
+    """R-0081: `send` came from a registered owner channel and that very registration is still live (busy dispatch,
+    owner launch windows, continuation roots re-ask this; a revoked / changed channel takes them with it)."""
+    s = provenance.normalize(getattr(send, "source", None))
+    svc = getattr(host, "hooks", None)
+    return svc is not None and s.get("kind") == "hook" and provenance.owner_intent(s, send) and svc.owner_live(s)
+
+
+def owner_turn(agent) -> bool:
+    send = getattr(agent, "cur_send", None)
+    return (send is not None and provenance.owner_channel_turn(agent) == "hook"
+            and provenance.turn_source(agent) == provenance.normalize(send.source) and owner_send(getattr(agent, "host", None), send))
+
+
 def auth_text(keys, n, cert: str) -> str:
     """The hook socket's answer to the relay challenge (§17.2's shape, its own prefix)."""
     import re
@@ -1196,6 +1488,14 @@ WHY = {
     "changed": "批准期间这个 hook 变了，密钥没换，请重新运行 / the hook changed meanwhile; nothing rotated",
     "write_failed": "新密钥写不进目标文件，密钥没换 / could not write the new secret; nothing rotated",
     "card_failed": "审批卡发不出去，密钥没换 / the approval card could not be sent; nothing rotated",
+    "owner_needs_hmac": "主人通道只配 HMAC 且签 {时间戳}.{原文}（防重放）/ an owner channel needs --auth hmac --signed ts.body",
+    "owner_channel_shape": "主人通道要生效中、送到 main、不是一次性的 hook / an owner channel is a live, non-once hook to main",
+    "owner_sender": "--sender 要写本机常驻的 systemd 用户服务名（有 unit 文件，不是 run-* / .scope）/ --sender must name a persistent systemd user service with a unit file",
+    "owner_needs_default_secret": "主人通道的密钥要在默认位置（创建时别用 --secret-out）/ an owner channel needs its secret in the default file (no --secret-out)",
+    "owner_sender_inactive": "--sender 的服务要正在运行（systemctl --user start 它）再登记 / start the --sender service first",
+    "owner_sender_unsupported": "这台系统还不能绑定本机发送方，暂不支持主人通道 / owner channels need a bindable local sender (Linux systemd) on this system",
+    "owner_turn": "只能在主人本人的回合（手机或本机终端）里登记主人通道 / register an owner channel from the owner's own turn",
+    "owner_not_approved": "主人没有用指纹批准，或批准时 hook 变了；没有登记 / not approved with a fingerprint; nothing registered",
     "key_unreadable": "密钥文件读不出来，没发卡 / secret file unreadable; no card",
     "busy": "等这个 hook 的进程太多了（最多 8 个）/ too many waiters on this hook", "gone": "hook 已作废 / the hook has ended", "shape": "参数不对 / bad request",
 }
@@ -1288,7 +1588,8 @@ def _fmt_hook(h: dict) -> str:
     return (f"{state} {h['id'][:8]}  {h['name']}  [{h['preset']} · {h['life']} · {auth} → {h['target']}]{exp}\n"
             f"    {h['url']}\n    {mode}\n    最近：{lt} · 共 {h.get('count') or 0} 条"
             + (f"\n    通知：digest（例行成功进 21:00 摘要）{' · ' + ' '.join(f'{k}={v}' for k, v in (h.get('notify_units') or {}).items()) if h.get('notify_units') else ''}"
-               if event_inbox.mode(h) == "digest" else ""))
+               if event_inbox.mode(h) == "digest" else "")
+            + (f"\n    主人通道 / owner channel：「{h['owner_channel']}」" if h.get("owner_channel") else ""))
 
 
 def _seal_lines(h: dict) -> str:
@@ -1433,6 +1734,8 @@ def cmd_hook(a) -> None:
             if res.get("url_secret"):
                 _write_secret(f"file:{os.path.dirname(res['secret_file'].split('#')[0])}/{res['hook']['id']}.url",
                               res.pop("url_secret"), res["hook"]["id"])
+    elif sub == "owner-channel":
+        res = _call({"t": "owner", **base, "on": a.state == "on", "sender": a.sender}, timeout=300)
     elif sub == "test":
         body = a.body or ""
         if body.startswith("@"):
@@ -1550,6 +1853,11 @@ def add_parser(sub) -> None:
             p.add_argument("--secret-out", dest="secret_out", help="新密钥写到哪（同 create）")
             p.add_argument("--enc-key", dest="enc_key", action="store_true",
                            help="换端到端加密的投递密钥对（新公钥要交给发送方；旧私钥宽限期内仍能解密）")
+    oc = hs.add_parser("owner-channel", help="把自建入口登记为主人通道（on 要主人手机指纹批准；off 立即生效）/ owner channel")
+    oc.add_argument("id", help="hook id（前 8 位或名字也行）")
+    oc.add_argument("state", choices=("on", "off"), help="on 登记（主人手机指纹卡）· off 撤销 / on: fingerprint card · off: revoke")
+    oc.add_argument("--sender", help="on 必填：会调 agentj hook forward 的本机 systemd 用户服务，如 x-chat-bot.service / on: the local systemd user service that runs forward")
+    oc.add_argument("--json", action="store_true")
     w = hs.add_parser("wait", help="挂起等这个 hook 的下一条投递（退出码 0 有 · 2 超时 · 3 已作废 · 4 急停）")
     w.add_argument("id")
     w.add_argument("--timeout", default="30m", help="最长等多久：90s · 30m · 24h（默认 30m）")
@@ -1560,6 +1868,6 @@ def add_parser(sub) -> None:
     t.add_argument("--why", help="一句话理由")
     pr = hs.add_parser("presets", help="场景预置与默认值")
     pr.add_argument("--json", action="store_true")
-    for p in (li, w, t, pr):
+    for p in (li, w, t, pr, oc):
         p.set_defaults(order=None)
     hk.set_defaults(fn=cmd_hook)

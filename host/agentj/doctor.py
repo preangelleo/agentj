@@ -1579,6 +1579,30 @@ def check_tasks(st: State) -> dict:
     return _c("tasks", OK, s)
 
 
+def check_notify_schedules(st: State) -> dict | None:
+    from . import notify, notify_schedule, preferences, privacy, systasks
+    try:
+        registered = {row["id"] for row in notify.rows(preferences.effective(st))}
+    except (OSError, preferences.ConfigError):
+        return None
+    found = set()
+
+    def collect(source, reference, command):
+        # Output identifiers only. Raw commands, option values and environment stay private.
+        if not re.fullmatch(r"[A-Za-z0-9_./:@-]{1,120}", reference) or privacy.redact(reference, paths=True) != reference:
+            reference = ""
+        found.update((name, source, reference) for name in notify_schedule.names(command) if name not in registered)
+
+    systasks.scan_snapshot(run=notify_schedule.run, inspect=collect)
+    if not found:
+        return None
+    entries = [f"{name} ({source} {ref})" if ref else f"{name} ({source})" for name, source, ref in sorted(found)[:8]]
+    if len(found) > len(entries):
+        entries.append(f"+{len(found) - len(entries)}")
+    return _c("notify-schedules", WARN, "定时任务使用未登记的通知来源 / Scheduled jobs use unregistered notify sources: "
+              + ", ".join(entries), "在设置中核对自动化通知 / Review automation notifications in Settings: agentj notify --list")
+
+
 def check_activity(st: State) -> dict:
     from . import activity
     if not st.exists():
@@ -1908,6 +1932,9 @@ def main(as_json: bool = False, offline: bool = False, isolation_only: bool = Fa
             checks = run_upgrade(st) if upgrade_only else run(offline=False)
         if "upgrade-handoff" in ids:    # #460: read by service_recovery.via_host through the host's `health` op
             checks.append(_c("upgrade-handoff", OK, "升级后的服务重启已安排 / the upgraded service's restart is scheduled"))
+    if not (read_only or isolation_only or upgrade_only or upgrade_context):
+        if finding := check_notify_schedules(st):
+            checks.append(finding)
     failed = bool(update.upgrade_blockers(checks)[0]) if upgrade_context else any(c["status"] == FAIL for c in checks)
     if as_json:
         print(json.dumps({"tool": DIST, "version": __version__, "ok": not failed, "checks": checks}, ensure_ascii=False, indent=1))

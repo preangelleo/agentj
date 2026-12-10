@@ -83,12 +83,15 @@ def _span_secs(s: str) -> int | None:
     return int(total) if ok and total >= 1 else None
 
 
-def _show(run, units: list[str], system=False) -> dict:
-    """{unit: {prop: value}} from `systemctl --user show` — only names, descriptions, states and timer specs."""
+def _show(run, units: list[str], system=False, *, inspect=False) -> dict:
+    """Read timer metadata and optionally a private candidate filter for doctor."""
     out: dict = {}
+    fields = "Id,Description,ActiveState,UnitFileState,Result,TimersCalendar,TimersMonotonic"
+    if inspect:
+        fields += ",ExecStart"
     for i in range(0, len(units), 50):
         txt = run(["systemctl", *([] if system else ["--user"]), "show", "--no-pager", "-p",
-                   "Id,Description,ActiveState,UnitFileState,Result,TimersCalendar,TimersMonotonic", "--", *units[i:i + 50]])
+                   fields, "--", *units[i:i + 50]])
         if not txt:
             continue
         for block in txt.split("\n\n"):
@@ -129,7 +132,7 @@ def _list_timers_text(txt: str) -> list[dict]:
     return out
 
 
-def scan_systemd(run=_run, system=False) -> list[dict]:
+def scan_systemd(run=_run, system=False, *, inspect=None) -> list[dict]:
     txt = run(["systemctl", *([] if system else ["--user"]), "list-timers", "--all", "--output=json", "--no-pager"])
     timers = None
     if txt:
@@ -149,8 +152,10 @@ def scan_systemd(run=_run, system=False) -> list[dict]:
         units.append(t["unit"])
         if isinstance(t.get("activates"), str) and t["activates"]:
             units.append(t["activates"])
-    info = _show(run, units, system) if units else {}
+    info = _show(run, units, system, inspect=inspect is not None) if units else {}
     rows = []
+    inspected = {}
+    deadline = time.monotonic() + TIMEOUT if inspect is not None else 0
     for t in timers:
         tp = info.get(t["unit"], {})
         sp = info.get(t.get("activates") or "", {})
@@ -168,6 +173,14 @@ def scan_systemd(run=_run, system=False) -> list[dict]:
         row = _row("systemd", t["unit"], name, _timer_when(tp), state, us(t.get("next")), us(t.get("last")))
         row.update(scope="system" if system else "user", owner="unknown", execution=t.get("activates"),
                    last_result=first(sp, "Result") or "unknown")
+        start = first(sp, "ExecStart")
+        if inspect is not None and state != "disabled" and "agentj" in start and "notify" in start:
+            from .notify_schedule import systemd_argv
+            service = t["activates"]
+            if service not in inspected and len(inspected) < 16 and time.monotonic() < deadline:
+                inspected[service] = tuple(systemd_argv(run, service, system))
+            for argv in inspected.get(service, ()):
+                inspect("systemd", row["id"], argv)
         rows.append(row)
     return rows
 
@@ -209,7 +222,7 @@ def _cmd_name(cmd: str) -> str:
     return "?"
 
 
-def parse_crontab(txt: str) -> list[dict]:
+def parse_crontab(txt: str, *, inspect=None) -> list[dict]:
     rows = []
     for line in (txt or "").splitlines():
         s = line.strip()
@@ -230,19 +243,25 @@ def parse_crontab(txt: str) -> list[dict]:
         name = _cmd_name(cmd)
         when = [{"k": "boot", "v": 0}] if sched == "@reboot" else [{"k": "cron", "v": sched}]
         rows.append(_row("cron", name, name, when, "waiting"))
+        if inspect is not None:
+            inspect(cmd)
         if len(rows) >= MAX:
             break
     return rows
 
 
-def scan_cron(run=_run) -> list[dict]:
+def scan_cron(run=_run, *, inspect=None) -> list[dict]:
     text = run(["crontab", "-l"]) or ""
     rows = []
     for number, line in enumerate(text.splitlines(), 1):
-        for row in parse_crontab(line):
-            row.update(control_id="crontab:" + str(number), control={"supported": False, "reason": "backend_unavailable"})
+        ref = "crontab:" + str(number)
+        collect = (lambda cmd: inspect("cron", ref, cmd)) if inspect is not None else None
+        for row in parse_crontab(line, inspect=collect):
+            row.update(control_id=ref, control={"supported": False, "reason": "backend_unavailable"})
             rows.append(row)
-    return rows[:MAX]
+        if len(rows) >= MAX:
+            break
+    return rows
 
 
 # ---------------------------------------------------------------- macOS LaunchAgents
@@ -276,7 +295,7 @@ def _launchctl(txt: str) -> dict:
     return out
 
 
-def scan_launchd(run=_run, home: str | None = None, directory=None, system=False) -> list[dict]:
+def scan_launchd(run=_run, home: str | None = None, directory=None, system=False, *, inspect=None) -> list[dict]:
     d = directory or os.path.join(home or os.path.expanduser("~"), "Library", "LaunchAgents")
     try:
         names = sorted(n for n in os.listdir(d) if n.endswith(".plist"))[:MAX * 2]
@@ -319,6 +338,10 @@ def scan_launchd(run=_run, home: str | None = None, directory=None, system=False
                    last_result=loaded[label][1] if label in loaded else "unknown")
         if system and (not hasattr(os, "geteuid") or os.geteuid() != 0):
             row.update(state="waiting", visibility="limited")
+        argv = pl.get("ProgramArguments")
+        if inspect is not None and state != "disabled" and isinstance(argv, list) and argv:
+            program = pl.get("Program")
+            inspect("launchd", row["id"], [program, *argv[1:]] if isinstance(program, str) else argv)
         rows.append(row)
         if len(rows) >= MAX:
             break
@@ -388,23 +411,26 @@ def scan_schtasks(run=_run) -> list[dict]:
 
 
 # ---------------------------------------------------------------- entry point
-def scan_snapshot(platform: str | None = None, run=_run, home: str | None = None, system_directory="/etc", daemon_directory="/Library/LaunchDaemons") -> dict:
+def scan_snapshot(platform: str | None = None, run=_run, home: str | None = None, system_directory="/etc", daemon_directory="/Library/LaunchDaemons", *, inspect=None) -> dict:
     """Bounded aggregate: retain every scanned family, with explicit incomplete coverage.
 
     Each existing scanner keeps its own cap. Counts describe visible scanned rows,
     never an exhaustive OS inventory (tools and permissions can hide entries).
     """
     platform = platform or sys.platform
+    opts = {"inspect": inspect} if inspect is not None else {}
     if platform.startswith("linux"):
-        parts = ((lambda: scan_systemd(run), MAX), (lambda: scan_systemd(run, system=True), MAX),
-                 (lambda: scan_cron(run), MAX), (lambda: scan_system_cron(system_directory, aggregate=True), 7 * MAX))
+        parts = ((lambda: scan_systemd(run, **opts), MAX), (lambda: scan_systemd(run, system=True, **opts), MAX),
+                 (lambda: scan_cron(run, **opts), MAX),
+                 (lambda: scan_system_cron(system_directory, aggregate=True, **opts), 7 * MAX))
     elif platform == "darwin":
-        parts = ((lambda: scan_launchd(run, home), MAX),
-                 (lambda: scan_launchd(run, directory=daemon_directory, system=True), MAX), (lambda: scan_cron(run), MAX))
+        parts = ((lambda: scan_launchd(run, home, **opts), MAX),
+                 (lambda: scan_launchd(run, directory=daemon_directory, system=True, **opts), MAX),
+                 (lambda: scan_cron(run, **opts), MAX))
     elif platform == "win32":
         parts = ((lambda: scan_schtasks(run), MAX),)
     else:
-        parts = ((lambda: scan_cron(run), MAX),)
+        parts = ((lambda: scan_cron(run, **opts), MAX),)
     rows: list[dict] = []
     for part, limit in parts:
         try:
@@ -438,7 +464,7 @@ def rows(now: float | None = None) -> list[dict]:
         return [dict(r) for r in out]
 
 
-def scan_system_cron(directory="/etc", *, aggregate=False):
+def scan_system_cron(directory="/etc", *, aggregate=False, inspect=None):
     """Bounded read-only system cron/anacron discovery; directory injection is for fixtures."""
     from pathlib import Path
     root, rows = Path(directory), []
@@ -485,17 +511,22 @@ def scan_system_cron(directory="/etc", *, aggregate=False):
             line = line.strip()
             if not line or line.startswith("#") or re.match(r"^[A-Za-z_]\w*\s*=", line):
                 continue
-            if path == root / "anacrontab":
+            source = "anacron" if path == root / "anacrontab" else "cron-system"
+            ref = str(path.relative_to(root)) + ":" + str(number)
+            collect = (lambda cmd: inspect(source, ref, cmd)) if inspect is not None else None
+            if source == "anacron":
                 f = line.split(None, 3)
                 if len(f) != 4 or not (f[0].isdigit() or f[0] == "@monthly") or not f[1].isdigit():
                     continue
                 parsed = [_row("anacron", "job", _cmd_name(f[3]), [{"k":"raw","v":f[0]+" days; delay "+f[1]+" min"}], "waiting")]
+                if collect:
+                    collect(f[3])
             else:
                 f = line.split(None, 2 if line.startswith("@") else 6)
                 candidate = f[0]+" "+f[2] if len(f)==3 else " ".join(f[:5])+" "+f[6] if len(f)==7 else ""
-                parsed = parse_crontab(candidate)
+                parsed = parse_crontab(candidate, inspect=collect)
             for row in parsed:
-                row.update(src="anacron" if path == root / "anacrontab" else "cron-system", id=str(path.relative_to(root))+":"+str(number))
+                row.update(src=source, id=ref)
                 add(row, family)
     for row in rows:
         row.update(scope="system", owner="unknown", execution="[masked]", last_result="unknown")

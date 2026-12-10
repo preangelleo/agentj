@@ -194,14 +194,14 @@ def prepare(agent, source):
 def launched(agent, name, event):
     if (name in ('SessionEnd', 'SessionStart') and not event.get('agent_id')
             and event.get('session_id') == (agent.session or {}).get('sessionId')):
-        agent.__dict__.pop('_native_task_origins', None)
         agent.__dict__.pop('_owner_approval_origin', None)
         agent._native_approval_origin = None
         agent._native_owner_launch = agent._native_followup = None
         agent.__dict__.pop('_owner_launch_pending',None)
-        agent.__dict__.pop('_owner_background_calls',None)
-        agent.__dict__.pop('_owner_cancelled_tasks',None)
-        agent.__dict__.pop('_owner_cancel_overflow',None)
+        if name == 'SessionStart' and event.get('source') == 'compact':
+            return      # R-0083: a compaction ends no task — the session's launches and cancellations stay
+        for key in ('_native_task_origins', '_owner_background_calls', '_owner_cancelled_tasks', '_owner_cancel_overflow'):
+            agent.__dict__.pop(key, None)
         return
     if name == 'PreToolUse' and not event.get('agent_id'):
         from . import approval_review

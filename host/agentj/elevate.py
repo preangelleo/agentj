@@ -95,6 +95,26 @@ def external_support(host, op, req=None) -> bool:
             if isinstance(req, dict) else provenance.owner_grant_required(agent))
     return step is not None and (need or (not provenance.owner_speaking(agent) and not approval_level.autonomous(host)))
 
+
+def _secret_source_result(agent, chat_proof, fallback_proof):
+    """Add retry diagnostics only when an existing proof recorded background overlap."""
+    result = {"result": "refused", "why": "secret_source", "detail": SECRET_SOURCE_DETAIL}
+    overlap = "background_nonowner_overlap"
+    if overlap not in (chat_proof, fallback_proof):
+        return result
+    tasks = getattr(agent, "bg_live", {})
+    kinds = tuple(tasks.values()) if isinstance(tasks, dict) else ()
+    result.update(
+        reason_code=overlap,
+        blocking_tasks=[
+            f"{label} {i + 1}" for kind, label in (("shell", "Background command"), ("subagent", "Sub-agent"))
+            for i in range(min(8, kinds.count(kind)))
+        ],
+        retry_after="background_tasks_end_and_owner_turn",
+    )
+    return result
+
+
 class Refused(Exception):
 
     def __init__(self, why: str, detail: str = ""):
@@ -1295,6 +1315,8 @@ class Elevator:
             if c.get("cancel") is not None:
                 c["cancel"].set()
         self.grants.clear("gone")
+        if queue := self.__dict__.get("secret_queue"):
+            queue.close()
         self.cancel_all('gone')
         if self.review_requests:
             await asyncio.gather(*list(self.review_requests), return_exceptions=True)
@@ -2697,8 +2719,8 @@ class Elevator:
             raise Refused("dest", "the destination is unavailable or changed") from None
         return _ChatInput(card, agent, str(origin["session"]), origin["message_id"], _chat_target(card), destination, report), report
 
-    async def native_secret_request(self, req, agent, origin, live, published):
-        """Only a completed current native main call can enter here."""
+    async def native_secret_request(self, req, agent, origin, live, published, proven=True):
+        """A completed current native main call, or an R-0084 queue ticket (proven=False: a strict, turn-bound card)."""
         from . import approval_review, card_turn
 
         if not live():
@@ -2706,7 +2728,7 @@ class Elevator:
         token = None
         try:
             with approval_review.origin_scope(origin):
-                token = card_turn.verified(self.host, approval_review.ORIGIN.get())
+                token = card_turn.verified(self.host, approval_review.ORIGIN.get()) if proven else None
                 card = norm_secret(req, self.st.root)
                 card["reason"] = card["purpose"]
                 if await self._existing_secret_names(card, req):
@@ -2727,6 +2749,18 @@ class Elevator:
                 card_turn.VERIFIED.reset(token)
         if live():
             self.host.agent_notice("SECRET_REQUEST_RESULT: " + json.dumps(result))
+
+    async def _secret_refused(self, peer, chat_proof, fallback_proof, req=None):
+        """R-0084: the refusal receipt. Only a background-overlap refusal outside a concurrent child may queue."""
+        from . import secret_queue
+        res = _secret_source_result(self.host.agent, chat_proof, fallback_proof)
+        if req is not None and res.get("reason_code"):
+            queue = self.__dict__.get("secret_queue") or self.__dict__.setdefault("secret_queue", secret_queue.Queue(self))
+            res = await queue.offer(req, peer, res)
+        if res.get("queue") != "queued":
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(secret_queue.bind_refusal, self.host, peer, res.get("reason_code") or res["why"])
+        return res
 
     async def on_client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
         gone = asyncio.get_running_loop().create_future()
@@ -3127,9 +3161,10 @@ class Elevator:
                 await w.drain()
                 w.close()
                 return
-            if isinstance(req, dict) and req.get("t") == "automation_grant":   # 0304 A3: agentj automation grant|grants|revoke
-                from . import automation_grant
-                res = await automation_grant.control(self.host, req, peer)
+            if isinstance(req, dict) and req.get("t") in ("automation_grant", "notify_request"):   # 0304 A3
+                from . import automation_grant, notify_pending
+                res = await (notify_pending.request(self.host, req, peer) if req["t"] == "notify_request" else
+                             automation_grant.control(self.host, req, peer))
                 w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
                 await w.drain()
                 w.close()
@@ -3236,10 +3271,11 @@ class Elevator:
                     native_receipt = (shared_secret_request.receipt(self.host, req, peer) if uid == os.getuid() else None)
                     if native_receipt or (shared_secret_request.concurrent(self.host.agent)
                             and (ctl_auth.refusal(peer, os.getpid(), agent_pids) is not None or not ctl_auth.has_tty(peer))):
-                        if native_receipt is None:
+                        res = native_receipt
+                        if res is None:
                             outcome = 'native_main_call_missing' if fallback_proof == 'not_checked' else fallback_proof
                             self.st.log('secret_source_refused', code=chat_proof, outcome=outcome, status='source_missing')
-                        res = native_receipt or {'result': 'refused', 'why': 'secret_source', 'detail': SECRET_SOURCE_DETAIL}
+                            res = await self._secret_refused(peer, chat_proof, outcome)
                         w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
                         await w.drain()
                         w.close()
@@ -3249,7 +3285,11 @@ class Elevator:
                         with contextlib.suppress(Exception):
                             self.st.log('secret_source_refused', code=chat_proof, outcome=fallback_proof,
                                         status='source_untrusted' if origin else 'source_missing')
-                        raise Refused('secret_source', SECRET_SOURCE_DETAIL)
+                        res = await self._secret_refused(peer, chat_proof, fallback_proof, req)
+                        w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
+                        await w.drain()
+                        w.close()
+                        return
                     existing = await self._existing_secret_names(card, req)
                 on_card = None
                 if req.get("early") is True:
@@ -3498,6 +3538,23 @@ def _secret_report(res: dict, as_json: bool) -> int:
              "skipped": "未校验 / not checked"}[r["verify"]]
         fields = f" · {r['length']} chars · {r['fingerprint']}" if not r.get('names') else ""
         print(f"SECRET_SAVED: {r['name']} → {r['dest']}{fields} · {v}")
+    elif res.get("why") == "secret_source" and res.get("reason_code"):
+        code = res["reason_code"]
+        print(f"SECRET_RESULT: refused — 被主机拒绝：{code} / Host refused: {code} — {res['detail']}", file=sys.stderr)
+        if labels := ", ".join(res.get("blocking_tasks") or ()):
+            print(f"等待后台任务 / Blocking tasks: {labels}", file=sys.stderr)
+        if res.get("queue") == "queued":
+            mins = max(1, int(res.get("expires_in") or 0) // 60)
+            print(f"SECRET_QUEUE: queued · {res['ticket']} — 本轮仍在进行时后台任务一结束，主机就经原审批入口发卡，仍须主人在手机上批准；"
+                  f"不要重复请求。本轮结束、急停、解绑或 {mins} 分钟后排队作废，再在主人回合重试。 / When background work ends while "
+                  f"this turn still runs, the host sends the card through the usual approval; the owner still approves it. Do "
+                  f"not repeat the request. The queue ends with this turn, a stop, an unpair or after {mins} min; then retry in "
+                  f"an owner turn.", file=sys.stderr)
+        elif res.get("queue_reason"):
+            print(f"未排队 / Not queued: {res['queue_reason']}", file=sys.stderr)
+        if res.get("retry_after") == "background_tasks_end_and_owner_turn":
+            print("后台任务结束后，在主人前台回合再试。 / Retry in the owner's foreground turn after background work ends.",
+                  file=sys.stderr)
     else:
         print(f"SECRET_RESULT: {res.get('result')} — {_say(res, 'secret')}", file=sys.stderr)
     if not as_json and (res.get("key_hint") or (res.get("receipt") or {}).get("key_hint")) == "short":

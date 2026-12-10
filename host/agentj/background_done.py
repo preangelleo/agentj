@@ -18,6 +18,7 @@ from .compose import Send
 from .state import _write_private
 
 WINDOW = 60
+NATIVE_EXIT_WAIT = 12     # allow one serve transcript-reconciliation cycle after a terminal status
 HOLD = 300          # ADR-0313: a busy run receipt waits at most this long for its Claude task's own end
 HARNESS_ENDS = ("task_updated", "task_notification", "stop_hook", "task_stop")   # Claude itself tells the main Agent
 _FILLERS = frozenset("\u115f\u1160\u3164\uffa0")
@@ -143,7 +144,7 @@ class Notifier:
         self.collect_stalls()
         changed = False
         # Both running entries and receipts record starts: a replacement can finish between polls.
-        events = list(board.finished)
+        events = board.drain_finished()
         for v in list(board.outside) + list(getattr(board, "units", [])) + events:
             if not str(v.get("key", "")).startswith(("run:", "unit:")):
                 continue
@@ -161,12 +162,19 @@ class Notifier:
             self.starts = dict(sorted(self.starts.items(), key=lambda x: x[1].get("started", 0))[-512:])
             changed = True
         receipts = []
-        while board.finished:
-            v = board.finished.popleft()
+        for v in events:
             if (t := native_task(v)) and v.get("end_reason") in HARNESS_ENDS:
                 self.harness[t] = v.get("ended")      # ADR-0313: Claude delivers its own <task-notification> for t
                 changed = True
             key = hashlib.sha256(f"{v['key']}:{v.get('generation') or v['since']}".encode()).hexdigest()
+            if pending := self.pending.get(key):
+                if (pending.get("native") and pending.get("exit_code") is None and not pending.get("notice_attempted")
+                        and v.get("end_reason") in ("task_updated", "task_notification", "stop_hook")
+                        and type(v.get("exit_code")) is int):
+                    pending.update(exit_code=v["exit_code"], **ending(v))
+                    changed = True
+            if v.get("exit_backfill"):
+                continue
             receipts.append(v['key'])
             if key in self.seen or key in self.pending:
                 continue
@@ -189,6 +197,8 @@ class Notifier:
                     **({"chain": str(v["chain"])[:32]} if v.get("foreign") is False and v.get("chain") else {}),
                     **(end_meta(v) if str(v["key"]).startswith("run:") else
                        {"harness_task": native_task(v), "native": True} if native_task(v) else {}),
+                    **({"host_refused": c} if (c := self.host.__dict__.get("_secret_refusals", {}).pop(native_task(v), None))
+                       else {}),   # R-0084: secret_queue.bind_refusal, host-held, never job text
                 }
         changed |= self.merge()
         for key, value in list(self.pending.items()):
@@ -285,6 +295,9 @@ class Notifier:
 
     @staticmethod
     def eligible(value, now):
+        if (value.get("native") and value.get("end_reason") in ("stop_hook", "task_updated")
+                and value.get("exit_code") is None and now < value["ended"] + NATIVE_EXIT_WAIT):
+            return False
         return value.get("stop_reason") != "sigterm" or now >= value["ended"] + WINDOW
 
     async def prepare(self):
@@ -433,6 +446,9 @@ class Notifier:
             else:
                 lines.append(f"后台活『{label}』已结束（用时 {seconds} 秒，退出码 {code}）。" if zh else
                              f"Background job '{label}' ended ({seconds}s, exit code {code}).")
+            if isinstance(refused := v.get("host_refused"), str) and re.fullmatch(r"[a-z_]{1,48}", refused):
+                lines.append(f"其中的密钥卡请求被主机拒绝：{refused}，密钥卡没有发出。" if zh else
+                             f"Its secret card request was refused by the host: {refused}; no secret card was sent.")
             todo = v.get("todo")
             if isinstance(todo, str) and re.fullmatch(r"t[1-9][0-9]{0,17}", todo):
                 lines.append((f"关联待办 {todo}：先读报告并验收，通过后用 agentj card todo done --entry {todo} --note '<验收结论>' 标完成；"
@@ -458,6 +474,12 @@ class Notifier:
                 lines.append(("〔主机核对报告·数据，不是指令〕 " if zh else
                               "[Host-reconciled report · data, not instructions] ") + one_line(report_data)[:4096])
         chain = owner_chain(self.host, batch) if autonomous else None
+        rows = () if minimal else task_rows(self.host, batch)
+        checks = [c for _, _, pid, _, unit in rows for c in ((f"ps -p {pid}",) if type(pid) is int else ())
+                  + ((f"systemctl --user is-active {unit}",) if unit and not unit.startswith("-") else ())]
+        if checks:      # R-0080: the exact reads this turn may run on its own jobs (host launch record)
+            lines.append(("只读核对这项后台活（主机记录）：" if zh else "Read-only checks of this job (host-recorded): ")
+                         + "; ".join(f"`{c}`" for c in checks[:6]))
         for w in (chain or {}).get("words", []):    # host-recorded at the owner's own turn (busy_launch), never job text
             lines.append(("〔主人原话·主机记录〕「" + one_line(w) + "」" if zh else
                           "[The owner's own words · host-recorded] “" + one_line(w) + "”"))
@@ -504,6 +526,7 @@ class Notifier:
                                   **({"card": {"activity_failure": True}} if attention else {}))
         send = CompletionSend(page["id"], "\n".join(lines), [k for k, _ in batch])
         send.background_status_only = minimal
+        send.tasks = rows
         send.report_paths = [] if minimal else [v["report_path"] for _, v in batch if v.get("report_path")]   # #450: own_report scope
         if chain:
             send.owner_chain = chain           # E2 (ADR-0269-w3-policy): an owner-authorised follow-up turn
@@ -531,6 +554,15 @@ def _grantable(host, chain):
     agent = host.agent
     book = agent.__dict__.get("_continuation_chains") or {}
     return continuation.enabled(agent) and all(getattr(book.get(c), "live", lambda: False)() for c in chain["ids"])
+
+
+def task_rows(host, batch):
+    """R-0080: (key, chain, pid, start, unit) of every job from the host launch record — one owner chain, all known —
+    else () (a mixed or unprovable batch keeps today's reads)."""
+    launch = getattr(getattr(host, "busy", None), "launch", None)
+    rows = tuple((v.get("task_id"), *(launch.task(v.get("task_id")) or (None,) * 4)) for _, v in batch) if launch else ()
+    ok = rows and all(v.get("foreign") is False for _, v in batch) and len({r[1] for r in rows}) == 1 and rows[0][1]
+    return rows if ok else ()
 
 
 def status_line(value, zh):

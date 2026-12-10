@@ -31,7 +31,7 @@ RATE_WINDOW = 60.0
 SPOOL_MAX = 512 * 1024 * 1024    # bytes of private copies kept at most; the oldest go first
 EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".txt", ".md")
 WHYS = ("off", "unknown", "denied", "agent", "rate", "shape", "too_long", "type", "too_big", "empty", "gone", "secret",
-        "private", "busy")
+        "private", "busy", "full")
 
 
 class Refused(Exception):
@@ -258,8 +258,9 @@ def page_text(title: str, text: str) -> str:
     return wire.well_formed(("**" + title + "**" + ("\n\n" if text else "") if title else "") + text)
 
 
-async def post(host, req: dict, uid) -> dict:
+async def post(host, req: dict, uid, pid=None) -> dict:
     """ctl `notify` after the claim (serve.on_ctl): the switches, the limits, the private copies, one page. → the answer."""
+    from . import notify_pending
     import asyncio
     st, prefs = host.st, host.preferences
     name = req.get("from") if isinstance(req.get("from"), str) and NAME_RE.fullmatch(req.get("from") or "") else "?"
@@ -271,7 +272,7 @@ async def post(host, req: dict, uid) -> dict:
         if not enabled(prefs):
             raise Refused("off")
         sw = switch(prefs, name)
-        if sw is None:
+        if sw is None and (host.stopped() or not notify_pending.staging(prefs)):
             raise Refused("unknown")
         if sw is False:
             raise Refused("denied")
@@ -282,6 +283,8 @@ async def post(host, req: dict, uid) -> dict:
             limiter = host.notify_limiter = Limiter()
         if not limiter.take(name, RATE) or not limiter.take("*", RATE_ALL):
             raise Refused("rate")
+        if sw is None:
+            return await notify_pending.hold(host, name, title, text, files, pid)
         await asyncio.to_thread(prune, st)
         for f in files:
             recs.append(await asyncio.to_thread(stage, st, f))
@@ -289,6 +292,11 @@ async def post(host, req: dict, uid) -> dict:
         drop(recs)
         st.log("notify_refused", name=name, reason=e.why)
         return {"ok": False, "error": e.why, **({"file": e.file} if e.file else {})}
+    return deliver(host, name, title, text, recs, files)
+
+
+def deliver(host, name: str, title: str, text: str, recs: list, files: list) -> dict:
+    st = host.st
     page = page_text(title, text)
     t = host.hist_add({"k": "auto", "name": name, "text": page}, "", "open" if getattr(host, "agent", None) else "done")
     tid = t.get("id") if isinstance(t, dict) else None

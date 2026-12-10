@@ -132,7 +132,7 @@ class Broker:
         self.xfer, self.calls, self.receipts, self.jobs = xfer, {}, {}, set()
         self.file_results = {}     # st_AJrC: ticket → {'result', 'done', 'until'}; every queued file ticket ends here once
         # st_AJrC fix1: page media id → tickets still waiting for the phone to fetch it; media ids a phone already fetched.
-        self.downloads, self.delivered = {}, {}
+        self.downloads, self.delivered, self.told = {}, {}, {}
         self.feedback_proc, self.feedback_seen = None, set()
 
     def feedback_applicable(self):
@@ -609,13 +609,22 @@ class Broker:
             # except (st_AJrC fix2, Jarvis ruling 12-09) a page file nobody fetched after its turn ended normally (not
             # replaced, not during a stop): the attachment stays on its page, so the owner hears it once in plain words,
             # once per file (the newest waiting ticket of that media id speaks). WeChat stays Agent-only.
+            # fix2r1: once per media id; failed / stopped turns stay silent; the line also ends the file's own page.
             host = self.xfer.svc.host
             if row['check']():
                 self._notify(row, late)
+                if not wechat:
+                    self.told[mid] = True
             elif (not wechat and getattr(row.get('execution'), 'turn_ended', False) and not host.stopped()
-                  and (self.downloads.get(mid) or [ticket])[-1] == ticket):
+                  and (self.downloads.get(mid) or [ticket])[-1] == ticket and mid not in self.told
+                  and (page := host.hist.get(next((ids[-1] for ids in host.hist.parts.values() if result.get('page') in ids),
+                                                  result.get('page')))) and page.get('end') not in ('failed', 'stopped')):
                 from .file_show import owner_not_downloaded
-                self._notify(row, {**late, 'hint': owner_not_downloaded(host.lang)})
+                self.told[mid] = line = owner_not_downloaded(host.lang)
+                self._notify(row, {**late, 'hint': line})
+                host.hist_update(page['id'], append=line)
+            while len(self.told) > 256:
+                self.told.pop(next(iter(self.told)))
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:

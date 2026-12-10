@@ -176,6 +176,9 @@ def classify(kind: str, text) -> str | None:
         return "rate_limit"
     if quota_used(text):                 # P423 #138: any other used-up quota wording, before the login words
         return "balance"
+    from .claude_account_resume import refused
+    if kind == "claude" and refused(text):   # vr-cc2341 (r1 F2: Claude Code's own words only): "…sign in again with the account it began with" is no expired login
+        return None
     if any(w in s for w in _LOGIN) or re.search(r"\b401\b", text):
         return "login"
     return None

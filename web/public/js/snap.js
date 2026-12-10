@@ -1,4 +1,5 @@
 import { useOf } from './useof.js';
+import { triggerOf } from './phone-activity.js';
 // App messages → relay's snapshot (the object relay's render(s) was written for: status, kind, card, ask, approval,
 // usage, switch, compacting, history). relay received the whole snapshot from GET /state + SSE; Agent J receives
 // separate end-to-end messages (§8, §10), and this module folds them into the same shape so the ported page logic stays.
@@ -366,6 +367,7 @@ export function toPage(t) {
     .map((a) => ({ name: a.name.slice(0, 128), mime: typeof a.mime === 'string' ? a.mime : '', bytes: Number(a.bytes) || 0, kind: ['image', 'file', 'audio'].includes(a.kind) ? a.kind : 'file', ...asrOf(a.asr) })) : [];
   const reply = t.reply && typeof t.reply === 'object' ? t.reply : { text: typeof t.reply === 'string' ? t.reply : '' };
   const updateSource = src.k === 'sys' || src.k === 'cmd';
+  const trigger = triggerOf(src);
   return {
     id: t.id, ts: typeof t.ts === 'number' ? t.ts / 1000 : null,
     source: { k, ...(typeof src.source_kind === 'string' && typeof src.source_role === 'string' ? {source_kind:src.source_kind.slice(0,32),source_role:src.source_role.slice(0,24)} : {}), ...(src.k === 'sys' && ['reconnect', 'upgrade_guide'].includes(src.repair) ? {repair:src.repair} : {}), ...(k === 'sys' && ['wsl', 'loop'].includes(src.guide) ? { guide: src.guide } : {}), dev: typeof src.dev === 'string' ? src.dev : null, name: typeof src.name === 'string' ? src.name.slice(0, 64) : '',
@@ -374,6 +376,7 @@ export function toPage(t) {
       ...(src.form && typeof src.form.id === "string" ? {form: {id: src.form.id.slice(0, 18), title: String(src.form.title || "").slice(0, 80)}} : {}),
       ...assistCarry(src),   // 0.26.9 #468: k = official_assist (+ the task id) whichever way the host wrote it
       ...(k === 'phone' && src.term && typeof src.term === 'object' ? { term: src.term } : {}) },   // P414 (§37.12): a 「!」 line's result (js/bang.js termOf)
+    ...(trigger ? { trigger } : {}),
     reply: typeof reply.text === 'string' ? dropReplacement(reply.text) : '',
     // Unknown wire sources also receive the system presentation. Only an explicit
     // host system turn with the exact payload-free privacy card gets retry copy.

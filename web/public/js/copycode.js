@@ -111,7 +111,7 @@ function flash(node, ms) {
   clearTimeout(node._ccT); node._ccT = setTimeout(() => node.classList.remove('copied'), ms);
 }
 /** Shared visible feedback. Holds only the original button UI, never the copied value. */
-export function copyFeedback(btn, ok) {
+export function copyFeedback(btn, ok, { inline = false } = {}) {
   const msg = label(ok ? 'r.md.copied' : 'r.copy.fail');
   // P458: reply-copy success is a tick only, without a caption strip or toast.
   const replyTick = ok && ['copyReply', 'rdCopyBtn'].includes(btn?.id);
@@ -125,8 +125,11 @@ export function copyFeedback(btn, ok) {
     btn.classList.add('cc-feedback');
     btn.dataset.done = ok ? '1' : 'fail'; btn.dataset.tip = msg;
     btn.setAttribute('aria-label', msg); btn.title = msg;
-    const caption = btn.ownerDocument.createElement('span'); caption.className = 'cc-result'; caption.textContent = msg; caption.setAttribute('aria-hidden', 'true');
-    btn.replaceChildren(glyph(btn.ownerDocument), ...(replyTick ? [] : [caption]));
+    if (inline) btn.textContent = msg;
+    else {
+      const caption = btn.ownerDocument.createElement('span'); caption.className = 'cc-result'; caption.textContent = msg; caption.setAttribute('aria-hidden', 'true');
+      btn.replaceChildren(glyph(btn.ownerDocument), ...(replyTick ? [] : [caption]));
+    }
     state.timer = setTimeout(() => {
       btn.replaceChildren(...state.kids);
       btn.classList.remove('cc-feedback'); delete btn.dataset.done; delete btn.dataset.tip;
@@ -137,14 +140,15 @@ export function copyFeedback(btn, ok) {
       if (btn.classList.contains('cc-btn')) relabel(btn);
     }, DONE_MS);
   }
-  if (!replyTick) notifyCopy({kind: ok ? 'success' : 'error', shape: 'circle', text: ok ? msg : label('r.copy.toastFailed'), ms: 1800});
+  if (inline && btn) say(btn.ownerDocument, msg);
+  else if (!replyTick) notifyCopy({kind: ok ? 'success' : 'error', shape: 'circle', text: ok ? msg : label('r.copy.toastFailed'), ms: 1800});
   return ok;
 }
 /** Starts the clipboard write in the tap; optional writer preserves approval / image-copy contracts. */
-export async function copyButton(text, btn, writer = copyNow) {
+export async function copyButton(text, btn, writer = copyNow, options) {
   let ok = false;
   try { ok = !!(await writer(text)); } catch {}
-  return copyFeedback(btn, ok);
+  return copyFeedback(btn, ok, options);
 }
 
 /** Copy `node`'s text and show it; `btn` = its icon (absent for bare). */

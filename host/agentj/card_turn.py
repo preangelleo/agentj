@@ -51,6 +51,7 @@ def withdraws(text) -> bool:
 
 
 _UNKNOWN = object()     # the live authority could not be read: a strict card that can never be approved
+HOSTED = object()       # R-0087 held-notify card: not owner, no turn
 
 
 def _authority(host):
@@ -134,13 +135,18 @@ def live_record(host):
     return ctx.run(approval_review.source, host), ctx.run(approval_offlist.source, host)
 
 
-def capture(host, origin=None, typed=None, *, owner=None, harness=False) -> Issued:
+def capture(host, origin=None, typed=None, *, owner=None, harness=False, hosted=False) -> Issued:
     """One owner decision for every card, strict by default: the request's own host-held origin must be the live owner
     message record (same `message:` record, no chain on either side), *and* the asker is positively identified — the main
     harness's own permission request (`harness=True`, no scope) or a socket caller proven by its process (`VERIFIED`)
     for that same record. A verified paired owner's Settings-page secret card is an owner card. `owner=` is only the
     sealed-pickup rule (owner delivery)."""
     try:
+        if hosted:
+            host._task_id()
+            issued = Issued(host, False)
+            issued.strict = HOSTED
+            return issued
         return _capture(host, origin, typed, owner, harness)
     except (TypeError, ValueError, AttributeError, KeyError, OSError):
         dead = Issued.__new__(Issued)                 # unreadable host state: a card that can never be approved
@@ -188,7 +194,7 @@ def live(host, issued, *, questioned=False, child=None) -> bool:
                 and child.live() and revocations(host) == issued.revoked)
     if issued.owner:
         return revocations(host) == issued.revoked
-    return issued.strict is not _UNKNOWN and (questioned or _authority(host) == issued.strict)
+    return issued.strict is not _UNKNOWN and (questioned or issued.strict is HOSTED or _authority(host) == issued.strict)
 
 
 def revocations(host) -> int:

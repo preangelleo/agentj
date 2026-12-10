@@ -1,6 +1,27 @@
 // Presentation only: existing history provenance never becomes execution authority.
 const BACKGROUND = new Set(['heartbeat','quota','hook','api','mcp','loop','task','background_done','auto']);
 const MERGED = new Set(["这条和下一条回复一起回您。", "I'll answer this together with the next reply."]);
+const CHECKS = new Set(['todo_due', 'calendar_due', 'background_reports', 'failed_work', 'avatar_review', 'failed_units',
+  'friends_pending', 'friend_requests', 'quota_reminder', 'login_expiry', 'active_goal', 'trash_review', 'daily_schedule',
+  'prompt_changed', 'manual']);
+
+export function triggerOf(src) {
+  const raw = src.trigger;
+  if (src.k === 'agent' && src.via === 'heartbeat') {
+    const reasons = raw?.kind === 'heartbeat' && Array.isArray(raw.reasons) ? [...new Set(raw.reasons.filter(x => CHECKS.has(x)))] : [];
+    return { kind: 'heartbeat', reasons };
+  }
+  if (src.k === 'agent' && src.via === 'hook') {
+    return raw?.kind === 'webhook' && typeof raw.ref === 'string' && /^[A-Za-z0-9_-]{22}$/.test(raw.ref) &&
+      ['event', 'test'].includes(raw.reason) ? { kind: 'webhook', ref: raw.ref, reason: raw.reason } : { kind: 'webhook' };
+  }
+  if ((src.k === 'task' || src.k === 'sys') && !src.via && raw?.kind === 'scheduled_task' &&
+      typeof raw.ref === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(raw.ref) &&
+      (src.k === 'sys' ? raw.reason === 'native' : ['schedule', 'catch_up'].includes(raw.reason))) {
+    return { kind: 'scheduled_task', ref: raw.ref, reason: raw.reason };
+  }
+  return src.k === 'task' && !src.via ? { kind: 'scheduled_task' } : null;
+}
 export function mergedTurn(p){
   return ['phone','host'].includes(p?.source?.k) && p.end === 'done' &&
     (p.card?.merged === true || MERGED.has(p.reply?.trim()));

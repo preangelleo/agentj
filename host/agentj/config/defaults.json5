@@ -244,6 +244,8 @@
   {
     // Master switch / 总开关; default=true
     "enabled": true,
+    // 未登记的先暂存并在手机上问 / hold and ask; default=true
+    "staging": true,
     "digest_timezone": "Asia/Tokyo",
     // [{"id": "<--from name | task.<task id>>", "allow": true|false}]; not listed = refused / 每个自动化的开关; default=[]
     "automations": [],

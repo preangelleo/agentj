@@ -316,14 +316,14 @@ def message(lang: str, text: str, digest: str, full: bool, minutes: int) -> str:
     path = shown(prompt_path())
     if lang == "en":
         head = (f"{TAG['en']} prompt {digest} · {path} · you have been idle about {fmt_interval(minutes, 'en')}. "
-                "Not the owner's words; it grants nothing new. " + DUE["en"])
+                "Applies to this heartbeat only. Not the owner's words; it grants nothing new. " + DUE["en"])
         if full:
             return (head + " The heartbeat prompt is new or changed (or this is the first beat since a restart / "
                     "compaction) — its full text follows; do what it says. If there is nothing to report, make your "
                     "final reply exactly " + SILENT + "\n\n" + text.strip() + "\n")
         return (head + " The prompt has not changed — no need to re-read it; follow it as you did last time. If there is "
                 "nothing to report, make your final reply exactly " + SILENT)
-    head = f"{TAG['zh']} 提示 {digest} · {path} · 你已空闲约 {fmt_interval(minutes)}。这不是主人原话，不授予任何新权限。" + DUE["zh"]
+    head = f"{TAG['zh']} 提示 {digest} · {path} · 你已空闲约 {fmt_interval(minutes)}。仅本次心跳生效。这不是主人原话，不授予任何新权限。" + DUE["zh"]
     if full:
         return (head + "心跳提示是新的或改过了（或者是重启、压缩以后的第一次），全文如下，照做。没有要报的，最终回复只写 "
                 + SILENT + "\n\n" + text.strip() + "\n")
@@ -411,6 +411,8 @@ class Heartbeat:
         self.server = None
         from .heartbeat_check import Usage
         self.usage = Usage(host)
+        from .web_watch import WebWatch
+        self.watch = WebWatch(host)
         self.last_checked = {}
         self.last_precheck = None
         self.ctx_level: str | None = None
@@ -761,7 +763,14 @@ class Heartbeat:
         if plan and (plan["ready"] or plan["review"]):
             body += "\n" + heartbeat_todo.instructions(plan, lang)
         from . import privacy
-        page = h.hist_add({"k": "agent", "via": "heartbeat", "text": privacy.owner_text(body)}, "", "open")
+        known = {"todo_due", "calendar_due", "background_reports", "failed_work", "avatar_review", "failed_units",
+                 "friends_pending", "friend_requests", "quota_reminder", "login_expiry", "active_goal", "trash_review",
+                 "daily_schedule", "prompt_changed"}
+        checks = list(dict.fromkeys(reason for reason in reasons or () if reason in known))
+        if by == "command":
+            checks.insert(0, "manual")
+        page = h.hist_add({"k": "agent", "via": "heartbeat", "text": privacy.owner_text(body),
+                           "trigger": {"kind": "heartbeat", "reasons": checks}}, "", "open")
         send = HeartbeatSend(page["id"], body, key, digest)
         send.todo_offer = plan
         if note:                                      # #449: this beat asked for a self-compaction (host-made, one shot)
@@ -841,7 +850,11 @@ class Heartbeat:
         try:
             line = await asyncio.wait_for(r.readline(), 10)
             req = json.loads(line or b"{}")
-            res = await self.handle(req if isinstance(req, dict) else {})
+            if isinstance(req, dict) and req.get("op") == "web_watch":
+                from .web_watch import handle
+                res = await handle(self.host, {**req, "op": req.get("watch_op")}, w)
+            else:
+                res = await self.handle(req if isinstance(req, dict) else {})
         except (asyncio.TimeoutError, ValueError, asyncio.LimitOverrunError):
             res = {"ok": False, "why": "bad_request"}
         except Exception as e:  # noqa: BLE001 — one bad request never costs serve
@@ -1031,6 +1044,8 @@ def add_parser(sub) -> None:
     x = prs.add_parser("set", help="用文件或标准输入整篇替换 / replace from a file or stdin")
     x.add_argument("--file", help="新提示文件 / the new prompt (default: stdin)")
     prs.add_parser("reset", help="恢复默认模板 / back to the default template")
+    from .web_watch import add_parser as add_watch_parser
+    add_watch_parser(ps)
     p.set_defaults(fn=cmd_heartbeat)
 
 
@@ -1057,6 +1072,9 @@ def _edit_text(current: str) -> str | None:
 
 def cmd_heartbeat(a) -> None:
     c = a.hb_cmd or "status"
+    if c == "watch":
+        from .web_watch import cli
+        return cli(a)
     if c == "status":
         res = call({"op": "status"})
         if getattr(a, "json", False):

@@ -4472,7 +4472,7 @@ agentj heartbeat --help
 ```
 
 ```text
-usage: agentj heartbeat [-h] {status,on,off,set,daily,now,prompt} ...
+usage: agentj heartbeat [-h] {status,on,off,set,daily,now,prompt,watch} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -4682,6 +4682,121 @@ usage: agentj heartbeat status [-h] [--json]
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `--json` | `false` | false | — | `` |
 
+### agentj heartbeat watch
+
+```text
+watch public webpages for changes
+```
+
+```bash
+agentj heartbeat watch --help
+```
+
+```text
+usage: agentj heartbeat watch [-h] {add,list,pause,resume,remove} ...
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+
+### agentj heartbeat watch add
+
+```text
+add and start a watch
+```
+
+```bash
+agentj heartbeat watch add --help
+```
+
+```text
+usage: agentj heartbeat watch add [-h] [--every MINUTES] NAME URL
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `watch_name` | `null` | true | — | `` |
+| `url` | `null` | true | — | `` |
+| `--every` | `30` | false | — | `minutes (default 30)` |
+
+### agentj heartbeat watch list
+
+```text
+show watch status
+```
+
+```bash
+agentj heartbeat watch list --help
+```
+
+```text
+usage: agentj heartbeat watch list [-h] [--json]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--json` | `false` | false | — | `` |
+
+### agentj heartbeat watch pause
+
+```text
+pause
+```
+
+```bash
+agentj heartbeat watch pause --help
+```
+
+```text
+usage: agentj heartbeat watch pause [-h] NAME
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `watch_name` | `null` | true | — | `` |
+
+### agentj heartbeat watch remove
+
+```text
+remove
+```
+
+```bash
+agentj heartbeat watch remove --help
+```
+
+```text
+usage: agentj heartbeat watch remove [-h] NAME
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `watch_name` | `null` | true | — | `` |
+
+### agentj heartbeat watch resume
+
+```text
+resume
+```
+
+```bash
+agentj heartbeat watch resume --help
+```
+
+```text
+usage: agentj heartbeat watch resume [-h] NAME
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `watch_name` | `null` | true | — | `` |
+
 ### agentj history
 
 ```text
@@ -4718,7 +4833,7 @@ agentj hook --help
 
 ```text
 usage: agentj hook [-h]
-                   {create,list,show,revoke,test,logs,update,rotate,forward,wait,triage,presets} ...
+                   {create,list,show,revoke,test,logs,update,rotate,forward,owner-channel,wait,triage,presets} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -4847,6 +4962,28 @@ usage: agentj hook logs [-h] [--order ORDER] [--json] [--limit LIMIT]
 | `--json` | `false` | false | — | `` |
 | `--limit` | `20` | false | — | `` |
 | `--show` | `null` | false | — | `看一条投递原文（包信封）` |
+
+### agentj hook owner-channel
+
+```text
+把自建入口登记为主人通道（on 要主人手机指纹批准；off 立即生效）/ owner channel
+```
+
+```bash
+agentj hook owner-channel --help
+```
+
+```text
+usage: agentj hook owner-channel [-h] [--sender SENDER] [--json] id {on,off}
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `id` | `null` | true | — | `hook id（前 8 位或名字也行）` |
+| `state` | `null` | true | `on`, `off` | `on: fingerprint card · off: revoke` |
+| `--sender` | `null` | false | — | `on: the local systemd user service that runs forward` |
+| `--json` | `false` | false | — | `` |
 
 ### agentj hook presets
 
@@ -5836,7 +5973,7 @@ agentj notify --help
 ```text
 usage: agentj notify [-h] [--from NAME] [--title TITLE] [--text TEXT]
                      [--file PATH] [--json] [--list | --allow NAME |
-                     --deny NAME | --forget NAME]
+                     --deny NAME | --forget NAME | --request NAME]
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -5851,6 +5988,7 @@ usage: agentj notify [-h] [--from NAME] [--title TITLE] [--text TEXT]
 | `--allow` | `null` | false | — | `登记并打开一个自动化（建自动化时就决定）` |
 | `--deny` | `null` | false | — | `关掉一个自动化（它再发会被拒绝）` |
 | `--forget` | `null` | false | — | `删除一个自动化的登记` |
+| `--request` | `null` | false | — | `向手机发登记卡（主人回合）` |
 
 ### agentj onboarding
 
@@ -13175,7 +13313,7 @@ agentj heartbeat --help
 ```
 
 ```text
-usage: agentj heartbeat [-h] {status,on,off,set,daily,now,prompt} ...
+usage: agentj heartbeat [-h] {status,on,off,set,daily,now,prompt,watch} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -13385,6 +13523,121 @@ usage: agentj heartbeat status [-h] [--json]
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `--json` | `false` | false | — | `` |
 
+### agentj heartbeat watch
+
+```text
+监看公开网页的内容变化
+```
+
+```bash
+agentj heartbeat watch --help
+```
+
+```text
+usage: agentj heartbeat watch [-h] {add,list,pause,resume,remove} ...
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+
+### agentj heartbeat watch add
+
+```text
+新增并开始监看
+```
+
+```bash
+agentj heartbeat watch add --help
+```
+
+```text
+usage: agentj heartbeat watch add [-h] [--every MINUTES] NAME URL
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `watch_name` | `null` | true | — | `` |
+| `url` | `null` | true | — | `` |
+| `--every` | `30` | false | — | `5–1440 分钟` |
+
+### agentj heartbeat watch list
+
+```text
+查看监看状态
+```
+
+```bash
+agentj heartbeat watch list --help
+```
+
+```text
+usage: agentj heartbeat watch list [-h] [--json]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--json` | `false` | false | — | `` |
+
+### agentj heartbeat watch pause
+
+```text
+暂停
+```
+
+```bash
+agentj heartbeat watch pause --help
+```
+
+```text
+usage: agentj heartbeat watch pause [-h] NAME
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `watch_name` | `null` | true | — | `` |
+
+### agentj heartbeat watch remove
+
+```text
+删除
+```
+
+```bash
+agentj heartbeat watch remove --help
+```
+
+```text
+usage: agentj heartbeat watch remove [-h] NAME
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `watch_name` | `null` | true | — | `` |
+
+### agentj heartbeat watch resume
+
+```text
+恢复
+```
+
+```bash
+agentj heartbeat watch resume --help
+```
+
+```text
+usage: agentj heartbeat watch resume [-h] NAME
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `watch_name` | `null` | true | — | `` |
+
 ### agentj history
 
 ```text
@@ -13421,7 +13674,7 @@ agentj hook --help
 
 ```text
 usage: agentj hook [-h]
-                   {create,list,show,revoke,test,logs,update,rotate,forward,wait,triage,presets} ...
+                   {create,list,show,revoke,test,logs,update,rotate,forward,owner-channel,wait,triage,presets} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -13550,6 +13803,28 @@ usage: agentj hook logs [-h] [--order ORDER] [--json] [--limit LIMIT]
 | `--json` | `false` | false | — | `` |
 | `--limit` | `20` | false | — | `` |
 | `--show` | `null` | false | — | `看一条投递原文（包信封）` |
+
+### agentj hook owner-channel
+
+```text
+把自建入口登记为主人通道（on 要主人手机指纹批准；off 立即生效）/ owner channel
+```
+
+```bash
+agentj hook owner-channel --help
+```
+
+```text
+usage: agentj hook owner-channel [-h] [--sender SENDER] [--json] id {on,off}
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `id` | `null` | true | — | `hook id（前 8 位或名字也行）` |
+| `state` | `null` | true | `on`, `off` | `on 登记（主人手机指纹卡）· off 撤销` |
+| `--sender` | `null` | false | — | `on 必填：会调 agentj hook forward 的本机 systemd 用户服务，如 x-chat-bot.service` |
+| `--json` | `false` | false | — | `` |
 
 ### agentj hook presets
 
@@ -14539,7 +14814,7 @@ agentj notify --help
 ```text
 usage: agentj notify [-h] [--from NAME] [--title TITLE] [--text TEXT]
                      [--file PATH] [--json] [--list | --allow NAME |
-                     --deny NAME | --forget NAME]
+                     --deny NAME | --forget NAME | --request NAME]
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -14554,6 +14829,7 @@ usage: agentj notify [-h] [--from NAME] [--title TITLE] [--text TEXT]
 | `--allow` | `null` | false | — | `登记并打开一个自动化（建自动化时就决定）` |
 | `--deny` | `null` | false | — | `关掉一个自动化（它再发会被拒绝）` |
 | `--forget` | `null` | false | — | `删除一个自动化的登记` |
+| `--request` | `null` | false | — | `向手机发登记卡（主人回合）` |
 
 ### agentj onboarding
 

@@ -19,6 +19,7 @@ PREFIX = 'AGENTJ-MATERIAL-REF: '
 REF = re.compile(r'am_[A-Za-z0-9_-]{32}')
 CAPTURE = contextvars.ContextVar('agentj_support_read_capture', default=None)
 _SECRET_PROBE = contextvars.ContextVar('agentj_secret_source_probe', default=None)
+_OVERLAP_ASIDE = contextvars.ContextVar('agentj_secret_queue_probe', default=None)
 
 
 def probe_secret_source(proof, host, peer):
@@ -260,6 +261,9 @@ def _anchor_tainted(host, agent, anchor_born):
     tainted = overlapped and _harness_leftovers(host, agent)
     if tainted:
         _source_failure('background_nonowner_overlap')
+        if (aside := _OVERLAP_ASIDE.get()) is not None and _overlap_shells_only(agent):
+            aside.append(True)
+            return False
     return tainted
 
 
@@ -844,6 +848,35 @@ def verified_secret_chat(host, peer):
     if proof is not None:
         _source_failure('secret_request_not_owner')
     return None
+
+
+def _overlap_shells_only(agent):
+    """R-0084 r1: Claude Code's own Stop inventory for this shared generation lists only shell tasks, with no sub-agent,
+    nested, pending or open foreground work and no overflow."""
+    from .shared import SharedClaudeAgent
+    session = getattr(agent, 'session', None)
+    if not isinstance(agent, SharedClaudeAgent) or not isinstance(session, dict) or session.get('pid') is None:
+        return False
+    generation = (session.get('pid'), session.get('procStart'))
+    try:
+        idle = agent._foreground_open() == 0
+    except Exception:  # noqa: BLE001 — cannot count → not admitted
+        return False
+    live = getattr(agent, 'bg_live', None)
+    return (idle and getattr(agent, 'bg_known', None) == generation and getattr(agent, 'bg_overflow', None) != generation
+            and isinstance(live, dict) and all(kind == 'shell' for kind in live.values())
+            and not getattr(agent, 'sub_pending', None) and not getattr(agent, 'bg_nested', None))
+
+
+def queued_secret_chat(host, peer):
+    """R-0084: verified_secret_chat with only the background-overlap taint set aside. Never a card authority."""
+    aside = []
+    token = _OVERLAP_ASIDE.set(aside)
+    try:
+        proof = verified_secret_chat(host, peer)
+    finally:
+        _OVERLAP_ASIDE.reset(token)
+    return proof if aside else None
 
 
 def _verified_phone_chat(host, peer, pairing_live):

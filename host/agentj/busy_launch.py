@@ -295,6 +295,12 @@ class Launch:
             return ({f: v[f] or None for f in FIELDS} | {f: x for f, x in restart_meta(v).items() if f not in ("stop_reason", "stop_signal")}
                     | ({"chain": v["chain"]} if v.get("chain") else {})) if isinstance(v, dict) else {}
 
+    def task(self, key):
+        """R-0080: (chain, pid, start, unit) of a known owner-chain job, as first seen / pinned; None otherwise."""
+        with self.lock:
+            v = self.jobs.get(key)
+            return (v["chain"], v.get("pid"), v.get("proc_start"), v.get("unit")) if isinstance(v, dict) and v.get("chain") else None
+
     def follow(self, at, words):
         """Record an attested follow-up's launch window without renewing the original deadline."""
         import secrets

@@ -829,6 +829,13 @@ onLang(paintAg);
 export function back() { if (inlineRow) { close(); return; } if (sub === 'accts' && accounts.escape()) return; if (sub !== 'main') showSub('main'); else close(); }   // 0389: the in-place popup closes whole   // #427: Esc / Back puts an open name field away first
 /** P184: 「转发到邮箱」 with no mailbox yet → Settings → 邮件通道. */
 export function openMail() { open(); if (isOpen()) showSub('mail'); }
+export function openHookRule(ref) {
+  open();
+  if (isOpen()) {
+    webhooks.focusOnNextShow(ref);
+    showSub('hooks');
+  }
+}
 /** P332: Settings → 紧急修复 (the offline card, the rescue banner, ≡ 重置连接, /reset): open on the block itself. */
 export function openRescue() {
   if (!isOpen()) open(); else if (sub !== 'main') showSub('main');

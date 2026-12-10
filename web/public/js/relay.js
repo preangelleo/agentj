@@ -1,4 +1,5 @@
 import { backgroundReport, activityKind, activityFailed, activitySummary, mergeOwnerInputs, ownerInput, ownerQueue, pendingAutomation, queueGone } from './phone-activity.js';
+import { notificationTrigger } from './notification-trigger.js';
 import {paintRepair,repairOf,replyName,paintFix,oldUpdaterWords,upgradeGuideWords} from './repair-actions.js';
 import * as stuckHint from './stuck-updater-hint.js';
 import {ownerFix, supports as cmdSupports} from './cmdrun.js';
@@ -1384,7 +1385,18 @@ const SILENT_MARKERS = ["〔静默消息〕", "[silent]", "\u3014\u4e0d\u56de\u7
 const cleanSilentMarkers = text => typeof text === "string" ? SILENT_MARKERS.reduce((s,m) => s.split(m).join(""), text).trim() : "";
 const isSilent = text => typeof text === "string" && !!text.trim() && !cleanSilentMarkers(text);
 const silentTurn = p => p?.silent === true || isSilent(p?.reply);
+// st_AJrC: display the owner's sentence while preserving the host's structured result record.
+function fileResultWords(p){
+  const m = p?.source?.k === 'sys' && typeof p.reply === 'string' && /^FILE_(SHOW|SEND)_RESULT: (\{[\s\S]*\})$/.exec(p.reply.trim());
+  if (!m) return p;
+  let result;
+  try { result = JSON.parse(m[2]); } catch { return p; }
+  if (typeof result.hint === 'string' && result.hint.trim()) return {...p, reply: result.hint.trim()};
+  if (m[1] === 'SHOW' && result.result === 'attached_to_page') return {...p, reply: t('activity.fileAttached')};
+  return p;
+}
 function displayTurn(p){
+  p = fileResultWords(p);
   // Legacy channel notices carry their real input in card.channel, never Agent words.
   const channel = chanCard(p);
   if (channel) {
@@ -1835,7 +1847,10 @@ function showPage(){
   const ic = el("srcIcons").content.querySelector(`[data-kind="${who.kind}"]`);
   el("omIcon").replaceChildren(ic ? ic.cloneNode(true) : "");
   el("omLabel").textContent = who.label;
-  el("omSourceDetail").textContent = who.label;
+  const sourceDetail = el("omSourceDetail");
+  const reason = notificationTrigger(p.trigger, trigger => C.openNotificationTrigger(trigger), 'aj-source');
+  if (reason && key === shownKey) reason.open = sourceDetail.querySelector('.notification-trigger')?.open === true;
+  sourceDetail.replaceChildren(who.label, ...(reason ? [reason] : []));
   om.dataset.sourceDetail = who.label ? "1" : "0";
   el("omTime").textContent = p.ts ? "· " + hhmm(p.ts) : "";
   const tx = src && typeof src.text === "string" ? src.text.trim() : "";
@@ -5065,7 +5080,8 @@ function renderSilent(focusId){
   if (key === silentKey && focusId === undefined) return;
   silentKey = key;
   const box = el("silentList");
-  const open = new Set([...box.querySelectorAll("details[open]")].map(d => +d.dataset.id));
+  const open = new Set([...box.querySelectorAll(":scope > details[open]")].map(d => +d.dataset.id));
+  const openReasons = new Set([...box.querySelectorAll(":scope > details > .notification-trigger[open]")].map(d => +d.parentNode.dataset.id));
   if (typeof focusId === "number") open.add(focusId);
   if (!list.length){
     const p = document.createElement("div"); p.className = "empty";
@@ -5087,6 +5103,10 @@ function renderSilent(focusId){
     const said = cleanSilentMarkers(turn.silent_reply || turn.reply), one = said.trim();
     const rp = document.createElement("div"); rp.className = "rep"; rp.textContent = t('r.silent.reply') + said;
     d.append(sm);
+    if (activityMode) {
+      const reason = notificationTrigger(turn.trigger, trigger => { closeSilent(); C.openNotificationTrigger(trigger); }, 'aj-history');
+      if (reason) { reason.open = openReasons.has(turn.id); d.append(reason); }
+    }
     if (text) d.append(full);         // 0.31.1: no original words → no box saying so; the one-line reply below is not the summary again
     if (typeof turn.pre === "string" && turn.pre.trim()){       // P351: the turn's process notes, folded with it
       const pr = document.createElement("div"); pr.className = "rep pre"; pr.textContent = t('r.silent.pre') + turn.pre.trim();

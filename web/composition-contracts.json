@@ -1287,18 +1287,18 @@
     "styles/05-composition-layout.css": "48a0f2d6bb2e599a19ab5904606212932ccaaae29f1dacd67a68e8eb92e790ae",
     "styles/19-hero.css": "0e945eb51f97b7e117d24d9af66b7ad7ceffa79428321770972e46f9a1d8fa3b",
     "styles/20-composition-rhythm.css": "eef8954791dbdfd0a29e02de76a7ff35c08f091f3d45b208496f52c1558eb56d",
-    "public/index.html": "2a964f4bf0c3683604253554c277a20f322675391fc9968c488784f194bfc0e8",
+    "public/index.html": "72e5e90a5afa30006680b7d61805401027114a689398267ba54b92212d0b6d5b",
     "public/js/elevate.js": "5f64a6d06a23832e116c66e4f76298aaf1a0d4b91cbd78c9b1247adb47fa993b",
-    "public/js/relay.js": "db7e562faedaf2c548b72907116876ec0989d8ebc40f42df44fe81133ceafef7",
+    "public/js/relay.js": "d810c8fd6835c63655782c8d4fe1c5b491d164676e1ea3a224dcdadb1a472e1c",
     "public/js/bots.js": "29752fd99e8be638ae0827a93a63bb8e35d9121223a65922cb9eb41edbe9b11a",
-    "public/js/controls.js": "9d5390820561605b234716c20949ecf5f71232b7afca8853562cc7097a2ebbf8",
+    "public/js/controls.js": "65ef1ac237865b503f60a32e18a0f5cd5ed8e3ff4d1871b8365fa9b3c4e9c7d1",
     "public/js/friends.js": "ab5daa2333a0acc4444d855a88ff40a476f328e9ac7ac03c9bfa4d6bfde9bf73",
     "public/js/version-notice.js": "d0aeaca668dfef979c09ec05a25d3cc5196511825dba68cfe579ebbc54ba1b95",
     "public/js/ui.js": "e21d6f74a78c05d2e7c18d410ba7c460a142501cc5696fadaca3555600931edd",
-    "public/js/copycode.js": "1f37adefc4fe9d30825e6e345ff93cbd71ffd56804564888891f2db17bbb63db",
+    "public/js/copycode.js": "532771d02b97e947c3f464b597c0ea4f0b67abf225fef246390bc24fa38695c5",
     "public/js/bang.js": "7d6af4c80e22f5d3957a97baddd5a20b0f3d677e56be57313d742c6351d39d6a",
     "public/js/md.js": "aa28f0f700037bcbf11965390fcff15cfffe64ba2190e577644e88c469ed94a7",
-    "public/js/cardplace.js": "143f893d4bb92b450b25e8823407a58b2fe3f4741733c4d69166184598996641",
-    "public/app.css": "25d3f4ce415dd5a5b6f887b02d8d4b8ed06c136fb78507af01540e82a560bcb5"
+    "public/js/cardplace.js": "7d5dd7cbe992747b7b62018495a9d2ab2e2f07046ad7e9b670d6c1a7431db708",
+    "public/app.css": "fa52a3537142fcc60298c2c8622af7d6898c33ca93d17716bb842eeaadcf6e25"
   }
 }
