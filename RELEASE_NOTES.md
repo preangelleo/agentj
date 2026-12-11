@@ -1,5 +1,5 @@
-# Agent J v0.31.8
+# Agent J v0.31.9
 
-macOS upgrades no longer roll back on one brief busy or silent moment before the restart; one waiting limit, and refusals say why.
+An upgrade that fails on an older host now rolls back cleanly instead of leaving the host half-upgraded.
 
-修复 macOS 升级时重启前碰上一次短暂忙碌或没回应就回滚；整个升级的等待合为一个时限，拒绝时日志写明原因。
+较旧主机升级失败时现在能干净回滚到原版本，不再停在一半升级的状态。

@@ -121,7 +121,7 @@ def local_preparation_failure(error):
     reason = local_failure(error)
     detail = 'local_prepare_error' if reason == 'dependency_preparation_failed' else None
     failure = PreparationFailure(reason, 'resolve', detail=detail)
-    failure.fields.update(upgrade_diag.artifact_exception_fields(error))
+    failure.fields.update(getattr(upgrade_diag, 'artifact_exception_fields', lambda e: {})(error))
     return failure
 
 
@@ -130,8 +130,9 @@ def resolver_failure(text):
     failure = _resolver_failure(text)
     fields = upgrade_diag.dependency_evidence(text, {**clean_env(), 'UV_NO_CONFIG': '1'})
     failure.fields = {**fields, **failure.fields}
-    if failure.fields['uv_failure_class'] == 'other':
-        failure.fields['uv_resolve_detail'] = upgrade_diag.resolve_detail(text)
+    detail = getattr(upgrade_diag, 'resolve_detail', None)  # test_0319
+    if detail and failure.fields.get('uv_failure_class') == 'other':
+        failure.fields['uv_resolve_detail'] = detail(text)
     return failure
 
 
@@ -148,7 +149,7 @@ def _resolver_failure(text):
     if status:
         code = int(status.group(1) or status.group(2))
         return PreparationFailure('dependency_download_failed', 'resolve', 'http_status', code in (408, 429) or code >= 500)
-    if upgrade_diag.resolve_detail(text) == 'uv_option':
+    if getattr(upgrade_diag, 'resolve_detail', lambda _: None)(text) == 'uv_option':
         return PreparationFailure('installer_incompatible', 'resolve')
     if 'no matching distribution found' in text:
         return PreparationFailure('dependency_conflict', 'resolve')
@@ -478,7 +479,7 @@ def check_cache_dir(path, *, harden=False):
             parent = os.open(path.parent, auto_update._NOFOLLOW_DIR)
         fd = os.open(path.name if parent is not None else path, auto_update._NOFOLLOW_DIR, dir_fd=parent)
         try:
-            if not auto_update._private_dir(fd, harden_under=parent):
+            if not auto_update._private_dir(fd, **({'harden_under': parent} if harden else {})):  # test_0319
                 raise integrity_failure('dependency_cache', 'unsafe_store')
         finally:
             os.close(fd)

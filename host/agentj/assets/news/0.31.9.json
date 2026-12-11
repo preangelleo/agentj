@@ -1,0 +1,19 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.9",
+ "items": [
+  {
+   "zh": {
+    "what": "修复较旧主机升级失败后无法干净回滚的问题：以前升级没成功时，回滚这一步自己也会出错，主机停在一半新一半旧的状态；现在会完整退回原来的版本，可以照常再次升级。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed failed upgrades on older hosts that could not roll back: the rollback step itself errored and left the host half-upgraded. A failed upgrade now returns the host cleanly to its previous version, ready to upgrade again.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}
