@@ -1088,6 +1088,9 @@ async function files(box, id, hooks, live) {
 }
 
 // ---------------------------------------------------------------- Settings → Cards
+// R-0071: an official card's one-line download note (the size is that of the pinned files: chinese-poetry @ b8594f8,
+// 148,829 + 151,283 bytes). Any other card with learningSources says 'r0071.need' without a size.
+const NEED = { 'tang-song-learning': 'r0071.needPoetry' };
 /** Fills #set-cards-list: official cards (default on, P393 #129) and the owner's own, each with its switch. hooks: { note(text) }. */
 export function renderSettings(hooks) {
   const box = document.getElementById('set-cards-list');
@@ -1105,27 +1108,54 @@ export function renderSettings(hooks) {
       const lab = node('span', undefined, 'setlab jc-setlab'); lab.append(node('b', nameOf(c)), node('small', pick(c.desc)));
       const sw = button('', null, 'tgl'); sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(!!c.on)); sw.setAttribute('aria-label', nameOf(c)); sw.append(node('i'));
       const live = () => epoch === generation && sw.isConnected && !!row.getClientRects().length;
-      const protectedSwitch = !c.on && (c.src === 'plaza' || c.downloads === true);
-      const disclosure = protectedSwitch ? node('small', '', 'jc-src') : null;
-      let reviewedDigest = null;
-      async function showReview() {
+      const downloadsCard = c.downloads === true;
+      const protectedSwitch = !c.on && (c.src === 'plaza' || downloadsCard);
+      // R-0071 (chairman 12-09): a card that needs third-party data says so in ONE small line; the review below it is plain
+      // words, the host's full terms (addresses, SHA-256, data file, buttons) stay whole inside the row's 「详情」 fold.
+      if (downloadsCard && !c.on) lab.append(node('small', t(NEED[c.official ? c.id : ''] || 'r0071.need'), 'jc-need'));
+      const disclosure = protectedSwitch ? node('div', undefined, 'jc-src') : null;
+      if (disclosure) disclosure.setAttribute('aria-live', 'polite');
+      let reviewedDigest = null, terms = '';
+      const lead = () => t(c.src === 'plaza' ? (downloadsCard ? 'r0071.leadPlazaDl' : 'r0071.leadPlaza') : 'r0071.leadDl');
+      function paint(words, retry) {
+        const open = !!disclosure.querySelector('details')?.open;
+        const kids = [node('small', words, 'jc-src-lead')];
+        if (retry) {
+          const again = button(t('p295.ct.retry'), retry, 'aj-action aj-action--sm jc-src-retry');
+          again.setAttribute('data-aj-owner', 'aj-action'); again.setAttribute('data-aj-action-context', 'dialog');
+          kids.push(again);
+        }
+        if (terms) {
+          const more = node('details', undefined, 'setfold jc-src-more'), head = node('summary');
+          head.append(node('small', t('p332.details')));
+          more.append(head, node('small', terms, 'jc-src-terms'));
+          more.open = open;
+          kids.push(more);
+        }
+        disclosure.replaceChildren(...kids);
+      }
+      async function showReview(failedDigest) {
         reviewedDigest = null;
         disclosure.hidden = false;
-        disclosure.textContent = t('p360.loading');
+        paint(t('p360.loading'));
         const answer = await ask1({ t: 'jcard_perm', id: c.id, lang: lang() }, 'jcard_perm', 15000);
         if (!live()) return;
         if (!answer.ok || answer.id !== c.id || !/^[0-9a-f]{16}$/.test(answer.digest)
             || typeof answer.text !== 'string' || !answer.text.trim()) {
-          disclosure.textContent = t('p360.setFailed');
+          terms = '';
+          paint(t('p360.setFailed'));
           return;
         }
-        disclosure.textContent = [t('p432.p.title', {name: nameOf(c)}), answer.text, t('p432.p.switchConfirm')].join('\n');
+        terms = [t('p432.p.title', {name: nameOf(c)}), answer.text].join('\n');
         reviewedDigest = answer.digest;
+        // Same terms as the tap that failed: one plain reason + 「重试」 (the same reviewed tap again). Changed terms: a new review.
+        if (failedDigest && failedDigest === answer.digest) paint(t(downloadsCard ? 'r0071.failed' : 'p360.setFailed'), () => sw.onclick());
+        else paint(lead());
       }
       sw.onclick = async () => {
         const on = sw.getAttribute('aria-checked') !== 'true';
         if (!live() || sw.disabled) return;
-        const downloads = on && c.downloads === true;
+        const downloads = on && downloadsCard;
         sw.disabled = true;
         try {
           if (protectedSwitch && !reviewedDigest) {
@@ -1134,13 +1164,15 @@ export function renderSettings(hooks) {
             return;
           }
           if (!downloads) sw.setAttribute('aria-checked', String(on));
-          const ok = await setOn(c.id, on, on ? reviewedDigest : null);
+          else if (disclosure) paint(t('r0071.installing'));
+          const tried = on ? reviewedDigest : null;
+          const ok = await setOn(c.id, on, tried);
           if (!live()) return;
           sw.setAttribute('aria-checked', String(ok ? on : !on));
           if (!ok) {
-            hooks.note(t('p360.setFailed'));
+            if (!protectedSwitch) hooks.note(t('p360.setFailed'));
             // A changed digest needs a newly displayed review and a new owner tap.
-            if (protectedSwitch) await showReview();
+            else await showReview(tried);
           }
         } finally {
           sw.disabled = false;

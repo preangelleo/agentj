@@ -141,12 +141,13 @@ def api(cfg,method,values,timeout=15):
         raise TelegramError(kind) from None
     except Exception as e:raise TelegramError(failure_kind(e)) from None
 
-async def send_formatted(cfg, dest, rendered, plain):
+async def send_formatted(cfg, dest, rendered, plain, markup=None):
+    extra={'reply_markup':markup} if markup else {}
     try:
-        await asyncio.to_thread(api,cfg,'sendMessage',{'chat_id':dest,'text':rendered,'parse_mode':'HTML'})
+        return await asyncio.to_thread(api,cfg,'sendMessage',{'chat_id':dest,'text':rendered,'parse_mode':'HTML',**extra})
     except TelegramError as e:
         if e.kind != 'parse_entities':raise
-        await asyncio.to_thread(api,cfg,'sendMessage',{'chat_id':dest,'text':plain})
+        return await asyncio.to_thread(api,cfg,'sendMessage',{'chat_id':dest,'text':plain,**extra})
 
 def upload(cfg,method,fields,field,name,mime,data,timeout=120):
     """P59 (F21 over Telegram): one multipart/form-data upload (sendPhoto / sendAudio / sendVideo / sendDocument). Fixed
@@ -208,6 +209,8 @@ class Telegram:
         from .tg_owner_cmds import Runner
         self.owner_cmds=Runner();self.last_poll=None;self.menu_sig={};self.menu_retry={};self.fwd_inflight=set();self.fwd_sent={};self.fwd_rate=collections.defaultdict(collections.deque)
         self.ledger=self.root/tg_cursor.OFFSET
+        from .reply_choices import Buttons
+        self.buttons=Buttons()   # R-0105: the owner's reply buttons (host-made ids)
         self.pairing=None;self.pair_offset=None;self.id_replied=collections.OrderedDict();self.strangers=0;self.guests=0
     def enabled(self):return any(x.get('type')=='telegram' and not x.get('disabled') for x in p.get(self.host.preferences,'channels.items',[]))
     def group(self, chat_id, sender_id):
@@ -996,13 +999,21 @@ class Telegram:
                     if tid is not None:tg_cursor.outbox_set(self.root,tid,None)
                     continue
                 text=group_filter(text['text'],self.group(dest,uid_out).get('profile','proxy'),self.private_domains())
+            sset=markup=None
+            if isinstance(text,Owed):   # R-0105: the owner's reply: its one-tap answers → inline buttons on the last part
+                from .reply_choices import choices, BUTTON_MAX
+                text,says=choices(text,BUTTON_MAX)
+                if says:sset,markup=self.buttons.make(says)
             if tid is not None:tg_cursor.outbox_set(self.root,tid,'sending')
             try:
                 from .tg_format import parts
-                for rendered, plain in parts(text):
+                todo=parts(text)
+                for n,(rendered, plain) in enumerate(todo):
                     if configuration(self.host.st)!=cfg or not self.enabled():break
                     if dest!=cfg['owner_id'] and not self.group(dest,uid_out):break
-                    await send_formatted(cfg,dest,rendered,plain)
+                    res=await send_formatted(cfg,dest,rendered,plain,markup if n==len(todo)-1 else None)
+                    if markup and n==len(todo)-1 and isinstance(res,dict) and type(res.get('message_id')) is int:
+                        self.buttons.bind(sset,dest,res['message_id'],cfg)
             except Exception:
                 if tid is not None:
                     self.host.st.log('telegram_uncertain',id=tid,reason='send_failed');tg_cursor.outbox_set(self.root,tid,None)
@@ -1026,6 +1037,9 @@ class Telegram:
             self.cursor['inflight']=None;tg_cursor.save(self.root,self.cursor)
         for item in items:
             uid=item['update_id'];m=item.get('message')
+            if isinstance(item.get('callback_query'),dict):   # R-0105: a reply button → the owner's typed words, or nothing
+                m=await self.tapped(item['callback_query'],cfg)
+                if m is not None:item={'update_id':uid,'message':m}
             if not isinstance(m,dict):complete([uid]);continue
             date=m.get('date')
             if self.since and type(date) is int and date<self.since-tg_cursor.SKEW:
@@ -1050,6 +1064,21 @@ class Telegram:
         if stale:
             self.host.st.log('telegram_stale',status=str(stale))
         return handled
+
+    async def tapped(self,cq,cfg):
+        """R-0105: only the enrolled owner's private chat, on the message the host sent, once: the same message as typing
+        the words there (incoming). Others: ignored; the owner's stale tap hears it expired. Never answers a card."""
+        from .reply_choices import answer
+        say,mine=self.buttons.tap(cq,cfg)
+        if mine is None:return None
+        lang='en' if getattr(self.host,'lang','zh')=='en' else 'zh'
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(api,cfg,'answerCallbackQuery',{'callback_query_id':cq['id'],'text':answer(say,lang)})
+        self.host.st.log('telegram_reply_button',result='sent' if say else 'stale')
+        if say is None:return None
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(api,cfg,'editMessageReplyMarkup',{'chat_id':cfg['owner_id'],'message_id':cq['message']['message_id'],'reply_markup':{'inline_keyboard':[]}})
+        return {'from':{'id':cfg['owner_id']},'chat':{'id':cfg['owner_id'],'type':'private'},'date':int(time.time()),'text':say}
 
     async def run(self):
         poller=tg_cursor.hold_poller(self.root)   # B3: the CLI sees a live poller by this flock, not by a heartbeat guess
@@ -1092,7 +1121,7 @@ class Telegram:
                     self.offset=disk['offset'];self.cursor.update(offset=disk['offset'],imported=disk['imported'] or self.cursor['imported'])
                     if self.cursor['imported']:self.since=None
                 self.status(True,False)
-                updates=await asyncio.to_thread(api,cfg,'getUpdates',{'offset':self.offset,'timeout':10,'allowed_updates':['message']},15)
+                updates=await asyncio.to_thread(api,cfg,'getUpdates',{'offset':self.offset,'timeout':10,'allowed_updates':['message','callback_query']},15)
                 if not self.enabled() or configuration(self.host.st)!=cfg:continue
                 self.last_poll=time.time()
                 await self.handle_round(updates or [],cfg)

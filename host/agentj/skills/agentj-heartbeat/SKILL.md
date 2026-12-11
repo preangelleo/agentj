@@ -60,6 +60,10 @@ check it first with `agentj agent switch` (the handshake), ask the owner, and ne
 Workflow tasks Agent J starts itself already do this on their own (a phone card 「改用 X 来做？」, or no card when the
 owner turned on Settings → quota.auto_switch); a task.json may pin `"harness"`. To turn it on at the owner's word:
 `agentj config set quota.auto_switch true`.
+Since 0.31.11 the switch line is `quota.switch_at_weekly` / `quota.switch_at_5h` (default 90 / 80, 50–99), and
+`quota.switch_scope` defaults to `same-harness`: the task's AI tool switches to its next registered account (list order,
+used-up ones skipped), never to another tool; `any` = the old hand-off to another tool. 「到 95% 再切、只在 Claude 账号间轮换」→
+`agentj config set quota.switch_at_weekly 95`（5 小时同理 `quota.switch_at_5h`），范围默认就是同工具轮换。
 
 A turn or workflow run stopped because the usage limit is used up continues by itself once, after the reset time the AI
 tool reported (the phone shows 「额度用完，预计 HH:MM 自动继续」; a workflow reruns, at once on another account when

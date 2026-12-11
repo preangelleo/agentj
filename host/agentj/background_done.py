@@ -20,6 +20,8 @@ from .state import _write_private
 WINDOW = 60
 NATIVE_EXIT_WAIT = 12     # allow one serve transcript-reconciliation cycle after a terminal status
 HOLD = 300
+VERDICT_MAX = 200
+VERDICT_FILE_MAX = 256 * 1024
 HARNESS_ENDS = ("task_updated", "task_notification", "stop_hook", "task_stop")   # Claude itself tells the main Agent
 _FILLERS = frozenset("\u115f\u1160\u3164\uffa0")
 
@@ -38,6 +40,16 @@ def status_only(value, archived):
     return value.get("notice_attempted") is True or (
         not archived and re.fullmatch(r"run:[a-f0-9]{12}", value.get("task_id") or "") is not None
         and type(value.get("exit_code")) is int)
+
+
+def verdict(path, since):
+    """R-0098: `VERDICT: …` on the last non-empty line of this job's own report (see busy.report_tail), else None."""
+    import os
+    from .busy import report_tail
+    if not isinstance(path, str) or not os.path.isabs(os.path.expanduser(path.strip())):
+        return None
+    m = re.match(r"VERDICT\s*[:：]\s*(\S.*)", report_tail(path, VERDICT_FILE_MAX, since=since, width=VERDICT_MAX) or "")
+    return one_line(m.group(1)) if m else None
 
 
 class CompletionSend(Send):
@@ -181,6 +193,11 @@ class Notifier:
             self.seen.append(key)
             self.seen = self.seen[-512:]
             changed = True
+            L = getattr(board, "launch", None)
+            if (self.enabled() and not v.get("fg") and L is not None and str(v["key"]).startswith("run:") and L.ok(v["key"])
+                    and (path := (first := L.fields(v["key"])).get("report")) and path == v.get("report")
+                    and not any(o.get("report") == path for o in list(board.outside) + events if o.get("key") != v["key"])):
+                self.__dict__.setdefault("_verdicts", []).append((v["key"], path, v["since"], first.get("label") or first.get("who") or ""))
             if (self.enabled() or v.get("foreign") is not False) and not v.get("fg"):
                 self.pending[key] = {
                     "label": privacy.redact(v.get("label") or v.get("who") or "后台活", paths=True),
@@ -303,6 +320,12 @@ class Notifier:
     async def prepare(self):
         import asyncio
         self.collect()
+        for key, path, since, label in self.__dict__.pop("_verdicts", []):
+            if line := await asyncio.to_thread(verdict, path, since):
+                label = one_line(privacy.redact(label, paths=True))[:80] or key
+                self.host.task_notice(f"后台活『{label}』已结束，报告结论：{line}" if getattr(self.host, "lang", "zh") == "zh"
+                                      else f"Background job '{label}' ended. Report verdict: {line}")   # sys page + push
+                self.host.st.log("background_verdict", task_id=key)
         for key, value in list(self.pending.items()):
             if not self.recovery.capture_due():
                 break

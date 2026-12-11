@@ -158,7 +158,7 @@ def detect(text):
     text = text[-12000:]
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines: return None
-    offer = _autocompact_offer(lines) or _panel(lines)
+    offer = _autocompact_offer(lines) or _panel(lines) or _toggles(text)
     if offer: return offer
     if any(re.match(r'^[❯>](?!\s*\d{1,2}\.)', line) for line in lines[-2:]): return None
     tail = '\n'.join(lines[-18:])
@@ -261,6 +261,85 @@ def _panel(lines):
     if any(_MROW.match(x) for x in region): return None
     return {'kind': 'panel', 'reset': '', 'keys': [], 'title': _clip(_owner(region[0]), 120),
             'lines': [x.rstrip()[:160] for x in region] + [lines[-1][:160]]}
+
+
+_TOGGLE_HINT = re.compile(r'(?:↑/↓ to navigate · )?←/→ to change · Enter to continue · Esc to cancel', re.I)
+_VALUE = re.compile(r'(\S.*?)\s{2,}(\S.*)')
+TOGGLE_ROWS = 12
+
+
+def _toggles(text):
+    """R-0107: a Claude Code step of value rows and an action row (`/auto-mode-setup` "Also scan your other repos  false"
+    · "Continue"), hint `←/→ to change · Enter to continue · Esc to cancel` as the last line. Rows = the lines indented
+    as the ❯ row's text, around it (blank lines between allowed); the lines above them under the ▔/─ top border are the
+    title. The generic reader took the ❯ row for an input prompt and cut it off the card. Fail closed on the whole
+    screen as `_panel`; any other shape stays the four-key keypad."""
+    raw = [x.rstrip() for x in text.splitlines()]
+    lines = [x.strip() for x in raw if x.strip()]
+    if not lines or not _TOGGLE_HINT.fullmatch(lines[-1]): return None
+    whole = '\n'.join(lines)
+    if _PERMISSION.search(whole) or _PAID.search(whole) or _ESC.search('\n'.join(lines[:-1])): return None
+    if any(x.strip(_BOX) == 'Session paused' for x in lines): return None
+    if any(_ANSWER.match(m[3]) for m in map(_MROW.match, lines) if m): return None
+    if any(_ANSWER.match(x.lstrip('❯ ')) for x in lines if x.startswith('❯')): return None
+    end = max(i for i, x in enumerate(raw) if x.strip())
+    top = max((i for i in range(end) if _PANEL_TOP.fullmatch(raw[i].strip())), default=-1)
+    region = raw[top + 1:end]
+    if top < 0 or not 3 <= sum(bool(x.strip()) for x in region) <= PANEL_ROWS: return None
+    cur = [i for i, x in enumerate(region) if x.lstrip().startswith('❯')]
+    if len(cur) != 1 or not region[cur[0]].lstrip().startswith('❯ '): return None
+    c = cur[0]
+    col = len(region[c]) - len(region[c].lstrip()) + 2
+    row = lambda x: x.strip() and len(x) - len(x.lstrip()) == col
+    lo = hi = c
+    for i in range(c - 1, -1, -1):
+        if row(region[i]): lo = i
+        elif region[i].strip(): break
+    for i in range(c + 1, len(region)):
+        if row(region[i]): hi = i
+        elif region[i].strip(): return None             # nothing but the rows between the ❯ and the key hint
+    head = [x.strip() for x in region[:lo] if x.strip()]
+    rows = []
+    for i in range(lo, hi + 1):
+        s = region[i].strip()
+        if not s: continue
+        s = s[1:].strip() if i == c else s
+        if _MROW.match(s) or _RULE.match(s) or _ANSWER.match(s): return None
+        m = _VALUE.fullmatch(s)
+        rows.append({'l': _clip(m[1] if m else s, 80), 'v': _clip(m[2], 40) if m else None, 'cur': i == c})
+    if not head or not 2 <= len(rows) <= TOGGLE_ROWS: return None
+    if all(r['v'] is None for r in rows) or all(r['v'] is not None for r in rows): return None
+    return {'kind': 'toggles', 'reset': '', 'keys': [], 'title': _clip(head[0], 120), 'rows': rows}
+
+
+_ACTION_ZH = {'continue': '继续', 'done': '完成', 'next': '下一步', 'save': '保存', 'skip': '跳过', 'start': '开始'}
+
+
+def toggle_keys(info, i):
+    """The arrow keys from the ❯ row to row i and the key that acts there (→ on a value row, Enter on an action row)."""
+    rows = info.get('rows') or []
+    at = next((k for k, r in enumerate(rows) if r['cur']), None)
+    if at is None or not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(rows): return None
+    return (['down'] * (i - at) if i > at else ['up'] * (at - i)), ('right' if rows[i]['v'] is not None else 'enter')
+
+
+def ident(info):
+    """Which menu a card is about (not where its ❯ is or what its values are): the R-0107 stuck count follows it."""
+    if not info: return None
+    if info['kind'] == 'toggles': return ('toggles', info['title'], tuple(r['l'] for r in info['rows']))
+    return (info['kind'], (info.get('lines') or [''])[-1])
+
+
+def stuck_card(qs, info, lang):
+    """R-0107: the card after three operations on one menu brought nothing new on screen."""
+    q = dict(qs[0])
+    if info['kind'] == 'screen':
+        q['q'] = pick(lang, 'Claude Code 停在终端画面，按了 3 次画面没变：可能停在开关行，建议「下移」到 Continue 再按 Enter，或点「退出菜单（Esc）」。',
+                      'Claude Code is on a terminal screen; 3 keys changed nothing. It may be stuck on a toggle row: move down to Continue and press Enter, or tap "Exit menu (Esc)".')
+    else:
+        q['h'] = pick(lang, '按了 3 次画面没变：可能停在开关行，建议点「继续」或「取消」。',
+                      '3 taps changed nothing on screen. It may be stuck on a toggle row; tap "Continue" or "Cancel".') + pick(lang, '', ' ') + q['h']
+    return [q] + list(qs[1:])
 
 
 def _paused(lines):
@@ -385,6 +464,8 @@ def options(info, lang):
     """What each option of the card does, in order: a key name ('esc', '1'…'4', 'up', 'down', 'enter') or ('row', n)."""
     if info['kind'] == 'menu':
         return [('row', r['n']) for r in info['rows']] + ['esc']
+    if info['kind'] == 'toggles':
+        return [('trow', i) for i in range(len(info['rows']))] + ['esc']
     if info['kind'] == 'screen':
         return ['up', 'down', 'enter', 'esc']
     if info['kind'] == 'panel':
@@ -426,6 +507,25 @@ def questions(info, lang):
             q = _owner(pick(lang, 'Claude Code 停在菜单：', 'Claude Code is in a menu: ') + info['title'])
             h = _owner(_clip(' · '.join(x for x in (info['sub'], pick(lang, '点哪项就选哪项（终端里的 ↑↓ + Enter）',
                                                                        'Tap a row to choose it (↑↓ + Enter in the terminal)')) if x), 300))
+        return [{'q': q, 'h': h, 'm': False, 'o': o}]
+    if info['kind'] == 'toggles':
+        o, seen = [], set()
+        for r in info['rows']:
+            k = '→' if r['v'] is not None else 'Enter'
+            if r['v'] is not None:      # labels stay one line on the card: the value and the ❯ go first in the description
+                label, now = pick(lang, f"切换：{r['l']}", r['l']), pick(lang, f"当前 {r['v']}", f"Now {r['v']}")
+            else:
+                zh = _ACTION_ZH.get(r['l'].lower())
+                label, now = pick(lang, f"{zh}（{r['l']}）" if zh else f"选择：{r['l']}", r['l']), ''
+            d = pick(lang, f'光标在这一行，主机直接按 {k}', f'The cursor is here; the host presses {k}') if r['cur'] else \
+                pick(lang, f'主机把 ❯ 移到这一行再按 {k}', f'The host moves the ❯ here and presses {k}')
+            label = _owner(('❯ ' if r['cur'] else '') + label)
+            while label in seen: label += ' '
+            seen.add(label)
+            o.append({'l': label, 'd': _owner(pick(lang, '；', '. ').join(x for x in (now, d) if x))})
+        o.append({'l': pick(lang, '取消（Esc）', 'Cancel (Esc)'), 'd': pick(lang, '什么都不选，关掉这个菜单', 'Chooses nothing and closes this menu')})
+        q = _owner(pick(lang, 'Claude Code 停在菜单：', 'Claude Code is in a menu: ') + info['title'])
+        h = pick(lang, '点哪项，主机就替你移动光标再按键', 'Tap a row; the host moves the cursor and presses the key')
         return [{'q': q, 'h': h, 'm': False, 'o': o}]
     if info['kind'] == 'screen':
         q = pick(lang, 'Claude Code 停在终端画面，按键操作：', 'Claude Code is on a terminal screen; use the keys:')
@@ -476,6 +576,8 @@ class Desk:
         self.closed=asyncio.Event(); self.closed.set()
         self.closed_at=0.0           # 0311: monotonic time a menu we answered left the screen (a swallowed control may be typed again)
         self.keyed=False             # 0311 security N2: our key (the owner's card answer) reached the menu now on screen
+        self.trail=None              # R-0107: {id, seen, pressed, stuck} — screens seen on one menu since the owner's first key
+        self.sent=[]                 # R-0107: the keys this answer wrote (fixed key names only, for host.log)
 
     def blocked(self):
         stopped=getattr(self.agent.host,"stopped",None)
@@ -515,6 +617,8 @@ class Desk:
         commands=['esc']
         if isinstance(key, tuple) and len(key)==2 and key[0]=='row' and isinstance(key[1], int):
             return await self._row(route, key[1])
+        if isinstance(key, tuple) and len(key)==2 and key[0]=='trow':
+            return await self._trow(route, key[1])
         if key in ('up','down','enter'):
             info,fresh_route=await self.snapshot()
             if fresh_route!=route: return False
@@ -531,7 +635,12 @@ class Desk:
             n=len(info['keys'])
             if info.get('cursor') not in range(1,n+1) or not 1<=int(key)<=n: return False
             commands=['down'] * ((int(key)-info['cursor']) % n) + ['enter']
-        return await self._keys(route, commands)
+        return await self._press(route, commands)
+
+    async def _press(self, route, commands):
+        ok=await self._keys(route, commands)
+        if ok: self.sent+=commands
+        return ok
 
     async def _row(self, route, n):
         """P538: reach row n from the ❯ row, see the ❯ on it, then confirm (Enter; `s` in the model picker)."""
@@ -541,7 +650,7 @@ class Desk:
         if plan is None: return False
         moves,confirm=plan
         if moves:
-            if not await self._keys(route, moves): return False
+            if not await self._press(route, moves): return False
             for _ in range(8):
                 await asyncio.sleep(.25)
                 now,now_route=await self.snapshot()
@@ -551,7 +660,7 @@ class Desk:
             else:
                 return False                            # the ❯ did not land where we aimed: no Enter
         if self.blocked() or self.agent.state.status=='waiting': return False
-        if not await self._keys(route, [confirm]): return False
+        if not await self._press(route, [confirm]): return False
         if info.get('model'):
             # The one dialog answered here is Claude Code's own "Switch model?" warning this `s` raised.
             from .shared_modelswitch import confirm_open
@@ -567,6 +676,40 @@ class Desk:
                 break
         return True
 
+    async def _trow(self, route, i):
+        """R-0107: row i of a value-row menu — from the menu just re-read: move the ❯ there, see it there, then → (value
+        row) or Enter (action row). The keys come only from the host's own reading; the phone sent only the option."""
+        info,fresh_route=await self.snapshot()
+        if not info or info['kind']!='toggles' or fresh_route!=route: return False
+        plan=toggle_keys(info,i)
+        if plan is None: return False
+        moves,act=plan
+        if moves:
+            if not await self._press(route, moves): return False
+            for _ in range(8):
+                await asyncio.sleep(.25)
+                now,now_route=await self.snapshot()
+                if now and now['kind']=='toggles' and now_route==route and ident(now)==ident(info) and now['rows'][i]['cur']:
+                    break
+            else:
+                return False                            # the ❯ did not land where we aimed: no → / Enter
+        if self.blocked() or self.agent.state.status=='waiting': return False
+        return await self._press(route, [act])
+
+    def _seen(self, info):
+        """R-0107: True when three operations on this menu in a row brought no screen it had not shown before."""
+        import json
+        state=json.dumps(info,sort_keys=True,ensure_ascii=False,default=str)
+        t=self.trail
+        if not t or t['id']!=ident(info):
+            self.trail={'id':ident(info),'seen':{state},'pressed':False,'stuck':0}
+            return False
+        if t['pressed']:
+            t['pressed']=False
+            if state in t['seen']: t['stuck']+=1
+            else: t['stuck']=0;t['seen'].add(state)
+        return t['stuck']>=3
+
     async def raw(self, route):
         """The same visible screen snapshot() reads, as text (None when unreadable)."""
         a=self.agent
@@ -579,7 +722,7 @@ class Desk:
     async def _keys(self, route, commands):
         a=self.agent
         if self._native():
-            try: os.write(a.master,b''.join({'esc':b'\x1b','up':b'\x1b[A','down':b'\x1b[B','enter':b'\r','s':b's'}[k] for k in commands))
+            try: os.write(a.master,b''.join({'esc':b'\x1b','up':b'\x1b[A','down':b'\x1b[B','right':b'\x1b[C','enter':b'\r','s':b's'}[k] for k in commands))
             except OSError: return False
             return True
         if not route: return False
@@ -624,6 +767,7 @@ class Desk:
             self.withdraw()
             was=self.current
             if was and not info and self.keyed: self.closed_at=time.monotonic()
+            if not info: self.trail=None
             self.keyed=False
             self.key=key;self.current=info;self.attempted=False;self.retry_at=0;self.rewind_auto=False
             if info:
@@ -632,7 +776,7 @@ class Desk:
                     # 0311: which kind of native menu stopped the session — kind + an 8-hex title digest, never its text
                     import hashlib
                     a.host.st.log('shared_menu_seen',kind=info.get('kind'),
-                                  **({'sha':hashlib.sha256(str(info.get('title','')).encode()).hexdigest()[:8]} if info.get('kind')=='menu' else {}))
+                                  **({'sha':hashlib.sha256(str(info.get('title','')).encode()).hexdigest()[:8]} if info.get('kind') in ('menu','toggles') else {}))
             else: self.closed.set()
         if self.task and self.task.done() and not self.task.cancelled():
             error=self.task.exception()
@@ -672,8 +816,10 @@ class Desk:
                 from .refusal_flag import phone_draft
                 self.draft=phone_draft(a,a.host)      # the flagged turn's own words, taken before anything moves on
             meta={} if info['kind']=='panel' else None
-            decision,picks=await (a.host.question(questions(info,lang),gone=gone,meta=meta,keep=True,native_menu=True) if meta is not None
-                                  else a.host.question(questions(info,lang),gone=gone,native_menu=True))
+            qs=questions(info,lang)
+            if info['kind'] in ('screen','toggles') and self._seen(info): qs=stuck_card(qs,info,lang)
+            decision,picks=await (a.host.question(qs,gone=gone,meta=meta,keep=True,native_menu=True) if meta is not None
+                                  else a.host.question(qs,gone=gone,native_menu=True))
             acts=options(info,lang)
             if decision=='answer' and picks and len(picks)==1 and isinstance(picks[0],list) and len(picks[0])==1:
                 n=picks[0][0]
@@ -701,10 +847,12 @@ class Desk:
             if info['kind']=='panel':
                 await self._panel_esc(info,route,'card',(meta or {}).get('device'))
                 return
+            self.sent=[]
             if await self.send(route,key,want='screen' if info['kind']=='screen' else None):
                 self.keyed=True
+                if self.trail and self.trail['id']==ident(info): self.trail['pressed']=True
                 a.host.st.log('shared_menu_key',kind=info['kind'],key=key if isinstance(key,str) else 'row',
-                              **({} if isinstance(key,str) else {'row':key[1]}))
+                              **({} if isinstance(key,str) else {'row':key[1]}),keys=','.join(self.sent))
                 if key=='esc': a._stop_esc_at=time.monotonic()
                 if then:
                     self.attempted=False;self.retry_at=time.monotonic()+2
@@ -712,7 +860,7 @@ class Desk:
                 if info['kind']=='rewind':
                     a.host.agent_notice(pick(lang,'Claude Code 停在回退菜单，已发送 Esc 退出。','Claude Code was in Rewind; sent Esc to exit.'))
                     self.attempted=False;self.retry_at=time.monotonic()+2
-                elif info['kind'] in ('menu','screen','panel'):
+                elif info['kind'] in ('menu','screen','panel','toggles'):
                     self.attempted=False;self.retry_at=time.monotonic()+2   # an unchanged screen is offered again
             elif self.gone is gone:
                 self.attempted=False;self.retry_at=time.monotonic()+30

@@ -62,7 +62,7 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "ec5d05ee985bb659acff8c2969073d0db46ed4928d2f830bf1d7ad5f231fb56d",
+      "sha256": "00cd12e7ff4dad302a800d07cdf2544951a04ded4cacddea871c8ac9b7e8ee76",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -97,7 +97,8 @@
         "vr-0316-dev-1210_R-0086_save_qr",
         "CONTRACT-0316-pause.md",
         "SCOPE-vr-r0101-cfcli-1210.md",
-        "vr-r0104-dispatch-1211_R-0104_queue_line"
+        "vr-r0104-dispatch-1211_R-0104_queue_line",
+        "vr-0311-r0071_R-0071_card_deps"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -219,7 +220,7 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "cd0d6b32502dcf688a8d1fb4cfdec596cd5d7be06e1572d4af3325060b55f4bc",
+      "sha256": "e804c4a88038bb2cfaff45d6129dcd4bb87aed06e528197091389e39efe7357b",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -254,7 +255,8 @@
         "vr-0316-dev-1210_R-0086_save_qr",
         "CONTRACT-0316-pause.md",
         "SCOPE-vr-r0101-cfcli-1210.md",
-        "vr-r0104-dispatch-1211_R-0104_queue_line"
+        "vr-r0104-dispatch-1211_R-0104_queue_line",
+        "vr-0311-r0071_R-0071_card_deps"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -268,7 +270,7 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "7b21e5e00d71370530187f61a810832235830a8f2bfae4e236c0c4e1c39766ab",
+      "sha256": "efce6a663558c079a84cb9b837a3c6b6b459294c3e33660439a9234d2025e130",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -303,7 +305,8 @@
         "vr-0316-dev-1210_R-0086_save_qr",
         "CONTRACT-0316-pause.md",
         "SCOPE-vr-r0101-cfcli-1210.md",
-        "vr-r0104-dispatch-1211_R-0104_queue_line"
+        "vr-r0104-dispatch-1211_R-0104_queue_line",
+        "vr-0311-r0071_R-0071_card_deps"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -317,7 +320,7 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "945b1901af1a8e13c4e5390d7f68644744f1107b61f85344275a37e9074196c1",
+      "sha256": "c391c0594b24cbb5b3bf028ad6a03c47ed79c0f3b89b7c81106bcce34f4a137d",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -352,7 +355,8 @@
         "vr-0316-dev-1210_R-0086_save_qr",
         "CONTRACT-0316-pause.md",
         "SCOPE-vr-r0101-cfcli-1210.md",
-        "vr-r0104-dispatch-1211_R-0104_queue_line"
+        "vr-r0104-dispatch-1211_R-0104_queue_line",
+        "vr-0311-r0071_R-0071_card_deps"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -366,7 +370,7 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "b4af9910d24a248c78e0c9387d1bf418e3662c8d86cc7e46017e707927813e96",
+      "sha256": "eec18ee7925990d18d1b0cc5d22eeaaebacfd97896678ab0ad83e946e3a68ee2",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -401,7 +405,8 @@
         "vr-0316-dev-1210_R-0086_save_qr",
         "CONTRACT-0316-pause.md",
         "SCOPE-vr-r0101-cfcli-1210.md",
-        "vr-r0104-dispatch-1211_R-0104_queue_line"
+        "vr-r0104-dispatch-1211_R-0104_queue_line",
+        "vr-0311-r0071_R-0071_card_deps"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",

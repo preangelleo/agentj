@@ -414,6 +414,7 @@ class Fallback(PrefCase):
 class QuotaHandOff(PrefCase):
     def test_disabled_never_a_task_target(self):
         set_pref("agent.disabled_harnesses", ["dsh"])
+        set_pref("quota.switch_scope", "any")   # R-0106: the cross-harness hand-off is now opt-in
         seen = {}
 
         async def pick(rep, kind, allowed, probe):

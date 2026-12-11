@@ -3045,7 +3045,7 @@ class Host:
                             scheduled = service_recovery.issue_systemd_maintenance(self, pid, puid)
                             await self._ctl_send(w, {"ok": scheduled, "scheduled": scheduled, "purpose": "maintenance"})
                         else:
-                            ready = auto_update.maintenance_ready(self)
+                            ready = auto_update.maintenance_ready(self, note=True)
                             await self._ctl_send(w, {"ok": True, "ready": ready, "purpose": "maintenance"})
                         continue
                     elif req.get("purpose") == "upgrade":
@@ -5665,7 +5665,7 @@ class Host:
             if swept:
                 self.st.log("launchd_jobs_swept", count=len(swept))
         try:
-            from . import phone_update, service_recovery
+            from . import auto_update, phone_update, service_recovery
             for _ in range(180):
                 recovery = service_recovery.read(self.st)
                 if not recovery or recovery.get("status") not in ("pending", "running") or service_recovery.failure(self.st):
@@ -5701,6 +5701,7 @@ class Host:
                         completed["counts"], failed = None, True
                     completed["reason"] = "doctor_failed" if failed else "upgraded"
                     completed["result"] = "failed" if failed else "ok"
+                    await asyncio.to_thread(auto_update.upgraded, self.st, completed, "phone")   # R-0088
                 web, machine = await self._receipt_context()
                 receipt = phone_update.receipt(completed, self.lang, web, machine)
                 text = receipt.text
@@ -5726,6 +5727,9 @@ class Host:
         if not counts or update.upgrade_blockers(rows)[0]:
             self.cmd_card("update", slash.Result(note, "error"))
             return
+        if rec.get("to") == update.__version__:
+            from . import auto_update
+            await asyncio.to_thread(auto_update.upgraded, self.st, rec, "terminal")   # R-0088: marker = terminal / restart
         e = self._remember("notice", note)
         self._post(self._send_legacy, lambda s, e=e: self._render(e, s))
         self.hist_add({"k": "sys", "text": "", "repair":"reconnect"}, note, "done")

@@ -598,7 +598,7 @@ class Heartbeat:
         board = getattr(self.host, 'busy', None)
         if board is not None and hasattr(board, 'items'):
             await asyncio.to_thread(board.refresh_sources)
-            if board.items():
+            if any(not t.get("auto") for t in board.items()):     # R-0099 rows are display only
                 return {"ok": False, "why": "background_busy"}
         from . import heartbeat_todo
         plan = await asyncio.to_thread(heartbeat_todo.offer, self.host.st.root, now)
@@ -643,7 +643,7 @@ class Heartbeat:
         # The main model receives the existing private, one-shot compact invite.
         note = self.context_note(now, d)
         level = self.ctx_level
-        if self.wait_reason(now) or (board is not None and hasattr(board, 'items') and board.items()):
+        if self.wait_reason(now) or (board is not None and hasattr(board, 'items') and any(not t.get("auto") for t in board.items())):
             return {"ok": False, "why": "busy"}
         r = self.fire(now, plan=plan, by="daily" if daily and now < self.next_due() else "timer", reasons=reasons, note=note)
         if note and r.get("ok"):
@@ -755,7 +755,7 @@ class Heartbeat:
         from . import heartbeat_todo
         if plan is None and by == 'command' and self.wait_reason(now) is None:
             board = getattr(h, 'busy', None)
-            if board is not None and not board.items():
+            if board is not None and all(t.get("auto") for t in board.items()):
                 plan = heartbeat_todo.offer(h.st.root, now)
         if plan and (plan["ready"] or plan["review"]):
             body += "\n" + heartbeat_todo.instructions(plan, lang)

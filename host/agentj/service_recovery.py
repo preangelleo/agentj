@@ -290,9 +290,19 @@ def confirm_maintenance(st, *, manager_status=None):
         time.sleep(restart_gate.LEGACY_POLL)
 
 
+def _gate_ready(host):
+    """R-0102: the restart gate's verdict, noting the busy kind in host.log; an older in-process auto_update (mixed
+    install) has no `note`."""
+    from . import auto_update
+    try:
+        return auto_update.maintenance_ready(host, note=True)
+    except TypeError:
+        return auto_update.maintenance_ready(host)
+
+
 def issue_systemd_maintenance(host, pid, uid):
     """Called on the host loop. Admit no phone work between the idle decision and stop."""
-    from . import auto_update, ctl_auth
+    from . import ctl_auth
 
     unit = service.name() + ".service"
     try:
@@ -301,7 +311,7 @@ def issue_systemd_maintenance(host, pid, uid):
         return False
     if (uid != os.getuid() or not group.endswith("/" + unit)
             or ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is not None
-            or not auto_update.maintenance_ready(host)):
+            or not _gate_ready(host)):
         return False
     try:
         result = service._systemctl("--no-block", "restart", unit, timeout=5)
@@ -371,8 +381,6 @@ def restart_systemd(st, unit, *, allow_legacy_cutover=True):
 
 
 async def launchd_claude_readiness(host, job, pid, uid):
-    from . import auto_update
-
     def authorized():
         if not service.launchd_claude_worker_registered(job, pid) or not service.launchd_claude_service_process():
             return False
@@ -385,7 +393,7 @@ async def launchd_claude_readiness(host, job, pid, uid):
     if job is not None and current and current[0] == job:
         return await asyncio.shield(current[1])  # the worker lost its receipt
     # No await after this final verdict before issuing the manager command. In-flight admissions count too.
-    if host.stopped() or not auto_update.maintenance_ready(host):
+    if host.stopped() or not _gate_ready(host):
         return False
     if job is None:
         return True

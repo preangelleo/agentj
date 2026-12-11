@@ -37,6 +37,7 @@ LAST_MAX = 160
 REPORT_PATH_MAX = 400
 REPORT_HEAD_MAX = 240
 REPORT_READ = 16 * 1024
+PROGRESS_MAX = 120
 LOAD_EVERY = 5
 LOAD_STEP = 0.05              # … and the change that is worth a message
 GENERIC = {"", "general-purpose", "general", "explore", "plan", "claude", "fork", "task", "agent", "default",
@@ -291,7 +292,8 @@ def read_items(root, now: float | None = None) -> list[dict]:
                 it["source_ns"] = it.get("ns")
                 it["ns_other"] = True
             else:
-                gone = "pid" in it and not _alive(it["pid"])
+                from .busy_probe import ended
+                gone = "pid" in it and (not _alive(it["pid"]) or ended(it["pid"], it.get("proc_start")))
             if gone or ("pid" not in it and now - it["since"] > ITEM_TTL):
                 raise ValueError("gone")
             it.pop("ns", None)
@@ -712,6 +714,34 @@ def report_head(path) -> dict | None:
     return out
 
 
+def report_tail(path, limit=None, tail=4096, since=None, width=PROGRESS_MAX):
+    """R-0100: the last non-empty line of a regular, non-symlink report (redacted, bounded); None otherwise."""
+    if not isinstance(path, str) or not path.strip():
+        return None
+    try:
+        fd = os.open(os.path.expanduser(path.strip()), os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or (limit is not None and st.st_size > limit)
+                or (since is not None and st.st_mtime < since - 2) or st.st_uid != getattr(os, "getuid", lambda: st.st_uid)()):
+            return None
+        os.lseek(fd, max(0, st.st_size - tail), os.SEEK_SET)
+        data = os.read(fd, tail)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    from .privacy import redact
+    for line in reversed(data.decode("utf-8", "replace").splitlines()):
+        line = clean(re.sub(r"^\s*(?:#+|[-*>]|\*\*)\s*", "", line), 4 * width)
+        if line:
+            line = " ".join(redact(line, paths=True).split())
+            return line if len(line) <= width else line[:width - 1].rstrip() + "…"
+    return None
+
+
 def unit_report(unit: str, run=subprocess.run) -> str | None:
 
 
@@ -1033,6 +1063,7 @@ class Board:
         self.context: dict[str, dict] = {}
         self.mem: dict[str, dict] = {}
         self.outside: list[dict] = []
+        self.auto: list[dict] = []             # R-0099: display-only rows from busy_auto.scan (recomputed every pass)
         self.units: list[dict] = []
         self.finished = deque()
         self.started_n = 0                   # N-S1: how many items ever appeared (todo_provenance: was there background work?)
@@ -1853,8 +1884,18 @@ class Board:
         lock = self._unlocked()
         with lock:                                   # snapshot (N-H1: the /proc pass below runs with no Board lock held)
             rows = [dict(v) for v in list(self.mem.values()) + self.outside]
+            context = {k: dict(v) for k, v in getattr(self, "context", {}).items()}
         processes = processes or Processes()
-        found, exited = {}, []
+        auto = []
+        if context:
+            from .busy_auto import scan
+            mine = {c.get("pid") for c in context.values()}
+            try:
+                auto = scan(context, processes, {v.get("pid") for v in rows} - mine)
+            except Exception:  # noqa: BLE001 — display only: a failed scan shows nothing extra
+                auto = []
+        rows += auto
+        found, exited, progress = {}, [], {}
         for v in rows:
             had = v.get("pid")
             if (v.get("native_child") and (v.get("session") or "").startswith("shared-claude:")
@@ -1871,6 +1912,8 @@ class Board:
             f = fields(v, processes)
             if f or v.get("pid") != had:
                 found[v["key"]] = (had, v.get("pid"), f)
+            if f and (line := report_tail(v.get("report"))):
+                progress[v["key"]] = line
         with lock:                                   # apply, by key: the loop may have replaced an item's dict meanwhile
             now = {v["key"]: v for v in list(self.mem.values()) + self.outside}
             for v in exited:
@@ -1890,7 +1933,10 @@ class Board:
                     if not v.get("proc_start"):
                         v["proc_start"] = f["source"]["start"]
                     evidence[key] = f
+            self.auto = [v for v in auto if v["key"] in found and found[v["key"]][2]]
+            evidence.update({v["key"]: found[v["key"]][2] for v in self.auto})
             self.evidence = evidence
+            self.progress = progress
 
 
     @_board_locked
@@ -1917,7 +1963,7 @@ class Board:
         self._expire_absent(now)
         for k in [k for k in self.last if k not in self.mem]:
             del self.last[k]
-        all_ = sorted([v for v in list(self.mem.values()) + self.outside if not self.verify_sources or v["key"] in self.evidence], key=lambda v: (v["since"], v["key"]))[:MAX_ITEMS]
+        all_ = sorted([v for v in list(self.mem.values()) + self.outside + getattr(self, "auto", []) if not self.verify_sources or v["key"] in self.evidence], key=lambda v: (v["since"], v["key"]))[:MAX_ITEMS]
         used: set[int] = set()
         reserved = {c for w, c in self.colors.items()}
         out = []
@@ -1933,14 +1979,16 @@ class Board:
                     self.colors_dirty = True
             used.add(c)
             out.append({"id": v["key"][-40:], "who": v["who"], "kind": v["kind"], "label": v["label"],
-                        **({"lk": v["lk"]} if v.get("lk") else {}), "since": v["since"], "c": c, **task_meta(v), **(self.evidence.get(v["key"], {})), **({"status": v["status"]} if "status" in v else {})})
+                        **({"lk": v["lk"]} if v.get("lk") else {}), "since": v["since"], "c": c, **task_meta(v), **(self.evidence.get(v["key"], {})), **({"status": v["status"]} if "status" in v else {}),
+                        **({"progress": p} if (p := self.__dict__.get("progress", {}).get(v["key"])) else {}),
+                        **({"auto": True} if v.get("auto") else {})})
         return out
 
     def restart_split(self, survives=survives_restart) -> tuple[int, int]:
 
 
 
-        listed = {v["id"] for v in self.items()}
+        listed = {v["id"] for v in self.items() if not v.get("auto")}       # R-0099 rows: display only
         outside = [v for v in self.outside if v["key"][-40:] in listed]
         kw = {}
         if any(isinstance(v.get("pid"), int) for v in outside) and not Path("/proc/self/stat").exists():
@@ -1952,7 +2000,7 @@ class Board:
 
         if not isinstance(wid, str) or not wid:
             return None
-        v = next((x for x in list(self.mem.values()) + list(self.outside) if x["key"][-40:] == wid), None)
+        v = next((x for x in list(self.mem.values()) + list(self.outside) + getattr(self, "auto", []) if x["key"][-40:] == wid), None)
         if v is None or (self.verify_sources and v["key"] not in self.evidence):
             return None
         v = {**v, **self.evidence.get(v["key"], {})}
@@ -2153,6 +2201,11 @@ def counts(tasks: list[dict]) -> dict:
             "live_process_count": len({p for t in tasks for p in t.get("live_pids", [])})}
 
 
+def _dur(sec):
+    m = int(sec) // 60
+    return (f"{m // 60} 小时 {m % 60} 分", f"{m // 60}h{m % 60}m") if m >= 60 else (f"{m} 分钟", f"{m}m")
+
+
 def cmd_busy(a) -> int:
     root = _root(a)
     if a.busy_cmd == "list":
@@ -2187,7 +2240,9 @@ def cmd_busy(a) -> int:
                 print(partial)
             print(" ".join(f"{k}={snapshot[k]}" for k in totals))
             for t in tasks:
-                print(f"{t['who'] or '临时助理'} · {t['label']}")
+                d = t.get("since") and _dur(time.time() - t["since"])
+                print(" · ".join(x for x in (t['who'] or '临时助理', t['label'], d and f"已运行 {d[0]} / running {d[1]}",
+                                             t.get("progress")) if x))
             if not tasks:
                 print("没有在后台干活的 Agent / nothing running")
         return 0
@@ -2237,6 +2292,7 @@ def cmd_busy(a) -> int:
         from .busy_probe import Processes
         it["proc_start"] = Processes().identity(a.pid)
         if not it["proc_start"]:
+            print(f"找不到进程 {a.pid} / no live process {a.pid}", file=sys.stderr)
             return 2
         it["self_reported"] = True
         write_item(root, it)

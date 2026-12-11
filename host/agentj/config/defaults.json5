@@ -235,6 +235,12 @@
     "auto_switch": false,
     // P0313: the main conversation's Claude account used up → another registered account with room, continue there / 主对话额度用完自动换号; default=false
     "auto_switch_main": false,
+    // R-0106: weekly used % that switches new tasks (50–99, outside → 90) / 周额度到多少切换新任务; default=90
+    "switch_at_weekly": 90,
+    // R-0106: 5-hour used % that switches new tasks (50–99, outside → 80) / 5 小时额度到多少切换新任务; default=80
+    "switch_at_5h": 80,
+    // R-0106: same-harness = next registered account of the same AI tool; any = another AI tool / 只在同一工具的账号间轮换或换工具; default="same-harness"
+    "switch_scope": "same-harness",
   },
   "api_keys":
   {

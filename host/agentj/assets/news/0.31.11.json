@@ -1,0 +1,136 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.11",
+ "items": [
+  {
+   "zh": {
+    "what": "Telegram 里的回复可以直接点按钮作答：Agent 给出几个选项时，在 Telegram 单击按钮就会把对应的话发给 Agent；微信和邮件里改为编号列表，回复数字即可。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Answer replies with one tap in Telegram: when the Agent offers options, tapping a button sends that answer to the Agent. WeChat and e-mail show a numbered list instead; reply with the number.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Agent 在后台起的长任务（如 claude -p、codex exec、长时间运行的脚本）会自动出现在「在办」里，任务结束自动撤下；不到 10 秒的短命令和无关进程不显示。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Long background jobs the Agent starts (such as claude -p, codex exec or a long-running script) now appear under “Working” automatically and leave when they end; commands shorter than 10 seconds and unrelated processes are not shown.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "登记了报告文件的后台任务结束时，手机会收到一条带报告结论（VERDICT）的通知，即使主 Agent 这一轮没有回复。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When a background job with a registered report ends, your phone gets a notice with the report's VERDICT line, even if the main Agent does not reply that turn.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "「在办」里的每项长任务会显示已运行多久，以及报告最后一行的进度。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Each long job under “Working” shows how long it has been running and the progress from the last line of its report.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "终端里出现原生选项菜单时，手机上的卡片把选项做成按钮，点一下即可选择；开关类选项会显示切换后的值，连续几次没有变化时会提示。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When a terminal shows a native option menu, the card on your phone turns the options into buttons you can tap; toggles show their new value, and you are told when several presses change nothing.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "卡片开启时的下载说明改成一行小字，技术细节收进已有的详情里。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The download note shown when turning on a card is now one short line; the technical details stay in the existing details section.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "额度自动切换的阈值可以自己设（quota.switch_at_weekly、quota.switch_at_5h），默认先在同一个 AI 工具的其他账号间轮换，都用完才换工具。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "You can set the quota switch thresholds yourself (quota.switch_at_weekly, quota.switch_at_5h). By default new tasks move to another account of the same AI tool first, and only switch tools when all are used up.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "无论从手机 /update、终端还是夜间自动升级，升级成功后体检都会显示这次升级的版本和来源。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "After any successful upgrade — /update on the phone, the terminal or the nightly update — the health check shows the version and how it was upgraded.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复 busy start --pid 登记的任务过一会儿就从列表消失的问题：现在会一直显示到该进程退出。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed jobs registered with busy start --pid dropping off the list after a while: they now stay until the process exits.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复电脑上有独立运行、重启也不受影响的后台任务时，升级一直被挡住的问题；真正会被重启打断的工作仍会先等它完成，并写明在等哪一项。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed upgrades being held back by background jobs that run independently and survive a restart; work a restart would really interrupt is still waited for, and the notice names it.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

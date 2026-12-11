@@ -33,15 +33,40 @@ def document(path, toml=False):
         return {}
 
 
+def _ps(*args):
+    # R-0100: one rendering of lstart for the Agent's shell and for serve under launchd (locale / TZ differ)
+    return subprocess.run([fence.sysexe('ps'), *args], capture_output=True, text=True, timeout=2,
+                          env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC'})
+
+
 def start_id(pid):
     try:
         return (Path('/proc') / str(pid) / 'stat').read_text().rsplit(')', 1)[1].split()[19]
     except (OSError, IndexError):
         if not Path('/proc').exists():
             with contextlib.suppress(OSError, subprocess.SubprocessError):
-                r = subprocess.run([fence.sysexe('ps'), '-p', str(pid), '-o', 'lstart='], capture_output=True, text=True, timeout=2)
-                return ' '.join(r.stdout.split()) or None
+                return ' '.join(_ps('-p', str(pid), '-o', 'lstart=').stdout.split()) or None
         return None
+
+
+def ended(pid, start=None):
+    """Dead, a zombie, or (Linux) another process on the same pid. Unknown is not ended."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    if Path('/proc').exists():
+        try:
+            s = (Path('/proc') / str(pid) / 'stat').read_text().rsplit(')', 1)[1].split()
+        except (OSError, IndexError):
+            return False
+        return s[0] in ('Z', 'X') or bool(start) and s[19] != start
+    try:
+        return _ps('-p', str(pid), '-o', 'stat=').stdout.strip().startswith('Z')
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 class Processes:
@@ -64,7 +89,7 @@ class Processes:
 
         if not self.root.exists():
             with contextlib.suppress(OSError, subprocess.SubprocessError):
-                raw = subprocess.run([fence.sysexe('ps'), '-axo', 'pid=,ppid=,lstart=,comm='], capture_output=True, text=True, timeout=2)
+                raw = _ps('-axo', 'pid=,ppid=,lstart=,comm=')
                 for line in raw.stdout.splitlines():
                     parts = line.split(None, 7)
                     if len(parts) == 8 and parts[0].isdigit():
@@ -114,7 +139,7 @@ class Processes:
             if not row.get('exe'):
                 return {}
             try:
-                raw = subprocess.run([fence.sysexe('ps'), '-p', str(pid), '-o', 'args='], capture_output=True, text=True, timeout=2)
+                raw = _ps('-p', str(pid), '-o', 'args=')
                 argv, env, exe = shlex.split(raw.stdout), {}, Path(row['exe']).name
             except (OSError, ValueError, subprocess.SubprocessError):
                 return {}

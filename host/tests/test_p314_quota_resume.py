@@ -349,6 +349,7 @@ class Codex(unittest.TestCase):
 class TaskHost:
     def __init__(self, st, prefs=None):
         self.st, self.preferences = st, prefs or {}
+        self.preferences.setdefault("quota", {}).setdefault("switch_scope", "any")  # R-0106: these pin the cross-harness mode
         self.agent_cfg = {"kind": "claude", "dir": str(st.root), "fence": False}
         self.lang, self.agent, self.task_label, self.brief_scope, self.busy, self.capabilities = "zh", None, None, None, None, None
         self.turn_lock = asyncio.Lock()

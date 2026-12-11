@@ -1964,6 +1964,10 @@ def check_preferences(st):
                     telegram_enrolled = live["telegram"].get("enrolled") is True
         voice.validate_runtime(cfg, telegram_enrolled=telegram_enrolled)
         rows.append(_c("config",OK,"JSON5 valid: "+tilde(str(preferences.path()))))
+        from .quota import switch_at
+        bad=switch_at(cfg)[1]
+        if bad:
+            rows.append(_c("quota-switch",WARN,"outside 50–99, default used: "+", ".join(bad),"agentj config set "+bad[0]+" 95"))
         if preferences.get(cfg,'voice.tts.mode')=='host' and provider=='command':
             rows.append(_c("voice-command",OK,"local speech command is available; stdout/stderr stay private"))
     except preferences.ConfigError as e:

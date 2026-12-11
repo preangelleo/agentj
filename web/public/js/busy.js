@@ -89,6 +89,7 @@ export function sanitize(m) {
       company: str(x.company, 80), role: str(x.role, 80), parent: str(x.parent, 80),
       lk: x.lk === 'schedule' || x.lk === 'dispatch' ? x.lk : null,
       since: Number.isInteger(x.since) && x.since > 0 ? x.since : null,      // P160: the card's 「已经干了 …」
+      progress: str(x.progress, 160),                                       // R-0100: the report's last line
       c: Number.isInteger(x.c) && x.c >= 0 && x.c < COLORS ? x.c : out.length % COLORS,
     });
   }
@@ -327,7 +328,7 @@ function paintDialog() {
     const s = document.createElement('span'); s.textContent = what(x); s.title = what(x);
     const identity = document.createElement('div'); identity.className = 'busy-identity';
     const summary = document.createElement('small'); summary.setAttribute('data-aj-owner','aj-busy');
-    summary.textContent = [identityText(x), x.since ? t('p515.running', {d: dur(nowS()-x.since)}) : ''].filter(Boolean).join(' · ');
+    summary.textContent = [identityText(x), x.since ? t('p515.running', {d: dur(nowS()-x.since)}) : '', x.progress].filter(Boolean).join(' · ');
     identity.append(summary);
     if (x.conflict && x.reported && (x.reported.harness || x.reported.model)) {
       const claim = document.createElement('small'); claim.setAttribute('data-aj-owner','aj-busy'); claim.className = 'error';

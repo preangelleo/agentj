@@ -652,8 +652,61 @@ class QuotaBlocked(RuntimeError):
     """A measured active 5-hour window forbids a new headless run."""
 
 
-def alarmed(a: dict) -> bool:
-    return (a.get("h5") or {}).get("used_pct", 0) >= H5_WARN_PCT or (a.get("status") in ("ok", "partial") and a["used_pct"] >= WEEK_WARN_PCT)
+def alarmed(a: dict, th: dict | None = None) -> bool:
+    th = th or {"h5": H5_WARN_PCT, "week": WEEK_WARN_PCT}
+    return (a.get("h5") or {}).get("used_pct", 0) >= th["h5"] or (a.get("status") in ("ok", "partial") and a["used_pct"] >= th["week"])
+
+
+# R-0106 (chairman 12-11): the switch line is the owner's (50–99; out of range → the default, logged + doctor WARN), and by
+# default new work rotates the harness's own registered accounts instead of moving to another harness.
+SWITCH_AT = {"h5": ("quota.switch_at_5h", int(H5_WARN_PCT)), "week": ("quota.switch_at_weekly", int(WEEK_WARN_PCT))}
+
+
+def switch_at(prefs: dict | None) -> tuple[dict, list]:
+    """({"h5": pct, "week": pct}, the keys whose value fell back to the default)."""
+    from . import preferences
+    th, bad = {}, []
+    for w, (key, dflt) in SWITCH_AT.items():
+        v = preferences.get(prefs or {}, key, dflt)
+        ok = type(v) is int and 50 <= v <= 99
+        th[w] = v if ok else dflt
+        bad += [] if ok else [key]
+    return th, bad
+
+
+def same_harness(prefs: dict | None) -> bool:
+    """serve's validated copy when given, else the config file (as switch_harness.disabled); unreadable = the default."""
+    from . import preferences
+    if not isinstance(prefs, dict):
+        try:
+            prefs = preferences.effective()
+        except Exception:  # noqa: BLE001
+            prefs = {}
+    return preferences.get(prefs, "quota.switch_scope", "same-harness") != "any"
+
+
+def next_account(root, harness: str, th: dict, now: float | None = None, known: bool = False) -> dict | None:
+    """The harness's registered account after the active one, in list order and wrapping; one whose last reading is at or
+    over its window's line (window not yet reset) is skipped; known=True also skips one never measured."""
+    from . import accounts
+    if harness not in accounts.HARNESSES:
+        return None
+    try:
+        hd = accounts.load(root)["harness"][harness]
+    except Exception:  # noqa: BLE001
+        return None
+    items, now = hd["items"], time.time() if now is None else now
+    ids = [i["id"] for i in items]
+    start = ids.index(hd["active"]) if hd["active"] in ids else -1
+    for k in range(1, len(items) + 1):
+        it = items[(start + k) % len(items)]
+        q = it.get("last_quota")
+        if it["id"] == hd["active"] or (known and not isinstance(q, dict)):
+            continue
+        if (not isinstance(q, dict) or (isinstance(q.get("reset_at"), (int, float)) and q["reset_at"] <= now)
+                or q["pct"] < th.get(q.get("window"), th["week"])):
+            return it
+    return None
 
 
 def auto_switch_main_on(prefs: dict | None) -> bool:
@@ -692,13 +745,18 @@ def alt_cfg(cfg: dict, kind: str) -> dict:
     return out
 
 
-def switch_text(cur: dict, alt: str, title: str, lang: str = "zh") -> str:
-    why = []
+def switch_text(cur: dict, alt: str, title: str, lang: str = "zh", th: dict | None = None, acct: dict | None = None) -> str:
+    th, why = th or {"h5": H5_WARN_PCT, "week": WEEK_WARN_PCT}, []
     h = cur.get("h5") or {}
-    if h.get("used_pct", 0) >= H5_WARN_PCT:
+    if h.get("used_pct", 0) >= th["h5"]:
         why.append(f"5-hour {h['used_pct']:.0f}%" if lang == "en" else f"5 小时额度 {h['used_pct']:.0f}%")
-    if cur.get("status") in ("ok", "partial") and cur["used_pct"] >= WEEK_WARN_PCT:
+    if cur.get("status") in ("ok", "partial") and cur["used_pct"] >= th["week"]:
         why.append(f"weekly {cur['used_pct']:.0f}%" if lang == "en" else f"周额度 {cur['used_pct']:.0f}%")
+    if acct:
+        n = str(acct.get("name") or "")[:24]
+        return (f"{cur['name']} account is low ({', '.join(why)}). Switch {cur['name']} to your account 「{n}」 for 「{title}」?"
+                if lang == "en" else
+                f"{cur['name']} 当前账号额度告警（{'、'.join(why)}）。「{title}」开始前把 {cur['name']} 换到你登记的账号「{n}」？")
     return (f"{cur['name']} is low ({', '.join(why)}). Run 「{title}」 on {NAMES[alt]} instead? (checked: it answers)"
             if lang == "en" else
             f"{cur['name']} 额度告警（{'、'.join(why)}）。「{title}」这次改用 {NAMES[alt]} 来做？（已握手，能用）")
@@ -730,12 +788,22 @@ async def route(host, kind: str | None, task: dict | None, title: str, rep: dict
                                                               getattr(host, "meter_state", None))
     by = {a["harness"]: a for a in rep["harnesses"]}
     cur = by.get(kind)
-    if not cur or not alarmed(cur):
+    prefs = getattr(host, "preferences", None)
+    th, bad = switch_at(prefs)
+    if bad:
+        host.st.log("quota_switch_config", result="fallback", keys=",".join(bad))
+    if not cur or not alarmed(cur, th):
         return kind, None
     lang = "en" if getattr(host, "lang", "zh") == "en" else "zh"
-    from .switch_harness import disabled
-    off = disabled(getattr(host, "preferences", None))          # 0390: never hand a task to a harness the owner turned off
-    alt = await pick_alt(rep, kind, tuple(h for h in allowed if h not in off), probe)
+    acct, same = None, same_harness(prefs)
+    scope = "same-harness" if same else "any"
+    if same:                 # R-0106: the harness's next registered account, never another harness
+        acct = await asyncio.to_thread(next_account, host.st.root, kind, th)
+        alt = kind if acct else None
+    else:
+        from .switch_harness import disabled
+        off = disabled(prefs)          # 0390: never hand a task to a harness the owner turned off
+        alt = await pick_alt(rep, kind, tuple(h for h in allowed if h not in off), probe)
     def original():
         if (cur.get("h5") or {}).get("used_pct", 0) >= H5_STOP_PCT:
             host.st.log("quota_switch", result="blocked", frm=kind)
@@ -743,17 +811,40 @@ async def route(host, kind: str | None, task: dict | None, title: str, rep: dict
         return kind, None
 
     if alt is None:
-        host.st.log("quota_switch", result="none", frm=kind)
+        host.st.log("quota_switch", result="none", frm=kind, scope=scope)
         return original()
-    auto = auto_switch_on(getattr(host, "preferences", None))
+    auto = auto_switch_on(prefs)
     if not auto:
-        ans = await host.ask(SWITCH_TOOL, {"summary": switch_text(cur, alt, title, lang)}, batch=False)
+        ans = await host.ask(SWITCH_TOOL, {"summary": switch_text(cur, alt, title, lang, th, acct)}, batch=False)
         if ans.get("behavior") != "allow":
-            host.st.log("quota_switch", result="declined", frm=kind, to=alt)
+            host.st.log("quota_switch", result="declined", frm=kind, to=alt, scope=scope)
             return original()
-    host.st.log("quota_switch", result="auto" if auto else "allowed", frm=kind, to=alt)
+    if acct:
+        return await _use_account(host, cur, acct, auto, lang) or original()
+    host.st.log("quota_switch", result="auto" if auto else "allowed", frm=kind, to=alt, scope=scope)
     return alt, (f"(run on {NAMES[alt]}: {cur['name']} quota warning)" if lang == "en" else
                  f"（{cur['name']} 额度告警，这次改用 {NAMES[alt]} 运行）")
+
+
+async def _use_account(host, cur: dict, acct: dict, auto: bool, lang: str) -> tuple | None:
+    """Switch the harness's active account (the phone's own one-tap switch: service env / CODEX_HOME, main session told)."""
+    from . import accounts
+    kind = cur["harness"]
+    try:
+        res = await accounts.use(host, kind, acct["id"], device="auto:quota")
+    except Exception as e:  # noqa: BLE001
+        res = {"ok": False, "why": type(e).__name__}
+    if not res.get("ok"):
+        host.st.log("quota_switch", result="switch_failed", frm=kind, scope="same-harness", reason=str(res.get("why"))[:32])
+        return None
+    host.st.log("quota_switch", result="auto" if auto else "allowed", frm=kind, to=kind, scope="same-harness",
+                account=accounts.name_hash(acct["name"]))
+    n = str(acct.get("name") or "")[:24]
+    text = (f"{cur['name']} quota warning: switched {cur['name']} to your account 「{n}」" if lang == "en" else
+            f"{cur['name']} 额度告警，已把 {cur['name']} 换到你登记的账号「{n}」")
+    with contextlib.suppress(Exception):
+        host.agent_notice(text + ("." if lang == "en" else "。"))
+    return kind, (f"({text})" if lang == "en" else f"（{text}）")
 
 
 # ------------------------------------------------------------------ serve side (heartbeat.sock ops)

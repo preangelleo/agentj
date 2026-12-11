@@ -1143,7 +1143,8 @@ class Scheduler:
         from .quota_resume import SWITCH_DELAY
         to = None
         with contextlib.suppress(Exception):
-            if quota.auto_switch_on(getattr(self.host, "preferences", None)):
+            prefs = getattr(self.host, "preferences", None)
+            if quota.auto_switch_on(prefs) and not quota.same_harness(prefs):   # R-0106: same-harness never reruns elsewhere
                 rep = await asyncio.to_thread(quota.report, self.st.root, None, None, None,
                                               getattr(self.host, "meter_state", None))
                 to = await quota.pick_alt(rep, kind, quota.allowed_harnesses(e["task"]), quota.handshake)

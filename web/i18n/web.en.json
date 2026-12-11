@@ -6610,5 +6610,12 @@
   "hold.confirmText": "The current turn finishes. After that, scheduled tasks, webhooks, friend messages, heartbeat and background notices wait in a queue and run in arrival order when you tap Resume. Your own messages still reach the Agent.",
   "hold.fail": "Didn't take effect: {why}",
   "r0104.queue.busy": "Main conversation is working on “{label}” · waiting {n} min",
-  "r0104.queue.busyLess": "Main conversation is working on “{label}” · waiting under a minute"
+  "r0104.queue.busyLess": "Main conversation is working on “{label}” · waiting under a minute",
+  "r0071.needPoetry": "Downloads open-source poetry data (about 0.3 MB)",
+  "r0071.need": "Downloads open-source data",
+  "r0071.leadDl": "When you turn it on, your Agent J host downloads this data, checks it and stores it. Then the card is ready. Tap the switch again to turn it on.",
+  "r0071.leadPlaza": "This card comes from the Plaza. Everything it can do is listed under Details. Tap the switch again to turn it on.",
+  "r0071.leadPlazaDl": "This card comes from the Plaza. When you turn it on, your Agent J host downloads the data it needs, checks it and stores it. Everything it can do is listed under Details. Tap the switch again to turn it on.",
+  "r0071.installing": "Downloading and checking the data — usually a few seconds…",
+  "r0071.failed": "Not installed: your Agent J host couldn't download the data. It may not be able to reach the internet."
 }

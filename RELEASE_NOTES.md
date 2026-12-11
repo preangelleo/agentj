@@ -1,5 +1,5 @@
-# Agent J v0.31.10
+# Agent J v0.31.11
 
-The page reconnects by itself after a short drop; new “Pause Agent” and built-in Cloudflare CLI; Codex/OpenCode long jobs move to the background.
+One-tap answer buttons in Telegram; long background jobs show under “Working” with progress and push their VERDICT; independent jobs no longer block upgrades.
 
-网页短暂断线后会自己恢复连接；新增「暂停 Agent」和内置 Cloudflare 命令行；Codex 与 OpenCode 的长任务转到后台，不再挡住你的下一条消息。
+Telegram 回复可一键点按钮；后台长任务自动出现在「在办」并显示进度，结束时推送报告结论；后台独立任务不再挡住升级。

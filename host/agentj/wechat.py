@@ -810,6 +810,9 @@ class WeChat:
                     model_parts.append(data.decode('utf-8', 'replace'))
                 elif typ != 2:
                     model_parts.append('[Attachment received; binary content unavailable to the text assistant.]')
+        if not placed and not model_parts and len(text) == 1:   # R-0105: a bare number answering the latest list = its words
+            from .reply_choices import take
+            text = [take(self.h, 'wechat:%s' % generation, text[0]) or text[0]]
         body = privacy.owner_text('\n'.join(text))
         manifest = json.dumps({'source': 'wechat', 'untrusted': True, 'execute': False,
                                'id': rid, 'text': body, 'attachments': paths}, ensure_ascii=False).encode()
@@ -957,19 +960,23 @@ class WeChat:
             # A named absolute local file produced no attachment. Do not log the path or infer transport failure.
             self.h.st.log('wechat_error', reason='attachment_skipped')
         text = await self.owner_out(text)
+        from .channel_avatar import outward
+        from .reply_choices import choices, listing
+        text, says = choices(text, keep=lambda w: outward(w) == w)   # R-0105: one-tap answers → a numbered list
         reply = public_reply(text, named, lang, files)
         if reply is None:      # nothing left to say in the channel (no credential reaches here any more)
             from .channel_avatar import CONTEXT_WEB
-            reply, named, files = (CONTEXT_WEB if lang != 'en' else 'The answer is on Agent J Web App; please read it there.'), [], []
+            reply, named, files, says = (CONTEXT_WEB if lang != 'en' else 'The answer is on Agent J Web App; please read it there.'), [], [], []
+        reply += listing(says, lang, escape=True)
         if keys:
             from . import owner_route, privacy, tg_media
             await owner_route.offer_files(self.h, keys, lang)
             note = tg_media.skip_lines([k for k, _r in keys if k], lang)
             reply = privacy.owner_text(reply + '\n\n' + note) if note else reply
-        await self.deliver(self.api_factory(self.store.data['account']), generation, r, reply, named, files, refused=refused)
+        await self.deliver(self.api_factory(self.store.data['account']), generation, r, reply, named, files, refused=refused, says=says)
         self.store.save()
 
-    async def deliver(self, api, generation, r, words, images, files, *, refused=()):
+    async def deliver(self, api, generation, r, words, images, files, *, refused=(), says=()):
         """Send attachments before a reply that could describe those attachments as sent."""
         from .wechat_forward import attachment_failure, plain_text
         from . import owner_channels as oc
@@ -1012,6 +1019,8 @@ class WeChat:
         except Exception:  # noqa: BLE001 — ambiguous delivery is never replayed
             self.store.count('send_failed')
         else:
+            from .reply_choices import offer
+            offer(self.h, 'wechat:%s' % generation, says)
             if not refused:
                 r['delivery'] = 'sent'
             elif accepted:

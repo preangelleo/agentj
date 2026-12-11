@@ -258,6 +258,7 @@ class SwitchHost:
 
     def __init__(self, st, prefs=None, answer="allow"):
         self.st, self.preferences, self.answer = st, prefs or {}, answer
+        self.preferences.setdefault("quota", {}).setdefault("switch_scope", "any")  # R-0106: these pin the cross-harness mode
         self.agent_cfg = {"kind": "claude", "dir": str(st.root), "model": "opus", "effort": "high",
                           "session_mode": "shared", "shared_session_id": "abc", "shared_opencode_port": 4096, "fence": False}
         self.lang, self.agent, self.task_label, self.brief_scope, self.busy, self.capabilities = "zh", None, None, None, None, None

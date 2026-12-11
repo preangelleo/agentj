@@ -1845,6 +1845,9 @@ class Mail:
         subject = decode_subject(msg)
         words, fwd = split_forward(body_text(msg))
         words = strip_quote(words)
+        if v.role == "owner" and v.auth in VERIFIED and not getattr(v, "notice", None):   # R-0105: a bare number answers the list
+            from .reply_choices import take
+            words = take(self.host, "mail:" + v.addr.lower(), words) or words
         fwds = ([fwd] if fwd else []) + forwarded_parts(msg)
         wd = (getattr(self.host, "agent_cfg", None) or {}).get("dir")
         blobs, paths, skipped = [], [], 0
@@ -2032,10 +2035,13 @@ class Mail:
         if used[0] == hour and used[1] >= cfg["reply_per_hour"]:
             self.note(T[lang]["limited"].format(to=route["to"]))
             return await drop("limited")
-        pending, keys = [], []
+        pending, keys, says = [], [], []
         if row["role"] == "owner":
             from . import owner_route
+            from .reply_choices import choices, listing
             body, pending = owner_route.prepare(self.host, text, "mail", lang)
+            body, says = choices(body)                  # R-0105: one-tap answers → a numbered list
+            body += listing(says, lang)
         else:
             from .telegram import group_filter
             body = group_filter(redact(text), "proxy", ())
@@ -2112,6 +2118,8 @@ class Mail:
         st2["sent"] = (st2["sent"] + [str(msg["Message-ID"])])[-KEEP_IDS:]
         if row["role"] == "owner":
             remember_owner_thread(st2, str(msg["Message-ID"]), route["to"], cfg)
+            from .reply_choices import offer
+            offer(self.host, "mail:" + route["to"].lower(), says)
         save_state(self.st, st2)
         return await drop("sent")
 

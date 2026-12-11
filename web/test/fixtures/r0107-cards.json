@@ -1,0 +1,286 @@
+{
+ "before": {
+  "zh": [
+   {
+    "q": "Claude Code 停在终端画面，按键操作：",
+    "h": "Also scan your other repos  false\nContinue\n←/→ to change · Enter to continue · Esc to cancel\n",
+    "m": false,
+    "o": [
+     {
+      "l": "↑ 上移",
+      "d": ""
+     },
+     {
+      "l": "↓ 下移",
+      "d": ""
+     },
+     {
+      "l": "Enter 确认",
+      "d": "选中 ❯ 指着的那一项"
+     },
+     {
+      "l": "退出菜单（Esc）",
+      "d": ""
+     }
+    ]
+   }
+  ],
+  "en": [
+   {
+    "q": "Claude Code is on a terminal screen; use the keys:",
+    "h": "Also scan your other repos  false\nContinue\n←/→ to change · Enter to continue · Esc to cancel\n",
+    "m": false,
+    "o": [
+     {
+      "l": "↑ Up",
+      "d": ""
+     },
+     {
+      "l": "↓ Down",
+      "d": ""
+     },
+     {
+      "l": "Enter",
+      "d": "Chooses the ❯ row"
+     },
+     {
+      "l": "Exit menu (Esc)",
+      "d": ""
+     }
+    ]
+   }
+  ]
+ },
+ "after": {
+  "zh": [
+   {
+    "q": "Claude Code 停在菜单：Teach auto mode about your environment?",
+    "h": "点哪项，主机就替你移动光标再按键",
+    "m": false,
+    "o": [
+     {
+      "l": "切换：How you use Claude here",
+      "d": "当前 Mixed；主机把 ❯ 移到这一行再按 →"
+     },
+     {
+      "l": "❯ 切换：Also scan shell history",
+      "d": "当前 true；光标在这一行，主机直接按 →"
+     },
+     {
+      "l": "切换：Also scan your other repos",
+      "d": "当前 false；主机把 ❯ 移到这一行再按 →"
+     },
+     {
+      "l": "继续（Continue）",
+      "d": "主机把 ❯ 移到这一行再按 Enter"
+     },
+     {
+      "l": "取消（Esc）",
+      "d": "什么都不选，关掉这个菜单"
+     }
+    ]
+   }
+  ],
+  "en": [
+   {
+    "q": "Claude Code is in a menu: Teach auto mode about your environment?",
+    "h": "Tap a row; the host moves the cursor and presses the key",
+    "m": false,
+    "o": [
+     {
+      "l": "How you use Claude here",
+      "d": "Now Mixed. The host moves the ❯ here and presses →"
+     },
+     {
+      "l": "❯ Also scan shell history",
+      "d": "Now true. The cursor is here; the host presses →"
+     },
+     {
+      "l": "Also scan your other repos",
+      "d": "Now false. The host moves the ❯ here and presses →"
+     },
+     {
+      "l": "Continue",
+      "d": "The host moves the ❯ here and presses Enter"
+     },
+     {
+      "l": "Cancel (Esc)",
+      "d": "Chooses nothing and closes this menu"
+     }
+    ]
+   }
+  ]
+ },
+ "toggled": {
+  "zh": [
+   {
+    "q": "Claude Code 停在菜单：Teach auto mode about your environment?",
+    "h": "点哪项，主机就替你移动光标再按键",
+    "m": false,
+    "o": [
+     {
+      "l": "切换：How you use Claude here",
+      "d": "当前 Mixed；主机把 ❯ 移到这一行再按 →"
+     },
+     {
+      "l": "切换：Also scan shell history",
+      "d": "当前 true；主机把 ❯ 移到这一行再按 →"
+     },
+     {
+      "l": "❯ 切换：Also scan your other repos",
+      "d": "当前 true；光标在这一行，主机直接按 →"
+     },
+     {
+      "l": "继续（Continue）",
+      "d": "主机把 ❯ 移到这一行再按 Enter"
+     },
+     {
+      "l": "取消（Esc）",
+      "d": "什么都不选，关掉这个菜单"
+     }
+    ]
+   }
+  ],
+  "en": [
+   {
+    "q": "Claude Code is in a menu: Teach auto mode about your environment?",
+    "h": "Tap a row; the host moves the cursor and presses the key",
+    "m": false,
+    "o": [
+     {
+      "l": "How you use Claude here",
+      "d": "Now Mixed. The host moves the ❯ here and presses →"
+     },
+     {
+      "l": "Also scan shell history",
+      "d": "Now true. The host moves the ❯ here and presses →"
+     },
+     {
+      "l": "❯ Also scan your other repos",
+      "d": "Now true. The cursor is here; the host presses →"
+     },
+     {
+      "l": "Continue",
+      "d": "The host moves the ❯ here and presses Enter"
+     },
+     {
+      "l": "Cancel (Esc)",
+      "d": "Chooses nothing and closes this menu"
+     }
+    ]
+   }
+  ]
+ },
+ "stuck": {
+  "zh": [
+   {
+    "q": "Claude Code 停在菜单：Teach auto mode about your environment?",
+    "h": "按了 3 次画面没变：可能停在开关行，建议点「继续」或「取消」。点哪项，主机就替你移动光标再按键",
+    "m": false,
+    "o": [
+     {
+      "l": "切换：How you use Claude here",
+      "d": "当前 Mixed；主机把 ❯ 移到这一行再按 →"
+     },
+     {
+      "l": "❯ 切换：Also scan shell history",
+      "d": "当前 true；光标在这一行，主机直接按 →"
+     },
+     {
+      "l": "切换：Also scan your other repos",
+      "d": "当前 false；主机把 ❯ 移到这一行再按 →"
+     },
+     {
+      "l": "继续（Continue）",
+      "d": "主机把 ❯ 移到这一行再按 Enter"
+     },
+     {
+      "l": "取消（Esc）",
+      "d": "什么都不选，关掉这个菜单"
+     }
+    ]
+   }
+  ],
+  "en": [
+   {
+    "q": "Claude Code is in a menu: Teach auto mode about your environment?",
+    "h": "3 taps changed nothing on screen. It may be stuck on a toggle row; tap \"Continue\" or \"Cancel\". Tap a row; the host moves the cursor and presses the key",
+    "m": false,
+    "o": [
+     {
+      "l": "How you use Claude here",
+      "d": "Now Mixed. The host moves the ❯ here and presses →"
+     },
+     {
+      "l": "❯ Also scan shell history",
+      "d": "Now true. The cursor is here; the host presses →"
+     },
+     {
+      "l": "Also scan your other repos",
+      "d": "Now false. The host moves the ❯ here and presses →"
+     },
+     {
+      "l": "Continue",
+      "d": "The host moves the ❯ here and presses Enter"
+     },
+     {
+      "l": "Cancel (Esc)",
+      "d": "Chooses nothing and closes this menu"
+     }
+    ]
+   }
+  ]
+ },
+ "keypad_stuck": {
+  "zh": [
+   {
+    "q": "Claude Code 停在终端画面，按了 3 次画面没变：可能停在开关行，建议「下移」到 Continue 再按 Enter，或点「退出菜单（Esc）」。",
+    "h": "Some future picker\n[x] alpha   [ ] beta\nSpace to toggle · Esc to cancel\n",
+    "m": false,
+    "o": [
+     {
+      "l": "↑ 上移",
+      "d": ""
+     },
+     {
+      "l": "↓ 下移",
+      "d": ""
+     },
+     {
+      "l": "Enter 确认",
+      "d": "选中 ❯ 指着的那一项"
+     },
+     {
+      "l": "退出菜单（Esc）",
+      "d": ""
+     }
+    ]
+   }
+  ],
+  "en": [
+   {
+    "q": "Claude Code is on a terminal screen; 3 keys changed nothing. It may be stuck on a toggle row: move down to Continue and press Enter, or tap \"Exit menu (Esc)\".",
+    "h": "Some future picker\n[x] alpha   [ ] beta\nSpace to toggle · Esc to cancel\n",
+    "m": false,
+    "o": [
+     {
+      "l": "↑ Up",
+      "d": ""
+     },
+     {
+      "l": "↓ Down",
+      "d": ""
+     },
+     {
+      "l": "Enter",
+      "d": "Chooses the ❯ row"
+     },
+     {
+      "l": "Exit menu (Esc)",
+      "d": ""
+     }
+    ]
+   }
+  ]
+ }
+}

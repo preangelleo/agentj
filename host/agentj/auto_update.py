@@ -71,6 +71,29 @@ def write(st, rec, name=RECORD):
     st.write_private(st.root / name, json.dumps(rec, ensure_ascii=False).encode())
 
 
+def _mark_upgraded(rec, res, source):
+    """R-0088: a read-back upgrade (result ok, `to` newer than `from`) → decision=upgraded + version + source, under the
+    caller's config lock. Failed / rolled-back / downgrading / unknown-from results change nothing. → bool"""
+    if not isinstance(res, dict) or res.get('result', 'ok') != 'ok' or update.compare(res.get('to'), res.get('from')) != 1:
+        return False
+    rec.update(decision='upgraded', version=res['to'], source=source, upgraded_from=res['from'], upgraded_at=int(time.time()))
+    return True
+
+
+def upgraded(st, res, source):
+    """R-0088: any route's upgrade, once its new version is read back (auto worker, new serve's phone / terminal
+    receipt). Never raises: the receipt goes out regardless."""
+    try:
+        with st.config_lock():
+            rec = read(st)
+            if _mark_upgraded(rec, res, source):
+                write(st, rec)
+                return True
+    except (OSError, ValueError, TypeError):
+        pass
+    return False
+
+
 def enabled(st):
     if update.market_managed():
         return False
@@ -109,23 +132,66 @@ def busy(host):
     return bool((a and (a.status != 'idle' or (getattr(a, 'q', None) and not a.q.empty()))) or _others_busy(host))
 
 
-def maintenance_ready(host):
-    """Planned restarts wait for both the foreground and all tracked background work."""
+def maintenance_ready(host, note=False):
+    """Planned restarts wait for the foreground and all tracked work the restart would end. R-0102: board work proven to
+    outlive it (restart_work) no longer blocks. note=True (the restart gate's own polls): host.log names the busy kind
+    once per change (closed words, no Agent-written text)."""
+    kind, n = _maintenance_busy(host)
+    if note:
+        _note_busy(host, kind, n)
+    return kind is None
+
+
+def _maintenance_busy(host):
+    from . import restart_work
     auth_rescue = getattr(host, "auth_rescue", None)
-    board = getattr(host, "busy", None)
-    if (host.stopping.is_set() or busy(host) or host.scheduler.waiting or host.turn_lock.locked()
-            or getattr(host, "_phone_say_admissions", 0)
-            or getattr(host, "_relay_full", {}).get("active") or getattr(host, "_secret_run", {}).get("procs")
-            or host.term_desk.term or host.term_desk.opening or (auth_rescue and auth_rescue._busy())
-            or (board is not None and board.has_running_work())):
-        return False
-    agent = host.agent
-    native_background_active = getattr(agent, "_background_active", None)
+    a = host.agent
+    if host.stopping.is_set():
+        return "stopping", None
+    if busy(host):
+        return _busy_kind(host), None
+    for kind, on in (("task", host.scheduler.waiting), ("turn", host.turn_lock.locked()),
+                     ("phone_say", getattr(host, "_phone_say_admissions", 0)),
+                     ("relay_full", getattr(host, "_relay_full", {}).get("active")),
+                     ("secret", getattr(host, "_secret_run", {}).get("procs")),
+                     ("terminal", host.term_desk.term or host.term_desk.opening),
+                     ("auth_rescue", auth_rescue and auth_rescue._busy())):
+        if on:
+            return kind, None
+    n = restart_work.interrupted(getattr(host, "busy", None))
+    if n:
+        return "background", n
+    native_background_active = getattr(a, "_background_active", None)
     if callable(native_background_active) and native_background_active():
-        return False
-    if callable(getattr(agent, "_registry_idle", None)):
-        return not agent.attach_lock.locked() and not agent._reconnect_busy() and agent._registry_idle()
-    return True
+        return "native_background", None
+    if callable(getattr(a, "_registry_idle", None)) and (
+            a.attach_lock.locked() or a._reconnect_busy() or not a._registry_idle()):
+        return "session", None
+    return None, None
+
+
+def _busy_kind(host):
+    """Label only — busy() decided. A host shape this cannot read is plain 'busy'."""
+    try:
+        a = host.agent
+        if a and (a.status != "idle" or (getattr(a, "q", None) and not a.q.empty())):
+            return "turn"
+        if host._open_question() or any(not x.fut.done() for x in host.asks.values()) or host.elevate.cards:
+            return "card"
+        return ("task" if host.scheduler.current_id else "bots" if getattr(getattr(host, "bots", None), "phone_tasks", None)
+                else "friend")
+    except Exception:  # noqa: BLE001
+        return "busy"
+
+
+def _note_busy(host, kind, n):
+    if getattr(host, "_gate_noted", None) == (kind, n):
+        return
+    host._gate_noted = (kind, n)
+    st = getattr(host, "st", None)
+    if kind is not None and st is not None:
+        with contextlib.suppress(OSError):
+            st.log("upgrade_gate", status="busy", kind=kind, **({"count": n} if n else {}))
 
 
 def install_ready(host):
@@ -1492,6 +1558,8 @@ def _take_notice(st, lang, prefs, harness, with_repair):
             and 0 <= time.time() - rec.get('result_at', 0) < 60):
         return None
     rec['notice_pending'] = False
+    if rec.get('upgraded_at', 0) < rec.get('result_at', 0):
+        _mark_upgraded(rec, result, 'auto')     # R-0088: an older worker's verified ok, read back by this version
     write(st, rec)
     text = notice({**result, 'uv_auto_retry': uv_retry_scheduled(st, result), 'auto_retry': retry_scheduled(st, result)}, lang, prefs,
                   release_notes.current(st) if harness is _UNSET_HARNESS else harness)
@@ -1831,6 +1899,7 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
             finish(st, result, {'step': 'health'})
             save('done')
             _dispatch_result(st, request, 'verified')
+            upgraded(st, result, 'auto')
             return result
         if job['phase'] == 'rollback':
             raise ValueError(upgrade_diag.category(job.get('failure', 'worker_interrupted')))

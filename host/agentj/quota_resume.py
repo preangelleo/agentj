@@ -699,19 +699,9 @@ def main_hit(agent, harness: str, text=None, rate: dict | None = None) -> None:
 
 
 def alternate_account(root, harness: str, now: float | None = None) -> dict | None:
-    from . import accounts
-    try:
-        hd = accounts.load(root)["harness"].get(harness) or {}
-    except Exception:  # noqa: BLE001
-        return None
-    now = time.time() if now is None else now
-    for it in hd.get("items", []):
-        q = it.get("last_quota")
-        if it.get("id") == hd.get("active") or not isinstance(q, dict):
-            continue
-        if (_num(q.get("reset_at")) and q["reset_at"] <= now) or (_num(q.get("pct")) and q["pct"] < EXHAUSTED):
-            return it
-    return None
+    """R-0106: the next registered account in list order (wrapping) last read below EXHAUSTED or whose window reset."""
+    from . import quota
+    return quota.next_account(root, harness, {"h5": EXHAUSTED, "week": EXHAUSTED}, now, known=True)
 
 
 def mark_stale(host, harness: str, v: dict | None) -> None:

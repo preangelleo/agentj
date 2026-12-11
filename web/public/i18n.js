@@ -6099,7 +6099,14 @@ export default {
   "hold.confirmText": "这一轮照常做完。之后定时任务、Webhook、好友消息、心跳和后台通知先排队，点「恢复」后按到达顺序执行。你自己的消息照常交给 Agent。",
   "hold.fail": "没有生效：{why}",
   "r0104.queue.busy": "主对话正在做「{label}」，已等 {n} 分钟",
-  "r0104.queue.busyLess": "主对话正在做「{label}」，已等不到 1 分钟"
+  "r0104.queue.busyLess": "主对话正在做「{label}」，已等不到 1 分钟",
+  "r0071.needPoetry": "需要下载开源诗词数据（约 0.3 MB）",
+  "r0071.need": "需要下载开源数据",
+  "r0071.leadDl": "打开时，Agent J 主机会下载这份数据，核对无误后存好，卡片就能用了。再点一次开关就打开。",
+  "r0071.leadPlaza": "这张卡来自广场，它会做什么都列在「详情」里。看过后，再点一次开关就打开。",
+  "r0071.leadPlazaDl": "这张卡来自广场。打开时，Agent J 主机会下载它要的数据，核对无误后存好；它会做什么都列在「详情」里。再点一次开关就打开。",
+  "r0071.installing": "正在下载并核对数据，一般几秒钟……",
+  "r0071.failed": "没装好：Agent J 主机没能下载这份数据，可能是它连不上网络。"
  },
  "en": {
   "p0287.hideDone": "Hide completed",
@@ -12200,6 +12207,13 @@ export default {
   "hold.confirmText": "The current turn finishes. After that, scheduled tasks, webhooks, friend messages, heartbeat and background notices wait in a queue and run in arrival order when you tap Resume. Your own messages still reach the Agent.",
   "hold.fail": "Didn't take effect: {why}",
   "r0104.queue.busy": "Main conversation is working on “{label}” · waiting {n} min",
-  "r0104.queue.busyLess": "Main conversation is working on “{label}” · waiting under a minute"
+  "r0104.queue.busyLess": "Main conversation is working on “{label}” · waiting under a minute",
+  "r0071.needPoetry": "Downloads open-source poetry data (about 0.3 MB)",
+  "r0071.need": "Downloads open-source data",
+  "r0071.leadDl": "When you turn it on, your Agent J host downloads this data, checks it and stores it. Then the card is ready. Tap the switch again to turn it on.",
+  "r0071.leadPlaza": "This card comes from the Plaza. Everything it can do is listed under Details. Tap the switch again to turn it on.",
+  "r0071.leadPlazaDl": "This card comes from the Plaza. When you turn it on, your Agent J host downloads the data it needs, checks it and stores it. Everything it can do is listed under Details. Tap the switch again to turn it on.",
+  "r0071.installing": "Downloading and checking the data — usually a few seconds…",
+  "r0071.failed": "Not installed: your Agent J host couldn't download the data. It may not be able to reach the internet."
  }
 };

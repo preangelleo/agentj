@@ -1246,6 +1246,54 @@
    "verify": "agentj config get quota.auto_switch_main",
    "since": "0.31.3"
   },
+  "quota.switch_at_weekly": {
+   "type": "integer",
+   "default": 90,
+   "tier": "user",
+   "description": "Weekly used % at which a newly starting scheduled task / workflow switches (quota.switch_scope decides where; quota.auto_switch decides whether the phone asks first). 50–99; a value outside falls back to 90, noted in host.log and agentj doctor / 周额度用到百分之多少时切换新任务（切到哪看 quota.switch_scope，是否先问看 quota.auto_switch）；50–99，越界按 90，host.log 与 agentj doctor 会说明",
+   "aliases": [
+    "weekly switch threshold",
+    "周额度切换线",
+    "到多少切换"
+   ],
+   "needs": [],
+   "apply": "hot",
+   "verify": "agentj config get quota.switch_at_weekly",
+   "since": "0.31.11"
+  },
+  "quota.switch_at_5h": {
+   "type": "integer",
+   "default": 80,
+   "tier": "user",
+   "description": "5-hour window used % at which a newly starting scheduled task / workflow switches. 50–99; a value outside falls back to 80, noted in host.log and agentj doctor. The ≥90 % 5-hour stop for new headless work when nothing has room is unchanged / 5 小时额度用到百分之多少时切换新任务；50–99，越界按 80；没有可切的账号时 5 小时 ≥90% 不再新起无头任务，这条不变",
+   "aliases": [
+    "5-hour switch threshold",
+    "5 小时切换线"
+   ],
+   "needs": [],
+   "apply": "hot",
+   "verify": "agentj config get quota.switch_at_5h",
+   "since": "0.31.11"
+  },
+  "quota.switch_scope": {
+   "type": "string",
+   "default": "same-harness",
+   "tier": "user",
+   "description": "Where a quota switch goes: same-harness (default) = the next registered account of the same AI tool (Settings → Backup AI accounts), in list order and wrapping, skipping accounts last read at or over the line; never another AI tool, and with no account left the task stays and the existing stop applies. any = the pre-0.31.11 behaviour: another AI tool with room that answers a handshake / 额度切换去哪：same-harness（默认）= 同一个 AI 工具里登记的下一个账号，按列表循环、跳过已见底的，不换工具，全部见底按原来的处理；any = 旧行为，换到另一个有余量的 AI 工具",
+   "aliases": [
+    "quota switch scope",
+    "切换范围",
+    "只在同一个工具里换账号"
+   ],
+   "needs": [],
+   "apply": "hot",
+   "verify": "agentj config get quota.switch_scope",
+   "since": "0.31.11",
+   "enum": [
+    "same-harness",
+    "any"
+   ]
+  },
   "ui.card_hot_action": {
    "type": "string",
    "default": "web-page-report",
