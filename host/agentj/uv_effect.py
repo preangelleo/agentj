@@ -10,7 +10,6 @@ from dataclasses import dataclass
 import os
 import re
 
-# Adding an effect requires chairman approval via Jarvis (CONSTITUTION #537).
 EFFECTS = ("sensitive_storage", "sensitive_delivery", "money", "irreversible_destroy", "approval_root")
 _DATA_OPERATIONS = frozenset({"cd", "pwd", "cat", "head", "tail", "cut", "wc", "grep", "egrep", "fgrep", "echo", "printf", "true", "false", "test", "[", ":"})
 

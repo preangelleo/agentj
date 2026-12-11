@@ -281,7 +281,7 @@ class SubAgents:
 
     async def __call__(self, args: dict) -> str:
         desc = " ".join(re.sub(r"[\x00-\x1f\x7f›»「」<>]", " ", str(args.get("description") or "sub-agent")).split())[:40] \
-            or "sub-agent"           # model text on a card: no control characters, no chain separators (P359 review L5)
+            or "sub-agent"
         body = args.get("prompt")
         if not isinstance(body, str) or not body.strip():
             return "Error: task needs a prompt."

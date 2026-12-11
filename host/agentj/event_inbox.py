@@ -383,7 +383,7 @@ class Inbox:
                 if (last < f.name[7:17] <= day) if last < day else f.name[7:17] == day:
                     try:
                         overflow += self._digest_rows(f, rows)
-                    except OSError:                           # r3 N-b: one bad file never blocks the digest
+                    except OSError:
                         self.host.st.log("digest_bad_file")
                         continue
             res = self._hand(a, rows, overflow) if rows else "empty"

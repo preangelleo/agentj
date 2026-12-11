@@ -1820,7 +1820,9 @@
       "host_login": "这个网站要在Agent J 主机前登录，登录页已经在Agent J 主机上打开。",
       "host_login_unavailable": "这台Agent J 主机没有屏幕，这个网站也不支持扫码。",
       "already": "已经是登录状态。"
-    }
+    },
+    "save": "保存二维码到相册",
+    "saveHint": "趁二维码还有效，打开 App 的扫一扫，从相册里选这张图。"
   },
   "setup": {
     "kicker": "首次准备 · 第 {g}/{n} 组",
@@ -3662,6 +3664,8 @@
   "p366.tri.spam": "已忽略",
   "p299.sk.agentj-hooks": "Webhook：外部服务（视频生成、Stripe、GitHub、服务器告警）做完或出事时直接通知 Agent。",
   "p299.su.agentj-hooks": "说「做完了回调我」或「接 Stripe 收款」。",
+  "p299.sk.agentj-cloudflare": "Cloudflare：用官方命令行查看和管理 DNS、Workers、R2 等。token 存在手机密钥卡里，Agent 看不到；改动先问你。",
+  "p299.su.agentj-cloudflare": "说「看看我的 Cloudflare 域名」或「改一条 DNS 记录」。",
   "p368.tapSends": "点一下，把「{say}」发给 Agent",
   "p368.said": "已回复：{say}",
   "p368.closed": "已经回复过了",
@@ -6596,5 +6600,14 @@
   "trigger.daily_schedule": "到了每日心跳检查时间。",
   "trigger.prompt_changed": "心跳提示文字有变更。",
   "trigger.manual": "你发起了一次心跳检查。",
-  "activity.fileAttached": "附件已放进对话。"
+  "activity.fileAttached": "附件已放进对话。",
+  "hold.menu": "暂停 Agent",
+  "hold.resume": "恢复",
+  "hold.pill": "已暂停",
+  "hold.queued": "排队 {n} 件",
+  "hold.confirmTitle": "暂停 Agent？",
+  "hold.confirmText": "这一轮照常做完。之后定时任务、Webhook、好友消息、心跳和后台通知先排队，点「恢复」后按到达顺序执行。你自己的消息照常交给 Agent。",
+  "hold.fail": "没有生效：{why}",
+  "r0104.queue.busy": "主对话正在做「{label}」，已等 {n} 分钟",
+  "r0104.queue.busyLess": "主对话正在做「{label}」，已等不到 1 分钟"
 }

@@ -139,7 +139,6 @@ class ToolRegistry:
         self.store.db.execute('INSERT INTO approvals VALUES(?,?,?,?,?,?,?)',(aid,self.bid,vid,rid,digest,self.store.now()+120,'pending'))
         return {'id':aid,'tool':name,'digest':digest,'expires':self.store.now()+120,'visitor':vid,'request':rid}
     def decide(self,aid,digest,allowed):
-        # Called only by the signed owner handler after reviewing the immutable call.
         if type(allowed) is not bool:raise BotError('invalid_approval')
         changed=self.store.db.execute("UPDATE approvals SET status=? WHERE id=? AND bot=? AND digest=? AND status='pending' AND expires>?",('approved' if allowed else 'denied',aid,self.bid,digest,self.store.now())).rowcount
         if not changed:raise BotError('approval_expired')

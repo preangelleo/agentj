@@ -455,8 +455,6 @@ def sync(st, cfg: dict | None, *, probe: bool = True, ids: list[str] | None = No
             if c["kind"] == "ceo" and any("duplicate" in p for p in c["_args"].get("problems") or []):
                 e["status"] = "conflict"
             entries.append(e)
-        # P125: business adapters own their verification; project their closed-schema evidence into this one registry.
-        # No site login or Google authorization is attempted here. Revocation and stale sign-ins apply on every sync.
         from . import browser_sites, google
         if probe:
             for sid, rec in browser_sites.load(st)["sites"].items():
@@ -743,7 +741,6 @@ def plan_card(st, cfg: dict | None, wf: str, asks: list[dict], *, adapters: dict
     try:
         e = tasks.find(str(root), wf)
     except tasks.TaskError:
-        # P165 (support 20261012-220807): say where the host looked, so an Agent working in another folder sees the mismatch
         raise CapError("unknown", f"no workflow {wf} in Agent J's working root {root}") from None
     raw = brief_raw(e["dir"])
     b, probs = load_brief(e["dir"])
@@ -935,8 +932,6 @@ _WIZARD_READ = re.compile(r"(?:cd [A-Za-z0-9_./~-]{1,300} ?(?:;|&&) ?)?agentj wi
                           r"(?: 2>&1)?(?: \| grep -v [^\s|;&$`'\"<>()\\]{1,40})?")
 
 
-# P158: `agentj goal …` — every effect is host-gated (propose / grant (P339) = a card the owner signs; status reads; progress / done / stop
-# only post a line or take the goal's power away). Single-quoted text is literal in the shell.
 _GOAL_CMD = re.compile(r"(?:cd [A-Za-z0-9_./~-]{1,300} ?(?:;|&&) ?)?agentj goal (?:propose|status|progress|done|stop|grant)"
                        r"(?: (?:[A-Za-z0-9_./=:@-]{1,200}|'[^'\n]{1,500}'|[^\s'\"`$\\|;&<>(){}*?\[\]#!~]{1,120})){0,16}(?: 2>&1)?")
 
@@ -1371,7 +1366,7 @@ class Capabilities:
         self.host.activity("lt_dispatch", id=wf)
         out = {"result": "queued", "workflow": wf, "run_id": rid, "next": "end_turn", "detail": END_TURN}
         root = working_root(self.cfg())
-        if root is not None:                    # P308: a CEO with no staff → one line for the reply, once per company
+        if root is not None:
             from . import workflows
             with contextlib.suppress(Exception):
                 h = workflows.staff_hint(self.st, root, wf)
@@ -1513,9 +1508,9 @@ class Capabilities:
             from .subscriptions import router
             return await router(self.host).handle(req)
         if isinstance(t, str) and t.startswith("goal_") and getattr(self.host, "goals", None) is not None:
-            return await self.host.goals.handle(req)     # P158: `agentj goal …` shares this socket (reachable in the fence)
+            return await self.host.goals.handle(req)
         if isinstance(t, str) and t.startswith("learn_") and getattr(self.host, "learner", None) is not None:
-            return await self.host.learner.handle(req)   # P204: `agentj learn …` (/learn) shares it too
+            return await self.host.learner.handle(req)
         if t == "list":
             reg = await asyncio.to_thread(sync, self.st, self.cfg(), probe=False)
             return {"result": "list", "revision": reg["revision"], "items": summary(reg)}
@@ -1536,7 +1531,7 @@ class Capabilities:
             return await self.result_of(req.get("card"), bool(req.get("wait")))
         if t == "dispatch":
             return await self.dispatch(req.get("workflow"))
-        if t in ("automation_resume", "automation_status"):   # P426 #181-5: from an Agent → a card for non-idempotent steps
+        if t in ("automation_resume", "automation_status"):
             from . import wfrun
             if t == "automation_status":
                 return wfrun.status(self.st, req.get("run"), getattr(self.host, "lang", "zh"))
@@ -1546,7 +1541,7 @@ class Capabilities:
 
 def readback_prompt(wf: str, res: dict, lang: str = "zh") -> str:
     v, line, rc = res.get("verdict"), str(res.get("line") or "")[:300], res.get("report_check") or "—"
-    r = res.get("resume") if isinstance(res.get("resume"), dict) else None   # P426 #181-5: a failed multi-step run
+    r = res.get("resume") if isinstance(res.get("resume"), dict) else None
     if r and r.get("run_id"):
         line += (f" (steps before the failed one are kept: offer the owner to continue from there — "
                  f"`agentj automation resume {r['run_id'][:12]}`, not a whole new dispatch)" if lang == "en" else

@@ -700,7 +700,7 @@ def switch_sync(root, h: str, ref, *, expected=None, owner=False, removed_launch
                 st = State(Path(root))
                 meta = auth_rescue.read_meta(st)
                 if it["method"] == "token" and it.get("minted"):
-                    meta["claude"] = {"minted": it["minted"], "route": "setup_token"}   # P288 counts this account
+                    meta["claude"] = {"minted": it["minted"], "route": "setup_token"}
                 else:
                     meta.pop("claude", None)
                 auth_rescue.write_meta(st, meta)
@@ -1281,8 +1281,6 @@ def _terminal_only() -> str | None:
     if ctl_auth.refusal(os.getpid(), -1, ()) is not None:
         return "agent"
     for pid in ctl_auth.ancestors(os.getpid())[1:]:    # F6: `env -i` does not hide an Agent / serve further up
-        # 0.31.1: macOS reads them too (ctl_auth._environ). An ancestor's unreadable environment is not a refusal (root's
-        # login / sshd, a non-dumpable sshd session); this process's own unreadable one is (refusal above).
         if (ctl_auth._environ(pid) or set()) & set(ctl_auth.AGENT_ENV) or _is_serve(pid):
             return "agent"
     return None

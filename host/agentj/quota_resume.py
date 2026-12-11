@@ -19,12 +19,6 @@ SWITCH_DELAY = 20            # the rerun on another account starts after this ma
 SWITCH_GAP = 1800
 NAMES = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "kimi": "Kimi Code", "qwen": "Qwen Code", "dsh": "DeepSeek Harness"}
 
-# P433 (#196): the words Claude Code 2.1.296 itself writes when a subscription window refuses a turn — 「You've hit your
-# {session|weekly|Opus|Sonnet|Fable|usage|fast} limit · resets 8pm (Asia/Tokyo)」 (its limit names per rateLimitType), older
-# 「Claude AI usage limit reached|<epoch>」, 「5-hour limit reached ∙ resets 3pm」, 「Opus weekly limit reached ∙ …」,
-# 「Fable limit reached · continuing on …」. They open a line; the model talking about limits mid-sentence is not the limit.
-# Never a limit: 「Context limit reached · /compact …」, 「Server is temporarily limiting requests (not your usage limit)」,
-# a 429 / 529 / overloaded / high-load line, a monthly spend or budget cap (time does not fix those the same way).
 _CLAUDE_LIMIT = re.compile(r"^[^\w\n]{0,4}(?:api error:?\s*)?(?:claude(?: ai)?\s+|you(?:'|’)?ve\s+|you have\s+)?(?:"
                            r"hit your (?:(?P<a>session|weekly|usage|opus|sonnet|fable|fast) )?limit\b|usage limit reached|"
                            r"(?:(?P<b>opus|sonnet|fable) (?:(?:5-hour|weekly|session) )?|(?P<c>5-hour|weekly|session) )"
@@ -463,7 +457,7 @@ class Resumer:
         self._save()
         self.host.st.log("quota_resume", scope=scope.split(":")[0], result="scheduled", agent=harness,
                          to=to, wait=int(max(0, at - time.time())))
-        when = host_when(at + (0 if to else RESUME_MARGIN), lang)   # P578: the phone's banner may be in another zone
+        when = host_when(at + (0 if to else RESUME_MARGIN), lang)
         what = (f"「{title}」" if title and scope != "main" else "")
         lab = limit_label(harness, limit, lang)
         if to:
@@ -692,7 +686,7 @@ def main_hit(agent, harness: str, text=None, rate: dict | None = None) -> None:
     send = getattr(agent, "cur_send", None)
     if getattr(send, "goal_step", None):
         return  # a generic handover cannot replay a signed plan step
-    from . import provenance    # P570: only an owner / host turn resumes
+    from . import provenance
     if not (provenance.is_owner(provenance.turn_source(agent)) or provenance.unattended_turn(agent) == "system"):
         return host.st.log("quota_resume", result="skipped_source", agent=harness)
     frm = getattr(send, "quota_resume_id", None)

@@ -39,7 +39,7 @@ RING_MAX = 256 * 1024              # bytes of transcript kept per session
 LAST_KEEP = 1800                   # s the last session's transcript stays readable after its close
 GO_GAP, GO_WINDOW, GO_FREE = 5.0, 600.0, 3
 GO_KEEP = 3600                     # s a term_go digest is compared
-GO_KEEP_N = 16                     # P414 (R2-N1): at most this many digests kept
+GO_KEEP_N = 16
 READ_LINES, READ_MAX = 200, 2000
 _DELIM = re.compile(r"(?i)<\s*/?\s*terminal-output\b[^>\n]*>?")
 _SPACES = re.compile(r" {9,}")
@@ -133,7 +133,7 @@ def sha(text: str) -> str:
 
 def agent_text(line: str, out: str, state: str, cut: bool, hidden: int, nonce: str) -> str:
     """M1: what the Agent reads after a 「!」 line — the owner's `$ line`, then the output as fenced data."""
-    while True:                    # P414 (R2-N4): to a fixpoint — `</terminal-<terminal-output>output …>` re-forms after one pass
+    while True:
         nxt = _DELIM.sub("", out)
         if nxt == out:
             break
@@ -157,8 +157,6 @@ class BangDesk:
     """The P414 half of terminal.Desk."""
 
     def _bang_init(self) -> None:
-        # P414 (R2-N1): EVERY term_go digest of the last GO_KEEP s (≤ GO_KEEP_N), not only the last — `--cmd A` (filled into
-        # an empty input) then `--cmd B` (a chip) must not make A an ordinary owner line again.
         self.go_hs: list[tuple[str, float]] = []
         self.go_times: list[float] = []              # L4: term_go sends since the last owner action
         self.go_last = -1e9
@@ -188,11 +186,11 @@ class BangDesk:
         """H1: this line is a `term_go` cmd of the last GO_KEEP s, unedited."""
         now, want = self.clock(), sha(line)
         self.go_hs = [g for g in self.go_hs if now - g[1] < GO_KEEP]
-        return any([secrets.compare_digest(g[0], want) for g in self.go_hs])   # P414 (R2-N1): every kept digest
+        return any([secrets.compare_digest(g[0], want) for g in self.go_hs])
 
     # ------------------------------------------------------------ bang (§37.12)
     async def bang_refuse(self, x, sid: str, why: str = "running") -> None:
-        with contextlib.suppress(Exception):    # P414 (R3-1): why "program" = the shell is not at its prompt
+        with contextlib.suppress(Exception):
             await self.h.send_app(x.s, {"t": "term_bang", "id": x.id, "sid": sid, "ok": False, "why": why})
 
     def run_mark(self, x, sid, obj: dict) -> None:
@@ -222,7 +220,7 @@ class BangDesk:
             return
         b["cr"] |= getattr(getattr(x, "masker", None), "carriage_count", 0) != b["cr_at"]
         if data and getattr(x, "sudo_hold", 0):
-            data = ""                                  # P414 (R3 info): nothing between a term_sudo and its answer, as tr_add
+            data = ""
         if data and not b["full"]:
             room = BANG_COLLECT_MAX - len(b["head"])
             b["head"] += data[:room]
@@ -312,7 +310,7 @@ class BangDesk:
         with contextlib.suppress(Exception):
             procs = {p.pid for p in self.h.peers.sessions._procs if isinstance(getattr(p, "pid", None), int)}
         if procs and not (type(pid) is int and pid > 0):
-            return True                                # P414 (R3-3): no peer pid while a friend session is live → fail closed
+            return True
         if procs:
             from .shared_hook import ancestors
             with contextlib.suppress(Exception):
@@ -350,7 +348,6 @@ class BangDesk:
         self.go_times = [t for t in self.go_times if now - t < GO_WINDOW]
         self.go_hs = [g for g in self.go_hs if now - g[1] < GO_KEEP]
         full = h is not None and len(self.go_hs) >= GO_KEEP_N and all(g[0] != h for g in self.go_hs)
-        # P414 (R3-2): a full digest set refuses (never evicts) until digests expire or the session ends
         if now - self.go_last < GO_GAP or len(self.go_times) >= GO_FREE or full:
             self._log("term_go", None, "refused:rate", {"cmd": cmd or ""})
             return {"ok": False, "error": "rate"}
@@ -360,7 +357,7 @@ class BangDesk:
             return {"ok": False, "error": "offline"}
         self.go_last = now
         self.go_times.append(now)
-        if h:                                          # P414 (R2-N1): kept with the earlier ones (≤ GO_KEEP_N, ≤ GO_KEEP s)
+        if h:
             self.go_hs = [g for g in self.go_hs if now - g[1] < GO_KEEP and g[0] != h] + [(h, now)]
         msg = {"t": "term_go", **({"cmd": cmd, "h": h} if cmd else {})}
         n = 0

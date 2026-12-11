@@ -153,7 +153,6 @@ async def divert(host, text: str, via: str, lang: str, label: str) -> tuple[str,
     return _assemble(text, found, opened, via, lang), rep
 
 
-# ---------------------------------------------------------------- P211: files toward the owner
 CARD_REPEAT = 600.0               # s: the same file (by SHA-256) named again — by the page AND by Telegram — opens one card
 
 
@@ -193,7 +192,7 @@ async def offer_files(host, keys: list, lang: str, limit: int = MAX_CARDS) -> in
     done = found = 0
     for skip, rec in keys:
         values = rec.pop("values", None)
-        if values is not None:                       # P573: a masked file — one card per value
+        if values is not None:
             label = _label(str(rec.get("name") or ""), lang)
             for n, (kind, value) in enumerate(values, 1):
                 found += 1

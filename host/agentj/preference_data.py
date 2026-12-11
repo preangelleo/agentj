@@ -13,17 +13,9 @@ from .preference_values import ConfigError, get, put
 
 DATA = Path(__file__).with_name('config')
 SCHEMA = json.loads((DATA / 'schema.json').read_text())['keys']
-# 0.30.23: the packaged defaults are code, read together with SCHEMA once per process. An upgrade replaces the package on
-# disk while the old serve / phone job still runs; re-reading defaults.json5 from disk paired the new defaults with the old
-# in-memory SCHEMA, and `schema/default drift` then closed every web connection (M1 + Olares, 2026-11-15).
 _DEFAULTS_RAW = (DATA / 'defaults.json5').read_text()
-# 0.30.23: 0.30.21/0.30.22 hosts must parse the shipped defaults without schema/default drift.
-# Keep the old factory bytes so an older host sees its own schema, while newer readers supply the
-# daily-review default only when the field is absent (an explicit empty value remains disabled).
 LEGACY_DAILY_DEFAULT = ""
 DAILY_REVIEW_DEFAULT = "08:00"
-# 0.31.1: same for agent.isolation — the shipped bytes keep the 0.31.0 factory value (on); newer readers use the
-# schema default (off). The host's committed isolation record decides the running setting (isolation.py).
 LEGACY_ISOLATION_DEFAULT = True
 MAX_BYTES = 48 * 1024
 
@@ -49,9 +41,6 @@ def merge(base,patch):
         return out
     return copy.deepcopy(patch)
 
-# P331: the pure-Python json5 parser costs ~20 ms per call for defaults.json5 alone on a fast desktop and 6–16 s on a
-# loaded Mac, and effective() runs from several serve loops. The file is still read every time (cheap); the parse is kept,
-# keyed by the exact text, so any change by any writer is seen at once. Callers get a private deep copy.
 _PARSED={}
 
 def _cached(slot,raw,make):
@@ -66,9 +55,6 @@ def _cached(slot,raw,make):
 
 def defaults():
     out = _cached('defaults', _DEFAULTS_RAW, _defaults)
-    # The schema's current default is intentionally not written into defaults.json5: old
-    # 0.30.21/0.30.22 readers reject that byte-level drift. Only the factory value is
-    # upgraded; a user override of "" is preserved by validate()/merge().
     if out.get('heartbeat', {}).get('daily_at') == LEGACY_DAILY_DEFAULT:
         out.setdefault('heartbeat', {})['daily_at'] = DAILY_REVIEW_DEFAULT
     if out.get('agent', {}).get('isolation') is LEGACY_ISOLATION_DEFAULT:
@@ -120,10 +106,9 @@ def ignored(raw):
     except ValueError: return []
     return _undot(doc)[1] if isinstance(doc,dict) else []
 
-COMPOSER_BUTTONS = ('file', 'image', 'camera', 'mic', 'full')   # P340: the default left-to-right order above the phone's message box
+COMPOSER_BUTTONS = ('file', 'image', 'camera', 'mic', 'full')
 
 def composer_order_ok(v):
-    # P462: old remotes / archives may still send the original complete four-item permutation.
     return isinstance(v, list) and all(isinstance(x, str) for x in v) and any(
         len(v) == len(ids) and sorted(v) == sorted(ids) for ids in (COMPOSER_BUTTONS, COMPOSER_BUTTONS[:-1]))
 
@@ -139,7 +124,7 @@ def spans(raw):
                 ki=i; k=ts[i][0]; k=json5.loads(k) if k.startswith(('"',"'")) else k
                 assert ts[i+1][0]==':'
                 child=p+'.'+k if p else k
-                if '.' in k: child='\0'+child     # P324: a literal dotted key is not the nested key it spells; edit() never targets it
+                if '.' in k: child='\0'+child
                 i=value(i+2,child); end=i; comma=None
                 if ts[i][0]==',': comma=i; i+=1
                 rows.append((child,ki,end,comma))
@@ -193,6 +178,6 @@ def decode(raw):
     except ValueError as e:
         # Parser messages can include the bad input (possibly a pasted credential). Do not echo it.
         m=re.search(r':(\d+)\b',str(e)); raise ConfigError('/','invalid JSON5 syntax (or duplicate key)',int(m[1]) if m else 1) from None
-    if isinstance(doc,dict): doc=_undot(doc)[0]   # P324: pre-P318 dotted keys are ignored (as the runtime always did), not an error
+    if isinstance(doc,dict): doc=_undot(doc)[0]
     return doc
 

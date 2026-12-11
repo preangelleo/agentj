@@ -104,7 +104,7 @@ def python_ok(path: str) -> str | None:
 def safe_python(candidates=None) -> str | None:
     """A system python3 for the helper (R3 H-1); None when there is none."""
     if candidates is None and term_mac.DARWIN:
-        candidates = term_mac.PYTHONS                # P437: the Command Line Tools' Python, never the /usr/bin stub
+        candidates = term_mac.PYTHONS
     for c in candidates or [os.path.join(d, n) for d in _PY_DIRS for n in ("python3",)]:
         real = python_ok(c)
         if real:
@@ -236,7 +236,7 @@ class SudoDesk:
         permitted = self._sudo_authority(x)
         try:
             pid, uid = peer_pid(wr.get_extra_info("socket"))
-            if uid is None and term_mac.DARWIN:          # P437: macOS LOCAL_PEERPID gives no uid — LOCAL_PEERCRED does
+            if uid is None and term_mac.DARWIN:
                 uid = term_mac.peer_uid(wr.get_extra_info("socket"))
             token = (await asyncio.wait_for(rd.readline(), 5)).decode("utf-8", "replace").strip()
             if x is not self.term or x.closing or x.proc is None:
@@ -275,8 +275,6 @@ class SudoDesk:
         n_seen = x.seen.get(spid, 0) + 1
         x.seen[spid] = n_seen
         if n_seen == 1:
-            # P414 (R2-N3): only what arrives after THIS sudo first asked may count as its message — output alone (a
-            # command's own "Sorry, try again") never deletes the cache; the signal is sudo asking a second time.
             x.recent = ""
         if n_seen > 1:                                       # sudo asks again: the password it got was refused …
             for _ in range(20):
@@ -284,7 +282,7 @@ class SudoDesk:
                     break
                 await asyncio.sleep(0.1)
             if permitted() and SUDO_WRONG.search(x.recent):  # … but only sudo's own message deletes the cache (N4)
-                await asyncio.to_thread(store.forget_kid, self.st, x.device)   # P414 (L2): that kid and every wrap on it
+                await asyncio.to_thread(store.forget_kid, self.st, x.device)
                 if x.pw:
                     from .elevate import wipe
                     wipe(x.pw)
@@ -305,7 +303,7 @@ class SudoDesk:
         digest = _sha("\0".join(argv))
         m = store.meta(self.st, x.device)
         pk = self.st.passkey_of_device(x.device)
-        vn = secrets.token_bytes(32) if m and m["mode"] == "prf" and pk and m["cred"] == pk["id"] else None   # P414 (M3)
+        vn = secrets.token_bytes(32) if m and m["mode"] == "prf" and pk and m["cred"] == pk["id"] else None
         fut = asyncio.get_running_loop().create_future()
         x.sudo[rid] = {"n": n, "priv": priv, "digest": digest, "fut": fut, "argv": argv}
         msg = {"t": "term_sudo", "id": x.id, "rid": rid, "argv": argv, "line": owner_text(x.line), "differs": differs, "n": n,
@@ -313,7 +311,7 @@ class SudoDesk:
                "salt": wire.b64u(m["salt"]) if m and m["mode"] == "prf" else "", "epk": wire.b64u(_raw_pub(priv)),
                **({"vn": wire.b64u(vn)} if vn else {})}
         self._log("term_sudo", x.device, "asked", obj={"id": x.id, "rid": rid})
-        x.sudo_hold = getattr(x, "sudo_hold", 0) + 1     # P414 (H3): nothing until the answer enters the Agent's transcript
+        x.sudo_hold = getattr(x, "sudo_hold", 0) + 1
         try:
             await self.h.send_app(x.s, msg)
             try:

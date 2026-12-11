@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-SUPPORT_SHA256 = 'ce9697b03f54a7fe38fca79c2a2dd8cacdafbc7f5f7e46b9f32a4610742937ab'
+SUPPORT_SHA256 = '65e7c0e3542f1dbbf08e5d57d0327bb6807085460c067a57c80210f03e3db9d7'
 UNIT = 'support-desk.service'
 MAIL_SHA256 = '7a8e523fabd12a0c406edbe27e838deab08fd9c4b6c9ed13fa93de18bbda9cdc'
 PROFILES = {UNIT: ('support_desk.py', ('active',)),

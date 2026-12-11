@@ -204,14 +204,12 @@ def _harness_leftovers(host, agent):
     counters only; a harness the Host cannot count for is treated as having leftovers."""
     bg, session = getattr(agent, 'bg_live', None), getattr(agent, 'session', None)
     if isinstance(session, dict):
-        # r1 F1: an empty list proves nothing until Claude Code itself reported this very session's background list
-        # (main Stop.background_tasks → shared.bg_known); a fresh serve / re-attach starts unknown.
         generation = (session.get('pid'), session.get('procStart'))
         if (getattr(agent, 'bg_known', None) != generation or session.get('pid') is None
                 or getattr(agent, 'bg_overflow', None) == generation):
             return True
         state = getattr(agent, 'state', None)
-        if state is not None:                   # r3 F1: foreground sub-agents still open (a fake Stop was held)
+        if state is not None:
             try:
                 if state._foreground_open():
                     return True
@@ -241,9 +239,6 @@ def _anchor_tainted(host, agent, anchor_born):
     since = anchor_born
     session, clean = getattr(agent, 'session', None), getattr(agent, 'bg_clean', None)
     if isinstance(session, dict):
-        # r3 F1: live work this serve never saw start (unseen agent_id) and an overflowed inventory are of unknown
-        # origin — tainted unconditionally, never filtered through the clean point or the guest-span window. Unseen work
-        # clears only on its own SubagentStop; overflow only with a new session generation.
         nested, generation = getattr(agent, 'bg_nested', None), (session.get('pid'), session.get('procStart'))
         current = getattr(agent, 'bg_nested_gen', generation) == generation
         if getattr(agent, 'bg_overflow', None) == generation:
@@ -356,9 +351,6 @@ def _direct_scope(host, peer, *, secret_input=False):
             return None
         host.__dict__['_nonowner_floor'] = int(me[2]) / busy_launch.HZ
     current, seen = peer, set()
-    # R-0052: Send.created is the QUEUE time; the turn starts when this Send became cur_send (serve.agent_turn_start
-    # stamps it, host-held). No stamp / another Send's stamp proves nothing → ambiguous (`unknown_agent`: refused as a
-    # caller, and still the stricter material-receipt outcome, never a silent None).
     missing_stamp = not desktop and stamp is None
     if missing_stamp:
         _source_failure('turn_stamp_missing')
@@ -375,10 +367,6 @@ def _direct_scope(host, peer, *, secret_input=False):
         if not branch:
             return None
         born = int(branch[2]) / busy_launch.HZ
-        # R-0052: a hop born inside any host-held non-owner span (friend / guest / external / webhook turn on this anchor,
-        # including a span still open when the owner's Send was merged into it) is guest-born, never the owner's caller.
-        # The Host owns the outer supervisor. Only its unique namespace init is part of the persistent
-        # harness itself; the peer and every other child still need fresh, non-guest process generations.
         fenced_harness = (secret_input and current != peer and branch[0] == pid and not desktop
                           and not isinstance(session, dict) and child_pin and clean_generation and _fence_init(pid, current))
         if born < began and not fenced_harness:
@@ -424,7 +412,7 @@ def _darwin_scope(host, peer):
         return _source_failure('anchor_generation_changed')
     began = time.time() - (time.monotonic() - created)
     if not desktop:
-        stamp = _turn_began(host, send)       # R-0052 r0 F1: the turn start, not the queue time (Send.created)
+        stamp = _turn_began(host, send)
         if stamp is None:
             return _source_failure('turn_stamp_missing')
         began = max(began, stamp)
@@ -440,7 +428,7 @@ def _darwin_chain(host, agent, peer, anchor, row, began):
     tainted by a guest turn's still-running in-process work (R-0052 r0 F1/F2, the Linux twin); rows re-read unchanged."""
     from . import application_ingress
     from .core.process_evidence import darwin_row
-    if clock_check(host):                                 # r1/r2 F2/F1: wall-clock births are incomparable since a step
+    if clock_check(host):
         return None
     if host.__dict__.get('_nonowner_floor') is None:     # serve-era only, as application_ingress._owner_tree
         me = darwin_row(os.getpid())
@@ -486,7 +474,7 @@ def _darwin_owned_scope(host, agent, send, peer):
     row = darwin_row(anchor)
     if not row or row[0] != os.getpid() or _root(source) is None or str(host.hist.epoch) != str(source.get('session')):
         return None
-    stamp = _turn_began(host, send)           # R-0052 r0 F1: the turn start, not the queue time (Send.created)
+    stamp = _turn_began(host, send)
     if stamp is None:
         return None
     began = max(time.time() - (time.monotonic() - created), stamp)
@@ -503,7 +491,7 @@ def _scope_live(host, scope, peer):
         return False
     if scope.get('platform') == 'darwin':
         current = _darwin_scope(host, peer)
-        return (current is not None and current.get('agent') is scope.get('agent')     # r0 F5/F6: identity, not ==
+        return (current is not None and current.get('agent') is scope.get('agent')
                 and current.get('send') is scope.get('send')
                 and all(current.get(k) == scope.get(k) for k in ('desktop_turn', 'anchor', 'peer', 'origin')))
     from . import peer_origin

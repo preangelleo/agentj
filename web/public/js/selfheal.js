@@ -64,6 +64,27 @@ export function waitedText(sec) {
 export function prevText(sec) {
   return sec < 60 ? ['p0269.queue.prevWaitedLess', {}] : ['p0269.queue.prevWaited', { n: Math.floor(sec / 60) }];
 }
+// R-0104 (chairman 12-11): the queue panel says what the main conversation is busy with. The label is the running turn's own
+// words (whitespace collapsed, ≤ LABEL_MAX characters with …), else its first attachment's name, else `attWord` for an attachment
+// without one; '' = unknown (the old 「上一件还在做」 line stays). Plain text only — the panel sets it with textContent.
+export const LABEL_MAX = 24;
+export function runningLabel(p, attWord = '') {
+  const s = obj(p && p.source);
+  if (!s) return '';
+  const flat = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+  const att = Array.isArray(s.att) && s.att.length ? s.att[0] : null;
+  const label = flat(s.text) || flat(att && att.name) || (att ? flat(attWord) : '');
+  const ch = Array.from(label);
+  return ch.length > LABEL_MAX ? ch.slice(0, LABEL_MAX - 1).join('').trimEnd() + '…' : label;
+}
+/** The queue line's key + vars, or null (no line). The host's own count wins; without one, while the Agent works, the line
+ * counts from `at` (ms: when this page first saw the queued row). */
+export function queueWait({ id, q, at, working, label }, now = Date.now()) {
+  const sec = q ? waitedNow(id, q, true, now) : working && Number.isFinite(at) && at > 0 ? Math.max(0, Math.floor((now - at) / 1000)) : null;
+  if (sec === null) return null;
+  if (!label) return prevText(sec);
+  return sec < 60 ? ['r0104.queue.busyLess', { label }] : ['r0104.queue.busy', { label, n: Math.floor(sec / 60) }];
+}
 export const canEnd = (q, sec) => !!q && (q.stuck || sec >= END_AFTER_S);
 
 let tick = 0;

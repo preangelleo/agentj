@@ -18,7 +18,7 @@ import sys
 
 EVENTS = ('SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure',
           'SubagentStart', 'SubagentStop', 'Stop', 'PreCompact', 'PostCompact', 'SessionEnd', 'PermissionRequest',
-          'Notification')   # P116 (B5): the state machine's waiting signal (permission_prompt / idle_prompt)
+          'Notification')
 DENIED = 'PermissionDenied'
 MAX_FRAME = 2 * 1024 * 1024
 # Host-generated channel names; the fallback derives the harness from the
@@ -28,7 +28,6 @@ UNAVAILABLE = 'Agent J phone not connected — confirm on the Agent J host.'
 TOKEN_DIR = 'shared-hook'        # <state>/shared-hook/<claude pid>.token (0600): the served session's hook token (A14)
 SPOOL = 'shared-missed.jsonl'     # requests that stayed with the native dialog while the host was unreachable
 RECONNECT_S = 150                 # PermissionRequest: keep trying a host that is restarting (< the 180 s hook timeout)
-# P147: a new / resumed / cleared / compacted Claude Code session whose Agent J is not answering learns how to reconnect.
 RECONNECT = ("[Agent J] The owner's phone link (Agent J) is not answering on the Agent J host, so the phone/web page may show "
              "grey or disconnected. Run `agentj status --json`; if agent_status is not idle or working, run "
              "`agentj doctor --reconnect` here (it repairs the service, the relay and attaches the session that runs it) and "
@@ -327,7 +326,7 @@ class Channel:
                 event.pop(k)                      # host-only keys are never taken from the wire
             event['_agentj_peer'] = pid
             event['_agentj_token'] = event.pop('agentj_token', None)
-            if isinstance(pid, int):                # P291: the ancestry walk never runs on the event loop
+            if isinstance(pid, int):
                 served = getattr(getattr(self.adapter, 'session', None), 'get', lambda k: None)('pid')
                 event['_agentj_chain'] = await asyncio.to_thread(ancestors, pid, 32, served)
             check = getattr(self.adapter, 'authentic', None)
@@ -335,13 +334,10 @@ class Channel:
                 writer.write(b'{}\n')
                 await writer.drain()
                 return
-            # P552 (#325 ②): another session whose process descends from the served Claude = a headless run the served
-            # session started (`claude -p …` from its shell). Decided by the kernel's process tree, never by the payload.
             if headless_child(getattr(self.adapter, 'session', None), event.get('_agentj_chain'), event.get('session_id')):
                 event['_agentj_child'] = True
             for k in ('_agentj_peer', '_agentj_token', '_agentj_chain'):
                 event.pop(k, None)
-            # P139: the hook process going away (Claude took another answer / the dialog) withdraws the phone card
             gone = asyncio.get_running_loop().create_future()
             event['_agentj_gone'] = gone
             task = asyncio.ensure_future(self.adapter.hook_event(event))
@@ -445,8 +441,6 @@ def main():
         wire = dict(event, agentj_token=token) if token else event
         blocking = event.get('hook_event_name') in ('PermissionRequest', 'PreToolUse')
         if event.get('hook_event_name') == 'PermissionRequest' and family_of(sys.argv[1]) == 'claude':
-            # P139: a restarting host (update, crash) still gets this request onto the phone; the native dialog is on
-            # screen meanwhile, so the person at the Agent J host is never blocked by the wait.
             import time
             wait = float(os.environ.get('AGENTJ_HOOK_RECONNECT_S', RECONNECT_S))
             deadline = time.monotonic() + wait
@@ -473,7 +467,7 @@ def main():
         # the served session's own hook sits at depth 0 / 1 (Claude → maybe its shell → this hook); a child is at least
         # child Claude + the served session's tool shell below the token's pid
         if family == 'claude' and name == 'PreToolUse' and valid_execution and depth >= 2:
-            result = child_fallback(event)          # P552: a headless child, the host gone or late
+            result = child_fallback(event)
         result = result or fallback(name, family, event if isinstance(event, dict) else {}, valid_execution)
         if result is not None:
             print(json.dumps({'hookSpecificOutput': {'hookEventName': name, **result}}))  # ASCII-safe under any locale

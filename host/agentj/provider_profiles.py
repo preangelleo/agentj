@@ -28,12 +28,10 @@ import urllib.request
 from . import diskq
 from .opencode_provider import ID_RE, MODEL_RE, ProviderError, _check_url, block, capabilities, config_file
 
-# P315: a preset may have one address per wire API (Volcano Ark's Coding Plan: Anthropic …/api/coding, OpenAI …/coding/v3)
 PRESETS = {'openai': 'https://api.openai.com/v1', 'anthropic': 'https://api.anthropic.com/v1',
            'agentsrelay': 'https://agentsrelay.net/v1',
            'ark-coding': {'anthropic': 'https://ark.cn-beijing.volces.com/api/coding/v1',
                           'openai': 'https://ark.cn-beijing.volces.com/api/coding/v3'},
-           # P395: Ark's Agent Plan — Anthropic …/api/plan (measured /api/plan/v1/messages), OpenAI …/api/plan/v3
            'ark-agent': {'anthropic': 'https://ark.cn-beijing.volces.com/api/plan/v1',
                          'openai': 'https://ark.cn-beijing.volces.com/api/plan/v3'}}
 TIERS = {'haiku': 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'sonnet': 'ANTHROPIC_DEFAULT_SONNET_MODEL',
@@ -41,11 +39,6 @@ TIERS = {'haiku': 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'sonnet': 'ANTHROPIC_DEFAULT_
 MAX_OUTPUT_ENV = 'CLAUDE_CODE_MAX_OUTPUT_TOKENS'
 
 
-# P497, official catalogs checked 2026-10-24. Route-scoped suggestions only:
-# never overwrite an owner's saved model, cross regions, or promote a paid tier.
-# A-owned setup/fallback adapters consume model_candidates with that account's
-# actual available IDs. Kimi is chat-completions/Anthropic, NOT Codex Responses;
-# this table does not change probe() or claim a Responses-compatible preset.
 VERIFIED_MODEL_ROUTES = {
     "kimi-api-cn": {"base_url": "https://api.moonshot.cn/v1", "api": "chat-completions",
                     "models": ("kimi-k3.1-pro", "kimi-k3"), "region": "mainland-cn",
@@ -104,7 +97,7 @@ def claude_env(c):
 
 
 def root():
-    from .preferences import guard   # P316: never the developer's real ~/.config/agentj from a test
+    from .preferences import guard
     return guard(Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'agentj/provider-profiles')
 
 
@@ -135,7 +128,7 @@ def atomic(p, data):
     fd, tmp = tempfile.mkstemp(prefix='.agentj-provider-', dir=p.parent)
     try:
         with os.fdopen(fd, 'wb') as f:
-            f.write(data); f.flush(); diskq.fsync(f.fileno())   # P142: never on the event loop
+            f.write(data); f.flush(); diskq.fsync(f.fileno())
         os.replace(tmp,p); diskq.settle(p)
     finally:
         with contextlib.suppress(FileNotFoundError):os.unlink(tmp)
@@ -188,8 +181,6 @@ class ProbeError(ProviderError):
 
 
 def key_length_hint(key, url=None):
-    # Only clearly abnormal sizes; custom providers do not share a standard key length. P163: a key well below what a
-    # known provider (address or public key prefix) issues → 'short_for_provider' (length only, never content).
     if len(key)<24:return '0-23'
     if len(key)>4096:return '4097+'
     from .keyhint import looks_short
@@ -266,7 +257,7 @@ def merge(c, key, old):
         base=c['base_url'].removesuffix('/v1')
         env.update(ANTHROPIC_BASE_URL=base,ANTHROPIC_AUTH_TOKEN=key)
         env.pop('ANTHROPIC_API_KEY',None)
-        for k in (*TIERS.values(),MAX_OUTPUT_ENV):env.pop(k,None)   # P315: never keep the last profile's mapping
+        for k in (*TIERS.values(),MAX_OUTPUT_ENV):env.pop(k,None)
         env.update(claude_env(c))
         d['model']=c['model']
     else:
@@ -278,7 +269,7 @@ def merge(c, key, old):
         entry={**previous,**entry,'models':{**previous.get('models',{}),**entry['models']},
                'options':{**previous.get('options',{}),**entry['options'],'apiKey':key}}
         old_model=previous.get('models',{}).get(c['model'])
-        if isinstance(old_model,dict):   # P315: the owner's hand-added keys on this model stay
+        if isinstance(old_model,dict):
             from .opencode_provider import _merge_model
             entry['models'][c['model']]=_merge_model({**old_model,'name':c['model']},capabilities(c.get('vision'),c.get('max_output')))
         providers[c['id']]=entry;d['model']=c['id']+'/'+c['model']
@@ -397,7 +388,7 @@ def command(args):
     add=sub.add_parser('save');add.add_argument('id');add.add_argument('--harness',choices=['claude','codex','opencode'],required=True)
     add.add_argument('--base-url');add.add_argument('--preset',choices=list(PRESETS));add.add_argument('--model',required=True)
     add.add_argument('--api',choices=['openai','anthropic'],help='default: anthropic for claude, openai otherwise')
-    for t in TIERS:   # P315: Claude Code's tier / subagent models on the same service (default: --model)
+    for t in TIERS:
         add.add_argument('--'+t+'-model',dest=t+'_model')
     add.add_argument('--max-output',dest='max_output',type=int,help='claude: CLAUDE_CODE_MAX_OUTPUT_TOKENS; opencode: limit.output')
     add.add_argument('--vision',action=argparse.BooleanOptionalAction,default=None,help='opencode: the model reads images')

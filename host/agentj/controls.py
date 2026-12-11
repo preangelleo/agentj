@@ -33,33 +33,34 @@ CONTEXT = "agentjarvis-control-v1"
 ACTIONS = ("mem_rm", "mem_undo", "estop", "resume", "task_on", "task_off",
            # P71 (PROTOCOL §17.7): the friends page's signed writes
            "fr_set", "pg_set", "pg_del", "fr_add", "fr_discoverable", "fr_card",
-           "fr_ctx")                   # P73 (ADR-A176): a friend's 「补充设定」 — the owner's own setting, never a message
+           "fr_ctx")
 FRIEND_ACTIONS = ACTIONS[6:]
-ACTIONS += ("update", "bots_write", "setup_mark")   # P115: the first-run checklist card (first_run.py)
-ACTIONS += ("pair_new",)                             # P153: a paired remote opens a pairing for another one (§3.3)
+ACTIONS += ("update", "bots_write", "setup_mark")
+ACTIONS += ("pair_new",)
 ACTIONS += ("security_begin", "security_verify", "security_retire")
-ACTIONS += ("dev_name", "dev_unbind", "dev_add", "dev_confirm")   # P171 (§24): the phone's 遥控器管理 page (remotes.py)
-ACTIONS += ("agent_name",)          # P181 (§22.2): long-press the Agent's name in the reply card header → rename (names.py)
-ACTIONS += ("cards_get",)           # P203 (§29.1): the signed read of every open card (a snapshot, changes nothing)
-ACTIONS += ("mail_allow",)          # P207 (§25): the address book adds an address to the e-mail channel's allowlist (P170)
-ACTIONS += ("reset", "rescue_do")    # P332 (§33): 紧急修复 — ① reset the connection · a whitelisted repair action (reset.py)
-ACTIONS += ("event_write",)  # fixed subscription scope, reviewed/enabled and acknowledgment set
-ACTIONS += ("heartbeat_write",)  # P537: paired owner prompt edits
-ACTIONS += ("approval_set",)        # P336 (§8): the approval level / goal-without-card switch (approval_level.py)
-ACTIONS += ("cmd_run",)             # P361 (§34): Settings 「执行」 — one whitelisted command name (cmdrun.RUN_CMDS)
-ACTIONS += ("term_open", "term_line", "term_sudo", "term_forget")   # P408 (§38): the web terminal (terminal.py)
-ACTIONS += ("elev_stop",)           # P406 (§11.2): 「停止」 on a running sudo command's strip (elevate.py)
-ACTIONS += ("elev_watch",)          # P406 F1 (§11.2): show / stop showing that command's masked output on this phone
-ACTIONS += ("vault_share",)         # P414 (§37.11): let this remote use the stored computer password (term_vshare.py)
-ACTIONS += ("fr_gsay",)             # P426 #170 (§17.7): a message in 「我的设备」, the owner's own Same owner devices
-ACTIONS += ("skill_archive", "skill_restore")   # P426 #181-3 (§39): 「归档」/「恢复」 on the 技能 page (skill_usage.py)
-ACTIONS += ("fr_report_reply", "fr_report_remark")  # P498 trusted owner controls
-ACTIONS += ("files_write",)   # P478: paired phone local-file scopes
-ACTIONS += ("wechat",)  # P501: fixed channel setup/unbind/verification controls
-ACTIONS += ("host_write",)  # P503d: mail settings/test only
-ACTIONS += ("seat_transfer", "seat_transfer_cancel")   # P547: move the seat to another host (+ Face ID) · revoke that code
-ACTIONS += ("task_migrate",)        # P570c: 「重新迁移」 on the 定时任务 page (sysmigrate.phone)
-ACTIONS += ("forward_set",)         # P554: the forward button's destination (ui.forward_destination), shared by every remote
+ACTIONS += ("dev_name", "dev_unbind", "dev_add", "dev_confirm")
+ACTIONS += ("agent_name",)
+ACTIONS += ("cards_get",)
+ACTIONS += ("mail_allow",)
+ACTIONS += ("reset", "rescue_do")
+ACTIONS += ("event_write",)
+ACTIONS += ("heartbeat_write",)
+ACTIONS += ("approval_set",)
+ACTIONS += ("cmd_run",)
+ACTIONS += ("term_open", "term_line", "term_sudo", "term_forget")
+ACTIONS += ("elev_stop",)
+ACTIONS += ("elev_watch",)
+ACTIONS += ("vault_share",)
+ACTIONS += ("fr_gsay",)
+ACTIONS += ("skill_archive", "skill_restore")
+ACTIONS += ("fr_report_reply", "fr_report_remark")
+ACTIONS += ("files_write",)
+ACTIONS += ("wechat",)
+ACTIONS += ("host_write",)
+ACTIONS += ("seat_transfer", "seat_transfer_cancel")
+ACTIONS += ("hold",)
+ACTIONS += ("task_migrate",)
+ACTIONS += ("forward_set",)
 ACTIONS += ("keys_op",)
 ACTIONS += ("assist_grant", "assist_revoke", "assist_term_grant")   # 0269-w2-assist (§41): official remote assist grant (+ Face ID) · revoke (assist.py)
 ACTIONS += ("budget_set",)          # 0269-w3-policy (§42): the owner's day / month budget — raising needs Face ID (budget.py)
@@ -183,7 +184,7 @@ def object_text(action: str, obj: dict) -> str:
     if action == "fr_report_remark":
         return f"{obj['friend']}\n{obj['name']}"
     if action in ("host_write", "heartbeat_write", "event_write", "owner_hosts_set", "isolation_set"):
-        return canonical_json(obj)      # 0.30.5 ADR-0305: was json.dumps — "0.0" ≠ the page's "0" (bad_signature on mail_set)
+        return canonical_json(obj)
     if action in ("bots_write", "mail_fwd", "private_file_get", "private_file_revoke", "main_thread_interrupt"):
         return json.dumps(obj["request"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     if action == "setup_cancel":
@@ -199,33 +200,33 @@ def object_text(action: str, obj: dict) -> str:
         return "\n".join(obj[k] for k in ("id", "scope", "decision"))
     if action == "update":
         return "latest"
-    if action == "seat_transfer":    # P547: object {} — issue a seat transfer code (+ this remote's Face ID)
+    if action == "seat_transfer":
         return "transfer"
     if action == "seat_transfer_cancel":
         return "cancel"
-    if action == "forward_set":      # P554: the destination \n migrate (only when it moves a remote's local choice)
+    if action == "forward_set":
         return str(obj["dest"]) + ("\nmigrate" if obj.get("migrate") is True else "")
-    if action == "cards_get":        # P203: a read; the signature proves the approved device, the object is constant
+    if action == "cards_get":
         return "cards"
     if action == "pair_new":
         return "start"
     if action in ("security_begin", "security_verify", "security_retire"):
         return str(obj["epoch"])+"\n"+"\n".join(sorted(obj["keep"]))
-    if action == "dev_name":         # P171: device id \n new name
+    if action == "dev_name":
         return f"{obj['device']}\n{obj['name']}"
     if action == "dev_unbind":
         return str(obj["device"])
-    if action == "agent_name":       # P181: the new name exactly as sent (the host normalises after the check)
+    if action == "agent_name":
         return str(obj["name"])
-    if action == "mail_allow":       # P207: the address exactly as sent \n role
+    if action == "mail_allow":
         return f"{obj['addr']}\n{obj['role']}"
-    if action == "reset":            # P332: ① — the object is constant {"what": "connection"}
+    if action == "reset":
         return str(obj["what"])
-    if action == "rescue_do":        # P332: the whitelisted action's name (reset.RESCUE_ACTIONS); no argument travels
+    if action == "rescue_do":
         return str(obj["action"])
-    if action == "cmd_run":          # P361: the whitelisted command's name (cmdrun.RUN_CMDS); no argument travels
+    if action == "cmd_run":
         return str(obj["cmd"])
-    if action == "term_open":        # P408 (§38): object {"mode": "line"} → "line"
+    if action == "term_open":
         return str(obj["mode"]) + ("\n" + str(obj["resume"]) if "resume" in obj else "")
     if action == "term_line":        # the terminal id \n the line exactly as sent (a confirmed dangerous line)
         return f"{obj['id']}\n{obj['line']}"
@@ -233,17 +234,17 @@ def object_text(action: str, obj: dict) -> str:
         return f"{obj['id']}\n{obj['rid']}"
     if action == "term_forget":      # object {} — delete this device's cached computer password
         return "forget"
-    if action == "elev_stop":        # P406 (§11.2): the running sudo card's id
+    if action == "elev_stop":
         return str(obj["id"])
-    if action == "elev_watch":       # P406 F1 (§11.2): the card's id \n on | off
+    if action == "elev_watch":
         return f"{obj['id']}\n{'on' if obj['on'] is True else 'off'}"
-    if action == "vault_share":      # P414 (§37.11): object {} — let this remote use the stored computer password
+    if action == "vault_share":
         return "share"
-    if action == "term_go":          # P414 (§37.13): never signed — controls.log keeps only the SHA-256 of the Agent's line
+    if action == "term_go":
         return str(obj.get("cmd") or "")
-    if action in ("skill_archive", "skill_restore"):   # P426 #181-3 (§39): op \n the skill's name
+    if action in ("skill_archive", "skill_restore"):
         return f"{obj['op']}\n{obj['name']}"
-    if action == "approval_set":     # P336: key \n value (a boolean as true / false)
+    if action == "approval_set":
         v = obj["value"]
         return f"{obj['key']}\n{('true' if v else 'false') if isinstance(v, bool) else v}"
     if action == "dev_add":
@@ -258,6 +259,8 @@ def object_text(action: str, obj: dict) -> str:
         return str(obj["id"])
     if action in ("estop", "resume"):
         return "all"
+    if action == "hold":
+        return "on" if obj.get("on") is True else "off"
     if action in ("task_on", "task_off", "task_migrate"):
         return f"{obj['id']}\n{obj['tsha']}"
     if action == "fr_set":
@@ -274,7 +277,7 @@ def object_text(action: str, obj: dict) -> str:
         return f"{_s(obj.get('owner'))}\n{_s(obj.get('intro'))}"
     if action == "fr_ctx":
         return f"{obj['friend']}\n{_s(obj.get('text'))}"
-    if action == "fr_gsay":          # P426 #170: the group is fixed ("devices"); the text exactly as sent
+    if action == "fr_gsay":
         return f"devices\n{obj['text']}"
     if action == "wechat":
         return f"{obj['op']}\n{obj['id']}\n{obj['code']}"

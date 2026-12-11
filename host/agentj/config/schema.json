@@ -1684,6 +1684,20 @@
    "verify": "agentj config get support.auto_report",
    "since": "0.30.52"
   },
+  "support.auto_submit": {
+   "type": "boolean",
+   "default": false,
+   "tier": "user",
+   "description": "Send the Agent's support tickets without the phone preview card / 自动报障不确认：Agent 提交客服工单前不弹预览卡",
+   "aliases": [
+    "support auto submit",
+    "自动报障不确认"
+   ],
+   "needs": [],
+   "apply": "hot",
+   "verify": "agentj config get support.auto_submit",
+   "since": "0.31.6"
+  },
   "heartbeat.memory_tidy_enabled": {
    "type": "boolean",
    "default": true,

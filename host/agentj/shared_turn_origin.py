@@ -199,7 +199,7 @@ def launched(agent, name, event):
         agent._native_owner_launch = agent._native_followup = None
         agent.__dict__.pop('_owner_launch_pending',None)
         if name == 'SessionStart' and event.get('source') == 'compact':
-            return      # R-0083: a compaction ends no task — the session's launches and cancellations stay
+            return
         for key in ('_native_task_origins', '_owner_background_calls', '_owner_cancelled_tasks', '_owner_cancel_overflow'):
             agent.__dict__.pop(key, None)
         return

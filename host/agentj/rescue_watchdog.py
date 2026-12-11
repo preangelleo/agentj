@@ -34,18 +34,12 @@ from .noise import IK, Handshake
 POLL = 15.0
 CTL_TIMEOUT = 3.0
 TAKEOVER = 3
-# P424 (#145, owner 10-19 17:46: load 36 during a browser test, serve slow but alive): on an overloaded computer a slow
-# `status` answer is not yet "no response" — each probe waits CTL_TIMEOUT_LOADED and a stall counts half, so the takeover
-# needs twice the failures (≈ 90 s instead of 45 s). "down" (no control socket at all) is unchanged.
 CTL_TIMEOUT_LOADED = 10.0
 LOADED_PER_CPU = 2.0     # 1-minute load average ≥ this × CPUs = overloaded
 HANDBACK = 2
-FLAP_S = 60.0            # a 4001 this soon after our takeover = serve is alive: back off (review P332 LOW-7)
+FLAP_S = 60.0
 MAX_BACKOFF_S = 600.0    # the takeover threshold never grows past 10 min of polls
 RESTART_WAIT = 60.0
-# Ticket U33rz (2026-11-09): a serve in a crash loop answers `status` for the half second between binding its control socket
-# and exiting 1 (launchd ThrottleInterval 5) — one "ok" probe said "back" twice on a host that never came back. Serve must
-# answer for STABLE_S in a row (longer than the throttle + start) before a restart counts.
 STABLE_S = 12.0
 HS_TTL = 30.0
 AUTH_TIMEOUT = 8.0
@@ -58,7 +52,7 @@ ACTIONS = ("help", "report", "reconnect", "restart", "linger", "rollback", "rein
 # restart, then the page's `probe` (answered by the restarted serve) proves the Agent answers. Signed over the name sent.
 SERVE_ACTIONS = {"repair": "restart", "stop_hard": "restart", "restart_session": "restart", "new_chat": "restart",
                  "takeover": "restart", "end_turn": "restart"}
-HELP_ACTIONS = ("reconnect", "restart")   # what support's AGENTJ-ACTIONS may RUN (review P332 HIGH-1; the rest is offered)
+HELP_ACTIONS = ("reconnect", "restart")
 _R16 = re.compile(r"[0-9a-f]{16}")
 _NONCE = re.compile(r"[A-Za-z0-9_-]{43}")
 
@@ -227,7 +221,7 @@ class Watchdog:
                  restart_wait: float = RESTART_WAIT, lang_fn=owner_lang, stopped_fn=serve_stopped_on_purpose,
                  clock=time.monotonic, load_fn=loaded):
         self.st, self.poll = st, poll
-        self.load_fn = load_fn   # P424: an overloaded computer gets twice the grace for a slow serve
+        self.load_fn = load_fn
         self.probe_fn = probe_fn or (lambda: probe(st))
         self.stopped_fn, self.clock = stopped_fn, clock
         self.need = TAKEOVER     # failures in a row before a takeover (doubles after a flapping takeover)
@@ -325,8 +319,6 @@ class Watchdog:
     def _cloned(self) -> bool:
         from . import clone_guard
         try:
-            # a state directory replaced under us (`agentj pair --new-host`) is never taken over with the old key (security F3);
-            # no readable identity → nothing to rescue (security r2 N2)
             if self.st.config().get("channel") != self.channel:
                 return True
         except Exception:  # noqa: BLE001
@@ -549,7 +541,7 @@ class Watchdog:
             action, target, name = "reset", {"what": "connection"}, "restart"
         else:
             name = obj.get("action")
-            if not isinstance(name, str) or (name not in ACTIONS and name not in SERVE_ACTIONS):   # never the phone's string in the log (review LOW-6)
+            if not isinstance(name, str) or (name not in ACTIONS and name not in SERVE_ACTIONS):
                 return await self.refuse(s, r, "reset", t, "shape", "unknown")
             action, target = "rescue_do", {"action": name}
         flow = name if name in ("deep_repair", "rollback") else "help" if name in ("help", "report") else "reset"
@@ -759,7 +751,7 @@ class Watchdog:
         step = res.get("step")
         out = {"ok": bool(res.get("ok")), "step": step if type(step) is int else 3,
                "text": str(res.get("text") or (say("help_fail", lang) if not res.get("ticket") else ""))}
-        for k in ("ticket", "category"):
+        for k in ("ticket", "category", "state"):
             if isinstance(res.get(k), str):
                 out[k] = res[k]
         offer = _offer(res.get("offer"))

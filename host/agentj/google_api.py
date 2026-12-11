@@ -175,7 +175,7 @@ def _secret(index, *texts) -> bool:
     return any(t and (privacy.credentials(t) or index.hits(t) or index.hits(t.replace("/", ""))) for t in texts)
 
 
-SHOWN = {"body": 1500, "description": 600}      # what the card shows in full; longer is refused, never cut (round 1, M2)
+SHOWN = {"body": 1500, "description": 600}
 SRC = {"telegram": ("群聊或转发的消息", "a group or forwarded message"), "email": ("访客邮件", "a guest e-mail"),
        "automation": ("主人的自动化发来的数据", "data posted by the owner's automation"),
        "system": ("系统提示", "a system notice")}
@@ -187,7 +187,6 @@ def refusal(agent, host=None, op=None, inp=None) -> dict | None:
     0304 A2-②: the grant gate only for a UV step (`agentj google <op>` on the #537 list; none today)."""
     from . import provenance
     step = TOOLS.get(op) or ("agentj google " + op if isinstance(op, str) and op else "agentj google")
-    # security r1 F9: UV from the actual step input (paths, ids); no input → UV (fail closed), never `{}`
     need = (provenance.owner_grant_required(agent, step, {k: v for k, v in inp.items() if k != "t"})
             if isinstance(inp, dict) else provenance.owner_grant_required(agent))
     if need:
@@ -598,7 +597,7 @@ def cmd(a) -> int:
         st = State()
         long = req["op"] in ("youtube_upload", "drive_upload")
         res = elevate.client_request(st, req, timeout=6 * 3600 if long else 900)
-        if res.get("result") == "unavailable":     # round 1 (H1): no in-process fallback — only serve checks the turn
+        if res.get("result") == "unavailable":
             res = {"ok": False, "why": "not_running", "detail": "Agent J is not running (agentj service status)"}
     print(json.dumps(res, ensure_ascii=False, indent=None if a.json else 2))
     return 0 if res.get("ok") else 1

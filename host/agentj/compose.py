@@ -20,13 +20,13 @@ from dataclasses import dataclass, field
 
 QUOTE_CHARS = 300
 EXCERPT_MAX = 2000
-QUOTES_MAX = 5                  # P286: one say quotes ≤ 5 places (reply_to + excerpt, then quote_more ≤ 4)
-CAP_MQ = "mq5"                  # P286: `ready` caps — this host takes `quote_more`
-CAP_SYNC = "ss1"                # P398: `ready` caps — this host answers `say_sync` (where the phone's queued sends are)
+QUOTES_MAX = 5
+CAP_MQ = "mq5"
+CAP_SYNC = "ss1"
 SEND_TTL = 600
 MAX_SENDS = 16                  # not yet handed to the Agent, per device (the 17th is refused: too_many)
 SEEN_MAX = 1024                 # sids remembered per device (dup), independent of SEND_TTL
-ASR_INLINE = 30_000       # P166: a longer transcript goes into the inbox as a .txt; the message keeps its beginning
+ASR_INLINE = 30_000
 SAY_ASR_BUDGET = 3960.0  # maximum per recording, including cold start on slow CPUs
 
 def asr_budget(seconds=None):
@@ -61,7 +61,6 @@ T = {
         "why": {"timeout": "处理超时", "no_speech": "没有听到说话", "not_installed": "Agent J 主机上还没装语音转写",
                 "off": "语音转写已关闭", "broken": "转写器出错", "busy": "转写器忙", "bad_audio": "音频格式不对",
                 "format": "格式", "cancelled": "已取消", "cut": "超过 2 小时的部分没有转写"},
-        # P342 (#28): a Telegram message the human replied to — same shape as 「回复 #N」, but Telegram has no page id
         "tg_quote_head": "【回复 Telegram 消息 · {who}{when}】",
         "tg_quote_ext": "【回复另一个聊天里的消息 · {who}{when}】",
         "tg_who": {"bot": "你（Agent，经这个 Telegram Bot 发出）", "owner": "主人", "member": "群成员 {id}",
@@ -203,10 +202,9 @@ def render(text: str, files: list[dict], lang: str = "zh", quote: str | None = N
     parts = []
     if quote:
         parts.append(quote)
-    if not files and not quote:      # P155: the phone menu's /switch-harness goes to the main Agent, rewritten (never "/…")
+    if not files and not quote:
         from .switch_harness import agent_text
         from .feedback_father import agent_text as feedback_text
-        # P412 #175: a typed command of the harness that the Agent does for the owner (`native` = Host.native_text)
         text = feedback_text(text, lang) or agent_text(text, lang) or (native(text) if native else None) or text
     if text and text.strip():
         parts.append(text)
@@ -251,7 +249,7 @@ class Send:
     ready: asyncio.Future | None = None       # resolved when the text is complete (say-time transcription)
     prep: asyncio.Task | None = None
     by: str | None = None
-    source: dict | None = None     # B1 (P117): host-generated provenance (agentj.provenance); None = unknown; paired ingress supplies phone() explicitly
+    source: dict | None = None
 
     async def wait_ready(self) -> bool:
         if self.ready is not None:

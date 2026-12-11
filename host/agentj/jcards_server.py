@@ -41,7 +41,6 @@ CALL_MAX = 4096
 GET_GAP, CALL_GAP = 1.0, 2.0
 HEADER = "X-AgentJ-Card"
 MESSAGE_MAX = 200
-# a plaza card's server is a GitHub repository pinned to one commit (Leo Q2: 钉 commit，不收分支名)
 REPO_RE = re.compile(r"https://github\.com/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
 REF_RE = re.compile(r"[0-9a-f]{40}")
 SERVER_KEYS = {"port", "routes", "repo", "ref"}

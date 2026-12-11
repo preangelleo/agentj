@@ -137,7 +137,6 @@ def run(cmd,prompt,env,cwd,timeout=90,why=None,*,capture_stderr=False):
             if capture_stderr:
                 why.append(err.decode('utf-8', 'replace'))
         if failed:
-            # P298: OpenCode's free tier refuses this tool-free agent as "not OpenCode's own client" (403 FreeTierError)
             raise BotError('free_tier' if b'FreeTierError' in out else 'native_failed')
         return out.decode('utf-8')
     except subprocess.TimeoutExpired:
@@ -177,8 +176,6 @@ def parse(kind,raw):
             if t in ('error','turn.failed'):raise BotError('native_failed')
             if t=='item.completed':
                 if item.get('type')=='agent_message':text.append(item.get('text',''))
-                # pre-turn notices, never a tool: config / deprecation warnings, and (P155, codex 0.159+) "Model metadata for `<model>`
-                # not found. Defaulting to fallback metadata" for a provider's model Codex has no metadata for
                 elif item.get('type')=='error' and not started and any(w in item.get('message','').lower() for w in ('unrecognized configuration','deprecated','fallback metadata')):continue
                 elif item.get('type') not in ('reasoning',):raise BotError('native_tool_refused')
             if t=='turn.completed':usage=_usage(obj)

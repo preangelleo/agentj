@@ -25,7 +25,6 @@ from .text import agent_label
 
 SITE = "https://agentj.app"
 
-# Leo's palette (agentjarvis/brand/palette.css) — no other colour may appear in a mail.
 LOTION, SALT, SOOTY, NOIR = "#faf9f5", "#f0eee6", "#141414", "#2c2b26"
 STRAW, MANA, ARGENT, ELEPHANT = "#e3dacc", "#858585", "#888888", "#acacac"
 MARROW, MOON, WINDSTORM = "#ebc9b7", "#cacadb", "#6a9bcc"
@@ -403,7 +402,6 @@ def _shell(L: dict, agent: str, subj: str, pre: str, body: str, foot: str) -> st
     )
 
 
-# ---------------------------------------------------------------- P355: `agentj mail send`
 FORMATS = ("markdown", "html", "text")
 
 

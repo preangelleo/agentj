@@ -1,5 +1,5 @@
-# Agent J v0.31.9
+# Agent J v0.31.10
 
-An upgrade that fails on an older host now rolls back cleanly instead of leaving the host half-upgraded.
+The page reconnects by itself after a short drop; new “Pause Agent” and built-in Cloudflare CLI; Codex/OpenCode long jobs move to the background.
 
-较旧主机升级失败时现在能干净回滚到原版本，不再停在一半升级的状态。
+网页短暂断线后会自己恢复连接；新增「暂停 Agent」和内置 Cloudflare 命令行；Codex 与 OpenCode 的长任务转到后台，不再挡住你的下一条消息。

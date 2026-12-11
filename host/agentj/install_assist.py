@@ -16,7 +16,6 @@ from . import controls, setup_ops, wire
 
 ASSIST_TTL = 3 * 3600
 CLOSE_DELAY = 60
-# Narrower than the historical P223 "everything except four floors" policy.
 INSTALLER_OPS = frozenset(('sys.check', 'ai.plan', 'ai.install', 'ai.probe', 'browser.setup', 'sys.repair_hint'))
 ITEM_OPS = {
     'ai': frozenset(('sys.check',)) | frozenset(k for k in setup_ops.OPS if k.startswith('ai.')),

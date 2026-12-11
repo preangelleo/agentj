@@ -11,9 +11,6 @@ import sys
 SCAN_MAX = 4000          # entries walked inside the tool environment (a uv env holds ~2-3k files)
 LSTAT = os.lstat         # seam (tests fake a root owner; no real sudo)
 TOP_MAX = 32             # folders _top may climb (security A-M1: always terminates)
-# 0395: owned_paths.inventory entries that do not refuse an upgrade (blocked(gate=True)) — the download cache tree, which
-# update.verified_wheel leaves for a private folder when another account owns it. By position, never by path.
-# 11, 12: OpenCode's global config — no upgrade step writes it (ARCHITECTURE ADR-0395 C; test_0395_gate_unwritten).
 GATE_FREE = (3, 4, 11, 12)
 # 0395: the kind of each owned_paths.inventory entry, in its order (the rest: service); uv's cache is program
 KINDS = ("state",) * 3 + ("cache",) * 2 + ("program",) * 2 + ("entry",) + ("ai_config",) * 5

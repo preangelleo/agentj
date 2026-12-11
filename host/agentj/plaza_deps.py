@@ -66,7 +66,7 @@ def from_tail(tail: str) -> list[str]:
     return [n for n in dict.fromkeys(_TAIL.findall(tail or "")) if n not in ("env", "sh", "bash", "zsh", "1")][:6]
 
 
-def _howto(en: bool) -> str:   # round 4 N4-5: never a link to a user path / shim (the sandbox can write those)
+def _howto(en: bool) -> str:
     pm = "the official installer package, or Homebrew" if sys.platform == "darwin" else "e.g. `sudo apt install <package>`"
     pm_zh = "官方安装包或 Homebrew" if sys.platform == "darwin" else "例如 `sudo apt install <包名>`"
     return (f"install it with the system package manager ({pm}). Only if there is no package: copy the real binary — "
@@ -80,7 +80,7 @@ def _howto(en: bool) -> str:   # round 4 N4-5: never a link to a user path / shi
 
 def label(n: str, declared, en: bool) -> str:   # N4-6: only a name the manifest declares under `cli` is shown bare
     from .plaza_python import NAME
-    if NAME.fullmatch(n or ""):                 # ADR-0305: host words for a declared `requires.cli` python version
+    if NAME.fullmatch(n or ""):
         return n
     n = n if _PROG.fullmatch(n or "") else "?"
     return n if n in (declared or ()) else n + (" (reported by the package)" if en else "（包自检报告的）")
@@ -116,7 +116,7 @@ def task_text(name: str, version: str, deps: list[dict], en: bool, path: str, de
     tell = ("When it passes, Agent J updates the install message on the owner's phone itself: say nothing more. Only if you "
             "give up, tell the owner in one sentence what is still missing." if en else
             "通过后 Agent J 会自己更新主人手机上那条安装消息，你不用再说；只有补不齐、放弃时，才用一句话告诉主人还缺什么。")
-    if not other:                 # ADR-0305: only the declared Python — its line above already is the one step
+    if not other:
         consent = all(d.get("consent", True) for d in deps or ())
         lines.append((("The rerun is the same package and digest, no new signature. " if en else "重跑是同一个包、同一个 digest，不用再签名。")
                       if consent else "") + tell)   # 0305 QA O2: a --replace step asks for a new card

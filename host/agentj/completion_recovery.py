@@ -110,7 +110,6 @@ class Book:
                 self.save()
 
     def _settle(self):
-        # 0.26.8a2: no reminder where the owner has nothing to verify; rows are kept and stay listed
         changed = False
         for row in self.rows.values():
             if row.get('state') != 'awaiting_owner_verification' or row.get('recovery_point') != 'reconcile_only' or row.get('report_sha256'):
@@ -120,8 +119,6 @@ class Book:
                 row.update(state='reconciled', notified=True, settled={'by':'native_task_notification', 'at':at})
                 changed = True
             elif row.get('original_error') == 'group_source' and not row.get('quiet'):
-                # hotfix #455b: any row a source-gate refusal touched — the refusal's own row AND the background completion
-                # row of that turn (task_id run:…, annotated by refusal()) — is listed locally, never a 「待本人核对」 reminder
                 row.update(notified=True, quiet='group_source')
                 changed = True
         for row in self.rows.values():
@@ -307,15 +304,13 @@ class Book:
                     self.rows[tid]['original_error'] = reason
                     self.rows[tid]['action'] = {'tool':tool, 'input_sha256':digest}
                     if self.rows[tid].get('state') == 'awaiting_owner_verification' and self.rows[tid].get('quiet') in (None, 'archive_only'):
-                        # hotfix #455b: 0.26.10a2 quieted only the source_gate row below; this completion row kept
-                        # notified=False and the owner's next phone message pushed the reminder (23:59, run:5ee2f098a2ce)
                         self.rows[tid].update(notified=True, quiet='group_source')
             self._add_locked(key, {'task_id':getattr(self.host, 'cur_turn', None), 'source':'unknown',
                           'original_error':reason, 'action':{'tool':tool, 'input_sha256':digest},
                           'recovery_point':'reconcile_only', 'task_label':getattr(self.host, 'task_label', None),
                           'native_session':getattr(a, 'sid', None) or getattr(a, 'tid', None), 'child_id':child_id, 'stage':'source_gate'})
             if key in self.rows and self.rows[key].get('state') == 'awaiting_owner_verification':
-                self.rows[key].update(notified=True, quiet='group_source')   # hotfix #455 ③: a refusal is listed, never a 「待本人核对」 reminder
+                self.rows[key].update(notified=True, quiet='group_source')
             self.save()
 
     def overflow(self):
@@ -404,7 +399,6 @@ class Book:
                     'report':text, 'task_label':row.get('task_label'), 'action_replayed':False}
 
 
-# ---- 0.26.9 #446 (ADR-0269-w4-web, own block): the owner reads plain words, never the result JSON -------------------------
 _WHY = {
     'zh': {'paired_owner_required': '要在已配对的遥控器上发这个命令。', 'binding_changed': '这条结果属于另一个工作目录或频道，已经不能读取。',
            'already_reconciled': '这条已经核对过了，不用再看。', 'reconcile_only': '这条没有可读的报告，不用你处理。',

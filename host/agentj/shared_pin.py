@@ -73,7 +73,7 @@ def resolve(st, kind: str, owner_pin, directory=None) -> str:
     """The pin `kind`'s shared session follows now (read-only; `sync` writes the same answer down)."""
     owner_pin = _clean(owner_pin)
     rec = _clean(st.agent_session(OWNER))
-    if owner_pin and owner_pin != rec:              # not absorbed yet: the owner's choice (or a pre-P330 config)
+    if owner_pin and owner_pin != rec:
         if plausible(kind, owner_pin, directory):
             return owner_pin
     elif not owner_pin and rec and st.agent_session(OWNER_KIND) == kind:

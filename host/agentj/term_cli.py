@@ -24,7 +24,7 @@ import time
 from . import term_store as store
 
 OPS = ("status", "enable", "allow", "deny", "disable", "forget", "logs")
-AGENT_OPS = ("open", "output")      # P414 (§37.13): not `terminal_cfg` — terminal_go / terminal_read
+AGENT_OPS = ("open", "output")
 WIDEN = ("enable", "allow")
 HOURS_DEFAULT, HOURS_MAX = 2, 24
 
@@ -139,7 +139,7 @@ async def ctl_cfg(desk, req: dict) -> dict:
     hours = (hrs if type(hrs) is int and 1 <= hrs <= HOURS_MAX else HOURS_DEFAULT) if op == "allow" else None
     names = [h._dname(d) or d for d in devs]
     text = card_text(h.lang, op, code, names, minutes, hours, [h._dname(d) or d for d in webs])
-    face = not all(faced(st, d) for d in devs)     # P573 (c): Face ID the first time a remote gets the terminal, then a button
+    face = not all(faced(st, d) for d in devs)
     res = await host_card(h, text, {"op": op, "devices": devs, "minutes": minutes, "hours": hours, "web": web_flag, "code": code},
                           face=face)
     if res != "allow":
@@ -332,7 +332,7 @@ def _password_sudo() -> str | None:
                 "(NOPASSWD); the web terminal needs a password sudo.")
     if "password is required" not in (r.stderr or ""):
         return "你的账户不能用 sudo（不是管理员）：网页终端要一个用密码的 sudo。/ Your account cannot use sudo; a password sudo is needed."
-    if sys.platform == "darwin":                     # P437: a standard (non-admin) account and Touch ID in sudo's PAM
+    if sys.platform == "darwin":
         from .term_mac import enable_problem
         return enable_problem()
     return None

@@ -140,9 +140,9 @@ class RemotePair:
         self.control_lock = asyncio.Lock()
         self.control_inflight = None
         self.host=host; self.results={}; self.seq=0; self.started_at=int(time.time()*1000)
-        self.offset=0   # P221: account-service clock minus this computer's (ms), learned from every poll; ±MAX_SKEW at most
-        self.waiting=None   # P444b: current account QR pending (q, pairing, session), memory only
-        self.pass_keys={}   # P221: nonce → (X25519 private key, expires ms); memory only, one use
+        self.offset=0
+        self.waiting=None
+        self.pass_keys={}
 
     def now_ms(self):
         return int(time.time()*1000)+self.offset
@@ -169,12 +169,11 @@ class RemotePair:
     async def execute(self,env):
         h=self.host; now=self.now_ms(); q,why=check_request(env,h.st,now)
         if why=='clock':
-            # P221: signed and ours, but this computer's clock is too far off to judge it: say so (no grant, no QR).
             if consume(h.st,{**q,'expires_at':max(q['expires_at'],now+300000)},now):
                 self.reply(q,{'status':'clock'}); h.st.log('remote_pair_clock',request=q['id'],skew_s=int((q['created_at']-now)/1000))
             return
         if q is None:
-            h.st.log('remote_pair_ignored')   # P221: not ours / not signed by the account service — no detail, but a trace
+            h.st.log('remote_pair_ignored')
             return
         if not consume(h.st,q,now): return
         if q["created_at"] < self.started_at+self.offset:
@@ -209,7 +208,7 @@ class RemotePair:
                 else: await h.do_resume('account:'+q['id'],pick(getattr(h,'lang','zh'),'账户页','Account page'))
             elif q['op']=='device_name':
                 result='ok' if h.st.rename_device(target['device'],target['name'],via='account') else 'gone'
-                if result=='ok': h.device_renamed(target['device'])   # P179: owner_name; sessions, report, phones follow
+                if result=='ok': h.device_renamed(target['device'])
             else:
                 try:
                     wd=h.agent_cfg['dir'] if h.agent_cfg else None
@@ -233,15 +232,11 @@ class RemotePair:
             await self.grant(q,p,s); return
         p=h.pairing
         if q['op']=='cancel':
-            # P177: the owner (account passkey) ends a pairing slot nobody has connected to yet — an earlier account-page QR
-            # or a forgotten `agentj pair` (it is told "cancelled on the account page"). A phone mid-pairing is never cut off.
             if p and p.cid is not None: self.reply(q,self.busy(p)); return
             if p: h._pair_finish(p,{'ev':'denied','reason':'account_cancelled'})
             h.st.log('remote_pair_cancel',request=q['id'],held='remote' if p and p.remote else 'local' if p else 'none')
             self.reply(q,{'status':'cancelled'}); return
         if p:
-            # P177: a newer account-page start takes over an earlier account-page QR nobody scanned (the same owner after a
-            # reload or an error); a terminal `agentj pair` or a phone mid-pairing is never replaced silently.
             if not (p.remote and p.cid is None): self.reply(q,self.busy(p)); return
             h._pair_finish(p,{'ev':'replaced'}); h.st.log('remote_pair_takeover',request=q['id'])
         if not self.allowed(q) or getattr(h,'_unbinding_all',False):
@@ -249,7 +244,6 @@ class RemotePair:
         from .serve import Pairing
         ttl=min(300,(q['expires_at']-self.now_ms())/1000)
         p=Pairing(secrets.token_bytes(16),secrets.token_bytes(32),time.time()+ttl,time.monotonic()+ttl,None,remote=q)
-        # Link and QR first: a failure here must not leave the slot held for five minutes (P177).
         link=wire.pairing_link(h.cfg['web'],h.cfg['relay'],h.channel,h.kp.pub,p.pid,p.psk,int(p.expires))
         svg=wire.pairing_qr(link).png_data_uri(scale=6,border=2,dark='#141414',light='#faf9f5')
         h.pairing=p; p.timer=asyncio.create_task(h._expire_pairing(p))
@@ -352,7 +346,6 @@ class RemotePair:
 
     @staticmethod
     def busy(p):
-        # P177: who holds the slot and until when, so the account page can say it; `cancel` = this host accepts op cancel.
         return {'status':'busy','by':'remote' if p.remote else 'local','phone':p.cid is not None,'until':int(p.expires),'cancel':p.cid is None}
 
     @staticmethod
@@ -380,7 +373,7 @@ class RemotePair:
         self.reply(q,{'status':result.get('ev','denied'),'device':s.device,'name':s.name})
         if result.get('ev')!='approved': return
         digest=hashlib.sha256((q['id']+'\n'+s.device+'\n'+handshake(s)).encode()).hexdigest()
-        how='account_pass' if q['op']=='pass_start' else 'account_passkey'   # P221: which proof the owner gave
+        how='account_pass' if q['op']=='pass_start' else 'account_passkey'
         approvals.record(self.host.st,rid=q['id'],agent='account',tool='pair',input_sha256=digest,shown_sha256=digest,decision='allow',reason=how,device=s.device)
         activity.record(self.host.st,'decision',device=s.device,summary=pick(getattr(self.host,'lang','zh'),'经账户页添加','Added from account page'),request=q['id'])
         when=time.strftime('%Y-%m-%d %H:%M')

@@ -124,7 +124,6 @@ def follow(host, job, r, turn, by):
     switch_report.watch(host, job)
 
 
-# ---- the switch job's side (kept here, outside switch_harness's P155 byte allocation)
 OFF = ("{x} 已在这台主机上停用（设置 →「停用的 AI」）",     # phone text: no CLI (avon outcome rule)
        "{x} is turned off on this host (Settings → Turned-off AIs)")
 

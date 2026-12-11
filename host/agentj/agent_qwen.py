@@ -150,7 +150,6 @@ class QwenAgent(AcpAgent):
         return [_agentmod._bin(self.BIN_ENV, self.BIN_NAME) or self.BIN_NAME, "--acp"]
 
     def names(self) -> tuple:
-        # P348: the owner's own tasks / workflow CEOs may use the plan keys (fence.PLAN_KEY_ENV), never the pay-as-you-go one
         from .fence import PLAN_KEY_ENV
         return tuple(k for k in KEY_NAMES if k in PLAN_KEY_ENV) if self.cfg.get("_workflow_ceo") else KEY_NAMES
 

@@ -181,7 +181,7 @@ def _english(card) -> bool:
 
 def _dataset(root, card):
     data = _sample_dataset(root, card)
-    if data is not None and _english(card):    # 0.30.88: the chosen level's words (jcards_learning_english)
+    if data is not None and _english(card):
         from . import jcards_learning_english
         return jcards_learning_english.dataset(root, card, data)[:2]
     if data is None or not card["doc"].get("learningSources"):

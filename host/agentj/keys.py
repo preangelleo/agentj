@@ -64,7 +64,6 @@ CATALOG = (
      (("key", "AGENTSRELAY_OPENAI_KEY"), ("key", "AGENTSRELAY_CLAUDE_KEY"))),
     ("google", {"zh": "Google Gemini", "en": "Google Gemini"}, (("key", "GEMINI_API_KEY"),)),
     ("siliconflow", {"zh": "硅基流动", "en": "SiliconFlow"}, (("key", "SILICONFLOW_CN_API_KEY"),)),
-    # P0389: the names `agentj provider add tianyi|teleai` reads (opencode_provider.KNOWN, {env:<ID>_API_KEY})
     ("tianyi", {"zh": "天翼云 TokenHub · 天翼 AI", "en": "China Telecom Tianyi Cloud TokenHub"}, (("key", "TIANYI_API_KEY"),)),
     ("teleai", {"zh": "天翼AI开放平台 · 星辰大模型", "en": "TeleAI · TeleChat"}, (("key", "TELEAI_API_KEY"),)),
 )
@@ -617,7 +616,7 @@ async def _set(host, s, r, obj: dict) -> None:
         try:
             with provenance.paired_request(lambda: host._paired_live(s)):
                 card["only"] = s.device
-                card["settings_origin"] = "keys"      # 0.30.6 / 0.30.7: Settings → keys page (elevate.settings_origin)
+                card["settings_origin"] = "keys"
                 result = await host.elevate.request(card, on_card=opened)
             if not replied:
                 await host.send_app(s, {"t": "keys_res", "r": r, "ok": False, "op": "set",

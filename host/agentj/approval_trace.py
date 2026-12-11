@@ -166,7 +166,6 @@ def lookup(st, rid):
         if row.get("receipt") == "accepted":
             key = _acceptance_key(row)
             if row.pop("_legacy_review", False):
-                # The receipt precedes its older-format review line. Match one copy at a time.
                 if review_copies[key]:
                     review_copies[key] -= 1
                     continue

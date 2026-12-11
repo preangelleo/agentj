@@ -179,7 +179,7 @@ def parts(text, limit=3900):
     if limit < 1500:
         raise ValueError('Telegram HTML chunk budget must be at least 1500')
     parser = _Parts(limit)
-    parser.feed(markdown(drop_replacement(text)))   # P281: no stray 「◆?」 in Telegram either (stored history too)
+    parser.feed(markdown(drop_replacement(text)))
     parser.close()
     parser.flush(final=True)
     return parser.parts

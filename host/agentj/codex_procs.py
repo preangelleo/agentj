@@ -31,8 +31,8 @@ import time
 
 FILE = "codex-app-server.json"
 PS_TIMEOUT = 5
-LSOF_TIMEOUT = 15       # P330: lsof under load (Mac launchd 10-16) took past 5 s → "unknown"; tried twice
-LSOF_PATHS = ("/usr/sbin/lsof", "/usr/bin/lsof", "/sbin/lsof")     # P330: launchd's PATH may not name it
+LSOF_TIMEOUT = 15
+LSOF_PATHS = ("/usr/sbin/lsof", "/usr/bin/lsof", "/sbin/lsof")
 
 
 def _path(st):
@@ -133,7 +133,7 @@ def fd_holders(path) -> list[int] | None:
             fdd = f"/proc/{d}/fd"
             try:
                 fds = os.listdir(fdd)
-            except PermissionError:        # #461 round 3: our own Codex we cannot look into may be the writer → unknown
+            except PermissionError:
                 if _mine(d) and classify(cmdline(int(d))):
                     return None
                 continue
@@ -384,7 +384,7 @@ def who(st, rollout=None, current=None) -> dict:
             kind = classify(cmdline(pid)) or "unknown"
             if kind == "app_server":
                 term = _daemon_client(pid, exclude)
-                if term:              # P330: a managed daemon writes for the terminal codex that talks to it
+                if term:
                     return {"kind": "terminal_daemon", "pid": term, "via": pid, "how": "socket"}
             return {"kind": kind, "pid": pid, "how": "fd"}
     if ours:

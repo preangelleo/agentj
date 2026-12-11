@@ -270,9 +270,6 @@ class PeerNet:
     # tunables (tests shrink them; values from §17.4 / §17.5)
     REQ_BACKOFF = (5.0, 1800.0)       # XX msg1 retries of a request
     MSG_BACKOFF = (5.0, 600.0)        # unacknowledged pmsg / facc resent on a live session
-    # KK handshake retries towards a friend with queued mail. Capped low on purpose: a friend coming back online sends us
-    # nothing by itself, so this cap is the longest wait between "back online" and delivery (ADR §9.7: ≤ 60 s). Cost: one
-    # KK msg1 + the relay's 0x22 per 30 s per unreachable friend with something queued (≤ 24 h).
     KK_BACKOFF = (5.0, 30.0)
     REQ_TTL = 7 * 86400.0
     MSG_TTL = 86400.0
@@ -290,7 +287,7 @@ class PeerNet:
         self.url = f"{relay_url.rstrip('/')}/v1/mbox/{keys.mbox}"
         self.ws = None
         self.up = False
-        self.last_down: dict | None = None             # P317: the last failed mailbox attempt (relaydiag.classify), until up
+        self.last_down: dict | None = None
         self._stopped = False
         self._stopping = asyncio.Event()
         self._wake: asyncio.Event | None = None
@@ -565,7 +562,7 @@ class PeerNet:
                     except asyncio.CancelledError:
                         raise
                     except Exception as e:  # network, auth refusal (4003), replaced (4001) → back off, retry
-                        d = relaydiag.classify(e, phase)    # P317: phase, reason and close code, not only the exception kind
+                        d = relaydiag.classify(e, phase)
                         self._log("peer_mbox_down", reason=type(e).__name__, phase=phase, code=d["code"], why=d["why"])
                         if phase != "up":
                             self.last_down = d

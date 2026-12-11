@@ -181,7 +181,6 @@ class Engine:
                 p.thinking=c['provider'].get('thinking','off')
                 return await self.call(p,bid,vid,rid,messages,tools=tools)
             except BotError as error:
-                # 0.31.3: a failing AgentsRelay call is reported to the owner, not hidden; only the owner's own next entry is tried.
                 code='relay_unavailable' if str(error)=='model_unavailable' and p is not None and _relay_reserve_extra(p) else None
                 if code:
                     self.store.event(bid,vid,'provider_alert',code)

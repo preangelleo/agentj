@@ -97,7 +97,7 @@ def open_pair(url: str, *, stop=None, opener=webbrowser.open, lifetime=600) -> N
     except ValueError as e:
         if str(e) != 'wrong_computer':
             raise
-        st = _instance_for(url)     # P180: the link names another instance's channel on the Agent J host
+        st = _instance_for(url)
         if st is None:
             _wrong_computer(opener)
             return

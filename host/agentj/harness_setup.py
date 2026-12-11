@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"     # 2026-10-13: Agent J's Claude Code defaults to Opus 5.5 · medium
+DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
 DEFAULT_CLAUDE_EFFORT = "medium"
 ENV_SWITCH = "AGENTJ_HARNESS_PREPARE"         # "off" in tests (they run with the developer's real HOME)
 

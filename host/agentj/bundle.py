@@ -41,7 +41,7 @@ MAX_TOTAL = _LIMITS["maxTotal"]
 MAX_MANIFEST = _RULES["storedLimits"]["manifestMax"]
 PATH_MAX, SEGMENT_MAX = 200, 80
 CATEGORIES = tuple(_RULES["fields"]["category"]["enum"])
-TYPES = ("skill", "workflow", "card")   # P432: card = one Agent J card (card/card.json + README + card/sample/), no code
+TYPES = ("skill", "workflow", "card")
 HARNESSES = ("claude_code", "codex", "opencode")
 
 NAME = re.compile(_RULES["namePattern"])
@@ -369,7 +369,7 @@ def check_manifest(m, paths=None) -> dict:
         raise BundleError("manifest.install.post_install: a list of strings")
     if "verify" in install and not (install["verify"] is None or _str(install["verify"], 0, 1000)):
         raise BundleError("manifest.install.verify: a string or null")
-    if m["type"] == "card":         # P432: no code, nothing to run — the card's own rules are checked by agentj (jcards_pkg)
+    if m["type"] == "card":
         if m.get("entry") != "card/card.json" or "README.md" not in have:
             raise BundleError("a card needs README.md and entry card/card.json")
         if any(p not in ("README.md", "card/card.json") and not re.fullmatch(r"card/sample/[A-Za-z0-9][A-Za-z0-9._-]{0,63}", p) for p in have):
@@ -428,7 +428,7 @@ def _verify_files(cmd) -> list[str]:
             elif _RUNNER.fullmatch(base):
                 for a in argv[1:]:
                     if a in ("-m", "--eval", "--print") or (a[:1] == "-" and a[1:2] != "-" and set(a[1:]) & set("cemp")):
-                        break                  # security r1 I1: -c / -e / -m / -p, also in a cluster (-ec, -Bc): not judged
+                        break
                     if not a.startswith("-"):
                         if "/" in a or a.endswith(_SCRIPT_EXT):
                             out.append(a)

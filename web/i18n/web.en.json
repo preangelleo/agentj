@@ -1820,7 +1820,9 @@
       "host_login": "This site needs a sign-in at the Agent J host; the page is open there.",
       "host_login_unavailable": "the Agent J host has no screen and the site has no QR sign-in.",
       "already": "Already signed in."
-    }
+    },
+    "save": "Save QR to Photos",
+    "saveHint": "While the code is still valid, open Scan in the app and pick this picture from your photos."
   },
   "setup": {
     "kicker": "First run · group {g} of {n}",
@@ -3662,6 +3664,8 @@
   "p366.tri.spam": "Ignored",
   "p299.sk.agentj-hooks": "Webhooks: external services (video generation, Stripe, GitHub, server alerts) tell the Agent directly when a job is done or something goes wrong.",
   "p299.su.agentj-hooks": "Say \"call me back when it's done\" or \"connect Stripe payments\".",
+  "p299.sk.agentj-cloudflare": "Cloudflare: view and manage DNS, Workers, R2 and more with the official CLI. The token stays in your phone's secret card, out of the Agent's sight; changes ask you first.",
+  "p299.su.agentj-cloudflare": "Say \"list my Cloudflare zones\" or \"change a DNS record\".",
   "p368.tapSends": "Tap to send \"{say}\" to your Agent",
   "p368.said": "Replied: {say}",
   "p368.closed": "Already answered",
@@ -6597,5 +6601,14 @@
   "trigger.daily_schedule": "It was time for the daily heartbeat check.",
   "trigger.prompt_changed": "The heartbeat instructions had changed.",
   "trigger.manual": "You requested a heartbeat check.",
-  "activity.fileAttached": "The attachment was added to the conversation."
+  "activity.fileAttached": "The attachment was added to the conversation.",
+  "hold.menu": "Pause Agent",
+  "hold.resume": "Resume",
+  "hold.pill": "Paused",
+  "hold.queued": "{n} queued",
+  "hold.confirmTitle": "Pause the Agent?",
+  "hold.confirmText": "The current turn finishes. After that, scheduled tasks, webhooks, friend messages, heartbeat and background notices wait in a queue and run in arrival order when you tap Resume. Your own messages still reach the Agent.",
+  "hold.fail": "Didn't take effect: {why}",
+  "r0104.queue.busy": "Main conversation is working on “{label}” · waiting {n} min",
+  "r0104.queue.busyLess": "Main conversation is working on “{label}” · waiting under a minute"
 }

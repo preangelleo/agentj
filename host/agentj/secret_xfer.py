@@ -924,7 +924,7 @@ class Xfer:
         with contextlib.suppress(Exception):
             self.svc.same_owner.roster_moved()      # 0304 R-F11: a round taken with no bound remote restarts with one
         with contextlib.suppress(Exception):
-            self.svc.same_owner.legacy_notice()     # 0304 security impl r1 M1: once per host, list legacy relations
+            self.svc.same_owner.legacy_notice()
         return await h.send_app(session, {"t": "roster_bind_res", "ok": True})
 
     # ------------------------------------------------------------ the CLI (elevate.sock {"t": "sx", "op": …})
@@ -996,7 +996,7 @@ class Xfer:
         execution = getattr(self, "execution", None)
         if execution:
             execution.live = False
-            execution.turn_ended = True   # st_AJrC fix2: ended by the turn's own end, not replaced or stopped
+            execution.turn_ended = True
 
     def task_scope(self) -> str | None:
         from . import owner_call

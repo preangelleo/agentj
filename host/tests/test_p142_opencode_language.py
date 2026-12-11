@@ -17,7 +17,8 @@ class TurnBody(unittest.TestCase):
         b = agent_opencode.turn_body("Hello. Please greet me briefly.", cfg, True)
         self.assertEqual(b["parts"][0], {"type": "text", "text": "Hello. Please greet me briefly."})
         # P159: the main Agent's hidden last part is the identity reminder (address, delegate triage, language)
-        self.assertEqual(b["parts"][-1], {"type": "text", "text": main_identity.IDENTITY_REMINDER["zh"], "synthetic": True})
+        self.assertEqual(b["parts"][-1], {"type": "text", "text": main_identity.turn_reminder(cfg), "synthetic": True})
+        self.assertIn("agentj busy run --detach", b["parts"][-1]["text"])   # R-0104: the OpenCode main session's detached entry
         self.assertIn("中文", b["parts"][-1]["text"])
         self.assertEqual(b["system"], main_identity.prompt(cfg))
         self.assertIn(main_identity.LANGUAGE_LINE["zh"].strip(), b["system"])

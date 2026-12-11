@@ -95,8 +95,6 @@ HEAL = {   # 0269: end_turn / takeover — (run, ok) and the failures
 }
 
 
-# 0.26.10 #484 (ADR-0269-w5-rescue): every repair button first does what /stop does (serve.stop_turn: the adapter's own
-# interrupt, then only the process Agent J started), and its last line says what is still wrong when no button can fix it.
 UNSTICK = {
     "run": ("正在停下卡住的这一轮（和 /stop 一样）…", "Stopping the stuck turn (same as /stop)…"),
     "ok": ("卡住的这一轮已停下，排队的消息会接着发给 AI。", "The stuck turn is stopped; queued messages go on to the AI."),
@@ -363,10 +361,6 @@ async def unstick(h, device, sleep=asyncio.sleep, clock=time.monotonic) -> dict:
 
     from .agent import Agent
     if type(a).halt is Agent.halt:
-        # RESEARCH-infinity ① (ADR-0269-w5-rescue): ① the harness's own soft interrupt (Codex turn/interrupt, Claude control
-        # interrupt) — it counts only when the harness itself ends the turn (turn_done is never forced here);
-        # ② only that turn's tool children (started by its harness after the turn began, ours by the parent chain);
-        # ③ /stop: the app-server / process Agent J started. The next message resumes the same conversation.
         with contextlib.suppress(Exception):
             await a.interrupt_request(getattr(a, "proc", None))
         if await settle(SOFT_WAIT):
@@ -583,8 +577,6 @@ NEW_OK = ("新对话开好了；原来的对话保存着，随时能找回。", 
 NEW_SHARED = ("这个对话开在 Agent J 主机上你自己的窗口里，新对话要在 Agent J 主机上开。可以点「重启 Agent」。",
               "This conversation lives in your own window on the Agent J host; a new one has to be opened there. You can tap Restart Agent.")
 NEW_FAIL = ("没能开新对话。", "Could not start a new conversation.")
-# st_wTy7: macOS cannot reopen or replace a Claude Code the owner started in a terminal (phone_restart.terminal_restart_required).
-# The page keeps 400 characters of a line or a result: the step line says why, the result says only what to do.
 OWN_WINDOW = ("这个对话开在 Mac 上你自己的 Claude Code 窗口里，手机不能替你重开它，也不能在那里开新对话。",
               "This conversation runs in your own Claude Code window on the Mac; the phone cannot reopen it or start a new one there.")
 OWN_NEW = ("新对话也只能在 Mac 上那个窗口里开。", "A new conversation can only be opened in that window on the Mac, too.")
@@ -725,7 +717,7 @@ class _Rescue585:
                 return False
             from . import native_advisory
             held = None if estop0 or h.agent is None else await native_advisory.dialog_block(h.agent)
-            if held:        # st_wTy7: the Claude window waits at a panel / menu — no rung of the ladder answers it
+            if held:
                 return await self._dialog_step(device, held, emit, finish, lang)
             from . import session_stuck
             stuck0 = session_stuck.current(h)   # 0311: judged before the stop clears the evidence
@@ -740,8 +732,6 @@ class _Rescue585:
                 text = rescue_repair.stop_text(res, lang) + "\n" + _t(lang, STOPPED_WAIT)
                 await finish({"ok": False, "step": 1, "why": "estop", "resume": True, "cont": "repair", "text": text})
                 return False
-            # 0311: a session judged stuck (a native dialog / menu nobody can answer, input never taken) does not answer a
-            # probe after a stop either — the 12-04 repair waited 90 s for it. Go straight to 「重启 Agent」 (same conversation).
             if stuck0:
                 h.st.log("rescue_repair", action="skip_probe", why=stuck0)
             elif await self._probe_ok(1, emit, lang):
@@ -1205,8 +1195,6 @@ class Desk(_Rescue585):
                 on_loop(emit(step, state, text, None, offer), 10)
 
         def act(name):
-            # review P332 HIGH-1: support's word runs only what ① does anyway; rollback / linger / new_session are offered by
-            # help_flow and run only on the owner's own signed `rescue_do <action>`
             if name not in rescue_kit.AUTO_ACTIONS:
                 return False, _t(lang, UNAVAILABLE)
             if name == "restart":      # runs after reset_done: reported as scheduled, never as done before it is tried
@@ -1221,7 +1209,7 @@ class Desk(_Rescue585):
             return bool(res.get("ok")), action_text(name, res, lang)
 
         res = await asyncio.to_thread(functools.partial(rescue_kit.help_flow, lang, emit_t, act, estop=self.h.stopped()))
-        out = {k: res[k] for k in ("ok", "step", "text", "ticket", "category") if k in res}
+        out = {k: res[k] for k in ("ok", "step", "text", "ticket", "category", "state") if k in res}
         offer = clean_offer(res.get("offer"))
         if offer:
             out["offer"] = offer

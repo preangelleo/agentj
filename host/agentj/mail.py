@@ -40,7 +40,7 @@ SECRET = "secret.bin"
 STATE = "state.json"
 SECURITY = ("ssl", "starttls", "plain")          # plain: loopback only (a local bridge, tests)
 AUTH_LEVELS = ("strict", "standard", "off")
-VERIFIED = ("dmarc", "dkim", "spf")   # P562: judge() proved the owner; 「off」 (allowlist only) keeps the guest envelope
+VERIFIED = ("dmarc", "dkim", "spf")
 ROLES = ("owner", "guest")
 POLL_DEFAULT, POLL_MIN, POLL_MAX = 5, 1, 60       # minutes
 ALLOW_MAX = 50
@@ -83,7 +83,6 @@ PRESETS = {
 KNOWN_SERVID = {
     "imap.gmail.com": "mx.google.com",
 }
-# security r1 M2: said once when a pin is set automatically and the allowlist has an owner row (Mail.note) and by doctor.
 SERVID_AUTOPIN_ZH = "已按收信服务器自动固定校验服务器 {servid}：白名单里的主人邮箱且校验通过的邮件，现在按主人消息进主对话；不需要可在设置→邮件清除"
 SERVID_AUTOPIN_EN = ("Check server {servid} was pinned automatically from your incoming mail server: mail from the owner "
                      "address on the allowlist that passes the check now reaches the main conversation as the owner's "
@@ -147,7 +146,7 @@ def servid_status(cfg: dict, state: dict | None) -> dict:
         elif auto.get("servid") == value and auto.get("host") == host:
             source = "auto"
         else:
-            source = "manual"          # set before 0.30.5, by hand or by the CLI
+            source = "manual"
     smp = None
     if isinstance(sample.get("checked"), int) and isinstance(sample.get("with_results"), int):
         smp = {"checked": sample["checked"], "with_results": sample["with_results"]}
@@ -185,7 +184,6 @@ NOTES = {
                "Ask your mail provider for the IMAP / SMTP servers, ports and an app password."),
 }
 
-# P256: signed presentation shared by Settings and `agentj mail password`.
 PASSWORD_HELP = {
     "gmail": ("Gmail App Password", "Gmail App Password", "https://agentj.app/docs/gmail-app-password/ https://myaccount.google.com/apppasswords"),
     "qq": ("QQ 邮箱授权码", "QQ Mail authorization code", "https://service.mail.qq.com/detail/0/75"),
@@ -750,7 +748,7 @@ def judge(msg, cfg: dict, seen: list[str], raw: bytes = b"") -> Verdict:
     why = is_automatic(msg, cfg)
     addr = sender(msg)
     row = allow_row(cfg["allow"], addr) if addr else None
-    if why and (why == "own" or row is None):  # P565: an allowlisted sender's automatic mail goes on as a read-only notice
+    if why and (why == "own" or row is None):
         return Verdict(ok=False, reason="auto", detail=why, addr=addr, role=None, auth=None)
     if not addr:
         return Verdict(ok=False, reason="bad", detail="from", addr=None, role=None, auth=None)
@@ -1416,7 +1414,7 @@ def fetch_one(cfg: dict, password: str, uid: int) -> bytes | None:
 
 
 TRASH_NAMES = ("[Gmail]/Trash", "[Google Mail]/Trash", "Trash", "Deleted Messages", "Deleted Items", "Deleted", "INBOX.Trash")
-TRASH_KEEP = 200                                  # P565: delivered notice ids `agentj mail trash` may still move (serve memory)
+TRASH_KEEP = 200
 
 
 def _trash_box(c) -> str | None:
@@ -1445,7 +1443,7 @@ def trash_one(cfg: dict, password: str, uidvalidity, uid: int, want: str) -> str
     """See ARCHITECTURE."""
     c = imap_login(cfg, password)
     try:
-        with contextlib.suppress(Exception):           # review N5: the capabilities after login (Gmail adds MOVE / UIDPLUS then)
+        with contextlib.suppress(Exception):
             typ, caps = c.capability()
             if typ == "OK" and caps and isinstance(caps[-1], bytes):
                 c.capabilities = tuple(caps[-1].decode("ascii", "replace").upper().split())
@@ -1574,10 +1572,10 @@ class Mail:
         self._reply_completed = set()
         self.error = None
         self.recovering = True
-        self.expects: dict[str, Expect] = {}      # P206 A: waiting windows (memory only; bodies never reach a file)
+        self.expects: dict[str, Expect] = {}
         from .mail_triage import Triage
         self.triage = Triage(self)
-        self.delivered: dict[str, tuple] = {}     # P565: id → (uidvalidity, uid) of notices handed to the Agent (trash only these)
+        self.delivered: dict[str, tuple] = {}
 
     # ---------------- helpers
     def lang(self) -> str:
@@ -1628,7 +1626,7 @@ class Mail:
                 cfg = save_config(self.st, {**cfg, "auth_servid": pin})
                 self._autopinned(cfg, pin, "upgrade")
             s = read_state(self.st)
-            s["servid_migrated"] = True       # later configs pin only through the previewed merge (security r1 M1)
+            s["servid_migrated"] = True
             save_state(self.st, s)
 
     def _autopinned(self, cfg: dict, pin: str, via: str) -> None:
@@ -1637,7 +1635,7 @@ class Mail:
         s["servid_auto"] = {"host": host, "servid": pin}
         s["servid_pin"] = {"host": host, "value": pin, "source": "auto"}
         notice = any(r.get("role") == "owner" for r in cfg.get("allow") or []) and host not in (s.get("servid_noticed") or [])
-        if notice:                            # security r1 M2: the pin turns verified owner-address mail into owner turns
+        if notice:
             s["servid_noticed"] = [*(s.get("servid_noticed") or []), host][-16:]
         save_state(self.st, s)
         self.log("servid_autopin", host=host, servid=pin, via=via)
@@ -1690,7 +1688,7 @@ class Mail:
 
     # ---------------- the loop
     async def run(self) -> None:
-        self._migrate()                               # P549: the first serve after an upgrade, enabled or not
+        self._migrate()
         while not self.host.stopping.is_set():
             cfg = read_config(self.st)
             self._watch_allow(cfg)
@@ -1810,19 +1808,19 @@ class Mail:
         if self.host.stopped():
             self.note(T[self.lang()]["stopped"].format(n=1))
             return done("stopped")
-        v.id = id_hash(msg_id(msg), raw[:2048])     # P565: also the id `agentj mail trash` takes
+        v.id = id_hash(msg_id(msg), raw[:2048])
         v.read_receipt = {"epoch": s["uidvalidity"], "uid": uid, "id": v.id}
         delivered = await self.deliver(cfg, msg, v)
         st2 = read_state(self.st)
         st2["seen"] = (st2["seen"] + [v.id])[-KEEP_IDS:]
-        if delivered and v.notice:                  # review S1: only notices — the owner's word covers phishing notices, not letters
+        if delivered and v.notice:
             self.delivered[v.id] = (s["uidvalidity"], uid)
             while len(self.delivered) > TRASH_KEEP:
                 self.delivered.pop(next(iter(self.delivered)))
         st2["hour"]["in"] = [hour, (used[1] if used[0] == hour else 0) + 1]
         save_state(self.st, st2)
         if delivered and v.notice:
-            self.log("notice", reason=v.notice, id=v.id)     # P565: which automatic marker; never the address or the subject
+            self.log("notice", reason=v.notice, id=v.id)
         if delivered and v.notice:
             await self._mark_processed(cfg, s["uidvalidity"], uid, v.id)
         return done("delivered" if delivered else "not_delivered")
@@ -1881,10 +1879,10 @@ class Mail:
             put(f"forwarded-original-{i + 1}.txt", "text/plain", original.encode("utf-8"))
         for name, mime, data in attachments(msg):
             put(name, mime, data)
-        notice = bool(getattr(v, "notice", None))   # P565: an allowlisted automatic sender — data for the owner, never a task
-        source = owner_source(v, notice, cfg.get("auth_servid") or "")   # #0302 r5 M1: pinned trusted server only
+        notice = bool(getattr(v, "notice", None))
+        source = owner_source(v, notice, cfg.get("auth_servid") or "")
         lines = [T[lang]["notice"] if notice else "", f"Subject: {subject}" if subject else ""]
-        lines.append((owner_text if v.role == "owner" or notice else redact)(clean(words, TEXT_MAX)))   # P194 / P565: addresses kept for judging
+        lines.append((owner_text if v.role == "owner" or notice else redact)(clean(words, TEXT_MAX)))
         if fwds:
             lines.append(T[lang]["fwd_note"] + " " + ", ".join(f"forwarded-original-{i + 1}.txt" for i in range(len(fwds))))
         if skipped:
@@ -1924,7 +1922,7 @@ class Mail:
                 for p in paths:
                     inbox.unlink_placed(p)
             return event_result.get("ok") is True
-        from .owner_channels import mail_draw      # P562 (#336 / #337): owner mail → the drawer or the main conversation
+        from .owner_channels import mail_draw
         drawn = await mail_draw(self.host, words, subject) if v.role == "owner" and v.auth in VERIFIED and not blobs and not fwds and not notice else None
         if drawn is False:
             return False
@@ -1940,9 +1938,9 @@ class Mail:
                 inbox.unlink_placed(p)
             return False
         if notice:
-            return True                             # P565: no reply route — completed() finds none, nothing is mailed back
+            return True
         st2 = read_state(self.st)
-        owner = v.role == "owner" and v.auth in VERIFIED     # P562 review: an unverified letter is a guest's, also for the reply
+        owner = v.role == "owner" and v.auth in VERIFIED
         st2["routes"][str(send.turn)] = {"to": v.addr, "role": "owner" if owner else "guest", "verified": v.auth in VERIFIED, "subject": subject, "msgid": msg_id(msg),
                                          "refs": str(msg.get("References", "") or "")[:2000], "gen": now["generation"],
                                          "state": "awaiting", "at": int(time.time()), "explicit_owner": v.role == "owner",
@@ -2025,7 +2023,7 @@ class Mail:
         if row["role"] == "owner" and route.get("explicit_owner") is not True:
             return await drop("archive")
         if not (row["role"] == "owner" and route.get("role") == "owner" and route.get("verified") is True):
-            row = {**row, "role": "guest"}         # P562 review: unverified (or a pre-0.25.16 route) → the guest's redacted reply
+            row = {**row, "role": "guest"}
         pw = self.password(cfg)
         if not pw:
             return await drop("no_password")
@@ -2035,8 +2033,8 @@ class Mail:
             self.note(T[lang]["limited"].format(to=route["to"]))
             return await drop("limited")
         pending, keys = [], []
-        if row["role"] == "owner":      # P194: owner-directed — as written; credentials → secret pickup cards on the phone
-            from . import owner_route   # P573 (#386-3): placeholders now, the cards only once the reply is confirmed
+        if row["role"] == "owner":
+            from . import owner_route
             body, pending = owner_route.prepare(self.host, text, "mail", lang)
         else:
             from .telegram import group_filter
@@ -2046,16 +2044,16 @@ class Mail:
         if row["role"] == "owner":
             files, note = await asyncio.to_thread(self._files, text, True)
             keys = note.get("keys") or []
-            if keys:                   # P211: credential files → pickup cards on the owner's phone, never mail attachments
+            if keys:
                 from . import owner_route
-                owner_route.expect_files(self.host, keys)     # P573: the cards open after the confirmation below
+                owner_route.expect_files(self.host, keys)
             held = [k for k in note.get("skips") or [] if k["why"] in ("key_card", "key_file", "key_content")]
             if held:                   # …and never silently: one line each at the end of the mail
                 from . import tg_media
                 body = body.rstrip() + "\n\n" + tg_media.skip_lines(held, lang)
         if row["role"] == "owner":
             files.extend(('image-' + str(i) + '.png', mime, data) for i, (mime, data) in enumerate(avatar_images, 1))
-            files.extend(getattr(text, 'files', ()))     # P557
+            files.extend(getattr(text, 'files', ()))
         agent_name = ""
         with contextlib.suppress(Exception):
             agent_name = self.st.agent_name() or ""
@@ -2077,7 +2075,7 @@ class Mail:
         s = read_state(self.st)
         if read_config(self.st) != cfg or s["routes"].get(str(tid)) != route or self.host.stopped():
             return await drop("stale")
-        if getattr(pending, "found", 0) or keys:   # P573: confirmed — now the pickup cards (never before: a refused reply opens none)
+        if getattr(pending, "found", 0) or keys:
             from . import owner_route
             rep = await owner_route.deliver(self.host, pending, "mail", lang, route.get("subject") or "邮件")
             if owner_route.failed_note(rep, lang):
@@ -2148,7 +2146,7 @@ class Mail:
         if not cfg.get("address") or not has_secret(self.st, cfg["address"]):
             return {"ok": False, "why": "not_configured"}
         from . import contacts as C
-        owners = C.owner_emails(self.st)        # P194: slot 0 of the address book first, then the 「我本人」 allowlist rows
+        owners = C.owner_emails(self.st)
         if not isinstance(to, list) or not all(isinstance(a, str) for a in to):
             return {"ok": False, "why": "shape"}
         rcpt = []
@@ -2181,8 +2179,8 @@ class Mail:
             agent_name = self.st.agent_name() or ""
         from . import owner_route
         pending = []
-        if owner_route.all_owner(self.st, rcpt):     # P194: minutes only to the owner — as written, keys → pickup cards
-            text, pending = owner_route.prepare(self.host, body, "mail", lang)   # P573: cards after the confirmation
+        if owner_route.all_owner(self.st, rcpt):
+            text, pending = owner_route.prepare(self.host, body, "mail", lang)
         else:
             text = redact(body)
         msg = build_notes(cfg, rcpt, subject, text, agent_name)
@@ -2214,7 +2212,7 @@ class Mail:
                 remember_owner_thread(st2, str(msg["Message-ID"]), address, cfg)
         self.count(st2, "notes_sent")
         save_state(self.st, st2)
-        if not quiet:                            # P336: the offline-card reminder is not a 「纪要已发送」 line
+        if not quiet:
             self.note(T[lang]["notes_sent"].format(to=", ".join(rcpt)))
         self.log("notes", result="sent", count=len(rcpt))
         return {"ok": True, "to": rcpt}
@@ -2228,7 +2226,7 @@ class Mail:
             return ([], note) if notes else []
         out, total = [], 0
         try:
-            items, note["skips"] = tg_media.collect(media, text, note["keys"], mask=notes)   # P573: masked copies
+            items, note["skips"] = tg_media.collect(media, text, note["keys"], mask=notes)
         except Exception:   # noqa: BLE001
             return ([], note) if notes else []
         for rec in items:
@@ -2267,7 +2265,6 @@ class Mail:
             self.note(T[self.lang()]["uncertain"].format(n=uncertain))
             self.log("uncertain", count=uncertain)
 
-    # ---------------- `agentj mail expect` (P206 A)
     async def expect(self, req: dict) -> dict:
         """See ARCHITECTURE."""
         now = time.time()
@@ -2422,7 +2419,7 @@ class Mail:
             self.log("servid_set", host=_imap_host(cfg), pinned=bool(cfg["auth_servid"]))
         self._watch_allow(cfg)
         if credential_destination(old) != credential_destination(cfg):
-            if (root(self.st) / SECRET).exists():     # P549: never a silent loss
+            if (root(self.st) / SECRET).exists():
                 self.log("password", result="forgotten", why="destination_changed")
                 s3 = read_state(self.st); s3["pw_state"] = "absent"; save_state(self.st, s3)   # noqa: E702 — asked for next
             forget_secret(self.st)
@@ -2456,13 +2453,11 @@ class Mail:
                 return {"result": "failed", "why": "value"}
             if read_config(self.st) != cfg:
                 return {"result": "failed", "why": "stale"}
-            # 0.30.7 N5a: check first, then the pinned authority / live task, then the write (was: write, then check).
             res = test_connection(cfg, pw)  # read-only: no SMTP DATA / sendmail
             from . import elevate
             with self._config_lock:
                 if read_config(self.st) != cfg:
                     return {"result": "failed", "why": "stale"}
-                # r1 B-1: the pin re-check sits inside the lock, after the stale re-check, right before the store
                 elevate.sink_write_gate(validated=bool(res.get("ok")))
                 store_secret(self.st, bytearray(pw.encode("utf-8")), cfg["address"])
             st2 = read_state(self.st)
@@ -2472,7 +2467,7 @@ class Mail:
             return {"result": "saved", "receipt": {"name": "AGENTJ_MAIL_PASSWORD", "dest": "mail", "length": len(value),
                                                    "verify": "ok" if res["ok"] else "fail", "detail": "IMAP+SMTP" if res["ok"] else st2["last_error"]}}
         from . import elevate as _elevate
-        _elevate.validating_sink(sink)            # r1 B-2: checks before it writes → must pass the N5a gate
+        _elevate.validating_sink(sink)
         card = {"kind": "secret", "name": "AGENTJ_MAIL_PASSWORD",
                 "purpose": password_purpose(cfg, self.lang()),
                 "dest": "Agent J 邮件通道（本机加密）" if zh else "Agent J mail channel (encrypted on the Agent J host)",
@@ -2484,7 +2479,7 @@ class Mail:
         if only is not None:
             card["only"] = only
         if settings:
-            card["settings_origin"] = "mail"    # 0.30.6 / 0.30.7: Settings → mail channel page (elevate.settings_origin)
+            card["settings_origin"] = "mail"
         res = await el.request(card)
         self.log("password", result=res.get("result"))
         return {k: v for k, v in res.items() if k in ("result", "why", "detail", "id", "receipt")}
@@ -2602,7 +2597,7 @@ def cmd(a) -> int:
         print(json.dumps(res, ensure_ascii=False, indent=None if a.json else 2))
         return 0 if res.get("ok", res.get("result") in ("saved",)) else 1
 
-    def human(line: str) -> None:            # P296: one plain sentence for the Agent / the owner, beside the JSON
+    def human(line: str) -> None:
         print(line, file=sys.stderr)
 
     def call(req: dict, timeout: float = 30, max_bytes: int = 64 * 1024):
@@ -2627,7 +2622,7 @@ def cmd(a) -> int:
         return out(res)
     if a.action == "presets":
         return out({"ok": True, "presets": preset_list(lang)})
-    if a.action == "send" or a.action == "workflow-retry" and a.delivery_manifest:  # P184: the Agent mails someone — the owner approves on the phone first
+    if a.action == "send" or a.action == "workflow-retry" and a.delivery_manifest:
         from .elevate import client_request
         body = a.body or ""
         if a.body_file:
@@ -2636,7 +2631,7 @@ def cmd(a) -> int:
             except (OSError, UnicodeDecodeError) as e:
                 return out({"ok": False, "why": "body_file", "detail": type(e).__name__})
         files = [str(pathlib.Path(f).expanduser().resolve()) for f in a.attach or []]
-        fmt = a.format                         # P355: default Markdown; an .html file or a whole HTML page goes as HTML
+        fmt = a.format
         if fmt is None:
             from .mail_html import looks_html
             fmt = "html" if (a.body_file or "").lower().endswith((".html", ".htm")) or looks_html(body) else "markdown"
@@ -2666,7 +2661,7 @@ def cmd(a) -> int:
             res = {"ok": False, "why": "not_running", "detail": why_text("not_running", lang)}
         elif res.get("why") == "no_owner_address":
             res["detail"] = why_text("no_owner_address", lang)
-        elif res.get("why") == "denied":       # P296: declined or nobody confirmed in time → exit 1 and say it plainly
+        elif res.get("why") == "denied":
             res.setdefault("detail", why_text("mail_denied", lang))
         if not res.get("ok"):
             human(str(res.get("detail") or why_text(str(res.get("why") or ""), lang)))
@@ -2697,7 +2692,7 @@ def cmd(a) -> int:
     if a.action == "check":
         res = call({"cmd": "mail_check"}, 300)
         return out(res if res is not None else {"ok": False, "why": "not_running", "detail": why_text("not_running", lang)})
-    if a.action == "notes":                  # P182: minutes to owner-named addresses (serve checks every recipient)
+    if a.action == "notes":
         try:
             body = pathlib.Path(a.body_file).read_text(encoding="utf-8") if a.body_file else sys.stdin.read()
         except (OSError, UnicodeDecodeError) as e:
@@ -2709,7 +2704,7 @@ def cmd(a) -> int:
         if not res.get("ok"):
             res["detail"] = why_text(res.get("why", ""), lang)
         return out(res)
-    if a.action == "expect":                 # P206 A: wait for one mail from a named sender (outside data, only to the caller)
+    if a.action == "expect":
         try:
             wait = parse_duration(a.wait, EXPECT_WAIT_MAX, 0, EXPECT_WAIT_MAX)
         except MailError as e:
@@ -2723,7 +2718,7 @@ def cmd(a) -> int:
         if not res.get("ok"):
             res["detail"] = why_text(res.get("why", ""), lang)
         return out(res)
-    if a.action == "trash":                  # P565: a delivered mail judged phishing → the mailbox's trash (recoverable)
+    if a.action == "trash":
         res = call({"cmd": "mail_trash", "id": a.id or ""}, 120)
         if res is None:
             res = {"ok": False, "why": "not_running"}
@@ -2764,7 +2759,6 @@ def cmd(a) -> int:
         cfg = validate(servid_merge(old_cfg, validate(cfg)))   # 0304 A4 M1: the pin is in what the card shows and applies
     except MailError as e:
         return out({"ok": False, "why": e.why, "detail": why_text(e.why, lang)})
-    # P296: from inside an Agent a widening change (e.g. `allow`) waits for the owner's card on the phone (≤ ASK_TTL)
     res = call({"cmd": "mail_cfg", "cfg": cfg}, 200)
     if res is None:
         return out({"ok": False, "why": "not_running", "detail": why_text("not_running", lang)})

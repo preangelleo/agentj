@@ -12,7 +12,6 @@ KINDS = ("heartbeat", "background_done", "compact_resume", "approval_review")
 # Listing branches only: jcards_todo.command / jcards_cal.command / jcards list / uv list / inbox avatar-log (read-only).
 AGENTJ_READ = (("card", "list"), ("card", "todo", "list"), ("card", "todo", "due"), ("card", "cal", "list"),
                ("card", "cal", "due"), ("uv", "list"), ("inbox", "avatar-log"))
-# security r1 M1/M2: no reader with an exec / write / recursive / file-list sub-language (sed, grep, rg, journalctl gone).
 READERS = frozenset({"cat", "head", "tail", "nl", "wc"})
 _VALUE_FLAGS = {"head": {"-n", "-c"}, "tail": {"-n", "-c"}}
 _FLAGS = {"cat": {"-n", "-b", "-A", "-v", "-E", "-T", "-s"}, "nl": {"-ba"}, "wc": {"-l", "-w", "-c", "-m"},

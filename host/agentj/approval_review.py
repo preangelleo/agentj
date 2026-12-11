@@ -178,12 +178,6 @@ def source(host):
             return exact
         return _fallback(host, agent, send, allow_desktop=False)
     if isinstance(direct, dict) and direct.get('verified') is True:
-        # A Send with no ledger row (review event, same-owner forward, native
-        # child) may present a verified record only when its source is
-        # host-typed (HostSystem / HostDelegated / SameHost, never built from
-        # JSON) or the host's owner predicate attests it.  A group / forward /
-        # guest / webhook / friend Send never carries a verified owner record;
-        # an unverified record keeps main's display ("来源未核实").
         send_source = getattr(send, 'source', None)
         host_typed = type(send_source) in (provenance.HostSystem, provenance.HostDelegated, provenance.SameHost)
         if not (host_typed or provenance.owner_intent(send_source, send)):
@@ -254,8 +248,7 @@ def remember(host, turn, source, *, withdraw=True):
         entry['trigger_message_id'] = turn['id']
     refs = host.__dict__.setdefault('_approval_origins', {})
     refs[turn['id']] = copy.deepcopy(entry)
-    if verified and withdraw:   # 0.31.1: the owner's own new words may withdraw earlier cards (card_turn.withdraws);
-        # desktop input whose real source is not the owner's terminal never withdraws (security r4 F-4)
+    if verified and withdraw:
         from . import card_turn
         card_turn.owner_said(host, src.get('text'))
     # Independent from the 500-turn UI window, bounded to prevent untrusted memory growth.
@@ -304,8 +297,6 @@ def bind(host, ask, origin=None, typed=None):
         if source['history_outside_window']:
             source['text'] = ''
     if isinstance(typed, dict) and typed.get('type'):
-        # 0.30.7 ADR-0307-offlist: the injector's typed label, display and audit only. `verified` / `suspicious`
-        # keep their owner-message meaning (authority checks read them); a host turn is labelled, never "external".
         source['source_type'] = typed['type']
         source['source_trust'] = typed.get('trust')
         source['source_label'] = typed.get('label', '')

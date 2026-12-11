@@ -29,11 +29,11 @@ WINDOW = 8                        # chunks answered per media_get (the phone ask
 FPS = 22                          # host → device pacing, the §10.3 boosted rate (≤ 22 frames / s)
 MIB = 1024 * 1024
 CAPS = {"image": 10 * MIB, "audio": 25 * MIB, "video": 50 * MIB, "pdf": 25 * MIB, "html": 2 * MIB, "file": 25 * MIB}
-MAX_ITEMS = 24                    # P194: a gallery reply (14 pictures + 3 pages) is one page, not 8 cards and silence
+MAX_ITEMS = 24
 PAGE_BYTES = 100 * MIB
 KEEP_SECS = 24 * 3600              # a record served from its source file (no stored copy)
-KEEP_N = 2000                      # P573: ≥ the history's 500 pages × a few cards each
-STORE_DIR = "media_store"          # P573: content-addressed private copies, <sha256 hex> each
+KEEP_N = 2000
+STORE_DIR = "media_store"
 STORE_SECS = 30 * 24 * 3600        # a record with a stored copy
 STORE_BYTES = 512 * MIB            # total bytes of stored copies
 STORE_GRACE = 3600                 # s: an unreferenced copy (a mail attachment, a racing scan) stays this long
@@ -417,7 +417,7 @@ def _where(out: dict | None, piece: str, html: bool, owner: bool, lines: int) ->
 def _secret(text: str, html: bool, owner: bool = False) -> bool:
     if html:
         text = _DATA_URI.sub("data:", text)
-    if owner:                     # P211: a real key shape only — the high-entropy guess never blocks the owner's own file
+    if owner:
         return taskspec.secret_like(text, owner=True)
     return taskspec.secret_like(text)
 
@@ -434,8 +434,8 @@ class Media:
         self.st, self.workdir, self.clock = st, workdir, clock
         self.lang = lambda: "zh"
         self.generated = generated    # #558: host-bound current native session image folder, never reply text
-        self.cwd = cwd                # P424 #64: () → the session's current folder (the Agent's shell may `cd`), or None
-        self._tl = threading.local()  # P424 #142: this thread's last secret hit position (`last_where`)
+        self.cwd = cwd
+        self._tl = threading.local()
         self.path = st.root / "media.json"
         self.lock = threading.Lock()
         self.table: dict[str, dict] = {}
@@ -624,7 +624,7 @@ class Media:
             at: dict = {}
             sha, secret = _hash_and_scan(fd, s.st_size, mime in TEXTY, mime in ("text/html", "image/svg+xml"), owner, at)
             if secret:
-                self._tl.where = at or None           # P424 #142: the note says which line (scan_keys / tg_media read it)
+                self._tl.where = at or None
                 if not owner:
                     return None, "secret"
                 rec = self._rec(parts, mime, kind, s, sha, ref, rroot)
@@ -680,7 +680,6 @@ class Media:
         self._tl.values = None
         return list(v)
 
-    # ------------------------------------------------------------ P573: the private store
     @property
     def store(self):
         return self.st.root / STORE_DIR
@@ -876,7 +875,7 @@ class Media:
                 continue
             if rec is None or (rec["dev"], rec["ino"]) in seen:
                 continue
-            if values and ref.explicit:   # P573: the masked copy goes as a card; each value → its own pickup card
+            if values and ref.explicit:
                 keys.append((None, {"name": rec["name"], "sha256": rec["sha256"], "values": values}))
             if total + rec["bytes"] > PAGE_BYTES:
                 skips.append({"name": rec["name"], "why": "too_big", "bytes": rec["bytes"]})
@@ -891,7 +890,7 @@ class Media:
                 mid, _ = old
                 items.append({"mid": mid, **{k: rec[k] for k in ("name", "mime", "kind", "bytes", "sha256", "ref")}})
                 continue
-            self._persist(rec)            # P573: the card stays openable after 24 h / a changed source
+            self._persist(rec)
             mid = wire.b64u(secrets.token_bytes(16))
             with self.lock:
                 self.table[mid] = {**rec, "page": page, "ts": self.clock()}
@@ -924,7 +923,7 @@ class Media:
         size = rec["bytes"]
         if o < 0 or o >= size:
             raise Gone("offset")
-        fd = _blob_fd(rec)                # P573: the stored copy first — it outlives the source file
+        fd = _blob_fd(rec)
         if fd is None:
             if rec.get("masked") or rec.get("generated") or (rec.get("blob") and self.clock() - rec.get("ts", 0) >= KEEP_SECS):
                 raise Gone("store")       # a masked copy never falls back to the unmasked source

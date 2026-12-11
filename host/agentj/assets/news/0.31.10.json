@@ -1,0 +1,110 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.10",
+ "items": [
+  {
+   "zh": {
+    "what": "菜单里新增「暂停 Agent」：这一轮照常做完，之后定时任务、Webhook、好友消息、心跳和后台通知先排队，点「恢复」后按到达顺序执行；你自己的消息照常交给 Agent。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "New “Pause Agent” in the menu: the current turn finishes, then scheduled tasks, webhooks, friend messages, heartbeats and background notices wait in a queue until you tap “Resume”, and run in arrival order. Your own messages still go to the Agent.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "内置 Cloudflare 官方命令行：`agentj cloudflare install` 按需安装，`agentj cloudflare setup` 用手机密钥卡保存 token，之后 Agent 可以直接用 `agentj cf` 管理你的 Cloudflare。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Cloudflare's official CLI is built in: `agentj cloudflare install` installs it on demand, `agentj cloudflare setup` stores the token through a phone secret card, and the Agent can then manage your Cloudflare with `agentj cf`.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "`agentj data` 新增公开知识库来源，可检索、可引用并带出处（读一页 1 点、搜索 2 点）；加 `--members` 可读会员内容，点数翻倍，每条回答标明已扣点数。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "`agentj data` adds a public knowledge-base source you can search and cite with links (1 credit per page read, 2 per search); add `--members` for members content at double credits, and every answer shows the credits used.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Codex 和 OpenCode 主对话遇到长任务时会交给后台运行并结束本回合，你接着发的消息不用排队等它做完；排队时弹窗会写明在等哪一个回合。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Codex and OpenCode main sessions now hand long jobs to the background and end the turn, so your next messages don't wait in the queue; the queue dialog names the turn it is waiting for.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "外出时登录网站：登录二维码可以「保存二维码到相册」，再用 App 的扫一扫从相册识别；二维码快过期前会提醒你。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Logging in to a site while away: “Save QR to Photos” lets you scan it from your photo library in the app, and you get a reminder before the code expires.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "向客服提交问题前，手机上会先给你看要发送的内容，你确认后才发出。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Before a support request is sent, the phone shows you what will be sent and waits for your OK.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "自救脚本：一台电脑装了多个实例时不再误报「两个 serve 进程」；只差你在手机上确认时会直接说明，不再重复开单；版本落后时提示发 /update。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Rescue script: hosts with several instances no longer report “two serve processes” by mistake; when only your confirmation on the phone is missing it says so instead of opening another ticket; an out-of-date host is told to send /update.",
+    "action": "an out-of-date host is told to send /update."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复中继短暂断开后网页一直显示断线、要手动刷新的问题：现在主机回来几秒内页面自己恢复「已连接」，「更新并刷新」也总能刷新。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed the page staying “disconnected” after a short relay drop until you refreshed: it now shows connected again within seconds of the host coming back, and “Update and reload” always reloads.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

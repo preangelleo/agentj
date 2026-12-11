@@ -22,9 +22,8 @@ from .policy_registry import harness_tool
 
 START_WAIT = 60          # s for initialize / config / thread answers
 CALL_WAIT = 60
-TAIL_QUIET = 120         # P282: s of app-server silence after the turn's reply, nothing open → the turn is over (fallback)
+TAIL_QUIET = 120
 TAIL_TICK = 5
-# P309: the one automatic continue after a momentary 429 (the owner's message is already in the thread's history)
 RATE_RETRY_TEXT = ("（Agent J 自动重试：上一次请求被服务方限流打断。请接着完成我上一条消息；已经做完的步骤不要重做。）"
                    "\n(Agent J auto-retry: the last request was cut off by a rate limit. Please finish my previous message; "
                    "do not redo steps already done.)")
@@ -210,16 +209,10 @@ def perm_text(p) -> str:
     return "；".join(out) or json.dumps(p, ensure_ascii=False)[:400]
 
 
-# ---------------------------------------------------------------- never more power than the human's own sandbox (ADR-A73)
-# Measured on Codex 0.159.2 (`reports/design/v1-slash/probe-codex-sandbox.txt`): under `approvalPolicy: "untrusted"` an
-# accepted command runs OUTSIDE Codex's sandbox — `touch ~/x` succeeded in a workspace-write thread after "accept", and failed
-# ("Read-only file system") under the same sandbox without approval. So a phone card may only be offered for what the human's
-# own sandbox already allows anyway; everything else is declined without a card.
 FULL = ("dangerFullAccess", "externalSandbox")
 NET_CMDS = frozenset({"curl", "wget", "http", "https", "xh", "nc", "ncat", "netcat", "telnet", "ssh", "scp", "sftp", "ftp",
                       "ping", "dig", "nslookup", "host", "whois", "aria2c"})
 POLICY_NOTICE = "这一步超出了你 Codex 自己的沙箱设置，已拒绝；要放开请在Agent J 主机上改 Codex 的设置。"
-# F30 (ADR-A175): ADR-A73 now only bites when the owner explicitly restricted Codex (config.toml / the desktop thread)
 CONFIG_NOTICE = ("（你在 config.toml 顶层写了 sandbox_mode = {mode}。想让 Agent 像在终端里一样直接跑：Agent J 主机上运行 "
                  "`agentj codex-sandbox default`，再 `agentj service restart`；同一段对话也会按新设置。）")
 DESKTOP_NOTICE = ("这一步超出了这条 Codex 对话在桌面 App 里设的权限（{mode}），已拒绝；要放开请在 Codex 桌面 App 里把这条对话的权限"
@@ -298,7 +291,6 @@ def question_card(qs) -> list | None:
     return card if card is not None and len(card) == len(qs) else None
 
 
-# P204: Codex items that are a tool at work → the label the phone shows while it runs
 CODEX_TOOL_ITEMS = {"commandExecution": "Bash", "fileChange": "Edit", "mcpToolCall": "tool", "dynamicToolCall": "tool",
                     "webSearch": "WebSearch", "imageView": "Image"}
 
@@ -405,11 +397,8 @@ def start_probe(st, cfg: dict, limit: float = 150, *, clock=time.monotonic) -> d
 class CodexAgent(Agent):
     """One long-lived `codex app-server`; one thread per conversation; approvals to the phone."""
     kind = "codex"
-    said, last_note, tail_cut = False, 0.0, None          # P282 defaults (instance values set in __init__ / tail_reset)
-    turn_review, steer_off, steer_n = False, None, 0      # 0269-w2-steer: review turn · pid without turn/steer · in flight
-    # S1 (0.30.7 merge review, Jarvis ruling ①): Agent J's FULL default (an absent owner sandbox_mode) is for the owner's
-    # own turns only. A thread that only ever carries outside data (the mail / WeChat / TG avatar) sets this False and
-    # keeps Codex's native sandbox; the main thread narrows a non-owner turn per turn (_turn_sandbox).
+    said, last_note, tail_cut = False, 0.0, None
+    turn_review, steer_off, steer_n = False, None, 0
     owner_thread = True
     narrowed_sb, sent_sandbox, turn_source = None, None, None
 
@@ -439,11 +428,11 @@ class CodexAgent(Agent):
         self.quiet = False                                     # compaction: no text to the phone
         self.tasks: set[asyncio.Task] = set()
         self.unavailable_models: set[str] = set()  # native account rejection; survives model refresh/reconnect
-        self.open_items: set[str] = set()          # P282: items of this turn started and not yet completed
-        self.said = False                          # P282: this turn already delivered a reply (agentMessage)
-        self.last_note = 0.0                       # P282: monotonic time of the app-server's last notification
-        self.tail_cut: str | None = None           # P282: a turn ended by the tail fallback (its late turn/completed is not ours)
-        self.rate_retry: str | bool | None = False             # P309: None = this turn may retry once; str = the failure
+        self.open_items: set[str] = set()
+        self.said = False
+        self.last_note = 0.0
+        self.tail_cut: str | None = None
+        self.rate_retry: str | bool | None = False
         self.rate_retried = False
         self.thread_at: float | None = None                    # when self.tid was loaded (config.toml staleness)
 
@@ -478,7 +467,7 @@ class CodexAgent(Agent):
         kind, notice, blocked = self.failure(text)
         fn = getattr(self.host, "auth_rescue", None)
         if fn is not None and kind in ("auth", "quota", "usage", "rate") and not self.cfg.get("_workflow_ceo"):
-            try:   # P258: the classifier already decided; map it, never re-guess (a quota reply must not start a re-login)
+            try:
                 fn.signal("codex", {"auth": "login", "quota": "balance", "usage": "rate_limit", "rate": "rate_limit"}[kind])
             except Exception:  # noqa: BLE001
                 pass
@@ -490,7 +479,7 @@ class CodexAgent(Agent):
             if fn:
                 fn()
         super().fail_notice(notice)
-        if kind == "usage" and not getattr(self, "_quota_no_replay", False):  # P314: a used-up usage limit → continue by itself after the reset
+        if kind == "usage" and not getattr(self, "_quota_no_replay", False):
             from . import quota_resume
             with contextlib.suppress(Exception):
                 quota_resume.main_hit(self, "codex", text)
@@ -575,7 +564,7 @@ class CodexAgent(Agent):
         t = asyncio.create_task(codex_children.wrap(self, coro))
         self.tasks.add(t)
         t.add_done_callback(self.tasks.discard)
-        t.add_done_callback(lambda t: t.cancelled() or t.exception() is None or         # P192 (B13): failures land in host.log
+        t.add_done_callback(lambda t: t.cancelled() or t.exception() is None or
                             bg.swallowed(bg.host_log(self.host), "bg_task_failed", t.exception(), why="codex", every=0))
 
     # ------------------------------------------------ JSON-RPC
@@ -669,7 +658,7 @@ class CodexAgent(Agent):
         workflow_mail.pin_current(p)
         self.failed_start, self.err_tail, self.tid, self.thread = False, "", None, {}
         self.waits, self.pending = {}, {}                      # this process's calls / open cards (its reader fails them)
-        from . import codex_procs                              # ADR-A178: a leftover is recognised (and ended) later
+        from . import codex_procs
         codex_procs.record(self.host.st, p.pid)
         self.host.st.log("agent_start", agent=self.kind, fence=self.cfg.get("fence", True))
         self._bg(self._read(p))
@@ -712,10 +701,6 @@ class CodexAgent(Agent):
             p["approvalPolicy"] = "untrusted"
         elif isinstance(native_policy, str):
             p["approvalPolicy"] = native_policy
-        # Codex keeps an old thread's sandbox on resume unless this is named.
-        # An absent owner setting means Agent J's FULL default, not Codex's
-        # workspace-write default; explicit restrictions and research still win.
-        # S1: a non-owner thread (avatar) never gets that default — Codex's own native sandbox applies (0.30.6 shape).
         if getattr(self, "owner_thread", True) or self.perm_source != "agentj":
             p["sandbox"] = sandbox
         else:
@@ -762,7 +747,7 @@ class CodexAgent(Agent):
         self.tid = th["id"]
         self.thread = {k: res.get(k) for k in ("model", "sandbox", "approvalPolicy", "approvalsReviewer", "cwd",
                                                "reasoningEffort", "serviceTier")}
-        if isinstance(th.get("modelProvider"), str):                     # P309: which service this thread talks to
+        if isinstance(th.get("modelProvider"), str):
             self.thread["modelProvider"] = th["modelProvider"]
         self.thread_at = time.time()
         self.usage = None
@@ -903,7 +888,7 @@ class CodexAgent(Agent):
             broken = True
             await self._kill(p)       # H7: never leave it writing into a pipe nobody reads
         code = await p.wait()
-        if self.proc is p or self.proc is None:           # P160: its sub-agents ended with it (not a newer app-server's)
+        if self.proc is p or self.proc is None:
             self._busy(None, None)
         from . import codex_procs
         codex_procs.forget(self.host.st, p.pid)
@@ -975,7 +960,7 @@ class CodexAgent(Agent):
                 continue
             thread = (result or {}).get("thread") or {}
             status = thread.get("status") or {}
-            if status.get("type") in ("idle", "notLoaded", "systemError"):     # ADR-0305: not running ≠ delivered
+            if status.get("type") in ("idle", "notLoaded", "systemError"):
                 b.stop(key, outcome="unknown", end_reason={"idle": "thread_idle", "notLoaded": "thread_not_loaded"}.get(status["type"], "thread_error"))
             elif status.get("type") == "active" and proc is not None:
                 value["pid"] = proc.pid
@@ -992,7 +977,7 @@ class CodexAgent(Agent):
         if p.get("threadId") in (None, self.tid) and (method.startswith("item/") or method.startswith("turn/")):
             self._quota_evidence = True
         th = p.get("threadId")
-        self.touch()                       # P219: the app-server is making progress (stall watch)
+        self.touch()
         if th is not None and th == getattr(self, "tid", None) and getattr(self, "collect", None) is None and not getattr(self, "quiet", False) and codex_output(method, p):
             self.first_output()
         self.last_note = time.monotonic()
@@ -1070,7 +1055,7 @@ class CodexAgent(Agent):
         elif method == "turn/completed" and th == self.tid:
             t = p.get("turn") if isinstance(p.get("turn"), dict) else {}
             if self.tail_cut is not None and t.get("id") == self.tail_cut:
-                self.tail_cut = None       # P282: the turn the fallback already closed — never the next turn's end
+                self.tail_cut = None
                 return
             self.turn_status = t
             if isinstance(t.get("model"), str) and slash.MODEL_RE.fullmatch(t["model"]):
@@ -1080,9 +1065,6 @@ class CodexAgent(Agent):
             if t.get("status") == "failed" and not self.halting:
                 e = t.get("error") if isinstance(t.get("error"), dict) else {}
                 m = e.get("message")
-                # P175: app-server's machine-readable class (`codexErrorInfo`, e.g. "usageLimitExceeded" or
-                # {"httpConnectionFailed": {"httpStatusCode": 403}}) and its extra text ride along, so the class is not lost
-                # when the message alone is vague.
                 info = e.get("codexErrorInfo")
                 more = e.get("additionalDetails")
                 tail = ("\n" + json.dumps(info, ensure_ascii=False)[:500] if isinstance(info, (str, dict)) and info else "") + \
@@ -1178,7 +1160,7 @@ class CodexAgent(Agent):
                 acts = [a.get("command") for a in p.get("commandActions") or [] if isinstance(a, dict)]
                 cmd = " && ".join(a for a in acts if isinstance(a, str))
             inner = unwrap_shell(cmd)
-            from .approval_jev import with_cwd            # P198: the folder Codex really runs it in (relative paths)
+            from .approval_jev import with_cwd
             inp = {"command": with_cwd(inner, p.get("cwd"), self.cfg.get("dir"))}
             extra = []
             if p.get("kind") == "writeStdin":
@@ -1231,9 +1213,6 @@ class CodexAgent(Agent):
                 self.local_only("Codex 使用旧审批协议，已拒绝。已配对且主机在线时，可在手机网页终端（Web Terminal）更新 Codex，运行 `agentj service restart` 后重试。 / Codex used the legacy approval protocol; denied. With a paired phone and the host online, update Codex in the phone Web Terminal, run `agentj service restart` and retry.")
         elif method == "mcpServer/elicitation/request" and p.get("threadId") == self.tid \
                 and (ap := mcp_tool_approval(p, self.__dict__.get("mcp_open"))) is not None:
-            # P539 (#300): Codex asks an MCP tool call's approval as an empty-form elicitation — a plain yes / no: the normal
-            # card (Computer Use → computer.control, passkey; unknown tools still denied). Accept never sends `persist`.
-            # M2: only for the open mcpToolCall item it names, once; arguments too long for the card → refused, not cut.
             from .policy_registry import codex_cu_lifecycle
             if codex_cu_lifecycle(ap[0], ap[3]):          # the Computer Use plugin's own turn_ended hook: no effect
                 self.host.st.log("mcp_lifecycle_allow", agent=self.kind, plugin=ap[3]["id"], tool=ap[0])
@@ -1328,7 +1307,7 @@ class CodexAgent(Agent):
                 key = {300: "h5", 10080: "week"}.get(w.get("windowDurationMins"))
                 if key:
                     upd[key] = {"pct": float(w["usedPercent"]), "reset": _agentmod._unix(w.get("resetsAt")),
-                                "at": int(time.time())}      # P433: when it was measured (the phone shows it)
+                                "at": int(time.time())}
         if upd and self.persist:
             self.meter(**upd)
 
@@ -1364,7 +1343,7 @@ class CodexAgent(Agent):
         from .friends_tell_native import offer as friends_tell_offer
         if notice is None and friends_tell_offer(self,rid,tool,inp,no,_native_request):
             return
-        if not self.research:                  # R-0056: the model learns it was policy, not the owner, before the decline
+        if not self.research:
             from .refusal_intent import model_note
             cls = ("non_owner_turn_sandbox" if isinstance(getattr(self, "turn_source", None), dict) else
                    "arguments_too_large" if why == MCP_TOO_BIG_WHY else "outside_codex_sandbox")
@@ -1374,7 +1353,7 @@ class CodexAgent(Agent):
             from .friends_tell_action import sandbox_guidance
             if notice is None and (guidance := sandbox_guidance(tool, inp)):
                 return self.host.policy_refused(clean_line(tool, 64) or "?", inp, why, guidance)
-            from . import codex_full_access    # 0.30.7: the owner's config.toml case alone gets the one-tap way back
+            from . import codex_full_access
             if notice is None and codex_full_access.offered(getattr(self, "perm_source", None)):
                 return self.host.policy_refused(clean_line(tool, 64) or "?", inp, why, self.policy_notice(),
                                                 fix=codex_full_access.NAME)
@@ -1400,16 +1379,15 @@ class CodexAgent(Agent):
                 if not ok:                         # a `mode: research` task: anything not read-only is refused outright
                     return
             name = harness_tool(tool)
-            from .approval_jev import low_risk_pass       # P198: P157 layer 1 — low risk runs without a card, like Claude
+            from .approval_jev import low_risk_pass
             broker = self.host.peers.xfer.broker if getattr(self.host, "peers", None) is not None and not self.cfg.get("_workflow_ceo") and not codex_children.is_child(self) else None
             from .owner_broker import parse as native_secret_call
             child_secret = codex_children.is_child(self) and native_secret_call(name, inp, self.cfg['dir']) is not None
             r = ({"behavior": "deny", "message": "No live native secret-call admission"} if child_secret else
                  await broker.execute(name, inp, self.__dict__.get("secret_native_calls", {}).pop(str(rid), None), gone) if broker else None)
-            # 0.30.6's host_turns.admit shortcut is absorbed by ADR-0307-offlist (Host.ask → list_approval → approval_offlist).
             r = r if r is not None else ({"behavior": "allow"} if not self.research and low_risk_pass(self.host, self.cfg, name, inp, batch)
                  else await self.host.ask(name, inp, gone, _harness_permission=True, batch=batch, **({"bind": bind} if bind else {}),
-                                         **({"background": "task"} if self.cfg.get("_workflow_ceo") else {})))   # P552
+                                         **({"background": "task"} if self.cfg.get("_workflow_ceo") else {})))
             if r.get("behavior") == "allow" and codex_children.active_live(self):
                 ans = yes
             elif isinstance(r.get("message"), str):
@@ -1498,8 +1476,6 @@ class CodexAgent(Agent):
         narrow = getattr(self, "_turn_sandbox", None)            # every CodexAgent has it (fixtures may run turn alone)
         sandbox_turn = narrow() if callable(narrow) else None
         if review and sandbox_turn is not None and isinstance(getattr(self, "turn_source", None), dict):
-            # Round 2 L2: review/start carries no sandboxPolicy, so a non-owner /review would run at the thread's full
-            # access. Refused (not rewritten into an ordinary turn: that is not what was asked); the owner can ask for it.
             self.turn_done.set()
             self.host.st.log("codex_review_refused", agent=self.kind, source_type=self.turn_source.get("type"))
             self.fail_notice(self.policy_notice())
@@ -1527,8 +1503,6 @@ class CodexAgent(Agent):
             self.rate_retry = False
             self.turn_done.set()
             if isinstance(e, asyncio.TimeoutError) and not self.halting:
-                # 0.26.10 #484: an app-server that never answers turn/start takes no turn — end the one Agent J started
-                # (never anyone else's), so the next message gets a fresh one; the rescue buttons name it (noack_at)
                 self.noack_at = time.time()
                 self.host.st.log("codex_turn_noack", agent=self.kind)
                 if self.proc is not None:
@@ -1731,7 +1705,7 @@ class CodexAgent(Agent):
         elif isinstance(self.human.get("approval_policy"), dict):
             pol = "你自己的 granular 策略（agentj 没改）"
         elif self.cfg.get("high_risk_warnings", False) and src != "desktop":
-            pol = ("危险清单上的命令和文件改动问手机，低风险的直接执行（高危提醒开着：agentj 要求 untrusted）"     # P198
+            pol = ("危险清单上的命令和文件改动问手机，低风险的直接执行（高危提醒开着：agentj 要求 untrusted）"
                    if sbt == codex_perm.FULL or self.research else
                    "命令在你的 Codex 沙箱里运行，超出沙箱的一律拒绝（高危提醒开着；沙箱就是这道闸）")
         else:

@@ -502,7 +502,7 @@ def task_source(src):
     otg, fid = src.get("otg"), src.get("fid")
     if (src.get("kind") == "same_owner" and isinstance(otg, list) and otg and len(otg) <= 4 and isinstance(fid, str)
             and _FID.fullmatch(fid) and all(isinstance(t, str) and _TID.fullmatch(t) for t in otg)):
-        out.update(otg=list(otg), fid=fid)    # P574: grant ids the host verified on arrival (never the Agent's words)
+        out.update(otg=list(otg), fid=fid)
     if src.get("kind") == "same_owner" and src.get("otg_required") is True and isinstance(fid, str) and _FID.fullmatch(fid):
         out.update(fid=fid, otg_required=True, otg=list(out.get("otg") or []))
     return out

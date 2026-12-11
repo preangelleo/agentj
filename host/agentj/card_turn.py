@@ -18,17 +18,10 @@ import re
 
 OWNER_TYPES = ('owner_remote', 'owner_terminal', 'owner_channel')
 
-# A withdrawal must be explicit (ADR-1205e). QA r1–r4 found every looser reading voids the owner's own cards in ordinary
-# chat (「别停」「那张银行卡取消了」「发错群了，撤回了」「我没说要撤回那张卡」「if it times out, cancel the request」), the
-# very complaint this redesign fixes. So the WHOLE message (after an optional name / particle and an optional closed-set
-# tail such as 「不要存了」) must be one withdrawal sentence, words adjacent, no filler: 「撤回那张卡」「那个审批不批了」
-# 「取消审批」「cancel that request」「Don't approve it」, or only 「撤回」「不批了」. Anything else is not a withdrawal
-# — the owner taps 「拒绝」 on the card. Text over 60 characters is never read; no pattern nests a quantifier (security r4
-# F-1: no catastrophic backtracking on the owner-message path).
 _STRIP = re.compile('[\U0001F000-\U0001FAFF☀-➿️‍「」『』"“”\'`*]')
 _DEM = r'(?:这|那|上|刚才那|刚刚那|刚才的|刚刚的)(?:一)?(?:张|个|条)?'
 _CARD = r'(?:审批卡|确认卡|卡片?|审批|审批请求|请求)'
-_CARD_B = r'(?:审批卡|确认卡|卡片?|审批|审批请求)'      # 「上个请求取消了」 is an HTTP request (QA r4)
+_CARD_B = r'(?:审批卡|确认卡|卡片?|审批|审批请求)'
 _VERB = r'(?:撤回|撤销|作废|取消|拒绝|驳回|不批准?|别批准?|不要批准?|先别批)'
 _DONE = r'(?:作废|不要了|取消|撤回|撤销|算了|拒绝|(?:先)?(?:别|不|不要)批(?:准)?)'
 _ZH = (rf'(?:{_VERB}(?:掉)?{_DEM}{_CARD}|把?{_DEM}{_CARD_B}(?:就|也|我)?{_DONE}|(?:撤回|撤销|取消|拒绝)(?:卡片|审批|审批卡|审批请求)'
@@ -51,7 +44,7 @@ def withdraws(text) -> bool:
 
 
 _UNKNOWN = object()     # the live authority could not be read: a strict card that can never be approved
-HOSTED = object()       # R-0087 held-notify card: not owner, no turn
+HOSTED = object()
 
 
 def _authority(host):
@@ -78,10 +71,6 @@ def owner_source(origin, typed=None) -> bool:
             and (typed is None or (typed.get('type') in OWNER_TYPES and typed.get('trust') == 'owner')))
 
 
-# Set only where a socket proved its caller's process (serve.on_ctl caller_origin, elevate chat / probe / caller origin):
-# (host, task_record of the proven origin, the exact `approval_review.ORIGIN` object of that request). Capture checks the
-# record is still the live owner record (a context copied into a later turn never counts, security r3 M-1) and that the
-# request's ORIGIN is still that very object with no child / peer scope on top (security r4 F-3).
 VERIFIED = contextvars.ContextVar('card_turn_verified_caller', default=None)
 
 

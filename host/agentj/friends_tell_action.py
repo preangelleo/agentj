@@ -87,7 +87,6 @@ async def handle(svc,req,*,_native=None):
     if binding is None or svc.seat_refusal():return refused('target_refused')
     agent=host.agent;epoch=str(host.hist.epoch)
     from . import card_turn
-    # 0.31.1: bound to its issuing turn, not the live turn; a Codex native call keeps the token its harness asked with
     authority=native.authority if native else card_turn.capture(host)
     signers={did:(host.st.sign_key(did),_passkey_binding(host,did)) for did in host.st.devices()}
     def intent():

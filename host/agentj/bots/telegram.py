@@ -136,7 +136,6 @@ class Channel:
         if not self.enabled():return
         await self.deliver(chat['id'],result)
     async def auto_avatar(self):
-        # P275: once per Telegram bot, only when it has no photo; never stops the channel.
         try:result=await asyncio.to_thread(avatar,self.store,self.bid,self.runtime.host.st.root,None,self.request)
         except Exception:result='failed'
         if result!='skipped':self.store.event(self.bid,'','telegram_avatar',result)
@@ -187,8 +186,6 @@ class Channel:
             pending.clear();tails.clear()
 
 
-# P297: guests of the owner's own Agent J Telegram bot. Same bot, two identities: the P283-enrolled owner chat is the main
-# session (serve's telegram.py, never here); every other private chat is a visitor of the one bot the owner attached.
 LIMIT='Too many messages right now. Please try again later. / 消息有点多，请稍后再试。'
 HOURS='We are outside service hours. Please come back later. / 现在不在服务时间，请稍后再来。'
 TEXT_ONLY='Text messages only, please. / 请发文字消息。'

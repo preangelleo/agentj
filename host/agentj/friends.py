@@ -28,7 +28,6 @@ MAX_HIST_LINE = 64 * 1024
 WINDOWS = ("min", "hour", "day", "month")
 GROUP_ID = re.compile(r"[a-z0-9-]{1,32}")
 
-# ADR §6.3 — the numbers are the contract; the web page translates names by id (BUILTIN_NAMES_EN is its English default).
 BUILTIN_GROUPS = (
     {"id": "default", "name": "默认", "builtin": True,
      "limits": {"msg": {"min": 3, "hour": 20, "day": 50, "month": 500},
@@ -52,8 +51,6 @@ BUILTIN_GROUPS = (
 BUILTIN_IDS = tuple(g["id"] for g in BUILTIN_GROUPS)
 BUILTIN_NAMES_EN = {"default": "Default", "friend": "Friends", "colleague": "Colleagues"}
 
-# Fixed, not deletable (ADR §6.3). A rule for the model (peer_session's system prompt), not a keyword filter: matching these
-# words in replies would only hit harmless sentences. The owner's additions (never_tell_extra) are matched as keywords too.
 NEVER_TELL = ("凭据、API key、token", "密码", "私钥", "主人的个人信息（姓名、电话、地址、证件）", "其他好友的对话",
               "主人主会话的内容")
 NEVER_TELL_EN = ("credentials, API keys, tokens", "passwords", "private keys",
@@ -62,7 +59,7 @@ NEVER_TELL_EN = ("credentials, API keys, tokens", "passwords", "private keys",
 
 DEFAULT_SETTINGS = {"on": True, "discoverable": True, "owner": "", "intro": "", "global_tok_day": 300000,
                     "never_tell_extra": [], "relay_per_minute": 30, "relay_claim_seconds": 1800, "relay_pending_seconds": 86400,
-                    "pick_rules": {}}    # P426 #117: `agentj friends pick` rules (friends_pick.valid)
+                    "pick_rules": {}}
 
 
 def norm_id(ref: str) -> str:
@@ -714,7 +711,6 @@ class FriendStore:
             _write_private(self._p("profile.md"), text.encode())
         return None
 
-    # ------------------------------------------------------------ one friend's 「补充设定」 (P73, ADR-A176)
     def _ctx_path(self, friend_id: str) -> pathlib.Path:
         safe = re.sub(r"[^A-Za-z0-9-]", "_", friend_id)[:64] or "_"
         return self.dir / "friends" / safe / "context.md"

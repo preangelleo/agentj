@@ -12,8 +12,6 @@ import urllib.parse
 KIMI = {"api.kimi.com", "api.kimi.ai"}
 ZHIPU = {"open.bigmodel.cn", "api.z.ai"}
 MINIMAX = {"api.minimaxi.com": "api.minimaxi.com", "api.minimax.cn": "api.minimaxi.com", "api.minimax.io": "api.minimax.io"}
-# OpenCode's bundled models.dev plan providers (id → its base URL, the key variable it reads), so a built-in provider with
-# no block in opencode.json is read too. Ids / bases / env names from OpenCode's models.dev cache (2026-10-16).
 BUILTIN = {
     "kimi-code-plan-cn": ("https://api.kimi.com/coding/v1", "KIMI_API_KEY"),
     "kimi-code-plan-global": ("https://api.kimi.ai/coding/v1", "KIMI_API_KEY"),

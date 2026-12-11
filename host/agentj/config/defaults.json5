@@ -159,7 +159,9 @@
   // P156: the main Agent wakes after an idle spell (checks background work and to-dos); every beat is one model call.
   // P262: background completions wake the main Agent, independent of heartbeat.
   "background_done": {"enabled": true},
-  "support": { "auto_report": true },
+  "support": { "auto_report": true,
+    // R-0089: send the Agent's support tickets without the phone preview card / 自动报障不确认; default=false
+    "auto_submit": false },
   "heartbeat":
   {
     // Heartbeat on/off / 心跳开关; default=true

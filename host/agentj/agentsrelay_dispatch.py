@@ -124,6 +124,8 @@ async def start(host, req, pid, uid):
         if host.stopped():
             raise ValueError
         text, cfg, *_ = busy_native.policy(host, req, pid, uid)
+        if cfg.get('kind', 'codex') != 'codex':     # R-0104: the relay profile is a Codex provider; others are refused
+            raise ValueError
     except (ValueError, AttributeError, KeyError):
         raise ValueError('relay_dispatch_refused') from None
     from . import agentsrelay_health
@@ -249,10 +251,10 @@ def _call(st, req):
 def command(args):
     from .state import State
     if args.channel == 'status' and not str(getattr(args, 'key', None) or '').startswith('run:'):
-        from . import relay_full   # 0.30.29: key names (+ --check) or a `relay:` job receipt; `run:` keys stay below
+        from . import relay_full
         raise SystemExit(relay_full.status_command(args))
     if args.channel in ('claude', 'codex') and getattr(args, 'full', False):
-        from . import relay_full   # 0.30.29: one owner Face ID card, then serve runs the full-permission child
+        from . import relay_full
         raise SystemExit(relay_full.command(args))
     if args.channel in ('status', 'stats'):
         answer = _call(State(), {'cmd': 'agentsrelay_query', 'operation': args.channel,

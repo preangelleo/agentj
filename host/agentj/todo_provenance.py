@@ -31,8 +31,6 @@ import json
 FILE = "todo-provenance.json"
 _ATTR = "_agentj_todo_provenance"
 KEEP = 512
-# Everything of an item a later turn reads and acts on. `status` too (security r1 H-2): a marked turn that flips a clean,
-# finished item back to pending would otherwise replay the owner's old work card-free.
 _WORDS = ("id", "text", "owner", "status", "start", "end", "source", "note")
 
 

@@ -18,7 +18,6 @@ def credential_read_refusal(host, tool, inp, cwd):
             'permissionDecisionReason': uv_list.CREDENTIAL_READ_REASON + ': ' + uv_list.CREDENTIAL_READ_HINT}}
 
 
-# P539 (#301): the deny reason the agent sees says what happened and what it can do next (never a bare "denied").
 WHY = {
     'unknown': ('Agent J 的规则里没有这种动作，没有给主人弹确认卡就直接拒绝了（不是主人拒绝的）。换一种常见做法再试，或用一句话告诉主人你想做什么、请他在手机上确认。',
                 "This action type is not in Agent J's policy, so it was denied without showing the owner a card (the owner did not deny it). Try a common way, or tell the owner in one sentence what you want to do and ask on the phone."),
@@ -41,7 +40,7 @@ class RiskGuard:
         self.turn_id=None
         self.epoch=0
         self.ready=asyncio.Event()
-        self.why=None       # P539: (kind, host message) of the last refusal
+        self.why=None
 
     def reset(self, turn_id=None):
         self.turn_id=turn_id
@@ -64,14 +63,14 @@ class RiskGuard:
         from . import uv_list
         if kind == uv_list.CREDENTIAL_READ_REASON:
             return kind + ': ' + uv_list.CREDENTIAL_READ_HINT
-        if kind == 'trash':                       # ADR-0308 C: the host's own fixed hint (delete_redirect.hint)
+        if kind == 'trash':
             return msg
         lang=getattr(getattr(self.adapter,'host',None),'lang','zh')
         if kind=='host':
             msg=(msg or '').strip() or pick(lang,'主人没有批准（拒绝了，或没在时限内回答）。','The owner did not approve it (denied, or no answer in time).')
             return pick(lang,*WHY['host']).format(msg=msg[:600])
         if kind=='unknown' and msg:
-            return policy_registry.unknown_text(msg, lang)+' '+pick(lang,*WHY[kind])   # P553 (#326): names the tool
+            return policy_registry.unknown_text(msg, lang)+' '+pick(lang,*WHY[kind])
         return pick(lang,*WHY[kind])
 
     def _deny(self, kind, msg=''):
@@ -90,9 +89,7 @@ class RiskGuard:
         if (text := uv_list.agentj_delete_refusal(tool, inp, cwd=getattr(a, 'cfg', {}).get('dir'))):
             a.host.st.log('ask_done', agent=getattr(a, 'kind', '?'), tool=tool, decision='deny',
                           reason=uv_list.AGENTJ_DELETE_REASON, card=False)
-            return self._deny('trash', text)        # security r2 L3: the host's fixed text, no card
-        # #537② (Round 2 R2) + ADR-0308: a listed money-moving / irreversible call in a shared session goes to Host.ask
-        # too — the main-thread fingerprint card there, every other source's refusal (list_approval.ask decides).
+            return self._deny('trash', text)
         cwd = getattr(a, 'cfg', {}).get('dir')
         if (uv_list.native_verification_required(tool, inp, cwd=cwd, env=uv_list.host_environment(a.host))
                 or uv_list.fingerprint_command(tool, inp, cwd=cwd, env=uv_list.host_environment(a.host), host=a.host)):
@@ -105,7 +102,7 @@ class RiskGuard:
             if (text := delete_redirect.denial(getattr(a, 'cfg', None), tool, inp)) is not None:
                 a.host.st.log('ask_done', agent=getattr(a, 'kind', '?'), tool=tool, decision='deny',
                               reason=delete_redirect.REASON, card=False)
-                return self._deny('trash', text)        # ADR-0308 C: shared session = the owner's main thread
+                return self._deny('trash', text)
         return True
 
     def authentic(self, event):
@@ -142,7 +139,7 @@ class RiskGuard:
             return {}
         tool=event.get('tool_name','?');inp=event.get('tool_input') or {}
         if getattr(a,'kind',None) == 'codex':
-            tool=policy_registry.codex_hook_tool(tool)   # P559: namespace+tool names from Codex's own hook
+            tool=policy_registry.codex_hook_tool(tool)
             from . import browser_login_native
             browser_login_native.prehook(a, event, tool, inp)
         from . import main_thread
@@ -204,21 +201,15 @@ class NativePathGuard:
         if (refusal := credential_read_refusal(a.host, tool, inp, a.cfg.get('dir'))) is not None:
             return refusal
         if (text := uv_list.agentj_delete_refusal(tool, inp, cwd=event.get('cwd') or a.cfg.get('dir'))):
-            # security r2 L3: `agentj delete <protected/credential>` is denied outright, no card
             a.host.st.log('ask_done', agent=getattr(a, 'kind', '?'), tool=tool, decision='deny',
                           reason=uv_list.AGENTJ_DELETE_REASON, card=False)
             return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                                            'permissionDecisionReason': text}}
-        # #537② (S2) + ADR-0308: a full-access thread runs most commands without a native approval request; a listed
-        # money-moving / irreversible call (uv_list.fingerprint_command) is sent to Host.ask here so list_approval can
-        # show the main thread's fingerprint card (or refuse it for a scheduled task / background job, no card).
         cwd = event.get('cwd') or a.cfg.get('dir')
         if (not uv_list.native_verification_required(tool, inp, cwd=cwd, env=uv_list.host_environment(a.host))
                 and not uv_list.fingerprint_command(tool, inp, cwd=cwd, env=uv_list.host_environment(a.host), host=a.host)):
             from . import delete_redirect
             if (text := delete_redirect.denial(a.cfg, tool, inp)) is not None:
-                # ADR-0308 C: the main thread / a dispatched job deletes through the trashbin (agentj delete). Deny,
-                # never rewrite; a scheduled task's adapter carries the host's `_delete_mode = real` mark.
                 a.host.st.log('ask_done', agent=getattr(a, 'kind', '?'), tool=tool, decision='deny',
                               reason=delete_redirect.REASON, card=False)
                 return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',

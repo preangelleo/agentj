@@ -45,6 +45,7 @@ class AlwaysSend(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(host, "seat_refusal", return_value=None))
         self.phone = Phone(self.st)
         self.remote = _ready(host, self.phone)
+        host.preferences.setdefault("support", {})["auto_submit"] = True   # R-0089 preview: test_0316_support_preview
         self.posts, self.reviews, self.offline = [], [], False
         self.enterContext(patch.object(privacy, "layer2", side_effect=self.review))
         self.enterContext(patch.object(support, "channel_for", side_effect=lambda *a, **k: self))

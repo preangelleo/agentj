@@ -156,7 +156,6 @@ class NativeFree:
         self.lock = asyncio.Lock()
 
     async def turn(self, friend, group, wrapped):
-        # P501d: also refuse persisted selections. No provider call or paid fallback.
         return peer_session._fail('free_temporarily_unavailable')
 
     async def _native_turn(self, friend, group, wrapped):

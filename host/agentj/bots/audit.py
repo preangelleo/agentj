@@ -8,8 +8,6 @@ ENDPOINT='https://openrouter.ai/api'
 NAME='OPENROUTER_API_KEY'
 
 def _route():
-    # P82 guarantee: no ambient-environment fallback. The host-wide route (P409) reads only the owner's secret-card
-    # key file (Models & API keys), never a key inherited from the process environment.
     from .. import jev
     from ..provider_runtime import fresh_environment
     return jev.resolve(env=fresh_environment({},extra=[r[0] for r in jev.ROUTES.values()]))

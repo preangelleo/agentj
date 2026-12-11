@@ -235,7 +235,7 @@ async def decide(host, inp, ans) -> str:
         return "none"
 
     if notify.switch(host.preferences, name) is not True:
-        await _register(host, name)               # before any "ok" (sec r1 M-2)
+        await _register(host, name)
 
     def approve(doc):
         n = 0

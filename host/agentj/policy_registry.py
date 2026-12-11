@@ -7,7 +7,7 @@ from types import MappingProxyType
 LAYERS = ("main", "channel", "friend", "support")
 # Host-only capability to request a card, never to approve or auto-execute.
 COMPANY_PROPOSAL = object()
-HOST_CARD = object()        # P570b: sysmigrate's own card
+HOST_CARD = object()
 
 
 @dataclass(frozen=True)
@@ -40,21 +40,12 @@ def _table():
     for p, names in (
         (FREE, ("answer", "translate", "summarize", "rewrite")),
         (NATIVE, ("image.generate", "image.edit", "web.search")),
-        # P551 (#321): sending a sub-agent off is ① — its own tool calls come back through this same table one by one
         (Policy("none", "none", channel=False), ("agent.dispatch",)),
-        # P553 (#326): the Agent's own session housekeeping (stop its background job, plan mode, its task list, wake itself
-        # later, a notice to the owner) — ①, nothing outside the session changes; what it runs later is checked call by call
         (Policy("none", "none", channel=False), ("agent.session",)),
         (Policy("none", "none", channel=False), ("file.read",)),
         (Policy("reversible", "hold", main_confirmation="none"), ("file.write",)),
-        # P551 (#318): mail, calendar edits and same-owner changes can be taken back or corrected — reversible. The table
-        # below is the Agent's floor; an owner's own tap on a paired remote is the instruction itself (confirm_tier.py).
         (HOLD, ("file.trash", "settings.write", "memory.restore", "mail.send", "calendar.write", "publish")),
         (UV, ("file.delete", "payment", "device.pair", "device.revoke", "plan.bounded")),
-        # P573 (#386 ⑤, chairman 10-29): Face ID only for ① money ② a real key / password shown on the front end ③ an
-        # unrecoverable deletion (+ the trust roots). Reading a key for the Agent, writing .env / credentials, Computer Use
-        # (P539) and admin tools (the sandbox launch, the web terminal card, plaza installs, code the lexer cannot read) are
-        # one button in the owner window; the other layers keep their row unchanged.
         (Policy("irreversible", "uv", main_confirmation="hold"), ("secrets.read", "secrets.write", "admin",
                                                                   "computer.control")),
         (COMPANY_READ, ("company.read",)),
@@ -115,10 +106,10 @@ HOST_TOOLS = MappingProxyType({
     "agentj tasks create": "settings.write",
     "agentj local record": "settings.write",
     "agentj local relink": "settings.write",
-    "agentj relay": "admin",                 # 0.30.29 relay_full: full-permission background job (uv_list.COMMANDS)
-    "agentj tasks migrate": "settings.write",   # P570b: sysmigrate's card (P570c: a plain confirm)
+    "agentj relay": "admin",
+    "agentj tasks migrate": "settings.write",
     "AgentJSameOwnerAction": "publish",
-    "agentj secret grant": "secrets.read",   # P574: the same-owner task grant card (owner_grant.TOOL), always Face ID
+    "agentj secret grant": "secrets.read",
 })
 
 
@@ -130,10 +121,7 @@ NATIVE_TOOLS = MappingProxyType({
     "Delete": "file.delete", "WebFetch": "web.search", "WebSearch": "web.search",
     **dict.fromkeys(("Bash", "exec_command", "shell_command", "exec"), "admin"),
     **dict.fromkeys(("Task", "Agent"), "agent.dispatch"),
-    # P553: session to-dos / plan / question tool ① like TaskCreate
     **dict.fromkeys(("TodoWrite", "update_plan", "request_user_input", "todowrite", "question"), "agent.session"),
-    # P553 (#326) inventory: Claude Code 2.1.296 / Codex 0.162.1 / OpenCode 1.18.34 names that were unknown → deny. A loader
-    # (ToolSearch, tool_search) only fetches a tool's schema: ①; the loaded tool's own call is judged by its own row.
     **dict.fromkeys(("ToolSearch", "ListMcpResourcesTool", "ReadMcpResourceTool", "NotebookRead", "BashOutput", "TaskOutput",
                      "TaskGet", "TaskList", "ListAgents", "CronList", "LSP", "Skill",
                      "tool_search", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "list_agents",
@@ -161,11 +149,6 @@ MCP_TOOLS = MappingProxyType({
 })
 
 
-# P539 (#300): Computer Use. Server names are normally no authority (anyone can name a server anything), but for this one
-# effect class the bundled servers are known: the Codex app's computer-use plugin and its unified variant. Every operation
-# of these servers — clicks, typing, keys, and screen reads too (a screenshot can show anything on screen) — is
-# computer.control. Elsewhere only the exact pointer / keyboard operation names below get that floor (the 「免问」 pre-authorization
-# that was limited to the allowlisted servers, preauth.py, was removed in 0372).
 COMPUTER_USE_SERVERS = frozenset({"computer-use", "computer_use", "unified-computer-use"})
 COMPUTER_USE_OPS = frozenset({
     "left_click", "right_click", "middle_click", "double_click", "triple_click", "left_click_drag",
@@ -174,36 +157,20 @@ COMPUTER_USE_OPS = frozenset({
 })
 
 
-# M1 (P539 review): what a 「Computer Use 免问」 grant may run without a card — a closed set of known operations, and only on
-# an allowlisted server. Any other operation those servers expose is still computer.control (a passkey card), never covered.
 COMPUTER_USE_GRANT_OPS = COMPUTER_USE_OPS | frozenset({
     "click", "scroll", "screenshot", "get_screenshot", "zoom", "cursor_position", "key", "type", "wait",
-    # Claude Code's own computer-use server (`mcp__computer-use__*`, read from the installed claude binary, P539): its
-    # pointer / keyboard / screen / app operations. NOT here (cards every time): access changes (request_access,
-    # request_full_control, request_teach_access, teach_step, teach_batch), read_clipboard (whatever was copied, e.g. a
-    # password), and the batches (computer_batch, app_batch: many steps the quiet phone line cannot show).
     "open_application", "switch_display", "list_granted_applications", "write_clipboard",
     "release_full_control", "list_apps", "app_ax_find", "app_bring_to_current_space", "app_click", "app_drag", "app_key",
     "app_list_windows", "app_menu", "app_release", "app_screenshot", "app_scroll", "app_type",
 })
 
 
-# P539: the Codex app's bundled Computer Use plugin. Its MCP server is `cua_repl` (plugin manifest .mcp.json) with tools
-# `js` / `js_reset` (an automation script: clicks, typing, anything) and `turn_ended` (called by the plugin's own Stop /
-# Interrupt hooks: lifecycle, no effect). The server name alone is no authority (any config can name a server cua_repl);
-# the authority is the `pluginId` Codex itself puts on its mcpToolCall item — "<plugin>@<marketplace>" (probed, codex
-# 0.162.1, reports/qa/p539/codex-mcp-probe/plugin-*.jsonl; a config server has pluginId null, and Codex only accepts the
-# `openai-bundled` marketplace from its own bundled-marketplaces directory). Exact ids only.
 CODEX_CU_PLUGINS = frozenset({"unified-computer-use@openai-bundled", "computer-use@openai-bundled"})
 CODEX_CU_SERVER = "cua_repl"
 CODEX_CU_SCRIPT_OPS = frozenset({"js", "js_reset"})
 CODEX_CU_LIFECYCLE_OPS = frozenset({"turn_ended"})
 
 
-# P559 (support st_DlnB…): Codex 0.162.1's PreToolUse hook names a namespaced tool namespace + tool with no separator
-# (`collaboration` + `spawn_agent` → collaborationspawn_agent; code-mode `tools.clock__curr_time` → clockcurr_time), and adds
-# Codex-only bare names. Probed with a stand-in model, reports/qa/p559/codex-hook-names/. Exact names only, and only for an
-# event from the Codex adapter's own hook channel (shared_risk) — another harness can name a custom tool anything.
 CODEX_HOOK_TOOLS = MappingProxyType({
     "webrun": "web.search", "image_genimagegen": "image.generate",
     **dict.fromkeys(("collaborationspawn_agent", "collaborationsend_message", "collaborationfollowup_task"),
@@ -293,7 +260,7 @@ def main_host_card(tool, tool_input=None, *, requirement=None):
     return requirement != "allow"
 
 
-IRREVERSIBLE = frozenset({"credentials", "spend", "price", "delete"})   # the old ③ categories (P551; kept for callers)
+IRREVERSIBLE = frozenset({"credentials", "spend", "price", "delete"})
 _READ_METHODS = {"RemoteTrigger": ("action", frozenset({"list", "get", "list_runs", "get_run_log"})),
                  "DesignSync": ("method", frozenset({"list_projects", "get_project", "list_files", "get_file"}))}
 _SECRET_REF = re.compile(r"\$\{?\w*(?:KEY|TOKEN|SECRET|PASS|CRED|AUTH)\w*|\bprintenv\b", re.I)
@@ -302,7 +269,6 @@ _SECRET_REF = re.compile(r"\$\{?\w*(?:KEY|TOKEN|SECRET|PASS|CRED|AUTH)\w*|\bprin
 def _own_card(args):
     if args[:1] == ["sudo"]:
         return True
-    # P574: ask / give / grant open the one owner-grant card (Face ID) themselves; grants only lists or narrows
     return args[:1] in (["secret"], ["secrets"]) and args[1:2] in (["request"], ["result"], ["status"], ["log"], ["ask"],
                                                                    ["give"], ["grant"], ["grants"], ["run"], ["runs"])
 
@@ -320,30 +286,28 @@ def _legacy_main_requirement(tool, tool_input=None, *, env=None, cwd=None):
         parts = tool.split("__") if isinstance(tool, str) else []
         if len(parts) != 3 or parts[0] != "mcp" or not all(re.fullmatch(r"[A-Za-z0-9_.-]+", x) for x in parts[1:]):
             return requirement
-        # P568: only the main window gets extensible connector classification.
-        # Other layers and preauthorization still require a registered action.
         operation = parts[2].lower()
         requirement = "allow" if re.match(r"^(search|get|list|read|fetch|find|describe|inspect)(?:_|$)", operation) else "hold"
         words = set(re.findall(r"[a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", parts[2]).lower()))
         sensitive = {"secret", "secrets", "password", "passwd", "credential", "credentials", "token", "tokens", "key", "keys", "vault", "env"}
         executable = {"js", "eval", "execute", "run", "code", "shell", "bash", "python", "script", "exec"}
         if words & (sensitive | executable):
-            requirement = "hold"         # P573: was Face ID by its name alone; a name is no proof of the three classes
+            requirement = "hold"
     from . import confirm_tier, danger
     inp = tool_input if isinstance(tool_input, dict) else {}
     name = tool
     operation = tool.split("__")[-1] if tool.startswith("mcp__") else tool
-    floor = requirement                  # P573: what the content classification below may raise, never lower
+    floor = requirement
     if tool == "Monitor" and "command" not in inp:
         ws = inp.get("ws") if isinstance(inp.get("ws"), dict) else {}
-        name, inp, requirement = "WebFetch", {"url": str(ws.get("url", ""))}, "allow"   # P553: a WebSocket read
+        name, inp, requirement = "WebFetch", {"url": str(ws.get("url", ""))}, "allow"
         floor = "allow"
     elif tool in _READ_METHODS and inp.get(_READ_METHODS[tool][0]) in _READ_METHODS[tool][1]:
-        return "allow"                   # P553: RemoteTrigger / DesignSync read methods
+        return "allow"
     elif tool == "RemoteTrigger":
-        return "uv"                      # P553: a cloud run outside Agent J's hook — out of every later check (kept, P573)
+        return "uv"
     elif tool == "ExitWorktree" and inp.get("action") == "remove" and inp.get("discard_changes"):
-        return "uv"                      # P553: uncommitted work and the branch are deleted
+        return "uv"
     elif operation in ("Bash", "exec_command", "shell_command", "execute_command", "bash", "Monitor"):
         name, inp = "Bash", {"command": inp.get("command", inp.get("cmd", ""))}
         requirement = floor = "allow"
@@ -357,9 +321,9 @@ def _legacy_main_requirement(tool, tool_input=None, *, env=None, cwd=None):
                         if arg in ("-c", "-e", "--eval") and approval_policy.shows_secret(danger.executable_text(simple.args[index+1])):
                             return "uv"  # actual inline program, including interpreter options; never a harness prompt
                 if "elevated" in simple.flags or simple.name in ("sudo", "su", "doas", "run0", "pkexec"):
-                    floor = "hold"       # P573: sudo is one button (the admin password card stays); its content decides more
+                    floor = "hold"
                 if simple.name == "agentj" and simple.args[:1] in (["revoke"], ["unlink"]):
-                    return "uv"          # P550: unbinding a remote / taking the host out of the account (its seat) is ③
+                    return "uv"
                 if simple.name == "agentj" and simple.args[:1] in (["secret"], ["secrets"], ["sudo"]):
                     if not _own_card(simple.args):
                         return "uv"
@@ -369,14 +333,14 @@ def _legacy_main_requirement(tool, tool_input=None, *, env=None, cwd=None):
         name = tool if tool in danger._FILE_TOOLS else "Write" if action == "file.write" else "Read"
         inp = {**inp, "file_path": inp.get("file_path") or inp.get("path") or inp.get("notebook_path")}
     if tool == "agentj calendar" and inp.get("operation") == "delete":
-        return "uv"                      # P551: a remote event deleted cannot be brought back by Agent J
+        return "uv"
     if tool == "apply_patch":
         patch = str(inp.get("command", inp.get("patch", inp.get("input", ""))))
         for kind, path in re.findall(r"^\*\*\* (Add|Update|Delete) File: (.+)$", patch, re.M):
             if kind == "Delete" or danger.hook_path(path) or danger.service_path(path):
                 return "uv"              # ③ a file deleted / the Agent's own hook or approval file rewritten
             if danger.cred_path(path):
-                floor = "hold" if floor == "allow" else floor   # P573: a credential file written: one button
+                floor = "hold" if floor == "allow" else floor
     from . import routine_uv
     if floor not in ("uv", "deny") and routine_uv.proven_routine(tool, tool_input, env=env, cwd=cwd):
         return floor
@@ -389,22 +353,19 @@ def _legacy_main_requirement(tool, tool_input=None, *, env=None, cwd=None):
     floor_reason = approval_level.harness_floor(name, inp, shared)
     if "credentials" in shared.cats or floor_reason not in (None, "injection"):
         return "uv"
-    # 11-07 owner rule: opaque downloaded code is not by itself one of the
-    # four UV effects. Keep its ordinary confirmation and existing #488 denial;
-    # never grant permission or reinterpret unknown execution as credentials.
     if {"cred.hooks", "cred.service", "service.restart"} & (set(verdict.rules) | set(shared.rules)):
-        return "uv"                      # P573 (e): the Agent rewriting its own hook / approval settings — never below Face ID
+        return "uv"
     if cats:
         try:
             keep = confirm_tier.harness_keeps(tool, tool_input, env=env)
         except Exception:  # noqa: BLE001 — cannot tell → the strictest step
             keep = "delete"
         if keep:
-            return "uv"                  # P573: ① money ② a key going out ③ the owner's data deleted for good — Face ID
+            return "uv"
     if "send" in cats and name == "Bash" and _SECRET_REF.search(str(inp.get("command", ""))):
-        return "uv"                      # P551: a secret-looking variable going out is a key revealed — ③, not ②
+        return "uv"
     if requirement == "uv":
-        return "uv"                      # P550: a ③ row (device.pair …) is never lowered by its content
+        return "uv"
     if cats or floor == "hold" or requirement == "hold":
         return "hold"                    # reversible / recoverable, or unclear: one button (incl. `send`, scratch deletes)
     return requirement

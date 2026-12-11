@@ -85,7 +85,7 @@ def claude_source(state_root, now: float | None = None) -> dict:
         at, data, w = week
         out = {"harness": "claude", "status": "ok", "source": "statusline", "used_pct": float(w["pct"]),
                "reset_at": float(w["reset"]), "source_at": at}
-        if stale(at, activity(data.get("session_id")), now):   # P565B: Claude kept working, the tap went quiet
+        if stale(at, activity(data.get("session_id")), now):
             out.update(status="stale", why="stale_reading", stale=True)
         return {**out, "h5": h5} if h5 else out
     out = unknown("claude", "no_statusline_tap" if not files else "no_week_window")
@@ -152,7 +152,6 @@ def _codex_limits(f: Path) -> dict | None:
             if isinstance(o, dict):
                 if isinstance(o.get("rate_limits"), dict):
                     limits = dict(o["rate_limits"])
-                    # P497: later writes to this log are not fresh quota measurements.
                     stamp = obj.get("timestamp")
                     try:
                         limits["_observed_at"] = datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() \
@@ -473,7 +472,6 @@ def last_weekly(state_root, src, acc, now):
         if not isinstance(cache, dict):
             cache = {}
         cache = {k: v for k, v in cache.items() if isinstance(k, str) and isinstance(v, dict) and k.partition(":")[0] == v.get("harness") and _weekly_sample(v, now)}
-        # usage-card-1206: a removed / re-added account's sample (12-06: claude:a1ea804d) belongs to nobody — drop it
         known = {kind + ":" + it["id"] for it in (acc.get(kind) or {}).get("items") or []} | {kind + ":@unmanaged"}
         cache = {k: v for k, v in cache.items() if k.partition(":")[0] != kind or k in known}
         for account in (acc.get(kind) or {}).get("items", []):
@@ -771,7 +769,7 @@ async def handle(host, req: dict) -> dict:
 
 async def _handle(host, req: dict, root, prefs: dict, meter_state: dict | None = None) -> dict:
     op = req.get("op")
-    if op in ("quota_resume", "quota_resume_cancel"):     # P314: the waiting automatic continues (serve only)
+    if op in ("quota_resume", "quota_resume_cancel"):
         qr = getattr(host, "quota_resume", None)
         if qr is None:
             return {"ok": False, "why": "serve_not_running"}
@@ -1011,7 +1009,6 @@ def cmd_quota(a) -> None:
     print(render(res, lang))
 
 
-# P497: a recommendation only. Never switches a session or makes a paid probe.
 PICK_MAX_AGE = 300
 
 

@@ -656,7 +656,7 @@ def unit_text(argv: list[str], environ: dict | None = None) -> str:
     path = os.pathsep.join(p for p in (e.get("PATH") or "").split(os.pathsep) if p.startswith("/"))
     if path:
         env["PATH"] = path
-    for k in ("AGENTJ_STATE_DIR", "AGENTJ_INSTANCE"):   # P180: the instance's own preferences too
+    for k in ("AGENTJ_STATE_DIR", "AGENTJ_INSTANCE"):
         if e.get(k):
             env[k] = e[k]
     q = service._sd_quote
@@ -777,7 +777,7 @@ def service_install(st: State, start: bool = True) -> dict:
     if plat == "macos":
         path = os.path.join(os.path.expanduser("~"), "Library", "LaunchAgents", f"{n}.plist")
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        argv, extra = service.macapp.wrap(argv)      # P327: Login Items shows "Agent J" (signed launcher), else as before
+        argv, extra = service.macapp.wrap(argv)
         normal = plist_bytes(n, argv, str(bdir(st) / "service.log"), extra=extra)
         quiet = plist_bytes(n, argv, str(bdir(st) / "service.log"), extra={**extra, "RunAtLoad": False})
         service._write(path, normal if start else quiet, 0o644)
@@ -857,7 +857,6 @@ def wait_running(st: State, wait: float = 30.0) -> dict | None:
 
 
 
-# ---------------------------------------------------------------- P131: adopt the owner's existing local CDP browser
 ADOPT_PORTS = (9222, 9223, 9229, 9333)          # the usual --remote-debugging-port values people pick
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
 
@@ -1156,7 +1155,6 @@ def source(st: State, *, ego_ready: bool | None = None) -> dict:
     return {"kind": "none"}
 
 
-# ---------------------------------------------------------------- P131: bring the window to the front
 def raise_window(pid: int | None, title: str | None = WINDOW_NAME) -> dict:
     """Raise a window on supported desktops, reporting when that is unavailable."""
     s = system()
@@ -1344,7 +1342,6 @@ HINTS = {
 }
 
 
-# ---------------------------------------------------------------- P418 (#183 ⑤): start the browser again when it is needed
 CDP_ACTIONS = ("open", "check", "endpoint")      # the actions that talk to the browser itself
 WAKE_WAIT = 20.0                                 # seconds for a verified runtime after the start
 RESTARTED_NOTE = "浏览器刚才没开，已重新打开。/ The browser was closed; Agent J opened it again."

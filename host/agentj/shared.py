@@ -40,24 +40,24 @@ def busy_wait_text(lang, name) -> str:
     """0311: what a phone /compact · /clear says while it waits for the running turn (chairman's words for compact)."""
     return pick(lang, {"compact": "等这一轮做完就压缩", "clear": "等这一轮做完就清空"}[name],
                 {"compact": "Compacting as soon as this turn is done", "clear": "Clearing as soon as this turn is done"}[name])
-OBSERVE_RETRIES = 5     # P142 (B17): consecutive failed observe passes before the shared session is down
-FRESH_MS = 30 * 60 * 1000   # P147: a registered session this young may not have written its transcript yet
+OBSERVE_RETRIES = 5
+FRESH_MS = 30 * 60 * 1000
 CLAUDE_INPUT_WAIT = 10  # acceptance, not completion; never retry an uncertain socket write
-NATIVE_FLUSH_WAIT = 2.0  # 0.26.8a2: Claude appends its transcript every ~100 ms, after PermissionRequest may fire
+NATIVE_FLUSH_WAIT = 2.0
 # Native background work can leave the registry busy after the turn ends.
 BG_SETTLE_S = 3.0
 # ...or, registry busy with no background work we know of (e.g. started before Agent J attached), after this much silence.
 BUSY_FALLBACK_S = 60.0
-NATIVE_STALE_S = 3.0    # P198: native_turn with registry + hook state idle this long is a leftover flag, not a turn
-SEEN_MAX = 20000         # R-0049 H14: transcript record uuids remembered for de-duplication (oldest forgotten first)
-TURN_END_GRACE = 1.0    # P151: a turn end the transcript records (turn_duration) waits this long for its native Stop
+NATIVE_STALE_S = 3.0
+SEEN_MAX = 20000
+TURN_END_GRACE = 1.0
 WAKEUP_CONTINUATION_WAIT = 11.0  # native tool result can precede the final public report by 2–10 s
-EMPTY_STOP_WAIT = 2.0   # P151b: a native Stop with no last_assistant_message: the transcript's end (or this) closes the turn
-END_TURN_TOOLS = ("ScheduleWakeup",)   # P151b: a tool that ends the turn — its result is the turn's end, Stop or not
-WAIT_NOTE_AFTER = 60    # P151b (追加 4): a phone turn this long without its reply shows what the host sees
+EMPTY_STOP_WAIT = 2.0
+END_TURN_TOOLS = ("ScheduleWakeup",)
+WAIT_NOTE_AFTER = 60
 TURN_WAIT = 300         # phone turn: a stall card (继续等 / 中断) after this long without a turn end
-ASK_RESCUE_S = 20       # P307: a phone answer to AskUserQuestion the session has not taken by then is sent to it as text
-ASK_LOOSE = ("answers", "annotations")   # P307: what Claude Code adds to AskUserQuestion's input once it is answered
+ASK_RESCUE_S = 20
+ASK_LOOSE = ("answers", "annotations")
 
 
 @dataclass(frozen=True)
@@ -86,9 +86,7 @@ def ask_answer_text(answers: dict, lang: str = "zh") -> str:
 
 
 def public_text(text: str) -> str:
-    # Reuse the product's deterministic scrubber; no provider/model call. Owner channel: paths (P127) and contacts
-    # (P167: e-mail, phone) stay readable; secrets are redacted.
-    return privacy.owner_text(drop_replacement(text))   # P281: a U+FFFD-only block is no text (nor a streamed reply)
+    return privacy.owner_text(drop_replacement(text))
 
 
 def versioned(m: dict) -> dict:
@@ -178,7 +176,7 @@ def owner_session(d: dict) -> bool:
     return not (isinstance(ep, str) and ep.startswith("sdk"))
 
 
-PROBE_PIDS: set[int] = set()   # P258: auth_rescue.screen_check's short-lived interactive screens — never attached to
+PROBE_PIDS: set[int] = set()
 
 
 # Cache settled records by inode and timestamp. Recheck process liveness on every read.
@@ -240,7 +238,6 @@ def claude_sessions(directory: str, sid: str = "", owner_only: bool = False) -> 
 
 CLAUDE_SID = re.compile(r"[0-9a-fA-F-]{8,64}")
 SHELLS = {d + "/" + n for d in ("/bin", "/usr/bin") for n in ("sh", "bash", "zsh", "dash")}
-# P418 (#183 ①): pins whose reboot resume this serve process already tried (once each; a failure is not retried)
 REBOOT_TRIED: set[str] = set()
 OWNER_ENDED: set[str] = set()
 OWN_NATIVE = ".own_native"
@@ -313,7 +310,7 @@ def claude_send(session: dict, text: str, source: dict | None = None) -> None:
         time.sleep(0.2)
 
 
-BACKGROUND_WAIT = 150     # P552: a headless child's Face ID card waits less than the hook's own 170 s socket timeout
+BACKGROUND_WAIT = 150
 
 
 def application_ingress_span(agent, *, pending_phone_prompt=None):
@@ -361,34 +358,34 @@ class SharedClaudeAgent(Agent):
         self.offset = 0
         self.discard_line = False
         self.transcript = None
-        self.seen = RecentIds(SEEN_MAX)   # R-0049 H14: bounded (was a set that grew for the whole session)
+        self.seen = RecentIds(SEEN_MAX)
         self.observer = None
         self.done = asyncio.Event()
         self.input_seen = asyncio.Event()
         self.compacted_at = None
         self.phone_turn = False
         self.phone_seen = self.phone_reply_seen = False
-        self.phone_claim = False       # P135: a phone message taken inside a native turn already running → its next Stop
-        self.native_turn = False       # P135: the transcript shows a native turn in progress (no UserPromptSubmit came)
-        self.ended_at = None           # P198: wall clock of the last turn end; assistant lines written before it are that turn's
-        self._native_idle_since = None  # P198: monotonic start of "native_turn, yet the session and its registry entry are idle"
-        self.bg_parent = {}             # 0.26.8a2: background shell id → the sub-agent that launched it
-        self.bg_live = {}               # P243: background task id → type ("shell" / "subagent" / …), main thread's own
+        self.phone_claim = False
+        self.native_turn = False
+        self.ended_at = None
+        self._native_idle_since = None
+        self.bg_parent = {}
+        self.bg_live = {}
         self.bg_live_gen = None         # only the bound Claude process generation owns this inventory
         # Main Stop can attest the process generation that reported the background list.
         self.bg_known = None
-        self.bg_nested = {}             # R-0052 r1 F3: async sub-agents launched BY a sub-agent (agent_id set); approval only
+        self.bg_nested = {}
         self.bg_clean = None            # (pid, procStart, process_evidence.now()) of the last empty main background list
-        self.bg_stopped = {}            # R-0052 r3: recently stopped sub-agent ids (bounded): late events are not new work
+        self.bg_stopped = {}
         self.bg_overflow = None         # (pid, procStart) whose nested inventory overflowed: unknown for that generation
-        self.main_seen_at = __import__("time").monotonic()   # P243: main thread's last hook event / transcript line (start = now)
+        self.main_seen_at = __import__("time").monotonic()
         self.pending_text = ""
         self._pending_envelope = None
-        self.last_phone_prompt = None    # P539: the owner's phone Send the latest main-thread prompt carried
+        self.last_phone_prompt = None
         self.pending_source = provenance.normalize(None)
         self.native_source = provenance.normalize(None)
         self.native_request = None     # (native session id, host Send, delivered body); survives the wait timeout
-        self.held = []                  # P424 #75: [(page id, pending text)] phone messages not taken in time (≤ 5)
+        self.held = []
         self.untrusted_state = None    # B1: None | "pending" (group envelope sent) | "running" (native turn seen)
         self.untrusted_foreign = False
         self.peer_low = False           # #455 B1: this turn already met outside input — no peer record lifts it before turn end
@@ -396,8 +393,8 @@ class SharedClaudeAgent(Agent):
         self.failed_start = False
         self.session_help = False
         self._attach_wait_since = None
-        self._observe_errors = 0       # P142 (B17): consecutive failed observe passes
-        self._observe_error = None     # P192 (B17): the last failed pass's exception type (doctor shows it)
+        self._observe_errors = 0
+        self._observe_error = None
         self._observe_down = False
         self.channel = None
         self.native = None
@@ -422,28 +419,28 @@ class SharedClaudeAgent(Agent):
         self.clear_pin = cfg.get("shared_session_id")
         self.clear_seen = None
         self.clear_history_ok = True
-        self.identity_applied = {}      # P116 (B11): sid → identity key injected via native hook
+        self.identity_applied = {}
         self.identity_marker = None     # marker of the last injection; seen in the transcript = actually read
-        self.native_lock = asyncio.Lock()   # P116 (B5): one native control (picker / slash) at a time
-        self.model_pending = None       # P116 (B5): newest pending model/effort target while the desktop is busy
+        self.native_lock = asyncio.Lock()
+        self.model_pending = None
         self.model_last = None
         self.picker_rows = None
         self._pending_task = None
-        self.hook_token = None          # A14 (P139): this served session's hook token (see authentic())
+        self.hook_token = None
         self.hook_token_pid = None
         self.hook_watch = None
-        self.open_cards = {}            # P139: input digest → futures withdrawing phone cards answered elsewhere
-        self.card_agent = {}            # P172: withdraw future → sub-agent id (None = the main thread) that asked
-        self.sub_agents = {}            # P172: sub-agent id → (type, description) for the card's 「来自子 Agent」 line
+        self.open_cards = {}
+        self.card_agent = {}
+        self.sub_agents = {}
         self.child_sources, self.child_pending, self.child_pending_uncertain = {}, [], False
         self.child_approval_origins, self.child_pending_origins = {}, []
         self.child_tool_sources, self.child_tool_overflow = {}, False
-        self.sub_pending = []           # P172: (type, description) of Agent/Task calls whose SubagentStart is still to come
-        self.tool_agent = {}            # P172: input digest → sub-agent id of its PreToolUse (PermissionRequest may omit it)
-        self.heal_seen = {}             # P147: sid → monotonic time of its SessionStart(startup/resume) hook in this folder
-        self.heal_choices = []          # P147: live owner sessions when Agent J could not tell which one to serve
+        self.sub_pending = []
+        self.tool_agent = {}
+        self.heal_seen = {}
+        self.heal_choices = []
         self.heal_told = None
-        self.healed = None              # P147: (old sid, new sid, how) to announce once the new session is attached
+        self.healed = None
         self._managed_attempted = False  # one automatic startup per serve; an owner repair may retry
         self._wake_requested = False
         self._wake_at = None
@@ -460,7 +457,7 @@ class SharedClaudeAgent(Agent):
         with contextlib.suppress(OSError, TypeError, ValueError):
             from . import update
             self._upgrade_restart = bool(update.upgrade_due(self.host.st))
-        self.lost_started = 0           # P147: startedAt (ms) of the served session that went away
+        self.lost_started = 0
         # The transcript closes tool-ending turns that have no native Stop.
         self.turn_texts = []
         self.turn_text_messages = []
@@ -468,27 +465,27 @@ class SharedClaudeAgent(Agent):
         self.turn_thinking = None       # (message id, text) of the last non-empty thinking block
         self.turn_last_msg = None       # message id of the last assistant record
         self.stop_since_end = False     # a committed native Stop arrived since the last recorded turn end
-        self.turn_closed = False        # P151b: this turn's end is already handled (end-turn tool result / empty Stop)
-        self.turn_gen = 0               # P151b: bumped at every turn start
+        self.turn_closed = False
+        self.turn_gen = 0
         self.turn_prompt_id = None      # Claude’s native prompt id, for display correlation only
         self.receipt_gen = None         # generation opened by this Send’s first transcript receipt
         self.stop_event_context = None  # native Stop may be held by the foreground-agent watchdog
         self.wakeup_end = None          # provisional tool-result timer for this generation
         self.turn_wakeup = False
-        self.endturn_ids = set()        # P151b: tool_use ids of END_TURN_TOOLS calls of this turn
-        self.last_tool = None           # P151b (追加 4): (name, short description, wall clock started, tool_use id) or None
-        self.tool_digests = {}          # P307: main-thread tool_use id → card_digest (a transcript tool_result withdraws)
-        self.ask_answered = {}          # P307: card_digest → (answers, monotonic) a phone answer the session has not taken yet
+        self.endturn_ids = set()
+        self.last_tool = None
+        self.tool_digests = {}
+        self.ask_answered = {}
         self.ask_tasks = set()
-        self.wait_more = None           # P151b (追加 4): an Event the stall card's 「继续等」 sets
+        self.wait_more = None
         self.turn_wait_t0 = None
         # Stream the reply when a tool call confirms the text boundary.
         self.flushed = 0                # turn_texts[:flushed] are delivered (or not the phone's)
         self.phone_anchored = False     # the phone input itself is in the transcript: what follows answers it
         self.streamed = []              # public texts of this phone turn already on the phone
         self.end_claimed = None         # last transcript-delivered reply awaiting its possible native Stop
-        self.stop_gens = []             # P424 (#87): the turn_gens committed Stops answered (newest 8) — their recorded ends add nothing
-        self.stop_claimed = None        # P424 (#87): (public reply, monotonic) the reply a committed Stop delivered
+        self.stop_gens = []
+        self.stop_claimed = None
         # Recovery state for a compact or clear without a new turn.
         self.turn_began_at = None       # wall clock of the current turn's start (UserPromptSubmit / harness turn)
         self.recover_at = 0.0           # wall clock of the last scheduled recovery (PostCompact + SessionStart = one)
@@ -506,7 +503,7 @@ class SharedClaudeAgent(Agent):
         return self.untrusted_state is not None
 
     def _mark_untrusted(self, state, foreign=None):
-        import time   # P570: sticky while live
+        import time
         if foreign is None:
             foreign = not provenance.unattended_send(getattr(self, "cur_send", None))
         self.untrusted_foreign = (getattr(self, "native_turn", False) and getattr(self, "untrusted_foreign", False)) or foreign
@@ -520,7 +517,7 @@ class SharedClaudeAgent(Agent):
             d.clear()
 
     def _host_turn(self, state="pending"):
-        self.pending_source = self.native_source = provenance.system()   # P570b: host-written, unattended
+        self.pending_source = self.native_source = provenance.system()
         self._mark_untrusted(state, False)
 
     def sync_compacting(self):
@@ -617,7 +614,7 @@ class SharedClaudeAgent(Agent):
         if emit:
             emit("shared_stop", agent="claude", phone=self.phone_turn, phone_input=self.phone_turn and self.phone_seen, source=source)
         from . import application_ingress
-        application_ingress.close_native_span(self)   # #0302 r4 C2: not while a non-owner send is pending
+        application_ingress.close_native_span(self)
         self.native_turn = self.peer_low = self.untrusted_foreign = False
         self._native_approval_origin = self._native_followup = None
         self._limit_check(reply)
@@ -625,7 +622,7 @@ class SharedClaudeAgent(Agent):
             self.phone_reply_seen = True
             if self.phone_claim:
                 self.host.turn_queued_note(False)   # the reply replaces 「Agent J 主机正忙，消息已排队」, never follows it
-            if public_text(reply).strip() not in self.streamed:     # P151b: already on the phone mid-turn
+            if public_text(reply).strip() not in self.streamed:
                 self.host.agent_text(public_text(reply))
             self.done.set()
         else:
@@ -671,7 +668,7 @@ class SharedClaudeAgent(Agent):
             why = "token"
         else:
             pid, served_pid = event.get("_agentj_peer"), self.session.get("pid")
-            chain = event.get("_agentj_chain")      # P291: walked off the event loop by Channel.receive
+            chain = event.get("_agentj_chain")
             if isinstance(pid, int) and isinstance(served_pid, int) and served_pid not in (
                     chain if isinstance(chain, list) else shared_hook.ancestors(pid, 32, served_pid)):
                 why = "process"
@@ -693,8 +690,6 @@ class SharedClaudeAgent(Agent):
                 (chain[1:2] == [pid] or (chain[2:3] == [pid] and exe(chain[1]) in SHELLS)))
 
     def _hook_alias(self, event, sid):
-        # 0.31.3 hook-session-alias: Claude Code can publish another id in its registry than in its hooks for the same
-        # process; its own hook (token + kernel parent, one id per token) then counts as the served session.
         pid = self.session.get("pid")
         if not isinstance(sid, str) or not CLAUDE_SID.fullmatch(sid) or event.get("hook_event_name") == "SessionStart":
             return "shape"
@@ -890,10 +885,10 @@ class SharedClaudeAgent(Agent):
                 self.bg_parent.pop(next(iter(self.bg_parent)))
         elif name in ("SessionEnd",) or (name == "SessionStart" and event.get("source") in ("clear", "startup")):
             self.bg_live = {}
-            self.bg_known = None                 # R-0052 r1: what runs now is unknown again until the next main Stop
+            self.bg_known = None
         while len(self.bg_live) > 64:
             self.bg_live.pop(next(iter(self.bg_live)))
-            self.bg_known = None                 # R-0052 r1: a forgotten entry could be running guest work
+            self.bg_known = None
 
     def _empty_background_inventory(self):
         return (not (self.bg_live or self.sub_pending or self.__dict__.get("bg_nested"))
@@ -978,7 +973,7 @@ class SharedClaudeAgent(Agent):
 
     def _cap_nested(self):
         nested = self.__dict__.setdefault("bg_nested", {})
-        if len(nested) > 64:                     # r2 F2: sticky for this session generation, never laundered by a Stop
+        if len(nested) > 64:
             while len(nested) > 64:
                 nested.pop(next(iter(nested)))
             self._bg_overflowed()
@@ -1069,7 +1064,7 @@ class SharedClaudeAgent(Agent):
             return pick(lang, f"等Agent J 主机这一轮结束再{act}（另有 {n} 个后台任务在跑，不用等它们）",
                         f"Waiting for the desktop turn to end ({n} background task(s) running — not waited for)")
         if name in ("compact", "clear"):
-            return busy_wait_text(lang, name)   # 0311 (chairman 12-04): 「等这一轮做完就压缩」 — queued, not an error
+            return busy_wait_text(lang, name)
         return None
 
     def _wait_timeout(self, name, why) -> str:
@@ -1106,10 +1101,9 @@ class SharedClaudeAgent(Agent):
             self.tool_agent.pop(hashlib.sha256(json.dumps([event.get("tool_name"), event.get("tool_input")],
                                                            sort_keys=True).encode()).hexdigest(), None)
             if name == "PostToolUseFailure" and not aid and event.get("tool_name") in ("Agent", "Task"):
-                # R-0052 r3 F3: a failed / denied Agent call never starts its sub-agent — not pending work any more
                 ti = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
                 pending = (str(ti.get("subagent_type") or ""), str(ti.get("description") or ""))
-                if pending in self.sub_pending:      # r4 F4: exactly this call; one SubagentStart consumed is gone already
+                if pending in self.sub_pending:
                     self.sub_pending.remove(pending)
         elif name == "SubagentStop" and isinstance(aid, str):
             self.sub_agents.pop(aid, None)
@@ -1167,7 +1161,6 @@ class SharedClaudeAgent(Agent):
         if (isinstance(event, dict) and event.get("hook_event_name") == "PreToolUse" and not event.get("agent_id")
                 and event.get("tool_name") in ("Agent", "Task") and isinstance(result, dict)
                 and (result.get("hookSpecificOutput") or {}).get("permissionDecision") == "deny"):
-            # R-0052 r3 F3: an Agent call this hook denied never starts — it is not pending work.
             ti = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
             pending = (str(ti.get("subagent_type") or ""), str(ti.get("description") or ""))
             if pending in self.sub_pending:
@@ -1252,14 +1245,12 @@ class SharedClaudeAgent(Agent):
             origin = self.clear_pin or self.host.st.agent_session(self.kind + ".clear_from")
             self.host.st.set_agent_session(self.kind + ".clear_from", origin if isinstance(origin, str) else self.session["sessionId"])
             self.session = next(d for d in live if d["pid"] == self.session["pid"])
-            if self.cfg.get("shared_session_id"):   # P330: a pinned session moved by the desktop's /clear: the pin follows
+            if self.cfg.get("shared_session_id"):
                 from . import shared_pin
                 with contextlib.suppress(OSError):
                     shared_pin.write(self.host.st, self.kind, sid)
             self.cfg["shared_session_id"] = sid
         if sid != self.session["sessionId"]:
-            # Foreign sessions in the same project retain native permissions. P552 (#325 ②): a headless run the served session
-            # started itself gets no card either — except the four ③ kinds, which still need the owner's Face ID.
             if event.pop("_agentj_child", False) and name == "PreToolUse":
                 return await self._background_child(event, gone)
             return {}
@@ -1367,7 +1358,7 @@ class SharedClaudeAgent(Agent):
                 # Commit a Stop only if it carries the reply.
                 committed = bool(str(event.get("last_assistant_message") or "").strip())
                 self.stop_since_end = committed
-                if committed:               # P424 (#87): this turn is answered, whatever starts next
+                if committed:
                     self.stop_gens = [*self.stop_gens[-7:], self.turn_gen]
                 if not committed:
                     self._schedule_empty_stop()
@@ -1406,9 +1397,9 @@ class SharedClaudeAgent(Agent):
         if name == "PostCompact" or (name == "SessionStart" and event.get("source") == "compact"):
             import time
             self.compacted_at = time.time()
-            self.identity_applied.pop(sid, None)    # P116: a compacted context must read the identity again
+            self.identity_applied.pop(sid, None)
             hb = getattr(self.host, "heartbeat", None)
-            if hb is not None:                      # P156: the next beat carries the full heartbeat prompt again
+            if hb is not None:
                 with contextlib.suppress(Exception):
                     hb.forget("compact")
         if name == "UserPromptSubmit" and not event.get("agent_id"):
@@ -1431,15 +1422,15 @@ class SharedClaudeAgent(Agent):
         if name == "Stop" and not aid and getattr(self.state, "_deferred_stop", None) is not event:
             self.stop_event_context = None
         if name == "Stop" and not event.get("agent_id") and getattr(self.state, "_deferred_stop", None) is event:
-            self.stop_since_end = False         # P151b: held as a fake Stop (foreground sub-agent) — not this turn's end
+            self.stop_since_end = False
             self.stop_gens = [g for g in self.stop_gens if g != self.turn_gen]
         busy = getattr(self.host, "busy", None)
-        if busy is not None:                        # P150: the phone's 「在办事项」 dots (busy.py)
+        if busy is not None:
             with contextlib.suppress(Exception):
                 busy.set_context("shared-" + str(self.kind), harness=self.kind, cwd=self.cfg.get("dir"), pid=(self.session or {}).get("pid"))
                 with native_owner_launch.board_scope(self,event):
                     busy.hook_event(event, scope="shared-" + str(self.kind))
-                if name in ("SubagentStart", "SubagentStop") and event.get("agent_id"):   # P291: metadata only, for diagnosis
+                if name in ("SubagentStart", "SubagentStop") and event.get("agent_id"):
                     mem = getattr(busy, "mem", None)
                     self.host.st.log("busy_sub", event=name, id=str(event.get("agent_id"))[:8],
                                      count=len(mem) if isinstance(mem, dict) else None)
@@ -1456,7 +1447,7 @@ class SharedClaudeAgent(Agent):
             self.offset = 0
             self.discard_line = False
             self.seen.clear()
-            self.native_turn = False                # P198: the old session's flag never carries into the new one
+            self.native_turn = False
             self.compacted_at = __import__('time').time()
             self.meter(ctx=None, source_at=None)
             callback = getattr(self.host, "shared_clear", None)
@@ -1485,9 +1476,9 @@ class SharedClaudeAgent(Agent):
             if not (self.phone_turn and self.pending_text == str(event.get("prompt", ""))):
                 self._held_seen(str(event.get("prompt", "")))
                 if not event.get("agent_id"):
-                    self.last_phone_prompt = None       # P539: a desktop prompt — no phone words to put back
+                    self.last_phone_prompt = None
             if self.phone_turn and self.pending_text == str(event.get("prompt", "")):
-                self.last_phone_prompt = getattr(self, "cur_send", None)   # P539: the words a flag can hand back
+                self.last_phone_prompt = getattr(self, "cur_send", None)
                 if not event.get("agent_id") and getattr(self.cur_send, "await_background_readback", False):
                     readback = getattr(self.host, "background_done_readback", None)
                     if readback:
@@ -1506,9 +1497,8 @@ class SharedClaudeAgent(Agent):
                 tail = "\n\n" + reminder if reminder else ""
                 ctx = prov + self.identity_context(sid, "phone", reserve=len(prov) + len(tail)) + tail
                 return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": ctx}}
-            # P426 #181-4: a desktop instruction counts too; the one-time offer rides here
             offer = self._skill_offer(event) if not event.get("agent_id") else ""
-            if reminder or offer:                   # P159: a desktop turn of the served session gets the same hidden line
+            if reminder or offer:
                 return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                                "additionalContext": reminder + offer if reminder else offer.lstrip("\n")}}
         # A category grant does not survive revocation, stop or a changed signing
@@ -1552,8 +1542,6 @@ class SharedClaudeAgent(Agent):
                         'permissionDecisionReason':answer.get('message') or 'Owner verification required for protected control files.'}}
             elif not uv_list.fingerprint_command(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host),
                                                  host=self.host):
-                # ADR-0308 C (0313-open ruling 4): the attached session is the owner's main thread — native deletion is
-                # denied with the trashbin hint, no card, like RiskGuard; IRREVERSIBLE shapes keep the native ask.
                 from . import delete_redirect
                 if (text := delete_redirect.denial(self.cfg, tool, inp)) is not None:
                     self.host.st.log('ask_done', agent=getattr(self, 'kind', 'claude'), tool=tool, decision='deny',
@@ -1571,7 +1559,6 @@ class SharedClaudeAgent(Agent):
                             'permissionDecisionReason': 'Agent J checks the current owner page for this file operation.'}}
             return {}
         if name == "SessionStart" and not event.get("agent_id"):
-            # P116 (B11): startup / resume / clear / compact of the served session reads the identity (again)
             note = self._handoff_context(event.get("source"))
             ctx = self.identity_context(sid, "session_start:" + str(event.get("source") or "?"), force=True, reserve=len(note))
             ctx += note
@@ -1678,9 +1665,9 @@ class SharedClaudeAgent(Agent):
             return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}
         return {}
 
-    HOOK_MAX = 10000      # P159 measured (Claude Code 2.1.296): additionalContext over 10000 characters is swapped for a
+    HOOK_MAX = 10000
                           # 2 KB preview + a file path, so the whole hook answer (provenance + identity + reminder) stays under
-    INLINE_MAX = 9500     # P159 (was 9000): the zh identity stays inline; longer text → a private file the session Reads
+    INLINE_MAX = 9500
 
     def identity_bundle(self):
 
@@ -1688,7 +1675,7 @@ class SharedClaudeAgent(Agent):
             return None, None
         from . import main_identity
         try:
-            text = main_identity.prompt(self.cfg, harness="claude")   # P165: no Codex-only line on the hook path
+            text = main_identity.prompt(self.cfg, harness="claude")
         except (main_identity.IdentityError, OSError):
             return None, None
         return text, hashlib.sha256(text.encode()).hexdigest()
@@ -1907,7 +1894,7 @@ class SharedClaudeAgent(Agent):
             return Result(HELP + pick(getattr(self.host, "lang", "zh"), "\n共享 Claude：clear/compact 等当前回合结束后执行；成功以原生回执确认。", "\nShared Claude waits for the desktop turn and confirms native receipts."), "info")
         if name in ("context", "usage", "status", "cost", "model") and not arg:
             from . import claude_statusline
-            m = await self._fresh_native()        # P292: the status-line file is read off the loop
+            m = await self._fresh_native()
             self.meter(**m)
             if name == "context":
                 c = m.get("ctx") or {}
@@ -1967,7 +1954,7 @@ class SharedClaudeAgent(Agent):
                 return Result("没执行：模型切换正在进行，稍后再试。 / Not sent: a model switch is in progress.", "error")
             if go:
                 if name == "compact" and not prepped and not handoff.fresh(self.turn_began_at):
-                    prepped = True          # P151: the handoff first (agentj-handoff), then wait for idle again
+                    prepped = True
                     await self._handoff_prep()
                     if getattr(self, "_prep_unaccepted", False):   # 0378 Q1: a native that cannot dequeue — not 300 s of it
                         return Result(native_advisory.unaccepted_text(self, name), "error")
@@ -2018,7 +2005,7 @@ class SharedClaudeAgent(Agent):
             async def typed():
                 self._control_sent = (text, time.monotonic())
                 if atomic:
-                    os.write(self.master, text.encode() + b'\r')   # one chunk: no gap before its Enter (security r2)
+                    os.write(self.master, text.encode() + b'\r')
                     why = 'sent'
                 elif target is not None:
                     os.write(self.master, text.encode())
@@ -2105,7 +2092,7 @@ class SharedClaudeAgent(Agent):
             self.read_statusline()
             if name == 'clear' and not self.clear_history_ok:
                 return Result(pick(getattr(self.host, "lang", "zh"), "桌面已清空，但手机历史归档失败，旧页仍保留；请检查本机磁盘。", "Desktop cleared, but phone history archive failed; check local disk."), "error")
-            return Result("", sep=name == 'clear')   # P133: cmd_card adds 「✓ …」
+            return Result("", sep=name == 'clear')
         finally:
             self.control_name = None
 
@@ -2125,7 +2112,7 @@ class SharedClaudeAgent(Agent):
             return False, "offline", None
         reg = live[0].get('status')
         self.validate_session(reg)
-        go, why = self._control_gate(reg)      # P243: background work alone no longer holds the control
+        go, why = self._control_gate(reg)
         if go and not native_advisory.settled(self):
             go, why = False, "settle"           # 0378: idle must hold CONTROL_SETTLE_S past the turn end (dialog race)
         if go and (self.state.status != "idle" or self.native_turn or self.phone_turn):
@@ -2137,14 +2124,12 @@ class SharedClaudeAgent(Agent):
         return go, why, reg
 
     def _control_echo(self, text) -> bool:
-        # P133: the transcript's echo of our native slash is no desktop turn
         import time
         sent = getattr(self, "_control_sent", None)
         if sent and time.monotonic() - sent[1] < CONTROL_WAIT and text.strip() == sent[0]:
             self._control_sent = None
             return True
 
-    # ------------------------------------------------ P116 (B5): model / effort through the native picker, with receipts
     EFFORTS = CLAUDE_EFFORTS
     MODEL_WATCH = 20.0          # seconds to wait for the status line to report the switched model / effort
     MODEL_TTL = 15 * 60         # a switch the desktop never became idle for is dropped (Relay's PENDING_TTL)
@@ -2156,7 +2141,7 @@ class SharedClaudeAgent(Agent):
 
     def _read_native(self):
         from . import claude_statusline
-        try:                        # P565B: the session kept writing long after the last reading → the reading is expired
+        try:
             act = self.transcript.stat().st_mtime
         except (AttributeError, OSError):
             act = None
@@ -2204,7 +2189,6 @@ class SharedClaudeAgent(Agent):
 
     def learn_picker_rows(self, rows):
 
-        # Only model-row shapes are kept: a screen can be forged, and these names reach the phones (P538 review L1).
         rows = [r for r in rows or [] if isinstance(r, str) and len(r) <= 64
                 and re.fullmatch(r"(?:Default \()?(?:Opus|Sonnet|Fable|Haiku)\b[\w .()-]{0,48}|Default \(recommended\)", r)][:40]
         if not rows or rows == self.picker_rows:
@@ -2363,7 +2347,6 @@ class SharedClaudeAgent(Agent):
         async with self.attach_lock:
             return await self._attach_selected(allow_start)
 
-    # ------------------------------------------------------------ P147: follow the owner to a new session
     def _alive(self, session) -> bool:
         return any(d["pid"] == session.get("pid") for d in claude_sessions(self.cfg["dir"]))
 
@@ -2598,7 +2581,6 @@ class SharedClaudeAgent(Agent):
             return {"ok": False, "why": "target_unavailable", **self._reconnect_binding()}
         return {"ok": True, "changed": not same, "session": sid[:8]}
 
-    # ------------------------------------------------------------ P418 (#183 ①): the pinned session after a reboot
     def _reboot_plan(self, pinned, last_served):
 
         if not CLAUDE_SID.fullmatch(pinned or ""):
@@ -2907,7 +2889,7 @@ class SharedClaudeAgent(Agent):
         if not reattaching or self.native is not None:
             self._mark_own(sid, pid)
         book = getattr(getattr(self.host, "background_done", None), "recovery", None)
-        if book is not None and self.transcript.is_file():   # 0.26.8a2: once per earlier record, off the event loop
+        if book is not None and self.transcript.is_file():
             self._native_scan = asyncio.create_task(asyncio.to_thread(book.scan_native, self.transcript, f"shared-{self.kind}:{sid}"))
         self.failed_start = False
         self.heal_told = None
@@ -2937,7 +2919,6 @@ class SharedClaudeAgent(Agent):
         self._ready_watch = asyncio.create_task(self.ready_watch())
 
     async def ready_watch(self, delays=None) -> str:
-        # chairman 12-07: 「修复链接做的那件事，主机重启后必须自动做，不能等人点」
         if delays is None:
             delays = (5, *READY_WATCH) if self.startup_reconnecting() else READY_WATCH
         result = "skipped"
@@ -2965,7 +2946,7 @@ class SharedClaudeAgent(Agent):
                 if self.session is None:
                     await self.attach()
                 if self.session is not None and self.transcript is not None and self.transcript.is_file():
-                    self.read_transcript()      # P147: never after the session went away (it would kill this loop)
+                    self.read_transcript()
                 if self.session is not None:
                     live = claude_sessions(self.cfg["dir"], self.session["sessionId"])
                     exact = live and live[0].get("pid") == self.session.get("pid")
@@ -2983,7 +2964,7 @@ class SharedClaudeAgent(Agent):
                     self._pending_task = asyncio.create_task(self._apply_pending())
                 if self._observe_errors:
                     self._observe_errors = 0
-                    if self._observe_down and self.status == "down":   # P142 (B17): the transient error passed
+                    if self._observe_down and self.status == "down":
                         self._observe_down = False
                         self.failed_start = False
                         self.set_status("idle")
@@ -3114,7 +3095,7 @@ class SharedClaudeAgent(Agent):
                 text = blocks if isinstance(blocks, str) else "\n".join(
                     b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
                 if role in ("user", "assistant"):
-                    self.main_seen_at = time.monotonic()    # P243: main-thread activity restarts the quiet window
+                    self.main_seen_at = time.monotonic()
                 if role == "assistant":
                     from .heartbeat_check import sample
                     u = msg.get('usage') or {}
@@ -3129,7 +3110,7 @@ class SharedClaudeAgent(Agent):
                         if hb is not None:
                             hb.usage.observe('msg:' + str(msg.get('id') or ident))
                     if not ended:
-                        self.native_turn = True   # P135: a native turn is producing; its Stop clears this
+                        self.native_turn = True
                     hello = self.switch_hello()
                     if (not ended and hello and self.phone_turn and self.receipt_gen == self.turn_gen
                             and shared_turn_origin.display_received(self)
@@ -3155,21 +3136,21 @@ class SharedClaudeAgent(Agent):
                     from .transcript_input import human_input, proactive_origin
                     if item.get("isMeta") and self._from_phone(item, text):
                         self._held_seen(text)
-                        self._phone_anchor(text)  # P151b: 2.1.296 writes the peer (phone) message as an isMeta record
+                        self._phone_anchor(text)
                     via = proactive_origin(item, text)
                     ids = re.findall(r"<task-id>\s*([^<\s]+)\s*</task-id>", text) if via == "task" else []
                     for tid in ids:
-                        self.bg_live.pop(tid, None)     # P243: that background task has ended
+                        self.bg_live.pop(tid, None)
                     if via:
                         b = getattr(self.host, "busy", None)
                         sid = (self.session or {}).get("sessionId")
                         if ids and proactive_origin(item) == "task" and not self.untrusted() and shared_turn_origin.notification_trusted(self,ids) and all(getattr(b, "launched", {}).get(f"shared-{self.kind}:{sid}:{t}") is False for t in ids):
-                            self._host_turn("running")  # P570b: every job it names was launched by a trusted turn
+                            self._host_turn("running")
                         else:
                             self.native_source = provenance.system()
-                            self.untrusted_foreign = self.peer_low = True   # P570; #455 B1
+                            self.untrusted_foreign = self.peer_low = True
                             from . import application_ingress
-                            application_ingress.open_span(self.host)        # #0302 r2: guest-content harness turn
+                            application_ingress.open_span(self.host)
                         self.native_turn = True
                         self.stop_since_end = False
                         self._turn_begins(item.get("promptId"))
@@ -3182,7 +3163,7 @@ class SharedClaudeAgent(Agent):
                             finished=len(statuses) == len(ids) and all(s in ("completed", "failed") for s in statuses),
                             prompt=item.get("promptId") if official else None)
                         self.turn_began_at = handoff.now()
-                        mark = getattr(self.host, "proactive_turn", None)   # P132: the next agent-only page says where it came from
+                        mark = getattr(self.host, "proactive_turn", None)
                         if mark:
                             mark(via)
                             self.host.proactive_input = public_text(text)  # display only, never provenance
@@ -3199,10 +3180,10 @@ class SharedClaudeAgent(Agent):
                         continue
                     if not human_input(item, blocks, text):
                         self.native_source = provenance.normalize(None)
-                        application_ingress_span(self)   # #0302 r3: non-owner native turn opens a span
+                        application_ingress_span(self)
                         self.peer_low = self.peer_low or self.native_turn
                         continue
-                    self.stop_since_end = False   # P151: a new turn begins
+                    self.stop_since_end = False
                     self._turn_begins(item.get("promptId"))
                     if self.untrusted_state == "pending" and provenance.names_untrusted(text):
                         self._mark_untrusted("running", provenance.names_untrusted(text, True))   # a native version that runs it without UserPromptSubmit
@@ -3222,7 +3203,7 @@ class SharedClaudeAgent(Agent):
                     from . import continuation
                     continuation.invalidate(self)
                     self.native_source = provenance.terminal_input(item, blocks, text)
-                    application_ingress_span(self)   # #0302 r4 C1: terminal_input may be unknown (peer origin / envelope tag)
+                    application_ingress_span(self)
                     self.host.desktop_input(public_text(text), source=self.native_source)
                 # Assistant prose is emitted only by the committed Stop payload.
                 # Transcript timing is not a completion/ownership signal.
@@ -3270,7 +3251,7 @@ class SharedClaudeAgent(Agent):
                 src = peer_origin.source(unit)
         self.peer_low = self.peer_low or src["kind"] != "same_host"
         self.native_source = src
-        application_ingress_span(self)           # #0302 r3: peer (same-host or unverified) native turn
+        application_ingress_span(self)
         self._peer_text = text.strip() if src["kind"] == "same_host" else None
         self.host.st.log("shared_peer_source", result=src["kind"], reason=why)
         return True
@@ -3364,7 +3345,7 @@ class SharedClaudeAgent(Agent):
         if not isinstance(blocks, list):
             blocks = [{"type": "text", "text": blocks}] if isinstance(blocks, str) else []
         if self.turn_closed:
-            self.turn_closed = False    # P151b: the session wrote on after its end-turn tool: that end is not the last
+            self.turn_closed = False
         self.turn_last_msg = msg.get("id")
         # Native logs can split one assistant message over several transcript records.
         message = self.turn_last_msg if isinstance(self.turn_last_msg, str) and self.turn_last_msg else object()
@@ -3594,7 +3575,7 @@ class SharedClaudeAgent(Agent):
         emit = getattr(self.host, "emit", None)
         if emit:
             emit("shared_stop", agent="claude", phone=self.phone_turn, phone_input=phone, source="turn-end-empty")
-        if phone and self.streamed:     # P151b: the turn's text is already on the phone; nothing is missing
+        if phone and self.streamed:
             self.phone_reply_seen = True
             self.done.set()
         elif phone:
@@ -3603,7 +3584,7 @@ class SharedClaudeAgent(Agent):
             self.phone_reply_seen = True
             text = humane.of(self, "shared.empty_turn")
             note = getattr(self.host, "turn_wait_note", None)
-            if note:                    # P151b: on the page itself — never a separate 「这一页没有你的输入」 page
+            if note:
                 note(text, final=True)
             else:
                 self.host.agent_notice(text)
@@ -3612,7 +3593,6 @@ class SharedClaudeAgent(Agent):
             self.host.desktop_end()
             self.system_done.set()
 
-    # ------------------------------------------------ P151 (追加 1/2): compaction / clear handoff
     def _handoff_context(self, source) -> str:
 
         lang = getattr(self.host, "lang", "zh")
@@ -3871,8 +3851,6 @@ class SharedClaudeAgent(Agent):
             try:
                 await asyncio.wait_for(self.input_seen.wait(), CLAUDE_INPUT_WAIT)
             except asyncio.TimeoutError:
-                # Socket write is not native acceptance. Name the concrete reason (P127): managed policy, project /
-                # local / user setting, owner off, a session started before the change, or simply busy.
                 from . import claude_inbound
                 # Display consumption keeps this Send alive through its native final;
                 # it never sets the strict input/owner-attestation latches.
@@ -3891,13 +3869,11 @@ class SharedClaudeAgent(Agent):
                     native_advisory.unaccepted(self, tid, self.native_busy() or claude_inbound.hold_reason(self.cfg.get("dir")))
                     return
             native_advisory.recovered(self)
-            # A committed native Stop belonging to this phone input ends the turn; so does the turn end the transcript
-            # records when no Stop comes (P151, _turn_recorded_end). Registry idle and flush timing alone never do.
             await self._await_turn_end()
         except asyncio.TimeoutError:
             if await self._idle_reply():
                 return
-            if self.streamed:           # P151b (追加 5): its text is on the phone; the turn simply runs on at the Agent J host
+            if self.streamed:
                 self.host.st.log("shared_turn_end_streamed")
                 self.phone_reply_seen = True
                 return
@@ -3906,7 +3882,7 @@ class SharedClaudeAgent(Agent):
             text = (pick(lang, "共享 Claude 没有确认这一回合结束：", "The shared Claude never confirmed the end of this turn: ")
                     + why + pick(lang, "。请在Agent J 主机核实。", ". Please check the Agent J host."))
             note = getattr(self.host, "turn_wait_note", None)
-            if note:                    # P151b: the reason on the page itself, no separate 「这一页没有你的输入」 page
+            if note:
                 fn = getattr(self.host, "turn_failed", None)
                 if fn:
                     fn()
@@ -3975,7 +3951,7 @@ class SharedClaudeAgent(Agent):
                 stalled = True
                 limit = loop.time() + TURN_WAIT
                 self.host.st.log("shared_turn_stall", tool=(self.last_tool or ("-",))[0])
-                self._ask_rescue(None, why="stall")    # P307: a phone answer the session never took is sent as text
+                self._ask_rescue(None, why="stall")
                 self._show_wait(stall=True)
                 continue
             waits = [asyncio.ensure_future(self.done.wait()), asyncio.ensure_future(self.wait_more.wait())]
@@ -3999,10 +3975,6 @@ class SharedClaudeAgent(Agent):
                 or self.status == "compacting")
 
     async def _wait_busy_input(self, claude_inbound) -> bool:
-        # P133: busy, not held → 「Agent J 主机正忙，消息已排队」 and keep waiting.
-        # P135: a message injected into a native turn already running (a background-task notification, a desktop turn)
-        # gets no UserPromptSubmit: the next committed Stop — whichever turn it ends — answers this page (phone_claim).
-        # More phone messages meanwhile go in too; the reply lands on the last page, earlier ones say 「已合并到下一条回复」.
         if not self.native_busy() or claude_inbound.hold_reason(self.cfg.get("dir")):
             return False
         self.phone_claim = True
@@ -4132,7 +4104,7 @@ class SharedClaudeAgent(Agent):
         if result == "sent":
             self._stop_esc_at = time.monotonic()
             self.done.set()
-        elif result != "idle":      # P328: the phone's × / /stop reached a turn the phone cannot stop — say what to do instead
+        elif result != "idle":
             self.cannot_halt(pick(getattr(self.host, "lang", "zh"),
                                   "Agent J 主机上的 Claude Code 会话不能从手机中断（它的终端没有安全的中断通道），请在Agent J 主机上按 Esc。",
                                   "The Claude Code session on the Agent J host can't be stopped from the phone (its terminal has "
@@ -4199,8 +4171,6 @@ def owner_password_note() -> str:
 
 
 OC_SESSION = re.compile(r"ses[A-Za-z0-9_-]+")     # an OpenCode session id (Claude / Codex pins are UUIDs)
-# P326: what the owner reads when the OpenCode server THEY named cannot be used — what happened and the one command that
-# hands the job back to Agent J (unset the port: Agent J starts and manages its own OpenCode server)
 _UNSET = "agentj config unset agent.shared_opencode_port && agentj service restart"
 OWNER_PORT_BAD = {
     "zh": f"设置里的 OpenCode 端口（agent.shared_opencode_port）不是有效端口，Agent J 没法连上你的 OpenCode。想让 Agent J 自己启动、"
@@ -4214,8 +4184,6 @@ OWNER_ATTACH_FAIL = {
     "en": "The settings name your own OpenCode server (port {port}), but Agent J cannot reach it or the pinned session is not "
           "there; this message was not handed over. Check that OpenCode is running and the port / session ID are right; to let "
           "Agent J start and manage OpenCode itself, run on the Agent J host: `" + _UNSET + "`."}
-# P418 (#183 ②): the owner's own server is not running at all (nothing listens on the port — after a reboot it does not come
-# back by itself). Told apart from "reachable, but the password / session is wrong" (OWNER_ATTACH_FAIL / password note).
 OWNER_DOWN = {
     "zh": "你自己开的 OpenCode server（端口 {port}）没在运行——Agent J 主机重启后它不会自己起来。",
     "en": "Your own OpenCode server (port {port}) is not running — it does not come back by itself after the computer restarts."}
@@ -4232,8 +4200,6 @@ OWNER_DOWN_OPTS = {
 OWNER_DOWN_STARTED = {"zh": "已在端口 {port} 重新启动你的 OpenCode，并接回了会话。",
                       "en": "Restarted your OpenCode on port {port} and reattached the session."}
 OWNER_DOWN_START_FAIL = {"zh": "没能在端口 {port} 启动你的 OpenCode。", "en": "Could not start your OpenCode on port {port}."}
-# P418 RESUME (Jarvis 10-21): the owner's server had a password and serve's environment has none → never start it without
-# one (it would come back open); the card says the password is needed instead. No password before → we may start it.
 OWNER_DOWN_PW = {
     "zh": "你自己开的 OpenCode server（端口 {port}）没在运行，而且它原来设过密码。Agent J 这里没有这把密码，不会不设密码就替你启动它——"
           "需要你的 OpenCode 密码：请在 Agent J 主机上自己启动它，或用密钥卡把密码交给 Agent J。",
@@ -4257,7 +4223,7 @@ OWNER_START_WAIT = 30.0                 # s for a started server to listen
 class SharedOpenCodeAgent(OpenCodeAgent):
 
     desktop_turn = False
-    SUBAGENTS = False   # P426: OpenCode's own rules (+ the v1 guard plugin, which sees every session's tools)
+    SUBAGENTS = False
     def __init__(self, host, cfg):
         super().__init__(host,cfg)
         self.risk=RiskGuard(self)
@@ -4269,8 +4235,6 @@ class SharedOpenCodeAgent(OpenCodeAgent):
         # permissions still own all ordinary targets; no warning opt-in applies.
         if self.risk_channel:
             return
-        # P198 (C): under agentperm/ — the only part of the state dir the fence binds back (fence.py); at <state>/ the fenced
-        # plugin's hook could not reach it, SharedGuardReady never came and every turn ended in TimeoutError
         self.risk_channel=shared_hook.Channel(self.risk,shared_hook.channel_path(self.host.st.perm_dir,'opencode'))
         await self.risk_channel.start()
         shared_opencode_hook.install(self.cfg['dir'],self.risk_channel.path)
@@ -4367,16 +4331,10 @@ class SharedOpenCodeAgent(OpenCodeAgent):
         port = self.cfg.get("shared_opencode_port")
         pin = self.cfg.get("shared_session_id")
         if pin and not (isinstance(pin, str) and OC_SESSION.fullmatch(pin)):
-            # P326 (Mac 10-15): agent.shared_session_id is ONE pin for every harness — a Claude / Codex session id left there
-            # is not an OpenCode session. It used to send OpenCode down the owner-server branch ("set the loopback port"),
-            # the switch rolled back. It is not ours: our own server, the conversation agent.json names (or a new one).
             mine = self.host.st.agent_session(self.kind)
             self.cfg["shared_session_id"] = mine if isinstance(mine, str) and OC_SESSION.fullmatch(mine) else ""
             self.host.st.log("shared_pin_foreign", agent=self.kind)
         if not port:
-            # No owner server named: Agent J starts an ordinary native server itself (P326: also with an OpenCode session
-            # pinned — our server opens that session from OpenCode's own store, same folder, else a new one). Native config
-            # and permissions stay untouched.
             self.owned_server = True
             if not await self._installed_v2():
                 await self.prepare_risk()
@@ -4385,7 +4343,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                 await prepare(self)  # native v2 execute.before; no permission/model rewrite
             return await super()._spawn()
         if type(port) is not int or not 1 <= port <= 65535:
-            self.failed_start = True                  # P326: a failed start, not an idle Agent (the switch job ends at once)
+            self.failed_start = True
             self.local_fail(pick(getattr(self.host, "lang", "zh"), OWNER_PORT_BAD["zh"], OWNER_PORT_BAD["en"]))
             return False
         # Owner's server password is read from its native environment, never config
@@ -4398,7 +4356,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
             # P64: the owner's v2 server is attached (text, cards, desktop mirroring) by shared_opencode2's owner class
             from .shared_opencode2 import OwnerOpenCodeV2Agent
             if os.environ.get("OPENCODE_SERVER_PASSWORD"):
-                self._remember_owner_password(port)   # P418: it took our password — a later restart must keep one
+                self._remember_owner_password(port)
             self.proc = None
             self.__class__ = OwnerOpenCodeV2Agent
             self.host.st.log("agent_protocol", agent=self.kind, version="v2", owner=True)
@@ -4409,7 +4367,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
             self.failed_start = True
             self.local_fail(owner_password_note())
             return False
-        if self.owner_down:                           # P418 (#183 ②): nobody listens on the port (typically after a reboot)
+        if self.owner_down:
             self.proc = None
             return await self._owner_server_down(port)
         await self.prepare_risk(owner=True)          # the v1 pre-execution plugin on an owner's v1 server: opt-in
@@ -4440,7 +4398,6 @@ class SharedOpenCodeAgent(OpenCodeAgent):
             self._remember_owner_password(port)       # attached with a password: a later restart must keep one
         return True
 
-    # ------------------------------------------------------------ P418 (#183 ②): the owner's server is not running
     def _pw_mark_path(self):
         root = getattr(self.host.st, "root", None)
         return Path(root) / OWNER_PW_MARK if isinstance(root, (str, os.PathLike)) else None
@@ -4599,7 +4556,6 @@ class SharedOpenCodeAgent(OpenCodeAgent):
         try:
             status, info = await self.client.request("GET", "/api/info")
         except (OSError, ValueError, HTTPError, asyncio.TimeoutError) as e:
-            # P418 (#183 ②): refused / unreachable = no server at all; a timeout = something listens but hangs (not "down")
             self.owner_down = isinstance(e, OSError) and not isinstance(e, TimeoutError)
             return False
         self.owner_unauthorized = status == 401
@@ -4662,7 +4618,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                 self.desktop_finished = True
             if info.get("role") == "user" and self.message_roles[mid] is None:
                 self.native_source = self.out_src = provenance.normalize(None)
-                application_ingress_span(self)   # #0302 r3: OpenCode synthetic/ignored user turn
+                application_ingress_span(self)
         if ev.get("type") == "message.part.updated":
             part = p.get("part") or {}
             mid = part.get("messageID")
@@ -4678,7 +4634,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                         self.desktop_message_id = mid
                         self.risk.reset(mid)
                         self.native_source = provenance.terminal_input(part, [part], part.get("text") or "")
-                        application_ingress_span(self)   # #0302 r4 C1: terminal_input may be unknown (peer origin / envelope tag)
+                        application_ingress_span(self)
                         self.out_src = self.native_source
                         self.host.desktop_input(public_text(part.get("text") or ""), source=self.native_source)
                 return
@@ -4700,7 +4656,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                 self.host.desktop_end(native_complete=self.desktop_turn and getattr(self, "desktop_finished", False))
                 self.desktop_turn = False
                 from . import application_ingress
-                application_ingress.close_native_span(self)   # #0302 r4 C2: not while a non-owner send is pending
+                application_ingress.close_native_span(self)
         super().on_event(ev)
 
     def _text_part(self, part):
@@ -4713,7 +4669,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
         self.emitted.add(part.get("id"))
         if self.quiet:
             return
-        text = public_text(strip_reasoning(part.get("text") or ""))   # P198: a model's </think> reasoning is not the reply
+        text = public_text(strip_reasoning(part.get("text") or ""))
         if text:
             (self.host.desktop_text if self.desktop_turn else self.host.agent_text)(text)
 
@@ -4735,7 +4691,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
         if self.risk_channel:
             try:
                 await asyncio.wait_for(self.risk.ready.wait(),CONNECT_WAIT)
-            except asyncio.TimeoutError:   # P198 (C): fail closed, but say why (was a bare 「Agent 出错（TimeoutError）」)
+            except asyncio.TimeoutError:
                 self.host.st.log('shared_guard_not_ready', agent=self.kind, channel=str(self.risk_channel.path))
                 self.local_fail(pick(getattr(self.host, "lang", "zh"),
                     "手机审批守卫没有在 OpenCode 里就位，这条没有交给 Agent J（安全起见不放行）。请运行 `agentj doctor`，或在设置里关掉隔离后重试。",
@@ -4753,8 +4709,6 @@ class SharedOpenCodeAgent(OpenCodeAgent):
         from . import main_identity
         from .agent_opencode import turn_body
         main = self.owned_server and self.persist and not self.cfg.get('_workflow_ceo')
-        # Owned main gets its full constitution; an attached owner keeps native
-        # identity and receives only this phone turn's language instruction (+ P142's hidden language reminder).
         body = {"messageID": mid, **turn_body(text, self.cfg, main)}
         m = split_model(self.cfg.get("model")) if self.owned_server else None
         if m:                       # P63: the owner's `agentj agent opencode --model` / phone /model on our own server
@@ -4795,7 +4749,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
             self.message_roles[mid] = None if info.get("synthetic") or info.get("ignored") else info.get("role")
             if info.get("role") == "user" and self.message_roles[mid] is None:
                 self.native_source = self.out_src = provenance.normalize(None)
-                application_ingress_span(self)   # #0302 r3: OpenCode synthetic/ignored user turn
+                application_ingress_span(self)
             for part in message.get("parts") or []:
                 if info.get("role") == "user":
                     self.on_event({"type": "message.part.updated", "properties": {"part": part}})
@@ -4841,7 +4795,6 @@ def opencode_cannot_stop(agent) -> str:
 
 def make_shared(host, cfg):
     if "shared_pin_owner" in cfg and cfg.get("kind") in ("claude", "codex", "opencode"):
-        # P330: absorb a new owner choice (or a pre-P330 config) into the per-harness pins once, at serve start
         from . import shared_pin
         with contextlib.suppress(OSError):
             owner, seen = cfg["shared_pin_owner"] or "", host.st.agent_session(shared_pin.OWNER) or ""

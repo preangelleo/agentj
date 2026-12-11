@@ -18,8 +18,10 @@ class SkillShadow(unittest.TestCase):
     def test_frozen_bundled_skill_inventory(self):
         expected=json.loads(p.SKILLS.with_name('bundled_skills.json').read_text())['skills']
         # Frozen inventory; any addition is a deliberate, ticketed change. 0.30.7: +agentj-relay-check (integrate1,
-        # then +agentj-ego-lite (11-24 follow-up for the dedicated browser) — 38 → 39.
-        self.assertEqual(len(expected),39)
+        # then +agentj-ego-lite (11-24 follow-up for the dedicated browser) — 38 → 39; 0.31.9 R-0101 +agentj-cloudflare
+        # (chairman 12-10: "就在我们下一个版里把这个打包进去……基础功能") — 39 → 40.
+        self.assertEqual(len(expected),40)
+        self.assertIn("agentj-cloudflare", expected)
         self.assertIn("agentj-ego-lite", expected)
         self.assertEqual(sorted(expected),sorted(x.name for x in p.SKILLS.iterdir() if x.is_dir()))
         self.assertEqual(set(x.name for x in p.SKILLS.iterdir()),set(expected)|{'aliases.json'})

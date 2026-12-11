@@ -24,7 +24,7 @@ import secrets
 import time
 
 from . import activity, approvals, confirm_tier, controls, passkey, wire
-from .devnames import device_names   # P179
+from .devnames import device_names
 from .state import MAX_DEVICES
 from .text import clean_label, pick
 
@@ -56,12 +56,12 @@ def rows(st, online: set, me: str | None = None) -> list[dict]:
         if not isinstance(did, str) or not isinstance(v, dict):
             continue
         src = str(v.get("source", "local"))
-        n = device_names(v)              # P179: who named it — the device itself at pairing, or the owner (+ the device's own label)
+        n = device_names(v)
         out.append({"id": did, "name": clean_label(n["name"] or str(v.get("name", ""))), "paired_at": _num(v.get("paired_at")),
                     "seen": _num(v.get("seen")), "online": did in online, "me": did == me,
                     "source": "phone" if src.startswith("phone") else src if src in ("local", "account") else "local",
                     "named_by": n["named_by"], "self_name": clean_label(n["self_name"] or ""),
-                    "pk": st.passkey_state(did)})   # P539: none | local | borrowed | unknown (never the id); P555: legacy own key = local
+                    "pk": st.passkey_state(did)})
     return out
 
 
@@ -80,10 +80,6 @@ class Remotes:
         from .security_rotation import view
         return {"security_rotation": True, "security_stage": view(h.st)["stage"], "limit": MAX_DEVICES, "items": rows(h.st, h._online(), s.device),
                 "can_add": remote_pair.enabled(h.st), "busy": bool(p) and not mine,
-                # 0.30.7 one-card unbind (REPORT-0304-frozen #2, chairman-approved design): this host promises that a
-                # signed dev_unbind of ANOTHER remote without `fa` never executes — it only answers passkey_required with
-                # a host-bound challenge. Only then may the page send that request before its single Face ID sheet.
-                # Advertised from the same run-time tier table the check reads; old hosts never send it → two steps.
                 "unbind_one": confirm_tier.owner_action("dev_unbind") == confirm_tier.UV}
 
     async def push_list(self) -> None:
@@ -103,7 +99,7 @@ class Remotes:
         kind = onboarding.kind_of(items[0]['self_name'] or items[0]['name']) if len(items) == 1 else None
         await h.send_app(s, {"t": "devs", **snap})
         await h.send_app(s, {"t": "pair_guide", "kind": kind if kind in ('phone', 'computer') else None})
-        await h.send_app(s, {"t": "pk_state", "s": h.st.passkey_state(s.device), **(h.pkpeer.check_fields(s) if getattr(h, "pkpeer", None) else {})})   # P539 · P555: + self-check
+        await h.send_app(s, {"t": "pk_state", "s": h.st.passkey_state(s.device), **(h.pkpeer.check_fields(s) if getattr(h, "pkpeer", None) else {})})
 
     async def changed(self) -> None:
         """All successful allowlist mutations converge here, regardless of their approval route."""
@@ -141,8 +137,6 @@ class Remotes:
             return await h._ctl_res(s, r, t, False, why="shape")
         offer = None
         if t == "dev_unbind" and target["device"] != s.device and confirm_tier.owner_action(t) == confirm_tier.UV:
-            # P550 (P551 review S4): the tier comes from confirm_tier's table at run time, not only from the tests. P551 (#318) ③: unbinding ANOTHER remote needs this remote's Face ID (a stolen phone cannot lock the owner out);
-            # a remote unbinding itself only gives up its own access
             offer = await h.owner_uv_offer(s, r, t, target, obj)
             if offer is None:
                 return
@@ -152,7 +146,7 @@ class Remotes:
         if why:
             h.st.log("control_refused", device=s.device, action=t, reason=why)
             controls.log(h.st, action=t, device=s.device, result="refused:" + why,
-                         extra={"passkey": "uv"} if offer is not None else None)   # P550 (S5): Face ID was asked
+                         extra={"passkey": "uv"} if offer is not None else None)
             h.activity("control_refused", action=t, by=s.name or s.device, why=why)
             return await h._ctl_res(s, r, t, False, why=why)
         if t == "dev_unbind" and target["device"] == s.device and target["device"] in h.st.devices():
@@ -166,7 +160,7 @@ class Remotes:
             result, extra = "bad_name", {}
         h.st.log("control", device=s.device, action=t, result=result)
         controls.log(h.st, action=t, device=s.device, result=result, obj=target, sig=obj.get("sig"), n=obj.get("n"),
-                     ts=obj.get("ts"), extra={"passkey": "uv"} if offer is not None else None)   # P550 (S5): passed with Face ID
+                     ts=obj.get("ts"), extra={"passkey": "uv"} if offer is not None else None)
         if self.host.sessions.get(s.cid) is s:     # an unbind of this very remote detached it: nothing more to say
             await h._ctl_res(s, r, t, result == "ok", **({} if result == "ok" else {"why": result}), **extra)
         if result == "ok" and t == "dev_name":
@@ -198,7 +192,7 @@ class Remotes:
         if name_problem(target["name"]):
             return "bad_name", {}
         name = clean_label(target["name"].strip())[:NAME_MAX]
-        if not await asyncio.to_thread(h.st.rename_device, target["device"], name, "phone"):   # P179: owner_name via a remote
+        if not await asyncio.to_thread(h.st.rename_device, target["device"], name, "phone"):
             return "gone", {}
         for x in h.sessions.values():
             if x.device == target["device"]:

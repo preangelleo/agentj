@@ -38,7 +38,7 @@ MERGE = 3                           # triage notices per hook per minute before 
 WAKE_WAIT = 20
 RECONNECT = (1.0, 60.0)
 SECRET_DIR = "~/.local/share/agentj-hooks"
-OWNER_TOOL = "agentj hook owner-channel"     # R-0081: the owner-channel registration card (uv_list.COMMANDS)
+OWNER_TOOL = "agentj hook owner-channel"
 PROOF_KEYS = ("rid", "device", "sig", "fa", "summary", "kind", "channel", "approval_v", "envelope")
 _PEER = contextvars.ContextVar("agentj_hook_peer", default=None)     # hooks.sock kernel peer pid (on_client)
 _PEER_FD = contextvars.ContextVar("agentj_hook_peer_fd", default=None)   # its SO_PEERPIDFD (Linux), closed with the connection
@@ -113,7 +113,7 @@ class HookService:
         self.server = None
         self.cards: set[asyncio.Task] = set()
         self.widening: set[str] = set()                           # resident hooks with a widening card open
-        self._ledger: tuple = (None, {})                          # R-0081 r1: approvals.log lines of OWNER_TOOL
+        self._ledger: tuple = (None, {})
         provenance.HOOK_LIVE = self.owner_live
 
     # ------------------------------------------------------------ helpers
@@ -338,12 +338,9 @@ class HookService:
             self.log("hook_refused", hook=hid[:8], reason=why)
             self._fail_warn(h)
             return (405, {"error": "method"}) if why == "method" else (401, {"error": why})
-        owner = None        # R-0081: only a local forward from the bound sender unit, outside every Agent; decided after the
-        # HMAC check (r3 INFO-2) and before dedupe / limits (r4 L1: no await between seen_any and the bookkeeping below)
+        owner = None
         if not test and meta.get("local") and peer is not None and self.owner_name(h) and await asyncio.to_thread(peer):
             owner = provenance.hook_owner(hid, h["name"], h["owner"]["binding"])
-        # review H2: limits first, the dedupe keys are recorded only for a delivery that is accepted — a 429 never turns the
-        # sender's retry into a "duplicate"
         if self.store.seen_any(hid, keys):
             self.log("hook_duplicate", hook=hid[:8])
             return 200, {"ok": True, "duplicate": True}
@@ -376,7 +373,7 @@ class HookService:
         else:
             self.store.remember(hid, keys)
         once = h["life"] == "once" and not test
-        if once:                      # review M1: used up before the first await — a concurrent second delivery gets 410
+        if once:
             h["state"] = "used"
         delivery_hook = h.copy()       # Keep the routing decision consistent across the disk write.
         try:
@@ -560,7 +557,7 @@ class HookService:
                 or automation_grant.context_refusal(self.host)
                 or provenance.owner_channel(provenance.turn_source(self.host.agent)) == "hook"):
             return {"ok": False, "why": "owner_turn"}
-        props = await asyncio.to_thread(_unit_show, sender)      # r4 INFO-1: only inside a confirmed owner turn
+        props = await asyncio.to_thread(_unit_show, sender)
         if props.get("ActiveState") != "active" or not str(props.get("MainPID") or "").isdigit() or int(props["MainPID"]) <= 1:
             return {"ok": False, "why": "owner_sender_inactive"}
         binding = self.store.owner_binding(h)
@@ -762,7 +759,7 @@ class HookService:
                 return {"ok": False, "why": "no_hook"}
             if self.mcp.get(h["id"]):
                 return {"ok": False, "why": "phone_only"}
-            if not self._owns(h, req):            # review M2: an order reads, waits on and changes only its own hooks
+            if not self._owns(h, req):
                 return {"ok": False, "why": "not_yours"}
             if t == "show":
                 return {"ok": True, "hook": self.view(h), "deliveries": self.store.deliveries(h["id"], 10)}
@@ -882,7 +879,7 @@ class HookService:
 
     async def _update(self, h: dict, req: dict) -> dict:
         u = req.get("set") if isinstance(req.get("set"), dict) else {}
-        if h["state"] == "pending":            # review M3: the card shows one definition; nothing changes under it
+        if h["state"] == "pending":
             return {"ok": False, "why": "pending"}
         if u.get("e2e") is True and not h.get("e2e"):      # tightening: at once, no card
             hooks.e2e_ok(h["auth"])
@@ -917,7 +914,7 @@ class HookService:
             if req.get("order") and u["target"] not in ("order:" + req["order"], "wait"):
                 raise hooks.HookError("bad_target", "an order delivers to itself or to wait")
             new["target"] = u["target"]
-            widen = widen or u["target"] != h["target"]      # review M3: re-routing a resident hook is the owner's call
+            widen = widen or u["target"] != h["target"]
         if "ttl" in u:
             if h["life"] == "resident":
                 raise hooks.HookError("bad_life", "resident hooks do not expire")
@@ -989,8 +986,6 @@ class HookService:
             self.log("hook_rotated", hook=h["id"][:8], src="enc_key")
             return {"ok": True, "hook": self.view(h), "enc_key": True}
         if h["life"] == "resident" and h.get("secret_set", True):
-            # review M2: a resident hook's secret decides who may post into the owner's phone — a new one is the owner's card.
-            # Exception: the first Stripe whsec_ after creation (until then nothing could verify).
             return await self._rotate_card(h, req["secret"].encode() if given else None, grace, req.get("secret_out"))
         if given:
             key = req["secret"].encode()
@@ -1017,9 +1012,9 @@ class HookService:
             if getattr(a, "tool", None) != "agentj secret request" or inp.get("hook") != hid or not inp.get("rotate"):
                 continue
             fut = getattr(a, "fut", None)
-            if fut is None or fut.done() or getattr(a, "parked", False):   # review S1: never cut an owner's open question
+            if fut is None or fut.done() or getattr(a, "parked", False):
                 continue
-            from . import card_turn                  # 0.31.1: dead only when its issuing turn is (card_turn), not the live turn
+            from . import card_turn
             if card_turn.live(self.host, getattr(a, "card_issued", None)):
                 return False
             a.withdrawn = "superseded"
@@ -1068,9 +1063,6 @@ class HookService:
                 if self.lang != "en" else f"Rotate the secret of resident webhook 「{h['name']}」 (the old one stays valid "
                 f"{grace // 3600} h). The new secret {'comes from the file you saved with a secret card' if key else 'is generated and written to a file on this computer'}.")
 
-        # Hotfix 2026-11-10: the card is asked and awaited inside the caller's request, so it is bound to the turn that
-        # is still waiting on `agentj hook rotate` (was: a detached task after the CLI had already printed 「已发审批卡」;
-        # the turn ended, and every Touch ID was refused 「操作上下文已变化」).
         try:
             try:
                 ans = await self.host.ask("agentj secret request", {"card": text, **bound}, batch=False)
@@ -1229,13 +1221,6 @@ class HookService:
         await self.host.send_app(s, {"t": "hook_list_res", "r": r, "ok": True, **body})
 
 
-# 0304-frozen A3: what an automation send grant binds. The hook's identity and everything that decides who may post into
-# it, where its deliveries go and what the Agent is told about it: auth method (`auth` holds the method, headers and
-# algorithm, never the secret, which lives in secrets/<id>.json), source-IP allow list, delivery target, life, preset,
-# e2e, and the note (the text the Agent reads as the hook's purpose, hooks.envelope). Not counters / last / fails / count
-# / seal / name / enabled / approved, which are volatile or change nothing a sender controls. Secret rotation does not
-# void a grant (security r1 F8: rotation only narrows who can post). (_rotate_card hashes the whole record: it guards
-# one card's few seconds, not a durable grant.)
 GRANT_FIELDS = ("id", "preset", "life", "auth", "ip_allow", "target", "e2e", "note")
 
 
@@ -1386,7 +1371,7 @@ def owner_proof_ok(st, text: str, proof, ledger=None) -> bool:
         if not approvals.verify(sk, wire.unb64u(proof["sig"]), channel, proof["device"], proof["rid"], "allow", d,
                                 **({"approval_v": 2} if v == 2 else {})):
             return False
-        r = ledger(proof["rid"]) if ledger is not None else None     # security r1 M3: the host logged this very answer
+        r = ledger(proof["rid"]) if ledger is not None else None
         if ledger is not None and (not r or r.get("decision") != "allow" or r.get("device") != proof["device"]
                                    or r.get("shown_sha256") != d or approvals.check_record(st, r) != "ok"):
             return False
@@ -1530,7 +1515,7 @@ def _write_secret(dest: str, value: str, hid: str) -> str:
         raise SystemExit("✗ 密钥不能写进 Agent J 的状态目录 / not inside Agent J's state directory")
     d = pathlib.Path(real_parent)
     home = pathlib.Path(os.path.realpath(os.path.expanduser("~")))
-    for up in (d, *d.parents):                  # review L6: a secret inside a git work tree is one `git add .` from a leak
+    for up in (d, *d.parents):
         if up == home or up == up.parent:       # (a dotfiles repo at ~ itself does not count)
             break
         if (up / ".git").exists():
@@ -1725,7 +1710,6 @@ def cmd_hook(a) -> None:
         req = {"t": "rotate", **base, "grace": a.grace, **({"enc_key": True} if a.enc_key else {})}
         if a.secret_file:
             req["secret"] = _read_secret(a.secret_file)
-        # hotfix 2026-11-10: a resident hook's rotate now waits for the owner's card (≤ approval TTL, 120 s)
         print("  （常驻 hook 换密钥要主人在手机上批准，本命令最多等 2 分钟 / a resident hook waits up to 2 min for the owner's card）",
               file=sys.stderr, flush=True)
         res = _call(req, timeout=300)

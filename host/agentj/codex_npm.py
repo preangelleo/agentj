@@ -26,10 +26,10 @@ def _manifest(root):
 
 # Published npm entrypoint bytes. Customized scripts retain their ordinary launch path.
 LAUNCHERS = {
-    'baefc109b871e73a7bab298ee19b8bf73c8b647c4f8649a9794fc5db01db17b9',  # 0.130.0
-    '134063e133f0b4244fa3b251acf973d4fe4b4aeeacbdc135211bf480f59f1477',  # 0.145.0 / 0.150.0
-    '61b0194f3bb6534439c8d26a3ed57d0805f84b884588b761795323eeb92fcf70',  # 0.155.0 to 0.165.0
-    'e14fc83739c13c1074b12bd1acce4010c893c7f6fbfc1593b4a31d74cabb57af',  # 0.166.0 / 0.167.0
+    'baefc109b871e73a7bab298ee19b8bf73c8b647c4f8649a9794fc5db01db17b9',
+    '134063e133f0b4244fa3b251acf973d4fe4b4aeeacbdc135211bf480f59f1477',
+    '61b0194f3bb6534439c8d26a3ed57d0805f84b884588b761795323eeb92fcf70',
+    'e14fc83739c13c1074b12bd1acce4010c893c7f6fbfc1593b4a31d74cabb57af',
 }
 
 

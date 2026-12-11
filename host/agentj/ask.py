@@ -56,8 +56,6 @@ NOTE = {
             "en": "The card is malformed and was not shown: {detail}. Fix it and retry, or ask in text."},
 }
 
-# P368 (#79): what the phone shows must fit a phone row — an option label ≤ 12 字, the text under it (description, preview,
-# each) ≤ 60 字. 字 = one CJK / full-width character, or two narrow ones (so 24 letters for an English label). Over → bad.
 LABEL_MAX, UNDER_MAX = 12, 60
 
 

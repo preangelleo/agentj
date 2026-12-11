@@ -30,7 +30,7 @@ GROUP_TITLE = {"core": ("基本连接", "Your connection"), "machine": ("电源�
 CHOICES = ("selected", "unused", "undecided")
 STATES = ("pending", "waiting_local", "verified", "attention", "deferred", "unsupported", "not_applicable")
 # What the card's buttons may ask for (setup_mark, signed). "later" = deferred (kept as unfinished), "unused" = "I won't use this".
-ACTIONS = ("install_browser", "adopt_browser", "open_login")  # P131: the host performs them after the mark
+ACTIONS = ("install_browser", "adopt_browser", "open_login")
 MARKS = ("selected", "unused", "later", "start_exit", keep_awake.CONFIRM_WINDOWS_AWAKE) + ACTIONS
 REQUEST_EGO = "request_ego_profile"
 
@@ -107,7 +107,6 @@ ITEMS = [
      "让Agent J 主机屏幕熄灭，手机关掉 Wi-Fi 用蜂窝网络发一句话，收到回复就完成。",
      "Let the Agent J host's screen turn off, switch the phone to mobile data and send a message; a reply completes it."),
 ]
-# P225: guide membership; owner_guide presents existing journal evidence locally.
 GUIDE = tuple(i[0] for i in ITEMS if i[2] == "required" and i[0] not in ("exit", "desktop"))
 BY_ID = {i[0]: i for i in ITEMS}
 REQUIRED = tuple(i[0] for i in ITEMS if i[2] == "required")
@@ -181,7 +180,6 @@ def read(st) -> dict | None:
         return fresh
     base = _blank(st)
     base.update({k: rec[k] for k in base if k in rec and k != "items"})   # items merge row by row below: a newer
-    # release's item (P170 "mail") keeps its blank row instead of vanishing with the old dict (0.20.0 KeyError: 'mail')
     for iid, row in base["items"].items():
         got = rec["items"].get(iid)
         if isinstance(got, dict):
@@ -256,7 +254,6 @@ def probe(st, iid: str, ctx: dict) -> tuple[str, str | None]:
         return ("verified", None) if cloud.read_cloud(st) else ("waiting_local", "not_bound")
     if iid == "harness":
         c = st.agent_config()
-        # P279: where Claude Code / Codex are not offered (the last `agentj agent route`), the row recommends Ark / Kimi (P335)
         from . import ai_route
         route = ai_route.cached(st)
         kimi = bool(route and route["route"] == "kimi")
@@ -343,7 +340,7 @@ def probe(st, iid: str, ctx: dict) -> tuple[str, str | None]:
         return ("verified", None) if isinstance(view, dict) and view.get("bound") else ("pending", "not_configured")
     if iid == "tg":
         from . import telegram
-        return ("verified", None) if telegram.configured(st) else ("pending", "not_configured")   # P142 (B14): serve's env
+        return ("verified", None) if telegram.configured(st) else ("pending", "not_configured")
     if iid == "mail":
         from . import mail
         return mail.first_run_probe(st, ctx)
@@ -405,7 +402,7 @@ def run_checks(st, rec: dict, only: list[str] | None = None, serve: dict | None 
         if exp and ev:                                # the round trip itself is only good for EXIT_FRESH
             exp = min(exp, int(ev.get("at", 0)) + EXIT_FRESH)
         row.update(state=state, reason=reason, checked_at=now, expires_at=exp)
-    if "ai_route" in ctx:                             # P279: the harness row's Kimi link (codes + link only)
+    if "ai_route" in ctx:
         if ctx["ai_route"]:
             rec["ai_route"] = ctx["ai_route"]
         else:
@@ -476,7 +473,6 @@ def counts(rec: dict) -> dict:
     return c
 
 
-# ------------------------------------------------------------------ P131: what failed, what it affects, what to do next
 SITE_ITEMS = ("gmail", "youtube", "bili", "douyin", "wechat")
 # reason → (zh, en) fact. {title} = this item, {browser} = which browser was checked, {port} = the adopted / found port.
 FACT = {
@@ -564,7 +560,7 @@ def explain(rec: dict, iid: str) -> dict | None:
             "en": {"title": en, "port": port, "browser": f"the browser you registered (port {port})" if adopted else "Agent J's own browser",
                    "other": "" if adopted else " (your everyday browser does not count)"}}
     reason = row["reason"] or ""
-    if iid == "harness":                              # P279: the link and its disclosure, together
+    if iid == "harness":
         from . import ai_route
         link = (ai_route.journal_entry(rec.get("ai_route")) or {}).get("link") or ai_route.invite(use_platform=False)
         for lang in ("zh", "en"):

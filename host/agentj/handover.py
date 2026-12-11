@@ -18,11 +18,11 @@ from .state import DEFAULT_WEB, MAX_DEVICES, State, state_dir
 
 LANGS = ("zh", "en")
 DOCS_URL = "https://agentj.app/docs/"
-PHILOSOPHY_URL = "https://agentj.app/docs/philosophy/"   # P186
-MANUAL_URL = "https://agentj.app/docs/manual/"   # F23 (0.15.2): the illustrated user guide (= the Agent's agentj-manual skill)
+PHILOSOPHY_URL = "https://agentj.app/docs/philosophy/"
+MANUAL_URL = "https://agentj.app/docs/manual/"
 REFUND_DAYS = 7
 CONTACT = "founder@agentj.app"   # refunds and billing (site pricing / refund policy)
-FEEDBACK = "feedback@agentj.app"  # P168: the human fallback mailbox when the Agent cannot report (offline, agentj.app unreachable)
+FEEDBACK = "feedback@agentj.app"
 AGENT_LABEL = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "kimi": "Kimi Code", "qwen": "Qwen Code", "dsh": "DeepSeek Harness"}
 
 

@@ -26,17 +26,8 @@ REDLINE_CATS = ("credentials", "spend", "price")
 # host cards that are a decision of their own, never auto-allowed by a level (pairing, sandbox, login rescue, goal, quota)
 from . import policy_registry
 HOST_CARDS = tuple(tool for tool in policy_registry.HOST_TOOLS if not tool.startswith("agentj "))
-# P551: under `harness` these still ask — the harness's own cards (OpenCode doom-loop / task, questions) and decisions that are
-# not an approval layer (pairing, sandbox, login rescue, resident hooks, the terminal); a same-owner change is Agent J's own ②
-# (review B1) changing Agent J's own settings, quota account or a paused automation is not an approval the harness has —
-# it keeps its card
-# P573 (#386 ⑤): the OpenCode doom-loop card, a quota account switch and resuming a paused automation are a button that
-# 「全放行」 does not ask; what lets the Agent widen its own permissions (`agentj config` security keys, resident hooks,
-# pairing, the sandbox launch, login rescue, the web terminal) still asks there.
 HARNESS_FREE = ("AgentJSameOwnerAction", "DoomLoop")
 HARNESS_KEEPS = tuple(tool for tool in HOST_CARDS if tool not in HARNESS_FREE) + ("agentj config", "agentj tasks migrate", "agentj plaza")
-# P573 (e): harness_floor reasons that keep Face ID — the Agent approving itself or a key going out; a fetch run in the
-# same call ("injection") is one button instead (still asked under 「全放行」)
 FLOOR_FACE = ("hooks", "settings", "credentials")
 
 
@@ -47,9 +38,6 @@ PARK_MAX = 8             # parked cards at once (the oldest is withdrawn)
 OFFLINE_GAP = 900        # one Telegram / e-mail reminder per this many seconds
 
 
-# P552 (#325 ③): 「全放行」 and 「跟随 AI 编程工具」 are one switch now, 「减少弹窗」 (`harness`). A released `full` (config + its
-# signed record) is read as written (nothing is rewritten) and, while its signature is live, is in force as `harness` — no
-# re-confirmation, no notice (chairman 10-26 23:5x, accepting security review B3). A lapsed one is shown like any other.
 MERGED = {"full": "harness"}     # what a released value is in force as (and what a re-confirmation signs)
 
 
@@ -202,7 +190,7 @@ def note_signer(st, key: str, value, device: str, sign_pub: bytes, rid: str, sig
     d = signers(st)
     d[key] = {"value": value, "device": device, "sk_sha": _sk_sha(sign_pub), "rid": rid, "at": int(time.time()),
               "n": signed.get("n"), "ts": signed.get("ts"), "sig": signed.get("sig"),
-              **({"name": str(name)[:60]} if name else {})}     # P552: additive — older records have no name
+              **({"name": str(name)[:60]} if name else {})}
     _write_private(_path(st), json.dumps(d, ensure_ascii=False).encode())
 
 
@@ -319,21 +307,9 @@ def _en(lang) -> bool:
     return str(lang or "").startswith("en")
 
 
-# P552 (#325 ③) + P556 (chairman 10-27): one name for the merged switch, 「全放行」 / Full access (`full` is the same switch,
-# kept for released configurations; the stored value stays `harness`, nothing is migrated on disk)
 NAME = {"zh": {"safe": "安全", "standard": "中等", "full": "全放行", "harness": "全放行"},
         "en": {"safe": "Safe", "standard": "Standard", "full": "Full access", "harness": "Full access"}}
 
-# P556: what 「全放行」 does to the AI coding tool Agent J starts itself (read at its start; safe / standard → its normal start
-# again, restarted before the next turn). Only Agent J's own launch changes — never the owner's config files. No harness gets
-# its own allow-everything switch: each one skips something Agent J relies on (security review P556) —
-#   Claude Code `--dangerously-skip-permissions` / bypassPermissions: its prompts never reach Host.ask, so a Telegram group
-#     member's / visitor's turn (group_source), an avatar step and the floor below go unchecked, and the PreToolUse hook alone
-#     can be skipped (a hook timeout, a managed policy); Codex `never` / `--dangerously-bypass-approvals-and-sandbox`: Codex
-#     never asks Agent J at all; OpenCode `allow`, Kimi / Qwen yolo, DeepSeek workspace-write: the permission request goes.
-# So the harness keeps asking Agent J and Agent J answers every request itself (same effect for the owner):
-#   answer      Claude Code (its own bash sandbox off for this start) · OpenCode · Kimi · Qwen · DeepSeek · Agent J Harness
-#   no_sandbox  Codex: also the thread sandbox danger-full-access whatever config.toml says (approvals stay `untrusted`)
 MAX_HOW = {"codex": "no_sandbox"}
 
 

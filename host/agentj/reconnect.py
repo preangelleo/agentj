@@ -120,7 +120,6 @@ def run(st, lang="zh", session=None, ask=None, out=None, ctl=None, service=None,
     caller = env.get("CLAUDE_CODE_SESSION_ID") if claude else None
     from_claude = claude and bool(caller or env.get("CLAUDECODE"))
     if brokered and shared is False and not session:
-        # ADR-0311
         caller, from_claude = None, False
     if shared is False and (session or from_claude):
         return finish(False, "后台服务和中继正常。手机当前连的是 Agent J 的 Claude 独立会话。要接这个终端，请先在手机设置中切到共享会话模式。",

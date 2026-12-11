@@ -930,19 +930,25 @@ export function close() {
  *  version notice checks version.json; this action remains an explicit owner choice. */
 let guardedReload = null;
 export function setReloadGuard(guard) { guardedReload = guard; }
+// R-0103 (12-11 11:56–11:57: the M1 pressed 「更新并刷新」 and no new page reached the host): the clean-up before the reload is
+// bounded — Safari can leave the service-worker registry or the cache storage pending — and the reload follows either way.
+export const REFRESH_CLEANUP_MS = 3000;
 export async function refreshApp({silent=false, beforeReload=null} = {}) {
   if (!silent) say(t('set.refreshGo'));
+  let timer;
   try {
-    if ('serviceWorker' in navigator) {
-      for (const r of await navigator.serviceWorker.getRegistrations()) {
-        try { await r.update(); } catch { /* offline: unregistering is still right */ }
-        await r.unregister();
+    await Promise.race([(async () => {
+      if ('serviceWorker' in navigator) {
+        for (const r of await navigator.serviceWorker.getRegistrations()) {
+          try { await r.update(); } catch { /* offline: unregistering is still right */ }
+          await r.unregister();
+        }
       }
-    }
-    if (globalThis.caches) for (const k of await caches.keys()) await caches.delete(k);
+      if (globalThis.caches) for (const k of await caches.keys()) await caches.delete(k);
+    })(), new Promise((done) => { timer = setTimeout(done, REFRESH_CLEANUP_MS); })]);   // still pending: reload anyway, no 「没刷新成功」
   } catch {
     if (!silent) say(t('set.refreshFail'), false, 'set.refreshFail');
-  }
+  } finally { clearTimeout(timer); }
   if (beforeReload && !await beforeReload()) return false;
   return guardedReload ? guardedReload(silent ? 'version.follow' : 'settings.manual', {manual:!silent}) : (H.reload(), true);
 }

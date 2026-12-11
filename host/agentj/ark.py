@@ -15,9 +15,9 @@ from . import opencode_install
 
 DATA = pathlib.Path(__file__).with_name("ark.json")
 PROFILE = "ark-claude"
-PROFILE_AGENT = "ark-agent-claude"     # P395
+PROFILE_AGENT = "ark-agent-claude"
 
-TERMS = {   # P348 (2026-10-16): the owner's own tasks may use the plan; support bots never (bots/provider.py)
+TERMS = {
     "zh": "火山方舟 Coding Plan 是包月套餐（条款以方舟控制台为准）：你自己的定时任务和后台 Agent 可以用它；长时间连续跑的后台任务服务商"
           "可能限流，可改用按量付费的方舟 API Key。客服 bot 是在服务别人，Agent J 不会把 Coding Plan 的 Key 交给 bot，要另填一把按量 Key。"
           "Coding Plan 不含生图模型。",
@@ -26,31 +26,30 @@ TERMS = {   # P348 (2026-10-16): the owner's own tasks may use the plan; support
           "to a pay-as-you-go Ark key. A support bot serves other people, so Agent J never gives it the Coding Plan key — add a "
           "pay-as-you-go key for the bot. The Coding Plan has no image-generation models.",
 }
-# Ark ends kimi-k3 on both plans on 2026-11-25 (ark.json `retired`); which models a tier has is the plan page's to say
 PRO_NOTE = {"zh": "（kimi-k3 已于 2026-11-25 下线，改用 kimi-k3.1-pro；可用模型以当前套餐为准）",
             "en": " (kimi-k3 was retired on 2026-11-25: use kimi-k3.1-pro; your current plan decides which models you have)"}
 
 
 PLANS = ("agent", "coding", "payg")
-DEFAULT_PLAN = "agent"     # P395: what Ark sells now
-TERMS_AGENT = {   # P395
+DEFAULT_PLAN = "agent"
+TERMS_AGENT = {
     "zh": "火山方舟 Agent Plan 是包月套餐（条款以方舟控制台为准）：你自己的定时任务和后台 Agent 可以用它；客服 bot 是在服务别人，Agent J 不会把"
           " Agent Plan 的 Key 交给 bot，要另填一把按量 Key。别把套餐地址换成 …/api/v3（那是按量计费，会额外扣钱）。",
     "en": "Volcano Ark Agent Plan is a monthly plan (Ark's console terms are authoritative): your own scheduled tasks and "
           "background Agents may use it; a support bot serves other people, so Agent J never gives it the Agent Plan key — add "
           "a pay-as-you-go key for the bot. Never point the plan at …/api/v3 (billed extra, per token).",
 }
-KEY_HINT = {   # P395: where the Agent Plan key is — it is NOT one from API Key management (that one gets 401 here)
+KEY_HINT = {
     "zh": "方舟控制台 订阅 → Agent Plan → 使用配置 → 专属 API Key（不是「API Key 管理」里的那种）",
     "en": "Ark console: Subscription → Agent Plan → Usage configuration → the plan's own API key (not one from API Key management)",
 }
 MEDIUM_NOTE = PRO_NOTE
-PAYG_TERMS = {   # P371
+PAYG_TERMS = {
     "zh": "按量付费走方舟标准地址 …/api/v3：按 token 从账户余额扣费，任何程序都能调用（不占套餐额度）。Agent Plan、Coding Plan 和按量付费请分别使用对应的 key 和地址。",
     "en": "Pay-as-you-go uses Ark's standard address …/api/v3: billed per token from the account balance, any program may call "
           "it (no plan quota). Use the matching key and address for Agent Plan, Coding Plan and pay-as-you-go.",
 }
-PLAN_ONLY = {   # P371: said wherever the plan address is offered (Ark's terms)
+PLAN_ONLY = {
     "zh": "套餐地址（…/api/coding）只给编程 Agent 用（OpenCode、Claude Code 等）；别的程序拿它调用会被方舟判为滥用、可能封号。",
     "en": "The plan address (…/api/coding) is for coding Agents only (OpenCode, Claude Code …); any other program calling it "
           "may be treated by Ark as abuse and the account banned.",
@@ -159,9 +158,9 @@ def vision(model: str) -> bool:
 def verify_for(pid: str | None) -> tuple[str, str] | None:
     """Same contract as bailian.verify_for: ("", "") = an Ark provider without a read-only check; None = not Ark."""
     d = data()
-    if pid == d["payg"]["provider"]:      # P371: pay-as-you-go has a read-only check (GET …/api/v3/models)
+    if pid == d["payg"]["provider"]:
         return d["payg"]["verify_url"], op.HEADER["openai"]
-    if pid == d["agent"]["provider"]:     # P395: the Agent Plan has no read-only check either
+    if pid == d["agent"]["provider"]:
         return ("", "")
     if pid != d["provider"]:
         return None
@@ -177,7 +176,7 @@ def _model(model: str | None, plan: str = "coding") -> str:
         return model
     if plan != "payg" and model in d["retired"]:
         raise op.ProviderError(f"方舟已下线 {model}，请改用 {d['retired'][model]} / Ark retired {model}: use {d['retired'][model]}")
-    if plan == "payg" and _PAYG_ID.fullmatch(model):   # P371: any model id the account has opened (text-only unless listed)
+    if plan == "payg" and _PAYG_ID.fullmatch(model):
         return model
     if plan == "payg":
         raise op.ProviderError(f"方舟模型 id 写成 doubao-seed-2-1-pro-260915 这样（控制台「模型广场」可查）：{model} 不对")
@@ -239,7 +238,7 @@ def steps(model: str | None = None, plan: str = "coding") -> list[str]:
 def claude_steps(model: str | None = None, plan: str = "coding") -> list[str]:
     """Claude Code on Ark: a provider profile — every tier model and the subagent model point at the same Ark model."""
     model = _model(model, plan)
-    if plan == "agent":     # P395: the Agent Plan's Anthropic-compatible address (…/api/plan), its own key
+    if plan == "agent":
         return [f"agentj provider profile save {PROFILE_AGENT} --harness claude --preset ark-agent --model {model}",
                 f"agentj secret request --name ARK_AGENT_CLAUDE_API_KEY --purpose '火山方舟 Agent Plan 专属 API Key（Claude Code 用；"
                 f"{KEY_HINT['zh']}）' --dest <上一步打印的 key_destination>",
@@ -262,7 +261,7 @@ def facts(environ=None) -> list[dict]:
     except Exception:  # noqa: BLE001 — no service: nothing known
         fresh = {}
     e = os.environ if environ is None else environ
-    pids = (data()["provider"], data()["agent"]["provider"])     # P395: the Agent Plan too
+    pids = (data()["provider"], data()["agent"]["provider"])
     return [{"provider": r["provider"], "key_env": r.get("key_env"), "inline_key": r["inline_key"],
              "key_set": bool(r.get("key_env") and (fresh.get(r["key_env"]) or e.get(r["key_env"])))}
             for r in listed if r["provider"] in pids]
@@ -272,12 +271,12 @@ def model_note(model: str | None, lang: str = "zh") -> str | None:
     """A one-line note when the selected OpenCode model is the Coding Plan's (terms + whether it reads images)."""
     d = data()
     pid, _, m = (model or "").partition("/")
-    if pid == d["payg"]["provider"]:      # P371: pay-as-you-go — billed per token, no plan terms
+    if pid == d["payg"]["provider"]:
         g = d["payg"]
         see = "image" in (((g["block"]["models"].get(m) or {}).get("modalities") or {}).get("input", []))
         return PAYG_TERMS[lang] + ("" if see else (f"（{m} 不能看图：要看截图时换 {pid}/{g['model']}）" if lang == "zh" else
                                                    f" ({m} cannot read images: for screenshots use {pid}/{g['model']})"))
-    if pid == d["agent"]["provider"]:     # P395: the Agent Plan — its terms, image input, Kimi K3 from Medium up
+    if pid == d["agent"]["provider"]:
         a = plan_data("agent")
         eye = ("" if vision(m) else
                f"（{m} 不能看图：截图、浏览器自动化要看图时换 {pid}/{a['model']}）" if lang == "zh" else
@@ -294,7 +293,7 @@ def model_note(model: str | None, lang: str = "zh") -> str | None:
 
 def render(r: dict, lang: str = "zh") -> str:
     d = data()
-    agent = r.get("plan") == "agent"      # P395
+    agent = r.get("plan") == "agent"
     if r["harness"] == "claude":
         addr = "…/api/plan" if agent else "…/api/coding"
         terms = (TERMS_AGENT if agent else TERMS)
@@ -310,9 +309,9 @@ def render(r: dict, lang: str = "zh") -> str:
                           "  The HAIKU / SONNET / OPUS defaults and the subagent model all point at the same Ark model (others: --haiku-model …).",
                           "⚠ " + terms["en"]])
     eyes = ", ".join(m.split("/", 1)[1] for m in r["vision_models"])
-    if r.get("plan") == "payg":       # P371
+    if r.get("plan") == "payg":
         return render_payg(r, eyes, lang)
-    if agent:                         # P395
+    if agent:
         return render_agent(r, eyes, lang)
     if lang == "zh":
         head = (f"{r['file']} 里已经有 {r['provider']}：保持你原来的配置，没有改。" if r["kept"] else
@@ -371,7 +370,6 @@ def render_payg(r: dict, eyes: str, lang: str) -> str:
                       f"  2. {r['next'][1]}", f"  3. {r['next'][2]} (one real call first; on failure it switches back)", "ℹ " + PAYG_TERMS["en"]])
 
 
-# ------------------------------------------------------------------ P371: 「OpenCode · 火山方舟」 as one switch
 def detect(which=shutil.which, run=subprocess.run) -> dict:
     """OpenCode (needed) and Ark's own CLI (arkcli, optional): installed + version. Never logs in, never reads a key."""
     out = {}
@@ -467,7 +465,7 @@ def say_switch(r: dict, lang: str = "zh") -> str:
         body = ("服务环境里还没有 " + r["key_env"] + "：先让主人在手机密钥卡里填 key（Agent 看不到值），再重新切换：\n  " if zh else
                 r["key_env"] + " is not in the service's environment yet: the owner fills the key card first, then switch again:\n  ") \
             + "\n  ".join(r["next"])
-        if r.get("plan") == "agent":      # P395
+        if r.get("plan") == "agent":
             body += ("\n  （key 在 " + KEY_HINT["zh"] + "）" if zh else "\n  (the key: " + KEY_HINT["en"] + ")")
     elif reason in ("bad_model", "bad_plan", "invalid_native_config"):
         body = r.get("error") or reason
@@ -486,7 +484,7 @@ def say_switch(r: dict, lang: str = "zh") -> str:
     if r.get("key_card_message"):
         body = r["key_card_message"] + "\n" + body
     terms = (PAYG_TERMS if r.get("plan") == "payg" else PLAN_ONLY)["zh" if zh else "en"]
-    if r.get("plan") == "agent":          # P395: the Agent Plan's own address
+    if r.get("plan") == "agent":
         terms = terms.replace("…/api/coding", "…/api/plan")
     if r.get("ok") and r.get("plan") == "payg" and r.get("privacy"):     # model_note already said it
         return "\n".join([head, body])
@@ -496,7 +494,6 @@ def say_switch(r: dict, lang: str = "zh") -> str:
 def cmd(a) -> int:
     lang = "en" if getattr(a, "lang", None) == "en" else "zh"
     model = (a.model or [None])[0]
-    # P395: Agent Plan by default; `coding` / `coding-plan` keep the Coding Plan
     plan = {"payg": "payg", "coding": "coding", "coding-plan": "coding"}.get(getattr(a, "plan", None) or "", DEFAULT_PLAN)
     if getattr(a, "plan", None) == "token-plan":
         print(json.dumps({"ok": False, "error": "token-plan"}, ensure_ascii=False) if a.json else

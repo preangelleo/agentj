@@ -6,10 +6,6 @@ def _num(v) -> int:
     return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
 
 
-# P179: a remote's name has two sources. `self_name` = what the device said about itself when it paired (its browser / OS
-# label, untrusted); `owner_name` = the label the owner gave it later (account page, or that remote itself from its
-# message card). `name` stays the one effective label every older reader uses: owner_name when set, else self_name.
-# Owner names are labels the owner chose — never identity proof.
 def device_names(v) -> dict:
     """→ {"name", "self_name", "owner_name", "named_by": "owner"|"device", "owner_named_at"} for one allowlist record.
     A legacy record (before P179, not migrated yet) is read as device-named."""

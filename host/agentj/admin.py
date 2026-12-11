@@ -164,7 +164,7 @@ class Pairing:
         self.cond = threading.Condition()
         self.seq, self.last_ev, self.closed = 0, "", False
         self.phase, self.reason, self.device, self.deadline = "waiting", None, None, None
-        self.makes_room: dict | None = None   # 0.15.1: {"kind": "evict"|"replaces", "device": {id, name, paired_at, online}}
+        self.makes_room: dict | None = None
         self.pass_wrong: int | None = None   # tries left after a wrong remote pairing password (the device keeps waiting)
         try:
             self.sock.sendall(b'{"cmd":"pair"}\n')
@@ -213,7 +213,7 @@ class Pairing:
             self.pass_wrong = left if isinstance(left, int) and not isinstance(left, bool) else 0
             return
         if kind == "pending":
-            self.phase = "full" if ev.get("full") else "pending"   # "full" = a serve before 0.15.1 (unbind first)
+            self.phase = "full" if ev.get("full") else "pending"
             self.device = {"id": str(ev.get("device", ""))[:16], "name": clean_label(str(ev.get("name", "")))}
             self.makes_room = _room("replaces", ev.get("replaces")) or _room("evict", ev.get("evict"))
             d = ev.get("deadline_in")
@@ -312,11 +312,9 @@ class Admin:
                       "suggestions": res["suggestions"]}
 
     def pair_start(self) -> tuple[int, dict]:
-        # P127: the shared pre-check runs before any QR exists — never let the human reach the last step and only then learn
-        # the remote pairing password is missing (bound + online hosts pass: the account page approves with a passkey)
         status = self.serve_status()
         chk = pairprep.precheck(self.st, bool(status.get("relay_up"))) if status is not None else None
-        if chk is not None and chk["route"] == "seat":     # P185: no usable seat → no QR
+        if chk is not None and chk["route"] == "seat":
             return 402, {"ok": False, "error": "seat_required", "message": pairprep.both(chk)}
         if chk is not None and chk["route"] == "set_passphrase":
             return 409, {"ok": False, "error": "passphrase_not_set"}
@@ -389,7 +387,7 @@ class Admin:
             if ok:
                 self.st.log("revoked", device=did)
             res = {"ok": ok}
-        if res.get("error") in ("claim_required", "claim_refused"):     # A4 (P139): started from inside an Agent
+        if res.get("error") in ("claim_required", "claim_refused"):
             return 403, {"ok": False, "error": "owner_only"}
         return (200, {"ok": True}) if res.get("ok") else (409, {"ok": False, "error": "unknown_device"})
 

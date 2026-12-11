@@ -35,7 +35,6 @@ import sys
 import threading
 import time
 
-# P425: the signed macOS app dispatches rescue without importing the full CLI graph.
 if sys.argv[1:] == ["rescue", "watchdog"]:
     from .rescue_watchdog import main as _watchdog_main
     raise SystemExit(_watchdog_main())
@@ -120,7 +119,7 @@ def _refresh_root(st, root) -> None:
         lang = preferences.get(preferences.effective(st), "appearance.language", None) if st.exists() else None
         rows = wizard.refresh_root(root, [kind] if kind in wizard.HARNESSES else None, lang, st=st)
         placed = [r["path"] for r in rows if r.get("status") == "starter-installed"]
-        if placed:                          # P245: say once, in the terminal, which example workflows were put in the root
+        if placed:
             print("示例工作流 / Example workflows: " + ", ".join(placed) + " → " + str(root))
     except Exception:  # noqa: BLE001 — never block installation on the documents
         pass
@@ -187,14 +186,14 @@ def cmd_migrate(a) -> None:
         print("旧网址已换成新的 / old addresses replaced: " + ", ".join(sorted(rec["urls"])))
 
 
-SERVE_EXIT_GRACE = 15.0   # P292: s from SIGTERM/SIGINT to a forced exit — under launchd's 20 s ExitTimeOut / systemd TimeoutStopSec=20
+SERVE_EXIT_GRACE = 15.0
 _exit_timer = None
 
 
 def _forced_exit() -> None:
     from . import scratch
     try:
-        scratch.cleanup_live()     # P542: os._exit skips atexit; no throwaway HOME outlives a forced exit
+        scratch.cleanup_live()
     finally:
         os._exit(0)
 
@@ -231,7 +230,7 @@ def cmd_serve(a) -> None:
         # Migration rollback already restored disk; doctor reports the pending step.
         st.log("config_migration_failed")
     from . import todo_provenance
-    todo_provenance.grandfather(st)   # audit 11-22 N-S1 / chairman: once per state, before the Host (and any heartbeat) exists
+    todo_provenance.grandfather(st)
     try:
         _serve_main(a, st, Host)
     except BaseException as e:  # noqa: BLE001 — logged once, then re-raised: launchd / systemd still see the exit code
@@ -368,7 +367,7 @@ def _qr_ascii(qr, border: int = 2) -> str:
 
 def _print_qr(link: str) -> None:
     from . import wire
-    qr = wire.pairing_qr(link)   # ADR-A177: digits in a numeric segment (version 8, 49 modules)
+    qr = wire.pairing_qr(link)
     mode = _qr_mode()
     if mode == "compact":
         lines = qr_half_blocks(qr)
@@ -510,7 +509,7 @@ def cmd_pair(a) -> None:
     from . import clone_guard
     if clone_guard.check(st, record_missing=False)["state"] == "cloned":
         sys.exit("✗ " + " / ".join(clone_guard.TEXT))
-    if getattr(a, "check", False):   # P127: the shared pre-check only (install helper, agentj-pair skill) — no pairing starts
+    if getattr(a, "check", False):
         try:
             status = names.ctl_call(st, {"cmd": "status"}, 3)
             down = status is None
@@ -522,11 +521,9 @@ def cmd_pair(a) -> None:
         print(json.dumps({**chk, "serve": not down}) if getattr(a, "json", False) else SERVE_NOT_RUNNING if down else pairprep.both(chk))
         return
     chk = _pair_check(st, _serve_or_exit(st))
-    if chk["route"] == "seat":          # P185: no usable seat → no pairing; say where to bind / renew
+    if chk["route"] == "seat":
         sys.exit("✗ " + pairprep.both(chk))
     if not chk["passphrase_set"]:
-        # P221 (Leo 10-13): pairing at the terminal always needs the remote pairing password — set it first, then pair
-        # (replaces P176's "a bound host's keyboard is enough"). A pipe / an Agent's shell cannot set it: say where to go.
         url = chk.get("account_url") or cloud.DEFAULT_APP
         if not sys.stdin.isatty():
             sys.exit(PAIR_NEED_PASS.format(url=url))
@@ -639,18 +636,18 @@ def cmd_pair(a) -> None:
                 elif isinstance(ev.get("evict"), dict):
                     print(f"已满 {ev.get('limit', MAX_DEVICES)} 台：批准后会自动解绑最早的遥控器「{_dev_line(ev['evict'])}」。"
                           "不想让它走，就直接回车拒绝，先用 `agentj revoke <设备>` 解绑别的。", flush=True)
-                if st.devices():   # P161: the P153 request card also pops up on every paired remote
+                if st.devices():
                     print("也可以在任一已配对的遥控器上确认（那边会弹出申请卡片）。/ "
                           "You can also confirm on any paired remote (a request card pops up there).", flush=True)
                 url = chk.get("account_url") or cloud.DEFAULT_APP
-                if passkey_only and not sys.stdin.isatty():   # P127 as before: no terminal to type into → the account page
+                if passkey_only and not sys.stdin.isatty():
                     print(f"到账户页 {url} 这台Agent J 主机的席位卡上批准这台等待中的手机（通行密钥确认）；这里会自动显示结果。"
                           f"不想批准就按 Ctrl-C。\nApprove this waiting phone on the Agent J host's seat card at {url} (passkey); "
                           "the result shows here. Ctrl-C to refuse.", flush=True)
                     print(PAIR_NO_TTY, flush=True)
                     ev = await take()
                     continue
-                if passkey_only:   # P176: both ways at once — the account page's passkey, or the phone's code typed here
+                if passkey_only:
                     print(f"两条路任选其一，先完成的算数：① 到账户页 {url} 这台Agent J 主机的席位卡上批准（通行密钥）；"
                           f"② 直接在这里输入手机上显示的 6 位安全码。\nEither way, whichever comes first: approve on this "
                           f"computer's seat card at {url} (passkey), or type the 6-digit safety code shown on the phone here.",
@@ -966,7 +963,7 @@ def cmd_name(a) -> None:
         return
     msg = names.RENAME_MESSAGES.get(res["error"], "名字没改")
     if res["error"] == "name_too_long":
-        msg = names.too_long_message(a.name)                 # P393: how long it is against the limit
+        msg = names.too_long_message(a.name)
     if res["error"] == "name_taken" and res["suggestions"]:
         msg += "。可以试试：" + "、".join(f"「{x}」" for x in res["suggestions"])
     elif res["error"] == "name_taken":
@@ -1229,7 +1226,7 @@ def _name_note(v) -> str:
 
 
 def cmd_revoke(a) -> None:
-    from . import lost_remote as lr        # R-0055: say who can confirm, how long, and the way out (words only)
+    from . import lost_remote as lr
     st = State()
     _need_init(st)
     lang = _lang(st)
@@ -1269,7 +1266,7 @@ def cmd_send(a) -> None:
     print(f"已发给 {res.get('delivered', 0)} 台设备")
 
 
-NOTIFY_WHY = {   # P365: `agentj notify` refusals — what happened and the one thing that fixes it
+NOTIFY_WHY = {
     "off": "主人关掉了「允许自动化往手机发消息」（手机设置或 `agentj config set notify.enabled true`）/ automation messages are off",
     "unknown": "这个自动化还没登记。主人在自己的终端运行 `agentj notify --allow {name}`（或手机设置里打开）后再发 / "
                "not registered: the owner runs `agentj notify --allow {name}` first",
@@ -1402,6 +1399,9 @@ def cmd_status(a) -> None:
         print(_link_line(st))
         print("遥控器配对密码：" + ("已设置" if gate.is_set(st) else "未设置（账户页用通行密钥添加遥控器；终端配对时 `agentj pair` 会先请你设）"))
         print(_estop_line(st))
+        from . import hold
+        if hold.read(st)["on"]:
+            print("⏸ 已暂停 / paused · `agentj resume`")
         return
     link = cloud.read_cloud(st)
     res["dashboard"] = link["tenant"]["slug"] if link else "没加到 Agent J 账号"
@@ -1411,8 +1411,8 @@ def cmd_status(a) -> None:
     res["agent_display_name"] = agent_label(res["agent_name"])
     res["passphrase"] = gate.is_set(st)
     if res.get("agent_status") == "down" or res.get("relay_state") == "reconnecting":
-        res["hint"] = RECONNECT_HINT          # P147: grey phone → one command
-    if res.get("relay_last"):                 # P317: the host leg's stuck point in words (relay_last keeps the tokens)
+        res["hint"] = RECONNECT_HINT
+    if res.get("relay_last"):
         from . import relaydiag
         res["relay_stuck"] = relaydiag.text2(res["relay_last"])
     print(json.dumps(res, ensure_ascii=False, indent=1))
@@ -1487,8 +1487,6 @@ def _read_seat_code(a) -> str:
     return _pasted_code(text)
 
 
-# P214: what reaches `--seat` / `--install-code-file` is often the whole prompt or install command, with a CRLF or a
-# full-width hyphen. Keep only the first AJI installation code (else the first ajt_ / P547 ajh_ setup code) of it; never print it.
 _DASHES = {ord(c): "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d\u30fc"}
 
 
@@ -1561,10 +1559,8 @@ def _seat_login(st: State, a) -> None:
         a.name = st.agent_name() or "Agent J"
     if given:
         from .text import new_agent_name_problem
-        if new_agent_name_problem(a.name) == "name_too_long":   # P154: a new name must be short; the kept one is not re-checked
-            _refuse(names.too_long_message(a.name))             # P393: says how long the given name is against the limit
-    # P214 (Leo 10-13): no --name is no longer an error — the code is read first (it may be the stdin of `--seat -`), then the
-    # name: asked at a terminal (Enter = the kept name, else the Agent J host's host name), the default otherwise.
+        if new_agent_name_problem(a.name) == "name_too_long":
+            _refuse(names.too_long_message(a.name))
     code = _read_seat_code(a)
     auto = _choose_name(st, a, ask=getattr(a, "paste", False) or sys.stdin.isatty())
     if getattr(a, "install_code_file", None) and not re.fullmatch(r"AJI-[a-f0-9]{32}", code):
@@ -1590,8 +1586,7 @@ def _seat_login(st: State, a) -> None:
         t, name = res["tenant"], res["agent_name"]
         st.set_agent_name(name)
         st.log("agent_name_set", kind="seat")
-        if res.get("handover") is not None:   # P547: a host-issued (ajh_) transfer code — its remotes follow only if the HMAC
-            # under the code holds; apply_handover ignores any handover beside an account-page ajt_ code (review B1)
+        if res.get("handover") is not None:
             from . import seat_transfer
             n = seat_transfer.apply_handover(st, code, res["handover"])
             print(f"✓ 从旧主机转来 {n} 个遥控器 / {n} remote(s) moved over from the old host" if n else
@@ -1618,7 +1613,6 @@ def _seat_login(st: State, a) -> None:
         "already_bound": "账号后台里这台Agent J 主机还挂在别的地方：先请账号的管理员在账号后台把它移除 / "
                          "the Agent J host is still listed in an account dashboard: the owner removes it there first",
         "rate_limited": "尝试太频繁，过一小时再试 / too many attempts: try again within the hour",
-        # P393: these two used to read as already_bound ("remove it in the dashboard first") — wrong advice for both
         "billing_busy": "账单正在处理中（比如刚在账号后台加了席位），这时不能绑定新的 Agent J 主机。设置码没有用掉，请几分钟后再运行一次；"
                         "一个多小时后还是这样，请联系账号的管理员 / a billing change is being processed for this account (for example, "
                         "seats were just added), so no Agent J host can be added right now. The setup code is still unused: run this "
@@ -1733,7 +1727,6 @@ def cmd_login(a) -> None:
     if a.seat is not None or a.seat_file or getattr(a, "install_code_file", None):
         _seat_login(st, a)
         return
-    # P214: at a terminal (or with --paste) ask for a pasted code first — no device code needed when the owner has one
     if not acct and (a.paste or (sys.stdin.isatty() and sys.stdout.isatty())) and _paste_login(st, a, a.paste):
         return
     if a.name is not None:
@@ -1748,12 +1741,9 @@ def cmd_login(a) -> None:
         mins = max(1, lg["expires_in"] // 60)
         print(f"这台Agent J 主机的通道号：{cloud.channel_of(st)}（账号后台里显示的应该一样）", flush=True)
         print(_hostname_notice(st), flush=True)
-        # F7: the configured Dashboard; the server's verification_uri only when it is on that same origin.
-        # P214 (Leo 10-13): name the code and the exact place — an owner put it into the passkey box (「通行密钥转移码」).
         page = cloud.dashboard_uri(app, lg["verification_uri"])
         page = page if "#" in page else page.rstrip("/") + "/#add-agent"
         print(f"Agent J 主机绑定码：{lg['user_code']}（{mins} 分钟内有效，只能用一次） / Host binding code", flush=True)
-        # P389 (#110): the code fills one seat; its box is in each empty seat card of the account page
         print(f"到账户页一张空席位卡的「已经装好 Agent J？用 Agent J 主机绑定码」里填它，这台Agent J 主机就绑到那个席位：{page}", flush=True)
         print("  / On the account page open Agent (seats) → Add an Agent and enter it there."
               " 它不是通行密钥转移码，不要填到「登录与安全」里 / It is not a passkey transfer code.", flush=True)
@@ -1839,7 +1829,7 @@ def cmd_report_hostname(a) -> None:
     print(_hostname_notice(st) if st.report_machine() else "关：账号后台不显示这台Agent J 主机的名字。")
 
 
-NEWS_PROBLEM = {   # P374: why `agentj news` did not work — (zh, en)
+NEWS_PROBLEM = {
     "unlinked": ("这台 Agent J 主机还没加到 Agent J 账号：先运行 `agentj login`",
                  "This computer is not in an Agent J account yet: run `agentj login` first"),
     "not_bound": ("账号后台那边已经把这台 Agent J 主机移除了：`agentj unlink` 后重新 `agentj login`",
@@ -1848,7 +1838,6 @@ NEWS_PROBLEM = {   # P374: why `agentj news` did not work — (zh, en)
     "unreachable": ("连不上 Agent J 账号后台，稍后再试", "Could not reach the Agent J account dashboard; try again later"),
     "unsupported": ("账号后台还不支持这个设置，请在账号后台的设置里改", "The account dashboard does not offer this here yet; change it in the dashboard's settings"),
     "fail": ("没办成", "That did not work"),
-    # P393 #128: the digest goes to this Agent J host's own person; a seat with no e-mail yet confirms one with a code
     "need_email": ("这台 Agent J 的新闻发到你自己的邮箱，但还没有邮箱：`agentj news email <你的邮箱>` 收验证码，"
                    "再 `agentj news verify <你的邮箱> <验证码>`",
                    "This Agent J host's news goes to your own email, and there is none yet: `agentj news email <your email>` "
@@ -1987,7 +1976,6 @@ def cmd_unlink(a) -> None:
     slug = link["tenant"]["slug"] if link else "?"
     left = False
     if link and link["via"] == "seat":
-        # review SS-02: a seat link is also undone on the Dashboard (signed seat-leave), best effort — cloud.json goes anyway
         try:
             r = cloud.seat_leave(st, link["api"])
         except Exception:                                    # never let the notice keep the local unlink from happening
@@ -2044,7 +2032,7 @@ def _agent_line(st: State, lang: str | None = None) -> str:
         fz = (f" · shared session (your own {label} on the Agent J host, with its own permissions; outside Agent J's fence)" if en
               else f" · 共享会话（接你Agent J 主机上自己的 {label}，按它自己的权限运行，不在 Agent J 的隔离里）")
         pin = c.get("shared_session_id")
-        if c["kind"] == "codex" and pin:         # P328: a phone /clear moved Codex off the owner's pin (per-harness state)
+        if c["kind"] == "codex" and pin:
             from . import shared_codex
             pin = shared_codex.effective_pin(st, pin) or ("new conversation at the next message" if en else "下一条消息开新对话")
         if pin:
@@ -2099,16 +2087,14 @@ def _scope_gate(st: State, a) -> None:
 def cmd_agent(a) -> None:
     if a.mode == "detect":   # works before `agentj init`: only looks at PATH and whether login files exist
         from . import harness
-        # P220: `detect <harness> --probe --model M` = one real call to that harness with that model (the installer's
-        # fallback when Claude Code's own default is a model the owner's relay does not serve)
         target = getattr(a, "target", None)
         sys.exit(harness.main(as_json=a.json, call_probe=getattr(a, "probe", False),
                               only=(target,) if target else None, model=a.model if target else None))
-    if a.mode == "route":    # P279: which AI route to recommend here (works before `agentj init`; never reads a key)
+    if a.mode == "route":
         from . import ai_route
         st = State()
         sys.exit(ai_route.main(st, as_json=a.json, lang=_lang(st) if st.exists() else _route_lang()))
-    if a.mode == "switch":   # P155: gate (headless probe) → a job outside the service switches, verifies, rolls back
+    if a.mode == "switch":
         from . import switch_harness
         st = State()
         if not _first_connect(st, a):
@@ -2124,7 +2110,7 @@ def cmd_agent(a) -> None:
         if a.mode in ("kimi", "qwen", "dsh"):
             a.session_mode = "independent"
         _scope_gate(st, a)   # 0372: fence on→off / docker off→on: the owner's terminal, or the owner's card
-        if a.mode == "dsh" and getattr(a, "base_url", None):    # P329: an OpenAI-compatible route (Olares Router …)
+        if a.mode == "dsh" and getattr(a, "base_url", None):
             from . import agent_dsh
             if not a.model:
                 sys.exit("✗ --base-url 要配 --model（Router 列出的模型 id）/ --base-url needs --model (the id the server lists)")
@@ -2142,7 +2128,7 @@ def cmd_agent(a) -> None:
             print(f"✓ 路线已写入 {tilde(str(p))}（地址 + 模型{f' · 上下文 {ctx}' if ctx else ''}；key 只按名字 "
                   f"{agent_dsh.ROUTE_KEY_ENV} 读，服务要 key 时让 Agent 发密钥卡）/ route written; the key is read by name only",
                   flush=True)
-            if needs_key:   # P329 live: the Olares Router answers 401 without a key
+            if needs_key:
                 print(f"! 这个服务要 key：配对（第 11 步）后运行下面这行，主人只在手机密钥卡里贴 key / this server wants a key: "
                       f"after pairing (Step 11) run this line; the human pastes the key only on the phone's key card:\n"
                       f"  {agent_dsh.key_card(a.base_url)}", flush=True)
@@ -2153,10 +2139,8 @@ def cmd_agent(a) -> None:
         try:
             from . import working_root, preferences, session_choice
             lang = _lang(st)
-            # P127 / P174: --shared / --independent is the owner's choice; without a flag the mode stays as it is
-            # (factory default independent; an install from before P174 keeps shared)
             from . import instance
-            if instance.current() > 1:   # P180: a second seat on the Agent J host never attaches to the owner's desktop session
+            if instance.current() > 1:
                 if getattr(a, "session_mode", None) == "shared":
                     sys.exit("✗ 同一台Agent J 主机上的第 2 个及以后的席位只能用独立会话（--independent）/ "
                              "instances 2–10 run independent sessions only")
@@ -2175,9 +2159,9 @@ def cmd_agent(a) -> None:
             from . import harness_setup
             prev = st.agent_config() or {}
             same = prev.get("kind") == a.mode
-            model = a.model or (prev.get("model") if same else None)     # P219: the owner's earlier choice is kept
+            model = a.model or (prev.get("model") if same else None)
             effort = prev.get("effort") if same else None
-            if a.mode == "claude":                # P219: never Claude Code's own pick (a relay may not serve it: 400)
+            if a.mode == "claude":
                 model, effort = model or harness_setup.DEFAULT_CLAUDE_MODEL, effort or harness_setup.DEFAULT_CLAUDE_EFFORT
             if a.unfenced:
                 from . import isolation
@@ -2185,9 +2169,9 @@ def cmd_agent(a) -> None:
             stored_fence = preferences.get(preferences.effective(st), "agent.isolation", True)
             st.set_agent_config(a.mode, str(root), model, fence=stored_fence, docker=bool(a.allow_docker and not a.unfenced),
                                 effort=effort)
-            if a.mode == "kimi":                 # P305: kimi.com (mainland-cn, default) or kimi.ai (global) — the sign-in site
+            if a.mode == "kimi":
                 st.set_agent_region(getattr(a, "region", None) or (prev.get("region") if same else None))
-            back = st.agent_config() or {}          # P298: read back what was written — never trust anyone's account of it
+            back = st.agent_config() or {}
             if back.get("kind") != a.mode or (back.get("model") or None) != (model or None):
                 sys.exit(f"✗ 读回核对不一致：写入 {a.mode} · {model or '默认模型'}，读回 {back.get('kind')} · "
                          f"{back.get('model') or '默认模型'} / read-back mismatch")
@@ -2198,17 +2182,17 @@ def cmd_agent(a) -> None:
                 note = privacy_note(model, lang)
                 if note:
                     print("⚠ " + note, flush=True)
-                from .bailian import model_note       # P310: Token Plan terms (data used for training); P348: tasks OK, bots never
-                from .ark import model_note as ark_note   # P315: Ark Coding Plan terms + image input
+                from .bailian import model_note
+                from .ark import model_note as ark_note
                 note = model_note(model, "en" if lang == "en" else "zh") or ark_note(model, "en" if lang == "en" else "zh")
                 if note:
                     print("⚠ " + note, flush=True)
-            if harness_setup.enabled():           # P219: the harness's one-time terminal questions, answered ahead
+            if harness_setup.enabled():
                 line = harness_setup.summary(harness_setup.prepare(a.mode, str(root)), lang)
                 if line:
                     print(line, flush=True)
             from . import claude_inbound, claude_statusline
-            claude_statusline.ensure_default(st)        # P127: same moment as the inbound default; never raises
+            claude_statusline.ensure_default(st)
             claude_inbound.ensure_shared_default(st)
             notice = claude_inbound.default_notice(st, preferences.get(preferences.effective(st), "appearance.language", "zh"))
             if notice:
@@ -2218,7 +2202,7 @@ def cmd_agent(a) -> None:
             wizard.bootstrap_root(root, lang=preferences.get(preferences.effective(st), "appearance.language", "zh"))
             _refresh_root(st, root)
             if a.mode == "claude" and mode == "shared":
-                session_choice.pick(st, str(root), lang)      # P127: which live Claude Code session the phone attaches to
+                session_choice.pick(st, str(root), lang)
         except preferences.ConfigError as e:
             if getattr(e, "pending", False):
                 print("⏳ 已把这项改动发到手机，主人批准后生效。/ Sent to the owner's phone; applies once approved.", flush=True)
@@ -2231,7 +2215,7 @@ def cmd_agent(a) -> None:
         if back["fence"] and back["session_mode"] != "shared":   # the fence is independent mode's
             from . import fence
             why = fence.problem(st, st.agent_config()["dir"])
-            if why:   # P219: serve refuses an unfenced start; the phone gets the 「本次不隔离运行」 card (owner passkey)
+            if why:
                 print(f"⚠ {fence.REASONS.get(why, why)}。\n  不修的话：每次启动 Agent 时手机上会弹「沙箱不可用 · 本次不隔离运行」卡，"
                       "要主人通行密钥批准；或者主人明确选择不隔离：agentj agent " + a.mode + " --unfenced", flush=True)
     elif a.mode == "off":
@@ -2356,7 +2340,6 @@ def cmd_approvals(a) -> None:
                          "不要放宽状态目录权限。 / The AI sandbox cannot read approval records. Run "
                          "`agentj approvals --last 10 --json` in a terminal on the Agent J host; keep state permissions intact.") from None
     recs = every[-a.last:] if a.last else every
-    # P570: parents of auto lines; a park row shares its settle's id
     index = {str(r.get("id")): r for r in every if r.get("kind") == "control" or r.get("decision") in ("allow", "allow_batch")}
     bad = 0
     for r in recs:
@@ -2376,13 +2359,13 @@ def cmd_approvals(a) -> None:
                                                                        "unknown_action": "未知动作，自动拒绝（Agent J 缺陷，请反馈）"}.get(r.get("reason"), r.get("reason"))
             if r.get("reason") == "batch":
                 who = f"按手机 {r.get('device')} 的批量授权自动批准（{str(r.get('grant'))[:8]}…）"
-            elif r.get("reason") in ("goal", "goal_auto"):    # P158
+            elif r.get("reason") in ("goal", "goal_auto"):
                 who = ("目标模式：10 秒无人点，自动批准" if r.get("reason") == "goal_auto" else "目标模式：按目标授权自动批准") + \
                     f"（{str(r.get('grant'))[:8]}…）"
-            elif r.get("reason") == "goal_grant_add":         # P339
+            elif r.get("reason") == "goal_grant_add":
                 who = f"目标模式：手机 {r.get('device')} 批准并加进目标授权（{str(r.get('grant'))[:8]}…）"
             elif r.get("reason") in ("level_full", "goal_nocard", "goal_preauth", "parked", "offline", "parked_wait",
-                                     "owner_scope", "unanswered"):   # P336; 0269-w3-policy
+                                     "owner_scope", "unanswered"):
                 who = {"level_full": "全放行档位：自动批准", "goal_nocard": "设了目标就不弹窗：自动批准",
                        "goal_preauth": "设了目标就不弹窗：目标直接开始（没有开工卡）",
                        "parked": "主人批准了离线时留下的卡，重试直接执行", "offline": "主人没有遥控器在线，先告诉 Agent",
@@ -2403,7 +2386,6 @@ def cmd_approvals(a) -> None:
         sys.exit(f"{bad} 条记录签名无效")
 
 
-# ------------------------------------------------------------------ phone controls, terminal side (ADR-A50 – A54)
 def _estop_line(st: State) -> str:
     from . import controls
     e = controls.estop_state(st)
@@ -2444,6 +2426,9 @@ def cmd_resume(a) -> None:
     st = State()
     _need_init(st)
     if not controls.estop_state(st)["on"]:
+        from . import hold
+        if hold.read(st)["on"]:
+            return hold.cli(argparse.Namespace(what="off"))
         print("没有急停，不用恢复。")
         return
     # F14: a stop is the owner's emergency switch — one tap on a paired phone lifts it (signed, no passphrase). At the
@@ -2455,7 +2440,7 @@ def cmd_resume(a) -> None:
             gate.verify(st, pw)
         except gate.GateError as e:
             sys.exit("✗ " + _gate_msg(e))
-        req["pass"] = pw                     # A4 (P139): serve verifies it again — a bare socket write cannot resume
+        req["pass"] = pw
     elif not sys.stdin.isatty():
         sys.exit("✗ 急停只能由主人解除：在已配对手机上点「恢复」，或主人在自己的终端运行 `agentj resume`。")
     try:
@@ -2471,6 +2456,12 @@ def cmd_resume(a) -> None:
     print("✓ 已恢复：Agent 接收新消息，定时任务按各自的启用状态继续。")
 
 
+def cmd_pause(a) -> None:
+    from . import hold
+    _need_init(State())
+    hold.cli(a)
+
+
 def cmd_faceid(a) -> None:
     """P555: approve a remote's Face ID set-up here when no other remote can (its only key is lost, or none has one). The
     对照码 shown on that remote picks the request; like `resume`, only the owner at this terminal (never an Agent)."""
@@ -2482,7 +2473,7 @@ def cmd_faceid(a) -> None:
     if not (len(code) == 6 and code.isdigit()):
         sys.exit("✗ 要 6 位对照码：在那台遥控器上点「在本机设置」后显示 / needs the 6-digit code shown on that remote")
     req = {"cmd": "pk_peer_host", "code": code}
-    if not gate.is_set(st):              # P555 review B1: the remote pairing password is the proof, as for `agentj pair`
+    if not gate.is_set(st):
         sys.exit("✗ 要先设遥控器配对密码：`agentj passphrase set`，再运行这条命令 / set a remote pairing password first")
     try:
         pw = _secret("输入遥控器配对密码批准 / remote pairing password: ")
@@ -2496,7 +2487,7 @@ def cmd_faceid(a) -> None:
         sys.exit("agentj serve 在运行但没有响应 / serve is not answering")
     if res is None:
         sys.exit("✗ agentj serve 没在运行：先 `agentj service start`，再在遥控器上点「在本机设置」 / serve is not running")
-    if res.get("error") == "approver_exists":            # R-0055: name them, and the way out when they are lost
+    if res.get("error") == "approver_exists":
         from . import lost_remote
         on = {s.get("device") for s in (_ctl_quiet(st, {"cmd": "status"}) or {}).get("sessions", []) if s.get("state") == "ready"}
         sys.exit(lost_remote.approver_exists(st, _lang(st), on))
@@ -2745,7 +2736,7 @@ def cmd_history(a) -> None:
               if res.get("archived") else "没有可清空的记录 / nothing to clear")
         return
     h = history.History(st)
-    if a.mode == "search":                                # P188 (§28): the same search the phone's 🔍 runs on the Agent J host
+    if a.mode == "search":
         from . import hsearch
         q = " ".join(a.id or [])
         if not hsearch.terms(q):
@@ -2851,12 +2842,11 @@ def cmd_asr(a) -> None:
     from . import preferences
     if len(args) in (2,3) and args[0]=='engine' and set(args[2:]) <= {'--force'}:
         selected={'auto':'sensevoice','sherpa':'sensevoice','voxtype':'voxtype','off':'off'}.get(args[1])
-        if selected=='voxtype':   # P393 (#120): some desktops ship voxtype as English-only Whisper unless the human changed it
+        if selected=='voxtype':
             go,line=asr.voxtype_guard('--force' in args)
             if line:print(line)
             if not go:sys.exit(2)
         if selected:sys.exit(preferences.command(['set','voice.asr.engine',selected]))
-    # P393: status / test follow the same engine setting as serve, doctor and the phone (voice.asr.engine)
     try:
         cfg=preferences.effective(st)
         override=preferences.get(cfg,'voice.asr.engine')
@@ -2919,13 +2909,13 @@ def tasks_list(st: State, as_json: bool = False, out=None, safe: bool = False) -
     print(_estop_line(st), file=out)
     if not rows:
         print(f"{memory_tilde(wd)}/workflows 下没有任务。", file=out)
-    note, stay = sysmigrate.list_note(st, rows, lang)      # P570b: why enabled tasks stay in Agent J
+    note, stay = sysmigrate.list_note(st, rows, lang)
     if note:
         print(note, file=out)
     for r in rows:
         state = (pick(lang, "✗ 无效：", "✗ invalid: ") + r["problems"][0]) if r["problems"] else pick(lang, *(
             ("✓ 已启用", "✓ enabled") if r["enabled"] else ("! 已改动，需重新启用", "! changed, enable again") if r["stale"] else
-            ("· 未启用", "· not enabled")))      # P570b QA L4
+            ("· 未启用", "· not enabled")))
         nx = time.strftime(pick(lang, " · 下次 ", " · next ") + "%m-%d %H:%M", time.localtime(r["next"])) if r.get("next") else ""
         last = r.get("last") or {}
         lt = pick(lang, " · 上次 ", " · last ") + str(last.get("verdict")) if last else ""
@@ -2961,7 +2951,7 @@ def cmd_tasks(a) -> None:
     _need_init(st)
     c = st.agent_config()
     wd = c["dir"] if c else None
-    if a.mode in ("migrate", "unmigrate"):        # P570b: sysmigrate.py
+    if a.mode in ("migrate", "unmigrate"):
         from . import sysmigrate
         return sysmigrate.cli(st, a, _lang(st))
     if a.mode == "list":
@@ -3099,7 +3089,7 @@ def cmd_doctor(a) -> None:
         if any(getattr(a, k, False) for k in ("reconnect", "post_upgrade", "upgrade_only", "isolation_only")):
             sys.exit("--read-only cannot be combined with repair or active probes")
         sys.exit(doctor.main(as_json=a.json, read_only=True))
-    if getattr(a, "reconnect", False):         # P147: repair whichever of serve / relay / agent is broken
+    if getattr(a, "reconnect", False):
         from . import reconnect
         from . import host_diagnostics
         rc = host_diagnostics.request("reconnect", session=a.session, caller_session=os.environ.get("CLAUDE_CODE_SESSION_ID"),
@@ -3135,7 +3125,7 @@ def cmd_service(a) -> None:
             if a.mode != "install" or a.deferred != __version__:
                 raise service.ServiceError("recovery_version_mismatch")
             from . import fence
-            if fence.inside():       # #460: P591 hides the service manager; the host outside the fence hands off
+            if fence.inside():
                 raise SystemExit(service_recovery.via_host(State(), a.deferred))
             job = getattr(a, "peer_upgrade_job", None)
             service_recovery.schedule(State(), service.agentj_argv(), a.deferred, **({"job": job} if job else {}))
@@ -3148,13 +3138,13 @@ def cmd_service(a) -> None:
             service_recovery.schedule(State(), service.agentj_argv(), __version__)
             print("✓ 服务重装已交给独立任务 / service re-install scheduled independently")
             return
-        if a.mode == "import-key":           # P198 (I): one step, no hand-editing of the service env file; value never shown
+        if a.mode == "import-key":
             key = getattr(a, "key", None) or service.JEV_KEY_ENV
             r = service.import_key(service.name(), key)
             path = service.tilde(service.env_file(service.name()))
             if r == "absent":
                 sys.exit(f"✗ 这个终端里没有 {key}，没有可导入的 / {key} is not set in this terminal: nothing to import\n"
-                         + service.absent_key_note(service.name(), key))   # P423 #140: per name, not always Jev's
+                         + service.absent_key_note(service.name(), key))
             print(f"✓ {key} 已在服务环境文件里 / already in the service env file ({path})" if r == "present" else
                   f"✓ {key} 已导入服务环境文件（0600，值不显示）/ imported into the service env file ({path}, 0600, value not shown)")
             if r == "imported":
@@ -3162,10 +3152,10 @@ def cmd_service(a) -> None:
             return
         if a.mode in ("start", "restart") and names.serve_answers(State()):
             from . import fence
-            if a.mode == "start":     # P339: serve answers on its own socket = running; nothing to start
+            if a.mode == "start":
                 print(SERVE_RUNNING + "\n  不用再启动 / nothing to start")
                 return
-            if fence.inside():        # P339: launchd / systemd are out of reach from inside the Agent's isolation
+            if fence.inside():
                 sys.exit("✗ " + SERVE_RUNNING + "\n  在 Agent 的隔离环境里够不到 launchd / systemd，这里不能重启服务；也不需要管理员"
                          "权限（不要用 sudo）。切换 Agent 用 `agentj agent switch`（它自己会重启服务）。 / Inside the Agent's "
                          "isolation launchd / systemd cannot be reached, so the service cannot be restarted from here; no admin "
@@ -3176,7 +3166,7 @@ def cmd_service(a) -> None:
             print(f"✓ {'已启动 / started' if a.mode == 'start' else '已停止 / stopped'}: {r['name']}")
             return
         if a.mode == "status":
-            s = names.seen_status(State())       # P339: serve's own answer first — launchd / systemd may be invisible here
+            s = names.seen_status(State())
             if a.json:
                 print(json.dumps({**s, "path": service.tilde(s["path"]) if s.get("path") else None}, ensure_ascii=False))
                 return
@@ -3205,7 +3195,7 @@ def cmd_service(a) -> None:
             r = service.uninstall(st if st.root.is_dir() else None)
             print(f"✓ 已停止并删除 / stopped and removed: {r['name']}" if r["removed"]
                   else f"{r['name']} 没安装 / was not installed")
-            from . import sysmigrate        # P570b (M1): tasks moved to the system scheduler stop with Agent J
+            from . import sysmigrate
             if st.root.is_dir() and (n := sysmigrate.remove_all(st)):
                 print(f"✓ {n} 个改用系统定时的任务也停了（重新装好后 agentj tasks migrate --all 再迁） / {n} task{'s' * (n != 1)} moved to the "
                       "system scheduler were stopped too (after reinstalling: agentj tasks migrate --all)")
@@ -3216,7 +3206,7 @@ def cmd_service(a) -> None:
         if old:
             print(f"✓ 旧服务 {old['name']} 已停止并删除 / the old service {old['name']} was stopped and removed", flush=True)
             from . import migrate
-            migrate.auto(decision="migrate")    # P127: an old service was running here = a real install upgrading, keep it
+            migrate.auto(decision="migrate")
         st = State()
         _need_init(st)
         cur = service.status()
@@ -3227,14 +3217,14 @@ def cmd_service(a) -> None:
         if running and cur.get("active") != "active":
             sys.exit("✗ 有一个 `agentj serve` 正在终端里运行：先 Ctrl-C 停掉它，再安装服务 / "
                      "a `agentj serve` is running in a terminal: stop it first")
-        _offer_key_import(service)          # P198 (I): before the service starts, so no restart is needed afterwards
+        _offer_key_import(service)
         r = service.install(st)
     except service.ServiceError as e:
-        if e.reason in service.NO_MANAGER:     # P278: no systemd here → a plain sentence + the fix, and a code update.py knows
+        if e.reason in service.NO_MANAGER:
             print("✗ " + service.MESSAGES[e.reason], file=sys.stderr)
             sys.exit(service.NO_MANAGER_EXIT)
         sys.exit("✗ " + service.MESSAGES.get(e.reason, e.reason) + (f"\n  {e.detail}" if e.detail else ""))
-    except (OSError, subprocess.SubprocessError) as e:     # P278: a service-manager command that cannot run is never a traceback
+    except (OSError, subprocess.SubprocessError) as e:
         n = service.os_error_note(e)                       # #460: errno, command, phase, time
         sys.exit(f"✗ 服务管理命令没能运行（{n}），运行 agentj doctor / a service-manager command could not run ({n}): run agentj doctor")
     print(f"✓ 已安装 / installed: {r['name']} ({r['kind']}) → {service.tilde(r['path'])}")
@@ -3268,7 +3258,7 @@ def rescue_log_tail(st: State, n: int = 8) -> list[dict]:
             rec = json.loads(line)
         except ValueError:
             continue
-        if isinstance(rec, dict):   # review P332 LOW-6: no control character (raw or JSON-escaped) reaches the terminal
+        if isinstance(rec, dict):
             out.append({k: (_CTRL.sub("", rec[k])[:80] if isinstance(rec[k], str) else rec[k])
                         for k in RESCUE_LOG_KEYS if k in rec and isinstance(rec[k], (str, int, float))})
     return out
@@ -3411,7 +3401,7 @@ def cmd_update(a) -> None:
     action = None if a.mode not in ("apply", "rollback") else "rollback" if a.mode == "rollback" else \
         "reinstall" if reinstall else "wheel" if getattr(a, "wheel", None) else \
         "authorized" if a.authorization or a.from_email else "apply"
-    if action not in (None, "apply"):    # R-0060: one check before every mutating entrypoint (plain apply: below)
+    if action not in (None, "apply"):
         _upgrade_guard(action)
     if a.mode == "rollback":
         if a.authorization or a.from_email or a.version:
@@ -3448,7 +3438,7 @@ def cmd_update(a) -> None:
         if r["status"] == "newer":
             print(f"  （agentj update apply 会运行 / it runs:  {r['command']}）")
         return
-    if r.get("status") == "newer":       # R-0060: only a newer version installs anything
+    if r.get("status") == "newer":
         _upgrade_guard("apply")
     if r.get("status") == "newer" and not a.yes:
         held = _upgrade_gate(r)
@@ -3770,7 +3760,7 @@ def _invalid_command(suggestion: str | None = None) -> None:
 def main(argv=None) -> None:
     from . import fence, instance
     fence.harden_env()
-    try:   # P180: `--instance N` / AGENTJ_INSTANCE first — everything below reads the state dir / preferences / unit name
+    try:
         inst, rest = instance.split_argv(list(sys.argv[1:] if argv is None else argv))
         from . import host_diagnostics
         if rest and rest[0] == 'devices' and host_diagnostics.agent_side() and inst is not None and inst != instance.current():
@@ -3794,7 +3784,7 @@ def main(argv=None) -> None:
         device_args = parser.parse_args(rest[1:])
         raise SystemExit(host_diagnostics.request('devices', as_json=device_args.json))
     from .service import load_launch_binary_env, ServiceError, user_runtime_dir
-    user_runtime_dir()   # P329: an SSH login without PAM (Olares) still reaches the user manager, journalctl and systemd-run
+    user_runtime_dir()
     try:
         load_launch_binary_env()
     except ServiceError as e:
@@ -3802,7 +3792,9 @@ def main(argv=None) -> None:
     from . import relay_auth
     relay_auth.load()
     args = list(sys.argv[1:] if argv is None else argv)
-    # P127: the owner's answer about an old (≤ 0.9) identity, for runs without a terminal (migrate.auto)
+    if args[:1] == ["cf"]:       # R-0101: every cf argument (--help, -z, even --fresh) belongs to cf, not argparse
+        from . import cloudflare
+        raise SystemExit(cloudflare.main_argv(args[1:]))
     legacy = None
     for flag, d in (("--migrate-legacy", "migrate"), ("--fresh", "fresh")):
         if flag in args:
@@ -3848,10 +3840,10 @@ def main(argv=None) -> None:
         from . import installer
         installer.main(args[1:])
         return
-    if args and args[0] == "theme":      # P169 (§23): list|show|validate|apply|reset|restore|export|schema; light|dark|system as before
+    if args and args[0] == "theme":
         from . import theme
         raise SystemExit(theme.command(args[1:]))
-    if args and args[0] == "card":       # P360 (§34): Agent J Cards — list|validate|apply|on|off|remove|export|schema
+    if args and args[0] == "card":
         from . import jcards
         raise SystemExit(jcards.command(args[1:]))
     if args[:1] == ["voice"] and args[1:2] and args[1] in ("status", "engines", "voices", "set", "reset", "test", "price"):
@@ -3868,10 +3860,8 @@ def main(argv=None) -> None:
     p = argparse.ArgumentParser(prog="agentj", description="Agent J 主机端（alpha）：用手机和你自己的 Agent 对话 / Agent J host "
                                                            "(alpha): talk to your own Agent from your phone")
     p.add_argument("-V", "--version", action="version", version=f"{DIST} {__version__}")
-    # P127: read (and removed) before parsing, above; declared here for --help and the docs check
     p.add_argument("--migrate-legacy", action="store_true", help="把旧身份搬过来继续用 / keep "
                                                                 "using an older identity found on the Agent J host")
-    # P217: `--instance N` is read (and removed) before parsing, like the two above; declared here for --help and the docs check
     p.add_argument("--instance", metavar="N", help="同一系统用户下的第 N 个实例（1–10，1 = 原来那套）：一个实例一个席位、"
                                                   "一个工作目录 / instance N on this OS user (1–10; 1 = the original): one seat "
                                                   "and one folder per instance — see agentj instances")
@@ -4154,6 +4144,9 @@ def main(argv=None) -> None:
     feedback.add_parser(sub)
     sub.add_parser("stop", help="⛔ 全部停下：中断 Agent、拒绝待批准、收回批量授权、暂停定时任务（重启后仍停）/ stop everything"
                    ).set_defaults(fn=cmd_stop)
+    ps = sub.add_parser("pause", help="⏸ 暂停整只 Agent：这一轮做完，之后自动来的工作排队，你的消息照常（`agentj resume` 恢复）/ pause the whole Agent")
+    ps.add_argument("what", nargs="?", default="on", choices=["on", "off", "status"], help="on 暂停（默认）· off 恢复 · status 状态 / pause (default), resume, show")
+    ps.set_defaults(fn=cmd_pause)
     sub.add_parser("resume", help="从急停恢复（已配对手机点「恢复」即可；终端要遥控器配对密码或主人的键盘）/ resume after a stop (paired phone, or the owner at the terminal)").set_defaults(fn=cmd_resume)
     fi = sub.add_parser("faceid", help="在 Agent J 主机上批准一台遥控器设置 Face ID（没有别的遥控器能批准时）/ approve a remote's Face ID set-up here")
     fi.add_argument("action", choices=["approve"])
@@ -4204,86 +4197,87 @@ def main(argv=None) -> None:
     tk.set_defaults(fn=cmd_tasks)
     wizard.add_parser(sub)
     from . import wfrun
-    wfrun.add_parser(sub)       # P426 #181-5: agentj automation resume|status (multi-step automations)
+    wfrun.add_parser(sub)
     from . import keep_awake
     keep_awake.add_parser(sub)
     from . import browser
-    browser.add_parser(sub)   # P114: agentj browser setup|status|check|login|sites|open|endpoint|enable|disable
+    browser.add_parser(sub)
     from . import first_run, google
     from . import local_files
     local_files.add_parser(sub)
     from . import trash
-    trash.add_parser(sub)       # 0.30.8 #1: agentj delete | rm <paths> · trash list|restore|review|confirm|sweep (Agent J trashbin)
-    first_run.add_parser(sub)   # P115 / P92: agentj setup checklist
-    google.add_parser(sub)      # P115 / P91: agentj google status|check|install|plan|on|off
+    trash.add_parser(sub)
+    first_run.add_parser(sub)
+    google.add_parser(sub)
     from . import mail
-    mail.add_parser(sub)        # P170: agentj mail setup|allow|deny|password|test|check|on|off|status|presets
+    mail.add_parser(sub)
     from . import report
     report.add_parser(sub, cmd_report)   # bare `agentj report` = the status report to the account dashboard (as before);
-                                         # P373: `agentj report templates|schema|example|validate|render|send|new-template|publish`
     from . import contacts
-    contacts.add_parser(sub)    # P184: agentj contacts list|find|add|edit|rm|import|export|card
+    contacts.add_parser(sub)
     from . import hook_service
-    hook_service.add_parser(sub)   # P366: agentj hook create|list|show|update|rotate|revoke|test|logs|wait|triage|forward|presets
+    hook_service.add_parser(sub)
     from . import ask
     form_ask = args[:1] == ["ask"] and (args[1:2] and args[1] in ("send", "templates", "template", "validate", "list", "show", "cancel") or
                                        any(x in args for x in ("--file", "--template", "--fill", "--set", "--mode", "--ttl")))
     if not form_ask:
-        ask.add_parser(sub)         # P322: agentj ask — the Agent J question card under any harness
+        ask.add_parser(sub)
     from . import screenhelp
-    screenhelp.add_parser(sub)  # P411: agentj qr push / agentj screen ask|wait|cancel — screen help on the phone
+    screenhelp.add_parser(sub)
     from . import workflows
     workflows.add_parser(sub)
     from .core import enabled as _core_on
     if _core_on():
         from .core import cli as core_cli
-        core_cli.add_parser(sub)    # P359: agentj order … · agentj core … (Agent J Harness, AGENTJ_CORE=1 only)   # P244 (§30): agentj workflows [--json] — what the phone's five pages read, read-only
+        core_cli.add_parser(sub)
     elevate.add_parser(sub)   # F17: agentj sudo · agentj secret request
+    from . import cloudflare
+    cloudflare.add_parser(sub)   # R-0101: agentj cloudflare install|setup|status|uninstall · agentj cf <args>
     from . import functions
     functions.add_parser(sub)   # UV-list: explicit owner-registered commands
     from . import term_cli
     term_cli.add_parser(sub)
     from . import assist as assist_cli
-    assist_cli.add_parser(sub)   # 0269-w2-assist (#468): agentj assist status|log|revoke — no grant here (Face ID on the phone only)  # P408: agentj terminal status|enable|allow|deny|disable|forget|logs (the web terminal)
+    assist_cli.add_parser(sub)
     from . import opencode_provider
     opencode_provider.add_parser(sub)   # P60 / F25: agentj provider add|list|remove (OpenCode base_url + key)
     elevate_helper.add_parser(sub)   # F17: agentj sudo-helper install · sync · uninstall · status
     docsrule.add_parser(sub)
     handover.add_parser(sub)
     from . import seat_transfer
-    seat_transfer.add_parser(sub)   # P547: agentj seat transfer [--show] [--out FILE] [--cancel] [--status] · seat setup-code
+    seat_transfer.add_parser(sub)
     from . import tg_cursor
     from . import wechat
     wechat.add_parser(sub)
-    tg_cursor.add_parser(sub)   # B3 (P117): agentj telegram-cursor status · fence · import · export (ids only)
+    tg_cursor.add_parser(sub)
     from . import file_show
     file_show.add_parser(sub)
     plaza.add_parser(sub)
     support.add_parser(sub)   # F18: agentj support ask | report | thread | list
     from . import library
-    library.add_parser(sub)   # P367: agentj data list | get | search | coverage [--source] (Agent J points)
+    library.add_parser(sub)
     from . import field_tools
     field_tools.add_parser(sub)
     from . import skills_cli
-    skills_cli.add_parser(sub)   # P426 #181: agentj skills health|archive|restore|suggest (skill health, save-as-skill offers)
+    skills_cli.add_parser(sub)
     from . import capability
     capability.add_parser(sub)
     from . import goal as goal_cli
-    goal_cli.add_parser(sub)     # P158: agentj goal propose|status|progress|done|stop   # 0.18 (ADR-A193): agentj capability list|sync|check|show|prepare|result|dispatch|digest|report-check
+    goal_cli.add_parser(sub)
     from . import busy
     from . import heartbeat as heartbeat_mod
-    heartbeat_mod.add_parser(sub)   # P156: agentj heartbeat status|on|off|set|now|prompt show|edit|set|reset
+    heartbeat_mod.add_parser(sub)
     from . import quota as quota_mod
-    quota_mod.add_parser(sub)       # P254: agentj quota [--json] [--remind] · on · off · reset add|used
+    quota_mod.add_parser(sub)
     from . import accounts as accounts_mod
     accounts_mod.add_parser(sub)    # #427: agentj account list|add|use|rename|remove (several accounts per harness)
     from . import imessage as imessage_mod
-    imessage_mod.add_parser(sub)    # P274: agentj imessage status|doctor|on|off|set|instructions|vip|mute|scan|backfill|open-fda
+    imessage_mod.add_parser(sub)
     from . import agentsrelay_dispatch
     agentsrelay_dispatch.add_parser(sub)
-    busy.add_parser(sub)         # P150 (§22): agentj busy list|start|stop|run — the phone's 「在办事项」 dots
+    busy.add_parser(sub)
     from . import decisions as decisions_mod
-    decisions_mod.add_parser(sub)   # P571: agentj decide "<decision>" --why … · decide list — the decision log
+    decisions_mod.add_parser(sub)
     from . import local_model
     local_model.add_parser(sub)
     recall.add_parser(sub)    # F22 (P57): agentj recall <keywords> [--days N] [--date D] — the main Agent finds an earlier conversation
@@ -4309,13 +4303,13 @@ def main(argv=None) -> None:
     al.add_argument("--json", action="store_true")
     al.set_defaults(fn=cmd_alias)
     ins = sub.add_parser("instances", help="本机的 Agent J 实例（同一系统用户多人用）：list 查看 · remove N 删除第 N 个（工作目录保留）/ "
-                                             "the Agent J instances on this OS user: list · remove N (its folder stays)")   # P180 / P217
+                                             "the Agent J instances on this OS user: list · remove N (its folder stays)")
     ins.add_argument("action", nargs="?", choices=["list", "remove"], default="list")
     ins.add_argument("number", nargs="?", type=int)
     ins.add_argument("--json", action="store_true")
     ins.set_defaults(fn=cmd_instances)
     lb = sub.add_parser("label", help="本实例的本机备注（只在 agentj instances 里显示）/ this instance's local note "
-                                       "(shown only by agentj instances)")   # P180: `agentj --instance N label <note>`
+                                       "(shown only by agentj instances)")
     lb.add_argument("text", nargs="*")
     lb.set_defaults(fn=cmd_label)
     ob = sub.add_parser("onboarding", help="首次使用进度：席位、这台Agent J 主机的浏览器、手机遥控器、欢迎消息 / first-use progress: seat, "
@@ -4338,9 +4332,6 @@ def main(argv=None) -> None:
     if not host_owned and a.cmd not in NO_MIGRATE and not (a.cmd == "report" and getattr(a, "action", None)) and a.cmd not in ("keep-awake", "browser") and not (a.cmd == "doctor" and (a.isolation_only or a.read_only or a.latency)):
         from . import migrate
         try:
-            # P127: `serve` without a terminal is the owner's own service restarting (auto-update / reboot): a 0.9 install
-            # that never ran a newer command keeps its identity and phones instead of stopping with exit 2 (offline phone).
-            # Commands a person or the install assistant runs still ask / stop, so a leftover is never adopted silently.
             if legacy is None and a.cmd == "serve" and not migrate._interactive():
                 legacy = "migrate"
             r = migrate.auto(decision=legacy)

@@ -51,8 +51,6 @@ def authority(host, peer=None, internal=None):
             if session.get('sessionId') != sid:
                 raise orders.OrderError('session')
             if process_evidence.sys.platform == 'darwin':
-                # ADR-03031: macOS procStart is UTC lstart while descendant() compares this serve's `ps -o lstart`;
-                # prove the session start on the kernel row, then pin the same live process's own token.
                 before = process_evidence.row(anchor)
                 token = process_evidence.codex_procs.start_token(anchor) if process_evidence.start_matches(token, before) else None
                 if not token or process_evidence.row(anchor) != before:
@@ -95,7 +93,6 @@ def turn_bound(host, peer=None, internal=None) -> bool:
     try:
         from .. import approval_material
         scope = approval_material._direct_scope(host, peer)
-        # R-0052 r1 F5: the same liveness / epoch / current-Send re-check as verified_caller_origin.
         return (isinstance(scope, dict) and scope.get('kind') in ('agent', 'desktop')
                 and approval_material._scope_live(host, scope, peer))
     except Exception:  # noqa: BLE001
@@ -169,10 +166,6 @@ async def handle(host, req, *, peer=None, internal=None):
                                   title=args.get('title', ''), parent=parent, model=model, harness=harness,
                                   mode=mode, origin=parent['kind'], st_root=host.st.root, allowed_roots=[root],
                                   fence=cfg.get('fence', True), danger_extra=cfg.get('danger_extra'))
-                # security 0310 H1-o: owner-dispatched (card-free charge / IRREVERSIBLE later, 董事长 11-11 定) only when the
-                # caller is bound to the owner's CURRENT turn — the in-process core dispatch tool, or a peer whose every hop
-                # was born after this turn began (approval_material._direct_scope). A process left over from a heartbeat /
-                # background_done / other turn that dispatches while the owner is mid-turn is not.
                 owner_dispatch = parent.get('kind') == 'owner_turn' and turn_bound(host, peer, internal)
                 o.event('origin', parent=parent, source=source, available_root=root, owner_dispatch=owner_dispatch)
                 text = await asyncio.to_thread(dispatcher.launch, o, st_root=host.st.root)

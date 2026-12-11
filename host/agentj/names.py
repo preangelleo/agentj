@@ -78,7 +78,7 @@ def ctl_call(st, req: dict, timeout: float | None = None, max_bytes: int = 64 * 
             restart_gate.bound_socket_timeout(s, time_left)
             s.sendall((json.dumps(req) + "\n").encode())
             obj = line()
-            while (progress or on_sent) and obj.get("sent"):     # P570b QA L3: serve's card is out, the answer follows
+            while (progress or on_sent) and obj.get("sent"):
                 on_sent(obj) if on_sent else progress()           # #428: on_sent gets the event (where the card waits)
                 obj = line()
         except (OSError, ValueError) as e:

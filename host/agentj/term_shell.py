@@ -152,18 +152,17 @@ class Term:
         self.confirms, self.sudo, self.seen, self.recent = {}, {}, {}, ""
         self.win, self.win_bytes, self.dropped, self.hidden, self.closing = 0.0, 0, 0, None, False
         self.tasks: list[asyncio.Task] = []
-        self.shell = "bash"                   # P437: "zsh" on macOS (its history file is metafied: term_mac.scrub_history)
+        self.shell = "bash"
         self.reader = self.writer = None      # R3 (M-1): our end of the shell's socketpair (no /proc-reopenable pipe)
         mark = secrets.token_hex(8)           # R3: the OSC 133 markers carry a per-session nonce PS1 holds (never exported)
         self.prompt, self.ready = f"\x1b]133;A;{mark}\x07", f"\x1b]133;R;{mark}\x07"
-        # 0.26.9 (ADR-0269-pty): "line" (P408) or "pty"; contract §B — who gets term_out, whose term_in is taken
         self.kind, self.viewers, self.writers = "line", [s], {s.device}
         self.lpre = f"\x1b]133;L;{mark};"     # the shell's report of the line being edited (pty)
         self.io = self.tty = self.rc_dir = self.report = self.early = self.vmask = self.hold = self.hold_n = None
         self.cols, self.rows, self.edit, self.edit_ok, self.paste, self.pending = 80, 24, "", True, False, ""
         self.in_win, self.in_bytes, self.in_note, self.enter_seq, self.resized, self.typed = 0.0, 0, False, 0, -1e9, ""
         self.cg = None                        # w2-sec N-3: this session's cgroup.procs (term_pty.cg_make), None = none here
-        self.hold_key, self.alt, self.after_task = "\r", False, None   # 0.26.9 w2-sec: held key (H-1), alt screen (M-4), M-2 poll
+        self.hold_key, self.alt, self.after_task = "\r", False, None
         self.owner_binding = None
         self.writer_epoch = 0
         self.program_input = self.unsafe_draft = False

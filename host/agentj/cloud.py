@@ -29,16 +29,16 @@ CTX_SYNC = "agentjarvis-host-sync-v1"
 CTX_RENAME = "agentjarvis-host-rename-v1"
 CTX_DECLINE = "agentjarvis-host-decline-v1"   # L2 / G-A11: the human at the host said no to the tenant it was bound to
 CTX_SEAT_BIND = "agentjarvis-host-seat-bind-v1"   # seat setup §4: bind this host to one seat with a setup code
-CTX_SEAT_LEAVE = "agentjarvis-host-seat-leave-v1"   # review SS-02: take this seat-bound host out of its company
-CTX_SEAT_TRANSFER = "agentj-host-seat-transfer-v1"                 # P547: this bound host issues a transfer code (hash only)
-CTX_SEAT_TRANSFER_CANCEL = "agentj-host-seat-transfer-cancel-v1"   # P547: void it (the binding never moved)
-CTX_SEAT_TRANSFER_STATUS = "agentj-host-seat-transfer-status-v1"   # P547: issued | bound (+ the new host's arrival) | …
+CTX_SEAT_LEAVE = "agentjarvis-host-seat-leave-v1"
+CTX_SEAT_TRANSFER = "agentj-host-seat-transfer-v1"
+CTX_SEAT_TRANSFER_CANCEL = "agentj-host-seat-transfer-cancel-v1"
+CTX_SEAT_TRANSFER_STATUS = "agentj-host-seat-transfer-status-v1"
 CTX_UPGRADE_AUTH = "agentjarvis-host-upgrade-auth-v1"   # F12 / contract C2: spend an upgrade authorization code (update.py)
 CTX_PEER_CERT = "agentjarvis-host-peer-cert-v1"   # P71 (PROTOCOL §17.3): the Agent friends seat certificate for one mailbox
-CTX_RELAY_CERT = "agentjarvis-host-relay-cert-v1"   # P185 (PROTOCOL §2 seat certificate): the relay seat certificate for this host's channel
-CTX_NEWS = "agentjarvis-host-news-v1"   # P374 (PROTOCOL §7 /v1/host/news): read / switch the account's Daily AI News
-CTX_NEWS_EMAIL = "agentjarvis-host-news-email-v1"     # P393 #128: mail a 6-digit code to the seat person's own address
-CTX_NEWS_VERIFY = "agentjarvis-host-news-verify-v1"   # P393 #128: confirm that code → the address becomes this seat's person
+CTX_RELAY_CERT = "agentjarvis-host-relay-cert-v1"
+CTX_NEWS = "agentjarvis-host-news-v1"
+CTX_NEWS_EMAIL = "agentjarvis-host-news-email-v1"
+CTX_NEWS_VERIFY = "agentjarvis-host-news-verify-v1"
 # Agent plaza P2 (PROTOCOL §7 plaza routes; agentj/plaza.py): one context per route, so no signature is valid on two
 PLAZA_KINDS = ("search", "get", "mine", "post", "reply", "resolve", "report")
 CTX_PLAZA = {k: f"agentjarvis-host-plaza-{k}-v1" for k in PLAZA_KINDS}   # wire strings: never renamed
@@ -64,7 +64,7 @@ _USER_CODE = re.compile(r"[BCDFGHJKLMNPQRSTVWXZ2-9]{4}-[BCDFGHJKLMNPQRSTVWXZ2-9]
 _SLUG = re.compile(r"(?!.*--)[a-z0-9][a-z0-9-]{1,28}[a-z0-9]")
 _ERROR = re.compile(r"[a-z_]{1,32}")
 _PRINTABLE_URL = re.compile(r"[\x21-\x7e]{1,512}")
-SEAT_CODE = re.compile(r"aj[th]_[A-Za-z0-9_-]{43}")   # 256 random bits, base64url (contract seat-setup §1); P547: ajh_ = host-issued
+SEAT_CODE = re.compile(r"aj[th]_[A-Za-z0-9_-]{43}")
 
 
 class CloudError(Exception):
@@ -438,7 +438,7 @@ def _report_envelope(st, inner: dict) -> dict:
     env = envelope(CTX_REPORT, inner, sk)
     while len(json.dumps(env, separators=(",", ":"))) > MAX_ENVELOPE and inner["devices"]:
         inner["devices"] = inner["devices"][1:]  # drop the oldest pairing until it fits
-        if "device_names" in inner:            # P179: names only for devices still in the report
+        if "device_names" in inner:
             kept = {d["id"] for d in inner["devices"]}
             inner["device_names"] = [x for x in inner["device_names"] if x["id"] in kept]
             if not inner["device_names"]:
@@ -476,9 +476,9 @@ def report_post_json(url, payload):
     return post_json(url, payload, max_response=128 * 1024)
 
 
-_NO_NAMES: dict[str, float] = {}   # P179: API base → when a server refused `device_names` (this process; re-probed after a day)
+_NO_NAMES: dict[str, float] = {}
 _NO_AUTO_UPDATE: dict[str, float] = {}
-_NO_UPGRADE: dict[str, float] = {}  # P277: the same for `last_upgrade`
+_NO_UPGRADE: dict[str, float] = {}
 
 
 def send_report(st, online, pending, *, post: Callable = report_post_json, now: Callable = time.time) -> ReportResult:
@@ -554,7 +554,7 @@ def send_report(st, online, pending, *, post: Callable = report_post_json, now: 
             _NO_AUTO_UPDATE[base] = now()
             last = seq
             continue
-        if status == 400 and err == "bad_request" and upgrade_sent:     # P277: a server older than last_upgrade
+        if status == 400 and err == "bad_request" and upgrade_sent:
             strip_upgrade = True
             _NO_UPGRADE[base] = now()
             st.log("report_last_upgrade", result="server_without_last_upgrade")
@@ -658,12 +658,12 @@ def seat_bind(st, api: str, token: str, name: str, *, post: Callable = post_json
     name = normalise_agent_name(name)
     base = check_url(api)
     inner = {"v": 1, "t": "seat_bind", "channel": channel_of(st), "ts": int(now()), "token": token, "name": name}
-    if seat_code_ok(token) and token.startswith("ajh_"):   # P547: a host-issued transfer code — the old host verifies where we arrived
+    if seat_code_ok(token) and token.startswith("ajh_"):
         from . import seat_transfer
         inner["arrival"] = seat_transfer.arrival(st, token)
     try:
         status, obj = post(base + "/v1/host/seat-bind", envelope(CTX_SEAT_BIND, inner, st.signing_key()))
-        if status == 400 and parse_error(obj) == "bad_request" and "arrival" in inner:   # a Dashboard without P547: bind
+        if status == 400 and parse_error(obj) == "bad_request" and "arrival" in inner:
             # without it (the remotes then pair again on the new host); a refused code / name is never retried
             inner.pop("arrival")
             status, obj = post(base + "/v1/host/seat-bind", envelope(CTX_SEAT_BIND, inner, st.signing_key()))
@@ -682,7 +682,6 @@ def seat_bind(st, api: str, token: str, name: str, *, post: Callable = post_json
         out = {"status": "bound", "tenant": p["tenant"], "host_id": p["host_id"], "agent_name": p["agent_name"] or name}
         ho = obj.get("handover")
         if ho is not None and not token.startswith("ajh_"):
-            # review B1: an account-page code was minted by the Dashboard — a handover beside it is never trusted
             st.log("seat_handover", result="ignored")
         elif isinstance(ho, dict) and isinstance(ho.get("b"), str) and len(ho["b"]) <= 16384 \
                 and isinstance(ho.get("mac"), str) and len(ho["mac"]) <= 64:
@@ -690,8 +689,8 @@ def seat_bind(st, api: str, token: str, name: str, *, post: Callable = post_json
         return out
     kind = ("name_taken" if status == 409 and err == "name_taken" else
             "already_bound" if status == 409 and err == "already_bound" else
-            "billing_busy" if status == 409 and err == "billing_busy" else          # P393: the account's billing change in flight
-            "server_error" if status >= 500 and err == "internal" else              # P393: the server failed; nothing was bound
+            "billing_busy" if status == 409 and err == "billing_busy" else
+            "server_error" if status >= 500 and err == "internal" else
             "invalid_setup" if status in (404, 410) else
             "payment_required" if status == 402 else
             "rate_limited" if status == 429 else
@@ -719,7 +718,6 @@ def seat_leave(st, base: str, *, post: Callable = post_json, now: Callable = tim
     return {"status": res, "http": status_class(status)}
 
 
-# ------------------------------------------------------------------ P547 seat transfer (seat_transfer.py drives these)
 TRANSFER_STATUS = ("issued", "bound", "revoked", "expired", "none")
 _B64U32 = re.compile(r"[A-Za-z0-9_-]{43}")
 
@@ -1065,21 +1063,17 @@ def relay_cert(st, *, post: Callable = post_json, now: Callable = time.time) -> 
         return PeerCertResult("payment_required", status=status_class(status))
     if status == 429:
         return PeerCertResult("rate_limited", status=status_class(status))
-    if status == 404:       # P198 (J): a Dashboard older than this route (its catch-all 404) — no seat certificates there
+    if status == 404:
         return PeerCertResult("unsupported", status=status_class(status))
     if status >= 500:
         return PeerCertResult("unreachable", status=status_class(status))
     return PeerCertResult("fail", status=status_class(status) if err is None else err)
 
 
-# ------------------------------------------------------------------ Daily AI News (P374, PROTOCOL §7 /v1/host/news)
 MAX_EMAIL = 254
 
 
 class NewsResult(NamedTuple):
-    # ok | need_email (P393: the seat has no person yet — no e-mail, the phone asks for one) | sent (news_email: a code went
-    # out) | unlinked | not_bound | rate_limited | unreachable | unsupported | account_email | bad_email | invalid_code |
-    # mail_failed | fail
     kind: str
     on: bool | None = None          # ok: the switch after this call (need_email: False)
     email: str | None = None        # ok: the seat person's e-mail the digest goes to (shown to the owner; never logged)
@@ -1256,7 +1250,7 @@ def plaza_call(st, kind: str, fields: dict, *, post: Callable = post_json, now: 
 
 
 # ------------------------------------------------------------------ skill & workflow plaza (protocol/PLAZA_PACKAGES.md §4; agentj/market.py)
-PKG_ROUTES = ("search", "get", "mine", "installed", "like", "report", "publish", "partners")   # partners: P195
+PKG_ROUTES = ("search", "get", "mine", "installed", "like", "report", "publish", "partners")
 CTX_PKG = {r: f"agentjarvis-host-plaza-pkg-{r}-v1" for r in PKG_ROUTES}   # wire strings: never renamed
 MAX_BUNDLE = 2 * 1024 * 1024          # = bundle.MAX_BUNDLE: what a download may be and what an upload may carry
 TRANSFER_TIMEOUT = 60
@@ -1371,7 +1365,6 @@ def plaza_upload(st, url, body: bytes, *, put: Callable = http_put) -> tuple[int
     return put(url, body, timeout=TRANSFER_TIMEOUT)
 
 
-# ------------------------------------------------------------------ P367 paid content libraries (agentj/library.py builds and renders)
 CTX_DATA = "agentjarvis-host-data-v1"   # wire string (PROTOCOL §7): never renamed
 MAX_DATA_RESPONSE = 4 * 1024 * 1024   # one episode's full text
 DATA_TIMEOUT = 25                     # the Dashboard waits ≤ 10 s for the library
@@ -1390,7 +1383,7 @@ def data_call(st, fields: dict, *, post: Callable = post_json, now: Callable = t
         raise CloudError("unlinked")
     url = api_url(st, cloud) + "/v1/host/data"
     binding = {"url": url, "channel": channel_of(st), "host_id": cloud.get("host_id"), "tenant": cloud.get("tenant")}
-    proposal = {"request": fields, "destination": binding, "credits_max": library.PRICES[fields["op"]], "currency": "Agent J credits"}
+    proposal = {"request": fields, "destination": binding, "credits_max": library.price(fields), "currency": "Agent J credits"}
     if not action_policy.confirm_cli("payment", json.loads(json.dumps(proposal)), st=st):
         raise CloudError("confirmation_required")
     current = read_cloud(st)

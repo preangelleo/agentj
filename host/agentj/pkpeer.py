@@ -24,7 +24,7 @@ DIGEST_LABEL = "agentj-pk-peer-v1"
 CHECK_KIND = "pk_check"
 CHECK_DIGEST = hashlib.sha256(b"agentj-pk-check-v1").hexdigest()
 CHECK_TTL = 600
-CHECKS = 4            # P566: open self-check challenges kept per device
+CHECKS = 4
 HOST_BY = "host"                                   # r.by of a terminal approval (the page words it)
 HOST_MISS_N, HOST_MISS_WINDOW = 5, 600             # wrong 对照码 at the terminal before it stops listening for a while
 
@@ -48,7 +48,7 @@ class Req:
         self.binding = None
         self.intro = intro
         self.id, self.device, self.name, self.code = rid, device, name, code_
-        self.x, self.via, self.sign_pub = x, None, sign_pub       # P574: D's X25519 key; the approver's assertion (owner_grant.via_ok checks it)
+        self.x, self.via, self.sign_pub = x, None, sign_pub
         self.digest = digest(device, name, code_, sign_pub, intro)
         self.at, self.exp, self.state, self.by, self.timer = int(now), int(now) + PEER_TTL, "open", "", None
 
@@ -60,8 +60,6 @@ class Desk:
         self.host, self.clock = host, clock
         self.reqs: dict[str, Req] = {}
         self.hits: dict[str, list[float]] = {}
-        # P555: open self-checks. P566 (#364): kept per DEVICE (≤ CHECKS each, CHECK_TTL), not per socket — the Face ID sheet's drop
-        # gave the answer to a new socket, whose own pk_state already carried a fresh challenge; each n still answers once
         self.checks: dict[str, list[tuple[str, float]]] = {}
         self.host_misses: list[float] = []
 
@@ -232,7 +230,6 @@ class Desk:
                 await self.host.send_app(s, {"t": "pk_peer_done", "id": r.id, "ok": True, "by": r.by})
                 await self.host._pk_offer(s, peer=r.id)
 
-    # ------------------------------------------------------------ P555 self-check of a key the host cannot place
     def check_fields(self, s) -> dict:
         """With `pk_state`: a fresh self-check challenge when this device's key is `unknown` — P566 (#346): or `local` (Settings'
         「测试一下」 on 「已设好」; a pass changes nothing, the answer only says the key works here) — else nothing."""
@@ -264,7 +261,7 @@ class Desk:
             else:
                 self.checks.pop(s.device, None)
         pk = h.st.passkey_of_device(s.device)
-        was = h.st.passkey_state(s.device)        # P566 review S2: before passkey_count notes a working `unknown` key
+        was = h.st.passkey_state(s.device)
         res = {"t": "pk_check_res", **({"r": obj["r"]} if wire.is_rid(obj.get("r")) else {})}   # the page's ask1 waits on `r`
         try:
             if not c or c[1] <= self.clock() or not pk:
@@ -280,18 +277,14 @@ class Desk:
             reason = {'rp_origin':'origin', 'rp_hash':'rp', 'flags':'uv', 'sign_count':'counter'}.get(reason, reason)
             why = reason if reason in ('no_check', 'credential', 'rp', 'origin', 'signature', 'uv', 'counter', 'challenge') else 'verification_failed'
             await h.send_app(s, {**res, "ok": False, "why": why})
-            # P566 (#346): a fresh challenge for the next 「测试一下」 / self-check (each one answers once)
             return await h.send_app(s, {"t": "pk_state", "s": h.st.passkey_state(s.device), **self.check_fields(s)})
         local = passkey.attachment(obj.get("aa")) != "cross-platform"
-        # P566 review S2: 「测试一下」 on a key already known as this device's own changes nothing (`aa` is the browser's unsigned
-        # word); only an `unknown` record is placed by its self-check, as in P555
         if was == "unknown":
             h.st.passkey_local(s.device, pk["id"], local)
         h.st.log("pk_check", device=s.device, result="ok", local=local)
         await h.send_app(s, {**res, "ok": True, "s": h.st.passkey_state(s.device)})
         await h.remotes.changed()                 # the remotes list and this device's own row repaint
 
-    # ------------------------------------------------------------ P555 the owner approves at the Agent J host's terminal
     def nobody_else(self, did: str) -> bool:
         """No other listed remote could approve `did` with its own key (the only case the terminal may)."""
         return not any(self._eligible(d) for d in self.keyed_others(did))
@@ -380,8 +373,6 @@ class Desk:
         if not others and not mine and self.direct_ok(s.device):
             await h.send_app(s, {**res, "ok": True, "mode": "direct"})
             return await h._pk_offer(s)
-        # P555: nobody can approve (D holds the only key but it failed here, or every other key was restored onto its
-        # record) → the request still opens; the owner approves it at the Agent J host's terminal (host_approve)
         live = self._live()
         r = next((x for x in live if x.device == s.device and x.intro == intro), None)
         if r is not None and not self._valid(r):
@@ -414,7 +405,7 @@ class Desk:
             h.push_notify("security")
         online = len({x.device for x in self._sessions() if self._recipient(x, r)})
         await h.send_app(s, {**res, "ok": True, "mode": "peer", "id": r.id, "code": r.code, "exp": r.exp, "online": online,
-                             **({"host": 1} if self.nobody_else(s.device) else {})})   # P555: only then the terminal way
+                             **({"host": 1} if self.nobody_else(s.device) else {})})
         if r.state == "approved":
             await self._offer(r)
 
@@ -447,8 +438,6 @@ class Desk:
                          reason=getattr(e, "detail", type(e).__name__), id=r.id)
                 return await h.send_app(s, {**reply, "ok": False, "why": "passkey_failed"})
             fa = {k: hashlib.sha256(f[k] if isinstance(f[k], bytes) else f[k].encode()).hexdigest() for k in ("id", "cd", "ad", "sig")}
-            # P574 (§17.13): kept whole (public data: an assertion over this request) so a same-owner friend can check that
-            # an already trusted remote's Face ID approved this device before it trusts the device's new key
             r.via = {"cred": f["id"], "dev": s.device, "channel": h.channel, "rid": r.id, "device": r.device, "name": r.name,
                      "x": r.x, "sign_pub": r.sign_pub, "roster": r.intro, "cd": wire.b64u(f["cd"]), "ad": wire.b64u(f["ad"]), "sig": wire.b64u(f["sig"])}
         r.approver = (s, copy.deepcopy(h.st.passkey_of_device(s.device)), s.device, s.pub, h.st.sign_key(s.device))

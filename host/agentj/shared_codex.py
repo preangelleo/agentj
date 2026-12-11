@@ -29,14 +29,12 @@ from .shared_risk import RiskGuard
 
 UUID = re.compile(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
 DESKTOP_WAIT = 30*60        # s a phone message waits for a running desktop turn
-KEEP_WAIT = 10              # P282: s a kept app-server waits for the queued next phone turn before it is released anyway
-# ADR-0305: s an app-server is kept past the phone turn for its own running native sub-agents (they die with it). A tunable
-# product trade-off: meanwhile the desktop may not get this thread's writer; past the cap it is ended as before.
+KEEP_WAIT = 10
 CHILD_KEEP_MAX = 2 * 3600
-CHILD_POLL = 2              # ADR-0305: s between checks whether those sub-agents are still running
+CHILD_POLL = 2
 DISCOVER_LIMIT = 400        # newest rollouts inspected when no thread is selected
-HEAL_GAP = 10*60            # P330: s the newest thread must lead the next one by to be followed without asking
-HEAL_CHOICES = 4            # P330: threads offered on the 「接哪个」 card
+HEAL_GAP = 10*60
+HEAL_CHOICES = 4
 ORPHAN_IDLE = 120           # #461: s a rollout's open turn must be untouched, with no process holding the file, to be dead
 ORPHAN_CHECK = 15           # #461: s between those checks while a phone message waits
 
@@ -68,7 +66,6 @@ REASONS = {
                             'The shared session is gone: the Codex thread it followed no longer exists on the Agent J host.'),
 }
 
-# P330 (FEEDBACK 26): the pinned thread's rollout is gone (Mac: cc99e6c3 deleted, the desktop on 01a13a75)
 LOST = {
     'auto': ('共享会话找不到了（原来的 {old} 在这台Agent J 主机上已经没有记录），已改接Agent J 主机上最近在用的 Codex 会话 {new}。',
              'The shared session is gone ({old} no longer exists on the Agent J host); now following the Codex thread the '
@@ -295,7 +292,7 @@ def selected_rollout(directory, sid):
     matches = list(sessions_root().rglob(f'*-{sid}.jsonl'))
     if len(matches) != 1:
         r = Refusal('thread rollout unavailable or ambiguous')
-        r.missing = not matches          # P330: gone (follow the desktop's thread) vs. two copies (never guessed)
+        r.missing = not matches
         raise r
     return matches[0]
 
@@ -353,28 +350,28 @@ class SharedCodexAgent(CodexAgent):
         self.told = set()
         self.shared_status = None
         self.read_probe = False
-        self.writer = {}                 # ADR-A178: who held the writer at the last refusal ({"kind", "pid", "how"})
+        self.writer = {}
         self.perm_source = "pending"     # F30: desktop / config / agentj / codex, known once the thread is resumed
-        self.kept = False                # P282: the app-server stayed up for the next queued phone turn (thread still loaded)
-        self.keep_gen = 0                # ADR-0305: which keep a release timer belongs to
-        self.stop_asked = False          # ADR-0305: a person asked /stop — a kept app-server's sub-agents end too
+        self.kept = False
+        self.keep_gen = 0
+        self.stop_asked = False
         self.dead_turn = None            # #461: (rollout, size) whose open turn has no writer: deliver past it
-        self.desktop_wait = False        # P328: a phone message is waiting behind the owner's desktop turn (wait_desktop)
+        self.desktop_wait = False
         self.heal_release = False        # 0269: the turn watchdog judged that desktop turn stuck: deliver past it
         self.wait_path = None            # 0269: the rollout wait_desktop is waiting on
         self.wait_sid = None             # merge ruling: its thread id (the owner's daemon is asked whether it runs)
-        self.owner_pin = self.cfg.get("shared_session_id") or ""     # P328: the owner's configured pin as serve read it
+        self.owner_pin = self.cfg.get("shared_session_id") or ""
         st = self.host.st
         pin = effective_pin(st, self.owner_pin)
         if pin != self.owner_pin:
-            self.cfg["shared_session_id"] = pin          # P328: a phone /clear moved off the owner's pin (restart-safe)
+            self.cfg["shared_session_id"] = pin
         if not self.cfg.get("shared_session_id"):
             stored=self.host.st.agent_session(self.kind)
             if isinstance(stored,str) and UUID.fullmatch(stored):
                 self.cfg["shared_session_id"]=stored
-        self.cleared = clear_pending(st, self.cfg.get("shared_session_id") or "")   # P328: next message opens a new thread
-        self.lost_pin = None             # P330: the pinned thread this turn found gone (the error says so)
-        self.heal_tried = set()          # P330: dead pins the observer already looked past (one rglob each)
+        self.cleared = clear_pending(st, self.cfg.get("shared_session_id") or "")
+        self.lost_pin = None
+        self.heal_tried = set()
 
     def _zh(self):
         return str(getattr(self.host, 'lang', None) or self.cfg.get('language', 'zh')).startswith('zh')
@@ -522,7 +519,7 @@ class SharedCodexAgent(CodexAgent):
             st.set_agent_session(self.kind + '.clear_from', self.owner_pin)
         st.set_agent_session(self.kind + '.prev', old)
         st.set_agent_session(self.kind, None)
-        shared_pin.write(st, self.kind, None)        # P330: Codex's own pin; the next message pins the new thread
+        shared_pin.write(st, self.kind, None)
         self.cfg['shared_session_id'] = ''
         self.cleared = True
         self.rollout = self.rollout_sid = None
@@ -764,7 +761,7 @@ class SharedCodexAgent(CodexAgent):
             await self.risk_channel.stop()
 
     async def _spawn(self):
-        if not self.read_probe and not self.risk_channel:   # P198: on by default
+        if not self.read_probe and not self.risk_channel:
             self.risk_channel=shared_hook.Channel(self.risk,shared_hook.channel_path(self.host.st.root,'codex'))
             await self.risk_channel.start()
             shared_hook.install(self.cfg['dir'],self.risk_channel.path,family='codex')
@@ -774,9 +771,6 @@ class SharedCodexAgent(CodexAgent):
         argv=super().argv()
         if self.risk_channel and not self.read_probe:
             entry=shared_hook.settings(self.risk_channel.path,('PreToolUse',))['hooks']['PreToolUse'][0]['hooks'][0]
-            # An explicit launch hook is a trusted owner-installed bridge; it is
-            # additive to native user/system/project hook sources. No native
-            # approval, sandbox or reviewer override is introduced here.
             command=json.dumps(entry['command'])
             value='[{ hooks = [{ type = "command", command = '+command+', timeout = 180 }] }]'
             argv += ['-c','hooks.PreToolUse='+value]
@@ -846,7 +840,7 @@ class SharedCodexAgent(CodexAgent):
         pos = path.stat().st_size
         if (str(path), pos) == self.dead_turn:
             return
-        self.desktop_wait = active      # P328: the phone's message waits behind the owner's desktop turn
+        self.desktop_wait = active
         self.heal_release, self.wait_path = False, path      # 0269: the watchdog measures this rollout
         self.wait_sid = sid or self.cfg.get('shared_session_id')     # merge ruling: the daemon is asked about this thread
         heal = getattr(self.host, 'turn_heal', None)
@@ -919,9 +913,6 @@ class SharedCodexAgent(CodexAgent):
         if isinstance(provider, str) and provider:
             params['modelProvider'] = provider
         if codex_perm.default_desktop_record(context):
-            # F30 (ADR-A175): the thread only ever had Codex's built-in default permissions — nobody chose them. The owner's
-            # explicit config.toml sandbox_mode applies, else Agent J's default (directly on the system). Approvals stay
-            # the thread's own (on-request); the high-risk hook and the danger list are unchanged.
             mode, self.perm_source = codex_perm.main_sandbox(self.human.get('sandbox_mode'))
             native = {'read-only':'readOnly','workspace-write':'workspaceWrite','danger-full-access':'dangerFullAccess'}[mode]
             original = {'approvalPolicy': context.get('approval_policy'), 'approvalsReviewer': context.get('approvals_reviewer') or 'user',
@@ -974,9 +965,9 @@ class SharedCodexAgent(CodexAgent):
         self.perm_source='codex'
         self.cfg['shared_session_id']=sid
         self.note('shared_new_thread', why)
-        if why == 'phone clear':   # P328/P380: only /clear owns an existing greeting card to update
+        if why == 'phone clear':
             self.host.clear_resume(self.kind, sid)
-        elif why == 'shared session lost':               # P330: the pinned thread is gone and nothing else is here
+        elif why == 'shared session lost':
             self.host.agent_notice(self._lost_text('new', old=(self.lost_pin or '?')[:8]) + f' `codex resume {sid}`')
         else:
             self.host.agent_notice(f'已为你新开一个 Codex 会话（Agent J 主机上 `codex resume {sid}` 可以接着聊）。 / '
@@ -985,13 +976,13 @@ class SharedCodexAgent(CodexAgent):
 
     async def _thread(self):
         if self.kept and self.proc is not None and self.proc.returncode is None and self.tid:
-            self.kept=False      # P282: the previous phone turn left this thread loaded for us — no second spawn + resume
+            self.kept=False
             return True
         self.kept=False
         sid=self.cfg.get('shared_session_id')
         why=None
         if not (isinstance(sid,str) and UUID.fullmatch(sid)) and self.cleared:
-            sid,why=None,'phone clear'                # P328: never back to the thread the phone just cleared away from
+            sid,why=None,'phone clear'
         elif not (isinstance(sid,str) and UUID.fullmatch(sid)):
             sid=discover(self.cfg['dir'],skip_pids=self._own_pids())
             why=None if sid else 'exact Codex thread ID required'
@@ -1005,7 +996,7 @@ class SharedCodexAgent(CodexAgent):
             except Refusal as r:
                 path,why=None,r.code
                 if getattr(r,'missing',False):
-                    sid,how=await self._rehome(sid)          # P330: follow the desktop's thread (or ask), never a blind new one
+                    sid,how=await self._rehome(sid)
                     why=None if sid else ('owner chose new' if how=='new_chosen' else 'shared session lost')
                     if sid:
                         path=selected_rollout(self.cfg['dir'],sid)
@@ -1020,10 +1011,8 @@ class SharedCodexAgent(CodexAgent):
                 why,path=r.code,None
             except RPCError as e:
                 if active_writer(e):
-                    # ADR-A178: who holds it; our own leftover app-server is ended and the resume retried once
                     self.writer = await self.find_writer(path)
                     if self.writer.get('kind') == 'app_server' and self.dead_turn and self.dead_turn[0] == str(path):
-                        # #461f (measured 0.166.0): the daemon that holds this idle thread refuses every other writer
                         from . import codex_daemon
                         with contextlib.suppress(Exception):
                             d = await asyncio.to_thread(codex_daemon.thread_status, sid)
@@ -1058,7 +1047,7 @@ class SharedCodexAgent(CodexAgent):
         self.host.st.set_agent_session(self.kind,sid)
         if self.host.st.agent_session(shared_pin.key(self.kind)) != sid:
             with contextlib.suppress(OSError):
-                shared_pin.write(self.host.st,self.kind,sid)     # P330: Codex's own pin follows (never the global one)
+                shared_pin.write(self.host.st,self.kind,sid)
         self.lost_pin=None
         return True
 
@@ -1106,7 +1095,7 @@ class SharedCodexAgent(CodexAgent):
             self.tail_reset()
             choice = self.phone_choice()
             perms = self._turn_permissions()
-            await self.remind(False)    # P159: the owner's own thread keeps its identity; only the language rides hidden
+            await self.remind(False)
             res=await self.deliver(lambda:self.call('turn/start',{'threadId':self.tid,
                 'input':[{'type':'text','text':text,'text_elements':[]}],**perms, **choice}))
             self.revert = None
@@ -1115,14 +1104,12 @@ class SharedCodexAgent(CodexAgent):
             self.meter(model=self.thread.get('model'), model_name=self.model_name(self.thread.get('model')),
                        effort=self.thread.get('reasoningEffort'))
             self.turn_id=(res.get('turn') or {}).get('id')
-            await self.await_turn()     # P282: turn/completed, or the quiet-tail fallback
+            await self.await_turn()
             # Complete brokered work while the native actor still owns this turn.
             peers = getattr(self.host, 'peers', None)
             if peers is not None:
                 await peers.xfer.broker.drain()
             self.read_desktop()
-            # P282 (Mac 10-14: 46–65 s per spawn + resume on a busy machine): a phone message already waiting keeps this
-            # app-server and its loaded thread for the very next turn; released after KEEP_WAIT s in any case.
             self.kept = not self.halting and not self.q.empty() and self.shared_status != 'desktop_writer'
         except Stopped:
             pass
@@ -1146,9 +1133,6 @@ class SharedCodexAgent(CodexAgent):
                 self.local_fail(f'Codex 没收到这条消息（{reason}）。跑 `agentj doctor` 看看。 / '
                                 f'Not delivered to Codex ({reason}). Run `agentj doctor`.')
         finally:
-            # Release this actor after its turn so the native desktop can resume
-            # the same rollout. The observer stays alive between actors.
-            # ADR-0305 (customer M1): Codex's native sub-agents run inside this app-server — kept while they run
             kids = 0 if hung or self.halting or self.stop_asked or self.proc is None else self.live_children()
             if kids and not self.kept:
                 self.kept = True
@@ -1233,7 +1217,7 @@ class SharedCodexAgent(CodexAgent):
                 if getattr(self.host,'queue_dropped',None):self.host.queue_dropped(item)
         asked=clear_queue or self.halt_quiet      # a person asked (/stop, stop-everything) — not a task / compaction making room
         if asked and expected_target is None:
-            self.stop_asked = True                # ADR-0305: never kept for sub-agents after a /stop
+            self.stop_asked = True
             if n := await self.release_children('stop'):     # the turn had ended: /stop's answer says what it did stop
                 self.halt_note = humane.of(self, 'stop.children', n=n)
         waiting=asked and busy and self.desktop_wait and not self.phone_turn

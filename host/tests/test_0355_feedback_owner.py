@@ -48,6 +48,7 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
         self.phone = Phone(self.st)
         self.remote = _ready(host, self.phone)
         self.remote.p33 = True
+        host.preferences.setdefault("support", {})["auto_submit"] = True   # R-0089 preview: test_0316_support_preview
         self.remote.sign_pub = self.st.sign_key(self.remote.device)
         self.remote.login_phone = RequestPhone.from_session(host, self.remote)
         self.assertIsNotNone(self.remote.login_phone)

@@ -70,7 +70,7 @@ async def ask(host, via: str, call) -> dict:
     try:
         done, _ = await asyncio.wait({task}, timeout=CARD_NOTICE_AFTER)
         notify = getattr(send, "on_card", None)
-        carded = bool(set(getattr(host, "asks", None) or ()) - before)      # review S3: only when a card really waits
+        carded = bool(set(getattr(host, "asks", None) or ()) - before)
         if not done and carded and callable(notify) and not getattr(send, "card_told", False):
             send.card_told = True
             with contextlib.suppress(Exception):

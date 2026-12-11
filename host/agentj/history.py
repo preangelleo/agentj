@@ -214,7 +214,7 @@ class History:
             t["silent"] = True
         if card:
             t["card"] = card
-        if form:                               # P212 (§29): the form this page carries (forms.view)
+        if form:
             t["form"] = form
         if login:
             t["login"] = login
@@ -240,7 +240,7 @@ class History:
             return []
         changed = [t]
         first = t
-        next_id = self.next_id   # R-0049 H8: meta.json only changes when a continuation page takes a new id
+        next_id = self.next_id
         from .silent import is_silent
         final = text if text is not None else append
         silent_final = is_silent(final) if final is not None else None
@@ -249,7 +249,7 @@ class History:
             t["reply"]["silent_raw"] = text  # local original survives the text= replacement cap
         elif text is not None:
             t["reply"].pop("silent_raw", None)
-        if att_asr:                            # P363 (#72): {attachment index: transcript result} onto the owner's own page
+        if att_asr:
             att = t["src"].get("att") if isinstance(t.get("src"), dict) else None
             for i, a in att_asr.items():
                 if isinstance(att, list) and type(i) is int and 0 <= i < len(att) and isinstance(att[i], dict):

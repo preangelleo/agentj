@@ -20,7 +20,7 @@ import time
 from . import humane, inbox, main_identity
 
 DIR = "handover"
-FILE = "compact"            # P151: `<working root>/.agentj/handover/compact.md` (agentj-handoff skill)
+FILE = "compact"
 PREP_TIMEOUT = 300.0        # s: the preparation turn (an approval card for the write may be in it)
 FRESH = 900.0               # s: a handover older than this is not "prepared" (the Agent updates it instead)
 REMIND_AT = 0.5             # ctx used / max above this → the reminder line (once per epoch)
@@ -53,7 +53,7 @@ REMIND = {"zh": "（Agent J：上下文已到一半。不用告诉主人，也�
           "en": "(Agent J: the context is at least half full. Do not tell the owner or ask them to send /compact; at a natural "
                 "break (the end of this turn or the next heartbeat) write the handover with agentj-handoff, then run "
                 "agentj capability compact --json to compact yourself.)"}
-PREP_AUTO = {   # P59 (ADR-A165): the context is nearly full and the harness will compact by itself soon
+PREP_AUTO = {
     "zh": (MARK + "\n（Agent J：上下文快满了，Codex 很快会自动压缩。先把交接写进 `{path}`（Markdown，覆盖旧内容），让压缩后的你读它"
            "就能接着干：\n1. 最初的目标，尽量用用户的原话；\n2. 已完成 / 进行中 / 下一步；\n3. 做过的决定和原因；\n4. 重要的绝对路径；\n"
            "5. 还没解决的问题。\n不要写任何密钥、token、密码或其他凭据。写完只回一句「交接写好了」，不要做别的事。）"),
@@ -63,7 +63,7 @@ PREP_AUTO = {   # P59 (ADR-A165): the context is nearly full and the harness wil
            "3. decisions made and why;\n4. important absolute paths;\n5. open questions.\nNo keys, tokens, passwords or other "
            "credentials. When it is written, reply with one line \"Handover written\" and do nothing else.)"),
 }
-FAILED = {L: humane.say("compact.handover_fail", L) for L in ("zh", "en")}     # P280: words live in humane.json
+FAILED = {L: humane.say("compact.handover_fail", L) for L in ("zh", "en")}
 DONE = {L: humane.template("compact.handover_ok", L) for L in ("zh", "en")}
 PROGRESS = {L: humane.say("compact.progress", L) for L in ("zh", "en")}
 STOPPED = {L: humane.say("compact.stopped", L) for L in ("zh", "en")}
@@ -422,8 +422,6 @@ def cleared(agent, key: str | None) -> None:
     d = load(agent.host.st)
     if d.pop(key, None) is not None:
         save(agent.host.st, d)
-    # P151: one file per working root — the conversation put aside keeps its handover as previous.md, so the new
-    # conversation is never "prepared" by an old handover
     with contextlib.suppress(OSError, inbox.Unsafe):
         with inbox.dot_dir(agent.cfg["dir"], create=False) as dd:
             hd = inbox._open_dir(DIR, dd, False)

@@ -13,7 +13,7 @@ import sys
 import time
 
 TOOL = "agentj goal"                      # the opening card's tool name (approvals.log)
-TOOL_GRANT = "agentj goal grant"          # P339: an extra grant asked while the goal runs (its own signed card)
+TOOL_GRANT = "agentj goal grant"
 FILE = "goal.json"
 DEFAULT_HOURS = 8
 MAX_HOURS = 72
@@ -24,14 +24,12 @@ MAX_ACCEPT = 5
 MAX_BLOCKED = 30
 MAX_MILESTONES = 40
 DEFAULT_MAX = 50
-MAX_ALL_GRANTS = 20                       # P339: grants of a goal including the ones added while it runs
-ADD_MAX = 20                              # P339: the uses a one-tap 「批准，并加进目标授权」 grant allows
-ADD_CATS = ("delete", "send")             # P339: one tap never grants money (spend / price): that is a proposal card
+MAX_ALL_GRANTS = 20
+ADD_MAX = 20
+ADD_CATS = ("delete", "send")
 CAP_MAX = 500
-# "agentj plaza" = plaza_perms.CARD_TOOL (P426 security review N2: the plaza permission / publisher card must reach the phone)
 SOFT_EXEMPT = ("SandboxOnce", "AuthRescue", TOOL, TOOL_GRANT, "agentj quota switch", "AgentJHook",
-               "agentj automation resume", "agentj plaza")  # each retains its own approval card (P426: wfrun.TOOL, plaza_perms.CARD_TOOL)
-# P137 rules that mean "the text runs something it fetched / decoded" — the injection shapes Leo named (base64|sh, curl|sh)
+               "agentj automation resume", "agentj plaza")
 ATTACK_RULES = frozenset({"opaque.piped_shell", "opaque.piped_interp", "opaque.source", "opaque.dynamic_code", "opaque.ansi"})
 _SETTINGS = re.compile(
     r"\bagentj\s+(?:config\s+(?:set|edit|reset|apply|import)\b[^\n;&|]*\b(?:approval|security|human|agent\.(?:approvals|isolation|"
@@ -200,7 +198,6 @@ def check_grants(grants, limit: int = MAX_GRANTS) -> list:
             if _too_wide(real):
                 raise GoalError("too_wide", f"grants[{i}].paths: {p} is too wide (/, the home folder or a credential folder)")
             item["paths"].append(real)
-        # P339 (review #1): structured rules matched on the parsed command, never on its text
         if g.get("upload") is not None:
             up = g["upload"]
             if cat != "send" or item["match"] or item["paths"] or g.get("prefix") is not None or not isinstance(up, dict) \
@@ -384,7 +381,7 @@ def delete_targets(tool: str, tool_input, cwd: str | None) -> tuple[list[str], b
     for argv in segs:
         name = os.path.basename(argv[0])
         base = d
-        if name == "git":                     # P198: git rm
+        if name == "git":
             g = _git_rm(argv, d)
             if g is None:
                 return None
@@ -532,13 +529,6 @@ def _push_reversible(argv: list[str], d: str | None) -> bool:
     return code == 0 and bool(refs.strip())
 
 
-# ------------------------------------------------------------------ P339: a copy to a registered machine that creates a new file
-# Leo (2026-10-16): a freshly written script scp'd to the test machine `olares` was judged 「无法撤回」. A copy that creates a
-# file that is not there yet is undone by deleting the copy, so it gets the 10-second countdown — but only to a machine the
-# owner registered (a `Host` alias in ~/.ssh/config, never a raw user@ip / URL), only scp / rsync without --delete and the
-# like, and only when the host's own read-only probe (`ssh … test -e`) says the target does not exist. Overwriting stays hold.
-# P339 (review #2): whitelists — any other option (a jump host, a raw ssh option, a remote shell, --remote-option, rsync's
-# --remove-* / --copy-links / --log-file …) makes the copy "not judged" (hold), never "reversible".
 _SCP_FLAGS = set("rpqCv")                  # scp options without a value
 _SCP_VAL = {"P": re.compile(r"\d{1,5}"), "i": re.compile(r"[^\s]{1,400}"), "l": re.compile(r"\d{1,9}")}   # -P port, -i key, -l limit
 _RSYNC_FLAGS = set("arvzPhncptu")          # -a -r -v -z -P -h -n -c -t -p -u, combinable (-avz)
@@ -721,7 +711,7 @@ def reversible(tool: str, tool_input, verdict, cwd: str | None, classify=None) -
     if not cats or "opaque" in cats or not cats <= {"delete", "send"}:
         return None
     if cats == {"send"} and new_remote_copy(tool, tool_input, classify):
-        return "new_remote_file"               # P339: undo = delete the copy
+        return "new_remote_file"
     if cats == {"delete"}:
         t = delete_targets(tool, tool_input, cwd)
         if t is None:
@@ -776,7 +766,7 @@ def pieces(cmd: str) -> list[str] | None:
             if end is None:
                 out.append("".join(cur) + cmd[i:])
                 return [p.strip() for p in out if p.strip()]
-            cur.append(cmd[i:end])                  # P198: what follows the body is cut as usual
+            cur.append(cmd[i:end])
             i = end
             continue
         else:
@@ -954,7 +944,6 @@ def hold_message(key: str, lang: str = "zh", reason: str = "", rule: str = "") -
             "用 `agentj goal grant` 一次性申请追加授权（手机上只出一张卡），不要一步一张卡地撞。")
 
 
-# ------------------------------------------------------------------ P339: plain words for a held step (deterministic, no model)
 def _names(xs, en: bool, n: int = 3) -> str:
     xs = [os.path.basename(x.rstrip("/")) or x for x in xs if x]
     sep = ", " if en else "、"
@@ -1107,8 +1096,6 @@ def offer_grant(tool: str, tool_input, verdict, cwd: str | None, classify=None, 
                 t = delete_targets(tool, {"command": p}, cwd)
                 if not t or not t[0]:
                     return None
-                # review #5: the grant covers exactly what this step deletes (not its folder), and never home or a
-                # folder within two levels of it, nor a top-level folder
                 tgts = sorted(set(t[0]))
                 if len(tgts) > 6 or any(_too_wide(x) or _too_close(x) for x in tgts):
                     return None
@@ -1139,7 +1126,7 @@ def offer_grant(tool: str, tool_input, verdict, cwd: str | None, classify=None, 
     except GoalError:
         return None
     if len(_offer_line(norm, lang)) > OFFER_MAX:
-        return None                            # review #5: never offer a line the card would have to cut
+        return None
     return norm
 
 
@@ -1328,8 +1315,6 @@ def result_text(d: dict, lang: str = "zh") -> str:
     if not blocked:
         lines.append("Nothing is waiting for you." if en else "没有卡住等你决定的事。")
         return "\n".join(lines)
-    # P339: plain words per item (who wants to do what, why it waited, what happened, how to allow it now); the raw
-    # commands go into one `details` block the phone shows folded (md.js), older phones as a code block
     lines.append(f"Waiting for your decision ({len(blocked)}):" if en else f"卡在这里，等你决定（{len(blocked)} 件）：")
     raws = []
     for n, b in enumerate(blocked, 1):
@@ -1338,7 +1323,7 @@ def result_text(d: dict, lang: str = "zh") -> str:
         if what:
             lines.append(f"Item {n}: {who} wanted to {what}" if en else f"第 {n} 件：{who} 想{what}")
         else:
-            lines.append((f"Item {n}: " if en else f"第 {n} 件：") + code_span(str(b.get("summary") or "")[:160]))   # P341 (#19)
+            lines.append((f"Item {n}: " if en else f"第 {n} 件：") + code_span(str(b.get("summary") or "")[:160]))
         lines.append(("· Why it wasn't approved automatically: " if en else "· 为什么没自动批准：") + why_text(b.get("why", ""), k))
         lines.append("· If you don't tap: skipped this step, everything else went on" if en else "· 不点会怎样：已跳过这一步，其余照做")
         lines.append((f"· To allow it now: reply \"allow item {n}\" — the Agent redoes this step and the phone shows you a card "
@@ -1395,7 +1380,7 @@ class Goals:
         self.host = host
         self.steps = Runner(self)
         self.waiting: str | None = None          # id of a proposal whose card is open
-        self.owner_at: float | None = None       # P336: when the owner's own `/goal <what>` arrived (monotonic)
+        self.owner_at: float | None = None
 
     def owner_asked(self) -> None:
         self.owner_at = time.monotonic()
@@ -1513,7 +1498,7 @@ class Goals:
         def f(d):
             b = d.setdefault("blocked", [])
             from .privacy import owner_text
-            line = owner_text((summary or "").split("\n", 1)[0])[:160]     # review #3: redacted like raw
+            line = owner_text((summary or "").split("\n", 1)[0])[:160]
             raw = raw_text(summary)
             if not any(x.get("summary") == line and x.get("raw", raw) == raw for x in b):
                 rec = {"at": int(time.time()), "summary": line, "why": why, "tool": str(tool)[:64],
@@ -1681,7 +1666,6 @@ class Goals:
                         f"🎯 目标模式开始，截止 {_when(g['deadline'])}（{reason}，没有弹开工卡）：") + g["goal"])
         return {"result": "active", "id": gid, "deadline": int(g["deadline"]), "preauth": True}
 
-    # ---------------------------------------------------------- P339: an extra grant while the goal runs (one card)
     async def extra(self, grants, wait: bool = True) -> dict:
         """`agentj goal grant`: new sub-work needs actions outside the signed grant → ONE card (tool `agentj goal grant`,
         summary = grant_card_text); the owner's signed allow from a paired phone appends them to goal.json."""

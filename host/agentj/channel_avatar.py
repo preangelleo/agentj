@@ -12,7 +12,6 @@ from .text import agent_label
 KINDS = ('claude', 'codex', 'opencode')
 CONTEXT_WEB = '答案已发到 Agent J 网页，请回那边查看'
 INTERNAL = re.compile(r'贾维斯|\bJarvis\b|文件路径|目录|保存位置|image_gen(?:eration)?|functions\.|exec_command|apply_patch|CODEX_HOME|agentj[-_]|\b(?:Bash|bwrap|web_search|code_mode|MCP)\b', re.I)
-# P557: the clause-level wording check drops only the word for a folder; 「目录」 alone (a book's contents) is ordinary text
 CLAUSE_INTERNAL = re.compile(INTERNAL.pattern.replace('|目录|', '|'), re.I)
 URL = re.compile(r'https?://[^\s<>"\]]+')
 _SEG = r'[^\s/\\<>"\'`|()（）「」『』【】，。；：！？、]+'

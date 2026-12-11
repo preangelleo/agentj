@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 
-STALE_S = 2 * 3600      # P565B: a reading this old while the session kept working is expired, not "the latest"
+STALE_S = 2 * 3600
 STALE_GAP = 600         # ... and Claude Code wrote this long after the reading (the tap went quiet)
 
 
@@ -129,7 +129,7 @@ def set_enabled(enabled, state_root, directory=None, explicit=None):
             private_write(p, {**meta0, 'enabled': False})   # our line was replaced since: nothing of ours to restore
         meta0 = load_meta()
     if meta0.get('enabled'):
-        target = Path(meta0['settings']) if meta0.get('settings') else claude_inbound.path()   # pre-P116 installs: user layer
+        target = Path(meta0['settings']) if meta0.get('settings') else claude_inbound.path()
     else:
         layer, _, _ = effective(directory)
         if layer == 'managed' and enabled:
@@ -223,7 +223,7 @@ def active(meta=None, directory=None):
     if managed():
         return False            # organization policy owns the status line
     if not entry_ok(meta):
-        return False            # P565B: an upgrade moved the interpreter / script — no data would arrive
+        return False
     if not meta.get('settings'):
         return claude_inbound.read().get('statusLine') == meta.get('installed')
     target = Path(meta['settings'])
@@ -268,9 +268,6 @@ def ensure_default(st, config=None):
         meta = load_meta()
         shared = bool(cfg) and cfg.get('kind') == 'claude' and cfg.get('session_mode', 'independent') == 'shared'
         if meta.get('enabled') and not entry_ok(meta):
-            # P565B: an upgrade (or the pre-P565B script-path format) left a command that no longer runs this install —
-            # re-chain it with the stable entry where it is installed, whatever the session mode. Only the install whose
-            # state the tap feeds does it: a second state dir on this account never takes another install's tap over.
             if meta.get('state_root') != str(Path(st.root).resolve()) or meta.get('explicit') == 'off' or managed():
                 return False
             return set_enabled(True, st.root, (cfg.get('dir') if shared else None) or meta.get('dir'))

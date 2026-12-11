@@ -8,12 +8,12 @@ import json
 import re
 
 KEYS = ("v", "id", "title", "schedule", "tz", "prompt_file", "dry_run_prompt_file", "mode", "enabled", "needs", "outputs")
-OPTIONAL = ("harness", "notify_webapp", "steps")   # P365: notify_webapp, see notify.py; P426: steps, see wfrun.py
+OPTIONAL = ("harness", "notify_webapp", "steps")
 STEP_KEYS = ("id", "prompt_file")
 STEP_OPTIONAL = ("title", "outputs", "idempotent", "retry")
 MAX_STEPS = 12
 MAX_RETRY = 3
-HARNESS_NAMES = ("claude", "codex", "opencode", "kimi", "qwen", "dsh")   # P305: + Kimi Code (ACP, tasks.py)
+HARNESS_NAMES = ("claude", "codex", "opencode", "kimi", "qwen", "dsh")
 MODES = ("normal", "research")
 ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _FILE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.md")
@@ -145,8 +145,8 @@ def secret_like(text: str, owner: bool = False) -> bool:
     """Strict privacy secret check; owner files use shared credentials verdict without unlabelled entropy guesses."""
     from .privacy import credentials, redact_with_report
     if owner:
-        return bool(credentials(text, entropy=False))   # P211: no unlabelled entropy guess for owner's files
-    _, hits = redact_with_report(text, paths=True)   # P424 #142/#147: paths / names / `$VAR` references are no value
+        return bool(credentials(text, entropy=False))
+    _, hits = redact_with_report(text, paths=True)
     return any(k in SECRET_KINDS for k in hits)
 
 

@@ -281,8 +281,6 @@ def _preserve_and_confirm_idle(call, systemctl, unit, previous, *, end=None, why
     note = why.append if why is not None else (lambda word: None)
     if end is not None and time.monotonic() >= end:
         return False
-    # 0.31.2 owns its PTY master in serve itself and terminates that child
-    # explicitly on shutdown. A cgroup move alone cannot hand off that PTY.
     try:
         try:
             pty = _owns_pty(previous, end=end)

@@ -43,8 +43,6 @@ def message(why,lang='zh',detail=None):
     return text
 
 
-# R-0056: Codex native declines carry no reason field, so the model reads "rejected by user". Every decline Agent J sends
-# is preceded by this developer note naming who decided: the owner on a paired device, or Agent J policy with its class.
 def _owner_texts():
     """Both languages of serve's paired-device decline (sysmigrate.DECLINED) — security r1 F2."""
     try:
@@ -65,7 +63,7 @@ def model_note(result, why, cls=None):
     if cls in ('dismissed', 'verification_failed', 'timeout', 'unresolved_execution'):
         return ('Agent J approval result (use this in place of the native decline label): '
                 + message(cls, 'en'))
-    if cls == 'unknown':     # security r1 F2: never claim who decided when the host did not say
+    if cls == 'unknown':
         return 'Agent J approval result: declined; reason unknown; treat as refused, do not retry another way. ' + why
     text = ('Agent J approval result: NOT refused by the owner (ignore the native "rejected by user" wording); '
             f'refused by Agent J policy: {cls}. ' + why)

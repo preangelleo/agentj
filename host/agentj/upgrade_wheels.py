@@ -776,8 +776,6 @@ def private_umask():
 
 
 def prepare_update(cmd, pin, previous_version, *, retry=None):
-    # 0.30.47-0.30.65 wrote the cache with the caller's umask (0002 on Ubuntu) and then refused its own files.
-    # Every mode below is explicit; this keeps a future plain write from depending on the caller again.
     with private_umask():
         return _prepare_checked(cmd, pin, previous_version, retry=retry)
 

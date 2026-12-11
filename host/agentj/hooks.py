@@ -30,7 +30,7 @@ AUTH_KINDS = ("stripe", "github", "hmac", "bearer", "token")
 ALGOS = {"sha256": hashlib.sha256, "sha1": hashlib.sha1, "sha512": hashlib.sha512}
 HOOKS_MAX, RESIDENT_MAX = 20, 10            # live hooks per seat (D3)
 DAY_MAX, PER_MIN = 1000, 60                 # accepted deliveries per seat per day · per hook per minute
-HOOK_DAY_MAX = 500                          # one hook never takes the whole seat's day (review H2: a public URL-token hook)
+HOOK_DAY_MAX = 500
 BODY_MAX, HEAD_MAX = 65536, 8192
 TOLERANCE = 300                             # s, timestamped signatures
 SEEN_MAX, KEEP = 5000, 7 * 86400            # dedupe keys per hook · records / deliveries / ended hooks
@@ -61,7 +61,7 @@ def owner_secret_paths(root, home: str) -> list[str]:
             if isinstance(h, dict) and h.get("owner") and isinstance(h.get("id"), str) and ID_RE.fullmatch(h["id"])]
 
 
-OWNER_FIELDS = ("id", "name", "preset", "life", "auth", "ip_allow", "target", "e2e", "seal", "note")   # R-0081 binding
+OWNER_FIELDS = ("id", "name", "preset", "life", "auth", "ip_allow", "target", "e2e", "seal", "note")
 
 PRESETS = {   # scenario → defaults (every field can be overridden on the command line)
     "automation-report": {"life": "resident", "auth": {"kind": "bearer"}, "target": "main", "notify": "digest",
@@ -223,7 +223,7 @@ def build(spec: dict, by: str, now: float | None = None) -> dict:
         expires = now + parse_duration(spec.get("ttl"), TTL_DEF, TTL_MAX)
     given = {**p["auth"], **(spec.get("auth") or {})}
     if spec.get("e2e") is True and given.get("kind") == "hmac":
-        given.setdefault("signed", "ts.body")     # review L1: a body-only HMAC in the clear header tells equal plaintexts apart
+        given.setdefault("signed", "ts.body")
     auth = check_auth(given, p["auth"]["kind"])
     note = str(spec.get("note") or "").strip()
     if len(note) > NOTE_MAX:
@@ -314,7 +314,7 @@ def verify(h: dict, keys: list[bytes], meta: dict, body: bytes, now: float | Non
         if not ok:
             return False, "signature", []
         if a["signed"] == "ts.body":
-            if not re.fullmatch(r"\d{9,13}", ts):    # review L3: integers only (no nan / inf)
+            if not re.fullmatch(r"\d{9,13}", ts):
                 return False, "stale", []
             tv = int(ts) / (1000 if len(ts) > 11 else 1)
             if abs(now - tv) > TOLERANCE:
@@ -523,7 +523,7 @@ class Store:
         return self._doc
 
     def save(self) -> None:
-        for h in self.doc["hooks"].values():      # R-0081: any change under an owner-channel registration ends it for good
+        for h in self.doc["hooks"].values():
             if h.get("owner") and (not isinstance(h["owner"], dict) or h["owner"].get("binding") != self.owner_binding(h)):
                 self.void_owner(h, "changed")
         self._write(self.dir / "hooks.json", self.doc)
@@ -540,7 +540,7 @@ class Store:
         if not o:
             return False
         rid = o.get("proof", {}).get("rid") if isinstance(o, dict) and isinstance(o.get("proof"), dict) else None
-        if isinstance(rid, str):        # security r1 M3: outside hooks.json, so restoring that file cannot revive this proof
+        if isinstance(rid, str):
             fd = os.open(self._mk(self.dir) / "owner-off.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
             with os.fdopen(fd, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rid) + "\n")
@@ -654,7 +654,6 @@ class Store:
     def seal_keys(self, hid: str) -> list[tuple[str, bytes]]:
         rec = self._read(self._seal_path(hid), {})
         if rec.get("old") and (rec.get("old_until") or 0) <= self.clock():
-            # review L3: a rotated-out private key leaves the disk once its grace ends (recorded ciphertext stays closed)
             rec.update(old=None, old_kid=None, old_until=None)
             self._write(self._seal_path(hid), rec)
         out = []
@@ -727,7 +726,7 @@ class Store:
         except UnicodeDecodeError:
             text, enc = base64.b64encode(body).decode(), "base64"
         drop = {"authorization", "stripe-signature", "x-hub-signature-256", "x-hub-signature"}
-        if h and (h.get("auth") or {}).get("header"):      # review L2: a custom bearer / signature header is a secret too
+        if h and (h.get("auth") or {}).get("header"):
             drop.add(h["auth"]["header"].lower())
         heads = {k: v for k, v in (meta.get("hd") or {}).items() if k not in drop}
         rec = {"id": did, "hook": hid, "at": round(self.clock(), 3), "method": meta.get("m"), "headers": heads,

@@ -117,7 +117,7 @@ class SettingsContext:
     nonce: str
     until: float
     binding: object
-    page: tuple = ('AI 账户登录', 'AI account login')   # 0.30.7: the Settings page this context belongs to
+    page: tuple = ('AI 账户登录', 'AI account login')
     @classmethod
     def capture(cls, host, owner, session, inp):
         if owner is not getattr(host, 'auth_rescue', None) or not host._paired_live(session):
@@ -279,13 +279,6 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         # Parsed argv + a few stat calls on the closed credential inventory, like charge_command / required() above.
         fingerprint = uv_list.fingerprint_command(tool, inp, cwd=cwd, env=uv_list.host_environment(host), host=host)
     if fingerprint:
-        # #537② + ADR-0308-fingerprint-scope (chairman 2026-11-11): an off-list call that moves money
-        # (uv_list.CHARGE_COMMANDS) or cannot be undone (uv_list.IRREVERSIBLE) gets the fingerprint card — on the MAIN
-        # thread only (owner turns, host heartbeat: uv_list.FINGERPRINT_SOURCES) and only where the off-list decision
-        # itself would allow it (credential / private-state reads and unresolved launchers stay refused).
-        # 0.30.11: host-held background jobs and scheduled runs have no runtime fingerprint gate,
-        # irrespective of how they were enabled or resumed. Existing automations must not be re-approved.
-        # host_read / external / unknown retain the ordinary off-list write refusal.
         from . import approval_offlist
         typed = approval_offlist.source(host, settings_context=settings_context, background=background,
                                         order_owner=order_owner)
@@ -299,15 +292,6 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     if (not uv and settings_context is None and task_actions is None and background is None
             and (native_context is None or type(native_context) is PermissionContext)
             and (harness_permission or tool not in policy_registry.HOST_TOOLS)):
-        # S2/S3 (0.30.25, chairman B + security r3): the main-thread turn has read external content (trust_taint, set
-        # only at host-observed facts). An outbound send that the UNCHANGED off-list decision would allow takes the
-        # existing Face ID card instead of running card-free. The decision runs first: whatever it refuses
-        # (credential / private-state access, unknown / external / host_read writes) stays refused below, no card.
-        # A positive list of who comes here: a request with no native context, or exactly the claimed permission
-        # connection. Anything a full-access pre-tool guard, native observer or background-job runner raised itself
-        # carries NativeContext or a subclass (shared_risk / busy_native fingerprint and protected-target calls) and
-        # is answered exactly as before (security r3-4 / r3-5). Protected-target calls never get here: uv is already
-        # set for them above.
         from . import approval_offlist, trust_taint
         child = child_request.child if child_request is not None else None
         retained = {"retained": "external"} if child is not None and child.external_read else {}
@@ -351,7 +335,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         from . import approval_offlist
         if uv or tool in approval_offlist.NATIVE_CARDS:
             if completion or child_request.notice is not None:
-                from . import continuation     # 董事长 12-06: name the held step, one reply button, no card here
+                from . import continuation
                 if continuation.owner_work(child_request, send := getattr(host.agent, 'cur_send', None)):
                     continuation.held(host, child_request, send, tool, inp, 'card')
                 return refused('off_list_write_host_read',
@@ -387,9 +371,6 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         if isinstance(receipt,dict):
             receipt.update(reason='request_continuation',approval_card_shown=False)
         return {'behavior':'allow','updatedInput':inp,**({'grant_info':resumed} if grant_info else {})}
-    # 0.30.7 ADR-0307-offlist: the card list is uv_list.required() + approval_offlist.CARD_LIST (host executors'
-    # own explicit cards; a native request may only name AskUserQuestion) + legacy exact-action plans. Anything
-    # else never opens a card from any source: answered here, audited, with the reason when refused.
     from . import approval_offlist
     listed = goal_card or bool(uv) or task_actions is not None or tool in (approval_offlist.NATIVE_CARDS if harness_permission
                                                               else approval_offlist.CARD_LIST)
@@ -424,8 +405,6 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     request_agent = host.agent
     request_origin = None if settings_context else copy.deepcopy(approval_review.snapshot(host))
     request_typed = approval_offlist.source(host, settings_context=settings_context, background=background)
-    # 0.31.1 card_turn: the card is bound to its issuing turn (owner words + this exact input), not the live turn.
-    # A caller that returns before the answer (agentj config) captures in its own frame task and passes the token in.
     issued = None if settings_context else issued if type(issued) is card_turn.Issued else card_turn.capture(
         host, request_origin, request_typed, harness=bool(harness_permission and child_request is None and background is None))
     request_authority = settings_context.binding if settings_context else issued.strict
@@ -473,7 +452,6 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
             return refused('invalid_display', 'Cannot show the exact tool input safely.')
         raw_summary = safe_input['summary'] if host_summary else tool + '\n' + (('Working directory: '+cwd+'\n') if native_context else '') + approval_review.canonical(safe_input)
         if tool == 'SandboxOnce' and not harness_permission:
-            # 0313-open ruling 9: the host's own why / repair / meaning head (P138), the exact input stays below it
             from . import fence
             raw_summary = fence.once_card_text(getattr(host, 'lang', 'zh'), inp.get('reason')) + '\n' + raw_summary
     except OSError as exc:
@@ -490,7 +468,6 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     # that can eat unrelated query/form effects such as &scope=write.
     summary = raw_summary
     if isinstance(origin, str) and origin.strip() and not (goal_card or retry):
-        # P172 + 0313-open ruling 9: who asked (e.g. 「来自子 Agent：…」) is the card's last line, one line, display only
         summary += '\n' + ' '.join(origin.split())[:120]
     if len(summary.encode()) > 24000:
         return refused('too_large', '审批内容过长，无法完整显示 / Approval is too large to display.')
@@ -696,7 +673,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     previous = None
     while True:
         result = await issue(previous)
-        if isinstance(result, dict):   # state changed or review asked
+        if isinstance(result, dict):
             return result
         a, decision, reason, did, sk, sig = result
         renewal = getattr(a, 'parked_renewal', None)

@@ -131,7 +131,7 @@ class Cap(unittest.TestCase):
         kinds = [m["t"] for m in sent[1:]]
         required = ["preferences", "status", "estop_state"]
         self.assertEqual([kind for kind in kinds if kind in required], required)
-        self.assertTrue(set(kinds) <= set(required) | {"cmds_state", "call_capability", "push_state", "push_key"})
+        self.assertTrue(set(kinds) <= set(required) | {"cmds_state", "call_capability", "push_state", "push_key", "hold_state"})
         if "push_key" in kinds:
             self.assertLess(kinds.index("estop_state"), kinds.index("push_key"))
         self.assertEqual(len(self.st.devices()), MAX_DEVICES)

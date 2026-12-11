@@ -19,7 +19,7 @@ import urllib.parse
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
-from . import approvals, cloud, peer_guard, wire
+from . import approvals, cloud, hold, peer_guard, wire
 from .friends import GROUP_ID, MAX_CONTEXT, FriendStore
 from .peer import PeerKeys, PeerNet, mbox_of, parse_id, self_signed_cert, verify_card
 from .state import _write_private
@@ -32,7 +32,7 @@ LINK = "https://m.agentj.app/friends#add="
 CARD_LINK = "https://m.agentj.app/friends#card"     # P73: opens 「我的名片」 (QR code) on the paired phone
 REQ_MAX = 64 * 1024              # one JSON line on friends.sock
 PQ_TTL = 120                   # a peer_question card
-HAND_MAIN = "main-agent"        # ADR-0304-friend-card-main-agent: 「交给主 Agent 来办」 = peer_question allow + signed group line
+HAND_MAIN = "main-agent"
 REQUESTS_PER_DAY = 20            # new friend requests kept per (owner's) day; more are dropped silently
 CERT_RENEW = 86400               # renew a certificate older than this …
 CERT_MIN_LEFT = 2 * 86400        # … or with less than this left
@@ -212,7 +212,7 @@ def local_cmd(st, store: FriendStore, req: dict, lang: str = "zh") -> dict | Non
     if t == "requests":
         from .relay_guards import requests
         return requests(store)
-    if t == "pick-rules":                    # P426 #117: the owner's dispatch rules (friends settings, like relay-policy)
+    if t == "pick-rules":
         from . import friends_pick
         return friends_pick.edit(store, req.get("action"), req.get("args") or [])
     if t == "relay-policy":
@@ -315,11 +315,11 @@ class PeerService:
         from .same_owner import SameOwner
         self.same_owner = SameOwner(self)
         from .secret_xfer import Xfer
-        self.xfer = Xfer(self)                   # P574: same-owner task grants + moving a key end to end (§17.13)
+        self.xfer = Xfer(self)
         from .relay_guards import RelayGuards
         self.guards = RelayGuards(self)
         from .owner_group import OwnerGroup
-        self.devices = OwnerGroup(self)          # P426 #170: 「我的设备」 group of the owner's own devices
+        self.devices = OwnerGroup(self)
         self.threads: dict[str, str] = {}        # friend → the last thread id
         self.leaving: dict[str, tuple] = {}      # friend → (x, ed, until): a bye still to deliver after the relation is gone
         self.jobs: set = set()
@@ -328,7 +328,7 @@ class PeerService:
         self.index = None
         self.index_at = 0.0
         self._cert_retry = 0.0
-        self.seat_blocked = False    # P199: the mailbox is down because this host has no usable Agent J seat
+        self.seat_blocked = False
         self._lock = asyncio.Lock()
 
     # ------------------------------------------------------------ small helpers
@@ -397,7 +397,7 @@ class PeerService:
         await self.apply()
         self.restore_asks()
         with contextlib.suppress(Exception):
-            self.same_owner.legacy_notice()   # security r2 N2: a host that already has a passkey at start lists them once
+            self.same_owner.legacy_notice()
         self.house = asyncio.create_task(self._housekeeping())
 
     async def apply(self) -> None:
@@ -407,7 +407,7 @@ class PeerService:
                 await self._stop_net()
                 self.state = "off"
                 return
-            if self.seat_refusal():           # P199: no usable seat → no mailbox (nothing in, nothing out) until it is back
+            if self.seat_refusal():
                 if not self.seat_blocked:
                     self.log("peer_seat", result="blocked")
                 await self._stop_net()
@@ -494,7 +494,7 @@ class PeerService:
     def status_view(self) -> dict:
         return {"on": self.store.on, "state": self.state, "mbox_up": self.mbox_up, "cert_exp": self.cert_exp,
                 "id": self.keys.id if self.keys else None, "asks": len(self.asks),
-                "mbox_last": None if self.mbox_up or self.net is None else getattr(self.net, "last_down", None)}   # P317
+                "mbox_last": None if self.mbox_up or self.net is None else getattr(self.net, "last_down", None)}
 
     # ------------------------------------------------------------ seat certificate (§17.3)
     def _cert_path(self) -> pathlib.Path:
@@ -551,8 +551,6 @@ class PeerService:
     def accepting(self) -> bool:
         return self.store.on
 
-    # ------------------------------------------------------------ 0269-w2-assist (#468, ADR-0269-w2-assist): the pinned
-    # official helper is a PeerNet peer ONLY while a Face ID grant for its key is live on this seat; no friend row, ever.
     def _assist(self):
         return getattr(self.host, "assist", None)
 
@@ -612,7 +610,7 @@ class PeerService:
         return None
 
     def on_status(self, ev: str, **kw) -> None:
-        if ev == "mbox_fail":       # P317: the journal line (serve rate-limits it like the host leg's)
+        if ev == "mbox_fail":
             say = getattr(self.host, "_say_mbox_fail", None)
             return say(kw) if say else None
         self.log("peer_" + ev, kind=kw.get("kind"), status=kw.get("s"))
@@ -698,7 +696,7 @@ class PeerService:
                 self.same_owner.on_app(fid, obj)
             return
         from .secret_xfer import TYPES as SX_TYPES
-        if t in SX_TYPES:                   # P574: never a pmsg, never the peer_guard text path, never an Agent's context
+        if t in SX_TYPES:
             return self.xfer.on_app(fid, obj)
         if t == "relay_cancel":
             mid = obj.get("mid")
@@ -722,7 +720,7 @@ class PeerService:
             if not self.store.is_blocked(fid):
                 self.guards.receive(fid, obj)
             return
-        if t == "grp":                       # P426 #170: a 「我的设备」 record — history only, never a turn
+        if t == "grp":
             if not self.store.is_blocked(fid):
                 self.devices.on_record(fid, obj)
             return
@@ -820,7 +818,7 @@ class PeerService:
             return
         if self.same_owner.explicit_plan(m) and not self.same_owner.valid_plan(fid, m):
             return self.same_owner.refuse_plan(fid, m)
-        lim = self.store.precheck(fid, text, same_owner=self.same_owner.active(fid))   # Jarvis ruling 5: no 3 s spacing
+        lim = self.store.precheck(fid, text, same_owner=self.same_owner.active(fid))
         if lim:
             scope, retry = lim
             self.store.note_blocked(fid)
@@ -857,7 +855,7 @@ class PeerService:
         self.store.hist_add(fid, {"mid": mid, "dir": "in", "text": text, "ts": int(self.clock() * 1000), "s": "got"})
         if "grp" in m and (not self.same_owner.active(fid) or self.devices.on_task(fid, m)):
             if not self.same_owner.active(fid):
-                m.pop("grp", None)            # P426 #170: only Same owner devices are in the group
+                m.pop("grp", None)
             else:
                 return self.changed(fid)      # a group reply to the owner's phone message: recorded, no turn
         if (not self.same_owner.active(fid) and (self.store.get(fid) or {}).get("hold_for_owner")
@@ -887,7 +885,21 @@ class PeerService:
                 self.log("peer_msg", result="auto_ended")
                 self.notice(self.tx("ended", name=self.store.name_of(fid), n=rounds))
             return self.changed(fid)
-        self._seen_put(key, None)
+        if hold.on(self.host):
+            self.store.hist_set_status(fid, mid, "held")
+            self._seen_put(key, "got")
+            hold.friend(self.host, fid, m)
+            return self.changed(fid)
+        self.release_held(fid, m, group)
+
+    def release_held(self, fid: str, m: dict, group: dict | None = None) -> None:
+        """Start the friend turn; after a whole-Agent pause (hold.release) the message is re-checked against the store."""
+        if group is None:
+            if self.store.get(fid) is None or self.store.is_blocked(fid):
+                return
+            group = self.store.group_of(fid)
+            self.store.hist_set_status(fid, m["mid"], "got")
+        self._seen_put((fid, m["mid"]), None)
         self.changed(fid)
         j = asyncio.get_running_loop().create_task(self._turn(fid, m, group))
         self.jobs.add(j)
@@ -991,7 +1003,7 @@ class PeerService:
         if end:
             obj["end"] = True
         if extra:
-            obj.update(extra)                 # P426 #170: the 「我的设备」 group's `grp`
+            obj.update(extra)
         if not (obj.get("irt") or obj.get("end")) and not self.guards.remember(fid, obj, "out"):
             return None
         if reply_mid:
@@ -1288,7 +1300,7 @@ class PeerService:
         msg = approvals.signed_message(self.host.channel, device, rid, decision, digest)
         if group is not None:
             msg += ("\n" + approvals.scope_digest("group:" + group)).encode()
-        if ctx is not None:                  # P73 (ADR-A176): the signed text covers the 「补充设定」 too (wire.js friendAnswerMessage)
+        if ctx is not None:
             msg += ("\n" + hashlib.sha256(("ctx:" + ctx).encode()).hexdigest()).encode()
         return msg
 
@@ -1322,7 +1334,7 @@ class PeerService:
                              scope=scope)
         result = decision if reason == "device" else reason
         if reason == "device" and group == HAND_MAIN:
-            result = "main"                   # ADR-0304-friend-card-main-agent: other devices show 「已交给主 Agent」
+            result = "main"
         self.log("ask_done", id=a.rid, tool=a.tool, decision=decision, reason=reason, device=device)
         with contextlib.suppress(Exception):
             self.host.peer_broadcast({"t": "ask_done", "id": a.rid, "result": result})
@@ -1452,11 +1464,11 @@ class PeerService:
                 self.guards.sweep()
                 self.expire_asks()
                 self._count(None)
-                self.xfer.roster_tick()          # P574: same-owner friends learn which of our remotes may sign a grant
+                self.xfer.roster_tick()
                 now = self.clock()
                 for k in [k for k, v in self.leaving.items() if v[2] <= now]:
                     del self.leaving[k]
-                if self.store.on and bool(self.seat_refusal()) != self.seat_blocked:     # P199: the seat lapsed / came back
+                if self.store.on and bool(self.seat_refusal()) != self.seat_blocked:
                     await self.apply()
                 elif self.store.on and self.state == "need_seat" and now >= self._cert_retry:
                     await self.apply()
@@ -1513,7 +1525,7 @@ class PeerService:
         """fr_list / fr_hist / fr_usage / fr_ctx_get → the answer (without `r`), None for a malformed request."""
         if t == "fr_list":
             return {"t": "fr_list_res", **self.list_view()}
-        if t == "fr_glog":                   # P426 #170: 「我的设备」 members and messages
+        if t == "fr_glog":
             before = obj.get("before")
             before = before if isinstance(before, (int, float)) and not isinstance(before, bool) else None
             return {"t": "fr_glog_res", **self.devices.log_view(before)}
@@ -1536,7 +1548,7 @@ class PeerService:
     # ------------------------------------------------------------ writes (signed on the phone, or the owner's CLI)
     async def write(self, action: str, target: dict, *, device=None, proof=None) -> tuple[bool, str | None, str | None]:
         """Apply one friends-page write. → (ok, why, friend id that changed)."""
-        if action == "fr_gsay":              # P426 #170: the phone posts in 「我的设备」 (signature checked by serve)
+        if action == "fr_gsay":
             return await self.devices.write(target, device)
         if action == "fr_set":
             fid, op, value = target.get("friend"), target.get("op"), target.get("value")
@@ -1582,7 +1594,7 @@ class PeerService:
                     if self.st.passkey_of_device(device):
                         self.host.peer_broadcast({"t": "roster_bind_offer", "entry": self.xfer.binding_entry(device)})
                     return False, "roster_binding_required", pid
-                self.same_owner.propose(pid, proof["pub"], init=proof)   # P417 #186: the start is the consent
+                self.same_owner.propose(pid, proof["pub"], init=proof)
                 return True, None, pid
             if op in ("owner-confirm", "owner-confirm-v3", "owner-reject"):
                 r = self.same_owner.row(pid)
@@ -1590,7 +1602,7 @@ class PeerService:
                     return False, "phone_required", pid
                 if (not value or value != self.same_owner.challenge(pid)
                         or r.get('expires', 0) <= self.clock()):
-                    self.same_owner.clear_stale(pid)     # P417 #186: an older round's card closes on every phone
+                    self.same_owner.clear_stale(pid)
                     return False, "expired", pid
                 if op in ("owner-confirm", "owner-confirm-v3"):
                     if self.same_owner.too_old(pid, r):    # 0304 R-F1: the other computer must upgrade / bind first
@@ -1621,7 +1633,7 @@ class PeerService:
                         if not entry or not self.same_owner.uv_proof(proof, target, entry):
                             return False, "passkey_required", pid
                     if self.same_owner.peer_old(pid, proof):
-                        return False, "peer_old", pid    # a 0.25.0a1 peer accepts only the key inside the code
+                        return False, "peer_old", pid
                     if not self.same_owner.consent(pid, True, proof) and v4:
                         self.same_owner.clear_requests(pid)
                         return False, "already_confirmed", pid      # R-F11: first wins inside consent's _edit
@@ -1647,7 +1659,7 @@ class PeerService:
                     if a.tool == "peer_question":
                         self._drop_question(a.rid)
                     with contextlib.suppress(Exception):
-                        self.host.peer_broadcast({"t": "ask_done", "id": a.rid, "result": "gone"})   # P417: phones close on gone
+                        self.host.peer_broadcast({"t": "ask_done", "id": a.rid, "result": "gone"})
                 if self.net is not None:
                     self.net.drop_peer(pid)
             elif op == "unblock":
@@ -1673,7 +1685,7 @@ class PeerService:
             why = self.store.del_group(gid) if isinstance(gid, str) else "shape"
             return (False, why, None) if why else (True, None, None)
         if action == "fr_add":
-            if self.seat_refusal():           # P199: a new friend request needs a usable seat
+            if self.seat_refusal():
                 return False, "seat", None
             tid = parse_id(target.get("id"))
             note = target.get("note")
@@ -1712,7 +1724,7 @@ class PeerService:
                     return False, why, None
             self._card_update()
             return True, None, None
-        if action == "fr_ctx":               # P73 (ADR-A176): the owner's own setting for one friend — nothing is sent
+        if action == "fr_ctx":
             fid, text = target.get("friend"), target.get("text")
             if not isinstance(fid, str) or not isinstance(text, str):
                 return False, "shape", None
@@ -1740,7 +1752,7 @@ class PeerService:
             return {"ok": False, "why": "bad_text"}
         if self.host.stopped():
             return {"ok": False, "why": "stopped"}
-        refusal = self.seat_refusal()         # P199: nothing is queued for a friend while the seat is not usable
+        refusal = self.seat_refusal()
         if refusal:
             return {"ok": False, "why": "seat", "message": refusal}
         fid = self.store.find(ref)
@@ -1798,7 +1810,6 @@ class PeerService:
             if bound:
                 return {"ok": False, "why": "grant_task_used"}
             extra = {**(extra or {}), "otg": [grant], "otg_bundle":[{"otg":rec["otg"], "proof":rec["proof"]}]}
-        # P528: automatic and explicit same-owner replies share the existing durable latch.
         latched = reply is not None and self.same_owner.active(fid)
         token = self.same_owner.row(fid).get('token') if latched else None
         claim = secrets.token_hex(16) if latched and _authorized is not None else None
@@ -1988,7 +1999,7 @@ class PeerService:
                 return {"ok": True, "dismissed": self.dismiss_asks(None if rid == "all" else rid)}
             return {"ok": True, "asks": [{"id": a.rid, "tool": a.tool, "expires": a.exp} for a in self.asks.values()]}
 
-        if t == "pick":                      # P426 #117: recommendation only — nothing is sent
+        if t == "pick":
             from . import friends_pick
             if req.get("rules"):
                 return {"ok": True, "rules": friends_pick.view(self.store), "lang": self.lang}
@@ -2041,7 +2052,7 @@ class PeerService:
             return await manager(self.host).execute(req.get("plan"), req.get("step"))
         if t == "tell":
             return await self.tell(req.get("friend"), req.get("text"), req.get("reply_to"), actions=req.get("actions"), grant=req.get("grant"))
-        if t == "say":                       # P426 #170: the main Agent posts in 「我的设备」
+        if t == "say":
             return await self.devices.say(req.get("text"), by="agent")
         if t == "devices":
             before = req.get("before")
@@ -2406,7 +2417,7 @@ def cmd_friends(a) -> None:
         res["explain"] = bool(getattr(a, "explain", False))
     if not res.get("ok"):
         why = res.get("why")
-        if why in ("seat", "bad_reply") and isinstance(res.get("message"), str):     # P199: the serve's own words (where to renew / bind)
+        if why in ("seat", "bad_reply") and isinstance(res.get("message"), str):
             sys.exit("没成功：" + res["message"])
         sys.exit("没成功：" + WHY_ZH.get(why, str(why)) + (f"（{res['rule']}）" if res.get("rule") else "")
                  + (f"；位置：{where_text(res.get('where'))}" if where_text(res.get("where")) else "")

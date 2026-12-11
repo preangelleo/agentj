@@ -102,8 +102,6 @@ async def steer(a, send) -> bool:
                     else:
                         result = "refused" if isinstance(e, RPCError) else "gone"
                     return False
-                # security-r2 N-4 / P33-X08: written, no answer (timeout, the link broke mid-way) — maybe in the turn:
-                # never re-sent; the owner is told it may or may not have landed
                 send.state = "uncertain"
                 result = "timeout" if isinstance(e, asyncio.TimeoutError) else "uncertain"
                 if note:
@@ -112,7 +110,7 @@ async def steer(a, send) -> bool:
             if note:
                 compactprep.take_note(a)
             send.state, send.steered = "delivered", turn_id
-            a.said, a.last_note = False, time.monotonic()     # P282's quiet tail waits for the reply to this input too
+            a.said, a.last_note = False, time.monotonic()
             return True
     finally:
         with contextlib.suppress(Exception):

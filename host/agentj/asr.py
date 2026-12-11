@@ -44,8 +44,6 @@ from .asr_worker import BadAudio
 # ------------------------------------------------------------------ pins
 SHERPA_VERSION = "1.13.8"
 MODEL_ID = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
-# (os, arch, python tag) → (path under …/packages/, bytes, sha256). Source: https://pypi.org/pypi/sherpa-onnx/1.13.8/json
-# and …/sherpa-onnx-core/1.13.8/json (2026-10-03). sherpa-onnx per CPython 3.11–3.14 (agentj needs ≥ 3.11); core = py3.
 WHEELS = {
     ("darwin", "arm64", "cp311"): ("a9/74/dafb3c1c1ff82fc00abd098ade44811e48f3af88b4e3c2f1628567d0e80b/sherpa_onnx-1.13.8-cp311-cp311-macosx_11_0_arm64.whl",
         2141306, "8bb2b86ce44b5c5bb9949977177ddc36954c51097f81284d5ac48588e821ec07"),
@@ -92,8 +90,6 @@ WHEELS = {
 TARBALL = {"name": MODEL_ID + ".tar.bz2", "size": 163002883,
            "sha256": "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e",
            "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + MODEL_ID + ".tar.bz2"}
-# name in model/ → (path inside the tarball / the HF repo, bytes, sha256). Same bytes in the tarball, on Hugging Face
-# (csukuangfj/…-2024-07-17 @ 2365baea, LFS oid) and on ModelScope (pengzhendong/…-yue): checked 2026-10-03.
 FILES = {
     "model.int8.onnx": ("model.int8.onnx", 239233841, "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"),
     "tokens.txt": ("tokens.txt", 315894, "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"),
@@ -288,7 +284,7 @@ def ready_state(state_dir=None, engine_override=None) -> str:
         return "ready" if shutil.which("voxtype") else "not_installed"
     installed, problem = _installed_ok(asr_dir(state_dir))
     if not installed and _shared_usable(state_dir):
-        return "ready"          # P393: another instance's model is here; the first take links it in (no download)
+        return "ready"
     return ("broken" if problem else "ready") if installed else "not_installed"
 
 
@@ -908,15 +904,6 @@ def _confirm(prompt: str, inp, out) -> bool:
     return ans.strip().lower() in ("y", "yes", "是", "好")
 
 
-# ------------------------------------------------------------------ P393 (#120): one model per OS user, shared by instances
-# Several instances (`agentj --instance N`) of one OS user each installed their own ≈ 296 MB copy. Now whoever installs first
-# publishes the verified model and wheels to SHARED (one folder per OS user, a sibling of the instance state folders, hidden
-# from every instance's Agent like those: fence.other_states); later instances hard-link (or, across file systems, copy) the
-# model into their own `<state>/asr/model` and build their own small venv from the shared wheels, offline — no download. The
-# venv (code run outside the fence) is never shared. Every byte is SHA-256-checked again in the instance's private folder
-# before it is used; a damaged shared copy is dropped (names only — instances keep their own links) and downloaded again.
-# One installer at a time: an flock on SHARED/.lock; the second waits, then reuses. Existing per-instance installs keep
-# working untouched and seed the shared folder lazily (their verified files are linked in, never moved or deleted).
 SHARED_ENV = "AGENTJ_ASR_SHARED_DIR"     # tests / operators: the shared ASR folder itself
 SHARED_ROOT = "~/.local/state/agentj-shared"
 SHARED_MANIFEST = "manifest.json"
@@ -1256,7 +1243,7 @@ def install(state_dir=None, mirror: str = "auto", yes: bool = False, out=print, 
         return 2
     sd = _shared_ready_dir(create=True)
     reuse = bool(sd and shared_present(key))
-    if reuse:      # P393: another instance already put the model here — no download, nothing to confirm
+    if reuse:
         progress("install")
         try:
             with _shared_lock(sd):
@@ -1433,10 +1420,6 @@ def remove(state_dir=None, out=print) -> int:
     return 0
 
 
-# ------------------------------------------------------------------ P393 (#120): is the human's voxtype Chinese-capable?
-# voxtype follows its own config (`~/.config/voxtype/config.toml`); some Linux desktops ship it with English-only Whisper `base.en`.
-# Read the file only (never run voxtype for this): the engine and its model / language decide. False = it cannot transcribe
-# Chinese (refused unless --force); None = cannot tell (a remote service, an engine we do not know): a warning only.
 VOXTYPE_ZH = ("sensevoice", "paraformer", "dolphin", "funasr", "fireredasr", "qwen")
 VOXTYPE_EN_ONLY = ("parakeet", "moonshine")
 

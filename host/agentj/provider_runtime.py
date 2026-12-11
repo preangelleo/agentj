@@ -106,11 +106,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def probe(provider):
     from . import coding_usage
     p = configured().get(provider)
-    builtin = coding_usage.BUILTIN.get(provider)   # P340 D: OpenCode's own models.dev plan providers (no config block)
+    builtin = coding_usage.BUILTIN.get(provider)
     base = options(p).get('baseURL') if p else None
     if not base and builtin:
         base = builtin[0]
-    plan = coding_usage.endpoint(base)   # P340 D: a Coding Plan's own usage read (fixed hosts), else P67's compatible /v1/usage
+    plan = coding_usage.endpoint(base)
     url = plan[1] if plan else public_url(base, 'usage')
     name = key_name(provider) or (builtin[1] if builtin and plan else None)
     key = fresh_environment(os.environ, (name,)).get(name) if name else None
@@ -150,9 +150,9 @@ async def request_key(host, provider, *, session=None, on_card=None, settings=Fa
         if not api:
             return {'result': 'unsupported'}
         from .bailian import verify_for
-        fixed = verify_for(provider)   # P310: Bailian's Anthropic base has no model list; its OpenAI one does (or none: Coding Plan)
+        fixed = verify_for(provider)
         if fixed is None:
-            fixed = ark.verify_for(provider)   # P315: Ark's coding address has no published read-only check
+            fixed = ark.verify_for(provider)
         url = fixed[0] if fixed else await asyncio.to_thread(public_url, options(p).get('baseURL'), 'models')
         if not url and not fixed:
             host.agent_notice('无法验证该服务商地址，暂不能打开密钥卡。' if getattr(host, 'lang', 'en') == 'zh' else 'Cannot verify this provider address; the key card is unavailable.')
@@ -166,8 +166,8 @@ async def request_key(host, provider, *, session=None, on_card=None, settings=Fa
         if session is not None:
             from . import provenance
             card['only'] = session.device
-            page = 'provider' if settings else origin   # 0.30.6 / 0.30.7: Settings → models & API keys page (serve provider_card)
-            if page in elevate.SETTINGS_PAGES:          # 0.31.2: 'auth' = the AI login rescue's own page; other callers unmarked
+            page = 'provider' if settings else origin
+            if page in elevate.SETTINGS_PAGES:
                 card['settings_origin'] = page
             with provenance.paired_request(lambda: host._paired_live(session)):
                 return await host.elevate.request(card, **({"on_card": on_card} if on_card else {}))

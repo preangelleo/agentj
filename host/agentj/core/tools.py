@@ -211,7 +211,7 @@ def t_grep(root, pattern, path=None, glob=None, ignoreCase=False, literal=False,
     from ..danger import cred_path
     kept, hidden = [], 0
     for x in lines[:100]:
-        if cred_path(x.split(":", 1)[0]):        # P359 review M4: a credential file's lines never come back from grep
+        if cred_path(x.split(":", 1)[0]):
             hidden += 1
             continue
         kept.append(x[len(rb):] if x.startswith(rb) else x)

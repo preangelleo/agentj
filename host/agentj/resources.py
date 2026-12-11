@@ -413,6 +413,6 @@ def measure(n: int = 20, every: float = 0.0) -> dict:
             "last": s.sample()}
 
 
-if __name__ == "__main__":  # python -m agentj.resources → one measurement (the P181 report numbers)
+if __name__ == "__main__":
     import json
     print(json.dumps(measure(int(sys.argv[1]) if len(sys.argv) > 1 else 20, float(sys.argv[2]) if len(sys.argv) > 2 else 0.0), ensure_ascii=False))

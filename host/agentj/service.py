@@ -156,13 +156,13 @@ def service_env(environ: dict | None = None) -> tuple[dict, list[str]]:
         if getenv(k, None, e):
             out[k] = getenv(k, None, e)
     from .instance import ENV as INSTANCE_ENV, current
-    if current(e) > 1:   # P180: the unit / job re-selects its instance (state dir, preferences, unit name) from this
+    if current(e) > 1:
         out[INSTANCE_ENV] = str(current(e))
     notes = []
     from .binaries import resolve, ENV
     for kind, key in ENV.items():
         resolution = resolve(kind, e)
-        if resolution["path"]:   # P282: the PATH entry itself (…/bin/codex → current/…), not the versioned folder behind it
+        if resolution["path"]:
             out[key] = stable_path(resolution)
         elif resolution["wrapper"]:
             out.pop(key, None)
@@ -250,7 +250,7 @@ def prepare_binary_env(n: str, environ=None, previous=None) -> tuple[dict, list[
     from .binaries import ENV
     e = dict(os.environ if environ is None else environ)
     path = env_file(n, e)
-    healed = heal_binary_pins(n, e)        # P282: a path a self-update left behind follows PATH again
+    healed = heal_binary_pins(n, e)
     saved = binary_env(path)
     e.update(saved)
     env, notes = service_env(e)
@@ -816,8 +816,7 @@ def claude_env(path: str) -> dict:
     return private_env(path, CLAUDE_AUTH_ENV, "bad_claude_env")
 
 
-# ------------------------------------------------------------------ P198 (I): a key the shell has but the service does not
-JEV_KEY_ENV = "OPENROUTER_API_KEY"     # = approval_jev.KEY_ENV (P157 layer 2); importing approval_jev here is not needed
+JEV_KEY_ENV = "OPENROUTER_API_KEY"
 MAX_KEY_VALUE = 4096
 
 
@@ -904,9 +903,6 @@ def key_note(n: str, key: str = JEV_KEY_ENV, environ: dict | None = None) -> str
             f"phone's secret card, then `agentj service restart`.")
 
 
-# P423 #140: `import-key NAME` with NAME absent from this shell got Jev's OpenRouter template whatever NAME was. Jev's wording
-# stays with Jev's key; a few well-known names get their vendor; any other name gets the neutral phone-card route.
-# name → (purpose shown on the phone card, read-only verify URL or None, verify header or None)
 KEY_SERVICES = {
     "OPENAI_API_KEY": ("OpenAI API key", "https://api.openai.com/v1/models", None),
     "CODEX_API_KEY": ("OpenAI API key（Codex）", "https://api.openai.com/v1/models", None),
@@ -1038,7 +1034,6 @@ def _bus_systemctl(args: tuple, timeout: int) -> subprocess.CompletedProcess | N
     return None
 
 
-# ------------------------------------------------------------------ P278: no systemd (WSL without it, containers, …)
 NO_MANAGER = ("no_systemd", "wsl_systemd_off", "wsl_systemd_restart")
 NO_MANAGER_EXIT = 78     # EX_CONFIG: `service install` / `--deferred` could not reach a service manager (update.py reads it)
 WSL_CONF = "/etc/wsl.conf"
@@ -1174,11 +1169,6 @@ def plist_path(n: str) -> str:
     return os.path.join(os.path.expanduser("~"), "Library", "LaunchAgents", f"{n}.plist")
 
 
-# P323: one-shot jobs (recovery / update / autoupdate / switch, label net.agentj.<purpose>.<uuid32>) are bootstrapped from
-# here, not from ~/Library/LaunchAgents. macOS lists every plist in LaunchAgents under System Settings → Login Items →
-# "App Background Activity" (one "agentj · unidentified developer" row each, plus a "Background Items Added" notice), and
-# a job left behind there re-ran at every login (RunAtLoad). A plist bootstrapped from this directory runs once and is
-# never loaded again at login. Outside the state directory on purpose: a fenced caller (F14) cannot write that one.
 JOB_RX = re.compile(r"net\.agentj\.(?:recovery|update|autoupdate|switch)\.[a-f0-9]{32}")
 JOB_GRACE = 120.0    # s: a just-written job may not be running yet (bootstrap → spawn); leave it alone
 
@@ -1231,10 +1221,6 @@ def sweep_jobs(*, everything: bool = False, now: float | None = None) -> list[st
     return removed
 
 
-# P331 (0.22.1a1 掉线): "Background" put serve in darwinbg — PRI 4, the efficiency cores only (2 on an M1 Max), throttled
-# disk I/O, coalesced timers. Under the owner's daily load (15–25) a 1 s sleep came back up to 53 s late: every phone heartbeat
-# and relay ping missed its deadline (dev_gone / relay_down / reconnect storms). Measured on that Mac, same 50 ms tick:
-# Background avg 229 ms / worst 2557 ms, Standard 105 / 249, Interactive 27 / 59. serve answers a person waiting on a phone.
 PROCESS_TYPE = "Interactive"
 
 
@@ -1252,9 +1238,6 @@ def _gui() -> str:
     return f"gui/{os.getuid()}"
 
 
-# P63: `bootout` returns before launchd has finished unloading the label; a `bootstrap` right after it fails with
-# "Bootstrap failed: 5: Input/output error" (a paying customer's upgrade, 2026-10-06). Wait — bounded — until the
-# label is really gone.
 BOOTOUT_WAIT = 10.0
 
 
@@ -1303,7 +1286,7 @@ def _register_pair_protocol(notes):
         from . import protocol_handler
         from .instance import current
         if current() > 1 and protocol_handler.installed():
-            return      # P180: one handler per computer; it finds the instance by the link's channel
+            return
         protocol_handler.install()
     except (OSError, ValueError, subprocess.SubprocessError):
         notes.append("本机配对链接注册失败：运行 agentj protocol install 重试；仍可用 agentj admin 配对 / Pairing link registration failed: retry agentj protocol install, or use agentj admin")
@@ -1338,8 +1321,8 @@ def install(st, *, allow_legacy_cutover=True, ready_until=None) -> dict:
         service_recovery.restart_systemd(st, f"{n}.service", allow_legacy_cutover=allow_legacy_cutover)
         remember_binary_selection(st, n)
         _register_pair_protocol(notes)
-        _browser_note(st, notes)      # P521: migrate browser policy without opening a window
-        _rescue_note(st, notes)       # P332: the rescue watchdog's unit (install and every upgrade pass here)
+        _browser_note(st, notes)
+        _rescue_note(st, notes)
         if _linger() == "no":
             notes.append("常驻（包括多用户桌面）：`loginctl enable-linger $USER`；需要管理员时用 agentj sudo 手机密码卡 / "
                          "enable linger even on a shared desktop: otherwise logout stops this seat")
@@ -1353,7 +1336,6 @@ def install(st, *, allow_legacy_cutover=True, ready_until=None) -> dict:
         old = remove_legacy()
         if old:
             notes.append(f"旧服务 {old['name']} 已停止并删除 / the old service {old['name']} was stopped and removed")
-        # P327: through the signed "Agent J.app" launcher when available (Login Items shows "Agent J"), else as before
         argv, extra = macapp.wrap(argv, log=getattr(st, "log", None))
         if not extra:
             notes.append("签名 App 暂不可用，登录项仍可能显示身份不明；联网后运行 agentj service install 重试 / Signed app unavailable; Login Items may still show an unidentified developer. Retry agentj service install when online.")
@@ -1369,13 +1351,13 @@ def install(st, *, allow_legacy_cutover=True, ready_until=None) -> dict:
         if r.returncode != 0:
             raise ServiceError("launchctl_failed", (r.stderr or r.stdout).strip()[:300])
         remember_binary_selection(st, n)
-        swept = sweep_jobs()          # P323: one-shot jobs older versions left in LaunchAgents (Login Items rows)
+        swept = sweep_jobs()
         if swept:
             with contextlib.suppress(Exception):
                 st.log("launchd_jobs_swept", count=len(swept))
         _register_pair_protocol(notes)
-        _browser_note(st, notes)      # P521: migrate browser policy without opening a window
-        _rescue_note(st, notes)       # P332
+        _browser_note(st, notes)
+        _rescue_note(st, notes)
         migrated = migrate_calendar_jobs(st)
         if migrated:
             notes.append(f"已迁移 {len(migrated)} 个每周任务登录项 / Migrated {len(migrated)} weekly task login items")
@@ -1384,7 +1366,6 @@ def install(st, *, allow_legacy_cutover=True, ready_until=None) -> dict:
     raise ServiceError("unsupported_os")
 
 
-# ------------------------------------------------------------------ P332 (§33): the rescue watchdog's own unit
 RESCUE_LABEL = "net.agentj.rescue"
 RESCUE_ARGS = ["-P", "-m", "agentj.rescue_watchdog"]
 RESCUE_ENV = ("PATH", "AGENTJ_STATE_DIR", "AGENTJ_INSTANCE", "AGENTJ_SERVICE_NAME", *PROXY_ENV)
@@ -1638,7 +1619,7 @@ def restart(st=None) -> dict:
             raise ServiceError("launchctl_failed", (r.stderr or r.stdout or "").strip()[:300])
     else:
         raise ServiceError("unsupported_os")
-    _rescue_start()           # P332: back after an `agentj service stop`
+    _rescue_start()
     return {"name": n}
 
 
@@ -1674,7 +1655,7 @@ def start(st) -> dict:
         _acknowledge_recovery(st)
         return result
     if current.get("active") == "active":
-        _rescue_start()       # P332
+        _rescue_start()
         _acknowledge_recovery(st)
         return {"name": n}
     if plat == "linux":
@@ -1691,7 +1672,7 @@ def start(st) -> dict:
             raise ServiceError("launchctl_failed")
     else:
         raise ServiceError("unsupported_os")
-    _rescue_start()           # P332: `service stop` stopped the watchdog too
+    _rescue_start()
     _acknowledge_recovery(st)
     return {"name": n}
 
@@ -1732,7 +1713,7 @@ def uninstall(st=None) -> dict:
     n, plat = name(), platform()
     if plat in ("linux", "macos"):
         with contextlib.suppress(ServiceError, OSError, subprocess.SubprocessError):
-            uninstall_rescue(st)      # P332: the watchdog goes with the service
+            uninstall_rescue(st)
     if plat == "linux":
         path = os.path.join(unit_dir(), f"{n}.service")
         existed = os.path.exists(path)
@@ -1755,10 +1736,10 @@ def uninstall(st=None) -> dict:
         if st is not None:
             with contextlib.suppress(OSError):
                 restored = _restore_disabled(st, n)
-        jobs = sweep_jobs(everything=True)        # P323: no one-shot job plist outlives the uninstall
+        jobs = sweep_jobs(everything=True)
         with contextlib.suppress(OSError):
             os.rmdir(job_dir())
-        app = macapp.remove_if_unused()           # P327: the launcher app goes with the last LaunchAgent using it
+        app = macapp.remove_if_unused()
         if existed:
             _shutdown_shared_terminal(st)
         return {"kind": "launchd", "name": n, "path": path, "removed": existed, "restored_disabled": restored,
@@ -1848,7 +1829,6 @@ MESSAGES = {
     "bad_binary_env": "AGENTJ_*_BIN 路径格式无效：检查服务 env 文件 / invalid harness path in service environment file",
     "bad_name": "服务名不合规（AGENTJ_SERVICE_NAME） / invalid service name",
     "no_systemctl": "没有 systemctl：这台 Linux 不用 systemd，自己用 tmux / supervisord 跑 `agentj serve` / no systemd here",
-    # P278: no systemd → one plain sentence + the fix; the fallback is the existing one (`agentj serve` in the foreground)
     "no_systemd": "这台 Linux 没有在用 systemd（容器或别的 init），Agent J 没法装成后台服务。改用前台运行：在 tmux / screen 里运行 "
                   "`agentj serve`，关掉终端前先 detach；升级后在那里 Ctrl-C 再重新运行一次 / This Linux does not run systemd "
                   "(a container or another init), so Agent J cannot be installed as a background service. Run it in the foreground "

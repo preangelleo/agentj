@@ -28,7 +28,7 @@ def credential_paths(host=None, *, env=None):
     paths = [os.path.join(home, 'coding', '.env'), provider_runtime.env_path(), str(shared_tts.credential_file())]
     paths += keys_found.extra_files(getattr(host, 'preferences', None))
     root = getattr(getattr(host, 'st', None), 'root', None)
-    if root is not None:                       # R-0081 r1: a registered owner channel's hook secret
+    if root is not None:
         from .hooks import owner_secret_paths
         paths += owner_secret_paths(root, home)
     return [p for p in (_credential_path(p, home, home) for p in paths) if p]
@@ -55,8 +55,6 @@ def credential_reads(tool, inp, *, host=None, cwd=None, env=None):
     home = env.get('HOME') or os.path.expanduser('~')
     protected = credential_paths(host, env=env)
     canonical = {os.path.realpath(p) for p in protected}
-    # Security r2 H2: nothing under the trashbin's entries/ is read through a tool (a payload may be a former
-    # credential or control file; `agentj trash list|review` show the metadata) — the passwd home's and env HOME's.
     from .state_paths import account_home, trash_path
     from . import trash as _trash
     binned = {os.path.realpath(os.path.join(trash_path(h), _trash.ENTRIES)) for h in {account_home(), home} if h}
@@ -194,6 +192,7 @@ CONFIG_KEYS = MappingProxyType({
     **dict.fromkeys(('channels.items','telegram.groups','telegram.private_domains','telegram.forward','telegram.owner_commands'), 'Change inbound identity/routing or who can issue owner commands.'),
     **dict.fromkeys(('proxy.https_env','proxy.http_env','proxy.no_proxy_env','proxy.https','proxy.http','proxy.no_proxy'), 'Redirect outbound authenticated service traffic or bypass its configured route.'),
     **dict.fromkeys(('updates.mode','updates.auto_install','updates.skill_categories'), 'Change permission for installing executable host or skill updates.'),
+    'support.auto_submit': 'Send the Agent\'s support tickets without the owner\'s phone preview.',
 })
 
 
@@ -211,12 +210,6 @@ def entries():
         + [{'command':'agentj config set '+key,'reason':reason} for key,reason in CONFIG_KEYS.items()])
 
 
-# #537② conservative list, Jarvis 2026-11-11 pending chairman; delete an entry to relax.
-# Third-party CLI shapes that really move money (charge, pay, transfer, refund, broadcast a transaction). Matched on the
-# parsed argv (danger.lex/unwrap: wrappers, `sh -c`, substitutions expanded) — program basename + the exact subcommand
-# words, never a pattern over the command line. Only an owner / host turn's off-list Bash that names one of these gets
-# the fingerprint card (list_approval.ask); every other source keeps the ADR-0307-offlist refusal. A speed bump against
-# the model's own mistakes, not a boundary: a script, a raw HTTP call or a variable-built argv is not recognised.
 CHARGE_COMMANDS = MappingProxyType({
     'agentj local relink': 'Restore one registered missing owner-custom Codex skill link without executing code.',
     'agentj local record': 'Record exact owner-approved local patch/feature bytes without applying them.',
@@ -346,11 +339,6 @@ def charge_command(tool, tool_input):
     return None
 
 
-# ADR-0308-fingerprint-scope — 董事长 11-11 定（不可逆清单批准）: the main-thread fingerprint card also covers IRREVERSIBLE
-# destruction a trashbin cannot undo (core data / documents: DROP/TRUNCATE, disk format writes, credential overwrite …).
-# Ordinary file deletion is NOT here (main-thread rm goes to `agentj delete`, delete_redirect.py). Same contract as CHARGE_COMMANDS: parsed argv (danger.lex/unwrap), closed shapes, never a pattern that turns "default card"
-# back on (rm -rf <project dir>, find -delete, wrangler d1 execute --local, fdisk -l stay card-free). Speed bump, not a
-# boundary. Delete an entry to relax.
 IRREVERSIBLE = MappingProxyType({
     'rm -r <home|/|/home>': 'Recursively delete the home directory, the filesystem root or /home (no trashbin holds it).',
     'dd of=/dev/…': 'Overwrite a block device.',
@@ -541,12 +529,6 @@ def fingerprint_command(tool, tool_input, *, cwd=None, env=None, host=None):
     return charge_command(tool, tool_input) or irreversible_command(tool, tool_input, cwd=cwd, env=env, host=host)
 
 
-# ADR-0308-fingerprint-scope: the fingerprint card for a fingerprint_command() hit is for the MAIN thread only — the
-# owner's own turns and the host heartbeat (approval_offlist.source types; heartbeat back in 0.30.72, DECISION-0300
-# item 1). Host-held background work runs without
-# runtime fingerprint cards or refusals, regardless of dispatch provenance; other off-list safety rules still apply.
-# R-0047 item 3 (chairman 11-18 「不免卡花钱」): a busy dispatch an owner turn made (approval_offlist type busy_dispatch,
-# trust host) takes this card too, never fingerprint_headless; a non-owner dispatch's trust keeps it refused off-list.
 FINGERPRINT_SOURCES = frozenset({'owner_remote', 'owner_terminal', 'owner_channel', 'busy_dispatch', 'host_heartbeat', 'goal_step'})
 
 
@@ -567,7 +549,7 @@ def required(tool, tool_input=None, *, cwd=None, env=None, trigger=None):
         changes = tool_input.get('changes') or {}
         return isinstance(changes,dict) and bool(config_keys(changes))
     if tool == 'agentj mail send' and isinstance(tool_input, dict):
-        return bool(tool_input.get('friend_handoff'))     # ADR-0306-friend-handoff-mail: set host-side by agent_send only
+        return bool(tool_input.get('friend_handoff'))
     return False
 
 
@@ -609,7 +591,7 @@ def protected_paths(*, cwd=None, env=None):
     config = Path(env.get('XDG_CONFIG_HOME') or home / '.config')
     rows = [{'path': str(root / name), 'reason': 'Agent J trust and approval state'} for name in STATE_FILES]
     from .instance import current
-    n = current(env)          # security r2 H1: the instance of `env`, not of this process
+    n = current(env)
     rows.append({'path': str(config / ('agentj' if n == 1 else 'agentj-' + str(n)) / 'config.json5'),
                  'reason': 'Agent J settings and approval configuration'})
     for family, name in HARNESS_FILES:

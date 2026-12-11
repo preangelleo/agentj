@@ -20,7 +20,7 @@ import tempfile
 import uuid
 from types import MappingProxyType
 
-from . import taskspec
+from . import hold, taskspec
 from .envcompat import getenv
 
 MAX_PROMPT = 100 * 1024
@@ -41,7 +41,6 @@ TICK = _ttl("AGENTJ_TEST_TASK_TICK", 20)
 # #492: a run never waits forever for the chat turn, and a run that outlives every bound of its own is cut so the queue moves
 LOCK_WAIT = _ttl("AGENTJ_TEST_TASK_LOCK_WAIT", 7200)
 ERR_LOG_EVERY = 600                  # the same scheduler error is written to host.log at most once per 10 minutes
-# P418 (#183 ③): missed runs while the computer was off / asleep
 CATCHUP_DAYS = 7                 # look back at most this far
 CATCHUP_MAX = 1000               # stop counting one task here ("1000+")
 CATCHUP_GAP = 180                # a gap in serve's minute ticks this long (s) = the computer was off / asleep
@@ -120,7 +119,7 @@ def _discover_layout(root: str, direct: bool):
             bodies[task["prompt_file"]] = prompt
             if prompt is None:
                 probs = [f"{task['prompt_file']} is missing, not a regular file or larger than 100 KiB"]
-            for step in task.get("steps") or ():   # P426 #181-5: every node's instructions join the contract
+            for step in task.get("steps") or ():
                 prompt_name = step["prompt_file"]
                 body = None if probs else bodies.get(prompt_name) if prompt_name in bodies else _regular(os.path.join(d, prompt_name))
                 bodies[prompt_name] = body
@@ -130,7 +129,7 @@ def _discover_layout(root: str, direct: bool):
                 prompt += b"\0step:" + step["id"].encode() + b"\0" + body
         ent["task"] = task if isinstance(task, dict) else None
         extra = b""
-        if not probs:                          # 0.18 (ADR-A193): a brief.json joins the contract with its scope digest
+        if not probs:
             from .capability import brief_raw, parse_brief, scope_digest
             raw_brief = brief_raw(d)
             ent["brief_bytes"] = raw_brief
@@ -227,16 +226,13 @@ def set_enabled(st, workdir: str | None, tid: str, on: bool, by: str, tsha: str 
             raise TaskError("invalid", e["problems"][0])
         if tsha is not None and tsha != e["tsha"]:
             raise TaskError("changed")
-    # Bind an in-flight enable to the directory it actually reviewed. A creator
-    # may publish the same bytes under a removed old id while this waits for the
-    # shared state lock; old authorization must not attach to that new object.
     if on:
         try:
             before = os.stat(e['dir'], follow_symlinks=False)
             identity = before.st_dev, before.st_ino
         except OSError:
             raise TaskError('changed') from None
-    from . import sysmigrate                 # P570b: never two schedulers for one task; off = the system timer off too (M1)
+    from . import sysmigrate
     if tid in sysmigrate.migrated(st):
         if on:
             raise TaskError("migrated", f"已迁到系统定时：先 `agentj tasks unmigrate {tid}` / moved to the system scheduler")
@@ -372,7 +368,6 @@ def next_run(expr: str, tz: str, now: dt.datetime | None = None) -> dt.datetime 
     return None
 
 
-# ------------------------------------------------------------------ P418 (#183 ③): runs missed while the computer was off
 def tick_path(st):
     return st.root / "tasks_tick.json"
 
@@ -548,7 +543,7 @@ def prompt_for(e: dict, research: bool, step: str = "", body: bytes | None = Non
 
 
 def brief_block(e: dict) -> str:
-    from .capability import brief_block as bb      # 0.18 (ADR-A194): the brief's contract text lives with the feature
+    from .capability import brief_block as bb
     return bb(e)
 
 
@@ -582,15 +577,15 @@ class Scheduler:
         self.instance_id = uuid.uuid4().hex  # ownership is never inferred from a reusable PID
         self.queued: dict[str, str] = {}
         self.recovered = False
-        self.resume: dict[str, dict] = {}    # P314: tid → the quota_resume record its next run continues
+        self.resume: dict[str, dict] = {}
         self.cur_resume: dict | None = None
-        self.limit: dict | None = None       # P314: the running run ended on a used-up usage limit {harness, at}
-        self.last_tick: int | None = None    # P418 (#183 ③): the minute last recorded in tasks_tick.json
+        self.limit: dict | None = None
+        self.last_tick: int | None = None
         self.ticked = False
         self.ticker: asyncio.Task | None = None
         self.offer: asyncio.Task | None = None   # the open "run once?" card (one at a time)
-        self.plans: dict[str, dict] = {}     # P426 #181-5: tid → the resume plan its next `resume` run follows (wfrun.py)
-        self.step_state: dict | None = None  # P426: the running multi-step run's checkpoint record (wfrun.py)
+        self.plans: dict[str, dict] = {}
+        self.step_state: dict | None = None
         self.present: set | None = None      # 0304 L3: task ids the last _due discovered (automation-grant sweep)
 
     @property
@@ -631,7 +626,7 @@ class Scheduler:
                 d["last"][rec["id"]] = dict(rec, at=rec["ended_at"])
                 recovered.append(dict(rec))
         update(self.st, change)
-        from . import wfrun                  # P426 #181-5: a multi-step run's checkpoint records where it was cut
+        from . import wfrun
         for res in recovered:
             with contextlib.suppress(Exception):
                 r = wfrun.mark_cut(self.st, res["run_id"], res["id"], getattr(self.host, "lang", "zh"))
@@ -710,10 +705,6 @@ class Scheduler:
                               and str(on.get("by", "")).startswith(("phone:", "account:")))
         rec["owner_notify"] = owner_schedule and notify.task_allowed(getattr(self.host, "preferences", None), tid, e["task"])
         rec["completion_known"] = owner_schedule or (trigger == "manual" and caller_known is True) or (trigger == "dispatch" and not provenance.untrusted_turn(getattr(self.host, "agent", None)))
-        # 董事长 11-11 定 + security 0310 H1/H1-r: a charge / IRREVERSIBLE call runs card-free in this run only when the
-        # OWNER enabled the schedule from the paired phone / account (host-held `on.by`, contract hash bound). Manual /
-        # dispatch / resumed runs are not marked: the requesting process is not bound to the owner (a background job
-        # could start one while the owner is mid-turn), so their charges are refused without a card (INCOMING-0311).
         rec["owner_started"] = owner_schedule
         def change(d):
             if len(d["runs"]) >= 1000:
@@ -732,10 +723,10 @@ class Scheduler:
 
     async def loop(self) -> None:
         """#492: never dies. recover() / _due() / one run failing is logged and retried; the queue is served every tick."""
-        if self.ticker is None:              # P418 (#183 ③): its own task — a 30-minute run must not look like a gap
+        if self.ticker is None:
             self.ticker = asyncio.create_task(self._ticker())
             try:
-                from .sysmigrate import offer    # P570b: the one "move to the system scheduler" card
+                from .sysmigrate import offer
                 self.migrate_card = asyncio.create_task(offer(self.host))
             except Exception as exc:  # noqa: BLE001
                 self._error("migrate_card", exc)
@@ -773,14 +764,14 @@ class Scheduler:
             except Exception as exc:  # noqa: BLE001 — a schedule check failing must not starve 「立即运行」 / dispatch
                 self._error("due", exc)
         present, self.present = getattr(self, "present", None), None
-        if present is not None:              # 0304 security impl r1 L3: a deleted task's send grants are revoked for good
+        if present is not None:
             from . import automation_grant
             if (self.st.root / automation_grant.FILE).exists():
                 try:
                     await asyncio.to_thread(automation_grant.sweep_tasks, self.host, present)
                 except Exception as exc:  # noqa: BLE001
                     self._error("grant_sweep", exc)
-        while self.waiting and not self.host.stopped():
+        while self.waiting and not self.host.stopped() and not hold.on(self.host):
             tid, trigger = self.waiting.pop(0)
             self.current_id = tid
             self.current = asyncio.create_task(self.run(tid, trigger))
@@ -838,11 +829,13 @@ class Scheduler:
             if d["ran"].get(r["id"]) == key:
                 continue
             try:
+                if hold.on(self.host):
+                    hold.task(self, r["id"], key)
+                    continue
                 self.request(r["id"], "schedule", minute=key)
             except Exception as exc:  # noqa: BLE001 — #492: one task failing never skips the others
                 self._error("due_request", exc)
 
-    # P418 (#183 ③): runs missed while the computer was off / asleep → one notice + an optional "run once" card
     async def _ticker(self) -> None:
         while True:
             with contextlib.suppress(Exception):     # a scheduler bug must never reach serve
@@ -976,8 +969,7 @@ class Scheduler:
         resume = self.resume.pop(tid, None) if trigger == "quota_resume" else None
         qr = getattr(host, "quota_resume", None)
         if qr is not None and trigger != "quota_resume":
-            qr.owner_spoke("task:" + tid)              # P314: this run is the continuation; the waiting one is not needed
-        # P418 (#183 ③): a catch-up run is a scheduled run — it needs the same live, unchanged enabling
+            qr.owner_spoke("task:" + tid)
         if trigger in ("schedule", "catch_up") or (resume or {}).get("trigger") in ("schedule", "catch_up"):
             on = load(self.st)["on"].get(tid)
             if not on or on.get("tsha") != e["tsha"]:
@@ -1005,7 +997,6 @@ class Scheduler:
                 on = load(self.st)["on"].get(tid)
                 if trigger in ("schedule", "catch_up") and (not on or on.get("tsha") != e["tsha"]):
                     raise TaskError("changed", "定时任务已禁用，没有运行 / Schedule disabled; did not run")
-                # P375: measure at launch, after waiting for the chat lock; resumes obey the same 90% rule.
                 from . import quota
                 if resume and resume.get("to"):
                     kind = resume["to"]
@@ -1030,7 +1021,7 @@ class Scheduler:
                 host.task_label = title
                 from .capability import brief_scope_for
                 host.brief_scope = None if research else brief_scope_for(host.st, e)   # 0.18: confirmed brief, no card for its own outputs
-                busy = getattr(host, "busy", None)   # P150: the workflow's CEO is one of the phone's 「在办事项」 dots
+                busy = getattr(host, "busy", None)
                 tt = (e["task"] or {}).get("title")
                 ceo = (tt.get("en") if getattr(host, "lang", "zh") == "en" else None) or title if isinstance(tt, dict) else title
                 if busy is not None:
@@ -1039,7 +1030,6 @@ class Scheduler:
                                    harness=kind, cwd=e.get("dir"), role="CEO")
                 self.run_use = None
                 try:
-                    # Publish lock ownership before the first await, including idle-harness shutdown (P249).
                     if not await diskq.aflush():
                         raise TaskError("busy", "运行记录未完成落盘，没有运行 / Run journal did not settle; did not run")
                     if host.agent:
@@ -1057,7 +1047,7 @@ class Scheduler:
                             'scheduled': trigger in ('schedule', 'catch_up') or (resume or {}).get('trigger') in ('schedule', 'catch_up'),
                             'research': research}
                         self.mail_scope = mail_scope
-                        if e["task"].get("steps"):         # P426 #181-5: node by node, each checkpointed (wfrun.py)
+                        if e["task"].get("steps"):
                             from . import wfrun
                             out, code = await wfrun.run_steps(self, kind, e, research, rid, trigger)
                         else:
@@ -1078,11 +1068,11 @@ class Scheduler:
                 res["line"] = "回答里没有 VERDICT 行（按失败处理）" if out.strip() else f"没有回答（{code}）"
             if note:
                 res["line"], res["harness"] = (res["line"] + " " + note)[:300], kind
-            if self.limit and not v:                 # P314: stopped by the usage limit → rerun after the reset
+            if self.limit and not v:
                 await self._limit_hit(e, title, kind, trigger, resume)
             res["report"] = await asyncio.to_thread(self._save, e, out, research, rid)
             self._check_report(e, res, run_started)
-            from . import notify                     # P365: notify_webapp — this run's report files ride its page
+            from . import notify
             if not research and notify.task_allowed(getattr(host, "preferences", None), tid, e["task"]):
                 extra = await asyncio.to_thread(notify.task_files, e["dir"], run_started)
                 if extra:
@@ -1206,8 +1196,6 @@ class Scheduler:
             res.update({k:v for k,v in row.items() if k != 'verdict'})
         if res.get('retry_advice') == 'escalate':
             res['line'] = (res.get('line', '') + ' 同类问题连续两次，请重新规划后再试。')[:300]
-        # P356 × P348: a task's environment may hold a coding-plan key; its VERDICT line goes to the phone, the run record,
-        # activity and the readback — credential shapes are masked once here (contacts / paths stay, as on every owner channel)
         if isinstance(res.get("line"), str):
             from . import privacy
             res["line"] = privacy.owner_text(res["line"])[:300]
@@ -1262,23 +1250,23 @@ class Scheduler:
         from . import fence
         host = self.host
         cfg = dict(host.agent_cfg or {})
-        if kind and cfg.get("kind") and kind != cfg["kind"]:   # P254: switched for quota — that harness's own defaults
+        if kind and cfg.get("kind") and kind != cfg["kind"]:
             from .quota import alt_cfg
             cfg = alt_cfg(cfg, kind)
         cfg["_workflow_ceo"] = True
-        cfg["_delete_mode"] = "real"     # ADR-0308 C: the owner's own scheduled task keeps real deletion (delete_redirect)
+        cfg["_delete_mode"] = "real"
         cfg.pop("working_root", None)
         cfg["dir"] = e["dir"]
         wd = cfg["dir"]
         prompt = prompt or prompt_for(e, research)
-        if self.cur_resume:                          # P314: the automatic rerun after a used-up usage limit
+        if self.cur_resume:
             from .quota_resume import task_note
             prompt += task_note(self.cur_resume, getattr(host, "lang", "zh"))
         if kind == "claude":
             a = agents.ClaudeAgent(host, cfg)
             argv = a.argv(None, research=research)
             env = fence.auxiliary_environment(os.environ, "claude", extra_keep=tuple(k for k in fence._MAIN_ENV if k.startswith("FAKE_")), host_state=host.st)
-            claim_env = host.new_perm_env(background="task", cwd=wd)   # P552 (#325 ②): this run's requests are background work
+            claim_env = host.new_perm_env(background="task", cwd=wd)
             token = claim_env.pop("AGENTJ_PERM_TOKEN")
             # The task harness receives only a path. The permission tool consumes
             # this 0600 one-time claim before the model gets its first prompt.
@@ -1295,20 +1283,17 @@ class Scheduler:
             if why:
                 raise TaskError("unsupported", why)
         elif kind in ("codex", "opencode", "kimi", "qwen", "dsh"):
-            # the chat adapter, once, in a throw-away conversation: approvals go to the phone as in chat (ADR-A72);
-            # research: Codex gets sandbox read-only and every request that is not read-only declined, OpenCode rules that
-            # deny instead of ask
             if cfg.get("fence", True):
                 why = await asyncio.to_thread(fence.problem, host.st, wd)
                 if why:
                     raise TaskError("unsupported", fence.REASONS.get(why, why))
             if kind == "codex":
                 from .agent_codex import CodexAgent as Runner
-            elif kind == "kimi":             # P305: one throw-away ACP session; research = every non-read-only request refused
+            elif kind == "kimi":
                 from .agent_kimi import KimiAgent as Runner
-            elif kind == "qwen":             # P310: same; P348: a task gets the plan key-card keys (fence.PLAN_KEY_ENV)
+            elif kind == "qwen":
                 from .agent_qwen import QwenAgent as Runner
-            elif kind == "dsh":              # P329: same; read-only preset, a task never gets a key-card key
+            elif kind == "dsh":
                 from .agent_dsh import DshAgent as Runner
             else:
                 from .agent_opencode import OpenCodeAgent as Runner
@@ -1327,7 +1312,7 @@ class Scheduler:
                     with contextlib.suppress(Exception):
                         self.run_use = tt.finish()
                 self.runner = None
-                if getattr(runner, "limit_hit", None):   # P314: set by quota_resume.main_hit from its fail_notice
+                if getattr(runner, "limit_hit", None):
                     self.limit = runner.limit_hit
         else:
             raise TaskError("unsupported", "这个 Agent 还不能跑定时任务")
@@ -1370,10 +1355,10 @@ class Scheduler:
                     last = ev["result"]
                 from . import usage
                 self.run_use = usage.from_claude_result(ev)
-                from . import quota_resume              # P314
+                from . import quota_resume
                 v = quota_resume.judge("claude", last, rate, quota_resume.host_meters(host, "claude"), host.st.root) \
                     if ev.get("is_error") else None
-                if v is not None:                       # P433: the same verdict and reset as the chat
+                if v is not None:
                     quota_resume.mark_stale(host, "claude", v)
                     self.limit = {"harness": "claude", "at": v["at"], "limit": v["limit"],
                                   **({"stale": v["stale"]} if v.get("stale") else {})}

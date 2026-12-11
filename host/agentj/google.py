@@ -32,9 +32,6 @@ import time
 
 GOG_VERSION = "0.43.0"
 GOG_REPO = "openclaw/gogcli"
-# (sys.platform family, machine) → (asset, bytes, sha256). Source: GitHub release v0.43.0 asset digests and checksums.txt,
-# cross-checked 2026-10-10; linux_amd64 also downloaded and verified (P91 evidence/install.json). Windows is not a host OS
-# (WSL runs the Linux build).
 GOG_ASSETS = {
     ("darwin", "arm64"): ("gogcli_0.43.0_darwin_arm64.tar.gz", 13624865,
                           "e93c2aef60b9a5c14f8f320c9554ed86776920a49afc51b684635aec2f5ca050"),
@@ -54,7 +51,6 @@ RETRY_SECS = 86_400                      # a failed background pre-install is re
 CLI_TTL = 7 * 86_400                     # P86: CLI / skill probe result is fresh for 7 days (and until the version changes)
 PROBE_TIMEOUT = 20
 
-# Purposes (P91 ADR §Scope plan): the minimum scope each needs; never all / user / full. `api` = the API to enable.
 PURPOSES = {
     "gmail-read": {"zh": "读取邮件", "en": "Read Gmail", "api": "gmail.googleapis.com",
                    "scopes": ["https://www.googleapis.com/auth/gmail.readonly"], "class": "restricted",
@@ -69,20 +65,19 @@ PURPOSES = {
                        "scopes": ["https://www.googleapis.com/auth/calendar"], "class": "sensitive",
                        "gog": ["--services", "calendar"],
                        "scope_note": "gog has no events-only scope: full Calendar scope, but Agent J only lists calendars "
-                                     "and lists / creates / updates / deletes events"},   # P428 (CALENDAR-SYNC-SPEC §1)
+                                     "and lists / creates / updates / deletes events"},
     "drive-file": {"zh": "云盘里它建/你选的文件", "en": "Drive files it creates or you pick", "api": "drive.googleapis.com",
                    "scopes": ["https://www.googleapis.com/auth/drive.file"], "class": "non-sensitive",
                    "gog": ["--services", "drive", "--drive-scope", "file"]},
     "youtube-publish": {"zh": "YouTube 上传与读回", "en": "YouTube upload and read-back", "api": "youtube.googleapis.com",
                         "scopes": ["https://www.googleapis.com/auth/youtube.upload",
                                    "https://www.googleapis.com/auth/youtube.readonly"], "class": "sensitive",
-                        "gog": None},   # gog 0.43.0 has no upload: a local official-library adapter in 0.18.1
+                        "gog": None},
     "search-console-read": {"zh": "Search Console 只读", "en": "Search Console read-only", "api": "searchconsole.googleapis.com",
                             "scopes": ["https://www.googleapis.com/auth/webmasters.readonly"], "class": "sensitive",
-                            "gog": None},   # gog's default is the write scope: exact read-only needs the 0.18.1 adapter
+                            "gog": None},
 }
 API_STAGE = "0.18.1"
-# The 0.18.1 own-project flow (ADR-A195 §flow); 0.18.0 shows it as the plan, nothing here executes it.
 STEPS = ("owner_accepted", "console_login_required", "project_ready", "apis_ready", "consent_ready", "client_saved",
          "production_verified", "oauth_consent_required", "token_verified", "ready")
 
@@ -140,7 +135,7 @@ def read(st) -> dict:
         base["corrupt"] = True
     if base["preinstall"] not in ("on", "off"):
         base["preinstall"] = "on"
-    from .google_connect import clean          # P428: connections[purpose] = {step, at, reason?} only
+    from .google_connect import clean
     base["connections"] = clean(base["connections"])
     return base
 
@@ -186,7 +181,6 @@ def urls(name: str) -> list[str]:
     return [u.format(v=GOG_VERSION, a=name) for u in tpl]
 
 
-# P428 F7: gog gets an allowlisted environment, never serve's whole one (key-card values arrive there from the env file).
 _ENV_KEEP = (
     "PATH",                                   # gog finds xdg-open / open and the OS keyring helpers
     "HOME",                                   # Go's user dirs and the OS keyring client need it
@@ -527,7 +521,7 @@ def doctor_row(st) -> tuple[str, str, str]:
 OPS = ("status", "check", "install", "on", "off", "registry", "connect", "connect_status", "disconnect")
 
 
-def __getattr__(name):     # P428 §1: connect / connect_status / disconnect / gog_calendar / request_shape (google_connect.py)
+def __getattr__(name):
     if name in ("connect", "connect_status", "disconnect", "gog_calendar", "request_shape"):
         from . import google_connect
         return getattr(google_connect, name)

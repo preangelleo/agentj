@@ -346,7 +346,7 @@ async def handle(host, req, emit=None):
     if gate['gated'] or not application_ingress.allowed(host) or host.stopped() or host.stopping.is_set():
         return {'ok':False,'rc':3,'why':'source_refused','out':'未卸载：来源或主机状态不可用 / Not uninstalled: source or host unavailable.'}
     from . import card_turn
-    agent, epoch, authority = host.agent, str(host.hist.epoch), card_turn.capture(host)   # 0.31.1: issuing turn
+    agent, epoch, authority = host.agent, str(host.hist.epoch), card_turn.capture(host)
     request = application_ingress.current(host)
     try:
         snapshot = await asyncio.to_thread(prepare,host.st,req.get('name'),req.get('harness'),recover=req.get('preview') is not True)

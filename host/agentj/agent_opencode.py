@@ -31,9 +31,6 @@ WATCH = float(getenv("AGENTJ_TEST_OC_WATCH", "15"))   # s between "is the turn s
 MAX_BODY = 32 * 1024 * 1024
 USER = "opencode"
 
-# ---------------------------------------------------------------- permission rules (ADR-A56)
-# Read-only bash commands that run without a card (OpenCode matches each sub-command of a pipeline / list separately; a
-# pattern ending in " *" also matches the bare command). Every one is low risk for danger.classify (test_opencode checks).
 BASH_READ_ONLY = ("ls *", "pwd", "cat *", "git status *", "git diff *", "git log *")
 # …but back to "ask" when the sub-command redirects, substitutes, chains or names an output file (OpenCode keeps
 # redirections and substitutions inside the sub-command's text): `cat a > ~/.bashrc`, `ls $(rm x)`, `git diff --output=f`.
@@ -148,11 +145,11 @@ def provider_error_reason(name, data, connected=None, provider=None, set_up=None
         pass
     detail = (str(data.get('message') or '') + ' ' + body).lower()
     lname = name.lower()
-    if "freetiererror" in detail:      # P298: OpenCode Zen's free tier said no (warm-up, quota, a withdrawn model) — not access
+    if "freetiererror" in detail:
         return "free_tier"
     if code == 451 or (code in (400, 403, None) and any(x in detail for x in _REGION)):
         return "region"
-    from .auth_rescue import USAGE_LIMIT_RE     # P423 #138: the one used-up-window test every harness shares
+    from .auth_rescue import USAGE_LIMIT_RE
     if (code == 429 and (any(x in detail for x in _QUOTA_WINDOW) or USAGE_LIMIT_RE.search(detail)
                          or ("exceeded your" in detail and not re.search(r"rate[ _-]*limit", detail)))) \
             or (code in (401, 403, None) and USAGE_LIMIT_RE.search(detail)):   # Kimi: 403 "monthly usage limit", an auth error
@@ -324,7 +321,6 @@ def to_tool(req: dict, root: str) -> tuple[str, dict]:
         fp = md.get("filepath") if isinstance(md.get("filepath"), str) else (files[0] if files else "?")
         diff = str(md.get("diff") or "")
         if re.search(r"^\+\+\+ /dev/null\s*$|^\s*\*\*\*\s*Delete File:", diff, re.M):
-            # P556 (review S1): a patch that removes a file is a deletion, not an edit — the four kinds must see it
             return "Delete", {"file_path": fp, "files": files or [fp]}
         if len(files) > 1:              # one patch over several files: judge the riskiest path, show every file
             fp = next((f for f in files if cred_path(f)), files[0])
@@ -493,7 +489,7 @@ def _free_terms(model: str) -> str:
     return TERMS_TEXT["zh"][k] if k else ""
 
 
-_SUB_CACHE: dict = {}        # P426: dir → the last v1 injection computed (a scheduled run's new instance starts with it)
+_SUB_CACHE: dict = {}
 
 
 def free_port() -> int:
@@ -507,7 +503,7 @@ class OpenCodeAgent(Agent):
     kind = "opencode"
     EVENT_PATH = "/event"          # v2 (agent_opencode2): /api/event
     v2 = False
-    SUBAGENTS = True               # P426: per-agent rules + `task <n> allow` (shared classes: False — OpenCode's own rules)
+    SUBAGENTS = True
     sub_ok: list | tuple = ()      # (class defaults: never changed in place — instances assign new values)
     sub_why: dict = {}
     sub_inject: dict = {}
@@ -548,7 +544,7 @@ class OpenCodeAgent(Agent):
         self.tasks: set[asyncio.Task] = set()
         self.persist, self.research = persist, research   # a scheduled run: its own session, never stored
         self.agent_rules: list = []
-        self.sub_inject: dict = {}                      # P426: agent → the rules injected for it (v1 shape; _SUB_CACHE)
+        self.sub_inject: dict = {}
         self.sub_ok: list = []                          # agents seen carrying exactly that injection → `task <n> allow`
         self.sub_why: dict = {}
         self.collect: list | None = None                # run_once: texts are collected, not sent
@@ -576,7 +572,7 @@ class OpenCodeAgent(Agent):
             self._bg(request_key(self.host, pid))
             return ("模型服务 Key 无效或缺失，请在手机密钥卡填写新 Key；也可从菜单「模型和 API Key」打开。存好后再发消息。" if zh else
                     "The provider key is missing or invalid. Update it on the phone key card, or open Models & API keys in the menu, then send again.")
-        if reason == "model_missing":   # P423 #146: a ghost model — never the key card; the working ones as buttons
+        if reason == "model_missing":
             model, name = clean_line(self.cfg.get("model") or "", 100), clean_line(pid or "", 40)
             pick = bool(self._usable_models())
             return (f"当前选的模型「{model}」在 OpenCode 里用不了：服务商「{name}」在后台没有配置，或这个模型名写错了——不是 Key 失效。"
@@ -684,7 +680,7 @@ class OpenCodeAgent(Agent):
         t = asyncio.create_task(coro)
         self.tasks.add(t)
         t.add_done_callback(self.tasks.discard)
-        t.add_done_callback(lambda t: t.cancelled() or t.exception() is None or         # P192 (B13): failures land in host.log
+        t.add_done_callback(lambda t: t.cancelled() or t.exception() is None or
                             bg.swallowed(bg.host_log(self.host), "bg_task_failed", t.exception(), why="opencode", every=0))
         return t
 
@@ -835,7 +831,7 @@ class OpenCodeAgent(Agent):
         env = opencode_env(environment(fresh_environment(os.environ,extra), self.host.preferences), password)
         if not extra:
             env.pop('ARK_AGENT_PLAN_API_KEY',None)
-        if getattr(self, "_sub_mode", bool)() and not self.v2:   # P426: v1 sub-agents get our rules per agent (v2: inherited)
+        if getattr(self, "_sub_mode", bool)() and not self.v2:
             if not self.sub_inject:
                 self.sub_inject = dict(_SUB_CACHE.get(self.cfg.get("dir"), {}))
             if self.sub_inject:
@@ -847,7 +843,7 @@ class OpenCodeAgent(Agent):
             from .native_commands import main_config
             env["OPENCODE_CONFIG_CONTENT"] = main_config(env["OPENCODE_CONFIG_CONTENT"], self.cfg)
         if self.cfg.get("_workflow_ceo"):
-            env = fence.auxiliary_environment(env, self.kind, extra_keep=("AGENTJ_PERM_SOCK", "AGENTJ_PERM_CLAIM", "AGENTJ_PERM_WAIT", "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME", "OPENCODE_CONFIG_CONTENT"), plan_keys=True, host_state=self.host.st)   # P348
+            env = fence.auxiliary_environment(env, self.kind, extra_keep=("AGENTJ_PERM_SOCK", "AGENTJ_PERM_CLAIM", "AGENTJ_PERM_WAIT", "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME", "OPENCODE_CONFIG_CONTENT"), plan_keys=True, host_state=self.host.st)
         env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind)
         from . import ark_connect, opencode_free
         if ark_connect.chosen(self.cfg.get("model")):
@@ -963,8 +959,6 @@ class OpenCodeAgent(Agent):
                 self._startup_failure("events", "event_timeout")
                 return False
             if self.proc is proc and self.__dict__.pop("_sub_respawn", False) and not self.__dict__.pop("_sub_again", False):
-                # P426: the agents' rules ask for another injection than this serve started with (first start, a new agent,
-                # the owner's rules changed): start once more with it — `task <n> allow` only after it is seen in place
                 self.host.st.log("agent_restart", agent=self.kind, reason="subagent_rules")
                 self._sub_again = True
                 await self._kill(proc)
@@ -998,7 +992,7 @@ class OpenCodeAgent(Agent):
         from .provider_setup import remember
         remember(self, conf if st == 200 else None)
         default = conf.get("default_agent") if st == 200 and isinstance(conf, dict) else None
-        prov = conf.get("provider") if st == 200 and isinstance(conf, dict) else None   # P423 #146: names only (set_up)
+        prov = conf.get("provider") if st == 200 and isinstance(conf, dict) else None
         self.config_providers = [k for k in prov if isinstance(k, str)] if isinstance(prov, dict) else []
         st, ags = await self.client.request("GET", "/agent")
         if st != 200 or not isinstance(ags, list):
@@ -1043,7 +1037,6 @@ class OpenCodeAgent(Agent):
             raise HTTPError("rules not in place")        # never prompt a session whose last rules are not ours
         self.sid = sid
 
-    # ------------------------------------------------ P426: sub-agents (opencode_subagents)
     def _sub_plan(self, agents: list, primary, primary_rules: list) -> list:
         from . import opencode_subagents as osa
         self.sub_primary = primary
@@ -1204,7 +1197,7 @@ class OpenCodeAgent(Agent):
 
     async def _watch(self, proc) -> None:
         code = await proc.wait()
-        if self.proc is proc or self.proc is None:        # P160: its sub-agents ended with it (not a newer serve's)
+        if self.proc is proc or self.proc is None:
             self._busy(None)
         self.host.st.log("agent_exit", agent=self.kind, status=code)
         self._retire(proc)
@@ -1258,7 +1251,7 @@ class OpenCodeAgent(Agent):
             b.set_context(self.busy_scope(), harness="opencode", cwd=self.cfg.get("dir"), pid=getattr(getattr(self, "proc", None), "pid", None))
             if ev is None:
                 b.session_gone(self.busy_scope())
-            else:      # P426: a sub-agent that ends while our turn runs is foreground — no 「后台活已结束」 wake
+            else:
                 td = getattr(self, "turn_done", None)
                 on = td is not None and not td.is_set()
                 (b.opencode_event if self.EVENT_PATH == "/event" else b.opencode2_event)(ev, self.sid, self.busy_scope(), turn_on=on)
@@ -1295,12 +1288,6 @@ class OpenCodeAgent(Agent):
                         self._busy(ev)
                         self.on_event(ev)
                     except Exception as e:  # noqa: BLE001
-                        # Audit 11-22 N-H5 (chairman C). Before: a handler exception that happened to be OSError /
-                        # ValueError / a timeout was taken for a lost stream (dropped silently, no mark); any other type
-                        # ended this task for good and the turn never ended. Now it is logged, the event is skipped, the
-                        # turn takes the external-read mark, and the adapter's own catch-up asks the server what the
-                        # skipped event may have said (open requests, missed text, whether the turn has ended). If the
-                        # mark or the catch-up fails, the turn is stopped safely.
                         bg.swallowed(bg.host_log(self.host), "agent_event_failed", e, why=self.kind)
                         from . import trust_taint
                         safe = trust_taint.mark_skipped(self)
@@ -1390,7 +1377,7 @@ class OpenCodeAgent(Agent):
         if not isinstance(pid, str) or pid in self.emitted:
             return
         self.emitted.add(pid)
-        text = strip_reasoning(part.get("text"))     # P198: a model's </think> reasoning is not the reply
+        text = strip_reasoning(part.get("text"))
         if isinstance(text, str) and text.strip() and not self.quiet:
             if self.collect is not None:
                 self.collect.append(text)
@@ -1413,10 +1400,10 @@ class OpenCodeAgent(Agent):
             sample(self, 'msg:' + str(info.get('id')), inp, out)
         if self.sid is not None and self.sid in (p.get("sessionID"), (p.get("part") or {}).get("sessionID"),
                                                  (p.get("info") or {}).get("sessionID") if isinstance(p.get("info"), dict) else None):
-            self.touch()                   # P219: progress on our session (stall watch)
+            self.touch()
         if t == "message.part.updated" and (p.get("part") or {}).get("sessionID") == self.sid:
             self.turn_progress = time.monotonic()
-        if t in ("session.created", "session.updated") and isinstance(p.get("info"), dict):    # P426: a sub-agent's session
+        if t in ("session.created", "session.updated") and isinstance(p.get("info"), dict):
             i = p["info"]
             self._child_seen(i.get("id"), i.get("parentID"), i.get("agent"), i.get("title"), t == "session.created")
         if p.get("sessionID") in self.children:
@@ -1484,7 +1471,7 @@ class OpenCodeAgent(Agent):
                 cls = {"login": "login", "no_key": "login", "balance": "balance", "quota_window": "rate_limit",
                        "rate_limit": "rate_limit"}.get(reason)
                 if ar is not None and cls and not self.cfg.get("_workflow_ceo"):
-                    try:   # P258: the provider classifier decided; OpenCode's rescue is the provider key card
+                    try:
                         ar.signal("opencode", cls)
                     except Exception:  # noqa: BLE001
                         pass
@@ -1522,7 +1509,7 @@ class OpenCodeAgent(Agent):
             sid = p.get("sessionID")
             if p["id"] in self.questions:
                 return
-            if sid not in (self.sid, None) and sid not in self.children:     # P426: a sub-agent's question, if it is ours
+            if sid not in (self.sid, None) and sid not in self.children:
                 self._bg(self._adopt(sid, lambda: self._bg(self._question(p["id"], p.get("questions"), sid))))
                 return
             self._bg(self._question(p["id"], p.get("questions"), sid))
@@ -1631,7 +1618,7 @@ class OpenCodeAgent(Agent):
         gone = asyncio.get_running_loop().create_future()
         self.pending[rid] = gone
         if isinstance(req.get("sessionID"), str):
-            self.__dict__.setdefault("perm_sid", {})[rid] = req["sessionID"]    # P426: answered on its own session (v2)
+            self.__dict__.setdefault("perm_sid", {})[rid] = req["sessionID"]
         self._bg(self._decide(rid, req, gone))
 
     def _use_part(self, part) -> None:
@@ -1762,11 +1749,11 @@ class OpenCodeAgent(Agent):
             call = (req.get("tool") or {}).get("callID") if isinstance(req.get("tool"), dict) else None
             wd = getattr(self, "tool_dirs", {}).get(call) if isinstance(call, str) else None
             if wd and tool == "Bash" and isinstance(inp.get("command"), str):
-                from .approval_jev import with_cwd        # P198: where OpenCode really runs it (its workdir)
+                from .approval_jev import with_cwd
                 inp = {**inp, "command": with_cwd(inp["command"], wd, self.cfg.get("dir"))}
             name = harness_tool(tool)
-            from .approval_jev import low_risk_pass       # P198: P157 layer 1 — low risk runs without a card, like Claude
-            from .opencode_subagents import origin       # P426: a sub-agent's card says so (P172's last line)
+            from .approval_jev import low_risk_pass
+            from .opencode_subagents import origin
             o = origin(self.children.get(sid), getattr(self.host, "lang", "zh"))
             with self._src_ctx(sid):       # S3: a sub-agent / OpenCode's own wake turn is judged by its source
                 broker = self.host.peers.xfer.broker if getattr(self.host, "peers", None) is not None and sid == self.sid and not self.cfg.get("_workflow_ceo") else None
@@ -1783,7 +1770,7 @@ class OpenCodeAgent(Agent):
                 ans = await broker.execute(name, inp, call, gone) if broker else None
                 ans = ans if ans is not None else ({"behavior": "allow"} if low_risk_pass(self.host, self.cfg, name, inp)
                        else await self.host.ask(name, inp, gone, _harness_permission=True, **({"origin": o} if o else {}),
-                                         **({"background": "task"} if self.cfg.get("_workflow_ceo") else {})))   # P552
+                                         **({"background": "task"} if self.cfg.get("_workflow_ceo") else {})))
             if ans.get("behavior") == "allow":
                 reply = "once"
             else:
@@ -1885,8 +1872,6 @@ class OpenCodeAgent(Agent):
         return self._switch(version)
 
     async def reload_identity(self) -> None:
-        # P495: v1 native commands use a child-only primary-agent prompt, fixed at spawn.
-        # Refresh between turns; attached owner servers are never restarted by this path.
         if not self.v2 and self.persist and self._own_protocol() and self.proc is not None:
             await self._kill(self.proc)
             self.proc = self.client = None
@@ -2077,7 +2062,7 @@ class OpenCodeAgent(Agent):
                 break
         conn = prov.get("connected")
         anonymous = prov.get("anonymous_models") or []
-        if isinstance(conn, list):            # P423 #146: credential connections plus explicit anonymous routes
+        if isinstance(conn, list):
             self.usable_models = [{"id": clean_line(f"{p['id']}/{mid}", 100), "name": clean_line(
                 mm.get("name") if isinstance(mm, dict) and isinstance(mm.get("name"), str) else mid, 60),
                 "desc": clean_line(p.get("name") or "", 60)}
@@ -2456,7 +2441,6 @@ class OpenCodeAgent(Agent):
                 if isinstance(mid, str):
                     name = mm.get("name") if isinstance(mm, dict) and isinstance(mm.get("name"), str) else mid
                     full = f"{p['id']}/{mid}"
-                    # P298: a free model whose provider keeps / trains on the conversation says so on the card
                     warn = " · ⚠ " + _free_terms(full) if _free_terms(full) else ""
                     models.append({"id": clean_line(full, 100), "name": clean_line(name, 60),
                                    "desc": clean_line(p.get("name") or "", 60) + warn})

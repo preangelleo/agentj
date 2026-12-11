@@ -19,7 +19,7 @@ REGIONS = ("mainland-cn", "global")
 SITE = {"mainland-cn": "kimi.com", "global": "kimi.ai"}
 CODING_BASE = {"mainland-cn": "https://api.kimi.com/coding/v1", "global": "https://api.kimi.ai/coding/v1"}
 PLATFORM_BASE = {"mainland-cn": "https://api.moonshot.cn/v1", "global": "https://api.moonshot.ai/v1"}
-KEY_ENV = "KIMI_API_KEY"               # Kimi Code console key (the membership) — the same card as P279's OpenCode route
+KEY_ENV = "KIMI_API_KEY"
 PLATFORM_KEY_ENV = "MOONSHOT_API_KEY"  # open platform, pay as you go
 CODING_MODEL = "kimi-for-coding"
 PLATFORM_MODEL = "kimi-k3.1-pro"
@@ -151,8 +151,6 @@ class KimiAgent(AcpAgent):
     def child_env(self, env: dict) -> dict:
         env = dict(env)
         env[GUARD_ENV] = "true"              # Kimi's own dangerous-command policy stays on whatever the owner's file says
-        # P348: the owner's own tasks / workflow CEOs may use the membership key (fence.PLAN_KEY_ENV), never the
-        # pay-as-you-go MOONSHOT_API_KEY (tasks otherwise authenticate from native login storage only)
         names = (KEY_ENV,) if self.cfg.get("_workflow_ceo") else (KEY_ENV, PLATFORM_KEY_ENV)
         env.update(key_environment(env, self.cfg.get("region"), self.cfg.get("model"), names=names))
         return env
@@ -242,12 +240,10 @@ def probe(exe: str, env: dict, timeout: float = 60, model: str | None = None, re
                     elif m.get("id") == rid:
                         if "error" in m:
                             code = (m["error"] or {}).get("code") if isinstance(m["error"], dict) else None
-                            from . import auth_rescue     # P423 #138: a used-up quota (even as auth_required) is no login
+                            from . import auth_rescue
                             words = err_text(m["error"])
                             cls = "balance" if auth_rescue.quota_used(words) else auth_rescue.classify("kimi", words) \
                                 or ("login" if KEY_REJECTED.search(words) else None)
-                            # 0390 (st_XSyV): a provider 401 / login wording is "auth" (sign-in or key rejected), not an
-                            # unexplained native_failed — the switch receipt then names the failing segment
                             raise ProbeError("quota_exhausted" if cls == "balance" else "rate_limited" if cls == "rate_limit"
                                              else "not_logged_in" if code == AUTH_REQUIRED else "auth" if cls == "login"
                                              else "native_failed")

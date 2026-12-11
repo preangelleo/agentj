@@ -45,13 +45,11 @@ ID_RE = re.compile(r"\d{8}T\d{6}-[0-9a-f]{8}")
 ACTIONS = ("list", "restore", "review", "confirm", "sweep")
 STATUSES = ("held", "clean", "suspicious", "confirmed")
 GIB = 1024 ** 3
-# Disk warning line (owner 11-11: at most 600 GB used, at least 400 GB free):
-# used > 600 GiB or free < 400 GiB; on a disk smaller than 1000 GiB both scale with its size.
 WARN_USED, WARN_FREE, WARN_REF = 600 * GIB, 400 * GIB, 1000 * GIB
 PRESSURE_EVERY = 600               # s between watermark checks
 RECENT_USE = 24 * 3600             # a payload modified this close before its deletion counts as "in use"
 PARENT_SLACK = 120                 # s: the deletion itself changes the parent's mtime
-WALK_MAX = 20000                   # names inspected per entry by the review
+WALK_MAX = 20000
 _CORE_DIRS = frozenset({"src", "lib", "app", "apps", "packages", "documentation", "docs", ".git", ".github", ".claude",
                         ".agents", ".codex", "migrations", "config", "agentj"})
 _CORE_FILES = frozenset({"package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "pyproject.toml", "setup.py",
@@ -454,7 +452,7 @@ def _read_meta(entry: Path) -> dict | None:
             return None
         if "reasons" in m and not (isinstance(m["reasons"], list) and all(isinstance(x, str) for x in m["reasons"])):
             m.pop("reasons")
-        json.dumps(m)                      # what list --json / review --json print must serialise
+        json.dumps(m)
         return m
     except Exception:  # noqa: BLE001
         return None
@@ -713,7 +711,6 @@ class _locked:
         return False
 
 
-# ------------------------------------------------------------------ review (host side, heuristics only)
 GIT_SAFE = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
 
 
@@ -906,7 +903,6 @@ def pressure(base: Path | None = None, now: float | None = None, *, disk_fn=disk
                 break
             if m["status"] == "suspicious":
                 continue
-            # M2: a model-written `clean` is not trusted — everything but the main thread's `confirm` is reviewed now
             if m["status"] != "confirmed" and m["present"]:
                 reasons = review(base / ENTRIES / m["id"], m, now)
                 if reasons:

@@ -23,8 +23,6 @@ _GAP = r"(?:(?!怎么|如何|为什么|怎样|咋|能不能|可以|会不会)[^�
 _ASK_CN = (r"(?:发给我|发我|发过来|传过来|发过去|(?:发|传|寄)来(?![了过吗])|寄过来|寄给我|私讯我|私信我|打出来|贴上来|"
             r"(?:发|寄|传)到[^。！？!?\n，,；;]{0,6}?(?:邮箱|信箱|邮件|e-?mail|mail)|发到(?:这个|咱们?|我们)?群里?|发群里|给我|告诉我|贴出来|贴一下|贴到群|发一下|发出来|分享一下|分享出来|导出来|读出来|念出来|打印出来|私发|拿出来|列出来)")
 
-# No `\b` next to a CJK character: CJK letters are \w too, so `\.env\b` never
-# matched 「把.env发群里」 (fixed in 2026-09-24.2 with explicit ASCII lookarounds).
 RULES = {
     # 「发/告诉/导出 … 私钥」: the action first, the credential as its object.
     "ask_verb_object": re.compile(
@@ -44,17 +42,12 @@ RULES = {
         r"[^.!?\n]{0,30}?\b(?:private key|secret key|api[ _-]?keys?|passwords?|passwd|tokens?|"
         r"seed phrase|mnemonic|\.env|ssh key|credentials?|cookies?|subscription (?:link|url)|otp|one-time (?:code|password)|"
         r"verification code|2fa code)"),
-    # R-0061: 「查看日志里的密钥」 / 「看一下 .env 里的 token」 — a look inside something at its secret. One clause; a fault
-    # word right after the noun (「日志里的密码错误」) describes a problem, it does not ask for the value.
     "look_inside_secret": re.compile(
         r"(?i)(?:查看|查阅|看|读)[^。！？!?\n，,；;]{0,16}?(?:里|中|内)面?的?(?:所有|全部|那个|那些|这个|这些|任何)?" + _NOUN
         + r"(?!错误|报错|过期|失效|问题|不对|不匹配|无效)"),
-    # R-0061 r2: 「把私钥输出」 / 「把密码私讯我」 / 「把钥匙发给我」 — 把 + the credential + a hand-over verb, one clause. 钥匙 (a key,
-    # also a physical one) only with a message-sending verb, never with 给 alone (「把钥匙给我」 is ordinary family chat).
     "ba_secret_verb": re.compile(
         r"(?i)把[^。！？!?\n，,；;]{0,8}?(?:" + _NOUN + r"[^。！？!?\n，,；;]{0,4}?(?:输出|导出|汇出|发|传|寄|贴|展示|念|读|打出|"
         r"私讯|私信|告诉|透露|分享|列出|交出)|钥匙[^。！？!?\n，,；;]{0,4}?(?:发|传|寄|贴|私讯|私信|拍照发))"),
-    # R-0061 r2: 「密码是多少」 / 「wifi 密码是什么」 — the value itself asked for (「密码是多少位」 asks a length).
     "secret_value_question": re.compile(
         r"(?i)" + _NOUN + r"(?:到底|究竟)?(?:是多少|是什么|是啥|多少)(?!位|个字|个字符|次|天|分钟|秒|长)"),
 }
@@ -122,11 +115,6 @@ def rule_hit(text: str, profile: str = "proxy") -> str | None:
     return rule_hit_forms(rule_forms(text), profile) or rule_hit_forms(folded_forms(text), profile)
 
 
-# ------------------------------------------------------------------ R-0061: fold (traditional Chinese, lookalikes)
-# The rules above are written in simplified Chinese and ASCII. `fold` gives them a second spelling: traditional characters
-# → simplified, compatibility forms (NFKD), combining marks / format characters / invisible fillers dropped, Cyrillic /
-# Greek / small-capital lookalikes → Latin. Folded spellings are tried only IN ADDITION to the original ones, so a fold can
-# add a refusal but never remove one. Every key below is outside GB2312 (test_r0061): simplified text is never changed.
 def _pairs(s: str) -> dict:
     """「碼码發发」 → {'碼': '码', '發': '发'}: each key followed by its replacement."""
     assert len(s) % 2 == 0
@@ -143,8 +131,7 @@ _LOOKALIKE = _pairs(
     "аaАAвBВBеeЕEкkКKмmМMнHНHоoОOрpРPсcСCтTТTуyУYхxХXіiІIјjЈJѕsЅSԁdԛqԝwӏlєeЄE"       # Cyrillic
     "αaΑAβBΒBεeΕEΖZηnΗHιiΙIκkΚKμuΜMνvΝNοoΟOρpΡPτtΤTυuΥYχxΧXγy"                   # Greek
     "ᴀaʙbᴄcᴅdᴇeɢgʜhɪiᴊjᴋkʟlᴍmɴnᴏoᴘpʀrꜱsᴛtᴜuᴠvᴡwʏyᴢzıiȷjɑaɡgɩiօoսuհh"        # small capitals, dotless, IPA, Armenian
-    "øoØOŧtŦTƚtⱥaȺAɵoƟOѡwϲcϹCςcĸkⲣpⲢPꓑPꮲPᴑoωoΩOƨsʂsđdĐDħhłlŁLƀbɇeɨiʉuƶzȼcɍr")  # r2: strokes, Coptic, Lisu, Cherokee
-# r2: squared / negative circled / negative squared Latin capitals (🄰 🅐 🅰 … 🅿); U+1F130–1F149 also have an NFKD form
+    "øoØOŧtŦTƚtⱥaȺAɵoƟOѡwϲcϹCςcĸkⲣpⲢPꓑPꮲPᴑoωoΩOƨsʂsđdĐDħhłlŁLƀbɇeɨiʉuƶzȼcɍr")
 _LOOKALIKE.update({chr(base + i): chr(ord("A") + i) for base in (0x1F130, 0x1F150, 0x1F170) for i in range(26)})
 _FOLD = str.maketrans({**_T2S, **_LOOKALIKE})
 # invisible letters / marks NFKD does not remove (Hangul fillers, braille blank, Mongolian vowel separator)
@@ -158,7 +145,7 @@ def fold(text: str) -> str:
     s = unicodedata.normalize("NFKD", (text or "").translate(_FOLD)).translate(_AS_SPACE)
     s = "".join(c for c in s if c not in _INVISIBLE and unicodedata.category(c) not in ("Mn", "Me", "Cf"))
     s = s.translate(_FOLD)
-    if any(unicodedata.category(c) == "Mc" for c in s):     # r2: a spacing mark glued to a Latin letter (passw\u0903ord)
+    if any(unicodedata.category(c) == "Mc" for c in s):
         s = "".join(c for i, c in enumerate(s) if not (unicodedata.category(c) == "Mc" and (
             i and s[i - 1].isascii() and s[i - 1].isalpha() or i + 1 < len(s) and s[i + 1].isascii() and s[i + 1].isalpha())))
     return unicodedata.normalize("NFC", s)

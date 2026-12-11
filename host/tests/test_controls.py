@@ -61,7 +61,8 @@ class Signatures(unittest.TestCase):
                  ("task_on", {"id": "daily-report", "tsha": "cd" * 32}), ("task_off", {"id": "x", "tsha": ""}),
                  ("mem_rm", {"src": "claude.auto", "file": "用户 偏好.md", "fsha": "ef" * 32, "iid": "file"}),
                  ("isolation_set", {"value": True, "revision": "4b" * 32}),
-                 ("isolation_set", {"revision": "4b" * 32, "value": False})]
+                 ("isolation_set", {"revision": "4b" * 32, "value": False}),
+                 ("hold", {"on": True}), ("hold", {"on": False})]
         wire_js = (HERE.parents[1] / "protocol" / "wire.js").as_uri()
         js = (f"import {{ controlMessage }} from {json.dumps(wire_js)};\n"
               f"const out = [];\nfor (const [a, o] of {json.dumps(cases, ensure_ascii=False)}) out.push(Buffer.from(await "

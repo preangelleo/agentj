@@ -55,10 +55,6 @@ PAGE_IDS = ("cards", "settings")         # the card wall and Settings: page name
 RESERVED_PREFIX = ("agentj-", "official-")
 TEMPLATES = {"notes": ("md", "txt"), "checklist": ("json",), "learning": ("json",), "fitness": ("json",)}
 ICONS = ("note", "checklist", "calendar", "folder", "board", "book", "star", "bolt")
-# the deck card's fill (the system cards' five, from Leo's closed palette) → the ink the cards CSS writes on it. A card names
-# the fill, never the ink.
-# P393 #132 (Leo 10-19: 「背景色是可以改的，但字体颜色统一就是 Lotion。然后 logo 那个 icon 也是 Lotion」): the ink is Lotion on
-# every fill, exactly like the five system cards of the logo menu (same fills, same Lotion words).
 ACCENTS = {"emerald-oasis": ("#629887", "#faf9f5"), "windstorm": ("#6a9bcc", "#faf9f5"), "magic-carpet": ("#827dbd", "#faf9f5"),
            "peachy-feeling": ("#d97757", "#faf9f5"), "noir": ("#2c2b26", "#faf9f5")}
 ID_RE = re.compile(r"[a-z][a-z0-9-]{1,31}")
@@ -69,7 +65,6 @@ DENY_RE = re.compile(r"(credential|secret|token|password|passwd|private|\.env|\.
 VAR_RE = re.compile(r"\{\{\s*([a-z.]+)\s*\}\}")
 CARD_VARS = ("card.name", "data.path")
 ITEM_VARS = CARD_VARS + ("item.id", "item.text", "item.done")
-# 0.30.88 selectionActions: {{items.ids}} = picked ids the host showed, comma-joined (the phone never writes the message)
 SELECTION_VARS = CARD_VARS + ("items.ids",)
 SELECTION_MAX, SELECTED_MAX = 3, 50
 MANIFEST_MAX = 16 * 1024
@@ -78,8 +73,6 @@ NAME_MAX = {"zh": 12, "en": 24}
 DESC_MAX = {"zh": 60, "en": 120}
 LABEL_MAX = {"zh": 8, "en": 20}
 PROMPT_MAX = 2000
-# 0.30.88 (item 3, chairman 12-02 plan B): up to 8 card / 4 item buttons; the phone still shows 4 / 2 (the last slot
-# becomes 「更多」 with the rest). Older hosts refuse a card over 4 / 2.
 ACTIONS_MAX, ITEM_ACTIONS_MAX = 8, 4
 ACTIONS_SHOWN, ITEM_ACTIONS_SHOWN = 4, 2
 ITEMS_MAX, ITEM_TEXT_MAX, ITEM_VAR_MAX = 200, 300, 200
@@ -91,8 +84,6 @@ TOP_KEYS = {"$schema", "schemaVersion", "id", "version", "name", "description", 
 REQUIRED = ("schemaVersion", "id", "version", "name", "description", "icon", "accent", "template", "data")
 LABEL = {"zh": "〔来自卡片：{name}〕", "en": "[From card: {name}] "}
 DONE_WORD = {"zh": ("未完成", "已完成"), "en": ("open", "done")}
-# The header's + on a card's page (Leo 10-17: 「每个 Card 指定这个加号指到哪个 Skill」): `plus` names one slash skill; the phone
-# puts `/<plus> ` in the message box (nothing is sent). No `plus` → the card skill itself.
 PLUS_DEFAULT = "agentj-cards"
 SKILL_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,63}")
 # `links` (≤ LINKS_MAX): `href` = a web page in a new tab (http / https only, no user:password@, no credential-looking
@@ -182,7 +173,7 @@ def _actions(doc, key: str, most: int, allowed: tuple, errs: list) -> None:
         if isinstance(a.get("id"), str):
             seen.add(a["id"])
         _text2(a, "label", LABEL_MAX, errs, f"{p}.label")
-        if "call" in a:      # P432: a button that asks the card's own server (declared route, POST, the owner confirms)
+        if "call" in a:
             if a["call"] not in routes or "draft" in a:
                 errs.append(_m("call", f"{p}.call", f"{p}.call 写 server.routes 里的一个 id（不和 draft 一起用）",
                                f"{p}.call names one id of server.routes (not with draft)"))
@@ -322,7 +313,7 @@ def check(doc, official: bool = False) -> list:
                            "data is {\"file\": \"name\"} or {\"get\": \"/path\"} (the card's server), one of the two, with \"maxBytes\"?"))
         else:
             f = data.get("file")
-            if "get" in data:   # P432: the card's own server on this computer answers GET http://127.0.0.1:<port><get>
+            if "get" in data:
                 if not isinstance(doc.get("server"), dict) or not jcards_server.path_ok(data["get"]):
                     errs.append(_m("data", "data.get", "data.get 是一个路径（/开头，不带 ? 和 ..），而且要写 server",
                                    "data.get is a path (starting with /, no ? or ..) and needs server"))
@@ -379,7 +370,7 @@ def check(doc, official: bool = False) -> list:
             errs.append(_m("actions", "selectionActions", "只有 checklist 模板有多选按钮", "only the checklist template has selection buttons"))
         elif isinstance(doc["selectionActions"], list) and any(isinstance(a, dict) and "call" in a for a in doc["selectionActions"]):
             errs.append(_m("call", "selectionActions", "多选按钮只能写 prompt（不能 call）", "selection buttons use prompt (not call)"))
-        elif not isinstance(data, dict) or "file" not in data:     # review r2 I1: ids come from the card's own data file
+        elif not isinstance(data, dict) or "file" not in data:
             errs.append(_m("actions", "selectionActions", "多选按钮只给数据是文件的 checklist 卡", "selection buttons need a data file"))
     _actions(doc, "selectionActions", SELECTION_MAX, SELECTION_VARS, errs)
     if "itemToggle" in doc and (type(doc["itemToggle"]) is not bool or tpl != "checklist"
@@ -551,7 +542,7 @@ def set_on(root, cid: str, on: bool, seen: str | None = None, *, egress=None) ->
     downloads = on and bool(c["doc"].get("learningSources"))
     if downloads and egress is not None and not egress():
         return False
-    if on and not c["official"]:              # P432: a plaza card goes on only with the digest of the summary the owner read
+    if on and not c["official"]:
         from . import jcards_pkg
         if jcards_pkg.source(root, cid):
             if seen != jcards_pkg.digest(c["doc"]):
@@ -638,7 +629,7 @@ def cards(root) -> list:
     for _t, cid, doc in sorted(mine)[:USER_MAX]:
         if cid == ENGLISH_LEARNING:
             out = [card for card in out if card["id"] != cid]
-        on = s.get(cid, not doc.get("learningSources")) and (cid not in plaza or jcards_pkg.approved(root, cid, doc, plaza))   # P432: plaza = approved digest
+        on = s.get(cid, not doc.get("learningSources")) and (cid not in plaza or jcards_pkg.approved(root, cid, doc, plaza))
         out.append({"id": cid, "doc": doc, "official": False, "on": on, "dir": home(root) / "active" / cid})
     return out
 
@@ -972,10 +963,10 @@ def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0, *,
         return {**jcards_cal.listing(root), "template": "calendar", "plus": "agentj-calendar", "actions": [], "links": [], "anchors": []}
     if cid == "official-palette":
         return {"ok": True, "id": cid, "template": "palette", "actions": [], "links": [], "anchors": []}
-    if cid == "obsidian" and c["official"]:   # P432: the picked notes of one Obsidian vault (jcards_obsidian)
+    if cid == "obsidian" and c["official"]:
         from . import jcards_obsidian
         return jcards_obsidian.phone(root, c, lang)
-    if cid == "files" and c["official"]:   # P432: the listing comes with jcard_files (jcards_files), one folder at a time
+    if cid == "files" and c["official"]:
         return {"ok": True, "id": cid, "template": "files", "actions": [], "links": [], "anchors": [], "plus": d.get("plus") or PLUS_DEFAULT}
     if cid == "automation":
         from . import jcards_data
@@ -997,7 +988,7 @@ def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0, *,
         from . import jcards_notes
         result = jcards_notes.change(root, c)
         return {**res, **result}
-    if "get" in d["data"]:              # P432: the card's own server answers instead of a data file
+    if "get" in d["data"]:
         from . import jcards_server
         raw, problem, cut = jcards_server.get_data(c)
     else:
@@ -1015,7 +1006,7 @@ def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0, *,
         if cut or "get" in d["data"]:     # a server's text is its own: shown, never edited here
             res["entries"] = [{**e, "editable": False} for e in res["entries"]]
     else:
-        if c["id"] == "todo" and c["official"]:   # P394: owner, status, start / end, marks, the card's order
+        if c["id"] == "todo" and c["official"]:
             from . import jcards_todo
             items, bad = jcards_todo.phone_items(raw, lang, root=root)
             from .jcards_data import _revision
@@ -1041,7 +1032,7 @@ def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0, *,
                                 for a in d["selectionActions"]]
             res["selectionMax"] = SELECTED_MAX
         if d.get("itemToggle") is True and not c["official"] and raw is not None and not cut and not problem and not bad:
-            from . import jcards_card_data as cd       # 0.30.88: the owner ticks a row on the card (jcard_item)
+            from . import jcards_card_data as cd
             ids = [it["id"] for it in res["items"]]
             if cd.check("checklist", raw, d["data"].get("maxBytes", DATA_DEFAULT)) is None and len(set(ids)) == len(ids):
                 res["itemToggle"], res["revision"] = True, cd.revision(raw)   # only when a tick can be written
@@ -1066,10 +1057,10 @@ def phone_select(root, cid, act, items, lang: str = "zh") -> dict:
             or any(not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", x) for x in items)):
         return fail("bad_item")
     shown = [it["id"] for it in phone_get(root, cid, lang).get("items", [])]
-    if not set(items) <= set(shown) or any(shown.count(x) > 1 for x in items):   # review r2 L2: one row per id
+    if not set(items) <= set(shown) or any(shown.count(x) > 1 for x in items):
         return fail("changed")
     prompt = render(c, a["prompt"], lang, root, items=items)
-    if ",".join(items) not in prompt:            # review r2 L1: never a message cut inside the picked ids
+    if ",".join(items) not in prompt:
         return fail("too_long")
     return {"ok": True, "id": cid, "act": a["id"], "label": _pick(a["label"], lang), "prompt": prompt,
             **({"draft": True} if a.get("draft") else {})}
@@ -1162,7 +1153,6 @@ def parser() -> argparse.ArgumentParser:
     x.add_argument("--title", help="可空标题 / optional title")
     x.add_argument("--date", help="YYYY-MM-DD，缺省今天 / defaults to today")
     x.add_argument("--json", action="store_true")
-    # P394 (#130): the To-do card kept by the Agent and the owner together (jcards_todo; flags spelled out here for the docs checker)
     x = ps.add_parser("todo", help="待办卡：加、改、标完成 / 取消，列出现在该处理的 / the To-do card: add, change, close, list what is due")
     x.add_argument("op", choices=["add", "edit", "done", "cancel", "reopen", "start", "toggle", "list", "due", "archive"],
                    help="add 新加 · edit 改字段 · done 完成 · cancel 取消 · reopen 撤回 · start 开始做 · toggle 完成/撤回 · list 全部 · due 现在该处理的")
@@ -1204,9 +1194,9 @@ def parser() -> argparse.ArgumentParser:
     x.add_argument("--learning", action="store_true", help="打印学习课程的 JSON Schema / print the learning curriculum schema")
     from . import jcards_learning_annotations
     jcards_learning_annotations.register(ps)
-    from . import jcards_card_data             # 0.30.88: data get / set through the host (also inside the fence)
+    from . import jcards_card_data
     jcards_card_data.add_parser(ps)
-    from . import jcards_learning_english       # 0.30.88: English Words level banks (also inside the fence)
+    from . import jcards_learning_english
     jcards_learning_english.register(ps)
     return p
 
@@ -1330,7 +1320,7 @@ def command(args: list) -> int:
         return 0 if r["ok"] else 1
     if a.cmd in ("on", "off"):
         ok = set_on(root, a.id, a.cmd == "on")
-        if not ok and a.cmd == "on" and find(root, a.id):   # P432: a plaza card — the owner turns it on from the phone
+        if not ok and a.cmd == "on" and find(root, a.id):
             print(json.dumps({"ok": False, "id": a.id, "why": "review"}) if js else
                   "✗ 请在手机设置的卡片页面打开 / turn this card on in Settings → Cards on the phone")
             return 1

@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 DIR = Path(__file__).with_name("assets") / "news"
-VERSION_RE = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}(?:[a-z]{1,8}\d{0,3})?$")   # 0.26.9 · 0.26.8a2 — no path pieces
+VERSION_RE = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}(?:[a-z]{1,8}\d{0,3})?$")
 MAX_BYTES = 256 * 1024
 MAX_ITEMS = 60
 TEXT_MAX = 600

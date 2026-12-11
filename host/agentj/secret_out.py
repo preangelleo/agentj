@@ -180,7 +180,7 @@ class Outbox:
         return approval_special.decorate(c, m)
 
     def open_msgs(self, s) -> list[dict]:
-        return [self.card_msg(c, s) for c in list(self.cards.values())]   # P203: the cards_get snapshot shares it
+        return [self.card_msg(c, s) for c in list(self.cards.values())]
 
     async def on_ready(self, s) -> None:
         for m in self.open_msgs(s):
@@ -280,7 +280,7 @@ class Outbox:
         self.st.log("sout_done", id=c["id"], result=result, device=device)
         done = {"t": "secret_out_done", "id": c["id"], "result": result, "at": at * 1000}
         try:
-            bg.spawn(self.host._send_ready(lambda s: done), "secret_out_done", bg.host_log(self.host))   # P192 (B13)
+            bg.spawn(self.host._send_ready(lambda s: done), "secret_out_done", bg.host_log(self.host))
         except RuntimeError:                         # no loop (a test calling end_all directly): nobody to tell
             pass
         if result == "picked":

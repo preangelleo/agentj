@@ -170,7 +170,7 @@ def set_mode(st, mode: str, via: str = "agent") -> None:
 
 def set_pin(st, sid: str) -> None:
     from . import shared_pin
-    shared_pin.forget_owner(st)         # P330: the owner's pick in the terminal: absorbed at the next serve start
+    shared_pin.forget_owner(st)
     fd = _lock(st)
     try:
         raw, _ = preferences.read()
@@ -232,7 +232,7 @@ def candidates(directory: str) -> list[dict]:
     root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     slug = re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(directory))
     rows = []
-    for d in claude_sessions(directory, "", True):     # P147: never a headless `claude -p` / background job
+    for d in claude_sessions(directory, "", True):
         sid = d.get("sessionId")
         if not isinstance(sid, str) or not re.fullmatch(r"[0-9A-Za-z-]{8,64}", sid):
             continue
@@ -274,7 +274,7 @@ def pick(st, directory: str, lang: str = "zh", ask=None, out=None) -> str | None
         rows = candidates(directory)
     except OSError:
         return None
-    from . import shared_pin           # P330: Claude's own pin (a Codex / OpenCode id in the config is not Claude's)
+    from . import shared_pin
     pinned = shared_pin.resolve(st, "claude", preferences.get(preferences.effective(st), PIN, "") or "", directory) or ""
     en = lang == "en"
     if pinned and any(r["id"] == pinned for r in rows):

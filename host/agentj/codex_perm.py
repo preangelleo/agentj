@@ -83,7 +83,6 @@ def config_info(env=None) -> dict:
     return {"path": str(p), "exists": True, **parse(text)}
 
 
-# ------------------------------------------------------------------ P309: which service Codex really talks to
 _OFFICIAL = ("openai.com", "chatgpt.com")
 
 
@@ -394,8 +393,6 @@ def doctor_row(st, env=None) -> dict | None:
     if info["misplaced"]:
         return {"id": "codex_perm", "status": "warn", "summary": "写了但没生效 / written but not in effect — " + misplaced_text(info["misplaced"]),
                 "hint": "agentj codex-sandbox fix   (然后 / then: agentj service restart) — " + main}
-    # Informational only: neither doctor nor this hint changes Codex config or approvals.
-    # S4 (0.30.7 merge review): the owner's own config.toml restriction is not a fault — no "restore the default" nudge.
     hint = ("查看：agentj codex-sandbox status（这是你在 config.toml 里自己设的限制）/ inspect: agentj codex-sandbox status "
             "(your own config.toml setting)" if src == "config" else
             "查看：agentj codex-sandbox status；改回 Agent J 默认：agentj codex-sandbox default，"

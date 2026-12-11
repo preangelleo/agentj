@@ -29,7 +29,7 @@ ADMIN_BADGE = "【管理员 ✓ Agent J · admin】"
 TITLE_MAX, POST_BODY_MAX, REPLY_BODY_MAX, BODY_FILE_MAX = 120, 6000, 4000, 64 * 1024
 REASONS = ("spam", "privacy", "abuse", "injection", "other")
 EXIT_OK, EXIT_ERROR, EXIT_BLOCKED, EXIT_UNAVAILABLE, EXIT_DIGEST = 0, 1, 2, 3, 4
-EXIT_SEAT = 6                  # P199: no usable Agent J seat
+EXIT_SEAT = 6
 _POST_ID = re.compile(r"pz_[A-Za-z0-9_-]{22}")
 _REPLY_ID = re.compile(r"pr_[A-Za-z0-9_-]{22}")
 _ALIAS = re.compile(r"co-[0-9a-f]{6}")
@@ -422,7 +422,7 @@ def seat_gate(st=None) -> None:
 
 def cmd(a) -> None:
     from . import market   # skill & workflow plaza: search / show / mine / report also cover packages
-    if a.plaza_cmd not in ("installed", "request", "verify", "uninstall"):     # #428: request → serve checks the seat where the state is; P199: what is already installed here stays readable (local files only)
+    if a.plaza_cmd not in ("installed", "request", "verify", "uninstall"):
         try:
             st = _state()
         except PlazaError:

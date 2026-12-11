@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 from . import inbox, wire
 
-MAX_SIZE = 200 * 1024 * 1024           # P166: ≥ one hour of phone audio (m4a ≈ 30–120 MiB/h); the relay paces ≈ 1 MB/s
+MAX_SIZE = 200 * 1024 * 1024
 ASR_MAX = 44 + 630 * 16_000 * 2          # 20 160 044: 630 s of 16 kHz mono PCM16 + the 44-byte header
 CHUNK = 45_056                           # raw bytes per chunk → 60 075 base64url chars → one 60 160-byte padded frame
 ACK_EVERY = 4

@@ -4,8 +4,6 @@ import re
 # Harness-generated preambles occur at the beginning, not in quoted user prose.
 _PREAMBLE = re.compile(r"^(?:Base directory for this skill:|# AGENTS.md instructions for |<environment_context>|You are performing a CONTEXT CHECKPOINT COMPACTION|This session is being continued from a previous conversation|<(?:(?:local-command-(?:stdout|stderr|caveat))|command-(?:name|message|args)|system-reminder|hook(?:[_-][\w-]+)?|compact(?:[_-][\w-]+)?)(?:[\s>]))")
 
-# ADR-0305: Codex writes a finished native sub-agent's result into the PARENT rollout as a user-role message whose whole text is
-# one <subagent_notification>{json}</subagent_notification> block (content_item_kinds multi_agent.subagent_notification).
 _SUBAGENT = re.compile(r"\A\s*<subagent_notification>\s*(\{.*\})\s*</subagent_notification>\s*\Z", re.S)
 
 

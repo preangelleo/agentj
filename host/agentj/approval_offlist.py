@@ -20,8 +20,6 @@ NATIVE_CARDS = frozenset({"AskUserQuestion"})
 TRUST = ("owner", "host", "host_read", "external", "unknown")
 
 _SYSTEM_KINDS = {"heartbeat": ("host_heartbeat", None, "host"),
-                 # security r1 H1: these two carry outside data (a job's raw output; a handoff written from a context that
-                 # may have held external turns) → verified host, read-only like the explanation turn.
                  "compact_resume": ("host_system", "compact_resume", "host_read"),
                  "background_done": ("host_system", "background_done", "host_read"),
                  "approval_review": ("host_system", "approval_review", "host_read")}
@@ -43,7 +41,7 @@ _LABELS = {
     "external_channel": ("外部消息 · {name}", "External message · {name}"),
     "external_mcp": ("外部连接器 {name}", "External connector {name}"),
     "avatar": ("已核实 · 主人通道分身 {name}", "Verified · owner channel avatar {name}"),
-    "busy_dispatch": ("后台派单 · {name}", "Background dispatch · {name}"),     # R-0047 item 3 (busy_native.Dispatch)
+    "busy_dispatch": ("后台派单 · {name}", "Background dispatch · {name}"),
     "unknown": ("来源未知", "Unknown source"),
 }
 _SYSTEM_NAMES = {"compact_resume": ("压缩恢复", "compaction recovery"), "background_done": ("后台活结束", "background job done"),
@@ -111,13 +109,13 @@ def _from_normalized(host, src, send=None):
         row = _handoff(host, send)
         if row is not None:     # the owner signed 「交给主 Agent 来办」 for this friend's message (friend_handoff.mark)
             out = _make("friend", row.get("name") or row["fid"][:12], "external")
-            if kind == "friend_task":   # 0313-open r2 F2: a HostFriend label never re-opens the no-card handoff reply
+            if kind == "friend_task":
                 out["handoff_fid"] = row["fid"]
         return out
     if kind == "same_owner":
         out = _make("same_owner", _short(getattr(send, "fid", None) or src.get("fid") or src.get("relay") or "", 12), "external")
         seat = _SameOwnerSeat.capture(host, src, send)
-        if seat is not None:     # R-0056: a host-verified paired same-owner device's own forwarded task (closed_diag)
+        if seat is not None:
             out.update(verified_same_owner=True, same_owner_seat=seat)
         return out
     if kind in ("wechat_task", "official_assist", "telegram", "email"):
@@ -146,7 +144,6 @@ def _artifacts(src, send, attr):
     return src
 
 
-# 0313: an output folder on a drive (root, depth); images for the Read tool only (security r1 F3 / F6)
 MOUNT_ROOTS = (("/Volumes", 2), ("/media", 3), ("/run/media", 3))
 _HOMELIKE = ("users", "home", "appdata", "library")
 _MEDIA = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}
@@ -315,7 +312,7 @@ def _touch_words(tool, inp):
     from . import danger
     op = _operation(tool)
     if op in ("read", "read_file", "file_read", "edit", "multiedit", "write", "write_file", "notebookedit"):
-        if "__" in tool or "." in tool:        # r4: an MCP tool's name says nothing about where its bytes go
+        if "__" in tool or "." in tool:
             return []
         return [(inp.get(k), False) for k in _PATH_KEYS[:4] if isinstance(inp.get(k), str)]
     out = []
@@ -405,7 +402,7 @@ def _handoff_reply(src, tool, inp):
     x = simples[0]
     return (x.name == "agentj" and not x.ins and not x.redirs and not x.flags and c.words[:1] == ["agentj"]
             and len(x.args) == 6 and x.args[:2] == ["friends", "tell"] and x.args[2] == fid and x.args[3] == "--reply-to"
-            and not x.args[4].startswith("-") and not x.args[5].startswith("-"))   # security r2 N2: exactly one plain reply
+            and not x.args[4].startswith("-") and not x.args[5].startswith("-"))
 
 
 def dispatch_label(name, trust):
@@ -429,8 +426,6 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
     from . import host_turns, provenance
     try:
         if isinstance(background, tuple) and len(background) == 2 and background[0] == "busy_dispatch":
-            # R-0047 item 3: a native busy dispatch's runner (busy_native._runner_host) — the label bound at dispatch,
-            # only while that exact dispatch is live; never the main thread's turn, never approval_review.ORIGIN.
             from .busy_native import Dispatch
             dispatch = background[1]
             if type(dispatch) is Dispatch and dispatch.live(host):
@@ -457,7 +452,7 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
         if background == "order":
             return dict(_make("host_system", ("后台活", "background job"), "host"), owner_dispatch=order_owner is True)
         if isinstance(background, tuple) and len(background) == 2 and background[0] == "avatar":
-            return _make("avatar", background[1], "host_read")     # security r1 M1: the avatar's own source
+            return _make("avatar", background[1], "host_read")
         if background is not None:
             return _make("unknown", None, "unknown")
         active = provenance._REQUEST.get()
@@ -492,7 +487,7 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
             kind, name, trust = _SYSTEM_KINDS[turn]
             src = _artifacts(_make(kind, _SYSTEM_NAMES.get(name) if name else None, trust), send, "report_paths")
             if turn == "background_done" and getattr(send, "job_reads", None) is not None:
-                src["tasks"] = send.job_reads       # R-0080: host-recorded jobs of this notice, checked live at use
+                src["tasks"] = send.job_reads
             return _systurn(host, src) if turn in ("background_done", "compact_resume") else src
         if getattr(send, "goal_step", None):
             steps = getattr(getattr(host, "goals", None), "steps", None)
@@ -501,11 +496,9 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
             return _make("unknown", None, "unknown")
         src = _from_normalized(host, provenance.turn_source(agent), send)
         if src["type"] == "host_system" and src["trust"] == "host_read" and provenance.unattended_turn(agent) == "system":
-            _systurn(host, src)     # r1 F2: never while a foreign envelope may run
+            _systurn(host, src)
         from .background_done import CompletionSend
         if src["type"] == "unknown" and type(send) is CompletionSend and host_turns._main_send(host) is send:
-            # 0311-systurn: the host's own notice about a job no owner turn launched (P570) or a status-only retry — named,
-            # still the strictest tier
             return _make("host_notice", ("后台活结束 · 仅状态", "background job done · status only")
                          if getattr(send, "background_status_only", False) else
                          ("后台活结束 · 非主人派发", "background job done · not owner-dispatched"), "unknown")
@@ -599,8 +592,6 @@ def sensitive(host, tool, inp, cwd, *, continuation=False):
     import glob as _glob
     expanded = []
     for word in words:
-        # security r1 C2 / H1: `f=@.env`, `--data-binary=@.env`, globbed names (`~/.s*/id_*`, `.e?v`) — check every
-        # tail after `=` / `@` and every name a glob would select (owner / host turns still never read credentials).
         parts = {word} | {word.split(sep, 1)[1] for sep in ("=", "@") if sep in word}
         for part in list(parts):
             if any(c in part for c in "*?[") and "$" not in part:
@@ -655,9 +646,6 @@ _REFUSALS = {
 }
 
 
-# security 0310 H1: a charge / IRREVERSIBLE call in background work the owner did NOT create / start (dispatched by a
-# heartbeat, a system notice, another local session, a schedule enabled outside the paired phone / account) is refused
-# without a card — otherwise any turn could launder it through a dispatch. 董事长 11-11 定 covers owner-made work only.
 _UNOWNED = ("这一轮来自「{label}」，这项后台工作不是主人亲自派发或启用的；花钱 / 不可逆的操作（{shape}）不弹卡，也不执行。"
             "需要的话请主人在主线程里直接说，或由主人亲自派单 / 在手机上启用这个定时任务。",
             "This turn comes from “{label_en}”, background work the owner did not dispatch or enable; a money-moving or "
@@ -820,7 +808,7 @@ def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None, tasks=Non
     import re
     if (any(s.name == "cd" for c in commands for s in danger.unwrap(c))
             and (any(c.piped for c in commands) or re.search(r"[();\n]|\|\||&>|(?<![&>])&(?![&>])", text))):
-        return False      # r1 F5 / r2 L1: cd only joined by && (a failed or backgrounded cd does not move the shell)
+        return False
     here, sys_turn = cwd, trust in ("host_read", "notice")
     for n, command in enumerate(commands):
         if (command.subst or command.heredoc or command.ins or not _quiet(command.redirs, sys_turn)
@@ -850,7 +838,6 @@ def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None, tasks=Non
                     _dir_ok(a, here, roots, host) or _file_ok(a, here, roots, host) for a in args if not a.startswith("-")):
                 return False
         elif s.name == "git":
-            # security r2 N3: `git status` runs a repository's core.fsmonitor — only for host_read (owner-side) turns.
             if trust != "host_read" or args[:1] != ["status"] or set(args[1:]) - _GIT_STATUS_FLAGS:
                 return False
         elif s.name == "agentj":
@@ -864,15 +851,11 @@ def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None, tasks=Non
             if not operands or not all(_file_ok(w, here, roots, host) for w in operands):
                 return False
         elif not (s.name in ("ps", "systemctl") and _exe_ok(host, s.name, cwd)
-                  and continuation.task_read(tasks, s.name, args)):       # R-0080: exact, bound to this notice's jobs
+                  and continuation.task_read(tasks, s.name, args)):
             return False
     return True
 
 
-# ------------------------------------------------------------------ R-0056: same-owner read-only diagnostics
-# Chairman 11-18: a host-verified paired same-owner device (not a friend) runs this CLOSED diagnostic list directly; UV-level
-# actions keep the on-site card (uv_list.required() runs first in list_approval). Positive grammars only: anything not
-# spelled out below is refused (security r0 Claude + Codex). Output still passes peer_guard.outbound before it leaves.
 _DIAG_LS = frozenset("lahAt1SrdFpinsgoGcuUXv")          # read-only ls letters; never R (recurse) / L / H (follow links)
 _DIAG_LS_LONG = frozenset({"--all", "--almost-all", "--human-readable", "--full-time"})
 _DIAG_FIND = {"-name": "pattern", "-iname": "pattern", "-path": "pattern", "-type": "type", "-maxdepth": "depth",
@@ -920,7 +903,6 @@ def _systemctl_ok(args):
 
 def _agentj_ok(args):
     from . import host_turns
-    # `doctor --json` repairs (Codex r0 BLOCK): only the closed --read-only path. AGENTJ_READ = listing branches only.
     return (args in (["status"], ["doctor", "--read-only", "--json"])
             or any(args == list(p) or args == list(p) + ["--json"] for p in host_turns.AGENTJ_READ))
 
@@ -1070,8 +1052,6 @@ def _diag_command(text, cwd):
             return None
         if len(parts) != 1 or not os.path.isabs(parts[0]) or "cd " + shlex.quote(parts[0]) + " && " != text[:cut + 4]:
             return None
-        # security r3 F1: the typed directory IS its own real path — no `.` / `..` / `//`, no symlink component — so
-        # the shell's logical `cd` and this judgement land in the same place.
         if not parts[0] == os.path.normpath(parts[0]) == os.path.realpath(parts[0]):
             return None
         here, rest = parts[0], text[cut + 4:]
@@ -1106,7 +1086,6 @@ def closed_diag(host, tool, inp, cwd):
     if not _dir_ok(here, cwd, roots, host):
         return False
     here = host_turns._path(here, cwd)
-    # danger.lex must see exactly the same words (security r2: any comment / quote desync is a refusal, never an allow).
     commands = danger.lex(rest)
     if len(commands) != 1 or list(commands[0].words) != words:
         return False
@@ -1177,7 +1156,7 @@ def decide(host, tool, inp, cwd, src):
                    src.get("tasks") if tier == "host_read" else None):
         return "allow", "off_list_read", None
     if trust == "external" and _same_owner_live(src) and closed_diag(host, tool, inp, cwd):
-        return "allow", "off_list_diag", None      # R-0056: the relation is re-checked here, at decision time
+        return "allow", "off_list_diag", None
     if _handoff_reply(src, tool, inp):
         return "allow", "off_list_handoff_reply", None
     return "deny", "off_list_write_" + trust, "write"
@@ -1193,7 +1172,7 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     send = getattr(turn_agent, "cur_send", None)
     native = claude_children.request(host)
     from .failover import allowed_request
-    def live():     # R-0047 item 3 / R-0056 (security r1 F2): dispatch binding and same-owner seat, wherever the State is
+    def live():
         return (state_subject.live(host) and allowed_request(host) and (native is None or native.live())
                 and (request_live is None or request_live())
                 and (src.get("type") != "busy_dispatch" or _dispatch_live(host, background))
@@ -1215,9 +1194,9 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
         cwd = ((getattr(getattr(host, "agent", None), "cfg", None) or {}).get("dir")) or None
     from . import handoff
     own_cfg = None
-    try:   # P539 (#301): Agent J's own handoff file in an owner / host-system turn (read on the loop: contextvars)
+    try:
         if (not grant and src.get("trust") != "unknown" and src.get("type") not in ("avatar", "busy_dispatch") and handoff.owner_side(getattr(host, "agent", None))
-                and not host.stopped()):    # security r2 L4: never detached / avatar / dispatch
+                and not host.stopped()):
             own_cfg = host._switch_cfg()
     except Exception:  # noqa: BLE001 — no exemption, the ordinary decision below
         own_cfg = None
@@ -1230,8 +1209,6 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     if not live():
         return changed()
     if fingerprint and decision == "allow":
-        # 董事长 11-11 定: a charge / irreversible call in a headless job or automation follows its harness — no card, no
-        # refusal, only this log line (the shape label, never the command text).
         reason = "fingerprint_headless"
     recorded = await asyncio.to_thread(_record, host, tool, inp, decision, reason, state_subject, src)
     if recorded is None or not live():
@@ -1244,7 +1221,7 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     if grant:
         continuation.decided(host, native, send, decision, (tool, inp, src.get("held")))
     elif decision == "deny" and continuation.owner_work(native, send):
-        continuation.held(host, native, send, tool, inp, src.get("held"))   # 董事长 12-06: owner-launched, grant gone
+        continuation.held(host, native, send, tool, inp, src.get("held"))
     if isinstance(receipt, dict):
         receipt.update(id=rid, reason=reason, approval_card_shown=False, source=src["type"])
     if not live():
@@ -1258,6 +1235,6 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     message = zh.format(**src) + " / " + en.format(**src)
     from . import provenance
     if key == "write" and src.get("type") == "host_system" and provenance.loop_refused(host):
-        message += "\n" + provenance.LOOP[0] + " / " + provenance.LOOP[1]    # ADR-P570b: point at a scheduled task
+        message += "\n" + provenance.LOOP[0] + " / " + provenance.LOOP[1]
     from . import refusal_intent
     return {"behavior": "deny", "reason": reason, "message": message, **refusal_intent.outcome_fields(reason)}

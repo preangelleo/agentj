@@ -23,8 +23,6 @@ def _tts_successor(raw):
     return raw
 
 def _keep_shared(raw, ctx=None):
-    # P174: the factory default became "independent". An install from before it ran shared by default: pin that explicitly
-    # so nobody is moved off the session they use. A fresh install (ctx legacy_shared False) and any explicit value stay.
     if not (ctx or {}).get('legacy_shared'):
         return raw
     if p.get(p.parse(raw), 'agent.session_mode') is not None:

@@ -62,7 +62,7 @@ def request(op, **fields):
         fields['selected_instance'] = instance.current()
     try:
         res = elevate.client_request(st, {"t": "host_diagnostics", "op": op, **fields},
-                                     timeout=(90 + min(max(fields.get("wait", 0), 0), 180) if op in SUPPORT_SUBMISSIONS else 30 if op in READ_ONLY else 300), path=os.environ.get(elevate.ENV) or names.elevate_sock(st))
+                                     timeout=(270 + min(max(fields.get("wait", 0), 0), 180) if op in SUPPORT_SUBMISSIONS else 30 if op in READ_ONLY else 300), path=os.environ.get(elevate.ENV) or names.elevate_sock(st))
     except (OSError, ValueError) as e:
         res = {"error": type(e).__name__}  # class name only
     if bound and (not isinstance(res, dict) or type(res.get('host_instance')) is not int or res.get('host_instance') != instance.current()):
@@ -102,13 +102,13 @@ def feedback_snapshot():
     return "Agent J " + __version__ + "\n" + "\n".join(str(r.get("summary", "")) for r in rows)
 
 
-ALLOWED = {  # P569: each op is signature-tested
+ALLOWED = {
     'asr_status': {'as_json','selected_instance'},
     "devices": {"as_json", "selected_instance"}, "diag": set(), "layout_last": set(), "status": set(), "reconnect": {"session", "caller_session", "from_claude", "as_json"},
     "support": {"kind", "text", "thread", "attach_doctor", "wait", "lang", "owner_confirmed"},
     "thread": {"thread", "wait"}, "list": set(),
     "feedback_send": {"raw", "owner_confirmed"}, "feedback_replies": {"as_json"},
-    "tasks_list": {"as_json"},   # #467 (ADR-0269-w4-fence): read-only; serve's own state, fixed projection
+    "tasks_list": {"as_json"},
 }
 READ_ONLY = frozenset({"tasks_list", "layout_last"})   # layout_last: the phone's last layout sample is the owner's alone
 # #467: what a fenced `agentj tasks list` may learn — the same rows the owner's terminal shows, last run reduced to its verdict
@@ -180,7 +180,7 @@ def reconnect_ctl(host, peer):
     return call
 
 
-def execute(st, req, *, _support_binding=None, _reconnect_ctl=None):
+def execute(st, req, *, _support_binding=None, _reconnect_ctl=None, _confirm=None):
     """No paths, URLs, credentials, subprocesses or caller-selected function names accepted."""
     if _support_binding is not None:
         from .feedback_native import Binding, canonical
@@ -245,7 +245,7 @@ def execute(st, req, *, _support_binding=None, _reconnect_ctl=None):
             res = names.ctl_call(st, {"cmd": "status"}, 10) or {}
             safe = {k: res.get(k) for k in ("ok", "agent", "agent_status", "relay_up", "relay_state", "identity_ok", "harness_readiness")}
             safe.update(host_instance=host_instance(st) or "unknown", host_pid=os.getpid(), host_ppid=os.getppid())
-            safe["agent_name"] = st.agent_name()  # P502: current owner-defined display data, including inside the fence
+            safe["agent_name"] = st.agent_name()
             from .text import agent_label
             safe["agent_display_name"] = agent_label(safe["agent_name"])
             from . import upgrade_diag
@@ -268,7 +268,7 @@ def execute(st, req, *, _support_binding=None, _reconnect_ctl=None):
         elif op == "support":
             rc = support.run_send(req.get("kind"), req.get("text"), thread=req.get("thread"),   # 0311 always-send
                                   attach_doctor=req.get("attach_doctor", False), wait=wait, lang=req.get("lang"),
-                                  st=st, doctor_fn=feedback_snapshot, out=out)
+                                  st=st, doctor_fn=feedback_snapshot, out=out, confirm=_confirm)
         elif op == "thread":
             rc = support.run_thread(req.get("thread"), wait=wait, ch=support.channel_for(st), out=out)
         elif op == "list":
@@ -277,7 +277,7 @@ def execute(st, req, *, _support_binding=None, _reconnect_ctl=None):
             from . import cli
             rc = cli.tasks_list(st, as_json=req.get("as_json", False), out=out, safe=True)
         elif op == "feedback_send":
-            rc = feedback.run_send(None, raw_text=req.get("raw"), out=out, state=st)
+            rc = feedback.run_send(None, raw_text=req.get("raw"), out=out, state=st, confirm=_confirm)
         else:
             rc = feedback.run_replies(as_json=req.get("as_json", False), out=out)
     except (support.SupportError, cloud.CloudError, feedback.FeedbackError) as exc:
@@ -286,7 +286,7 @@ def execute(st, req, *, _support_binding=None, _reconnect_ctl=None):
         # Existing errors are safe, but arbitrary OS errors may contain private paths.
         rc = support.EXIT_SEAT if isinstance(exc, support.SupportSeatError) else 1
         print(str(exc), file=out)
-    except Exception as exc:  # P569: class name only, never the text
+    except Exception as exc:
         if op == 'asr_status':
             return asr_unavailable(req.get('as_json'))
         if op == 'devices':

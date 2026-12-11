@@ -50,7 +50,6 @@ def candidates(host, cfg):
     sources = []
     paths = []
     bindings = {}
-    # P423 already records safe destination metadata when a phone secret card saves.
     for row in sorted(elevate.read_results(host.st).values(), key=lambda r:r.get('at', 0), reverse=True):
         dest = row.get('where') or {}
         if row.get('result') == 'saved' and dest.get('mode') == 'env' and isinstance(dest.get('key'), str) and account_prefix(dest['key']):

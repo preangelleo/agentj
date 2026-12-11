@@ -209,7 +209,6 @@ def vision_corners(png: bytes, w: int, h: int, env=None, timeout: float = 30) ->
     try:
         out = ask(body)
     except urllib.error.HTTPError as e:
-        # R-0030: current Anthropic models answer 400 to any sampling parameter (API change 2026-10-21); ask once without.
         if e.code != 400:
             raise
         e.close()

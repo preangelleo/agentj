@@ -46,13 +46,9 @@ def _valid(url,model,api,key,name):
     if not isinstance(model,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}',model) or not isinstance(key,str) or not key or len(key)>8192 or '\n' in key or '\r' in key:raise BotError('key_provider_required')
     return Provider(url.rstrip('/'),model,api,key,name)
 
-# P348 (2026-10-16): a support bot serves other people, so it never runs on a Coding Plan / Token Plan key — those
-# plans are for the owner's own use (the owner's scheduled tasks may use the Coding Plan: fence.PLAN_KEY_ENV). The owner
-# adds a pay-as-you-go key instead (「主人自带模型 key」, the phone's secret card). Hosts / path prefixes of ark.json and
-# bailian.json (test_p348 checks every address there is caught).
 PLAN_URLS=(('ark.cn-beijing.volces.com','/api/coding'),('ark.cn-beijing.volces.com','/api/plan'),('coding.dashscope.aliyuncs.com',''),('token-plan.cn-beijing.maas.aliyuncs.com',''),
          ('api.kimi.com','/coding'),('api.kimi.ai','/coding'),   # + Kimi For Coding (agent_kimi.CODING_BASE, ai_route.json)
-         ('ai.ctaigw.cn','/coding'))   # P0389: Tianyi Cloud 编程 Token Plan — its terms allow AI coding tools only
+         ('ai.ctaigw.cn','/coding'))
 PLAN_PROVIDERS=('ark-coding-plan','ark-agent-plan','bailian-coding-plan','bailian-token-plan-personal','kimi-code-plan-cn','kimi-code-plan-global')
 
 def coding_plan(url='',model=''):
@@ -81,12 +77,8 @@ def native_plan(harness,current_model=None):
     except Exception:return False   # noqa: BLE001 — a check, never a crash (incl. preferences.guard in tests)
     return False
 
-# P348 (2026-10-16): 「主人自带模型 key」 starts with the provider — the owner may run the bot on a different provider
-# than the main Agent. Each pay-as-you-go preset brings its endpoint, API shape, a cheap default model, its own key name
-# (a file in this bot's secret directory: never the main Agent's key, never overwritten by it) and the console that issues
-# the key. 'other' = the owner's own OpenAI-compatible address, key BOT_MODEL_KEY (also every bot saved before P348).
-RELAY_BOT_MODEL='gpt-6.1-sol'   # relay 2026-12-04: gpt-5-mini 404, gpt-5.4-mini chat 502 twice; sol is the one live 200
-GEMINI_BOT_MODEL='gemini-3.5-flash-lite'   # 2026-12-07 AI Studio models page: stable Flash-Lite, recommended for new projects
+RELAY_BOT_MODEL='gpt-6.1-sol'
+GEMINI_BOT_MODEL='gemini-3.5-flash-lite'
 VENDORS={
  'ark':('火山方舟（按量付费）','Volcano Ark (pay as you go)','https://ark.cn-beijing.volces.com/api/v3','chat','doubao-seed-2-0-mini-260428','BOT_ARK_API_KEY','https://console.volcengine.com/ark'),
  'dashscope':('阿里云百炼 / 千问（按量付费）','Alibaba Cloud Bailian / Qwen (pay as you go)','https://dashscope.aliyuncs.com/compatible-mode/v1','chat','qwen-flash','BOT_DASHSCOPE_API_KEY','https://bailian.console.aliyun.com/'),
@@ -95,18 +87,14 @@ VENDORS={
  'zhipu':('智谱 GLM（按量付费）','Zhipu GLM (pay as you go)','https://open.bigmodel.cn/api/paas/v4','chat','glm-4.5-flash','BOT_ZHIPU_API_KEY','https://open.bigmodel.cn/usercenter/apikeys'),
  'minimax':('MiniMax（按量付费）','MiniMax (pay as you go)','https://api.minimaxi.com/v1','chat','MiniMax-M3.1-Flash','BOT_MINIMAX_API_KEY','https://platform.minimaxi.com/'),
  'openrouter':('OpenRouter','OpenRouter','https://openrouter.ai/api/v1','chat','deepseek/deepseek-chat','BOT_OPENROUTER_API_KEY','https://openrouter.ai/keys'),
- # P0389 (ticket st_Pu-w7): China Telecom — Tianyi Cloud TokenHub (pay as you go, AppKey) and TeleAI's 星辰 MaaS (TeleChat)
  'tianyi':('天翼云 TokenHub（天翼 AI，按量付费）','China Telecom Tianyi Cloud TokenHub (pay as you go)','https://ai.ctaigw.cn/v1','chat','DeepSeek-V3-0324','BOT_TIANYI_API_KEY','https://www.ctyun.cn/document/11061839/11062312'),
  'teleai':('天翼AI开放平台 · 星辰大模型（按量付费）','TeleAI open platform · TeleChat (pay as you go)','https://api-maas.teleai.com.cn/v1','chat','Xing4.0-29B-A4B','BOT_TELEAI_API_KEY','https://console.teleai.com.cn'),
  'agentsrelay':('AgentsRelay','AgentsRelay','https://agentsrelay.net/v1','chat',RELAY_BOT_MODEL,'BOT_AGENTSRELAY_API_KEY','https://agentsrelay.net/'),
  'openai':('OpenAI','OpenAI','https://api.openai.com/v1','responses','gpt-6.1-terra','BOT_OPENAI_API_KEY','https://platform.openai.com/api-keys'),
- # 0.31.3 (chairman 12-07): Google Gemini on AI Studio's official OpenAI-compatible endpoint, pay-as-you-go key
  'gemini':('Google Gemini（AI Studio，按量付费）','Google Gemini (AI Studio, pay as you go)','https://generativelanguage.googleapis.com/v1beta/openai','chat',GEMINI_BOT_MODEL,'BOT_GEMINI_API_KEY','https://aistudio.google.com/apikey'),
  'anthropic':('Anthropic（Claude）','Anthropic (Claude)','https://api.anthropic.com/v1','anthropic','claude-haiku-5-5','BOT_ANTHROPIC_API_KEY','https://console.anthropic.com/settings/keys'),
 }
 OTHER_KEY='BOT_MODEL_KEY'
-# 0.31.3 (2026-12-07 vendor model pages): preset defaults the provider has taken offline; a bot saved on one runs on today's default
-# (Moonshot's kimi-k2-turbo-preview is offline too, but its successor kimi-k3.1-pro is the flagship: no silent move to a dearer tier.)
 GONE_DEFAULTS={'ark':('doubao-seed-1-6-flash-250828',),'minimax':('MiniMax-M2',),
                'agentsrelay':('gpt-5-mini','gpt-5-mini-2025-08-07'),'openai':('gpt-5-mini','gpt-5-mini-2025-08-07')}
 
@@ -200,7 +188,7 @@ def invoke(p,messages,tools=None,max_output=800,transport=request_json):
         body={'model':p.model,'messages':messages,'max_tokens':max_output}
         if p.thinking=='off':
             if p.name=='dashscope':body['enable_thinking']=False
-            elif p.name in ('ark','deepseek'):body['thinking']={'type':'disabled'}   # Ark ignores enable_thinking (live 12-07: 477 reasoning tokens)
+            elif p.name in ('ark','deepseek'):body['thinking']={'type':'disabled'}
             elif p.name=='openrouter':body['reasoning']={'enabled':False}
             elif p.name=='gemini':body['reasoning_effort']='minimal'   # Gemini 3 thinking cannot be turned off; minimal is its floor
         if tools:body.update(tools=tools,tool_choice='auto')

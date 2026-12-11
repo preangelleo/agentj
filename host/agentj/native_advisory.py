@@ -229,18 +229,16 @@ def stuck(a, why, row=None, tell=True) -> bool:
         text = pick(lang, f"主会话停在一个提示框上，手机发的消息和命令进不去。可以到 {restart_path('zh')} 重启主会话，对话会接着原来的。",
                     f"The main session is stopped at a dialog; phone messages and commands cannot get in. Use {restart_path('en')} "
                     f"to restart the main session; the conversation continues.")
-        if not owned(a):                 # the owner's own window: no phone button reopens it (st_wTy7)
+        if not owned(a):
             text = unseen_text(lang)
         notice = getattr(a.host, "agent_recovery_notice", None)
         (notice if callable(notice) else a.host.agent_notice)(text)
     return True
 
 
-# 0311 (st_wTy7): the shared Claude window stopped at a native panel / dialog. Fixed sentences; the only screen text ever
-# shown is a recognised panel's clipped title (shared_menu.waiting_line), and only on the owner's own signed pages.
 CARD_DO = ("回到对话页，在那张卡片上选一项或退出，然后再发消息。不需要重启。",
            "Go back to the conversation, choose or exit on that card, then send your message again. No restart is needed.")
-UNSEEN_WHY = ("手机读不到这个窗口的内容，也不能替你按键。", " The phone cannot read that window or press keys in it. ")   # QA r2 N1: after 「…choice.」
+UNSEEN_WHY = ("手机读不到这个窗口的内容，也不能替你按键。", " The phone cannot read that window or press keys in it. ")
 UNSEEN_DO = ("请到 {where}，在那个窗口里选一项或按 Esc，然后再发消息。不需要重启。",
              "At {where}, choose something in that window or press Esc, then send your message again. No restart is needed.")
 PANEL_DO = ("回到对话页，点那张卡片上的「取消这个面板（发 Esc）」：面板关掉，里面什么都不选，之后手机上的消息就能进去。不需要重启。"
@@ -324,9 +322,6 @@ def _still_held(a, tid) -> None:
     stuck(a, "no_dequeue", row)
 
 
-# ------------------------------------------------------------------ held pages (P424) after a restart / stop / serve start
-# A held page's words were already written to the native's socket. "Not delivered" / a second delivery is said only when
-# that process has verifiably ended (the restart killed it); otherwise the page leaves the queue as `unconfirmed` without guessing from transcript text.
 
 
 def _undelivered_text(host) -> str:

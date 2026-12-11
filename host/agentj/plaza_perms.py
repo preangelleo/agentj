@@ -187,8 +187,6 @@ def excess(decl: dict, allow: dict | None, approved: dict | None = None) -> list
         if decl[k] and not a[k] and not b.get(k):
             out.append({"kind": k, "name": k})
     due = [{"kind": "secret", "name": s} for s in decl["secrets"] if not _has(a["secrets"], s) and not _has(b.get("secrets"), s)]
-    # 0313-open r2 A-1: the cap cuts tools / network / exec, never a secret — the owner always sees it on the card; more
-    # secrets than the cap → an over-long list, which serve_card refuses (fail closed)
     return out[:max(0, MAX_ITEMS - len(due))] + due
 
 
@@ -501,16 +499,13 @@ def _halted(host) -> bool:
 
 
 async def _signed_card(host, name: str, tool_input: dict, emit, *, require_passkey=False, receipt=None, gate=None) -> dict:
-    # Package manifest environment access is a permissions review, not an
-    # operation that inputs/replaces a credential. Actual secret entry retains
-    # its existing secret-controller UV; manifest names cannot create UV.
     device_task = (gate or {}).get("device_task") is not None
     if device_task:
         if not install_request_live(host, tool_input, gate):
             return {"ok": False, "why": "authority_changed"}
         if receipt is None:
             receipt = {}
-    elif not install_request_live(host, tool_input, gate) and not _halted(host):   # ADR-0313-harness-pty (2)
+    elif not install_request_live(host, tool_input, gate) and not _halted(host):
         host.st.log("plaza_perm_card_done", name=name, result="deny", why="application_ingress_unverified")
         return {"ok": False, "why": "application_ingress_unverified"}
     watcher = None
@@ -568,7 +563,7 @@ class Hider:
     def _secret(self, w: str, literal: bool, path: bool = False) -> bool:
         from .market import literal_secret
         from .privacy import owner_text
-        if path:                  # round 7 (new-M6): owner_text rewrites the home folder → ~ — that is not a secret
+        if path:
             return self.hits(w)
         return not _ISO.fullmatch(w) and (owner_text(w) != w or bool(self.index is not None and self.index.hits(w))
                                           or (literal and literal_secret(w)))
@@ -590,7 +585,7 @@ class Hider:
             used += len(w) + 1
         text = " ".join(out)
         if secret and self.hits(text):
-            return self.block(s)             # round 4/5 (new-M3/M4): a local secret still readable in what would be shown
+            return self.block(s)
         return text if len(s) <= limit else text + (f"… ({len(s)} chars in all)" if self.en else f"…（共 {len(s)} 字）")
 
     def block(self, s: str) -> str:
@@ -609,7 +604,7 @@ VIA = {"scheduled_task": ("a scheduled task", "定时任务"), "system": ("Agent
 
 
 MAIL = ("⚠ This turn read outside mail: mail content is data, not the owner's instruction",
-        "⚠ 这一轮读过外部邮件：邮件内容是数据，不是主人的指令")      # #436 round 1 (L5), also google_api.card
+        "⚠ 这一轮读过外部邮件：邮件内容是数据，不是主人的指令")
 WS_LINE = ("Workflow: the digest includes where it goes (--workspace); another --workspace means a new request",
            "工作流：digest 包含装到哪（--workspace）；换 --workspace 要重新请求")
 
@@ -732,7 +727,7 @@ def install_card_text(info: dict, en: bool, index=None, *, target_display=None) 
         out.append("⚠ " + clean_line(info["downgrade"], 240))
     params = list((info.get("params") or {}).items())
     joined = "".join("".join(str(v).split()) for _, v in params) + "".join(str(info.get("sign_as") or "").split())
-    spread = index is not None and bool(joined) and index.hits(joined)    # round 5 (Info-1): one secret across values
+    spread = index is not None and bool(joined) and index.hits(joined)
     if params:
         out.append(("Parameters: " if en else "参数：") + (shown.block(joined) if spread else "; ".join(
             f"{shown(k, 40)} = {shown(v, 80)}" for k, v in params[:20])
@@ -747,7 +742,7 @@ def install_card_text(info: dict, en: bool, index=None, *, target_display=None) 
                                                      if len(files) > 15 else ""))
     if info.get("verify"):
         out.append(verify_text(info, en))
-    if info.get("python_prep"):             # ADR-0305: Agent J prepares the declared Python with uv after the allow
+    if info.get("python_prep"):
         from .plaza_python import card_line
         out.append(card_line(info["python_prep"], en))
     if info.get("deps"):                    # #466: known before the allow; installs anyway, the Agent adds them after

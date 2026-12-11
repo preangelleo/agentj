@@ -5,9 +5,6 @@ from . import preference_values, provenance
 
 TTL = 86400
 KEY = 'agent.background_continuation'
-# R-0080 / R-0083: the only process / unit reads a completion turn adds. Exact argv; PID / UNIT are the ones the host
-# recorded at launch for that notice's own owner-chain jobs (never notice, report or tool text). No job logs (security
-# r1 HIGH-1: native output is not redacted; the notice's log_tail is). Anything else naming these programs is held.
 TASK_READS = (('ps', '-p', 'PID'), ('systemctl', '--user', 'is-active', 'UNIT'))
 TASK_PROGRAMS = frozenset({'ps', 'systemctl', 'journalctl', 'kill', 'pkill', 'killall'})
 
@@ -59,8 +56,6 @@ def accepted(agent, send, *, starting=False):
     if roster is not None and roster.live() and not starting:
         roster.accept(send)
         return
-    # 董事长 12-06 (supersedes DECISION-1204 ruling 8): the owner's own new words keep the grants the owner opened and
-    # remind nothing; any other author's input still voids them all.
     if not provenance.owner_intent(getattr(send, 'source', None), send):
         invalidate(agent)
 
@@ -306,7 +301,7 @@ def _shown(tool, inp):
     except Exception:  # noqa: BLE001 — unreadable: name nothing
         names = []
     names = [os.path.basename(n) for n in dict.fromkeys(names) if isinstance(n, str) and re.fullmatch(r'[\w.+-]{1,40}', n)][:4]
-    hosts = [h for h in re.findall(r'[a-z][a-z0-9+.-]*://([^\s\'"<>]*)', text, re.I)]   # security r2 N1: strict names only
+    hosts = [h for h in re.findall(r'[a-z][a-z0-9+.-]*://([^\s\'"<>]*)', text, re.I)]
     hosts = dict.fromkeys(h if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5})?', h) else '…'
                           for h in (re.split(r'[/?#]', h, 1)[0] if '@' not in h else '…' for h in hosts))
     return ' '.join(names) or tool, ' '.join(hosts)
@@ -372,7 +367,7 @@ def restricted(host, tool, inp, cwd, grant, tasks=None):
         if cat in cats:
             return cat
     if 'delete' in cats:
-        return 'fingerprint'      # R-0080: a deletion waits for the owner, like any irreversible step
+        return 'fingerprint'
     if native == 'Bash':
         for cmd in danger.lex(data['command']):
             for simple in danger.unwrap(cmd):
@@ -405,5 +400,5 @@ def restricted(host, tool, inp, cwd, grant, tasks=None):
                        or '/.git/hooks/' in target + '/' or target.startswith('/etc/cron.')):
             return 'startup'
         if target and not all(any(t == r or t.startswith(r + '/') for r in roots) for t in (target, os.path.realpath(target))):
-            return 'scope'        # R-0080: a new object outside the working folder and the temp folder
+            return 'scope'
     return False

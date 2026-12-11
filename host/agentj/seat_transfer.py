@@ -42,7 +42,7 @@ TTL = 24 * 3600
 TICK = 30
 HANDOVER_LABEL = "agentj-seat-handover-v1\n"
 HANDOVER_KEY_INFO = b"agentj-seat-handover-key-v1"
-PREFIX = "ajh_"         # host-issued: the only codes whose handover / arrival this host trusts (review B1)
+PREFIX = "ajh_"
 ARRIVAL_LABEL = "agentj-seat-arrival-v1\n"
 INSTALL_MD = "https://agentj.app/install.md"
 MAX_BLOB = 12000        # plaintext; b64url(12 + 12000 + 16) ≤ 16 038 < the Dashboard's 16 384, and under cloud.MAX_ENVELOPE
@@ -208,7 +208,7 @@ def apply_handover(st, token: str, ho) -> int:
     """New host side, after a bound seat-bind with a host-issued code: add the handed-over remotes (source "transfer") — only
     when the code is host-issued (`ajh_`) and the mac verifies under it. → how many were added (0 otherwise)."""
     from .state import DeviceLimit
-    if not host_issued(token):      # review B1: the Dashboard minted this code — a "valid" mac proves nothing
+    if not host_issued(token):
         st.log("seat_handover", result="ignored")
         return 0
     rows = verify_handover(token, ho)
@@ -338,7 +338,6 @@ def poll(st, *, post=None, now=time.time) -> str | None:
             settle(st, "moved", moved={**to, "name": res.get("agent_name") or "", "at": int(now())})
             st.log("seat_transfer", result="moved")
             return "moved"
-        # review minor 3: unverified — nothing the Dashboard said about where it went is repeated to the remotes
         settle(st, "bound")
         st.log("seat_transfer", result="bound_unverified")
         return "bound"

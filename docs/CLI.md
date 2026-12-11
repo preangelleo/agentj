@@ -147,7 +147,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -2680,6 +2680,25 @@ usage: agentj card words [-h]
 | `--level` | `null` | true | `default`, `junior`, `senior`, `cet4`, `cet6`, `kaoyan`, `toefl`, `ielts`, `gre` | `level` |
 | `--file` | `null` | false | — | `a JSON batch of 1–25 words, - for stdin` |
 
+### agentj cf
+
+```text
+Runs Cloudflare's official CLI with the phone-card token, telemetry off, from `/`; refuses login, saved profiles, self-update and project-folder commands (deploy with wrangler).
+```
+
+```bash
+agentj cf --help
+```
+
+```text
+usage: agentj cf [args ...]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `args` | `null` | false | — | `cf 的参数，原样交给 cf（含 --help）/ cf's own arguments, passed through as they are` |
+| `args` | `null` | false | — | `cf 的参数，原样交给 cf（含 --help）/ cf's own arguments, passed through as they are` |
+
 ### agentj channel
 
 ```text
@@ -2714,6 +2733,29 @@ usage: agentj channel [-h] [--owner-id OWNER_ID] [--key-env KEY_ENV]
 | `--run` | `null` | false | — | `` |
 | `--json` | `false` | false | — | `` |
 | `--owner-confirmed` | `false` | false | — | `` |
+
+### agentj cloudflare
+
+```text
+install Cloudflare's official CLI on demand, save its token by phone card
+```
+
+```bash
+agentj cloudflare --help
+```
+
+```text
+usage: agentj cloudflare [-h] [--replace] [--forget-token] [--json]
+                         {install,setup,status,uninstall}
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `action` | `null` | true | `install`, `setup`, `status`, `uninstall` | `` |
+| `--replace` | `false` | false | — | `ask for a new token` |
+| `--forget-token` | `false` | false | — | `uninstall：同时删除 token 文件` |
+| `--json` | `false` | false | — | `` |
 
 ### agentj codex-sandbox
 
@@ -2947,7 +2989,7 @@ agentj data coverage --help
 
 ```text
 usage: agentj data coverage [-h] [--max MAX] [--idem IDEM] [--source SOURCE]
-                            [--json]
+                            [--json] [--members]
                             text [text ...]
 ```
 
@@ -2959,6 +3001,7 @@ usage: agentj data coverage [-h] [--max MAX] [--idem IDEM] [--source SOURCE]
 | `--idem` | `null` | false | — | `` |
 | `--source` | `null` | false | — | `哪个内容库（见它的广场技能；不写 = 服务器默认）/ which library (see its plaza skill; none = the server's default)` |
 | `--json` | `false` | false | — | `` |
+| `--members` | `false` | false | — | `含会员内容（双倍点数）/ include members content (double credits)` |
 
 ### agentj data get
 
@@ -2971,15 +3014,16 @@ agentj data get --help
 ```
 
 ```text
-usage: agentj data get [-h] [--source SOURCE] [--json] id
+usage: agentj data get [-h] [--source SOURCE] [--json] [--members] id
 ```
 
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `id` | `null` | true | — | `` |
+| `id` | `null` | true | — | `item number or page name` |
 | `--source` | `null` | false | — | `哪个内容库（见它的广场技能；不写 = 服务器默认）/ which library (see its plaza skill; none = the server's default)` |
 | `--json` | `false` | false | — | `` |
+| `--members` | `false` | false | — | `含会员内容（双倍点数）/ include members content (double credits)` |
 
 ### agentj data list
 
@@ -2995,6 +3039,7 @@ agentj data list --help
 usage: agentj data list [-h] [--topic TOPIC] [--from FROM_] [--to TO]
                         [--sort {newest,oldest}] [--page-size PAGE_SIZE]
                         [--cursor CURSOR] [--source SOURCE] [--json]
+                        [--members]
                         [q ...]
 ```
 
@@ -3010,6 +3055,7 @@ usage: agentj data list [-h] [--topic TOPIC] [--from FROM_] [--to TO]
 | `--cursor` | `null` | false | — | `the cursor the last page printed` |
 | `--source` | `null` | false | — | `哪个内容库（见它的广场技能；不写 = 服务器默认）/ which library (see its plaza skill; none = the server's default)` |
 | `--json` | `false` | false | — | `` |
+| `--members` | `false` | false | — | `含会员内容（双倍点数）/ include members content (double credits)` |
 
 ### agentj data search
 
@@ -3023,7 +3069,7 @@ agentj data search --help
 
 ```text
 usage: agentj data search [-h] [--top-k TOP_K] [--from FROM_] [--to TO]
-                          [--idem IDEM] [--source SOURCE] [--json]
+                          [--idem IDEM] [--source SOURCE] [--json] [--members]
                           text [text ...]
 ```
 
@@ -3037,6 +3083,7 @@ usage: agentj data search [-h] [--top-k TOP_K] [--from FROM_] [--to TO]
 | `--idem` | `null` | false | — | `idempotency key: a retry with it is free` |
 | `--source` | `null` | false | — | `哪个内容库（见它的广场技能；不写 = 服务器默认）/ which library (see its plaza skill; none = the server's default)` |
 | `--json` | `false` | false | — | `` |
+| `--members` | `false` | false | — | `含会员内容（双倍点数）/ include members content (double credits)` |
 
 ### agentj decide
 
@@ -6100,6 +6147,25 @@ usage: agentj passphrase [-h] [--phone] [--json]
 | `--phone` | `false` | false | — | `with reset: a paired phone confirms, you type the new password here, every remote stays paired` |
 | `--json` | `false` | false | — | `与 offer 一起：最后一行输出 JSON（安装脚本用）` |
 
+### agentj pause
+
+```text
+⏸ 暂停整只 Agent：这一轮做完，之后自动来的工作排队，你的消息照常（`agentj resume` 恢复）/ pause the whole Agent
+```
+
+```bash
+agentj pause --help
+```
+
+```text
+usage: agentj pause [-h] [{on,off,status}]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `what` | `"on"` | false | `on`, `off`, `status` | `pause (default), resume, show` |
+
 ### agentj plaza
 
 ```text
@@ -8988,7 +9054,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -11521,6 +11587,25 @@ usage: agentj card words [-h]
 | `--level` | `null` | true | `default`, `junior`, `senior`, `cet4`, `cet6`, `kaoyan`, `toefl`, `ielts`, `gre` | `水平` |
 | `--file` | `null` | false | — | `一批 1–25 个词的 JSON 文件，- 为标准输入` |
 
+### agentj cf
+
+```text
+Runs Cloudflare's official CLI with the phone-card token, telemetry off, from `/`; refuses login, saved profiles, self-update and project-folder commands (deploy with wrangler).
+```
+
+```bash
+agentj cf --help
+```
+
+```text
+usage: agentj cf [args ...]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `args` | `null` | false | — | `cf 的参数，原样交给 cf（含 --help）/ cf's own arguments, passed through as they are` |
+| `args` | `null` | false | — | `cf 的参数，原样交给 cf（含 --help）/ cf's own arguments, passed through as they are` |
+
 ### agentj channel
 
 ```text
@@ -11555,6 +11640,29 @@ usage: agentj channel [-h] [--owner-id OWNER_ID] [--key-env KEY_ENV]
 | `--run` | `null` | false | — | `` |
 | `--json` | `false` | false | — | `` |
 | `--owner-confirmed` | `false` | false | — | `` |
+
+### agentj cloudflare
+
+```text
+install：按需安装 Cloudflare 官方 CLI（cf）· setup：手机密钥卡存 token · status · uninstall
+```
+
+```bash
+agentj cloudflare --help
+```
+
+```text
+usage: agentj cloudflare [-h] [--replace] [--forget-token] [--json]
+                         {install,setup,status,uninstall}
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `action` | `null` | true | `install`, `setup`, `status`, `uninstall` | `` |
+| `--replace` | `false` | false | — | `setup：换一个新 token` |
+| `--forget-token` | `false` | false | — | `uninstall：同时删除 token 文件` |
+| `--json` | `false` | false | — | `` |
 
 ### agentj codex-sandbox
 
@@ -11788,7 +11896,7 @@ agentj data coverage --help
 
 ```text
 usage: agentj data coverage [-h] [--max MAX] [--idem IDEM] [--source SOURCE]
-                            [--json]
+                            [--json] [--members]
                             text [text ...]
 ```
 
@@ -11800,6 +11908,7 @@ usage: agentj data coverage [-h] [--max MAX] [--idem IDEM] [--source SOURCE]
 | `--idem` | `null` | false | — | `` |
 | `--source` | `null` | false | — | `哪个内容库（见它的广场技能；不写 = 服务器默认）/ which library (see its plaza skill; none = the server's default)` |
 | `--json` | `false` | false | — | `` |
+| `--members` | `false` | false | — | `含会员内容（双倍点数）/ include members content (double credits)` |
 
 ### agentj data get
 
@@ -11812,15 +11921,16 @@ agentj data get --help
 ```
 
 ```text
-usage: agentj data get [-h] [--source SOURCE] [--json] id
+usage: agentj data get [-h] [--source SOURCE] [--json] [--members] id
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
-| `id` | `null` | true | — | `` |
+| `id` | `null` | true | — | `编号或页面名` |
 | `--source` | `null` | false | — | `哪个内容库（见它的广场技能；不写 = 服务器默认）/ which library (see its plaza skill; none = the server's default)` |
 | `--json` | `false` | false | — | `` |
+| `--members` | `false` | false | — | `含会员内容（双倍点数）/ include members content (double credits)` |
 
 ### agentj data list
 
@@ -11836,6 +11946,7 @@ agentj data list --help
 usage: agentj data list [-h] [--topic TOPIC] [--from FROM_] [--to TO]
                         [--sort {newest,oldest}] [--page-size PAGE_SIZE]
                         [--cursor CURSOR] [--source SOURCE] [--json]
+                        [--members]
                         [q ...]
 ```
 
@@ -11851,6 +11962,7 @@ usage: agentj data list [-h] [--topic TOPIC] [--from FROM_] [--to TO]
 | `--cursor` | `null` | false | — | `上一页给的游标` |
 | `--source` | `null` | false | — | `哪个内容库（见它的广场技能；不写 = 服务器默认）/ which library (see its plaza skill; none = the server's default)` |
 | `--json` | `false` | false | — | `` |
+| `--members` | `false` | false | — | `含会员内容（双倍点数）/ include members content (double credits)` |
 
 ### agentj data search
 
@@ -11864,7 +11976,7 @@ agentj data search --help
 
 ```text
 usage: agentj data search [-h] [--top-k TOP_K] [--from FROM_] [--to TO]
-                          [--idem IDEM] [--source SOURCE] [--json]
+                          [--idem IDEM] [--source SOURCE] [--json] [--members]
                           text [text ...]
 ```
 
@@ -11878,6 +11990,7 @@ usage: agentj data search [-h] [--top-k TOP_K] [--from FROM_] [--to TO]
 | `--idem` | `null` | false | — | `幂等键：同一个键重试不重复扣点数` |
 | `--source` | `null` | false | — | `哪个内容库（见它的广场技能；不写 = 服务器默认）/ which library (see its plaza skill; none = the server's default)` |
 | `--json` | `false` | false | — | `` |
+| `--members` | `false` | false | — | `含会员内容（双倍点数）/ include members content (double credits)` |
 
 ### agentj decide
 
@@ -14940,6 +15053,25 @@ usage: agentj passphrase [-h] [--phone] [--json]
 | `mode` | `"status"` | false | `set`, `change`, `reset`, `status`, `offer` | `` |
 | `--phone` | `false` | false | — | `与 reset 一起：已配对手机确认后在终端输入新密码，全部遥控器保持配对` |
 | `--json` | `false` | false | — | `与 offer 一起：最后一行输出 JSON（安装脚本用）` |
+
+### agentj pause
+
+```text
+⏸ 暂停整只 Agent：这一轮做完，之后自动来的工作排队，你的消息照常（`agentj resume` 恢复）/ pause the whole Agent
+```
+
+```bash
+agentj pause --help
+```
+
+```text
+usage: agentj pause [-h] [{on,off,status}]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `what` | `"on"` | false | `on`, `off`, `status` | `on 暂停（默认）· off 恢复 · status 状态` |
 
 ### agentj plaza
 

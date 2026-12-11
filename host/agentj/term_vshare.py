@@ -100,7 +100,7 @@ class VshareDesk:
                 why = "shape"
         if not why:
             why = await asyncio.to_thread(self._vshare_refusal, s)
-        if not why and self.sharing:                  # P414 (R2-N7): re-checked and claimed with no await in between —
+        if not why and self.sharing:
             why = "busy"                               # two step-2s racing through the threaded check cannot both start
         if not why:
             self.sharing = s.device
@@ -136,7 +136,7 @@ class VshareDesk:
             name = self.h._dname(me) or me
 
             def sink(value: bytearray, approver: str, vn: bytes | None) -> dict:
-                late = self._vshare_refusal(s, busy=False)    # P414 (R2-N7): the requester re-checked at approval time
+                late = self._vshare_refusal(s, busy=False)
                 if late:                                      # (made temporary / web-disallowed / e-stop since the ask)
                     return {"result": "failed", "why": late}
                 apk = st.passkey_of_device(approver)

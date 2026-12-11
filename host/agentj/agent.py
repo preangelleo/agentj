@@ -30,10 +30,6 @@ CLAIM_WAIT = 30               # s: the permission tool must claim perm.sock this
 CONTROL_SUBTYPES = ("interrupt", "get_context_usage", "get_status", "list_models", "set_model")
 CONTROL_WAIT = 20
 CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")   # `claude --effort` (2.1.285), "for the current session"
-# P219: never a silent wait. No progress from the harness this long after a message (no phone card open) → the host looks
-# at why (a terminal prompt / text the harness printed / nothing) and tells the phone once per turn. STALL_QUIET_SECS: the
-# "still nothing" card when no reason is visible, only on the first message of a freshly started process (where one-time
-# setup screens and dead connections show up; a later long think is not news).
 STALL_SECS = 45
 STALL_QUIET_SECS = 90
 STALL_TICK = 1.0
@@ -105,7 +101,7 @@ def summarize(tool: str, tool_input) -> str:
         s = "删除 " + inp["file_path"] + (("\n" + inp["detail"]) if isinstance(inp.get("detail"), str) else "")
     elif tool == "CodexPermissions" and isinstance(inp.get("permissions"), str):   # Codex asks for more than its sandbox
         s = "Codex 要求本轮放宽沙箱：" + inp["permissions"] + (f"\n— {inp['reason']}" if isinstance(inp.get("reason"), str) else "")
-    elif tool in ("agentj mail send", "agentj mail", "agentj automation resume", "agentj plaza") and isinstance(inp.get("summary"), str):   # P184 / P296 / P426: the host's text
+    elif tool in ("agentj mail send", "agentj mail", "agentj automation resume", "agentj plaza") and isinstance(inp.get("summary"), str):
         s = inp["summary"]
     if s is None:
         s = json.dumps(inp, ensure_ascii=False, separators=(", ", ": "))
@@ -133,13 +129,8 @@ def _signal_tree(p, sig: int) -> None:
             p.send_signal(sig)
 
 
-# P175: Codex 0.162 failure wording (codex-rs error Display strings and app-server `codexErrorInfo`, read from the 0.162.1
-# binary; samples in tests/test_p175_codex_errors.py). Order matters: the most specific class wins, `other` is the fallback.
 _CODEX_REGION = ("unsupported_country", "country, region, or territory", "not available in your country",
                  "not available in your region", "region is not supported", "location is not supported")
-# P309: a used-up allowance (usage) is not a momentary throttle (rate). A bare 429 is `rate`: Codex 0.162 drops the
-# body of a non-OpenAI provider's 429 ("exceeded retry limit, last status: 429 Too Many Requests" +
-# responseTooManyFailedAttempts, measured against a mock relay), so only the provider's own words can say "used up".
 _CODEX_USAGE = ("usage limit", "usage_limit_reached", "usagelimitexceeded", "workspace_owner_rate_limit", "weekly limit",
                 "5-hour limit")
 _CODEX_RATE = ("rate limit", "rate_limit_exceeded", "ratelimit", "too many requests", "请求过于频繁", "限流", "负载已饱和")
@@ -161,7 +152,7 @@ _CODEX_SANDBOX = ("sandbox denied", "sandboxerror", "landlock", "seccomp", "bwra
 _CODEX_NETWORK = ("workspace routing discovery failed", "network", "connection", "timed out", "timeout", "proxy", "dns",
                   "failed to fetch", "stream disconnected", "httpconnectionfailed", "responsestreamconnectionfailed",
                   "responsestreamdisconnected", "certificate", "tls handshake", "error sending request")
-CODEX_FEEDBACK = "feedback@agentj.app"   # P168/P341: the one public support mailbox (founder@ = billing only)
+CODEX_FEEDBACK = "feedback@agentj.app"
 
 
 def _codex_retry_at(raw: str) -> str | None:
@@ -460,8 +451,8 @@ class Agent:
         return {"ready": False, "code": "unverified"}
 
     kind = "?"
-    halt_quiet = False      # P328: serve.stop_turn is asking — the reason goes into /stop's own answer, not a second notice
-    halt_note = None        # P328: why the last halt() could not stop the running turn (None = it could, or nothing ran)
+    halt_quiet = False
+    halt_note = None
 
     def cannot_halt(self, text: str) -> None:
 
@@ -482,11 +473,11 @@ class Agent:
         self.ended: set = set()       # processes serve ended on purpose: their exit is not news (no notice)
         self.turn_proc = None         # the process the running turn talks to (an older one's exit cannot end it)
         self.cur_send = None          # the phone's `say` this turn delivers (compose.Send), None for anything else
-        self.lock_cmd: Cmd | None = None   # dequeued command waiting for turn_lock (P249)
+        self.lock_cmd: Cmd | None = None
         self.cur_cmd = None           # the command (Cmd) running now — F24 shows its progress on that page
         self.models_cache: list = []  # §10.11: [{"id", "name", "efforts"}] as the harness listed them
-        self.touched = False          # P219: the running turn has seen progress from the harness (stall watch)
-        self.fresh = False            # P219: the next turn is the first of a freshly started process
+        self.touched = False
+        self.fresh = False
 
     def set_status(self, s: str) -> None:
         if s != self.status:
@@ -665,7 +656,6 @@ class Agent:
 
     @contextlib.asynccontextmanager
     async def _command_lock(self, cmd):
-        # Keep a dequeued command reachable while acquire() waits (P249).
         self.lock_cmd = cmd
         try:
             notify = getattr(self.host, "workflow_cmd_waiting", None)
@@ -680,8 +670,11 @@ class Agent:
             self.lock_cmd = None
 
     async def run(self) -> None:
+        from .hold import keep
         while True:
             text = await self.q.get()
+            if keep(self, text):
+                continue
             if getattr(text, "sid", None) is not None:      # a phone's say (compose.Send): wait for its transcripts
                 send = text
                 if not await send.wait_ready() or send.state == "cancelled":     # withdrawn while it waited
@@ -706,7 +699,7 @@ class Agent:
                             send.state = "failed"
                             self.fail_notice("这条消息是空的（没有文字，附件也没整理出来），没有发给 Agent J。")
                         elif not await plaza_task.dispatch(self.host, send):
-                            await self.watched(self.turn(compactprep.decorate(self, send)))   # F24 handover; P219 stall watch
+                            await self.watched(self.turn(compactprep.decorate(self, send)))
                     except asyncio.CancelledError:
                         raise
                     except Withdrawn:
@@ -793,7 +786,6 @@ class Agent:
                     if self.q.empty():
                         self.set_status("down" if self.is_down() else "idle")
                 continue
-            # one user of the Agent at a time: a scheduled task run holds the same lock (tasks.py, ADR-A53)
             async with getattr(self.host, "turn_lock", None) or contextlib.nullcontext():
                 self.halting = False
                 self.set_status("working")
@@ -812,7 +804,6 @@ class Agent:
                 if self.q.empty():
                     self.set_status("down" if self.is_down() else "idle")
 
-    # ------------------------------------------------ P219: never a silent wait
     def touch(self) -> None:
 
         self.touched = True
@@ -840,7 +831,6 @@ class Agent:
 
     def _asks_open(self) -> bool:
         asks = getattr(self.host, "asks", None)
-        # P336: a parked card (nobody was online, the Agent was told) is not what the Agent waits for
         return isinstance(asks, dict) and any(not a.fut.done() and getattr(a, "parked", False) is not True
                                               for a in asks.values() if hasattr(a, "fut"))
 
@@ -892,6 +882,8 @@ class Agent:
         from . import continuation
         continuation.invalidate(self)
         if clear_queue:
+            for _, item in vars(self).pop("held", ()):
+                self.q.put_nowait(item)
             while not self.q.empty():
                 item = self.q.get_nowait()
                 fn = getattr(self.host, "queue_dropped", None)
@@ -988,9 +980,6 @@ class Agent:
         return False
 
     async def authorized_launch_argv(self, argv: list[str]) -> list[str] | None:
-        # P452: populate the existing process-wide probe cache off-loop. The
-        # synchronous launch policy below still owns identity checks, notices,
-        # requested isolation and the one-launch owner approval decision.
         if self.cfg.get("fence", True):
             await asyncio.to_thread(fence.problem, self.host.st, self.cfg["dir"])
         wrapped = self.launch_argv(argv)
@@ -1005,7 +994,7 @@ class Agent:
             return None
         # Keep the phone available when the harness is down. This grant is consumed
         # by THIS spawn only: no configuration write and no remembered permission.
-        answer = await self.host.ask("SandboxOnce", {"reason": why}, batch=False, always_ask=True)   # P573: one button
+        answer = await self.host.ask("SandboxOnce", {"reason": why}, batch=False, always_ask=True)
         if answer.get("behavior") == "allow":
             self.host.st.log("agent_unfenced_once", agent=self.kind, reason=why)
             self.isolation_override = True       # 0311 (F6): until the next launch — the status says so, not "next message"
@@ -1048,7 +1037,7 @@ class Agent:
 
     # ------------------------------------------------ A1 (P44): the injected main identity changed (the owner's language)
     identity_stale = False
-    start_block = None     # st_Rg9r: main_identity.launch_block's answer at the last start (None = allowed / never tried)
+    start_block = None
     _private_key = None
 
     def identity_changed(self) -> None:
@@ -1070,7 +1059,6 @@ class Agent:
                 self.host.st.log("agent_restart", agent=self.kind, reason=self.restart_why)
                 await self._end_proc()        # the next spawn resumes the same conversation with the new environment
                 self.halting = False
-        # P116 (B11): the owner edited the private instructions file → reload like a language change (between turns only)
         if not self.cfg.get("_workflow_ceo") and (self.cfg.get("private_instructions_file") or self._private_key is not None):
             from .private_instructions import load, generation
             got = load(self.cfg.get("private_instructions_file") or "")
@@ -1237,13 +1225,13 @@ def hook_settings(extra: list | None = None, research: bool = False, warnings: b
            + (" research" if research else "")
            + ("" if warnings else " policy-only")
            + (" harness" if harness and not research else "")
-           + (" real-delete" if real_delete else "")     # ADR-0308 C: a host-launched user automation keeps native rm
+           + (" real-delete" if real_delete else "")
            + (" file-show-admission" if file_show_admission and not research else "")
            + " || exit 2")          # the hook cannot start → a blocking error: the call does not run (fail closed)
     out = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 30}]}]},
            "disableAllHooks": False}
     if harness and not research:
-        out["sandbox"] = {"enabled": False}   # P556 「全放行」: Claude Code's own bash sandbox off for this start only
+        out["sandbox"] = {"enabled": False}
     return out
 
 
@@ -1336,7 +1324,7 @@ class ClaudeAgent(Agent):
         self.init: dict = {}                       # the last system/init (skills, model, version)
         self.mcp_auth_needed: dict = {}            # 0312: {name: source} of remote MCP servers its latest init lists as needs-auth
         self.rate: dict | None = None              # the last rate_limit_event.rate_limit_info (/usage)
-        self.turn_rate: dict | None = None         # P433: the same, only when it came during this turn (a stale reject lies)
+        self.turn_rate: dict | None = None
         self.ctl: dict[str, asyncio.Future] = {}   # control request id → its control_response
         self.capture: list | None = None           # a local command (/compact, /cost): its text is the card, not a reply
         self.last_result: dict = {}
@@ -1346,10 +1334,10 @@ class ClaudeAgent(Agent):
         self._restart_had_tools = False
         self.boundary: dict | None = None          # compact_metadata of the last compact_boundary
         self.replay = False                        # after a compact_boundary: Claude Code re-sends a kept synthetic message
-        self.native_goal_checked = False           # P198: this process's session checked once for Claude Code's own /goal
-        self.raw_tail = ""                         # P219: what Claude Code printed on stdout that is not stream-json
-        self.retry_told = False                    # P219: this turn's "cannot reach the model service" card is up
-        self.fallback = None                       # P219: (unsupported model, its error) → retry once on the default model
+        self.native_goal_checked = False
+        self.raw_tail = ""
+        self.retry_told = False
+        self.fallback = None
         self.fell_back = False
 
     def is_down(self) -> bool:
@@ -1387,8 +1375,6 @@ class ClaudeAgent(Agent):
             a += ["--effort", self.cfg["effort"]]
         from . import harness_setup
         if harness_setup.root_bypass(self.cfg.get("dir")):
-            # P219: as root Claude Code refuses bypassPermissions and exits before its first word; the stricter default
-            # mode (every tool through the phone) is the only start left — narrower than the owner's setting, never wider
             a += ["--permission-mode", "default"]
         if resume:
             a += ["--resume", resume]
@@ -1432,7 +1418,7 @@ class ClaudeAgent(Agent):
         env["MCP_TOOL_TIMEOUT"] = str(int(tool_wait * 1000))
         from . import fence
         if self.cfg.get("_workflow_ceo"):
-            env = fence.auxiliary_environment(env, self.kind, extra_keep=("AGENTJ_PERM_SOCK", "AGENTJ_PERM_CLAIM", "AGENTJ_PERM_WAIT", "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME", "OPENCODE_CONFIG_CONTENT"), plan_keys=True, host_state=self.host.st)   # P348
+            env = fence.auxiliary_environment(env, self.kind, extra_keep=("AGENTJ_PERM_SOCK", "AGENTJ_PERM_CLAIM", "AGENTJ_PERM_WAIT", "OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME", "OPENCODE_CONFIG_CONTENT"), plan_keys=True, host_state=self.host.st)
         env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind)
         from .static_shell import interpreter_env
         self.approval_env = interpreter_env(env)
@@ -1447,7 +1433,7 @@ class ClaudeAgent(Agent):
             self.claude_children = Roster(self, self.proc)
         self.got_init, self.failed_start, self.err_tail, self.raw_tail = False, False, "", ""
         self.native_goal_checked = False
-        self.fresh = True                          # P219: the stall watch may say "still nothing" on this first message
+        self.fresh = True
         if "--permission-mode" in argv and not getattr(self, "root_told", False):
             self.root_told = True
             self.host.st.log("agent_root_bypass", agent=self.kind)
@@ -1458,7 +1444,7 @@ class ClaudeAgent(Agent):
                                         "default permission mode: actions that need approval come to the phone. Run Agent J as a normal "
                                         "user to keep your setting."))
         self.reader = asyncio.create_task(self._read(self.proc, resumed=bool(sid)))
-        bg.spawn(self._drain_err(self.proc), "agent_drain_err", self.host.st.log)   # P192 (B13): held, failure logged
+        bg.spawn(self._drain_err(self.proc), "agent_drain_err", self.host.st.log)
         self.host.st.log("agent_start", agent=self.kind, fence=self.cfg.get("fence", True))
         # no message before the permission tool holds serve's socket: by then the one-time token is spent (L2)
         proc = self.proc
@@ -1548,7 +1534,7 @@ class ClaudeAgent(Agent):
                 try:
                     ev = json.loads(line)
                 except ValueError:
-                    if line.strip():                # P219: not stream-json = Claude Code talking to a terminal
+                    if line.strip():
                         self.raw_tail = (self.raw_tail + line.decode("utf-8", "replace"))[-2000:]
                     continue
                 if isinstance(ev, dict):
@@ -1560,15 +1546,9 @@ class ClaudeAgent(Agent):
                         self._busy(ev)
                         self.on_event(ev)
                     except Exception as e:  # noqa: BLE001
-                        # Audit 11-22 N-H5: a bug in OUR handling of one event no longer ends the owner's session (the
-                        # H7 fix killed here). The event is skipped and stdout keeps being drained — H7's rule (never
-                        # leave the producer blocked on a dead reader) holds because the reader lives. Two things make
-                        # the skip safe: the turn takes the external-read mark (the skipped event may have been a tool
-                        # call trust_taint would have seen: more cards, never fewer), and the main `result` — without
-                        # which the turn would never end — is not skipped: the turn stops below, reported as failed.
                         bg.swallowed(bg.host_log(self.host), "agent_event_failed", e, why=self.kind)
                         from . import trust_taint
-                        unmarked = not trust_taint.mark_skipped(self)   # security r1: no mark → the skip is not safe
+                        unmarked = not trust_taint.mark_skipped(self)
                         if unmarked or (ev.get("type") == "result" and not ev.get("parent_tool_use_id") and self.turn_proc is proc
                                         and self.turn_done is not None and not self.turn_done.is_set()):
                             broken = True
@@ -1644,7 +1624,7 @@ class ClaudeAgent(Agent):
         report = bool(getattr(getattr(self, "cur_send", None), "background_done_ids", None))
         report_open = report and self.turn_done is not None and not self.turn_done.is_set()
         if t in ("assistant", "user", "result", "stream_event"):
-            self.touch()                           # P219: progress (the stall watch stays quiet)
+            self.touch()
         if child and t == "result":
             return  # The busy board has seen it; only the main result can finish the owner turn.
         if not child and getattr(self, "capture", None) is None and not getattr(self, "replay", False) and claude_output(ev):
@@ -1701,8 +1681,6 @@ class ClaudeAgent(Agent):
                             and not isinstance(w.get("utilization"), bool):
                         upd[key] = {"pct": round(100 * float(w["utilization"]), 1), "reset": _unix(w.get("resetsAt")),
                                     "at": now}
-                    # P433 (#196): Claude Code's windows are its cached header readings — a refusal of this very window
-                    # is the newer truth (the owner's page said 100 % while the cache said 39 %)
                     if self.rate.get("status") == "rejected" and self.rate.get("rateLimitType") == k \
                             and _unix(self.rate.get("resetsAt")):
                         upd[key] = {"pct": 100.0, "reset": _unix(self.rate.get("resetsAt")), "at": now}
@@ -1722,7 +1700,7 @@ class ClaudeAgent(Agent):
                     return
             if synthetic and self.capture is None and any(
                     isinstance(b, dict) and str(b.get("text", "")).startswith("API Error") for b in msg.get("content") or []):
-                return     # P219: the turn's result carries the same error (its notice, or the model fallback) — not a reply
+                return
             if not synthetic:
                 self.replay = False
             if not synthetic and isinstance(msg.get("model"), str):
@@ -1789,7 +1767,7 @@ class ClaudeAgent(Agent):
                 elif self._api_credit_failure or fallback.credit_low(detail):
                     self._auth_signal(fallback.API_CREDIT_LOW)
                     self.fail_notice(fallback.API_CREDIT_LOW)
-                elif not self._unsupported_model(ev):   # P219: ordinary turns retry an unavailable model on the default
+                elif not self._unsupported_model(ev):
                     self._auth_signal(r)
                     self.fail_notice(claude_account_resume.NOTICE[pick(self.cfg.get("language", "zh"), "zh", "en")]
                                      if claude_account_resume.refused(r) else   # vr-cc2341: before login_failure ("sign in again")
@@ -1865,7 +1843,7 @@ class ClaudeAgent(Agent):
             for b in content or []:
                 if not (isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("input"), dict)):
                     continue
-                from . import policy_registry   # P553 (#326): the danger hook (another process) denied it — log it here
+                from . import policy_registry
                 if policy_registry.tool_action(b.get("name")) is None:     # no row = what main_requirement denies
                     policy_registry.log_unknown(getattr(self.host, "st", None), b.get("name"), b["input"], agent=self.kind)
                 if b.get("name") == "Skill":
@@ -1993,7 +1971,7 @@ class ClaudeAgent(Agent):
             if self._restart_result is not None:
                 from . import upgrade_messages
                 upgrade_messages.checkpoint_reply(self, proc, self._restart_result)
-            if self.fallback is not None and not self.fell_back:   # P219: the model is not served → once on the default
+            if self.fallback is not None and not self.fell_back:
                 await self._fall_back()
                 continue
             if self.got_init or retried:   # a resumed process that died before init is retried once, fresh
@@ -2062,7 +2040,7 @@ class ClaudeAgent(Agent):
         for m in r.get("models") or []:
             if isinstance(m, dict) and isinstance(m.get("value"), str) and slash.MODEL_RE.match(m["value"]):
                 name = str(m.get("displayName") or m["value"])
-                if m["value"] != "default" and not re.search(r"\d", name):     # P219: "Opus" → "Opus 5.5"
+                if m["value"] != "default" and not re.search(r"\d", name):
                     name = pretty_model(m.get("resolvedModel")) or name
                 out.append({"id": clean_line(m["value"], 100), "name": clean_line(name, 60),
                             "efforts": list(CLAUDE_EFFORTS),
@@ -2230,16 +2208,16 @@ class ClaudeAgent(Agent):
 def make(host, cfg: dict | None):
     if not cfg:
         return None
-    if cfg["kind"] == "kimi":                       # P305: independent sessions only (no shared Kimi terminal yet)
+    if cfg["kind"] == "kimi":
         from .agent_kimi import KimiAgent           # kimi acp + phone approvals (acp.py)
         return KimiAgent(host, cfg)
-    if cfg["kind"] == "qwen":                       # P310: Qwen Code over the same ACP adapter, independent sessions only
+    if cfg["kind"] == "qwen":
         from .agent_qwen import QwenAgent
         return QwenAgent(host, cfg)
-    if cfg["kind"] == "dsh":                        # P329: DeepSeek Harness over the same ACP adapter, independent sessions only
+    if cfg["kind"] == "dsh":
         from .agent_dsh import DshAgent
         return DshAgent(host, cfg)
-    if cfg["kind"] == "core":                       # P359: Agent J Harness — our own kernel, in serve's process
+    if cfg["kind"] == "core":
         from .core.adapter import CoreAgent
         return CoreAgent(host, cfg)
     if cfg.get("session_mode") == "shared" and not cfg.get("_workflow_ceo"):
@@ -2248,9 +2226,9 @@ def make(host, cfg: dict | None):
     if cfg["kind"] == "claude":
         return ClaudeAgent(host, cfg)
     if cfg["kind"] == "codex":
-        from .agent_codex import CodexAgent        # codex app-server + phone approvals (ADR-A70)
+        from .agent_codex import CodexAgent
         return CodexAgent(host, cfg)
     if cfg["kind"] == "opencode":
-        from .agent_opencode import OpenCodeAgent   # opencode serve + SSE + phone approvals (ADR-A55)
+        from .agent_opencode import OpenCodeAgent
         return OpenCodeAgent(host, cfg)
     return None

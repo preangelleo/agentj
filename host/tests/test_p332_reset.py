@@ -120,7 +120,7 @@ class HelpFlow(unittest.TestCase):
         self.assertEqual(res["category"], "service_down")
         self.assertEqual(self.ran, ["reconnect"], "only reconnect / restart run on support's word (HIGH-1)")
         self.assertEqual(res["offer"], ["linger"], "linger is offered to the owner, not run")
-        self.assertFalse(res["ok"], "an offer waits for the owner's tap")
+        self.assertEqual((res["ok"], res["state"]), (True, "awaiting_owner"), "an offer waits for the owner's tap: not a failure")
         self.assertTrue(desk.posts[0]["body"].startswith("AGENTJ-RESCUE v1 [help]"))
         self.assertNotIn("thread", desk.posts[0])
         follow = desk.posts[1]
@@ -143,7 +143,7 @@ class HelpFlow(unittest.TestCase):
         res = self.flow(desk)
         self.assertEqual(self.ran, [], "rollback / new_session / linger never run on support's word")
         self.assertEqual(res["offer"], ["rollback", "new_session", "linger"])
-        self.assertFalse(res["ok"])
+        self.assertEqual((res["ok"], res["state"]), (True, "awaiting_owner"))
         body = desk.posts[1]["body"]
         for n in ("rollback", "new_session", "linger"):
             self.assertIn(f"- {n}: offered to the owner", body)

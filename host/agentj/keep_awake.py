@@ -138,7 +138,6 @@ def status():
                 raise ValueError('pmset sleep value unavailable')
             result.update(sleep=values, awake=values['ac'] == 0,
                           battery_awake=values.get('battery') == 0 if 'battery' in values else None)
-            # P418: disablesleep is global (not in `-g custom`); `pmset -g` lists SleepDisabled only on hosts that have it
             code, out, _ = read(['/usr/bin/pmset', '-g'])
             m = re.search(r'^\s*SleepDisabled\s+(\d+)\s*$', out, re.M) if not code else None
             result.update(disablesleep=int(m[1]) if m else 0, lid_awake=bool(m and m[1] != '0'))
@@ -252,7 +251,6 @@ def plan(action, current, saved, power, lid=False):
                     commands.append(['/usr/bin/pmset', '-c' if scope == 'ac' else '-b', 'sleep', '0'])
         else:
             commands = [['/usr/bin/pmset', '-c' if k == 'ac' else '-b', 'sleep', str(v)] for k, v in original.items() if current['sleep'].get(k) != v]
-        # P418: the owner's own disablesleep value is kept once and put back by `off`
         dis = (saved or {}).get('disablesleep')
         if action == 'on' and lid and current.get('disablesleep', 0) != 1:
             dis = current.get('disablesleep', 0) if dis is None else dis
@@ -279,8 +277,6 @@ def plan(action, current, saved, power, lid=False):
         commands = [[shutil.which('systemctl') or '/usr/bin/systemctl', 'unmask', *todo]] if todo else []
     lid_owned = bool((saved or {}).get('lid'))
     if action == 'on' and lid and not os.path.lexists(LID_DROPIN):
-        # P418: a drop-in of our own; the owner's logind.conf and other drop-ins stay untouched. Effective at the next
-        # logind start (a restart could end the desktop session) — until then the masked sleep targets keep the lid awake.
         commands.append(['/bin/sh', '-c', LID_SCRIPT])
         lid_owned = True
     elif action == 'on' and lid and not lid_owned:
@@ -350,7 +346,6 @@ def execute(action='status', power='ac', dry_run=False, st=None, lid=False):
         return {**result, 'ok': False, 'error': str(e)}
 
 
-# ------------------------------------------------------------------ P418 (#183): the install-end question
 Q = {'zh': '最后一步：把这台 Agent J 主机设成「永不休眠」吗？插着电时它不会自动睡眠，合上盖子也不睡，Agent J 随时能干活（屏幕照样会关）。',
      'en': 'Last step: keep this computer awake? On power it never goes to sleep, not even with the lid closed, so Agent J can '
            'always work (the screen still turns off).'}
@@ -557,7 +552,7 @@ def cmd(a):
     if res.get("result") == 'unavailable':
         res = execute(a.action, a.power, True, lid=bool(a.lid)) if a.action == 'status' or a.dry_run else {'ok': False, 'error': elevate.MSG['unavailable']}
     if res.get('before', {}).get('system') == 'macos' and (res.get('after') or res['before']).get('lid_awake'):
-        res['reminder'] = REMIND['zh'] + ' / ' + REMIND['en']     # P418 (#183): said on every Mac status while it holds
+        res['reminder'] = REMIND['zh'] + ' / ' + REMIND['en']
     if a.json:
         print(json.dumps(res, ensure_ascii=False))
     else:

@@ -95,7 +95,7 @@ class _Intent:
                     and p.returncode is None and process_evidence.row(p.pid)==self.process_row
                     and a.pending.get(self.rid) is self.gone and not self.gone.done()
                     and time.monotonic()<self.until and a.turn_id==self.turn   # the pending native call itself
-                    and str(host.hist.epoch)==self.epoch and card_turn.live(host,self.authority)   # 0.31.1: its issuing turn
+                    and str(host.hist.epoch)==self.epoch and card_turn.live(host,self.authority)
                     and _digest(a.thread)==self.policy
                     and getattr(self.send,'state',None) not in ('cancelled','failed','uncertain')
                     and _owner_thread(a) and not host.stopped() and not host.stopping.is_set()

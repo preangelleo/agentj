@@ -218,7 +218,7 @@ def _write_atomic(path: str, data: bytes, expect_sha: str | None, *, create_mode
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
         os.write(fd, data)
-        diskq.fsync(fd)   # P142: never on the event loop
+        diskq.fsync(fd)
         os.fchmod(fd, mode)
     finally:
         os.close(fd)

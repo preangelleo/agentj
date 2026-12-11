@@ -160,14 +160,10 @@ def detect(text):
     if not lines: return None
     offer = _autocompact_offer(lines) or _panel(lines)
     if offer: return offer
-    # A native input prompt below a quoted menu proves that menu is history.
-    # (P539: `(?!\s*N.)` — the cursor on a menu's last row is a row, not a prompt; `\s*(?!N.)` backtracked past it.)
     if any(re.match(r'^[❯>](?!\s*\d{1,2}\.)', line) for line in lines[-2:]): return None
     tail = '\n'.join(lines[-18:])
     if not re.search(r'Esc(?:ape)? to (?:cancel|exit|close)', tail, re.I): return None
     end = max(i for i, line in enumerate(lines) if _ESC.search(line))
-    # P538: a live modal owns the bottom of the screen: its key hint is the last line (at most one line under it, never an
-    # input prompt or a rule). A menu quoted in a reply sits above the idle input box and the status line — it is history.
     if end < len(lines) - 2 or any(_RULE.match(x) or re.match(r'^[❯>](?!\s*\d{1,2}\.)', x) for x in lines[end + 1:]):
         return None
     if re.search(r'^(?:❯\s*)?Rewind\s*$', tail, re.M) and 'Restore the code and/or conversation' in tail:
@@ -189,14 +185,11 @@ def detect(text):
     paused = _paused(lines)
     if paused:
         return paused
-    # P538 (#303): any other anchored modal. A permission / trust / plan box is the hooks' (an Enter there would answer it).
     start = max((i for i in range(end) if _RULE.match(lines[i]) or re.match(r'^[❯>](?!\s*\d{1,2}\.)', lines[i])), default=-1)
     if end - start < 2: return None             # a hint right under a rule is a status line, not a modal
     region = lines[start + 1:end + 1]
     if _PERMISSION.search('\n'.join(region[-24:])) or any(_ANSWER.match(m[3]) for m in map(_MROW.match, region) if m):
         return None
-    # P550 (P538 × P539): any other "Session paused" variant (usage-credits sibling, unknown rows) and any modal offering
-    # paid usage stay at the computer — only the exact P539 refusal card above is offered.
     if _PAID.search('\n'.join(region[-24:])) or any(x.strip(_BOX) == 'Session paused' for x in region): return None
     return parse_menu(region) or screen_card(region)
 
@@ -204,8 +197,6 @@ def detect(text):
 _PERMISSION = re.compile(r"Do you want to|Would you like to proceed|Allow (?:once|always)|Don.t allow|Yes, and don.t ask|\(y/n\)|"
                          r"tell Claude what to do|auto-accept|approve edits|bypass permissions|Yes, I accept|"
                          r"trust (?:the files|this folder)|New MCP server|MCP servers? (?:found|in this project)", re.I)
-# Rows that answer a permission-like question (Yes / No / Allow / Deny / Approve / Trust …) are never offered either —
-# also the owner's own /permissions rules list (P538 review: rule edits stay at the computer).
 _ANSWER = re.compile(r"(?:Yes|No|Allow|Deny|Approve|Reject|Trust|Don.t|Always|Never)\b", re.I)
 _PAID = re.compile(r"usage credits|extra usage|Upgrade (?:your )?plan", re.I)
 _MROW = re.compile(r'^(❯\s*)?(\d{1,2})\.\s+(\S.*?)(\s+✔)?(?:\s{2,}(\S.*?))?\s*$')
@@ -241,7 +232,7 @@ def _autocompact_offer(lines):
     return {'kind': 'autocompact_offer', 'reset': '', 'keys': []}
 
 
-_PANEL_TOP = re.compile(r'^(?:▔{6,}|─{6,})$')   # QA r1 D2: 2.1.336 draws the same panel with either top border
+_PANEL_TOP = re.compile(r'^(?:▔{6,}|─{6,})$')
 _PANEL_HINT = re.compile(r'↑/↓ to navigate(?: · [^·]{1,40}){1,2} · Esc to cancel', re.I)   # 2.1.341: `esc to cancel`
 PANEL_ROWS = 24
 
@@ -255,12 +246,12 @@ def _panel(lines):
     anything permission-, answer-, paid- or "Session paused"-like, or another `Esc to …` hint, and it stays at the
     computer. A panel with numbered rows is a menu: left to the P538 reader (its rows, not only Esc)."""
     if not _PANEL_HINT.fullmatch(lines[-1]): return None
-    whole = '\n'.join(lines)   # r2 N2: the hint line too (its middle is free text); only `Esc to …` may sit there
+    whole = '\n'.join(lines)
     if _PERMISSION.search(whole) or _PAID.search(whole) or _ESC.search('\n'.join(lines[:-1])): return None
     if any(_ANSWER.match(x) for x in lines[-1].split(' · ')[1:-1]): return None
     if any(x.strip(_BOX) == 'Session paused' for x in lines): return None
     if any(_ANSWER.match(m[3]) for m in map(_MROW.match, lines) if m): return None
-    if any(_ANSWER.match(x.strip().lstrip('❯ ')) for x in lines if x.strip().startswith('❯')): return None   # r2 N3
+    if any(_ANSWER.match(x.strip().lstrip('❯ ')) for x in lines if x.strip().startswith('❯')): return None
     top = max((i for i, x in enumerate(lines) if _PANEL_TOP.fullmatch(x)), default=-1)
     region = lines[top + 1:-1]
     if top < 0 or not 2 <= len(region) <= PANEL_ROWS: return None
@@ -269,7 +260,7 @@ def _panel(lines):
     if any(_ANSWER.match(x.lstrip('❯ ')) for x in region): return None
     if any(_MROW.match(x) for x in region): return None
     return {'kind': 'panel', 'reset': '', 'keys': [], 'title': _clip(_owner(region[0]), 120),
-            'lines': [x.rstrip()[:160] for x in region] + [lines[-1][:160]]}   # QA r1 D4: a screen row, not cut mid-word at 100
+            'lines': [x.rstrip()[:160] for x in region] + [lines[-1][:160]]}
 
 
 def _paused(lines):
@@ -374,7 +365,7 @@ def where(lang):
 def waiting_line(lang, title=''):
     """「Mac 上的 Claude 窗口在等你选择：<title>」 — the title is screen text (data: clipped, owner-redacted, no control or
     bidi characters — security r1 F2), left out when unknown."""
-    title = _clip(_owner(title), 120) if isinstance(title, str) else ''   # r2 N4: redact before cutting
+    title = _clip(_owner(title), 120) if isinstance(title, str) else ''
     head = pick(lang, f'{where(lang)}的 Claude 窗口在等你选择', f'The Claude window on {where(lang)} is waiting for your choice')
     return head + (pick(lang, '：', ': ') + title if title else pick(lang, '。', '.'))
 
@@ -525,12 +516,10 @@ class Desk:
         if isinstance(key, tuple) and len(key)==2 and key[0]=='row' and isinstance(key[1], int):
             return await self._row(route, key[1])
         if key in ('up','down','enter'):
-            # P538: the keypad only for a screen the phone could not read — re-read now; a permission box never counts.
             info,fresh_route=await self.snapshot()
             if fresh_route!=route: return False
             if info and info['kind']=='screen' and want in (None,'screen'): commands=[key]
             elif key=='enter' and info is None and want in (None,'prompt'):
-                # P539: only the restored prompt of a "Session paused" retry, with no modal on screen
                 text,fresh_route=await self.screen_text()
                 if text is None or fresh_route!=route or detect(text) is not None or not prompt_ready(text): return False
                 commands=['enter']
@@ -678,13 +667,11 @@ class Desk:
                 a.done.set()  # End waiting for this blocked turn; no fake Stop or delivery receipt.
             if info['kind']=='menu' and info.get('model'):
                 learn=getattr(a,'learn_picker_rows',None)
-                if callable(learn): learn(info['names'])     # P538: the phone's model list learns the versioned rows
+                if callable(learn): learn(info['names'])
             if info['kind']=='paused':
                 from .refusal_flag import phone_draft
                 self.draft=phone_draft(a,a.host)      # the flagged turn's own words, taken before anything moves on
             meta={} if info['kind']=='panel' else None
-            # QA r1 D1: a panel card is not an approval (Esc = cancel, nothing chosen) — it is shown under 「减少弹窗」 too (P551)
-            # 0311: native_menu — the terminal's own menu reaches the owner's phone even under 全放行 (no Agent can answer it)
             decision,picks=await (a.host.question(questions(info,lang),gone=gone,meta=meta,keep=True,native_menu=True) if meta is not None
                                   else a.host.question(questions(info,lang),gone=gone,native_menu=True))
             acts=options(info,lang)
@@ -694,8 +681,6 @@ class Desk:
                 key=acts[n-1]
             elif decision=='cancel': key='esc'
             else:
-                # 0311: every other outcome (timeout · no_device · stopped · an unknown word) offers the menu again later —
-                # never latched as "handled" with no card anywhere (12-04: `autonomous` did exactly that for 24 minutes)
                 if self.gone is gone:
                     self.retry_at=time.monotonic()+(2 if decision=='answer' else 30);self.attempted=False
                     if decision=='answer':
@@ -744,7 +729,7 @@ class Desk:
             sent=await self.send(route,'esc')
             result=('closed' if await self._gone_from_screen(route,3.0) is not None else 'still_open') if sent else 'not_sent'
         finally:
-            a.host.st.log('shared_menu_key',kind='panel',keys='esc',via=via,result=result)   # QA r1 D3: State.LOG_FIELDS keeps `keys`
+            a.host.st.log('shared_menu_key',kind='panel',keys='esc',via=via,result=result)
             if getattr(a.host.st,'controls_path',None) is not None:
                 from . import controls
                 controls.log(a.host.st,action='shared_panel_esc',device=device,result=result,extra={'via':via})
@@ -812,7 +797,6 @@ class Desk:
             while self.current:
                 if self.agent.halting or self.blocked(): return False
                 if callable(note) and self.current is not shown:
-                    # 0311 (st_wTy7): the message's own page says what holds it and what lets it through
                     shown=self.current;note(wait_text(shown,getattr(self.agent.host,'lang','zh')))
                 await asyncio.sleep(.25)
                 await self.poll(force=False)

@@ -34,10 +34,6 @@ HEADER = {"openai": "Authorization: Bearer {value}", "anthropic": "x-api-key: {v
 RESERVED = ("opencode", "openai", "anthropic", "openrouter", "deepseek", "google", "zhipuai", "moonshotai", "github-copilot", "claude-agent")
 
 
-# P0389: official pages read 2026-12-03 (CTyun docs 11061839/11062312 · 11099156 · 11062357 · 11099049; TeleAI
-# 快速API调用 / Chat Completions API). Both are Bearer + /chat/completions. `verify`: a read-only GET <base>/models exists
-# (TokenHub documents it; TeleAI's is unverified, so its card skips the check and the first reply verifies the key).
-# Tianyi's 编程 Token Plan (…/coding/v1, cp_ keys) is for AI coding tools only — not a preset here, and never a bot.
 KNOWN = {
     "tianyi": {"name": "天翼云 TokenHub（天翼 AI）", "base_url": "https://ai.ctaigw.cn/v1", "model": "GLM-5",
                "verify": True, "console": "https://www.ctyun.cn/document/11061839/11062312"},
@@ -104,7 +100,7 @@ def _check_url(url: str) -> str:
     return url.rstrip("/")
 
 
-DEFAULT_CONTEXT = 128000   # P315: only when --max-output comes without --context and nothing is configured yet
+DEFAULT_CONTEXT = 128000
 
 
 def capabilities(vision: bool | None = None, max_output: int | None = None, context: int | None = None) -> dict:
@@ -196,11 +192,11 @@ def add(pid: str, base_url: str, models: list[str], api: str = "openai", name: s
     old = (prov or {}).get(pid)
     if api == "openai" and not base_url and isinstance(old, dict) and isinstance(old.get("options"), dict) \
             and isinstance(old["options"].get("baseURL"), str):
-        base_url = old["options"]["baseURL"]   # P0389: a preset never silently replaces the owner's own address
+        base_url = old["options"]["baseURL"]
     if api == "openai":
         base_url, models, name = known_defaults(pid, base_url, models, name)
     b = block(pid, base_url, models, api, name, env, capabilities(vision, max_output, context))
-    if isinstance(old, dict):   # P315: merge — the owner's other models and hand-added keys stay
+    if isinstance(old, dict):
         om = old.get("models") if isinstance(old.get("models"), dict) else {}
         oo = old.get("options") if isinstance(old.get("options"), dict) else {}
         caps = capabilities(vision, max_output, context)
@@ -331,10 +327,10 @@ def open_key_card(result: dict, dry_run: bool = False) -> None:
 
 
 def cmd(a) -> int:
-    if a.action == "ark":                     # P315: the Volcano Ark Coding Plan preset (ark.py)
+    if a.action == "ark":
         from . import ark
         return ark.cmd(a)
-    if a.action == "bailian":                 # P310: the Bailian plan preset (bailian.py)
+    if a.action == "bailian":
         from . import bailian
         if a.id and not a.plan:
             a.plan = a.id

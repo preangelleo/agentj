@@ -20,7 +20,6 @@ from pathlib import Path
 from . import fence, local_model, opencode_free, privacy, scratch
 
 TERMS_URL = 'https://opencode.ai/v2/docs/console/models/'
-# Explicitly reviewed families only. Space Bunny / MiniMax are excluded even during their three-day promotion.
 ZERO_MODELS = {'opencode/glm-5.3-flash-free': 'GLM-5.3-Flash Free'}
 _terms_cache = None
 
@@ -194,7 +193,7 @@ async def after_failure(host, agent):
     if stopped(): return
     for text in notices: host.agent_notice(text)
     if answer: host.agent_text(answer)  # original turn remains failed; report never claims the task was retried
-    try:  # 0390 (st_XSyV): the way out must not depend on the failing model — the host runs these itself (switch_quick)
+    try:
         from .switch_harness import KINDS, disabled
         from .switch_quick import hint, installed
         kinds = await asyncio.to_thread(installed, KINDS)  # only harnesses this host has, never the turned-off ones

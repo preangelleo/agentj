@@ -32,8 +32,6 @@ _rules = None
 _flow = None
 _flow_path = None
 LEVELS = ("block", "risk", "warn")
-# security review S2: a program the reviewer cannot read is refused (mirrors plaza_perms.EXEC_DIRS / SCRIPT_EXT; this file loads
-# by path, so no imports from the package)
 EXEC_DIRS = frozenset(("scripts", "cli", "tools", "bin"))
 SCRIPT_EXT = (".sh", ".bash", ".zsh", ".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".ps1", ".php", ".lua")
 UNDECODABLE = {"rule": "undecodable-script", "level": "block",
@@ -116,7 +114,7 @@ def _windows(line: str):
     if len(line) <= LONG:
         yield 0, line
     else:
-        line = re.sub(r"\s{2,}", " ", line)       # padding cannot push a match across a window edge (security r2 N5)
+        line = re.sub(r"\s{2,}", " ", line)
         for i in range(0, len(line), LONG - 512):
             yield i, line[i:i + LONG]
 

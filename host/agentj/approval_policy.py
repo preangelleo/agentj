@@ -83,10 +83,6 @@ PUBLISH_RULES = frozenset({"send.publish", "send.gh_release", "send.deploy", "se
 _SHELL = ("Bash", "exec_command", "shell_command", "bash")
 MAIL_TOOLS = ("agentj mail", "agentj mail send", "agentj mail notes", "agentj mail reply")
 
-# security round 5 (CEO ruling "remove, don't rewrite"): there is NO key-use no-card path for curl / wget. A shell command that
-# names a secret-like variable, dumps the environment or reads a keychain / password manager is `secret_out` → Face ID.
-# A program that reads its key from the environment itself (an SDK, `python3 script.py`) names nothing and is judged as usual.
-# A curl / wget vendor allow-list is a follow-up for the chairman, not shipped.
 _KEYREF = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
 _SECRET_PART = frozenset({"KEY", "KEYS", "APIKEY", "TOKEN", "TOKENS", "SECRET", "SECRETS", "PASS", "PASSWD", "PASSWORD", "PWD_HASH",
                           "CRED", "CREDS", "CREDENTIAL", "CREDENTIALS", "AUTH", "BEARER", "PAT", "DSN", "PRIVATE"})
@@ -96,7 +92,6 @@ _SECRET_END = ("KEY", "TOKEN", "SECRET", "PASSWORD", "_WEBHOOK", "_WEBHOOK_URL",
 _ENV_READ = re.compile(r"process\.env|os\.environ|os\.getenv|getenv\(|ENV\[|\$env:|System\.getenv|/proc/[^\s/]+/environ|"
                        r"\bcompgen\s+-[ev]\b|\b(?:declare|typeset)\s+-[a-zA-Z]*[px]|\bexport\s+-p\b|"
                        r"(?:^|[\s|;&(`])(?:printenv|env|set)(?=\s*(?:$|[|;&>)`]))", re.M)
-# r6 R1 (cheap subset, no new parser; best-effort lexical list): more environment / token readers
 _ENV_READ2 = re.compile(r"\$\{!|\bps\b[^|;&\n]*(?:\s-[A-Za-z]*E\b|\se\b|\s[a-z]*e[wx]*\b|\saux[a-z]*e)|"
                         r"\bsystemctl\s+(?:--user\s+)?show-environment\b|\blaunchctl\s+getenv\b|"
                         r"(?:^|[\s|;&(`])export(?=\s*(?:$|[|;&>)`]))|\bcompgen\s+-A\s*variable\b|\bENVIRON\b|"
@@ -105,7 +100,6 @@ _ENV_READ2 = re.compile(r"\$\{!|\bps\b[^|;&\n]*(?:\s-[A-Za-z]*E\b|\se\b|\s[a-z]*
                         r"application-default\s+print-access-token)\b|\baz\s+account\s+get-access-token\b|"
                         r"\bkubectl\b[^|;&\n]*\bget\s+secrets?\b|\bdocker\s+(?:container\s+)?inspect\b|"
                         r"\bwrangler\b[^|;&\n]*\bsecret\b|\bkwallet-query\b", re.M)
-# r6 R2: curl / wget options that pull variables or a config in — never judged, always Face ID
 _CURL_PULL = re.compile(r"(?:^|[\s;&|(])(?:curl|wget)\b[^;&|\n]*\s(?:--variable\b|--expand-[a-z-]+|-K\b|-[A-Za-z]*K|--config\b)|"
                         r"(?:^|[\s;&|(])(?:WGETRC|CURL_HOME|CURLRC)=", re.M)
 _TEMPLATE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)|%([A-Za-z_][A-Za-z0-9_]*)")
@@ -246,25 +240,25 @@ def _decide(tool, inp, cats, rules, action, verdict, requirement, dispatch, work
         from . import danger
         text = danger.executable_text(text)
     if tool in _SHELL and aj_state_write(text or ""):
-        return FACE, "self_protect"               # r7 defence in depth: an interpreter / cd-then-write into Agent J's own dirs
+        return FACE, "self_protect"
     if tool in _SHELL and _GH_KEYFILE.search(text or ""):
-        return FACE, "secret_read"                # r6 R3: `gh api -F/-f x=@<key-named file>` posts a key file
+        return FACE, "secret_read"
     if tool in _SHELL and _REMOTE_DELETE.search(text or ""):
-        return FACE, "delete_permanent"           # r6 R3: a remote repo / zone deleted (provisional Face ID row)
+        return FACE, "delete_permanent"
     if floor == "credentials" or shows_secret(text):
         return FACE, "secret_out"
     if floor == "injection":
         return TAP, "fetch_run"
     if keep == "secret_out":
-        return FACE, "secret_out"                 # r5: no key-use exception (removed)
+        return FACE, "secret_out"
     if keep == "spend" or cats & {"spend", "price"} or action == "payment":
         from . import budget as budget_mod
         return (NONE, "spend_in_budget") if budget_mod.verdict(budget, amount) == "in" else (FACE, "spend_over_budget")
     if "credentials" in cats or _shared_cred(tool, inp, env, workdir) or (tool in _SHELL and bool(text) and confirm_tier._names_cred(text)):
-        return FACE, "secret_read"                # CEO r4: reading / rewriting / copying a key file — Face ID (provisional)
+        return FACE, "secret_read"
     rc_path = " " + str(inp.get("file_path") or inp.get("path") or inp.get("notebook_path") or "")
     if (tool in _SHELL and _RC_FILES.search(text or "")) or (tool not in _SHELL and _RC_FILES.search(rc_path)):
-        return TAP, "other"                       # r5 N2: ~/.curlrc / ~/.wgetrc / .netrc steer every later request — not routine
+        return TAP, "other"
     rev = None
     if cats and cats <= {"delete", "send"}:
         try:
@@ -272,9 +266,6 @@ def _decide(tool, inp, cats, rules, action, verdict, requirement, dispatch, work
         except Exception:  # noqa: BLE001
             rev = None
     if keep == "delete" or "delete" in cats:
-        # CEO ruling (0.26.9 release, chairman: 「删除文件」 is a reason to interrupt him): only a move to the trash is card-free;
-        # every other delete — a plain `rm` in the task folder, temp / generated files, git-recoverable files, local refs —
-        # raises at least one tap
         if rev == "trash":
             return NONE, "delete_reversible"
         return (FACE if _bulk_or_remote_delete(tool, inp, rules, text, workdir) else TAP), "delete_permanent"

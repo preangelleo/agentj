@@ -102,7 +102,7 @@ class NativePlatform:
         self.owner(owner_device)
         card = secret_card(self.host.st, provider)
         card['only'] = owner_device
-        card['settings_origin'] = 'auth'   # 0.31.2: first-run ai.key, inside install_assist's paired request: name the source
+        card['settings_origin'] = 'auth'
         result = await self.host.elevate.request(card)
         self.owner(owner_device)
         if result.get('result') != 'saved' or (result.get('receipt') or {}).get('verify') == 'fail':
@@ -179,7 +179,7 @@ async def login(backend, cli, owner_device):
                     'only':owner_device, 'dest':'Claude login (not stored)',
                     'dest_spec':{'mode':'login','path':'','key':'CLAUDE_AUTH_CODE','show':'claude'},
                     'cwd':'/', 'verify':'','verify_url':'','verify_header':'','verify_cmd':'','sink':sink,
-                    'settings_origin':'auth'}   # 0.31.2: the card names its source (this paired remote's AI login), never 「找不到是谁发起的」
+                    'settings_origin':'auth'}
             async def code_card():
                 from . import provenance
                 with provenance.paired_request(lambda: bool(backend.owner(owner_device))):

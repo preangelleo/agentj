@@ -11,7 +11,6 @@ MISSED_LIMIT = 3
 def offer(root, now):
     items, problem, _ = todo.read(root)
     ready, review = ({}, {}) if problem else todo._heartbeat_candidates(root, items, dt.datetime.fromtimestamp(now, dt.timezone.utc))
-    # Active work still needs the ordinary progress review. It cannot be claimed again.
     active = any(item['owner'] == 'agent' and item['status'] == 'active' for item in items)
     return {"ready": list(ready), "review": list(review), "active": active, "beat": secrets.token_hex(8), "problem": problem}
 

@@ -32,8 +32,6 @@ KEY_NAMES = (ROUTE_KEY_ENV, DEEPSEEK_KEY_ENV)
 DEEPSEEK_INNER_ENV = "DSH_DEEPSEEK_API_KEY"
 DEEPSEEK_FILE = "agentj-deepseek.yml"
 STATE_COPY = "dsh-route.json"           # the route's source of truth, in Agent J's state (hidden from the fenced Agent)
-# rows of an owner / profile patch layer that may stay: models, providers, web search — nothing about approvals, sandboxes,
-# shells, plugins or telemetry (P329 security review H1: a patch row replaces the row that reads DSH_PERMISSION_MODE)
 SAFE_ROWS = frozenset({"llm-pi-ai", "agent-default-model", "acp", "llm-retry", "web", "web-search-deepseek", "web-fetch-http",
                        "tool-web", "session-title", "session-title-llm", "compaction-basic", "spill-policy",
                        "tool-result-pruner", "agent-instructions", "skill-filesystem", "llm-deepseek"})
@@ -259,8 +257,6 @@ def prepare(environ=None) -> str | None:
     saved = saved_route()
     rp = route_path(environ)
     if saved and saved["needs_key"] and not saved["context"] and not saved["keyed_probe"]:
-        # P329 live: the Olares Router lists its models only with a key, so `agentj agent dsh` could not read the context
-        # size (dsh would assume 262,144 and compact far too late). Once the key card is saved: ask once, keep the answer.
         k = fresh_keys(dict(os.environ)).get(ROUTE_KEY_ENV)
         if k:
             ctx = server_probe(saved["base_url"], saved["model"], k, timeout=5)[0]
@@ -378,7 +374,7 @@ def key_card(base_url: str | None = None) -> str:
 
 
 def login_text(lang: str = "zh", routed: bool = False) -> str:
-    if routed:      # P329 live: the route is there, the server refused (no key yet, or a wrong one)
+    if routed:
         if lang == "en":
             return (f"DeepSeek Harness's model server refused the login (no key yet, or a wrong one). The Agent J command "
                     f"at the Agent J host: `{key_card()}` — paste the key only on the phone's key card, then send your message "

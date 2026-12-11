@@ -23,7 +23,7 @@ TAIL_LINES = 20
 LINE_MAX = 240
 TAIL_MAX = 3000
 REPORT_ENV = "AGENTJ_UPGRADE_REPORT"       # "off": never report (tests; CI)
-REPORT_EVERY = 24 * 3600                   # the same failure (REPORT_KEY) of this host is reported at most once a day
+REPORT_EVERY = 24 * 3600
 REPORT_KEY = ("from", "to", "reason", "subreason")
 # The updater refusing its own store (modes it wrote itself): the nightly retry of a stuck host must not open a ticket a
 # day. Integrity findings (hash / size / signature mismatch) are never in this set and keep the daily report.
@@ -47,7 +47,6 @@ HASHY = {"artifact_hash_mismatch", "artifact_signature_mismatch", "artifact_iden
 # SHA-256 is kept: it names a public artifact and is what support needs to compare)
 _TOKEN = re.compile(r"(?<![A-Za-z0-9_\-])(?=[A-Za-z0-9_\-]*[A-Za-z])(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{32,}(?![A-Za-z0-9_\-])")
 _HEX = re.compile(r"^[0-9a-f]{32,128}$")
-# auto_update's reasons → the P277 categories (its own reason text stays as it was in the phone notice)
 CATEGORY = {"install_failed": "uv_failed", "restart_failed": "service_restart_failed", "version_mismatch": "not_upgraded",
             "artifact_hash_mismatch": "signature_or_hash_mismatch", "artifact_signature_mismatch": "signature_or_hash_mismatch",
             "artifact_identity_mismatch": "signature_or_hash_mismatch", "artifact_refused": "signature_or_hash_mismatch",
@@ -141,7 +140,7 @@ _UV_CLASS_NEEDLES = (
 _IN_TICKS = re.compile(r"(?i)failed to (download and build|download|build|install|fetch|prepare)[^`\n]{0,40}`([^`\n]{1,400})`")
 _NOT_FOUND = re.compile(r"(?i)because ([A-Za-z0-9][A-Za-z0-9._-]{0,63}) was not found in the package registry")
 _PIP_REQ = re.compile(r"(?i)(?:satisfies the requirement|matching distribution found for) ([A-Za-z0-9][A-Za-z0-9._-]{0,63})")
-EVIDENCE_MAX = 64 * 1024         # 0334 r1 (F6): only the last 64 KiB of installer output is parsed, each line ≤ 4 KiB
+EVIDENCE_MAX = 64 * 1024
 EVIDENCE_LINE_MAX = 4096
 _URL_TAIL = re.compile(r"[^\s`'\")]{1,2048}")
 INDEX_ENV = ("UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_INDEX", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS",
@@ -476,7 +475,6 @@ def plan_reason(e: BaseException) -> str:
     return "signature_or_hash_mismatch"
 
 
-# P586: immutable metadata vocabulary, never arbitrary exception messages or receipt content.
 SUBREASONS = frozenset(('truncated', 'hash_mismatch', 'signature_invalid', 'untrusted_key', 'comment_mismatch',
                        'identity_mismatch', 'bad_zip', 'cache_receipt_invalid', 'internal_error',
                        'unsafe_store', 'cache_entry_invalid', 'cache_entry_missing', 'size_mismatch',
@@ -661,7 +659,6 @@ def rollback_fields(res) -> dict:
     return out
 
 
-# R-0045: why the `service` row failed, as a closed word — the doctor sets it, the report carries it; anything else is dropped.
 SERVICE_STATES = ("inactive", "failed", "activating", "deactivating", "not_loaded", "unknown")
 SERVICE_REASONS = frozenset({*(f"not_active:{s}" for s in SERVICE_STATES), "env_mismatch", "inspect_failed", "legacy_name",
                              "no_manager", "not_installed", "path_missing"})
@@ -845,9 +842,6 @@ def _metadata_check_ids(value: str) -> bool:
     return 0 < len(ids) <= 10 and len(set(ids)) == len(ids) and all(i in allowed for i in ids)
 
 
-# 贾维斯 ruling (reports/decisions.jsonl ts 1793803157.003, P573 amended): when Jev is unavailable only this fixed-field
-# report may leave — version, stage, error code, hash; no path, user name, body or attachment. LOCKED by test_p475:
-# every key has a closed-vocabulary check, and support.metadata_ok re-applies the same checks before sending.
 META_FIELDS = {
     "from": lambda v: _clean_version(v) == v, "to": lambda v: _clean_version(v) == v,
     "result": lambda v: v in (*RESULTS, "refused"), "reason": _known_reason, "step": lambda v: v in STEPS,
@@ -855,22 +849,15 @@ META_FIELDS = {
     "subreason": lambda v: v in SUBREASONS, "cache_status": lambda v: v in ("miss", "invalid"),
     "exception_type": lambda v: v in EXCEPTION_TYPES,
     "failed_checks": _metadata_check_ids,
-    # R-0045 — P573 exception approved by 贾维斯 2026-11-16: why the `service` row failed, one closed word (SERVICE_REASONS,
-    # the not_active state from a fixed systemd/launchd table) or `unknown`; never a path, a log line or free text.
     "service_reason": lambda v: v in SERVICE_REASONS or v == "unknown",
     "errno": lambda v: v.isdigit() and int(v) in errno.errorcode,
     "artifact_sha256": lambda v: bool(re.fullmatch(r"[0-9a-f]{64}", v)),
     "stated_sha256": lambda v: bool(re.fullmatch(r"[0-9a-f]{64}", v)),
-    # #0307 (贾维斯 dispatch 2026-11-10): which kind of cache folder refused the write and whether this account owns it —
-    # closed words, never a path or an account name.
     **{k: (lambda allowed: lambda v: v in allowed)(allowed) for k, allowed in CACHE_FIELDS.items()},
-    # 0334 (hotfix brief .local/state/next-0.30.34/HOTFIX-upgrade-0.30.25.md, 贾维斯): which dependency, at which phase, from
-    # which kind of source, how many retries and which network failure class — closed words / a bounded int; the package
-    # name only when it is one of agentj's own dependencies (DEPENDENCY_NAMES), never a URL, host, path or stderr.
     "dependency_package": lambda v: v in DEPENDENCY_NAMES or v == "other",
     "dependency_phase": lambda v: v in DEP_PHASES, "dependency_source": lambda v: v in DEP_SOURCES,
     "uv_failure_class": lambda v: v in UV_CLASSES, "uv_resolve_detail": lambda v: v in RESOLVE_DETAILS,
-    "retry_count": lambda v: len(v) == 1 and v in "0123456789",      # ASCII digits only (0334 r2)
+    "retry_count": lambda v: len(v) == 1 and v in "0123456789",
     # 0370 (support ticket: a preparation timeout said only "resolve / other"): the step and how long, bounded ASCII digits.
     "prepare_step": lambda v: v in PREPARE_STEPS,
     **{k: (lambda most: lambda v: bool(re.fullmatch(r"[0-9]{1,4}", v)) and int(v) <= most)(most)
@@ -940,7 +927,6 @@ def report(st, res: dict, *, send=None, now: float | None = None, kind: str | No
             printed = buf.getvalue()
         else:
             rc, printed = send(text)
-        # #475: layer 2 unavailable holds the full report (P573); the fixed-field metadata still reaches support (PR1)
         if rc == 3 and (send is None or send_meta is not None):
             if send_meta is None:
                 from . import support
@@ -1083,7 +1069,7 @@ def dependency_message(res: dict, lang: str) -> str:
 
 
 UPGRADE_REPAIR_GUIDE = "https://agentj.app/docs/install/#upgrade-failed"
-UV_MISSING_GUIDE = "https://agentj.app/docs/install/#uv-missing"   # upgrade-uv-hotfix-1209: put the checked uv in place
+UV_MISSING_GUIDE = "https://agentj.app/docs/install/#uv-missing"
 
 
 def download_failure_words(res, lang):
@@ -1242,7 +1228,7 @@ def owner_sentence(res: dict, rep: dict, lang: str = "zh") -> str:
                  f"已装回 {frm}，后台服务是否重启仍待确认")
     elif res.get("rollback") == "ok" or install_unchanged(res):
         where = f"still on {frm}, working as before" if en else f"Agent J 主机仍是 {frm}，照常可用"
-    elif res.get("service") == "no_systemd":     # P278
+    elif res.get("service") == "no_systemd":
         where = (f"{to} is installed, but the Agent J host has no systemd to restart the background service: turn it on as the "
                  "result's fix line says, or restart `agentj serve` where it runs" if en else
                  f"{to} 已经装好，但这台Agent J 主机没有可用的 systemd 来重启后台服务：按结果里的 fix 行开启，或在运行 agentj serve 的地方重新运行一次")

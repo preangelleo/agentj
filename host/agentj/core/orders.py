@@ -68,7 +68,7 @@ def _write(p: Path, data: str) -> None:
     os.replace(tmp, p)
 
 
-_append = decisions.append          # P571: one append / read for every decisions.jsonl (agentj/decisions.py)
+_append = decisions.append
 _jsonl = decisions.read
 
 
@@ -372,8 +372,6 @@ NEXT = {"done": "report the result to the owner", "incomplete": "act on 需要�
         "aborted": "read where it stopped; resume with more budget or re-scope"}
 
 
-# ------------------------------------------------------------------------------------------------ retries (§14.3, pstack ④)
-# P571: the table and the hash live in agentj/decisions.py, shared with the default path; same names here.
 RETRY, failure_kind, root_cause_hash = decisions.RETRY, decisions.failure_kind, decisions.root_cause_hash
 places_of, retry_advice = decisions.places_of, decisions.retry_advice
 

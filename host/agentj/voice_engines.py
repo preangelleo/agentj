@@ -54,10 +54,6 @@ OPENAI_VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "s
 VOLC_VOICES = ("zh_female_vv_uranus_bigtts", "zh_male_m191_uranus_bigtts", "zh_female_xiaohe_uranus_bigtts",
                "en_female_dacey_uranus_bigtts")
 
-# TTS list prices, USD — checked 2026-10-13 from public price pages / summaries; an ESTIMATE, the owner's account tier decides.
-# ElevenLabs: API ≈ $0.10 / 1 000 characters for the multilingual models (Flash ≈ $0.05; subscription credits: Creator overage
-# ≈ $0.22, Pro ≈ $0.18). OpenAI: ≈ $0.015 per spoken minute (gpt-4o-mini-tts / realtime-mini audio tokens) → per character by
-# language. Volcengine: no public per-character list price found → no estimate ("—") until the owner sets one.
 PRICES_CHECKED = "2026-10-13"
 PER_1K = {"elevenlabs": 0.10}
 OPENAI_PER_MIN = 0.015
@@ -114,7 +110,6 @@ def tts_usd(st, engine: str, chars: int, lang: str = "zh"):
     return None, False
 
 
-# ------------------------------------------------------------------ spend (P204's local log, kind "voice")
 def record(st, *, seconds: float, engine: str, chars: int, lang: str, rewrite: dict | None = None) -> dict:
     """One reading on the host → one line in the usage log. Never raises."""
     rw = rewrite or {}
@@ -132,7 +127,7 @@ def record(st, *, seconds: float, engine: str, chars: int, lang: str, rewrite: d
     if use["usd"] is None:
         use.pop("usd")
     try:
-        from . import usage        # P204 (0.21) owns the log when present
+        from . import usage
         usage.record(st, "voice", use)
         return use
     except ImportError:

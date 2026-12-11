@@ -21,7 +21,7 @@ from . import bg, browser, browser_sites as bs, login_cli
 from .browser_cdp import CDP, CDPError, capture_qr, present
 try:
     from .browser_cdp import CDPTimeout, QRBlank, QRFrameLoading
-except ImportError:  # ≤ 0.30.22 can check health with the old module in memory
+except ImportError:
     class CDPTimeout(CDPError):
         pass
 
@@ -41,6 +41,7 @@ POLL = 2.0
 MAX_OPEN = 4
 PHONE_TYPES = ("login_qr_check", "login_qr_cancel", "login_qr_tg", "login_qr_refresh", "login_qr_shown")
 _ID = re.compile(r"[0-9a-f]{32}")
+WARN_DAYS = 3
 QUIET = (22, 7)                 # no unprompted reminders between 22:00 and 07:00 local
 LANDING_EVERY = 15.0            # #470: a login tab on a landing page re-runs the trusted check at most this often
 # #470: why 「我扫好了，帮我确认」 did not confirm — the chat line under the card (the toast is the page's fixed text)
@@ -905,7 +906,7 @@ class LoginCards:
             if not (c.get("restricted") or c["site"] == CHANNELS) or self._session_matches(s, c.get("owner")):
                 return done
         with contextlib.suppress(RuntimeError):
-            bg.spawn(self.host._send_ready(done_for), "login_qr_done", bg.host_log(self.host))   # P192 (B13)
+            bg.spawn(self.host._send_ready(done_for), "login_qr_done", bg.host_log(self.host))
 
     def end_all(self, result: str) -> None:
         self.opening.clear()
@@ -947,6 +948,42 @@ async def daily_loop(host, every: float = 60.0) -> None:
             lost = [c for c in res.get("changed", []) if c["to"] == "auth_required"]
             if lost and not quiet():
                 await notify_lost(host, lost)
+            await warn_expiry(host)
+
+
+async def warn_expiry(host, now: float | None = None) -> None:
+    """One notice per login per cookie expiry, at most WARN_DAYS ahead; quiet hours postpone it."""
+    now = now or time.time()
+    if quiet(_dt.datetime.fromtimestamp(now)):
+        return
+    due = await asyncio.to_thread(_expiry_due, host.st, now)
+    if not due:
+        return
+    zh = getattr(host, "lang", "zh") != "en"
+    parts = []
+    for title, e in due:
+        left, day = -int((now - e) // 86400), _dt.datetime.fromtimestamp(e).strftime("%m-%d")
+        parts.append((f"「{title}」" + (f"已过期（{day}）" if left <= 0 else f"约 {left} 天后过期（{day}）")) if zh else
+                     f"{title} " + (f"expired ({day})" if left <= 0 else f"expires in {left} day{'s' * (left > 1)} ({day})"))
+    await _tell(host, "登录快到期：" + "；".join(parts) + "。过期后后台发布会停，出门前方便时告诉我，我带你重新登录。" if zh else
+                "Sign-in expiring: " + "; ".join(parts) + ". Background publishing stops after that; tell me before you head "
+                "out and I will walk you through signing in again.")
+
+
+def _expiry_due(st, now: float) -> list:
+    ends = bs.expiry(st)
+    if not ends:
+        return []
+    path = browser.bdir(st) / "expiry.json"
+    told = browser._read_json(path)
+    told = told if isinstance(told, dict) else {}
+    rows = {r["site"]: r for r in bs.summary(st)}
+    due = {s: e for s, e in ends.items() if e - now <= WARN_DAYS * 86400 and told.get(s) != e
+           and s in rows and rows[s]["status"] != "auth_required"}
+    if due:
+        browser._write_json(st, path, {**told, **due})
+        st.log("browser_expiry", sites=sorted(due))
+    return [(rows[s]["title"], e) for s, e in sorted(due.items())]
 
 
 async def notify_lost(host, lost: list[dict]) -> None:
@@ -956,6 +993,11 @@ async def notify_lost(host, lost: list[dict]) -> None:
     zh = getattr(host, "lang", "zh") != "en"
     text = (f"每日登录体检：{names} 需要重新登录。方便时对我说「早上好」，我带你扫码或在Agent J 主机上登录。" if zh else
             f"Daily sign-in check: {names} needs a fresh sign-in. Say “good morning” when convenient and I will walk you through it.")
+    await _tell(host, text)
+
+
+async def _tell(host, text: str) -> None:
+    st = host.st
     with contextlib.suppress(Exception):
         host.agent_notice(text)
     from . import telegram

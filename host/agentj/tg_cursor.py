@@ -40,7 +40,6 @@ def _read(path: pathlib.Path):
 
 
 def _write(path: pathlib.Path, obj) -> None:
-    # P142: tmp → fsync → rename; on serve's event loop the fsync goes to the ordered disk writer (diskq)
     diskq.write(path, json.dumps(obj, ensure_ascii=False).encode(), flags=os.O_NOFOLLOW)
 
 

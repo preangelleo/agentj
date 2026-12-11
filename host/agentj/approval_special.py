@@ -52,7 +52,7 @@ def _context_allows(adapter,host):
     from . import card_turn
     if (host.stopped() or host.agent is not adapter.review_agent
             or str(host.hist.epoch)!=adapter.envelope['session']):return False
-    if card_turn.live(host,getattr(adapter,'card_issued',None)):return True   # 0.31.1: the issuing turn, not the live one
+    if card_turn.live(host,getattr(adapter,'card_issued',None)):return True
     current=review.digest(_current_source(host))
     # Only the exact Host outbox object can bridge a question continuation.
     send=getattr(host.agent,'cur_send',None)
@@ -176,8 +176,6 @@ class Adapter:
             return await self.host.send_app(session, self.events[event_key])
         if obj.get('revision') != self.review_revision or obj.get('envelope_sha256') != self.digest:
             return await refuse('stale_revision')
-        # Hotfix 2026-11-10: a signed deny only ends the card (never grants), so a card whose turn moved on can still
-        # be closed by its owner instead of sitting there blocking a fresh request until it times out.
         context_ok = (pickup_context_allows(self.card, self.host) if self.tool == 'SecretPickup' and op != 'renew'
                       else secret_input_context_allows(self.card, self.host, expired=op == 'renew')
                       if self.tool == 'SecretInput' and (op != 'renew' or self.card.get('_chat_input') is not None)
@@ -204,7 +202,7 @@ class Adapter:
             result.update(ok=True, event_id=eid, state=terminal)
         elif op == 'deny':
             self.review_device = session.device
-            if context_ok:      # security review S2: an out-of-context deny only closes the card; no event into today's history
+            if context_ok:
                 self.denied()
             observed('accepted')
             self.finish('declined' if self.tool == 'SecretPickup' else 'denied')
@@ -282,7 +280,7 @@ def phone_origin(host, session, action, mode=None):
 def source_allows(card,host):
     adapter=card.get('review_adapter')
     if adapter is None:
-        return True  # non-review legacy controller retains its own independent authority checks
+        return True
     source=adapter.envelope['source']
     if adapter.tool == 'SecretPickup':
         return pickup_context_allows(card, host)
@@ -329,8 +327,6 @@ def secret_input_context_allows(card, host, *, expired=False):
     own = bool(adapter.card is card and adapter.host is host
                and (not adapter.terminal or chat is not None and expired and adapter.review_state == 'expired')
                and host.__dict__.get('_approval_special', {}).get(adapter.rid) is adapter)
-    # Security review R1: a card raised by an unverified / external turn keeps the live-turn rule (card_turn strict) — it
-    # must never outlive that turn into the owner's next one. An owner card follows its issuing turn (card_turn).
     return bool(own and _context_allows(adapter, host))
 
 

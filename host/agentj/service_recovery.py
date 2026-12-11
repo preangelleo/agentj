@@ -135,12 +135,8 @@ def _said(tool, r):
 
 
 def cleanup_job(st):
-    # The one-shot job has no KeepAlive; unload only our UUID label after the
-    # durable result is written. launchd may terminate us at this last operation.
-    # P282: `switch` too — /switch-harness scan / switch jobs stayed loaded with RunAtLoad and re-ran at every login.
     path = os.environ.get('AGENTJ_JOB_PLIST')
     label = os.environ.get('AGENTJ_JOB_LABEL', '')
-    # P323: jobs live in service.job_dir(); a job an older version wrote into LaunchAgents is still its own to remove.
     if service.platform() == 'macos' and path and service.JOB_RX.fullmatch(label):
         for p in (Path(service.job_plist_path(label)), Path(service.plist_path(label))):
             if str(p) == path:
@@ -154,7 +150,7 @@ def schedule(st, argv, target, *, job=None):
         outcome_path(st, job)  # validate the opaque job ID before forwarding it
     try:
         record(st, 'pending', target, external=True)
-    except OSError as e:     # #460: name the step in the receipt (a P591 fence pins the unit folder read-only: EROFS)
+    except OSError as e:
         e.step = 'write ' + receipt_path().name
         raise
     try:
@@ -508,8 +504,6 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
             raise _refused(st, last[0], 'wait')
         if waited != 'legacy_cutover':
             record(st, 'running', target)
-        # The marker is the last claim before the restart (P142). The old fenced apply may have written its marker only in a
-        # private mount namespace: write the normal marker from this manager-owned job.
         wrote_marker = not (st.root / update.UPGRADED).exists() and not (st.root / 'phone-update-result.json').exists() and not auto_active
         if wrote_marker:
             # A repair, sibling or package-drift restart has no apply record. The old
@@ -532,7 +526,6 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
                 if wrote_marker:
                     (st.root / update.UPGRADED).unlink(missing_ok=True)
                 raise
-            # P142 (B15): the new service did not come up — auto_update's cached-wheel rollback, then the old service.
             if pending and pending.get('old') and isinstance(pending.get('install'), dict):
                 ok = update.roll_back(st, pending['install'], pending['old'], pending['from'], runner or subprocess.run)
                 st.log('upgrade_rollback', status='ok' if ok else 'failed', reason='recovery_inactive')
@@ -636,9 +629,9 @@ def failure_text(rec, *, mobile=False):
                     'The new service did not start; the previous version was restored. Use Repair connection to check its status.')
         return ('后台服务启动未完成。使用「修复连接」，或前往设置中的「紧急修复」。Agent J 主机离线时，请先唤醒它。 / '
                 'Background service did not finish starting. Use Repair connection or Settings → Emergency repair. If the host is offline, wake that computer first.')
-    if rec and rec.get('reason') in service.NO_MANAGER:   # P278: no systemd here — say so and how to fix it
+    if rec and rec.get('reason') in service.NO_MANAGER:
         return service.MESSAGES[rec['reason']]
-    if rec and rec.get('reason') == 'rolled_back':   # P142 (B15)
+    if rec and rec.get('reason') == 'rolled_back':
         return ('新版本的服务没能启动，已自动回滚到原来的版本，一切照旧。运行 `agentj doctor` 可查看详情。 / '
                 'The new version\'s service did not start, so Agent J rolled back to the previous version; everything works as '
                 'before. Run `agentj doctor` for details.')

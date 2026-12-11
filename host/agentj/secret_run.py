@@ -104,6 +104,9 @@ def check(st, req) -> dict:
     if os.path.islink(script):
         raise Refused("script_symlink")
     real = os.path.realpath(script)
+    from . import cloudflare                 # R-0101 M2: cf's launcher always runs under serve's own Python, whatever was asked
+    if real == os.path.realpath(cloudflare.launcher_path()):
+        interp, opts = sys.executable, []
     if any(_under(real, d) for d in SYSTEM):
         raise Refused("script_in_system_dir")
     if _under(real, os.path.realpath(str(st.root))):

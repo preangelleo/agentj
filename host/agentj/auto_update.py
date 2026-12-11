@@ -30,8 +30,6 @@ DISPATCH_GRACE = 120
 SCHEDULE_ENV = "AGENTJ_AUTO_UPDATE_REQUEST"
 MAX_WHEEL = 32 * 1024 * 1024
 ORIGIN = 'https://agentj.app/dl/'
-# P393 (#121): the post-upgrade doctor is asked again (up to SELF_CHECK_TRIES, SELF_CHECK_WAIT s apart) while the only
-# blockers are a just-restarted serve / service manager that has not answered yet.
 SELF_CHECK_TRIES = 3
 SELF_CHECK_WAIT = 10
 TRANSIENT_CHECKS = frozenset(('serve', 'service'))
@@ -43,10 +41,8 @@ INSTALL_BACKOFF = (5, 15, 45)
 INSTALL_BUDGET = INSTALL_TIMEOUT
 INSTALL_MIN_ATTEMPT = 60
 RETRYABLE_INSTALL = frozenset(('dependency_download_failed',))
-# 0334 r2 (F4): retries end by retry_limit(): ROLLBACK_RESERVE s before the end of INSTALL_BUDGET and, under the 1800 s
-# lease, one INSTALL_TIMEOUT (the rollback's cap) before it ends. The clock is read after parsing, hashing and backoff.
 ROLLBACK_RESERVE = 300
-RETRY_FLOOR = 30        # 0334 r3: a retry with less than this left (after the wait and the re-hash) is not launched
+RETRY_FLOOR = 30
 
 
 class DeferredInstall(Exception):
@@ -189,10 +185,10 @@ async def deliver_before_restart(host) -> bool:
     return bool(res.get('ok'))
 
 
-SOON = 900   # P203: a scheduled task due within 15 minutes is on the upgrade card's list
+SOON = 900
 
 
-IMPACT_TEXT = {   # P203: the upgrade card's lines (the phone has its own i18n copy: upg.k.*)
+IMPACT_TEXT = {
     'turn': ('Agent J 正在进行的回合', "Agent J's turn in progress"),
     'shared_turn': ('共享会话里正在进行的回合', 'the turn running in the shared session'),
     'queue': ('排队等待的 {n} 条消息', '{n} queued message(s)'),
@@ -256,7 +252,7 @@ def impact(host, caller=None, now=None):
     add('bots', len(getattr(getattr(host, 'bots', None), 'phone_tasks', None) or {}))
     board = getattr(host, 'busy', None)
     try:
-        add('bg', board.restart_split()[0] if board is not None else 0)   # P423 #160: independent workers keep running
+        add('bg', board.restart_split()[0] if board is not None else 0)
     except Exception:  # noqa: BLE001 — a display list must never block an upgrade decision
         pass
     add('task_soon', soon(host, now))
@@ -288,6 +284,33 @@ def schedules_installs(st):
     from .instance import current, exists
     number = current()
     return enabled(st) and (number == 1 or not _primary_present() and not any(exists(i) for i in range(2, number)))
+
+
+BEHIND_AFTER = 3 * 86400
+
+
+def behind_notice(st, now=None):
+    """Several instances share one program and only instance 1 upgrades it: a newer release known for BEHIND_AFTER with no
+    upgrade in between → one phone notice per version on every instance (never an upgrade from here)."""
+    from .instance import numbers
+    now = time.time() if now is None else now
+    rec = update.read_rec(st)
+    latest, cur, since = rec.get('latest'), update.installed_version() or __version__, rec.get('behind')
+    note = None
+    if not (isinstance(latest, str) and update.compare(latest, cur) == 1 and len(numbers()) > 1 and update.auto_enabled(st)):
+        if not since:
+            return None
+        rec.pop('behind')
+    elif not isinstance(since, dict) or since.get('from') != cur:
+        rec['behind'] = {'from': cur, 'at': now}
+    elif now - since.get('at', now) < BEHIND_AFTER or since.get('noted') == latest:
+        return None
+    else:
+        since['noted'] = latest
+        note = (f"这台主机的 Agent J 已落后，请发 /update（本机 {cur}，最新 {latest}）。/ "
+                f"This computer's Agent J is behind; send /update ({cur} here, {latest} latest).")
+    st.write_private(st.root / 'update.json', json.dumps(rec).encode())
+    return note
 
 
 def uv_retry_scheduled(st, result):
@@ -429,10 +452,6 @@ def _start_scheduled_install(st, request, target):
         return True
 
 
-# #475: a slow or flaky link (a paid macOS host: download_failed after 30 s) gets a longer read timeout and a bounded
-# transport retry with backoff. Permanent HTTP refusals, unsafe redirects and oversized downloads do not retry.
-# 0395: a wheel attempt that lengthened the kept prefix is not one of the DOWNLOAD_TRIES empty attempts; no attempt
-# starts after DOWNLOAD_MAX_TRIES or DOWNLOAD_WALL s (ADR-0395).
 DOWNLOAD_TIMEOUT = 90
 DOWNLOAD_TRIES = 3
 DOWNLOAD_BACKOFF = (3, 10)
@@ -919,10 +938,6 @@ def install_template(info):
         info['kind'], 'python -m pip install --no-deps --force-reinstall <wheel>')
 
 
-# 0334 (ADR-0334-upgrade-retry): the installer never reads the download cache. Verified bytes go to the fence-hidden
-# store `<state>/install-artifacts` through verified directory descriptors (files: regular, ours, 0400) with a sha256
-# sidecar; check_artifact re-hashes before EVERY attempt (ARTIFACT_CHANGED, no retry). The path is stable: uv and pipx
-# receipts record it. Current + previous version are kept.
 ARTIFACT_CHANGED = 'install_artifact_changed'
 ARTIFACT_UNAVAILABLE = 'install_artifact_unavailable'
 ARTIFACTS = 'install-artifacts'
@@ -1108,7 +1123,7 @@ def pin_artifact(data: bytes, version: str, root, *, signed: bool = False) -> Pi
             same = hashlib.sha256(_read_at(fd, name, MAX_WHEEL)).hexdigest() == digest
         except ValueError:
             same = False
-        if same and not signed:     # 0334 r3: the same bytes once verified with a signature stay marked signed
+        if same and not signed:
             try:
                 old = json.loads(_read_at(fd, name + '.json', 4096))
                 signed = isinstance(old, dict) and old.get('sha256') == digest and old.get('signed') is True
@@ -1485,7 +1500,7 @@ def _take_notice(st, lang, prefs, harness, with_repair):
 
 def quiet(argv, **kw):
     env = run_env(argv)
-    if env is not None and 'env' not in kw:     # P423 (#193): the pinned uv tool directory
+    if env is not None and 'env' not in kw:
         kw['env'] = env
     timeout = kw.pop('timeout', INSTALL_TIMEOUT)
     uv_install_umask(argv, kw)
@@ -1538,7 +1553,7 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
         return None
     job = read(st, JOB)
     if lease_end is None and clock is time.monotonic:
-        lease_end = phone_update.lease_end(st)     # 0334 r2: the 1800 s lease launch() reserved
+        lease_end = phone_update.lease_end(st)
     diag = job.get('diagnostic') or {}  # Preserve the first failure across a manager retry during rollback.
     stage = 'download'
     rb = {}                             # #166/#192: the rollback's own failure evidence (category, exit, redacted tail)
@@ -1601,7 +1616,7 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
                 if d.get('failure') not in RETRYABLE_INSTALL or retries >= INSTALL_RETRIES:
                     return False
                 wait = INSTALL_BACKOFF[min(retries, len(INSTALL_BACKOFF) - 1)]
-                if clock() + wait + INSTALL_MIN_ATTEMPT > limit:     # 0334 r2: leaves the rollback its window
+                if clock() + wait + INSTALL_MIN_ATTEMPT > limit:
                     return False
                 retries += 1
                 st.log('upgrade_install_retry', status=str(retries), reason=d['failure'])
@@ -1673,7 +1688,6 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
                 clear_attempt()
                 diag['retry_count'] = job['retry_count'] = retries
         if not diagnose:
-            # 0334 r2 (F5): the previous version's store copy, when it still hashes to its sidecar, needs no cache
             stored = stored_artifact(st.root, job['from'])
             if stored:
                 return attempts(stored)
@@ -1704,7 +1718,7 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
         argv = job['argv']
         v = runner(argv + ['--version'])
         if v.returncode or version not in (v.stdout or '').split():
-            if diagnose:            # P423 (#193): what --version said (redacted tail) and why it is not the target
+            if diagnose:
                 diag.update(update.version_diag(v, version, job.get('from'), job['install']))
             raise ValueError('version_mismatch')
         stage = 'service'
@@ -1726,7 +1740,7 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
                 from .upgrade_diag import tail
                 (diag if diagnose else rb)['stderr_tail'] = tail(getattr(r, 'stderr', '') or '')
                 raise restart_failed('restart_command_failed')
-            end = time.monotonic() + 90 + service_recovery.READY_LIMIT   # P142: the worker may wait for an idle serve
+            end = time.monotonic() + 90 + service_recovery.READY_LIMIT
             while not busy_old:
                 rec = service_recovery.read(st) or {}
                 if rec.get('target') == version and rec.get('status') == 'ok':
@@ -1742,7 +1756,7 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
             try:
                 rows = json.loads(h.stdout)['checks']
             except (ValueError, TypeError, KeyError, AttributeError):
-                rows = None         # P393: reported as its own id, never a bare exception type
+                rows = None
             blockers = update.upgrade_blockers(rows)[0]
             # A just-restarted serve / service manager can take a moment to answer: look again before rolling back.
             if not blockers or not set(blockers) <= TRANSIENT_CHECKS or attempt == SELF_CHECK_TRIES - 1:
@@ -1756,7 +1770,7 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
             print('upgrade_health_failed ' + ('upgrade' if diagnose else 'rollback') + ': ' + ','.join(ids), flush=True)
             if diagnose:
                 diag['failed_checks'] = update.check_ids(blockers)
-                why = upgrade_diag.service_reason_of(rows) if 'service' in blockers else None   # R-0045: closed word only
+                why = upgrade_diag.service_reason_of(rows) if 'service' in blockers else None
                 if why:
                     diag['service_reason'] = why
                 if update.DOCTOR_UNPARSABLE in blockers:
@@ -1843,7 +1857,6 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
             reason = 'uv_failed' if job.get('phase') in ('installing', 'rollback') else (
                 'self_check_failed' if job.get('phase') == 'installed' else upgrade_diag.plan_reason(e))
         if job.get('phase') is None:
-            # Download failures have identical P277 reason/detail/metadata in both entry paths.
             reason = upgrade_diag.plan_reason(e) if reason not in ('unsupported_install', 'not_owner') else reason
             diag.update(upgrade_diag.plan_fields(e))
             if reason != 'not_owner':

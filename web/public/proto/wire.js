@@ -155,7 +155,8 @@ export const CONTROL_ACTIONS = ['native_scheduler_control', 'heartbeat_write', '
   'auth_rescue',                                                            // 0.26.9 (#464): the chat's 重新登录 — login / code / cancel
   'assist_grant', 'assist_revoke', 'assist_term_grant',                                          // 0.26.9 (#468, CONTRACT §B2): official remote assist
   'owner_hosts_set', 'budget_set', 'upgrade_decision',
-  'browser_grant', 'browser_grant_revoke', 'browser_profile_decide'];
+  'browser_grant', 'browser_grant_revoke', 'browser_profile_decide',
+  'hold'];                                                                  // R-0091: pause / resume the whole Agent
 /** The text whose SHA-256 a control signature covers (the target, with the content hash the phone saw). */
 export function controlObject(action, o) {
   if (action === 'fr_report_reply') return `${o.resend === true ? 'resend\n' : ''}${o.id}\n${o.text}`;
@@ -204,6 +205,7 @@ export function controlObject(action, o) {
   if (action === 'pg_del') return String(o.id);
   if (action === 'fr_add') return `${o.id}\n${o.note ?? ''}`;
   if (action === 'fr_discoverable') return o.on ? 'on' : 'off';
+  if (action === 'hold') return o.on === true ? 'on' : 'off';
   if (action === 'fr_card') return `${o.owner ?? ''}\n${o.intro ?? ''}`;
   if (action === 'fr_ctx') return `${o.friend}\n${o.text ?? ''}`;
   if (action === 'fr_gsay') return `devices\n${o.text}`;          // P426 #170: the group is fixed, the text exactly as sent

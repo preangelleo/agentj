@@ -23,8 +23,8 @@ from pathlib import Path
 
 CRED = re.compile(r"(credential|secret|token|password|passwd|private|\.env|\.pem|\.key|id_rsa|id_ed25519)", re.I)
 SKIP = frozenset((".worktrees", "node_modules", "credentials", "__pycache__", "venv", "site-packages"))
-SCAN_BUDGET = 5.0          # P276: seconds for one scan; folders past it keep their cached card or wait for the next scan
-PEEK = 64                  # P276: entries looked at per child folder (the only listing; a huge folder costs no more)
+SCAN_BUDGET = 5.0
+PEEK = 64
 ENTRY_FILES = ("CLAUDE.md", "AGENTS.md")
 _CELL = re.compile(r"[^|\n\r`]{1,120}")
 DOC_MAX = 64 * 1024
@@ -226,7 +226,7 @@ def _from_roster(rows, folder: str) -> dict:
     return {}
 
 
-STAFF_TITLE = ("title", "name_zh", "display_name")     # P308: the owner-language name shown instead of the slug
+STAFF_TITLE = ("title", "name_zh", "display_name")
 _TOML_KEY = re.compile(r'^(name|description|title|name_zh|display_name)\s*=\s*"((?:[^"\\\n]|\\.)*)"', re.M)
 
 
@@ -394,10 +394,10 @@ def global_dirs(kind: str | None) -> list[str]:
     xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(h, ".config")
     by = {"claude": [os.path.join(claude, "skills")], "codex": [os.path.join(h, ".agents", "skills"), os.path.join(codex, "skills")],
           "opencode": [os.path.join(xdg, "opencode", "skills")],
-          "kimi": [os.path.join(h, ".kimi-code", "skills"), os.path.join(h, ".agents", "skills")],   # P305
-          "qwen": [os.path.join(h, ".qwen", "skills"), os.path.join(h, ".agents", "skills")],   # P310
+          "kimi": [os.path.join(h, ".kimi-code", "skills"), os.path.join(h, ".agents", "skills")],
+          "qwen": [os.path.join(h, ".qwen", "skills"), os.path.join(h, ".agents", "skills")],
           "dsh": [os.path.join(os.environ.get("DSH_HOME") or os.path.join(h, ".dsh"), "skills"),
-                  os.path.join(h, ".agents", "skills")]}   # P329
+                  os.path.join(h, ".agents", "skills")]}
     return by.get(kind) or [d for v in by.values() for d in v]
 
 
@@ -442,7 +442,7 @@ def _folder_entries(root: str, protected: list[str]) -> list[str]:
                 continue
             if any(_inside(real, p) or _inside(p, real) for p in protected):
                 continue
-            with os.scandir(e.path) as it2:      # P276: peek, never list a huge folder whole
+            with os.scandir(e.path) as it2:
                 kids = [k.name for _, k in zip(range(PEEK + 1), it2)]
         except OSError:
             continue
@@ -484,7 +484,7 @@ def scan_folder(root: str, name: str, rows) -> dict:
         w.update(meta)
         w.update(_from_roster(rows, name))
     agents, h1 = _agents(d)
-    w["staff"] = len(agents)                 # P308: before fit() cuts the list
+    w["staff"] = len(agents)
     docs, paths, h2 = _docs(d)
     skills, h3 = [], 0
     for sub in (".claude/skills", ".agents/skills"):
@@ -524,7 +524,6 @@ def fit(w: dict) -> dict:
     return w
 
 
-# ------------------------------------------------------------------ colours (P233 §2)
 def colours(st, wdb: list[dict], now: float) -> dict:
     """{folder: {ci, lap, robot, assigned_at}} for the WDB folders in this scan, persisted in <state>/workflows.json."""
     path = Path(st.root) / "workflows.json" if st is not None else None
@@ -565,7 +564,6 @@ def colours(st, wdb: list[dict], now: float) -> dict:
     return {f: tab[f] for f in here}
 
 
-# ------------------------------------------------------------------ P276: the CEO registry (root documentation/ROLES.md)
 ROSTER_REL = "documentation/ROLES.md"
 ROSTER_MAX = 256 * 1024
 _ROW_WORDS = {"zh": ("手动", "定时", "扫描补登", "## 扫描补登的工作流",
@@ -713,7 +711,6 @@ def busy_folders(items, root: str, ceos: dict) -> set:
     return out
 
 
-# ------------------------------------------------------------------ P308: a CEO without staff, mentioned once per company
 STAFF_HINT = ("「{f}」只有 CEO，还没有员工。可以在手机「工作流」页点「复查组织结构」，让我按它的报告和 RUN.md 提 3–7 个员工方案，"
               "你同意后再写进去。 / {f} has only a CEO and no staff yet: tap Review organization on the phone's Workflows page "
               "and I will propose 3–7 staff roles from its reports and RUN.md, written only after you agree.")
@@ -771,7 +768,7 @@ class Scanner:
         deadline, partial = time.monotonic() + SCAN_BUDGET, False
         for n in names:
             old = self.folders.get(n)
-            if time.monotonic() > deadline:          # P276: over budget → last card (if any) now, the rest next scan
+            if time.monotonic() > deadline:
                 partial = True
                 if old:
                     cache[n] = old
@@ -829,7 +826,7 @@ class Scanner:
             tail["partial"] = True
         if hidden_sk:
             tail["skills_hidden"] = hidden_sk
-        if self.st is not None:          # P426 #181-3 (§39): last use · count · long unused · archivable, and the archive
+        if self.st is not None:
             with contextlib.suppress(Exception):
                 from . import skill_usage
                 tail["skill_use"] = skill_usage.annotate(self.st, skills, kind, None, now)
@@ -994,7 +991,7 @@ def cmd_workflows(a) -> int:
     st = State()
     cfg = st.agent_config() or {}
     root = main_identity.working_root(cfg)
-    if getattr(a, "staff_hint", None):           # P308: before dispatching to a CEO by another route than capability dispatch
+    if getattr(a, "staff_hint", None):
         print(json.dumps(staff_hint(st, root, a.staff_hint), ensure_ascii=False))
         return 0
     pic = Scanner(st).scan(root, cfg.get("kind"), main_identity.language_of(cfg))
@@ -1032,7 +1029,7 @@ def task_assignment(task, pic):
     folder, cwd, who = task.get("workflow"), task.get("cwd"), task.get("who")
     matches = [w for w in ws if folder == w["folder"]] if folder else []
     if not matches and isinstance(cwd, str):
-        real = os.path.realpath(os.path.expanduser(cwd))   # P302: task_meta keeps cwd redacted (「~/…」)
+        real = os.path.realpath(os.path.expanduser(cwd))
         matches = [w for w in ws if _inside(real, os.path.realpath(os.path.join(pic["root"], w["folder"])))]
     if not matches and who:
         matches = [w for w in ws if who == w.get("ceo") or any(who == a["name"] for a in w["agents"])]

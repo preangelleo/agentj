@@ -4601,5 +4601,18 @@
   "trigger.daily_schedule": "到了每日心跳检查时间。",
   "trigger.prompt_changed": "心跳提示文字有变更。",
   "trigger.manual": "你发起了一次心跳检查。",
-  "activity.fileAttached": "附件已放进对话。"
+  "activity.fileAttached": "附件已放进对话。",
+  "lqr.save": "保存二维码到相册",
+  "lqr.saveHint": "趁二维码还有效，打开 App 的扫一扫，从相册里选这张图。",
+  "hold.menu": "暂停 Agent",
+  "hold.resume": "恢复",
+  "hold.pill": "已暂停",
+  "hold.queued": "排队 {n} 件",
+  "hold.confirmTitle": "暂停 Agent？",
+  "hold.confirmText": "这一轮照常做完。之后定时任务、Webhook、好友消息、心跳和后台通知先排队，点「恢复」后按到达顺序执行。你自己的消息照常交给 Agent。",
+  "hold.fail": "没有生效：{why}",
+  "p299.sk.agentj-cloudflare": "Cloudflare：用官方命令行查看和管理 DNS、Workers、R2 等。token 存在手机密钥卡里，Agent 看不到；改动先问你。",
+  "p299.su.agentj-cloudflare": "说「看看我的 Cloudflare 域名」或「改一条 DNS 记录」。",
+  "r0104.queue.busy": "主对话正在做「{label}」，已等 {n} 分钟",
+  "r0104.queue.busyLess": "主对话正在做「{label}」，已等不到 1 分钟"
 }

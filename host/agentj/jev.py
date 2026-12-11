@@ -61,7 +61,7 @@ def resolve(*, st=None, prefs=None, env=None):
         signed = approval_level._live(st, KEY)
         if signed and signed.get("value") == "off":
             return Route("off", confirmed_at=signed["at"], candidate=candidate)
-        choice = ""  # forged / revoked choice never disables review
+        choice = ""
     if choice not in ROUTES:
         # Existing OpenRouter owners keep their current route; official TypeSafe
         # is the recommended choice for new owners without an OpenRouter key.

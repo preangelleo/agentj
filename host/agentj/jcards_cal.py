@@ -31,8 +31,6 @@ def instant(value):
         raise ValueError("bad_time") from None
 
 
-# P428 F2: C0 / C1 controls except \n and \t, plus the Unicode line / paragraph separators — a bare CR, NEL (U+0085) or
-# U+2028 would end an iCalendar line in some parser and let a title inject properties.
 BAD_CHARS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")
 _BREAKS = re.compile("\r\n?|[\x85\u2028\u2029]")
 

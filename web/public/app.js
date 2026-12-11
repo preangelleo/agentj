@@ -240,13 +240,19 @@ let statusKey = ['st.idle'];
 const QUIET_MS = DOWN_DEBOUNCE_MS;
 let quietPaint = false, painted = 'idle';
 const link = createGate({ ms: QUIET_MS, onChange: (v) => {
+  clearInterval(followTick); followTick = v === 'up' ? 0 : setInterval(followSession, 1000);
   document.body.toggleAttribute('data-relink', v === 'quiet');
   if (v === 'down') { quietPaint = false; paintStatus(); rescue.onLinkDown(); }
   else settings.connectionChanged(state === 'ready', v === 'quiet');
   conndlg.update();
 } });
 /** Foreground / resume / network change: a drop that is not over gets a fresh silent window (no flash on unlock). */
-function wakeLink() { link.restart(); }
+function wakeLink() { link.restart(); followSession(); }
+// R-0103 (chairman 12-11 「为啥要用户手动刷新啊」): the screen follows the session, never the other way round. A ready session
+// is shown connected — on every frame it hears (session onLive, the heartbeat's pong included) and once a second while the
+// link gate is not up — whatever a late or superseded path painted last. Nothing to click, nothing to reload.
+let followTick = 0;
+function followSession() { if (state !== 'ready' && session.isReady()) setStatus('ready', 'st.ready'); }
 let downSince = 0, hintTimer = 0, knownHost = { plat: null, boot: null };   // P287: see paintOffHint
 // 0.31.2 clone-guard (SPEC §5): the relay said the host is down because a copy of it on another computer reported itself
 // (session.js onHostCloned). Only the words change: #connDlg says why (conn-dlg.js `cloned`), the P287 「电脑睡着了？」 line
@@ -440,7 +446,7 @@ session.configure({
     openFriendsWanted();
     reversePairing = false;
     if (pendingRv) { const c = pendingRv; pendingRv = null; rvpair.approve(c).catch(() => {}); }
-    if (readyCh && readyCh !== session.channel()) snap.clearSettledApprovals();
+    if (readyCh && readyCh !== session.channel()) { snap.clearSettledApprovals(); controls.resetHold(); }
     passkey.setChannel(session.channel());            // P566 (#350): own-key get() asks only for this computer's keys
     readyCh = session.channel();                      // P566 review N1: the computer the cards on screen came from
     if (!api.canSign()) api.initSign().catch(() => {});   // N-W2: the approval key could not be read at load — read it now
@@ -463,6 +469,7 @@ session.configure({
   onApp,
   onUiError: (e, t) => { document.body.dataset.uiError = `${t}: ${e && e.message}`; },
   onHostDown: onHostGone,
+  onLive: followSession,
   onHostCloned: (on) => { hostCloned = on === true; paintOffHint(); conndlg.update(); },
   onRevoked: revoked,
   onPairFailed: pairFailed,
@@ -633,6 +640,7 @@ function onApp(m) {
     case 'push_key': push.gotPushKey(m.k); return;
     case 'push_state': push.gotPushStatus(m.on, m.r, m.restore_existing); return;
     case 'estop_state': controls.setEstop(m); if(m.on===true)forgetDownloads(); snap.S.estop = { ...controls.estop }; return;
+    case 'hold_state': controls.setHold(m); return;
     case 'hist_read': relay.ownerRead(m); return;
     case 'hist_meta': snap.setMeta(m); relay.historyMeta(); relay.ownerRead(m); return;
     case 'hist_turn': snap.pushTurn(m); return;
@@ -828,6 +836,7 @@ function showIdle() {
   setAgentName(null, false);
   show('pair');
   setStatus('idle', 'st.idle');
+  controls.resetHold();
   reversePairing = false;
   rvpair.showCode().catch(() => {});
   $('pair-rv').hidden = !pendingRv;
@@ -1678,13 +1687,16 @@ function wire() {
   friends.wire();
   for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', leavePage);
   $('act-more').addEventListener('click', () => controls.loadActivity(false));
-  $('resume').addEventListener('click', controls.onResume);
+  $('resume').addEventListener('click', controls.onBannerResume);
+  $('set-hold').addEventListener('click', controls.onHold);
   const unpairAsk = async () => {
     closeMenu();
     if (await confirmSheet(t('menu.unpairTitle'), t('menu.unpairText'), t('menu.unpairYes'), true)) forgetHost();
   };
   $('unpair').addEventListener('click', unpairAsk);
-  initVersionNotice(settings.refreshApp, {blocked: relay.refreshBlocked, save: relay.saveDraft});
+  // R-0103: a page that has not reached its computer for the whole quiet window (the offline card offers 「更新并刷新」) follows a
+  // newer web page by itself too, after the same 10 s idle, draft saved first — an old page may be why it cannot connect.
+  initVersionNotice(settings.refreshApp, {blocked: () => relay.refreshBlocked({offline: link.state() === 'down'}), save: relay.saveDraft});
   conndlg.init({
     link: () => link.state(), elapsed: () => link.elapsed(), painted: () => painted, paired: () => PAIRED_VIEWS.includes(view),
     cloned: () => hostCloned,

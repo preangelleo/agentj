@@ -86,7 +86,7 @@ class Result(unittest.TestCase):
         from agentj import elevate
         with patch.object(host_diagnostics, 'agent_side', return_value=True), patch.object(elevate, 'client_request', side_effect=OSError) as call, contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(host_diagnostics.request('support', wait=0), 1)
-        self.assertLessEqual(call.call_args.kwargs['timeout'], 90)
+        self.assertLessEqual(call.call_args.kwargs['timeout'], 270)   # R-0089: 90 s + the preview card's 180 s
         call.assert_called_once()
         self.assertIn('Submission is unconfirmed', out.getvalue())
         self.assertIn('agentj support list', out.getvalue())

@@ -203,7 +203,7 @@ async def run(host, release=False):
             pending.append(item)
         pending = [x for x in pending if id(x) in queued or getattr(x, 'state', None) == 'pending']
     from . import native_advisory
-    stale = native_advisory.take_held(old)   # 0378: P424 held messages follow the reopened conversation or are said undelivered
+    stale = native_advisory.take_held(old)
     native_advisory.drop_controls(host, old, pending)  # 0378 Q3: a waiting /compact · /clear is ended here, never orphaned or carried
     await old.stop()  # cancels the current actor and releases its turn lock; only owned native processes are killed
     ended = native_advisory.process_ended(old)   # only a native that is verifiably gone cannot run them

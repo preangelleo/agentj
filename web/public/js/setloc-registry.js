@@ -137,6 +137,8 @@ export const LOCATORS = Object.freeze({
   "s-safety": Object.freeze({"sel":"#set-s-safety","page":"main","kind":"section"}),
   "row.p435.estop": Object.freeze({"sel":"#set-main .setrow:has([data-i18n=\"p435.estop\"])","page":"main","kind":"row"}),
   "estop": Object.freeze({"sel":"#set-estop","page":"main","kind":"button"}),
+  "hold-row": Object.freeze({"sel":"#set-hold-row","page":"main","kind":"row"}),
+  "hold": Object.freeze({"sel":"#set-hold","page":"main","kind":"button"}),
   "level-row": Object.freeze({"sel":"#set-level-row","page":"main","kind":"row"}),
   "level-row/set-level=safe": Object.freeze({"sel":"#set-level-row button[data-set-level=\"safe\"]","page":"main","kind":"button"}),
   "level-row/set-level=standard": Object.freeze({"sel":"#set-level-row button[data-set-level=\"standard\"]","page":"main","kind":"button"}),

@@ -86,7 +86,6 @@ def _sync(path: pathlib.Path) -> None:
             os.close(fd)
 
 
-# ------------------------------------------------------------ host.log lines (P292)
 LOOP_WAIT = 0.02       # s: the loop waits at most this long for its line to land while the disk is healthy
 BUFFER_FOR = 30.0      # s: after one wait ran out the loop hands its lines over without waiting, for this long
 LOG_MAX_LINES = 4096   # per file: ~2 min of the busiest host.log seen (a reconnect storm) — far more than one stall
@@ -254,7 +253,7 @@ def _guard_loop() -> None:
     g = guard()
     _guards[id(loop)] = g
     from . import bg
-    bg.spawn(g.__anext__(), "diskq_guard")          # P192 (B13): held (the loop keeps only a weak reference)
+    bg.spawn(g.__anext__(), "diskq_guard")
 
 
 def _submit(job) -> None:

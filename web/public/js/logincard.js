@@ -52,8 +52,9 @@ function build() {
   const acts = mk('div', 'lqr-acts');
   const check = node('button', 'lqr-check', 'aj-action aj-action--primary'); check.type = 'button';
   const refresh = node('button', 'lqr-refresh', 'aj-action aj-action--primary'); refresh.type = 'button'; refresh.hidden = true;
+  const save = node('button', 'lqr-save', 'aj-action'); save.type = 'button';
   const close = node('button', 'lqr-close', 'aj-action'); close.type = 'button'; close.hidden = true;
-  acts.append(check, refresh, close);
+  acts.append(save, check, refresh, close);
   const tg = node('button', 'lqr-tg', 'aj-action aj-action--quiet lqr-tg'); tg.type = 'button'; tg.hidden = true;
   const later = node('button', 'lqr-later', 'aj-action aj-action--quiet lqr-later'); later.type = 'button';
   box.append(node('p', 'lqr-kicker', 'elev-kicker'), node('h2', 'lqr-title'), node('p', 'lqr-warning', 'elev-note'),
@@ -65,6 +66,7 @@ function build() {
   check.addEventListener('click', () => act('login_qr_check'));
   later.addEventListener('click', () => act('login_qr_cancel'));
   refresh.addEventListener('click', () => doRefresh());
+  save.addEventListener('click', () => saveQr());
   close.addEventListener('click', () => {
     if (cards.size || !ended.size) return;
     retire(ended.keys().next().value);
@@ -217,6 +219,8 @@ function render() {
   $('lqr-check').textContent = cli?.check ?? t('lqr.check');
   $('lqr-check').hidden = !c || !!c.imageFailed;
   $('lqr-check').disabled = busy || c?.progress === 'checking';
+  $('lqr-save').textContent = t('lqr.save');
+  $('lqr-save').hidden = !c || c.restricted || !!c.imageFailed;
   $('lqr-refresh').textContent = t('lqr.refresh');
   $('lqr-refresh').hidden = !e?.id || !!e?.closed || !!e?.restricted || !!e?.cli;
   $('lqr-refresh').disabled = !!e?.pending;
@@ -289,6 +293,23 @@ async function act(kind) {
   busy = true; render();
   try { await sendApp({ t: kind, id: c.id, n: c.n }, g); }
   catch { c.progress = previous; busy = false; render(); toast(t('elev.fail'), 3000); }
+}
+// The phone's own copy of the shown PNG: iOS share sheet → Save Image; Android / no file sharing → a download (photo pickers list it).
+async function saveQr() {
+  const c = cards.values().next().value;
+  if (!c || c.restricted || c.imageFailed || c.deadline <= Date.now()) return;
+  const now = new Date(), name = `agentj-login-${c.site}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}.png`;
+  const blob = new Blob([Uint8Array.from(atob(c.img.slice(c.img.indexOf(',') + 1)), ch => ch.charCodeAt(0))], { type: 'image/png' });
+  const file = new File([blob], name, { type: 'image/png' });
+  if (!/Android/.test(navigator.userAgent) && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); toast(t('lqr.saveHint'), 4800); return; }
+    catch (e) { if (e?.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = mk('a', undefined, undefined, 'aj-auth-card'); a.href = url; a.download = name; a.hidden = true;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast(t('lqr.saveHint'), 4800);
 }
 async function toggleTg() {
   const c = cards.values().next().value;

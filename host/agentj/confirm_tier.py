@@ -32,8 +32,8 @@ OWNER_ACTIONS = {
     "mem_rm": "reversible", "mem_undo": "reversible", "task_on": "reversible", "task_off": "reversible", "task_migrate": "reversible",
     "estop": "none",
     # ③ irreversible: Face ID even from the owner's own remote
-    "dev_unbind": "irreversible",           # P573 (b): unbinding another remote keeps Face ID (a found phone could do it)
-    "wechat_unbind": "reversible",          # P573: WeChat can be bound again — the owner's signed tap is the instruction
+    "dev_unbind": "irreversible",
+    "wechat_unbind": "reversible",
     "approval_widen": "irreversible",       # a level that asks less (full / harness), goal without cards, Jev off
 }
 
@@ -65,8 +65,6 @@ def agent_requirement(tool: str, tool_input=None, *, env=None) -> str:
 HARNESS_KINDS = ("spend", "delete", "seat", "secret_out")
 _FILE_RM = frozenset({"rm", "rmdir", "unlink", "shred", "srm", "wipe"})
 _OVERWRITE = frozenset({"shred", "srm", "wipe"})     # these rewrite the file's content: a hard link would reach the owner's
-# what may stand next to a scratch removal in one command: nothing that makes, moves or links files (a link planted in the
-# same command, `mv ~/x /tmp/y && rm -rf /tmp/y`) — security review of phase 2D
 _BESIDE = _FILE_RM | {"echo", "printf", "true", "false", ":", "test", "[", "ls", "sleep", "wc", "agentj", "ssh"}
 # generated output: the first folder below the work folder (a fixed list, not .gitignore: the Agent can write that file)
 GENERATED = frozenset({"build", "dist", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
@@ -131,7 +129,7 @@ def _owner_delete(command: str, items, workdir) -> bool:
     if not rules:
         return False
     if rules <= _RECOVERABLE_GIT and _only_refs(command):
-        return False                                 # P573: a local branch / tag comes back from the reflog
+        return False
     if rules - {"delete.rm", "delete.shred", "delete.srm", "delete.wipe"}:
         return True                                  # git / cloud / SQL / find -delete …: the owner's data
     if re.search(r"(?<![&>|])&(?![&>])", command):
@@ -148,8 +146,6 @@ def _owner_delete(command: str, items, workdir) -> bool:
     return False
 
 
-# P573 (#386 ⑤, REPORT-573 §三 「去掉」): deleting a local git branch or tag is recoverable (`git reflog`, the commit stays
-# until gc) — not the owner's data lost. Everything else git deletes (reset --hard, clean, stash drop, a remote branch …) is.
 _RECOVERABLE_GIT = frozenset({"delete.git_branch", "delete.git_tag"})
 
 
@@ -191,7 +187,7 @@ def harness_keeps(tool: str, tool_input=None, *, env=None, workdir=None):
         paths = inp.get("files") if isinstance(inp.get("files"), list) else [inp.get("file_path") or inp.get("path")]
         return None if paths and all(_scratch(p, workdir, False) for p in paths) else "delete"
     if tool == "ExitWorktree" and inp.get("action") == "remove" and inp.get("discard_changes"):
-        return "delete"                              # P553: uncommitted work in the worktree is thrown away
+        return "delete"
     if _moved_away(inp.get("source"), inp.get("destination"), workdir):
         return "delete"                              # an MCP move_file into scratch
     m = re.search(r"（移动到 (.+)）$", str(inp.get("new_string", ""))) if tool == "Edit" else None
@@ -199,7 +195,7 @@ def harness_keeps(tool: str, tool_input=None, *, env=None, workdir=None):
         return "delete"                              # a Codex file change moving a file into scratch
     operation = tool.split("__")[-1] if tool.startswith("mcp__") else tool
     shell = operation in ("Bash", "exec_command", "shell_command", "execute_command", "bash") or (
-        tool == "Monitor" and "command" in inp)          # P553: Monitor's command is a shell command
+        tool == "Monitor" and "command" in inp)
     raw = inp.get("command", inp.get("cmd", ""))
     text = " ".join(shlex.quote(str(w)) for w in raw) if isinstance(raw, list) else str(raw)
     patch = text if shell else str(inp.get("command", inp.get("patch", inp.get("input", "")))) if tool == "apply_patch" else ""

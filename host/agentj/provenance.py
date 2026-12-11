@@ -199,8 +199,6 @@ def normalize(src) -> dict:
     return {"kind": "unknown", "role": "group"}
 
 
-# P0325: one host-attested owner-turn vocabulary.  Transport proof (a live
-# application frame) is deliberately not an identity class and never upgrades one.
 TURN_CLASSES = (
     "direct_owner_turn", "verified_owner_channel", "host_system_turn",
     "same_owner_delegated_task", "external_untrusted",
@@ -263,7 +261,7 @@ def accepts_operation(agent=None, operation: str = "", src=None) -> bool:
 CHANNELS = {("wechat", "owner"): "wechat", ("telegram", "owner"): "telegram", ("email", "owner"): "mail", ("hook", "owner"): "hook"}
 
 
-HOOK_LIVE = None     # R-0081 r1 (M4): hook_service.HookService.owner_live — a HostHook is an owner channel only while live
+HOOK_LIVE = None
 
 
 def owner_channel(src) -> str | None:

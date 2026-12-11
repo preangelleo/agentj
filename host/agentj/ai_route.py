@@ -181,7 +181,6 @@ def alternatives(region: str | None) -> list[dict]:
     return cn + intl if region == "CN" else intl + cn
 
 
-# P328: the first recommendation by region — mainland China → Ark (Lite first), Hong Kong / Macau → Kimi, unknown → both
 PRIMARY = {"CN": "ark", "HK": "kimi", "MO": "kimi"}
 
 
@@ -242,7 +241,6 @@ def steps(lang: str, env_file: str) -> list[str]:
             f"Only when K3.1 Pro is available in both the account and OpenCode model list, run `agentj agent switch opencode --model {d['model']}` (light tasks: {d['model_light']}); keep thinking enabled, otherwise keep the existing model."]
 
 
-# P310: Alibaba Cloud Bailian Token Plan (personal) — a mainland option next to Ark (P328) and Kimi (bailian.py)
 def bailian_info() -> dict:
     from . import bailian
     p = bailian.plan("token-plan")
@@ -287,7 +285,6 @@ def bailian_steps(lang: str) -> list[str]:
             "⚠ " + bailian.TERMS["en"]]
 
 
-# P305: the same membership in Kimi's own CLI instead of OpenCode — the owner picks (harness_options in --json)
 HARNESS_OPTIONS = ("opencode", "kimi")
 
 
@@ -359,7 +356,7 @@ def render(res: dict, lang: str) -> str:
     if res["route"] in ("kimi", "unsure"):
         out += list(PICK[i])
         ark_block = [ARK_HEAD[i], *(f"  {n}. {t}" for n, t in enumerate(ark_steps(lang), 1))]
-        ark_first = res.get("primary") != "kimi"          # mainland or unknown: Ark's steps first; HK / MO: after Bailian (P335)
+        ark_first = res.get("primary") != "kimi"
         if ark_first:
             out += ark_block
         out.append(KIMI_HEAD[i])

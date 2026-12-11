@@ -26,21 +26,18 @@ from .envcompat import getenv
 from .text import clean_line
 
 LABEL = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "kimi": "Kimi Code", "qwen": "Qwen Code", "dsh": "DeepSeek Harness",
-         "core": "Agent J Harness"}   # P359: our own kernel (agentj/core), offered only with AGENTJ_CORE=1
+         "core": "Agent J Harness"}
 BIN_ENV = {"claude": "AGENTJ_CLAUDE_BIN", "codex": "AGENTJ_CODEX_BIN", "opencode": "AGENTJ_OPENCODE_BIN", "kimi": "AGENTJ_KIMI_BIN",
            "qwen": "AGENTJ_QWEN_BIN", "dsh": "AGENTJ_DSH_BIN"}
-# P305: Kimi Code CLI (`kimi` 2.2.0+) over ACP (agent_kimi.py / acp.py)
-SUPPORTED = ("claude", "codex", "opencode", "kimi", "qwen", "dsh")   # P310: + Qwen Code (`qwen --acp`, agent_qwen.py)
+SUPPORTED = ("claude", "codex", "opencode", "kimi", "qwen", "dsh")
 # P329: + DeepSeek Harness (`dsh --profile acp`, agent_dsh.py) — the engine inside Olares' Lares
-# API-key variables of the model vendors OpenCode knows (its bundled models.dev list, 1.18.32): checked by NAME only.
-# KIMI_API_KEY (P279): Kimi For Coding (kimi-code-plan-cn / -global) — launchd loads only names listed here.
 OPENCODE_KEY_ENV = ("ZHIPU_API_KEY", "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "MOONSHOT_API_KEY", "KIMI_API_KEY", "ARK_API_KEY",
                     "MINIMAX_API_KEY", "SILICONFLOW_CN_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY", "OPENAI_API_KEY",
                     "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY",
-                    "BAILIAN_TOKEN_PLAN_API_KEY",   # P310: bailian.py presets
-                    "ARK_CODING_PLAN_API_KEY",   # P315: ark.py preset
-                    "ARK_AGENT_PLAN_API_KEY",    # P395: ark.py Agent Plan preset
-                    "TIANYI_API_KEY", "TELEAI_API_KEY")   # P0389: opencode_provider.KNOWN presets
+                    "BAILIAN_TOKEN_PLAN_API_KEY",
+                    "ARK_CODING_PLAN_API_KEY",
+                    "ARK_AGENT_PLAN_API_KEY",
+                    "TIANYI_API_KEY", "TELEAI_API_KEY")
 NAMES = ("claude", "codex", "opencode", "kimi", "qwen", "dsh")
 LATER = "coming in a later version"
 VERSION_TIMEOUT = 15
@@ -271,7 +268,7 @@ def names() -> tuple:
 
 
 def _one(name: str, environ=None) -> dict:
-    if name == "core":                  # P359: built in — nothing to install; "logged in" = a preset key name is set
+    if name == "core":
         from .core.presets import record
         return record(environ)
     from . import olares_probe
@@ -287,7 +284,7 @@ def _one(name: str, environ=None) -> dict:
         wrapped = wrapper(path)
         real = os.path.realpath(path)
         if not wrapped and real not in versions:
-            from .fence import gated, isolation_off, trusted, unfenced_ok   # review r3-1: an owner-writable link to a root program is not run
+            from .fence import gated, isolation_off, trusted, unfenced_ok
             versions[real] = version_of(real) if unfenced_ok(real) and (trusted(path) or not gated()) or isolation_off() else None
         installs.append({"path": path, "wrapper": wrapped, "selected": bool(exe and real == exe),
                          "version": None if wrapped else versions.get(real)})
@@ -351,7 +348,7 @@ def _one(name: str, environ=None) -> dict:
     status, where = opencode_login(version, exe=exe) if name == "opencode" else login_of(name)
     if name == "opencode":
         rec["note"] = "Local credential hints only; verify the running selected provider connection. Prefer Claude Code."
-    if status == "free":       # P298: OpenCode's free models need no login — usable; the installer passes free_model on
+    if status == "free":
         from . import opencode_free
         model = opencode_model()
         rec.update(login="free", note=where + ". Data terms differ per free model; a model of the owner's own is better "
@@ -381,7 +378,7 @@ def detect(environ=None) -> dict:
     return {"harnesses": hs, "usable": usable, "decision": decision}
 
 
-PROBE_TIMEOUT = 60   # s per harness (P155: the switch gate's bound)
+PROBE_TIMEOUT = 60
 SIGNED_OUT_CODES = ("native_failed", "call_failed")   # a timeout / empty reply keeps its own code
 
 
@@ -535,32 +532,32 @@ def probe(only: tuple | list | None = None, model: str | None = None, timeout: f
                         if len(e.args) > 1 and e.args[1] and e.args[0] != "provider_key":
                             h["probe_error"] = e.args[1]
                         raise BotError(e.args[0]) from None
-                elif h["name"] == "core":          # P359: one tool-free call on the chosen preset, key by name
+                elif h["name"] == "core":
                     from .core.llm import hello
                     try:
                         reply = hello(cfg.model, timeout)
                     except Exception as e:  # noqa: BLE001 — a fixed code, never the vendor's text
-                        raise BotError("quota_exhausted" if _limit_code(str(getattr(e, "detail", "") or ""))   # P423 #138
+                        raise BotError("quota_exhausted" if _limit_code(str(getattr(e, "detail", "") or ""))
                                        else "not_logged_in" if getattr(e, "kind", "") == "auth" else "call_failed") from None
-                elif h["name"] == "kimi":          # P305: over ACP (stdin), plan mode, every permission refused
+                elif h["name"] == "kimi":
                     from . import agent_kimi
                     try:
                         reply = agent_kimi.probe(h["executable"], env, timeout, cfg.model, _kimi_region())
                     except agent_kimi.ProbeError as e:
                         raise BotError(str(e.args[0]) if e.args else "call_failed") from None
-                elif h["name"] == "qwen":        # P310: the same ACP probe, `qwen --acp`, the key card's key
+                elif h["name"] == "qwen":
                     from . import agent_kimi, agent_qwen
                     try:
                         reply = agent_qwen.probe(h["executable"], env, timeout, cfg.model)
                     except agent_kimi.ProbeError as e:
                         raise BotError(str(e.args[0]) if e.args else "call_failed") from None
-                elif h["name"] == "dsh":         # P329: the same ACP probe, `dsh --profile acp`, Agent J's route / key card
+                elif h["name"] == "dsh":
                     from . import agent_kimi, agent_dsh
                     try:
                         reply = agent_dsh.probe(h["executable"], env, timeout, cfg.model)
                     except agent_kimi.ProbeError as e:
                         raise BotError(str(e.args[0]) if e.args else "call_failed") from None
-                elif h["name"] == "opencode" and opencode_v2(h.get("version")):   # P395 (#144): 2.x on its own /api
+                elif h["name"] == "opencode" and opencode_v2(h.get("version")):
                     from . import agent_opencode2, opencode_free
                     try:
                         reply = agent_opencode2.probe(h["executable"], oc_model, env, timeout,
@@ -570,7 +567,7 @@ def probe(only: tuple | list | None = None, model: str | None = None, timeout: f
                             h["probe_error"] = e.args[1]
                         raise BotError(str(e.args[0]) if e.args else "call_failed") from None
                 elif h["name"] == "opencode" and _free_path(oc_model, h):
-                    reply = _formal_probe(h["executable"], oc_model, env, timeout)   # P298: the free tier's own path
+                    reply = _formal_probe(h["executable"], oc_model, env, timeout)
                 else:
                     cmd = native.command(cfg, root, env, selected=h["executable"])
                     why, raw = [], None
@@ -578,7 +575,7 @@ def probe(only: tuple | list | None = None, model: str | None = None, timeout: f
                         raw = native.run(cmd, "Hello. Reply with a short greeting only.", env, root, timeout=timeout, why=why,
                                          capture_stderr=h["name"] == "claude")
                         reply, _ = native.parse(h["name"], raw)
-                    except BotError as e:      # P298: refused as "not OpenCode's own client" → the formal chat path
+                    except BotError as e:
                         if h["name"] != "opencode" or not e.args or e.args[0] != "free_tier":
                             if h["name"] == "claude" and e.args and e.args[0] == "native_failed":
                                 from . import claude_auth
@@ -588,9 +585,9 @@ def probe(only: tuple | list | None = None, model: str | None = None, timeout: f
                                 raise
                             line = _v1_line(why[0] if why else "", env) if h["name"] == "opencode" else None
                             if line:
-                                h["probe_error"] = line       # P395: OpenCode's own error, one redacted line
+                                h["probe_error"] = line
                             limit = _limit_code((why[0] if why else "") + "\n" + (raw or ""))
-                            if limit:                         # P423 #138: a used-up quota is no login
+                            if limit:
                                 raise BotError(limit) from None
                             raise
                         reply = _formal_probe(h["executable"], oc_model, env, timeout)
@@ -604,10 +601,10 @@ def probe(only: tuple | list | None = None, model: str | None = None, timeout: f
         except (OSError, ValueError, TypeError):
             h["probe_reason"] = "call_failed"
         if not h["callable"] and h.get("probe_reason") in SIGNED_OUT_CODES and _limit_code(h.get("probe_error") or ""):
-            h["probe_reason"] = "quota_exhausted"   # P423 #138: OpenCode 2.x said its quota is used up (its own line)
+            h["probe_reason"] = "quota_exhausted"
         if not h["callable"] and h.get("probe_reason") in SIGNED_OUT_CODES and no_login(
                 h["name"], model if only is not None and len(only) == 1 else None, h.get("version")):
-            h["probe_reason"] = "not_logged_in"     # P282: say why — no login this environment can see — not "failed"
+            h["probe_reason"] = "not_logged_in"
     d.update(usable=usable, decision="none" if not usable else f"use:{usable[0]}" if len(usable) == 1 else "ask_owner")
     return d
 
@@ -662,7 +659,7 @@ def main(as_json: bool = False, call_probe: bool = False, only=None, model: str 
                  f"{h['version']} · " + ("暂不支持 / not supported yet (" + LATER + ")" if not h["supported"] else
                                           {True: "已登录 / logged in", False: "没登录 / not logged in",
                                            None: "登录状态未知 / login unknown"}[h["logged_in"]]))
-        if h.get("probe_reason") in ("quota_exhausted", "rate_limited"):   # P423 #138: the probe's word, not the login file's
+        if h.get("probe_reason") in ("quota_exhausted", "rate_limited"):
             state += (" · 额度 / 用量已用完，不是没登录 / quota used up, not a login problem" if h["probe_reason"] == "quota_exhausted"
                       else " · 被限流，等一会儿再试 / rate limited, try again later")
         print(f"{LABEL[h['name']]:<12} {state}")

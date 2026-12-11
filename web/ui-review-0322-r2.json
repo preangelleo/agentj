@@ -62,7 +62,7 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "2a2829c2f3cb64a31e2c91595f4c434dfcfd92d37cbc0368190522ceec67c1cf",
+      "sha256": "ec5d05ee985bb659acff8c2969073d0db46ed4928d2f830bf1d7ad5f231fb56d",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -93,7 +93,11 @@
         "INCOMING-0313-ios-camera-pair-1207.md",
         "DESIGN-secret-run-0313.md",
         "SCOPE-credit-low-fix3-0313.md",
-        "SCOPE-credit-low-fix4-0313.md"
+        "SCOPE-credit-low-fix4-0313.md",
+        "vr-0316-dev-1210_R-0086_save_qr",
+        "CONTRACT-0316-pause.md",
+        "SCOPE-vr-r0101-cfcli-1210.md",
+        "vr-r0104-dispatch-1211_R-0104_queue_line"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -107,7 +111,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "72e5e90a5afa30006680b7d61805401027114a689398267ba54b92212d0b6d5b",
+      "sha256": "8caeb1d9564076dd1ca87931f235a72be20ccbced38f36c1eb3eec6ff5fada0b",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -132,6 +136,7 @@
         "INCOMING-0311-compact-while-busy-1204.md",
         "SCOPE-offline-hint-wsl-0313.md",
         "DESIGN-secret-run-0313.md",
+        "CONTRACT-0316-pause.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -214,7 +219,7 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "cc92d3b753b3349bc71d705fd77a29eaae38023ffce54042a01d76b78086c451",
+      "sha256": "cd0d6b32502dcf688a8d1fb4cfdec596cd5d7be06e1572d4af3325060b55f4bc",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -245,7 +250,11 @@
         "INCOMING-0313-ios-camera-pair-1207.md",
         "DESIGN-secret-run-0313.md",
         "SCOPE-credit-low-fix3-0313.md",
-        "SCOPE-credit-low-fix4-0313.md"
+        "SCOPE-credit-low-fix4-0313.md",
+        "vr-0316-dev-1210_R-0086_save_qr",
+        "CONTRACT-0316-pause.md",
+        "SCOPE-vr-r0101-cfcli-1210.md",
+        "vr-r0104-dispatch-1211_R-0104_queue_line"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -259,7 +268,7 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "e81b0c641e93a9dff2cdb30939354ca6df4667a102783311dfabb0e2c538792d",
+      "sha256": "7b21e5e00d71370530187f61a810832235830a8f2bfae4e236c0c4e1c39766ab",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -290,7 +299,11 @@
         "INCOMING-0313-ios-camera-pair-1207.md",
         "DESIGN-secret-run-0313.md",
         "SCOPE-credit-low-fix3-0313.md",
-        "SCOPE-credit-low-fix4-0313.md"
+        "SCOPE-credit-low-fix4-0313.md",
+        "vr-0316-dev-1210_R-0086_save_qr",
+        "CONTRACT-0316-pause.md",
+        "SCOPE-vr-r0101-cfcli-1210.md",
+        "vr-r0104-dispatch-1211_R-0104_queue_line"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -304,7 +317,7 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "e603454d97eb6d9120b462a8028afe3d3557bc04bc305b9f569465af3e1dc0d9",
+      "sha256": "945b1901af1a8e13c4e5390d7f68644744f1107b61f85344275a37e9074196c1",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -335,7 +348,11 @@
         "INCOMING-0313-ios-camera-pair-1207.md",
         "DESIGN-secret-run-0313.md",
         "SCOPE-credit-low-fix3-0313.md",
-        "SCOPE-credit-low-fix4-0313.md"
+        "SCOPE-credit-low-fix4-0313.md",
+        "vr-0316-dev-1210_R-0086_save_qr",
+        "CONTRACT-0316-pause.md",
+        "SCOPE-vr-r0101-cfcli-1210.md",
+        "vr-r0104-dispatch-1211_R-0104_queue_line"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -349,7 +366,7 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "357fa8a98266f17cc70522bc136f93912c34f4a40c7334c8e8c182a0fb24dce2",
+      "sha256": "b4af9910d24a248c78e0c9387d1bf418e3662c8d86cc7e46017e707927813e96",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
@@ -380,7 +397,11 @@
         "INCOMING-0313-ios-camera-pair-1207.md",
         "DESIGN-secret-run-0313.md",
         "SCOPE-credit-low-fix3-0313.md",
-        "SCOPE-credit-low-fix4-0313.md"
+        "SCOPE-credit-low-fix4-0313.md",
+        "vr-0316-dev-1210_R-0086_save_qr",
+        "CONTRACT-0316-pause.md",
+        "SCOPE-vr-r0101-cfcli-1210.md",
+        "vr-r0104-dispatch-1211_R-0104_queue_line"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",
@@ -490,7 +511,7 @@
       ]
     },
     "web/public/js/settings.js": {
-      "sha256": "b49d443cbfdf84722ef50fb960a9647fde24d2808a6681502a8b94cf94959758",
+      "sha256": "0c8e4a6283321da6747c5b9fe727a08a0c6a88415527df357d8012b4235be2a3",
       "approved": [
         "r3_final_decision",
         "SCOPE-0.30.87.md",
@@ -500,7 +521,8 @@
         "APPROVAL-cards-checklist-three-1202.md",
         "REVIEW-0388-round2-ui-1202.md",
         "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
-        "INCOMING-0312-isolation-default-off-1205.md"
+        "INCOMING-0312-isolation-default-off-1205.md",
+        "REPORT-vr-r0103-web-reconnect-1211.md"
       ]
     },
     "web/public/js/t.js": {

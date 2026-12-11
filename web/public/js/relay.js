@@ -1903,11 +1903,15 @@ function showPage(){
   el("localNote").hidden = !(src && src.local);
   const queueList = queuedWatchList();
   queueStuck = queueWatch.check(queueList, hist.turns);
+  // R-0104: the queue line names the turn the Agent is on (this device's, still open) and shows while it works
+  const running = Number.isInteger(activeTurn) ? hist.turns.find(x => x.id === activeTurn && x.end === "open") : null;
+  const busy = {working: cur?.status === "working", label: selfheal.runningLabel(running, t('p0319.attachment'))};
   paintOwnerQueue(queueList.map(q => {
     const turn = hist.turns.find(x => x.id === q.turn);
     const src = turn?.source;
     const watchdog = selfheal.queueOf(turn);
-    const wait = watchdog ? t(...selfheal.prevText(selfheal.waitedNow(turn.id, watchdog, true))) : '';
+    const line = selfheal.queueWait({...busy, id: turn?.id ?? q.turn, q: watchdog, at: q.at});
+    const wait = line ? t(...line) : '';
     // 0378: a row can be removed when the computer answers queue_drop and the page is still only waiting — never the
     // turn the Agent is on (activeTurn) or a page that already has words.
     const drop = C.api.canQueueDrop?.() === true && Number.isInteger(q.turn) && q.turn !== activeTurn && !!turn && !visibleReply(turn);
@@ -3144,8 +3148,8 @@ export function setConn(on, text){
 }
 
 // P251: preserve text through the existing sealed draft store; never discard in-flight card/media work.
-export function refreshBlocked({allowSettings=false}={}){
-  return !!((document.body?.dataset?.view && document.body.dataset.view !== "chat") || !C?.connected() || ptt || asrBusy || sending || atts.length || quotes.length || askBusy || apprBusy || apprHold ||
+export function refreshBlocked({allowSettings=false, offline=false}={}){
+  return !!((document.body?.dataset?.view && document.body.dataset.view !== "chat") || (!offline && !C?.connected()) || ptt || asrBusy || sending || atts.length || quotes.length || askBusy || apprBusy || apprHold ||
     (askState(cur?.ask) === "open" && askSel.id === cur?.ask?.id && askSel.picks.some(p => p.length)) ||
     [...document.querySelectorAll('.gdlg:not([hidden]):not(#version-notice):not(#connDlg):not(#session-help),.ajmodal:not([hidden]),.sheet')].some(n => !(allowSettings && n.id === 'settings') && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden') ||
     (document.activeElement && document.activeElement !== input && document.activeElement.matches('input,textarea,[contenteditable=true]')));

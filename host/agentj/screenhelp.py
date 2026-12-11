@@ -198,8 +198,6 @@ class HelpCards:
                 tid, session, url = _pick_tab(cdp, tab)
                 if not tid:
                     return {"result": "no_tab"}
-                # A background tab never paints: Page.captureScreenshot then hangs (60 s, 10-20). Bring it to the
-                # front first; it stays there — the owner is about to look at exactly this page anyway.
                 with contextlib.suppress(CDPError):
                     cdp.call("Target.activateTarget", {"targetId": tid}, timeout=5)
                 params = {"format": "png", "captureBeyondViewport": False, "fromSurface": True}

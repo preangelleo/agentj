@@ -25,10 +25,6 @@ IMPORT_MAX = 20 * 1024 * 1024
 EMAIL = re.compile(r"[A-Za-z0-9._%+'=-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+")
 CJK = re.compile(r"[㐀-鿿豈-﫿]")
 ID = re.compile(r"c[0-9a-f]{12}")
-# P194 (Leo, 10-13): slot 0 = the seat's owner — name, main e-mail, optional phone. Always first; never merged into, never removed;
-# changed only by the owner (the owner card on a paired phone, Settings, or the owner's own terminal) — the Agent can only ask
-# (`agentj contacts owner set` pops the card). Its addresses are what "send it to me" means everywhere, and what makes a mail
-# owner-directed (owner_route): an address the Agent could write here would be an address that skips the outbound filter.
 OWNER_ID = "c000000000000"
 SELF_WORDS = frozenset(("我", "我自己", "自己", "本人", "主人", "董事长", "me", "myself", "self", "owner"))
 
@@ -218,7 +214,7 @@ def _match(book: dict, c: dict) -> dict | None:
     em = {e["v"] for e in c["emails"]}
     ph = {phone_key(p["v"]) for p in c["phones"]} - {""}
     for o in book["contacts"]:
-        if o["id"] == OWNER_ID:            # P194: nothing is merged INTO slot 0 (an e-mail added there would be an owner address)
+        if o["id"] == OWNER_ID:
             continue
         if em & {e["v"] for e in o.get("emails", [])}:
             return o
@@ -523,7 +519,7 @@ def letter(c: dict) -> str:
 
 
 def ordered(book: dict, how: str = "recent") -> list[dict]:
-    me = [c for c in book["contacts"] if c["id"] == OWNER_ID]          # P194: slot 0 always first
+    me = [c for c in book["contacts"] if c["id"] == OWNER_ID]
     cs = [c for c in book["contacts"] if c["id"] != OWNER_ID]
     if how == "name":
         return me + sorted(cs, key=lambda c: ("#" == letter(c), sort_key(c)))

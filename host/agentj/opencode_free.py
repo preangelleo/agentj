@@ -275,9 +275,9 @@ def probe(exe: str, model: str | None, env: dict, timeout: float, *, sleep=time.
     deadline = clock() + timeout + sum(waits)
     password = secrets.token_urlsafe(32)
     port = _port()
-    root = scratch.make("agentj-oc-probe-")      # P542: private cache, removed in the finally below
+    root = scratch.make("agentj-oc-probe-")
     proc = None
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # 127.0.0.1 never through a proxy
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     auth = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
 
     def call(method, path, body=None, grace=0.0):

@@ -181,11 +181,6 @@ def transcript_context(path, limit: int = 512 * 1024) -> dict:
     return {"plan": "\n".join(plan)[-MAX_TEXT:]} if plan else {}
 
 
-# P198 (P164 D): layer 1's "not dangerous" for the harnesses without a PreToolUse hook. Claude Code's danger hook asks only on
-# a hit, so a low-risk call never reaches the phone. Independent OpenCode / Codex with agent.high_risk_warnings ask Agent J
-# for EVERY call that is not a plain read (our "*" ask rule / approvalPolicy=untrusted): `ls … 2>&1; echo`, `rg`, a heredoc
-# note were each a card (35 in one /goal). Their adapters now pass such a call without a card, as Claude's hook would; a hit
-# (gray included: layer 2 / the card) and every special request still go through Host.ask.
 ALWAYS_ASK = frozenset({"ExternalDirectory", "DoomLoop", "task", "CodexPermissions", "SandboxOnce", "AuthRescue", "AskUserQuestion", "agentj goal"})
 
 

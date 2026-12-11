@@ -81,7 +81,7 @@ class Manager:
     def read(self,req):
         if req.get('op') in API_READS:return self.api_admin().read(req)
         store=self.state();op=req.get('op');bid=req.get('id')
-        if op=='list':return {'bots':store.listing(),'host_timezone':str(store.timezone),'vendors':vendors_public()}   # P348: own-key providers
+        if op=='list':return {'bots':store.listing(),'host_timezone':str(store.timezone),'vendors':vendors_public()}
         c=store.get(bid)
         if op=='detail':
             p=None;problem=None
@@ -141,7 +141,6 @@ class Manager:
                 c['telegram']={**c['telegram'],'enabled':False};store.save(bid,c)
             elif op=='model_key':
                 c['enabled']=False;store.save(bid,c)
-            # P348: the card names the chosen provider's own key (BOT_ARK_API_KEY …) and where to create it
             own=c.get('own_model')
             if op=='model_key' and 'vendor' in req:
                 from .provider import VENDORS
@@ -162,19 +161,16 @@ class Manager:
             return {'name':NAME,'stored':True}
         if op=='attach_telegram':return self.attach_telegram(store,req)
         if op=='telegram_avatar':
-            # P275 card button 「换成 Agent J 头像」: replaces whatever photo the bot has with the official one.
             store.get(bid)
             return {'avatar':await self.avatar('set',bid)}
         if op in ('create','save'):
             raw={'timezone':str(store.timezone),**req['config']} if op=='create' else req['config']
             if op=='save' and isinstance(raw,dict) and isinstance(raw.get('telegram'),dict) and 'owner_bot' not in raw['telegram']:
-                # P297: a save that does not mention the owner-bot switch keeps it (only attach_telegram turns it on)
                 raw={**raw,'telegram':{**raw['telegram'],'owner_bot':store.get(bid)['telegram'].get('owner_bot') is True}}
             raw=config(raw)
             if op=='save':
                 if raw['telegram'].get('owner_bot') and not store.get(bid)['telegram'].get('owner_bot'):raise BotError('use_attach_telegram')
             if raw.get('enabled'):
-                # P199: going public needs a usable Agent J seat; editing a paused bot stays local and free.
                 refusal=getattr(self.host,'seat_refusal',None)
                 if refusal and refusal('bots'):raise BotError('seat_required')
                 if not raw.get('subscription_risk_accepted'):raise BotError('accept_subscription_risk')
@@ -258,7 +254,7 @@ class Manager:
         if req['attach']:
             from .. import telegram as owner_tg
             cfg=owner_tg.enrollment(self.host.st)
-            if not cfg:raise BotError('owner_telegram_required')   # pair the owner first (P283): no owner, no "everyone else"
+            if not cfg:raise BotError('owner_telegram_required')
             same=False
             if (store.secrets(bid)/'TELEGRAM_BOT_TOKEN').is_file() and os.environ.get(cfg['key_env']):
                 with contextlib.suppress(BotError):
@@ -416,7 +412,7 @@ class Manager:
         store.event(bid,'','provider_alert_sent',code)
         from ..text import pick
         en,zh=self.ALERTS[code];title=store.get(bid)['title']
-        self.host.agent_notice(pick(getattr(self.host,'lang','zh'),'客服 bot '+title+'：'+zh+'。','Bot '+title+': '+en+'.'))   # P128: one language
+        self.host.agent_notice(pick(getattr(self.host,'lang','zh'),'客服 bot '+title+'：'+zh+'。','Bot '+title+': '+en+'.'))
         return True
     async def handoff(self,bid,vid,rid):
         store=self.state()

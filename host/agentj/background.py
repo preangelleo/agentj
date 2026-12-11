@@ -55,9 +55,6 @@ def _log_target(path: str) -> bool:
     return "/" not in path and not path.startswith(".") and path.endswith((".log", ".out"))
 
 
-# Flags a pure dispatch may carry: flag → takes a value. Anything else (a subcommand, `--settings` / `--setting-sources`
-# that could switch hooks off, `--mcp-config` / `--plugin-dir` / codex `-c` / `--profile` / `--enable` that load programs or
-# configuration, `--`) → not a dispatch (security review of P552, B1).
 CLAUDE_FLAGS = {"-p": False, "--print": False, "--dangerously-skip-permissions": False, "--permission-mode": True,
                 "--output-format": True, "--input-format": True, "--model": True, "--fallback-model": True,
                 "--max-turns": True, "--verbose": False, "--add-dir": True, "--allowedTools": True, "--allowed-tools": True,
@@ -128,7 +125,7 @@ def _segment(tokens: list) -> tuple[str | None, bool]:
             if tok != "<" and not _log_target(target):
                 return None, False              # an output redirection somewhere other than a log
             if tok == "<" and target != "/dev/stdin" and _cred(target):
-                return None, False              # a credential file fed to the run (review B2)
+                return None, False
             i += 2
             continue
         argv.append(tok)
@@ -182,7 +179,7 @@ def headless(tool: str, tool_input) -> str | None:
         return None                                             # an unquoted heredoc expands $(…) in its body
     for m in _CAT_SUBST.finditer(text):
         if _cred(m.group(1).strip("'\"")):
-            return None                                         # `"$(cat ~/.ssh/id_rsa)"` as the prompt (review B2)
+            return None
     text = _CAT_SUBST.sub(" PROMPT ", text)
     text = _HOME.sub("~", text)
     if _unsafe(text.replace("\\\n", " ")):

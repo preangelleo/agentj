@@ -36,16 +36,12 @@ DEFAULT_DESC = {
            "help": "Which commands work here", "stop": "Stop this turn", "update": "Upgrade Agent J (sending authorizes it)"},
 }
 DEFAULT_GROUP = {"zh": "命令", "en": "Commands"}
-# P73 (ADR-A176): the two friend commands the host answers itself (friend_cmds.py); inserted like every menu item —
-# `/add-friend ` waits for the ID, the page then sends the signed fr_add.
 FRIEND_CMDS = ("add-friend", "my-agent-id")
 FRIEND_DESC = {
     "zh": {"add-friend": "加好友：/add-friend AJ-XXXX-XXXX-XXXX-XXXX [附言]", "my-agent-id": "我的 Agent ID 和分享链接"},
     "en": {"add-friend": "Add a friend: /add-friend AJ-XXXX-XXXX-XXXX-XXXX [note]", "my-agent-id": "My Agent ID and share link"},
 }
 FRIEND_GROUP = {"zh": "好友", "en": "Friends"}
-# P155: /switch-harness goes to the main Agent (inserted like every menu item; the owner may add words before sending).
-# Also appended to an owner's own menu.json that lacks it, so the item never disappears.
 AGENT_DESC = {
     "zh": {"feedback-to-agentj-father": "反馈给 Agent J Father", "switch-harness": "换底层 harness（Claude Code / Codex / OpenCode）：交给主 Agent，先检查、能用才切"},
     "en": {"feedback-to-agentj-father": "Feedback to Agent J Father", "switch-harness": "Switch the harness (Claude Code / Codex / OpenCode): your main Agent checks first, switches only if it works"},
@@ -58,8 +54,6 @@ AGENT_GROUP = {"zh": "主 Agent", "en": "Main Agent"}
 def agent_items(lang: str = "zh") -> list[dict]:
     d = AGENT_DESC.get(lang, AGENT_DESC["zh"])
     return [{"cmd": "/" + c, "desc": d[c], "group": AGENT_GROUP.get(lang, "主 Agent")} for c in slash.AGENT_CMDS]
-# P158: `/goal` — inserted (it needs the goal after it); status / stop are answered by the host, the rest goes to the Agent.
-# Also added to an owner's own menu.json that lacks it, so goal mode is always one tap away.
 GOAL_ITEM = {"zh": {"cmd": "/goal", "desc": "目标模式：/goal <要做成什么，可含截止时间> · /goal status · /goal stop", "group": "命令"},
              "en": {"cmd": "/goal", "desc": "Goal mode: /goal <what to finish, maybe by when> · /goal status · /goal stop",
                     "group": "Commands"}}

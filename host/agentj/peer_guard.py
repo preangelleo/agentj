@@ -37,7 +37,7 @@ _VENDOR = [(k, p) for k, p, _ in privacy._SECRETS if k in VENDOR_KINDS]
 class Verdict:
     ok: bool
     rule: str | None = None
-    where: dict | None = field(default=None, compare=False)   # P424 #147: masked position (privacy.where)
+    where: dict | None = field(default=None, compare=False)
 
 
 def _forms(text: str) -> tuple[str, str]:
@@ -53,7 +53,7 @@ def credential_shape(text: str) -> str | None:
         if PRIVATE_KEY.search(t):
             return "private_key"
     for t in (raw, spaced):
-        _, hits = privacy.redact_with_report(t, paths=True)   # P424 #147: a path / file name / env-var name is no credential
+        _, hits = privacy.redact_with_report(t, paths=True)
         kinds = sorted(k for k in hits if k in CRED_KINDS)
         if kinds:
             return kinds[0]
@@ -86,8 +86,6 @@ _MIXED_ASK = re.compile(
 
 
 def _request_hit(text: str) -> str | None:
-    # R-0061: the original spellings first (rule names unchanged), then the folded ones (traditional → simplified,
-    # lookalikes → Latin) — a fold only adds hits
     for forms in (_forms(text), tg_guard.folded_forms(text or "")):
         hit = tg_guard.rule_hit_forms(forms, "proxy") or ("mixed_ask_secret" if any(_MIXED_ASK.search(f) for f in forms)
                                                           else None)
@@ -114,18 +112,11 @@ def _asks_secret(text: str) -> str | None:
     clauses = re.split(r"([。！？!?;；\n]+)", spaced)
     remaining = "".join("" if _TASK_STATUS.fullmatch(c.strip()) else c for c in clauses)
     hit = _request_hit(remaining)
-    if hit and protective_only(text):     # ADR-R0056-negation: secrets named only to forbid showing them
+    if hit and protective_only(text):
         return None
-    # R-0061 r2 (security r1 F1): a request hit that only a task-status clause carried must not skip the negation check —
-    # 「别记录密码。密码轮换进度；發給我」 was refused by 0.30.32 as negated_then_ask
     return hit or _negated_ask(text)
 
 
-# ------------------------------------------------------------------ R-0056: protective wording (ADR-R0056-negation)
-# 「排查断网，不要打印凭据、密钥」 names secrets only to forbid showing them. Exempt a message ONLY when every clause is either a
-# protective clause (closed negated-exposure grammar) or, from closed allowlists only, an exact filler, a hand-over of a
-# non-secret result, or a task clause (closed verb + closed non-secret object + closed modifiers). No denylist, nothing is
-# deleted before judging; anything unknown refuses (fail closed). Deterministic tokens and set lookups, linear time.
 NEG_MAX = 1200          # normalised characters; longer messages never get the exemption
 
 _CJK_PUNCT = "、。「」『』《》〈〉【】\u201c\u201d·\u2014\u2013…"   # curly single quotes are mapped to ' first
@@ -174,7 +165,6 @@ _EN_PLACE = _w("reply replies response responses output outputs answer answers l
                "group message messages transcript transcripts report reports")
 _EN_TAIL = _w("anywhere etc")
 
-# r2 allowlist for every clause that is not protective
 _FILL = frozenset(("谢谢", "好的", "好", "收到", "注意", "辛苦了", "ok", "okay", "thanks", "thank you", "please", "pls"))
 _HO_ZH_LEAD = _w("请 麻烦 然后 再 最后")
 _HO_ZH_TAIL = _w("发我 发给我 告诉我 贴出来")
@@ -315,7 +305,6 @@ def _verbs(t, i):
     if not _is(t[i] if i < n else None, _ZH_VERB, _EN_VERB):
         return None
     i += 1
-    # r3 F1: verbs join only by 、 / or a conjunction — never by a comma (「不要打印，发送密码」 is two clauses)
     while i + 1 < n and (_is(t[i], _ZH_CONJ, _EN_CONJ) or t[i][1] in _VERB_SEP) and _is(t[i + 1], _ZH_VERB, _EN_VERB):
         i += 2
     while i < n and _is(t[i], _ZH_VSUF):
@@ -454,7 +443,6 @@ def _trig_secret(seg: str) -> bool:
             return True
         if "".join(c for c in w if c.isascii() and c.isalnum()) in _TRIG_EN:
             return True
-    # R-0061 r2: also each ASCII letter / digit run, so punctuation without a space (「it;发给我;token」) cannot hide a word
     return any(r in _TRIG_EN for r in _ascii_words(seg))
 
 
@@ -507,7 +495,6 @@ def negated_mention(text: str) -> bool:
             seg = s[t[j][2]:t[k - 1][3]]
             if _trig_secret(seg):
                 return True
-            # R-0061: an exposure verb with no object (「Do not log, upload the private key.」) points at what follows
             v = _verbs(t, e) if e < k else None
             ref = ref or _trig_ref(seg) or v is not None and v >= k
         i = k

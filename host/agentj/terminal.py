@@ -30,8 +30,8 @@ from .term_shell import (HIST_SETUP, Term, _sha, checked_sudo, classify, local_o
 
 TOOL = "AgentJTerminal"            # the host card for `enable` / `allow` (approval_level.HOST_CARDS, never auto-allowed)
 PHONE_TYPES = ("term_open", "term_line", "term_keys", "term_close", "term_forget", "term_sudo_ok", "term_sudo_no")
-PHONE_TYPES += ("vault_share",)     # P414 (§37.11): term_vshare.py
-PHONE_TYPES += ("term_in", "term_resize", "term_confirm_no")   # 0.26.9 (§38.15): PTY keys / size / 「取消」 (term_pty.py)
+PHONE_TYPES += ("vault_share",)
+PHONE_TYPES += ("term_in", "term_resize", "term_confirm_no")
 PHONE_TYPES += ("term_prefill",)
 ESTOP_OK = ("term_close", "term_forget")
 NONCE_TTL, CONFIRM_TTL, PENDING_MS, CARD_TTL = 120, 120, 180000, 300
@@ -82,9 +82,9 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         self.os_ok = None                     # tests: force the platform answer
         self.proc = "/proc"
         self.python: str | None = None       # R3 (H-1): the helper's system interpreter ("" = none; tests may set it)
-        self.shell: str | None = None        # P437: "bash" / "zsh" (None = this platform's: zsh on macOS, bash elsewhere)
-        self.pty_ok = None                   # 0.26.9: tests may force the PTY answer (None = term_pty.pty_ok())
-        self.pty_shell: str | None = None    # 0.26.9: tests may pin the PTY shell (None = the owner's login shell)
+        self.shell: str | None = None
+        self.pty_ok = None
+        self.pty_shell: str | None = None
         self.watch: asyncio.Task | None = None
         self._bang_init()
         self._vshare_init()
@@ -156,9 +156,9 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         out = {"on": cfg["on"], "os": self.supported(), "me": bool(e), "sudo": mode,
                "web_ok": bool(e) and (e["web"] or not store.is_web(self.st, device)), "minutes": cfg["minutes"],
                "idle_s": store.IDLE_S, "open": t is not None,
-               "pk": bool(device) and self.st.passkey_of_device(device) is not None,   # P417 #185: 「先设置 Face ID」
+               "pk": bool(device) and self.st.passkey_of_device(device) is not None,
                "kind": store.device_kind(self.st, device), "mobile": True, "resume": True, "prefill": True,
-               "modes": ["line", "pty"] if self.pty_supported() else ["line"]}   # 0.26.9 (§38.15): cap term_pty1
+               "modes": ["line", "pty"] if self.pty_supported() else ["line"]}
         why = self.pty_blocked()
         if why:                                  # w2-sec H-3: the page says why the full terminal is not offered
             out["pty_why"] = why
@@ -270,7 +270,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
                     return await self.h.send_app(s, {"t": "term_prefill_res", "id": x.id, "seq": obj.get("seq"),
                                                      "ok": False, "why": problem})
                 return await self.close(problem)
-        if t == "term_in":                                   # 0.26.9 (§B): only from a device on this session's writer list
+        if t == "term_in":
             if s.device not in x.writers:
                 self.refused(s.device, t, "not_writer")      # w2-sec L-4: once per minute, not once per frame
                 return
@@ -280,7 +280,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
             return
         if t == "term_resize":
             return await self.on_resize(x, s, obj)
-        if t == "term_confirm_no":                           # 0.26.9: 「取消」 on a confirm — a held PTY Enter is erased now
+        if t == "term_confirm_no":
             n = obj.get("n")
             if isinstance(n, str) and x.kind == "pty" and x.hold == "confirm" and n == x.hold_n:
                 self._pty_cancel(x, "owner")
@@ -290,7 +290,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         if t == "term_line":
             return await self.on_line(x, s, obj)
         if t == "term_keys":
-            if obj.get("key") in ("int", "quit") and x.kind == "pty":    # 0.26.9: the line discipline sends the signal
+            if obj.get("key") in ("int", "quit") and x.kind == "pty":
                 return await self.on_term_in(x, s, {"d": "\x03" if obj["key"] == "int" else "\x1c"})
             if obj.get("key") in ("int", "quit"):
                 await asyncio.to_thread(self._signal_children, x, signal.SIGINT if obj["key"] == "int" else signal.SIGQUIT)
@@ -368,13 +368,13 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         r = obj.get("r")
         if not wire.is_rid(r):
             return
-        mode = obj.get("mode", "line")       # P417 #185: "enable" = switch on for this remote, then open
+        mode = obj.get("mode", "line")
         if mode not in ("line", "enable", "pty"):
             return await self._res(s, r, "term_open", False, why="shape")
         resume = obj.get("resume")
         if "resume" in obj and (mode != "pty" or not isinstance(resume, str) or not re.fullmatch(r"[0-9a-f]{16}", resume)):
             return await self._res(s, r, "term_open", False, why="shape")
-        size = (obj.get("cols"), obj.get("rows"))     # 0.26.9 (§38.15): pty needs the window size (enable + size = pty)
+        size = (obj.get("cols"), obj.get("rows"))
         if mode == "pty" and not self.pty_supported():
             return await self._res(s, r, "term_open", False, why="fence_dev" if self.pty_blocked() else "os")
         if mode == "pty" and not size_ok(*size):
@@ -393,7 +393,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
             n = secrets.token_hex(16)
             m = store.meta(self.st, s.device)
             salt = m["salt"] if m and m["mode"] == "prf" else secrets.token_bytes(32)
-            vn = secrets.token_bytes(32) if m and m["mode"] == "prf" and m["cred"] == pk["id"] and mode in ("line", "pty") else None   # P414 (M3)
+            vn = secrets.token_bytes(32) if m and m["mode"] == "prf" and m["cred"] == pk["id"] and mode in ("line", "pty") else None
             priv = X25519PrivateKey.generate()
             from .elevate import _raw_pub
             self.opens[n] = {"device": s.device, "r": r, "at": now, "salt": salt, "priv": priv, "vn": vn, "mode": mode}
@@ -481,7 +481,6 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         try:
             await asyncio.sleep(0)            # ctl_pending first
             enable = pend.get("mode") == "enable"
-            # P417 #185: switching on always takes the typed computer password (never a cached one); it becomes an owner entry
             e = {} if enable else store.entry(store.read_config(self.st), s.device) or {}
             if not local_ok(self.h):
                 await asyncio.to_thread(store.drop_local, self.st)
@@ -545,8 +544,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         name = self.h._dname(device) or device
         self.st.log("terminal_cfg", action="enable", via="remote", device=device)
         self._log("terminal_cfg", device, "enable:remote")
-        web = store.is_web(self.st, device)   # security review A1: say so when it is the web version (no --web at the computer)
-        # RESUME 9 ② (Leo 10-21, ADR-P417 A1 exception): every remote is told which remote switched it on and the one-line way off
+        web = store.is_web(self.st, device)
         self._notice(f"网页终端已由遥控器「{name}」开启（Face ID + Agent J 主机登录密码）" + ("，它是网页版遥控器" if web else "")
                      + "。不是你本人开启的话，在 Agent J 主机上运行 agentj terminal disable 立即关闭。",
                      f"Web terminal switched on from the remote \"{name}\" (Face ID + the Agent J host login password)"
@@ -612,7 +610,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
     async def _start(self, s, r, mode, pw, size=None) -> None:
         cfg = store.read_config(self.st)
         x = Term(s, r, mode, pw, cfg["minutes"], self.clock, self.wall)
-        if size is not None and self.pty_supported():          # 0.26.9 (ADR-0269-pty)
+        if size is not None and self.pty_supported():
             x.kind, (x.cols, x.rows), x.vmask = "pty", size, VtMasker()
         if x.kind == "pty" and type(self) is Desk:
             x.owner_binding = self._owner_binding(s.device)
@@ -621,7 +619,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
             x.expires_at = min(x.expires_at, entry["until"])
             x.expires = min(x.expires, self.clock() + max(0, entry["until"] - self.wall()))
         self.term = x
-        self.tr_start(x, store.entry(cfg, s.device) or {})        # P414: the transcript (none for a friend's session, L3)
+        self.tr_start(x, store.entry(cfg, s.device) or {})
         self.owner_acted()
         d = store.root(self.st)
         from . import main_identity, service
@@ -650,7 +648,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         # input permanently invalidates this session's proof, including owner input.
         x.h1_pristine = x.kind == "line" and shell == "bash" and os.path.exists("/bin/bash") and pristine_env(env)
         if sys.platform == "darwin":
-            env = term_mac.fix_env(env)                  # P437: launchd's bare PATH and C locale
+            env = term_mac.fix_env(env)
         env.update(INPUTRC="/dev/null", TERM="dumb", **{TOKEN_ENV: x.token})
         from . import term_pty as _tp                # w2-sec N-3: the session's own cgroup where serve may make one (Linux)
         from .fence import owner_path
@@ -687,8 +685,6 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
                 setup += [f"sudo() {{ {shlex.quote(sudo)} -k -A \"$@\"; }}", f"{shlex.quote(sudo)} -k 2>/dev/null"]
             elif sudo:
                 setup += [f"sudo() {{ printf '%s\\n' {shlex.quote(nopy)} >&2; return 1; }}", f"{shlex.quote(sudo)} -k 2>/dev/null"]
-            # P414 (R3-1): history on in the SAME line as the ready marker — exactly one prompt follows the marker, so a line
-            # sent right after it never takes a stale setup prompt as its own (an empty 「!」 result); zsh_setup ends the same way
             setup += [f"PS1=$'\\\\[\\e]133;A;{mark}\\a\\\\]\\\\w \\\\$ '; PS2='> '",
                       f"set -o history; printf '\\033]133;R;{mark}\\007'"]
         if x.kind == "line":
@@ -710,7 +706,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         self.st.log("term_open", device=x.device, result="ready", status=mode, kind=x.kind)
         self._notice(f"网页终端已打开（{self.h._dname(x.device) or x.device}，最长 {cfg['minutes']} 分钟）",
                      f"Web terminal opened ({self.h._dname(x.device) or x.device}, up to {cfg['minutes']} min)",
-                     {"term": "open"})   # 0.30.3 (董事长 14:5x): the phone that opened it gets 「进入终端」 under this line
+                     {"term": "open"})
         m = {"t": "term_ready", "r": r, "id": x.id, "expires_at": x.expires_at, "idle_s": store.IDLE_S, "sudo": mode,
              "cwd": service.tilde(cwd), "mode": x.kind}
         if x.kind == "pty" and type(self) is Desk:
@@ -827,8 +823,6 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
 
     async def on_line(self, x: Term, s, obj: dict) -> None:
         line, seq = obj.get("line"), obj.get("seq")
-        # 0.26.9: the signed answer to a held PTY Enter carries the shell's own line (a bracketed paste may hold \n / TAB);
-        # it must equal the held copy exactly (checked below), so only its size is limited here
         held = x.kind == "pty" and x.hold == "confirm" and isinstance(obj.get("n"), str) and obj.get("n") == x.hold_n
         if held and isinstance(line, str) and type(seq) is int and len(line.encode("utf-8", "replace")) <= 8 * LINE_MAX:
             pass
@@ -839,19 +833,19 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
                 self._pty_cancel(x, "shape")
             return
         x.last = self.clock()
-        self.owner_acted()                                   # P414 (L4): an owner action resets the term_go budget
+        self.owner_acted()
         bang = obj.get("bang")
         if bang is not None and not wire.is_id22(bang):
             self.st.log("control_refused", device=s.device, action="term_line", reason="shape")
             return
         self.run_mark(x, bang, obj)                          # #584: a reply code block's 「执行」 (term_bang.py)
-        if line_problem(line) and not held:                  # P414 (H1c): invisible / direction characters, > 8 spaces
+        if line_problem(line) and not held:
             self.st.log("control_refused", device=s.device, action="term_line", reason="invisible")
             return await self._frame(x, "\n[这一行含有看不见的字符或一长串空格，没有运行 / the line has invisible characters or a long run "
                                         "of spaces: not run]\n", False)
         if bang is not None and getattr(x, "bang", None) is not None:
-            return await self.bang_refuse(x, bang)          # P414 (§37.12): one running 「!」 at a time
-        if x.kind == "pty" and "n" not in obj:               # 0.26.9: a whole line into the PTY only at the shell prompt
+            return await self.bang_refuse(x, bang)
+        if x.kind == "pty" and "n" not in obj:
             if not x.at_prompt and not x.running and x.hold is None:
                 x.early = (s, obj)                           # before the first prompt: sent when it comes
                 return
@@ -859,8 +853,6 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
                 self.st.log("control_refused", device=s.device, action="term_line", reason="program")
                 return await self.bang_refuse(x, bang, "program") if bang is not None else None
         if bang is not None and not x.at_prompt and x.running:   # (before the first prompt nothing runs yet: not refused)
-            # P414 (R3-1): a program is reading input (a password, a passphrase…) — the line must reach neither the Agent nor
-            # the owner page as `$ line`, and is not written: the owner answers the program in the full-screen terminal.
             self.st.log("control_refused", device=s.device, action="term_line", reason="program")
             return await self.bang_refuse(x, bang, "program")
         if "n" in obj:                                       # the signed + Face ID resend of a confirmed line
@@ -873,21 +865,19 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
                 why = "stale"
             else:
                 why = controls.check(self.st, self.h.nonces, self.h.channel, s.device, obj, "term_line", {"id": x.id, "line": line})
-            if not why and c.get("uv", True):          # P573: Face ID only for a line of the three classes
+            if not why and c.get("uv", True):
                 why = self._assert(s, obj, x.id, "term_line", n, _sha(line))
             self._log("term_line", s.device, "refused:" + why if why else "confirmed", {"id": x.id, "line": line},
                       sig=obj.get("sig"), n=n, ts=obj.get("ts"))
             held = x.kind == "pty" and x.hold == "confirm" and n == x.hold_n
             if why:
                 if held:
-                    self._pty_cancel(x, why)                 # 0.26.9: a failed answer erases the held line
+                    self._pty_cancel(x, why)
                 return
             if held and c.get("pty") == "enter":
-                return self._pty_release(x, line)            # 0.26.9: the held Enter goes, nothing is retyped
+                return self._pty_release(x, line)
             return await self._write(x, line, bang)
         bad = classify(line)
-        # P414 term_go still always confirms. H1's exception is a closed literal
-        # output profile in a proved pristine shell; all other run lines confirm.
         direct = getattr(x, "h1_pristine", False) and _readonly(line)
         agent = self.go_match(line) or (obj.get("run") == 1 and not bad and not direct)
         if agent:
@@ -926,7 +916,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
             return None if x.proc is None or x.closing else await self.pty_line(x, line, bang)
         if x.proc is None or x.writer is None or x.closing:
             return
-        early = not x.at_prompt and not x.running            # P414 (R3-1): before the first prompt — a shell line, not N5 input
+        early = not x.at_prompt and not x.running
         if early:
             x.skip_prompt = 1                                # the setup's own prompt comes next: it is not this line's end
         rec = line if x.at_prompt or early else UNRECORDED   # N5: input into a running program is not recorded
@@ -934,11 +924,9 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
             x.line = line
         m = Masker()
         shown = (m.feed(rec + "\n") + m.close()) if rec != UNRECORDED else rec + "\n"
-        # P414 (R2-N2): the transcript gets the line through the SAME owner masking as the cast (Masker → privacy.owner_text),
-        # never raw — a token typed in a line (`echo <tok>`, `curl -H "X-Api: <tok>"`) must not come back via terminal_read.
         self.tr_add(x, ("$ " + shown) if rec != UNRECORDED else shown)
         if bang is not None:
-            self.bang_start(x, bang, line)                   # P414 (§37.12): this line's output goes back as a chat turn
+            self.bang_start(x, bang, line)
         x.at_prompt, x.running = False, True
         await self._cast(x, "i", shown)
         with contextlib.suppress(Exception):     # never await the pipe here: this runs in the relay receive loop
@@ -984,7 +972,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
                 for j, part in enumerate(parts):
                     prompt = j < len(parts) - 1
                     if prompt and getattr(x, "skip_prompt", 0):
-                        x.skip_prompt, prompt = x.skip_prompt - 1, False   # P414 (R3-1): the setup's prompt, see _write
+                        x.skip_prompt, prompt = x.skip_prompt - 1, False
                     if prompt:
                         x.at_prompt, x.running = True, False
                     await self._out(x, x.masker.feed(part), prompt)
@@ -1011,7 +999,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
             if not prompt:
                 return
         x.win_bytes += size
-        self.tr_add(x, data)                                 # P414: transcript + the running 「!」 get what the page gets
+        self.tr_add(x, data)
         self.bang_out(x, data, prompt)
         await self._cast(x, "o", data)
         for k in range(0, max(1, len(data)), FRAME_CHARS):
@@ -1109,7 +1097,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         if x.kind == "pty" and self.pty_blocked():        # w2-sec H-3: a fenced Agent started without a private /dev
             return await self.close("disabled")
         if x.kind == "pty":
-            self.pty_tick(x)                                 # 0.26.9: an unanswered confirm erases the held line after 120 s
+            self.pty_tick(x)
         x.hidden = None if s.fg else (x.hidden if x.hidden is not None else now)
         if x.hidden is not None and now - x.hidden >= HIDDEN_S:
             return await self.close("background")
@@ -1158,14 +1146,14 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         if x.writer is not None:
             with contextlib.suppress(Exception):
                 x.writer.close()
-        self.pty_closed(x)                                   # 0.26.9: the master, the tty registry, the start-up files
+        self.pty_closed(x)
         tail = (x.vmask or x.masker).close()
         if tail:
             self.tr_add(x, tail)
             self.bang_out(x, tail, False)
             await self._frame(x, tail, False)
             await self._cast(x, "o", tail)
-        self.tr_close(x)                                     # P414: a running 「!」 ends `closed`; the transcript stays ≤ 30 min
+        self.tr_close(x)
         if x.pw:
             from .elevate import wipe
             wipe(x.pw)

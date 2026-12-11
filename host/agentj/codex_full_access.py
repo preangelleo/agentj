@@ -44,8 +44,6 @@ def offered(perm_source) -> bool:
         return False
     if info.get("error") or info.get("top") not in codex_perm.MODES:
         return False
-    # r1 A-1 / A-2: no button the tap could not honour — a symlinked config.toml (the owner's dotfiles; never edited
-    # through) or a selected [profiles.<p>] that keeps its own sandbox_mode after the top-level key is gone
     return codex_perm.is_regular_or_absent() and codex_perm.profile_restricts() is None
 
 
@@ -88,18 +86,18 @@ def apply(st, device: str, sig: dict, *, status=None) -> dict:
     status = status or service.status
     before_info = codex_perm.config_info()
     before = _mode(before_info)
-    if not _pre_record(st, device, sig, before):       # r1 A-3: first, before any branch; no line → nothing runs
+    if not _pre_record(st, device, sig, before):
         _audit(st, device, "refused:audit_failed", before, before, sig=sig)
         return {"code": 1, "before": before, "after": before, "restart": "none", "why": "audit_failed"}
     if before_info.get("error"):
         _audit(st, device, "refused:config_invalid", before, before, sig=sig)
         return {"code": 2, "before": before, "after": before, "restart": "none", "why": "config_invalid"}
-    if not codex_perm.is_regular_or_absent():          # r1 A-1: a symlinked / special config.toml is the owner's own
+    if not codex_perm.is_regular_or_absent():
         _audit(st, device, "refused:config_invalid", before, before, {"detail": "not_regular"}, sig=sig)
         return {"code": 2, "before": before, "after": before, "restart": "none", "why": "config_invalid",
                 "detail": "not_regular"}
     prof = codex_perm.profile_restricts()
-    if prof:                                           # r1 A-2: removing the top-level key would not give full access
+    if prof:
         _audit(st, device, "refused:profile_restricts", before, before, sig=sig)
         return {"code": 2, "before": before, "after": before, "restart": "none", "why": "profile_restricts",
                 "profile": prof}
@@ -167,7 +165,7 @@ def receipt_text(rec: dict, lang: str) -> tuple[bool, str]:
     top_ok = not info.get("error") and info.get("top") is None and not info.get("misplaced")
     zh = lang != "en"
     prof = codex_perm.profile_restricts() if top_ok else None
-    if prof:                                            # r1 A-2: the selected profile still decides — say so plainly
+    if prof:
         return False, profile_text(prof, zh)
     ok = top_ok
     if ok and rec.get("restart") in ("requested", None):

@@ -93,15 +93,14 @@ async def run(order_id: str, st_root=None, environ=None, call=None, fenced: bool
                 raise llm.LLMError("auth", None, "no key")
             denied = o.denied()
             stopped = lambda: o.control() == "stop"
-            extra = m.get("danger_extra")       # P359 review M2: the owner's extra danger rules reach the CEO too
+            extra = m.get("danger_extra")
             if extra is None:
                 try:
                     extra = (st.agent_config() or {}).get("danger_extra")
                 except Exception:  # noqa: BLE001
                     extra = None
-            # P359 review M3: the order says (the parent session's own isolation choice); no environment opt-out
             fence_on = fenced if fenced is not None else m.get("fence", True) is not False
-            if preset.tier != "small":           # P431 C8: the owner's MCP servers, rooted at this project
+            if preset.tier != "small":
                 hub = await asyncio.to_thread(mcp.Hub.for_session, st.root, m["project"], st=st, fenced=fence_on, environ=env)
             mcp_specs = await asyncio.to_thread(mcp.offered, hub, preset.tier)
             gate = Gate(m["project"], client if linked else None, research=m["mode"] == "research", extra=extra,

@@ -55,8 +55,6 @@ def tool_of(title, kind, raw) -> tuple[str, dict]:
         if mapped and (mapped != "Bash" or any(isinstance(inp.get(k), str) for k in ("command", "cmd", "commandLine"))):
             name = mapped
     if kind == "move" and name == "Edit":
-        # P556 (review S1): a move's two ends under the names the four-kinds check reads; none readable → a deletion of
-        # an unknown file (Face ID under 「全放行」, a card otherwise) rather than an edit nobody can judge
         for want, keys in (("source", ("source", "from", "src", "old_path", "oldPath", "path", "file_path")),
                            ("destination", ("destination", "to", "dst", "new_path", "newPath", "target"))):
             if not isinstance(inp.get(want), str):
@@ -111,8 +109,8 @@ class AcpAgent(Agent):
     BIN_ENV, BIN_NAME = "", ""
     MODE_DEFAULT = "default"         # the harness's "ask before anything not read-only" mode (session/set_mode)
     MODES_LOOSER = ()                # modes that approve by themselves: never kept
-    TOOL_ALIAS: dict = {}            # P329: the harness's own tool titles → the danger list's names (dsh: "bash" → "Bash")
-    LOGIN_ERRORS: tuple = ()         # P329: error texts that mean "no / bad model key" (dsh has no ACP auth_required)
+    TOOL_ALIAS: dict = {}
+    LOGIN_ERRORS: tuple = ()
 
     def __init__(self, host, cfg: dict, persist: bool = True, research: bool = False):
         if not persist:
@@ -224,7 +222,7 @@ class AcpAgent(Agent):
         from . import fence
         env = environment(os.environ, self.host.preferences)
         if self.cfg.get("_workflow_ceo"):
-            env = fence.auxiliary_environment(env, self.kind, plan_keys=True)   # P348
+            env = fence.auxiliary_environment(env, self.kind, plan_keys=True)
         env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind)
         env = self.child_env(env)
         self.proc = p = await asyncio.create_subprocess_exec(*resource_policy.work_argv(argv), cwd=self.spawn_cwd(), env=env,
@@ -451,10 +449,6 @@ class AcpAgent(Agent):
                 self.err_tail = (self.err_tail + line.decode("utf-8", "replace"))[-2000:]
 
     async def _read(self, p) -> None:
-        # Audit 11-22 N-H5 (chairman C), the rule of ClaudeAgent._read: a handler failure on one message is logged, the
-        # message skipped and the turn marked; a request that waits on our answer, a mark that cannot be set, or a
-        # failure of the reader itself ends the process tree (before: the loop was left with the agent alive and its
-        # stdout unread — the turn hung). The turn's own end is the answer to `session/prompt` (a plain future).
         waits, pending = self.waits, self.pending
         broken = False
         try:
@@ -623,7 +617,7 @@ class AcpAgent(Agent):
             from .approval_jev import low_risk_pass
             r = ({"behavior": "allow"} if not self.research and low_risk_pass(self.host, self.cfg, name, inp, batch)
                  else await self.host.ask(name, inp, gone, _harness_permission=True, batch=batch,
-                                         **({"background": "task"} if self.cfg.get("_workflow_ceo") else {})))   # P552
+                                         **({"background": "task"} if self.cfg.get("_workflow_ceo") else {})))
             if r.get("behavior") == "allow":
                 ans = yes
         except Exception:  # noqa: BLE001 — fail closed
@@ -713,7 +707,7 @@ class AcpAgent(Agent):
                 return
             detail = err_text(e.err)
             if e.code == AUTH_REQUIRED:
-                self._login_needed(detail)       # P423 #138: a quota sent as auth_required ends in _limit_hit there
+                self._login_needed(detail)
                 return
             if self._limit_hit(detail):
                 return

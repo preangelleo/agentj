@@ -19,20 +19,20 @@ from .compose import Send
 from .text import clean_line
 
 KINDS = ("claude", "codex", "opencode", "kimi", "qwen", "dsh")
-if harness.names()[-1:] == ("core",):   # P359: Agent J Harness joins the switch only when the owner turned it on
+if harness.names()[-1:] == ("core",):
     KINDS += ("core",)
 LABEL = harness.LABEL
 CMD = "switch-harness"
 RECEIPT = "harness-switch.json"
 READY_LIMIT = 300     # s for the asking turn to finish
 UP_WAIT = 120         # s for serve + the new Agent to come up after the restart
-HELLO_WAIT = 180      # s self-introduction (P312)
-HELLO_MAX = 480       # s P312: hard cap, start included
-TURN_MIN = 90         # s P312: min answer wait
-START_LIMIT = 150     # s P312: start probe
-IDLE_WAIT = 120       # s for it to be idle again afterwards (P578: else kept, busy)
-LOST_MAX = 300        # s P578: serve not answering is not counted, up to this
-RECONNECT_GRACE = 30  # s P578: after it answers again
+HELLO_WAIT = 180
+HELLO_MAX = 480
+TURN_MIN = 90
+START_LIMIT = 150
+IDLE_WAIT = 120
+LOST_MAX = 300
+RECONNECT_GRACE = 30
 POLL = 2.0
 _CODE = re.compile(r"[a-z_]{1,40}")
 _OC_MODEL = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:/+-]+")
@@ -226,7 +226,7 @@ def reason_text(code: str, target: str, lang: str = "zh", detail: str | None = N
     l = "en" if lang == "en" else "zh"
     t = REASON[l]
     if code in harness.SIGNED_OUT_CODES and isinstance(line, str) and _MODEL_MISSING.search(line):
-        code = "model_missing"            # P423 #146: "Model not found: <p>/<m>" is never 「多半是没登录或 token 失效」
+        code = "model_missing"
     if isinstance(line, str) and line.strip() and code != "not_logged_in":
         said = LABEL.get(target, target) + (" said: " if l == "en" else " 原话：") + clean_line(line, 200)
         return reason_text(code, target, lang, detail, err) + (f" ({said})" if l == "en" else f"（{said}）")
@@ -263,7 +263,7 @@ def agent_text(text, lang: str = "zh") -> str | None:
     if not m:
         return None
     arg = m.group(1).strip()
-    ark = bool(_ARK_WORDS.search(arg))       # P371: 「OpenCode · 火山方舟」 has its own one-step switch
+    ark = bool(_ARK_WORDS.search(arg))
     if lang == "en":
         head = ("[Menu command /switch-harness] The owner sent \"switch harness\" from the phone menu. Follow the bundled "
                 "skill agentj-switch-harness (scan, probe headless, switch only through its gate).")
@@ -280,7 +280,7 @@ def agent_text(text, lang: str = "zh") -> str | None:
 
 
 _ARK_WORDS = re.compile(r"方舟|火山|豆包|doubao|\bark\b|volcano|volcengine|seed-?2", re.I)
-ARK_HINT = {   # P371
+ARK_HINT = {
     "zh": "（这是「OpenCode · 火山方舟」：先确认主人用 Agent Plan（默认）、已有 Coding Plan 还是按量付费，再运行 "
           "`agentj agent switch opencode --preset ark --plan agent|coding|payg`，它会探测、缺 key 时给密钥卡命令、实测一次才切。）",
     "en": " (This is \"OpenCode · Volcano Ark\": check whether the owner uses Agent Plan (default), an existing Coding Plan or pay-as-you-go, then run "
@@ -559,7 +559,7 @@ IN_TURN += ("probe_back",)
 
 
 SCAN = "harness-scan.json"
-PREVIOUS = "harness-previous.json"   # P282: what --undo restores
+PREVIOUS = "harness-previous.json"
 JOB_MAX_AGE = 15 * 60                 # s: older job = stale replay
 
 
@@ -726,7 +726,7 @@ def request(st, target: str | None, model: str | None = None, dry_run: bool = Fa
 
     spec = {"kind": "switch", "target": None if undo else target, "model": model if model and not undo else None,
             "dry_run": bool(dry_run), "force": bool(force), "undo": bool(undo)}
-    try:        # P339: serve picks the job id
+    try:
         job = via(spec) if via else _launch(st, spec, launch, lambda j: write_receipt(st, {"status": "probing", "target": target, "from": cur, "job": j}))
     except HostRefused as e:
         if e.args[0] in (*_WAIT, "first_pair", "first_device", "no_service", "disabled"):      # another job is in flight: its receipt stays
@@ -746,9 +746,9 @@ def request(st, target: str | None, model: str | None = None, dry_run: bool = Fa
         sleep(1.0)
     m = rec.get("model") if isinstance(rec.get("model"), str) else None
     note = opencode_free.privacy_note(m, _lang_of(st)) if target == "opencode" else None
-    if target == "opencode" and not note:            # P310: Bailian Token Plan terms ride the same "privacy" field
+    if target == "opencode" and not note:
         from .bailian import model_note
-        from .ark import model_note as ark_note     # P315
+        from .ark import model_note as ark_note
         note = model_note(m, "en" if _lang_of(st) == "en" else "zh") or ark_note(m, "en" if _lang_of(st) == "en" else "zh")
     base = {"target": target, "from": rec.get("from") or cur, "version": rec.get("version"), "job": job,
             **({"model": m} if m else {}), **({"privacy": note} if note else {}),
@@ -769,7 +769,7 @@ def request(st, target: str | None, model: str | None = None, dry_run: bool = Fa
     return {"ok": True, "scheduled": True, **base}
 
 
-SCAN_WAIT = 5 * 60 + 30 + opencode_free.WARM_EXTRA   # P310: five probes of ≤ 60 s each, in a row (+ P298 warm-up)
+SCAN_WAIT = 5 * 60 + 30 + opencode_free.WARM_EXTRA
 
 
 def job_argv(spec: dict) -> list[str]:
@@ -786,7 +786,7 @@ class HostRefused(Exception):
 
 
 _JOB = re.compile(r"[0-9a-f]{16}")
-_SPEC_KEYS = frozenset({"kind", "target", "model", "dry_run", "force", "undo", "at"})   # P339 review: the job id is serve's
+_SPEC_KEYS = frozenset({"kind", "target", "model", "dry_run", "force", "undo", "at"})
 _WAIT = ("busy", "too_soon")
 LIVE = ("probing", "waiting", "switching")
 SCAN_EVERY = 60       # s: at most one scan per minute
@@ -971,7 +971,7 @@ def scan_worker(st, job: str | None, probe=None, ctl=None) -> int:
             rows.append({"name": name, "installed": False, "version": None, "callable": False, "reason": "disabled"})
             continue
         _progress(ctl, "scan_one", name, k=k, n=len(KINDS))
-        model = _probe_model(st, name, cur)           # P219: Claude without a model = what a switch to it would run
+        model = _probe_model(st, name, cur)
         d = (probe or harness.probe)(only=(name,), model=model if isinstance(model, str) and model else None)
         h = next((x for x in d.get("harnesses", []) if x.get("name") == name), {"name": name})
         rows.append({"name": name, "installed": bool(h.get("installed")), "version": h.get("version"),
@@ -979,7 +979,7 @@ def scan_worker(st, job: str | None, probe=None, ctl=None) -> int:
                      **({"reason": h["probe_reason"]} if not h.get("callable") and _CODE.fullmatch(str(h.get("probe_reason") or ""))
                         else {}), **_where(h),
                      **({"line": h["probe_error"]} if not h.get("callable") and isinstance(h.get("probe_error"), str) else {}),
-                     **({"login": "free"} if h.get("login") == "free" else {}),        # P298: OpenCode free model, no key
+                     **({"login": "free"} if h.get("login") == "free" else {}),
                      **({"privacy": opencode_free.privacy_note(model, _lang_of(st))}
                         if name == "opencode" and opencode_free.privacy_note(model) else {})})
     write_receipt(st, {"status": "scan", "job": job, "current": current_kind(st), "harnesses": rows}, SCAN)
@@ -1195,7 +1195,7 @@ def _hello(ctl, req: dict, sleep, clock, wait: float = HELLO_WAIT, pending=None,
             elif phase == "starting" and clock() >= end:      # still visibly starting: keep waiting, bounded
                 end = min(cap, clock() + 2 * POLL)
         if clock() >= end:
-            if said or card:     # P578: busy after answering is work
+            if said or card:
                 return {"ok": True, ("busy" if said else "card"): True, "waited": int(clock() - start)}
             out = {"reason": "no_reply", "waited": int(clock() - start)}
             if phase:
@@ -1246,7 +1246,7 @@ def worker(st, target: str | None, model: str | None = None, *, job: str | None 
     version, extra = None, {}
     back_reason = None
     back_raw = None
-    if undo:                          # P282: no gate
+    if undo:
         p = _previous(st)
         if p:
             back_raw, target = p["raw"], p["kind"]
@@ -1349,7 +1349,7 @@ def worker(st, target: str | None, model: str | None = None, *, job: str | None 
                 if fix:
                     extra["ark_plan_fix"] = fix
             if g.get("line"):
-                extra["line"] = g["line"]         # P395: OpenCode's own error, one redacted line, into the receipt
+                extra["line"] = g["line"]
             return done("failed", g["reason"])
 
 
@@ -1364,7 +1364,7 @@ def worker(st, target: str | None, model: str | None = None, *, job: str | None 
             gb = gate(prev["kind"], _probe_model(st, prev["kind"], raw), probe)
             if not gb["ok"]:
                 back_reason = gb["reason"]
-                extra["back_unavailable"] = back_reason  # P567: escaping a broken harness must remain possible
+                extra["back_unavailable"] = back_reason
         m = {"secs": g["start_checked"]} if "start_checked" in g else start(st, target, start_cfg)  # target model/pin, same folder / launch
         if m:
             extra["start_secs"] = int(m.get("secs") or 0)
@@ -1409,10 +1409,10 @@ def worker(st, target: str | None, model: str | None = None, *, job: str | None 
         except Exception as exc:
             _restore(st, raw)
             return done("failed","binary_changed" if exc.args == ("binary_changed",) else "config_write_failed")
-        if not _reads_back(st, target):     # P298: the script checks what it wrote, not anyone's account of it
+        if not _reads_back(st, target):
             _restore(st, raw)
             return done("failed", "config_mismatch")
-    _remember(st, raw, target)       # P282: what --undo goes back to
+    _remember(st, raw, target)
     st.log("harness_switch", status="switching", frm=prev["kind"], to=target)
     write_receipt(st, {"status": "switching", "target": target, "from": prev["kind"],
                        **({"job": job} if job else {}), **({"undo": True} if undo else {})})
@@ -1427,7 +1427,7 @@ def worker(st, target: str | None, model: str | None = None, *, job: str | None 
         h = _hello(ctl, {"outcome": "ok", "from": prev["kind"], "to": target, "handoff": "ok" if ho == "ok" else "none"},
                    sleep, clock, wait, pending=lambda: write_receipt(st, {**(read_receipt(st) or {}), "detail": "lost"}),
                    verify=lambda: _reads_back(st, target))
-        if h is not None and h.get("ok") is True:     # P578: kept
+        if h is not None and h.get("ok") is True:
             extra.update(kept="deferred" if h.get("deferred") else "busy" if h.get("busy") else "card", waited=h.get("waited"))
         elif h is not None:
             reason = h["reason"]
@@ -1554,7 +1554,7 @@ def _say_message(r: dict, lang: str) -> str:
         return ("OpenCode is not installed. Open the Agent J setup checklist on your phone and choose Install OpenCode."
                 if lang == "en" else "主机还没有安装 OpenCode。请在手机上打开掌枢安装清单，选择安装 OpenCode。")
     T, F = LABEL.get(r.get("target"), r.get("target")), LABEL.get(r.get("from") or "", r.get("from") or "")
-    if r.get("ok") and r.get("privacy"):        # P298: a free model whose provider keeps / trains on the conversation
+    if r.get("ok") and r.get("privacy"):
         return _say_message({k: v for k, v in r.items() if k != "privacy"}, lang) + "\n" + r["privacy"]
     if r.get("ok") and r.get("dry_run"):
         return (f"✓ {T} passed the check (installed, answered one headless call"
@@ -1562,14 +1562,14 @@ def _say_message(r: dict, lang: str) -> str:
                 if lang == "en" else f"✓ {T} 检查通过（已安装，无头调用能正常回答" + ("，长驻会话能打开" if isinstance(r.get("start_secs"), int) else "")
                 + "）：可以切换（--dry-run，没有改任何东西）")
     slow = r.get("start_secs") if isinstance(r.get("start_secs"), int) and r["start_secs"] >= 20 else None
-    if r.get("ok") and slow:          # P312
+    if r.get("ok") and slow:
         r = {**r, "note": (f" Its session took {slow} s to start here, so the switch waits longer for it." if lang == "en" else
                            f"这台Agent J 主机上它的会话启动要 {slow} 秒，切换后会多等它一会儿。")}
     if r.get("ok"):
         back = (f" If it does not come up, Agent J switches back to {F} by itself and says why." if F and lang == "en" else
                 f"如果新的那边没起来，会自动切回 {F} 并说明原因。" if F else "")
         from .ctl_auth import AGENT_ENV
-        mine = bool(set(os.environ) & set(AGENT_ENV))      # P578: else a terminal: no turn to wait for
+        mine = bool(set(os.environ) & set(AGENT_ENV))
         when_en = "when this turn ends" if mine else "right away when idle"
         when_zh = "这一轮结束后" if mine else "空闲时马上"
         return (f"… {T} passed the check; the switch is not complete. Switch scheduled: {when_en} Agent J restarts with {T}; the remote disconnects "
@@ -1580,7 +1580,7 @@ def _say_message(r: dict, lang: str) -> str:
     if r.get("pending"):
         return ("… The check of {t} is still running; ask for the result in this chat shortly.".format(t=T)
                 if lang == "en" else f"… {T} 还在检查中，稍后可在当前对话询问切换结果。")
-    if r.get("reason") == "no_way_back":        # P282: the target works, the way back does not
+    if r.get("reason") == "no_way_back":
         why = _phone_reason(r.get("back") or "call_failed", r.get("from") or "", lang)
         return (f"{T} passed its check. The return path to {F} failed, so the switch was stopped. {why}" if lang == "en" else
                 f"{T} 已通过检查，但返回 {F} 的检查失败，已停止切换。{why}")
@@ -1644,7 +1644,7 @@ def _receipt_message(rec: dict | None, lang: str, stamp=True) -> str:
     return f"{when}… {F} → {T}: {st}"
 
 
-KEPT = {   # P578: answered (or opened a card) but not idle in time — kept
+KEPT = {
     "zh": {"deferred": "自报家门已排队，确认共享会话空闲后发送", "busy": "已经回答，还在忙后面的消息", "card": "已经接上，在等你处理遥控器上的卡片",
            "": "，就先留在 {t}。想回去：跟它说「切回 {f}」"},
     "en": {"deferred": "has its introduction queued until the shared session is confirmed idle", "busy": "answered and is still busy with the messages after it", "card": "is up and waiting for its card on the remote",
@@ -1697,7 +1697,7 @@ def cli(a, st, lang: str) -> int:
         r = request(st, None, undo=True)
         print(json.dumps(r, ensure_ascii=False) if a.json else _say(r, lang))
         return 0 if r.get("complete") else 4 if r.get("scheduled") or r.get("pending") else 0 if r.get("ok") else 3
-    if getattr(a, "preset", None) == "ark" and target == "opencode":    # P371: 「OpenCode · 火山方舟」
+    if getattr(a, "preset", None) == "ark" and target == "opencode":
         from . import ark
         r = ark.switch(st, getattr(a, "plan", None) or ark.DEFAULT_PLAN, a.model, dry_run=getattr(a, "dry_run", False))
         print(json.dumps(r, ensure_ascii=False) if a.json else ark.say_switch(r, lang))

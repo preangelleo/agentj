@@ -274,7 +274,6 @@ def toggle(root, cid, item, done, rev, lang: str = "zh") -> dict:
     r = set_data(root, cid, text, rev)
     if not r.get("ok"):
         return r
-    # the row's buttons from the bytes just written (security review L1)
     shown, _bad = cards._items(text.encode("utf-8"))
     rows = [{**it, "id": sid} for it, sid in zip(shown, cards._safe_ids([it["id"] for it in shown]))]
     row = next((x for x in rows if x["id"] == item), None)

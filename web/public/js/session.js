@@ -199,6 +199,10 @@ async function onFrame(s, data) {
       // after its rescue watchdog, a restart quicker than the relay's close) — that session is gone: RESUME now on this
       // socket, never sit on a dead session (and its rescue banner) until a frame fails.
       if (m.up && s.phase === 'ready' && s.mode === 'resume') swapped(s);
+      // R-0103: `up` while this socket's RESUME is still in flight = the relay replaced the host socket (relay.ts host_replaced
+      // sends no `up:false` first) — that handshake went to the dead one and will never be answered. Reopen at once instead of
+      // waiting out the 30 s stall (12-11 11:55: the M1 page sat on 「正在重新连接」 while the computer was already back).
+      else if (m.up && s.mode === 'resume' && (s.phase === 'hs' || s.phase === 'ready-wait')) return renewed(s);
       // 0.31.2 clone-guard (SPEC §3d / §5): `why:"cloned"` = a copy of this host's state directory on another computer reported
       // itself; the original is not up. Same down path; the page only learns the reason (any other status clears it) first,
       // so the status painted by hostDown already knows it.
@@ -335,6 +339,7 @@ async function onApp(s, m) {
     return;
   }
   if (m.t === 'msg' && (typeof m.text !== 'string' || m.text.length > textMax())) throw new ProtocolError('bad msg');
+  H.onLive?.();                                       // R-0103: a ready session heard its computer (any frame, the pong too)
   // A bug in the page's own rendering must cost a screen update, never the session (it is not the peer's fault).
   try {
     if (typeof m.r === 'string' && pending.has(m.r)) return pending.get(m.r)(m);
@@ -382,6 +387,7 @@ async function hostUp(s) {
     const info = sk ? { v: 1, sk: b64u(sk.pub) } : { v: 1 };
     if (s.mode === 'restore') info.pk = 1;   // F20 / P122: inside the encrypted msg1 — the relay sees a plain RESUME
     msg1 = frame(KIND.RESUME_INIT, await s.hs.writeMessage(enc.encode(JSON.stringify(info))));
+    if (s !== sess) return;                           // R-0103: a superseded session never paints over the current one
     H.setStatus('connecting', 'st.resuming');
   }
   if (s !== sess || s.ws.readyState !== WebSocket.OPEN) return;
@@ -397,6 +403,13 @@ function swapped(s) {
   s.phase = 'wait-host';
   H.onHostDown();
   H.setStatus('connecting', 'st.resuming');
+}
+function renewed(s) {
+  dropped('host');
+  closeSession();
+  H.onHostDown();
+  backoff = BACKOFF_FIRST;                            // the first rung (250 ms): the computer is back, only our socket is stale
+  scheduleReconnect();
 }
 function hostDown(s) {
   if (s.mode === 'restore' && s.phase !== 'wait-host') { closeSession(); return H.onRestoreFailed?.('bad'); }

@@ -101,7 +101,6 @@ def problems(text,c):
  if inbound(text)!=text:return ['secret_shape']
  if not c['outbound']['block_commands']:return []
  t=re.sub(r'\n\s*\|',' |',text.replace('\\\n',' '))
- # P400 destructive command, download-and-execute and shell-rc secret filters.
  patterns=[r'\bsudo\s+rm\b|\bmkfs\b|\bdd\s+if=.*\bof=/dev/',
   r'\brm\s+(?:-[a-zA-Z]+\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(?:-[a-zA-Z]+\s+)*(?:/|/\*|~/?\*?|\$HOME/?\*?|"\$HOME"/?\*?)(?=\s|$|;|&)',
   r'\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]*(?:\|\s*(?:sudo\s+)?(?:bash|sh|zsh|dash|ksh|fish|python[0-9.]*|node|perl|ruby|iex|Invoke-Expression)\b|&&\s*(?:bash|sh|zsh)\b)',

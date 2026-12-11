@@ -36,7 +36,7 @@ def enabled(st) -> bool:
         return False
 
 
-SETTLED_S = 2.0   # R-0049 H11: a config.json older than this when read may be trusted by its stat alone
+SETTLED_S = 2.0
 
 
 def _enabled_fast(st) -> bool:

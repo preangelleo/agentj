@@ -165,7 +165,8 @@ class Codex(unittest.TestCase):
         return a
 
     def test_developer_item_main_and_language_only(self):
-        for main, want in ((True, main_identity.IDENTITY_REMINDER["zh"]), (False, main_identity.LANGUAGE_REMINDER["zh"])):
+        for main, want in ((True, main_identity.turn_reminder({"kind": "codex", "language": "zh"})),   # R-0104: + the detached-entry line
+                           (False, main_identity.LANGUAGE_REMINDER["zh"])):
             a = self.agent()
             asyncio.run(a.remind(main))
             method, params = a.call.await_args.args
@@ -220,6 +221,8 @@ class CodexChain(p57._Prep):
         self.addCleanup(control.stop)
 
     def test_inject_items_right_before_every_turn_start(self):
+        codex = [main_identity.turn_reminder({"kind": "codex", "language": lang}) for lang in ("zh", "en")]
+
         async def script(c):
             for t in ("一", "二"):
                 await c["say"](t)
@@ -230,9 +233,10 @@ class CodexChain(p57._Prep):
             for x in calls[::2]:
                 [item] = x["params"]["items"]
                 self.assertEqual(item["role"], "developer")
-                self.assertIn(item["content"][0]["text"], main_identity.IDENTITY_REMINDER.values())
+                self.assertIn(item["content"][0]["text"], codex)   # R-0104: the Codex reminder carries the detached entry
             self.assertFalse(any(main_identity.IDENTITY_REMINDER["zh"] in m["text"] or main_identity.IDENTITY_REMINDER["en"] in m["text"]
                                  for m in c["msgs"]()), "never on the phone")
+            self.assertFalse(any(r in m["text"] for r in codex for m in c["msgs"]()), "never on the phone")
         self.run_chain(script)
 
 

@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 MARGIN = 1.0      # s: trusted windows shrink by this, untrusted episodes grow by it (clock / tick precision)
-LAUNCH_SKEW = 10.0   # s: `agentj busy run` writes its item right after it starts (hotfix #455 S1)
+LAUNCH_SKEW = 10.0
 CORE = 10.0       # s: the harness's own launch-time children (bwrap's inner process, a node shim's binary)
 KEEP = 128
 FIELDS = ("who", "label", "report")   # what a completion says comes from first sight, never a later item rewrite
@@ -250,15 +250,9 @@ class Launch:
                 hit = [s for s, e in spans if s + MARGIN <= t <= e - MARGIN]
                 clean = not any(s - MARGIN <= t <= (now if e is None else e) + MARGIN for s, e in self.taint)
                 ok = ok and bool(hit) and clean
-                # hotfix #455 (security r1 S1): the same-computer path needs the job's own fresh process — never a harness
-                # core process or an old long-lived one an item merely names (it started when the item says, ± LAUNCH_SKEW),
-                # and no ancestor of it was started during an untrusted episode
                 since = it.get("_ctime")     # R2-S1: the item file's kernel ctime, not the item's own `since`
                 clean = (clean and pid not in core and pid != os.getpid() and isinstance(since, (int, float)) and abs(t - since) <= LAUNCH_SKEW
                          and not self._tainted_ancestor(pid, table, core, now))
-                # hotfix #455: a job the owner's own processes started on this computer (a shared desktop session, a
-                # dispatched CEO unit, the terminal) outside every untrusted episode is the same-computer tier — its
-                # completion is a host system notice. Only a trusted-window launch carries the owner chain (E2).
                 if ok:
                     s0 = hit[-1]
                     chain = (self.open[2] if self.open and len(self.open) > 2 and self.open[0] == s0 and self.open[1]

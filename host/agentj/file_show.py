@@ -49,7 +49,6 @@ def status_cli(args):
         result = failure('broker_unavailable')
     if result.get('result') == 'unavailable':
         result = failure('broker_unavailable')
-    # The host words each final failure for its own channel (page or WeChat); add nothing here (review F2).
     print(json.dumps(result, ensure_ascii=False) if args.json else
           result.get('result', 'failure') + (': ' + result['why'] if result.get('why') else '') +
           ('\n' + result['hint'] if result.get('hint') else ''))
@@ -113,7 +112,6 @@ SEND_FAILURE_HINTS = {
     'invalid_file_name': '文件名含微信无法安全接收的字符。 / This filename contains characters that cannot safely be sent to WeChat.',
     'provider_too_large': '微信服务拒绝了这个附件的大小。 / WeChat rejected this attachment because of its size.',
     'send_failed': '微信附件发送未获确认，请查看回执中的 delivery_unknown。 / WeChat did not confirm the file. Check delivery_unknown before retrying.',
-    # st_AJrC fix1: WeChat never reports a download, so a sent file ends here after the deadline, in plain words.
     'download_unconfirmed': ('微信已经收下这个文件，但微信不会告诉 Agent J 你的手机有没有下载它，所以没法确认送到。请在微信里看一眼：'
                              '看到了就不用重发，看不到再让 Agent 重发。 / WeChat accepted the file, but WeChat never tells Agent J '
                              'whether your phone downloaded it, so delivery is not confirmed. Check WeChat: if it is there, do not '
@@ -138,7 +136,6 @@ _SESSION_GONE = ('这一轮主人对话在文件附上前已经结束或切换�
                  'The owner turn ended or changed before the file was attached, so nothing was sent. '
                  'Ask the owner to send a new message from the remote, then run the file command again on its own.')
 _SECRET = ('这个文件可能含密钥或私密内容，不能附到手机。', 'This file may contain keys or private data, so it cannot be attached to the phone.')
-# One plain sentence per final failure (st_AJrC). Owner notices pick one language; the Agent's CLI gets both halves.
 PAGE_FAILURES = {
     'too_big': ('文件{size_zh}超过手机可显示的 {limit} MiB 上限，没有附上。请先压缩（例如转成 JPEG 或缩小尺寸）后再附。',
                 'The file{size_en} is over the {limit} MiB limit the phone can show, so it was not attached. '
@@ -175,7 +172,6 @@ PAGE_FAILURES = {
 }
 
 
-# st_AJrC fix2: the owner's own line when the turn already ended before the phone fetched the file.
 _OWNER_NOT_DOWNLOADED = ('手机 {secs} 秒内没有取走刚才附在对话里的文件（可能不在线、没打开那个对话，或大图要点一下才加载）。'
                          '文件还留在原对话里，打开后点一下就能重新加载。',
                          'The phone did not fetch the file attached to the conversation within {secs} s (it may be offline, '

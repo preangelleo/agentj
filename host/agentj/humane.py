@@ -87,7 +87,6 @@ def clear_resume(host, kind: str, sid: str | None = None) -> dict | None:
 
 
 
-# 0.31.3 t339: a real 「继续」 ask ends in this one-tap button on the Agent's page (serve.agent_notice; sys stays words).
 CONTINUE = {"zh": "\n\n[继续](reply:继续)", "en": "\n\n[Continue](reply:Continue)"}
 
 

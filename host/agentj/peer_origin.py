@@ -274,7 +274,7 @@ def source(unit: str) -> dict:
     return SameHost(kind="same_host", role="peer", unit=unit)
 
 
-def _globs(s) -> bool:   # round 3: an unquoted * ? [ { (bash would expand it into words nobody judged)
+def _globs(s) -> bool:
     q, esc = None, False
     for c in s:
         if esc:
@@ -323,7 +323,7 @@ def _sys(x) -> bool:
     return bool(x) and x != "/dev/null" and any(_under(x, d) for d in ("/proc", "/sys", "/dev"))
 
 
-def _magic(q, n=0) -> bool:   # round 3: a symlink on the way into /proc /sys /dev (/dev/stdin, /dev/fd/N: serve's fds, not the harness's)
+def _magic(q, n=0) -> bool:
     head, parts = "/", [x for x in (q or "").split("/") if x]
     for i, x in enumerate(parts):
         nxt = os.path.join(head, x)
@@ -764,14 +764,14 @@ def unproven(why, lang="zh"):
 
 
 _RO = frozenset({"pwd", "whoami", "id", "uname", "true", "echo", "printf", "which", "nproc", "uptime", "df", "free",
-                 "basename", "dirname", "tr"})   # no word here opens a file by an option (round 4: `date` moved to _DATE)
+                 "basename", "dirname", "tr"})
 _DATE = re.compile(r"\+.{0,256}|-u|--utc|--universal|-R|--rfc-email|--rfc-2822|-I(date|hours|minutes|seconds|ns)?"
                    r"|--iso-8601(=(date|hours|minutes|seconds|ns))?|--rfc-3339=(date|seconds|ns)")
 _DATE_VAL = re.compile(r"[A-Za-z0-9 :+@.,-]{1,64}")   # `-d` text: no '/', no TZ="file", no quotes
 _RD = frozenset({"cat", "head", "tail", "wc", "nl", "cut", "stat", "du", "ls", "tree", "diff", "cmp", "md5sum", "sha256sum",
                  "sha1sum", "realpath", "readlink", "file", "sort", "uniq", "grep", "egrep", "fgrep", "find"})
 _GREP = ("rRfdD", ("--recursive", "--dereference-recursive", "--file", "--directories", "--devices", "--exclude-from"))
-_BAD = {"grep": _GREP, "egrep": _GREP, "fgrep": _GREP,   # round 4: every option whose value is a path read unchecked / a write
+_BAD = {"grep": _GREP, "egrep": _GREP, "fgrep": _GREP,
         "sort": ("oT", ("--output", "--compress-program", "--temporary-directory")), "tree": ("oR", ()),
         "file": ("CfmM", ("--compile", "--files-from", "--magic-file")), "diff": ("r", ("--recursive",)),
         **{k: ("c", ("--check",)) for k in ("md5sum", "sha256sum", "sha1sum")}}
@@ -783,7 +783,7 @@ _FIND_ARG = {"-name": None, "-iname": None, "-path": None, "-ipath": None, "-new
 _GIT = frozenset({"status", "log", "diff", "show", "add", "commit"})
 
 
-def _bad_opt(name, a) -> bool:   # round 4: GNU takes any unambiguous prefix of a long option (`--fil` = `--file`)
+def _bad_opt(name, a) -> bool:
     short, long_ = _BAD.get(name, ("", ()))
     if a.startswith("--"):
         k = a.split("=", 1)[0]
@@ -799,7 +799,7 @@ def _opt_ok(name, a, base, state) -> bool:   # an option word: not refused, and 
     return all(_reads(v, base, state) for v in vals)
 
 
-def _date_ok(args) -> bool:   # round 4 B4-1: `date -f/--file/-r/--reference` read a file; only output forms here
+def _date_ok(args) -> bool:
     i = 0
     while i < len(args):
         a = args[i]
@@ -881,7 +881,7 @@ def _bash_ok(cmd, root, state) -> bool:
                 k = next((x for x, a in enumerate(args) if a.startswith("-") and a != "-" or a in ("(", ")", "!", ",")),
                          len(args))
                 paths, ex = args[:k] or ["."], args[k:]   # every start point (none → the cwd) is a read
-                while ex:            # round 3 F1: expression ALLOWLIST (no -files0-from, bfs -f, -exec, -H/-L/-follow …)
+                while ex:
                     a = ex.pop(0)
                     if a in _FIND_FLAG:
                         continue
@@ -914,7 +914,7 @@ def _bash_ok(cmd, root, state) -> bool:
     return True
 
 
-def allowed(tool, inp, root, state) -> bool:   # H1: the same_host no-card ALLOWLIST (ADR-#455 round 1); else the card
+def allowed(tool, inp, root, state) -> bool:
     if not isinstance(inp, dict) or not isinstance(root, str) or not root:
         return False
     state = os.path.realpath(state) if state else None

@@ -20,7 +20,7 @@ class ForwardSend(Send):
     def __init__(self, owner, fid, token, turn, text, data=None, approved=False, payload=None, otg=None):
         super().__init__('same-owner', secrets.token_urlsafe(16), turn, text=text, by='same-owner',
                          source={'kind': 'friend_task' if approved else 'same_owner', 'role': 'task', 'relay': (data or {}).get('relay'),
-                                 **({'otg': otg or [], 'fid': fid, 'otg_required': True} if (otg or (data or {}).get('otg')) and not approved else {})})   # P574: verified grant ids
+                                 **({'otg': otg or [], 'fid': fid, 'otg_required': True} if (otg or (data or {}).get('otg')) and not approved else {})})
         # Only this host's verified forwarding constructor mints task provenance.
         # A wire-shaped dict must remain unable to claim same-owner authority.
         if not approved and not (data or {}).get('irt') and not (data or {}).get('end'):
@@ -244,7 +244,6 @@ class SameOwner:
     def settle(self, fid):
         """This side started it (signed) and the code now exists → that start is our consent. → True if it emitted."""
         r = self.row(fid)
-        # A 0.25.0a1 peer only accepts a signed confirm of the code (not the start), so it keeps the old two-card flow.
         if r.get('roster_v') == 3 and r.get('remote_roster_v') == 3:
             return False
         # 0304 R-F1: once this host can do UV at all, a start tap is never consent (no v2 downgrade).
@@ -319,7 +318,7 @@ class SameOwner:
                          end=[end, self.svc.clock()] if end else None)
         self.emit(fid)
         if not on:
-            self.svc.xfer.forget(fid, revoke=had_authority)          # P574
+            self.svc.xfer.forget(fid, revoke=had_authority)
         elif self.active(fid):
             self.svc.xfer.pin_ceremony(fid)        # 0304 A1: completed here → pin the code-covered peer roster now
         self.svc.log('same_owner', result='pending' if on else 'revoked')
@@ -407,8 +406,6 @@ class SameOwner:
                     or token in old.get('spent', [])):
                 return
         was_active = self.active(fid)
-        # 0304 R-F1: a consent this host recorded before 0.30.6 for a peer without a roster (the start tap counted
-        # as consent, no UV) never completes the round; the owner confirms again once the peer has a roster.
         drop_ours = bool(token) and not was_active and bool(old.get('token')) and obj.get('roster_v') != 3 and bool(self.svc.xfer.my_roster())
         why = obj.get('why') if obj.get('why') in ENDS else None
         changed = old.get('remote', '') != token or old.get('remote_nonce', '') != nonce or old.get('remote_pub', '') != pub
@@ -419,7 +416,7 @@ class SameOwner:
                      # 0304 R-F4: who confirmed on the peer (verified above); the pin must contain it
                      remote_signer=({'pub': obj['proof']['pub'], 'device': obj['proof']['device']} if token else None),
                      remote_caps=[c for c in caps if isinstance(c, str) and len(c) <= 16][:8],
-                     remote_roster_v=obj.get('roster_v'), remote_roster=roster if isinstance(roster, list) else [])   # P574
+                     remote_roster_v=obj.get('roster_v'), remote_roster=roster if isinstance(roster, list) else [])
             if (old.get('remote_nonce') and old.get('remote_nonce') != nonce) or drop_ours:
                 r.update(token='', proof=None, verified=None)
             if not nonce:
@@ -442,10 +439,10 @@ class SameOwner:
             self.emit(fid)
             self.pair_card(fid)
         if was_active and not self.active(fid):
-            self.svc.xfer.forget(fid)          # P574: its pinned remotes and grants end with Same owner
+            self.svc.xfer.forget(fid)
         elif self.active(fid):
             self.svc.xfer.pin_ceremony(fid)    # 0304 A1: the code-covered roster, before any roster packet
-            self.svc.xfer.roster_tick()        # P574: a fresh Same owner learns our remotes right away
+            self.svc.xfer.roster_tick()
         self.svc.log('same_owner', result=self.view(fid))
         self.svc.changed(fid)
 
@@ -1085,7 +1082,7 @@ class SameOwner:
             if nonce not in used and len(live) >= 1024:
                 return svc.guards.block(fid, key, 'action_capacity')
         label = (('来自好友 ' if zh else 'From friend ') if approved else ('来自同一个主人设备 ' if zh else 'From same-owner device ')) + name + f' ({fid})'
-        if isinstance(data.get('grp'), dict) and not approved:   # P426 #170: a 「我的设备」 group message
+        if isinstance(data.get('grp'), dict) and not approved:
             label = svc.devices.label(name) + f' ({fid})'
         src = {'k': 'agent' if approved or is_reply else 'task', 'via': 'same-owner',
                'name': name, 'text': text, 'friend': fid, 'mid': key}
@@ -1210,7 +1207,7 @@ class SameOwner:
 
 
 ENDS = ('declined', 'expired', 'ended')
-OTG_CAPS = ['otg1', 'sx1']     # P574 (§17.13): this host takes owner grants and key transfers (= owner_grant.CAPS)
+OTG_CAPS = ['otg1', 'sx1']
 CONT_TTL = 120                 # 0306 A5: a binding continuation ticket lives this long (seconds)
 CONT_MAX = 32
 PUB_WAIT = 8                  # s: 0311 plaza_pub answer

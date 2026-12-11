@@ -28,7 +28,7 @@ DUPLICATE_RETRY = 600.0
 NEW_HOST = "agentj pair --new-host"
 MOVE = ("原来那台不再用了：在原来那台用「转移席位到另一台 Agent J 主机」把席位转给这台，或在原来那台运行 `agentj service uninstall`。",
         "Retiring the original? On it, use “Move this seat to another Agent J host” to move its seat here, or run "
-        "`agentj service uninstall` there.")    # st_4RaO ②: what to do on the old computer
+        "`agentj service uninstall` there.")
 TEXT = ("这份 Agent J 是从另一台 Agent J 主机复制来的（比如用迁移助理整机搬过来），不能和原来那台同时使用。请在这台 Agent J 主机上运行 "
         "`agentj pair --new-host` 重新配对成新的 Agent J 主机，或回到原来那台使用。" + MOVE[0],
         "This copy of Agent J was copied from another computer (for example by Migration Assistant) and can't run alongside "
@@ -209,8 +209,6 @@ def new_host(st) -> dict:
         record(fresh, "new_host")
     except BaseException:
         for p in list(st.root.iterdir()):
-            # only what the failed init just made: a name that is new, or one whose original already sits in the archive;
-            # an original not moved yet is never touched (security r3 N5)
             if p != archive and (p.name not in before or p.name in moved) and not os.path.ismount(p):
                 if p.is_dir() and not p.is_symlink():
                     shutil.rmtree(p, ignore_errors=True)

@@ -23,7 +23,7 @@ from .text import agent_name_problem, normalise_agent_name
 
 from .state_paths import (DEFAULT_RELAY, DEFAULT_WEB, OLD_DEFAULT_RELAY, OLD_DEFAULT_WEB,
                           DEFAULT_STATE, LEGACY_STATE, state_dir, default_state, legacy_state)
-MAX_DEVICES = 10  # remotes per host = per seat (Q32 2026-10-02: 5; P171 2026-10-12 Leo: 10 — four colleagues × phone + computer
+MAX_DEVICES = 10
 #                   = 8, plus room); enforced here, in the one writer of the allowlist
 
 
@@ -50,11 +50,11 @@ def _brief(did: str, v, online=frozenset()) -> dict:
     return {"id": did, "name": str(v.get("name", "")), "paired_at": _num(v.get("paired_at")), "online": did in online}
 
 
-_WRITES = [0]   # P292: private writes by this process — part of the allowlist cache key (an inode number can be reused)
+_WRITES = [0]
 
 
 def _write_private(path: pathlib.Path, data: bytes) -> None:
-    diskq.write(path, data)   # P142: atomic + fsync; on the event loop the fsync goes to the ordered disk writer
+    diskq.write(path, data)
     _WRITES[0] += 1
 
 
@@ -80,13 +80,13 @@ class State:
     @property
     def cloud_lock_path(self): return self.root / "cloud.lock"   # flock for cloud.json mutations (CLI ↔ serve), empty
     @property
-    def devices_lock_path(self): return self.root / "devices.lock"   # flock for every allowlist mutation (review A32-02)
+    def devices_lock_path(self): return self.root / "devices.lock"
     @property
     def config_lock_path(self): return self.root / "config.lock"   # flock for config.json read-modify-writes (CLI ↔ serve ↔ admin)
     @property
     def unbind_path(self): return self.root / "remote_unbind.json"   # Dashboard unbind decisions: times + request ids only
     @property
-    def removed_path(self): return self.root / "removed.json"   # 0.15.1: why a device left the allowlist (ids, reason, time)
+    def removed_path(self): return self.root / "removed.json"
     @property
     def perm_dir(self): return self.root / "agentperm"   # the only part of the state dir the fenced agent can see (L2)
     @property
@@ -114,8 +114,6 @@ class State:
         try:
             return self.x25519_path.exists() and self.ed25519_path.exists() and self.config_path.exists()
         except PermissionError:
-            # ADR-0269-fenced-doctor: the macOS fence denies the hidden state directory (EPERM) where bwrap shows an empty
-            # tmpfs (ENOENT → False). Inside the fence both mean "not visible here"; outside it a denial is a real fault.
             from . import fence
             if fence.inside():
                 return False
@@ -151,7 +149,7 @@ class State:
         from . import clone_guard          # clone-guard 1206: the computer this identity belongs to
         clone_guard.record(self, "init")
         self.log("init", channel=cfg["channel"])
-        try:                     # 0.30.8 #1: Agent J's own trashbin exists from install on (also created on first use)
+        try:
             from . import trash
             trash.ensure()
         except Exception:  # noqa: BLE001 — never fails the install; `agentj delete` creates it later
@@ -190,7 +188,7 @@ class State:
         return self._ed_pub(self.signing_key())
 
     # ------------------------------------------------------------ allowlist
-    DEVICES_TTL = 2.0   # P292: s an unchanged-looking allowlist is trusted before it is read again
+    DEVICES_TTL = 2.0
     def devices(self) -> dict:
         """P292: every phone frame asks `is_allowed` — the parsed allowlist is kept, keyed by the file's identity (inode, size,
         mtime, ctime) and this process's own private-write count, and read again at least every DEVICES_TTL s. Every writer
@@ -306,8 +304,8 @@ class State:
             rotation = rotation_state(self)
             if rotation and not rotation.get('done') and did not in d:
                 if len(d) >= MAX_DEVICES or (iid and any(v.get('iid')==iid for v in d.values() if isinstance(v,dict))):
-                    raise DeviceLimit(len(d))  # P490: rescue remotes cannot be automatically replaced/evicted
-            earlier = d.get(did)        # P179: the same device / browser pairing again keeps the name its owner gave it
+                    raise DeviceLimit(len(d))
+            earlier = d.get(did)
             if did not in d and iid:
                 twin = next((k for k, v in d.items() if isinstance(v, dict) and v.get("iid") == iid), None)
                 if twin:
@@ -475,9 +473,6 @@ class State:
         if not isinstance(pk, dict) or not isinstance(pk.get("id"), str):
             return None
         out = dict(pk)
-        # P555: a key saved before P539 has no `local`. pk_reg always asks for this device's own (platform) authenticator
-        # (serve._pk_where counts a missing attachment as local), so a key registered under this id is this device's own;
-        # only a record a restore moved here (`dev` names another id) stays unknown (→ the one-tap self-check, pkpeer.py).
         if "local" not in out and out.get("dev", did) == did:
             out["local"] = True
         return out
@@ -568,14 +563,12 @@ class State:
             pk = rec.get("pk") if isinstance(rec, dict) else None
             if not isinstance(pk, dict) or pk.get("id") != cred_id or (new != old and new in d):
                 return None
-            # P547: `dev` stays the id that registered the key (a legacy record gets `old`): under the new id this record is
-            # no pk_peer approver — its key lives on another device (pkpeer.Desk._eligible)
             rec = dict(rec, pair_origin=rec.get("pair_origin", old), pub=wire.b64u(pub), sk=wire.b64u(sign_pub), seen=int(time.time()),
                        pk=dict(pk, dev=pk.get("dev") if isinstance(pk.get("dev"), str) else old))
-            rec.pop("rt", None)           # P122: the old context's renewal ticket dies with it; serve issues a new one
+            rec.pop("rt", None)
             if count:
                 rec["pk"]["sc"] = count
-            if local is not None:          # P539: advisory — the passkey now lives on this device, or is borrowed
+            if local is not None:
                 rec["pk"]["local"] = bool(local)
             if iid:
                 rec["iid"] = iid
@@ -589,8 +582,6 @@ class State:
         self.forget_removed(new)
         return new
 
-    # ------------------------------------------------------------ P122 renewal ticket (PROTOCOL §12.1): also INSIDE the device
-    # record (one per record), so it leaves with it exactly like the passkey above; never printed, logged or reported.
     def ticket_of(self, tid: str) -> tuple[str, dict] | None:
         """(device id, its rt record) for a ticket id, or None (unknown, rotated away, or its device was removed)."""
         for did, v in self.devices().items():
@@ -682,7 +673,7 @@ class State:
         return name
 
     # ------------------------------------------------------------ agent bridge (L1, PROTOCOL §8)
-    AGENT_KINDS = ("claude", "codex", "opencode", "kimi", "qwen", "dsh", "core")   # P359: core = Agent J Harness
+    AGENT_KINDS = ("claude", "codex", "opencode", "kimi", "qwen", "dsh", "core")
 
     def agent_config(self, *, prefs=None) -> dict | None:
         """{"kind": "claude"|"codex"|"opencode", "dir": absolute path, "model": str|None} or None (no agent: terminal chat as in A2)."""
@@ -713,7 +704,6 @@ class State:
                 "_isolation_strict": (isolation.choice(self) or {}).get("strict") is True,
                 "docker": a.get("docker") is True or preferences.get(prefs, "agent.allow_docker", False) is True,
                 "session_mode": session_choice.mode_in(self, prefs),
-                # P330: this harness's own pin (agent.json `<kind>.pin`); the config value is only the owner's choice
                 "shared_session_id": shared_pin.resolve(self, a["kind"], owner_pin, directory),
                 "shared_pin_owner": owner_pin if isinstance(owner_pin, str) else "",
                 "shared_opencode_port": preferences.get(prefs, "agent.shared_opencode_port", 0),
@@ -721,9 +711,8 @@ class State:
                 "main_thread_guard": preferences.get(prefs,"agent.main_thread_guard",True),
                 "main_thread_work_calls": preferences.get(prefs,"agent.main_thread_work_calls",8),
                 "main_thread_seconds": preferences.get(prefs,"agent.main_thread_seconds",180),
-                "approvals": approval_level.shared_mode(prefs, self),   # P336: safe level → "safe"; P551 harness → native
-                "follow_harness": approval_level.follow_harness(prefs, self),   # P551 (#320): the hook asks only for ③
-                # P305: Kimi's site (kimi.com = mainland-cn, kimi.ai = global) for an API key / the login rescue; None = mainland-cn
+                "approvals": approval_level.shared_mode(prefs, self),
+                "follow_harness": approval_level.follow_harness(prefs, self),
                 "region": a.get("region") if a.get("region") in ("mainland-cn", "global") else None}
 
     def set_agent_config(self, kind: str | None, directory: str | None = None, model: str | None = None,
@@ -746,7 +735,7 @@ class State:
                 if not valid(opencode_binary):
                     raise ValueError("binary_changed")
                 entry["opencode_binary"] = opencode_binary
-            if effort:                         # P219: the default (or the owner's earlier) effort survives `agentj agent`
+            if effort:
                 entry["effort"] = effort
             if docker:
                 entry["docker"] = True
@@ -893,21 +882,21 @@ class State:
                   "tenant", "request", "result", "ms", "id", "tool", "agent", "decision", "locked", "fence", "change", "action",
                   "session_mode", "isolation_requested", "isolation_effective", "phase", "version", "language", "core_sha256", "prompt_sha256", "mechanism", "working_root_sha256", "identity_session",
                   "generation", "model", "effort", "layers", "identity", "hop", "allow", "deny",
-                  "ms", "code", "count",   # P129: timings (ms), close codes, failure counts — numbers only. P116: metadata only (no text, path or digest)
-                  "cmd", "keys", "events", "event",   # P139: control command / config key / hook event NAMES only
-                  "where", "task", "pstate", "majflt",   # P142: loop-stall diagnostics (site/task names, process state, fault counts)
-                  "handoff", "sha", "full", "by",   # P198: P151 handoff present (bool), P156 heartbeat prompt sha8 / full / trigger
-                  "to", "files", "skipped", "refused", "domains", "msgid", "smtp",   # P295 mail_fwd: counts, recipient
+                  "ms", "code", "count",
+                  "cmd", "keys", "events", "event",
+                  "where", "task", "pstate", "majflt",
+                  "handoff", "sha", "full", "by",
+                  "to", "files", "skipped", "refused", "domains", "msgid", "smtp",
                   # domains (never a whole address), our Message-ID and the SMTP server's queue id from its 250 after DATA
-                  "via", "plugin",   # P539: a 免问 grant's binding kind and the harness plugin id ("<name>@<marketplace>")
-                  "tier", "ret", "age_h",   # P559: P551's ask `tier` (uv | hold | card) was dropped before this; wechat_forward ret / age_h
+                  "via", "plugin",
+                  "tier", "ret", "age_h",
                   "mode", "types", "server", "bound",   # #420: a refused Codex elicitation's mode / field types / MCP server name / bound (no values)
                   "harness", "op", "name_hash",   # #427: account add / use / rename / remove (name as sha256 8 hex, never a token)
                   "into", "uncertain", "outcome", "day",
                   "source_type", "trust", "card", "signed_revision",
-                  "epoch",   # 0.31.1 N4: credential revocation epoch, integers only (log() drops any other type); never a fingerprint
-                  "registry", "waiting_for", "menu",   # 0311: native registry status word, its waitingFor (known phrase / "other"), menu kind — never screen text   # 0.30.7 ADR-0307-offlist: typed source word (enum), trust tier, card shown (bool)   # w2-sec R3-6: msg_steered's target turn id + uncertain flag; bot_handoff outcome word; #0304 inbox day folder
-                  "detail",   # 0.31.3 hook-session-alias: shared_state_warning's reason (fixed wording, state names, counts); bounded + redacted
+                  "epoch",
+                  "registry", "waiting_for", "menu",
+                  "detail",
                   "upgrade_stage", "errno", "program"}   # vr-update-air-fnf-1209: update_launch_failed / update_check_failed step word, errno, fixed program name; their `detail` is the exception's own text, redacted twice, ≤ 300 chars — host-local only, never forwarded off the machine
 
     def log(self, ev: str, **kw) -> None:
@@ -919,4 +908,4 @@ class State:
         if ev == "approval_trace":
             diskq.append(self.log_path, line, wait=False)  # Never delay a decision at its deadline.
         else:
-            diskq.append(self.log_path, line)   # P142: buffered on the loop
+            diskq.append(self.log_path, line)

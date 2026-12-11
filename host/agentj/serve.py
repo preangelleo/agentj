@@ -29,44 +29,44 @@ from websockets.asyncio.client import connect
 from .text import one, pick
 from . import agent as agents
 from .shared import SharedClaudeAgent
-from . import action_policy, confirm_tier, harness_cmds, notices, activity, approvals, cloud, controls, danger, fence, gate, login_flow, memory, slash, tasks, update, webpush, wire
+from . import action_policy, confirm_tier, harness_cmds, hold, notices, activity, approvals, cloud, controls, danger, fence, gate, login_flow, memory, slash, tasks, update, webpush, wire
 from . import asr as asr_mod
 from . import clone_guard
-from . import terminal as term_mod   # P408 (§38): the web terminal (terminal.py, term_*.py)
+from . import terminal as term_mod
 from . import cmdrun, compose, history, hsearch, humane, inbox, menu, uploads, preferences, proxy, provenance, queue_drop
-from . import receipts as receipts_mod  # P313: say receipts on disk — a restart never runs a phone message twice
-from . import meeting  # P182: /会议总结 → minutes, recipients only from the owner's words
-from . import diskq  # P142: fsync'ed state writes off the loop (one ordered writer)
+from . import receipts as receipts_mod
+from . import meeting
+from . import diskq
 from . import approval_policy, budget as budget_mod, interrupts as interrupts_mod, privacy   # 0269-w3-policy E1 / E3 / E4
 from .background_done import chain_turn as _chain_turn   # E2
 from . import approval_review
 from . import approval_jev  # opaque verdict metadata; model opinions never authorize effects
-from . import owner_grant  # P574: same-owner task grant (one Face ID, checked by the other hosts)
-from . import goal as goal_mod  # P158: /goal — one signed grant, reversible steps pass after a 10 s card
-from . import approval_level  # P336: safe / standard / full, goal without the opening card, cards while no remote is online
-from . import bg  # P192 (B18): swallowed errors on connection / approval paths leave a (rate-limited) line
-from . import loopwatch  # P136: what was running when the loop stalled
-from . import jcards  # P360 (§34): Agent J Cards — the logo menu from card 6 on (template cards, read-only data)
-from . import relaydiag  # P317: why a relay leg is not up (journal / status / doctor)
-from . import reset as reset_mod  # P332 (§33): 紧急修复 — the reset ladder, support help, repair actions
+from . import owner_grant
+from . import goal as goal_mod
+from . import approval_level
+from . import bg
+from . import loopwatch
+from . import jcards
+from . import relaydiag
+from . import reset as reset_mod
 from . import assist as assist_mod  # 0269-w2-assist (#468, §41): official remote assist — separately scoped signed tasks / official PTY over Noise
 from . import media as media_mod  # F21: files the Agent shows to the phone (PROTOCOL §13)
 from . import elevate  # F17: sudo + secret cards (PROTOCOL §11)
-from . import pair_card  # P153: add a remote from a remote (PROTOCOL §3.3)
+from . import pair_card
 from . import passkey  # F20: the same phone without a second pairing (PROTOCOL §12)
-from . import renewal  # P122: the same phone after its browser deleted the page's storage (§12.1)
+from . import renewal
 from . import onboarding  # F28: seat → two required remotes → one welcome (P72)
 from . import isolation
-TG_PAIR_CMDS = ("telegram-pair", "telegram_pair", "rebind-telegram")   # P283: the phone's 「重新绑定 Telegram」
+TG_PAIR_CMDS = ("telegram-pair", "telegram_pair", "rebind-telegram")
 RELOAD_CMDS = ("reload",)
 RELOAD_KEYS = ("agent.instructions", "agent.isolation", "agent.allow_docker", "agent.high_risk_warnings", "agent.approvals",
                "channels.items")
 RESTART_SERVE_KEYS = ("agent.working_root", "agent.session_mode", "agent.shared_session_id", "agent.shared_opencode_port")
-from . import friend_cmds  # P73: /my-agent-id · /add-friend, answered by the host (ADR-A176)
+from . import friend_cmds
 from . import friends as friends_mod
-from .remotes import TYPES as REMOTES_TYPES  # P171 (§24): the phone's 遥控器管理 page
-from .pkpeer import TYPES as PKPEER_TYPES  # P547
-from .seat_transfer import TYPES as SEAT_XFER_TYPES  # P547
+from .remotes import TYPES as REMOTES_TYPES
+from .pkpeer import TYPES as PKPEER_TYPES
+from .seat_transfer import TYPES as SEAT_XFER_TYPES
 from .noise import IK, IKPSK2, CipherState, Handshake, NoiseError
 from .reporter import Reporter, in_daemon_thread
 from .envcompat import getenv
@@ -86,10 +86,10 @@ def _ms(t0: float) -> int:
     return int((time.monotonic() - t0) * 1000)
 
 
-_close_code = relaydiag.close_code   # P317: shared with the mailbox leg and doctor
+_close_code = relaydiag.close_code
 
 
-RC_WHY = ("load", "close", "hb", "host", "error", "ticket", "visibility", "offline", "stall", "link")   # P129/P133/P0391: session.js (link = relay probe)
+RC_WHY = ("load", "close", "hb", "host", "error", "ticket", "visibility", "offline", "stall", "link")
 
 
 def _reconnect_reason(rc) -> tuple:
@@ -106,14 +106,14 @@ UPDATE_WAKE = 3600      # s between looks at the 24 h clock
 PAIR_TTL = _ttl("AGENTJ_TEST_PAIR_TTL", 300)        # QR / pairing code lifetime (s)
 HS_TTL = _ttl("AGENTJ_TEST_HS_TTL", 30)             # a connection must finish its handshake + hello within this (s)
 APPROVE_TTL = _ttl("AGENTJ_TEST_APPROVE_TTL", 120)  # time the human has to type the safety code (s)
-CODE_TRIES = 3                                      # P176: safety-code attempts from `agentj pair` per waiting device
+CODE_TRIES = 3
 AUTH_TIMEOUT = 8       # the relay gives an unauthenticated host socket 10 s from accept (relay AUTH_DEADLINE_MS): waiting longer is moot
 RELAY_OPEN_TIMEOUT = 10   # TCP + TLS + upgrade (the relay takes a per-IP lease before it answers 101)
-FAST_RETRIES = 3       # P129: a relay link that did not come up is retried after FAST_RETRY s this many times before backing off
+FAST_RETRIES = 3
 FAST_RETRY = 1
 RELAY_GRACE = 60       # s after serve start in which a relay link that never came up reads "connecting", not "reconnecting"
-RELAY_SAY = 600        # P317: an unchanged relay failure is repeated in the journal at most this often (s)
-CLOSE_SEAT = 4002      # P185: the relay refused / closed this host for lack of a valid seat certificate (PROTOCOL §2 seat certificate)
+RELAY_SAY = 600
+CLOSE_SEAT = 4002
 CLOSE_REPLACED = 4001  # relay close: another socket authenticated as this host took the channel (relay/src/wire.ts)
 REPLACED_MAX = 120.0     # s, the longest wait between takeback attempts while the duel lasts
 REPLACED_WINDOW = 3 * REPLACED_MAX  # flap-1206: a 4001 this soon after our takeback wait ended = another live copy of this
@@ -123,41 +123,41 @@ REPLACED_SHOW = 600.0    # s, status / doctor keep naming the duplicate this lon
 SEAT_RETRY = 20        # s before the relay is tried again after a seat refusal (a renewed certificate retries at once)
 SEAT_TICK = 30         # s between seat_loop looks (local file reads; the Dashboard is asked only when seatcert says due)
 SEAT_NOTE = 600        # s between two "no seat" notices to the phones
-STOP_FLUSH = 5.0       # P292: serve's stop waits at most this long for queued fsyncs / log lines (launchd kills at 20 s)
+STOP_FLUSH = 5.0
 SWITCH_INTERVAL = 0.0005
-LOOP_STALL = 3.0       # P129: the event loop answering this late (s) is logged as `loop_stall` (it delays every phone's pong)
-EMPTY_TURN = 5.0       # P326: a turn ending sooner than this (s) with nothing shown is an error the owner is told about
+LOOP_STALL = 3.0
+EMPTY_TURN = 5.0
 _NONCE = re.compile(r"[A-Za-z0-9_-]{43}")   # relay auth challenge n = b64url(32 random bytes) (PROTOCOL §1)
 CLOSE_TIMEOUT = 2      # a close notice to the relay is best-effort; never let a slow relay hold up a revoke
 MAX_SESSIONS = 64      # the relay caps a channel at 32 device sockets; this bounds a misbehaving relay too
 SYNC_EVERY = _ttl("AGENTJ_TEST_SYNC_EVERY", 20)   # Dashboard unbind requests are fetched this often while bound (s)
 SYNC_IDLE = 60         # …and this often while not bound / unbound (a `agentj login` while serve runs is picked up)
-SYNC_MIN_GAP = 2       # never sync faster than this, whatever the answers say (review A31-01)
-REMOTE_UNBIND_PER_HOUR = 3   # the host's own cap on executed Dashboard unbinds, persisted (review A31-02/03)
-REMOTE_DECISIONS_PER_HOUR = 30   # cap on all decisions incl. refusals: bounds log / terminal volume (review A31-01)
-PREFS_SETTLED_S = 2.0   # R-0049 H12: a preferences file this old when hashed may be skipped by its stat alone
+SYNC_MIN_GAP = 2
+REMOTE_UNBIND_PER_HOUR = 3
+REMOTE_DECISIONS_PER_HOUR = 30
+PREFS_SETTLED_S = 2.0
 ASK_TTL = _ttl("AGENTJ_TEST_ASK_TTL", 120)   # a permission request the phone does not answer in time is denied (s)
 BACKLOG = 100          # recent chat kept in memory (never on disk) and replayed to a device after it (re)connects
 MAX_ASKS = 16          # outstanding permission requests at once; more are denied at once
-PHASE_GAP = 0.4    # P204 (§29): at most one tool / writing switch per this many seconds to the phones (the last one always)
+PHASE_GAP = 0.4
 PUSH_GAP = {"reply": 20, "ask": 2, "security": 2}   # minimum seconds between two pushes of a kind to one device
-BATCH_MAX = 20         # automatic approvals one batch grant may give (ADR-A48) …
+BATCH_MAX = 20
 BATCH_SECS = 600       # … within this many seconds, and never past the end of the Agent's turn
 MAX_GRANTS = 8         # batch grants open at once
 CHUNK = 11 * 1024      # phone-control answers are split into app messages of about this many JSON bytes (MAX_JSON = 16 KiB)
 ITEM_SHOW = 6000       # a memory item longer than this is shown cut on the phone (its id still covers the whole text)
 _RID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 FRIEND_READS = ("fr_list", "fr_hist", "fr_usage", "fr_ctx_get", "fr_glog")   # P71 §17.7 (+ P73 fr_ctx_get); writes = controls.FRIEND_ACTIONS
-WF_READS = ("wf_list", "wf_doc", "skill_get")   # P244 (§30.2): answered to the asking session only, read-only
-SKILL_ACTS = ("skill_archive", "skill_restore")   # P426 #181-3 (§39): the owner's archive / restore taps on the 技能 page
+WF_READS = ("wf_list", "wf_doc", "skill_get")
+SKILL_ACTS = ("skill_archive", "skill_restore")
 PHONE_CONTROLS = ("mem_list", "mem_rm", "mem_undo", "act_list", "task_list", "task_set", "task_migrate", "estop", "resume",
-                  "systask_list")   # P207 §2: the Agent J host's own scheduled tasks, read-only (systasks.py)
+                  "systask_list", "hold")
 Q_TTL = _ttl("AGENTJ_TEST_Q_TTL", 180)     # a question nobody answers is ended (relay's default)
 MAX_QUESTIONS = 4                           # open at once; more are answered "nobody answered" at once
 ASR_TAKE = compose.SAY_ASR_BUDGET                             # s per take (asr_res timeout)
 ASR_QUEUE = 3                               # takes waiting per device (more → busy)
 FF_MAX_SECS = 630                           # say-time ffmpeg: at most this much audio (≤ uploads.ASR_MAX as WAV)
-FF_SEG_SECS = 600                           # P166: a longer file is transcribed in 10-minute segments …
+FF_SEG_SECS = 600
 FF_MAX_SEGS = 12                            # … at most two hours; the rest is said to be cut, the original stays attached
 FF_CPU_SECS = 180                            # RLIMIT_CPU of one conversion
 FF_DEMUX = {"video/mp4": "mov", "audio/webm": "matroska", "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/mp4": "mov", "audio/aac": "aac",
@@ -167,10 +167,10 @@ FF_DEMUX = {"video/mp4": "mov", "audio/webm": "matroska", "audio/ogg": "ogg", "a
             "audio/x-caf": "caf", "audio/aiff": "aiff", "audio/x-aiff": "aiff", "audio/wave": "wav", "audio/vnd.wave": "wav",
             "video/quicktime": "mov", "video/x-m4v": "mov", "video/3gpp": "mov", "video/webm": "matroska",
             "video/x-matroska": "matroska", "video/mpeg": "mpeg", "video/x-msvideo": "avi"}
-MODEL_SET_COALESCE = 2.0   # P239: pill switches closer than this collapse to the last one (host-side backstop)
+MODEL_SET_COALESCE = 2.0
 MODEL_REFRESH_TIMEOUT = 8.0                # Background catalogue work never stalls the relay reader.
-NEWS_TIMEOUT = 8.0                          # P374: one /v1/host/news call, off the loop
-NEWS_INFLIGHT = 4                           # P374: news calls running at once (a burst of taps never piles up threads)
+NEWS_TIMEOUT = 8.0
+NEWS_INFLIGHT = 4
 METER_GAP = 2.0                             # ≤ 1 meter message per 2 s
 HIST_READY = 50                             # turns a p33 device gets on ready (it pages for more)
 SWEEP_EVERY = 60
@@ -178,42 +178,42 @@ RETAIN_EVERY = 86_400
 VOICE_EVERY = 900          # #0304: expired voice originals go within 15 min of their retention
 P33_ONLY = ("web_preview_attest", "card_receipt", "say", "say_cancel", "say_sync", "cmd_cancel", "queue_drop", "blob_open", "blob_chunk", "blob_end", "blob_drop", "hist_get", "menu_get", "model_set",
             "q_answer", "tts_get", "pref_set", "notice_read", "media_get", "provider_get", "provider_key", "asr_install", "models_get", "ark_plan_get", "ping",
-            "tg_fwd", "wx_fwd", "turn_wait", "res_watch", "busy_get",   # P181 (§22.1) load card resources; P160 (§22) one 「在办」 row's detail
-            "mail_get", "mail_set", "mail_key", "mail_test", "mail_check",   # P170 (§10.20)
-            "dev_rename",    # P179 (§10.16a): a remote renames itself
-            "tts_script", "tts_status", "tts_clear", "form_get", "form_draft", "hist_find", "hist_read",     # P188 · P247 (owner-level read sync) (§28): chat search, a read like hist_get
-            "auth_get", "auth_start", "auth_cancel", "auth_press",   # P258 (§31): AI 登录救援
+            "tg_fwd", "wx_fwd", "turn_wait", "res_watch", "busy_get",
+            "mail_get", "mail_set", "mail_key", "mail_test", "mail_check",
+            "dev_rename",
+            "tts_script", "tts_status", "tts_clear", "form_get", "form_draft", "hist_find", "hist_read",
+            "auth_get", "auth_start", "auth_cancel", "auth_press",
             "auth_rescue",              # 0269-login (§31.1): 「重新登录」 under a reply — signed login / code / cancel
             "acct_get", "acct_use", "acct_rename", "acct_del",       # #427: several accounts per harness (accounts.py)
-            "imsg_check", "imsg_fda",   # P274 (§10.21): the iMessage card's 「重新检测」 / 「在Agent J 主机上打开授权页」
-            "qr_cancel",                # P314 (§32): cancel the automatic continue after a used-up usage limit
-            "keys_get", "keys_op", "keys_set",   # P352: 「模型和 API Key」 key manager (keys.py)
+            "imsg_check", "imsg_fda",
+            "qr_cancel",
+            "keys_get", "keys_op", "keys_set",
             "notify_get", "notify_set", "hook_list", "hook_set", "news_get", "news_set",
-            "news_email", "news_verify",          # P365: the settings list of automations allowed to post (notify.py)
+            "news_email", "news_verify",
             "automation_grants", "automation_grant_revoke")   # 0304 A3: 「自动化外发授权」 list / revoke (narrowing only)
 PREF_SET_KEYS = ("updates.mode", "appearance.language", "appearance.theme", "voice.wake_enabled", "voice.speak_replies",
                  "agent.high_risk_warnings", "agent.session_mode", "agent.allow_docker")
 PREF_SET_KEYS += tuple("voice.asr."+key for key in ("mode", "engine", "provider", "base_url", "model", "key_env", "hotwords", "corrections"))
-PREF_SET_KEYS += ("heartbeat.enabled", "heartbeat.interval_minutes")    # P156: the settings panel's heartbeat switch
-PREF_SET_KEYS += ("approval.jev_threshold",)     # P157: the phone's Jev threshold stepper (number, schema range and step)
-PREF_SET_KEYS += ("approval.goal_auto",)         # P158: the phone's goal-mode countdown switch (enterprise: off)
+PREF_SET_KEYS += ("heartbeat.enabled", "heartbeat.interval_minutes")
+PREF_SET_KEYS += ("approval.jev_threshold",)
+PREF_SET_KEYS += ("approval.goal_auto",)
 PREF_SET_KEYS += ("voice.tts.shared_provider", "voice.tts.shared_compress", "voice.tts.shared_model")
-PREF_SET_KEYS += ("updates.auto_install",)       # P203: 「空闲时自动更新」 = auto_install + mode together (one switch)
-CARDS_HAVE_MAX = 256       # P203 (§29.1): ids a cards_get may list as already shown
+PREF_SET_KEYS += ("updates.auto_install",)
+CARDS_HAVE_MAX = 256
 CARDS_OPEN_MAX = 256       # … and the open ids one `cards` answer carries
-UPG_TTL = 600              # P203 (§29.2): the upgrade confirmation card waits ten minutes
+UPG_TTL = 600
 PREF_SET_KEYS += ("heartbeat.quiet_enabled", "heartbeat.quiet_start", "heartbeat.quiet_end", "heartbeat.context_max_tokens")
 PREF_SET_KEYS += ("support.auto_report", "heartbeat.memory_tidy_enabled", "heartbeat.memory_tidy_start", "heartbeat.memory_tidy_end", "heartbeat.memory_tidy_timezone")
-PREF_SET_KEYS += ("heartbeat.daily_at",)         # P207: the phone's "wake every day at HH:MM" ("" = off; schema pattern)
-PREF_SET_KEYS += ("ui.card_hot_action",)         # P285: the reply card's bottom-left hot key (command / skill name; schema pattern)
+PREF_SET_KEYS += ("heartbeat.daily_at",)
+PREF_SET_KEYS += ("ui.card_hot_action",)
 PREF_SET_KEYS += ("ui.remote_servers",)     # #444: display-only machine aliases
-PREF_SET_KEYS += ("ui.composer_buttons",)        # P340: the order of the four buttons above the message box (a permutation)
-FORWARD_KEY = "ui.forward_destination"            # P554: one host setting for every remote; a phone writes it only by forward_set
+PREF_SET_KEYS += ("ui.composer_buttons",)
+FORWARD_KEY = "ui.forward_destination"
 FORWARD_DESTS = ("share", "wx", "tg")
 PREF_SET_KEYS += ("imessage.enabled", "imessage.interval_minutes", "imessage.delivery", "imessage.digest_at",
                   "imessage.quiet_hours", "imessage.strictness", "imessage.codes", "imessage.groups", "imessage.llm")
-PREF_SET_KEYS += ("notify.enabled",)             # P365: 「允许自动化往这里发消息」 master switch (notify.py)
-PREF_SET_KEYS += ("quota.auto_switch",)          # P302: the phone's 「额度告警时交给其他 AI 账号」 switch (P254 drew it, never whitelisted)
+PREF_SET_KEYS += ("notify.enabled",)
+PREF_SET_KEYS += ("quota.auto_switch",)
 PREF_SET_KEYS += ("quota.auto_switch_main",)
 PREF_SET_KEYS += ("agent.disabled_harnesses", "agent.fallback_skip")   # 0390: the phone's 「停用的 AI」 / 兜底跳过 rows
 PREF_SET_KEYS += ("inbox.voice_retention_hours",)   # #0304: how long voice originals stay in the inbox (schema enum)
@@ -267,18 +267,18 @@ class Session:
     fg: bool = True               # the page is visible (device "vis"); no push while a visible session is ready
     p33: bool = False             # the device announced capability "p33" in its hello (PROTOCOL §10.0)
     fitness_cards: bool = False   # the ready device requested fitness cards in its catalogue
-    lt1: bool = False             # 0.18 (ADR-A193): the page renders long-task cards (lt_card / lt_caps)
+    lt1: bool = False
     hist: dict | None = None      # its hello's {"epoch", "last"}: where its history pages stop (§10.5)
-    iid: str = ""                 # 0.15.1: the browser install's per-host id from the pairing msg1 (same browser → replace)
-    ready_at: float = 0.0         # P129: monotonic time the session became ready (dev_gone logs how long it lived)
-    rc: tuple = ()                # P129: the page's own account of its previous drop (why, close code, ms offline), logged
-    gone_moved: bool = False      # 0.30.7: "replaced" by the same phone's other identity (passkey / ticket restore)
-    gone: str = ""                # 0.15.1: a removed device that resumed: "replaced" | "revoked" — told so after its hello
-    pk_offer: tuple | None = None  # F20 (§12): (nonce, monotonic issue time, P547 peer request id | None) of the one open pk_offer
+    iid: str = ""
+    ready_at: float = 0.0
+    rc: tuple = ()
+    gone_moved: bool = False
+    gone: str = ""
+    pk_offer: tuple | None = None
     since: object = None          # F20: a passkey restore's hello `since`, used once the restore is accepted
-    rt_at: float = 0.0            # P122: monotonic time of this session's last renewal ticket (≤ 1 per minute on rt_req)
-    pair1: bool = False           # P153: the page announced "pair1" (adds remotes, renders pair_device cards)
-    card: str = ""                # P153: while pending, the id of its pair_device card on the paired remotes
+    rt_at: float = 0.0
+    pair1: bool = False
+    card: str = ""
     provenance: dict | None = None  # set by verified paired transport, never defaulted from absence
     card_receipt: bool = False
     ask_receipt: bool = False
@@ -327,11 +327,11 @@ def _cfg_front(keys: list, old: dict, shown: dict, origin: dict, owner: bool = F
         return safe_text(re.sub(r'[「」『』"“”\\\s]+', ' ', json.dumps(x, ensure_ascii=False).strip('"')).strip(), 40)
     name = lambda k, en: _CFG_NAMES.get(k, (k, k))[en]
     label = lambda k, en: ((f'"{name(k, 1)}" ({k})' if en else f"「{name(k, 0)}」（{k}）") if k in _CFG_NAMES
-                           else (f'"{k}"' if en else f"「{k}」"))       # no plain name: the key once (QA r2); English quotes in English
+                           else (f'"{k}"' if en else f"「{k}」"))
     zh = "；".join(f"把{label(k, 0)}从 {v(preferences.get(old, k), 0)} 改成 {v(shown.get(k), 0)}" for k in keys)
     en = "; ".join(f"change {label(k, 1)} from {v(preferences.get(old, k), 1)} to {v(shown.get(k), 1)}" for k in keys)
     for k in keys:
-        val = shown.get(k)                            # list / object values are unhashable (QA r4): no effect line
+        val = shown.get(k)
         effect = _CFG_EFFECT.get((k, val)) if isinstance(val, (bool, int, float, str, type(None))) else None
         if effect:
             zh, en = zh + "。" + effect[0], en + ". " + effect[1]
@@ -386,31 +386,31 @@ class Ask:
     cats: list = field(default_factory=list)   # danger categories ([] = low risk), danger.classify
     why: str = ""
     why_en: str = ""
-    cred: str = ""                 # P128: "read" | "change" when cats has credentials
+    cred: str = ""
     scope: tuple | None = None     # (kind, key) for a low-risk request that may be batch-approved
     scope_text: str | None = None  # what the phone shows for that scope; an allow_batch signature covers it
     task: str | None = None        # the scheduled task this request comes from (display only)
     require_passkey: bool = False
-    pk_if_any: bool = False        # P153: a passkey assertion is required from an approving remote that has a passkey
+    pk_if_any: bool = False
     pk_kind: str = "sandbox"       # passkey.elevate_challenge kind
-    allow_offer: list = field(default_factory=list)   # P296: recipients the mail card offers to put on the allowlist
-    allow_add: list = field(default_factory=list)     # P296: the ones the owner ticked (signed with the allow)
-    goal: str = ""                 # P158: "auto" (10 s countdown, no answer = allowed) | "hold" | "attack" | "" (no goal)
-    goal_why: str = ""             # P158: goal.WHY key shown on the card
-    goal_who: str = ""             # P339: who asks in plain words (Claude Code / Codex / a scheduled task's label)
-    goal_what: str = ""            # P339: what the step does in plain words (goal.human)
-    goal_add: dict | None = None   # P339: {"text", "grants"} — 「批准，并加进目标授权」 (signed like a P296 allow_add pick)
-    parked: bool = False           # P336 (#36): nobody was online — the Agent was told, the card waits on (approval_level)
-    park_key: tuple = ()           # P336: (tool, input sha, task, harness, folder) — who may use its allow
-    uv_ok: bool = False            # P539: the approving remote's allow passed the passkey (UV) on this card
-    pk_fail: bool = False          # P539: a passkey answer on this card was refused (ask_done why "passkey")
-    reason: str | None = None      # P572 (#385): the Agent's reason, read out of the signed summary ("" = none given;
+    allow_offer: list = field(default_factory=list)
+    allow_add: list = field(default_factory=list)
+    goal: str = ""
+    goal_why: str = ""
+    goal_who: str = ""
+    goal_what: str = ""
+    goal_add: dict | None = None
+    parked: bool = False
+    park_key: tuple = ()
+    uv_ok: bool = False
+    pk_fail: bool = False
+    reason: str | None = None
 
-    tg_key: tuple | None = None    # P573 (#389): (turn, action class) a signed allow of this card opens a task grant for
+    tg_key: tuple | None = None
     task_scope: str | None = None
-    tg_by: str = ""                # P573: the task grant (its signed parent rid) that answered this still-open card
-    only: str | None = None        # P574: origin remote alone may see or answer a task grant
-    fa: dict | None = None         # P574: the verified assertion of an owner-grant card (owner_grant.proof_of)
+    tg_by: str = ""
+    only: str | None = None
+    fa: dict | None = None
     settings_uv_at: float | None = None  # exact successful WebAuthn time, not request resolution
     settings_session: object | None = None  # #454 private, exact live requesting Noise session
     host_card: bool = False        # trusted host presentation marker; never inferred from tool name
@@ -441,9 +441,9 @@ class Pairing:
     timer: asyncio.Task | None = None
     done: asyncio.Future = field(default_factory=lambda: asyncio.get_running_loop().create_future())
     remote: dict | None = None
-    phone: str | None = None      # P153 pair_new / P171 (§24) 遥控器管理: the paired remote that opened this pairing (it shows the QR and hears the outcome)
-    code_fails: int = 0           # P176: wrong safety codes typed at `agentj pair` for the waiting device (< CODE_TRIES)
-    rv: str | None = None         # P190 (§27): the reverse code's rendezvous channel (the asking remote compares codes)
+    phone: str | None = None
+    code_fails: int = 0
+    rv: str | None = None
 
 
 CARD_TEXT = {
@@ -472,7 +472,7 @@ def _hb_touch(host) -> None:
         hb.touch()
 
 
-PK_OFFERS = 4   # P565 追加 A: open pk_offers kept per device (a reconnect may bring a new one before the old answer arrives)
+PK_OFFERS = 4
 
 
 def _pk_pick(obj: dict, here: tuple | None, mine: list[tuple]) -> tuple | None:
@@ -597,14 +597,8 @@ AUTONOMOUS_CHOICE = ("全放行：按主人已有目标自主选择合理默认�
                      "Full access: choose a reasonable default consistent with the owner's goal and continue without a reply. "
                      "Use the existing permission channel for actions requiring UV.")
 
-# Audit 11-22 N-H3 「帧队列按手机分」: the backlog is bounded per phone connection. A phone whose own lane is full is refused
-# (its connection is closed, see _refuse_relay_backlog); the read loop no longer waits for it. RELAY_FRAME_BACKLOG stays as
-# the bound on the whole link: one phone can never reach it (PHONE_FRAME_BACKLOG × 4), a misbehaving relay can.
 PHONE_FRAME_BACKLOG = 256      # frames of ONE phone connection queued or running
 PHONE_URGENT_ROOM = 16         # …plus this many stop / approval-decision frames, so its own flood never shuts those out
-# Scheduled on the phone's urgent lane; handled by the very same _app path. Chairman 11-22: stop everything, an approval
-# decision, the main-thread interrupt, and the answer to a sudo / secret card (both are `elev_answer`, PROTOCOL §11).
-# Follow-up answers (`q_answer`, `lt_answer`) stay on the ordinary lane.
 PHONE_URGENT_TYPES = ("estop", "answer", "main_thread_interrupt", "elev_answer")
 RELAY_FRAME_BACKLOG = 1024     # H1: frames still running across all phones before the relay read loop waits
 RELAY_SETTLE = 5               # N-H2: after the relay link ended, reconnect waits at most this long for frames still running (s)
@@ -661,24 +655,24 @@ def _desktop_push_log(host, **kw) -> None:
         st.log("desktop_reply_push", **kw)
 
 class Host:
-    desktop_turn = None      # st_wTy7: a compact can finish before any desktop turn since the start
+    desktop_turn = None
 
     def __init__(self, st: State, events: str = "text", read_stdin: bool = True):
         self.st = st
         # Capture packaged defaults once; the running process must notice a same-version disk drift too.
         self._package_fingerprint = update.package_fingerprint()
         self._drift_restart_started = False
-        from . import userdata                     # P207: missing user files come back from the newest snapshot first,
+        from . import userdata
         self.userdata_restored = []                # then this version keeps its own snapshot (once per version)
         with contextlib.suppress(Exception):
             self.userdata_restored = userdata.heal(st)
         with contextlib.suppress(Exception):
             userdata.version_snapshot(st, update.__version__)
-        with contextlib.suppress(OSError, ValueError):   # P179: pre-P179 remotes → self_name / owner_name (audit-based)
+        with contextlib.suppress(OSError, ValueError):
             st.migrate_device_names()
         self.cfg = st.config()
         self.channel = self.cfg["channel"]
-        from . import seatcert                     # P185: the relay seat certificate (renewed by seat_loop)
+        from . import seatcert
         self.seat = seatcert.SeatCert(st, self.cfg.get("relay") or "")
         self.seat_noted = 0.0                      # when the last "no seat" notice reached the phones (≤ 1 per SEAT_NOTE)
         self.relay_seat_refused = False            # the relay's last answer was 4002 "seat"
@@ -690,16 +684,16 @@ class Host:
         self.wechat = None
         self.external_channels = None
         self.telegram = None
-        self.mail = None                  # P170: the e-mail channel (mail.py), started with serve
-        self._news_inflight = 0           # P374: /v1/host/news calls running (on_news)
+        self.mail = None
+        self._news_inflight = 0
         self.ws = None
         self.sessions: dict[int, Session] = {}
-        self.reload_loads: dict[str, deque[float]] = {}  # P0307: process-local, per paired device
+        self.reload_loads: dict[str, deque[float]] = {}
         self.reload_storm_at: dict[str, float] = {}
         from .remote_pair import RemotePair
         self.remote_pair = RemotePair(self)
         from .remotes import Remotes
-        self.remotes = Remotes(self)                   # P171 (§24): the phone's 遥控器管理 page
+        self.remotes = Remotes(self)
         from .bots.owner import Manager as BotManager
         self.bots = BotManager(self)
         self.pairing: Pairing | None = None
@@ -711,21 +705,21 @@ class Host:
         from .security_rotation import Rotation
         self.security_rotation = Rotation(self)
         self.pk_guard = passkey.Guard()   # F20: pk_restore rate limit + nonce replay memory (in memory only)
-        self.pk_offers: dict[str, list[tuple]] = {}   # P565 追加 A: device → its open pk_offers (bound to the device, not the socket)
+        self.pk_offers: dict[str, list[tuple]] = {}
         from . import pkpeer, seat_transfer
-        self.pkpeer = pkpeer.Desk(self)                # P547: Face ID set up with another remote's approval
+        self.pkpeer = pkpeer.Desk(self)
         self.st.on_passkey_noted = lambda did: asyncio.get_running_loop() and self._bg(self.remotes.changed(), 'pk_noted')
-        self.seat_xfer = seat_transfer.Desk(self)      # P547: seat transfer from a remote (signed + Face ID)
+        self.seat_xfer = seat_transfer.Desk(self)
         self.send_lock = asyncio.Lock()
         self.stopping = asyncio.Event()
         self.relay_up = False
-        self.relay_ever_up = False         # P129: since this serve started (doctor / admin: connecting vs reconnecting)
+        self.relay_ever_up = False
         self.relay_replaced = None         # flap-1206: {"at", "count"} of the latest 4001 streak (another copy of this identity)
         self._replaced_t, self._replaced_n = 0.0, 0
         self.relay_cloned, self.relay_duplicate = False, None   # clone-guard 1206: a copy on another computer / relay 4008
-        self.relay_last = None             # P317: the last failed attempt {phase, why, code, http, kind, at, attempts, retry_in}
-        self.relay_said = (None, 0.0)      # P317: what the journal line last said, and when (one line per change / RELAY_SAY s)
-        self.identity_ok = wire.channel_id(st._ed_pub(self.sk)) == self.channel   # P317: else every auth is refused (4003)
+        self.relay_last = None
+        self.relay_said = (None, 0.0)
+        self.identity_ok = wire.channel_id(st._ed_pub(self.sk)) == self.channel
         self.started_at = time.monotonic()
         self.name_refused = False   # one agent_name_refused line per refused streak, not one per sync
         self.official_pending = {}
@@ -750,8 +744,8 @@ class Host:
         self.isolation_epoch = secrets.token_hex(16)
         fence.LIVE[0] = weakref.ref(self)   # 0311 (F7): this process's B1 gate also needs the committed in-memory value
         self.config_apply_lock = asyncio.Lock()
-        self.boot_preferences = self.preferences   # P320: what serve started with — restart:serve keys compare against it
-        self.reload_pending: set = set()           # P320: reload-tier keys changed since the last reload
+        self.boot_preferences = self.preferences
+        self.reload_pending: set = set()
         self.ask_ttl = min(ASK_TTL, preferences.get(self.preferences, "approval.timeout", ASK_TTL))
         from . import ark
         self.model_moved = ark.migrate(st)          # a plan model Ark retired → its replacement; told once the agent is up
@@ -765,8 +759,8 @@ class Host:
         self.seq = 0
         self.sent_status = None
         self.turn_text = False
-        self.turn_shown = False                     # P326: anything (text, a silent marker, a notice) shown in this turn
-        self.turn_at = (0.0, 0.0, False)            # P326: last turn's start / end (epoch) + failed-or-empty, for status
+        self.turn_shown = False
+        self.turn_at = (0.0, 0.0, False)
         self.push_key = None
         self.push_last: dict[tuple, float] = {}
         self.push_generation: dict[str, int] = {}   # process-local: invalidate in-flight POSTs on every opt-in / opt-out
@@ -782,12 +776,13 @@ class Host:
         from .owner_hosts import Desk as OwnerHosts
         self.owner_hosts = OwnerHosts(self)
         self.estop = controls.estop_state(st)
+        self.hold = hold.read(st)
         self.scheduler = tasks.Scheduler(self)
         self.task_label: str | None = None
         from .ask import CliAsks
         from .local_files import Files
         self.local_files = Files(self)
-        self.cli_asks = CliAsks(self)             # P322: `agentj ask` — the question card for any harness
+        self.cli_asks = CliAsks(self)
         self.turn_by: str | None = None
         self.turn_t0 = 0.0
         self.turn_acc = None
@@ -796,12 +791,12 @@ class Host:
         self.usage_today_cache = None
         self.hist = history.History(st)
         from .readmark import ReadMark
-        self.readmark = ReadMark(st, self.hist)   # P321: seeded at the newest reply on a host's first mark
+        self.readmark = ReadMark(st, self.hist)
         self.lang = preferences.get(self.preferences, "appearance.language", "zh")
         self.uploads = uploads.Uploads(st, self.agent_cfg["dir"] if self.agent_cfg else None,
                                        asr_off=lambda: self.asr_state() == "off")
         self.media = media_mod.Media(st, self.agent_cfg["dir"] if self.agent_cfg else None,   # F21 (§13)
-                                     cwd=self._agent_cwd, generated=self._agent_image_root)                     # P424 #64: ∪ the session's current folder
+                                     cwd=self._agent_cwd, generated=self._agent_image_root)
         self.media.lang = lambda: "en" if self.lang == "en" else "zh"
         self.media_streams: dict[tuple, asyncio.Task] = {}   # (cid, mid) → the window being sent
         self.media_jobs: set = set()
@@ -816,7 +811,7 @@ class Host:
         self.questions: dict[str, Question] = {}
         self.cur_turn: int | None = None        # the history page the running Agent turn answers
         self.cur_failed = False
-        self.wait_note = None                    # P151b: (text, final, stall) of the running phone turn's wait line
+        self.wait_note = None
         self.meter_state = {k: None for k in METER_KEYS}
         self.meter_at = 0.0
         self.meter_task: asyncio.Task | None = None
@@ -827,39 +822,39 @@ class Host:
         self.ff_lock: asyncio.Lock | None = None    # one say-time ffmpeg conversion at a time (P33-X09)
         self.asr_waiting: dict[str, int] = {}
         self.model_sets = 0
-        self.model_set_at = 0.0                  # P239: monotonic time of the last pill switch handed to the Agent
-        self.model_set_held: dict | None = None  # P239: a switch held back inside MODEL_SET_COALESCE (only the last one runs)
+        self.model_set_at = 0.0
+        self.model_set_held: dict | None = None
         from .forms import FormService
         self.forms = FormService(self)
         self.elevate = elevate.Elevator(self)   # F17: admin password / secret cards (PROTOCOL §11)
         from .browser_profile import Desk as BrowserProfileDesk
         self.browser_profile = BrowserProfileDesk(self)
         from .auth_rescue import Rescue
-        self.auth_rescue = Rescue(self)          # P258: AI 登录救援 (subscription login expired → re-login from the phone)
+        self.auth_rescue = Rescue(self)
         from .assist import Assist
         self.assist = Assist(self)               # 0269-w2-assist (#468, §41): official assist scopes are independent (tasks vs owner-authorized PTY)
-        self.reset_desk = reset_mod.Desk(self)    # P332 (§33): reset / rescue_do, one run at a time, also during an e-stop
+        self.reset_desk = reset_mod.Desk(self)
         from .turn_heal import TurnHeal
         self.turn_heal = TurnHeal(self)           # 0269 (#461): stuck-turn watchdog; /clear /new / reset preempt the turn
-        self.cmd_desk = cmdrun.Desk(self)         # P361 (§34): Settings 「执行」, one run at a time
-        self.term_desk = term_mod.Desk(self)      # P408 (§38): 网页终端 — one line-mode terminal at a time
+        self.cmd_desk = cmdrun.Desk(self)
+        self.term_desk = term_mod.Desk(self)
         from .capability import Capabilities
-        self.capabilities = Capabilities(self)  # 0.18 (ADR-A193): capability.sock, opening cards, dispatch
-        self.goals = goal_mod.Goals(self)       # P158: <state>/goal.json, `agentj goal …` over capability.sock
+        self.capabilities = Capabilities(self)
+        self.goals = goal_mod.Goals(self)
         from . import learn as learn_mod
-        self.learner = learn_mod.Learner(self)  # P204: `/learn` — one skill proposal at a time, written after the owner's yes
+        self.learner = learn_mod.Learner(self)
         self.peers = None                       # P71: Agent friends (peer_service.PeerService, PROTOCOL §17), set in run()
-        self.hooks = None                       # P366: webhooks (hook_service.HookService, AGENTJ-HOOKS-SPEC), set in run()
-        self.upg: dict | None = None            # P203: the open upgrade confirmation card (one at a time, §29)
+        self.hooks = None
+        self.upg: dict | None = None
         from . import busy as busy_mod
-        self.busy = busy_mod.Board(st.root, on_change=self.busy_changed, verify_sources=True)   # P150 (§22): who works in the background
+        self.busy = busy_mod.Board(st.root, on_change=self.busy_changed, verify_sources=True)
         self.busy.remote_aliases = lambda: preferences.get(self.preferences, "ui.remote_servers", [])
         from . import native_owner_launch
         self.busy.trusted = lambda: native_owner_launch.board_trusted(self.agent)
         from .busy_launch import Launch
         from .busy_registration import Book as DispatchRegistrations
         self.dispatch_registrations = DispatchRegistrations(self)
-        self.busy.launch = Launch(st.root)      # #450: outside jobs inherit a trusted launching turn (ADR-#450)
+        self.busy.launch = Launch(st.root)
         self.busy.chain = self.busy.launch.current_chain   # 0269-w3-policy E2: native jobs started in an owner turn
         self.interrupts = interrupts_mod.Counter(st.root)  # E4: cards / questions per task, counts only
         from .peer_origin import Launches, register
@@ -870,18 +865,18 @@ class Host:
         self.background_done = Notifier(self)
         self.busy_sent: str | None = None
         from . import workflows as wf_mod
-        self.wf = wf_mod.Scanner(st)            # P244 (§30): the five pages' read-only picture (workflows.py)
+        self.wf = wf_mod.Scanner(st)
         from .heartbeat import Heartbeat
-        self.heartbeat = Heartbeat(self)        # P156: wakes the main Agent after an idle spell (heartbeat.py)
+        self.heartbeat = Heartbeat(self)
         from .quota_resume import Resumer
         from .failover import Desk as Failover
         self.failover = Failover(self)
-        self.quota_resume = Resumer(self)       # P314: a turn stopped by a used-up usage limit continues after the reset
+        self.quota_resume = Resumer(self)
         from .imessage import IMessage
-        self.imessage = IMessage(self)          # P274: macOS read-only iMessage assistant (off by default)
-        self.res_watch: dict[int, float] = {}    # P181 (§22.1): cid → monotonic expiry of its load-card watch
+        self.imessage = IMessage(self)
+        self.res_watch: dict[int, float] = {}
         self.res_task: asyncio.Task | None = None
-        self.theme_stamp = self.theme_cached = None   # P169 (§23): the phone's look, re-read when current.json changes
+        self.theme_stamp = self.theme_cached = None
 
 
     def emit(self, ev: str, **kw) -> None:
@@ -901,7 +896,7 @@ class Host:
             print(f"« {kw['name']}: " + kw["text"].replace("\n", "\n  │ "), flush=True)
         elif ev == "relay":
             print(f"· 中继{'已连接' if kw['up'] else '断开，正在重连'}", flush=True)
-        elif ev in ("relay_fail", "mbox_fail"):   # P317: metadata only (relaydiag), also in quiet (service / journal) mode
+        elif ev in ("relay_fail", "mbox_fail"):
             print(f"· {kw['line']}", flush=True)
         elif ev == "agent_name":   # a §1-valid name (no control / format / line-break chars), quoted, after the "· " marker
             print(f"· Agent 名已按账号后台改为「{kw['name']}」", flush=True)
@@ -933,7 +928,7 @@ class Host:
             print(f"· 有新版本 {kw['latest']}（本机 {kw['current']}）：在终端运行 `agentj update apply` 升级", flush=True)
         elif ev == "passkey":   # F20: no QR, no code — the paired phone proved itself with its passkey (§12)
             print(f"· 手机用 Face ID 连回来了（同一台，没有新增遥控器）：{kw.get('name') or ''} {kw.get('device') or ''}".rstrip(), flush=True)
-        elif ev == "ticket":    # P122: the browser lost its storage; its cookie ticket proved the same phone (§12.1)
+        elif ev == "ticket":
             print(f"· 手机自动连回来了（浏览器清过数据；同一台，没有新增遥控器）：{kw.get('name') or ''} {kw.get('device') or ''}".rstrip(), flush=True)
         elif ev in ("ready", "approved", "revoked", "denied", "closed"):
             print(f"· {ev} {kw.get('name') or ''} {kw.get('device') or ''}".rstrip(), flush=True)
@@ -963,7 +958,7 @@ class Host:
             auth_settings_uv.clear(self, s)
         if s:self.bots.detach(s)
         if s and getattr(self, "term_desk", None) is not None:
-            self.term_desk.session_gone(s)       # P408: the opening session gone → the terminal closes (relay_lost)
+            self.term_desk.session_gone(s)
         if s and getattr(self, "assist", None) is not None and self.assist.terminal.owner is s:
             self._bg(self.assist.end("customer_disconnected"), "assist_end")
         if s and s.timer and s.timer is not asyncio.current_task():
@@ -1086,7 +1081,7 @@ class Host:
     async def relay_loop(self) -> None:
         backoff, fails = 1, 0
         url = f"{self.cfg['relay'].rstrip('/')}/v1/host/{self.channel}"
-        if not self.identity_ok:            # P317: say it once, plainly — the relay will refuse every signature (4003)
+        if not self.identity_ok:
             self.st.log("relay_identity", reason="channel_mismatch")
             self.emit("relay_fail", line=relaydiag.text2({"phase": "auth", "why": "identity"}) + " → agentj doctor")
         try:
@@ -1110,12 +1105,12 @@ class Host:
                     phase = "revocations"  # a Dashboard failure is distinct from relay authentication
                     control = getattr(self, 'control', None)
                     if control is not None: control.require_safety()
-                    await self.credential_revocations.sync()  # P490: apply before accepting any restored remote
+                    await self.credential_revocations.sync()
                     phase = "up"
                     self.ws, self.relay_up, self.relay_ever_up, backoff, fails = ws, True, True, 1, 0
                     self.relay_seat_refused, self.relay_duplicate = False, None
                     self.st.log("relay_up", channel=self.channel, ms=_ms(t0), count=attempts)
-                    if self.relay_last is not None:   # P317: the journal says the failure streak is over
+                    if self.relay_last is not None:
                         self.emit("relay_fail", line=f"中继已连上（之前失败 {attempts} 次）/ relay up after {attempts} failed attempts")
                     self.relay_last, self.relay_said, attempts = None, (None, 0.0), 0
                     self.emit("relay", up=True)
@@ -1134,8 +1129,6 @@ class Host:
                             ms=_ms(t0), why=d["why"], http_status=d["http"], count=attempts)
                 if phase != "up":
                     self.relay_last = {**d, "at": int(time.time()), "attempts": attempts}
-                # flap-1206: two copies of one identity kick each other off once a second. Only a 4001 on a link that was up
-                # is a replacement; before auth it is the relay's auth deadline (P127: retried fast as ever)
                 if code == CLOSE_REPLACED and phase == "up":
                     now_m = time.monotonic()
                     self._replaced_n = self._replaced_n + 1 if now_m - self._replaced_t < REPLACED_WINDOW else 1
@@ -1162,7 +1155,7 @@ class Host:
                 wait = min(FAST_RETRY * 2 ** min(self._replaced_n, 16), REPLACED_MAX) * (1 + spread)
             if code == clone_guard.CLOSE_DUPLICATE and self.duplicate_recent():
                 wait = clone_guard.DUPLICATE_RETRY * (1 + spread)
-            if self.relay_seat_refused:         # P185: no seat — asking again every second changes nothing
+            if self.relay_seat_refused:
                 cert = await asyncio.to_thread(self.seat.cert)
                 wait = wait if cert and cert != self.seat_sent else SEAT_RETRY
             if phase != "up" and self.relay_last is not None:
@@ -1250,7 +1243,7 @@ class Host:
 
     async def loop_watch(self) -> None:
 
-        probe = loopwatch.StallProbe(asyncio.get_running_loop(), LOOP_STALL)   # P136: and what was running when it stuck
+        probe = loopwatch.StallProbe(asyncio.get_running_loop(), LOOP_STALL)
         probe.start()
         try:
             while not self.stopping.is_set():
@@ -1270,14 +1263,14 @@ class Host:
             probe.stop.set()
 
     async def _auth(self, ws, cert: str | None | bool = False) -> None:
-        if cert is False:                          # P292: never a file read on the loop inside the auth deadline
+        if cert is False:
             cert = await asyncio.to_thread(self.seat.cert)
         msg = json.loads(await asyncio.wait_for(ws.recv(), AUTH_TIMEOUT))
         if msg.get("t") != "challenge" or not isinstance(msg.get("n"), str) or not _NONCE.fullmatch(msg["n"]):
             raise ValueError("bad challenge")
         sig = auth_sig(self.sk, self.channel, msg["n"])
-        auth = {"t": "auth", "pk": wire.b64u(self.st._ed_pub(self.sk)), "sig": wire.b64u(sig)}   # P292: the key in memory
-        self.seat_sent = cert                      # P185 (§2 seat certificate): the relay seat certificate, when this host has one
+        auth = {"t": "auth", "pk": wire.b64u(self.st._ed_pub(self.sk)), "sig": wire.b64u(sig)}
+        self.seat_sent = cert
         if cert:
             auth["cert"] = cert
         auth.update(clone_guard.auth_fields(self.channel, self.sk))   # clone-guard 1206: which computer (channel-scoped hash)
@@ -1322,15 +1315,9 @@ class Host:
         entry = Host._relay_entry(self, lane, cid, f)
         urgent = entry[0] == "app" and entry[2]["t"] in PHONE_URGENT_TYPES
         if urgent and entry[2]["t"] in ("answer", "elev_answer"):
-            # A decision is keyed by `id` (serve asks, wechat / external-channel held cards, friend cards and sudo / secret
-            # cards all read obj["id"]). Security r2 HR-3: without a plain card id it takes the ordinary lane; and it never
-            # overtakes an earlier unfinished frame of the same phone that names the same card (at the top level or one
-            # level inside a dict / list) — that frame may stop, withdraw or change the card.
             ref = entry[2].get("id")
             urgent = (isinstance(ref, str) and 0 < len(ref) <= 64
                       and not any(Host._names(o, ref) for o in lane.setdefault("open", {}).values()))
-        # security r1 H-6: the bound is per DEVICE, not per connection — one paired device with several connections has
-        # one budget, so it cannot fill the link-wide backlog and make the read loop wait (another phone's stop included).
         known = self.__dict__.get("sessions", {}).get(cid)
         dev = bytes(known.pub) if known is not None and known.pub else None
         devs = self.__dict__.setdefault("_relay_devs", {})
@@ -1445,7 +1432,7 @@ class Host:
             with provenance.paired_request(lambda: self._paired_live(s)):
                 await self._app(s, obj)
         except Exception as e:  # anything a peer sends can cost at most its own session, never the relay link
-            if self.sessions.get(s.cid) is s:   # security r1 H-7: never a newer session that came to hold this cid
+            if self.sessions.get(s.cid) is s:
                 await self.close_cid(s.cid, f"bad_frame:{type(e).__name__}")
             else:
                 self.st.log("relay_frame_stale_failed", cid=s.cid, device=s.device, exception_type=type(e).__name__)
@@ -1472,9 +1459,9 @@ class Host:
         elif op == wire.OP_GONE:
             pairing = bool(self.pairing and self.pairing.cid == cid)
             s = self._detach(cid, {"ev": "gone"})
-            if s and s.state == "ready":       # P129: a phone's socket ended at the relay (network, sleep, the page's own close)
+            if s and s.state == "ready":
                 self.st.log("dev_gone", cid=cid, device=s.device, ms=int((time.monotonic() - s.ready_at) * 1000))
-            elif s and pairing:                # P153: the device being paired left — `agentj pair` says 「手机断开了」 (10-12: 4029)
+            elif s and pairing:
                 self.st.log("pair_gone", cid=cid, device=s.device, phase=s.state)
         elif op == wire.OP_DATA:
             s = self._new_session(cid)  # data from a cid we never saw 0x11 for = a new connection (PROTOCOL §3)
@@ -1625,7 +1612,7 @@ class Host:
             self._set_timer(s, self._approve_timeout(s))
             self.st.log("pair_pending", cid=s.cid, device=s.device, name=s.name)
             self.reporter.trigger("pending")
-            if not p.remote:                       # P153: every paired remote gets the card (an account QR grants at once)
+            if not p.remote:
                 self._pair_card_open(p, s)
             await self._ctl_send(p.ctl, self._pending_event(s))
             if p.phone:
@@ -1663,7 +1650,7 @@ class Host:
             except (KeyError, TypeError, ValueError):
                 return
         if t in ("msg", "say", "answer", "slash", "queue_drop", "blob_open", "blob_chunk", "blob_end", "ask_answer", "estop", "resume", "task_set", "task_migrate", "lt_answer") or t in elevate.PHONE_TYPES or t in ("fr_answer", "fr_accept"):
-            self._phone_touch()                   # P292: config lock + write, off the loop
+            self._phone_touch()
         if t == 'main_thread_interrupt':
             from . import main_thread
             return await main_thread.interrupt(self, s, obj)
@@ -1675,9 +1662,9 @@ class Host:
             if not isinstance(text, str) or text_units(text) > limit:  # reject, never silently truncate
                 return await self.close_cid(s.cid, "bad_msg")
             hc = slash.parse(text)
-            if hc and (friend_cmds.name_of(hc[0]) or hc[0] in TG_PAIR_CMDS or hc[0] in RELOAD_CMDS or hc[0] in reset_mod.RESET_CMDS):   # P73 · P283 · P320 · P332: the host's own answer
+            if hc and (friend_cmds.name_of(hc[0]) or hc[0] in TG_PAIR_CMDS or hc[0] in RELOAD_CMDS or hc[0] in reset_mod.RESET_CMDS):
                 return await self.on_slash(s, hc[0], hc[1], confirm=False, typed=True)
-            if hc and hc[0] == "goal" and goal_mod.host_cmd(hc[1]):  # P158: /goal status · /goal stop
+            if hc and hc[0] == "goal" and goal_mod.host_cmd(hc[1]):
                 return await self.on_slash(s, "goal", hc[1], confirm=False, typed=True)
             if self.stopped() and self.agent:      # stopped: nothing is queued to run later behind the human's back
                 self.st.log("msg_refused", cid=s.cid, device=s.device, reason="estop")
@@ -1691,7 +1678,7 @@ class Host:
                 return
             cmd = slash.parse(text)
             if cmd and cmd[0] != "goal" and self.agent and cmd[0] not in slash.AGENT_CMDS and not self.agent.passthrough(cmd[0]) \
-                    and self.native_route(cmd[0]) not in ("run", "agent"):   # P412 #175: the harness's own → through / to the Agent
+                    and self.native_route(cmd[0]) not in ("run", "agent"):
                 return await self.on_slash(s, cmd[0], cmd[1], confirm=False, typed=True)
             await self._accept(s, text, sid=None)
         elif t in P33_ONLY:
@@ -1718,24 +1705,24 @@ class Host:
                 await self.peers.xfer.bind_phone(s, obj)
         elif t in ("pk_reg", "pk_offer_req"):  # F20 (§12): register this device's passkey
             await self._pk_reg(s, t, obj)
-        elif t in PKPEER_TYPES:                # P547: Face ID set up with another remote's approval (pkpeer.py)
+        elif t in PKPEER_TYPES:
             if s.p33 or t in ("pk_peer_answer", "pk_peer_cancel"):
                 await self.pkpeer.on_phone(s, t, obj)
         elif t in assist_mod.PHONE_TYPES:      # 0269-w2-assist (§41): assist_grant (signed + Face ID) · assist_revoke (signed)
             if s.p33:
                 await self.assist.on_phone(s, t, obj)
-        elif t in SEAT_XFER_TYPES:             # P547: seat transfer — signed + this remote's Face ID (seat_transfer.py)
+        elif t in SEAT_XFER_TYPES:
             if s.p33:
                 await self.seat_xfer.on_phone(s, t, obj)
-        elif t == "pair_new":                  # P153 (§3.3): this remote adds another one
+        elif t == "pair_new":
             await self._pair_new(s, obj)
         elif t == "pair_stop":
             await self._pair_stop(s)
-        elif t == "rt_req":                    # P122 (§12.1): a ready device asks for a (new) renewal ticket
+        elif t == "rt_req":
             await self._rt_issue(s)
         elif t in elevate.PHONE_TYPES:  # F17: a signed, sealed sudo password / secret for an open card (§11)
             await self.elevate.on_phone(s, obj)
-        elif t == "lt_answer":          # 0.18 (ADR-A193): the signed answer to an opening card (preflight + brief + enable)
+        elif t == "lt_answer":
             await self.capabilities.on_phone(s, obj)
         elif t == "push_sub":
             sub = webpush.parse_sub(obj)
@@ -1748,7 +1735,7 @@ class Host:
             old = subs.get(s.device) or {}
             if kinds is not None:
                 sub["kinds"] = kinds
-            elif isinstance(old.get("kinds"), list):          # P204: a re-subscribe keeps the device's categories
+            elif isinstance(old.get("kinds"), list):
                 sub["kinds"] = old["kinds"]
             if old != sub:
                 subs[s.device] = sub
@@ -1756,7 +1743,7 @@ class Host:
                 self.st.log("push_sub", device=s.device)
             self.push_generation[s.device] = self.push_generation.get(s.device, 0) + 1
             await self.send_app(s, {"t": "push_state", "on": True})
-        elif t == "push_pref":                 # P204 (§9): which kinds this device wants (审批 ask / 完成 reply / 告警 security)
+        elif t == "push_pref":
             kinds = webpush.parse_kinds(obj)
             subs = webpush.load_subs(self.st)
             if kinds is None or s.device not in subs:
@@ -1786,10 +1773,10 @@ class Host:
             for g in list(self.grants.values()):
                 if gid is None or g.rid == gid:
                     self.end_grant(g.rid, "revoked", by=s.device)
-        elif t == "cards_get":          # P203 (§29.1): a signed read — every card still waiting, as this device sees it
+        elif t == "cards_get":
             if s.p33:
                 await self.on_cards_get(s, obj)
-        elif t in ("upg_check", "upg_card_off", "upgrade_decision"):   # P203 (§29.2): what an upgrade now would interrupt · close the card
+        elif t in ("upg_check", "upg_card_off", "upgrade_decision"):
             if s.p33:
                 await self.on_upg_phone(s, t, obj)
         elif t in ("files_get", "files_write") and s.p33:
@@ -1803,30 +1790,30 @@ class Host:
             if not hasattr(self, "install_runner"):
                 self.install_runner = Runner(self)
             self._bg(self.install_runner.on_phone(s, obj), "install_assist")
-        elif t in ("setup_get", "setup_mark", "setup_close"):   # P115 / P131: the first-run checklist (first_run.py)
+        elif t in ("setup_get", "setup_mark", "setup_close"):
             await self.on_setup(s, t, obj)
         elif t == "browser_profile_decide":
             await self.browser_profile.decide(s, obj)
-        elif t in ("reset", "rescue_do"):   # P332 (§33): signed; allowed during an e-stop (repairs connectivity only)
+        elif t in ("reset", "rescue_do"):
             if s.p33:
                 await self.reset_desk.on_phone(s, t, obj)
         elif t in PHONE_CONTROLS:
             await self.on_control(s, t, obj)
-        elif t in WF_READS:             # P244 (§30): 工作流 · 技能 · 记忆 · Agent J pages, read-only
+        elif t in WF_READS:
             if s.p33:
                 await self.on_wf(s, t, obj)
-        elif t in SKILL_ACTS:           # P426 #181-3 (§39): archive / restore one skill (a paired, ready remote's own tap)
+        elif t in SKILL_ACTS:
             if s.p33:
                 await self.on_skill_act(s, t, obj)
-        elif t in jcards.PHONE_TYPES:   # P360 (§34): Agent J Cards — the list, one card's data + buttons, a card's switch
+        elif t in jcards.PHONE_TYPES:
             if s.p33:
                 await self.on_jcard(s, t, obj)
         elif t in ("security_status","security_begin","security_verify","security_retire"):
             await self.security_rotation.on_phone(s,obj)
-        elif t in REMOTES_TYPES:        # P171 (§24): list / rename / unbind / add remotes from a paired remote
+        elif t in REMOTES_TYPES:
             if s.p33:
                 await self.remotes.on_phone(s, t, obj)
-        elif t == "layout_diag":        # P489: measurements only, paired + allowlisted above; no Agent turn
+        elif t == "layout_diag":
             if s.p33 and wire.is_rid(obj.get("r")):
                 from . import layout_diag
                 now = time.monotonic()
@@ -1839,17 +1826,17 @@ class Host:
                     why = "save_failed" if not ok else None
                 if self.sessions.get(s.cid) is s and s.state == "ready" and self.st.is_allowed(s.pub):
                     await self.send_app(s, {"t":"layout_diag_res", "r":obj["r"], "ok":ok, **({"why":why} if why else {})})
-        elif t == "agent_name":         # P181 (§22.2): long-press the Agent's name → rename, signed like every phone write
+        elif t == "agent_name":
             if s.p33:
                 await self.on_agent_name(s, obj)
-        elif t == "mail_allow":         # P207 (§25): the address book adds an address to the mail allowlist (signed)
+        elif t == "mail_allow":
             if s.p33:
                 await self.on_mail_allow(s, obj)
         elif t == "pref_get" and s.p33 and self._paired_live(s) and wire.is_rid(obj.get("r")):
             await self.send_app(s, {**self.preferences_msg(s), "r": obj["r"]})
         elif t == isolation.ACTION and s.p33:
             await isolation.on_phone(self, s, obj)
-        elif t == "approval_set":       # P336 (§8): approval level / goal without the opening card — signed, never pref_set
+        elif t == "approval_set":
             if s.p33:
                 await self.on_approval_set(s, obj)
         elif t in ("owner_hosts_get", "owner_hosts_set"):
@@ -1858,13 +1845,13 @@ class Host:
         elif t in ("budget_get", "budget_set"):   # 0269-w3-policy (§42): the owner's day / month budget (budget.py)
             if s.p33:
                 await self.on_budget(s, t, obj)
-        elif t == "forward_set":        # P554 (§8): the forward button's destination, one host setting for every remote (signed)
+        elif t == "forward_set":
             if s.p33:
                 await self.on_forward_set(s, obj)
-        elif t == "cmd_run":            # P361 (§34): Settings 「执行」 — signed + Face ID, whitelisted names only (cmdrun.py)
+        elif t == "cmd_run":
             if s.p33:
                 await self.cmd_desk.on_phone(s, obj)
-        elif t in term_mod.PHONE_TYPES:  # P408 (§38): the web terminal — during an e-stop only term_close / term_forget act
+        elif t in term_mod.PHONE_TYPES:
             if s.p33:
                 await self.term_desk.on_phone(s, obj)
         elif t == "slash":              # a command from the phone's ≡「全部命令」 menu (or typed: the page sends it like this)
@@ -1934,7 +1921,7 @@ class Host:
             res = {"ev": "denied", "reason": "timeout"}
             await self.close_cid(s.cid, "approve_timeout", res)
             return res
-        if code.strip():                                    # P221: no keyboard-only approval any more (was P176)
+        if code.strip():
             if not passphrase and gate.is_set(self.st):     # nothing typed: ask again, no try used
                 return {"ev": "pass_wrong", "left": gate.tries_left(self.st)}
             try:
@@ -1975,9 +1962,9 @@ class Host:
             await self.close_cid(s.cid, 'unbound_all')
             return {'ev': 'denied', 'reason': 'unbound_all'}
         self._set_timer(s, None)
-        if s.card:                    # P153: approved here (terminal / admin page / account page): the remotes' card folds
+        if s.card:
             self._pair_card_end(s)
-        try:   # 0.15.1: full → the stalest remote makes room (State.pair_device); same browser → its old record goes
+        try:
             got = self.st.pair_device(s.pub, s.name, s.sign_pub or None, iid=s.iid or None, evict=True,
                                       online=self._online() - {s.device}, source=source)
         except DeviceLimit:   # not reachable with evict=True; kept so a future cap change fails closed
@@ -1989,7 +1976,7 @@ class Host:
             if got[kind]:
                 self.st.log("auto_unbind", device=got[kind]["id"], reason="same_browser" if kind == "replaced" else "full")
                 await self._drop_device(got[kind]["id"], "replaced")
-        s.name = self._dev_label(s.device) or s.name   # P179: a remote the owner named before keeps that name
+        s.name = self._dev_label(s.device) or s.name
         s.provenance = provenance.phone()
         s.state, s.ready_at = "ready", time.monotonic()
         from .browser_login import RequestPhone
@@ -1999,8 +1986,8 @@ class Host:
         await self.send_app(s, {"t": "approved", **self._caps(s)})
         await self._bulk(s)
         await self._pk_offer(s)                 # F20: once, right after a pairing (never on a resume)
-        await self._rt_issue(s, force=True)     # P122: the renewal ticket for this pairing (§12.1)
-        await self.remotes.changed()           # P525: every open remote recomputes pairing hints/checklist
+        await self._rt_issue(s, force=True)
+        await self.remotes.changed()
         self.st.log("pair_approved", cid=s.cid, device=s.device, name=s.name, code_ok=source == "local", source=source)
         self.emit("approved", device=s.device, name=s.name)
         self._bg(self._ready_then_onboard(s), "onboard")   # F28: the first remote ever → the main Agent's welcome there
@@ -2262,7 +2249,7 @@ class Host:
             result = "timeout" if decision == "timeout" else "gone"
         reason = "device" if did and result in ("allow", "deny") else result
         if result == "gone" and decision == "end" and self.st.is_allowed(s.pub):
-            reason = "elsewhere"   # P242: approved on another route (the asking remote's code, terminal, account page)
+            reason = "elsewhere"
         approvals.record(self.st, rid=a.rid, agent="host", tool=pair_card.TOOL, input_sha256=a.input_sha,
                          shown_sha256=a.digest, decision="allow" if result == "allow" else "deny", reason=reason,
                          device=did if reason == "device" else None, sign_pub=sk, sig=sig)
@@ -2333,7 +2320,7 @@ class Host:
                 return
             lang, kind = self.onboarding_lang(), onboarding.kind_of(s.name)
             now = await asyncio.to_thread(onboarding.status, self.st)
-            if what == "welcome":           # P194: the owner card (slot 0 of the address book) follows the first welcome
+            if what == "welcome":
                 self._bg(self._owner_card_after_welcome(), "owner-card")
             if what == "welcome" and self.agent and not self.stopped():
                 self.agent.submit(onboarding.WelcomeSend(onboarding.welcome_prompt(kind, s.name, now, lang)))
@@ -2390,7 +2377,7 @@ class Host:
         why, code, down = s.rc or (None, None, None)
         self.st.log("resume_ok", cid=s.cid, device=s.device, why=why, code=code, ms=down)
         self._track_reload_load(s.device, why)
-        self._bg(asyncio.to_thread(self._touch_seen, s.device), "touch_seen")   # P292: ≤ 1 write a minute, off the loop
+        self._bg(asyncio.to_thread(self._touch_seen, s.device), "touch_seen")
         self.emit("ready", device=s.device, name=s.name)
         self.reporter.trigger("online")
         await self.on_ready(s, since)
@@ -2449,7 +2436,7 @@ class Host:
                 raise passkey.PasskeyError("bad", "user_handle")
             challenge = passkey.restore_challenge(s.pub, s.sign_pub, f["ts"], f["nonce"])
             count = passkey.verify_assertion(pk, f, challenge)
-            att = passkey.attachment(obj.get("aa", obj.get("att")))   # P539: advisory only, outside every check
+            att = passkey.attachment(obj.get("aa", obj.get("att")))
             new = self.st.passkey_restore(old, f["id"], s.pub, s.sign_pub, count, _iid(obj) or None,
                                           local=None if att is None else att == "platform")
             if not new:
@@ -2459,13 +2446,13 @@ class Host:
             return await self._pk_fail(s, e.why)
         if old != new:
             self.st.log("auto_unbind", device=old, reason="passkey")
-            await self._drop_device(old, "replaced", moved=True)   # 0.30.7: same remote, new browser storage
+            await self._drop_device(old, "replaced", moved=True)
         s.device, s.mode = new, "resume"
         s.name = self._dev_label(new)
         self.st.log("pk_restore", cid=s.cid, device=new, result="ok", id=old)
         self.emit("passkey", device=new, name=s.name)
         await self._accept_resume(s, s.since, passkey_verified=True)
-        await self._rt_issue(s, force=True)       # P122: the old context's ticket died with it (State.passkey_restore)
+        await self._rt_issue(s, force=True)
 
 
     async def _rt_issue(self, s: Session, force: bool = False) -> None:
@@ -2508,10 +2495,10 @@ class Host:
             return
         if t == "pk_offer_req":
             return await self._pk_offer(s, asked=True)
-        offer = _pk_pick(obj, s.pk_offer, self.pk_offers.get(s.device, []))   # P565 追加 A: this socket's or the device's
+        offer = _pk_pick(obj, s.pk_offer, self.pk_offers.get(s.device, []))
         s.pk_offer = None                             # single use, whatever the outcome
         if offer is not None:
-            for x in list(self.sessions.values()):   # review S3: the same offer held by the device's half-open earlier socket ends too
+            for x in list(self.sessions.values()):
                 if x.device == s.device and x.pk_offer and x.pk_offer[0] == offer[0]:
                     x.pk_offer = None
             mine = [o for o in self.pk_offers.get(s.device, []) if o[0] != offer[0]]
@@ -2526,12 +2513,12 @@ class Host:
                     return await self.send_app(s, {"t": "pk_reg_res", "ok": True})
                 raise passkey.PasskeyError("expired", "no_offer")
             rec = passkey.verify_registration(obj, offer[0])
-            rec.update(_pk_where(obj))               # P539: advisory local / plat (never part of a check)
+            rec.update(_pk_where(obj))
             peer = offer[2] if len(offer) > 2 else None
             peer_ok = bool(peer) and self.pkpeer.approved(s.device, peer)
             if peer and not peer_ok:
                 raise passkey.PasskeyError("expired", "peer_gone")
-            if not peer and not self.pkpeer.direct_ok(s.device):   # review N3: another remote got a key since this direct offer
+            if not peer and not self.pkpeer.direct_ok(s.device):
                 raise passkey.PasskeyError("peer_required", "peer_required")
             had = self.st.passkey_of_device(s.device)
             if not self.st.set_passkey(s.pub, rec, replacement=obj.get("replace_fa"), peer_ok=peer_ok,
@@ -2541,7 +2528,7 @@ class Host:
             if peer_ok:
                 via = self.pkpeer.via_of(peer)
                 self.pkpeer.used(peer)
-                if via and self.peers is not None:   # P574: same-owner friends may now trust this key (owner_grant.via_ok)
+                if via and self.peers is not None:
                     with contextlib.suppress(Exception):
                         self.peers.xfer.note_via(rec["id"], {**via, "bind": obj.get("roster_sig") or ""})
         except passkey.PasskeyError as e:
@@ -2555,15 +2542,15 @@ class Host:
                     rows.setdefault(rec["id"], {})["bind"] = binding["bind"]
                 self.peers.xfer.roster_tick()
             with contextlib.suppress(Exception):
-                self.peers.same_owner.legacy_notice()   # 0304 security impl r1 M1: first passkey → legacy relations listed once
-        self.pk_offers.pop(s.device, None)            # P565 追加 A: a key was taken — the device's other offers end with it
+                self.peers.same_owner.legacy_notice()
+        self.pk_offers.pop(s.device, None)
         self.st.log("pk_reg", cid=s.cid, device=s.device, result="ok")
         await self.send_app(s, {"t": "pk_reg_res", "ok": True})
-        with contextlib.suppress(Exception):     # P552 (#325 ①): a new / replaced key while a switch is not in force → one tap
+        with contextlib.suppress(Exception):
             if approval_level.unsigned(self.preferences, self.st):
                 await self.send_app(s, {"t": "approval_resign", "text": approval_level.resign_hint_text(self.lang)})
                 await self.send_app(s, self.preferences_msg(s))
-        await self.remotes.changed()              # P525: passkey row is state, too
+        await self.remotes.changed()
         await self.elevate.out.on_ready(s)        # F32: open pickup cards now carry this device's Face ID (`fa`)
 
     def _observe_view(self) -> dict | None:
@@ -2634,13 +2621,13 @@ class Host:
         if cmd == "terminal_cfg" and (req.get("op") not in ("enable", "allow") or approval_level.autonomous(self)):
             # #520: full access routes to the host's real terminal card. First use
             # still requires its UV; repeated access needs no typed-owner claim.
-            return True                       # P408: reading and narrowing the web terminal need only the socket
+            return True
         tok = req.get("claim")
         claims = getattr(self, "ctl_claims", {})
         rec = claims.pop(tok, None) if isinstance(tok, str) else None
         claimed = bool(rec and rec[0] == pid and time.monotonic() < rec[1])
-        if claimed and cmd in ("resume", "pk_peer_host"):   # P555: the terminal Face ID approval: resume's bar, password required
-            if cmd == "pk_peer_host" and not gate.is_set(self.st):   # review B1: a tty is no proof against a same-uid Agent
+        if claimed and cmd in ("resume", "pk_peer_host"):
+            if cmd == "pk_peer_host" and not gate.is_set(self.st):
                 self.st.log("ctl_refused", cmd=cmd, reason="no_passphrase")
                 await self._ctl_send(w, {"ok": False, "error": "no_passphrase"})
                 return False
@@ -2675,7 +2662,7 @@ class Host:
                 text = await asyncio.to_thread(lambda: preferences.read()[0])
                 await self._ctl_config_from_agent(w, preferences.edit(text, key, val))
             return False
-        if cmd == "mail_cfg":                 # P170: widening mail changes from an Agent → the owner's card
+        if cmd == "mail_cfg":
             await self._ctl_mail(w, req, claimed=False)
             return False
         self.st.log("ctl_refused", cmd=cmd, reason="no_claim")
@@ -2701,7 +2688,7 @@ class Host:
         from . import card_turn
         issued = card_turn.capture(self)               # in this request's own context (proven caller), before any card task
         kept = [c for c in hit if not issued.owner and getattr(c.get("issued"), "owner", False) and card_turn.live(self, c["issued"])]
-        if kept:                                      # QA r1 k: a background turn never replaces the owner's own card
+        if kept:
             self.st.log("ctl_config_card_kept", keys=",".join(sorted(kept[0]["patch"]))[:200])
             return await self._ctl_send(w, self._cfg_pending_reply(kept[0]["keys"]))
         if not keys and not hit:
@@ -2741,7 +2728,7 @@ class Host:
         issued = card_turn.capture(self)
         if any(not issued.owner and getattr(c.get("issued"), "owner", False) and card_turn.live(self, c["issued"])
                for c in pend if set(c["patch"]) & set(patch)):
-            self.st.log("ctl_config_card_kept", keys=",".join(sorted(patch))[:200])   # security r3 L-3: reload path too
+            self.st.log("ctl_config_card_kept", keys=",".join(sorted(patch))[:200])
             return
         for c in [c for c in pend if set(c["patch"]) & set(patch)]:
             if origin_key is not None and c.get("origin_key") == origin_key:
@@ -2792,7 +2779,7 @@ class Host:
                                   "waiting; this approval was not applied.")
                 return
             self.st.log("ctl_config_card_done", result="applied" if res.get("ok") else "failed")
-            if res.get("ok") and res.get("reload"):   # P320: the approved text is active — refresh the harness from it (never
+            if res.get("ok") and res.get("reload"):
                 self._reload_runtime()                 # a second read of the file: that one was not on the card)
         async def scoped_card():
             with approval_review.origin_scope(me["origin"]):
@@ -2883,7 +2870,7 @@ class Host:
         from . import bounded_plan, approval_review
         origin = bounded_plan.caller_origin(self, pid) if puid == os.getuid() else None
         source_token = approval_review.ORIGIN.set(copy.deepcopy(origin or {}))
-        from . import card_turn                       # 0.31.1: this caller's process proof, for owner cards only
+        from . import card_turn
         verified_token = card_turn.verified(self, approval_review.ORIGIN.get())
         from . import application_ingress
         frames = application_ingress.frames(self, r, w, pid, puid)
@@ -2939,14 +2926,14 @@ class Host:
                         await self._ctl_send(w, result)
                     except ValueError as exc:
                         await self._ctl_send(w, {"ok": False, "error": str(exc)})
-                elif cmd == "agentsrelay_full":     # 0.30.29: `agentj relay claude|codex --full` — one Face ID card, then serve runs it
+                elif cmd == "agentsrelay_full":
                     from . import relay_full
                     await self._ctl_send(w, await relay_full.handle(
                         self, req, lambda ev: asyncio.ensure_future(self._ctl_send(w, {"sent": True, **ev}))))
                 elif cmd == "agentsrelay_full_status":
                     from . import relay_full
                     await self._ctl_send(w, await relay_full.query(self, req))
-                elif cmd == "busy_native_stop":    # R-0047 item 3 (security r1): `agentj busy stop run:<key>`
+                elif cmd == "busy_native_stop":
                     from . import busy_native
                     await self._ctl_send(w, busy_native.stop(self, req, pid, puid))
                 elif cmd == "busy_native":
@@ -3014,7 +3001,7 @@ class Host:
                 elif cmd == "files_prepare":
                     from . import local_files
                     await self._ctl_send(w, await asyncio.to_thread(local_files.prepare, self.st))
-                elif cmd == "env_present":          # P142 (B14): is a key NAME set in serve's environment? yes/no only
+                elif cmd == "env_present":
                     name = req.get("name")
                     if isinstance(name, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", name):
                         from . import service
@@ -3041,13 +3028,13 @@ class Host:
                         await self._ctl_send(w, {"ok": bool(valid)})
                     else:
                         await self._ctl_send(w, {"ok": False, "error": "shape"})
-                elif cmd == "telegram_pair":        # P283: a one-time Telegram pairing code → the phone's card only
+                elif cmd == "telegram_pair":
                     res = await self.telegram_pair(req.get("key_env"), by="terminal")
                     await self._ctl_send(w, res)
                 elif cmd == "service_restart_ready":
                     proof = await asyncio.to_thread(restart_guard.prove, "Bash", {"command": "agentj service restart"})
                     await self._ctl_send(w, {"ok": True, "ready": proof is not None})
-                elif cmd == "upgrade_ready":        # P142 (A12): the recovery worker restarts only an idle serve
+                elif cmd == "upgrade_ready":
                     from . import auto_update, service, service_recovery
                     if req.get("purpose") == service.CLAUDE_RESTART:
                         ready = await service_recovery.launchd_claude_readiness(self, req.get("job"), pid, puid)
@@ -3070,11 +3057,11 @@ class Host:
                 elif cmd == "busy_list":
                     await asyncio.to_thread(self.busy.refresh_sources)
                     await self._ctl_send(w, {"ok": True, "busy": self.busy_msg()})
-                elif cmd == "upgrade_impact":       # P203: `agentj update apply` asks what a restart now would interrupt
+                elif cmd == "upgrade_impact":
                     if req.get("caller") == "agent":
                         self.upgrade_turn = self.turn_t0 if self.agent and self.agent.status != "idle" else None
                     await self._ctl_send(w, {"ok": True, "items": self.upg_items("agent" if req.get("caller") == "agent" else None)})
-                elif cmd == "upgrade_card":         # P203: … and, when it is not empty, puts the confirmation card on the phones
+                elif cmd == "upgrade_card":
                     await self._ctl_send(w, {"ok": True, **self.upg_open("agent" if req.get("caller") == "agent" else None)})
                 elif cmd == "upgrade_request_owner":
                     from . import upgrade_friend
@@ -3082,7 +3069,7 @@ class Host:
                 elif cmd == "upgrade_session":      # 0313: the hosted session's `agentj update apply` → the /update job
                     from . import session_update
                     await self._ctl_send(w, await session_update.start(self, pid, req.get("caller")))
-                elif cmd == "upgrade_friend":       # R-0060: every mutating `agentj update` asks whether a friend's turn runs
+                elif cmd == "upgrade_friend":
                     from . import upgrade_friend
                     await self._ctl_send(w, await upgrade_friend.answer(self, pid, req.get("caller")))
                 elif cmd == "auto_update_ready":
@@ -3107,7 +3094,7 @@ class Host:
                         from . import claude_task_auth
                         auth["claude_task_auth"] = await asyncio.to_thread(claude_task_auth.inspect, self)
                     await self._ctl_send(w, {"environment": service_runtime.snapshot(), "ok": True, "version": update.__version__, "relay_up": self.relay_up, "relay_state": self.relay_state(), "channel": self.channel,
-                                             "relay_last": None if self.relay_up else self.relay_last,   # P317: the host leg's stuck point
+                                             "relay_last": None if self.relay_up else self.relay_last,
                                              "relay_replaced": self.replaced_recent(),   # flap-1206: another copy of this identity
                                              "relay_duplicate": self.duplicate_recent(),   # clone-guard 1206: relay close 4008
                                              "identity_ok": self.identity_ok,
@@ -3125,7 +3112,7 @@ class Host:
                                              **dict(zip(("agent_turn_start_at", "agent_turn_end_at", "agent_turn_failed"),
                                                         getattr(self, "turn_at", (0.0, 0.0, False)))),
                                              **self._agent_phase(),
-                                             "asks": len(self.asks), "estop": self.estop,
+                                             "asks": len(self.asks), "estop": self.estop, "hold": hold.msg(self),
                                              "task_running": self.scheduler.current_id,
                                              "turn": self.turn_heal.view(),     # 0269: stuck-turn state for doctor
                                              "friends": self.peers.status_view() if self.peers is not None else None,
@@ -3169,7 +3156,7 @@ class Host:
                             restart = None
                         await self._ctl_send(w,{'ok':True,'applicable':applicable,'model':previous,
                                                'restart':restart})
-                elif cmd == "agent_reconnect":      # P147 `agentj doctor --reconnect`: re-attach the shared session now
+                elif cmd == "agent_reconnect":
                     await self._ctl_send(w, await self.reconnect_request(req, pid if puid == os.getuid() else None))
                 elif cmd == "assist_operator":
                     try:
@@ -3177,7 +3164,7 @@ class Host:
                     except (OSError, ValueError, TypeError):
                         res = {"ok": False, "why": "operator_io"}
                     await self._ctl_send(w, res)
-                elif cmd == "ask_open":             # P322 `agentj ask`: the §10.7 card from a shell call, any harness
+                elif cmd == "ask_open":
                     from . import continuation
                     with approval_review.origin_scope(None):
                         autonomous = continuation.cli_question(self, pid, puid)
@@ -3185,7 +3172,7 @@ class Host:
                                          else await self.cli_asks.open(req))
                 elif cmd == "ask_wait":
                     await self._ctl_send(w, await self.cli_asks.wait(req))
-                elif cmd == "status_push":          # P306 `agentj doctor --reconnect`, links fine: re-send the status anyway
+                elif cmd == "status_push":
                     self.push_status()
                     await self._ctl_send(w, {"ok": True, "agent_status": self.eff_status()})
                 elif cmd == "harness_failover_config":
@@ -3200,13 +3187,13 @@ class Host:
                              and ctl_auth.refusal(pid, os.getpid(), self._agent_pids()) is None
                              and failover.ready(self, job))
                     await self._ctl_send(w, {"ok": True, "ready": ready})
-                elif cmd == "harness_hello":        # P155: after a harness switch / roll-back — a fixed host turn, no free text
+                elif cmd == "harness_hello":
                     await self._ctl_send(w, self.harness_hello(req))
-                elif cmd == "harness_handoff":      # P289: switch.md before a harness switch
+                elif cmd == "harness_handoff":
                     await self._ctl_send(w, self.harness_handoff(req))
-                elif cmd == "harness_progress":     # P281: the switch / scan job's phase → a fixed line the owner sees
+                elif cmd == "harness_progress":
                     await self._ctl_send(w, self.harness_progress(req))
-                elif cmd == "harness_job":          # P339: `agentj agent switch` → serve launches the job (semantic fields only)
+                elif cmd == "harness_job":
                     from . import switch_harness
                     from . import opencode_switch_key
                     origin = await opencode_switch_key.capture_after_delivery(self, req, pid)
@@ -3214,7 +3201,7 @@ class Host:
                                                   prefs=getattr(self, "preferences", None))   # 0390: serve's validated copy
                     opencode_switch_key.admitted(self, req, res, origin)
                     await self._ctl_send(w, res)
-                elif cmd == "reload":               # P320 `agentj reload`: an Agent's terminal is not trusted with security keys
+                elif cmd == "reload":
                     trusted = ctl_auth.refusal(pid, os.getpid(), self._agent_pids()) is None and ctl_auth.has_tty(pid)
                     await self._ctl_send(w, await self.reload_config(trusted=trusted, by="terminal" if trusted else "agent"))
                 elif cmd == "agent_restart":        # `agentj agent restart` (P59): the owned harness, before its next turn
@@ -3233,11 +3220,11 @@ class Host:
                     if word:
                         self.st.log("agent_scope", by="claim", change=word)
                     await self._ctl_send(w, {"ok": True, "owner": True} if word else {"ok": False, "code": "bad_request"})
-                elif cmd in ("voice_keys", "voice_list", "voice_test"):     # P208 `agentj voice`
+                elif cmd in ("voice_keys", "voice_list", "voice_test"):
                     await self._ctl_send(w, await self.voice_ctl(req))
-                elif cmd == "mail_cfg":             # P170: the owner's terminal (claimed) — applies at once
+                elif cmd == "mail_cfg":
                     await self._ctl_mail(w, req, claimed=True)
-                elif cmd == "plaza_perm":           # P426 #181-1: a plaza package wants more than the Agent may do → signed card
+                elif cmd == "plaza_perm":
                     from . import plaza_perms
                     await self._ctl_send(w, await plaza_perms.serve_card(     # #437: queued cards keep the CLI's line alive
                         self, req, lambda ev: asyncio.ensure_future(self._ctl_send(w, {"sent": True, **ev}))))
@@ -3255,14 +3242,14 @@ class Host:
                     await self._ctl_send(w, {"ok": True, **(self.mail.view() if self.mail else {})})
                 elif cmd == "mail_check":
                     await self._ctl_send(w, await self.mail.check() if self.mail else {"ok": False, "why": "not_running"})
-                elif cmd == "mail_notes":           # P182: recipients are checked against the owner's own words (meeting.py)
+                elif cmd == "mail_notes":
                     await self._ctl_send(w, await self.mail.send_notes(req.get("to") or [], req.get("subject") or "", req.get("body"),
                                                                      bool(req.get("to_owner"))) if self.mail else {"ok": False, "why": "not_running"})
                 elif cmd == "mail_key":
                     await self._ctl_send(w, await self.mail.secret_card() if self.mail else {"result": "refused", "why": "not_running"})
-                elif cmd == "mail_trash":           # P565: a delivered mail judged phishing → the mailbox's trash (unclaimed: the Agent calls it)
+                elif cmd == "mail_trash":
                     await self._ctl_send(w, await self.mail.trash(req.get("id")) if self.mail else {"ok": False, "why": "not_running"})
-                elif cmd == "mail_expect":          # P206 A: the calling Agent waits for one mail (outside data, only to this caller)
+                elif cmd == "mail_expect":
                     await self._ctl_send(w, await self.mail.expect(req) if self.mail else {"ok": False, "why": "not_running"})
                 elif cmd == "config_revision":
                     import hashlib
@@ -3274,12 +3261,12 @@ class Host:
                 elif cmd == "pair":
                     await self._ctl_pair(r, w, pid)
                     return
-                elif cmd == "terminal_cfg":         # P408: `agentj terminal …` (widening: claim + terminal + a passkey remote's card)
+                elif cmd == "terminal_cfg":
                     from . import term_cli
                     await self._ctl_send(w, await term_cli.ctl_cfg(self.term_desk, req))
-                elif cmd == "terminal_go":          # P414 (§37.13): `agentj terminal open [--cmd]` — shows a screen, sends nothing
+                elif cmd == "terminal_go":
                     await self._ctl_send(w, await self.term_desk.ctl_go(req, pid))
-                elif cmd == "terminal_read":        # P414 (§37.13): `agentj terminal output` — the agent-masked transcript
+                elif cmd == "terminal_read":
                     await self._ctl_send(w, await self.term_desk.ctl_read(req, pid))
                 elif cmd == "passphrase_consent":   # #118: a paired remote's signed allow → a one-use ticket
                     await self._ctl_send(w, await self._pass_consent(req, pid))
@@ -3302,7 +3289,10 @@ class Host:
                 elif cmd == "stop":                 # `agentj stop` (the terminal: no signature needed — it only stops)
                     await self.do_estop("terminal", "终端")
                     await self._ctl_send(w, {"ok": True, "estop": self.estop})
-                elif cmd == "pk_peer_host":         # P555: `agentj faceid approve <对照码>` (pkpeer.host_approve)
+                elif cmd == "hold":                 # `agentj pause` (claim: the owner's terminal, never an Agent)
+                    await hold.set_(self, req.get("on") is True, "terminal", "终端")
+                    await self._ctl_send(w, {"ok": True, "hold": hold.msg(self)})
+                elif cmd == "pk_peer_host":
                     await self._ctl_send(w, await self.pkpeer.host_approve(req.get("code")))
                 elif cmd == "resume":               # `agentj resume` checked the remote pairing password before calling
                     await self.do_resume("terminal", "终端")
@@ -3325,7 +3315,7 @@ class Host:
                             await self._ctl_send(w, {"ok": False, "error": "journal_unavailable", "detail": "无法保存运行记录，请检查磁盘空间和文件权限 / Could not save run journal; check disk space and file permissions"})
                         else:
                             await self._ctl_send(w, {"ok": True, "queued": tid, "run_id": rid})
-                elif cmd == "automation_resume":    # P426 #181-5: `agentj automation resume` (wfrun.py)
+                elif cmd == "automation_resume":
                     from . import wfrun
                     trusted = ctl_auth.refusal(pid, os.getpid(), self._agent_pids()) is None and ctl_auth.has_tty(pid)
                     await self._ctl_send(w, await wfrun.resume(self, req.get("run"), bool(req.get("yes")), trusted))
@@ -3341,13 +3331,13 @@ class Host:
                 elif cmd == "tasks_changed":
                     self.scheduler.wake.set()
                     await self._ctl_send(w, {"ok": True})
-                elif cmd in ("tasks_migrate", "task_migrated_ran"):   # P570b: the owner's terminal only / a moved task's run ended
+                elif cmd in ("tasks_migrate", "task_migrated_ran"):
                     from . import sysmigrate
                     if cmd == "task_migrated_ran":
                         sysmigrate.ran_notice(self, req.get("id"))
                     await self._ctl_send(w, await sysmigrate.ctl(self, req, lambda: self._ctl_send(w, {"sent": True}))
                                          if cmd == "tasks_migrate" else {"ok": True})
-                elif cmd == "seat_transfer_notice":  # P547 `agentj seat transfer`: serve re-reads transfer.json (no text taken)
+                elif cmd == "seat_transfer_notice":
                     await self.seat_xfer.from_terminal()
                     await self._ctl_send(w, {"ok": True})
                 elif cmd == "agent_name_changed":   # `agentj name` / `agentj admin` renamed: tell the Dashboard soon
@@ -3370,7 +3360,7 @@ class Host:
                         self.recall.bind_history()
                     self.hist_meta_all()
                     await self._ctl_send(w, {"ok": True, "on": self.hist.on})
-                elif cmd == "notify":                # P365: the owner's own automation → one page on the phones
+                elif cmd == "notify":
                     from . import notify
                     await self._ctl_send(w, await notify.post(self, req, puid, pid))
                 elif cmd == "switch_result":
@@ -3417,15 +3407,11 @@ class Host:
         for a in list(self.asks.values()):
             if getattr(a, "only", None) == did and not a.fut.done():
                 a.fut.set_result(("deny", None, None, None))
-        # Q3: the special review cards bound to it (terminal login / sudo / secret input / key manager / mail
-        # password — all elevate cards with `only`) end the same way a deny from the phone ends them.
         for ad in list(self.__dict__.get("_approval_special", {}).values()):
             only = getattr(ad, "only", None)
             mine = only == did or (isinstance(only, list) and bool(only) and set(only) <= {did})   # vshare: only=[did]
             if (mine and not getattr(ad, "terminal", True) and not ad.fut.done()
                     and not ad.card.get("busy")):     # a card already executing finishes on its own
-                # security impl r1 L7: the same order as a deny from the phone (approval_special.on_phone / elevate
-                # deny): the review deny event first, then the controller's finish.
                 with contextlib.suppress(Exception):
                     if callable(getattr(ad, "denied", None)):
                         ad.denied()
@@ -3436,9 +3422,6 @@ class Host:
         if peers is None:
             return
         if not moved:
-            # 0.30.7 (preview-frset): a seat MOVE (the same remote proved the same passkey / renewal ticket from another
-            # browser storage) is not a removal — its rounds and the legacy relations it consented to stay. Cards only
-            # the old id could answer still end above (the old id can no longer answer them).
             with contextlib.suppress(Exception):
                 peers.same_owner.device_gone(did)
         with contextlib.suppress(Exception):
@@ -3462,7 +3445,7 @@ class Host:
         if getattr(self, "elevate", None) is not None:
             self.elevate.grants.drop_device(did, "unpaired")   # #116: its 10-minute admin approval ends with it
         if getattr(self, "term_desk", None) is not None:
-            self.term_desk.device_gone(did)                    # P408: its terminal entry and cached password go too
+            self.term_desk.device_gone(did)
         if removed and not self.st.devices():
             from .core import enabled as core_enabled
             if core_enabled():
@@ -3478,9 +3461,9 @@ class Host:
             with contextlib.suppress(Exception):
                 self.uploads.device_gone(did)       # its partial uploads and never-announced files go too
             if (self.agent_cfg or {}).get("follow_harness") and not approval_level.follow_harness(self.preferences, self.st):
-                with contextlib.suppress(Exception):   # P551: the signed `harness` switch left with it — standard hook again
+                with contextlib.suppress(Exception):
                     self._reload_runtime()
-            self.approval_check("unpaired")             # P552 (#325 ①): a switch it signed is no longer in force — tell the owner
+            self.approval_check("unpaired")
         for c in victims:
             await self._notify_close(c)
             self.st.log("close", cid=c, device=did, reason=why)
@@ -3489,7 +3472,7 @@ class Host:
     async def _ctl_pair(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, pid=None) -> None:
         if getattr(self, '_unbinding_all', False):
             return await self._ctl_send(w, {'ev': 'error', 'reason': 'unbound_all'})
-        if self.seat_refusal():                 # P185: no usable seat → no new remote (checked before relay_down: it is the cause)
+        if self.seat_refusal():
             return await self._ctl_send(w, {"ev": "error", "reason": "seat_required"})
         if not self.relay_up:
             return await self._ctl_send(w, {"ev": "error", "reason": "relay_down"})
@@ -3535,7 +3518,7 @@ class Host:
                 if req.get("cmd") == "code":
                     pw = req.get("pass")
                     code = str(req.get("code", ""))
-                    terminal = None   # P176: only `agentj pair` asks for this (the admin page keeps its passphrase rule)
+                    terminal = None
                     if code.strip() and not isinstance(pw, str) and req.get("terminal") is True:
                         terminal = await asyncio.to_thread(self.terminal_code_ok, pid)   # macOS: has_tty runs ps
                         if terminal is False:   # not a human's terminal: keep waiting (the account page can still approve)
@@ -3714,7 +3697,7 @@ class Host:
         with contextlib.suppress(OSError):
             bailian.notify_retired(self)
         from . import auto_update
-        from . import codex_full_access     # 0.30.7: the receipt of a 「改回全放行并重启」 tap made before the restart
+        from . import codex_full_access
         with contextlib.suppress(OSError):
             codex_full_access.deliver(self)
         from . import work_root_fix
@@ -3739,13 +3722,14 @@ class Host:
         await self.send_app(s, status)
         await self.send_app(s, {"t": "call_capability", "enabled": self.voice_stream.available()})
         if s.p33: await self.send_app(s, self.preferences_msg(s))
-        if s.p33: await self.remotes.send_state(s)    # P525: repair changes missed while disconnected
+        if s.p33: await self.remotes.send_state(s)
         await self.send_app(s, self._estop_msg())
+        await self.send_app(s, hold.msg(self))
         with contextlib.suppress(Exception):           # 0269-w2-assist (§41): the grant's state + recent tasks
             await self.assist.on_ready(s)
-        if s.p33 and self.auth_rescue.needs_dot():       # P258: the red dot reaches a phone that was away
+        if s.p33 and self.auth_rescue.needs_dot():
             await self.send_app(s, {"t": "auth_rescue", "view": await asyncio.to_thread(self.auth_rescue.view)})
-        if s.p33 and self.quota_resume.items:            # P314 (§32): 「额度用完，预计 HH:MM 自动继续」
+        if s.p33 and self.quota_resume.items:
             await self.send_app(s, self.quota_resume.msg())
         # Host persistence is authoritative on reconnect; announce it before the key prompts browser recovery.
         registered = s.device in await asyncio.to_thread(webpush.load_subs, self.st)
@@ -3793,9 +3777,9 @@ class Host:
         if missed:
             self.st.log("backfill", cid=s.cid, device=s.device, n=missed)
             self.emit("backfill", device=s.device, n=missed)
-        if s.p33:                       # P150 (§22): an empty list too (a reconnected phone drops stale dots); §8-only phones never had it
+        if s.p33:
             await self.send_app(s, self.busy_msg())
-        if s.p33:                       # P169 (§23): the theme (factory = a few bytes; custom = colours + its PNGs)
+        if s.p33:
             if self.theme_cached is None:
                 await asyncio.to_thread(self.theme_refresh)
             await self.send_app(s, self.theme_cached)
@@ -3808,7 +3792,7 @@ class Host:
         if s.p33 and self.peers is not None:      # P71: open friend cards (they survive a serve restart)
             for m in self.peers.ask_msgs():
                 await self.send_app(s, m)
-        if s.p33 and self._upg_live():            # P203: the open upgrade confirmation card comes back on reconnect
+        if s.p33 and self._upg_live():
             await self.send_app(s, self._upg_msg())
         if (browser_profile := self.browser_profile.message(s)) is not None:
             await self.send_app(s, browser_profile)
@@ -3824,9 +3808,9 @@ class Host:
         await self.elevate.on_ready(s)
         await self.capabilities.on_ready(s)
         approval_review.retry_events(self)
-        await self.pkpeer.on_ready(s)            # P547: open approval cards / an approved offer within the TTL
-        await self.seat_xfer.on_ready(s)         # P547: host_moved for a remote that was away when the seat moved
-        with contextlib.suppress(Exception):      # P115: a checklist resumed in the last 6 h comes back on reconnect
+        await self.pkpeer.on_ready(s)
+        await self.seat_xfer.on_ready(s)
+        with contextlib.suppress(Exception):
             from . import first_run
             rec = await asyncio.to_thread(first_run.read, self.st)
             if rec is not None:
@@ -3843,7 +3827,7 @@ class Host:
         cfg = self._switch_cfg()
         where = handoff.switch_where(cfg) if cfg else None
         inline = why = None
-        if cfg and req.get("outcome") == "ok" and req.get("handoff") == "ok":   # P539 (#301): the file rides along
+        if cfg and req.get("outcome") == "ok" and req.get("handoff") == "ok":
             inline, why = handoff.switch_inline(cfg, self.lang)
         text = switch_harness.hello_prompt(self.agent.kind, req, self.lang, where, inline, why)
         if text is None:
@@ -3935,11 +3919,11 @@ class Host:
                     m.update(s="down", agent=None)
         if m["s"] == "waiting" and self._open_question():
             m["kind"] = "question"
-        if m["s"] == "working" and self.phase_now:     # P204 (§29): 「执行工具中 · Bash」 vs 「生成中」
+        if m["s"] == "working" and self.phase_now:
             m["ph"] = self.phase_now[0]
             if self.phase_now[1]:
                 m["tool"] = self.phase_now[1]
-        if self.telegram is not None and self.telegram.error:   # P129: the phone's status area says it; gone on recovery
+        if self.telegram is not None and self.telegram.error:
             m["tg"] = "down"
         if self.telegram is not None and hasattr(self.telegram, 'status_view'):
             view = self.telegram.status_view()
@@ -4010,7 +3994,7 @@ class Host:
         for did, v in sorted(self.st.devices().items(), key=lambda kv: (kv[1] or {}).get("paired_at", 0) if isinstance(kv[1], dict) else 0):
             if isinstance(did, str) and isinstance(v, dict):
                 pa = v.get("paired_at")
-                n = device_names(v)   # P179: who named it — the device itself (pairing) or the owner (+ the device's own label)
+                n = device_names(v)
                 devs.append({"id": did, "name": clean_label(n["name"]), "online": did in online,
                              "paired_at": int(pa) if isinstance(pa, (int, float)) and not isinstance(pa, bool) else 0,
                              "named_by": n["named_by"], "self_name": clean_label(n["self_name"] or ""), "label": clean_label(device_label(v))})
@@ -4019,28 +4003,28 @@ class Host:
         from . import jev
         info["jev"] = jev.resolve(st=self.st, prefs=self.preferences).public()
         info["isolation"] = isolation.state(self)
-        info["signed_prefs"] = list(approval_level.KEYS)   # P336: changed only by the signed `approval_set` control
+        info["signed_prefs"] = list(approval_level.KEYS)
         info["owner_hosts"] = 1  # feedback400: signed table + pinned SSH/scp receipts
         info["budget"] = 1                                   # 0269-w3-policy (§42): budget_get / budget_set (budget.py)
-        info["forward_set"] = True                          # P554: a phone changes ui.forward_destination only by the signed `forward_set`
+        info["forward_set"] = True
         info["run_harnesses"] = getattr(self, "_cmdrun_harnesses", None) or cmdrun.command_harnesses()
-        info["run_cmds"] = self._terminal_commands()           # P361 (§34): the names Settings may 「执行」
-        with contextlib.suppress(Exception):               # P408 (§38): this device's row (me / sudo mode / web_ok)
+        info["run_cmds"] = self._terminal_commands()
+        with contextlib.suppress(Exception):
             info["terminal"] = self.term_desk.info(getattr(s, "device", None) or None)
-        with contextlib.suppress(Exception):               # P414 (§37.9): the computer-password vault, as this device sees it
+        with contextlib.suppress(Exception):
             info["vault"] = self.term_desk.vault_info(getattr(s, "device", None) or None)
-        info["approval"] = {"level": approval_level.level(self.preferences, self.st),       # P336: what is in force
+        info["approval"] = {"level": approval_level.level(self.preferences, self.st),
                             "goal_nocard": approval_level.goal_preauth(self.st, self.preferences) is not None}
-        with contextlib.suppress(Exception):   # P556: what 「全放行」 does to the AI coding tool this host starts (Settings says it)
+        with contextlib.suppress(Exception):
             ac = self.agent_cfg or {}
             info["approval"]["max"] = {"kind": ac.get("kind"), "shared": ac.get("session_mode") == "shared",
                                        "how": approval_level.max_how(ac.get("kind"))}
-        with contextlib.suppress(Exception):   # P552 (#325 ①): a switch the configuration turns on that is NOT in force, and why
+        with contextlib.suppress(Exception):
             info["approval"]["unsigned"] = [{"key": i["key"], "value": i["value"], "why": i["why"],
                                              "by": self._signer_name(i.get("device"))}
                                             for i in approval_level.unsigned(self.preferences, self.st)]
         from . import service as _svc
-        info["platform"] = _svc.platform()   # P274: the phone shows the iMessage card only for "macos"
+        info["platform"] = _svc.platform()
         im = getattr(self, "imessage", None)
         if im is not None and info["platform"] == "macos":
             with contextlib.suppress(Exception):
@@ -4120,10 +4104,10 @@ class Host:
                 self.ask_ttl = min(ASK_TTL, preferences.get(candidate, "approval.timeout"))
                 self.config_problem = None
                 self._approvals_hot(old, candidate)
-                for k in approval_level.KEYS:          # P336 N4: a value written any other way voids that key's signature
+                for k in approval_level.KEYS:
                     if preferences.get(old, k) != preferences.get(candidate, k) and k != self.__dict__.get("_approval_set_key"):
                         approval_level.drop_signer(self.st, k)
-                self.term_desk.config_applied()        # P408 (N2): a `local` terminal cache dies when the fence / mode no longer allows it
+                self.term_desk.config_applied()
             except (preferences.ConfigError, OSError) as e:
                 self.preferences = old
                 self.config_problem = e.result() if isinstance(e, preferences.ConfigError) else {"ok": False, "key": "/", "error": "runtime persistence failed ("+type(e).__name__+", errno="+str(e.errno)+")"}
@@ -4194,7 +4178,7 @@ class Host:
     def _claude_inbound_files(self) -> bool:
 
         from . import claude_inbound, claude_statusline
-        claude_statusline.ensure_default(self.st)   # P127: status-line tap default (never raises; doctor reports)
+        claude_statusline.ensure_default(self.st)
         try:
             claude_inbound.ensure_shared_default(self.st)
             return False
@@ -4229,7 +4213,7 @@ class Host:
         if self.agent is not a or self.stopped():
             res = {"ok": False, "why": "estop" if self.stopped() else "target_unavailable"}
         res.update(agent=a.kind, agent_status=self.eff_status())
-        self.push_status()                  # P306: the phones see the answer at once, not at the next turn
+        self.push_status()
         self.st.log("agent_reconnect", result="ok" if res.get("ok") else str(res.get("why"))[:16])
         return res
 
@@ -4305,7 +4289,7 @@ class Host:
                 preferences.get(old, "agent.approvals") != preferences.get(new, "agent.approvals"):
             return
         if set(approval_level.SIGNED) & {preferences.get(old, approval_level.KEY), preferences.get(new, approval_level.KEY)}:
-            self.reload_pending.add(approval_level.KEY)   # P551: the hook / shared guard read the harness level at launch
+            self.reload_pending.add(approval_level.KEY)
             return
         was, now = approval_level.shared_mode(old), approval_level.shared_mode(new)
         if "native" in (was, now) and was != now:
@@ -4337,8 +4321,8 @@ class Host:
         prefs, raw = self.preferences, (self.st.config().get("agent") or {})
         fresh = {"instructions": preferences.get(prefs, "agent.instructions", ""),
                  "high_risk_warnings": preferences.get(prefs, "agent.high_risk_warnings", False),
-                 "approvals": approval_level.shared_mode(prefs, self.st),   # P336: safe → "safe"; P551 harness → native
-                 "follow_harness": approval_level.follow_harness(prefs, self.st),   # P551 (#320): read at the harness's start
+                 "approvals": approval_level.shared_mode(prefs, self.st),
+                 "follow_harness": approval_level.follow_harness(prefs, self.st),
                  "docker": raw.get("docker") is True or preferences.get(prefs, "agent.allow_docker", False) is True}
         fields = [k for k in ("instructions", "high_risk_warnings", "approvals", "follow_harness", "docker")
                   if self.agent_cfg.get(k) != fresh.get(k) or (self.agent is not None and getattr(self.agent, "cfg", None) is not None
@@ -4482,7 +4466,7 @@ class Host:
             m = {"t": "pref_res", "r": r, "ok": ok, "key": key_out}
             if problem:
                 m["problem"] = problem
-            if reload:                                # P320: saved, takes effect after a reload — the phone offers 「Reload」
+            if reload:
                 m["reload"] = True
             if self.sessions.get(s.cid) is s and s.state == "ready" and self.st.is_allowed(s.pub):
                 await self.send_app(s, m)
@@ -4494,7 +4478,7 @@ class Host:
             return await res(False, "not_allowed")
         if isinstance(key, str) and key.startswith("imessage."):
             from . import service as _svc
-            if _svc.platform() != "macos":           # P274: only a Mac has chat.db; the card is not shown elsewhere
+            if _svc.platform() != "macos":
                 return await res(False, "not_macos")
         meta = preferences.SCHEMA[key]
         typ_ok = {"boolean": type(value) is bool, "string": isinstance(value, str),
@@ -4527,7 +4511,7 @@ class Host:
         self.st.log("pref_set", device=s.device, status=key)
         await self.set_pref(key, value, ack=ack, **({"asr_phone": True} if key.startswith("voice.asr.") else {}))
         if key.startswith("imessage.") and getattr(self, "imessage", None) is not None:
-            self.imessage.kick()                     # P274: a switch / interval change takes effect at once
+            self.imessage.kick()
 
     async def on_dev_rename(self, s: Session, obj: dict) -> None:
 
@@ -4558,9 +4542,6 @@ class Host:
         await res(True, name=name)
 
     async def preferences_loop(self):
-        # R-0049 H12: (1) a file whose (inode, size, mtime_ns, ctime_ns) is what the last pass hashed, and that was already
-        # PREFS_SETTLED_S old then, is not re-read + re-hashed; (2) any failure is logged and the loop goes on — it used
-        # to catch only OSError, so any other exception out of apply_preferences ended config hot-reload until restart.
         seen = None
         while not self.stopping.is_set():
             try:
@@ -4682,7 +4663,7 @@ class Host:
                 await asyncio.to_thread(self.busy.refresh_sources)
                 await self.background_done.prepare()
                 self.background_done.tick()
-                await asyncio.to_thread(self.busy.sample_load)   # P331: load / memory probes (vm_stat …) never on the loop
+                await asyncio.to_thread(self.busy.sample_load)
                 self.busy_changed()
                 colors = self.busy.take_colors()
                 if colors is not None:
@@ -4698,7 +4679,6 @@ class Host:
             n += 1
             await asyncio.sleep(2)
 
-    # ------------------------------------------------------------ P181 (§22.1 / §22.2): the load card, the header rename
     def on_res_watch(self, s: Session, obj: dict) -> None:
 
         from . import resources
@@ -4728,7 +4708,7 @@ class Host:
             if not watchers:
                 return
             msg = resources.message(await asyncio.to_thread(sampler.sample), self.busy.load)
-            with contextlib.suppress(Exception):           # P204 (§29): today's spend, on the same card
+            with contextlib.suppress(Exception):
                 msg["use"] = await asyncio.to_thread(self.usage_today)
             for s in watchers:
                 await self.send_app(s, msg)
@@ -4904,7 +4884,7 @@ class Host:
             return await self._ctl_res(s, r, "approval_set", False, why="shape")
         target = {"key": key, "value": value}
         widen = (key == approval_level.KEY and value in approval_level.SIGNED) or (key == approval_level.GOAL_KEY and value is True) or (key == "jev.mode" and (value == "off" or cheap))
-        uv = widen and confirm_tier.owner_action("approval_widen") == confirm_tier.UV   # P550 (P551 review S4): the table decides
+        uv = widen and confirm_tier.owner_action("approval_widen") == confirm_tier.UV
         pk = self.st.passkey_of_device(s.device) if uv else None
         if uv and not pk:
             self.st.log("control_refused", device=s.device, action="approval_set", reason="no_passkey")
@@ -4932,7 +4912,7 @@ class Host:
         if why:
             self.st.log("control_refused", device=s.device, action="approval_set", reason=why)
             controls.log(self.st, action="approval_set", device=s.device, result="refused:" + why,
-                         extra={"passkey": "uv"} if pk else None)   # P550 (S5)
+                         extra={"passkey": "uv"} if pk else None)
             return await self._ctl_res(s, r, "approval_set", False, why=why)
         rid, sk = secrets.token_hex(16), self.st.sign_key(s.device)
         text = controls.object_text("approval_set", target)
@@ -4949,7 +4929,7 @@ class Host:
             self._approval_set_key = None
         ok = bool(res.get("ok"))
         controls.log(self.st, action="approval_set", device=s.device, result="ok" if ok else "rejected", obj=target,
-                     sig=obj.get("sig"), n=obj.get("n"), ts=obj.get("ts"), extra={"passkey": "uv"} if pk else None)   # P550 (S5)
+                     sig=obj.get("sig"), n=obj.get("n"), ts=obj.get("ts"), extra={"passkey": "uv"} if pk else None)
         if not ok:
             await asyncio.to_thread(approval_level.drop_signer, self.st, key)
             return await self._ctl_res(s, r, "approval_set", False, why="rejected")
@@ -4965,11 +4945,11 @@ class Host:
             d = goal_mod.load(self.st)          # a goal that started without a card ends with the switch that allowed it
             if d and d.get("state") == "active" and d.get("preauth"):
                 self.goals.end("stopped", by="switch")
-        self.approval_check("signed")            # P552: in force again → the next lapse is told again
+        self.approval_check("signed")
         if key == approval_level.KEY:
             self._unsigned_full_told = False
             if set(approval_level.SIGNED) & {value, getattr(self, "_level_before", None)} or approval_level.KEY in self.reload_pending:
-                with contextlib.suppress(Exception):   # P551: the hook reads the level at launch — restart before the next turn
+                with contextlib.suppress(Exception):
                     self._reload_runtime()
         by = s.name or self._dname(s.device) or s.device
         self.activity("decision", by=by, result="allow", tool=pick(self.lang, "审批设置", "Approval setting"), text=text[:80])
@@ -5128,7 +5108,7 @@ class Host:
                 return
             if not await self.send_app(s, {"t": "media_chunk", "mid": mid, "o": off, "d": wire.b64u(data), "last": last}):
                 return
-            if last and self.peers is not None:   # st_AJrC fix1: the host-side download receipt for `agentj file status`
+            if last and self.peers is not None:
                 self.peers.xfer.broker.media_delivered(mid)
             await asyncio.sleep(1 / media_mod.FPS)
 
@@ -5215,7 +5195,7 @@ class Host:
         return harness_cmds.agent_text(text, a.kind, getattr(a, "init", None), self.lang, registered)
 
     def agent_text(self, text: str) -> None:
-        text = drop_replacement(text)       # P281: every harness's reply text passes here — no stray 「◆?」 on any channel
+        text = drop_replacement(text)
         if not text or not text.strip():
             return
         _hb_touch(self)
@@ -5264,8 +5244,8 @@ class Host:
             self._post(self.voice_stream.reply, getattr(self.agent, "cur_send", None), text)
         self.turn_text = True
         if getattr(self, "wait_note", None):
-            self.turn_wait_note(None)       # P151b: the reply replaces the wait line, never follows it
-        self.agent_said_at = time.time()          # P155: the harness-switch job's proof that the new Agent answered
+            self.turn_wait_note(None)
+        self.agent_said_at = time.time()
         Host._emit_reply(self, text)
         tid = None
         if self.cur_turn is not None and self.hist.get(self.cur_turn) is not None:
@@ -5362,20 +5342,20 @@ class Host:
         if prev and prev[0] == text and prev[2] == stall and cur == text:
             return
         if not (stall or final) and _keep_progress(page) and not cur:
-            return                      # P281: 「正在探测 Codex（2/3）…」 says more than 「正在等待 Bash…」
+            return
         self.wait_note = (text, final, stall)
         self.hist_update(tid, text=text, card={**_keep_progress(page), "wait": True, **({"stall": True} if stall else {})})
 
-    def turn_merged(self) -> None:      # P135: a later phone message joined the same native turn; the reply goes there
+    def turn_merged(self) -> None:
         tid = self.cur_turn
         page = self.hist.get(tid) if tid is not None else None
         if page and page["end"] == "open":
             self.hist_update(tid, text="", end="done", card={**(page.get("card") or {}), "merged": True})
-        _rcpt_turn(self, tid)                           # P313: its words reached the running turn
+        _rcpt_turn(self, tid)
         self.cur_turn, self.cur_failed = None, False
         self._reply_send, self._pending_silent_reply = None, None
 
-    def desktop_cmd_done(self, name: str) -> None:    # P133: a desktop-typed /compact has no Stop
+    def desktop_cmd_done(self, name: str) -> None:
         tid = self.desktop_turn
         page = self.hist.get(tid) if tid is not None else None
         if page and page["src"].get("text", "").strip() == "/" + name and not page["reply"]["text"]:
@@ -5406,7 +5386,7 @@ class Host:
         if not text.strip():
             return
         self.__dict__.pop("_desktop_silent_reply", None)
-        if tid is None:     # P205 (6): a finished page of its own (e.g. 后台任务完成) — its files are offered like any page's
+        if tid is None:
             if _echo_page(self, text):
                 _desktop_push_log(self, trigger=trigger, reason="echo")
                 return
@@ -5469,7 +5449,7 @@ class Host:
         tail = humane.continue_tail(text) if go else ""
         if tail and "](reply:" in text[:len(text) - len(tail)]:
             tail = ""
-        text = remote(one(self.lang, text[:len(text) - len(tail)])) + tail   # P128; t339 humane.continue_notice
+        text = remote(one(self.lang, text[:len(text) - len(tail)])) + tail
         local, self.notice_local = getattr(self, "notice_local", False), False
         self.turn_shown = True
         self.emit("agent_notice", text=text)
@@ -5547,7 +5527,6 @@ class Host:
         from .silent import strip_markers
         self._fallback_error = owner_text(strip_markers(text)[:4000])
 
-    # ------------------------------------------------------------ spend & speed (P204, PROTOCOL §29, usage.py)
     def _quota_pct(self):
         h5 = self.meter_state.get("h5")
         return h5.get("pct") if isinstance(h5, dict) and isinstance(h5.get("pct"), (int, float)) else None
@@ -5631,7 +5610,7 @@ class Host:
         await asyncio.sleep(UPDATE_FIRST)
         while True:
             try:
-                if not self._drift_restart_started:     # 0.30.23: new package on disk, this process still the old one
+                if not self._drift_restart_started:
                     action = await asyncio.to_thread(update.drift_handoff, self.st, self._package_fingerprint)
                     self._drift_restart_started = action is not None
                 from . import auto_update, nightly_report, support_config_fault
@@ -5640,7 +5619,7 @@ class Host:
                 nightly = await asyncio.to_thread(nightly_report.check, self.st)
                 if nightly is not None:
                     self.reporter.trigger("nightly_update")
-                with contextlib.suppress(Exception):     # 0.30.8 #1: trashbin daily sweep (04:30) + disk watermark, off-loop
+                with contextlib.suppress(Exception):
                     from . import trash as trash_mod
                     await asyncio.to_thread(trash_mod.tick, self.st)
                 idle_newer = auto_update.newer_known(self.st)
@@ -5648,6 +5627,7 @@ class Host:
                 if await asyncio.to_thread(auto_update.due, self.st, blocked=blocked, stopped=self.stopped(), newer=idle_newer):
                     auto_update.launch(self.st)
                 note = nightly["notice"] if nightly is not None else await asyncio.to_thread(update.daily, self.st)
+                note = note or await asyncio.to_thread(auto_update.behind_notice, self.st)
             except Exception as e:  # noqa: BLE001 — a failed check costs nothing, but remains diagnosable
                 bg.swallowed(bg.host_log(self), "update_loop_failed", e)
                 note = None
@@ -5672,14 +5652,14 @@ class Host:
 
     async def upgraded_notice(self) -> None:
 
-        if getattr(self, "userdata_restored", None):       # P207: self-heal told the owner, never silently
+        if getattr(self, "userdata_restored", None):
             from . import userdata
             note = userdata.restored_text(self.userdata_restored, preferences.get(self.preferences, "appearance.language", "zh"))
             self.userdata_restored = []
             e = self._remember("notice", note)
             self._post(self._send_legacy, lambda s, e=e: self._render(e, s))
             self.hist_add({"k": "sys", "text": ""}, note, "done")
-        with contextlib.suppress(Exception):     # P323: finished one-shot launchd jobs left behind (Login Items rows)
+        with contextlib.suppress(Exception):
             from . import service
             swept = await asyncio.to_thread(service.sweep_jobs)
             if swept:
@@ -5696,12 +5676,12 @@ class Host:
             if warning and (notice.exists() or service_recovery.receipt_path().exists() or warning.get("status") != "failed"):
                 self.cmd_card("update", slash.Result(service_recovery.failure_text(warning,mobile=True), "error"))
                 notice.unlink(missing_ok=True)
-            if warning:                              # 0.30.25: up under the service manager → a finished failure is over
+            if warning:
                 from . import service as _svc
                 active = await asyncio.to_thread(lambda: _svc.status().get("active") == "active")
                 if await asyncio.to_thread(service_recovery.acknowledge_after_start, self.st, active):
                     self.st.log("upgrade_recovery_acknowledged", status=warning.get("status"))
-            with contextlib.suppress(Exception):     # R-0045: an older updater's one-look service/serve failure, healthy now
+            with contextlib.suppress(Exception):
                 from . import doctor as _doc, names as _names, service as _svc2, upgrade_diag as _ud
                 late = await asyncio.to_thread(_ud.recover_late, self.st, lambda: _doc.check_service(
                     _names.seen_status(self.st, answering=True), _svc2.legacy_status()))
@@ -5710,7 +5690,7 @@ class Host:
             completed = phone_update.take(self.st)
             if completed:
                 if completed.get("reason") in ("upgraded", "doctor_failed"):
-                    completed["to"] = update.__version__     # 0.30.23: the version read back from this restarted process
+                    completed["to"] = update.__version__
                     from . import doctor
                     try:
                         rows = await asyncio.to_thread(doctor.run, self.st)
@@ -5721,7 +5701,7 @@ class Host:
                         completed["counts"], failed = None, True
                     completed["reason"] = "doctor_failed" if failed else "upgraded"
                     completed["result"] = "failed" if failed else "ok"
-                web, machine = await self._receipt_context()   # P320: the page's version + which computer
+                web, machine = await self._receipt_context()
                 receipt = phone_update.receipt(completed, self.lang, web, machine)
                 text = receipt.text
                 self.cmd_card("update", receipt)
@@ -5770,7 +5750,7 @@ class Host:
             continuation.accepted(agent, send, starting=True)
         trust_taint.turn_start(self, send)            # S2/S3: a new host turn starts clean, then takes its ingress's mark
         application_ingress.note_turn(self, send)     # #0302: guest-born processes never get the owner_local frame
-        approval_material.turn_start(self, send)     # R-0052: the turn start (not Send.created) for caller-origin proofs
+        approval_material.turn_start(self, send)
         if (peers := getattr(self, "peers", None)) is not None:
             peers.xfer.begin_execution(send)
         self._fallback_error, self._fallback_used = "", False
@@ -5778,7 +5758,7 @@ class Host:
         if getattr(self, "heartbeat", None) is not None:
             self.heartbeat.usage_start(send)
         if (launch := getattr(getattr(self, "busy", None), "launch", None)) is not None:
-            from .hook_service import owner_send          # R-0081: a registered owner channel opens an owner chain too
+            from .hook_service import owner_send
             owner_words = (text if send is not None and (provenance.is_owner(getattr(send, "source", None))
                                                          or owner_send(self, send)) and isinstance(text, str) else None)
             launch.turn(self.busy.trusted(), words=privacy.redact(owner_words) if owner_words else None)
@@ -5806,7 +5786,7 @@ class Host:
         self.turn_t0 = time.monotonic()
         self.turn_shown, self.turn_at = False, (time.time(), 0.0, False)
         _hb_touch(self)
-        self.jev_owner, self.jev_plan = text or "", ""      # P157: layer 2's view of this turn
+        self.jev_owner, self.jev_plan = text or "", ""
         by = send.by if send is not None and send.by else self.turn_by
         self.activity("turn_start", by=by, text=text[:120])
         self.turn_by = None
@@ -5820,7 +5800,6 @@ class Host:
             self.hist_update(send.turn, text='', end='open')  # the queue/working status is not the Agent's answer
         if getattr(send, "goal_step", None):
             return
-        # P282: the Agent took this say off the queue (a shared Codex may need ~1 min before turn/start): no longer "queued"
         if send is not None and isinstance(getattr(send, "sid", None), str) and not any(
                 getattr(send, k, None) for k in ("heartbeat_key", "bot_handoff_id", "official_notice_id", "quota_resume_id",
                                                  "auto_notify", "hook_notice", "compact_resume", "failover_job")):
@@ -5858,8 +5837,8 @@ class Host:
         if getattr(send := getattr(self, '_turn_send', None), 'continuation_checked', False):
             send.continuation = None
         silent.finish_agent_reply(self)
-        todo_provenance.end_window(self, trust_taint.tainted(getattr(self, "agent", None)))   # N-S1 / security r1 H-3
-        application_ingress.close_span(self)          # #0302 r2: a non-owner turn's span ends with the turn
+        todo_provenance.end_window(self, trust_taint.tainted(getattr(self, "agent", None)))
+        application_ingress.close_span(self)
         main_thread.completed(self)
         if getattr(self, "voice_stream", None) is not None and self.voice_stream.wants_reply(getattr(self.agent, "cur_send", None)):
             self._post(self.voice_stream.reply, getattr(self.agent, "cur_send", None), "", True)
@@ -5927,28 +5906,27 @@ class Host:
                 from . import switch_report
                 switch_report.watch(self, page["src"]["switch_resume_job"])
             self.media_later(self.cur_turn)
-            _rcpt_turn(self, self.cur_turn)             # P313
+            _rcpt_turn(self, self.cur_turn)
         if (desk := getattr(self, "failover", None)) is not None:
             desk.end(self.cur_failed, halted)
         if self.telegram and self.cur_turn is not None:
             self.telegram.completed(self.hist.get(self.cur_turn))
-        if self.mail and self.cur_turn is not None:      # P170: the reply goes back by e-mail, same thread
+        if self.mail and self.cur_turn is not None:
             with contextlib.suppress(Exception):
                 self.mail.completed(self.hist.get(self.cur_turn))
-        if self.wechat and self.cur_turn is not None:    # P562: the owner's WeChat message → the answer back to WeChat
+        if self.wechat and self.cur_turn is not None:
             with contextlib.suppress(Exception):
                 self.wechat.completed(self.hist.get(self.cur_turn))
         send = getattr(self.agent, 'cur_send', None)
         if getattr(send, 'official_notice_id', None):
             self.official_pending.pop(send.official_notice_id, None)
         self.cur_turn, self.cur_failed, self._turn_send = None, False, None
-        for gid in list(self.grants):     # a batch approval never outlives the turn it was given in (ADR-A48)
+        for gid in list(self.grants):
             self.end_grant(gid, "turn_end")
         if self.turn_text:
             self.turn_text = False
             self.push_notify("reply")
 
-    # ------------------------------------------------------------ P203 (§29): open-cards snapshot + upgrade card
     def open_cards(self, s: Session) -> list[dict]:
 
         out = [self._ask_msg(a, s) for a in list(self.asks.values())
@@ -6088,7 +6066,7 @@ class Host:
         if a.host_card:
             m["host_tool"] = True
         if a.why_en:
-            m["why_en"] = a.why_en        # P128: the phone shows why or why_en by its language (never both)
+            m["why_en"] = a.why_en
         if a.cred:
             m["cred"] = a.cred            # "read" → 查看密码或密钥, "change" → 改密码或密钥
         pk = self.st.passkey_of_device(s.device) if s is not None and (a.require_passkey or a.pk_if_any) else None
@@ -6103,20 +6081,20 @@ class Host:
             m["batch_max"], m["batch_secs"] = BATCH_MAX, BATCH_SECS
         if a.task:
             m["task"] = a.task[:80]
-        if a.goal:                        # P158: the countdown / "waits for you" / red attack tag
+        if a.goal:
             m["goal"] = a.goal
             m["goal_why"] = goal_mod.why_text(a.goal_why, card_lang(self.lang))
-            if a.goal_what:               # P339: plain words above the (folded) raw command
+            if a.goal_what:
                 m["goal_who"], m["goal_what"] = a.goal_who[:60], a.goal_what[:160]
             if a.goal_add:
                 m["goal_add"] = a.goal_add["text"]
-        elif a.tool == goal_mod.TOOL:      # P158: the opening card (one signature for the whole goal)
+        elif a.tool == goal_mod.TOOL:
             m["goal"] = "grant"
         if a.task_scope is not None:
             m["task_scope"] = a.task_scope
-        if a.task_scope is not None and not a.require_passkey:   # P573 (#389): this allow also covers the task's same-class steps
+        if a.task_scope is not None and not a.require_passkey:
             m["task_grant"] = TASK_GRANT_NOTE[card_lang(self.lang)]
-        if a.allow_offer and not a.goal_add:   # P296: unticked 「以后发给 X 不用再确认」 boxes on the mail card
+        if a.allow_offer and not a.goal_add:
             m["allow_offer"] = list(a.allow_offer)
         if getattr(a, "order_origin", None):
             m["order_origin"] = a.order_origin
@@ -6130,7 +6108,6 @@ class Host:
                 m["envelope_fa_ch"] = wire.b64u(passkey.elevate_challenge(self.channel, s.device, a.rid, a.pk_kind, a.rid, a.envelope_digest))
         return m
 
-    # ------------------------------------------------------------ batch approval (ADR-A48)
     def _grant_msg(self, g: Grant) -> dict:
         return {"t": "grant", "id": g.rid, "scope": g.text, "left": g.left, "secs": max(0, int(g.until - time.monotonic()))}
 
@@ -6161,7 +6138,6 @@ class Host:
     def _approvers(self) -> list[str]:
         return [d for d, v in self.st.devices().items() if v.get("sk")]
 
-    # ------------------------------------------------------------ P336 (#36): cards while no remote is online
     def _online_approvers(self) -> set:
         return self._online() & set(self._approvers())
 
@@ -6190,7 +6166,7 @@ class Host:
 
     def _parked_take(self, key: tuple, uv: bool = False) -> dict | None:
         ok = self.__dict__.setdefault("_parked_ok", {})
-        rec = ok.pop(key, None)    # P570: a Face ID step only by a Face ID allow
+        rec = ok.pop(key, None)
         if rec is None or time.monotonic() > rec["until"] or self.st.sign_key(rec["device"]) != rec["sk"] or uv and not rec.get("uv"):
             return None
         return rec
@@ -6231,10 +6207,10 @@ class Host:
 
         if not a.goal_add or not did or picks != [a.goal_add["text"]] or self.stopped():
             return
-        cur = self.goals.current()               # review #4: only the goal the offer was made for, never a later one
+        cur = self.goals.current()
         if cur is None or not a.goal_add.get("gid") or cur.get("id") != a.goal_add["gid"]:
             return
-        offer = approvals.allow_add_line([a.goal_add["text"]])   # review #7: the signed line's digest, re-checked on --verify
+        offer = approvals.allow_add_line([a.goal_add["text"]])
         if not self.goals.add_grants(a.goal_add["grants"], a.rid, did, "tap", gid=a.goal_add["gid"], offer_sha256=offer):
             return
         approvals.record(self.st, rid=secrets.token_hex(16), agent=self.agent.kind if self.agent else "?", tool=goal_mod.TOOL_GRANT,
@@ -6252,7 +6228,7 @@ class Host:
         except Exception:  # noqa: BLE001
             decision, did, sk, sig = "deny", None, None, None
         reason = "device" if did else ("estop" if self.stopped() else "serve_stop" if self.stopping.is_set() else "timeout")
-        picks = list(a.allow_add) if decision == "allow" and reason == "device" else []   # P339: the signed allow_add line
+        picks = list(a.allow_add) if decision == "allow" and reason == "device" else []
         if getattr(a, "answer_v", None) == 2:
             base = {**base, "shown_sha256":a.answer_digest, "approval_v":2}
         subject = getattr(a, "state_subject", None)
@@ -6322,7 +6298,7 @@ class Host:
             self.activity("auto", id=base["rid"], tool=a.tool, summary=a.summary, by="parked", task=self.task_label)
             return {"behavior": "allow", "updatedInput": a.tool_input}
         approvals.record(self.st, **base, decision="deny", reason="parked_wait")
-        did = a.fut.done() and a.fut.result()[1]          # P570
+        did = a.fut.done() and a.fut.result()[1]
         if type(_receipt) is dict:
             reason = ('device' if did and a.fut.result()[0] == 'deny' else
                       'agent_gone' if gone is not None and gone.done() else
@@ -6365,7 +6341,7 @@ class Host:
             side = None
             if (not isinstance(req, dict) or req.get("t") != "claim" or not tok
                     or not hmac.compare_digest(str(req.get("token", "")).encode(), tok.encode())):
-                side = self._side_claim(req)     # P543: an owner-channel avatar's own one-time claim (never the main one)
+                side = self._side_claim(req)
                 if side is None:
                     self.st.log("perm_refused", reason="spent" if tok is None else "bad_token")
                     return
@@ -6374,7 +6350,7 @@ class Host:
             conn_context = None
             if side is None:
                 self.perm_token, self.perm_w, claimed = None, w, True
-                conn_bg, self.perm_bg_next = self.__dict__.get("perm_bg_next"), None   # P552: bound to this connection
+                conn_bg, self.perm_bg_next = self.__dict__.get("perm_bg_next"), None
                 conn_task, self.perm_task_next = self.__dict__.get("perm_task_next"), None
                 launch_cwd, self.perm_cwd_next = self.__dict__.get("perm_cwd_next"), None
                 if launch_cwd is not None:
@@ -6476,8 +6452,6 @@ class Host:
                   known_recipients: bool = False, _host_card: bool = False, _settings_session=None, _learn_proposal=None, _plan_only: bool = False, _bounded_context=None, _harness_permission=False, _native_context=None, _settings_context=None,
                   _front: dict | None = None, _order_owner: bool = False, _issued=None) -> dict:
 
-        # Chairman 2026-11-08: main approval is explicit-list only. R-0049 S6: the
-        # unreachable legacy engine that followed this return is deleted; rollback is git.
         from . import claude_children, host_turns
         native = claude_children.request(self)
         completion = (_harness_permission and background is None and avatar is None and _settings_context is None
@@ -6521,7 +6495,7 @@ class Host:
         except Exception as e:  # noqa: BLE001 — a metric never blocks a card
             bg.swallowed(self.st.log, "interrupts_failed", e, every=0)
 
-    def _dispatch_turn(self) -> bool:   # #455: the owner's own turn or a same-computer turn (hotfix #455: + a host system notice)
+    def _dispatch_turn(self) -> bool:
         u = provenance.unattended_turn(self.agent)
         return u == "same_host" or (u == "system" and not self._foreign_seen()) or (u is None and not provenance.untrusted_turn(self.agent) and not provenance.delegated_turn(self.agent)
                                     and provenance.is_owner(provenance.turn_source(self.agent)) and not _same_owner_turn(self.agent))
@@ -6556,14 +6530,13 @@ class Host:
         self.activity("decision", id=rid, tool=tool, result="policy", reason="policy", why=why, cats=v.cats,
                       task=self.task_label, summary=summary[:200])
         self.emit("ask_done", id=rid, result="deny", reason="policy")
-        from . import codex_full_access        # 0.30.7: typed host metadata for the one button, never inferred from the text
+        from . import codex_full_access
         text = f"{notice}（{why}：{summary.splitlines()[0][:120]}）"
         if fix == codex_full_access.NAME:
             self.local_notice(text, card={"fix": codex_full_access.NAME})
         else:
             self.local_notice(text)
 
-    # ------------------------------------------------------------ P573 (#389): one signature per task and action class
 
     def _approval_live_authority(self):
         """Host-owned live task identity, independent of request/socket ContextVars."""
@@ -6650,7 +6623,7 @@ class Host:
         send.approval_origin = approval_context.remember(self, turn, source)
         send.approval_origin = approval_review.remember(self, turn, source)     # verified False, suspicious True
         from . import friend_handoff
-        friend_handoff.mint(self, send, agent_text)          # ADR-0306: its mail to others = a UV card naming the friend
+        friend_handoff.mint(self, send, agent_text)
         try:
             self.agent.submit(send)
         except Exception:  # noqa: BLE001 — an adapter that raised on submit cannot deliver this instance
@@ -6729,7 +6702,7 @@ class Host:
         decision = "allow_batch" if batch else ("allow" if ok else "deny")
         scope = a.scope_text if batch else None   # the host checks the scope IT offered: a phone cannot widen it
         picks = obj.get("allow_add")
-        if picks is not None:             # P296: ticked boxes — only on an allow, only addresses this card offered, in its order
+        if picks is not None:
             if not (ok and not batch and isinstance(picks, list) and picks and all(isinstance(x, str) for x in picks)
                     and len(set(picks)) == len(picks) and picks == [x for x in a.allow_offer if x in picks]):
                 await self._answer_refused(s, a, "allow_add")
@@ -6757,7 +6730,6 @@ class Host:
             from . import approval_special
             if ok and (((source.get("verified") is not True or source.get("suspicious") is True) and not getattr(a, "list_model", False))
                        or (a.require_passkey and approval_special.external_material(source))):
-                # #537: a list entry's fresh UV never launders external material (ADR-uv-list keeps ordinary cards open)
                 return await self._answer_refused(s, a, "unverified_trigger")
         if set(obj) - allowed_fields:
             return await self._answer_refused(s, a, "approval_fields")
@@ -6811,8 +6783,8 @@ class Host:
                 return
             if a.settings_session is s:
                 a.settings_uv_at = time.monotonic()
-            a.uv_ok = True                 # P539: this allow passed the passkey
-            if getattr(a, "list_model", False) or a.task_scope or getattr(a, "bounded_plan", None) is not None or a.tool in (owner_grant.TOOL, "agentj mail workflow-grant"):  # P574 + narrow workflow mail: the assertion itself travels to the other same-owner hosts
+            a.uv_ok = True
+            if getattr(a, "list_model", False) or a.task_scope or getattr(a, "bounded_plan", None) is not None or a.tool in (owner_grant.TOOL, "agentj mail workflow-grant"):
                 a.fa = {k: obj["fa"][k] for k in ("id", "cd", "ad", "sig")}
         from . import auth_settings_uv
         if not ok:
@@ -6831,7 +6803,7 @@ class Host:
         parked_wait = getattr(a, 'parked_wait_live', None)
         def settings_live():
             return settings_bound and settings_context.live(self)
-        def issued_live():   # 0.31.1: the card's issuing turn, never the live turn (card_turn)
+        def issued_live():
             if parked_wait is not None:
                 return parked_wait()
             return card_turn.live(self, getattr(a, 'card_issued', None), questioned=bool(getattr(a, 'review_event', None)))
@@ -6864,8 +6836,6 @@ class Host:
                     or (hasattr(a, "envelope") and str(self.hist.epoch) != a.envelope["session"])
                     or not issued_live()))
                     or (parked_wait is not None and (not self._paired_live(s) or time.monotonic() >= a.deadline))):
-                # P0 (0.28.0): the card's source is pinned by the signed envelope. 0.31.1: its validity is its issuing
-                # turn (card_turn) — a webhook / heartbeat / peer turn or the end of that turn never refuses the answer.
                 if reserved_here and callable(getattr(ledger, "release", None)):
                     try:
                         await asyncio.to_thread(ledger.release, a.operation_once_key, a.rid)
@@ -6910,7 +6880,7 @@ class Host:
     async def on_friends(self, s: Session, t: str, obj: dict) -> None:
 
         r = obj.get("r")
-        if t not in FRIEND_READS and t not in controls.FRIEND_ACTIONS and t != "fr_gsay":   # P426: fr_gsay = 「我的设备」 only
+        if t not in FRIEND_READS and t not in controls.FRIEND_ACTIONS and t != "fr_gsay":
             self.st.log("fr_send_refused", device=s.device, kind=t[:24])
             return
         if not s.p33 or self.peers is None or not isinstance(r, str) or not _RID.fullmatch(r):
@@ -6938,10 +6908,10 @@ class Host:
         elif t == "fr_discoverable":
             target = {"on": obj.get("on")}
             bad = not isinstance(target["on"], bool)
-        elif t == "fr_gsay":                   # P426 #170: a 「我的设备」 group message — the owner's own devices only
+        elif t == "fr_gsay":
             target = {"text": obj.get("text")}
             bad = not (isinstance(target["text"], str) and 0 < len(target["text"]) <= wire.MAX_TEXT_P33)
-        elif t == "fr_ctx":                    # P73 (ADR-A176): a friend's 「补充设定」, ≤ 4000 characters — the owner's own setting
+        elif t == "fr_ctx":
             target = {"friend": obj.get("friend"), "text": obj.get("text")}
             bad = not (isinstance(target["friend"], str) and len(target["friend"]) <= 64 and isinstance(target["text"], str))
             if not bad and len(target["text"]) > friends_mod.MAX_CONTEXT:
@@ -6992,7 +6962,6 @@ class Host:
         if ok:
             self.peers.changed(fid if t in ("fr_set", "fr_ctx") else None)
 
-    # ------------------------------------------------------------ phone controls (PROTOCOL §8 "phone controls", ADR-A50 – A54)
     def stopped(self) -> bool:
         # A service-manager handoff holds new work until this serve leaves.
         return bool(self.estop.get("on") or getattr(self, "_claude_launchd_handoff", False)
@@ -7046,7 +7015,7 @@ class Host:
         self.push_notify("security")
         async def tell():
             sent = await approval_level.tell_owner(self, text)
-            self.st.log("approval_unsigned_told", status=",".join(sent) or "none")   # review N1: none = phone line + push only
+            self.st.log("approval_unsigned_told", status=",".join(sent) or "none")
         coro = tell()
         try:
             self._bg(coro, "approval_unsigned_tell")
@@ -7099,7 +7068,7 @@ class Host:
             set_paused(self.st.root, True)
         self.emit("estop", on=True, by=by)
         self.activity("estop", by=name)
-        self.__dict__.pop("_parked_ok", None)          # P336: an allow given to a parked card dies with 「全部停下」
+        self.__dict__.pop("_parked_ok", None)
         self.__dict__.pop("_uv_list_resumes", None)    # Exact question continuations also die with emergency stop.
         for a in list(self.asks.values()):
             if not a.fut.done():
@@ -7109,9 +7078,9 @@ class Host:
                 q.fut.set_result(("stopped", None, None, None, None))
         for gid in list(self.grants):
             self.end_grant(gid, "estop")
-        for scope in list(self.quota_resume.items):    # P314: no automatic continue after stop-everything
+        for scope in list(self.quota_resume.items):
             self.quota_resume.drop(scope, "stopped")
-        with contextlib.suppress(Exception):           # P158: the goal's one-time grant ends with everything else
+        with contextlib.suppress(Exception):
             self.goals.end("estop", by="estop")
         self.bots.estop()
         if getattr(self, "external_channels", None) is not None:
@@ -7119,13 +7088,13 @@ class Host:
         if getattr(self, "wechat", None) is not None:
             await self.wechat.pause()
         self.elevate.cancel_all("stopped")            # F17: open sudo / secret cards end (a running command finishes)
-        with contextlib.suppress(Exception):           # P408: the web terminal closes at once
+        with contextlib.suppress(Exception):
             await self.term_desk.close("estop")
         with contextlib.suppress(Exception):           # 0269-w2-assist: the official assist grant ends, its task stops
             await self.assist.end("estop", by=by)
         if self.peers is not None:                    # P71 §17.9: no mailbox frame leaves, every peer session ends
             await self.peers.estop(True)
-        if self.hooks is not None:                    # P366: every hook answers 423, `agentj hook wait` returns stopped
+        if self.hooks is not None:
             self.hooks.estop(True)
         busy = False
         if self.agent:
@@ -7135,13 +7104,13 @@ class Host:
             from .core.order_host import pause_all
             await pause_all(self)
         ran = await self.scheduler.stop_current()
-        from . import relay_full      # 0.30.29 R-0006 r1 H1: running Agents Relay jobs stop with everything else
+        from . import relay_full
         with contextlib.suppress(Exception):
             await relay_full.stop_all(self, "estop")
         from . import secret_run      # 0313: running `agentj secret run` children stop too
         with contextlib.suppress(Exception):
             await secret_run.stop_all(self, "estop")
-        from . import sysmigrate      # P570b M1-R
+        from . import sysmigrate
         with contextlib.suppress(Exception):
             await asyncio.to_thread(sysmigrate.halt, self.st)
         self.status_changed()
@@ -7170,7 +7139,7 @@ class Host:
         actor = self.agent
         actor_task = getattr(actor, "task", None)
         if actor is not None and callable(getattr(actor, "start", None)) and (actor_task is None or actor_task.done()):
-            actor.start()  # P435: a reopen interrupted by e-stop left a dormant, fresh adapter
+            actor.start()
         self.status_changed()
         m = self._estop_msg()
         self._post(self._send_ready, lambda s: m)
@@ -7201,7 +7170,6 @@ class Host:
         owner_notify = (run.get("id") == res["id"] and run.get("owner_notify") is True
                         and run.get("trigger") in ("schedule", "catch_up"))
         if not owner_notify:
-            # #506: journal/report is the result; the main session reviews it through the existing system queue.
             self.st.log("task_done", id=res["id"], result=res["verdict"])
             rid = res.get("run_id") or secrets.token_hex(16)
             ended = time.time()
@@ -7235,7 +7203,7 @@ class Host:
                 self.hist_update(t["id"], card={"wf_resume":{"run_id":run_id}})
         if res.get("deliver") and isinstance(t, dict):
             self.media_later(t.get("id"))
-        if isinstance(res.get("use"), dict):     # P204 (§29): the run's spend in the log (history off too) and on its page
+        if isinstance(res.get("use"), dict):
             from . import usage as usage_mod
             usage_mod.record(self.st, "task", res["use"], task=str(res["id"])[:64])
             self.usage_today_cache = None
@@ -7292,6 +7260,8 @@ class Host:
             return
         if t == "mem_list":
             return await self.send_memory(s, r)
+        if t == "hold":
+            return await hold.phone(self, s, r, obj)
         if t == "act_list":
             before = obj.get("before") if isinstance(obj.get("before"), str) else None
             items, nxt = await asyncio.to_thread(activity.page, self.st, before)
@@ -7315,7 +7285,7 @@ class Host:
                         pass
             return await self._send_chunks(s, {"t": "tasks", "r": r}, "items", rows,
                                            {"paused": self.stopped(), "agent": self.agent_cfg["kind"] if self.agent_cfg else None})
-        if t == "systask_list":         # P207 §2: read-only list of the Agent J host's own timers / cron / LaunchAgents / schtasks
+        if t == "systask_list":
             from . import systasks
             items = await asyncio.to_thread(systasks.rows)
             return await self._send_chunks(s, {"t": "systasks", "r": r}, "items", items, {"max": systasks.MAX})
@@ -7330,7 +7300,7 @@ class Host:
             return await self._ctl_res(s, r, action, False, why="shape")
         if action in ("task_on", "task_off", "task_migrate") and not isinstance(target["tsha"], str):
             target["tsha"] = ""
-        pk = None          # P573 (#386 ⑤): lifting the emergency stop is the owner's signed tap — no Face ID on top
+        pk = None
         ch = None
         if pk:
             n = obj.get("n")
@@ -7355,7 +7325,7 @@ class Host:
             controls.log(self.st, action=action, device=s.device, result="refused:" + why)
             self.activity("control_refused", action=action, by=s.name or s.device, why=why)
             return await self._ctl_res(s, r, action, False, why=why)
-        if action == "task_migrate":    # P570c: the signed tap is the owner's confirmation; the move + test run off this loop
+        if action == "task_migrate":
             from . import sysmigrate
             controls.log(self.st, action=action, device=s.device, result="ok", obj=target, sig=sig, n=obj.get("n"), ts=obj.get("ts"))
             return self._bg(sysmigrate.phone(self, s, r, target), action)
@@ -7392,19 +7362,18 @@ class Host:
         self.st.log("control", device=s.device, action=action, result=result)
         controls.log(self.st, action=action, device=s.device, result=result, obj=target, sig=sig, n=obj.get("n"),
                      ts=obj.get("ts"))
-        if result == "migrated":                # P570b: the phone shows an unknown code as it is — a sentence, not `migrated`
+        if result == "migrated":
             from .sysmigrate import why as mwhy
             result = mwhy("migrated_on", card_lang(self.lang))
         await self._ctl_res(s, r, action, result == "ok", **({} if result == "ok" else {"why": result}), **extra)
 
-    # ------------------------------------------------------------ P115: first-run checklist (first_run.py, ADR-A196)
     def setup_serve(self) -> dict:
 
         return {"relay_up": self.relay_up, "agent": self.agent.kind if self.agent else None}
 
     def push_setup(self, snap: dict, show: bool = True) -> None:
 
-        show = show and not snap.get("closed")      # P131 追加2: a closed checklist never shows itself again (older pages too)
+        show = show and not snap.get("closed")
         msg = {"t": "setup_card", "show": show, **{k: snap[k] for k in snap if k not in ("ok", "result", "r")}}
         self._post(self._send_ready, lambda s: msg)
 
@@ -7416,7 +7385,7 @@ class Host:
         net = obj.get("net")
         if net in ("cellular", "wifi", "unknown"):
             s.setup_net = net
-        if t == "setup_close":                # P131: the banner's ✕ — no signature (it only hides; nothing is approved)
+        if t == "setup_close":
             try:
                 res = await asyncio.to_thread(first_run.close, self.st)
             except (first_run.SetupError, OSError) as e:
@@ -7482,7 +7451,7 @@ class Host:
         await self._ctl_res(s, r, "setup_mark", result == "ok", **detail)
         if snap:
             self.push_setup(snap, show=True)
-        if result == "ok" and target["choice"] in first_run.ACTIONS:   # P131: install / adopt / open-and-sign-in
+        if result == "ok" and target["choice"] in first_run.ACTIONS:
             self.setup_act = asyncio.ensure_future(self._setup_act(target["item"], target["choice"], obj["n"]))
 
     async def _setup_act(self, item: str, choice: str, ref: str) -> None:
@@ -7516,7 +7485,7 @@ class Host:
             c = self.agent_cfg or {}
             root = main_identity.working_root(c)
             items = list(self.busy.mem.values()) + list(self.busy.outside)
-            scan = self.wf.sweep if t == "wf_list" else self.wf.scan     # P276: wf_list also fills the CEO roster
+            scan = self.wf.sweep if t == "wf_list" else self.wf.scan
             pic = await asyncio.to_thread(scan, root, c.get("kind"), self.lang, items)
             if t == "wf_list":
                 if obj.get("etag") == pic["tail"]["etag"]:
@@ -7611,15 +7580,15 @@ class Host:
                        obj.get("op"), obj.get("entry"), obj.get("revision"), obj.get("text"),
                        obj.get("title"), obj.get("date"), wrote)}
                 self.st.log("jcard_note", device=s.device, status="ok" if res.get("ok") else "refused")
-                if res.get("ok") and wrote:        # the owner's own to-do from the paired phone (Jarvis / chairman 11-22)
+                if res.get("ok") and wrote:
                     todo_provenance.phone_wrote(self, s, *wrote[0])
-            elif t == "jcard_item":     # 0.30.88 itemToggle: the paired owner ticks one row of an owner checklist
+            elif t == "jcard_item":
                 from . import jcards_card_data
                 res = {"t": t, **await asyncio.to_thread(jcards_card_data.toggle, self.st.root, cid, obj.get("item"),
                                                         obj.get("done"), obj.get("revision"), lang)}
                 self.st.log("jcard_item", device=s.device, status=(cid if isinstance(cid, str) and jcards.ID_RE.fullmatch(cid) else "?")
                             + ":" + ("ok" if res.get("ok") else str(res.get("why") or "no")[:16]))
-            elif t == "jcard_select":   # 0.30.88 selectionActions: the message for the picked rows (shown, sent only on 发送)
+            elif t == "jcard_select":
                 res = {"t": t, **await asyncio.to_thread(jcards.phone_select, self.st.root, cid, obj.get("act"), obj.get("items"), lang)}
                 self.st.log("jcard_select", device=s.device, status=(cid if isinstance(cid, str) and jcards.ID_RE.fullmatch(cid) else "?")
                             + ":" + ("ok" if res.get("ok") else str(res.get("why") or "no")[:16]))
@@ -7631,7 +7600,7 @@ class Host:
                 from . import jcards_data
                 res = {"t": t, **await asyncio.to_thread(jcards_data.set_color, self.st.root, cid, obj.get("color"))}
                 self.st.log("jcard_color", device=s.device, status="ok" if res.get("ok") else "refused")
-            elif t in ("jcard_files", "jcard_file"):   # P432: the official Files card (no-follow listing; a download = a §13 media item)
+            elif t in ("jcard_files", "jcard_file"):
                 from . import jcards_files
                 c = await asyncio.to_thread(jcards.find, self.st.root, cid)
                 if t == "jcard_file" and self.stopped():
@@ -7643,12 +7612,12 @@ class Host:
                 else:
                     res = {"t": t, **await asyncio.to_thread(jcards_files.fetch, self.st.root, self.agent_cfg, self.media, obj.get("root"), obj.get("path"))}
                     self.st.log("jcard_file", device=s.device, status="ok" if res.get("ok") else str(res.get("why"))[:16])
-            elif t == "jcard_call":     # P432: a confirmed button of a card's own server (127.0.0.1, declared route, bounded)
+            elif t == "jcard_call":
                 from . import jcards_server
                 res = ({"t": t, "ok": False, "id": None, "act": None, "why": "stopped"} if self.stopped() else   # e-stop: no side effects
                        {"t": t, **await asyncio.to_thread(jcards_server.call, self.st.root, cid, obj.get("act"), obj.get("item"), lang)})
                 self.st.log("jcard_call", device=s.device, status=f"{res.get('id')}:{res.get('act')}:" + ("ok" if res.get("ok") else str(res.get("why") or "no"))[:24])
-            elif t == "jcard_perm":     # P432: a plaza card's permission summary (the owner reads it before switching it on)
+            elif t == "jcard_perm":
                 from . import jcards_pkg
                 c = await asyncio.to_thread(jcards.find, self.st.root, cid)
                 if not c or (c["official"] and not c["doc"].get("learningSources")):
@@ -7711,7 +7680,6 @@ class Host:
         await self.send_app(s, {"t": "mem_sources", "r": r, "harness": res["harness"], "sources": srcs[:20], "trash": trash})
         await self._send_chunks(s, {"t": "mem_items", "r": r}, "items", items)
 
-    # ------------------------------------------------------------ slash commands (slash.py, ADR-A70 – A72)
     def cmd_card(self, name: str, res: "slash.Result", by: str | None = None, turn: int | None = None,
                  interim: bool = False) -> None:
 
@@ -7742,7 +7710,7 @@ class Host:
             x["open"] = res.open[:64]
         if by:
             x["by"] = by[:64]
-        if not interim and res.kind == "ok":     # P133
+        if not interim and res.kind == "ok":
             res.text = slash.with_done(name, res.text, self.lang, getattr(self, "preferences", None))
         from .system_text import remote
         res.text = remote(res.text)
@@ -7800,7 +7768,7 @@ class Host:
         if not cmd.workflow_wait or cmd.cancelled:
             return
         if isinstance(self.agent, SharedClaudeAgent):
-            self.cmd_waiting(cmd)       # task no longer owns the lock; P243 explains any desktop wait
+            self.cmd_waiting(cmd)
         else:
             cmd.native_started = True
             self.hist_update(cmd.turn, text=pick(self.lang, "开始处理命令。", "Processing the command."), card={})
@@ -7834,7 +7802,7 @@ class Host:
 
         before = self.hist.meta()["count"]
         archived = self.hist.reset("shared-clear")
-        self.__dict__.pop("_touched_paths", None)      # 0313 r1 F8
+        self.__dict__.pop("_touched_paths", None)
         self.desktop_turn = None
         self.__dict__.pop("_desktop_silent_reply", None)
         self.__dict__.pop("_desktop_owner_reply", None)
@@ -7853,12 +7821,12 @@ class Host:
         if cmd.name == "compact" and res.kind == "ok" and getattr(self, "goals", None):
             self.goals.steps.recover(self.agent)
         if cmd.name in ("compact", "clear", "new", "reset") and res.kind == "ok":
-            hb = getattr(self, "heartbeat", None)  # P156
+            hb = getattr(self, "heartbeat", None)
             if hb is not None:
                 hb.forget(cmd.name)                #: the next beat carries the full heartbeat prompt again
         if cmd.name == "clear" and res.undo:
             self.hist_update(cmd.turn, text=wire.well_formed(res.text), end="done")
-            self.__dict__.pop("_touched_paths", None)      # 0313 r1 F8
+            self.__dict__.pop("_touched_paths", None)
             if self.hist.reset("clear"):
                 self.hist_meta_all()
             return self.cmd_card(cmd.name, res, cmd.by)
@@ -7884,7 +7852,7 @@ class Host:
             return
         if getattr(item, "sid", None) is not None:
             item.state = "cancelled"
-            _rcpt(self, item.device, item.sid, "done")      # P313: dropped by the stop switch — never ran
+            _rcpt(self, item.device, item.sid, "done")
             self.uploads.release(item.blobs)
             if item.prep is not None and not item.prep.done():
                 item.prep.cancel()
@@ -7941,7 +7909,7 @@ class Host:
         if q is None or not self.main_failing():
             return None
         if not self._paired_live(s) or not provenance.is_owner(getattr(s, "provenance", None)) or self.seat_refusal():
-            return None                    # the ordinary path keeps its own refusal / seat rules (security review L1: live paired phone)
+            return None
         how, kind = q
         by = s.name or s.device
         cur = self.agent.kind
@@ -7980,7 +7948,7 @@ class Host:
                 raise
             except Exception:  # noqa: BLE001 — reported as launch_failed below
                 pass
-            finally:                       # the card closes even when serve stops mid-wait (security review F4 / R2-2)
+            finally:
                 with contextlib.suppress(Exception):
                     if not jobs:
                         done(slash.Result(sw._say(r, self.lang), "ok" if r.get("ok") else "info" if r.get("pending") else "error"))
@@ -8004,20 +7972,20 @@ class Host:
             turn = self.cmd_turn(s, name)
             self.cmd_card(name, slash.Result(pick(self.lang, "请到「设置 → 安全」操作「紧急停止所有 Agent」。", "Go to Settings → Safety → Emergency stop all Agents."), "info"), turn=turn)
             return turn
-        name = slash.ALIAS.get(name, name)    # P341: /new from an older or third-party page is /clear
+        name = slash.ALIAS.get(name, name)
         by = s.name or s.device
-        if name in TG_PAIR_CMDS:               # P283: 「重新绑定 Telegram」 — the host's own answer, a new pairing code
+        if name in TG_PAIR_CMDS:
             self.st.log("slash_in", cid=s.cid, device=s.device, cmd="telegram-pair")
             turn = self.cmd_turn(s, "telegram-pair")
             await self.telegram_pair(by=by, turn=turn)
             return turn
-        if name in reset_mod.RESET_CMDS:       # P332: /reset = ① (signed like /update; the run's steps go to 紧急修复)
+        if name in reset_mod.RESET_CMDS:
             self.st.log("slash_in", cid=s.cid, device=s.device, cmd="reset")
             turn = self.cmd_turn(s, "reset")
             text, kind = await self.reset_desk.slash(s, authorization)
             self.cmd_card("reset", slash.Result(text, kind), by, turn)
             return turn
-        if name in RELOAD_CMDS:                # P320: /reload — the host's own answer, no Agent, also while stopped
+        if name in RELOAD_CMDS:
             self.st.log("slash_in", cid=s.cid, device=s.device, cmd="reload")
             turn = self.cmd_turn(s, "reload")
             res = await self.reload_config(trusted=False, by="phone")
@@ -8032,7 +8000,7 @@ class Host:
             self.activity("slash", cmd=hc, result=res.kind, by=by)
             self.cmd_card(hc, res, by, turn)
             return turn
-        if name == "goal" and goal_mod.host_cmd(arg):   # P158: answered here, also while stopped / without an Agent
+        if name == "goal" and goal_mod.host_cmd(arg):
             self.st.log("slash_in", cid=s.cid, device=s.device, cmd="goal")
             turn = self.cmd_turn(s, "goal", arg)
             what = goal_mod.host_cmd(arg)
@@ -8102,7 +8070,7 @@ class Host:
                 return done(slash.Result(update.market_text(self.lang), "info"))
             if not phone_update.reserve(self.st):
                 return done(slash.Result("Upgrade in progress" if self.lang == "en" else "正在升级，请稍候", "info"))
-            self.upg_end("replaced" if (self.upg or {}).get("target") else "started", by=s.device)    # P203: the confirmation card (if any) is answered by this signed /update
+            self.upg_end("replaced" if (self.upg or {}).get("target") else "started", by=s.device)
             self.cmd_card("update", slash.Result(humane.of(self, "update.started"), "info"), by, turn, interim=True)
             self.phone_upgrade_task = asyncio.create_task(self.phone_upgrade(turn, by))
             return turn
@@ -8110,7 +8078,7 @@ class Host:
             return done(slash.Result(slash.HELP if name == "help" else "还没接 Agent：在Agent J 主机上运行 `agentj agent claude --dir <目录>`。",
                                      "info" if name == "help" else "error"))
         if name not in slash.WHITELIST + slash.INTERNAL or (name in slash.INTERNAL and typed):
-            if self.native_route(name) == "none":   # P412 #175: the harness's own, but no web page can do it — say why
+            if self.native_route(name) == "none":
                 return done(slash.Result(harness_cmds.none_note(self.agent.kind, name, self.lang), "refused"))
             if self.agent.kind == "claude" and not getattr(self.agent, "init", None):
                 return done(slash.Result("还不知道 Claude Code 有哪些技能：先发一条普通消息，再试一次。\n" + slash.refuse(self.lang),
@@ -8137,7 +8105,6 @@ class Host:
             if not preempted:
                 self.cmd_card(name, slash.Result(humane.of(self, "cmd.after_turn"), "info"), by, turn, interim=True)
         a = self.agent
-        # 0311 (QA r1): judged before this command joins the queue — an idle session never says 「等这一轮做完」
         busy = isinstance(a, SharedClaudeAgent) and (
             a.status in ("working", "compacting") or getattr(getattr(a, "state", None), "status", None) in ("working", "compacting")
             or getattr(a, "native_turn", False) or not a.q.empty() or a.cur_cmd is not None)
@@ -8147,7 +8114,6 @@ class Host:
             command_queries.expire_queued(self.agent, cmd)
         if not self.workflow_cmd_waiting(cmd) and isinstance(self.agent, SharedClaudeAgent) and name in ("clear", "compact"):
             from .shared import busy_wait_text
-            # 0311 (chairman 12-04): a /compact sent while the session is busy is queued, and the phone says so
             self.cmd_waiting(cmd, busy_wait_text(self.lang, name) if busy else None)
         return turn
 
@@ -8187,7 +8153,7 @@ class Host:
                                                      "请解除主机急停后再发 /update", "refused"), by, turn)
                 await told({"result": "failed", "reason": "estop"})
                 return
-            if self.agent and self.agent.status != "idle" and not session:   # 0.26.10 #484: the signed /update answered the impact card:
+            if self.agent and self.agent.status != "idle" and not session:
                 self.upgrade_turn = self.turn_t0               # the restart does not wait for the turn running now
             stage = "service"
             started = await asyncio.to_thread(phone_update.launch_target, self.st, target, job) if target else await asyncio.to_thread(
@@ -8206,7 +8172,7 @@ class Host:
             await report({"result": "failed", "reason": "receipt_timeout"})
         except Exception as e:
             from . import service as _svc
-            if isinstance(e, _svc.ServiceError) and e.reason in _svc.NO_MANAGER:     # P278: no systemd to run the upgrade job
+            if isinstance(e, _svc.ServiceError) and e.reason in _svc.NO_MANAGER:
                 self.cmd_card("update", slash.Result(_svc.MESSAGES[e.reason], "error"), by, turn)
                 await told({"result": "failed", "reason": e.reason}, _svc.MESSAGES[e.reason])
                 return
@@ -8326,9 +8292,9 @@ class Host:
         if s is not None and not s.p33:
             return {}
         caps = [wire.CAP_P33, "heartbeat", wire.CAP_LT1, pair_card.CAP, "mailuv1", "privatefiles1", "privatefiles2", "card_receipt1", "card_ask_receipt1", "card_special_receipt1"]
-        if getattr(self, "telegram", None) is not None and self.telegram.can_forward():   # P118 B10: share → the owner's Telegram
+        if getattr(self, "telegram", None) is not None and self.telegram.can_forward():
             caps.append("tgfwd")
-        if getattr(self, "telegram", None) is not None:   # P183: this host forwards a reply's file too (tg_fwd {mid}); the phone
+        if getattr(self, "telegram", None) is not None:
             caps.append("tgfile")                          # shows the icon and, while Telegram is not linked, says where to link it
         if getattr(self, "wechat", None) is not None and self.wechat.can_forward():
             caps.append("wxfwd")
@@ -8337,21 +8303,21 @@ class Host:
         if getattr(self, "telegram", None) is not None and getattr(self.telegram, 'status_view', lambda: {})().get('enrolled'):
             caps.append("tgbound")
         caps.extend(("use1", "form1"))
-        caps.append("busyget")                 # P160 (§22): a tap on one 「在办」 row asks for its detail
-        caps.append("contacts")          # P184 (§25): address book, contact cards, 「转发到邮箱」 (mail ready or not: the dialog says)
-        caps.append(hsearch.CAP)                               # P188 (§28): the Agent J host answers hist_find
-        caps += ["cards1", "upg1"]       # P203 (§29): signed open-cards snapshot · upgrade impact + confirmation card
-        caps.append("systasks")                                # P207 §2: answers systask_list (the Agent J host's own scheduled tasks)
-        caps.append("wfresume1")                              # P498 signed exact-run resume
-        caps.append("friendreport1")                          # P498 owner-signed report reply
-        caps.append("wf1")                                     # P244 §30: answers wf_list / wf_doc / skill_get (the five pages)
-        caps.append("jpalette1")  # P420 bounded host palette library
-        caps.append("sk1")                                     # P426 §39: skill health on the 技能 page + skill_archive / skill_restore
-        caps.append(jcards.CAP)                                # P360 §34: Agent J Cards (jcard_list / jcard_get / jcard_set)
-        caps.append(compose.CAP_MQ)                            # P286 §10.6: takes quote_more (≤ 5 quotes in one say)
-        caps.extend(("hooks1", "externalmcp1"))                                  # P366: answers hook_list / hook_set (Settings → Webhook)
-        caps.append(compose.CAP_SYNC)                          # P398 §10.2: answers say_sync (queued sends after a reconnect)
-        caps.append("heartbeat_prompt")  # P537: append-only capability for prompt editing
+        caps.append("busyget")
+        caps.append("contacts")
+        caps.append(hsearch.CAP)
+        caps += ["cards1", "upg1"]
+        caps.append("systasks")
+        caps.append("wfresume1")
+        caps.append("friendreport1")
+        caps.append("wf1")
+        caps.append("jpalette1")
+        caps.append("sk1")
+        caps.append(jcards.CAP)
+        caps.append(compose.CAP_MQ)
+        caps.extend(("hooks1", "externalmcp1"))
+        caps.append(compose.CAP_SYNC)
+        caps.append("heartbeat_prompt")
         caps.append(queue_drop.CAP)      # 0378 §10.2b: answers queue_drop (remove waiting messages)
         with contextlib.suppress(Exception):     # 0269-w2-assist (§41): only while a pinned official key ships (placeholder = off)
             if self.assist.available():
@@ -8359,7 +8325,7 @@ class Host:
                 if self.term_desk.pty_supported():
                     from .assist_terminal import CAP as assist_term_cap
                     caps.append(assist_term_cap)
-        with contextlib.suppress(Exception):     # 0.26.9 (§38.15, ADR-0269-pty): the web terminal also runs as a real PTY
+        with contextlib.suppress(Exception):
             if self.term_desk.pty_supported():
                 caps.append(term_mod.PTY_CAP)
         m = {"caps": caps, "asr": self.asr_state(), "hist": "on" if self.hist.on else "off"}
@@ -8444,8 +8410,6 @@ class Host:
                 if cached and len(cached)==3 and cached[0]==cache_key:
                     audio, complete_text = cached[1:]
                 else:
-                    # P208: a local model / cloud voice reads the spoken script (rewritten by the AI tool's mid-tier model,
-                    # cached on disk); rewrite off or failed → the reply's plain words. Every reading lands in the usage log.
                     from . import spoken, voice_engines
                     t0=_time.monotonic()
                     sc=await asyncio.to_thread(spoken.script,self.st,text,prefs,(source or {}).get("kind"))
@@ -8514,7 +8478,7 @@ class Host:
                         or turn["src"].get("k") != "sys" or "route" in obj or "account" in obj or "mcp" in obj):
                     return await answer({"ok": False, "why": "unsupported"})
                 kind = hint["agent"]
-            mcp = hint["health"] if notice and "mcp" in hint else None   # 0312 r1 F4: the host's own tag → its tag map
+            mcp = hint["health"] if notice and "mcp" in hint else None
 
             async def go():
                 chosen = "mcp" if mcp is not None else await asyncio.to_thread(ar.notice_route, kind) if notice else route
@@ -8811,7 +8775,6 @@ class Host:
             return await self._ctl_send(w, {"ok": False, "error": "not_running"})
         old = mail_mod.read_config(self.st)
         try:
-            # 0304 A4 r2 N1: the server runs the same servid merge, so a raw ctl clear still records the opt-out.
             new = mail_mod.validate(mail_mod.servid_merge(old, mail_mod.validate({**old, **{k: v for k, v in (req.get("cfg") or {}).items() if k != "generation"}})))
         except mail_mod.MailError as e:
             return await self._ctl_send(w, {"ok": False, "error": e.why})
@@ -8825,7 +8788,7 @@ class Host:
         self.st.log("mail_card", keys=",".join(keys)[:200])
         zh = card_lang(self.lang) != "en"
         ans = await self.ask("agentj mail", {"changes": keys, "before": old, "after": new}, batch=False,
-                             always_ask=True)   # P573: one button (was Face ID); still asked under 全放行 (who reaches the Agent)
+                             always_ask=True)
         if ans.get("behavior") != "allow":
             self.st.log("mail_card_done", result="deny")
             return await self._ctl_send(w, {"ok": False, "why": "denied", "keys": keys,
@@ -8844,7 +8807,7 @@ class Host:
         try:
             if self.telegram is None:
                 res = {"ok": False, "why": "not_configured"}
-            elif mid is not None:      # P183: one file a reply showed (its §13 media id) instead of the reply's words
+            elif mid is not None:
                 res = await self.telegram.forward_media(mid, s.device) if wire.is_id22(mid) else {"ok": False, "why": "not_found"}
             else:
                 res = await self.telegram.forward(turn_id, s.device)
@@ -8863,7 +8826,7 @@ class Host:
             d = None
         from .core.order_view import project
         d = await asyncio.to_thread(project, self, wid, d)
-        if d is not None and f and f[0]["key"].startswith("wf:"):   # P204 (§29): a workflow robot shows its last run's spend
+        if d is not None and f and f[0]["key"].startswith("wf:"):
             with contextlib.suppress(Exception):
                 last = (self.scheduler.last_of(f[0]["key"][3:]) or {}).get("use")
                 if isinstance(last, dict):
@@ -8907,7 +8870,7 @@ class Host:
             return
         if t == "pref_set":
             return await self.on_pref_set(s, obj)
-        if t == "res_watch":               # P181 (§22.1): the load card opened (renewed) / closed on this session
+        if t == "res_watch":
             return self.on_res_watch(s, obj)
         if t == "dev_rename":
             return await self.on_dev_rename(s, obj)
@@ -8917,20 +8880,20 @@ class Host:
         if t == "tts_get":
             self._bg(self.on_tts(s, obj), "tts")
             return
-        if t == "tts_script":              # P208 (§10.14a): the spoken script for the phone's own voices (spoken = on)
+        if t == "tts_script":
             self._bg(self.on_tts_script(s, obj), "tts_script")
             return
-        if t.startswith("mail_"):          # P170: the e-mail channel's settings page
+        if t.startswith("mail_"):
             return await self.on_mail(s, t, obj)
-        if t in ("news_get", "news_set", "news_email", "news_verify"):  # P374 · P393 #128: Daily AI News
+        if t in ("news_get", "news_set", "news_email", "news_verify"):
             return self.on_news(s, t, obj)
-        if t.startswith("auth_"):          # P258: AI 登录救援
+        if t.startswith("auth_"):
             return await self.on_auth(s, t, obj)
         if t.startswith("acct_"):          # #427: several accounts per harness
             return self.on_acct(s, t, obj)
-        if t in ("imsg_check", "imsg_fda"):  # P274 (§10.21): the iMessage card
+        if t in ("imsg_check", "imsg_fda"):
             return await self.on_imsg(s, t, obj)
-        if t == "qr_cancel":               # P314 (§32): only stops an automatic action (like grant_off): no signature
+        if t == "qr_cancel":
             r, rid = obj.get("r"), obj.get("id")
             if not wire.is_rid(r):
                 return
@@ -8946,13 +8909,13 @@ class Host:
                 from .wechat_forward import on_forward
                 self._bg(on_forward(self, s, r, obj.get("id")), "wx_fwd")
             return
-        if t == "tg_fwd":                  # P118 (B10): one tap → this reply to the owner's own Telegram private chat
+        if t == "tg_fwd":
             r = obj.get("r")
             if not wire.is_rid(r):
                 return
             self._bg(self.on_tg_fwd(s, r, obj.get("id"), obj.get("mid")), "tg_fwd")   # Telegram may take seconds: never hold the reader
             return
-        if t == "busy_get":                # P160 (§22): one row's detail — read-only, never starts / stops anything
+        if t == "busy_get":
             r, wid = obj.get("r"), obj.get("id")
             if wire.is_rid(r) and isinstance(wid, str) and 0 < len(wid) <= 40:
                 self._bg(self.on_busy_get(s, r, wid), "busy_get")   # systemctl / a file read: never hold the reader
@@ -8977,9 +8940,9 @@ class Host:
             r, send = await self.sends.cancel(s.device, sid)
             if r == "cancelled" and send is not None:
                 self.uploads.release(send.blobs)        # the attachments are staged again under the same ids
-                _rcpt(self, s.device, sid, "done")       # P313: withdrawn — never ran, never will
+                _rcpt(self, s.device, sid, "done")
                 self.hist_update(send.turn, end="stopped", card={"withdrawn": True})
-                if getattr(send, "form_id", None):       # P212: a withdrawn answer re-opens its form
+                if getattr(send, "form_id", None):
                     self.forms.reopen(send.form_id)
                 self.st.log("say_cancel", cid=s.cid, device=s.device, result=r)
                 self._post(self._send_device, s.device, {"t": "say_state", "sid": sid, "s": "cancelled"})
@@ -9029,7 +8992,7 @@ class Host:
             if changed:
                 self.st.log("hist_read", device=s.device, epoch=self.hist.epoch, read=self.readmark.value(self.hist))
                 self._post(self._send_p33, lambda s: {"t": "hist_read", "epoch": self.hist.epoch, "read": self.readmark.value(self.hist)})
-            else:   # P321: a lower / refused receipt — this remote learns the host's mark (and stops retrying it)
+            else:
                 await self.send_app(s, {"t": "hist_read", "epoch": self.hist.epoch, "read": self.readmark.value(self.hist)})
             return
         if t == "hist_get":
@@ -9041,7 +9004,7 @@ class Host:
             b, a = obj.get("before"), obj.get("after")
             turns, more = self.hist.page(before=b if type(b) is int else None, after=a if type(a) is int else None, limit=lim)
             return await self.send_app(s, {"t": "hist_page", "r": r, **self.hist_metadata(), "turns": turns, "more": more})
-        if t == "hist_find":                   # P188 (§28): search the current epoch; answered to the asking session only
+        if t == "hist_find":
             r, q, sort, lim = obj.get("r"), obj.get("q"), obj.get("sort", "score"), obj.get("limit", hsearch.HITS_MAX)
             if not wire.is_rid(r):
                 return
@@ -9066,16 +9029,16 @@ class Host:
             res = await asyncio.to_thread(menu.for_phone, wd, skills, self.lang, preferences.get(self.preferences, "menu.items", []))
             kind = self.agent.kind if self.agent else (self.agent_cfg or {}).get("kind")
             native = harness_cmds.for_menu(kind, getattr(self.agent, "init", None) if self.agent else None,
-                                           [x["cmd"][1:] for x in res.get("skills") or []], self.lang)   # P412 (#175)
+                                           [x["cmd"][1:] for x in res.get("skills") or []], self.lang)
             return await self.send_app(s, {"t": "menu", "r": r, **res, "upgrade": update.phone_view(self.st), "reload": True,
                                            "reset": True, "kind": kind if isinstance(kind, str) else None,
-                                           "native": native})   # P320: ≡ Reload · P332: ≡ 重置连接
-        if t in ("notify_get", "notify_set"):          # P365: which automations may post here
+                                           "native": native})
+        if t in ("notify_get", "notify_set"):
             from . import notify
             return await notify.on_phone(self, s, t, obj)
-        if t in ("hook_list", "hook_set") and self.hooks is not None:   # P366: the 「Webhook」 list (no secret ever leaves)
+        if t in ("hook_list", "hook_set") and self.hooks is not None:
             return await self.hooks.on_phone(s, t, obj)
-        if t in ("keys_get", "keys_op", "keys_set"):   # P352: names only; a copied value goes to this session alone
+        if t in ("keys_get", "keys_op", "keys_set"):
             from . import keys
             return await keys.on_phone(self, s, t, obj)
         if t in ("provider_get", "provider_key", "asr_install"):
@@ -9187,7 +9150,7 @@ class Host:
                       held_page: dict | None = None, held_guard=None) -> compose.Send | None:
 
         blobs = blobs or []
-        _hb_touch(self)                     # P156: a phone conversation pushes the heartbeat back
+        _hb_touch(self)
         await self._setup_round_trip(s)
         self.emit("msg", device=s.device, name=s.name, text=clean(text, wire.MAX_TEXT_P33))
         self.st.log("msg_in", cid=s.cid, device=s.device)
@@ -9200,12 +9163,12 @@ class Host:
             src["k"]="telegram"
             from .telegram import OWNER_PRIVATE
             src["text"]=text.removeprefix(OWNER_PRIVATE)
-        elif getattr(s,"source_kind",None)=="email":     # P170: the page shows 「邮件」 and the mail's own words
+        elif getattr(s,"source_kind",None)=="email":
             src["k"]="email"
             src["text"]=text.split("\n",2)[-1] if text.startswith("【") else text
         elif getattr(s, 'source_kind', None) == 'external_mcp':
             src['k'] = 'external_mcp'
-        elif getattr(s,"source_kind",None)=="wechat":    # P562: the page shows 「微信」 and the owner's own words
+        elif getattr(s,"source_kind",None)=="wechat":
             src["k"]="wechat"
             src["text"]=text.split("\n",1)[-1] if text.startswith("【") else text
         if quote:
@@ -9252,7 +9215,7 @@ class Host:
         send.onboarding_note = (self.speaker_note(s) if getattr(s, "source_kind", None) != "telegram" else "") + self.onboarding_note()
         if not slash.parse(text) and provenance.is_owner(getattr(s, "provenance", None)):
             send.onboarding_note += await self.key_import_note()
-        send.onboarding_note += self.skill_turn_note(s, text)   # P426 #181: skill use + "save it as a skill?" (once)
+        send.onboarding_note += self.skill_turn_note(s, text)
         gc = slash.parse(text) if not blobs and agent_text is None else None
         from . import goal_steps
         goal_words = goal_steps.request_words(text, gc) if not blobs and agent_text is None else None
@@ -9264,7 +9227,7 @@ class Host:
                     upgrade_messages.bind_reply_page(self, send, turn, opening=True)
                 send.onboarding_note += goal_mod.start_note(goal_words, card_lang(self.lang))
             text = goal_mod.agent_words(goal_words, card_lang(self.lang))
-        elif gc and gc[0] == "learn":                    # P204: `/learn [note]` → the Agent distils a skill
+        elif gc and gc[0] == "learn":
             from . import learn as learn_mod
             text = learn_mod.agent_words(gc[1], card_lang(self.lang))
         if held_guard is not None and not held_guard():
@@ -9296,8 +9259,8 @@ class Host:
         if held_page is None:
             self.sends.add(send)
         self.turn_by = s.name or s.device
-        self.quota_resume.owner_spoke("main")   # P314: the owner moved on by hand; no automatic continue on top
-        await self._model_set_flush()        # P240: a pill switch still held by the 2 s backstop goes ahead of this message
+        self.quota_resume.owner_spoke("main")
+        await self._model_set_flush()
         if callable(event_guard) and not event_guard():
             send.state = "cancelled"
             return None
@@ -9353,7 +9316,7 @@ class Host:
         if obj.get("form") is not None and not self._paired_live(s):
             return await res(ok=False, why="not_paired")
         text, att, reply_to, excerpt = obj.get("text"), obj.get("att"), obj.get("reply_to"), obj.get("excerpt")
-        more = obj.get("quote_more")    # P286: quotes 2…5 — [{"id": <turn id>[, "ex": "<≤ 2 000>"]}], after reply_to's
+        more = obj.get("quote_more")
         if not isinstance(text, str) or (att is not None and not isinstance(att, list)) \
                 or (reply_to is not None and type(reply_to) is not int) or (excerpt is not None and reply_to is None) \
                 or (more is not None and (reply_to is None or not isinstance(more, list) or not 1 <= len(more) < compose.QUOTES_MAX
@@ -9371,12 +9334,12 @@ class Host:
         if not text.strip() and not att:
             return await res(ok=False, why="shape")
         rc = getattr(self, "receipts", None)
-        if self.sends.used(s.device, sid) or (rc is not None and rc.used(s.device, sid)):     # P313: also across a restart
+        if self.sends.used(s.device, sid) or (rc is not None and rc.used(s.device, sid)):
             return await res(ok=False, why="dup")
         if self.sends.full(s.device):       # 16 of this device's sends still wait: refuse, never evict one (P33-C03)
             return await res(ok=False, why="too_many")
         form = obj.get("form")
-        is_meeting = meeting.parse(text) is not None and form is None   # P182: /会议总结 · /meeting-notes is a message for the Agent, never refused
+        is_meeting = meeting.parse(text) is not None and form is None
         hc = slash.parse(text) if not att and reply_to is None and form is None and not is_meeting else None
         if hc and (friend_cmds.name_of(hc[0]) or hc[0] in TG_PAIR_CMDS or hc[0] in RELOAD_CMDS or hc[0] in reset_mod.RESET_CMDS
                    or hc[0] == "recover-background" or hc[0] == "goal" and goal_mod.host_cmd(hc[1])):
@@ -9390,7 +9353,7 @@ class Host:
             self.st.log("msg_refused", cid=s.cid, device=s.device, reason="estop")
             self.activity("message_refused", by=s.name or s.device, text=text[:120])
             return await res(ok=False, why="stopped")
-        refusal = self.seat_refusal()           # P185: no usable seat → nothing reaches the Agent; the phone hears why
+        refusal = self.seat_refusal()
         if refusal:
             self.st.log("msg_refused", cid=s.cid, device=s.device, reason="seat")
             self.seat_note(refusal)
@@ -9414,7 +9377,7 @@ class Host:
                 return await res(ok=True, state="delivered")
         cmd = slash.parse(text) if not att and reply_to is None and form is None and not is_meeting else None
         if cmd and cmd[0] != "goal" and cmd[0] not in slash.AGENT_CMDS and not self.agent.passthrough(cmd[0]) \
-                and self.native_route(cmd[0]) not in ("run", "agent"):   # P155 /switch-harness, P158 `/goal <what>`, P412 #175 the harness's own → the Agent
+                and self.native_route(cmd[0]) not in ("run", "agent"):
             self.sends.add(compose.Send(s.device, sid, 0, state="delivered"))
             await _rcpt_recv(self, s.device, sid)
             turn = await self.on_slash(s, cmd[0], cmd[1], confirm=False, typed=True)
@@ -9489,15 +9452,15 @@ class Host:
                 except Exception:  # noqa: BLE001 — F27: a transcriber bug still sends the message (「转写失败」), never ""
                     f["asr"] = {"ok": False, "why": "broken", "secs": f.get("secs")}
                 if f["mime"].startswith("video/") and not f["asr"].get("ok") and f["asr"].get("why") in ("format", "no_speech"):
-                    f.pop("asr")            # P166: a silent / soundless video is just a file, not a failed transcript
+                    f.pop("asr")
                 elif f["asr"].get("ok") and len(f["asr"].get("text") or "") > compose.ASR_INLINE:
                     f["asr"]["file"] = await asyncio.to_thread(self._transcript_file, send.device, f)
                     if f["asr"]["file"]:
                         f["asr"]["text"] = f["asr"]["text"][:compose.ASR_INLINE]
             send.text = compose.render(text, files, self.lang, quote_text, native=self.native_text) + getattr(send, "onboarding_note", "")
-            with contextlib.suppress(Exception):           # P363 (#72): the transcript back onto the owner's page, every remote
+            with contextlib.suppress(Exception):
                 self.hist_update(send.turn, att_asr=page_asr(files))
-            with contextlib.suppress(Exception):           # P182: the latest recording group, for a later /会议总结 without files
+            with contextlib.suppress(Exception):
                 meeting.remember(self.st, files)
             route, order = None, 0
             for f in voice:
@@ -9660,7 +9623,6 @@ class Host:
                         await asyncio.shield(p.wait())
             return "ok" if p.returncode == 0 else "fail"
 
-    # ------------------------------------------------------------ P313: say receipts on disk (receipts.py, §14)
     def receipts_restart(self) -> None:
 
         if getattr(self, "receipts", None) is None:
@@ -9710,12 +9672,12 @@ class Host:
         if getattr(send, "failover_job", None):
             self.st.log("harness_failover_delivery", result="delivered")
             return
-        if getattr(send, 'quota_resume_id', None):     # P314: no phone, no attachments
+        if getattr(send, 'quota_resume_id', None):
             self.st.log("quota_resume_delivery", outcome="delivered")
             return
-        if getattr(send, 'auto_notify', None):         # P365: `agentj notify` copy for the main Agent (notify.py)
+        if getattr(send, 'auto_notify', None):
             self.st.log("notify_agent_delivery", outcome="delivered")
-        if getattr(send, 'hook_notice', None):         # P366: a webhook's triage notice for the main Agent
+        if getattr(send, 'hook_notice', None):
             self.st.log("hook_agent_delivery", outcome="delivered")
             return
         if getattr(send, 'bot_handoff_id', None):
@@ -9772,12 +9734,12 @@ class Host:
         if getattr(send, "failover_job", None):
             self.st.log("harness_failover_delivery", result="uncertain")
             return
-        if getattr(send, 'quota_resume_id', None):     # P314: never replayed
+        if getattr(send, 'quota_resume_id', None):
             self.st.log("quota_resume_delivery", outcome="uncertain")
             return
-        if getattr(send, 'auto_notify', None):         # P365: never replayed
+        if getattr(send, 'auto_notify', None):
             self.st.log("notify_agent_delivery", outcome="uncertain")
-        if getattr(send, 'hook_notice', None):         # P366: never replayed (the delivery is on disk)
+        if getattr(send, 'hook_notice', None):
             self.st.log("hook_agent_delivery", outcome="uncertain")
             return
         if getattr(send, 'official_notice_id', None):
@@ -10152,10 +10114,6 @@ class Host:
             if continuation.permission_grant(self):
                 approvals.record_question(self.st, **base, decision="autonomous", reason="background_continuation")
                 return "autonomous", None
-        # P551: under 「减少弹窗」 the harness decides its own approvals; `keep` (0311, a shared window's own panel: Esc =
-        # cancel, nothing chosen) is not an approval and still asks — the signed answer is unchanged.
-        # 0311: a native Claude Code menu is the terminal's own state, not an Agent question — no Agent can answer it, so
-        # full access never swallows its card (12-04: an `autonomous` menu card left the shared session stuck 24 min).
         if not keep and not native_menu and approval_level.level(self.preferences, self.st) == "harness":
             approvals.record_question(self.st, **base, decision="autonomous", reason="level_harness")
             return "autonomous", None
@@ -10233,7 +10191,7 @@ class Host:
 
     async def _ask_user_question(self, tool_input: dict, gone: asyncio.Future | None) -> dict:
 
-        from . import refusal_flag      # P539 (#299): the model-switch question in plain words, answered in its own labels
+        from . import refusal_flag
         local = refusal_flag.localize(tool_input, getattr(self, "lang", "zh"))
         card = approvals.norm_questions(local[0] if local else tool_input.get("questions"))
         if card is None:
@@ -10246,7 +10204,7 @@ class Host:
                       and approval_offlist.source(self)['type'] in ('owner_remote', 'owner_terminal'))
             if remind:
                 from . import card_turn
-                agent, authority = self.agent, card_turn.capture(self, harness=True)   # 0.31.1: the question's issuing turn
+                agent, authority = self.agent, card_turn.capture(self, harness=True)
 
                 def owner_question_live():
                     return (self.agent is agent and (gone is None or not gone.done())
@@ -10409,7 +10367,7 @@ class Host:
 
     async def _run(self) -> None:
         fence.no_dump()   # same-user processes cannot read this process's memory, environment or sockets
-        sys.setswitchinterval(SWITCH_INTERVAL)       # P331: a worker thread's CPU work no longer taxes every loop syscall 5 ms
+        sys.setswitchinterval(SWITCH_INTERVAL)
         sock = self.st.sock_path
         await claim_control_sock(sock, self.st.log)
         old = os.umask(0o077)
@@ -10421,22 +10379,22 @@ class Host:
         self.st.log("serve_start", channel=self.channel)
         from . import switch_report
         switch_report.watch(self)
-        self.receipts_restart()                      # P313: what the last serve left half-done → one line, never a replay
+        self.receipts_restart()
         from . import native_advisory
         native_advisory.close_previous_controls(self)
         native_advisory.clear_held(self)             # 0378: a held page of the last serve leaves the queue (unconfirmed)
-        from . import codex_procs                    # ADR-A178: app-servers an earlier serve left behind (one serve per state)
+        from . import codex_procs
         ended = await asyncio.to_thread(codex_procs.sweep, self.st)
         if ended:
             self.st.log("codex_leftover_ended", result=len(ended))
-        from . import relay_full                     # 0.30.29 R-0006 r2 N5: Agents Relay run homes a crashed serve left
+        from . import relay_full
         if swept := await asyncio.to_thread(relay_full.sweep_homes, self.st):
             self.st.log("relay_homes_swept", result=swept)
-        self._scratch_task = asyncio.create_task(self._scratch_sweep())   # P542: crash leftovers, off the start path
-        self._bg(self._tts_import(), "tts_import")   # 0.30.88: keys the owner already has, off the start path
+        self._scratch_task = asyncio.create_task(self._scratch_sweep())
+        self._bg(self._tts_import(), "tts_import")
         self.loop = asyncio.get_running_loop()       # busy_changed: worker threads hand changes to this loop
         self.post_q = asyncio.Queue()
-        self.configure_claude_inbound(await asyncio.to_thread(self._claude_inbound_files))   # P142: owner files, off the loop
+        self.configure_claude_inbound(await asyncio.to_thread(self._claude_inbound_files))
         jobs = [asyncio.create_task(self.control.run()), asyncio.create_task(self.relay_loop()), asyncio.create_task(self.loop_watch()), asyncio.create_task(self.reporter.run()),
                  asyncio.create_task(self.sync_loop()), asyncio.create_task(self.credential_revocations.run()), asyncio.create_task(self.remote_pair.run()), asyncio.create_task(self.post_loop()),
                  asyncio.create_task(self.update_loop()), asyncio.create_task(self.preferences_loop()),
@@ -10446,7 +10404,7 @@ class Host:
         order_server = None
         order_gate_clock = None
         from .core import enabled as _core_on
-        if _core_on():                       # P359: Agent J Harness CEOs ask the phone through <state>/orders/ask.sock
+        if _core_on():
             try:
                 from .core import askbridge, dispatcher as _disp
                 order_server = await askbridge.Server(self.ask, self.st.root).start()
@@ -10471,7 +10429,7 @@ class Host:
             os.chmod(psock, 0o600)
             from . import personalize                # P57: bundled skills linked where free, before the harness starts
             self.st.log("skills_linked", **personalize.ensure())
-            try:                                     # P215: WDB wizard skill + boot-doc core upgrade in the working root
+            try:
                 from . import main_identity as _mi, wizard as _wiz
                 kind = self.agent_cfg.get("kind")
                 rows = await asyncio.to_thread(_wiz.refresh_root, _mi.working_root(self.agent_cfg),
@@ -10483,10 +10441,10 @@ class Host:
             except Exception:  # noqa: BLE001 — the documents never stop the Agent from starting
                 self.st.log("root_docs_refresh_failed")
             if not self.agent_cfg.get("_workflow_ceo"):
-                jobs.append(asyncio.create_task(self._wf_first_sweep()))   # P276: scan + CEO roster once at start
-                from . import jcards_cal_remote            # P428: offline-queue runner, only when a two-way calendar exists
+                jobs.append(asyncio.create_task(self._wf_first_sweep()))
+                from . import jcards_cal_remote
                 jobs.append(asyncio.create_task(jcards_cal_remote.start(self)))
-            from .service import ensure_agentj_on_path   # P155: the skills' `agentj …` must run in the Agent's shell
+            from .service import ensure_agentj_on_path
             if ensure_agentj_on_path():
                 self.st.log("agentj_path_added")
             from . import capability as _cap, heartbeat as _hb, peer_service as _peer, recall as _recall
@@ -10494,7 +10452,7 @@ class Host:
                               (_hb.ENV, _hb.SOCK_NAME), ("AGENTJ_IMESSAGE_SOCK", "imessage.sock"),
                               (_peer.ENV, getattr(_peer, "SOCK_NAME", "friends.sock")), ("AGENTJ_HOOKS_SOCK", "hooks.sock")):
                 os.environ[env] = str(self.st.perm_dir / name)
-            from . import harness_setup                # P219: the harness's one-time terminal questions, answered ahead
+            from . import harness_setup
             if harness_setup.enabled() and not self.agent_cfg.get("_workflow_ceo"):
                 with contextlib.suppress(Exception):
                     r = await asyncio.to_thread(harness_setup.prepare, self.agent_cfg["kind"], self.agent_cfg["dir"])
@@ -10509,21 +10467,21 @@ class Host:
             self.st.log("agent_on", agent=self.agent.kind, isolation_requested=self.agent_cfg.get("fence", True), session_mode=self.agent_cfg.get("session_mode", "independent"), phase="configured")
         await self.bots.start()
         await self.elevate.start()                 # F17: <state>/agentperm/elevate.sock for `agentj sudo` / `agentj secret`
-        self.scheduler.recover()                   # P248: reconcile before accepting any dispatch
+        self.scheduler.recover()
         from . import untrusted_dispatch
         untrusted_dispatch.manager(self).kick()    # #519: queued data diagnosis does not wait for an owner turn
         await self.capabilities.start()            # 0.18: <state>/agentperm/capability.sock for `agentj capability`
-        try:                                       # P156: heartbeat.sock + the default heartbeat.md; never blocks serve
+        try:
             from .heartbeat import ensure_prompt
             ensure_prompt(self.lang)
             await self.heartbeat.start()
         except Exception as e:  # noqa: BLE001
             self.st.log("heartbeat_start_failed", reason=type(e).__name__)
-        try:                                       # P274: imessage.sock for `agentj imessage …`; never blocks serve
+        try:
             await self.imessage.start()
         except Exception as e:  # noqa: BLE001
             self.st.log("imessage_start_failed", reason=type(e).__name__)
-        with contextlib.suppress(Exception):       # P115: pinned Google CLI pre-install, quiet, never blocks serve
+        with contextlib.suppress(Exception):
             from . import google
             google.ensure_background(self.st)
         from .recall import Server as RecallServer
@@ -10539,7 +10497,7 @@ class Host:
             from . import event_inbox
             self.notice_inbox = event_inbox.Inbox(self)   # not self.events: that is the --events log mode (H1)
             jobs.append(asyncio.create_task(event_inbox.loop(self)))
-        from .hook_service import HookService     # P366: webhooks + <state>/agentperm/hooks.sock (after peers: same seat cert)
+        from .hook_service import HookService
         self.hooks = HookService(self)
         try:
             await self.hooks.start()
@@ -10547,7 +10505,7 @@ class Host:
             self.st.log("hook_start_failed", reason=type(e).__name__)
         from . import telegram as telegram_mod
         from .telegram import Telegram
-        telegram_mod.IN_SERVE = True              # P142 (B14): key checks in this process read serve's own environment
+        telegram_mod.IN_SERVE = True
         from .wechat import WeChat
         from .external_channels import ExternalChannels
         try:
@@ -10562,7 +10520,7 @@ class Host:
             self.st.log("wechat_start_failed", reason="state_unavailable")
         self.telegram=Telegram(self)
         jobs.append(asyncio.create_task(self.telegram.run()))
-        from .mail import Mail                    # P170: the e-mail channel (allowlist + sender check before any model)
+        from .mail import Mail
         self.mail = Mail(self)
         jobs.append(asyncio.create_task(self.mail.run()))
         jobs.append(asyncio.create_task(self.mail.triage.run()))
@@ -10571,8 +10529,10 @@ class Host:
         jobs.append(asyncio.create_task(support_outbox.loop(self)))
         from . import notify_pending
         jobs.append(asyncio.create_task(notify_pending.resume(self, 20)))
-        jobs.append(asyncio.create_task(self._approval_watch()))   # P552 (#325 ①): a lapsed signed switch is told to the owner
+        jobs.append(asyncio.create_task(self._approval_watch()))
         jobs.append(asyncio.create_task(self.scheduler.loop()))
+        with contextlib.suppress(Exception):
+            hold.boot(self)
         jobs.append(asyncio.create_task(self.event_loop()))
         jobs.append(asyncio.create_task(self.heartbeat.loop()))
         jobs.append(asyncio.create_task(self.heartbeat.watch.loop()))
@@ -10580,14 +10540,14 @@ class Host:
             self.goals.steps.recover(self.agent)
         except (OSError, ValueError, KeyError, TypeError) as err:
             self.st.log("goal_recovery_failed", reason=type(err).__name__)
-        self.quota_resume.start()                 # P314: re-arm the waiting continues (at most once each)
-        jobs.append(asyncio.create_task(self.imessage.loop()))   # P274: idle unless macOS + imessage.enabled
-        jobs.append(asyncio.create_task(self.goals.loop()))     # P158: deadline / unpaired phone ends the goal
+        self.quota_resume.start()
+        jobs.append(asyncio.create_task(self.imessage.loop()))
+        jobs.append(asyncio.create_task(self.goals.loop()))
         jobs.append(asyncio.create_task(self.sweep_loop()))
-        from .browser_login import daily_loop     # P114: the daily read-only sign-in check (status only, never a QR)
+        from .browser_login import daily_loop
         jobs.append(asyncio.create_task(daily_loop(self)))
         jobs.append(asyncio.create_task(self.assist.loop()))   # 0269-w2-assist: expiry / CLI revoke / unpair / seat sweep
-        jobs.append(asyncio.create_task(self.auth_rescue.loop()))   # P258/P288: expiry reminders (7/3/1 days) + daily login health check
+        jobs.append(asyncio.create_task(self.auth_rescue.loop()))
         if self.read_stdin:
             jobs.append(asyncio.create_task(self.stdin_loop()))
         try:
@@ -10600,14 +10560,14 @@ class Host:
                 if not q.fut.done():
                     q.fut.set_result(("gone", None, None, None, None))
             await self.scheduler.stop_current()
-            from . import relay_full                # 0.30.29 R-0006 r1 L4: serve stopping ends running Agents Relay jobs
+            from . import relay_full
             with contextlib.suppress(Exception):
                 await relay_full.stop_all(self, "serve_stop")
             from . import secret_run
             with contextlib.suppress(Exception):
                 await secret_run.stop_all(self, "serve_stop")
             await self.bots.stop()
-            with contextlib.suppress(Exception):    # P408: serve stopping closes the web terminal (`host`)
+            with contextlib.suppress(Exception):
                 await self.term_desk.close("host")
             if self.external_channels is not None:
                 await self.external_channels.stop()

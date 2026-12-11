@@ -32,13 +32,9 @@ _SYSTEM_SOCKETS = ("/run/ssh-unix-local/socket",)   # systemd's AF_UNIX sshd ent
 MAX_SOCKETS = 256                                   # bound on the per-start socket list (argv size)
 # F14: credential files read-only (who may log in, the X cookie); unit paths and environment.d below.
 _RO_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2", ".Xauthority")
-# P591: no host session bus or user manager is mounted into an Agent fence.
 _RUNTIME_BACK = ()
 
 
-# P205: set inside every fence this version starts (bwrap --setenv / sandbox-exec's env). The fenced `agentj` reads it to know
-# that the host's state directory it sees is the empty mount, not a missing installation (doctor: `unverifiable`, update
-# apply: host checks over elevate.sock). Only ever narrows what a process may claim; never a permission.
 FENCED_ENV = "AGENTJ_FENCED"
 _SOCK_ENV = ("AGENTJ_ELEVATE_SOCK", "AGENTJ_PERM_SOCK", "AGENTJ_CAPABILITY_SOCK", "AGENTJ_RECALL_SOCK")
 MOUNTINFO = "/proc/self/mountinfo"
@@ -75,9 +71,6 @@ def inside(environ=None) -> bool:
     return False
 
 
-# #467 (ADR-0269-w4-fence): the one answer of a fenced `agentj` command that needs the host's state directory. Inside the
-# fence that directory is an empty mount (Linux) or denied (macOS): "not initialised / no Agent / no tasks" there misled an
-# Agent into "the host was wiped" (tickets st_am7… / st_lbQ…). Never suggests init or re-pairing.
 HIDDEN_STATE = ("在 Agent 的隔离环境里看不到主机状态（这里的状态目录是空的），这不代表任务、配对或设置丢了，不用重新初始化或重新配对。"
                 "{also}只读查看：agentj status、agentj tasks list、agentj devices（由主机回答）；要改设置，请主人在手机上操作，"
                 "或在 Agent J 主机终端（隔离外）运行这条命令。 / The host's state is hidden inside the Agent's isolation (its folder "
@@ -165,10 +158,8 @@ def other_states(st, home: str | None = None) -> list[str]:
         r = _real(str(p))
         if os.path.isdir(r) and not _under(r, root) and not _under(root, r) and r not in out:
             out.append(r)
-    from .instance import foreign_paths   # P180: the other instances' state / preferences, the other seats' workspaces
+    from .instance import foreign_paths
     out += [p for p in foreign_paths(st, home) if p not in out]
-    # P393 (#120): the per-user shared ASR model folder — host data like a state folder, hidden from every instance's Agent.
-    # Created (empty, 0700) here outside the fence so it is already hidden before the first install fills it.
     try:
         from .asr import shared_root
         shared = shared_root(home)
@@ -215,7 +206,6 @@ _MAIN_ENV = frozenset({
     "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE", "MCP_TOOL_TIMEOUT", "TERM", "COLORTERM",
     # Existing one-time permission-tool claim in serve.new_perm_env (unchanged).
     "AGENTJ_PERM_SOCK", "AGENTJ_PERM_TOKEN", "AGENTJ_PERM_WAIT", "AGENTJ_PERM_CLAIM",
-    # P180: which instance the Agent's own `agentj …` calls belong to (a number; its state stays hidden all the same)
     "AGENTJ_INSTANCE",
     # Already exported by serve.start BEFORE every harness spawn; socket mounts unchanged.
     "AGENTJ_ELEVATE_SOCK", "AGENTJ_CAPABILITY_SOCK", "AGENTJ_RECALL_SOCK", "AGENTJ_FRIENDS_SOCK", "AGENTJ_RECALL_INDEX",
@@ -224,7 +214,7 @@ _MAIN_ENV = frozenset({
     "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_SCRIPT", "FAKE_CLAUDE_USER_SETTINGS", "FAKE_PREP_SLEEP", "FAKE_NO_HANDOVER",
     "FAKE_CTX_USED", "FAKE_FRESH_WINDOWS", "FAKE_CX_LOG", "FAKE_CX_SANDBOX", "FAKE_CX_POLICY", "FAKE_CX_THREADS",
     "FAKE_CX_THREAD_SANDBOX", "FAKE_OC_LOG", "FAKE_OC_AGENT_RULES", "FAKE_OC_STORE", "FAKE_OC_ENV_LOG", "FAKE_OC_SESSIONS",
-    "FAKE_OC_SUBAGENTS", "FAKE_OC2_SUBAGENTS", "FAKE_OC2_NO_INHERIT", "FAKE_OC2_GENERAL_RULES",    # P426 stand-ins (tests)
+    "FAKE_OC_SUBAGENTS", "FAKE_OC2_SUBAGENTS", "FAKE_OC2_NO_INHERIT", "FAKE_OC2_GENERAL_RULES",
     "FAKE_ACP_AUTH", "FAKE_ACP_AUTH_DATA", "FAKE_ACP_DSH", "FAKE_ACP_LOG", "FAKE_ACP_MODE",
     "FAKE_ACP_PROMPT_CODE", "FAKE_ACP_PROMPT_ERR", "FAKE_ACP_SESSIONS",
 })
@@ -266,16 +256,10 @@ def launch_environment(base=None, allow_docker: bool = False, kind: str = "codex
         # Preserve original bytes only, never arbitrary secret-looking settings.
         keep.update(name for name in env if name.startswith("OPENCODE_") and not SECRETISH.search(name))
     if kind == "kimi":
-        # P305: Kimi's own settings (KIMI_CODE_HOME, KIMI_CODE_OAUTH_HOST …) — names that look like secrets stay out; an API key
-        # reaches Kimi only as agent_kimi.key_environment's in-memory model variables, added after this filter.
         keep.update(name for name in env if name.startswith("KIMI_") and not SECRETISH.search(name))
     if kind == "qwen":
-        # P310: Qwen's own settings (QWEN_HOME …) — names that look like secrets stay out; a key reaches Qwen only as
-        # agent_qwen.key_environment's OPENAI_* variables, added after this filter.
         keep.update(name for name in env if name.startswith("QWEN_") and not SECRETISH.search(name))
     if kind == "dsh":
-        # P329: dsh's own settings (DSH_HOME …) — names that look like secrets stay out; a key reaches dsh only as
-        # agent_dsh.key_environment's variables, added after this filter (the forced read-only preset too).
         keep.update(name for name in env if name.startswith("DSH_") and not SECRETISH.search(name))
     if kind == "codex":
         # Same owner-selected native provider reference used by peer_session.
@@ -289,11 +273,8 @@ def launch_environment(base=None, allow_docker: bool = False, kind: str = "codex
     return {name: env[name] for name in clean if name in env and name not in hidden}
 
 
-# P348 (2026-10-16): the owner's own automation — scheduled tasks, workflow CEOs, goal countdowns — may use any plan key
-# (Ark / Bailian Coding Plan, Bailian Token Plan, Kimi For Coding membership); a support bot serves other people, so it
-# never gets one (bots/provider.py asks for a pay-as-you-go key).
 PLAN_KEY_ENV = ("ARK_CODING_PLAN_API_KEY", "BAILIAN_TOKEN_PLAN_API_KEY", "KIMI_API_KEY",
-                "ARK_AGENT_PLAN_API_KEY")   # P395: Ark's Agent Plan
+                "ARK_AGENT_PLAN_API_KEY")
 
 
 def _host_elevate_socket(host_state):
@@ -647,7 +628,7 @@ def host_write_refusal(st, path: str, home: str | None = None, environ=None, fol
     guarded = [g["root"], g["perm"], g["prefs"], *g["other"], *g["ro"], *g["service"], *g["control"]]
     tmp = _tmp_hidden(env.get("XDG_RUNTIME_DIR", ""))
     import unicodedata
-    fold = sys.platform == "darwin" if fold is None else fold      # round 3 (new-L2): APFS names, also not created yet
+    fold = sys.platform == "darwin" if fold is None else fold
     norm = (lambda x: unicodedata.normalize("NFC", x).casefold()) if fold else (lambda x: x)
     if any(_under(norm(path), norm(_real(x))) for x in guarded):
         return "guarded"
@@ -667,9 +648,6 @@ def host_write_refusal(st, path: str, home: str | None = None, environ=None, fol
         p = os.path.dirname(p)
 
 
-# 0.26.9 (ADR-0269-pty H1): a private /dev with its own devpts instance — the host's terminals (the web terminal's PTY, the
-# owner's own terminal windows: /dev/pts/N, 0620 and this user's) cannot be opened from inside; every other device node and
-# directory of the host's /dev is bound back (-try: one unplugged in between is skipped), its symlinks are recreated.
 _DEV_OWN = frozenset(("pts", "ptmx", "tty", "console", "null", "zero", "full", "random", "urandom", "fd", "stdin", "stdout",
                       "stderr", "core", "shm"))
 PRIVATE_DEV = [True]     # problem(): False when this kernel / bwrap cannot mount a devpts instance (then the old --dev-bind)
@@ -701,7 +679,6 @@ def dev_args(dev: str = "/dev") -> list[str]:
     return a
 
 
-# A-207 shared-proc (Olares image only, after shared_proc_check): documentation/notes/P591-FENCE-REFERENCE.md.
 SHARED_PROC = [False]
 PROC_MOUNT_ERROR = re.compile(rb"(?m)^bwrap: Can't mount proc on /newroot/proc: ")
 _PROBE_LOCK = threading.RLock()
@@ -819,8 +796,6 @@ def shared_proc_check(st, workdir: str) -> bool:
     return ok
 
 
-# I-3 (0.30.88): the other bubblewrap sandboxes (market install.verify, acceptance, channel_free, report_local, seat
-# workflow) take the same decision and the same check, each through its own argv. See P591-FENCE-REFERENCE.md.
 FRESH_PROC = ("--proc", "/proc")
 SHARED_PROC_BIND = ("--ro-bind", "/proc", "/proc")    # sandboxes whose root is not the host /: bring the container /proc
 SANDBOX_PYTHON = "/usr/bin/python3"
@@ -1126,7 +1101,6 @@ def unfenced(argv, workdir=None, slot=None, config=False):
     from .state import State
     a = argv[0]
     r = os.path.realpath(a) if os.path.isabs(a) else a   # R3-1: resolved once; that file is checked and run
-    # review r2-1: the name it was asked by must be root's own too (an owner-writable link to /usr/bin/python3 runs fenced)
     if not gated() or not config and unfenced_ok(r) and trusted(a) or isolation_off():
         return [r, *argv[1:]]
     return wrap(State(), list(argv), str(workdir or os.path.expanduser("~")), slot=slot)
@@ -1191,9 +1165,6 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
         a += ["--tmpfs", d]
     socks = [p for p in control_sockets(env, allow_docker)
              if visible(p) and not _under(p, root) and not any(_under(p, d) for d in dirs)]
-    # 0.30.25: another Agent J state's sockets (a second instance; the real one seen from a test's state) — that whole
-    # folder becomes an empty tmpfs. A file bind needs a mount point: when that serve had just removed its socket (a
-    # restart), bwrap created it on the real disk as a 0-byte 0444 file and the next serve could not start (11-16).
     states = sorted({d for d in (_foreign_state(p, root, home, work) for p in socks) if d}, key=len)
     for d in states:
         if not any(_under(d, o) for o in states if o != d):
@@ -1201,7 +1172,7 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     socks = [p for p in socks if not any(_under(p, d) for d in states)]
     for p in socks[:MAX_SOCKETS]:
         a += ["--ro-bind", "/dev/null", p]
-    from .hooks import owner_secret_paths       # R-0081 r1: an owner channel's secret is not the Agent's to read
+    from .hooks import owner_secret_paths
     for p in owner_secret_paths(root, home):
         if os.path.isfile(p) and not os.path.islink(p) and visible(p):
             a += ["--ro-bind", "/dev/null", p]
@@ -1286,7 +1257,7 @@ def sbpl_profile(st, workdir: str, home: str | None = None, uid: int | None = No
     uid = os.getuid() if uid is None else uid
     from .preferences import path as preferences_path
     params = {"PREFERENCES": _real(str(preferences_path().parent)), "STATE": _real(str(st.root)), "PERM": _real(str(st.perm_dir)), "TMUX": f"/private/tmp/tmux-{uid}"}
-    g = guard_parts(st, home, environ, workdir, allow_docker, mac=True, uid=uid, service=False)   # the one list (round 3)
+    g = guard_parts(st, home, environ, workdir, allow_docker, mac=True, uid=uid, service=False)
     alt = list(dict.fromkeys(g["other"] + [p for p in state_aliases(st, home) if p != params["STATE"]]))
     for i, p in enumerate(alt):
         params[f"STATE_ALT_{i}"] = p
@@ -1460,7 +1431,7 @@ def _problem(st, workdir: str, key: str) -> str | None:
 def _bwrap_starts(st, workdir: str) -> tuple[bool, bytes]:
     r = subprocess.run(bwrap_argv(st, workdir) + ["/bin/sh", "-c", "exit 0"], capture_output=True, timeout=10, env=launch_environment())
     err = r.stderr or b""
-    if r.returncode != 0 and PRIVATE_DEV[0]:    # 0.26.9: no devpts instance here → the host /dev as before
+    if r.returncode != 0 and PRIVATE_DEV[0]:
         PRIVATE_DEV[0] = False
         r = subprocess.run(bwrap_argv(st, workdir) + ["/bin/sh", "-c", "exit 0"], capture_output=True, timeout=10,
                            env=launch_environment())

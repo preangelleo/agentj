@@ -320,7 +320,7 @@ def _codex(host, cfg, sid):
 
     class AvatarCodex(CodexAgent):
         """The chat adapter with its own resumable thread and this avatar's developer instructions."""
-        owner_thread = False      # merge review S1: an avatar turn carries outside data — Codex's native sandbox, not FULL
+        owner_thread = False
 
         async def _thread(self) -> bool:
             if self.tid:

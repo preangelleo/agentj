@@ -184,11 +184,6 @@ def native(host, writer, frame, pid, uid):
         return ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is None and ctl_auth.has_tty(pid)
 
     terminal = bool(start and local_shell())
-    # #0302 (chairman 2026-11-09: outside the UV list we do not block what the harness allows). The strict
-    # _direct_scope/_darwin_scope proof needs every hop born after the *current* turn began, so the owner's own background
-    # jobs, Codex persistent exec shells and macOS harness helpers were refused (Linux included per Jarvis 15:4x). owner_local admits a kernel same-uid live caller that descends from the live session
-    # process with no hop born inside a non-owner turn span (host-held spans), during an owner turn.
-    # Liveness only: UV, bounded plans and approval proofs keep their strict origin checks.
     task_local = bool(start and task_source and _task_tree(host, pid, agent))
     owner_local = bool(start and not task_source and not terminal and scope is None and _owner_tree(host, pid, agent))
     def check():
@@ -242,7 +237,7 @@ def open_span(host, native=False, *, pending_phone_prompt=None):
     the previous span close (the owner's previous turn's jobs were born before it) instead of "now"."""
     from .core.process_evidence import now
     from . import approval_material
-    approval_material.clock_check(host)                 # R-0052 r2: span times share the macOS continuity reference
+    approval_material.clock_check(host)
     spans = host.__dict__.setdefault('_nonowner_spans', [])
     host.__dict__.pop('_pending_phone_span', None)  # another guest observation leaves any open span intact
     if not spans or spans[-1][1] is not None:
@@ -326,7 +321,7 @@ def _owner_tree(host, pid, agent):
         session = getattr(agent, 'session', None)
         if isinstance(session, dict) and type(session.get('pid')) is int:
             anchor, row = session['pid'], darwin_row(session['pid'])
-            if not start_matches(session.get('procStart'), row):   # ADR-03031: macOS procStart is UTC lstart
+            if not start_matches(session.get('procStart'), row):
                 return False
         else:                                 # an Agent serve launched itself: its live child process is the anchor
             proc = getattr(agent, 'proc', None)
@@ -339,7 +334,7 @@ def _owner_tree(host, pid, agent):
             if not me:
                 return False
             host.__dict__['_nonowner_floor'] = me[1]
-        from . import approval_material                    # R-0052 r1 F3: the guarded refusals apply here too
+        from . import approval_material
         if approval_material.lineage_blocked(host, agent, row[1]):
             return False
         current, seen = pid, set()
@@ -358,7 +353,7 @@ def _owner_tree(host, pid, agent):
     return _owner_turn(agent)
 
 
-def _harness_pty_hop(agent, caller, current, hop, anchor):   # ADR-0313-harness-pty
+def _harness_pty_hop(agent, caller, current, hop, anchor):
     from .core.process_evidence import exe, row
     path = getattr(agent, 'kind', None) == 'opencode' and current != caller and hop[0] == anchor and exe(current)
     pty = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'opencode/bin/opencode-pty')
@@ -371,7 +366,7 @@ def _owner_turn(agent):
     a host system turn such as background_done or heartbeat), never a friend / guest / group / external channel."""
     if (agent is None or _sandboxed(agent)
             or (getattr(agent, 'untrusted_foreign', False) and not _live_same_owner_task(agent))):
-        return False                      # security r2 N2: a harness turn reacting to guest content is not the owner's
+        return False
     try:
         return provenance.owner_speaking(agent) or _owner_source(provenance.turn_source(agent), getattr(agent, 'cur_send', None))
     except Exception:   # noqa: BLE001 — unknown provenance is not the owner's

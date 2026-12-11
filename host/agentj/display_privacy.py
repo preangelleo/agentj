@@ -18,27 +18,9 @@ import urllib.parse
 from . import peer_guard, privacy, silent
 
 DISPLAY_MESSAGES = silent.DISPLAY_MESSAGES | frozenset(('call_event', 'tts_script_res'))
-# 0.30.0 (2026-11-09, chairman/Jarvis): outbound display masking is OFF — project() passes every
-# frame through unchanged, the 0.28.6 display behaviour. The 09:17 install masked every bubble as
-# <redacted> (incomplete scan → fail-closed). Code and tests stay; tests turn it on explicitly.
-# 0.30.1 replaces this with "mask only real secrets + one scan reveals the whole message".
 ENABLED = False
 TEXT_FIELDS = frozenset(('text', 'pre', 'snip', 'summary', 'stdout', 'stderr', 'output', 'content', 'body', 'label', 'title', 'name'))
 
-# 0.30.88 t310 (chairman via Jarvis, 2026-12-02): the read-aloud check refuses only text that contains a COMPLETE
-# indexed value or a SPEECH_FRAGMENT-character fragment of one. The 8-character display windows made every reply
-# with `https://` or a path under a home folder "unsafe" (13 of the newest 60 replies). Now:
-# - a plain value gives its complete value and every 12-character window, whatever its characters;
-# - a real URL is public only in its scheme and host: the user:password, path, query and fragment are plain
-#   material (every window), and the value also matches without its scheme / trailing slash or as path-after-host;
-# - a file path from a real root (a key file under a macOS or Linux home folder) and a list of public hosts / e-mail
-#   addresses are not secrets in themselves: complete value + windows of random-looking names / local parts;
-# - a value that is only a public opening (scheme, home folder) is never a hit, and no window lies inside one
-#   or inside a host name.
-# Security review t310 r1+r2: single-class / symbol passwords, passwords inside DATABASE_URL, base64 keys that
-# start with `/`, dotted password lists — all keep 12-character fragment protection.
-# r4 N2-N4: a random-looking label / local part / path segment counts at >= 12 characters and >= 3 bits per character
-# whether it mixes classes or not (`_secretish`).
 SPEECH_FRAGMENT = peer_guard.MIN_SECRET
 _PUBLIC_OPENING = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.\-]*://|~/|/(?:home|Users)/[^/]+/|/root/)")
 _SCHEME = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*)://")
@@ -143,9 +125,6 @@ class DisplayIndex(peer_guard.SecretIndex):
         return len(self._seen)
 
     def add(self, value):
-        # 0.30.88 t309: the cap counts distinct values. `.env` backups repeat the same values
-        # (one owner work root: 47 files, 13,339 adds, 376 values); counting repeats overflowed the cap,
-        # and every read-aloud failed closed as not_ready.
         if isinstance(value, str):
             # 32-byte keyed fingerprint (as SecretIndex dedupes): a collision must not skip a distinct secret.
             seen = hashlib.blake2b(value.encode('utf-8', 'surrogatepass'), digest_size=32, key=self._salt).digest()
@@ -179,7 +158,7 @@ class DisplayIndex(peer_guard.SecretIndex):
         opening = _public_opening(v)
         if opening and not v[opening.end():].strip('/'):
             return                                  # only a public opening (`https://`, a home folder): never a hit
-        self._speech_whole(v)                       # security review r3 F2: the complete value, always
+        self._speech_whole(v)
         parts = _url(v)
         if parts is not None:
             after_scheme = v.index('://') + 3
@@ -192,7 +171,7 @@ class DisplayIndex(peer_guard.SecretIndex):
             host = parts.netloc.rpartition('@')[2].rsplit(':', 1)[0] if ']' not in parts.netloc else ''
             for label in host.split('.'):
                 if _secretish(label) or ('.' not in host and len(host) >= SPEECH_FRAGMENT):
-                    self._speech_windows(label)   # r3 F3: a capability sub-domain / a password parsed as host
+                    self._speech_windows(label)
             # the password and query values as written AND decoded (`%2F` → `/`): either spelling may be spoken
             for value in (parts.password and urllib.parse.unquote(parts.password),
                           *(x for q in (parts.query, parts.fragment)
@@ -203,7 +182,7 @@ class DisplayIndex(peer_guard.SecretIndex):
                     self._speech_windows(value)
             return
         if _host_list(v):
-            for piece in re.split(r"[,;@.]", v):    # r3 F4: an inbound-hash address or proxy token is not public
+            for piece in re.split(r"[,;@.]", v):
                 if _secretish(piece):
                     self._speech_windows(piece)
             return

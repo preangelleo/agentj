@@ -16,7 +16,8 @@ class Boundary(unittest.TestCase):
         text, options = busy_native.parse(['codex', 'exec', '--sandbox=read-only', '--model', 'synthetic', 'work'])
         self.assertEqual((text, options), ('work', {'sandbox': 'read-only', 'model': 'synthetic'}))
         for argv in (['codex', 'exec', '-c', 'sandbox_mode="danger-full-access"', 'work'],
-                     ['codex', 'exec', '--yolo', 'work'], ['bash', '-c', 'codex exec work'], ['claude', '-p', 'work'], ['opencode', 'run', 'work'], None, ['codex', 'exec', None]):
+                     ['codex', 'exec', '--yolo', 'work'], ['bash', '-c', 'codex exec work'], ['claude', '-p', 'work'], None, ['codex', 'exec', None]):
+            # R-0104: `opencode run work` is now the OpenCode main session's own entry (test_r0104_dispatch_all_harness)
             with self.assertRaises(ValueError):
                 busy_native.parse(argv)
 

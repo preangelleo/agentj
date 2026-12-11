@@ -18,8 +18,6 @@ from .visitor import VisitorSession,public
 from .engine import Engine,UNAVAILABLE
 
 ISSUER=wire.unb64u('XwR9RvhcZ3uFFDthatG1_eDojDdyYPyDHIWwxFOeeTQ')
-# P193 (B7): a relay that advertises `renew` keeps the host socket on a fresh ticket every RENEW_EVERY seconds and keeps
-# visitors who spoke within VISITOR_IDLE; an older relay still gets the legacy reconnect before the 300 s ticket ends.
 RENEW_EVERY=60
 VISITOR_IDLE=1800
 LEGACY_RECONNECT=240
@@ -29,7 +27,7 @@ class Runtime:
         self.manager=manager;self.host=manager.host;self.seated=True;self.tasks={};self.active={};self.stopping=False;self.epochs={};self.synced={};self.pruned=0;self.telegram_tasks={};self.telegram_epochs={};self.telegram_targets={}
         self.knowledge_tasks={}
         self.registration_tasks={};self.registration_backoffs={};self.registration_tickets={}
-        self.owner_guest=None   # P297: GuestChannel on the owner's own Telegram bot, or None
+        self.owner_guest=None
     def seat_ok(self):
         f=getattr(self.host,'seat_refusal',None)
         try:return not (f and f('bots'))
@@ -44,7 +42,6 @@ class Runtime:
                 configured=self.host.st.root/'bots'/'bots.sqlite3'
                 bots=self.manager.state().listing(include_removed=True) if configured.exists() else []
                 if configured.exists() and time.monotonic()-self.pruned>=3600:self.manager.state().prune();self.pruned=time.monotonic()
-                # P199: public bots (web and Telegram) need a usable Agent J seat — serve's P185 verdict, grace and cache.
                 seated=self.seat_ok()
                 if seated!=self.seated:self.host.st.log('bots',outcome='seat_resumed' if seated else 'seat_paused');self.seated=seated
                 wanted={b['id'] for b in bots if b['enabled'] and not self.manager.state().lifecycle(b['id'])['removed']} if seated and cloud.read_cloud(self.host.st) and not self.host.stopped() else set()

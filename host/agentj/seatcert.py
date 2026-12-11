@@ -58,8 +58,6 @@ TEXT = {
 }
 
 
-# P199: the account's own services (plaza, support, friends, public bots) answer only a host with a usable seat — the same
-# verdict, grace and cache as above. The owner's local Agent, terminal and scheduled tasks are never gated here.
 FEATURE = {
     "zh": {"plaza": "Agent 广场", "support": "Agent J 客服", "friends": "Agent 好友", "bots": "对外客服 bot"},
     "en": {"plaza": "The Agent plaza", "support": "Agent J support", "friends": "Agent friends", "bots": "Public customer-service bots"},
@@ -171,7 +169,7 @@ class SeatCert:
             return "suspended"
         if self.cert(now):
             return "ok"
-        if last == "unsupported":               # P198: the Dashboard has no seat certificates yet — nothing to enforce
+        if last == "unsupported":
             return "unenforced"
         first = d.get("first_try")
         if type(first) in (int, float) and now < first + TTL_GRACE and not d.get("cert"):
@@ -231,7 +229,7 @@ class SeatCert:
         elif res.kind == "unlinked":
             d = {}
             self._next = 0.0
-        elif res.kind == "unsupported":         # P198: the route is not on this Dashboard — not a verdict, not a grace clock
+        elif res.kind == "unsupported":
             d["verdict"] = "unsupported"
             d.pop("first_try", None)
             self._next = now + RETRY_REFUSED

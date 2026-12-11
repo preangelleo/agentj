@@ -269,6 +269,19 @@
       ]
     },
     {
+      "path": "js/cardplace.js",
+      "line": 198,
+      "sourceSha256": "34a1ae3e7dcc92982db6221466d31c93c2e804d89d9d51508999b26dacdffcb7",
+      "kind": "finite-layout-vars",
+      "purpose": "R-0091 declares hold_state in the existing banner slot (#estop-banner); the four finite geometry keys are unchanged.",
+      "tokenNames": [
+        "--host-stage-height",
+        "--host-stage-left",
+        "--host-stage-top",
+        "--host-stage-width"
+      ]
+    },
+    {
       "path": "js/popup-layout.js",
       "line": 41,
       "sourceSha256": "fc69f57d8969cd54fbed8538b3953a606c65b5a20a200a747b5fa9e0f77b8a48",

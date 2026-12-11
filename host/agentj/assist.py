@@ -299,8 +299,8 @@ class Assist:
         self.g = read_grant(self.st)
         self.revoked = read_revoked(self.st)
         self._rv_mtime = self._revoke_mtime()
-        self.glock = threading.Lock()                # every grant.json write (security r2 N-2)
-        self.mids: set = set()                       # (grant id, helper mid) seen in this run (security r2 N-5)
+        self.glock = threading.Lock()
+        self.mids: set = set()
         self.pending: dict[str, dict] = {}           # step-1 nonce → {device, at, key_id, seat}
         self.tasks: OrderedDict[str, dict] = OrderedDict()
         self.jobs: set = set()

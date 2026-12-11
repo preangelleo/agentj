@@ -41,12 +41,6 @@ DOMAIN = re.compile(r'(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a
 _LOCK = threading.Lock()
 
 
-# ------------------------------------------------------------------ normalization + scope
-# security impl r1 M2: Python's codec is IDNA 2003 (nameprep). It folds where UTS-46 non-transitional (what browsers and
-# mail servers resolve) does not: the four deviation characters (ß → ss, ς → σ, ZWJ / ZWNJ removed) and the NFKC
-# compatibility mappings (full-width / ligature / superscript forms) plus the code points nameprep maps to nothing. Such an
-# input would be granted and shown as a DIFFERENT ASCII domain than the one the owner typed, so it is refused: type the
-# exact punycode (xn--…). A refusal only ever means "type it exactly".
 _IDNA_DEVIATION = frozenset('\u00df\u03c2\u200d\u200c')
 _IDNA_NOTHING = frozenset('\u00ad\u034f\u1806\u180b\u180c\u180d\u200b\u2060\ufeff'
                           + ''.join(chr(c) for c in range(0xfe00, 0xfe10)))
@@ -95,10 +89,6 @@ def norm_addr(value) -> str:
     return contacts.norm_email(a)
 
 
-# security r1 F2: a domain grant on a public suffix or a consumer mailbox domain = "send to anyone". Closed, offline subset
-# of the Public Suffix List (ICANN second levels of the common ccTLDs, Japanese prefectures, Chinese provinces, US states,
-# the registry-style and hosting private suffixes anyone can get a name under) + a closed consumer-mailbox list (the mail
-# PRESETS domains included). Those are only ever exact addresses. Fail-closed: a false hit only means "type the address".
 _CC_SLD = frozenset('com net org edu gov ac co mil gob nic or ne go gen biz info ltd plc sch nom mobi int idv gouv web '
                     'firm ind res nhs police govt ad ed gr lg'.split())
 _JP_PREF = frozenset('aichi akita aomori chiba ehime fukui fukuoka fukushima gifu gunma hiroshima hokkaido hyogo ibaraki '
@@ -133,7 +123,6 @@ _SUFFIXES = frozenset((
     'ngrok-free.app', 'trycloudflare.com', 'duckdns.org', 'no-ip.org', 'ddns.net', 'dyndns.org', 'now.sh', 'surge.sh',
     'wixsite.com', 'weebly.com', 'wordpress.com', 'tumblr.com', 'myshopify.com', 'notion.site', 'deno.dev',
     'railway.app', 'up.railway.app', 'azurestaticapps.net', 'cloudflareaccess.com', 'r2.dev', 'supabase.co',
-    # security impl r1 L6: Russian regional private suffixes (PSL)
     'spb.ru', 'msk.ru',
 ))
 _FREEMAIL = frozenset((
@@ -148,7 +137,6 @@ _FREEMAIL = frozenset((
     'fastmail.fm', 'hey.com', 'rediffmail.com', 'comcast.net', 'verizon.net', 'att.net', 'sbcglobal.net', 'cox.net',
     'btinternet.com', 'sky.com', 'seznam.cz', 'wp.pl', 'o2.pl', 'onet.pl', 'interia.pl', 'ukr.net', 'hinet.net',
     'netvigator.com', 'docomo.ne.jp', 'ezweb.ne.jp', 'softbank.ne.jp', 'i.softbank.jp', 'nifty.com', 'excite.co.jp',
-    # security impl r1 L6: more consumer mailboxes and the forwarding / alias relays (anyone can get an address there)
     'duck.com', 'tutamail.com', 'tuta.io', 'tutanota.com', 'mailfence.com', 'posteo.de', 'posteo.net', 'mailbox.org',
     'zoho.in', 'zoho.eu', 'email.cn', '163.net', 'sohu.net', 'riseup.net', 'disroot.org', 'gmx.com', 'gmx.de',
     'addy.io', 'anonaddy.me', 'anonaddy.com', 'simplelogin.com', 'simplelogin.co', 'slmail.me', 'aleeas.com',
@@ -284,13 +272,6 @@ def zone_ok(zone) -> bool:
             and zone[0].isascii() and (zone[0].isprintable()) and type(zone[1]) is int and abs(zone[1]) <= 14 * 3600)
 
 
-# Security r2 N1: a hook's name is the Agent's to choose (it can rename the hook before asking). Wherever the card shows
-# it — the signed text, the front, refusals — it is reduced to plain words: no quote / bracket that could close the
-# 「…」 around it and make the rest read as the card's own wording, no line breaks or invisible characters, ≤ 40 chars.
-# Security r3 R3-1: by Unicode category, not a hand list — every opening / closing / initial / final quote or bracket
-# (Ps Pe Pi Pf), combining marks (Mn Me), control / format / unassigned (C*) and separators (Z*), judged on the NFKC
-# form of each character so half-width ｢｣, ﹁﹂﹃﹄ and the like fold to what they imitate. The quote-like characters
-# outside those categories (ASCII ' " ` < >, primes ′″, ornament quotes ❛❜❝❞, ditto 〃) are listed explicitly.
 _NAME_CATS = frozenset(('Ps', 'Pe', 'Pi', 'Pf', 'Mn', 'Me'))
 _NAME_EXTRA = frozenset('\'"`<>\u2032\u2033\u2034\u2035\u2036\u2037\u2057\u275b\u275c\u275d\u275e\u275f\u2760\u3003'
                         '\U0001f676\U0001f677\U0001f678')
@@ -470,7 +451,7 @@ def proof_ok(st, core: dict, proof: dict) -> bool:
                     or env.get('input_sha256') != approvals.input_digest({'summary': shown(core)})
                     or env.get('plan') is not None):
                 return False
-            f = front(core)         # security r2 N3: the signed front is exactly the host-built one for this core
+            f = front(core)
             if any(env.get(k) != approval_review.safe_text(f[k], n) for k, n in
                    (('title', 160), ('title_en', 160), ('reason', 600), ('reason_en', 600))):
                 return False
@@ -701,8 +682,6 @@ def hook_caller(host, peer) -> bool:
     spans = host.__dict__.get('_nonowner_spans') or []
     if not spans or spans[-1][1] is not None:
         return False
-    # security impl r1 L2: the clock-granularity margin narrows the span (a process born up to SPAN_MARGIN after the
-    # span opened is refused too) — never widens it toward an older job (application_ingress: "always toward refusing").
     floor = spans[-1][0] + SPAN_MARGIN
     session = getattr(agent, 'session', None)
     anchor = session.get('pid') if isinstance(session, dict) else getattr(getattr(agent, 'proc', None), 'pid', None)
@@ -769,8 +748,6 @@ _SAFE_ARG = re.compile(r'[A-Za-z0-9._-]{1,128}')           # shell-inert: no quo
 
 
 def _extend_cmd(auto: dict, core, missing, files=False) -> str:
-    # Security r3 R3-2: the hook's id, never its Agent-chosen name (spaces, ';', '$(…)' would make a pasteable command
-    # run something else). `--hook=<id>`: an id may start with '-', which argparse would read as an option.
     tid = auto['id'] if _SAFE_ARG.fullmatch(auto['id']) else shlex.quote(auto['id'])
     ref = ('--hook=' + tid) if auto['kind'] == 'hook' else '--task ' + tid
     keep = (core or {}).get('to', []) if core else []
@@ -1071,7 +1048,7 @@ async def issue(host, req: dict, peer) -> dict:
             raise ValueError('max_uses')
     except ValueError as e:
         bad = next((x for x in list(to_raw) + list(dom_raw) if idna_refusal(x)), None) if str(e) == 'address' else None
-        if bad is not None:      # security impl r1 M2: never grant a folded domain the owner did not type
+        if bad is not None:
             r = idna_refusal(bad)
             st.log('automation_grant_deny', why='automation_grant_idn_ambiguous', reason=r)
             return {'ok': False, 'why': 'automation_grant_idn_ambiguous', 'reason': r,
@@ -1249,9 +1226,6 @@ async def control(host, req: dict, peer) -> dict:
         return await issue(host, req, peer)
     if op not in ('list', 'revoke'):
         return {'ok': False, 'why': 'shape', 'detail': 'op: grant | list | revoke'}
-    # security impl r1 L1: the CLI reaches serve from any Agent turn. Recipient addresses and revoking (a webhook turn
-    # could switch off the owner's automation) are the owner's own turn only; any other turn sees counts. The phone's
-    # Settings → Safety list / revoke (on_phone: a paired remote's signed control) is unchanged.
     owner = owner_turn(host, peer, await asyncio.to_thread(owner_facts, host, peer))
     if op == 'list':
         rows = await asyncio.to_thread(items, host)

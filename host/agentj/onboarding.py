@@ -301,10 +301,10 @@ def turn_note(st, lang: str, now: float | None = None) -> str:
         elif pending and now - int(rec.get("remind_at") or 0) >= REMIND_SECS:
             rec["remind_at"] = now
         elif fresh and not pending and not rec.get("awake_offered") and _awake_unanswered(st):
-            rec["awake_offered"] = now         # P418 (#183): the install's last question, once, unless the terminal asked it
+            rec["awake_offered"] = now
             offer = "awake"
         elif fresh and not pending and not rec.get("firstrun_offered") and _firstrun_unstarted(st):
-            rec["firstrun_offered"] = now      # P115 (P92): offered once after a fresh install, also when the tour was skipped
+            rec["firstrun_offered"] = now
             offer = "firstrun"
         else:
             return ""
@@ -379,12 +379,12 @@ def doctor_row(st) -> tuple[str, str, str]:
         return "ok", summary, ""
     hint = {"seat": "agentj login --seat-file <file> --name <name>", "computer": "agentj admin  (pair the Agent J host's browser)",
             "phone": "agentj admin  (pair the initial-pairing phone)"}[s["next"]]
-    from . import pairprep   # P127: the same pairing pre-check as `agentj pair --check` / the admin page
+    from . import pairprep
     if s["seat"]:
         chk = pairprep.precheck(st)
         hint = ("账户页席位卡 → 添加遥控器 → 通行密钥确认 → 扫码 / account seat card → Add a remote → passkey or remote pairing password → scan"
                 if chk["route"] == "account" else pairprep.both(chk).replace("\n", " / "))
-    else:       # P185: an unbound host cannot pair at all — binding the seat comes first
+    else:
         hint += "  (先绑定席位才能配对遥控器 / bind the seat before pairing)"
     return "warn", summary, hint
 
@@ -414,7 +414,7 @@ def command(args, st) -> int:
         if s["next"] in ("computer", "phone"):
             from . import pairprep
             chk = pairprep.precheck(st)
-            if chk["route"] != "account":    # P127: say before the pairing step why the account page can't approve yet
+            if chk["route"] != "account":
                 print("配对前检查 / pre-check: " + pairprep.both(chk).replace("\n", "\n                         "))
     else:
         print("✓ 必做的都完成了；其他设备主人问的时候再配 / required steps done; other devices only when the owner asks")

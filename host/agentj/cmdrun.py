@@ -21,8 +21,6 @@ import time
 
 from . import controls, harness, passkey, privacy, wire
 
-# The whole whitelist. name → (argv after `agentj`, why it is safe). Nothing that stops, deletes, revokes, pairs, sets a
-# preference, installs or touches a key is here, except the P567 fixed emergency AI switches (signed + UV).
 RUN_CMDS = {
     "doctor": (("doctor", "--read-only"), "read-only self check; doctor's contract is one line per check and never a secret"),
     "reconnect": (("doctor", "--reconnect"), "repairs only Agent J's own link (service · relay · Agent) — the same steps as "
@@ -32,8 +30,6 @@ RUN_CMDS = {
     "rescue_status": (("rescue", "status"), "read-only: the rescue watchdog's state and whitelisted log metadata"),
     "update_check": (("update", "check"), "read-only: compares versions, installs nothing"),
     "version": (("--version",), "#584 read-only: prints the installed version"),
-    # 0.30.7 (chairman 11-10): 「改回全放行并重启」 — the shown line only; what runs is codex_full_access.apply in process
-    # (never this argv): config.toml's top-level sandbox_mode removed, then the installed service restarts. Face ID.
     "codex_full_access": (("codex-sandbox", "default"), "owner-confirmed with Face ID (approval_widen tier); a fixed "
                           "in-process config.toml edit + service restart, audited, receipt after the restart"),
     "work_root_default": (("agent", "…", "--dir", "…"), "owner-confirmed with Face ID; work_root_fix.apply in process"),
@@ -138,8 +134,6 @@ class Desk:
             controls.log(h.st, action="cmd_run", device=s.device, result="refused:shape")
             return await res(False, why="shape")
         target = {"cmd": name}
-        # P573 (#386 ⑤): reconnect / an AI switch is recoverable — the signed control is the owner's button; no Face ID.
-        # 0.30.7: codex_full_access widens the Agent's power → the confirm_tier row of approval_widen decides (UV).
         require_uv = False
         if name == "work_root_default":
             from . import work_root_fix
@@ -183,7 +177,7 @@ class Desk:
         if name in IN_PROCESS:
             h._bg(self._full_access(s, r, {"rid": r, "n": n, "ts": obj.get("ts"), "sig": obj.get("sig")}), "cmd_run")
             return
-        h._bg(self._run(s, r, name), "cmd_run")         # first: its `finally` always clears `busy` (review M1)
+        h._bg(self._run(s, r, name), "cmd_run")
         with contextlib.suppress(Exception):            # the link may drop right now; the result still finds the phone
             await h.send_app(s, {"t": "ctl_pending", "r": r, "action": "cmd_run", "timeout_ms": PENDING_MS})
 
@@ -202,7 +196,7 @@ class Desk:
         sent = False
         with contextlib.suppress(Exception):
             sent = await h.send_app(s, m)               # the asking session …
-        if not sent:                                    # … else the same phone after a reconnect (review L3)
+        if not sent:
             await h._send_device(device, m)
 
     async def _work_root(self, s, r, sig) -> None:
@@ -248,7 +242,7 @@ class Desk:
         if not sent:
             with contextlib.suppress(Exception):
                 await h._send_device(device, m)
-        note = cfa.refusal_text(out, getattr(h, "lang", "zh"))     # r1: profile / symlinked config → say why plainly
+        note = cfa.refusal_text(out, getattr(h, "lang", "zh"))
         if note:
             with contextlib.suppress(Exception):
                 h.agent_notice(note)

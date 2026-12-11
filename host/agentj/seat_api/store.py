@@ -135,8 +135,6 @@ class Store:
         e=self.endpoint(row['endpoint']);self.db.execute('UPDATE api_keys SET version=? WHERE id=?',(e['version'],kid));return e['version']
     def require_qualified(self,e):
         if e['state']!='active':raise BotError('endpoint_'+e['state'] if e['state'] in ('migrating','migrated','taken_down') else 'offline')
-        # Native CLI output ceilings have not passed ADR-A193 qualification (no upstream hard
-        # output cap). Do not publish or admit them through the API.
         provider=self.bots.get(e['bot'])['provider']
         if provider.get('chain'):raise BotError('native_unqualified')  # no unpinned/native fallback executor
         if provider['source']!='profile':

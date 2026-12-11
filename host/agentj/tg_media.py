@@ -19,9 +19,8 @@ METHODS = {"image/png": ("sendPhoto", "photo"), "image/jpeg": ("sendPhoto", "pho
            "audio/mpeg": ("sendAudio", "audio"), "audio/mp4": ("sendAudio", "audio"),
            "video/mp4": ("sendVideo", "video")}
 DOCUMENT = ("sendDocument", "document")
-MAX_ITEMS = 8          # Telegram's own per-reply cap (P194 raised the phone page to media.MAX_ITEMS = 24; a chat is not a page)
+MAX_ITEMS = 8
 
-# P211: every refusal says why and what to do next — never just 「可能含密钥」
 SKIP = {"zh": {"too_big": "{name} 太大（{mb} MB），没有发到 Telegram。", "outside": "{name} 不在工作目录里，没有发。",
                "secret": "{name} 的文件名或内容像密钥，所以没发；去掉密钥或改个名后让 Agent J 再发。",
                "private": "{name} 在 Agent J 的内部文件夹里，不对外发；要给别人，先让 Agent J 把它复制到工作目录的普通文件夹里。",
@@ -78,7 +77,7 @@ def collect(media: "media_mod.Media", text: str, keys: list | None = None, mask:
         if len(items) >= limit:
             break
         name = os.path.basename(ref.path.rstrip("/"))[:media_mod.NAME_MAX] or ref.path[:media_mod.NAME_MAX]
-        if media_mod._PLACEHOLDER.search(ref.path):        # P194: a masked path is `masked`, never 「找不到了」
+        if media_mod._PLACEHOLDER.search(ref.path):
             if ref.explicit:
                 skips.append({"name": name, "why": "masked"})
             continue
@@ -136,7 +135,7 @@ def read_checked(rec: dict) -> bytes:
         os.close(fd)
 
 
-AT = {"zh": "（第 {line} 行）", "en": " (line {line})"}     # P424 #142: where the key-like text is — the line only, no characters
+AT = {"zh": "（第 {line} 行）", "en": " (line {line})"}
 
 
 def skip_lines(skips: list[dict], lang: str = "zh") -> str:

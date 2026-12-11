@@ -210,7 +210,6 @@ class NativeCodex:
             if forbidden:
                 return peer_session._fail('channel_forbidden')
             if parsed['error'] or not completed:
-                # P540: a failed native turn waits with its fixed reason instead of becoming an owner handoff
                 detail = parsed['detail'] or 'no_reply'
                 return peer_session._fail('login' if detail == 'login' else 'harness', detail)
             decision, text, topic, ok = peer_session.parse_decision(parsed['text'])

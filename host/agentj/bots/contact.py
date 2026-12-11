@@ -38,7 +38,6 @@ def details(store,bid,vid):
     return dict(row) if row else None
 
 async def signed_send(manager,req):
-    # The owner's device signature admits and authorizes the request (P551: ② by the owner's own tap, no further card).
     from .. import mail
     store=manager.state();setup(store)
     row=store.db.execute("SELECT * FROM handoffs WHERE id=? AND bot=? AND status IN ('pending','replied')",(req.get('handoff'),req.get('id'))).fetchone()
@@ -65,7 +64,6 @@ async def signed_send(manager,req):
     if not cfg['enabled']:raise BotError('mail_required')
     msg=(mail.build_notes(cfg,[target['email']],'Customer service / 客服',text,'Agent J') if code_mail
          else mail.build_service_reply(cfg,[target['email']],text,row['request']))
-    # P551 (#318): the owner's signed tap sends the owner's own text (or the fixed code mail) — ② reversible, no card
     if mail.read_config(manager.host.st)!=cfg:raise BotError('stale')
     password=mail.load_secret(manager.host.st,cfg['address'])
     if not password:raise BotError('mail_required')

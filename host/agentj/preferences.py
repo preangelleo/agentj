@@ -24,7 +24,7 @@ from .preference_checks import rows_problem as notify_problem, asr_endpoint, tts
 
 
 def path():
-    from .instance import current   # P180: instance N ≥ 2 keeps its own preferences in agentj-N/
+    from .instance import current
     n = current()
     return guard(Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/('agentj' if n == 1 else f'agentj-{n}')/'config.json5')
 
@@ -88,7 +88,7 @@ def validate(doc,raw=''):
             if m.get('pattern') and not re.fullmatch(m['pattern'],v): raise ConfigError(k,'expected '+m['patternHint'] if m.get('patternHint') else 'expected environment variable NAME, never a secret',line)
         if typ in ('integer','number') and not m.get('minimum',-math.inf)<=v<=m.get('maximum',math.inf): raise ConfigError(k,f"allowed range: {m.get('minimum')}..{m.get('maximum')}",line)
         if typ=='number' and m.get('multipleOf') and abs(v/m['multipleOf']-round(v/m['multipleOf']))>1e-6: raise ConfigError(k,f"steps of {m['multipleOf']}",line)
-    for lk in ('imessage.vip','imessage.mute'):   # P274: numbers / e-mails / keywords, matched exactly; never names guessed
+    for lk in ('imessage.vip','imessage.mute'):
         lv=get(doc,lk,[])
         if len(lv)>200 or any(not isinstance(x,str) or not x.strip() or len(x)>100 or any(ord(c)<32 for c in x) for x in lv): raise ConfigError(lk,'a list of up to 200 numbers, e-mails or keywords (each 1–100 characters)')
     if not remote_servers_ok(get(doc, 'ui.remote_servers', [])):
@@ -110,9 +110,9 @@ def validate(doc,raw=''):
                           _line(raw, 'agent.fallback_skip'))
     cats = get(doc, 'updates.skill_categories', [])
     if len(cats)>4 or any(c not in ('content','app','commerce','general') for c in cats): raise ConfigError('updates.skill_categories','allowed: content, app, commerce, general')
-    order = get(doc, 'ui.composer_buttons')   # P340: a permutation of the five ids (or the complete legacy four); anything else is refused (the phone keeps the default)
+    order = get(doc, 'ui.composer_buttons')
     if order is not None and not composer_order_ok(order): raise ConfigError('ui.composer_buttons','expected each of '+', '.join(COMPOSER_BUTTONS)+' exactly once, e.g. ["mic","file","image","camera","full"]',_line(raw,'ui.composer_buttons'))
-    xf = get(doc, 'api_keys.extra_env_files', [])   # P362: paths only; keys_found reads each one safely, names + tails only
+    xf = get(doc, 'api_keys.extra_env_files', [])
     if len(xf)>8 or any(not isinstance(x,str) or not (x.startswith('/') or x.startswith('~/')) or len(x)>1024 or any(ord(c)<32 for c in x) for x in xf):
         raise ConfigError('api_keys.extra_env_files','up to 8 local file paths, each absolute or ~/path, e.g. ["~/projects/.env"]',_line(raw,'api_keys.extra_env_files'))
     pif = get(doc, 'agent.private_instructions_file', '')
@@ -191,7 +191,7 @@ def validate(doc,raw=''):
         label = row.get('label','Telegram group')
         if not isinstance(label,str) or len(label)>64 or any(ord(c)<32 for c in label):
             raise ConfigError('telegram.groups', 'plain label up to 64 characters required')
-        names = row.get('names', {})   # P118 (B2): how each allowlisted sender is called; only listed numeric IDs
+        names = row.get('names', {})
         if (not isinstance(names, dict) or len(names) > 100
                 or any(not re.fullmatch(r'[1-9][0-9]{0,18}', k) or int(k) not in members for k in names)
                 or any(not isinstance(v, str) or not v.strip() or len(v) > 32 or any(ord(c) < 32 for c in v) for v in names.values())):
@@ -263,7 +263,7 @@ def parse(raw):
 def read():
     try: raw=path().read_text()
     except FileNotFoundError: raw='// Agent J user overrides; factory defaults update independently.\n{version: 1}\n'
-    return raw,_cached('parse',raw,parse)   # P331: parse once per distinct text
+    return raw,_cached('parse',raw,parse)
 
 def effective(st=None):
     from . import isolation
@@ -331,7 +331,7 @@ def commit_files(st,newraw,candidate,*,signed_key=None,isolation_record=None):
         from . import approval_level
         approval_level.drop_signer(st, "jev.mode")
     note_language(st,candidate)
-    from . import session_choice  # P127: a committed session-mode change is the owner's recorded choice
+    from . import session_choice
     session_choice.note_commit(st,old.decode(),newraw,candidate)
 
 
@@ -460,7 +460,6 @@ def transact(st,newraw, *, _working_root_record=False, _isolation_key=False):
             e.pending=result.get('code')=='owner_approval'
             raise e
         if result.get('reload'):
-            # P320: a reload-tier key (an Agent's `agentj config set`, the owner's terminal) — reload at once, never ask
             try:result['reloaded']=ctl_call(st,{'cmd':'reload'},30)
             except ServeBusy as e:result['reloaded']=e.response()
             if (result['reloaded'] or {}).get('ok'):result['needs']=[n for n in result.get('needs',[]) if n!='reload']
@@ -488,7 +487,7 @@ def transact(st,newraw, *, _working_root_record=False, _isolation_key=False):
         raise ConfigError('agent.working_root', 'initial setup changed before commit; no configuration was written', code=3)
     commit_files(st,newraw,candidate)
     from . import claude_inbound, claude_statusline
-    claude_statusline.ensure_default(st)            # P127: same moment as the inbound default; never raises
+    claude_statusline.ensure_default(st)
     claude_inbound.ensure_shared_default(st)
     return {'ok':True,'applied':False,'needs':['start serve'],'verify':{'ok':True,'detail':'validated; takes effect on next serve'}}
 
@@ -539,7 +538,7 @@ def command(args):
         elif a.action=='explain': result={'ok':True,'key':a.key,**SCHEMA[a.key]}
         elif a.action=='validate':
             raw=Path(a.file).read_text() if a.file else read()[0]; parse(raw); result={'ok':True,'path':str(a.file or path())}
-            if ignored(raw): result['ignored']=ignored(raw)   # P324: pre-P318 dotted keys, never read; nest them to use them
+            if ignored(raw): result['ignored']=ignored(raw)
         elif a.action in ('show','get','diff'):
             raw,doc=read(); out=effective(st)
             if a.action=='show':
@@ -595,7 +594,7 @@ def command(args):
                 else: newraw=raw
                 candidate=parse(newraw)
                 if key=='agent.shared_session_id' and a.action in ('set','unset') and not a.dry_run:
-                    from . import shared_pin  # P330: the owner chose (again): the next serve start absorbs it, even unchanged
+                    from . import shared_pin
                     shared_pin.forget_owner(st) if a.action=='set' else shared_pin.unpin(st)
                 from . import isolation
                 before = effective(st) if key == isolation.KEY else validate(doc)
@@ -605,7 +604,7 @@ def command(args):
                     new = (result.get("isolation") or {}).get("target", get(after, key)) if key == isolation.KEY else get(after, key)
                     result.update(key=key,old=get(before,key),new=new,needs=result.get('needs',[]))
                 if key=='agent.session_mode' and result['old']!=result['new']:
-                    from . import session_choice  # P174: what the switch means and the one line that undoes it
+                    from . import session_choice
                     result['notice']=session_choice.explain(result['new'],result['old'],get(validate(candidate),'appearance.language','zh'))
             finally: os.close(fd)
         print(json.dumps(result,ensure_ascii=False)); return 0

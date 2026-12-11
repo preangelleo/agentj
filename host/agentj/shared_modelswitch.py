@@ -9,7 +9,6 @@ import time
 
 from .shared_interrupt import herdr_bin, locate, _run, _QUIET, _BLOCKED
 
-# Compatibility aliases only; phone choices come from observed native rows (P579).
 LEGACY = ("Opus (1M context)", "Sonnet", "Fable", "Opus", "Haiku")
 FAMILIES = ("opus", "sonnet", "fable", "haiku")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,63}$")
@@ -268,6 +267,5 @@ def apply(session, model, effort, sleep=time.sleep):
             why = _pick(binary, pane, default_index, None, sleep, seen, picked)
             if why is None:
                 why = _pick(binary, pane, lambda t: row_index(t, model), effort, sleep, seen, picked)
-    # P538: which versioned row was actually chosen ("Opus" → "Opus 5.5"), so the receipt is checked against it exactly.
     return {"result": SENT if why is None else FAILED, "why": why, "rows": seen or None,
             "picked": key_of(picked[-1]) if picked and not picked[-1].startswith("Default") else None}

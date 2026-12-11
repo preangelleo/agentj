@@ -26,9 +26,9 @@ ALG_ES256, ALG_EDDSA, ALG_RS256 = -7, -8, -257
 ALGS = (ALG_ES256, ALG_EDDSA, ALG_RS256)
 HANDLE_V = 1
 HANDLE_LEN = 50                 # 0x01 ‖ relay index u8 ‖ channel (16) ‖ host X25519 public key (32)
-HANDLE_V2, HANDLE_TAG = 2, 8    # P564: 0x02 ‖ the same 49 bytes ‖ the remote's tag (8) — one handle per remote (58 bytes)
+HANDLE_V2, HANDLE_TAG = 2, 8
 RESTORE_LABEL = b"agentjarvis/passkey/restore/v1\n"
-ELEVATE_LABEL = "agentjarvis/passkey/elevate/v1"   # F17 收尾 (P59, ADR-A163): Face ID before 「同意」 on a sudo / secret card
+ELEVATE_LABEL = "agentjarvis/passkey/elevate/v1"
 OFFER_TTL = 300                 # s: a pk_offer nonce is good for one pk_reg within this
 TS_WINDOW_MS = 5 * 60 * 1000    # |now − ts| of a restore
 NONCE_KEEP = 600                # s a restore nonce is remembered (replay)
@@ -38,17 +38,10 @@ MAX_CD = 4096                   # bytes of clientDataJSON we are willing to pars
 MAX_AD = 1024                   # bytes of authenticatorData (37 + extensions; we never ask for any)
 MAX_SPKI = 1024                 # an RSA-4096 SPKI is ~550 bytes
 FLAG_UP, FLAG_UV = 0x01, 0x04
-# The web origins this host serves (state.DEFAULT_WEB + the legacy one). A page on any other origin cannot have been
-# served by us, so its WebAuthn ceremony is not ours. Tests: AGENTJ_TEST_PASSKEY_ORIGIN = "loopback" (any
-# http://127.0.0.1:<port> / http://localhost:<port>) or one exact origin — the same kind of switch as
-# AGENTJ_TEST_PUSH_ORIGIN (webpush.py). Unset in production; there is no other way to widen this list.
 WEB_ORIGINS = ("https://m.agentj.app", "https://alpha-web.agentjarvis.net")
 TEST_ENV = "AGENTJ_TEST_PASSKEY_ORIGIN"
 
 
-# P539 (#300): where a device's passkey lives — advisory UI state only, never part of any signature or check.
-# "platform" = made / used by this device's own authenticator (Touch ID, Windows Hello, Android biometrics);
-# "cross-platform" = another device's passkey borrowed over hybrid / a security key (a Mac page restored with the iPhone).
 ATTACHMENTS = ("platform", "cross-platform")
 PLATFORMS = ("ios", "android", "mac", "windows", "linux", "other")
 
@@ -128,7 +121,6 @@ def restore_challenge(dev_x25519: bytes, dev_ed25519: bytes, ts_ms: int, nonce: 
     return hashlib.sha256(RESTORE_LABEL + dev_x25519 + dev_ed25519 + ts_ms.to_bytes(8, "big") + nonce).digest()
 
 
-# ---------------------------------------------------------------- F17 card approval (P59, PROTOCOL §16.1, ADR-A163)
 def elevate_challenge(channel: str, device: str, rid: str, kind: str, nonce: str, digest: str) -> bytes:
     """SHA-256(UTF-8(label \n channel \n device \n card id \n kind \n "approve" \n card nonce \n shown digest)). The card
     nonce is the host's one-time `n` of THIS arming (cleared when an answer is acted on), so an assertion approves exactly

@@ -10,7 +10,7 @@ from . import approval_review, continuation, provenance, trust_taint
 
 KEEP = 512
 LAUNCH_TTL = 3600
-HOLD_SILENCE = 30     # s of stream silence that ends the hold (ADR-0311-native-turn-bracket)
+HOLD_SILENCE = 30
 HOLD_MAX = 120        # s one Host input waits at most
 CHILD_WAIT = 2.0
 UNKNOWN = object()
@@ -68,7 +68,7 @@ class Launch:
                 and self.send.state not in ('cancelled', 'failed')
                 and self.source == provenance.normalize(self.send.source)
                 and self.send.approval_origin == self.origin
-                and (self.source.get('kind') != 'hook' or owner_send(host, self.send))   # R-0081
+                and (self.source.get('kind') != 'hook' or owner_send(host, self.send))
                 and (not self.device or (self.state.sign_key(self.device) == self.key
                                          and feedback_pairing_live(host, self.send))))
 
@@ -176,7 +176,7 @@ class Roster:
     def accept(self, send):
         if not self.live() or not continuation.input_message(send):
             return
-        if not provenance.owner_intent(getattr(send, 'source', None), send):     # 董事长 12-06: the owner's words keep it
+        if not provenance.owner_intent(getattr(send, 'source', None), send):
             self.revoke()
 
     def revoke(self):

@@ -74,14 +74,14 @@ def _consume_login_start():
 ROUTES = {"claude": ("setup_token", "paste", "login", "mcp"), "codex": ("device",),
           "opencode": ("provider_key",), "kimi": ("device",)}
 KINDS = tuple(ROUTES)
-CARD_KINDS = ("claude", "opencode")   # 0.31.2: rescues that ask for a secret on a card (code / token / API key)
+CARD_KINDS = ("claude", "opencode")
 META = "auth-rescue.json"           # state dir, 0600: dates and outcomes only — never a code or token
 TOKEN_DAYS = 365                     # `claude setup-token`: "long-lived (1-year) auth token" (2.1.296 banner, official docs)
-WARN_DAYS = 7                        # P288: the phone shows 「还有 N 天」 + 现在续期 from this many days before the expiry
-MARKS = (7, 3, 1)                    # P288: one reminder per expiry on each of these days left (smallest crossed mark only)
-RENEW_ROUNDS = 3                     # P288: an authorize link that expired / a refused code opens a new round, this many in all
+WARN_DAYS = 7
+MARKS = (7, 3, 1)
+RENEW_ROUNDS = 3
 FOREGROUND_TIMEOUT = 65.0             # whole foreground flight, including discovery
-HEALTH_TIMEOUT = 60.0                # P288: one daily tool-free call per harness, bounded
+HEALTH_TIMEOUT = 60.0
 HEALTH_DELAY = float(os.environ.get("AGENTJ_TEST_AUTH_HEALTH_DELAY") or 600)   # s after serve start before the first one
 ALERT_GAP = 600                      # one phone alert per harness per 10 minutes
 CODE_WAIT = 600                      # the Claude flow keeps its PTY (and PKCE verifier) for 10 minutes
@@ -91,8 +91,6 @@ TOKEN_RE = re.compile(r"sk-ant-oat0[12]-[A-Za-z0-9_\-]{40,}")
 CLAUDE_URL_RE = re.compile(r"https://(?:claude\.(?:com|ai)|console\.anthropic\.com|platform\.claude\.com)/\S*oauth/authorize\?\S+")
 CODEX_URL_RE = re.compile(r"https://auth\.openai\.com/\S+")
 CODEX_CODE_RE = re.compile(r"\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b")
-# P305: `kimi login` (2.2.0, apps/kimi-code/src/cli/sub/login-flow.ts) prints on stderr "Opening browser for Kimi device login:
-# <url>" / "… enter code: <code>" / "Code expires in <n>s."; the URL is on the region's auth host (auth.kimi.com · auth.kimi.ai)
 KIMI_URL_RE = re.compile(r"https://(?:[a-z0-9-]+\.)*kimi\.(?:com|ai)/\S+")
 KIMI_CODE_RE = re.compile(r"enter code:\s*([A-Za-z0-9-]{4,16})")
 ANSI_RE = re.compile(r"\x1b\[[0-9;?<>=]*[a-zA-Z~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b[=>78]")
@@ -104,10 +102,9 @@ OUTRANK = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")   # official precedence:
 # (user / local scope) get the one-tap button; a repo's `.mcp.json` (project) gets words only. "mcp" is a notice-only route.
 MCP_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 MCP_BUTTON = ("user", "local")
-MCP_COOLDOWN = 1800                  # r1 F5: a server flapping connected ↔ needs-auth is told at most once per 30 min
-MCP_HOURLY = 10                      # r2 L3: needs-auth notices per hour per serve process, then one summary
-MCP_USER_CWD = "/"                   # r2 L1: the user-scope login's folder (root-owned, so no planted .mcp.json)
-# r2 M1: the server URL whose host we show / compare: one both URL parsers read alike (no \ @ % in the authority)
+MCP_COOLDOWN = 1800
+MCP_HOURLY = 10
+MCP_USER_CWD = "/"
 MCP_SERVER_RE = re.compile(r"https?://((?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+)(:\d{1,5})?(?:[/?#][^\s\\]*)?")
 OSC8_RE = re.compile(r"\x1b\]8;[^;\x07\x1b]*;(https://[^\x07\x1b]*)(?:\x07|\x1b\\)")
 MCP_URL_RE = re.compile(r"https://[^\s\x00-\x1f\x7f]+(?=[\s\x00-\x1f\x7f])")      # complete: something follows it
@@ -146,9 +143,6 @@ _LOGIN = ("notloggedin", "pleaserun/login", "loginexpired", "authenticationrequi
           "hasdisabledclaudesubscriptionaccess")   # 0269 #462: the account's org turned subscriptions off → sign in with another
 
 
-# P423 #138: a plan's usage / quota used up is never a login, whatever status it comes with (Kimi Code 2.2.0 over ACP sends
-# auth_required "[provider.auth_error] 403 You've reached your monthly usage limit for this billing cycle"). One test for every
-# harness's probe and runtime; OpenCode's provider_error_reason reads USAGE_LIMIT_RE too.
 USAGE_LIMIT_RE = re.compile(r"(?:weekly|monthly|daily|usage)[ _-]+(?:usage[ _-]+)?limit", re.I)
 _QUOTA_USED = ("quota", "额度", "用量上限", "billingcycle", "hityourlimit", "limitreached", "limitwillreset")
 
@@ -174,20 +168,16 @@ def classify(kind: str, text) -> str | None:
         return "balance"
     if any(w in s for w in _RATE) or re.search(r"\b429\b", text):
         return "rate_limit"
-    if quota_used(text):                 # P423 #138: any other used-up quota wording, before the login words
+    if quota_used(text):
         return "balance"
     from .claude_account_resume import refused
-    if kind == "claude" and refused(text):   # vr-cc2341 (r1 F2: Claude Code's own words only): "…sign in again with the account it began with" is no expired login
+    if kind == "claude" and refused(text):
         return None
     if any(w in s for w in _LOGIN) or re.search(r"\b401\b", text):
         return "login"
     return None
 
 
-# ------------------------------------------------------------------ the interactive screens a restart can stop at
-# action: auto = fixed keys, always safe (or the same decision harness_setup already pre-answers) · confirm = the phone may
-# press these fixed keys (「代按确认」) · fail = cannot be answered by keys (the login is not effective) · info = never blocks.
-# Keys were measured on Claude Code 2.1.296 / Codex 0.162.1 (the trust screen's default is 「No, exit」: Enter alone exits).
 DOWN, ENTER, ESC = "\x1b[B", "\r", "\x1b"
 BLOCKERS = (
     # harness, id, needles (any, squashed), action, keys, zh, en
@@ -218,8 +208,6 @@ BLOCKERS = (
      "有新版本提示（不阻塞）", "update notice (does not block)"),
     ("claude", "expiring", ("yourloginexpiresin",), "info", "",
      "登录即将到期提示（不阻塞）", "login expiring notice (does not block)"),
-    # #461 (0.162.1): Esc = skip, nothing trusted; Down+Enter would be 「Trust all and continue」 (blanket, never).
-    # Ahead of trust (round 3): when both texts are in the accumulated view, Enter never lands on the hooks screen.
     ("codex", "hooks_review", ("hooksneedreview", "hooksareneworchanged", "hookisneworchanged"), "auto", ESC,
      "Codex 提示有 hook 需要审核（代按：跳过，这些 hook 不信任、不运行）", "hooks need review (pressed: skip; not trusted, not run)"),
     ("codex", "trust", ("doyoutrustthecontentsofthisdirectory", "allowcodextoworkinthisfolder",
@@ -565,12 +553,12 @@ def mcp_lookup(name: str, source: str, cwd: str, ctx: dict | None) -> str | None
     while not os.path.lexists(os.path.join(p, ".git")) and p != os.path.dirname(p):
         p = os.path.dirname(p)
     if os.path.lexists(os.path.join(p, ".git")):
-        if not os.path.isdir(os.path.join(p, ".git")):   # r3 N-M1: worktree / submodule gitfile → Claude keys elsewhere
+        if not os.path.isdir(os.path.join(p, ".git")):
             return None
         root = p
     d = lambda x: x if isinstance(x, dict) else {}  # noqa: E731
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)   # no FIFO wait, no symlink (r3 N-L2)
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         with os.fdopen(fd, "rb") as f:
             st = os.fstat(f.fileno())
             if not stat.S_ISREG(st.st_mode) or st.st_size >= 16 << 20:
@@ -607,7 +595,7 @@ class McpFlow:
                 url = mcp_url(self.pty.buf)
                 if url is None and (time.monotonic() > end or not self.pty.pump(.3) and self.pty.proc.poll() is not None):
                     url = mcp_url(self.pty.buf) or ""
-        except OSError as e:                                  # r2 L2: fence.Untrusted is an OSError
+        except OSError as e:
             self.close()
             raise RescueError("mcp_context") from e
         except BaseException:
@@ -626,7 +614,7 @@ class McpFlow:
         redirect = redirect.strip()
         if len(redirect) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in redirect) or not MCP_REDIRECT_RE.fullmatch(redirect):
             raise RescueError("bad_code")
-        ok = re.compile(r'Authenticated with "%s"(?:\..*)?' % re.escape(self.server))   # r1 F3: this exact name, whole line
+        ok = re.compile(r'Authenticated with "%s"(?:\..*)?' % re.escape(self.server))
         self.pty.mark = len(self.pty.buf)
         try:
             self.pty.send(redirect)
@@ -755,7 +743,7 @@ class CodexFlow:
                     if self.bound_live is not None and not self.bound_live():
                         self.close(restore=True)
                         return "cancelled"
-                    self.close(restore=False, keep=True)     # P288: the backup stays until the live check passed
+                    self.close(restore=False, keep=True)
                     return "ok"
                 why = "device_disabled" if re.search(r"device[^\n]{0,60}(not enabled|disabled|enable)", plain(self.out), re.I) else "failed"
                 self.close(restore=True)
@@ -794,7 +782,6 @@ class CodexFlow:
             self.backup = None
 
 
-# ------------------------------------------------------------------ Kimi Code: device code (P305)
 def kimi_authorization(text: str) -> tuple[str, str]:
     """Node's stderr banner and legacy Python's verification URL; trusted HTTPS origins only."""
     from urllib.parse import urlsplit, parse_qs
@@ -1116,7 +1103,7 @@ def health_check(kind: str, timeout: float = HEALTH_TIMEOUT, env_extra: dict | N
                 names += (custom,)
         env = provider_runtime.fresh_environment(env, extra=names)
     env.update(env_extra or {})           # #427: a new account's own CODEX_HOME slot
-    if kind == "kimi":                    # P305: no one-shot print mode — one ACP session in plan mode (agent_kimi.probe)
+    if kind == "kimi":
         from . import agent_kimi
         try:
             ok = bool(agent_kimi.probe(exe, env, timeout).strip())
@@ -1358,11 +1345,11 @@ class Rescue:
         self.pending_login = None              # 0269-login: (hit, monotonic) → the next notice page gets 「重新登录」
         self.mcp_told: set = set()             # 0312: MCP servers this serve process already told the owner about
         self.mcp_ran: set = set()              # 0312: servers a phone flow authorized (→ 「已连上」 on the next connected init)
-        self.mcp_said: dict = {}               # r1 F5: name → monotonic time of its last notice (cooldown)
-        self.mcp_first: set | None = None      # r1 F2: servers in the first init after start; later ones are flagged as new
-        self.mcp_tags: dict = {}               # r1 F4: per-notice random tag → {name, source, host, new} (host-held, ≤ 32)
-        self.mcp_hour: list = []               # r2 L3: monotonic times of this hour's needs-auth notices (≤ MCP_HOURLY)
-        self.mcp_over = -1e18                  # r2 L3: when the last 「more than that」 summary went out
+        self.mcp_said: dict = {}
+        self.mcp_first: set | None = None
+        self.mcp_tags: dict = {}
+        self.mcp_hour: list = []
+        self.mcp_over = -1e18
         from .login_flow import Login
         self.login = Login(self)
 
@@ -1445,12 +1432,12 @@ class Rescue:
         for n in sorted(ok & self.mcp_ran):
             self.mcp_ran.discard(n)
             self._mcp_say(self.t("mcp_connected", n=n))
-        self.mcp_told &= set(need)                                        # r2 L3: bounded by the init's own list
+        self.mcp_told &= set(need)
         now = time.monotonic()
         self.mcp_said = {n: t for n, t in self.mcp_said.items() if now - t < MCP_COOLDOWN}
         self.mcp_hour = [t for t in self.mcp_hour if now - t < 3600]
         due = sorted((n for n in need if n not in self.mcp_told and n not in self.mcp_said),
-                     key=lambda n: (n not in self.mcp_first, n))   # r3 N-L1: servers of the first init first
+                     key=lambda n: (n not in self.mcp_first, n))
         new = due[:min(3, MCP_HOURLY - len(self.mcp_hour))]
         if len(due) > len(new) and len(self.mcp_hour) + len(new) >= MCP_HOURLY and now - self.mcp_over >= 3600:
             self.mcp_over = now
@@ -1515,7 +1502,7 @@ class Rescue:
             r = {"kind": k, "label": LABEL[k], "installed": bool(exe), "current": self.current() == k,
                  "state": "checking" if checking else "unknown" if invalid else st.get("cls") or "ok",
                  "routes": [x for x in ROUTES[k] if x != "mcp"]}               # 0312: "mcp" only through its notice
-            r["expiry"] = expiry_kind(k, meta)                   # P288: known / unknown / auto / none
+            r["expiry"] = expiry_kind(k, meta)
             hc = health.get(k)
             if not checking and isinstance(hc, dict) and not hc.get("ok") and not st.get("cls"):
                 r["state"] = "unknown"
@@ -1550,7 +1537,7 @@ class Rescue:
             rem = meta["claude"].get("reminded") if isinstance(meta["claude"].get("reminded"), dict) else {}
             marks = rem.get("marks") if rem.get("expires") == due["expires"] and isinstance(rem.get("marks"), list) else []
             out["renew"] = {"kind": "claude", "days_left": max(due["days_left"], 0), "expires": due["expires"],
-                            "mark": min(marks) if marks else None}   # P288: the phone's 「现在续期」 card (dismissed per mark)
+                            "mark": min(marks) if marks else None}
         return out
 
     def needs_dot(self) -> bool:
@@ -1603,7 +1590,7 @@ class Rescue:
             if not self.mcp_needs(ent["name"]):
                 return {"ok": False, "why": "already_connected"}
             if await asyncio.to_thread(self._mcp_lookup, ent["name"], ent["source"]) != ent["host"]:
-                return {"ok": False, "why": "mcp_changed"}         # r1 F1: same scope and host as the notice, or nothing
+                return {"ok": False, "why": "mcp_changed"}
         name = None
         if account is not None:
             from . import accounts
@@ -1702,7 +1689,7 @@ class Rescue:
             context = SettingsContext.capture(self.host, self, remote, inp) if scoped else None
             res = await ask("AuthRescue", inp, batch=False, always_ask=True, _host_card=True,
                             **({'_settings_context': context} if context else {}),
-                            **({"_settings_session": remote, "only": remote.device, "require_passkey": True} if scoped else {}))   # P573: one button
+                            **({"_settings_session": remote, "only": remote.device, "require_passkey": True} if scoped else {}))
         except asyncio.CancelledError:
             if context:
                 context.discard()
@@ -1727,7 +1714,7 @@ class Rescue:
         return False
 
     def _summary(self, kind: str, account: str | None = None) -> str:
-        if account:      # 0.26.9 #452: one plain sentence — a NEW account, the one in use is not touched
+        if account:
             if self.lang() == "en":
                 return f"Add another {LABEL[kind]} account “{account}”: sign in with a different account; the one in use is not affected."
             return f"添加另一个 {LABEL[kind]} 账号「{account}」：请用另一个账号登录，现在这个不受影响。"
@@ -1772,7 +1759,6 @@ class Rescue:
         res = await asyncio.to_thread(flow.wait, self.cancel)
         if res != "ok":
             return self._end("codex", "failed", res)
-        # P288: the CLI already wrote the new auth.json; a few-second live call decides. Failure → the previous bytes back.
         self.flow.update(stage="verifying", saved=True)
         self.broadcast()
         hc = await asyncio.to_thread(health_check, "codex")
@@ -1918,8 +1904,6 @@ class Rescue:
             return self._store_token(tok, outcome)
 
         if route != "login":
-            # r1 B-2: the token route checks then writes through _store_token (gated). The /login route validates and
-            # writes inside Claude's own process in one step (B-3 accepted residual, n5a-design.md): not marked.
             from . import elevate
             elevate.validating_sink(sink)
         card = self._card("CLAUDE_AUTH_CODE",
@@ -1958,7 +1942,7 @@ class Rescue:
         if plan is None:
             return self._end("claude", "failed", "mcp_context")
         if await asyncio.to_thread(self._mcp_lookup, name, ent["source"]) != ent["host"]:
-            return self._end("claude", "failed", "mcp_changed")   # r1 F1: re-resolved right before the login
+            return self._end("claude", "failed", "mcp_changed")
         flow = McpFlow(name, *plan)
         try:
             url = await self._start_command(flow.start)
@@ -2011,15 +1995,10 @@ class Rescue:
         # A confirmed settings flow is still tied to the live remote that started it.
         remote = (self.flow or {}).get('_remote')
         if remote is None:
-            # 0.31.2 (co-22aee8): no paired remote started this flow → no secret card at all. Such a card would carry no
-            # host-held source and read 「找不到是谁发起的」 (channel unknown, verified false) on every phone.
             self._log_no_card_source((self.flow or {}).get("kind"))
             return {"result": "refused", "why": "no_card_source"}
         from . import provenance
         card['only'] = remote.device
-        # 0.31.2: name the real source on the card — the owner's own AI account login page on this paired remote.
-        # Elevator builds that source only inside the verified live paired owner request below, and the card then saves
-        # under the owner-card rule (card_turn: Settings secret cards), like the other Settings pages.
         card['settings_origin'] = 'auth'
         with provenance.paired_request(lambda: self.host._paired_live(remote)):
             return await self.host.elevate.request(card)
@@ -2048,7 +2027,7 @@ class Rescue:
             return self._store_token(tok, outcome)
 
         from . import elevate
-        elevate.validating_sink(sink)             # r1 B-2: live check → gate → write (_store_token)
+        elevate.validating_sink(sink)
         card = self._card("CLAUDE_CODE_OAUTH_TOKEN",
                           "在任何一台装了 Claude Code 的Agent J 主机运行 `claude setup-token` 得到的长期 token（以 sk-ant-oat 开头）；先实测再存进本机服务 env 文件（0600）"
                           if self.lang() == "zh" else
@@ -2084,8 +2063,6 @@ class Rescue:
             if not live_claude(tok):
                 outcome["why"] = "verify"
                 return {"result": "failed", "why": "verify", "detail": self.why("verify")}
-            # 0.30.7 N5a: after the live check, before any write — the authority / live task pinned at the answer must
-            # still hold (elevate.sink_write_gate raises inside the card's save; no-op outside it).
             outcome["why"] = "authority_changed"
             elevate.sink_write_gate()
             outcome.pop("why", None)
@@ -2118,7 +2095,6 @@ class Rescue:
                 pass
             meta = read_meta(self.host.st)
             old = token_due(meta)
-            # P288: replaced at once, the expiry recounted from today; the reminder marks start over for the new expiry
             meta["claude"] = {"minted": date.today().isoformat(), "route": "setup_token",
                               **({"replaced": old["expires"]} if old else {})}
             h = meta.get("health") if isinstance(meta.get("health"), dict) else {}
@@ -2363,7 +2339,6 @@ class Rescue:
                 screen.claim = None
         return {"ok": True}
 
-    # ---- daily (P288: 7 / 3 / 1 reminders + the health check)
     def daily(self, today: date | None = None) -> str | None:
         """Zero-token local check: the recorded token's days left → at most one reminder per mark (MARKS) per expiry.
         → the text sent, or None."""

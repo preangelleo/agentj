@@ -100,7 +100,7 @@ def collect(host, now, todo_offer=None):
     except Exception:
         unknown.append('goal')
     from . import trash
-    try:     # 0.30.8 #1: the daily sweep kept entries that may have been deleted by mistake → the main thread reviews them
+    try:
         if trash.pending_review():
             reasons.append('trash_review')
     except Exception:

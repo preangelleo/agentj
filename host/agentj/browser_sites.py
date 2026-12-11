@@ -19,6 +19,7 @@ import hashlib
 import json
 import pathlib
 import re
+import sqlite3
 import time
 from urllib.parse import urlsplit
 
@@ -600,6 +601,38 @@ def first_run_probe(st: State, item: str, ctx: dict) -> tuple[str, str | None]:
     return "attention", "site_check_stale" if any(e["status"] == "stale" for e in rows) else "site_check_needed"
 
 
+# ---------------------------------------------------------------- session-cookie expiry (metadata only)
+def expiry(st: State) -> dict:
+    """{site: unix expiry} of a template's session cookies in Agent J's own profile: host, name and expiry, never a value.
+    An adopted or Ego Lite browser, session-only cookies or an unreadable store give nothing."""
+    if browser.backend() != "system-cdp" or browser.adopted(st):
+        return {}
+    base = browser.profile_dir(st) / "Default"
+    db = next((p for p in (base / "Network" / "Cookies", base / "Cookies") if p.is_file() and not p.is_symlink()), None)
+    tpl = templates()
+    want = {s: (tpl.get(r.get("template")) or {}).get("session_cookies") for s, r in load(st)["sites"].items()}
+    want = {s: v for s, v in want.items() if v}
+    names = sorted({n for v in want.values() for ns in v.values() for n in ns})
+    if db is None or not names:
+        return {}
+    try:
+        con = sqlite3.connect(db.as_uri() + "?mode=ro&immutable=1", uri=True)
+        try:
+            rows = con.execute("SELECT host_key, name, expires_utc FROM cookies WHERE name IN (%s)" % ",".join("?" * len(names)),
+                               names).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return {}
+    out = {}
+    for s, spec in want.items():
+        ends = [e / 1e6 - 11644473600 for h, n, e in rows if isinstance(e, int) and e > 0 and isinstance(h, str)
+                for d, ns in spec.items() if n in ns and (h.lstrip(".") == d or h.endswith("." + d))]
+        if ends:
+            out[s] = int(min(ends))
+    return out
+
+
 # ---------------------------------------------------------------- the daily check's clock
 def daily_path(st: State) -> pathlib.Path:
     return browser.bdir(st) / "daily.json"
@@ -621,7 +654,6 @@ def daily_done(st: State, now: _dt.datetime | None = None) -> None:
     browser._write_json(st, daily_path(st), {"date": now.date().isoformat(), "at": int(now.timestamp())})
 
 
-# ---------------------------------------------------------------- Telegram QR consent (ADR-A194 §5, Leo item 6)
 def consent_path(st: State) -> pathlib.Path:
     return browser.bdir(st) / "consent.json"
 

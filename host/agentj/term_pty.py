@@ -50,7 +50,7 @@ TYPED_KEEP = 4096                                 # recent typed text, memory on
 KILL_LINE = "\x05\x15"                            # Ctrl+E Ctrl+U: end of line, then erase it (bash's C-u erases only left)
 ESC_HOLD = 16 * 1024                              # an unterminated escape longer than this is dropped
 PASTE_ON, PASTE_OFF = "\x1b[200~", "\x1b[201~"
-LIVE: dict[int, str] = {}                         # slave st_rdev → tty name of every open web-terminal PTY (ctl_auth.has_tty)
+LIVE: dict[int, str] = {}
 # w2-sec H-1: at the prompt only these keys pass straight through; any other C0 control / ESC key (Ctrl+O, Ctrl+X …, Esc a,
 # Home, F-keys …) is held and the line classified first, exactly like Enter. Ctrl+C is the line discipline's SIGINT (it
 # discards the line, never runs it).
@@ -450,12 +450,6 @@ def rc_files(d, shell: str, setup: list[str], env: dict) -> list[str]:
         put(".zshenv", "setopt NO_GLOBAL_RCS\n")          # read after /etc/zshenv: no /etc/zprofile, /etc/zshrc, /etc/zlogin
         put(".zshrc", "unset ZDOTDIR\n" + body)           # interactive, not a login shell: .zprofile / .zlogin are not read
         return [path, "-i"]
-    # w2-sec N-1 (security round 2): `--rcfile` does not stop a SYS_BASHRC build (Arch and its derivatives) from reading
-    # /etc/bash.bashrc first, which loads bash-completion → ~/.bash_completion and the user's completions directory (both
-    # Agent-writable). So bash starts with NOTHING (`--norc --noprofile`) and Agent J's file is read by a one-shot
-    # PROMPT_COMMAND at the first prompt (the file unsets it, then installs __aj_p and prints the first prompt marker
-    # itself); anything typed before that waits (M-2: the shell in front without a prompt). bash-completion, should the
-    # owner load it by hand, is pointed at nothing of theirs, and no completion spec is left from anywhere.
     nodir = os.path.join(d, "no-completions")
     os.mkdir(nodir, 0o700)
     env.update(BASH_COMPLETION_USER_FILE="/dev/null", BASH_COMPLETION_USER_DIR=nodir)
@@ -545,7 +539,7 @@ class PtyDesk:
         try:
             while not x.closing:
                 raw = await x.io.read(16384, IDLE_FLUSH)
-                if raw is None:                               # idle: P408's short-run rule; the shell's own editor in front
+                if raw is None:
                     await self._pty_out(x, x.vmask.flush(force=x.at_prompt and x.hold is None), False)
                     continue
                 if not raw:

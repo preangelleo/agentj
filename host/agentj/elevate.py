@@ -58,7 +58,7 @@ def refused_word(why: str) -> str:
     if why.startswith("passkey"):
         return "passkey"
     if why == "unverified_trigger":
-        return "context"     # hotfix 2026-11-10: was "shape" → 「主机没有收下这次的回答」, which sent the owner to refresh in vain
+        return "context"
     return why if why in ("late", "stale", "replay", "bad_signature", "no_key") else "shape"
 
 
@@ -90,7 +90,6 @@ def external_support(host, op, req=None) -> bool:
     from . import approval_level, provenance
     agent = getattr(host, "agent", None)
     step = {"support": "agentj support", "feedback_send": "agentj feedback"}.get(op)   # 0304 A2-②: grant gate = UV steps only
-    # security r1 F9: UV is decided from the actual step input; no input → a UV step (fail closed), never `{}`
     need = (provenance.owner_grant_required(agent, step, {k: v for k, v in req.items() if k != "t"})
             if isinstance(req, dict) else provenance.owner_grant_required(agent))
     return step is not None and (need or (not provenance.owner_speaking(agent) and not approval_level.autonomous(host)))
@@ -355,7 +354,6 @@ def system_password_ask(name: str, purpose: str) -> bool:
     return bool(_SYS_PW_NAME.search(name or "") or _SYS_PW_TEXT.search(purpose or ""))
 
 
-# 0.30.7: each Settings caller names its page (closed set; the page word is host code, never a wire field).
 SETTINGS_PAGES = {'keys': ('密钥', 'Keys'), 'mail': ('邮件通道', 'Mail channel'),
                   'provider': ('模型和 API Key', 'Models & API keys'), 'auth': ('AI 账户登录', 'AI account login')}
 
@@ -1570,13 +1568,9 @@ class Elevator:
             if not live or not live():
                 return False
         if card.get('kind') in ('login', 'vshare') and '_term_native' in card:
-            # 0.30.1 hotfix: the owner's own web-terminal unlock / password-share card. Its authority is the signed +
-            # UV-checked term_open / vault_share of that one device (`only`), the signed answer and, for login, sudo's
-            # own password check — not the Agent's turn, which moves on while the owner types the password.
             desk = getattr(self.host, 'term_desk', None)
             live = getattr(desk, 'native_cards', None)
             adapter = card.get('review_adapter')
-            # Only the Agent-turn context check is skipped: the review adapter must still be this card's, registered, live.
             return bool(live is not None and card['_term_native'] in live and not self.host.stopped()
                         and adapter is not None and adapter.card is card and adapter.host is self.host and not adapter.terminal
                         and self.host.__dict__.get('_approval_special', {}).get(adapter.rid) is adapter)
@@ -1590,9 +1584,6 @@ class Elevator:
             if adapter is None:
                 return True
             source = adapter.envelope['source']
-            # security r1 F12: the 541 rule. A verified owner turn that QUOTED material (suspicious, root.verified True)
-            # is still the owner's request: the card labels the material, and the paired signature + the sudo password
-            # typed on this card decide. A guest / group / forward / unknown origin (verified False) stays refused.
             quoted_by_owner = source.get('suspicious') is True and (source.get('root') or {}).get('verified') is True
             return (adapter.card is card and adapter.host is self.host and not adapter.terminal
                     and self.host.__dict__.get('_approval_special', {}).get(adapter.rid) is adapter
@@ -1612,10 +1603,6 @@ class Elevator:
             if source is provenance._UNSET or not provenance.is_owner(source):
                 return {'result': 'refused', 'why': 'authority_changed'}
             creator_live = paired[1]  # real creator checked above; never infer owner from worker context
-        # 0.30.6: the worker task below cannot resolve the creator's paired scope, so its snapshot used the main chat
-        # thread (an unrelated message, or an unverified turn that later moved on → save refused). A card a Settings
-        # caller marked (keys.py, provider_runtime, serve mail_key) inside a live paired owner request carries the
-        # host-built Settings origin instead; other paired frames keep their old source. Display only, never a grant.
         settings = (approval_review.origin_scope(settings_origin(self.host, card))
                     if creator_live is not None and card.get('kind') == 'secret' and card.get('settings_origin') in SETTINGS_PAGES
                     else contextlib.nullcontext())
@@ -1748,7 +1735,7 @@ class Elevator:
                 c['verify'] = _chat_verifier(c)
         if c["kind"] in ("sudo", "secret") and native_authority is None and (line := group_trigger_line(self.host)):
             key = "why" if c["kind"] == "sudo" else "purpose"     # 0313-open ruling 5: existing card text names the group
-            c[key] = with_group_line(line, c.get(key))           # r2 F1: whole field stays ≤ 300 (web limit)
+            c[key] = with_group_line(line, c.get(key))
         if native_authority is not None:
             native_authority.card = c
             from .native_scheduler_control import digest as native_digest
@@ -1873,7 +1860,7 @@ class Elevator:
         if c["kind"] == "secret" and res.get("receipt"):
             done_msg["verify"] = res["receipt"]["verify"]
         if c["kind"] == "secret" and res.get("result") == "unknown" and res.get("why") in ("new_task", "new_task_during_validation"):
-            done_msg["why"] = res["why"]      # 0.30.7 N4b: closed set (approval_special.LiveContextMoved.REASONS)
+            done_msg["why"] = res["why"]
         if res.get("elsewhere"):
             done_msg["elsewhere"] = 1
         if c["kind"] == "sudo" and res.get("saved"):
@@ -1907,9 +1894,6 @@ class Elevator:
                                    (f'Admin command {en} ("{what}")' if what else f"Admin command {en} · {c['id'][:8]}"))
         await self._deliver_card(lambda s: dict(done_msg, tail=tail) if s.cid in watching else dict(done_msg), only, c["id"])
         if not only:
-            # 5d3af65600 (11-14) sends card frames to approval-key holders only; a paired remote without an approval key
-            # still gets open cards from its reconnect snapshot (open_msgs), so it gets the closing status too: best
-            # effort, not queued, never the output tail (watching needs an approval key).
             approvers = set(self.host._approvers())
             for s in list(self.host.sessions.values()):
                 if s.state == "ready" and s.device not in approvers and self.st.is_allowed(s.pub):
@@ -1987,14 +1971,11 @@ class Elevator:
                 return self._sudo_verification_failed(c, detail)
             await self.host.send_app(s, {"t": "elev_refused", "id": c["id"], "why": refused_word(why)})
             if why == "unverified_trigger" and c["kind"] == "secret" and not c.get("busy") and self._signed_by(s, c, obj):
-                # hotfix 2026-11-10: a secret card refused for authority (Agent switched, history cleared, Stop
-                # everything) can never be saved again — retire it now so it neither lingers nor blocks a new request.
                 self._finish(c, {"result": "refused", "why": "authority_changed"})
             return
         sk = self.st.sign_key(s.device)
         ok = obj["ok"]
         from . import approval_trace
-        # The specialized answer signs the elevate-v1 message even under a v2 review envelope.
         approval_trace.receipt(self.st, rid, s.device, "allow" if ok else "deny", 1, "accepted")
         if c["kind"] == "secret":
             self.st.log("elev_delivery", id=c["id"], kind="secret", result="answered")
@@ -2129,7 +2110,6 @@ class Elevator:
             c['cancel'].set()
             c['busy']=False
             audit(self.st,c,result='unknown',reason='authority_changed',**signed)
-            # 0.30.7 N4b: a pin refusal (new task between the accepted answer and the write) keeps its typed reason.
             why = e.why if isinstance(e, approval_special.LiveContextMoved) else 'authority_changed'
             self._finish(c,{'result':'unknown','why':why,'_logged':True})
         except Exception:
@@ -2227,7 +2207,7 @@ class Elevator:
                     res = await asyncio.to_thread(run_sudo, c["argv"], value, c["cwd"], c["timeout"], self.sudo, c["cancel"],
                                                   c.get("live"))
                 ensure_live(completed_result=res)
-                why = None   # 0.26.9 #482: a requested save that is not kept is logged (names only), never silent
+                why = None
                 verified = res.get("prompts") == 1
                 if save_prf is not None and res.get("result") == "done" and res.get("prompts") == 0 and vv.get("save"):
                     try:
@@ -2454,9 +2434,6 @@ class Elevator:
 
     def _save(self, c: dict, value: bytearray) -> dict:
         from . import approval_special
-        # 0.31.1 (card_turn): an owner card is valid for its issuing turn; a new turn during the key validation wait no
-        # longer stops the write. Only a withdrawal, a changed Agent / conversation, a stop or the deadline does — and for
-        # a pinned (validating) card that ends with the typed reason (N4b / N5a), re-checked by the sink's own gate.
         pins = _pins_live_context(c) or _pins_sink_write(c)
         def ensure_source(validated=False):
             if pins and not self._source_allows(c):
@@ -2475,7 +2452,7 @@ class Elevator:
         if len(value) > MAX_VALUE:
             return {"result": "failed", "why": "value"}
         if callable(c.get("sink")):
-            gate_calls = []                     # r1 B-2: did the sink reach its gate in this save?
+            gate_calls = []
 
             def gate(validated=True):
                 gate_calls.append(bool(validated))
@@ -2647,7 +2624,7 @@ class Elevator:
             bad = google.request_shape(req)
             if bad:
                 return {"ok": False, "why": "shape", "detail": bad}
-            if req["op"] in ("connect", "disconnect", "install", "on", "off"):    # #436 round 1 (L1): google_api's turn gate
+            if req["op"] in ("connect", "disconnect", "install", "on", "off"):
                 from .google_api import refusal
                 no = refusal(getattr(self.host, "agent", None), op=req["op"], inp=req)
                 if no:
@@ -2814,7 +2791,7 @@ class Elevator:
                         approval_material.probe_secret_source, approval_material.secret_request_origin, self.host, peer)
                 else:
                     incoming_origin = await asyncio.to_thread(bounded_plan.caller_origin, self.host, peer)
-                from . import card_turn                  # 0.31.1: a process-proven caller (never the pickup / tty fallbacks)
+                from . import card_turn
                 verified_token = None if req['t'] == 'secret_out' else card_turn.verified(self.host, incoming_origin)
                 agent_pids = self.host._agent_pids()
                 caller = ctl_auth.refusal(peer, os.getpid(), agent_pids) if incoming_origin is None else None
@@ -2913,9 +2890,9 @@ class Elevator:
                 op = req.get("op")
                 why = host_diagnostics.caller_refusal(req, sock, self.host)
                 if op in host_diagnostics.SUPPORT_SUBMISSIONS:
-                    # ADR-0311b: the official support sink owns its delivery receipt independently of any native tool
-                    # or foreground/background lifecycle event. The existing support redaction and transport apply.
-                    res = await asyncio.to_thread(host_diagnostics.execute, self.st, req)
+                    from .support import owner_preview
+                    res = await asyncio.to_thread(host_diagnostics.execute, self.st, req,
+                                                  _confirm=owner_preview(self.host, asyncio.get_running_loop()))
                 elif why:
                     res = host_diagnostics.refused(why)
                 else:
@@ -2949,7 +2926,7 @@ class Elevator:
                     expected = ({"url": cloud.api_url(self.st, cfg) + "/v1/host/data", "channel": cloud.channel_of(self.st),
                                  "host_id": cfg.get("host_id"), "tenant": cfg.get("tenant")} if cfg else None)
                     if params["destination"] != expected or params["request"].get("op") not in library.PRICES \
-                            or type(params["credits_max"]) is not int or params["credits_max"] != library.PRICES[params["request"]["op"]] \
+                            or type(params["credits_max"]) is not int or params["credits_max"] != library.price(params["request"]) \
                             or params["currency"] != "Agent J credits":
                         raise Refused("shape", "paid query")
                     tool = "agentj data"
@@ -2981,7 +2958,7 @@ class Elevator:
                     res = await upgrade_friend.phone_offer(self.host, req["version"], peer)
                 elif req["op"] == "request_owner":
                     res = await upgrade_friend.owner_request(self.host, req.get("version"), fenced=True)
-                elif req["op"] == "friend":       # R-0060: the fenced Agent's `agentj update` asks first
+                elif req["op"] == "friend":
                     res = await upgrade_friend.answer(self.host, fenced=True)
                 else:                           # … and install / restart / rollback ops refuse during a friend turn
                     res = upgrade_friend.host_op_refusal(self.host, req) or \
@@ -3068,7 +3045,6 @@ class Elevator:
                 w.close()
                 return
             if isinstance(req, dict) and req.get("t") in ("agentsrelay_full", "agentsrelay_full_status"):
-                # 0.30.29: the fenced `agentj relay claude|codex --full` / `relay status` — same handlers as control.sock.
                 from . import relay_full
 
                 def emit(ev, w=w):
@@ -3080,7 +3056,6 @@ class Elevator:
                 w.close()
                 return
             if isinstance(req, dict) and req.get("t") == "jcard_data":
-                # 0.30.88: the fenced `agentj card data get|set` — only an owner card's own data file (jcards_card_data)
                 from . import jcards_card_data
                 res = await asyncio.to_thread(jcards_card_data.serve_request, self.st.root, req)
                 if callable(getattr(self.st, "log", None)):     # metadata only, never the content
@@ -3091,7 +3066,6 @@ class Elevator:
                 w.close()
                 return
             if isinstance(req, dict) and req.get("t") == "jcard_words":
-                # 0.30.88: the fenced `agentj card words` — only the English Words card's private word banks
                 from . import jcards_learning_english
                 res = await asyncio.to_thread(jcards_learning_english.serve_request, self.st.root, req)
                 if callable(getattr(self.st, "log", None)):     # metadata only, never the words
@@ -3181,9 +3155,6 @@ class Elevator:
                 w.close()
                 return
             if isinstance(req, dict) and req.get("t") == "form":
-                # P212 (§29): `agentj ask` — the form store lives outside the Agent fence; the host re-validates the form,
-                # puts it on the page and answers at once (the owner's answers arrive later as their own message).
-                # Same-UID socket evidence is required, never a request-supplied identity.
                 res = (await self.host.forms.agent(req) if peer is not None else
                        {"ok": False, "result": "refused", "why": "peer_unverified"})
                 w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
@@ -3244,7 +3215,6 @@ class Elevator:
             elif isinstance(req, dict) and req.get("t") == "secret_status":
                 res = await self.status_of(req)
             elif isinstance(req, dict) and req.get("t") == "file_status":
-                # st_AJrC: read-only final result of one queued file show / send ticket.
                 peers = getattr(self.host, "peers", None)
                 res = ({"result": "failure", "why": "broker_unavailable", "client_downloaded": False} if peers is None
                        else await peers.xfer.broker.file_status(req))

@@ -316,7 +316,6 @@ def deliver(host, name: str, title: str, text: str, recs: list, files: list) -> 
     return {"ok": True, "delivered": delivered, "files": len(recs), "bytes": size, "agent": agent}
 
 
-# ------------------------------------------------------------------ the main Agent sees it too (追加 2; P366 widens)
 SILENT = "〔静默消息〕"
 
 

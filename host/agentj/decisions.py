@@ -32,7 +32,7 @@ from pathlib import Path
 
 SCHEMA = "agentj.decision.v1"
 FIELDS = ("ts", "phase", "decision", "why", "evidence", "result")
-LIMITS = {"phase": 40, "decision": 300, "why": 500, "evidence": 300, "result": 200}   # P359's per-field caps
+LIMITS = {"phase": 40, "decision": 300, "why": 500, "evidence": 300, "result": 200}
 LINE_MAX = 1024                       # bytes per line written by `agentj decide` (one decision per stage, not per command)
 READ_MAX = 4 * 1024 * 1024            # a log larger than this is read from its tail only
 SINCE_MAX_DAYS = 366                  # `list --since` reaches back at most this far (one file per day)

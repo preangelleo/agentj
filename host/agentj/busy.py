@@ -28,21 +28,20 @@ COLORS = 9
 MAX_ITEMS = 32                 # on the wire; the phone shows up to 6 robots (12 on a wide screen of a strong computer) and "+n"
 ITEM_TTL = 12 * 3600           # an item file without a live pid (or a lost close) is gone after this long
 TEMP_TTL = 3 * 3600            # a sub-agent whose close never arrived
-BG_DONE = ("completed", "failed", "killed", "stopped", "error", "cancelled")   # P291: a background entry that is over
+BG_DONE = ("completed", "failed", "killed", "stopped", "error", "cancelled")
 PENDING_TTL = 120              # PreToolUse(Agent) description waiting for its SubagentStart
 RECONCILE_AFTER = 30           # 0393: a background sub-agent missing from the harness's own live-task list this long is gone
 WHO_MAX = 24
-LABEL_MAX = 120               # P154: the full human-readable title, not 5 characters
-LAST_MAX = 160                # P160: a sub-agent's latest tool description (detail only, never on the list)
+LABEL_MAX = 120
+LAST_MAX = 160
 REPORT_PATH_MAX = 400
-REPORT_HEAD_MAX = 240         # P160: the first non-empty line of a REPORT
+REPORT_HEAD_MAX = 240
 REPORT_READ = 16 * 1024
-LOAD_EVERY = 5                # P154: seconds between load samples …
+LOAD_EVERY = 5
 LOAD_STEP = 0.05              # … and the change that is worth a message
 GENERIC = {"", "general-purpose", "general", "explore", "plan", "claude", "fork", "task", "agent", "default",
-           "worker", "explorer", "subagent", "build"}      # P160: Codex's built-in roles / OpenCode's default agents too
+           "worker", "explorer", "subagent", "build"}
 CODEX_FINAL = ("completed", "errored", "shutdown", "interrupted", "notFound")
-# ADR-0305: why an entry ended (outcome + short ASCII end_reason) rides into its finished record and the completion notice
 OUTCOMES = ("completed", "failed", "interrupted", "unknown")
 CODEX_OUTCOME = {"completed": "completed", "errored": "failed", "shutdown": "interrupted", "interrupted": "interrupted",
                  "notFound": "unknown", "failed": "failed"}
@@ -83,7 +82,7 @@ def pidns() -> str:
         return ""
 
 
-RECEIPT_MAX = 16384            # ADR-0313: a finished receipt's byte cap (written and read)
+RECEIPT_MAX = 16384
 HEARTBEAT = 30                 # `agentj busy run` in another PID namespace touches its file this often …
 STALE = 120                    # … and serve drops it after this long without one
 
@@ -111,7 +110,6 @@ def item(key: str, who, kind: str, label="", lk=None, since=None, pid=None, sess
 META_LIMITS = {"harness": 32, "model": 100, "effort": 24, "cwd": 400, "workflow": 80, "role": 80, "parent": 80, "where": 40, "todo": 20}
 
 
-# ---- 0.26.9 #444 (ADR-0269-w4-web, own block): where a background command runs, and wait loops are not workers ---------
 _SSH_ARG = set("bcDEeFIiJLlmOoPpQRSWw")          # ssh options that take a value
 _WAIT_LOOP = re.compile(r"^\s*(?:until|while)\b[\s\S]*\bsleep\b")
 
@@ -280,7 +278,7 @@ def read_items(root, now: float | None = None) -> list[dict]:
             if raw.get("dispatch_bound") is True:
                 it["dispatch_bound"] = True
             it["self_reported"] = True
-            it["_ctime"] = p.stat().st_ctime        # hotfix #455 R2-S1: kernel-set, judged at first sight, never kept
+            it["_ctime"] = p.stat().st_ctime
             if isinstance(raw.get("proc_start"), str):
                 it["proc_start"] = raw["proc_start"][:80]
             if "pid" in it and it.get("ns", me) != me:      # another PID namespace (inside the fence): its heartbeat
@@ -291,7 +289,7 @@ def read_items(root, now: float | None = None) -> list[dict]:
                 gone = (bool(it.get("proc_start") and it["proc_start"] != process_table.identity(translated))
                         if translated is not None else now - p.stat().st_mtime > STALE)
                 it["source_ns"] = it.get("ns")
-                it["ns_other"] = True                       # P423 #160: its pid means nothing here (survives_restart)
+                it["ns_other"] = True
             else:
                 gone = "pid" in it and not _alive(it["pid"])
             if gone or ("pid" not in it and now - it["since"] > ITEM_TTL):
@@ -381,7 +379,6 @@ def unit_names(unit: str, desc: str) -> tuple[str | None, str, str | None]:
     return who, unit.removesuffix(".service"), cmd[:CMD_MAX]
 
 
-# P302 (owner 09:47: P290 / P302 / P303 sat under 「临时帮手 · 不属于任何工作流」): a dispatch unit runs a CEO in some folder
 
 
 
@@ -811,7 +808,6 @@ def delivery_status(it, code):
             "delivery_reason": "report_present" if valid else "report_missing_or_empty"}
 
 
-# P262: completion receipts are local metadata, never argv or report contents.
 def write_finished(root, it, code):
     d = items_dir(root) / "finished"
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -820,7 +816,7 @@ def write_finished(root, it, code):
     it = dict(it)
     if isinstance(it.get("log_tail"), str):
         it["log_tail"] = redact(it["log_tail"], paths=True)[-2048:]
-    while True:     # ADR-0313: a receipt the reader skips loses the real exit code (a CJK / many-line tail passed 4 KB)
+    while True:
         data = json.dumps({**it, **delivery_status(it, code), "ended": time.time(), "exit_code": code}, ensure_ascii=False).encode()
         if len(data) <= RECEIPT_MAX or not it.get("log_tail"):
             break
@@ -1017,7 +1013,7 @@ class Board:
     def __init__(self, root, on_change=None, verify_sources=False):
         self._lock = threading.RLock()
         self.verify_sources = verify_sources
-        self.trusted = None                    # P570: is the launching turn the owner's / the host's own?
+        self.trusted = None
         self.launched = {}
         self.native_starts = {}                # timing only; native-launches remains the source authority
         self.evidence = {}
@@ -1038,19 +1034,19 @@ class Board:
         self.mem: dict[str, dict] = {}
         self.outside: list[dict] = []
         self.units: list[dict] = []
-        self.finished = deque()              # P262: terminal events, drained by serve on its event loop
+        self.finished = deque()
         self.started_n = 0                   # N-S1: how many items ever appeared (todo_provenance: was there background work?)
         self.pending: list[dict] = []          # shared hooks: [{session, type, desc, at}]
         self.colors: dict[str, int] = {}
         self.colors_dirty = False
         self.on_change = on_change or (lambda: None)
         self.sent = None
-        self.load: float | None = None         # P154: the last load value published (changes only by > LOAD_STEP)
+        self.load: float | None = None
         self.load_at = 0.0
-        self.cap: int | None = None            # P154 追加 11: running + how many more the Agent J host can take (P156 capacity)
-        self.last: dict[str, dict] = {}        # P160: key → {text, at}, a sub-agent's latest tool call (detail only)
-        self.alias: dict[str, str] = {}        # P160: a child id (Claude tool_use, Codex thread, OpenCode session) → item key
-        self.child: dict[str, dict] = {}       # P160: Codex child thread / OpenCode v2 child session → {who, label}
+        self.cap: int | None = None
+        self.last: dict[str, dict] = {}
+        self.alias: dict[str, str] = {}
+        self.child: dict[str, dict] = {}
         self.launch = None                     # #450: serve's busy_launch.Launch (the CLI never judges launches)
         self.chain = None                      # 0269-w3-policy E2: serve's "owner chain of the running turn" (or None)
         if self.root is not None:
@@ -1076,11 +1072,11 @@ class Board:
         if old:
             it.update(task_meta(old))
             if old.get("bg"):
-                it["bg"] = True        # P426: once background, its end is a 「后台活已结束」 one
+                it["bg"] = True
         if not old and session and late:
             it["foreign"] = self.launched.get(key) is not False  # historical launch, independent of this recovery turn
         elif (old or {}).get("foreign") or (not old and session and self.trusted and not self.trusted()):
-            it["foreign"] = True       # P570; late: first seen in Stop (restart), launcher unknown
+            it["foreign"] = True
         elif old and old.get("foreign") is False or not old and session and not late and self.trusted and self.trusted():
             it["foreign"] = False      # explicit host-observed launch; absence is never proof
             if old and old.get("chain"):
@@ -1089,7 +1085,7 @@ class Board:
                 with contextlib.suppress(Exception):
                     if c := self.chain():
                         it["chain"] = c       # E2: launched in an owner turn — its completion may carry the owner's words
-        if session and not old and not (late and key in self.launched):   # P570b: launch trust, kept after the item ends
+        if session and not old and not (late and key in self.launched):
             self.launched[key] = bool(it.get("foreign") or not self.trusted)
             self.native_starts[key] = {"since": it["since"], "generation": it["generation"], "label": it["label"]}
             while len(self.launched) > 64:
@@ -1220,7 +1216,7 @@ class Board:
         self.pending = [p for p in self.pending if now - p["at"] < PENDING_TTL]
         if ev.get("agent_id"):
             self.annotate(f"{scope}:{sid}:{clean(ev.get('agent_id'), 80)}", model=ev.get("model"), cwd=ev.get("cwd"))
-        if name == "PreToolUse" and ev.get("agent_id"):            # P160: a sub-agent's own tool call → its detail
+        if name == "PreToolUse" and ev.get("agent_id"):
             self.note(f"{scope}:{sid}:{clean(ev.get('agent_id'), 80)}", tool_desc(ev.get("tool_name"), ev.get("tool_input")))
         if name == "PreToolUse" and ev.get("tool_name") in AGENT_TOOLS and not ev.get("agent_id"):
             ti = ev.get("tool_input") if isinstance(ev.get("tool_input"), dict) else {}
@@ -1246,7 +1242,7 @@ class Board:
                 self.mark_bg(f"{scope}:{sid}:{aid}")
         elif name == "SubagentStop":
             aid = clean(ev.get("agent_id"), 80)
-            if aid:            # P426: foreground unless it was launched / listed as background work
+            if aid:
                 self.stop(f"{scope}:{sid}:{aid}", fg=True, outcome="completed", end_reason="subagent_stop")
         elif name == "PostToolUse" and not ev.get("agent_id"):
 
@@ -1274,7 +1270,7 @@ class Board:
                     self.mark_bg(f"{scope}:{sid}:{clean(str(t.get('id')), 80)}")
                 if isinstance(t, dict) and t.get("id") and t.get("status") not in BG_DONE:
                     live.add(self._background(scope, sid, t, True))
-                elif isinstance(t, dict) and t.get("id"):      # ADR-0305: its listed final status is the outcome
+                elif isinstance(t, dict) and t.get("id"):
                     self.stop(f"{scope}:{sid}:{clean(str(t.get('id')), 80)}", fg=True, exit_code=event_exit(t),
                               outcome=NATIVE_OUTCOME.get(t.get("status")), end_reason="stop_hook")
 
@@ -1316,7 +1312,7 @@ class Board:
         t = ev.get("type")
         if t == "assistant" and ev.get("parent_tool_use_id"):
             self.annotate(f"{scope}:tu:{clean(ev.get('parent_tool_use_id'), 80)}",
-                          model=(ev.get("message") or {}).get("model"))     # P160: inside a sub-agent → its latest tool call
+                          model=(ev.get("message") or {}).get("model"))
             for b in (ev.get("message") or {}).get("content") or []:
                 if isinstance(b, dict) and b.get("type") == "tool_use":
                     self.note(f"{scope}:tu:{clean(ev.get('parent_tool_use_id'), 80)}", tool_desc(b.get("name"), b.get("input")))
@@ -1342,7 +1338,7 @@ class Board:
                     else:                     # 0393: no readable id — the end events still find it by its tool_use_id
                         self.mem[key]["bg_task"] = True
                 else:
-                    self.stop(key, fg=True)   # P426: its result came back inside this turn
+                    self.stop(key, fg=True)
         elif t == "system" and ev.get("subtype") == "background_tasks_changed" and isinstance(ev.get("tasks"), list):
             # 0393: the harness's own list of live background tasks — the reconciliation source (see live_tasks)
             self.live_tasks(scope, {tid for x in ev["tasks"] if isinstance(x, dict) and x.get("status") not in BG_DONE
@@ -1576,7 +1572,7 @@ class Board:
                     if isinstance(meta.get("sessionId"), str):
                         self._alias(f"{scope}:s:{clean(meta['sessionId'], 80)}", k)
                 elif st.get("status") in ("completed", "error"):
-                    self.stop(k, fg=turn_on, outcome=NATIVE_OUTCOME[st["status"]], end_reason="task_part")   # P426: ended inside our turn = foreground
+                    self.stop(k, fg=turn_on, outcome=NATIVE_OUTCOME[st["status"]], end_reason="task_part")
             elif isinstance(part.get("sessionID"), str):
                 self.note(f"{scope}:s:{clean(part['sessionID'], 80)}", tool_desc(part.get("tool"), inp) or clean(st.get("title"), 200))
         elif t == "session.created":
@@ -1684,7 +1680,7 @@ class Board:
                         result = unit_end(it["key"][5:], run)
                         if result is None:
                             retained.append(it)  # still running, or lookup failed: try next scan
-                        elif not it.get("covered"):  # hotfix #455: a unit wrapping a `busy run` ends through that job's receipt
+                        elif not it.get("covered"):
                             ended.append(({**it, "foreign": True, **restart_meta(result)}, result.get("exit_code"), result.get("ended")))
                 for it in scanned:
                     if it["key"] in old:
@@ -1735,8 +1731,6 @@ class Board:
                 v["activity_at"] = v["checked_at"]
 
     def reconcile_claude(self, scope, transcript=None):
-        # Audit 11-22 N-H1: the stat + 256 KB tail read happen with no Board lock held; the lock is taken per transcript
-        # to decide (snapshot) and to apply. Runs in a worker thread (serve busy_loop) or on the loop (shared Stop hook).
         lock = self._unlocked()
         with lock:
             paths = {scope: transcript} if transcript else dict(self.claude_transcripts)
@@ -1746,9 +1740,6 @@ class Board:
                 if not path or not (any(v.get("session") == owner for v in list(self.mem.values()))
                                     or any(k.startswith(owner + ":") for k in self.native_starts)):
                     continue
-            # R-0049 H10: every effect below depends only on the transcript's tail and on which keys mem / alias /
-            # launched / native_starts hold. When neither changed since a pass that left nothing waiting on the clock,
-            # this pass would do nothing — skip the 256 KB read and reparse.
             try:
                 stt = os.stat(path)
             except OSError:
@@ -2046,7 +2037,7 @@ def detail_of(v: dict, last: dict | None, run=subprocess.run) -> dict:
     if last:
         d["last"] = {"text": red(last["text"]), "at": last["at"]}
     if v.get("cmd"):
-        d["cmd"] = red(v["cmd"])[:CMD_MAX]                     # P200: the raw command line, detail only
+        d["cmd"] = red(v["cmd"])[:CMD_MAX]
     path = v.get("report") or (unit_report(v["key"][5:], run) if src == "unit" else None)
     rep = report_head(path) if path else None
     if rep:
@@ -2255,8 +2246,6 @@ def cmd_busy(a) -> int:
         key = a.key if a.key.startswith(("cli:", "run:")) else "cli:" + a.key
         native = False
         if key.startswith("run:"):
-            # R-0047 item 3 (security r1): a Host-native dispatch ends at the Host first (authority, pending approvals,
-            # then the job); the board file goes after. No Host → nothing native is running.
             from . import names
             from .state import State
             try:

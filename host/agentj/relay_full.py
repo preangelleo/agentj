@@ -68,12 +68,11 @@ RESULTS_MAX = 32
 DIR = "agentsrelay"
 HOMES = "run-homes"
 STOP_GRACE = 3                  # s between TERM and KILL on stop-everything / serve stopping
-PIPE_GRACE = 2                  # s to drain stdout / stderr once the job's group is gone (r3 N2b)
+PIPE_GRACE = 2
 _HIDDEN = frozenset(("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"))
-# r2 N4: visible categories that render blank (variation selectors, CGJ, Hangul fillers, braille blank, Khmer AQ / AA)
 _BLANK = frozenset((*map(chr, range(0xFE00, 0xFE10)), *map(chr, range(0xE0100, 0xE01F0)),
                     "\u034f", "\u115f", "\u1160", "\u3164", "\uffa0", "\u2800",
-                    "\u17b4", "\u17b5"))        # r3 N4: Khmer inherent vowels AQ / AA (Mn, render blank)
+                    "\u17b4", "\u17b5"))
 _D = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
 FIELDS = {"channel", "cwd", "task", "model", "minutes", "request_sha256"}
 WITHHELD = "（输出已隐藏：本机密钥扫描不完整 / output withheld: local secret scan incomplete）"
@@ -577,7 +576,7 @@ async def _handle(host, req: dict, emit, mark: dict) -> dict:
     why = await asyncio.to_thread(task_refusal, spec["task"], spec["cwd"])
     if why:
         return _refused(host, why)
-    agent_dir = card_workdir(host)            # r3 N1: the folder the card's index is built for, recorded now
+    agent_dir = card_workdir(host)
     why = await asyncio.to_thread(display_refusal, spec, host.lang, agent_dir)
     if why:
         return _refused(host, why, NOT_DISPLAYABLE if why == "task_not_displayable" else None)
@@ -601,15 +600,11 @@ async def _handle(host, req: dict, emit, mark: dict) -> dict:
     if why:
         return _refused(host, why, channel=ch)
     rid = answer["grant_info"]["rid"]
-    # r4 N1: the signed card must be the raw request itself — Host.ask builds its own index, and a value present only
-    # while it ran (planted, then removed) masks the task on the card yet passes every check before and after.
     why = signed_refusal(answer["grant_info"], tool_input, spec)
     if why:
         return _refused(host, why, NOT_DISPLAYABLE, rid=rid)
     if host.stopped() or host.stopping.is_set():
         return _refused(host, "estop" if host.stopped() else "serve_stop", rid=rid)
-    # r3 N1: what the owner approved must still be what the card would show now — same agent folder, and a fresh
-    # index (an .env edited while the card was open) leaves task and folder unmasked; else nothing runs.
     if card_workdir(host) != agent_dir:
         return _refused(host, "agent_folder_changed", rid=rid)
     why = (await asyncio.to_thread(task_refusal, spec["task"], spec["cwd"])
@@ -725,7 +720,7 @@ async def _watch(host, spec, key, run_id, proc, wait_t, began, end, say) -> dict
         if timed_out:
             await _stop(proc, wait_t)
         else:
-            _group_kill(proc)                 # r3 N2b: the leader ended on its own — so does the rest of its group
+            _group_kill(proc)
         await _drain((out_t, err_t))          # bounded: a pipe held outside the group cannot keep the job / slot
     except asyncio.CancelledError:            # serve stopping: stop OUR child's process group, record it, re-raise
         await _stop(proc, wait_t, STOP_GRACE)
@@ -803,7 +798,7 @@ async def stop_all(host, why: str) -> int:
         rt["stops"].setdefault(run_id, why)
     await asyncio.gather(*(_stop(proc, wait_t, STOP_GRACE) for _, (proc, wait_t, _b) in jobs), return_exceptions=True)
     for run_id, (proc, _w, began) in jobs:
-        if run_id not in rt["active"]:      # r2 N3: its own _handle already wrote the end and forgot it
+        if run_id not in rt["active"]:
             continue
         await _ledger_end(host, run_id, "stopped", proc.returncode, rt["stops"].get(run_id, why), began)
         await asyncio.to_thread(drop_home, host.st, run_id.split(":", 1)[1])

@@ -52,9 +52,6 @@ ALLOWED = {
     "application/json": ".json", "audio/webm": ".webm", "audio/ogg": ".ogg", "audio/mpeg": ".mp3", "audio/mp4": ".m4a",
     "video/mp4": ".mp4", "audio/aac": ".aac", "audio/wav": ".wav", "audio/x-wav": ".wav",
 }
-# P166: any file from the owner. Common types get a fixed extension; any other well-formed MIME keeps a scrubbed extension
-# of the client's name (letters and digits only, ≤ 10 — a display hint, never a path) or `.bin`. Group members on Telegram
-# stay on ALLOWED (telegram.media_of).
 MORE = {
     "audio/x-m4a": ".m4a", "audio/m4a": ".m4a", "audio/x-mp4": ".m4a", "audio/mp3": ".mp3", "audio/x-aac": ".aac",
     "audio/flac": ".flac", "audio/x-flac": ".flac", "audio/opus": ".opus", "audio/amr": ".amr", "audio/3gpp": ".3gp",
@@ -88,7 +85,6 @@ def ext_for(mime: str, name) -> str:
         return MORE[mime]
     m = _EXT.search(unicodedata.normalize("NFKC", str(name or "")).replace("\x00", ""))
     return "." + m.group(1).lower() if m else ".bin"
-# P184: contacts / calendar / mail exports the owner hands the Agent (`agentj contacts import`, reading an invitation or a mail).
 ALLOWED.update({"text/vcard": ".vcf", "text/x-vcard": ".vcf", "text/directory": ".vcf", "text/calendar": ".ics",
                 "message/rfc822": ".eml", "application/mbox": ".mbox"})
 

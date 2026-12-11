@@ -53,8 +53,6 @@ def _installed_state(st, doc):
     if not installed or cfg.get("isolation_default") is False:
         return chosen is True, False, chosen is None
     legacy = (cfg.get("agent") or {}).get("fence")
-    # 0.31.0 ran fenced unless either source said off, and wrote `fence: true` for every configured Agent: only the
-    # old `--unfenced` flag is an owner's choice there. A conflict = an explicit on beside that flag, nothing else.
     return chosen if type(chosen) is bool else legacy is not False, chosen is True and legacy is False, False
 
 

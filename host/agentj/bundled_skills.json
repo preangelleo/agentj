@@ -10,6 +10,7 @@
     "agentj-calendar",
     "agentj-capability",
     "agentj-cards",
+    "agentj-cloudflare",
     "agentj-commands",
     "agentj-config",
     "agentj-contacts",
@@ -71,6 +72,9 @@
     "agentj-cards": [
       "SKILL.md",
       "three-card-protocol.md"
+    ],
+    "agentj-cloudflare": [
+      "SKILL.md"
     ],
     "agentj-commands": [
       "SKILL.md"

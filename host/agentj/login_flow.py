@@ -58,7 +58,7 @@ def detect(kind, text) -> dict | None:
     """→ {"agent", "why"} when `text` is the harness's own login failure, else None. Cheap: called on every reply text."""
     if kind not in AGENTS or not isinstance(text, str) or not text.strip() or len(text) > SHORT or "```" in text:
         return None
-    if ar.classify(kind, text) in ("balance", "rate_limit"):     # P258 order: a no-credit / 429 reply never starts a re-login
+    if ar.classify(kind, text) in ("balance", "rate_limit"):
         return None
     lines = [ln.strip() for ln in ar.plain(text).splitlines() if ln.strip()]
     if not lines or len(lines) > LINES:

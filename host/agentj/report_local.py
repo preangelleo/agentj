@@ -10,8 +10,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-# Reviewed web-page-report installation, 2026-11-03. Includes scripts, registry,
-# schemas, examples and assets, not merely a same-directory self-reported hash.
 TRUSTED_SHA256 = '3a9b062cfdcd889fef5990bce4d55993e4e76eaf93e034ae4ca51388b623c590'
 
 

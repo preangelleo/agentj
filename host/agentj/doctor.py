@@ -31,7 +31,7 @@ from . import proxy
 OK, WARN, FAIL = "ok", "warn", "fail"
 MARK = {OK: "✓", WARN: "!", FAIL: "✗"}
 NET_TIMEOUT = 6
-DOCTOR_RELAY_WAIT = 20     # s doctor waits for a just-started serve's first relay connection (P127)
+DOCTOR_RELAY_WAIT = 20
 
 
 def _c(cid: str, status: str, summary: str, hint: str = "") -> dict:
@@ -150,7 +150,6 @@ def check_keep_awake() -> dict:
               "主机自动休眠已禁用（接电源）/ Host idle sleep disabled (AC)" if r.get("awake") is True else
               "主机可能休眠或无法确认 / Host may sleep or policy is unknown",
               "agentj keep-awake status --json · agentj keep-awake setup; " + (r.get("guidance") or keep_awake.LIMITS)
-              # P418 (#183): a Mac whose closed lid no longer sleeps says so on every check
               + (" ⚠ " + keep_awake.REMIND["zh"] + " / " + keep_awake.REMIND["en"] if r.get("system") == "macos" and r.get("lid_awake") else ""))
 
 
@@ -174,10 +173,6 @@ def check_browser(st: State) -> dict:
               "; ".join(r.get("hints") or []) or "agentj browser setup")
 
 
-# P205: inside the Agent fence the host's state directory is an empty mount and control.sock is hidden — `state` and `serve`
-# cannot be checked from there. Such a row is a ! (never ✗) with "unverifiable": true; `update apply` then asks the host
-# itself (elevate.sock) or reports `unverifiable_in_fence`. A WARN, not a new status: an older `update apply` (the version
-# being upgraded from runs this doctor) only knows ok / warn / fail and would read anything else as a failure.
 UNVERIFIABLE = ("在 Agent 的隔离环境里看不到主机状态，无法在这里核对 / inside the Agent's isolated environment the host's state is "
                 "hidden, so it cannot be checked here")
 UNVERIFIABLE_HINT = ("请主人在手机上看版本，或在隔离外（Agent J 主机终端）运行 agentj doctor / ask the owner to check the version on the "
@@ -193,11 +188,6 @@ def _fenced() -> bool:
     return fence.inside()
 
 
-# ADR-0269-fenced-doctor: bwrap hides the state directory behind an empty tmpfs (ENOENT, which Path.exists tolerates); the
-# macOS sandbox denies it (EPERM, which Path.exists raises) — the 0.26.8a1 Mac Intel upgrade matrix crashed the whole
-# doctor in check_wechat → _serve_status → State.exists(). Every check_* below is wrapped once (end of module): a
-# PermissionError becomes the same ! "unverifiable" row inside the fence, and a plain row naming the denial outside it
-# (never hidden as unverifiable there). One check that cannot read never takes the other rows down with it.
 _LIST_CHECKS = frozenset(("check_asr", "check_preferences", "check_main_identity"))
 _CHECK_IDS = {"check_harness_setup": "first-setup", "check_session_mode": "session", "check_jev_key": "jev",
               "check_onboarding": "onboard", "check_migration": "migrate", "check_heartbeat_prompt": "heartbeat-template",
@@ -231,7 +221,7 @@ def check_state(st: State) -> dict:
         return _unverifiable("state")
     try:
         present = st.exists()
-    except PermissionError as e:       # ADR-0269-fenced-doctor: outside the fence a denied state directory is a real fault
+    except PermissionError as e:
         return _c("state", FAIL, "权限不对 / permission denied", f"chmod 700 {tilde(str(st.root))}; files 600 ({tilde(str(e.filename or e))})")
     if not present:
         return _c("state", FAIL, f"没初始化 / not initialised ({tilde(str(st.root))})", "agentj init")
@@ -369,7 +359,7 @@ def check_relay(st: State) -> dict:
     ok, why = probe_relay(relay, net=net)
     if ok:
         selected = proxy.relay_summary(relay)
-        try:                                       # P317: the device probe alone was green while the host leg never came up
+        try:
             status, leg, hint = _host_leg(st, relay)
         except Exception as e:  # noqa: BLE001 — a doctor row, never a crash
             status, leg, hint = WARN, f"主机腿：检查失败 / host leg: check failed ({_why(e)})", ""
@@ -512,7 +502,7 @@ def check_codex_shared(st: State) -> dict | None:
         return None
     from . import shared_codex
     sid = shared_codex.effective_pin(st, c.get("shared_session_id")) or st.agent_session("codex") or ""
-    if not sid and shared_codex.clear_pending(st, c.get("shared_session_id") or ""):     # P328: the phone's /clear
+    if not sid and shared_codex.clear_pending(st, c.get("shared_session_id") or ""):
         return _c("codex_shared", OK, "Codex 共享：手机刚开了新对话，下一条消息新开 Codex 会话 / "
                   "the phone started a new conversation; the next message opens a new Codex thread")
     if sid:
@@ -523,7 +513,7 @@ def check_codex_shared(st: State) -> dict | None:
                 raise shared_codex.Refusal("wrong thread/project")
             _, ctx, active = shared_codex.scan(path)
         except (OSError, ValueError) as e:
-            if getattr(e, "missing", False):         # P330 (FEEDBACK 26): the pinned thread's rollout is gone
+            if getattr(e, "missing", False):
                 rows = shared_codex.candidates(c["dir"], {sid}, shared_codex.HEAL_CHOICES)
                 nxt, how = shared_codex.heal_pick(rows)
                 then = (f"手机下一条消息会改接 {nxt[:8]} / the next phone message follows {nxt[:8]}" if nxt else
@@ -723,7 +713,7 @@ def check_agent_cli(st: State, svc: dict) -> dict:
             return _c("agent_cli", FAIL, f"{AGENT_LABEL[k]} {tilde(exe)} 运行失败 / does not run (`{k} --version`)",
                       f"重装 {AGENT_LABEL[k]} / reinstall {AGENT_LABEL[k]}")
         login, where = (harness.opencode_login(ver, c.get("model") if c and c.get("kind") == "opencode" else None, exe)
-                        if k == "opencode" else _login(k))     # P298: "free" = an OpenCode free model, no key needed
+                        if k == "opencode" else _login(k))
         found.append((k, exe, ver, login, where))
     if not found:
         if c:
@@ -753,12 +743,12 @@ def check_agent_cli(st: State, svc: dict) -> dict:
             s += " · doctor runs inside Claude Code (its token is hidden from child commands)"
         return _c("agent_cli", OK if ready else WARN, s + " · service login " + ("available" if ready else "missing"),
                   "" if ready else service.token_hint(svc.get("name") or service.name()))
-    if k == "opencode":                              # P310: a Bailian plan in OpenCode's config — key NAME and presence only
+    if k == "opencode":
         from . import bailian
         for f in bailian.facts():
             s += (f" · 阿里百炼 {f['provider']}: key {f['key_env'] or '—'} " +
                   ("已存 / set" if f["key_set"] else "未存 / not set (agentj provider bailian → key card)"))
-        from . import ark                            # P315: the Volcano Ark Coding Plan, same facts
+        from . import ark
         for f in ark.facts():
             s += (f" · 火山方舟 {f['provider']}: key {f['key_env'] or '—'} " +
                   ("已存 / set" if f["key_set"] else "未存 / not set (agentj provider ark → key card)"))
@@ -788,7 +778,7 @@ def check_agent_cli(st: State, svc: dict) -> dict:
         fail = auth.get('last_failure') if isinstance(auth.get('last_failure'), dict) else {}
         from .agent_opencode import PROVIDER_NOTES
         reason = fail.get('reason') if fail.get('reason') in PROVIDER_NOTES else None
-        if isinstance(auth.get('subagents'), dict):     # P426: 「OpenCode 子 Agent：已开启（general、explore）」
+        if isinstance(auth.get('subagents'), dict):
             from .opencode_subagents import state_text
             s += ' · ' + state_text(auth['subagents'], 'zh') + ' / ' + state_text(auth['subagents'], 'en')
         if reason:
@@ -802,7 +792,7 @@ def check_agent_cli(st: State, svc: dict) -> dict:
                       '优先使用 Claude Code。OpenCode /provider.connected 只证明已配置连接；核实选中 provider/model。换 key 后 Agent J 在下一条消息前自动重启它启动的 OpenCode，接着原对话（也可运行 agentj agent restart）；附着的Agent J 主机 OpenCode 要你自己重启。 / Prefer Claude Code. Connected is not a live key test. After a key change Agent J restarts its own OpenCode before the next message (or `agentj agent restart`); restart an attached desktop server yourself.')
         return _c('agent_cli', WARN, s + ' · runtime provider authentication unknown',
                   '优先使用 Claude Code；OpenCode 需运行中的 GET /provider.connected 才能确认所选连接。凭据文件或数据库存在不等于已登录；换 key 后 Agent J 会在下一条消息前自动重启它启动的 OpenCode。 / Prefer Claude Code; store existence is not authentication. Check the running provider connection; Agent J restarts its own OpenCode after a key change.')
-    if k == "kimi":                                 # P305: Kimi's own config that a phone card cannot cover (names only)
+    if k == "kimi":
         from . import agent_kimi
         f = agent_kimi.config_facts()
         if f["allow_rules"]:
@@ -810,17 +800,17 @@ def check_agent_cli(st: State, svc: dict) -> dict:
         if login == WARN:
             return _c("agent_cli", FAIL if c else WARN, s, agent_kimi.login_text((c or {}).get("region"), "zh") + " / " +
                       agent_kimi.login_text((c or {}).get("region"), "en"))
-    if k == "qwen":                                 # P310: Qwen's own settings that a phone card cannot cover (names only)
+    if k == "qwen":
         from . import agent_qwen
         f = agent_qwen.settings_facts()
         if f["allow_rules"]:
             s += f" · ~/.qwen/settings.json: {f['allow_rules']} permissions.allow rule(s) run without a phone card"
         if login == WARN:
             return _c("agent_cli", FAIL if c else WARN, s, agent_qwen.login_text("zh") + " / " + agent_qwen.login_text("en"))
-    if k == "dsh":                                  # P329: DeepSeek Harness — Agent J's route or the owner's own setup (names only)
+    if k == "dsh":
         from . import agent_dsh
         why = agent_dsh.config_problem()
-        if why:                                      # P329: serve refuses to start dsh until the owner moves it aside
+        if why:
             return _c("agent_cli", FAIL, s + f" · ~/.dsh: {why}", agent_dsh.config_text(why, "zh") + " / " +
                       agent_dsh.config_text(why, "en"))
         if login == WARN:
@@ -1045,7 +1035,7 @@ def check_seat(st: State) -> dict:
 
 
 def _serve_status(st: State, *, claude_api_auth: bool = False) -> dict | None:
-    try:                       # ADR-0269-fenced-doctor: control.sock is hidden in the fence; EPERM there is "not visible"
+    try:
         if _fenced() or not st.exists():
             return None
     except PermissionError:
@@ -1191,7 +1181,7 @@ def check_serve(st: State) -> dict:
     if res is None:
         return _c("serve", WARN, "没在运行 / not running", "agentj service install   (or `agentj serve` in a terminal)")
     if not res.get("relay_up") and res.get("relay_state", res.get("relay")) == "connecting":
-        res = _wait_relay(st, res)          # P127: right after a start, give the first connection a moment
+        res = _wait_relay(st, res)
     up = res.get("relay_up")
     readiness = res.get("harness_readiness") or {}
     if res.get("agent") == "claude" and (res.get("agent_status") in ("down", "none", None)
@@ -1199,7 +1189,7 @@ def check_serve(st: State) -> dict:
         return {**_c("serve", WARN, "后台服务在运行，但 Claude 会话没接上 / Service running, but the Claude session is disconnected",
                      "agentj doctor --reconnect"), "session_disconnected": True}
     obs = res.get("agent_observe") if isinstance(res.get("agent_observe"), dict) else {}
-    if obs.get("down") is True:     # P192 (B17): the shared session's observe loop gave up after repeated errors
+    if obs.get("down") is True:
         return _c("serve", WARN, "在运行 / running · 共享会话读取连续出错，已标记断开 / shared session reads kept failing, "
                   f"marked down ({_short(str(obs.get('error') or '?'), 40)} ×{obs.get('errors', '?')})",
                   "agentj doctor --reconnect")
@@ -1208,10 +1198,10 @@ def check_serve(st: State) -> dict:
                   "在手机菜单卡片选择操作 / Choose an action on the phone menu card")
     note = (f" · 共享会话读取重试中 / shared session read retrying ×{obs['errors']}"
             if isinstance(obs.get("errors"), int) and obs["errors"] > 0 else "")
-    if not up and res.get("relay_state", res.get("relay")) == "connecting":   # P129: just started, first link not up yet — not a fault
+    if not up and res.get("relay_state", res.get("relay")) == "connecting":
         return _c("serve", OK, "在运行 / running · 正在连接中继 / relay connecting" + note, "")
     from . import relaydiag
-    stuck = "" if up else relaydiag.text2(res.get("relay_last"))   # P317: where the host leg sticks, not only "reconnecting"
+    stuck = "" if up else relaydiag.text2(res.get("relay_last"))
     return _c("serve", OK if up else WARN, "在运行 / running · relay " + ("connected" if up else "reconnecting") + note
               + (f" · {stuck}" if stuck else ""), "" if up else "agentj doctor --reconnect")
 
@@ -1224,7 +1214,7 @@ def _wait_relay(st: State, res: dict) -> dict:
         budget = DOCTOR_RELAY_WAIT
     end = time.monotonic() + budget
     try:
-        if budget >= 2 and sys.stderr.isatty():   # P127: say why the doctor pauses (stderr: --json stays clean)
+        if budget >= 2 and sys.stderr.isatty():
             print(f"… 服务刚启动，正在等它第一次连上中继（最多 {int(budget)} 秒）/ the service just started; waiting for its first "
                   f"relay connection (up to {int(budget)} s)", file=sys.stderr, flush=True)
     except (AttributeError, ValueError):
@@ -1323,11 +1313,11 @@ def check_service(svc: dict, legacy: dict | None = None) -> dict:
                   f"name {legacy.get('name')}", "运行 agentj service install 换成新名字 / run `agentj service install` to switch to "
                   "the new name")
     if svc.get("kind") == "none":
-        why = service.classify_no_manager() if svc.get("active") == "no_systemctl" else None   # P278: WSL / container fix
+        why = service.classify_no_manager() if svc.get("active") == "no_systemctl" else None
         return _svc("no_manager", WARN, f"没有可用的服务管理器 / no service manager ({svc.get('active')})",
                   service.MESSAGES[why] if why in service.NO_MANAGER else "run `agentj serve` under tmux / your own supervisor")
     if svc.get("kind") == "systemd" and svc.get("active") not in ("active", "inactive", "failed", "activating", "deactivating"):
-        why = service.systemd_problem()          # P278: systemctl is there, but no systemd user manager answers it
+        why = service.systemd_problem()
         if why in service.NO_MANAGER:
             return _svc("no_manager", WARN, f"没有可用的 systemd / no usable systemd ({why})", service.MESSAGES[why])
     n = svc.get("name")
@@ -1617,8 +1607,10 @@ def check_update(offline: bool = False) -> dict:
         return _c("update", WARN, "跳过 / skipped (--offline)")
     r = update.check(timeout=NET_TIMEOUT)
     if r["status"] == "newer":
-        return _c("update", WARN, f"有新版本 / newer version {r['latest']} (installed {r['current']})",
-                  "Agent 自己升级 / the Agent runs: agentj update apply")
+        from .rescue_kit import releases_behind
+        n = releases_behind(r["current"], r["latest"])
+        return _c("update", WARN, f"有新版本 / newer version {r['latest']} (installed {r['current']})" + (f"，落后 {n} 个版本 / {n} releases behind" if n >= 2 else ""),
+                  "手机发 /update，或运行 / send /update from the phone, or run: agentj update apply" if n >= 2 else "Agent 自己升级 / the Agent runs: agentj update apply")
     if r["status"] == "current":
         return _c("update", OK, f"已是最新 / up to date ({r['current']})")
     if r["status"] == "ahead":
@@ -1647,7 +1639,7 @@ def check_mail_owner(st):
         cfg = mail.read_config(st)
     except Exception:  # noqa: BLE001 — no / unreadable mail config: nothing to say here
         return None
-    try:                                  # 0304 A4 security r1 M2: an automatic pin is said while it stands
+    try:
         auto = bool(cfg.get("auth_servid")) and mail.servid_status(cfg, mail.read_state(st))["source"] == "auto"
     except Exception:  # noqa: BLE001 — no readable mail state: no info line
         auto = False
@@ -1714,7 +1706,7 @@ def run(st: State | None = None, offline: bool = False) -> list[dict]:
     st = st or State()
     try:
         svc = service.status()
-    except PermissionError:    # ADR-0269-fenced-doctor
+    except PermissionError:
         svc = {"installed": False, "kind": "unknown"}
     out = [check_version(), check_python(), check_websockets(), check_platform(), check_state(st), check_keep_awake(), check_browser(st)]
     if offline:
@@ -1886,7 +1878,7 @@ def run_upgrade(st=None):
                 expected_refresh = reason == 'restart main Agent: identity metadata differs' or reason.startswith('no verified main Agent launch')
                 rows.append(_c('main-inject', OK if ok else WARN if expected_refresh else FAIL,
                                reason, 'Send a phone message; if shared Claude needs a new session, tell the owner; never force /clear'))
-        except PermissionError as e:   # ADR-0269-fenced-doctor: the launch audit lives in the hidden state directory
+        except PermissionError as e:
             rows.append(_denied('main-inject', e))
         except (OSError, ValueError):   # incl. IdentityError: the package is verified, this config's identity is not buildable
             rows.append(_config_row('main-config', 'identity_unbuildable', FAIL, 'Reinstall the verified wheel'))
@@ -1924,7 +1916,6 @@ def main(as_json: bool = False, offline: bool = False, isolation_only: bool = Fa
     checks = run_read_only() if read_only else [isolation_preflight()] if isolation_only else run_upgrade() if upgrade_only else run(offline=offline)
     # Also handles old apply versions that only know plain `doctor --json`.
     st = State()
-    # ADR-0269-fenced-doctor: inside the fence the upgrade records are hidden (empty on Linux, EPERM on macOS): no repair there.
     upgrade_context = not read_only and not offline and not isolation_only and not _fenced() and (post_upgrade or update.upgrade_due(st))
     if upgrade_context:
         # Keep the repair input and receipt on the caller's diagnostic scope.
@@ -1967,8 +1958,6 @@ def check_preferences(st):
         telegram_enrolled = None
         if any(x.get("type") == "telegram" for x in preferences.get(cfg, "channels.items", [])):
             from . import telegram
-            # P142 (B14): while serve runs, its service environment decides (its status row: enrolled = owner ledger + key
-            # NAME set there; no value is read); this terminal's environment counts only when serve is not running.
             if telegram.enrollment(st):
                 live = _serve_status(st)
                 if isinstance(live, dict) and live.get("ok") is True and isinstance(live.get("telegram"), dict):
@@ -1979,7 +1968,7 @@ def check_preferences(st):
             rows.append(_c("voice-command",OK,"local speech command is available; stdout/stderr stay private"))
     except preferences.ConfigError as e:
         rows.append(_c("config",FAIL,str(e),"agentj config validate --json; agentj config rollback"))
-    except PermissionError as e:   # ADR-0269-fenced-doctor: migration markers live in the hidden state directory
+    except PermissionError as e:
         rows.append(_denied("config", e))
     except OSError:
         rows.append(_c("config",FAIL,"configuration unreadable","agentj config validate --json"))
@@ -2016,9 +2005,6 @@ def check_main_identity(st):
     except main_identity.IdentityError:
         return [_c("main-core", FAIL, "Packaged main-Agent core integrity failed", "Repair with a trusted package from agentj.app")]
     rows.append(_c("main-core", OK, f"Packaged EN/ZH main-Agent core v{version}: pinned hashes verified"))
-    # 0387 (ticket NBX1): one step at a time, so an owner-data finding (settings file, work folder, owner files) is named
-    # in a sentence and filed under a non-blocking row instead of failing the whole check as `main-config`. Byte-identical
-    # in 0.30.84 and 0.30.86, the old single try turned the same pre-existing condition into an upgrade failure.
     try:
         exists = st.exists()
         try:
@@ -2053,7 +2039,7 @@ def check_main_identity(st):
                 raise
             rows.append(_config_row("work-root", "root_unreadable", FAIL, MACOS_HINT if private else
                                     "检查工作文件夹的读写权限 / Check the work folder's permissions"))
-        if pif:   # P116 (B11): ok/reason only — never the text, path or a digest
+        if pif:
             from . import private_instructions
             got = private_instructions.load(pif)
             rows.append(_c("private-instructions", OK if got["ok"] else WARN,
@@ -2074,7 +2060,7 @@ def check_main_identity(st):
                 rows.append(_c("main-inject", status, detail, "从手机发一句话 / Send a message from your phone" if waiting else "Restart serve and send a message" if not ok else ""))
         if old and str(pathlib.Path(old).expanduser().resolve()) != str(root):
             rows.append(_c("root-migrate", WARN, "Old files were kept in the previous work folder", "Review CEO roster and paths; no automatic move"))
-    except PermissionError as e:   # ADR-0269-fenced-doctor: package identity has already been verified.
+    except PermissionError as e:
         rows.append(_denied("main-config", e))
     except (main_identity.IdentityError, preferences.ConfigError, OSError, ValueError):
         rows.append(_config_row("main-config", "identity_unbuildable", FAIL,

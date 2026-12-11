@@ -19,7 +19,6 @@ def launch_target(st, target, job=None):
     if update.market_managed():
         return False
     from . import auto_update, service_recovery
-    # 0.30.23: the job runs from a snapshot of this package — the install replaces the venv under it (see snapshot_worker)
     worker = auto_update.snapshot_worker(st, "phone-lib", "agentj.phone_update", **({"target": target, "job": job} if target else {}))
     service_recovery.launch_job(st, [sys.executable, str(worker)], "update")
 
@@ -137,7 +136,7 @@ def text(rec, lang="zh", web="older", machine=None):
                 "service": ("starting the background job", "启动后台任务")}.get(rec.get("failure_stage"))
         if step:
             status += f" Failed step: {step[0]}." if en else f"出错的步骤：{step[1]}。"
-        if prog == "uv":    # upgrade-uv-hotfix-1209: the one-time fix needs no terminal
+        if prog == "uv":
             fix = upgrade_diag.UV_MISSING_GUIDE
             return status + (f" Next: ask your Agent to put the upgrade uv in place as [this guide]({fix}) describes, then "
                              f"upgrade again. Your settings and pairings stay as they are." if en else
@@ -149,7 +148,7 @@ def text(rec, lang="zh", web="older", machine=None):
     if reason == "receipt_timeout":
         return (f"The host has not confirmed the upgrade result. Try /update again in a moment. If the problem continues, see the [host upgrade repair guide]({guide})."
                 if en else f"主机尚未确认升级结果。请稍后再发 /update。若仍失败，请[查看升级修复步骤]({guide})。")
-    if rec.get("tell_owner") or upgrade_diag.resolution_failed(rec):          # P277: the plain sentence (what failed, where the Agent J host is, whether support has it)
+    if rec.get("tell_owner") or upgrade_diag.resolution_failed(rec):
         return upgrade_diag.owner_sentence(rec, _rep_of(rec), lang)
     # Receipt fields may come from an older updater. Only fixed vocabulary crosses into owner-visible text.
     if reason == "estop":
@@ -276,8 +275,6 @@ def run(st, apply_fn=None, restart_fn=None, *, target=None, job=None):
             rec = {"result": "failed", "reason": "apply_crashed", "error": type(e).__name__}
         installed = rec.get("reason") in ("upgraded", "doctor_failed")
         if installed:
-            # Best effort only: nothing after the install may cancel the restart hand-off below (0.30.23: an in-process
-            # doctor crash on M1 + Olares skipped it and the old serve kept running on the new package files).
             try:
                 rows = doctor.run(st)
                 rec["counts"] = update.doctor_counts(rows)
@@ -285,7 +282,6 @@ def run(st, apply_fn=None, restart_fn=None, *, target=None, job=None):
             except Exception as e:  # noqa: BLE001
                 st.log("phone_update_doctor", status="failed", reason=type(e).__name__)
         if rec.get("result") != "ok" and rec.get("reason") != "estop" and (rec.get("step") or rec.get("reason") == "not_owner"):   # #475: not_owner → fix sentence
-            # P277: a failed phone upgrade reports itself (metadata + redacted installer tail) unless switched off
             with contextlib.suppress(Exception):
                 upgrade_diag.after_failure(st, rec, lang=_lang(st))
         st.write_private(st.root / RESULT, json.dumps(rec).encode())

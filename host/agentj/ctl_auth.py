@@ -26,18 +26,18 @@ from pathlib import Path
 import subprocess
 import sys
 
-SENSITIVE = frozenset({"files_prepare", "wechat_terminal", "resume", "config_apply", "send", "revoke", "history_clear", "mail_cfg",   # P1 audit: clearing all history requires the same claim + UV gate; P170: mail_cfg widening → the owner's card
-                       "notify",     # P365: the owner's own automations only — never an Agent (notify.py)
+SENSITIVE = frozenset({"files_prepare", "wechat_terminal", "resume", "config_apply", "send", "revoke", "history_clear", "mail_cfg",
+                       "notify",
                        "passphrase_consent", "passphrase_replace",    # #118: owner's terminal + a paired remote (pass_reset)
-                       "terminal_cfg",    # P408: widening the web terminal (enable / allow) — narrowing passes without a claim
+                       "terminal_cfg",
                        "pk_peer_host",
-                       "agent_scope"})    # 0372: `agentj agent … --unfenced` / `--allow-docker` widening (cli._scope_gate)   # P555: a remote's Face ID set-up approved at the Agent J host's terminal (+ password)
+                       "agent_scope", "hold"})
 CLAIM_TTL = 30
 AGENT_ENV = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
              "OPENCODE", "AGENTJ_PERM_TOKEN", "AGENTJ_PERM_SOCK", "AGENTJ_FENCED")
 SECURITY_PREFIXES = ("agent.allow_docker", "agent.approvals", "agent.high_risk_warnings", "agent.isolation",
                      "agent.session_mode", "agent.working_root", "agent.private_instructions_file", "approval.", "human.",
-                     "jev.", "security.", "telegram.", "channels.", "updates.", "proxy.", "notify.")   # P365: who may post to the phone
+                     "jev.", "security.", "telegram.", "channels.", "updates.", "proxy.", "notify.")
 
 
 SCOPE = {"isolation": ("agent.isolation", False), "docker": ("agent.allow_docker", True)}   # 0372 `agent_scope` words
@@ -108,7 +108,7 @@ def refusal(pid, serve_pid: int, agent_pids, never_paired: bool = False) -> str 
         return "agent"                       # inside the served (shared) session's process tree
     env = _environ(pid) if pid != serve_pid else set()
     if env is None and not never_paired:
-        return "unreadable"                  # 0.31.1: not provably the owner's terminal
+        return "unreadable"
     if env and env & set(AGENT_ENV):
         return "agent"                       # run from an Agent harness (another Claude/Codex/OpenCode session)
     if pid != serve_pid and from_web_terminal(pid):
@@ -132,7 +132,7 @@ def has_tty(pid) -> bool:
     w2-sec M-1: on Linux the controlling terminal decides too: a process whose controlling terminal is a live web-terminal
     PTY is never "at the computer" (`</dev/tty` there has rdev 5,0, not the PTY's), and stdin = /dev/tty means "use the
     controlling terminal" (none → no terminal)."""
-    from .term_pty import live_tty      # 0.26.9 (ADR-0269-pty): a web terminal's PTY is never "a terminal at the computer"
+    from .term_pty import live_tty
     if from_web_terminal(pid):          # w2-sec N-3: nor a new terminal (script, tmux, setsid) opened from inside one
         return False
     try:
@@ -184,9 +184,6 @@ def security_changes(old: dict, new: dict) -> list:
     a, b = _flat(old), _flat(new)
     rest = {k for k in set(a) | set(b) if k.startswith(SECURITY_PREFIXES) and not any(k == s or k.startswith(s + ".") for s in keys)}
     out |= {k for k in rest if a.get(k) != b.get(k)}
-    # 0390 (security review F1/F2): one-way keys. Turning a harness OFF (it can no longer be switched / failed over to) or
-    # turning a fallback layer back ON (redacted error text may reach that provider) needs the owner; the other way is
-    # always free, so a lock an Agent cannot set is one an Agent cannot keep the owner out of.
     for key, tighter in ONE_WAY.items():
         before, after = (_as_set(preferences.get(x, key)) for x in (old, new))
         if (after - before) if tighter == "add" else (before - after):

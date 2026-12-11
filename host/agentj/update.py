@@ -185,7 +185,7 @@ def program_missing(program: str) -> FileNotFoundError:
 
 def discover_installer(name: str) -> str | None:
     from .fence import serving, syswhich, trusted
-    if serving():   # SECURITY-1205 r3: only a verified system copy; the bootstrap store and user folders are Agent-writable
+    if serving():
         found = syswhich(name)
         if found:
             return found
@@ -221,7 +221,7 @@ def installer_binary(name: str, *, fetch: bool = False, retry=None) -> str:
         found = (name == 'uv' and serve_uv(state_dir())) or discover_installer(name)
         if found:
             return found
-        if name == 'uv' and fetch:      # upgrade-uv-hotfix-1209
+        if name == 'uv' and fetch:
             from .upgrade_wheels import PreparationRetry
             found = serve_uv(state_dir(), retry=retry or PreparationRetry())
             if found:
@@ -366,7 +366,7 @@ def _pin_plan_wheel(cmd, target, store):
         raise ValueError(auto_update.ARTIFACT_CHANGED)
     data = auto_update.signed_cached_bytes(State(src.parent.parent), target)
     if data is None and _loose_cache(src.parent):
-        data = _restaged_signed_bytes(src, target)     # 0334 r3: a 0755 / symlinked cache folder (base upgraded there)
+        data = _restaged_signed_bytes(src, target)
     if data is None:
         raise ValueError(auto_update.ARTIFACT_CHANGED)
     pin = auto_update.pin_artifact(data, target, store, signed=True)
@@ -463,7 +463,6 @@ def _install_attempts(run, cmd, say, out, pin, preparation, start_allowed=None):
         return upgrade_diag.run_step(r, cmd, say, keep=keep)
 
     def launch(c, **kw):
-        # 0334 r3: read after the wait and the re-hash; an exhausted deadline launches nothing (never clamped to 1 s)
         left = limit - _install_clock()
         if left < auto_update.RETRY_FLOOR:
             raise auto_update.RetryExpired()
@@ -825,7 +824,7 @@ def _spent_here(st, code: str, version: str) -> bool:
     return isinstance(d, dict) and d.get("version") == version and d.get("code_sha256") == _code_hash(code)
 
 
-NO_MANAGER_EXIT = 78    # = service.NO_MANAGER_EXIT: the new CLI's `service install --deferred` found no systemd (P278)
+NO_MANAGER_EXIT = 78
 NO_MANAGER_WHY = ("新版已装好，但这台Agent J 主机没有可用的 systemd，后台服务没法自动重启接管；没有回滚（回滚也一样没法重启）。按 fix 行开启 "
                   "systemd，或在运行 `agentj serve` 的终端里 Ctrl-C 后重新运行一次",
                   "the new version is installed, but the Agent J host has no usable systemd, so the background service could not "
@@ -852,7 +851,7 @@ def write_marker(st, frm: str | None, to: str, now: float | None = None, *, uv_r
     st.write_private(st.root / UPGRADED, json.dumps(marker).encode())
 
 
-PENDING = "upgrade-pending.json"   # P142 (A12/B15): apply → recovery worker: from/to + the cached old wheel for rollback
+PENDING = "upgrade-pending.json"
 
 
 def write_pending(st, frm: str, to: str, info: dict | None, old_wheel) -> None:
@@ -895,7 +894,7 @@ def rollback_wheel(st):
 def roll_back(st, info: dict, wheel, frm: str, run, *, signed_only=False) -> bool:
     """Reinstall the cached old wheel (auto_update.install_commands, hash re-checked) and confirm `--version`. The marker
     and the pending record go: nothing may announce the failed version."""
-    run = _pinned(run)          # P423 (#193): the old wheel goes back into the same uv tool directory
+    run = _pinned(run)
     try:
         from .credential_revoke import require_compatible_version
         require_compatible_version(st, frm)
@@ -904,7 +903,7 @@ def roll_back(st, info: dict, wheel, frm: str, run, *, signed_only=False) -> boo
         from . import auto_update as _au
         store = artifact_store(st)
         stored = _au.stored_artifact(store, frm, signed_only=signed_only) if store else None
-        if stored:      # 0334 r2 (F5): the previous version's store copy, still matching its sidecar — no cache needed
+        if stored:
             from . import upgrade_wheels
             for cmd in _au.ready_install_commands(info, stored.path):
                 cmd = upgrade_wheels.for_rollback(cmd, stored)
@@ -1069,7 +1068,7 @@ def repair_upgrade(st, rows):
     ids = []
     findings = {r.get("id"): r for r in rows if isinstance(r, dict) and r.get("status") in ("warn", "fail")}
     from . import claude_statusline
-    if claude_statusline.ensure_default(st):    # P565B: re-chain a status-line tap the new Python left behind (never raises)
+    if claude_statusline.ensure_default(st):
         ids.append("shared_statusline")
     if any(k in findings for k in ("work-root", "root-structure")):
         ids.append("root-structure")
@@ -1268,7 +1267,6 @@ def upgrade_health(rows):
     return bool(blockers), existing
 
 
-# P393 (#121): fixed ids the automatic report may carry — never a summary, hint, path or stderr.
 CHECK_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 DOCTOR_UNPARSABLE = "doctor_unparsable"     # the doctor's output was not the {"checks": [...]} it promises
 DOCTOR_UNNAMED = "unnamed_check"            # a failed row without a usable id
@@ -1360,8 +1358,6 @@ AUTH_REASONS = {
                        "the upgrade command failed. The authorization is recorded on the Agent J host: run the same command again to retry"),
     "not_upgraded": (1, "命令跑完了，但程序版本没有变成目标版本", "the commands ran but the program is not at the target version"),
     "already_current": (0, "已经是目标版本，不用再升级", "already at the target version; nothing to do"),
-    # P63: a formal failure (apply() used to hit KeyError here and print a traceback instead of UPGRADE_RESULT)
-    # P203: a restart now would interrupt something — nothing was installed; the owner decides
     "confirm_on_phone": (10, "现在升级会打断上面列出的事：手机上出了一张升级确认卡，主人点「现在升级」后Agent J 主机自己升级并回报。不要再运行这条命令，"
                              "也不要加 --yes 绕过（除非主人明确说不管这些、直接升级）",
                          "upgrading now would interrupt the items above: an upgrade confirmation card is on the phone; when your human taps "
@@ -1370,7 +1366,6 @@ AUTH_REASONS = {
     "upgrade_card_ready": (10, "请点手机卡片上的「现在升级」，主机会安装所选版本并把结果发回对话。",
                            "Tap Upgrade now on the phone card. The host will install the selected version and report here."),
     "not_confirmed": (10, "没有确认，没有升级", "not confirmed; nothing was installed"),
-    # R-0060 (upgrade_friend.py): a friend — a Same owner device too — asked; never upgraded on the friend's authority
     "host_unverified": (10, "Agent 运行的升级要先经主机核实是谁要求的；现在核实不了（主机没回答或连不上），什么都没装。请主人在遥控器发 /update，"
                             "或在这台 Agent J 主机的终端里自己运行 `agentj update apply`。不要重跑、不要换别的办法",
                         "an upgrade run by the Agent must first be checked with the host (who asked for it); the host could "
@@ -1381,7 +1376,6 @@ AUTH_REASONS = {
                        "a friend (a Same owner device too) asked for this upgrade; a friend never authorises it, nothing was "
                        "installed. An upgrade card is on your human's remote: it upgrades only when they tap Upgrade now or "
                        "send /update. Do not run this command again or add --yes"),
-    # 0313 (ADR-0313-update-in-session): an Agent's apply inside the hosted session runs as the host's /update job
     "handed_to_host": (0, "升级已交给主机在会话外执行（不在本会话里安装，也不在本会话里重启）。本轮说一句就结束，不要等待、不要重跑："
                           "主机等本轮结束、空闲后安装并重启，完成后把结果发回本会话（旧版本 → 新版本和自检结论）",
                        "the host runs the upgrade outside this session (nothing installs or restarts in this session). End this "
@@ -1391,7 +1385,6 @@ AUTH_REASONS = {
                             "an upgrade is already running on the host; nothing new was started. Do not retry: the host reports the result"),
     "service_failed": (1, "程序已升级，但服务没能重新安装：运行 `agentj service install`",
                        "upgraded, but service recovery failed: run `agentj service start`"),
-    # P277: the failed step, finer (install_failed / artifact_refused / service_failed above stay for older records)
     "download_failed": (1, "下载正式发布包失败（网络不通或 agentj.app 暂时连不上），什么都没安装。稍后再运行同一条命令",
                         "downloading the published release failed (offline or agentj.app unreachable); nothing was installed. "
                         "Run the same command again later"),
@@ -1538,7 +1531,6 @@ def _authorized_apply(st, code: str | None, target: str | None, *, mail: dict | 
             return done('not_owner')
         return done(plan_reason(e), detail=plan_detail(e), **plan_fields(e), **exception_evidence(e, "download"))
     _pre_snapshot(st)
-    # P192 (B15): the same cached-wheel rollback as `apply` — this path used to leave a half-installed version behind
     old = (rollback_fn or rollback_wheel)(st)
     def back(reason, **kw):
         ok = roll_back(st, info, old, __version__, original_run)
@@ -1580,13 +1572,12 @@ def _authorized_apply(st, code: str | None, target: str | None, *, mail: dict | 
     if not svc_on:
         write_marker(st, __version__, target, uv_repaired=out.get("uv_repaired", False))
         return {**out, "result": "ok", "reason": "upgraded", "service": "not_installed", "exit": 0}
-    write_pending(st, __version__, target, info, old)    # P142: the recovery worker writes the marker right before restart
-    #                                                       (P192: and has the old wheel to roll back to, as after `apply`)
+    write_pending(st, __version__, target, info, old)
     out["step"] = "service"
     say(f"✓ 已安装 {target}。服务将在当前任务结束后重启，重启成功后会通知手机。 / Installed {target}. "
         "The service will restart when idle and notify the phone once the restart is confirmed.")
     rc, tl = run_step(run, argv + ["service", "install", "--deferred", target], say)
-    if rc == NO_MANAGER_EXIT:      # P278: no systemd here — the new version stays (a rollback could not restart either)
+    if rc == NO_MANAGER_EXIT:
         (st.root / PENDING).unlink(missing_ok=True)
         write_marker(st, __version__, target, uv_repaired=out.get("uv_repaired", False))
         return done("service_restart_failed", **no_manager(tl))
@@ -1595,9 +1586,6 @@ def _authorized_apply(st, code: str | None, target: str | None, *, mail: dict | 
     return {**out, "result": "ok", "reason": "upgraded", "service": "restart_scheduled", "exit": 0}
 
 
-# P205 / R-0060 (ARCHITECTURE): inside the fence the state directory is an empty mount, so the host does the cached
-# wheel, pending record, rollback and health over elevate.sock `{"t": "upgrade", "op": …}` (host_op below). An older serve
-# answers `refused`: the fenced apply still installs and returns `unverifiable_in_fence`.
 HOST_WHEEL = "host"          # apply's `old` when the host holds the cached old wheel (fenced path)
 HEALTH_TIMEOUT = 300
 
@@ -1703,7 +1691,7 @@ def _apply(st, target=None, *, prefix=None, check_fn=None, run=None, say=None, s
             return done('not_owner')
         return done(plan_reason(e), detail=plan_detail(e), **plan_fields(e), **exception_evidence(e, "download"))
     if not fenced:
-        _pre_snapshot(st)          # P207 (inside the fence the state directory is an empty mount; serve snapshots at start)
+        _pre_snapshot(st)
     chan = fenced and host_channel(st)
     if fenced:
         out["health"] = "host" if chan else "unverifiable"
@@ -1737,7 +1725,7 @@ def _apply(st, target=None, *, prefix=None, check_fn=None, run=None, say=None, s
             return back(dep.pop("reason", "uv_failed"), **({"stderr_tail": tl} if tl else {}), **dep)
     out["step"] = "verify"
     argv = new_argv(info)
-    handed = False      # P192 (B15): until the service hand-off / marker, any failure rolls back (an OSError included)
+    handed = False
 
     def record(kind: str) -> None:
         """pending (with a service) or marker (without): in the state directory, or by the host when fenced (P205)."""
@@ -1761,7 +1749,7 @@ def _apply(st, target=None, *, prefix=None, check_fn=None, run=None, say=None, s
             out["step"] = "service"
             # The new CLI hands off before touching the calling service tree.
             rc, tl = run_step(run, argv + ["service", "install", "--deferred", target], say, catch=False)
-            if rc == NO_MANAGER_EXIT:   # P278: no systemd — keep the new version, the marker instead of the pending record
+            if rc == NO_MANAGER_EXIT:
                 if not fenced and st.exists():
                     (st.root / PENDING).unlink(missing_ok=True)
                 record("marker")
@@ -1794,12 +1782,7 @@ def _apply(st, target=None, *, prefix=None, check_fn=None, run=None, say=None, s
                 except (ValueError, TypeError, KeyError, AttributeError):
                     blockers, existing = ([DOCTOR_UNPARSABLE] if health.returncode else []), []
                 if fenced and blockers == [DOCTOR_UNPARSABLE]:
-                    # ADR-0269-fenced-doctor: the version is already verified; a fenced doctor that could not even produce its
-                    # document (an older doctor crashing on host-only files the fence hides, EPERM on macOS) proves nothing
-                    # about the host — "unverifiable in fence", never "the upgrade failed". The id stays among pending_checks.
                     out["health"], blockers, rows = "unverifiable", [], [{"id": DOCTOR_UNPARSABLE, "status": "warn"}]
-            # R-0045: the nightly worker's P393 rule on this path too — a service / serve row that has not settled yet is
-            # looked at again (SELF_CHECK_TRIES, SELF_CHECK_WAIT apart); any other blocker fails at once.
             if not blockers or not set(blockers) <= auto_update.TRANSIENT_CHECKS or attempt == auto_update.SELF_CHECK_TRIES - 1:
                 break
             time.sleep(auto_update.SELF_CHECK_WAIT)
@@ -1812,7 +1795,7 @@ def _apply(st, target=None, *, prefix=None, check_fn=None, run=None, say=None, s
             if svc_on and blockers == ["relay"] and [r.get("relay_reason") for r in rows if r.get("id") == "relay"] == ["unreachable"] \
                     and any(r.get("id") == "service" and r.get("status") == "ok" and not r.get("unverifiable") for r in rows):
                 return {**out, "result": "ok", "reason": "upgraded_relay_pending", "exit": 0}
-            why = service_reason_of(rows) if "service" in blockers else None     # R-0045: a closed word, never the summary
+            why = service_reason_of(rows) if "service" in blockers else None
             config_why = config_reason_of(rows) if "main-config" in blockers else None    # 0387: closed word, local only
             return {**out, "result": "failed", "reason": "doctor_failed", "failed_checks": check_ids(blockers),
                     **({"service_reason": why} if why else {}), **({"config_reason": config_why} if config_why else {}), "exit": 1}
@@ -1928,7 +1911,7 @@ def host_op(st, req: dict, mem: dict, run=None) -> dict:
         (st.root / UPGRADED).unlink(missing_ok=True)
         (st.root / PENDING).unlink(missing_ok=True)
         return {"ok": True}
-    if op == "record":                     # P277: the fenced apply's last-upgrade record (validated; never a path)
+    if op == "record":
         from . import upgrade_diag
         rec = req.get("rec")
         if not isinstance(rec, dict) or not upgrade_diag.valid(rec):
@@ -2022,9 +2005,9 @@ def result_block(res: dict) -> str:
         lines.append("message: 升级成功，程序版本已确认；会话连接将在重启后检查 / Upgrade succeeded; program version confirmed. The session connection is checked after restart")
     elif res.get("result") != "ok" and res.get("existing_issues"):
         lines.append("existing_issues: " + ", ".join(res["existing_issues"]))
-    if res.get("result") != "ok" and res.get("step"):        # P277: where it failed, the installer's own words (redacted)
+    if res.get("result") != "ok" and res.get("step"):
         lines.append(f"step: {res['step']}")
-    if res.get("failed_checks") and res.get("result") != "ok":   # P393: which self-check blocked (fixed ids)
+    if res.get("failed_checks") and res.get("result") != "ok":
         lines.append("failed_checks: " + ", ".join(check_ids(res["failed_checks"])))
         if res.get("config_reason") in MAIN_CONFIG_REASONS:   # 0387: one sentence the owner can read, not just main-config
             lines.append("config_reason: " + res["config_reason"] + " — " + config_reason_text(res["config_reason"])
@@ -2041,7 +2024,7 @@ def result_block(res: dict) -> str:
         lines += ["stderr: " + ln for ln in str(res["stderr_tail"]).splitlines()]
     if res.get("latest"):
         lines.append(f"latest: {res['latest']}")
-    for line in res.get("interrupts") or []:           # P203: what a restart now would interrupt
+    for line in res.get("interrupts") or []:
         lines.append(f"interrupts: {line}")
     if res.get("granted"):
         lines.append(f"authorized_version: {res['granted']}")
@@ -2055,9 +2038,9 @@ def result_block(res: dict) -> str:
     offer_state = res.get("offer_state")
     if offer_state in PHONE_OFFER_STATES:
         lines.append("offer_state: " + offer_state)
-    if res.get("reason") == "friend_request" and res.get("card") == "rate_limited":   # R-0060 r3: no card right now
+    if res.get("reason") == "friend_request" and res.get("card") == "rate_limited":
         zh, en = FRIEND_RECENT_WHY
-    if res.get("service") == "no_systemd":        # P278: installed, no systemd to restart it — no rollback was tried
+    if res.get("service") == "no_systemd":
         zh, en = NO_MANAGER_WHY
     if zh:
         lines.append(f"why: {zh} / {en}".replace("{to}", str(res.get("to") or "?")))
@@ -2070,7 +2053,7 @@ def result_block(res: dict) -> str:
     elif res.get("recover"):
         lines.append(f"recover: {res['recover']} — 回滚没成功、agentj 命令可能已经不在了：运行这一条装回原版本 / the rollback failed and "
                      "`agentj` may be gone: run this to put the previous version back")
-    if res.get("reply_friend"):          # R-0060: the fixed status line for the friend who asked
+    if res.get("reply_friend"):
         lines.append(f"reply_friend: {res['reply_friend']}")
     if res.get("support"):
         lines.append(f"support: {res['support']}")

@@ -40,7 +40,7 @@ ESCALATE = 10
 PROOF_WAIT = 120
 TICK = 15
 COOLDOWN = 600           # s between two automatic heals
-DEAD_IDLE = 600          # 0.26.10 #484: a desktop turn whose rollout is quiet this long (no tool child, no pending approval)
+DEAD_IDLE = 600
                          # is dead even when the owner's daemon still reports it active (Avon: CLI/daemon version mismatch)
 ACTIONS = ("end_turn", "takeover")
 

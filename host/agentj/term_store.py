@@ -83,7 +83,7 @@ def is_web(st, device: str) -> bool:
     return isinstance(rec, dict) and isinstance(rec.get("rt"), dict)
 
 
-PHONE_OS = ("iOS", "Android", "华为手机", "华为平板")   # P417 #185: js/device-label.js describeDevice() OS words
+PHONE_OS = ("iOS", "Android", "华为手机", "华为平板")
 DESK_OS = ("macOS", "Windows", "Linux")
 
 
@@ -133,7 +133,6 @@ def prune(st, cfg: dict | None = None, now: float | None = None) -> dict:
     return cfg
 
 
-# ---------------------------------------------------------------- the cached password (P414: on the vault, term_vault.py)
 def _path(st, device: str) -> pathlib.Path:
     """P408 v1 file (read only for the migration)."""
     if not _DEV.fullmatch(device or ""):
@@ -215,7 +214,7 @@ def load(st, channel: str, device: str, cred: str, prf, vn: bytes | None = None)
             return None
         out = bytearray(pt)
         vault._wipe(pt)
-        with contextlib.suppress(OSError, ValueError):       # P414: migrate (re-save as v2 under the same salt, old file goes)
+        with contextlib.suppress(OSError, ValueError):
             save(st, channel, device, cred, m["mode"], m["salt"], out, p1)
             if p2 is not None and vn:
                 again = vault.unlock(st, channel, device, cred, prf, vn)

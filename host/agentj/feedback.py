@@ -67,7 +67,7 @@ def _write_private(path: pathlib.Path, data: bytes) -> None:
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         os.write(fd, data)
-        diskq.fsync(fd)   # P142: never on the event loop
+        diskq.fsync(fd)
     finally:
         os.close(fd)
     os.replace(tmp, path)
@@ -236,7 +236,8 @@ def run_check(draft: pathlib.Path, threshold: float = privacy.THRESHOLD, *, tran
 
 
 def run_send(checked: pathlib.Path, *, owner_confirmed: bool = False, session_file: str = SESSION_FILE,
-             transport=None, env=None, identity=None, http_fn=None, out=None, raw_text=None, state=None, host_review=False) -> int:
+             transport=None, env=None, identity=None, http_fn=None, out=None, raw_text=None, state=None, host_review=False,
+             confirm=None) -> int:
     """0311 always-send (chairman 12-05): the report goes to the Agent J support desk through the same outbox as
     `agentj support report` — signed when the host is in an account, else the install session — from any session, mode
     or turn, queued and retried until delivered. Credential redaction is the only step; the other arguments are kept
@@ -260,7 +261,7 @@ def run_send(checked: pathlib.Path, *, owner_confirmed: bool = False, session_fi
                               identity if identity is not None else privacy.local_identity())
         obj, found = json.dumps(obj, ensure_ascii=False, indent=2), sum(v for k, v in hits.items() if k != "scrub")
     return support.run_send("report", "Agent J feedback request\n" + str(obj), wait=0, out=out, st=st, identity=identity,
-                            redacted_before=found)
+                            redacted_before=found, confirm=confirm)
 
 
 def run_replies(*, as_json: bool = False, http_fn=None, out=None) -> int:

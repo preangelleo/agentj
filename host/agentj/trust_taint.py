@@ -30,7 +30,6 @@ _AGENTJ_READS = {
 _AGENTJ_GROUPS = {"google": "mail", "imessage": "channel"}     # every verb: mailbox / calendar / message stores
 _WEB_TOOLS = frozenset({"webfetch", "websearch", "web_fetch", "web_search", "fetch", "web_search_call",
                         "readmcpresourcetool", "listmcpresourcestool", "readmcpresource", "listmcpresources"})
-# ---- outbound shapes danger.classify does not call a send (security review r3-2 H2); consulted in a marked turn only
 _HTTP_CLIENTS = frozenset({"curl", "wget", "http", "https", "xh", "xhs", "httpie", "lynx", "w3m", "links", "elinks", "aria2c"})
 _REMOTE_PROGRAMS = frozenset({"ssh", "mosh", "scp", "sftp", "rsync", "rclone", "nc", "ncat", "netcat", "socat", "telnet", "ftp"})
 _DNS_PROGRAMS = frozenset({"dig", "nslookup", "host", "ping", "drill"})
@@ -251,9 +250,6 @@ def turn_start(host, send=None) -> dict | None:
     which the session's own shell can emit while the model keeps working (security review r3-3)."""
     agent = getattr(host, "agent", None)
     from . import todo_provenance
-    # N-S1 (audit 11-22): what a turn wrote into the to-do list is recorded clean at its end (Host.agent_turn_end →
-    # todo_provenance.end_window) only if it never took the mark. A heartbeat that finds an open to-do item without
-    # such a record starts with the mark: what an unclean turn wrote is external content for the turn that reads it.
     todo_provenance.close_window(host, tainted(agent))
     clear(agent)
     kind = ingress_kind(send)
@@ -311,7 +307,7 @@ def outbound(tool, inp) -> bool:
         return True
 
 
-_NEVER = frozenset({"settings", "scheduled_task"})    # the owner's settings pages; runs the owner enabled (0.30.11)
+_NEVER = frozenset({"settings", "scheduled_task"})
 
 
 def escalates(host, tool, inp, cwd, typed, *, retained=None) -> str | None:

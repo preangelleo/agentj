@@ -54,7 +54,7 @@ class TurnResult:
     session_id: str | None = None
     tools: list = field(default_factory=list)   # tool events seen (must stay empty)
     parsed: bool = True              # False: the model gave no valid JSON decision (its raw text is the draft)
-    detail: str | None = None        # P540: a fixed sub-code for a failure (never native output) — shown in status
+    detail: str | None = None
 
 
 def _fail(error: str, detail: str | None = None) -> TurnResult:
@@ -70,7 +70,7 @@ def failure_detail(text: str, tail: int = 0) -> str:
     if any(w in low for w in ("usage limit", "rate limit", "quota", "429", "insufficient_quota", "too many requests")):
         return "quota"
     if any(w in low for w in ("at capacity", "server_overloaded", "overloaded", "try a different model", "service unavailable")):
-        return "busy"      # P559: the model is full right now (Codex: "Selected model is at capacity") — another model may draw
+        return "busy"
     if any(w in low for w in ("401", "403", "unauthorized", "forbidden", "login", "auth", "token expired", "api key")):
         return "login"
     if "model" in low and any(w in low for w in ("not found", "not supported", "unsupported", "does not exist", "unknown", "invalid")):
@@ -142,7 +142,7 @@ _probe: dict[tuple, object] = {}
 
 def _run_help(argv: list[str]) -> str:
     try:
-        r = subprocess.run(fence.unfenced(argv), capture_output=True, text=True, timeout=HELP_TIMEOUT, stdin=subprocess.DEVNULL)   # review r3-2
+        r = subprocess.run(fence.unfenced(argv), capture_output=True, text=True, timeout=HELP_TIMEOUT, stdin=subprocess.DEVNULL)
         return (r.stdout or "") + (r.stderr or "")
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return ""
@@ -154,7 +154,7 @@ def claude_flags(exe: str) -> set:
         h = _run_help([exe, "--help"])
         found = {f for f in CLAUDE_REQUIRED + CLAUDE_OPTIONAL if re.search(re.escape(f) + r"(?![\w-])", h)}
         if not found:
-            return found         # P540: a failed probe (timeout / start error) is retried next turn, never cached
+            return found
         _probe[key] = found
     return _probe[key]
 
@@ -165,7 +165,7 @@ def codex_features(exe: str) -> set:
         out = _run_help([exe, "features", "list"])
         found = {ln.split()[0] for ln in out.splitlines() if ln.strip() and re.match(r"[a-z0-9_.]+\s", ln)}
         if not found:
-            return found         # P540: `features list` timed out / failed to start (macOS first run): retry, don't cache
+            return found
         _probe[key] = found
     return _probe[key]
 
@@ -176,7 +176,7 @@ def opencode_flags(exe: str) -> set:
         h = _run_help([exe, "run", "--help"])
         found = {f for f in ("--agent", "--format", "--pure", "--title", "--dir", "--session") if f in h}
         if not found:
-            return found         # P540: retried next turn, never cached
+            return found
         _probe[key] = found
     return _probe[key]
 
@@ -239,7 +239,7 @@ def clean_env(kind: str, base=None, preferences=None, extra_keep=()) -> dict:
     other variable whose name looks like a secret."""
     env = dict(os.environ if base is None else base)
     if env.get("PATH"):
-        env["PATH"] = getattr(fence, "owner_path", lambda e: e["PATH"])(env)   # 0311: ≤0.30.22 updater, old fence: PATH as is
+        env["PATH"] = getattr(fence, "owner_path", lambda e: e["PATH"])(env)
     if preferences is not None:
         with contextlib.suppress(Exception):
             from .proxy import environment
@@ -626,8 +626,6 @@ class PeerSessions:
                 msg = json.dumps(ev).lower()
                 r["error"] = "login" if any(x in msg for x in ("401", "unauthorized", "login", "auth")) else "harness"
                 r["detail"] = failure_detail(msg)
-        # P540: codex exec also reports retries / notices ("Reconnecting… 1/5") as a top-level `error`; when the turn
-        # still completed with a reply it was not a failure. turn.failed always is.
         if r["error"] and not failed and completed and r["text"] is not None:
             r["error"] = r["detail"] = None
         for ln in (err or "").splitlines():
@@ -758,7 +756,6 @@ class PeerSessions:
         if parsed["text"] is None or parsed["error"]:     # an error text is never a draft for the owner
             if sid and rc != 0:          # a session the harness lost (deleted / other machine): start fresh next time
                 self.store.set_session_id(fid, kind, None)
-            # P540: a fixed word for the owner's status — from the event, else the exit (stderr read in memory only)
             detail = parsed.get("detail") or (failure_detail(err, tail=3) if rc != 0 else "no_reply")
             if detail == "other" and isinstance(rc, int) and rc != 0:
                 detail = "exit_" + str(rc if 0 < rc < 256 else "other")

@@ -125,7 +125,6 @@ def audit_lines(findings: list, signed: bool) -> list[str]:
     if signed and plaza_audit.blocked(findings):
         out.append(f"{META}{AUDIT_SIGNED_NOTE}")
     for f in findings[:30]:
-        # Jarvis ruling 3: a signed package's block finding is refused too, unless the owner signs it off on the phone
         tag = ("BLOCK（官方包也拦，要你在手机上签名放行 / official: your signed yes needed）" if signed else "拒绝 BLOCK") \
             if f["level"] == "block" else "风险 RISK（不能认证 / never certified）" if f["level"] == "risk" else "注意 WARN"
         out.append(f"{META}[{tag}] {clean_line(f['path'], 160)} 第 {f['line']} 行 line {f['line']}：{f['zh']} / {f['en']}")
@@ -150,7 +149,6 @@ def refusal(findings: list, what: str) -> str:
                       "stop key theft, run-from-the-internet, hidden commands and words that steer the AI; a false alarm? send feedback"])
 
 
-# ------------------------------------------------------------------ #428 security round 1 (H1): where an install really lands
 _DIR = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
 
 

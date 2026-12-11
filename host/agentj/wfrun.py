@@ -497,7 +497,7 @@ async def run_steps(sch, kind, e: dict, research: bool, rid: str, trigger: str) 
     from . import tasks
     st, lang = sch.st, getattr(sch.host, "lang", "zh")
     p = sch.plans.pop(e["id"], None) if trigger == "resume" else None
-    if trigger == "quota_resume":          # P314 rerun after a usage limit: continue, but never re-run a side effect unasked
+    if trigger == "quota_resume":
         p = _auto_plan(sch, e, lang, rid)
     steps = steps_of(e["task"])
     rec = new_record(rid, e, p)
@@ -597,7 +597,7 @@ def _summary(e: dict, rec: dict, lang, limit: bool = False) -> str:
     f = rec.get("failed")
     if f:
         if limit:
-            return "\n".join(lines) + "\n"     # no VERDICT: the P314 usage-limit rerun picks this run up (tasks._limit_hit)
+            return "\n".join(lines) + "\n"
         lines.append(f"VERDICT: fail — {fail_line(f, lang)}")
     else:
         lines.append(f"VERDICT: {worst} — " + _t(lang, f"{len(steps)} 步全部完成", f"all {len(steps)} steps finished"))

@@ -31,8 +31,6 @@ def enrollment(st=None):
     st=st or State()
     if not st.exists():return None
     cfg=st.config().get('telegram')
-    # P130: 0.17's channel preference is only {id,type}; its owner enrollment is local.
-    # A valid ledger is evidence of enrollment, never derive an owner from a channel id.
     if not isinstance(cfg,dict) or type(cfg.get('owner_id')) is not int or cfg['owner_id']<=0:
         cfg=tg_cursor.load(st.root).get('enrollment')
     if not isinstance(cfg,dict) or type(cfg.get('owner_id')) is not int or cfg['owner_id']<=0:return None
@@ -46,7 +44,7 @@ def configuration(st=None):
     cfg=enrollment(st)
     return cfg if cfg and os.environ.get(cfg['key_env']) else None
 
-IN_SERVE=False   # P142 (B14): set by serve itself — its own os.environ is the service environment
+IN_SERVE=False
 
 def key_status(st,key_env):
     """P142 (B14): is the bot key NAME set where the bot actually runs? While serve is running its service environment
@@ -83,7 +81,7 @@ def enroll(owner,key_env,confirm=None):
     st=State()
     from .names import ServeBusy
     from .service import ServiceError
-    try:present,environment=key_status(st,key_env)   # P142 (B14): the running serve's environment, not this terminal's
+    try:present,environment=key_status(st,key_env)
     except ServeBusy as e:return e.response()
     except ServiceError as e:return {'ok':False,'error':e.detail or e.reason}
     if not present:
@@ -94,7 +92,6 @@ def enroll(owner,key_env,confirm=None):
     return {'ok':True,'notice':NOTICE}
 
 BASE='https://api.telegram.org'   # tests point this at a local fake Bot API; never a real bot in tests
-# The owner's private chat as the Agent reads it (its source line; P127: the phone's page shows only the words after it)
 OWNER_PRIVATE='Telegram owner private chat.\n'
 
 class TelegramError(ValueError):
@@ -118,7 +115,7 @@ def _write_status(root,**kw):
     try:tg_cursor.write_status(root,**kw)
     except OSError:pass
 
-def api(cfg,method,values,timeout=15):   # P136: every Bot API call is bounded (≤ 15 s) and runs off the loop (to_thread)
+def api(cfg,method,values,timeout=15):
     key=os.environ.get(cfg['key_env'])
     if not key:raise TelegramError('missing_key','missing bot key')
     req=urllib.request.Request(BASE+'/bot'+key+'/'+method,data=json.dumps(values).encode(),headers={'Content-Type':'application/json'},method='POST')
@@ -176,7 +173,7 @@ def upload(cfg,method,fields,field,name,mime,data,timeout=120):
         return result.get('result')
     except Exception:raise ValueError('Telegram upload failed; no credentials or provider body logged') from None
 
-_DIVERTS=set()   # P194: secret pickup cards opened for a credential the owner chat will not carry
+_DIVERTS=set()
 
 
 class Owed(str):
@@ -205,14 +202,12 @@ def chunks(text,limit=4000):
 class Telegram:
     def __init__(self,host):
         self.host=host;self.offset=0;self.out=asyncio.Queue(maxsize=20);self.error=False;self.fails=0;self.fail_since=0.0;self.fail_kind=None;self.turn_enrollment={};self.enrollment=None;self.username=None;self.bot_id=None;self.turn_routes={};self.cmd_routes={}
-        # B3 (P117): the cursor follows the bot across re-enrollment / restart / a Relay switch (tg_cursor; ids only)
         self.root=host.st.root;self.cursor=tg_cursor.load(self.root)
         self.offset=self.cursor['offset'];self.enrollment=self.cursor['enrollment']
         self.since=None;self.recovering=True;self.was_fenced=False
         from .tg_owner_cmds import Runner
         self.owner_cmds=Runner();self.last_poll=None;self.menu_sig={};self.menu_retry={};self.fwd_inflight=set();self.fwd_sent={};self.fwd_rate=collections.defaultdict(collections.deque)
         self.ledger=self.root/tg_cursor.OFFSET
-        # P283: the live pairing code (tg_pair; serve memory only), the offset while polling for it, strangers answered
         self.pairing=None;self.pair_offset=None;self.id_replied=collections.OrderedDict();self.strangers=0;self.guests=0
     def enabled(self):return any(x.get('type')=='telegram' and not x.get('disabled') for x in p.get(self.host.preferences,'channels.items',[]))
     def group(self, chat_id, sender_id):
@@ -312,10 +307,10 @@ class Telegram:
         if len(q)>=FWD_PER_DEVICE:
             self.host.st.log('telegram_forward',device=device,id=turn_id,result='rate_limited');return {'ok':False,'why':'rate_limited'}
         q.append(now);self.fwd_inflight.add(turn_id)
-        from .privacy import owner_text as redact     # P194: the owner's own chat — as written, credentials still hidden
+        from .privacy import owner_text as redact
         when=time.strftime('%m-%d %H:%M',time.localtime((turn.get('ts') or 0)/1000)) if turn.get('ts') else ''
         body=redact(FWD_HEADER.get(getattr(self.host,'lang','zh'),FWD_HEADER['zh']).format(when=when).strip()+'\n\n'+text)
-        from .tg_format import parts as html_parts     # P201: rendered like a reply (HTML), each part falls back to plain once
+        from .tg_format import parts as html_parts
         parts=html_parts(body)
         if len(parts)>FWD_MAX_PARTS:parts=parts[:FWD_MAX_PARTS-1]+[(parts[FWD_MAX_PARTS-1][0]+'\n…',parts[FWD_MAX_PARTS-1][1]+'\n…')]
         try:
@@ -538,7 +533,7 @@ class Telegram:
         from .privacy import redact
         owner = chat_id == enrolled['owner_id']
         raw, text = text, redact(text)
-        if owner:       # P194: the owner's private chat is owner-directed — as written; credentials → secret pickup cards
+        if owner:
             from . import owner_route
             try:loop=asyncio.get_running_loop()
             except RuntimeError:loop=None
@@ -556,7 +551,6 @@ class Telegram:
         try:self.out.put_nowait((enrolled,payload))
         except asyncio.QueueFull:
             self.host.st.log('telegram_overflow');return False
-        # P59: files only to the owner's private chat; a group-sourced reply never carries any (ADR-A165)
         if owner and getattr(getattr(self.host,'media',None),'workdir',None):
             try:self.out.put_nowait((enrolled,MediaOut(raw)))
             except asyncio.QueueFull:self.host.st.log('telegram_overflow')
@@ -614,7 +608,6 @@ class Telegram:
         import time
         if now==getattr(self,'_last_status',None) and time.monotonic()-getattr(self,'_status_at',0)<20:return
         self._last_status,self._status_at=now,time.monotonic()
-        # P136: the status file is fsync'ed — on a busy disk that is seconds; one ordered writer thread, never the loop
         STATUS_DISK.submit(_write_status,self.root,consuming=consuming,fenced=fenced,pending=now[2],out=now[3],inflight=now[4],offset=now[5])
 
     def cmd_result(self,turn,text):
@@ -630,8 +623,8 @@ class Telegram:
         from . import tg_media
         from .media import Gone
         keys=[]
-        items,skips=await asyncio.to_thread(tg_media.collect,self.host.media,text,keys,True)   # P573: a key in a text file → its masked copy + value cards
-        if keys:   # P211: a credential file the owner's reply linked → a pickup card on the paired phone, never a Telegram file
+        items,skips=await asyncio.to_thread(tg_media.collect,self.host.media,text,keys,True)
+        if keys:
             from . import owner_route
             await owner_route.offer_files(self.host,keys,getattr(self.host,'lang','zh'))
         sent=0
@@ -671,7 +664,7 @@ class Telegram:
         group = self.group(chat_id,uid) if type(chat_id) is int and chat_id < 0 and chat.get('type') in ('group','supergroup') else None
         if not private_owner and not group:
             if chat.get('type')=='private' and chat_id==uid and not await self.guest(cfg,update):
-                await self.stranger(cfg,m)   # P283: their ID, nothing else (P297: unless a customer-service bot receives guests)
+                await self.stranger(cfg,m)
             return False
         # Forwarding is not endorsement, even in the enrolled owner chat.
         forwarded = private_owner and any("forward_origin" in x or "forward_date" in x for x in msgs)
@@ -694,7 +687,7 @@ class Telegram:
         if group and command in ('/approve','/deny','/pair','/resume','/config','/model'):return False
         if not forwarded and command in ('/approve','/deny','/pair','/resume','/config','/model'):
             await asyncio.to_thread(api,cfg,'sendMessage',{'chat_id':chat_id,'text':pick(getattr(self.host,'lang','zh'),'这个操作请在已配对的手机或浏览器终端上做。','Use your paired phone or local terminal for this action.')});return False
-        if command == '/stop' and owner:     # P562: the main conversation's /stop (no separate avatar any more)
+        if command == '/stop' and owner:
             await self.host.stop_turn('telegram owner', answered=False);return True
         if owner and len(msgs)==1 and not media_present(m):
             from . import tg_owner_cmds
@@ -704,8 +697,6 @@ class Telegram:
         # Owner's private chat only: a group member never compacts the owner's conversation.
         from . import slash
         word=slash.parse(re.sub(r'^(/[\w-]+)@\w+',r'\1',raw)) if raw else None
-        # P73 (ADR-A176): /my-agent-id and /add-friend are answered by the host (no model). Owner's private chat only. A friend
-        # request needs the paired phone's signature, so /add-friend here only checks the ID and points to the phone.
         from . import friend_cmds
         fc=friend_cmds.name_of(word[0]) if word else None
         if fc and not forwarded:
@@ -728,7 +719,7 @@ class Telegram:
             if not has_media:return await self.compact(cfg,chat_id,uid)
         if not self.host.agent or self.host.stopped():return False
         refusal=getattr(self.host,'seat_refusal',lambda:None)()
-        if refusal:     # P185: no usable Agent J seat — nothing reaches the Agent; the owner (private chat only) hears why
+        if refusal:
             self.host.st.log('telegram_refused',reason='seat')
             if owner and not forwarded:
                 try:await asyncio.to_thread(api,cfg,'sendMessage',{'chat_id':chat_id,'text':refusal})
@@ -742,14 +733,10 @@ class Telegram:
                   else provenance.telegram_group(chat_id,uid,group.get('profile','proxy'),cfg['owner_id']))
         if group:source['owner_name'] = FriendStore(self.host.st).owner
         device = 'telegram:'+str(chat_id)+':'+str(uid)
-        # P342 (#28): the message this one replied to → a quote block (compose.tg_quote_block), labelled, never parsed for commands
         qlang='en' if getattr(self.host,'lang','zh')=='en' else 'zh'
         quote=self.reply_quote(msgs,cfg,group,qlang,owner=owner)
-        # A private scratch copy is the transcription source; the agent-visible inbox cannot replace it.
-        # P194: the owner's own words (private chat, not a forward) reach the Agent as written; everyone else strict
         blobs=[];paths=[];texts=[(owner_text if owner and not forwarded else redact)(clean(raw,20000))];asr_failed=[];stage='local'
         try:
-            # P166: the owner's own chat takes any file; group members keep the original allowlist
             media_items = [x for one in msgs for x in media_of(one, any_type=private_owner)]
             if group and media_items:
                 profile = group.get('profile','proxy')
@@ -786,7 +773,6 @@ class Telegram:
                                                  path=placed,origin='file',secs=media.get('duration'),voice=''))
         except Exception as e:
             for path in paths:inbox.unlink_placed(path)
-            # P166 追加 1: say which one it was, in the owner's language; the log keeps only the reason code
             why=media_why(e,stage)
             self.host.st.log('telegram_media_refused',reason=why)
             await asyncio.to_thread(api,cfg,'sendMessage',{'chat_id':chat_id,'text':media_note(why,getattr(self.host,'lang','zh'),owner=private_owner)})
@@ -837,7 +823,7 @@ class Telegram:
         if not self.enabled() or configuration(self.host.st)!=cfg or (group and not self.group(chat_id,uid)):
             for path in paths:inbox.unlink_placed(path)
             return False
-        from .owner_channels import tg_draw   # P562 (#336 / #337): the owner's chat → the drawer or the main conversation below
+        from .owner_channels import tg_draw
         if owner and not media_present(m) and len(msgs)==1 and await tg_draw(self,cfg,chat_id,raw):return True
         session=SimpleNamespace(device=device,name='Telegram owner' if owner else f'Telegram group member {member_name(group,uid) or uid}',cid=0,source_kind='telegram',provenance=source)
         if owner:session.on_card=self.card_notice(cfg,chat_id)
@@ -853,7 +839,7 @@ class Telegram:
             except OSError:self.host.st.log('telegram_outbox_fail')
         return True
     def card_notice(self,cfg,chat_id):
-        async def notify():   # P562: a Web App card waits → this chat hears where, once
+        async def notify():
             if self.enabled() and configuration(self.host.st)==cfg and not self.host.stopped():
                 from .owner_channels import confirm_text
                 await asyncio.to_thread(api,cfg,'sendMessage',{'chat_id':chat_id,'text':confirm_text(self.host)})
@@ -962,7 +948,6 @@ class Telegram:
             self.cursor.update(offset=off,bot=bot,enrollment=dict(cfg))
             tg_cursor.save(self.root,self.cursor,reset=reset)
             self.host.st.log('telegram_cursor',reason=why)
-            # P283: a fresh enrollment (pairing code or --owner-id) says once, in the owner's language, that it is connected
             if type(cfg.get('at')) is int and 0<=time.time()-cfg['at']<=tg_pair.TTL:
                 try:self.out.put_nowait((dict(cfg),tg_pair.connected(self.owner_lang(),p.get(getattr(self.host,'preferences',None) or {},'owner.address','') or '')))
                 except asyncio.QueueFull:self.host.st.log('telegram_overflow')
@@ -972,7 +957,6 @@ class Telegram:
         self.since=(cfg.get('at') if type(cfg.get('at')) is int else int(__import__('time').time())) \
             if not self.offset and not self.cursor.get('imported') else None
         self.bot_id=bot;self.username=me.get('username')
-        # P506: recovery must not prevent the bound bot's independent avatar check.
         self.check_avatar(cfg,bot)
         self.recover(cfg)
 
@@ -1063,7 +1047,7 @@ class Telegram:
             self.cursor['inflight']=first['update_id'];tg_cursor.save(self.root,self.cursor)
             await self.incoming(first,cfg,album=[x['message'] for x in rest])
             complete([x['update_id'] for x in batches[key]]);handled.append(key)
-        if stale:   # P283: messages from before the owner connected are simply not delivered — counted, never announced
+        if stale:
             self.host.st.log('telegram_stale',status=str(stale))
         return handled
 
@@ -1120,9 +1104,6 @@ class Telegram:
                 self.failed(failure_kind(e))
                 await asyncio.sleep(RETRY)
 
-    # P129: one getUpdates hiccup is normal (long polls time out, the network blinks). The owner hears about it only after
-    # DOWN_AFTER failures in a row or DOWN_SECS of failing — as a line in the phone's status area (status `tg`), never a
-    # history page — and it goes away by itself on the next success. Every failure kind is in host.log.
     def failed(self,kind):
         import time
         now=time.monotonic()
@@ -1151,11 +1132,10 @@ class Telegram:
 
 AVATAR_RETRY=30  # failed checks retry independently of enrollment/recovery
 RETRY=10        # s between attempts after a failure
-DOWN_AFTER=3    # P129: failures in a row before the phone shows "Telegram unavailable" …
+DOWN_AFTER=3
 DOWN_SECS=120   # … or this long failing, whichever comes first
 
 
-# P283: one language (the owner's), never both side by side
 UNCERTAIN_NOTE={'zh':'Agent J 重启前有 {n} 条 Telegram 消息或回复没确认完成（可能没送到、没回或只回了一部分），没有自动重发。请先核实，需要再发一次。',
                 'en':'{n} Telegram message(s) or replies were not confirmed before Agent J restarted; nothing was resent. Check, then send again if needed.'}
 DEFAULT_KEY_ENV='TELEGRAM_BOT_TOKEN'   # `agentj channel add telegram` / the phone's /telegram-pair when no name is given
@@ -1306,7 +1286,7 @@ def download(cfg,media,path):
         if not magic_ok(media['mime'],head):raise ValueError('type')
         return path
     except ValueError as e:
-        if e.args and e.args[0] in ('size','type'):raise ValueError(e.args[0]) from None   # P166: a reason code, nothing else
+        if e.args and e.args[0] in ('size','type'):raise ValueError(e.args[0]) from None
         raise ValueError('Telegram download failed') from None
     except Exception:raise ValueError('Telegram download failed') from None
 
@@ -1323,8 +1303,6 @@ URL=re.compile(r'(?i)\b[a-z][a-z0-9+.-]*://[^\s<>]+')
 
 
 def group_filter(text, profile="proxy", private_domains=()):
-    # relay proxy-group strict filter: URLs, infrastructure paths, addresses and domains stay local.
-    # P118 B2: e-mail never reaches a group; private_domains (+ subdomains) hidden from family groups too.
     from .privacy import redact
     from urllib.parse import urlsplit
     text=EMAIL.sub('<redacted>',redact(text))

@@ -116,10 +116,10 @@ def record(st, *, rid: str, agent: str, tool: str, input_sha256: str, shown_sha2
         rec["cats"] = list(cats)
     if scope is not None:
         rec["scope_sha256"] = scope_digest(scope)
-    elif scope_sha256 is not None:          # P296: the signed allowlist line (allow_add_line), checked like the group line
+    elif scope_sha256 is not None:
         rec["scope_sha256"] = scope_sha256
     if grant is not None:
-        rec["auto"], rec["grant"] = auto, grant   # P158: auto "goal" = under the signed goal card (reason goal | goal_auto)
+        rec["auto"], rec["grant"] = auto, grant
     if fa is not None:
         rec["fa"] = {k: str(fa[k])[:64] for k in ("id", "cd", "ad", "sig") if k in fa}
     if control is not None:
@@ -243,9 +243,8 @@ def record_question(st, *, qid: str, agent: str, q_sha256: str, decision: str, r
     return rec
 
 
-# ---------------------------------------------------------------- P242: signed phone controls in approvals.log
 CONTROL_TOOLS = ("dev_confirm", "dev_unbind")   # remotes.py writes these two to approvals.log too (adds / unbinds)
-LEGACY_WINDOW_S = 5                             # a pre-0.20.3 line and its controls.log line are written in the same moment
+LEGACY_WINDOW_S = 5
 
 
 def _key_verdict(st, device: str, sk: bytes) -> str:
@@ -266,7 +265,6 @@ def _check_control(st, r: dict) -> str:
                                     ts, str(r.get("object_sha256"))):
             return "bad"
         return _key_verdict(st, str(r.get("device")), sk)
-    # before 0.20.3 (P242): the line kept no signature — the control's own line in controls.log has it
     dev, tool, at = str(r.get("device")), str(r.get("tool")), r.get("ts")
     try:
         lines = st.controls_path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -341,20 +339,17 @@ def check_record(st, r: dict, index: dict | None = None) -> str:
         cur = st.sign_key(str(r.get("device")))
         return "ok_removed" if cur is None else ("ok" if cur == sk else "bad")
     if r.get("reason") in ("goal", "goal_auto", "goal_nocard"):
-        # P158: allowed under a goal — the signed `agentj goal` allow it names must verify (P336: or its goal_preauth line)
         g = (index or {}).get(str(r.get("grant")))
         if not g or g.get("decision") != "allow" or g.get("tool") != "agentj goal" or g.get("reason") not in ("device", "goal_preauth"):
             return "bad"
         return "auto" if check_record(st, g, index) in ("ok", "ok_removed", "auto") else "bad"
     if r.get("reason") == "goal_grant_add":
-        # P339 「批准，并加进目标授权」: the owner's signed allow it names carries the offer line (allow_add_line) it added
         g = (index or {}).get(str(r.get("grant")))
         if not g or g.get("decision") != "allow" or g.get("reason") != "device" or not g.get("scope_sha256") \
                 or g.get("device") != r.get("device") or r.get("scope_sha256") != g.get("scope_sha256"):
-            return "bad"                      # review #7: the offer text it added is the one the owner signed
+            return "bad"
         return "auto" if check_record(st, g) in ("ok", "ok_removed") else "bad"
     if r.get("reason") == "goal_preauth":
-        # P336: a goal started under the owner's signed 「设了目标就不弹窗」 — that approval_set control line must verify
         c = (index or {}).get(str(r.get("grant")))
         want = hashlib.sha256(b"approval.goal_nocard\ntrue").hexdigest()
         if not c or c.get("kind") != "control" or c.get("tool") != "approval_set" or c.get("object_sha256") != want \
@@ -362,16 +357,13 @@ def check_record(st, r: dict, index: dict | None = None) -> str:
             return "bad"
         return "auto" if check_record(st, c) in ("ok", "ok_removed") else "bad"
     if r.get("reason") in ("level_full", "level_harness") and r.get("grant"):
-        # P336: allowed under the full level — the signed switch to `full` it names must verify (P551: or to `harness`)
         c = (index or {}).get(str(r.get("grant")))
-        # P552: a released signed `full` is in force as `harness` — its switch is the parent of a level_harness line too
         want = {hashlib.sha256(b"approval.level\n" + w.encode()).hexdigest()
                 for w in ((r["reason"][6:],) if r["reason"] == "level_full" else ("harness", "full"))}
         if not c or c.get("kind") != "control" or c.get("tool") != "approval_set" or c.get("object_sha256") not in want:
             return "bad"
         return "auto" if check_record(st, c) in ("ok", "ok_removed") else "bad"
     if r.get("reason") == "parked":
-        # P336 (#36): the identical retry of a step the owner allowed on its parked card — that allow must verify
         g = (index or {}).get(str(r.get("grant")))
         if not g or g.get("decision") not in ("allow", "allow_batch") or g.get("reason") != "device" \
                 or g.get("tool") != r.get("tool") or g.get("input_sha256") != r.get("input_sha256"):

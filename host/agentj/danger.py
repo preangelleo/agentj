@@ -16,7 +16,6 @@ CATEGORIES = ("spend", "delete", "send", "credentials", "price", "opaque", "serv
 LABEL = {"spend": "花钱 · Spend", "delete": "删除 · Delete", "send": "对外发送 · Send", "credentials": "改凭据 · Credentials",
          "price": "改价 · Price", "opaque": "看不清要做什么 · Can't tell what this does", "service": "重启 Agent J 服务 · Restart Agent J"}
 LOW_LABEL = "低风险 · Low risk"
-# P128: card text in ONE language (the owner's appearance.language); the phone picks why / why_en by its language
 CAT_TEXT = {"zh": {"spend": "花钱", "delete": "删除", "send": "对外发送", "credentials": "改密码或密钥", "price": "改价",
                    "credentials_read": "查看密码或密钥", "opaque": "看不清要做什么", "service": "重启 Agent J 服务"},
             "en": {"spend": "Spends money", "delete": "Deletes", "send": "Sends out", "credentials": "Changes passwords or keys",
@@ -39,7 +38,11 @@ _EN_RULE = {
     "shared.credential_show": "Shows credential contents on screen", "shared.credential_access": "Reads credentials",
     "too_long": "Command too long to check fully",
     "send.dev_net": "Writes to a network socket (/dev/tcp, /dev/udp)",
-    "cred.exfil": "Reads a credential and sends it out"}
+    "cred.exfil": "Reads a credential and sends it out",
+    "send.cloudflare": "Changes live Cloudflare configuration", "delete.cloudflare": "Deletes a Cloudflare resource",
+    "cred.cloudflare": "Reads or changes a Cloudflare token, key or certificate",
+    "spend.cloudflare": "Pays, subscribes or transfers a domain in Cloudflare",
+    "cred.cloudflare_token": "Reads or writes the folder holding the Cloudflare token"}
 
 
 def why_en(rules: list, cats: list, seen: str = "") -> str:
@@ -55,7 +58,6 @@ def why_en(rules: list, cats: list, seen: str = "") -> str:
     return ("; ".join(dict.fromkeys(out))[:200 - len(tail[:120])] + tail[:120])[:200]
 
 
-# P137: rules whose credentials hit only READS a credential (card says 查看密码或密钥, grant key credentials:read)
 _CRED_READ_RULES = frozenset({"cred.exfil", "shared.credential_show", "shared.credential_access"})
 OPAQUE_ZH = "这条命令经过编码或拼接，Agent J 无法确认它会做什么"
 
@@ -72,10 +74,10 @@ class Verdict:
     cats: list = field(default_factory=list)    # sorted categories, [] = low risk
     rules: list = field(default_factory=list)   # rule ids that fired, in order
     why: str = ""                               # one sentence for the phone (Chinese)
-    why_en: str = ""                            # the same in English (P128)
-    cred: str = ""                              # "change" | "read" when cats has credentials (P128 card label)
+    why_en: str = ""
+    cred: str = ""
     items: list = field(default_factory=list)   # (category, rule, zh why) behind cats / rules / why
-    seen: str = ""                              # P137 opaque: what decoding / expansion could show
+    seen: str = ""
 
     @property
     def danger(self) -> bool:
@@ -85,8 +87,8 @@ class Verdict:
 class _Hits:
     def __init__(self, no_in: bool = False):
         self.items: list[tuple[str, str, str]] = []   # (category, rule id, why)
-        self.no_in = no_in                            # P128 shared standard: `< file` is a read, not a write target
-        self.seen: list[str] = []                     # P137: decoded / expanded text behind an opaque hit
+        self.no_in = no_in
+        self.seen: list[str] = []
 
     def opaque(self, rule: str, seen: str = "") -> None:
         """P137: encoded / assembled / too deep — Agent J cannot tell what it does, so it always asks."""
@@ -118,15 +120,15 @@ class Cmd:
     heredoc: bool = False                        # fed by << / <<<
     piped: bool = False                          # right side of a pipe
     subst: bool = False                          # came from $( ) / backticks / <( ) (or contains one)
-    outs: list = field(default_factory=list)     # stdout redirection targets (> >> &> 1>) — P128 "shown on screen?"
+    outs: list = field(default_factory=list)
     ins: list = field(default_factory=list)      # stdin redirection targets (< 0<)
     owner: object = None                         # the command a $( ) / backtick came from (None = top level)
-    ansi: set = field(default_factory=set)       # P137: words that held a decoded $'…' (ANSI-C) part
-    docs: list = field(default_factory=list)     # P157: heredoc bodies fed to this command, (delimiter, quoted, body, start, end)
+    ansi: set = field(default_factory=set)
+    docs: list = field(default_factory=list)
     #                                              start / end: the body's span in the lexed text, delimiter line excluded
 
 
-_DEEP = "\x00too_deep"                           # P137: stands for a nesting past MAX_DEPTH (never a real command name)
+_DEEP = "\x00too_deep"
 _ANSI_SIMPLE = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v",
                 "\\": "\\", "'": "'", '"': '"', "?": "?"}
 
@@ -193,11 +195,11 @@ def lex(s: str, depth: int = 0) -> list[Cmd]:
     cur = Cmd([])
     word: list[str] | None = None
     word_ansi = False
-    word_q = False                                   # P157: the word had a quote / backslash (a quoted heredoc delimiter)
+    word_q = False
     redir_next = heredoc_next = False
     redir_kind = ""
     pipe_next = False
-    pending: list = []                               # P157: heredocs declared on this line, bodies start after its newline
+    pending: list = []
     dash = False
     i, n = 0, len(s)
 
@@ -370,7 +372,7 @@ def lex(s: str, depth: int = 0) -> list[Cmd]:
         if c in ";&|\n(){}" and (c not in "{}" or (word is None and (i + 1 >= n or s[i + 1] in " \t\n;"))):
             end_cmd(c)
             i += 1
-            if c == "\n" and pending:                # P157: the heredoc bodies of this line are data, not commands
+            if c == "\n" and pending:
                 for owner, delim, strip_tabs, quoted in pending:
                     start = i
                     while i < n:
@@ -382,7 +384,7 @@ def lex(s: str, depth: int = 0) -> list[Cmd]:
                             i = e + 1
                             break
                         i = e + 1
-                    else:                                  # P165 (P172): never closed → the old, stricter reading:
+                    else:
                         i = start                          # the body is lexed as command lines
                 pending.clear()
             continue
@@ -448,7 +450,7 @@ class Simple:
     raw: list            # the words from the name on (as typed)
     redirs: list
     flags: set           # "shell_c", "eval", "inline", "heredoc", "piped_shell", "subst", "wrapped", "remote"
-    ins: list = field(default_factory=list)   # stdin redirection targets (P128)
+    ins: list = field(default_factory=list)
 
 
 def unwrap(cmd: Cmd, depth: int = 0) -> list[Simple]:
@@ -461,14 +463,14 @@ def unwrap(cmd: Cmd, depth: int = 0) -> list[Simple]:
     if cmd.subst:
         flags.add("subst")
     if cmd.piped:
-        flags.add("piped")                       # P137: right side of a pipe (reads the left side's output)
+        flags.add("piped")
     out: list[Simple] = []
     while words and _ASSIGN.match(words[0]):
         words.pop(0)
     guard = 0
     while words and guard < 16:
         guard += 1
-        while len(words) > 1 and _ASSIGN.match(words[0]):   # P157: `do s=$(…) …`, `then X=1 cmd`: the assignment is not a name
+        while len(words) > 1 and _ASSIGN.match(words[0]):
             words.pop(0)
         if _ASSIGN.match(words[0]):
             return out                           # an assignment alone (`do s=$(…)`): its substitution is judged on its own
@@ -503,7 +505,7 @@ def unwrap(cmd: Cmd, depth: int = 0) -> list[Simple]:
                         k += 2
                     elif "=" in w and w.split("=", 1)[0] in vals:
                         k += 1
-                    elif w.split("=", 1)[0] == "--ok-exit" and re.fullmatch(   # ADR-0313: exit codes only
+                    elif w.split("=", 1)[0] == "--ok-exit" and re.fullmatch(
                             r"\d{1,3}(?:,\d{1,3}){0,15}", w[10:] if "=" in w else " ".join(rest[k + 1:k + 2])):
                         k += 1 if "=" in w else 2
                     else:
@@ -613,7 +615,7 @@ def unwrap(cmd: Cmd, depth: int = 0) -> list[Simple]:
                     continue
                 k += 1
         if words[0] in cmd.ansi:
-            flags.add("ansi_name")               # P137: the command name was written as $'\x72m' …
+            flags.add("ansi_name")
         out.append(Simple(name, words[1:], words, list(cmd.redirs), flags, list(cmd.ins)))
         return out
     if words:
@@ -639,7 +641,8 @@ def unresolved_execution(tool: str, tool_input=None) -> bool:
 _CRED_DIRS = re.compile(
     r"(^|/)(\.ssh|\.aws|\.gnupg|\.azure|\.password-store|\.kube|\.config/gh|\.config/gcloud|\.config/op|\.config/rclone|"
     r"\.terraform\.d|\.cargo|\.gem|\.docker|Library/Keychains|\.local/share/keyrings|\.wrangler/config|\.config/hub|"
-    r"\.config/doctl|\.config/hcloud|\.fly|\.netlify|\.vercel|\.stripe|\.config/stripe|\.config/heroku)(/|$)")
+    r"\.config/doctl|\.config/hcloud|\.fly|\.netlify|\.vercel|\.stripe|\.config/stripe|\.config/heroku|"
+    r"agentj-cf)(/|$)")
 _CRED_FILES = re.compile(
     r"^(\.env(\.(?!example$|sample$|template$|dist$)[^/]*)?|\.envrc|\.netrc|_netrc|\.npmrc|\.yarnrc(\.yml)?|\.pypirc|"
     r"\.git-credentials|\.htpasswd|\.pgpass|\.my\.cnf|\.s3cfg|\.boto|\.vault-token|\.dockercfg|credentials(\.json|\.toml|\.ya?ml)?|"
@@ -671,13 +674,7 @@ def cred_path(p: str) -> str | None:
     return None
 
 
-# A5 (P139): the files that hold an Agent's hooks — Agent J's shared-mode approvals live there, so a session rewriting them
-# could approve itself. Writes are a credential change that asks every time (ALWAYS_CARD), never covered by a grant.
-# P329: DeepSeek Harness' own patch layers, route, key store and profiles decide its approvals and plugins (serve also checks
-# them outside the fence before every start: agent_dsh.prepare).
 _DSH = r"\.dsh/(?:cordis\.patch\.yml|agentj-route\.yml|agentj-deepseek\.yml|\.credentials\.yaml|\.env|profiles/[^/\s'\"]+/[^/\s'\"]+)"
-# P551: Codex's config.toml and OpenCode's opencode.json(c) hold the harness's own approval / sandbox settings, which the
-# `harness` approval level follows — rewriting them is the same self-approval
 _HARNESS_CFG = r"\.codex/config\.toml|(?:^|/)opencode\.jsonc?"
 _HOOK_FILES = re.compile(r"(?:^|/)(?:\.claude/settings(?:\.local)?\.json|\.codex/hooks\.json|" + _DSH + r")$|(?:" + _HARNESS_CFG + r")$")
 _HOOK_TEXT = re.compile(r"\.claude/settings(?:\.local)?\.json|\.codex/hooks\.json|\.codex/config\.toml|opencode\.jsonc?\b|" + _DSH)
@@ -781,7 +778,6 @@ _CODE_SHELL = re.compile(r"(os\.system|subprocess|os\.popen|child_process|execSy
 _STR_LIT = re.compile(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"|`([^`]*)`")
 
 
-# P157: backticks run a shell command only in these languages (in Python they are text, in JavaScript a template literal)
 _BACKTICK_SHELL = {"perl", "ruby", "php", "osascript", ""}
 
 
@@ -804,7 +800,7 @@ _TG_READ = re.compile(r"api\.telegram\.org/bot[^/\s'\"]*/get[A-Z]\w*", re.I)
 
 def _text_rules(text: str, hits: _Hits, write: bool = True) -> None:
     """Raw-text rules that apply wherever the text appears (a whole command, inline code, MCP input)."""
-    if _SEND_URL.search(_TG_READ.sub("", text)):   # P157: getMe / getUpdates / getChat … only read
+    if _SEND_URL.search(_TG_READ.sub("", text)):
         hits.add("send", "send.url", "调用了发消息 / 发帖 / 发邮件的接口")
     if _SPEND_URL.search(text):
         hits.add("spend", "spend.url", "调用了付款 / 下单 / 交易的接口")
@@ -882,7 +878,7 @@ def _git(args: list, hits: _Hits) -> None:
         return
     sub, a = rest[0], rest[1:]
     if sub == "push" and ("--dry-run" in a or "-n" in a):
-        pass                                     # P157: a dry run contacts the remote but changes nothing there
+        pass
     elif sub == "push":
         hits.add("send", "send.git_push", "git push：把提交推到远端")
         if any(x in ("-f", "--force", "--force-with-lease", "--mirror", "--prune", "-d", "--delete") or x.startswith(
@@ -1080,6 +1076,27 @@ def _cloud_spend(name: str, args: list, hits: _Hits) -> None:
             hits.add("delete", "delete.cloud", f"{name}：删除云资源")
 
 
+def _cloudflare(args: list, hits: _Hits, wrapped: bool) -> None:
+    """R-0101 Cloudflare CLI, judged by the pinned cf's own command tree (cloudflare_commands.txt, from each command's
+    HTTP method): POST / PUT / PATCH → send, DELETE → delete, payments → spend, tokens / keys / secrets → credentials.
+    A real `--dry-run` or `--help` only prints. `agentj cf` refuses login / self-update / project commands itself;
+    a bare cf running them is a send (login: credentials)."""
+    from . import cloudflare
+    if cloudflare.help_only(args) or cloudflare.dry_run(args):
+        return
+    codes = cloudflare.classify(args)
+    if "x" in codes and not wrapped:
+        codes |= {"k"} if [t for t, _ in cloudflare._tokens(args)][:1] in (["login"], ["auth"]) else {"s"}
+    if "d" in codes:
+        hits.add("delete", "delete.cloudflare", "Cloudflare：删除资源")
+    if "s" in codes:
+        hits.add("send", "send.cloudflare", "Cloudflare：改动线上配置")
+    if "$" in codes:
+        hits.add("spend", "spend.cloudflare", "Cloudflare：付款 / 订阅 / 转入域名")
+    if "k" in codes:
+        hits.add("credentials", "cred.cloudflare", "Cloudflare：读取或改动 token / 密钥 / 证书")
+
+
 def _stripe(args: list, hits: _Hits) -> None:
     p = [x.lower() for x in _positionals(args, {"-d", "--data", "--api-key", "--stripe-account", "-c", "--color"})]
     if not p:
@@ -1130,7 +1147,6 @@ _DEPLOY = {("vercel", None), ("netlify", "deploy"), ("wrangler", "deploy"), ("wr
            ("railway", "up"), ("render", "deploy"), ("now", None), ("gh-pages", None), ("kamal", "deploy"),
            ("caprover", "deploy"), ("dokku", None), ("supabase", "deploy"), ("supabase", "functions"), ("deployctl", None),
            ("cf", "push"), ("appcenter", None)}
-# P157: CLIs whose --dry-run is documented to build / validate without uploading anything
 _DRY_RUN_OK = {"wrangler", "npm", "pnpm", "bun", "cargo", "poetry", "uv", "jsr", "deno"}
 _MAIL = {"mail", "mailx", "sendmail", "mutt", "neomutt", "msmtp", "ssmtp", "swaks", "s-nail", "nail", "aerc", "himalaya",
          "telegram-send", "signal-cli", "twilio", "slack", "slackcat", "ntfy", "apprise", "notify-send-remote", "wacli",
@@ -1260,6 +1276,14 @@ def _simple(sc: Simple, hits: _Hits, depth: int, text: str) -> None:
             native_args = native_args[2:]
         else:
             break
+    if re.search(r"(?<![\w.-])agentj-cf(?![\w.-])", text):     # R-0101: only serve reads the token (agentj secret run); shell never needs this folder
+        hits.add("credentials", "cred.cloudflare_token", "直接读写 Cloudflare token 所在的文件夹")
+    if native_name and native_args[:1] == ["cf"]:
+        _cloudflare(native_args[1:], hits, True)
+    elif name == "cf":
+        _cloudflare(args, hits, False)
+    elif name in ("node", "nodejs", "bun", "deno") and args and re.search(r"(?:^|/)cf/bin/cf$|(?:^|/)\.bin/cf$", args[0]):
+        _cloudflare(args[1:], hits, False)
     if native_name and native_args[:1] == ["trash"]:
         hits.add("delete", "delete.trash", "移入废纸篓：可恢复")
         for path in native_args[1:]:
@@ -1356,7 +1380,7 @@ def _simple(sc: Simple, hits: _Hits, depth: int, text: str) -> None:
                                                        " | " in text or re.search(r"\|\s*(nc|ncat|netcat|socat)\b", text)):
         hits.add("send", "send.netcat", f"{name}：把数据发到网络")
     sub1 = _positionals(args)[:1]
-    dry = name in _DRY_RUN_OK and any(a in ("--dry-run", "--dryrun") for a in args)   # P157: builds / checks, sends nothing
+    dry = name in _DRY_RUN_OK and any(a in ("--dry-run", "--dryrun") for a in args)
     for (tool, verb) in _PUBLISH:
         if dry:
             break
@@ -1374,9 +1398,9 @@ def _simple(sc: Simple, hits: _Hits, depth: int, text: str) -> None:
             if tool == "wrangler" and verb == "pages" and low[:2] != ["pages", "deploy"]:
                 continue
             if tool == "wrangler" and verb == "versions" and _positionals(args)[1:2] not in (["upload"], ["deploy"]):
-                continue                         # P157: `wrangler versions list / view` only reads
+                continue
             if tool == "supabase" and verb == "functions" and _positionals(args)[1:2] != ["deploy"]:
-                continue                         # P157: `supabase functions list / serve / new` is local or read-only
+                continue
             hits.add("send", "send.deploy", f"{name} {verb or ''}：部署上线".replace("  ", " "))
             break
     if name == "twilio" or (name in ("aws",) and low[:1] in (["ses"], ["sesv2"], ["sns"])):
@@ -1548,9 +1572,8 @@ def reveal(text: str) -> list[str]:
     return [x[:2000] for x in dict.fromkeys(out)]
 
 
-# P157: what reads a heredoc body decides how the body is judged (the body is never lexed as command lines of its own)
 _STDIN_SHELLS = _SHELLS | {"ssh", "mosh", "su", "eval", "xargs", "parallel", "source", "at", "batch", "crontab"}
-MAX_SPLIT = 1024 * 1024      # P157: heredoc bodies are cut out first; only the command lines count towards MAX_CMD
+MAX_SPLIT = 1024 * 1024
 
 
 def _same_path(a: str, b: str) -> bool:
@@ -1578,7 +1601,6 @@ def _run_later(line: list, rest: list) -> str:
                     return "shell"
                 if sc.name in _INTERP:
                     return "code:" + sc.name
-            # P165 (P172 case): `sqlite3 app.db < x.sql` / `python3 < x.py` / `sh < x.sh` reads the written file on stdin
             if any(_same_path(i, t) for i in getattr(c, "ins", []) for t in targets):
                 if sc.name in _SHELLS:
                     return "shell"
@@ -1661,7 +1683,7 @@ def _bash(cmd: str, hits: _Hits, depth: int = 0, collect: list | None = None, li
     if m and _HOOK_CODE.search(raw) and _HOOK_WRITE.search(raw):
         hits.add("credentials", "cred.hooks", "用脚本改写 Agent 的钩子 / 审批设置 " + m.group(0))
     seen: set[tuple] = set()
-    code = _quoted_data_out(text)        # P172: a quoted heredoc body that only feeds data (cat > f <<'EOF') is not lexed
+    code = _quoted_data_out(text)
     chunks = [code] + ([ln for ln in code.splitlines() if ln.strip()] if "\n" in code and lines else [])
     opaque_before = any(c == "opaque" for c, _, _ in hits.items)
     for ch in chunks:
@@ -1771,7 +1793,7 @@ def classify(tool: str, tool_input, extra: list | None = None, *, env=None) -> V
         if isinstance(cmd, str):
             from .static_shell import resolve
             _bash(resolve(cmd, env), hits)
-    elif tool == "Delete":                  # a file deleted by a patch (Codex apply_patch, ADR-A70)
+    elif tool == "Delete":
         paths = [p for p in [inp.get("file_path"), *(inp.get("files") or [])] if isinstance(p, str)]
         hits.add("delete", "delete.patch", "删除文件 " + (paths[0].rsplit("/", 1)[-1] if paths else "?")[:120])
         for p in paths:
@@ -1862,7 +1884,6 @@ def decode_extra(s: str) -> list:
     return parse_extra(raw)[0]
 
 
-# ---------------------------------------------------------------- batch approval scope (ADR-A48)
 _TWO_WORD = {"npm", "npx", "pnpm", "yarn", "bun", "git", "cargo", "go", "make", "uv", "pip", "pip3", "poetry", "docker",
              "podman", "kubectl", "gh", "apt", "brew", "systemctl", "dotnet", "mvn", "gradle", "rake", "bundle", "composer",
              "deno", "rustup", "conda", "pnpx", "just", "task", "turbo", "nx", "hatch", "pdm",
@@ -1943,10 +1964,9 @@ def same_scope(grant: tuple[str, tuple], req: tuple[str, tuple]) -> bool:
     return gkey == rkey
 
 
-# ---------------------------------------------------------------- read-only run profile (scheduled `mode: research`, ADR-A53)
 READ_TOOLS = frozenset({"Read", "Glob", "Grep", "LS", "NotebookRead", "WebFetch", "WebSearch", "TodoWrite", "BashOutput",
                         "ToolSearch", "ListMcpResourcesTool", "ReadMcpResourceTool",
-                        "Skill", "LSP", "TaskOutput", "TaskGet", "TaskList", "ListAgents"})   # P553: loading a skill's text
+                        "Skill", "LSP", "TaskOutput", "TaskGet", "TaskList", "ListAgents"})
 READ_CMDS = frozenset({
     "ls", "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "ag", "fd", "stat", "file", "du", "df", "pwd", "echo",
     "printf", "date", "cal", "jq", "sort", "uniq", "cut", "tr", "nl", "column", "diff", "cmp", "comm", "basename", "dirname",
@@ -2018,8 +2038,6 @@ def readonly(tool: str, tool_input) -> tuple[bool, str]:
     return True, ""
 
 
-# 0.30.7 (security 0306 F1): sed's script language can execute (`e`, `s///e`) and write (`w`, `W`, `s///w`). Only a
-# closed print grammar counts as read-only: `-n` plus scripts made of line-number / `$` addresses or ranges and `p`.
 _SED_ADDR = r"(?:\d+|\$)"
 _SED_PRINT = re.compile(r"^\s*(?:" + _SED_ADDR + r"(?:\s*,\s*" + _SED_ADDR + r")?)?\s*p\s*$")
 _SED_FLAGS = frozenset({"-n", "--quiet", "--silent", "-E", "-r", "--regexp-extended", "-s", "--separate", "-u", "--unbuffered"})
@@ -2062,7 +2080,7 @@ def _ro_flag_write(name: str, args: list) -> str | None:
                 break
     if name == "git" and any(a.startswith(("-O", "--open-files-in-pager", "--ext-diff", "--textconv", "--exec", "--upload-pack",
                                            "--receive-pack")) for a in args):
-        return "git -O / --ext-diff / --textconv 会运行别的程序，不算只读"   # 0.30.7 security r1 C1 (`git grep -O<cmd>`)
+        return "git -O / --ext-diff / --textconv 会运行别的程序，不算只读"
     if name in ("ag", "bat", "rg") and any(a.startswith(("--pager", "--pre", "--search-zip")) or a == "-z" for a in args):
         return f"{name} --pager / --pre 会运行别的程序，不算只读"
     if name == "sort" and any(a == "-o" or a.startswith(("-o", "--output", "--compress-program")) for a in args):
@@ -2084,8 +2102,6 @@ def _ro_flag_write(name: str, args: list) -> str | None:
 
 # ---------------------------------------------------------------- the hook
 _HEREDOC = re.compile(r"(?<![<\\])<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][\w.-]*))")
-# P172: commands that may run what a heredoc (or a file it just wrote) holds — with one of them anywhere in the command,
-# quoted heredoc bodies stay lexed line by line as before (bash <<'EOF', cat > x.sh <<'EOF' … && ./x.sh, docker exec -i c sh)
 _EXECS = _SHELLS | _INTERP | {"source", ".", "eval", "exec", "xargs", "ssh", "mosh", "su", "sudo", "doas", "pkexec", "env",
                               "docker", "podman", "kubectl", "nsenter", "chroot", "script", "expect", "tmux", "screen",
                               "parallel", "watch", "nohup", "setsid", "at", "batch", "crontab", "systemd-run", "make", "just",
@@ -2164,7 +2180,6 @@ def hook_main(argv: list[str]) -> int:
                 return 0
         from . import uv_list
         if (text := uv_list.agentj_delete_refusal(ev.get('tool_name'), ev.get('tool_input'), cwd=ev.get('cwd'))):
-            # security r2 L3: `agentj delete <protected/credential>` is denied outright (put() would refuse it anyway)
             emit({'hookSpecificOutput': {
                 'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                 'permissionDecisionReason': text}})
@@ -2181,13 +2196,11 @@ def hook_main(argv: list[str]) -> int:
             emit({'hookSpecificOutput': {
                 'hookEventName': 'PreToolUse', 'permissionDecision': 'ask',
                 'permissionDecisionReason': 'Agent J: this command moves money; owner fingerprint confirmation required.'}})
-        elif uv_list.irreversible_command(ev.get('tool_name'), ev.get('tool_input'), cwd=ev.get('cwd')):   # ADR-0308 D
+        elif uv_list.irreversible_command(ev.get('tool_name'), ev.get('tool_input'), cwd=ev.get('cwd')):
             emit({'hookSpecificOutput': {
                 'hookEventName': 'PreToolUse', 'permissionDecision': 'ask',
                 'permissionDecisionReason': 'Agent J: this cannot be undone; owner fingerprint confirmation required.'}})
         elif "real-delete" not in argv[1:]:
-            # ADR-0308 C: main thread / dispatched jobs delete through the Agent J trashbin (agentj delete); the host adds
-            # `real-delete` only to the hook of a user automation it launched (scheduled task). Deny, never rewrite.
             from . import delete_redirect
             prog = delete_redirect.native_delete(ev.get('tool_name'), ev.get('tool_input'))
             if prog:
@@ -2226,8 +2239,6 @@ def main() -> None:
     sys.exit("usage: python -m agentj.danger hook [extras] | check <command>")
 
 
-# Shared-mode projection of the same classifier (ADR-A145). The independent
-# danger list and its five categories remain unchanged.
 _SHARED_PUBLIC_DELETE = frozenset({
     'delete.git_push', 'delete.gh_api', 'delete.s3', 'delete.s3_sync',
     'delete.heroku', 'delete.terraform', 'delete.pulumi', 'delete.cloud',
@@ -2235,8 +2246,7 @@ _SHARED_PUBLIC_DELETE = frozenset({
 })
 
 
-APPROVAL_MODES = ("standard", "strict", "native")   # P198: native = the harness's own permissions only (0.15–0.20.0 default)
-# P128: commands that put a file's contents on the screen (the shared transcript reaches the phone)
+APPROVAL_MODES = ("standard", "strict", "native")
 _SHOW_CMDS = frozenset({"cat", "less", "more", "most", "pg", "view", "head", "tail", "grep", "egrep", "fgrep", "rg", "ag", "ack",
                         "strings", "bat", "batcat", "xxd", "hexdump", "od", "base64", "base32", "basenc", "nl", "tac", "rev",
                         "sed", "awk", "gawk", "cut", "sort", "uniq", "jq", "yq", "diff", "colordiff", "column", "fold", "paste",
@@ -2252,7 +2262,7 @@ def _substs(body: str) -> list[str]:
     out, i = [], 0
     while i < len(body):
         if body[i] == "\\":
-            i += 2                                   # P157: \` \$ \\ are literal in an unquoted heredoc body
+            i += 2
             continue
         if body.startswith("$(", i):
             k = _match_paren(body, i + 2)
@@ -2317,27 +2327,26 @@ def _names_only(args: list) -> bool:
         pats = pos[:1]
     if len(pats) != 1:
         return False
-    alts = re.split(r"\\\||\|", pats[0].strip("'\""))            # P157: `^VOLC[A-Z_]*\|^VOLCENGINE[A-Z_]*`, -E `^A|^B`
+    alts = re.split(r"\\\||\|", pats[0].strip("'\""))
     return all(_NAME_PATTERN.fullmatch(a) for a in alts)
 
 
-# ---- P137 (audit A3): shared-mode credential-show through glob / variable / substitution / a non-whitelist reader
 _CRED_SAMPLES = (".env", ".env.production", ".npmrc", ".netrc", ".pgpass", ".git-credentials", "credentials",
                  "credentials.json", "id_rsa", "id_ed25519", "secrets.json", "auth.json", "token.json", ".vault-token",
                  "server.pem", "tls.key", "cert.p12", "vault.kdbx", "cert.pfx", "putty.ppk", "app.jks", "app.keystore",
-                 "site.crt", "site.cer", "vpn.ovpn")       # P358: key / certificate files for a find selection
+                 "site.crt", "site.cer", "vpn.ovpn")
 _ENV_DUMP = {"env", "printenv"}
 # archivers / encoders whose file operand is read as content (not a show command, which _shown_creds already handles)
 _EXFIL_READERS = {"tar", "gtar", "bsdtar", "zip", "7z", "7za", "gzip", "gunzip", "bzip2", "xz", "zstd", "lz4", "dd",
                   "cpio", "pax", "uuencode", "scp", "rsync"}
 
 
-# P358 (#68): ordinary names a glob that aims at everything also matches — `*`, `*.json`, `*/.git/*` are not aimed at a credential
 _PLAIN_SAMPLES = ("README.md", "main.py", "index.js", "package.json", "notes.txt", "Makefile", "config.yaml", "app.log",
                   "data.csv", "src", "x")
 _CRED_PATHS = ("./.env", "./app/.env.local", "./.git-credentials", "./.ssh/id_rsa", "./u/.aws/credentials",
                "./config/secrets.json", "./.npmrc", "./.netrc", "./certs/server.pem", "./.vault-token")
-_CRED_DIR_SAMPLES = (".ssh", ".aws", ".gnupg", ".docker", ".kube", ".azure", ".password-store", "gcloud", "keyrings")
+_CRED_DIR_SAMPLES = (".ssh", ".aws", ".gnupg", ".docker", ".kube", ".azure", ".password-store", "gcloud", "keyrings",
+                     "agentj-cf")
 _PLAIN_DIR_SAMPLES = ("src", "scripts", "docs", "build", "node_modules", "static", ".git", ".github", ".vscode", "tests", "x")
 _PLAIN_PATHS = ("./src/main.py", "./README.md", "./node_modules/x/index.js", "./.git/config", "./.git/objects/ab/cd",
                 "./build/app.log", "./docs/notes.txt", "./package.json")
@@ -2394,7 +2403,6 @@ def _filter_cred(opt: str, pat: str) -> bool:
     return any(f(n, base) for n in _CRED_SAMPLES) and not any(f(n, base) for n in _PLAIN_SAMPLES)
 
 
-# P358: programs that only name, count or test their file operands — a glob there reads no content
 _NAMES_ONLY = _QUIET | {"ls", "stat", "du", "file", "basename", "dirname", "realpath", "readlink", "test", "[", "echo",
                         "printf", "find"}
 _FIND_SELECT = ("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-lname", "-ilname")
@@ -2590,9 +2598,6 @@ def _grep_include_cred(sc, feeds=None) -> str | None:
     return None
 
 
-# ---- P358 addendum (贾维斯 10-17): an untargeted dump (`cat *`, `find . -type f -exec cat {} +`) reads every file of a folder.
-# It asks when that folder, looked at on this computer, really holds a credential file; a folder the host cannot look at
-# (a remote command, a variable, no known working folder, too many files) asks too. `cat *.json` beside package.json passes.
 _DUMP_MAX = 20000
 _DUMP_SECONDS = 1.5                           # a slow / network folder: stop looking and ask
 _UNSURE = "（看不到这个文件夹里有没有凭据文件，先问一下）"
@@ -2827,7 +2832,7 @@ def _shared_cred_read(command: str, cwd: str | None = None) -> tuple[str, str] |
                     cwds = list(dict.fromkeys(cwds + [None if t == "-" else _place(t, x) for x in cwds]))[:8]
                     continue
                 if sc.name in ("grep", "egrep", "fgrep", "rg") and _names_only(sc.args):
-                    continue                             # P137 误报: prints key NAMES, not secret values
+                    continue
                 feeds = _feeds_reader(cs, ci, c)
                 dfeeds = feeds
                 lists = [o for o in c.outs if o != "/dev/null"] + [sc.args[j + 1] for j, a in enumerate(sc.args[:-1])
@@ -2838,7 +2843,7 @@ def _shared_cred_read(command: str, cwd: str | None = None) -> tuple[str, str] |
                 elif feeds is None and used:
                     dfeeds = ["(file)"]                  # `find . -fprint l; xargs -a l cat`
                 remote = "remote" in sc.flags
-                if sc.name == "find":                    # P358 (#68): its patterns are filters; it reads only via -exec / xargs
+                if sc.name == "find":
                     why = _find_cred_read(sc.args, feeds, cwds, remote, dfeeds, dumps)
                     if why:
                         return ("shared.credential_show", why)
@@ -2903,7 +2908,7 @@ def _shared_cred_read(command: str, cwd: str | None = None) -> tuple[str, str] |
                                 why = f"打包 {w}{_UNSURE}" if why is None else why and f"打包 {w} 会连带读到{why}"
                             if why:
                                 return ("shared.credential_show", why)
-                if dumps and _reader(sc.raw or [sc.name]):   # P358 addendum: `cat *` reads what the folder really holds
+                if dumps and _reader(sc.raw or [sc.name]):
                     deep = sc.name in _EXFIL_READERS or (sc.name in _GREP_LIKE and any(
                         a in ("--recursive", "--dereference-recursive") or re.fullmatch(r"-[a-zA-Z]*[rR][a-zA-Z]*", a)
                         for a in sc.args))
@@ -2943,7 +2948,7 @@ def _shown_creds(text: str) -> list[str]:
             files = [a for a in _positionals(args, {"-e", "-f", "-m", "-A", "-B", "-C", "-n", "-c", "-d", "-F", "-o",
                                                     "--output", "-s", "-t", "-w", "-g"} |
                                              ({"--exclude", "--exclude-dir", "--include", "--exclude-from", "--glob", "--iglob"}
-                                              if sc.name in _GREP_LIKE else set())) if cred_path(a)]   # P358: filters
+                                              if sc.name in _GREP_LIKE else set())) if cred_path(a)]
             files += [a.split("=", 1)[1] for a in args if a.startswith(("--file=", "-in=", "--in=")) and cred_path(a.split("=", 1)[1])]
             files += [args[j + 1] for j, a in enumerate(args[:-1]) if a in ("-in", "-f", "--file", "-T", "--upload-file",
                                                                               "-d", "--data", "--data-binary", "-F")
@@ -2959,7 +2964,7 @@ def _shown_creds(text: str) -> list[str]:
                     for a in args):
                 continue
             if sc.name in ("grep", "egrep", "fgrep", "rg") and _names_only(args):
-                continue                             # P137/P139: `grep -oE "^KEY_[A-Z_]+" .env` prints key names, never values
+                continue
             if sc.name == "sed" and any(a.startswith("-i") or a == "--in-place" for a in args):
                 continue                             # a write (cred.path), not a show
             if sc.name == "openssl" and ("-noout" in args and "-text" not in args or any(a in ("-out",) for a in args)):
@@ -3042,18 +3047,18 @@ def classify_shared(tool: str, tool_input, extra=None, mode: str = "standard", c
         elif command is not None:
             if strict:
                 words = [w for c in lex(command) for w in c.words + c.redirs]
-                words += [w for _k, body, _e in heredocs(command[:MAX_SPLIT])[1]     # P157: the P40 rule — anywhere in the call
+                words += [w for _k, body, _e in heredocs(command[:MAX_SPLIT])[1]
                           for w in re.split(r"[\s'\"`()\[\]{}=,;:]+", body) if w]
                 hit = next((w for w in words if cred_path(w)), None)
                 if hit:
                     read_rule = ('shared.credential_access', f"读取{cred_path(hit)}")
             else:
                 ct = code_text(command[:MAX_CMD])
-                shown = _shown_creds(ct) or _shown_creds(_expand_assign(ct))   # P137: `X=.env; cat $X` reads like `cat .env`
+                shown = _shown_creds(ct) or _shown_creds(_expand_assign(ct))
                 if shown:
                     read_rule = ('shared.credential_show', f"把{cred_path(shown[0])} 的内容显示到屏幕上")
                 else:
-                    read_rule = _shared_cred_read(command, cwd)   # P137 A3: glob / subst / env / archiver-reader / inline code
+                    read_rule = _shared_cred_read(command, cwd)
         else:
             p = next((inp.get(k) for k in ('file_path', 'path', 'notebook_path', 'target', 'destination')
                       if isinstance(inp.get(k), str) and cred_path(inp.get(k))), None)
@@ -3108,6 +3113,5 @@ def card_why(v: Verdict, lang: str) -> str:
     return (v.why_en or v.why) if str(lang or "").startswith("en") else v.why
 
 
-# P165: last, so `python -m agentj.danger hook` sees every module name (P157 heredocs() reads _SQL, defined below main()).
 if __name__ == "__main__":
     main()

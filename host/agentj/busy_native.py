@@ -1,7 +1,8 @@
 """Host-owned native busy dispatch; control-socket kernel identity is the authority.
 
-Run the existing Codex app-server adapter (including Host approvals), never raw
-exec outside its launching fence. No user configuration is written. Ambiguous
+Run the existing Codex app-server adapter, or for an OpenCode main session
+that harness's own adapter with the main cfg (R-0104), including Host approvals; never
+raw exec outside its launching fence. No user configuration is written. Ambiguous
 IPC outcomes must be inspected by key, never submitted a second time.
 """
 from __future__ import annotations
@@ -14,25 +15,37 @@ import time
 import threading
 
 
+ENTRY = ('use trusted Host entry from the current main harness: busy run --detach -- codex exec [--sandbox MODE] '
+         '[--model MODEL] PROMPT | opencode run PROMPT; Claude Code '
+         'uses its Agent tool or Bash run_in_background; other native plans use the Host workflow dispatcher')
+# R-0104: after a dispatch the main turn ends at once; the Host's completion note (background_done) wakes it.
+END_TURN = ('Background job started. Now reply one line to the owner (handed to <who>; you will report the result) and END '
+            'THIS TURN: do not sleep, poll or wait for it here. Agent J wakes you with a completion note; then check the report.')
+
+
 def parse(argv):
+    """`codex exec …` / `opencode run PROMPT` → (prompt, opts); opts['harness'] names a non-Codex kind."""
     from . import background
     if (not isinstance(argv, list) or not 2 <= len(argv) <= 64
             or any(not isinstance(v, str) or '\x00' in v or len(v) > 65536 for v in argv)):
         raise ValueError('invalid native argv')
-    if background._harness(argv) != 'codex' or argv[1:2] not in (['exec'], ['e']):
-        raise ValueError('use trusted Host entry: busy run --detach -- codex exec [--sandbox MODE] [--model MODEL] PROMPT; other native plans use the Host workflow dispatcher')
-    prompt, opts = [], {}
-    i = 2
+    if background._harness(argv) == 'codex' and argv[1:2] in (['exec'], ['e']):
+        kind, i, valued, flags = 'codex', 2, ('--sandbox', '-s', '--model', '-m'), ('--json', '--ephemeral', '--skip-git-repo-check')
+    elif argv[0] == 'opencode' and argv[1:2] == ['run']:
+        kind, i, valued, flags = 'opencode', 2, (), ()        # the main session's own model and provider, nothing chosen here
+    else:
+        raise ValueError(ENTRY)
+    prompt, opts = [], ({} if kind == 'codex' else {'harness': kind})
     while i < len(argv):
         value = argv[i]
         name, eq, inline = value.partition('=')
-        if name in ('--sandbox', '-s', '--model', '-m'):
+        if name in valued:
             i += 1
             if not eq and i >= len(argv):
                 raise ValueError('missing native option value')
             opts['sandbox' if name in ('--sandbox', '-s') else 'model'] = inline if eq else argv[i]
             i += 0 if eq else 1
-        elif value in ('--json', '--ephemeral', '--skip-git-repo-check'):
+        elif value in flags:
             i += 1
         elif value.startswith('-'):
             raise ValueError('native option cannot preserve Host policy: ' + name)
@@ -199,9 +212,10 @@ def policy(host, req, pid, uid):
     if pid not in table:
         raise ValueError('caller process is not live')
     text, opts = parse(req.get('argv', []))
+    kind = opts.get('harness', 'codex')
     agent = host.agent
-    if agent is None or getattr(agent, 'kind', None) != 'codex' or not isinstance(getattr(agent, 'cfg', None), dict):
-        raise ValueError('native plan must match the verified current Codex session')
+    if agent is None or getattr(agent, 'kind', None) != kind or not isinstance(getattr(agent, 'cfg', None), dict):
+        raise ValueError('native plan must match the verified current ' + ('Codex' if kind == 'codex' else kind) + ' session')
     cfg = copy.deepcopy(agent.cfg)
     origin = approval_material.verified_caller_origin(host, pid)
     if (not origin or origin.get('verified') is not True or origin.get('suspicious')) and _main_peer(host, pid, table):
@@ -215,6 +229,16 @@ def policy(host, req, pid, uid):
         # it still runs through Host approvals and the configured Agent fence.
         origin = _TerminalOrigin({'verified': True, 'suspicious': False, 'channel': 'terminal',
                                   'session': str(host.hist.epoch), 'text': '', 'chain': []})
+    if kind != 'codex':
+        # R-0104: OpenCode runs through the same adapter class, cfg (fence, model, permission settings) and Host
+        # approvals as the main session; there is no per-turn sandbox to narrow and nothing here widens it.
+        if 'sandbox' in opts:
+            raise ValueError('native option cannot preserve Host policy: --sandbox')
+        if (not isinstance(req.get('cwd'), str) or not Path(req['cwd']).is_absolute() or not cfg.get('dir')
+                or str(Path(req['cwd']).absolute()) != str(Path(cfg['dir']).absolute())):
+            raise ValueError('dispatch cwd must be the verified session working directory')
+        cfg.update(kind=kind, _workflow_ceo=True, session_mode='independent', follow_harness=False, _native_permissions={})
+        return text, cfg, origin, 'session', table[pid][2]
     thread = getattr(agent, 'thread', None)
     if not isinstance(thread, dict):
         raise ValueError('current session sandbox is unverified; attach via the Host first')
@@ -269,7 +293,8 @@ async def start(host, req, pid, uid, *, relay_profile=None):
         return rows[key]['receipt']
     if len(rows) >= 128:
         raise ValueError('native dispatch book full; inspect existing work')
-    it = busy.item(key, req.get('who'), 'ceo', req.get('label', ''), report=req.get('report'), cwd=cfg['dir'], harness='codex')
+    kind = 'opencode' if cfg.get('kind') == 'opencode' else 'codex'
+    it = busy.item(key, req.get('who'), 'ceo', req.get('label', ''), report=req.get('report'), cwd=cfg['dir'], harness=kind)
     it.update(started=time.time(), status='queued')
     busy.write_item(host.st.root, it)
     # Host-held source, without pinning the Host PID as a worker ancestor.
@@ -282,10 +307,10 @@ async def start(host, req, pid, uid, *, relay_profile=None):
             launch.jobs[key]['chain'] = chain
         launch.dirty = True
     launch.save()
-    receipt = {'ok': True, 'key': key, 'manager': 'host-native-adapter', 'harness': 'codex app-server',
-               'sandbox': mode, 'model': cfg.get('model') or getattr(host.agent, 'thread', {}).get('model'), 'approval': copy.deepcopy(cfg['_native_permissions'].get('approvalPolicy', 'native default')), 'fence': bool(cfg.get('fence', True)),
-               'network': 'not checked: no approved probe target'}
-    # R-0047 item 3: the dispatch-bound approval source. A reused key never gets here (refused or the old receipt).
+    receipt = {'ok': True, 'key': key, 'manager': 'host-native-adapter',
+               'harness': 'codex app-server' if kind == 'codex' else kind + ' (main session adapter)',
+               'sandbox': mode if kind == 'codex' else 'main session settings, Agent J fence', 'model': cfg.get('model') or getattr(host.agent, 'thread', {}).get('model'), 'approval': copy.deepcopy(cfg['_native_permissions'].get('approvalPolicy', 'native default')), 'fence': bool(cfg.get('fence', True)),
+               'network': 'not checked: no approved probe target', 'next': 'end_turn', 'detail': END_TURN}
     try:
         dispatch = Dispatch(host, key, (pid, proc_start, digest), it, origin)
     except (AttributeError, TypeError, ValueError, KeyError):
@@ -312,7 +337,6 @@ def _runner_host(host, dispatch=None):
     from .list_approval import NativeContext
     class Context(NativeContext):
         def live(self, controller):
-            # R-0047 item 3: list_approval re-checks this after every await / card wait and right before allow.
             return (controller is host and super().live(proxy)
                     and (dispatch is None or dispatch.live(controller)))
     class Proxy(owner_avatar._Host):
@@ -322,9 +346,6 @@ def _runner_host(host, dispatch=None):
                 context = NativeContext.capture(self.runner)
             if type(context) is NativeContext and context.live(self):
                 kw['_native_context'] = Context(context.adapter, context.process, context.cwd, context.session)
-            # R-0047 item 3: every approval of this runner (its Codex approval requests, which say background="task",
-            # and its PreToolUse guard, which says nothing) is the dispatch's own — never the main thread's current
-            # turn. No live binding → approval_offlist.source answers `unknown`.
             kw.pop('avatar', None)
             kw['background'] = ('busy_dispatch', dispatch)
             if dispatch is None:
@@ -343,6 +364,12 @@ def _runner_host(host, dispatch=None):
                 return await host.ask(tool, inp, ended, **kw)
             finally:
                 dispatch.watchers.discard(fire)
+        async def question(self, card, gone=None, **kw):
+            # R-0104 security N1: a detached OpenCode runner's question would reach the phone as a main card (no dispatch
+            # label, no stop binding); refused, the adapter answers reject. Codex keeps its existing path.
+            if getattr(getattr(self, 'runner', None), 'kind', None) != 'codex':
+                return 'refused', None
+            return await host.question(card, gone, **kw)
     proxy = Proxy(host, 'Busy native dispatch', None)
     return proxy
 
@@ -382,7 +409,11 @@ async def run(host, cfg, text, mode, it):
     row = (getattr(host, '__dict__', None) or {}).get('_busy_native', {}).get(it.get('key')) or {}
     dispatch = row.get('dispatch') if type(row.get('dispatch')) is Dispatch and row['dispatch'].item is it else None
     proxy = _runner_host(host, dispatch)
-    runner = BusyCodex(proxy, cfg, persist=False)
+    if cfg.get('kind') == 'opencode':
+        from .agent_opencode import OpenCodeAgent as Runner
+    else:
+        Runner = BusyCodex
+    runner = Runner(proxy, cfg, persist=False)
     proxy.runner = runner
     code = None
     stop = threading.Event()
@@ -449,7 +480,7 @@ async def run(host, cfg, text, mode, it):
         it['log_tail'] = 'native adapter failed; inspect delivery; outcome unknown; never replay automatically'
     finally:
         if dispatch is not None:
-            dispatch.end()             # R-0047 item 3: no approval authority after the job ends, however it ended
+            dispatch.end()
         stop.set()
         beat.cancel()
         await asyncio.gather(beat, return_exceptions=True)

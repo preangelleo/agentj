@@ -40,8 +40,8 @@ def _owner(text: str) -> str:
 class Masker:
     def __init__(self, mask=None, raw: bool = False):
         self.mask = mask or _owner
-        self.raw = raw           # 0.26.9 (ADR-0269-pty): term_pty.VtMasker feeds visible text only — keep \r, strip nothing
-        self.carriage_count = 0  # P455: metadata only; CR semantics survive owner-output normalization
+        self.raw = raw
+        self.carriage_count = 0
         self.esc = ""        # an escape sequence cut at the end of the last chunk
         self.held = ""       # stripped text not released yet (a token run / a partial PEM header)
         self.ctx = ""        # released raw text (left context, ≤ CARRY)
@@ -159,7 +159,6 @@ class Masker:
         return self._scan(held, True)
 
 
-# ---------------------------------------------------------------- P414 (H3): the second, agent-bound pass
 AGENT_HIDDEN = "[已隐藏]"
 _SECRET_NAME = r"(?:[A-Za-z_][A-Za-z0-9_.-]*?)?(?:KEY|TOKEN|SECRET|PASS|PWD|CREDENTIAL|AUTH(?!ORS?(?![A-Za-z])))[A-Za-z0-9_.-]*"
 _DONE = ("<redacted>", AGENT_HIDDEN, "[已隐藏 / hidden]")

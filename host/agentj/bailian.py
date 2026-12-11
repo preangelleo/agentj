@@ -30,7 +30,7 @@ PLANS = ("token-plan",)
 LABEL = {"token-plan": "Token Plan"}
 VISION = ("qwen3.8-max", "qwen3.8-flash", "qwen3.7-plus", "qwen3.6-flash", "qwen3.6-plus", "qwen3.5-plus", "kimi-k2.5")
 
-TERMS = {   # P348 (2026-10-16): the owner's own tasks may use the plan; support bots never (bots/provider.py)
+TERMS = {
     "zh": "百炼 Token Plan 是包月套餐（条款以阿里云订阅页为准）：你自己的定时任务和后台 Agent 可以用它；长时间连续跑的后台任务服务商可能限流，"
           "可改用按量付费的 Key。使用期间模型输入和输出会被阿里云用于服务改进与模型优化（涉及隐私数据请慎用）；套餐限订阅人本人，不能共享。"
           "客服 bot 是在服务别人，Agent J 不会把 Token Plan 的 Key 交给 bot，要另填一把按量 Key。",
@@ -166,7 +166,7 @@ def render(r: dict, lang: str = "zh") -> str:
         lines = [head, f"Prices: {tiers_text(r['plan'], 'en')}", "Next:",
                  f"  1. {r.get('key_card_message', r['next'][0])}\n     (a key card opens on the phone; the owner pastes the plan's own API key there only)",
                  f"  2. {r['next'][1]}" + (" (this model reads images: screenshots, browser work)" if r["vision"] else ""), "⚠ " + terms(r.get("plan"), "en")]
-    if r.get("plan") == "token-plan":   # P311: the media kit runs on the same Token Plan key
+    if r.get("plan") == "token-plan":
         lines.append("装好后可以说「装千问自媒体工具」：出图、出片、配音。" if lang == "zh" else
                      "Once set up, say 「装千问自媒体工具」 (install the Qwen media kit) for images, video and voice-over.")
     return "\n".join(lines)

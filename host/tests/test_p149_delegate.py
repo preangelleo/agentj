@@ -30,11 +30,11 @@ class CoreV10(unittest.TestCase):
             self.assertIn(triage, lines[4])
 
     def test_three_way_triage_and_harness_tools(self):
-        for needle in ("默认请求分三类：① 花名册里有 CEO → 派 CEO", "派子 Agent", "Agent/Task", "OpenCode 用 task", "headless", "`codex exec`",
+        for needle in ("默认请求分三类：① 花名册里有 CEO → 派 CEO", "派子 Agent", "Agent/Task", "Codex/OpenCode 用 `agentj busy run --detach` 派出", "派完即结束本轮",
                        "立等可取且无 CEO 的一句话小事亲做"):
             self.assertIn(needle, self.zh)
-        for needle in ("Sort each request by default: (1) roster CEO exists → dispatch to the CEO", "dispatch a sub-Agent", "Agent/Task", "OpenCode task",
-                       "headless", "`codex exec`", "an immediate one-sentence task with no CEO is yours"):
+        for needle in ("Sort each request by default: (1) roster CEO exists → dispatch to the CEO", "dispatch a sub-Agent", "Agent/Task", "Codex/OpenCode dispatch with `agentj busy run --detach`",
+                       "end the turn once dispatched", "an immediate one-sentence task with no CEO is yours"):
             self.assertIn(needle, self.en)
 
     def test_handed_off_then_standby_and_progress_card(self):

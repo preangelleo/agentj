@@ -28,7 +28,7 @@ import secrets
 import sys
 import time
 
-FORMS_RELEASED = False  # 0342: full P212 restart awaits the owner decision.
+FORMS_RELEASED = False
 SCHEMA = "agentj.form/v1"
 ANSWER_SCHEMA = "agentj.form-answer/v1"
 TYPES = ("single", "buttons", "multi", "dropdown", "text", "longtext", "number", "slider", "date", "time", "datetime",

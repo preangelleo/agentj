@@ -43,7 +43,7 @@ class ExternalChannels(WeChat):
             record = self.store.put(rid, [manifest, *paths], text)
             record.update(source=source, state='processing', admission=admission)
             self.store.save()
-            from .channel_card import notice as channel_notice; page = channel_notice(self.h, source, text, list(paths), manifest)  # P543 (#308)
+            from .channel_card import notice as channel_notice; page = channel_notice(self.h, source, text, list(paths), manifest)
             if isinstance(page, dict):
                 record["page"] = page["id"]
                 self.store.save()
@@ -55,7 +55,7 @@ class ExternalChannels(WeChat):
                     record['state'] = 'cancelled'
                     self.store.save()
                     return None
-                reply = await self.assistant('\n'.join([text, *model_parts])[:32000], images, interim, source)  # P543: interim = 「去网页确认」
+                reply = await self.assistant('\n'.join([text, *model_parts])[:32000], images, interim, source)
             except Exception:
                 self.assistant_waiting = True
                 self.store.count('assistant_failed')

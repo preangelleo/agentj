@@ -43,8 +43,6 @@ async def request(channel, question):
         src = turn.get('src') or {}
         if src.get('k') not in ('phone', 'agent') or src.get('via') or turn.get('end') == 'failed':
             continue
-        # Only bounded main-window text; third-party credentials are removed
-        # before the independent reviewer sees the context.
         snippets.append({'question':privacy.owner_text(str(src.get('text') or ''))[:1200],
                          'answer':privacy.owner_text(str((turn.get('reply') or {}).get('text') or ''))[:2000]})
         if isinstance(turn.get('ts'), (int, float)):

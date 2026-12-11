@@ -78,7 +78,7 @@ VERDICT_RE = re.compile(r"^[ \t>*`_#-]*VERDICT[*`_]*[ \t]*[:：][ \t*`_]*(ok|att
 REQUIRED_TEMPLATE_FILES = ("TEMPLATE.md", "RUN.md", "DRYRUN.md", "task.json")
 GOAL_FILES = ("RUN.md", "DRYRUN.md", "CONSTITUTION.md", "task.json", "brief.json")   # 0.18 goal mode, one workflow folder
 ROLE_RE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
-STAFF_DIRS = {".claude": ".md", ".codex": ".toml"}     # P308: a CEO's staff, <wf>/.claude/agents/<role>.md + Codex mirror
+STAFF_DIRS = {".claude": ".md", ".codex": ".toml"}
 
 
 class WizardError(Exception):
@@ -354,7 +354,6 @@ def merge_core_reference(current: bytes, reference: bytes) -> bytes:
     return merged if found else current + (b"\n" if current.endswith(b"\n") else b"\n\n") + reference + b"\n"
 
 
-# P149 (core v10): the main Agent records the owner's delegation boundary here, one line per decision type.
 DELEGATION_SECTION = {
     "zh": "\n## 放权规则\n\n董事长说「这种不用问我」「这类你定」「以后不用报」或「这种要先问我」时，按决策类型记一条："
           "决策类型 · 直接定 / 先请示 · 董事长原话 · 日期。不解除危险操作审批。\n",
@@ -364,11 +363,6 @@ DELEGATION_SECTION = {
 }
 
 
-# P186 → P215: the seven root documents a fresh install starts with — the chairman philosophy (「人人都能做董事长」) split by
-# document (Workflow Design Bible). The texts live as files in `rootdocs/<lang>/` so they can be read and reviewed as they are.
-# Each document except NEXT_SESSION carries one marked core block (CORE_BEGIN … CORE_END): the ideas every maintainer must keep,
-# upgraded by `refresh_root`; the rest is the owner's own part. ROLES ends with the roster table (the wizard appends rows),
-# MEMORY with the delegation section (the main Agent appends lines).
 ROOTDOCS = Path(__file__).resolve().with_name("rootdocs")
 CORE_BEGIN = re.compile(r"^<!-- agentj:core v(\d+)\b[^\n]*-->[ \t]*$", re.M)
 CORE_END = "<!-- /agentj:core -->"
@@ -451,7 +445,7 @@ def bootstrap_root(root: Path, harnesses: list[str] | None = None, lang: str | N
     if not files:
         return []
     rows = place(root, files, "main-agent-bootstrap")
-    with _locked(root):                     # P215: remember the core block we wrote, so a later upgrade recognises it
+    with _locked(root):
         m = read_manifest(root)
         for r in files:
             blk = core_block(files[r].decode())
@@ -640,7 +634,6 @@ def _staged(staging: Path) -> dict[str, bytes]:
         ok = (rel in ENTRY_FILES or (rel.startswith("documentation/") and rel.endswith((".md", ".json")))
               or staff is not None
               or (wf_dir and len(parts) == 2 and p.name in ENTRY_FILES)
-              # 0.18 goal mode (ADR-A194): one workflow's own contract files, checked below (dormant task, valid brief)
               or (wf_dir and len(parts) == 2 and p.name in GOAL_FILES)
               or (wf_dir and len(parts) == 3 and parts[1] == "requests" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.md", p.name)))
         if not ok:
@@ -1011,7 +1004,6 @@ def doctor(root: Path, today: str | None = None) -> list[dict]:
     else:
         add("tasks", "ok", f"{n} workflow(s), {on} enabled by a human, {n - on} dormant" if n else "no templates installed")
 
-    # 0.18 (ADR-A193): a workflow's brief.json (the dispatch contract) must be valid when present; a weekly plan stays dormant
     from .. import capability
     bprobs, nb = [], 0
     for d in _workflow_dirs(root):
@@ -1024,12 +1016,12 @@ def doctor(root: Path, today: str | None = None) -> list[dict]:
     if nb:
         add("briefs", "fail" if bprobs else "ok", "; ".join(bprobs[:6]) if bprobs else f"{nb} brief(s) valid")
 
-    unreg = unregistered(root)                 # P276: every WDB child folder is in the CEO roster (agentj wizard register)
+    unreg = unregistered(root)
     if (root / "documentation/ROLES.md").is_file():
         add("roster", "warn" if unreg else "ok", ("not in documentation/ROLES.md (agentj wizard register): " + ", ".join(unreg[:8]))
             if unreg else "every workflow folder is registered")
 
-    staffless = no_staff(root)                 # P308: a CEO without staff is a warning, never a failure
+    staffless = no_staff(root)
     if staffless is not None:
         add("staff", "warn" if staffless else "ok",
             ("only a CEO, no staff yet — propose 3–7 roles, the owner agrees, then agentj wizard apply writes "
@@ -1377,7 +1369,7 @@ def cmd_install(a) -> int:
             cfg = None
         hs = [cfg["kind"]] if cfg and cfg.get("kind") in HARNESSES else list(HARNESSES)
     rows = install(root, hs, a.lang)
-    from .. import heartbeat           # P156: the default heartbeat prompt (never replaces the owner's own)
+    from .. import heartbeat
     if heartbeat.ensure_prompt("en" if a.lang == "en" else "zh"):
         rows.append({"path": heartbeat.shown(heartbeat.prompt_path()), "status": "created"})
     if a.json:
@@ -1511,7 +1503,7 @@ def cmd_add_template(a) -> int:
     _say(rows)
     print(f"  演练 / dry run: agentj wizard dry-run {want['id']} --dir {root}")
     from .. import cli, sysmigrate
-    if sysmigrate.unavailable() is None:        # P570c: recommend the system scheduler when the task is made
+    if sysmigrate.unavailable() is None:
         print("  " + sysmigrate.hint(want["id"], cli._lang(st), True))
     return 0
 

@@ -11,7 +11,6 @@ import shutil
 import tomllib
 from . import fence
 
-# 0311: the ≤0.30.22 updater runs this inside its old process, whose fence never hardened PATH: the owner's PATH is PATH
 owner_path = getattr(fence, "owner_path", lambda e: e.get("PATH", ""))
 NAMES = ("claude", "codex", "opencode", "kimi", "qwen", "dsh")
 ENV = {n: "AGENTJ_" + n.upper() + "_BIN" for n in (*NAMES, "gemini")}
@@ -125,7 +124,7 @@ def _real(p):
     """Review 1205 r2-2: a link the owner (so an Agent) can write must not pass for the root-owned program it points at —
     it keeps its own name, and fence.unfenced runs it fenced."""
     r = str(Path(p).resolve())
-    t = getattr(fence, "trusted", None)   # 0311: the ≤0.30.22 updater's old fence has none (and no gate): resolved as before
+    t = getattr(fence, "trusted", None)
     return r if not t or t(p) or not t(r) else os.path.abspath(p)
 
 
@@ -133,8 +132,6 @@ def _resolve(name, e):
     override = e.get(ENV[name]) or e.get(ENV[name].replace("AGENTJ_", "AGENTJARVIS_"))
     home = Path(e.get("HOME", str(Path.home())))
     original = (str(home / override[2:]) if override.startswith("~/") else override) if override else shutil.which(name, path=owner_path(e))
-    # P454: the official v1/v2 installer writes ~/.opencode/bin. Its child shell
-    # cannot refresh the caller/service PATH; still honour explicit and PATH selections.
     if not original and not override and name == "opencode":
         native = home / ".opencode/bin/opencode"
         if native.is_file() and os.access(native, os.X_OK):

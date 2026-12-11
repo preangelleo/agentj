@@ -68,13 +68,13 @@ AGENT_NAME_MAX = 32          # code points, after normalising
 AGENT_KEY_MAX = 128          # code points of the uniqueness key
 AGENT_INPUT_MAX = 512        # UTF-16 code units of raw input (JS: v.length > 512 → refused)
 MACHINE_MAX = 64
-STARTER_NAMES = ("助理一号", "Wren", "市场部 Agent", "内容部 Agent")   # P154: each within NEW_NAME_UNITS
+STARTER_NAMES = ("助理一号", "Wren", "市场部 Agent", "内容部 Agent")
 # The trim set, spelled out exactly as agentname.js does (Unicode White_Space): U+0009–U+000D, U+0020, U+0085, U+00A0,
 # U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000. Not str.strip() (which also strips U+001C–U+001F) and not
 # JS trim() (which strips U+FEFF): anything else at the ends is refused, not stripped.
 _TRIM = frozenset("\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
                   "\u2028\u2029\u202f\u205f\u3000")
-_NAME_REFUSED = ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")   # Co / Cn: review A32-10 (as labels)
+_NAME_REFUSED = ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
 
 
 def normalise_agent_name(text) -> str | None:
@@ -125,10 +125,6 @@ def agent_name_problem(text) -> str | None:
     return None
 
 
-# P154 追加 6: a NEW name (agentj name / agentj admin / login --seat --name) must fit the reply header on one line — the
-# name is local, not unique across the internet, so keep it short. Wide (CJK, East Asian W/F) characters count 1.6 units,
-# everything else 1; at most 13 units: 8 CJK characters (12.8), or 13 Latin letters / digits / hyphens / spaces. Integer
-# form: 8 × wide + 5 × other ≤ 65. Names already stored, synced or bound are NOT re-checked (no forced rename on upgrade).
 NEW_NAME_UNITS = 13
 
 
@@ -142,7 +138,7 @@ def new_agent_name_problem(text) -> str | None:
     err = agent_name_problem(text)
     n = normalise_agent_name(text)
     if err == "bad_name" and n and len(n) > AGENT_NAME_MAX and agent_name_problem(n[:AGENT_NAME_MAX]) is None:
-        return "name_too_long"       # P393: only the length is wrong — say so (it used to read "bad name, 1–32 characters")
+        return "name_too_long"
     if err:
         return err
     wide = sum(1 for ch in n if unicodedata.east_asian_width(ch) in ("W", "F"))

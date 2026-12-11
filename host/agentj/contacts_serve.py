@@ -17,11 +17,11 @@ TTL = 600
 MAX_TO = 10
 FWD_PER_HOUR = 30                     # mails per device per hour from the forward dialog
 FILES_MAX = 20 * 1024 * 1024          # attachments of one mail (most providers stop at 20–25 MB)
-BODY_HTML_MAX = 400_000               # P355: an HTML body (a web report); elevate.MAX_FRAME is 512 KiB a line
+BODY_HTML_MAX = 400_000
 FMT_LINE = {"zh": {"markdown": "格式：带格式（Markdown 排版）", "html": "格式：HTML 网页原样（去掉脚本和表单）"},
             "en": {"markdown": "Format: formatted (Markdown)", "html": "Format: the HTML page as is (scripts and forms removed)"}}
-DUP_WINDOW = 600                      # P295: the same page to the same recipients within 10 min asks first
-_NOTE = re.compile(r"[A-Z][^\n`|#>*\[\]]{8,200}[.:…!]")   # P295: one English sentence of work notes
+DUP_WINDOW = 600
+_NOTE = re.compile(r"[A-Z][^\n`|#>*\[\]]{8,200}[.:…!]")
 _CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 _ID = re.compile(r"[0-9a-f]{32}")
 _UNVERIFIED = ("这次发信请求不在任何经核验的主人或委托回合里（例如主机外自起的后台进程）；没有发卡片，也不是主人拒绝。"
@@ -41,8 +41,8 @@ def group_refusal(src) -> dict:
 
 
 PHONE_TYPES = ("ct_list","ct_save", "ct_card_answer", "mail_fwd")
-PHONE_TYPES += ("ct_rm", "ct_export", "ct_import")   # P207: delete one contact, export the book, import a file's text
-IMPORT_TEXT_MAX = 1024 * 1024         # P207: ct_import text, UTF-8 bytes
+PHONE_TYPES += ("ct_rm", "ct_export", "ct_import")
+IMPORT_TEXT_MAX = 1024 * 1024
 EXPORT_FMTS = ("vcf", "csv")
 IMPORT_FMTS = ("auto", "vcf", "csv", "json")
 T = {
@@ -76,7 +76,7 @@ class ContactService:
         self.results: dict[str, dict] = {}
         self.bg: set = set()
         self.rate: dict[str, collections.deque] = collections.defaultdict(collections.deque)
-        self.recent: dict[tuple, float] = {}  # P295: (what, recipients) → when it last went out
+        self.recent: dict[tuple, float] = {}
 
     def lang(self) -> str:
         return "en" if getattr(self.host, "lang", "zh") == "en" else "zh"
@@ -86,7 +86,6 @@ class ContactService:
             return self.st.agent_name() or ""
         return ""
 
-    # ------------------------------------------------------------------ mail plumbing (P170's account)
     def mail_state(self) -> tuple[dict | None, str | None, str | None]:
         """(config, app password, why-not). Sending needs an address, an SMTP server and the stored app password."""
         from . import mail as M
@@ -159,14 +158,14 @@ class ContactService:
         m = EmailMessage(policy=email.policy.SMTP)
         m["From"] = email.utils.formataddr((agent_label(self.agent_name()), cfg["address"]))
         m["To"] = ", ".join(to)
-        if cc:                         # P355: Cc is a header; Bcc never is (only the SMTP envelope carries it)
+        if cc:
             m["Cc"] = ", ".join(cc)
         m["Subject"] = subject[:200] or "Agent J"
         m["Date"] = email.utils.formatdate(localtime=True)
         m["Message-ID"] = email.utils.make_msgid(domain=cfg["address"].rpartition("@")[2])
-        m[M.MARK] = M.mark(cfg, kind)  # P569: back in our own inbox it is never a task (no loops); elsewhere a letter
+        m[M.MARK] = M.mark(cfg, kind)
         m.set_content(body or " ")
-        if html:                       # P189: multipart/alternative — clients without HTML show the plain text
+        if html:
             m.add_alternative(html, subtype="html")
         for name, mime, data in files:
             main, _, sub = (mime or "application/octet-stream").partition("/")
@@ -222,7 +221,7 @@ class ContactService:
             res = await asyncio.to_thread(C.local, self.st, req)
             self.st.log("contacts_save", device=s.device, result=res.get("result") or res.get("why"))
             return await self.host.send_app(s, {"t": "ct_res", "r": r, **res})
-        if t == "ct_rm":                              # P207
+        if t == "ct_rm":
             cid = obj.get("id")
             if not isinstance(cid, str) or not cid or len(cid) > 64:
                 res = {"ok": False, "why": "shape"}
@@ -232,13 +231,13 @@ class ContactService:
                 res = await asyncio.to_thread(C.local, self.st, {"op": "rm", "id": cid})
             self.st.log("contacts_rm", device=s.device, result=res.get("result") or res.get("why"))
             return await self.host.send_app(s, {"t": "ct_res", "r": r, **res})
-        if t == "ct_export":                          # P207
+        if t == "ct_export":
             fmt = obj.get("fmt") if obj.get("fmt") is not None else "vcf"
             res = await asyncio.to_thread(self._export, fmt)
             self.st.log("contacts_export", device=s.device, result="ok" if res.get("ok") else res.get("why"),
                         count=res.get("count", 0))
             return await self.host.send_app(s, {"t": "ct_res", "r": r, **res})
-        if t == "ct_import":                          # P207
+        if t == "ct_import":
             res = await asyncio.to_thread(self._import, obj)
             self.st.log("contacts_import", device=s.device, result="ok" if res.get("ok") else res.get("why"),
                         added=res.get("added", 0), merged=res.get("merged", 0), skipped=res.get("skipped", 0))
@@ -257,7 +256,7 @@ class ContactService:
                       {"op": "list", "sort": obj.get("sort"), "limit": min(lim, C.MAX_CONTACTS)})
         _, _, why = self.mail_state()
         res["me"] = self.owner_addresses()
-        res["owner"] = (C.local(self.st, {"op": "owner_get"}) or {}).get("owner")      # P194: slot 0 (None until filled)
+        res["owner"] = (C.local(self.st, {"op": "owner_get"}) or {}).get("owner")
         res["mail"] = {"ready": why is None, **({"why": why} if why else {})}
         res["count"] = res.get("count", len(res.get("contacts") or []))
         return res
@@ -329,7 +328,7 @@ class ContactService:
             return {"ok": False, "why": "not_found"}
         if isinstance(content, dict):
             return {**content, "files": 1, "limit": FILES_MAX}
-        if content == "secret":       # P211: a file checked for the owner's page, refused by the strict rules for others
+        if content == "secret":
             return {"ok": False, "why": "secret"}
         subject, body, files, html, skips = content
         msg = self.build(cfg, [r["addr"] for r in recips], subject, body, files, html=html)
@@ -370,7 +369,7 @@ class ContactService:
                 rec = dict(table.get(m) or {})
             if not rec:
                 return None
-            if not mine and media.strict(rec):   # P211: page files were checked for the owner; others get the strict scan
+            if not mine and media.strict(rec):
                 return "secret"
             try:
                 return rec["name"], rec["mime"], tg_media.read_checked(rec)
@@ -402,7 +401,7 @@ class ContactService:
                 skipped.append((name, size, "too_big"))
                 continue
             got = read(item["mid"])
-            if got is None or got == "secret":       # an outsider's mail never says why a file stayed home (P295: 「未附上」)
+            if got is None or got == "secret":
                 skipped.append((name, size, "secret" if got else "gone"))
                 continue
             total += len(got[2])
@@ -438,9 +437,9 @@ class ContactService:
             return {"ok": True}
         if op == "card":
             return await self.card(req)
-        req = {k: v for k, v in req.items() if k != "owner_ok"}     # P194: only the owner's own paths may change slot 0
+        req = {k: v for k, v in req.items() if k != "owner_ok"}
         if op in ("list", "find", "get", "add", "edit", "rm", "import", "export", "owner_get", "owner_set"):
-            if op in ("add", "import"):     # security r5 N4: whatever the Agent writes is the Agent's, never owner / phone / import
+            if op in ("add", "import"):
                 req = {**req, "source": "agent"}
             res = await asyncio.to_thread(C.local, self.st, req)
             if op == "edit" and res.get("ok") and set(req.get("changes") or {}) & {"emails", "add_email"}:
@@ -480,7 +479,7 @@ class ContactService:
         from .background_done import chain_turn as _chain_turn
         from . import mail_template as MT
         lists = {}
-        for key in ("to", "cc", "bcc"):      # P355: --cc / --bcc take the same addresses or address-book names as --to
+        for key in ("to", "cc", "bcc"):
             raw = req.get(key)
             raw = [] if raw is None else [raw] if isinstance(raw, str) else raw
             if not isinstance(raw, list) or len(raw) > MAX_TO or not all(isinstance(x, str) for x in raw):
@@ -490,7 +489,7 @@ class ContactService:
         fmt = req.get("format") or "markdown"
         if fmt not in MT.FORMATS:
             return {"ok": False, "why": "format", "detail": "markdown | html | text"}
-        if req.get("to_owner") is True:      # P205: `--to-owner` = the owner's own addresses, added to any --to (union, deduped)
+        if req.get("to_owner") is True:
             owners = await asyncio.to_thread(C.owner_emails, self.st)
             if not owners:
                 return {"ok": False, "why": "no_owner_address",
@@ -518,22 +517,13 @@ class ContactService:
         outside = not provenance.owner_speaking(agent) and not provenance.delegated_turn(agent) \
             and not _chain_turn(agent) and not full_system
         src = provenance.turn_source(agent) if outside else None
-        # 0.30.6 order for a turn the owner did not send (0304-small + 0304-frozen A3):
-        #   1. every final recipient is the owner's own address → passes (no card, as P296; it leaks nothing);
-        #   2. otherwise a live automation grant must cover every NON-owner to/cc/bcc → passes;
-        #   3. anything else → group_source refusal.
-        # The automation identity is host-held (webhook hook_notice + caller process, or the scheduled run's pinned process
-        # tree) — never turn text. Without one, a literal non-owner address is refused before any address-book read.
         from . import automation_grant as AG
         auto = await asyncio.to_thread(AG.identity, self.host, peer)
-        from . import friend_handoff as FH   # ADR-0306-friend-handoff-mail: the owner's 「交给主 Agent 来办」 turn
+        from . import friend_handoff as FH
         hand = None if auto is not None else await asyncio.to_thread(FH.current, self.host, agent, getattr(self.host, "peers", None))
         if hand is False:
             self.st.log("mail_send", result="denied", why="friend_handoff_unverified")
             return dict(FH.REFUSED)
-        # 0.30.7 (0306-integrate security F2): the handoff record belongs to the Agent's own process tree in this
-        # handed turn (descends from the live session, born inside the open non-owner span) — another same-user
-        # process calling mail_send meanwhile cannot ride the handoff's friend-named card.
         if hand and not await asyncio.to_thread(AG.hook_caller, self.host, peer):
             self.st.log("mail_send", result="denied", why="friend_handoff_foreign_process")
             return dict(FH.REFUSED)
@@ -622,23 +612,20 @@ class ContactService:
         else:
             shown = body
         lines.append(("正文：" if zh else "Body: ") + shown[:600] + (" …" if len(shown) > 600 else ""))
-        # P194: say which filter the mail will get — owner-directed (as written; keys → pickup cards) or outward (masked)
         lines.append(("发给你自己：原样发出，不打码" if zh else "To yourself: sent as written, nothing masked") +
                      ((f"；其中 {keys} 个密钥不随邮件发出，改成手机上的密钥领取卡" if zh else
                        f"; {keys} key(s) stay out of the mail and come as secret pickup cards") if keys else "")
                      if mine else ("发给外人：邮箱、电话、密钥等会打码" if zh else "To others: e-mail, phone numbers and keys are masked"))
         from .privacy import redact
         rep, pending = {}, []
-        if mine:        # P194: owner-directed — as written, credentials diverted to secret pickup cards
-            # P573 (#386-3): placeholders now, the cards only after the send went ahead — a refused mail opens none
+        if mine:
             out, pending = (owner_route.plan(body, "mail", self.lang(), False)[0], owner_route.Pending()) if outside \
                 else owner_route.prepare(self.host, body, "mail", self.lang())   # #0304: outside → keys held, no cards
             subj = privacy.owner_text(subject)
             fn = None
-        else:           # P355: an HTML body is masked text node by text node (tags and CSS stay intact)
+        else:
             out, subj = (body if fmt == "html" else redact(body)), redact(subject)
             fn = redact
-        # P355: the Agent's own mail goes out formatted (mail_template, the forward's look) with a plain-text twin
         text, page, info = MT.render_send(lang=self.lang(), agent=self.agent_name(), subject=subj, body=out, fmt=fmt,
                                           text_fn=fn)
         addr_of = {k: [r["addr"] for r in recips if r["as"] == k] for k in ("to", "cc", "bcc")}
@@ -648,7 +635,7 @@ class ContactService:
         target["summary"] = "\n".join(lines)
         if hand:      # uv_list.required: a handed friend turn's third-party mail is a signed UV card (display name only)
             target["friend_handoff"] = hand["name"] or ("一位好友" if zh else "a friend")
-        if mine:        # no card, but the owner still sees it in the activity list (as P296's no-card sends)
+        if mine:
             ans = {"behavior": "allow"}
             with contextlib.suppress(Exception):
                 self.host.activity("auto", id=secrets.token_hex(8), tool="agentj mail send", summary=target["summary"],
@@ -661,7 +648,7 @@ class ContactService:
                                    by="automation_grant", grant=granted)
         else:
             known = await asyncio.to_thread(self.known, [r["addr"] for r in recips])
-            from . import approval_review as AR   # ADR-0306: a handed turn's card names the owner's tap + the friend
+            from . import approval_review as AR
             o = FH.origin(hand, zh) if hand else None
             tok = AR.ORIGIN.set(o) if o else None
             try:
@@ -693,7 +680,7 @@ class ContactService:
             return {"ok": False, "why": "send_failed", "detail": e.why, **({"allowlisted": added} if added else {})}
         refused = set(refused)
         sent = [r["addr"] for r in recips if r["addr"] not in refused]
-        if mine and (getattr(pending, "found", 0) or file_keys):   # P573: sent — now the pickup cards (body values first, then the files' values)
+        if mine and (getattr(pending, "found", 0) or file_keys):
             rep = await owner_route.deliver(self.host, pending, "mail", self.lang(), subject or "邮件")
             if file_keys:
                 held = sum(len(r["values"]) for _s, r in file_keys)
@@ -720,7 +707,7 @@ class ContactService:
                 **({"proposed": c["proposed"]} if c.get("proposed") else {})}
 
     def open_msgs(self, s) -> list[dict]:
-        return [self.card_msg(c) for c in list(self.cards.values()) if not c["fut"].done()]   # P203: shared with cards_get
+        return [self.card_msg(c) for c in list(self.cards.values()) if not c["fut"].done()]
 
     async def on_ready(self, s) -> None:
         for m in self.open_msgs(s):
@@ -739,7 +726,7 @@ class ContactService:
             return {"result": "group_source", "detail": provenance.outsider_detail()}
         base = None
         own = req.get("owner") is True or (req.get("id") == C.OWNER_ID and C.owner(C.read(self.st)) is not None)
-        if own:                                 # P194: the owner card — slot 0, saved only by the owner's tap
+        if own:
             base = C.owner(C.read(self.st))
         elif req.get("id"):
             base = C.get(C.read(self.st), str(req["id"]))

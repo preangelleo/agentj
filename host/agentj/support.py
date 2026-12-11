@@ -30,8 +30,8 @@ DEFAULT_WAIT = 180          # seconds `ask` / `report` wait for an answer
 POLL_WAIT = 25              # one long poll on the server
 MAX_RESPONSE = 512 * 1024
 EXIT_OK, EXIT_ERROR, EXIT_BLOCKED, EXIT_PENDING = 0, 1, 2, 5
-EXIT_UNAVAILABLE = 3           # P573: layer 2 could not run — held for the owner's confirmation, never sent directly
-EXIT_SEAT = 6                  # P199: no usable Agent J seat
+EXIT_UNAVAILABLE = 3
+EXIT_SEAT = 6
 _THREAD = re.compile(r"st_[A-Za-z0-9_-]{22}")
 _FAULT_RECEIPT = re.compile(r"fault_[A-Za-z0-9_-]{22}")
 _MESSAGE = re.compile(r"sm_[A-Za-z0-9_-]{22}")
@@ -52,7 +52,6 @@ ERRORS = {
     "replay": "这条已经发过了 / already sent",
     "unauthorized": "安装会话无效或已过期 / the install session is invalid or expired",
     "unavailable": "客服通道暂时不可用 / the support channel is unavailable right now",
-    # P199: the Dashboard's word for a bound host whose seat is not usable (suspended / past the billing grace)
     "payment_required": "Agent J 客服需要有效的 Agent J 席位：到账户页续费或调整席位后自动恢复 / Agent J support needs a valid "
                         "Agent J seat: renew or adjust seats on the account page — it resumes by itself",
 }
@@ -104,8 +103,6 @@ class Channel:
     def read(self, thread: str, after: int, wait: int) -> tuple[int, dict]:
         path = f"/v1/support/threads/{thread}"
         if self.signed:
-            # ADR-A181: cloud.post_json refuses any URL with a query (check_url), so a bound host carries `after` and `wait`
-            # inside the signed body and POSTs to the bare path (0.15.x put them in `?after=&wait=` → refused_url, never read)
             inner = {"v": 1, "t": "support_thread", "channel": cloud.channel_of(self.st), "ts": int(self.now()), "thread": thread,
                      "after": after, "wait": wait}
             result = self.post(self.base + path, cloud.envelope(CTX_THREAD, inner, self.st.signing_key()), timeout=wait + 15, max_response=MAX_RESPONSE)
@@ -160,7 +157,7 @@ def channel_for(st=None, *, post=None, now=time.time) -> Channel:
     st = st or State()
     linked = st.exists() and cloud.read_cloud(st)
     if linked:
-        from . import seatcert          # P199: a bound host's support needs a usable seat (same verdict / grace / cache as P185)
+        from . import seatcert
         msg = seatcert.refusal(st, "support")
         if msg:
             raise SupportSeatError(msg)
@@ -422,7 +419,7 @@ def _full_access(st) -> bool:
 
 def run_send(kind: str, text: str, *, thread: str | None = None, attach_doctor=False, wait=DEFAULT_WAIT, lang: str | None = None,
              ch: Channel | None = None, env=None, transport=None, identity=None, doctor_fn=None, out=None, clock=time.monotonic,
-             owner_confirmed: bool = False, metadata_only: bool = False, st=None, queue=True, redacted_before=0) -> int:
+             owner_confirmed: bool = False, metadata_only: bool = False, st=None, queue=True, redacted_before=0, confirm=None) -> int:
     """0311 always-send (chairman 12-05): any session, any mode, any time. Redaction replaces credentials; the message is
     queued on disk and sent now; a failed send is retried by serve until the desk has it (support_outbox).
     `owner_confirmed`, `env` and `transport` are accepted for older callers and no longer decide anything."""
@@ -453,6 +450,10 @@ def run_send(kind: str, text: str, *, thread: str | None = None, attach_doctor=F
         from .state import State
         st = State()
     n = sum(v for k, v in hits.items() if k != "scrub") + redacted_before    # feedback send redacts its fields first
+    said = confirm(kind, draft) if confirm and queue else None    # the owner's preview card (owner_preview)
+    if said:
+        print(said, file=out)
+        return EXIT_BLOCKED
     if not queue:            # product-fault incidents keep their own pending / receipt record: one direct try
         return _send_reviewed(kind, draft, hits, None, ch, out, thread=thread, lang=lang)
     try:
@@ -482,6 +483,47 @@ def run_send(kind: str, text: str, *, thread: str | None = None, attach_doctor=F
         return EXIT_PENDING
     print(render(view), file=out)
     return EXIT_OK
+
+
+AUTO_SUBMIT = "support.auto_submit"
+PREVIEW = {"zh": ("Agent 想提交 Agent J 客服工单，确认后才发出。上面是脱敏后将原样发出的全文。",
+                  (("提交", "按上面的内容发给 Agent J 客服"), ("修改", "不发送；在下面写修改意见，或在聊天里告诉 Agent"),
+                   ("取消", "不发送"))),
+           "en": ("The Agent wants to open an Agent J support ticket; nothing is sent until you confirm. Above is the exact "
+                  "redacted text.", (("Submit", "Send the text above to Agent J support"),
+                                     ("Edit", "Not sent; write your changes below or tell the Agent in the chat"),
+                                     ("Cancel", "Not sent")))}
+NOT_SENT = {"edit": "NOT SENT / 没有提交：主人要求修改，按下面的意见改好后再运行同一命令（会再弹预览卡）/ the owner asked for "
+                    "changes; revise and run the command again (a new preview card follows):\n",
+            "chat": "NOT SENT / 没有提交：主人会在聊天里说怎么改；结束这一轮，等主人的消息 / the owner will say in the chat what "
+                    "to change; end this turn and wait for their message.",
+            "cancel": "NOT SENT / 没有提交：主人在手机上取消了这张客服工单，主人没再要求就不要重发 / the owner cancelled this "
+                      "support ticket on the phone; do not resend unless they ask again.",
+            "expired": "NOT SENT / 没有提交：主人没有在手机上确认（预览卡已结束），不要重发，之后在聊天里问主人 / the owner did "
+                       "not confirm on the phone (the preview card ended); do not resend, ask the owner in the chat later."}
+
+
+def owner_preview(host, loop):
+    """→ confirm(kind, draft) for run_send (serve's elevate worker): the exact redacted draft on one signed question card
+    on the paired phones; None = send it, else the sentence for the Agent. auto_submit or no signing device = send."""
+    async def ask(kind, draft):
+        from . import preferences
+        if preferences.get(host.preferences, AUTO_SUBMIT) is True or not getattr(host, "_approvers", lambda: ())():
+            return None
+        title, opts = PREVIEW["en" if getattr(host, "lang", "zh") == "en" else "zh"]
+        shown = draft["body"] + ("\n\n── doctor ──\n" + draft["attach"] if draft.get("attach") else "")
+        card = [{"q": title, "h": shown, "m": False, "o": [{"l": l, "d": d} for l, d in opts]}]
+        decision, picks = await host.question(card, None, task=host.task_label, keep=True)
+        pick = picks[0] if decision == "answer" and picks else None
+        why = ("submit" if pick == [1] else "edit" if isinstance(pick, str) else "chat" if pick == [2]
+               else "cancel" if pick == [3] or decision == "cancel" else "expired")
+        host.st.log("support_preview", result=why, kind=kind)
+        return None if why == "submit" else NOT_SENT[why] + (pick if why == "edit" else "")
+
+    def confirm(kind, draft):
+        import asyncio
+        return asyncio.run_coroutine_threadsafe(ask(kind, draft), loop).result()
+    return confirm
 
 
 def _send_reviewed(kind, draft, hits, v, ch, out, *, thread=None, lang=None, **_):

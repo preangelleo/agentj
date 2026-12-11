@@ -26,16 +26,6 @@ def _data(r):
     return r.get("data") if isinstance(r, dict) else None
 
 
-# v1 permission names → v2 action names (v2.0.31 `v1/config/migrate.ts` normalizeAction). v2 renames them only while it
-# loads a config FILE; rules a client writes through the session API are taken as they are — before P357 our `task` deny
-# reached v2 as a `task` rule that matches no v2 tool, so a subagent fell through to `*` ask and, once approved, ran on the
-# general agent's own rules with no card for its shell / edits (a subagent session never sees its parent's rules).
-# Every other name is kept as it is (v2 has the same `read`, `edit`, `glob`, `grep`, `skill`, `webfetch`, `websearch`,
-# `question`, `external_directory`; v1-only `list` / `lsp` / `todo*` / `doom_loop` and anything unknown match no v2 tool,
-# so keeping them neither drops a deny nor widens an allow — `list` must NOT become `read`: our `list * allow` would then
-# come after `read *.env ask` and open .env). v2-only `execute` (Code Mode) is never asked itself: it runs JavaScript whose
-# every tool call asks under that tool's own action; the tool is offered unless the last rule naming it is a whole deny,
-# so in high-risk mode it follows our leading `* * ask` (on, inner calls carded) and in research mode `* * deny` (off).
 V1_TO_V2 = {"bash": "shell", "task": "subagent", "write": "edit", "patch": "edit"}
 V2_TO_V1 = {"shell": "bash", "subagent": "task"}
 
@@ -264,14 +254,14 @@ class OpenCodeV2Agent(OpenCodeAgent):
         t = ev.get("type")
         p = ev.get("data") if isinstance(ev.get("data"), dict) else {}
         mine = p.get("sessionID") == self.sid and self.sid is not None
-        kid = p.get("sessionID") in self.children           # P426: a sub-agent's session (parentID = ours)
+        kid = p.get("sessionID") in self.children
         if (mine or kid) and isinstance(t, str) and t.startswith("session.tool."):
             from . import trust_taint      # S2/S3: the served session's (and its sub-agents') own tool step
             trust_taint.observe_tool(self, p.get("tool"), p.get("input"))
             if mine:
                 self._owner_tool_event(ev, p)
         if mine:
-            self.touch()                   # P219: progress on our session (stall watch)
+            self.touch()
         if mine and getattr(self, "collect", None) is None and not getattr(self, "quiet", False) and opencode2_output(t):
             self.first_output()
         if mine and isinstance(t, str) and t.startswith("session."):
@@ -359,7 +349,7 @@ class OpenCodeV2Agent(OpenCodeAgent):
         if key in self.texts_seen or not isinstance(text, str) or not text.strip():
             return
         self.texts_seen.add(key)
-        text = strip_reasoning(text)                 # P198: a model's </think> reasoning is not the reply
+        text = strip_reasoning(text)
         if self.quiet or not text:
             return
         if self.collect is not None:
@@ -415,7 +405,7 @@ class OpenCodeV2Agent(OpenCodeAgent):
         gone = asyncio.get_running_loop().create_future()
         self.questions[fid] = gone
         client = self.client
-        sid = form.get("sessionID") if form.get("sessionID") in self.children else self.sid   # P426: a sub-agent's own form
+        sid = form.get("sessionID") if form.get("sessionID") in self.children else self.sid
         answer = None
         autonomous = False
         try:
@@ -457,12 +447,11 @@ class OpenCodeV2Agent(OpenCodeAgent):
 
     async def _reply_permission(self, rid: str, reply: str, msg: str, sid=None) -> None:
         body = {"decision": reply} if reply == "once" else {"decision": "reject", "message": msg}
-        sid = sid or self.sid        # P426: a sub-agent's request is answered on its original session
+        sid = sid or self.sid
         if sid != self.sid and sid not in self.children:
             return                   # the admitted child is gone, never retarget to the parent
         await self.client.request("POST", f"/api/session/{quote(sid)}/permission/{quote(rid)}/reply", body)
 
-    # ------------------------------------------------ P426: sub-agents (child sessions)
     async def _sub_agents(self) -> list:
         st, ags = await self.client.request("GET", "/api/agent")
         return _agents_v1(_data(ags)) if st == 200 and isinstance(_data(ags), list) else []
@@ -725,8 +714,6 @@ class OpenCodeV2Agent(OpenCodeAgent):
         compacted = False
         for m in msgs:                                   # newest first
             if isinstance(m, dict) and m.get("type") == "compaction":
-                # fix/compact-queue-1129: after a compaction the newest assistant still carries the pre-compaction
-                # usage (M1 11-29: 95.5k shown after it shrank to ~37k). Unknown until the next reply measures it.
                 compacted = True
             if isinstance(m, dict) and m.get("type") == "assistant" and isinstance(m.get("tokens"), dict):
                 mod = m.get("model") if isinstance(m.get("model"), dict) else {}
@@ -810,13 +797,6 @@ class OpenCodeV2Agent(OpenCodeAgent):
         return Result("\n".join(lines))
 
 
-# ------------------------------------------------ P395 (#144): the switch gate's probe on 2.x
-# Before: every OpenCode probe ran the bots' v1 one-shot `opencode run --pure --agent agentj-bot`; 2.x refuses `--pure`
-# ("Unrecognized flag") and never sees an agent defined in OPENCODE_CONFIG_CONTENT, so no 2.x owner could switch to OpenCode.
-# Now 2.x is probed the way its session runs: our own `opencode serve`, a session with Agent J's read-only rules in v2's
-# shape, one greeting, the session's outcome (measured on 2.0.24: `outcome` + `time.idle` on the session, the reply in its
-# messages; a provider error on `session.execution.failed` and — when a step ran — on the assistant message). The probe
-# session is deleted (DELETE → 204, measured).
 PROBE_POLL = 0.5
 LINE_MAX = 200
 
@@ -858,8 +838,8 @@ def probe(exe: str, model: str | None, env: dict, timeout: float, *, waits=(), s
     deadline = clock() + timeout + sum(waits)
     password = secrets.token_urlsafe(32)
     port = _port()
-    root = scratch.make("agentj-oc2-probe-")      # P542: private cache, removed in the finally below
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # 127.0.0.1 never through a proxy
+    root = scratch.make("agentj-oc2-probe-")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     auth = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
     events: list = []
     keys = [v for k, v in env.items() if k.endswith(("_KEY", "_TOKEN")) and isinstance(v, str)]

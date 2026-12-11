@@ -18,8 +18,6 @@ def display_normalizer(*, lang: str = "en", workdir: str | None = None, index=No
     from .peer_guard import SecretIndex
 
     index = index if index is not None else SecretIndex.build(workdir=workdir or os.getcwd(), fragment_size=8)
-    # Every approval projection is an externally visible card, including mail,
-    # sudo, and hook actions.  Never present a partial inventory as reviewable.
     index.require_complete()
     names = re.compile(r"(?:" + _CRED_NAMES + r"|key|authorization|cookie|set-cookie)", re.I)
     pairs = re.compile(r"(?<![\w-])(" + names.pattern + r"[\"']?\s*[:：=]\s*)(\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s&;,\"'<>}]+)", re.I)
@@ -174,8 +172,6 @@ def summary(tool: str, inp: dict, *, credentials: bool = False, lang: str = "en"
     visible = display_normalizer(lang=lang, workdir=workdir, index=index)
     from .privacy import R
     safe = visible(inp)
-    # A plain unlabelled credential-file body has no reviewable structure. Only
-    # that body is opaque; paths, command structure and effect metadata survive.
     if credentials:
         for key in ('content', 'new_string', 'old_string'):
             value = safe.get(key)

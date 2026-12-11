@@ -15,7 +15,6 @@ from . import jcards_cal as cal
 
 LIMIT = 262144
 NAME = re.compile(r'[a-z][a-z0-9-]{1,31}')
-# P428 F1: the ICS URL key card must be a calendar one; any other key-card value never becomes a URL we fetch.
 KEY = re.compile(r'(CALENDAR|ICS)_[A-Z0-9_]{0,48}_SECRET')
 
 
@@ -83,7 +82,7 @@ def unescape(s):
 def vevents(data):
     """Each VEVENT as {NAME: (params, value)} of its own lines, in order; the first VALARM's lines under '_alarm'.
     Nested components are otherwise skipped; structure errors raise bad_ics where they are met."""
-    lines = re.split(r'\r?\n', re.sub(r'\r?\n[ \t]', '', data))     # P428 F2: only CRLF / LF end a line
+    lines = re.split(r'\r?\n', re.sub(r'\r?\n[ \t]', '', data))
     if 'BEGIN:VCALENDAR' not in lines or 'END:VCALENDAR' not in lines:
         raise ValueError('bad_ics')
     current, depth, alarm = None, 0, None

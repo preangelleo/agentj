@@ -34,7 +34,7 @@ TITLE = "Agent J shared"
 
 
 def public_text(text: str) -> str:
-    return redact(drop_replacement(text), owner=True)   # P281 (no stray U+FFFD); owner channel, same as shared.public_text (P127 / P167)
+    return redact(drop_replacement(text), owner=True)
 
 
 def switch_shared(agent, version) -> bool:
@@ -50,7 +50,7 @@ def switch_shared(agent, version) -> bool:
 
 class SharedOpenCodeV2Agent(OpenCodeV2Agent):
     """Reached only by a class switch from shared.SharedOpenCodeAgent (owned_server, risk, attach_task already set)."""
-    SUBAGENTS = False       # P426: no per-agent injection; high-risk ask rules keep `subagent * deny`
+    SUBAGENTS = False
     owned_server = True
 
     def _own_protocol(self) -> bool:
@@ -64,7 +64,7 @@ class SharedOpenCodeV2Agent(OpenCodeV2Agent):
         return shared_launch(self, argv)
 
     def _reminder_main(self) -> bool:
-        return bool(self.owned_server)    # P159: the owner's own server keeps its own identity → only the language reminder
+        return bool(self.owned_server)
 
     async def _identity(self) -> None:
         if self.owned_server:
@@ -322,7 +322,7 @@ class OwnerOpenCodeV2Agent(SharedOpenCodeV2Agent):
         self.texts_seen.add(key)
         if self.quiet:
             return  # native compaction summaries are not owner-facing replies
-        text = public_text(strip_reasoning(text))    # P198: a model's </think> reasoning is not the reply
+        text = public_text(strip_reasoning(text))
         if not text:
             return
         if self.desktop_turn and not (self.turn_done and not self.turn_done.is_set()):

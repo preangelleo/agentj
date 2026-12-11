@@ -121,11 +121,26 @@ export function reloadPanel() { if (isReady() && panel !== 'chat') openPanel(pan
 export function setEstop(m) {
   estop.on = m.on === true;
   estop.by = estop.on && typeof m.by === 'string' && m.by ? m.by.slice(0, 64) : '';
-  el('estop-banner').hidden = !estop.on;
   renderEstop();
   H.estopChanged();
 }
-export function renderEstop() { el('estop-by').textContent = estop.by ? t('estop.by', { by: estop.by }) : ''; }
+/** The stop banner over the stage also carries 已暂停 (stop wins); Settings → 安全 carries 暂停 Agent / 恢复. */
+export function renderEstop() {
+  const paused = !estop.on && hold.on, b = el('estop-banner'), note = b.querySelector('[data-i18n="estop.bannerNote"]');
+  const by = estop.on ? estop.by : hold.by, byText = by ? t('estop.by', { by }) : '', queued = hold.queued ? t('hold.queued', { n: hold.queued }) : '';
+  b.hidden = !estop.on && !paused;
+  b.querySelector('strong').textContent = t(paused ? 'hold.pill' : 'estop.banner');
+  el('estop-by').textContent = byText;
+  note.textContent = paused ? queued : t('estop.bannerNote');
+  note.hidden = note.previousElementSibling.hidden = paused && !queued;
+  el('resume').textContent = t(paused ? 'hold.resume' : 'estop.resume');
+  el('set-hold-row').hidden = !hold.seen;
+  const lab = el('set-hold-label'), sn = el('set-hold-note');
+  lab.dataset.i18n = hold.on ? 'hold.resume' : 'hold.menu';
+  lab.textContent = t(lab.dataset.i18n);
+  sn.hidden = !hold.on;
+  sn.textContent = hold.on ? t('hold.pill') + (hold.by ? t('estop.by', { by: hold.by }) : '') + (queued ? ' · ' + queued : '') : '';
+}
 export async function onEstop() {
   if (!await confirmSheet(t('estop.confirmTitle'), t('estop.confirmText'), t('estop.confirmYes'))) return;
   const res = await command(await signed('estop', {}, { t: 'estop' }).catch(() => ({ t: 'estop' })));
@@ -137,6 +152,24 @@ export async function onResume() {
   if (!res.ok && res.err) failNotice(res.err, res.fa_s, onResume);   // P539: the reason + 再试一次 / 在本机设置通行密钥
   else if (!res.ok) toast(t('estop.resumeFail', { why: why(res.why) }), 4000);
 }
+
+// ---- pause (hold): the turn finishes, what arrives on its own waits for 恢复; the owner's messages still run
+export const hold = { seen: false, on: false, by: '', queued: 0 };
+export function setHold(m) {
+  hold.seen = true;
+  hold.on = m.on === true;
+  hold.by = hold.on && typeof m.by === 'string' && m.by ? m.by.slice(0, 64) : '';
+  hold.queued = hold.on && Number.isInteger(m.queued) && m.queued > 0 ? m.queued : 0;
+  renderEstop();
+}
+export function resetHold() { Object.assign(hold, { seen: false, on: false, by: '', queued: 0 }); renderEstop(); }
+export async function onHold() {
+  const on = !hold.on;
+  if (on && !await confirmSheet(t('hold.confirmTitle'), t('hold.confirmText'), t('hold.menu'))) return;
+  const res = await signedWrite('hold', { on }, { t: 'hold', on });
+  if (!res.ok) toast(t('hold.fail', { why: why(res.why) }), 4000);
+}
+export function onBannerResume() { return estop.on ? onResume() : hold.on ? onHold() : undefined; }
 
 // ---- batch approval grants: the bar above the field + 「收回授权」. Automatic actions are audit-only (#562).
 const grants = new Map();

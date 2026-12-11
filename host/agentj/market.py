@@ -28,7 +28,7 @@ from .plaza import FENCE_CLOSE, FENCE_OPEN, META, NOTE, PlazaError, escape_data,
 from .text import clean_line
 
 EXIT_OK, EXIT_ERROR, EXIT_BLOCKED, EXIT_UNAVAILABLE, EXIT_DIGEST, EXIT_SIGNATURE = 0, 1, 2, 3, 4, 5
-EXIT_PERMISSION = 6          # P426 #181-1: the package needs more than the Agent may do and the owner did not allow it
+EXIT_PERMISSION = 6
 PKG_REASONS = ("spam", "malware", "privacy", "injection", "license", "other")
 HARNESSES = bundle.HARNESSES
 SORTS = ("new", "installs", "likes", "week")
@@ -179,10 +179,6 @@ def parse_item(x) -> dict | None:
             "remove_reason": clean_line(x["remove_reason"], 200) if isinstance(x.get("remove_reason"), str) else None}
 
 
-# ------------------------------------------------------------------ P195 优先推荐伙伴 (catalog FORMAT「优先推荐伙伴」)
-# The server renders every partner link once (dashboard/src/partners.ts: the platform's referral on whitelisted hosts, else the
-# official URL). agentj only checks the shape (https, no credentials, printable) and NEVER takes the disclosure from the answer:
-# the sentences below are compiled in, so whatever the server says, every link is printed with its disclosure right next to it.
 PARTNER_DISCLOSURE = "这是 Agent J 的优先推荐伙伴，可能有推荐返佣"
 PARTNER_SELF = "这是 Agent J 出品方自己的免费网站"
 PARTNER_KEEP = "已经有这个服务账号的，继续用已有账号，不推荐换服务 / already have an account with it? keep using it, never suggest switching"
@@ -261,7 +257,6 @@ def parse_detail(x) -> dict | None:
         "files": files, "versions": versions,
         "license": _s(x.get("license"), 200), "summary_fields": summarize(x),
         "partners": parse_partners(x.get("partners")),
-        # P426 #47: the publisher's own signature, passed through as served (checked at install, never trusted as-is)
         "host_sig": x["host_sig"] if isinstance(x.get("host_sig"), str) and len(x["host_sig"]) <= 100 else None,
         "host_pubkey": x["host_pubkey"] if isinstance(x.get("host_pubkey"), str) and len(x["host_pubkey"]) <= 100 else None,
         "host_signed_at": _int(x.get("host_signed_at")),
@@ -592,7 +587,7 @@ def read_installed(st) -> list[dict]:
         if isinstance(r, dict) and isinstance(r.get("name"), str) and _NAME.fullmatch(r["name"]):
             out.append({k: r.get(k) for k in ("name", "type", "version", "sha256", "harness", "target", "certified", "installed_at", "category")}
                        | {k: r[k] for k in ("permissions", "perm_grant", "publisher_grant", "audit_grant", "own_publisher", "requires", "verify", "initialization") if isinstance(r.get(k), dict)}
-                       | ({"terminal_install": True} if r.get("terminal_install") is True else {}))  # P426 #181-1
+                       | ({"terminal_install": True} if r.get("terminal_install") is True else {}))
     return out
 
 
@@ -1136,7 +1131,7 @@ def parse_verify(cmd: str, *, certified: bool = False) -> list[list[str]]:
                     (a.startswith("-") and not a.startswith("--") and "c" in a[1:] and base.startswith("python"))
                 if inline:
                     if not certified:
-                        raise _vr("用了内联代码", "uses inline code", f" {clean_line(a, 8)}（只接受包里的脚本 / "   # round 1 (L4):
+                        raise _vr("用了内联代码", "uses inline code", f" {clean_line(a, 8)}（只接受包里的脚本 / "
                                   "package scripts only）")                                              # short = fixed words
                     attached = a not in ("-e", "-E", "--eval", "-p", "--print") and not a.endswith("c")
                     code = i if attached else i + 1
@@ -1154,10 +1149,6 @@ def parse_verify(cmd: str, *, certified: bool = False) -> list[list[str]]:
 # the system read-only, not the user's home / agentj's state / /tmp, has no network and can write only into the throw-away
 # copy; without one it is skipped and the Owner is told so (NO_SANDBOX). The command grammar (parse_verify) is a second layer.
 VERIFY_BASE = "/usr/local/bin:/usr/bin:/bin"
-# ADR-0269-w4-plaza (#478/#466): Homebrew's bin folders (Apple silicon /opt/homebrew, Linuxbrew; Intel Homebrew is /usr/local)
-# join the self-check PATH — after the system folders, read-only inside the sandbox (bwrap --ro-bind / ; sandbox-exec denies
-# every write but the scratch copy). Only these fixed folders, never the user's PATH: real folders outside every home, owned by
-# root or this user, not writable by group / others.
 BREW_BINS = ("/opt/homebrew/bin", "/home/linuxbrew/.linuxbrew/bin")
 
 
@@ -1246,7 +1237,7 @@ def verify_bwrap_argv(scratch, pkg_root, *, hide=(), homes=None, bwrap=None, exp
     a = [bwrap or fence.exe("bwrap"), "--ro-bind", "/", "/", "--dev", "/dev", *proc]
     for d in _hidden_dirs([*(homes if homes is not None else _homes()), *hide, "/tmp", "/run", "/var/tmp"]):
         a += ["--tmpfs", d]
-    for d in dict.fromkeys(os.path.realpath(p) for p in expose):     # ADR-0305: Agent J's prepared Python, read-only
+    for d in dict.fromkeys(os.path.realpath(p) for p in expose):
         a += ["--ro-bind", d, d]
     a += ["--bind", s, s, "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"]
     for k, v in verify_env(s).items():
@@ -1497,7 +1488,6 @@ def resolve_harness(arg: str | None, st) -> str:
         return arg
     a = st.agent_config()
     if a:
-        # P305: Kimi Code reads ~/.agents/skills — the Codex target — so a package for Codex is the one it gets
         return {"claude": "claude_code", "codex": "codex", "opencode": "opencode", "kimi": "codex", "qwen": "codex", "dsh": "codex"}[a["kind"]]
     from . import harness as hz
     d = hz.detect()["decision"]
@@ -1723,16 +1713,14 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
         sha = bundle.sha256(data)
         certified = check_signature(d, data, m, keyring)
         downgrade = trust_check(st, m, certified, version)
-        pubr = market_guard.publisher(st, d, sha, m, d["track"] == "official")     # P426 #181-2: the publisher's own signature
+        pubr = market_guard.publisher(st, d, sha, m, d["track"] == "official")
     except _ReviewSignatureRequired as e:
         print("refused: " + str(e) + " " + market_guard.review_refusal_diagnostic(st, d, sha, m), file=out)
         return EXIT_SIGNATURE
     except (SignatureError, market_guard.PublisherMismatch) as e:
         print(f"refused: {e}", file=out)
         return EXIT_SIGNATURE
-    findings = plaza_audit.audit(files, m)                                          # P426 #181-2: the static audit
-    # Jarvis ruling 3: an official signature does not exempt a block finding — refused, except that the owner may allow an
-    # officially signed package once with a signed phone card listing every finding (below, at confirm; never a starter)
+    findings = plaza_audit.audit(files, m)
     if plaza_audit.blocked(findings) and (not certified or _starter):
         print(market_guard.refusal(findings, "没有安装"), file=out)
         st.log("plaza_pkg_install", name=m["name"], result="audit_blocked")
@@ -1741,7 +1729,7 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
         certified = False
     audit_blk = market_guard.audit_items(findings) if certified else []
 
-    if m["type"] == "card":          # P432: a card is not for an AI coding tool — it goes onto the phone, switched off
+    if m["type"] == "card":
         if _starter or params or params_file or sign_as or workspace:
             raise PlazaError("卡片没有参数、签名人和工作目录 / a card takes no --param, --sign-as or --workspace")
         return _install_card(st, m, files, sha, certified, downgrade, name=name, version=version, replace=replace,
@@ -1786,7 +1774,7 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
             vref, sandbox = e, None
     deps = plaza_deps.missing(plaza_deps.wanted(s, vcmds), VERIFY_PATH)     # #466: known before the card; never a blocker
     from . import plaza_python
-    want = min_python(m)                      # ADR-0305: a declared Python the PATH lacks → prepared with uv, or ONE named dependency
+    want = min_python(m)
     plan = _py_plan(st, m, files, vcmds, sandbox, certified) if sandbox and not vref and not _starter else None
     if _terminal_request and plan and plan["uv"]:
         plan = {**plan, "uv": False, "no_prep": "no_consent"}
@@ -1802,7 +1790,6 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
         install_date = now.date().isoformat()
     # render now (preview too): a placeholder / JSON problem is found before the human is asked
     rendered = install_files(m, files, h, values, sign_as, install_date)
-    # P426 #181-1: declared ∪ inferred permissions (S1) vs what this harness already allows + what the owner approved before
     try:
         perm, perm_inferred, perm_under = plaza_perms.effective(m, files)
     except plaza_perms.PermError as e:
@@ -1980,7 +1967,7 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
                 rc, tail = _sandboxed(st, m, files, sandbox, certified, sha if py_auto and not _starter else None, used)
                 deps = _py_deps(deps, want, used, False)
                 _py_lines(used, out)
-                if rc == 127 and used.get("python_missing"):     # ADR-0305: the declared Python is a dependency, named as such
+                if rc == 127 and used.get("python_missing"):
                     rc = 0
                     print(f"install.verify: {plaza_python.label(want)} 不在自检 PATH 上，安装继续 / not on the self-check PATH, "
                           "the install goes on", file=out)
@@ -1989,7 +1976,7 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
                     rc = 0
                     print(f"install.verify: exit 127 — 缺依赖 {', '.join(x['name'] for x in deps)}，安装继续 / missing "
                           "dependencies, the install goes on", file=out)
-                elif rc != 0:                  # ADR-0269-w4-plaza (#479): a failing self-test does not block either
+                elif rc != 0:
                     deps = _add_tail(deps, tail, rc)
                     print(f"install.verify: exit {rc} — 自检没通过，安装继续（{plaza_deps.PENDING[0]}）/ the self-test failed, "
                           f"the install goes on ({plaza_deps.PENDING[1]}). Its output (data):", file=out)
@@ -2025,7 +2012,7 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
                     there = True
                 except FileNotFoundError:
                     there = False
-                if there:                    # round 2 (Info4): a rename race is an error, never a silently wrong `old`
+                if there:
                     if not (replace and _owned(st, target, m["name"])):
                         raise PlazaError(f"{target}: {NOT_OURS}" if replace else f"{target} 已存在 / exists")
                     old = f".{target.name}.agentj-old-{secrets.token_hex(4)}"
@@ -2042,7 +2029,7 @@ def run_install(name: str, *, version=None, harness=None, workspace=None, params
                 raise
             if old is not None:
                 bak = _backup_path(st, m["name"])
-                try:          # round 4: one rename only — never a copy out of a folder the Agent can still change
+                try:
                     os.rename(old, bak, src_dir_fd=pfd)
                 except OSError as e:
                     bak = parent / old
@@ -2199,7 +2186,7 @@ def _verify_outcome(name, version, deps, vran, out, used=None, kind="skill") -> 
         print(plaza_deps.task_text(name, version, deps, True, VERIFY_PATH), file=out)
     elif vran:
         print(f"{plaza_deps.PASSED[0]} / {plaza_deps.PASSED[1]} · {plaza_deps.ACCEPT[0]} / {plaza_deps.ACCEPT[1]}", file=out)
-    if vran and (used or {}).get("source") == "agentj_uv":       # ADR-0305 (7): the Agent runs the skill with this Python
+    if vran and (used or {}).get("source") == "agentj_uv":
         from . import plaza_python
         print(plaza_python.agent_line(used, kind, False), file=out)
         print(plaza_python.agent_line(used, kind, True), file=out)
@@ -2711,7 +2698,7 @@ def run_publish(directory: str, *, show_name=False, owner_confirmed=False, diges
     try:
         data, m = bundle.build(directory, {"certified": False, "author": "community"}, publishing=True)
         _, files = bundle.parse(data)
-        perm_inferred = "permissions" not in m                 # P426 #181-1: no declaration → the inferred one is published
+        perm_inferred = "permissions" not in m
         if perm_inferred:
             data, m = bundle.build(directory, {"certified": False, "author": "community",
                                                "permissions": plaza_perms.infer(m, files)}, publishing=True)
@@ -2720,14 +2707,14 @@ def run_publish(directory: str, *, show_name=False, owner_confirmed=False, diges
         cleaned_manifest = bundle.check_publish(m, files, clean_text=plaza.plaza_clean, signed_at=signed_at)
     except bundle.BundleError as e:
         raise PlazaError(f"包不合格，没发 / not a valid package, nothing sent: {e}")
-    if m["type"] == "card":           # P432 上线关键点: only a card that passes every check goes out
+    if m["type"] == "card":
         from . import jcards_pkg
         probs = jcards_pkg.preflight(files)
         if probs:
             print("这张卡没通过上线检查，什么都没发 / the card fails the checks, nothing sent:\n  " + "\n  ".join(probs[:20]), file=out)
             return EXIT_BLOCKED
     sha = bundle.sha256(data)
-    findings = plaza_audit.audit(files, m)                                          # P426 #181-2: before anything else
+    findings = plaza_audit.audit(files, m)
     if plaza_audit.blocked(findings):
         print(market_guard.refusal(findings, "什么都没发"), file=out)
         return EXIT_BLOCKED

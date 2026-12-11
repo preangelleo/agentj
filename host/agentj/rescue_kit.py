@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import hashlib
 import json
 import os
 import pathlib
@@ -55,7 +56,7 @@ def T(zh: str, en: str) -> str:
     return zh if LANG == "zh-only" else en if LANG == "en" else f"{zh} / {en}"
 
 
-_QUIET = threading.local()       # P332: help_flow / report_only inside serve print nothing (thread-local, never sys.stdout)
+_QUIET = threading.local()
 
 
 def say(line: str = "") -> None:
@@ -163,7 +164,7 @@ _UUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
 _ID = re.compile(r"\b(?:st|sm|fb|tk|dv|hk)_[A-Za-z0-9_-]{16,}\b")
 _PHONE = re.compile(r"(?<![\w.:-])\+?\d[\d ()-]{8,}\d(?![\w.:])")
 _HANDLE = re.compile(r"(?<![\w.@/])@[A-Za-z][A-Za-z0-9_]{3,31}\b")     # @bot / @user handles (Telegram, …)
-_CHANNEL_KW = re.compile(r"(?i)(channel\s*[:=]?\s*)[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])")   # P332: `agentj doctor` prints it
+_CHANNEL_KW = re.compile(r"(?i)(channel\s*[:=]?\s*)[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])")
 _KEEP_IP = {"127.0.0.1", "0.0.0.0", "255.255.255.255"}
 # default / generic machine names (a distribution's own default hostname, e.g. the distro's ID from /etc/os-release) say
 # nothing about the owner and are what the diagnosis needs: never replaced by <host>
@@ -427,7 +428,6 @@ def check_sleep(r: Report):
             r.detail("pmset log (last sleep / wake)", "\n".join(_pmset_lines(out)))
 
 
-# P332 security review MEDIUM-3: raw command output is never a detail; each source is cut down to allowlisted fields
 _UNIT_PROPS = ("LoadState", "ActiveState", "SubState", "UnitFileState", "NRestarts", "Result", "ExecMainStatus",
                "ActiveEnterTimestamp")
 _SAFE = re.compile(r"[A-Za-z0-9_.:-]{1,40}")
@@ -600,6 +600,44 @@ def check_agentj(r: Report):
         r.add("state", WARN, "没有 Agent J 数据目录（没初始化过？）", "no Agent J state directory")
 
 
+def releases_behind(cur, latest) -> int:
+    """A lower bound of the releases between two versions (x.y.0 counts as one): 0 when not behind or unknown."""
+    a, b = (re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", v) if isinstance(v, str) else None for v in (cur, latest))
+    if not (a and b):
+        return 0
+    a, b = (tuple(int(x or 0) for x in m.groups()) for m in (a, b))
+    return 0 if b <= a else b[2] - a[2] if b[:2] == a[:2] else b[2] + 1
+
+
+def check_version(r: Report):
+    """Installed vs the latest the daily update check already saw (update.json): no network, silent when unknown."""
+    try:
+        latest = json.loads((state_dir() / "update.json").read_text()).get("latest")
+    except (OSError, ValueError, AttributeError):
+        return
+    cur = r.facts.get("agentj_version") or ""
+    n = releases_behind(cur, latest)
+    if n < 2:
+        return
+    zh = en = ""
+    if len(_instances()) > 1:
+        b = agentj_bin()
+        rc, out = run([b, "--instance", "1", "config", "auto-update", "status"], 20) if b else (127, "")
+        try:
+            d = json.loads(out.strip().splitlines()[-1]) if rc == 0 else None
+        except (ValueError, IndexError):
+            d = None
+        if isinstance(d, dict):
+            last = d.get("last") if isinstance(d.get("last"), dict) else {}
+            res = "/".join(str(last[k]) for k in ("result", "reason") if isinstance(last.get(k), str) and _SAFE.fullmatch(last[k])) or "none"
+            sw = "on" if d.get("enabled") is True else "off"
+            zh, en = f"；夜间升级由实例 1 负责：自动升级 {sw}，上次结果 {res}", f"; instance 1 runs the nightly upgrade: auto-update {sw}, last result {res}"
+        else:
+            zh, en = "；读不到实例 1 的自动升级状态", "; instance 1's auto-update state is unknown"
+    r.add("version", WARN, f"Agent J 落后 {n} 个版本（本机 {cur}，最新 {latest}）：手机发 /update，或终端运行 agentj update apply{zh}",
+          f"Agent J is {n} releases behind ({cur}, latest {latest}): send /update from the phone, or run agentj update apply{en}")
+
+
 def check_service(r: Report):
     k, n = r.facts["os_kind"], service_name()
     r.facts["service"] = n
@@ -673,10 +711,55 @@ def check_service(r: Report):
         r.add("service", INFO, "这个系统不是 Linux / macOS：Agent J 应该跑在 WSL 里", "not Linux/macOS: Agent J runs inside WSL")
     rc, out = run(["pgrep", "-f", r"agentj.* serve|agentj serve"], 5)
     if rc in (0, 1):
-        cnt = len([l for l in out.split() if l.strip().isdigit()])
-        r.facts["serve_procs"] = cnt
-        if cnt > 1:
-            r.add("serve_procs", WARN, f"有 {cnt} 个 agentj serve 进程同时在跑", f"{cnt} agentj serve processes")
+        pids = [l for l in out.split() if l.isdigit()]
+        cnt = r.facts["serve_procs"] = len(pids)
+        known, seen, stray, blind = _instances(), {}, 0, 0
+        for p in pids:
+            env = _proc_env(p)
+            n = None if env is None else _serve_owner(env, known)
+            if n is None:
+                blind += 1
+            elif n:
+                seen[n] = seen.get(n, 0) + 1
+            else:
+                stray += 1
+        if stray or any(c > 1 for c in seen.values()) or blind > len(set(known) - set(seen)):
+            r.add("serve_procs", WARN, f"有 {cnt} 个 agentj serve 进程同时在跑，本机 {len(known)} 个实例：运行 agentj instances 核对；同一实例重复的运行 "
+                  "agentj --instance N service restart，不属于任何实例的（终端里手动开的）关掉那个终端",
+                  f"{cnt} agentj serve processes for {len(known)} instances: check agentj instances; a duplicate: "
+                  "agentj --instance N service restart; one of no instance (started by hand): close that terminal")
+        elif cnt > 1:
+            r.add("serve_procs", INFO, f"{cnt} 个实例各一个 serve", f"{cnt} instances, one serve each")
+
+
+def _instances() -> dict:
+    """{n: real state root} of every instance here (instance.py layout: ~/.local/state/agentj, agentj-N)."""
+    base, out = HOME / ".local/state/agentj", {}
+    for n in range(1, 11):
+        p = pathlib.Path(f"{base}-{n}") if n > 1 else base
+        if (p / "host_x25519.key").exists() and (p / "config.json").exists():
+            out[n] = os.path.realpath(p)
+    return out
+
+
+def _proc_env(pid):
+    """The instance-selecting variables of a process (None = unreadable, e.g. macOS); nothing else is kept."""
+    try:
+        raw = pathlib.Path(f"/proc/{pid}/environ").read_bytes().decode(errors="replace")
+    except OSError:
+        return None
+    keep = ("AGENTJ_INSTANCE", "AGENTJ_STATE_DIR", "AGENTJARVIS_STATE_DIR")
+    return {k: v for k, _, v in (x.partition("=") for x in raw.split("\0")) if k in keep}
+
+
+def _serve_owner(env, known) -> int:
+    """The instance a serve belongs to by its state folder, else AGENTJ_INSTANCE (unset = 1); 0 = no known instance."""
+    sd = env.get("AGENTJ_STATE_DIR") or env.get("AGENTJARVIS_STATE_DIR")
+    if sd:
+        sd = os.path.realpath(os.path.expanduser(sd))
+        return next((n for n, p in known.items() if p == sd), 0)
+    n = env.get("AGENTJ_INSTANCE") or "1"
+    return int(n) if n.isdigit() and int(n) in known else 0
 
 
 def resolve(host: str, timeout: float = 8.0, lookup=None) -> str | None:
@@ -833,7 +916,7 @@ def check_doctor(r: Report):
 def diagnose(with_doctor=True) -> Report:
     r = Report()
     say("\n" + T("【1/3】检查这台Agent J 主机（只读，不改任何东西）", "[1/3] Checking the Agent J host (read-only)"))
-    for fn in (check_system, check_agentj, check_service, check_crash, check_network, check_hostlog, check_sleep, check_harness):
+    for fn in (check_system, check_agentj, check_version, check_service, check_crash, check_network, check_hostlog, check_sleep, check_harness):
         try:
             fn(r)
         except Exception as e:   # noqa: BLE001 — one broken check never stops the rescue
@@ -1001,13 +1084,73 @@ def session_token(http=_http) -> str:
     raise RuntimeError(f"install session: HTTP {code} {obj.get('error', '')} {obj.get('scope', '')}".strip())
 
 
-def send(body: str, attach: str, http=_http, thread: str | None = None) -> str:
-    """→ the thread id. `thread` (P332): a follow-up on that ticket (FEEDBACK_API.md: `thread` continues one of yours)."""
+def _machine_id():
+    for p in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        try:
+            v = pathlib.Path(p).read_text().strip()
+        except OSError:
+            continue
+        if v:
+            return v
+    if os_kind() == "macos":
+        m = re.search(r'"IOPlatformUUID" = "([0-9A-Fa-f-]{36})"', run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], 5)[1])
+        return m.group(1) if m else None
+    return None
+
+
+def host_fp():
+    """16 hex of sha256 over the bound host_id (Fleet can recompute it), else over the machine id; never the raw id."""
+    try:
+        hid = json.loads((state_dir() / "cloud.json").read_text()).get("host_id")
+    except (OSError, ValueError, AttributeError):
+        hid = None
+    src = hid if isinstance(hid, str) and hid else None
+    if not src:
+        mid = _machine_id()
+        src = "machine|" + mid if mid else None
+    return hashlib.sha256(("agentj-rescue-fp-v1|" + src).encode()).hexdigest()[:16] if src else None
+
+
+def meta(r: Report) -> dict:
+    """The two fields the support desk merges repeated reports by (same host_fp + doctor_sig within 30 min)."""
+    sig = hashlib.sha256("\n".join(sorted(f"{c}:{s}" for c, s, _t in r.checks if s != OK)).encode()).hexdigest()[:16]
+    fp = host_fp()
+    return {"doctor_sig": sig, **({"host_fp": fp} if fp else {})}
+
+
+LAST, META = "last-report.json", ("host_fp", "doctor_sig")
+
+
+def _recent(m) -> str | None:
+    """The ticket of this computer's last report when it was the same diagnosis less than 30 minutes ago."""
+    try:
+        d = json.loads((DIR / LAST).read_text())
+        if all(d.get(k) == m.get(k) for k in META) and 0 <= time.time() - d["at"] < 1800 and _THREAD.fullmatch(d["ticket"]):
+            return d["ticket"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def send(body: str, attach: str, http=_http, thread: str | None = None, meta: dict | None = None) -> str:
+    """→ the thread id. `thread` (P332): a follow-up on that ticket (FEEDBACK_API.md: `thread` continues one of yours).
+    `meta` (a new report): its fields go along, and the same diagnosis within 30 minutes continues the last ticket."""
     tok = session_token(http)
     msg = {"kind": "bug", "body": body, "attach": attach, "lang": "en" if LANG == "en" else "zh", "install_md_version": "rescue-" + VERSION}
+    auto = None if thread or not meta else _recent(meta)
+    thread = thread or auto
     if thread:
         msg["thread"] = thread
+    msg.update(meta or {})
     code, obj = http("POST", API + "/v1/support/messages", tok, msg)
+    if code == 400 and obj.get("field") in META:     # a support desk older than these fields
+        for k in META:
+            msg.pop(k, None)
+        code, obj = http("POST", API + "/v1/support/messages", tok, msg)
+    if auto and code != 201:                          # that ticket is gone: a new one
+        msg.pop("thread")
+        thread = None
+        code, obj = http("POST", API + "/v1/support/messages", tok, msg)
     if code == 401 or (code == 429 and obj.get("scope") == "install_total" and not thread):
         # expired session, or its lifetime message cap is used up (FEEDBACK_API: 20): one fresh one → a new ticket
         try:
@@ -1021,6 +1164,11 @@ def send(body: str, attach: str, http=_http, thread: str | None = None) -> str:
         msg["attach"] = ""
         msg["body"] = "\n".join(l for l in body.splitlines() if l.startswith((MARKER, "result:", "✓", "✗", "!", "- ", "##")))[:MAX_BODY]
         code, obj = http("POST", API + "/v1/support/messages", tok, msg)
+    if code == 201 and _THREAD.fullmatch(str(obj.get("thread", ""))) and meta:
+        try:
+            _private_write(DIR / LAST, json.dumps({"ticket": obj["thread"], "at": time.time(), **{k: meta.get(k) for k in META}}))
+        except OSError:
+            pass
     if code == 201 and _THREAD.fullmatch(str(obj.get("thread", ""))) and thread:
         return obj["thread"]
     if code == 201 and _THREAD.fullmatch(str(obj.get("thread", ""))):
@@ -1059,22 +1207,21 @@ def report_only(lang: str = "zh", tag: str = "watchdog", quiet: bool = True) -> 
     the stuck part), redact, send. → (ticket or None, healthy, error or ""). Prints nothing when `quiet`."""
     global LANG
     LANG = "en" if lang == "en" else "zh"
-    was, _QUIET.on = getattr(_QUIET, "on", False), bool(quiet)   # P332: thread-local — serve's own output is untouched
+    was, _QUIET.on = getattr(_QUIET, "on", False), bool(quiet)
     try:
         r = diagnose(with_doctor=False)
         body, attach, healthy = compose(r, [], None, tag)
         _private_write(DIR / f"report-{time.strftime('%Y%m%d-%H%M%S')}.txt", body + "\n\n" + attach)
         try:
-            return send(body, attach), healthy, ""
+            return send(body, attach, meta=meta(r)), healthy, ""
         except Exception as e:   # noqa: BLE001
             return None, healthy, str(e)[:200]
     finally:
         _QUIET.on = was
 
 
-# ------------------------------------------------------------------ P332 ②: Agent J Father help (PROTOCOL §33)
 ACTIONS = ("reconnect", "restart", "linger", "rollback", "new_session")   # the ONLY things support may ask a host to run
-AUTO_ACTIONS = ("reconnect", "restart")   # what ① does anyway: the only ones that run on support's word (review P332 HIGH-1)
+AUTO_ACTIONS = ("reconnect", "restart")
 MAX_ACTIONS = 5
 _ACTIONS_LINE = re.compile(r"^AGENTJ-ACTIONS: [a-z_,]+$")
 CATEGORIES = ("service_down", "relay_down", "agent_down", "sleep", "linger", "clock", "disk", "not_installed", "network", "other")
@@ -1131,7 +1278,8 @@ _H = {   # plain sentences: never relay / serve / harness / session id (§33)
     "advice": ("Agent J Father 的建议：{a}", "Agent J Father suggests: {a}"),
     "act": ("Agent J Father 请Agent J 主机做这一步：{x}", "Agent J Father asked the Agent J host to: {x}"),
     "offer": ("客服建议：{x}（点下面的按钮确认后才会做）", "Support suggests: {x} (tap the button below to confirm; nothing runs before that)"),
-    "done_offer": ("客服建议的修复要你点按钮确认后才会做，工单号 {t}。", "Support's suggested repairs run only after you confirm them with the buttons; ticket {t}."),
+    "done_offer": ("客服建议的修复要你点按钮确认后才会做，工单号 {t}。下一步在手机上点确认，不要重复运行。",
+                   "Support's suggested repairs run only after you confirm them with the buttons; ticket {t}. Next step: confirm on your phone; don't run this again."),
     "scheduled": ("马上重启Agent J 主机上的 Agent J（报告发出后），大约半分钟后自动连回来。",
                   "Agent J on the Agent J host restarts right after this report; it reconnects by itself in about half a minute."),
     "posted": ("结果已告诉 Agent J Father。", "The results went back to Agent J Father."),
@@ -1157,7 +1305,7 @@ def help_flow(lang, emit, run_action, *, with_doctor=False, http=_http, rounds=3
     e-stop (`estop`) every action is offered, none runs → 5 results posted on the same ticket (`[result]`, offered vs run);
     ≤ `rounds`, ≤ `budget_s`. A round that offers something ends the flow (the next move is the owner's).
     `emit(step, state, text, offer=None)` (a 3-argument emit still works when nothing is offered).
-    → {"ok", "ticket"?, "category"?, "offer"?, "pending"?, "step", "text"}. Never raises."""
+    → {"ok", "ticket"?, "category"?, "offer"?, "pending"?, "state"? ("awaiting_owner"), "step", "text"}. Never raises."""
     global LANG
     LANG = "en" if lang == "en" else "zh"
     en = LANG == "en"
@@ -1205,12 +1353,13 @@ def help_flow(lang, emit, run_action, *, with_doctor=False, http=_http, rounds=3
         step = 2
         say_step(2, "run", H("send"))
         body, attach, _healthy = compose(r, [], None, tag)
+        ids = meta(r)
         try:
             _private_write(DIR / f"report-{time.strftime('%Y%m%d-%H%M%S')}.txt", body + "\n\n" + attach)
         except OSError:
             pass
         try:
-            ticket = send(body, attach, http)
+            ticket = send(body, attach, http, meta=ids)
         except Exception:   # noqa: BLE001
             say_step(2, "fail", H("send_fail"))
             return {"ok": False, "step": 2, "text": H("send_fail")}
@@ -1265,15 +1414,19 @@ def help_flow(lang, emit, run_action, *, with_doctor=False, http=_http, rounds=3
                 results += [f"- {n}: offered to the owner (runs only after the owner confirms)" for n in new_offers]
                 if estop:
                     results.append("- note: the Agent J host is in stop-everything mode: nothing ran")
+                if all_ok:
+                    results.append("- state: awaiting_owner — " + H("done_offer", t=ticket))
             step = 5
             try:
-                send(redact("\n".join([MARKER + " [result]"] + results)), "", http, thread=ticket)
+                fp = f"\nhost_fp: {ids['host_fp']}" if ids.get("host_fp") else ""
+                send(redact("\n".join([MARKER + " [result]"] + results)) + fp, "", http, thread=ticket)
                 say_step(5, "ok", H("posted"))
             except Exception:   # noqa: BLE001 — the owner still saw every result
                 say_step(5, "fail", H("send_fail"))
-            if new_offers:            # the next move is the owner's tap: stop waiting for support
-                return end(False, H("done_offer", t=ticket) + (" " + H("scheduled") if pending and all_ok else "")
-                           if all_ok else H("done_fail", t=ticket))
+            if new_offers:            # the next move is the owner's tap: a finished run, not a failure
+                if all_ok:
+                    return end(True, H("done_offer", t=ticket) + (" " + H("scheduled") if pending else ""), state="awaiting_owner")
+                return end(False, H("done_fail", t=ticket))
         return end(bool(ran_any or pending) and all_ok, summary())
     except Exception:   # noqa: BLE001 — never raises at the owner
         return {"ok": False, "step": step, "text": H("error"), **({"ticket": ticket} if ticket else {}),
@@ -1361,13 +1514,13 @@ def main(argv=None) -> int:
             say("  " + T("没有发送。可以把上面的本地报告文件用邮件发到 feedback@agentj.app。", "Not sent. You can email the local copy to feedback@agentj.app."))
             return 0 if healthy else 3
     try:
-        thread = send(body, attach)
+        thread = send(body, attach, meta=(m := meta(before)))
     except Exception as e:   # noqa: BLE001 — network down: the helper still has the local copy and the address
         say("  ✗ " + T(f"报告发不出去（{e}）。请把本地报告文件发到 feedback@agentj.app，或拍下这个屏幕发给帮你的人。",
                        f"could not send ({e}). Email the local copy to feedback@agentj.app, or photograph this screen."))
         return 0 if healthy else 4
     say("\n  " + "★" * 20)
-    say("  " + T(f"工单号：{thread}", f"Ticket: {thread}"))
+    say("  " + T(f"工单号：{thread}", f"Ticket: {thread}") + (f" · host_fp {m['host_fp']}" if m.get("host_fp") else ""))
     say("  " + T("请把这个工单号原样发给帮你的人（或 Leo）。", "Send this ticket number to the person helping you."))
     say("  " + "★" * 20)
     say("  " + T("正在等 Agent J Father 的第一条回复（最多 75 秒，可以直接关掉窗口）…", "Waiting up to 75 s for a first reply (you may close the window)…"))

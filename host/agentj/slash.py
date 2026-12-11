@@ -26,19 +26,15 @@ import re
 from dataclasses import dataclass, field
 
 WHITELIST = ("clear", "compact", "model", "context", "cost", "usage", "status", "help", "stop", "update")
-# P341 (#50): /new is /clear under the name Codex users know — same card, same confirm, same harness path (P328's new
-# thread on a shared Codex session). Folded in here, so nothing downstream ever sees "new".
 ALIAS = {"new": "clear"}
 INTERNAL = ("undo_clear",)                      # the phone's 「撤销清空」 button (never typed)
-# P155: not run by the host — always handed to the main Agent (any harness), rewritten by switch_harness.agent_text
 AGENT_CMDS = ("switch-harness", "feedback-to-agentj-father", "learn")
 LABEL = {"clear": "清空", "compact": "压缩", "model": "换模型", "context": "上下文", "cost": "花费", "usage": "用量",
          "status": "状态", "help": "帮助", "stop": "停止", "undo_clear": "撤销清空", "skill": "技能", "refused": "命令", "goal": "目标", "reload": "重新加载",
-         "reset": "重置连接"}   # P332 (§33)
+         "reset": "重置连接"}
 ARG_MAX = 200
 _CMD = re.compile(r"^/([A-Za-z][\w:.-]{0,63})(?:[ \t]+(.*))?$", re.S)
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]@+-]{0,99}$")
-# P529: plain Markdown list; the phone upgrades only the host's refused card.
 PHONE_COMMANDS = (
     ("learn", "沉淀对话做法为技能（确认完整 diff 后写入）", "Distil this conversation into a skill (confirm the full diff)"),
     ('clear', '开新对话（先确认）', 'Start a new conversation (asks first)'),
@@ -92,7 +88,7 @@ def parse(text) -> tuple[str, str] | None:
     return ALIAS.get(name, name), (m.group(2) or "").strip()[:ARG_MAX]
 
 
-DONE = {"compact": "compact.done", "clear": "clear.greet"}   # P133 → P280: the Agent's own words (humane.json)
+DONE = {"compact": "compact.done", "clear": "clear.greet"}
 
 
 def done_line(name, lang="zh", prefs=None, now=None) -> str:

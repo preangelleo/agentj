@@ -21,7 +21,7 @@ def state_dir() -> pathlib.Path:
         return pathlib.Path(d)
     new, old = default_state(), legacy_state()
     if not os.path.lexists(new) and old.is_dir() and not old.is_symlink():
-        from .legacy_state_probe import serve_running    # P127: only a serve still running on it keeps the old one in use —
+        from .legacy_state_probe import serve_running
         if serve_running(old):                # an old directory nobody chose to adopt is never used silently
             return old
     return new

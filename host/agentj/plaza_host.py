@@ -31,7 +31,7 @@ import time
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{1,39}")
 _VER = re.compile(r"[0-9A-Za-z.+-]{1,64}")
 MAX_OUT = 48 * 1024
-MAX_RUNNING = 2            # security round 1 (L2): fetch / audit / verify / install threads at once, across packages (FIFO)
+MAX_RUNNING = 2
 QUEUE_MAX = 32             # #437: packages in flight (running + queued); more → queue_full
 GROUP_MAX = 25             # #437: names in one `agentj plaza request a b c`
 KEEPALIVE = 30             # s: a queued request tells the CLI it still waits (each line resets the socket timeout)
@@ -154,10 +154,10 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
     terminal = application_ingress.terminal_request(host) if _device_task is None else None
     if terminal:
         live = terminal
-    gate = plaza_perms.turn_gate(host)            # round 2 (L4): the asker's source when the request arrives
+    gate = plaza_perms.turn_gate(host)
     if _device_task is not None:
         gate["device_task"] = _device_task
-    if gate["gated"]:                             # round 1 (M1): refused now — no fetch, no queue slot, no card later
+    if gate["gated"]:
         plaza_perms.gate_refused(host, first, {"names": names}, gate["why"])
         return _refuse(host, first, gate["why"], market)
     def ingress_live():
@@ -250,7 +250,7 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
         return ask
 
     owned = {}
-    from . import provenance            # 0311 security r1 F2 / r2 N1: group, friend, WeChat, assist turns keep the card
+    from . import provenance
     agent, asked = getattr(host, "agent", None), provenance._REQUEST.get()
     own_turn = _device_task is not None or agent is not None and (not provenance.untrusted_turn(agent) or (
         gate["via"] == "delegated" and provenance.turn_source(agent).get("kind") == "same_owner"
@@ -279,7 +279,7 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
     def run(n) -> int:
         slots.acquire(None if group else lambda pos: say({"stage": "queued", "position": pos}))
         try:
-            plaza.seat_gate(host.st)              # the plaza needs a usable seat (P199), checked where the state is
+            plaza.seat_gate(host.st)
             return market.run_install(n, version=spec["version"], harness=spec["harness"], workspace=spec["workspace"],
                                       params=spec["params"] or [], params_file=spec["params_obj"], sign_as=spec["sign_as"],
                                       replace=bool(spec["replace"]), st=host.st, out=bufs[n], host_ask=asker(n),
@@ -392,7 +392,7 @@ def _deps_task(host, names: list, en: bool) -> dict:
     py = {n: (r["verify"].get("python") if isinstance(r["verify"].get("python"), dict) else {}) for n, r in recs.items()}
     agreed = {n: isinstance(r["verify"].get("python_prep"), dict) and py[n].get("prep") not in ("no_consent", "host_only")
               for n, r in recs.items()}      # F1: the card's yes to uv, as reverify judged it (market.run_reverify)
-    text = "\n\n".join(plaza_deps.task_text(n, r["version"], [{"name": d, "user": plaza_deps.user_copies(d),   # ADR-0305: + found / prep
+    text = "\n\n".join(plaza_deps.task_text(n, r["version"], [{"name": d, "user": plaza_deps.user_copies(d),
                                                                "found": py[n].get("found"), "prep": py[n].get("prep"),
                                                                "consent": agreed[n]}
                                                               for d in r["verify"]["missing"]], en, market.VERIFY_PATH, cli[n])
@@ -427,10 +427,10 @@ async def verify(host, req: dict) -> dict:
             print(f"agentj plaza: {e}", file=buf)
             return market.EXIT_ERROR
     rc = await asyncio.to_thread(body)
-    ran = rc != 0 or _ran(host, name, harness)    # security r1 L2: a skipped / refused / sandbox-less rerun never says 「自检通过」
+    ran = rc != 0 or _ran(host, name, harness)
     key = "ready" if ran else "not_run"
     row = _rows(host).get(name) if rc == 0 else None
-    if row is not None:                           # ADR-0269-w4-plaza (#479): the install's own chat line becomes the final word
+    if row is not None:
         _rows(host).pop(name, None)
         row["pending"].discard(name)
         try:
@@ -522,7 +522,7 @@ async def _card(host, infos: list, group: bool, before: list, gate: dict, index,
                     return {"ok": False, "why": "authority_changed", "version": infos[0]["version"]}
                 bindings.append((i["name"], str(target), pin, i["digest"], refs[i["name"]]))
         pending[token] = {"bindings": bindings, "session": str(host.hist.epoch),
-                          "agent": host.agent, "authority": card_turn.capture(host),   # 0.31.1: issuing turn
+                          "agent": host.agent, "authority": card_turn.capture(host),
                           "input": approvals.input_digest(tool_input), "deadline": time.monotonic() + host.ask_ttl,
                           "receipt": None}
     receipt = {}

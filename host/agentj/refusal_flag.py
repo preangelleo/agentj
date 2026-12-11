@@ -46,8 +46,6 @@ def first_flag(tool_input) -> dict | None:
     if len(stay) != 1:
         return None
     if meta.get("source") != SOURCE:
-        # L1 (P539 review): Claude Code's own marker is required — a header, a "Stay on …" label or a question text are
-        # words any model can write in its own AskUserQuestion; without the marker it is shown as the question it is.
         return None
     switch = next(x for x in labels if x != stay[0])
     model = _name(stay[0][len("Stay on "):])

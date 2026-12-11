@@ -11,7 +11,7 @@ import time
 from types import SimpleNamespace
 from . import privacy
 config = SimpleNamespace(IDLE_DEBOUNCE_S=1.2, SUBAGENT_STALE_S=600.0, COMPACT_STALE_S=600.0)
-redact = SimpleNamespace(scrub_message=privacy.owner_text)   # P167: the owner channel (shared.public_text), not strict
+redact = SimpleNamespace(scrub_message=privacy.owner_text)
 # Product approval UI is owned by Host.ask, not the relay snapshot.
 def build_card(event):
     return {"tool_name": event.get("tool_name"), "summary": "", "options": []}
@@ -44,13 +44,8 @@ AGENT_TOOLS = ("Agent", "Task")
 class AgentState:
     def __init__(self, on_change=None, warn=None, scheduler=None, on_turn=None, on_drop=None):
         self._lock = threading.RLock()
-        # R-0052 r4: told which foreground sub-agents the watchdog / lost-Stop reconcile stops tracking (ids, unnamed
-        # count) — they may still be running; the security inventory keeps them unresolved.
         self._on_drop = on_drop or (lambda aids, unnamed: None)
         self._on_change = on_change or (lambda snap: None)
-        # A committed Stop with a reply = one turn of history (history.py, ADR-033).
-        # Called under the lock, before the frame that shows the reply is published,
-        # so the snapshot's history meta and last_message always agree.
         self._on_turn = on_turn or (lambda event, reply: None)
         self._warn = warn or (lambda msg: None)
         self._sched = scheduler or _Scheduler()
@@ -118,9 +113,6 @@ class AgentState:
 
             aid = event.get("agent_id")
             is_subagent = bool(aid or event.get("agent_type"))
-            # Traffic from a background sub-agent says nothing about the main turn:
-            # it must neither flip an idle phone back to "working" nor cancel the
-            # idle debounce. PermissionRequest is still honoured (it needs Leo).
             from_bg = is_subagent and name != "SubagentStart" and self._is_background(aid)
 
             if name == "PreCompact":
@@ -135,8 +127,6 @@ class AgentState:
                 self._end_compact(quiet=True)
                 self._main_active = False
                 if event.get("source") == "clear":
-                    # /clear = a new conversation: the phone starts from an empty
-                    # page, like the history (ADR-034). resume / startup keep it.
                     self.last_message = None
                 self._set(IDLE)
             elif name == "UserPromptSubmit":
@@ -149,8 +139,6 @@ class AgentState:
                 self._set(WORKING)
             elif name in ("PreToolUse", "PostToolUse", "PostToolUseFailure", "PostToolBatch",
                           "MessageDisplay", "UserPromptExpansion"):
-                # Any tool traffic clears a pending card: the prompt was answered
-                # locally (Leo pressed a key) or the turn moved on.
                 cleared = False
                 if self.card and name in ("PostToolUse", "PostToolUseFailure") and \
                         event.get("tool_name") == self.card.get("tool_name"):
@@ -252,9 +240,6 @@ class AgentState:
                     (self.status == WAITING and session_status == "busy"):
                 self._mismatch = None
                 return
-            # Called every second: an unthrottled line per tick buried the one
-            # useful fact (2 508 identical lines on 2026-09-23/24). Say it when it
-            # starts or changes, then remind every MISMATCH_WARN_S while it lasts.
             key = (self.status, session_status)
             now = self._sched.now()
             if self._mismatch and self._mismatch[0] == key:
@@ -453,8 +438,6 @@ class AgentState:
         tool = event.get("tool_name") or "?"
         self.kind = KIND_QUESTION if tool == "AskUserQuestion" else KIND_PERMISSION
         card = build_card(event)
-        # The same question can arrive twice (signal datagram + ask registration);
-        # keep the first card so received_at — and a card Leo folded — hold still.
         if not (self.card and self.status == WAITING and
                 {k: self.card.get(k) for k in ("tool_name", "summary", "options")} ==
                 {k: card.get(k) for k in ("tool_name", "summary", "options")}):

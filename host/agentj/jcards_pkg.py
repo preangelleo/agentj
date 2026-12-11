@@ -129,7 +129,7 @@ def summary_text(doc: dict, lang: str, src: dict | None) -> str:
                 out.append(T["call"].format(l=pick(b["label"]), w=b["call"]) + tail)   # where: built by the host from checked fields
             else:
                 out.append(T["draft" if b["draft"] else "prompt"].format(l=pick(b["label"]), p=pick(b["prompt"])) + tail)
-    if s.get("itemToggle"):      # 0.30.88: what the owner approves names the power (security review 0388 item 2, L3)
+    if s.get("itemToggle"):
         out.append("你可以在卡面上直接勾完成（只改这张卡自己的数据文件，不发消息）" if lang == "zh"
                    else "You can tick items done on the card (only this card's own data file changes; no message is sent)")
     for spec in s.get("learningSources", []):

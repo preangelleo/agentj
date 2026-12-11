@@ -1,0 +1,4286 @@
+# cf 1.0.0 command tree (tests/cf_commands_gen.py); codes: r read s change d delete $ spend k credentials x refused
+abuse-reports
+ appeals
+  eligibility r
+ create s
+ emails
+  list r
+  list-submitted r
+ get r
+ get-submitted r
+ list r
+ list-submitted r
+ mitigations
+  list r
+  review s
+access
+ curl x
+ login x
+ rdp x
+ smb x
+ ssh x
+ ssh-config x
+ ssh-gen x
+ tcp x
+ token x
+accounts
+ applications
+  create s
+  delete d
+  get r
+  list r
+  lookup s
+  references r
+  tags
+   update s
+  update s
+ billing
+  create-setup-intent s
+  get-bad-debt r
+  get-credits r
+  get-receipt-pdf r
+  get-unpaid-invoices r
+  history
+   list r
+  pay-invoice $
+  payment-methods
+   create $
+   delete d
+   get r
+   list r
+   set-default $
+   update $
+  toggle-pdf-invoices s
+ categories
+  get r
+  list r
+ create s
+ delete d
+ entitlements
+  get r
+ get r
+ list r
+ logs
+  audit
+   history r
+   list r
+   product-categories r
+ members
+  create s
+  delete d
+  get r
+  list r
+  update s
+ move s
+ organizations
+  list r
+ profile
+  get r
+  update s
+ subscriptions
+  cancel-delayed-downgrade s
+  create $
+  create-cancel-reason s
+  delete d
+  get r
+  get-by-identifier r
+  get-cancel-reason r
+  update $
+ tokens
+  create k
+  delete dk
+  get r
+  list r
+  permission-groups
+   list r
+  roll k
+  update k
+  verify r
+ transformations
+  list r
+  workers
+   delete d
+   get r
+   update s
+ update s
+ ut-billing
+  edit s
+  get r
+acm
+ custom-trust-store
+  create s
+  delete d
+  get r
+  list r
+ total-tls
+  edit s
+  get r
+addressing
+ address-maps
+  accounts
+   create s
+   delete d
+  create s
+  delete d
+  edit s
+  get r
+  ips
+   bulk-create s
+   bulk-delete d
+   create s
+   delete d
+  list r
+  zones
+   bulk-create s
+   bulk-delete d
+   create s
+   delete d
+ leases
+  list r
+ loa-documents
+  create s
+  get r
+  list r
+ prefixes
+  advertisement-status
+   edit s
+   get r
+  bgp-prefixes
+   create s
+   delete d
+   edit s
+   get r
+   list r
+  create s
+  delegations
+   create s
+   delete d
+   list r
+  delete d
+  edit s
+  get r
+  list r
+  service-bindings
+   create s
+   delete d
+   get r
+   list r
+  validate
+   create s
+ regional-hostnames
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  regions
+   list r
+ services
+  list r
+agent-memory
+ create-namespace s
+ delete-memory d
+ delete-namespace d
+ delete-profile d
+ delete-session d
+ get-memory r
+ get-namespace r
+ ingest s
+ list-memories r
+ list-namespaces r
+ list-profiles r
+ recall s
+ remember s
+ summary s
+ai
+ authors
+  list r
+ finetunes
+  assets
+   create s
+   download r
+  create s
+  delete d
+  list r
+  public
+   list r
+ get-model-schema r
+ list-markdown-supported-formats r
+ models
+  list r
+ run s
+ tasks
+  list r
+ to-markdown s
+ websearch s
+ai-audit
+ robots
+  bulk-get s
+  get r
+ai-gateway
+ custom-domains
+  create s
+  delete d
+  get r
+  list r
+ custom-providers
+  create s
+  delete d
+  get r
+  list r
+  update s
+ dynamic-routing
+  create s
+  delete d
+  deployments
+   create s
+   list r
+  get r
+  list r
+  update s
+  versions
+   create s
+   get r
+   list r
+ gateways
+  create s
+  delete d
+  get r
+  get-url r
+  list r
+  providers
+   create s
+   delete d
+   get r
+   list r
+   test s
+   update s
+  update s
+ logs
+  delete d
+  get r
+  get-request r
+  get-response r
+  list r
+  update s
+ model-aliases
+  create s
+  delete d
+  get r
+  list r
+  update s
+ policies
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  usage
+   get r
+ai-search
+ chat-completions s
+ create s
+ delete d
+ get r
+ items
+  chunks r
+  delete d
+  download r
+  get r
+  list r
+  logs r
+  sync s
+  upload s
+  upsert s
+ jobs
+  cancel s
+  create s
+  get r
+  list r
+  logs r
+ list r
+ move s
+ multi-chat-completions s
+ multi-search s
+ namespace
+  create s
+  delete d
+  get r
+  list r
+  update s
+ purge-cache s
+ search s
+ stats r
+ tokens
+  create k
+  delete dk
+  get r
+  list r
+  update k
+ update s
+ai-security
+ custom-topics
+  get r
+  update s
+ get r
+ update s
+alerting
+ available-alerts
+  list r
+ destinations
+  eligible
+   get r
+  pagerduty
+   create s
+   delete d
+   get r
+   link r
+  webhooks
+   create s
+   delete d
+   get r
+   list r
+   update s
+ history
+  list r
+ policies
+  create s
+  delete d
+  email
+   details r
+   unsubscribe s
+  get r
+  list r
+  test s
+  update s
+ silences
+  create s
+  delete d
+  get r
+  list r
+  update s
+analytics
+ latency
+  colos
+   get r
+  get r
+ query
+  data-security
+   content-findings
+    top-n s
+   findings
+    summary s
+    timeseries s
+  summary s
+  timeseries s
+  top-n s
+analytics-engine
+ sql
+  query s
+api-security
+ schema-validation
+  schemas
+   create s
+   delete d
+   get r
+   hosts
+    list r
+   list r
+   operations
+    list r
+   set-validation s
+  settings
+   edit s
+   get r
+   operations
+    bulk-edit s
+    delete d
+    get r
+    list r
+    update s
+   update s
+ session-identifiers
+  get r
+  update s
+ token-validation
+  configurations
+   create k
+   credentials
+    edit k
+    update k
+   delete dk
+   edit k
+   get r
+   list r
+  rules
+   bulk-create k
+   bulk-edit k
+   create k
+   delete dk
+   edit k
+   get r
+   list r
+ vulnerability-scanner
+  credential-sets
+   create k
+   credentials
+    create k
+    delete dk
+    edit k
+    get r
+    list r
+    update k
+   delete dk
+   edit k
+   get r
+   list r
+   update k
+  scans
+   create s
+   delete d
+   get r
+   list r
+  target-environments
+   create s
+   delete d
+   edit s
+   get r
+   list r
+   update s
+argo
+ smart-routing
+  count-zones-enabled-for-account r
+  count-zones-enabled-for-user r
+  edit s
+  get r
+ tiered-caching
+  edit s
+  get r
+artifacts
+ namespaces
+  create s
+  delete d
+  get r
+  list r
+  repos
+   blobs
+    get r
+   commits
+    get r
+   create s
+   delete d
+   files
+    get r
+   fork s
+   get r
+   import s
+   list r
+   logs
+    get r
+   raw
+    get r
+   tokens
+    list r
+   trees
+    get r
+  tokens
+   create k
+   revoke dk
+audit-logs
+ list r
+auth
+ activate x
+ create x
+ deactivate x
+ delete x
+ list r
+ login x
+ logout x
+ scopes r
+ whoami r
+basin-catalog
+ credentials
+  create k
+  status r
+ delete s
+ disable s
+ enable s
+ get r
+ list r
+ maintenance-configs
+  get r
+  update s
+ namespaces
+  list r
+  tables
+   get r
+   list r
+   maintenance-configs
+    get r
+    queue s
+    update s
+   maintenance-runs
+    list r
+billing
+ addresses
+  validate s
+ profiles
+  create s
+  create-payment-intent $
+  delete d
+  get r
+  update s
+  update-email s
+ rate-plans
+  get r
+ spend-policies
+  activity
+   list r
+  audit
+   list r
+  create s
+  delete d
+  get r
+  list r
+  update s
+ usage
+  get-account-billable-metrics r
+  get-account-usage-v2 r
+  get-info-v1 r
+  get-v1 r
+  query s
+bot-management
+ feedback
+  create s
+  list r
+ get r
+ update s
+botnet-feed
+ asn
+  day-report r
+  full-report r
+ configs
+  asn
+   delete d
+   get r
+brand-protection
+ logo-matches
+  get r
+ logos
+  create s
+  delete d
+  get r
+ matches
+  bulk-dismiss s
+  get r
+ queries
+  dismiss s
+  get r
+  undismiss s
+ submit s
+ trial
+  create s
+ url-info r
+browser-run
+ crawl
+  create s
+  delete d
+  get r
+ devtools
+  browser
+   create s
+   delete d
+   live-view
+    create s
+   protocol r
+   targets
+    activate r
+    close r
+    create s
+    get r
+    list r
+   version r
+  json
+   get r
+  session
+   get r
+   list r
+ quick-action
+  accessibility-tree s
+  content s
+  json s
+  links s
+  markdown s
+  pdf s
+  scrape s
+  screenshot s
+  snapshot s
+ recording
+  get r
+  network
+   get r
+ script
+  create s
+  execute s
+build x
+builds
+ cancel s
+ create s
+ deploy-hooks
+  create s
+  delete d
+  get r
+  list r
+  replace s
+ get r
+ limits
+  get r
+ list r
+ logs r
+ previews
+  create-build s
+  edit s
+  get r
+  list r
+  list-builds r
+ repos
+  config-autofill
+   get r
+  connections
+   delete d
+   replace s
+ retry s
+ tokens
+  create k
+  delete dk
+  list r
+ versions
+  get r
+ workers
+  create s
+  delete d
+  edit s
+  get r
+  migrate-to-previews s
+  purge-cache s
+cache
+ invalidate s
+ invalidate-environment s
+ origin-cloud-regions
+  bulk-delete d
+  bulk-replace s
+  delete d
+  get r
+  list r
+  regions
+   list-supported r
+  update s
+ purge s
+ purge-environment s
+ settings
+  regional-tiered-cache
+   edit s
+   get r
+  reserve
+   clear s
+   edit s
+   get r
+   status r
+  smart-tiered-cache
+   create s
+   delete d
+   edit s
+   get r
+  variants
+   delete d
+   edit s
+   get r
+cli
+ search r
+ telemetry
+  disable r
+  enable r
+  status r
+client-side-security
+ connections
+  get r
+  list r
+ cookies
+  get r
+  list r
+ policies
+  create s
+  delete d
+  get r
+  list r
+  update s
+ scripts
+  get r
+  list r
+ settings
+  get r
+  update s
+cloud-connector
+ rules
+  list r
+  update s
+cloudforce-one
+ binary-storage
+  create s
+  get r
+ credential-monitor
+  domains
+   create s
+   delete d
+   list r
+  matches
+   list r
+ priority-intelligence
+  constants
+   get r
+  create s
+  delete d
+  filters
+   generate s
+  get r
+  interests
+   backtests
+    create s
+    get r
+   create s
+   delete d
+   edit s
+   evaluations
+    create s
+    get r
+   list r
+  list r
+  matches
+   aggregate r
+   aggregate-all r
+   list r
+   series r
+   triage s
+  profile
+   delete d
+   get r
+   replace s
+  quota
+   create s
+  resolve s
+  topics
+   list r
+  update s
+ requests
+  assets
+   download r
+   list r
+   upload s
+  constants
+   get r
+  create s
+  get r
+  legal-response
+   access-check r
+  list r
+  messages
+   create s
+   get r
+   list r
+   update s
+  metadata
+   list r
+  quota
+   get r
+  types
+   list r
+  update s
+  user
+   get r
+ rules
+  approvals
+   cancel s
+   get r
+   list r
+   resubmit s
+  create s
+  delete d
+  delete-all d
+  email
+   approvals
+    replace s
+    resubmit s
+   create s
+   delete d
+   get r
+   list r
+   schema
+    get r
+   test s
+   update s
+   validate s
+  exemptions
+   create s
+   delete d
+   get r
+   update s
+  get r
+  list r
+  managed
+   get r
+  search r
+  stats
+   get r
+  tree
+   get r
+  update s
+  validate s
+ scans
+  config
+   create s
+   delete d
+   edit s
+   list r
+  results
+   get r
+   get-banners r
+ threat-intel
+  datasets
+   access
+    groups
+     create s
+     delete d
+     get r
+     list r
+     members
+      create s
+      delete d
+      list r
+     update s
+    permissions
+     create s
+     delete d
+     list r
+     update s
+   create s
+   delete d
+   edit s
+   get r
+   list r
+   populate s
+   preferences
+    delete d
+    get r
+    update s
+  events
+   aggregate r
+   attackers
+    list r
+   bulk-create s
+   bulk-delete d
+   bulk-edit s
+   categories
+    catalog
+     list r
+    create s
+    delete d
+    edit s
+    get r
+    list r
+   copy s
+   countries
+    list r
+   create s
+   edit s
+   get r
+   graphql s
+   legacy
+    get r
+    graphql s
+    raw
+     edit s
+     get r
+    references
+     create s
+     delete d
+    tags
+     create s
+     delete d
+   list r
+   move s
+   queries
+    create s
+    delete d
+    edit s
+    get r
+    list r
+   raw
+    get r
+   relationships
+    create s
+    list r
+   search s
+   target-industries
+    catalog
+     list r
+    list r
+  indicators
+   bulk-create s
+   bulk-delete d
+   create s
+   delete d
+   edit s
+   get r
+   list r
+   relationships
+    create s
+    delete d
+    edit s
+    list r
+   tags
+    list r
+   types
+    create s
+    list r
+  search s
+  tags
+   actors
+    list r
+   categories
+    create s
+    delete d
+    edit s
+    get r
+    list r
+   create s
+   delete d
+   edit s
+   get r
+   indicators
+    list r
+   list r
+   relationships
+    create s
+    delete d
+    edit s
+    list r
+ threat-signals
+  articles
+   aggregate-relevance r
+   aggregate-severity r
+   bulk-edit s
+   edit s
+   get r
+   get-content r
+   list r
+   processing
+    get r
+   reprocess s
+   skills
+    get-output r
+    list r
+    run s
+   tags
+    add s
+    generate s
+    remove d
+  categories
+   list r
+  feeds
+   create s
+   delete d
+   edit s
+   get-raw r
+   list r
+   poll s
+   skills
+    get r
+    update s
+  indicators
+   list r
+  search r
+  skills
+   create s
+   delete d
+   edit s
+   get r
+   list r
+   tag-categories
+    get r
+    update s
+complete r
+connector-interrupts
+ create s
+ list r
+connector-telemetry-events
+ get r
+ list r
+connector-telemetry-snapshots
+ get r
+ list r
+connectors
+ create s
+ delete d
+ edit s
+ get r
+ list r
+ update s
+containers
+ applications
+  create s
+  delete d
+  edit s
+  get r
+  instances
+   get r
+   list r
+  list r
+  rollouts
+   create s
+  versions
+   list r
+ build x
+ images
+  delete d
+  list s
+  prepare s
+ push x
+ registries
+  create s
+  credentials
+   generate k
+  delete d
+  list r
+ snapshots
+  delete d
+  get r
+  list r
+ ssh x
+ usage r
+content-scan
+ expressions
+  create s
+  delete d
+  list r
+  update s
+ get r
+ update s
+cps
+ get r
+ update s
+csam-scanner
+ edit s
+ get r
+custom-csrs
+ create s
+ delete d
+ get r
+ list r
+custom-hostnames
+ certificate-pack
+  certificates
+   delete dk
+   update k
+ create s
+ delete d
+ edit s
+ fallback-origin
+  delete d
+  get r
+  update s
+ get r
+ list r
+ quota
+  get r
+custom-nameservers
+ create s
+ delete d
+ get r
+custom-pages
+ account-assets
+  create s
+  delete d
+  get r
+  list r
+  update s
+ account-custom-pages
+  get r
+  list r
+  preview-tokens
+   create k
+  update s
+d1
+ create s
+ delete d
+ edit s
+ get r
+ insights
+  databases r
+  queries r
+  recommendations r
+  settings
+   get r
+   update s
+ list r
+ migrations
+  apply x
+  create x
+  list r
+ query s
+ raw s
+ time-travel
+  get-bookmark r
+  restore s
+ undelete s
+deploy x
+dev x
+diagnostics
+ endpoint-healthchecks
+  create s
+  delete d
+  get r
+  list r
+  update s
+ traceroutes
+  create s
+dls
+ regional-services
+  prefix-bindings
+   create s
+   delete d
+   edit s
+   get r
+   list r
+ regions
+  get r
+  list r
+dns
+ dnssec
+  delete d
+  edit s
+  get r
+  zsks
+   list r
+ records
+  bulk-apply s
+  create s
+  delete d
+  edit s
+  export r
+  get r
+  import s
+  list r
+  scan s
+  scan-list r
+  scan-review s
+  scan-trigger s
+  update s
+ settings
+  account
+   edit s
+   get r
+   nameserver-sets
+    create s
+    delete d
+    edit s
+    get r
+    list r
+ usage
+  account
+   get r
+ views
+  create s
+  delete d
+  edit s
+  get r
+  list r
+ zone-transfers
+  acls
+   create s
+   delete d
+   get r
+   list r
+   update s
+  force-axfr s
+  incoming
+   create s
+   delete d
+   get r
+   update s
+  outgoing
+   create s
+   delete d
+   disable s
+   enable s
+   force-notify s
+   get r
+   status r
+   update s
+  peers
+   create s
+   delete d
+   get r
+   list r
+   update s
+  tsigs
+   create s
+   delete d
+   get r
+   list r
+   update s
+dns-firewall
+ create s
+ delete d
+ edit s
+ get r
+ list r
+ reverse-dns
+  edit s
+  get r
+docs
+ search r
+durable-objects
+ export s
+ namespaces
+  list r
+  objects
+   list r
+email-auth
+ dmarc-reports
+  edit s
+  get r
+ spf
+  inspect r
+email-routing
+ addresses
+  create s
+  delete d
+  edit s
+  get r
+  list r
+ disable d
+ dns
+  get r
+  unlock s
+ enable s
+ rules
+  catch-all
+   get r
+   update s
+  create s
+  delete d
+  get r
+  list-account r
+  plan s
+  update s
+ settings
+  edit s
+  get r
+  replace s
+email-security
+ allow-policies
+  bulk-apply s
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  update s
+ analytics
+  monthly-report
+   get r
+ block-senders
+  bulk-apply s
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  update s
+ bulk-actions
+  cancel s
+  create s
+  delete d
+  get r
+  list r
+  messages
+   list r
+ content-policies
+  bulk-apply s
+  create s
+  delete d
+  edit s
+  get r
+  list r
+ domains
+  bulk-apply s
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  update s
+  verification
+   get r
+ impersonation-registry
+  create s
+  delete d
+  edit s
+  get r
+  list r
+ investigate
+  action-log
+   list r
+  detections
+   get r
+  get r
+  list r
+  move s
+  preview
+   generate s
+   get r
+  raw
+   get r
+  release s
+  trace
+   get r
+ phishguard
+  reports
+   list r
+ sending-domain-restrictions
+  create s
+  delete d
+  edit s
+  get r
+  list r
+ submissions
+  create s
+  list r
+ trusted-domains
+  bulk-apply s
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  update s
+ url-ignore-patterns
+  bulk-apply s
+  create s
+  delete d
+  edit s
+  get r
+  list r
+email-sending
+ get r
+ limits
+  get r
+ reputation
+  get r
+ send s
+ send-raw s
+ subdomains
+  create s
+  delete d
+  dns
+   fix s
+   get r
+   status r
+  get r
+  list r
+  preview s
+  reputation
+   get-complaints r
+  update s
+ suppressions
+  create s
+  delete d
+  edit s
+  get r
+  import s
+  list r
+feedback
+ diagnose r
+ send s
+field-extractors
+ delete d
+ get r
+ update s
+firewall
+ access-rules
+  create s
+  delete d
+  edit s
+  get r
+  list r
+ lockdowns
+  create s
+  delete d
+  get r
+  list r
+  update s
+ payload-logging
+  delete d
+  get r
+  replace s
+ ua-rules
+  create s
+  delete d
+  get r
+  list r
+  update s
+flagship
+ apps
+  create s
+  definitions
+   get r
+  delete d
+  evaluate
+   get r
+  flags
+   changelog
+    list r
+   create s
+   delete d
+   evaluate s
+   get r
+   list r
+   patch s
+   update s
+  get r
+  list r
+  update s
+fraud
+ get r
+ update s
+google-tag-gateway
+ config
+  get r
+  update s
+healthchecks
+ create s
+ delete d
+ edit s
+ get r
+ list r
+ previews
+  create s
+  delete d
+  get r
+ update s
+hyperdrive
+ create s
+ delete d
+ edit s
+ get r
+ integration
+  planetscale
+   signature s
+ list r
+ mtls
+  bind s
+ replace s
+ restart s
+iam
+ oauth-clients
+  create s
+  delete d
+  delete-rotated-secret dk
+  get r
+  list r
+  rotate-secret k
+  update s
+ oauth-scopes
+  list r
+ permission-groups
+  get r
+  list r
+ resource-groups
+  create s
+  delete d
+  get r
+  list r
+  update s
+ sso
+  begin-verification s
+  create s
+  delete d
+  get r
+  list r
+  update s
+ user-groups
+  create s
+  delete d
+  get r
+  list r
+  members
+   create s
+   delete d
+   get r
+   list r
+   update s
+  update s
+images
+ config
+  edit s
+  get r
+ create s
+ delete d
+ direct-upload s
+ edit s
+ flows
+  get r
+  update s
+ get r
+ get-blob r
+ import
+  abort s
+  create s
+  delete d
+  get r
+  list r
+  logs r
+  progress r
+  sources
+   check r
+   create s
+   delete d
+   get r
+   list r
+   pre-check s
+   update s
+  start s
+ keys
+  create k
+  delete dk
+  list k
+ list r
+ stats r
+ variants
+  create s
+  delete d
+  edit s
+  get r
+  list r
+init x
+intel
+ asn
+  get r
+  subnets
+   list r
+ attack-surface-report
+  issue-types
+   list r
+ dns
+  list r
+ domain-history
+  get r
+ domains
+  bulks
+   get r
+  get r
+ indicator-feeds
+  create s
+  data r
+  downloads
+   get r
+  get r
+  list r
+  permissions
+   grant s
+   list r
+   revoke s
+  providers
+   create s
+  snapshots
+   update s
+  update s
+  uploads
+   get r
+ ip-lists
+  list r
+ ips
+  get r
+ miscategorizations
+  create s
+ sinkholes
+  create s
+  delete d
+  get r
+  ingresses
+   create s
+   delete d
+   get r
+   list r
+   update s
+  list r
+  update s
+ urls
+  get r
+ whois
+  get r
+ips
+ list r
+k2
+ streams
+  create s
+  delete d
+  get r
+  list r
+  subscriptions
+   list r
+  update s
+kv
+ keys
+  bulk-delete s
+  bulk-get s
+  bulk-put s
+  delete d
+  get r
+  list r
+  put s
+ metadata
+  get r
+ namespaces
+  create s
+  delete d
+  get r
+  list r
+  update s
+leaked-credential-checks
+ detections
+  create s
+  delete d
+  get r
+  list r
+  update s
+ get r
+ update s
+load-balancers
+ account
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  update s
+  usage
+   list r
+ monitor-groups
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  references
+   list r
+  update s
+ monitors
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  previews
+   create s
+  references
+   list r
+  update s
+ pools
+  bulk-edit s
+  create s
+  delete d
+  edit s
+  get r
+  health
+   create s
+   get r
+  list r
+  references
+   list r
+  update s
+ previews
+  get r
+ regions
+  get r
+  list r
+ searches
+  list r
+login x
+logpush
+ account-datasets
+  fields
+   get r
+  jobs
+   get r
+ account-jobs
+  create s
+  delete d
+  get r
+  list r
+  update s
+ account-ownership
+  create s
+  validate
+   create s
+ account-validate
+  destination
+   delete s
+  destination-exists-delete s
+  origin
+   create s
+ edge
+  create s
+  get r
+ transformers
+  content
+   get r
+  create s
+  delete d
+  get r
+  list r
+  preview s
+  update s
+  versions
+   list r
+logs
+ datasets
+  available r
+  create s
+  delete d
+  get r
+  list r
+  update s
+ list
+  get r
+ query s
+ rayid
+  get r
+ received
+  fields
+   get r
+  get r
+ retrieve
+  get r
+magic-network-monitoring
+ configs
+  create s
+  delete d
+  edit s
+  full
+   get r
+  get r
+  update s
+ rules
+  advertisements
+   edit s
+  bulk
+   create s
+   update s
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  update s
+ vpc-flows
+  tokens
+   create k
+magic-transit
+ advanced-dns-protection
+  configs
+   dns
+    protection
+     rules
+      bulk-delete d
+      create s
+      delete d
+      get r
+      list r
+      update s
+ advanced-tcp-protection
+  configs
+   allowlist
+    bulk-delete d
+    create s
+    list r
+    prefix
+     delete d
+     get r
+     update s
+   prefixes
+    bulk
+     create s
+    bulk-delete d
+    create s
+    delete d
+    get r
+    list r
+    update s
+   syn
+    protection
+     filters
+      bulk-delete d
+      create s
+      delete d
+      get r
+      list r
+      update s
+     rules
+      bulk-delete d
+      create s
+      delete d
+      get r
+      list r
+      update s
+   tcp
+    flow
+     protection
+      filters
+       bulk-delete d
+       create s
+       delete d
+       get r
+       list r
+       update s
+      rules
+       bulk-delete d
+       create s
+       delete d
+       get r
+       list r
+       update s
+    protection
+     status
+      get r
+      update s
+ apps
+  create s
+  delete d
+  list r
+  update s
+ bgp-filter-profiles
+  create s
+  delete d
+  get r
+  list r
+  update s
+ bgp-settings
+  get r
+  update s
+ cf-interconnects
+  bulk-update s
+  get r
+  list r
+  update s
+ cf1-sites
+  create s
+  delete d
+  get r
+  list r
+  ramps
+   create s
+   delete d
+   get r
+   list r
+  update s
+ gre-tunnels
+  bulk-update s
+  create s
+  delete d
+  get r
+  list r
+  update s
+ ipsec-tunnels
+  bulk-update s
+  create s
+  delete d
+  get r
+  list r
+  psk
+   bulk-set k
+   generate k
+  update s
+ pcaps
+  create s
+  download
+   get r
+  get r
+  list r
+  ownership
+   create s
+   delete d
+   get r
+   validate s
+  stop s
+ redundancy-groups
+  create s
+  delete d
+  get r
+  list r
+  update s
+ routes
+  bulk-delete d
+  bulk-update s
+  create s
+  delete d
+  get r
+  list r
+  update s
+ sites
+  acls
+   create s
+   delete d
+   edit s
+   get r
+   list r
+   update s
+  app-configuration
+   create s
+   delete d
+   list r
+   update s
+  create s
+  delete d
+  edit s
+  get r
+  lans
+   create s
+   delete d
+   edit s
+   get r
+   list r
+   update s
+  list r
+  netflow-config
+   create s
+   delete d
+   edit s
+   get r
+   update s
+  update s
+  wans
+   create s
+   delete d
+   edit s
+   get r
+   list r
+   update s
+managed-defense
+ vulnerability-discovery
+  reports
+   get r
+  repositories
+   create s
+   create-token k
+   get r
+   list r
+  scans
+   create s
+   get r
+   get-report r
+   list r
+managed-transforms
+ delete d
+ list r
+ update s
+mcp
+ portals
+  account-tool-call-analytics r
+  create s
+  delete d
+  list r
+  read r
+  tool-call-analytics r
+  update s
+ servers
+  create s
+  delete d
+  list r
+  read r
+  sync s
+  tool-call-analytics r
+  update s
+mesh
+ nodes
+  configurations
+   get r
+   update s
+  connections
+   list r
+  connectors
+   get r
+  create s
+  delete d
+  edit s
+  failover s
+  get r
+  hostnames
+   create s
+   delete d
+   edit s
+   get r
+   list r
+  list r
+  token
+   get k
+migrate x
+monetization
+ account-eligibility
+  check s
+  get r
+ rules
+  delete d
+  delete-all d
+  edit s
+  get r
+  list r
+  update s
+network
+ routes
+  cidr
+   create s
+   delete d
+   edit s
+   get r
+   list r
+  hostname
+   create s
+   delete d
+   edit s
+   get r
+   list r
+  resolve r
+ subnets
+  cloudflare-source
+   edit s
+   get r
+  initial-resolved-ip
+   get r
+   replace s
+  list r
+  warp
+   create s
+   delete d
+   edit s
+   get r
+ virtual-networks
+  create s
+  delete d
+  edit s
+  get r
+  list r
+network-interconnects
+ cnis
+  create s
+  delete d
+  get r
+  list r
+  update s
+ interconnects
+  create s
+  delete d
+  get r
+  list r
+  loa r
+  loa-default-name r
+  status r
+ settings
+  get r
+  update s
+ slots
+  get r
+  list r
+network-quality
+ settings
+  get r
+  update s
+ tokens
+  create k
+o11y
+ agents
+  traces
+   events r
+   get r
+   list r
+ destinations
+  create s
+  delete d
+  get r
+  list r
+  update s
+ issues
+  add s
+  automations
+   create s
+   delete d
+   get r
+   list r
+   update s
+  get r
+  group s
+  list r
+  notify s
+  occurrences r
+  remove d
+  summary r
+  ungroup d
+  update s
+ metrics-export
+  list r
+  upsert s
+ queries
+  create s
+  delete d
+  edit s
+  get r
+  list r
+ shared-queries
+  create s
+  get r
+ telemetry
+  keys k
+  query s
+  values s
+ tracing
+  rules
+   delete d
+   get r
+   update s
+  settings
+   delete d
+   get r
+   update s
+ usage r
+observability
+ tail r
+ usage-limit
+  get r
+ohttp-gateway
+ enablement
+  create s
+  delete d
+  get r
+organizations
+ accounts
+  list r
+ billing
+  usage
+   get r
+ create s
+ delete d
+ get r
+ invites
+  update s
+ list r
+ logs
+  audit
+   get r
+   history r
+ members
+  bulk-create s
+  create s
+  delete d
+  get r
+  list r
+ profile
+  get r
+  update s
+ shares
+  list r
+ update s
+page-rules
+ create s
+ delete d
+ edit s
+ get r
+ list r
+ update s
+pages
+ build-cache
+  purge s
+ create s
+ delete d
+ deploy x
+ deployments
+  create s
+  delete d
+  get r
+  history
+   logs
+    get r
+  list r
+  retry s
+  rollback s
+ domains
+  create s
+  delete d
+  get r
+  list r
+  validation
+   retry s
+ edit s
+ get r
+ list r
+ source
+  connect s
+  disconnect d
+pay-per-crawl
+ config
+  create s
+  edit s
+  get r
+ crawler
+  stripe
+   create s
+   delete d
+   get r
+ crawlers
+  list r
+ publisher
+  stripe
+   create s
+   delete d
+   get r
+ terms
+  get r
+  get-signature r
+  get-signature-link r
+  send-signature-event s
+ zones
+  eligibility
+   bulk-edit s
+   bulk-get s
+   get r
+pay-per-use
+ buyer
+  configuration
+   edit s
+   get r
+   replace s
+  usage-stats
+   get r
+ deals
+  accept $
+  create $
+  get r
+  list r
+ enabled-domains
+  list r
+ enabled-publishers
+  list r
+ pricing
+  list-operators r
+  opt-out-operator-price d
+  set-operator-price s
+ proposals
+  decide s
+  list r
+ publisher
+  balance
+   get r
+  configuration
+   get r
+  suggested-pricing
+   get r
+   replace s
+  usage-stats
+   get r
+ publishers
+  list r
+ usage-reports
+  submit s
+ usage-stats
+  get-account r
+ zones
+  configuration
+   edit s
+   get r
+  eligibility
+   bulk-edit s
+   get r
+pipelines
+ create s
+ delete d
+ get r
+ legacy-create s
+ legacy-delete d
+ legacy-get r
+ legacy-list r
+ legacy-update s
+ list r
+ sinks
+  create s
+  delete d
+  get r
+  list r
+  update s
+ streams
+  create s
+  delete d
+  get r
+  list r
+  update s
+ update-tables s
+ validate-sql s
+precursor
+ get r
+ update s
+previews
+ delete d
+ deploy x
+queues
+ consumers
+  create s
+  delete d
+  get r
+  list r
+  replace s
+ create s
+ delete d
+ edit s
+ get r
+ list r
+ messages
+  ack s
+  bulk-push s
+  extend-leases s
+  peek s
+  pull s
+  purge s
+  push s
+ metrics
+  get r
+ purge
+  start s
+  status r
+ subscriptions
+  create s
+  delete d
+  edit s
+  get r
+  list r
+r2
+ buckets
+  cors
+   delete d
+   get r
+   replace s
+  create s
+  delete d
+  domains
+   custom
+    create s
+    delete d
+    edit s
+    get r
+    list r
+   managed
+    get r
+    replace s
+  edit s
+  event-notifications
+   create s
+   delete d
+   get r
+   list r
+  get r
+  jobs
+   create s
+   get r
+   list r
+  lifecycle
+   get r
+   replace s
+  list r
+  local-uploads
+   get r
+   replace s
+  locks
+   delete d
+   get r
+   replace s
+  metrics
+   list r
+  sippy
+   disable d
+   enable s
+   get r
+ objects
+  bulk-delete d
+  delete d
+  get r
+  list r
+  put s
+ super-slurper
+  connectivity-precheck
+   source s
+   target s
+  jobs
+   abort s
+   abort-all s
+   create s
+   delete d
+   get r
+   list r
+   logs
+    list r
+   pause s
+   progress r
+   resume s
+ temporary-credentials
+  create k
+radar
+ agent-readiness
+  summary r
+ ai
+  bots
+   summary r
+   timeseries r
+   timeseries-groups r
+  inference
+   summary r
+   timeseries-groups r
+  markdown-for-agents
+   summary r
+   timeseries r
+ annotations
+  get r
+  list r
+  outages
+   list r
+   locations r
+ as112
+  summary r
+  timeseries r
+  timeseries-groups r
+  top
+   locations
+    dnssec
+     get r
+    edns
+     get r
+    get r
+    ip-version
+     get r
+ attacks
+  layer3
+   summary r
+   timeseries r
+   timeseries-groups r
+   top
+    attacks r
+    locations
+     origin r
+     target r
+  layer7
+   summary r
+   timeseries r
+   timeseries-groups r
+   top
+    ases
+     origin r
+    attacks r
+    locations
+     origin r
+     target r
+ bgp
+  hijacks
+   events
+    list r
+  ips
+   timeseries r
+   top
+    ases r
+  leaks
+   events
+    list r
+  routes
+   ases r
+   moas r
+   paths
+    list r
+   pfx2as r
+   realtime r
+   stats r
+   upstreams
+    timeseries r
+  rpki
+   aspa
+    changes r
+    snapshot r
+    timeseries r
+   roas
+    timeseries r
+  timeseries r
+  top
+   ases
+    get r
+    prefixes r
+   prefixes r
+ bots
+  crawlers
+   summary r
+   timeseries-groups r
+  get r
+  list r
+  summary r
+  timeseries r
+  timeseries-groups r
+ ct
+  authorities
+   get r
+   list r
+  logs
+   get r
+   list r
+  summary r
+  timeseries r
+  timeseries-groups r
+ cves
+  capecs
+   get r
+  cwes
+   get r
+  epss
+   get r
+  get r
+  list r
+  summary r
+  timeseries r
+  timeseries-groups r
+ datasets
+  download s
+  get r
+  list r
+ dns
+  summary r
+  timeseries r
+  timeseries-groups r
+  top
+   ases r
+   locations r
+ email
+  routing
+   summary r
+   timeseries-groups r
+  security
+   summary r
+   timeseries-groups r
+   top
+    tlds
+     get r
+     malicious
+      get r
+     spam
+      get r
+     spoof
+      get r
+ entities
+  asns
+   as-set r
+   botnet-threat-feed r
+   get r
+   ip r
+   list r
+   rel r
+  ips
+   get r
+  locations
+   get r
+   list r
+ geolocations
+  get r
+  list r
+ http
+  summary r
+  timeseries r
+  timeseries-groups r
+  top
+   ases
+    bot-class
+     get r
+    browser-family
+     get r
+    device-type
+     get r
+    get r
+    http-protocol
+     get r
+    http-version
+     get r
+    ip-version
+     get r
+    os
+     get r
+    tls-version
+     get r
+   locations
+    bot-class
+     get r
+    browser-family
+     get r
+    device-type
+     get r
+    get r
+    http-protocol
+     get r
+    http-version
+     get r
+    ip-version
+     get r
+    os
+     get r
+    tls-version
+     get r
+ leaked-credentials
+  summary r
+  timeseries-groups r
+ netflows
+  summary r
+  timeseries r
+  timeseries-groups r
+  top
+   ases r
+   locations r
+ origins
+  get r
+  list r
+  summary r
+  timeseries r
+  timeseries-groups r
+ post-quantum
+  origin
+   summary r
+   timeseries-groups r
+  tls
+   support r
+ quality
+  iqi
+   summary r
+   timeseries-groups r
+  speed
+   histogram r
+   summary r
+   top
+    ases r
+    locations r
+ ranking
+  domain
+   get r
+  internet-services
+   categories r
+   timeseries-groups r
+   top r
+  timeseries-groups r
+  top r
+ robots-txt
+  top
+   domain-categories r
+   user-agents
+    directive r
+ search
+  global r
+ tcp-resets-timeouts
+  summary r
+  timeseries-groups r
+ tlds
+  get r
+  list r
+  performance
+   summary r
+   timeseries-groups r
+ traffic-anomalies
+  get r
+  list r
+  locations
+   get r
+ zero-wire
+  briefings
+   get r
+   list r
+realtime
+ kit
+  analytics
+   livestreams
+    daily
+     get r
+    get r
+   usage
+    get r
+  apps
+   create s
+   edit s
+   get r
+   list r
+  livestreams
+   get r
+   list r
+   sessions
+    get r
+    list-active r
+   start s
+   stop s
+  meetings
+   active
+    get r
+    kick s
+    kick-all s
+    mute s
+    mute-all s
+    polls
+     create s
+   create s
+   edit s
+   get r
+   list r
+   livestream
+    get r
+    list-active r
+   participants
+    create s
+    delete d
+    edit s
+    get r
+    list r
+    replace s
+    tokens
+     refresh k
+     revoke dk
+   replace s
+  presets
+   create s
+   delete d
+   edit s
+   get r
+   list r
+   replace s
+  recordings
+   active
+    get r
+   control s
+   get r
+   list r
+   start s
+   tracks
+    start s
+  sessions
+   chat
+    export r
+   get r
+   list r
+   livestreams
+    get r
+   participants
+    get r
+    list r
+   peers
+    get r
+   summaries
+    export r
+    generate s
+   transcripts
+    export r
+  webhooks
+   create s
+   delete d
+   edit s
+   events
+    list r
+   get r
+   list r
+   replace s
+ moq
+  relays
+   create s
+   delete d
+   get r
+   list r
+   tokens
+    create k
+    delete dk
+    list r
+   update s
+ sfu
+  apps
+   create s
+   delete d
+   get r
+   list r
+   update s
+ turn
+  keys
+   create k
+   delete dk
+   get r
+   list r
+   update k
+registrar
+ extensions
+  get r
+  list r
+ registrations
+  check s
+  create $
+  get r
+  get-registration-status r
+  get-transfer-status r
+  get-update-status r
+  list r
+  search r
+  transfer-check s
+  transfer-in $
+  update s
+registrar-sandbox
+ extensions
+  get r
+  list r
+ registrations
+  check s
+  create s
+  get r
+  get-registration-status r
+  get-update-status r
+  list r
+  search r
+  update s
+reporting
+ industry
+  get r
+  update s
+ policies
+  get r
+  list r
+ reports
+  get r
+  list r
+request-tracers
+ traces
+  create s
+resource-sharing
+ create s
+ delete d
+ excluded-recipients
+  create s
+  delete d
+  get r
+  list r
+  replace s
+ get r
+ list r
+ recipients
+  create s
+  delete d
+  get r
+  list r
+  replace s
+ resources
+  create s
+  delete d
+  get r
+  list r
+  update s
+ update s
+rules
+ lists
+  bulk-operations
+   get r
+  create s
+  delete d
+  get r
+  items
+   create s
+   delete d
+   get r
+   list r
+   update s
+  list r
+  update s
+rulesets
+ create s
+ delete d
+ entrypoint
+  get r
+  replace s
+ get r
+ list r
+ replace s
+ rules
+  create s
+  delete d
+  update s
+rum
+ rules
+  bulk-create s
+  create s
+  delete d
+  list r
+  update s
+ site-info
+  create s
+  delete d
+  get r
+  list r
+  list-site-tags r
+  list-zone-tags r
+  update s
+  validate-hostname r
+schema r
+scim
+ groups
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  update s
+ resource-types
+  get r
+  list r
+ schemas
+  get r
+  list r
+ service-provider-config
+  get r
+ users
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  update s
+secrets-store
+ quota
+  get r
+ secrets
+  bulk-delete dk
+  create k
+  delete dk
+  duplicate k
+  edit k
+  get r
+  list r
+ stores
+  get r
+  list r
+security-insights
+ audit-logs
+  get r
+  list r
+ classify s
+ context
+  get r
+ count
+  by-class r
+  by-partner r
+  by-severity r
+  by-type r
+ dismiss s
+ list r
+ partners
+  settings
+   get r
+   update s
+  shadow-hosts
+   list r
+  shadow-zone-hosts
+   list r
+  shadow-zones
+   list r
+ scans
+  list r
+  start s
+ state
+  get r
+  update s
+security-txt
+ delete d
+ get r
+ update s
+self-update x
+self-upgrade x
+smart-shield
+ cache-reserve-clear
+  clear s
+  status r
+ get r
+ health-checks
+  create s
+  delete d
+  edit s
+  get r
+  list r
+  update s
+ update s
+snippets
+ content
+  get r
+ delete d
+ get r
+ list r
+ rules
+  delete d
+  list r
+  update s
+ update s
+spectrum
+ analytics
+  aggregates
+   currents
+    get r
+  events
+   bytimes
+    get r
+   summaries
+    get r
+  zones
+   report
+    get r
+ apps
+  create s
+  delete d
+  get r
+  list r
+  update s
+ protocols
+  list r
+speed
+ availabilities
+  list r
+ pages
+  list r
+  tests
+   create s
+   delete d
+   get r
+   list r
+  trend r
+ schedule
+  create s
+  delete d
+  get r
+sql
+ datasets r
+ query s
+ssl
+ analyze
+  create s
+ auto-origin-tls-kex
+  edit s
+  get r
+ automatic-upgrader
+  get r
+  patch s
+ certificate-authorities
+  hostname-associations
+   get r
+   update k
+ certificate-packs
+  create k
+  delete dk
+  edit k
+  get r
+  list r
+  quota
+   get r
+ client-certificates
+  create k
+  delete dk
+  edit k
+  get r
+  list r
+ ct-alerting
+  get r
+  update s
+ custom-certificates
+  create k
+  delete dk
+  edit k
+  get r
+  list r
+  prioritize
+   update k
+ dcv-delegation
+  get r
+ keyless-certificates
+  create k
+  delete dk
+  edit k
+  get r
+  list r
+ mtls-certificates
+  associations
+   list r
+  create k
+  delete dk
+  get r
+  list r
+ origin-ca-certificates
+  create k
+  delete dk
+  get r
+  list r
+ origin-tls-client-auth
+  hostname-associations
+   list r
+  hostname-certificates
+   create k
+   delete dk
+   get r
+   list r
+  hostnames
+   get r
+   update s
+  settings
+   get r
+   update s
+  zone-certificates
+   create k
+   delete dk
+   get r
+   list r
+ recommendations
+  get r
+ universal
+  settings
+   edit s
+   get r
+ verification
+  edit s
+  get r
+stream
+ keys
+  create k
+  delete dk
+  list r
+ live-inputs
+  create s
+  delete d
+  disable s
+  enable s
+  get r
+  list r
+  outputs
+   create s
+   delete d
+   list r
+   update s
+  rotate-keys k
+  update s
+ storage-usage r
+ videos
+  audio-tracks
+   copy s
+   delete d
+   edit s
+   list r
+  captions
+   language
+    delete d
+    generate s
+    get r
+    upload s
+    vtt
+     get r
+   list r
+  clip s
+  copy s
+  create s
+  delete d
+  direct-upload
+   create s
+  downloads
+   create s
+   delete d
+  edit s
+  get r
+  list r
+  token
+   create k
+ watermarks
+  create s
+  delete d
+  get r
+  list r
+ webhooks
+  delete d
+  get r
+  replace s
+tags
+ account-resources
+  delete d
+  get r
+  update s
+ keys
+  list r
+ resources
+  list r
+ summary
+  get r
+ values
+  list r
+tenant-custom-nameservers
+ create s
+ delete d
+ get r
+tenants
+ accounts
+  list r
+tools r
+tunnels
+ config
+  delete d
+  get r
+  update s
+ connections
+  cleanup d
+  list r
+ connectors
+  get r
+ create s
+ delete d
+ diag x
+ edit s
+ get r
+ list r
+ login x
+ management-token
+  create k
+ quick-start x
+ ready x
+ run x
+ tail x
+ token
+  get k
+turnstile
+ widgets
+  create s
+  delete d
+  get r
+  list r
+  rotate-secret k
+  update s
+update x
+url-normalization
+ delete d
+ get r
+ update s
+url-scanner
+ responses
+  get r
+ scans
+  bulk-create s
+  create s
+  dom r
+  get r
+  har r
+  list r
+  screenshot r
+user
+ audit-logs
+  list r
+ billing
+  history
+   list r
+  profile
+   get r
+ edit s
+ firewall
+  access-rules
+   create s
+   delete d
+   edit s
+   get r
+   list r
+ get r
+ invites
+  get r
+  list r
+  respond s
+ load-balancers
+  monitors
+   create s
+   delete d
+   edit s
+   get r
+   list r
+   preview
+    create s
+   references
+    list r
+   update s
+  pools
+   bulk-edit s
+   create s
+   delete d
+   edit s
+   get r
+   health
+    get r
+   list r
+   preview
+    create s
+   references
+    list r
+   update s
+  preview
+   get r
+  regions
+   list r
+ load-balancing-analytics
+  events
+   list r
+ memberships
+  delete d
+  get r
+  list r
+  update s
+ subscriptions
+  delete d
+  get r
+  list r
+  update $
+ tenants
+  list r
+ tokens
+  create k
+  delete dk
+  get r
+  list r
+  permission-groups
+   list r
+  roll k
+  update k
+  verify r
+vectorize
+ create s
+ delete d
+ get r
+ info r
+ list r
+ metadata-indexes
+  create s
+  delete s
+  list r
+ vectors
+  bulk-delete s
+  bulk-get s
+  insert s
+  list r
+  query s
+  upsert s
+waiting-rooms
+ account-waiting-rooms
+  list r
+ create s
+ delete d
+ edit s
+ events
+  create s
+  delete d
+  details
+   get r
+  edit s
+  get r
+  list r
+  update s
+ get r
+ page
+  preview s
+ rules
+  create s
+  delete d
+  edit s
+  list r
+  update s
+ settings
+  edit s
+  get r
+  update s
+ statuses
+  get r
+ update s
+web-assets
+ discovery
+  get r
+  operations
+   bulk-edit s
+   edit s
+   get r
+   list r
+ labels
+  list r
+  managed
+   get r
+   operations
+    update s
+  user
+   bulk-create s
+   bulk-delete d
+   delete d
+   edit s
+   get r
+   operations
+    update s
+   update s
+ operations
+  bulk-create s
+  bulk-delete d
+  create s
+  delete d
+  get r
+  labels
+   bulk-create s
+   bulk-delete d
+   bulk-update s
+   create s
+   delete d
+   update s
+  list r
+ schemas
+  list r
+web3
+ hostnames
+  create s
+  delete d
+  edit s
+  get r
+  ipfs-universal-paths
+   content-lists
+    entries
+     create s
+     delete d
+     get r
+     list r
+     update s
+    get r
+    update s
+  list r
+whoami r
+workers
+ check d
+ delete d
+ deployments
+  create s
+  delete d
+  get r
+  list r
+ get r
+ list r
+ previews
+  deployments
+   profile s
+ scripts
+  search r
+ secrets
+  bulk-edit k
+  delete dk
+  get r
+  list r
+  update k
+ triggers
+  deploy x
+ types r
+ versions
+  create x
+  delete d
+  get r
+  list r
+  profile s
+workers-for-platforms
+ dispatch-namespaces
+  create s
+  delete d
+  get r
+  list r
+  scripts
+   bindings
+    get r
+   delete d
+   get r
+   list r
+   secrets
+    bulk-edit k
+    delete dk
+    get r
+    list r
+    update k
+   settings
+    edit s
+    get r
+   tags
+    delete d
+    list r
+    update s
+workers-vpc
+ services
+  create s
+  delete d
+  get r
+  list r
+  update s
+workflows
+ concurrency
+  create s
+  delete d
+  edit s
+  get r
+  list r
+ delete d
+ get r
+ instances
+  batch
+   create s
+   delete s
+  create s
+  delete d
+  events
+   send s
+  get r
+  list r
+  pause s
+  restart s
+  resume s
+  step
+   get r
+  terminate s
+ list r
+ settings
+  edit s
+  get r
+ versions
+  get r
+  graph r
+  list r
+zaraz
+ config
+  get r
+  update s
+ default
+  get r
+ export
+  get r
+ history
+  configs
+   get r
+  list r
+  update s
+ publish
+  create s
+ workflow
+  get r
+  update s
+zero-trust
+ access
+  applications
+   create s
+   delete d
+   get r
+   list r
+   policies
+    make-reusable s
+   policy-tests
+    create s
+    get r
+    users
+     list r
+   revoke-tokens k
+   settings
+    update s
+   short-lived-certificates
+    create k
+    delete dk
+    get r
+    list r
+   update s
+   user-policy-checks
+    list r
+  custom-pages
+   create s
+   delete d
+   get r
+   list r
+   update s
+   validate s
+  infrastructure
+   audit-ssh-settings
+    get r
+    rotate-seed k
+    update s
+   ssh-ca
+    create s
+    delete d
+    list r
+  logs
+   access-requests
+    list r
+   jit-requests
+    get r
+    list r
+   scim
+    updates
+     list r
+  mfa
+   authenticator-catalog
+    list r
+  mtls-certificates
+   create k
+   delete dk
+   get r
+   list r
+   settings
+    get r
+    update k
+   update k
+  policies
+   create s
+   delete d
+   get r
+   list r
+   update s
+  rule-groups
+   create s
+   delete d
+   get r
+   list r
+   update s
+  saml-encryption-certificates
+   get r
+   get-pem r
+   list r
+   rotate k
+  service-tokens
+   create k
+   delete dk
+   get r
+   list r
+   refresh k
+   rotate k
+   update k
+  signing-keys
+   get r
+   rotate k
+   update k
+  tags
+   create s
+   delete d
+   get r
+   list r
+   update s
+  targets
+   bulk-create s
+   bulk-delete s
+   bulk-replace-tags s
+   create s
+   delete d
+   get r
+   list r
+   update s
+  user-populations
+   create s
+   delete d
+   get r
+   list r
+   update s
+   users
+    create s
+    delete d
+    get r
+    list r
+    replace s
+    update s
+  users
+   active-sessions
+    get r
+    list r
+   create s
+   delete d
+   failed-logins
+    list r
+   get r
+   last-seen-identity
+    get r
+   list r
+   revoke s
+   update s
+ casb
+  applications
+   auth-methods
+    list r
+   get r
+   list r
+  asset-schemas
+   get r
+   list r
+  content
+   export s
+   list r
+  exports
+   get r
+   list r
+  finding-types
+   create s
+   delete d
+   get r
+   list r
+   remediation-types
+    list r
+   update s
+   validate s
+  findings
+   export s
+   get r
+   ignore s
+   instances
+    archive s
+    export s
+    get r
+    list r
+    unarchive s
+   list r
+   reset-severity s
+   tune-severity s
+   unignore s
+  integrations
+   create s
+   delete d
+   get r
+   list r
+   pause s
+   resume s
+   update s
+  policies
+   create s
+   delete d
+   get r
+   list r
+   update s
+  remediations
+   jobs
+    create s
+    export s
+    list r
+  webhooks
+   create s
+   delete d
+   evaluate s
+   evaluate-existing s
+   get r
+   jobs
+    create s
+   list r
+   update s
+ connectivity-settings
+  edit s
+  get r
+ cws
+  basic-auth-credentials
+   create k
+   delete dk
+   get r
+   list r
+   secrets
+    create k
+    delete dk
+    get r
+    list r
+  deployments
+   create s
+   delete d
+   get r
+   list r
+   update s
+  domain-acls
+   create s
+   delete d
+   get r
+   list r
+   update s
+  policies
+   create s
+   delete d
+   get r
+   list r
+   update s
+  policy-sets
+   create s
+   delete d
+   get r
+   list r
+   update s
+  rego-metadata
+   create s
+   delete d
+   get r
+   list r
+   update s
+  rego-modules
+   create s
+   delete d
+   get r
+   list r
+   update s
+  tenant-structures
+   create s
+   delete d
+   get r
+   list r
+   nodes
+    bulk-apply s
+    create s
+    delete d
+    get r
+    list r
+    update s
+   update s
+  workloads
+   create s
+   delete d
+   get r
+   list r
+   update s
+ devices
+  client-versions
+   list r
+   target-environments
+    list r
+  delete d
+  deployment-groups
+   create s
+   delete d
+   get r
+   list r
+   update s
+  emergency-disconnect
+   get r
+   set s
+  get r
+  hostnames
+   create s
+   delete d
+   edit s
+   get r
+   list r
+  ip-profiles
+   create s
+   delete d
+   get r
+   list r
+   update s
+  list r
+  networks
+   create s
+   delete d
+   get r
+   list r
+   update s
+  override-codes
+   create s
+  posture
+   integrations
+    create s
+    delete d
+    get r
+    list r
+    update s
+   rules
+    create s
+    delete d
+    get r
+    list r
+    update s
+  registrations
+   bulk-delete d
+   delete d
+   get r
+   list r
+   override-codes
+    get r
+  settings
+   delete d
+   get r
+   update s
+  update s
+ dex
+  colos
+   list r
+  commands
+   create s
+   eligible-devices
+    list r
+   list r
+   quota
+    get r
+   results
+    get r
+  devices
+   aggregates
+    live
+     get r
+    over-time
+     get r
+   get r
+   list r
+   over-time
+    get r
+  isps
+   list r
+  overview
+   tests
+    list r
+    unique-devices
+     get r
+  rules
+   create s
+   delete d
+   get r
+   list r
+   update s
+  test-results
+   http
+    get r
+    percentiles
+     get r
+   traceroute
+    get r
+    network-path
+     get r
+    percentiles
+     get r
+  tests
+   create s
+   delete d
+   get r
+   list r
+   network-path
+    get r
+   update s
+  warp-change-events
+   list r
+ dlp
+  custom-prompt-topics
+   create s
+   delete d
+   get r
+   list r
+   update s
+  data-classes
+   create s
+   delete d
+   get r
+   list r
+   update s
+  data-tag-categories
+   create s
+   delete d
+   get r
+   list r
+   update s
+  data-tag-category-templates
+   get r
+   list r
+  data-tags
+   create s
+   delete d
+   get r
+   list r
+   update s
+  datasets
+   create s
+   delete d
+   get r
+   list r
+   prepare-upload s
+   update s
+   upload s
+  document-fingerprints
+   create s
+   delete d
+   get r
+   list r
+   update s
+   upload s
+  email
+   account-mapping
+    create s
+    get r
+   rules
+    bulk-edit s
+    create s
+    delete d
+    get r
+    list r
+    update s
+  entries
+   create s
+   delete d
+   get r
+   list r
+   update s
+  limits
+   list r
+  patterns
+   validate s
+  profiles
+   custom
+    create s
+    delete d
+    update s
+   get r
+   list r
+   predefined
+    update s
+  sensitivity-group-templates
+   get r
+   list r
+  sensitivity-groups
+   create s
+   delete d
+   get r
+   get-level-order r
+   list r
+   update s
+   update-level-order s
+  sensitivity-levels
+   create s
+   delete d
+   get r
+   list r
+   update s
+  settings
+   delete d
+   edit s
+   get r
+   update s
+  validators
+   get r
+   list r
+   proximity-words
+    create s
+    delete d
+    get r
+    list r
+    update s
+   worker
+    create s
+    delete d
+    get r
+    list r
+    status
+     get r
+    update s
+ gateway
+  app-types
+   list r
+  categories
+   list r
+  certificates
+   activate k
+   create k
+   deactivate k
+   delete dk
+   get r
+   list r
+  configurations
+   edit s
+   get r
+   update s
+  create s
+  dns-destination-ips
+   list r
+  list r
+  lists
+   create s
+   delete d
+   edit s
+   get r
+   items
+    list r
+   list r
+   update s
+  locations
+   create s
+   delete d
+   get r
+   list r
+   update s
+  logging
+   get r
+   update s
+  pacfiles
+   create s
+   delete d
+   get r
+   list r
+   update s
+  profiles
+   create s
+   delete d
+   get r
+   list r
+   references r
+   update s
+  proxy-endpoints
+   create s
+   delete d
+   edit s
+   get r
+   list r
+  rules
+   create s
+   delete d
+   get r
+   list r
+   list-tenant r
+   reset-expiration s
+   update s
+ identity-providers
+  create s
+  delete d
+  federation-grants
+   create s
+   delete d
+   get r
+   list r
+  get r
+  list r
+  saml-certificate
+   create k
+  scim
+   groups
+    delete d
+    get r
+    list r
+   users
+    delete d
+    get r
+    list r
+  update s
+ organization
+  create s
+  doh
+   get r
+   update s
+  edit s
+  get r
+  trust-settings
+   delete d
+   get r
+   replace s
+   update s
+  update s
+ region
+  delete d
+  get r
+  update s
+ regions
+  list r
+ risk-scoring
+  behaviours
+   get r
+   high-dlp
+    get r
+    update s
+   single
+    get r
+    update s
+   update s
+  event-clusters
+   list r
+  get r
+  integrations
+   create s
+   delete d
+   get r
+   list r
+   references
+    get r
+   update s
+  reset s
+  summary
+   get r
+ users
+  mfa
+   authenticators
+    delete d
+  passkeys
+   delete d
+zones
+ activation-check
+  activate s
+ aegis
+  delete d
+  edit s
+  get r
+ automatic-platform-optimization
+  edit s
+  get r
+ binary-ast
+  edit s
+  get r
+ create s
+ delete d
+ edit s
+ fonts
+  edit s
+  get r
+ get r
+ h2-prioritization
+  edit s
+  get r
+ holds
+  create s
+  delete d
+  edit s
+  get r
+ hostnames
+  settings
+   tls
+    delete d
+    get r
+    update s
+   tls-single
+    get r
+ image-resizing
+  edit s
+  get r
+ list r
+ origin-h2-max-streams
+  edit s
+  get r
+ origin-max-http-version
+  edit s
+  get r
+ origin-tls-compliance-modes
+  delete d
+  edit s
+  get r
+  update s
+ plans
+  get r
+  list r
+ rate-plans
+  list r
+ rum
+  edit s
+  get r
+ settings
+  edit s
+  get r
+ speed-brain
+  edit s
+  get r
+ subscriptions
+  create $
+  delete d
+  get r
+  update $
+ transformations-allowed-origins
+  edit s
+  get r
+ transformations-c2pa
+  edit s
+  get r
+ transformations-config
+  edit s
+  get r

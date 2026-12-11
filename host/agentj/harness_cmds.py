@@ -14,8 +14,6 @@ MAX_NATIVE = 120
 OWN = set(slash.WHITELIST) | set(slash.ALIAS) | set(slash.AGENT_CMDS) | {"goal", "add-friend", "my-agent-id", "reload",
                                                                          "reset", "customize", "meeting-notes"}
 
-# (name, zh, en). Claude Code: code.claude.com/docs/en/slash-commands; Codex: developers.openai.com/codex/cli/slash-commands;
-# OpenCode: opencode.ai/docs/tui — 2026-10-20.
 _CLAUDE_BASE = (
     ("init", "生成本项目的 CLAUDE.md", "Write this project's CLAUDE.md"),
     ("review", "审查一个 PR", "Review a pull request"),
@@ -99,8 +97,6 @@ NONE = {
         "connect": ("连接服务商要在 Agent J 主机上做（密钥不经过手机），或用 Agent J 的服务商设置", "Connect a provider at the computer (keys never pass through the phone), or in Agent J's provider settings"),
     },
 }
-# P495: dedicated native endpoints only. Codex /init is a TUI prompt expansion,
-# not an app-server operation; never claim a natural-language substitute is native execution.
 RUN |= {"codex": frozenset({"review"}), "opencode": frozenset({"init", "review"})}
 # Delegation is a request to the current Agent, never a native TUI invocation.
 # Session rewind/share and permission controls have no safe headless substitute.

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "comment": "P114 (ADR-A194 §4): signed site templates. A probe classifies only the final URL of a fixed page (signed in / sign-in page / unknown); it never reads page content, cookies or storage. in_url and out_url are regular expressions on the URL; out_dom lists selectors whose mere presence means a sign-in form is on screen (a site that keeps the app URL while showing it); only presence is read, never text. Anything else is unknown, never a guess. landing_url (optional) lists pages a finished sign-in lands on in the login tab: they only trigger the trusted check (a fresh tab on check_url decides), never mean signed in by themselves (0.26.9 #470).",
+  "comment": "P114 (ADR-A194 §4): signed site templates. A probe classifies only the final URL of a fixed page (signed in / sign-in page / unknown); it never reads page content, cookie values or storage. in_url and out_url are regular expressions on the URL; out_dom lists selectors whose mere presence means a sign-in form is on screen (a site that keeps the app URL while showing it); only presence is read, never text. Anything else is unknown, never a guess. landing_url (optional) lists pages a finished sign-in lands on in the login tab: they only trigger the trusted check (a fresh tab on check_url decides), never mean signed in by themselves (0.26.9 #470). session_cookies (optional, domain → cookie names) lets the daily check read only the expiry metadata of those cookies in Agent J's own profile, to warn before a sign-in runs out.",
   "adapter_version": 2,
   "templates": {
     "google": {
@@ -122,6 +122,11 @@
       "note": {
         "zh": "通常能保持较久，但平台随时可能要求重新登录；以体检结果为准。",
         "en": "Often stays signed in for a long time, but the site may ask again at any time; the check decides."
+      },
+      "session_cookies": {
+        "bilibili.com": [
+          "SESSDATA"
+        ]
       }
     },
     "douyin-creator": {
@@ -163,7 +168,13 @@
         "[class*='login-card']",
         "[class*='scan-login']",
         "[class*='qrcode-login']"
-      ]
+      ],
+      "session_cookies": {
+        "douyin.com": [
+          "sessionid",
+          "sid_guard"
+        ]
+      }
     },
     "mp-weixin": {
       "title": {
