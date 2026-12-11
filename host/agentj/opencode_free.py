@@ -51,8 +51,8 @@ TERMS_TEXT = {
            "trains": "conversations are used to train models",
            "logged": "usage is logged (the provider asks for no personal or confidential data)"},
 }
-# zero retention per the same pages — preferred when a free model has to be picked; never big-pickle first (its free tier
-# refused `opencode run` in the report)
+# ordering preference only; zero retention is decided by fallback.zero_retention_today(). Never big-pickle first (its free
+# tier refused `opencode run` in the report)
 PREFERRED = ("deepseek-v4.1-flash-free", "glm-5.3-flash-free")
 
 _cache: dict = {}

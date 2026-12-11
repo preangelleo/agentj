@@ -20,5 +20,16 @@
     "model_light": "kimi-code-plan-cn/kimi-for-coding",
     "model_global": "kimi-code-plan-global/k3.1-pro",
     "verify_url_global": "https://api.kimi.ai/coding/v1/models"
-  }
+  },
+  "guide": {
+"_comment":"R-0109 R17: where to sign up, in order (ai_route.guide). Link hosts per entry; checked = prices read (YYYY-MM-DD).",
+"stale_days":60,
+"order":{"CN":["ark","bailian","kimi"],"HK":["antigravity","kimi"],"MO":["antigravity","kimi"],"*":["claude","codex","antigravity"]},
+"items": {
+"ark":{"fit":{"zh":"从零开始的中国大陆主人","en":"Mainland China, starting from zero"},"hosts":["console.volcengine.com","www.volcengine.com"]},
+"bailian":{"fit":{"zh":"已经在用阿里云的","en":"Already on Alibaba Cloud"},"hosts":["bailian.console.aliyun.com"],"checked":"2026-10-15"},
+"kimi":{"fit":{"zh":"已有 Kimi 会员，或要马上能用的","en":"Kimi members, or anyone who needs it working today"},"price":{"zh":"会员 Plus 或更高档（海外按美元计费）","en":"membership, Plus or higher (billed in USD outside the mainland)"},"checked":"2026-12-11"},
+"claude":{"name":"Claude Code","fit":{"zh":"开发量大、要一个强力主 Agent 的","en":"Heavy daily coding; wants a strong main Agent"},"price":{"zh":"Pro $20/月（年付每月 $17）· Max $100 · Ultra $200；先买 Pro，常撞 5 小时窗口再升 Max","en":"Pro $20/month ($17 billed yearly) · Max $100 · Ultra $200; start with Pro, move to Max if you often hit the 5-hour window"},"url":"https://claude.com/pricing","hosts":["claude.com","claude.ai","code.claude.com"],"cmd":"curl -fsSL https://claude.ai/install.sh | bash","login":{"zh":"运行 `claude`，在浏览器登录","en":"run `claude` and sign in in the browser"},"checked":"2026-12-11"},
+"codex":{"name":"Codex (OpenAI)","fit":{"zh":"已有 ChatGPT 订阅的","en":"Already paying for ChatGPT"},"price":{"zh":"ChatGPT Free / Go $8 / Plus $20 / Pro $100–500 都含 Codex；主力用途建议 Plus 起","en":"ChatGPT Free / Go $8 / Plus $20 / Pro $100–500 all include Codex; Plus or higher for daily use"},"url":"https://chatgpt.com/pricing","hosts":["chatgpt.com","learn.chatgpt.com"],"cmd":"curl -fsSL https://chatgpt.com/codex/install.sh | sh","login":{"zh":"运行 `codex` → Sign in with ChatGPT","en":"run `codex` → Sign in with ChatGPT"},"checked":"2026-12-11"},
+"antigravity":{"name":"Google Antigravity CLI","soon":true,"fit":{"zh":"有 Google 账号的；已有 Google AI Pro / Ultra，或用免费档（每周额度）","en":"Have a Google account; on Google AI Pro / Ultra, or the free tier (weekly quota)"},"price":{"zh":"Google AI Pro / Ultra（每 5 小时刷新、每周有上限，可加购 AI credits）；价格见 https://one.google.com/about/google-ai-plans/","en":"Google AI Pro / Ultra (refreshes every 5 hours, weekly cap, AI credits can be added); prices: https://one.google.com/about/google-ai-plans/"},"url":"https://antigravity.google/docs/plans","hosts":["antigravity.google","one.google.com"],"cmd":"curl -fsSL https://antigravity.google/cli/install.sh | bash","login":{"zh":"运行 `agy`，用 Google 账号在浏览器登录","en":"run `agy` and sign in with a Google account in the browser"},"checked":"2026-12-11"}}}
 }

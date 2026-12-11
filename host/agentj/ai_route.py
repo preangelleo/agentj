@@ -263,6 +263,52 @@ def domestic_routes():
     ]
 
 
+GUIDE = (("注册建议（按推荐顺序；以实测连通为准，时区只作参考）：", "价格以官网为准", "即将支持，先注册和安装"),
+         ("Where to sign up, in order (measured reach first, time zone second):", "check the official site for current prices",
+          "coming soon: sign up and install now"))
+
+
+def _tiers(ts):
+    t = " · ".join(f"{t['name']} ¥{t['cny_month']}" for t in ts)
+    return {"zh": t + "/月", "en": t + "/month"}
+
+
+def guide(res: dict, now=None) -> dict:
+    """R17 (DESIGN-default-agent-1211 §5.2): {items, main = first switchable}. decide() wins; the zone only orders."""
+    g = json.loads(DATA.read_text(encoding="utf-8"))["guide"]
+    region, route = res["hint"]["region"], res["route"]
+    ids = res["available"] + ["antigravity"] * (region != "CN") if route == "official" else \
+        g["order"][region if region in RESTRICTED else "CN" if route == "kimi" else "*"]
+    dom, a, b = {d.pop("id"): d for d in domestic_routes()}, ark_info(), bailian_info()
+    extra = {"ark": {"url": a["signup_url"], "checked": a["prices_checked"], "price": _tiers(a["tiers"])},
+             "bailian": {"url": b["buy_url"], "price": _tiers(b["tiers"])},
+             "kimi": {"url": res["link"]["link"], "invite": res["link"]["invite"], "hosts": data()["hosts"]}}
+    out = []
+    for i in ids:
+        if res["signals"].get({"claude": "anthropic", "codex": "openai"}.get(i)) == "region":
+            continue
+        it = {**dom.get(i, {}), **g["items"][i], **extra.get(i, {})}
+        it.pop("model", None)
+        try:
+            stale = (now or time.time()) - time.mktime(time.strptime(it["checked"], "%Y-%m-%d")) > g["stale_days"] * 86400
+        except (KeyError, TypeError, ValueError):
+            stale = True
+        if stale:
+            it["price"] = {"zh": f"{it['price']['zh']}（{GUIDE[0][1]}）", "en": f"{it['price']['en']} ({GUIDE[1][1]})"}
+        if _on_hosts(it["url"], tuple(it["hosts"])):
+            out.append({**it, "id": i, "rank": len(out) + 1, "stale": stale, "soon": bool(it.get("soon")),
+                        "cmd": it.get("cmd") or it["setup"]})
+    return {"items": out, "main": next((it["id"] for it in out if not it["soon"]), None)}
+
+
+def guide_lines(res: dict, lang: str) -> list[str]:
+    i, z = (0, "zh") if lang == "zh" else (1, "en")
+    return [GUIDE[i][0]] + [f"  {it['rank']}. {it.get('name_zh' if i == 0 else 'name', it['name'])}"
+                            + (f" [{GUIDE[i][2]}]" if it["soon"] else "") + f" — {it['fit'][z]}; {it['price'][z]}; "
+                            + link_line({"link": it["url"], "invite": it.get("invite")}, lang) + f" · `{it['cmd']}`"
+                            + (f" {it['login'][z]}" if "login" in it else "") for it in res["guide"]["items"]]
+
+
 def bailian_steps(lang: str) -> list[str]:
     from . import bailian
     b = bailian_info()
@@ -377,6 +423,8 @@ def render(res: dict, lang: str) -> str:
                 f" ({a['env']})" if a.get("env") else "") for a in res["alternatives"]]
         out.append("已经有其中某个服务账号的，继续用已有账号。" if i == 0 else
                    "Already have an account with one of these? Keep using it.")
+    if res.get("guide"):
+        out += guide_lines(res, lang)
     return "\n".join(out)
 
 
@@ -399,6 +447,7 @@ def run(st=None, environ: dict | None = None, signals: dict | None = None, call=
                bailian=bailian_info() if res["route"] in ("kimi", "unsure") else None,
                primary=primary(h["region"]) if res["route"] in ("kimi", "unsure") else None,
                ark=ark_info() if res["route"] in ("kimi", "unsure") else None)
+    res["guide"] = guide(res)
     _save(st, res)
     return res
 

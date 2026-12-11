@@ -237,7 +237,7 @@ class OwnerWeChat(unittest.IsolatedAsyncioTestCase):
         self.c.store.save()
         sent = []
 
-        async def deliver(api, generation, r, words, images, files, *, refused=()):
+        async def deliver(api, generation, r, words, images, files, *, refused=(), says=()):
             self.assertFalse(refused)
             sent.append(words)
         self.c.deliver = deliver

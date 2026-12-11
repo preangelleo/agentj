@@ -1,6 +1,6 @@
 {
   "current": {
-    "version": "0.31.11",
+    "version": "0.31.12",
     "paths": [
       "app.fa52a3537142fcc60298c2c8622af7d6898c33ca93d17716bb842eeaadcf6e25.css.gz",
       "brand/base.b673a446b1d49a091f866fb004014cc3aebf576d6130ada9706d5ec5789e2048.css.gz",
@@ -9,7 +9,7 @@
     ]
   },
   "previous": {
-    "version": "0.31.10",
+    "version": "0.31.11",
     "paths": [
       "app.fa52a3537142fcc60298c2c8622af7d6898c33ca93d17716bb842eeaadcf6e25.css.gz",
       "brand/base.b673a446b1d49a091f866fb004014cc3aebf576d6130ada9706d5ec5789e2048.css.gz",

@@ -19,7 +19,7 @@ class Compatibility(unittest.TestCase):
             self.assertEqual(new.call_args.kwargs['diagnostic'], True)
 
     def test_zero_retention_current_ids_and_removed_models(self):
-        self.assertEqual(set(fallback.ZERO_MODELS), {GLM})
+        self.assertEqual(set(fallback.ZERO_MODELS), {GLM, DS})
         self.assertEqual(opencode_free.pick([GLM, DS]), DS)
         self.assertEqual(opencode_free.pick(['opencode/big-pickle', GLM]), GLM)
         self.assertIsNone(opencode_free.pick(['opencode/longcat-2.5-preview-free', 'opencode/space-bunny-free']))

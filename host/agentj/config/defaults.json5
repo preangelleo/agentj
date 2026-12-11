@@ -32,6 +32,8 @@
     // 0390: fallback diagnosis layers to skip: deepseek, glm, local / 兜底诊断跳过的层; default=[]
     "fallback_skip": [],
     "background_continuation": true,
+    // 0.31.12: off by default until the E2E QA blockers are fixed (release report 1212) / 默认关闭
+    "default_agent": false,
   },
   "voice":
   {

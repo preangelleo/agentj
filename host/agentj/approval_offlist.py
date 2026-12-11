@@ -1236,5 +1236,8 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     from . import provenance
     if key == "write" and src.get("type") == "host_system" and provenance.loop_refused(host):
         message += "\n" + provenance.LOOP[0] + " / " + provenance.LOOP[1]
+    if key == "write" and src.get("type") in ("unknown", "host_system"):
+        from . import claude_children
+        message += claude_children.merged_note(host)
     from . import refusal_intent
     return {"behavior": "deny", "reason": reason, "message": message, **refusal_intent.outcome_fields(reason)}

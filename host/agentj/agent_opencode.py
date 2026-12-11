@@ -865,6 +865,7 @@ class OpenCodeAgent(Agent):
                 self.failed_start = True
                 self.fail_notice("火山方舟 Agent Plan 配置已变更，未连接。 / The Ark Agent Plan route changed; connection stopped.")
                 return False
+        env = getattr(self, '_launch_env', dict)(env)
         from .static_shell import interpreter_env
         self.approval_env = interpreter_env(env)
         try:

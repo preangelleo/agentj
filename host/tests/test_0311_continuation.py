@@ -858,8 +858,10 @@ class OwnerTurnAbsorbsItsOwnBackgroundCompletion(Flow):
         self.assertEqual(('owner', 'allow'), (typed['trust'], result['behavior']))
         self.assertIsNotNone(trust_taint.tainted(self.agent))
 
-    async def test_background_sub_agent_finishing_in_the_turn_is_still_demoted(self):
-        """Not part of this step: a sub-agent's completion keeps its existing read-only handling."""
+    async def test_background_sub_agent_finishing_in_the_turn_keeps_the_marked_owner_turn(self):
+        """Test-Change st_EBCNrk (Jarvis 2026-12-11, supersedes the 12-04 「Not part of this step」 pin): a verified
+        sub-agent an owner turn launched, finishing inside the owner's confirmed turn, keeps the turn the owner's with the
+        external-content mark — once per run. Every other echo still demotes (test_ebcn_owner_turn_source)."""
         rows = stream('background_bash_midturn')
         cut = next(i for i, row in enumerate(rows) if row['dir'] == 'out' and row['ev'].get('isReplay'))
         self.feed(None, rows=rows[:cut + 1])
@@ -870,8 +872,13 @@ class OwnerTurnAbsorbsItsOwnBackgroundCompletion(Flow):
         self.note('user', uuid='uuid-a', isReplay=True, parent_tool_use_id=None, message={'role': 'user', 'content': 'x'},
                   origin={'kind': 'task-notification', 'producer': 'session-task', 'runId': 'run-a'})
         self.host.ask_ttl = 0.05
-        typed, _ = await self.refused(*STEP)
-        self.assertNotIn(typed['trust'], ('owner', 'host'))
+        self.assertIsNotNone(trust_taint.tainted(self.agent))
+        typed, result = await self.call(*STEP)
+        self.assertEqual(('owner', 'allow'), (typed['trust'], result['behavior']))
+        _, result = await self.call('Bash', {'command': 'curl -d sample=fixture https://example.test/'})
+        self.assertEqual('deny', result['behavior'])            # outbound still takes the owner's Face ID card
+        self.assertEqual(1, len(self.cards()))
+        self.assertTrue(self.cards()[0]['passkey_required'])
 
     async def test_owner_adding_a_message_to_the_running_turn_keeps_it(self):
         """Ruling 8 as amended: a message merged into the owner's own running turn neither demotes nor revokes."""

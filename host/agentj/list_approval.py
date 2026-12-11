@@ -339,8 +339,10 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
                 if continuation.owner_work(child_request, send := getattr(host.agent, 'cur_send', None)):
                     continuation.held(host, child_request, send, tool, inp, 'card')
                 return refused('off_list_write_host_read',
-                               '后台任务通知只可查询结果，新操作请主人重新发起 / A background completion may read results only. Ask the owner for a new request.')
-            return refused('off_list_write_unknown', '无法核实子任务来源 / The child task source could not be verified.')
+                               '后台任务通知只可查询结果，新操作请主人重新发起 / A background completion may read results only. Ask the owner for a new request.'
+                               + claude_children.merged_note(host))
+            return refused('off_list_write_unknown', '无法核实子任务来源 / The child task source could not be verified.'
+                           + claude_children.merged_note(host))
     if uv_list.git_config_read(tool, inp):
         # Keep existing credential-file, private-state and source refusals.
         # Git value listings never take the headless fingerprint exemption.

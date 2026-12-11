@@ -693,13 +693,14 @@ class Agent:
                     if hasattr(self.host, "agent_turn_start"):
                         self.host.agent_turn_start(send.text, send)
                     try:
-                        from . import plaza_task
+                        from . import default_agent, plaza_task
                         await self._identity_refresh()
                         if not (send.text or "").strip():   # F27: never an empty prompt (compose.render always names the files)
                             send.state = "failed"
                             self.fail_notice("这条消息是空的（没有文字，附件也没整理出来），没有发给 Agent J。")
-                        elif not await plaza_task.dispatch(self.host, send):
-                            await self.watched(self.turn(compactprep.decorate(self, send)))
+                        elif not await plaza_task.dispatch(self.host, send) and (t := await default_agent.route(self, send)) is not None:
+                            await self.watched(self.turn(t))
+                            await default_agent.replied(self, send)
                     except asyncio.CancelledError:
                         raise
                     except Withdrawn:
@@ -879,7 +880,9 @@ class Agent:
             if not expected_target.live(self):return False
             return bool(await self.interrupt_request(expected_target.proc,expected_target=expected_target))
 
-        from . import continuation
+        from . import continuation, default_agent
+        if isinstance(d := getattr(getattr(self, 'host', None), '_da', None), default_agent.Session) and d.oc is not self:
+            await d.end()                    # R-0109: any stop / estop ends the Default Agent (also after a harness switch)
         continuation.invalidate(self)
         if clear_queue:
             for _, item in vars(self).pop("held", ()):

@@ -20,7 +20,7 @@ from pathlib import Path
 from . import fence, local_model, opencode_free, privacy, scratch
 
 TERMS_URL = 'https://opencode.ai/v2/docs/console/models/'
-ZERO_MODELS = {'opencode/glm-5.3-flash-free': 'GLM-5.3-Flash Free'}
+ZERO_MODELS = {'opencode/glm-5.3-flash-free': 'GLM-5.3-Flash Free', 'opencode/deepseek-v4.1-flash-free': 'DeepSeek V4.1 Flash Free'}
 _terms_cache = None
 
 
@@ -128,15 +128,19 @@ def notify_missing(st, notify, lang):
            'OpenCode no longer lists free DeepSeek. That fallback layer has been skipped.')
 
 
-def diagnose(st, error, lang, notify, exe=None, stopped=lambda: False, prefs=None):
+def free_chain(st, lang, notify, exe=None, prefs=None):
     exe = exe or os.environ.get('AGENTJ_OPENCODE_BIN') or shutil.which('opencode')
     from .preferences import fallback_skip
     skip = fallback_skip(prefs, st if hasattr(st, 'root') else None)   # 0390: serve's last good copy first: the owner's off list for the layers below (agent.fallback_skip)
     models = free_models(exe) if not {'deepseek', 'glm'} <= skip else None
     deepseek = [m for m in models or [] if re.fullmatch(r'opencode/deepseek-[A-Za-z0-9._-]+-flash-free', m)]
-    if models is not None and not deepseek and 'deepseek' not in skip: notify_missing(st, notify, lang)
+    if notify and models is not None and not deepseek and 'deepseek' not in skip: notify_missing(st, notify, lang)
     approved = zero_retention_today() if models and 'glm' not in skip else set()
-    chain = ([] if 'deepseek' in skip else deepseek[:1]) + [m for m in models or [] if m in approved][:1]
+    return exe, ([] if 'deepseek' in skip else deepseek[:1]) + [m for m in models or [] if m in approved and m not in deepseek][:1], approved, skip
+
+
+def diagnose(st, error, lang, notify, exe=None, stopped=lambda: False, prefs=None):
+    exe, chain, approved, skip = free_chain(st, lang, notify, exe, prefs)
     evidence = safe_error(error)
     billing = credit_low(error)
     guidance = '\n\n' + credit_help(lang) if billing else ''
@@ -181,6 +185,8 @@ async def after_failure(host, agent):
     stopped = lambda: cancelled.is_set() or agent.halting or bool(getattr(host, 'stopped', lambda: False)())
     if stopped(): return
     host._fallback_used = True
+    from . import default_agent      # R-0109 layer 0: the Default Agent takes the owner's next messages
+    if await default_agent.take_over(host, agent): return
     # Cross-thread worker never calls host UI methods. Notices and reply return to the event loop.
     notices = []
     try:

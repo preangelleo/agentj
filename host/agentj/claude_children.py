@@ -111,11 +111,12 @@ class Call:
 class Roster:
     def __init__(self, agent, process):
         self.agent, self.process = agent, process
-        self.session = self.pending = self.send = self.notice = None
+        self.session = self.pending = self.send = self.notice = self.merged = None
         self.offers, self.children, self.completed, self.calls = {}, {}, {}, {}
         # 0311: init opens a turn ('host' when it names a frame this Host wrote, else 'native'), the root result closes it
         self.written, self.turn, self.opener, self.brackets, self.due, self.seen = {}, None, None, False, 0.0, 0.0
         self.started, self.arrived = {}, {}
+        self.owner_runs = {}      # st_EBCNrk: completed root background sub-agents an owner turn launched (owner_background)
         self.bracket, self.batch, self.at = None, [], 0.0
         self.idle, self.fused, self.first = False, False, None
         self.closed_send = None
@@ -203,6 +204,7 @@ class Roster:
                 continuation.fused(self.agent.host)
 
     def _open(self, mine, event):
+        self.merged = None
         rows, self.batch = self.batch, []
         self.bracket = object()
         self.notice, self.told = None, False
@@ -254,9 +256,9 @@ class Roster:
             self.arrived.clear()
             self.session = sid
             self.send = self.notice = None
-            for rows in (self.offers, self.children, self.completed, self.calls, self.started, self.fore):
+            for rows in (self.offers, self.children, self.completed, self.calls, self.started, self.fore, self.owner_runs):
                 rows.clear()
-            self.turn = self.opener = None
+            self.turn = self.opener = self.merged = None
         if sid != self.session:
             return
         if kind == 'system' and subtype == 'init' and not parent:
@@ -293,12 +295,25 @@ class Roster:
                     # Step 1b also accepts the runtime echo without a separate notification.
                     self.started[run] = None
                     launch = row[2] if row[0].tool in ('Bash', 'Monitor') else None
-                if (launch is not None and launch.live() and self._owner_launch()
+                # st_EBCNrk: a root background sub-agent an owner turn launched (owner_background), completed, finishing
+                # inside the owner's confirmed turn, is data in that turn — the turn stays the owner's, marked. Once per run.
+                own = launch is not None and launch.live()
+                done = self.completed.get(run)
+                merged = (not own and self.owner_runs.get(run) is True
+                          and isinstance(done, Launch) and done.authority_live())
+                if ((own or merged) and self._owner_launch()
                         and trust_taint.mark(self.agent, 'external') is not None):
-                    self.agent.host.st.log('claude_native_notice', result='owner_turn')
+                    if merged:
+                        del self.completed[run]
+                        del self.owner_runs[run]
+                    self.agent.host.st.log('claude_native_notice', result='owner_turn' if own else 'owner_turn_merged')
                     return
+                if (self.turn == 'host' and self.send is not None and self.send is self.opener
+                        and provenance.owner_intent(getattr(self.send, 'source', None), self.send)):
+                    self.merged = run or '?'     # st_EBCNrk: the owner's turn lost its source to this notice
                 self.send = None
                 child = self.completed.pop(run, None)
+                self.owner_runs.pop(run, None)
                 self.notice = (run, child)
                 self.agent.host.st.log('claude_native_notice', result='matched' if child else 'unverified')
             elif event.get('isReplay') is True and self.pending and event.get('uuid') == self.pending[0]:
@@ -310,8 +325,13 @@ class Roster:
                         # echoed, never named by an init: no bracket guard on this version (doctor shows it)
                         self.blind = True
                         self.agent.host.st.log('claude_native_turn', result='untracked')
+                    # N7: a notice landed before this echo — its text is in the owner's turn: mark it, or stay demoted
+                    if self.notice is not None and trust_taint.mark(self.agent, 'external') is None:
+                        self.pending = None
+                        self.agent.host.st.log('claude_native_notice', result='echo_unmarked')
+                        return
                     self.send = self.pending[1]
-                    self.pending = self.notice = None
+                    self.pending = self.notice = self.merged = None
                     if isinstance(getattr(self.send, 'continuation', None), continuation.Grant):
                         continuation.link(self.agent.host)
             elif event.get('isReplay') is True or isinstance(origin, dict) or _foreign_user(event):
@@ -321,7 +341,7 @@ class Roster:
         elif kind == 'result' and not parent:
             opened = self.first is not None
             self._finish(event)
-            self.send = self.notice = self.turn = self.opener = None
+            self.send = self.notice = self.turn = self.opener = self.merged = None
             if opened:
                 self.agent.host.status_changed()
             self.fore.clear()
@@ -401,8 +421,11 @@ class Roster:
             if event.get('status') == 'completed':
                 if run in self.completed:
                     self.completed[run] = None
+                    self.owner_runs.pop(run, None)
                 else:
                     self._put(self.completed, run, child.launch)
+                    if child.owner_background:
+                        self._put(self.owner_runs, run, True)
             self._trim_children()
             self._trim_calls()
         if self.brackets and self.turn is None:
@@ -425,6 +448,7 @@ class Roster:
             return
         if not self.brackets and not parent and self.send is None and self.pending is None and self.notice is None and self.completed:
             self.notice = self.completed.popitem() if len(self.completed) == 1 else (None, None)
+            self.owner_runs.pop(self.notice[0], None)
             self.agent.host.st.log('claude_native_notice', result='sole_completed_read' if self.notice[1] else 'unverified')
         child = self.children.get(parent) if isinstance(parent, str) else None
         if child is not None and event.get('agent_id') != child.task:
@@ -517,6 +541,24 @@ class Roster:
                     and self.calls.get(ident) is call and not call.conflicting)
 
         return live
+
+
+MERGED = ("这一轮由主人发起，但后台任务完成提示（{run}）在本轮中途到达，主机已无法确认后面的步骤来自主人。"
+          "请如实告诉主人这个原因，请主人回一句「继续」，会以主人来源重新开始。",
+          "The owner started this turn, but a background completion notice ({run}) arrived inside it, so the host can no "
+          "longer confirm the later steps come from the owner. Tell the owner this; one short reply such as \"continue\" "
+          "restarts it under the owner's source.")
+
+
+def merged_note(host) -> str:
+    """st_EBCNrk: why a step in an owner-started turn was refused — text for the Agent only, never a decision input."""
+    agent = getattr(host, 'agent', None)
+    roster = getattr(agent, '__dict__', {}).get('claude_children') if agent is not None else None
+    run = getattr(roster, 'merged', None) if roster is not None and roster.process is getattr(agent, 'proc', None) else None
+    if not isinstance(run, str):
+        return ''
+    label = run[:24]
+    return '\n' + MERGED[0].format(run=label) + ' / ' + MERGED[1].format(run=label)
 
 
 @dataclass(frozen=True)

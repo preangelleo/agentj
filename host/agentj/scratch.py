@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 PREFIXES = ('agentj-fallback-home-', 'agentj-free-list-', 'agentj-oc-probe-', 'agentj-oc2-probe-',
-            'agentj-oc2-catalogue-', 'agentj-channel-models-')
+            'agentj-oc2-catalogue-', 'agentj-channel-models-', 'agentj-default-agent-')
 MAX_AGE = 6 * 3600
 _live: set[str] = set()
 _lock = threading.Lock()
