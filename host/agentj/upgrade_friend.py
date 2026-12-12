@@ -68,8 +68,9 @@ def origin(host, pid=None, caller=None) -> dict | None:
 
 
 def host_op_refusal(host, req: dict) -> dict | None:
-    """elevate.sock upgrade ops that install / restart / roll back: refused while a friend's turn runs (fenced caller)."""
-    if req.get("op") in MUTATING_OPS and origin(host, caller="fenced") is not None:
+    """elevate.sock upgrade ops that install / restart / roll back, and the host doctor (`health`, `diag` or not: it runs
+    unfenced and may repair): refused while a friend's turn runs (fenced caller)."""
+    if (req.get("op") in MUTATING_OPS or req.get("op") == "health" or req.get("diag")) and origin(host, caller="fenced") is not None:
         host.st.log("upgrade_host", op=str(req.get("op")), result="refused", reason="friend_request")
         return {"ok": False, "why": "friend_request"}
     return None

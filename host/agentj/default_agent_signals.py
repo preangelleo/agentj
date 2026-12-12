@@ -16,6 +16,10 @@ WINDOW = 5 * 3600 + 600      # an unnamed limit resetting later than any 5-hour 
 _MISSING = re.compile(r"(?:没找到|找不到)\s*(?:Claude|Codex|OpenCode|Kimi|Qwen|DeepSeek)|command not found|spawn \S+ ENOENT|"
                       r"not installed on the Agent J host|executable missing", re.I)
 _NOSTART = re.compile(r"没有启动|没能启动|did not start|could not start", re.I)
+# 0.31.13: the failure type the adapter read from the harness itself (Codex codex_failure kinds, Claude login) → signal;
+# None = provider unreachable. 'usage' only picks the limit rules below; other types fall through to the text.
+RAW = {'rate': ('S1', 'rate_limit_429'), 'quota': ('S4', 'credit_low'), 'plan': ('S4', 'plan'), 'workspace': ('S4', 'plan'),
+       'auth': ('S3', 'login'), 'login': ('S3', 'login'), 'region': None, 'network': None}
 
 
 def _sig(signal, reason, retry_at=None):
@@ -34,9 +38,9 @@ def _windows(q) -> dict:
 
 def classify(error: str = '', *, owner_turn: bool = True, harness_ready: bool = True, started: bool = True,
              online: bool = True, quota: dict | None = None, now: float | None = None, harness: str = '',
-             rate: dict | None = None) -> dict | None:
+             rate: dict | None = None, raw: str | None = None) -> dict | None:
     """→ None or {'signal': 'S0'..'S5', 'reason': short code, 'retry_at': epoch s | None}. `rate` = this turn's Claude
-    rate_limit_event info (rejected → names the window and its reset)."""
+    rate_limit_event info (rejected → names the window and its reset); `raw` = the adapter's failure type (RAW), read first."""
     if not owner_turn or not online:
         return None
     if not harness_ready:
@@ -51,8 +55,11 @@ def classify(error: str = '', *, owner_turn: bool = True, harness_ready: bool = 
     low, w = text.lower(), _windows(quota)
     if credit_low(text):
         return _sig('S4', 'credit_low')
+    if raw in RAW:
+        r = RAW[raw]
+        return r and _sig(*r, qr.sane(qr.parse_when(text, now), now) if raw == 'rate' else None)
     lim = qr.limit_of(text, rate)
-    if lim is None and any(x in low for x in _CODEX_USAGE):
+    if lim is None and (raw == 'usage' or any(x in low for x in _CODEX_USAGE)):
         lim = 'weekly' if 'weekly' in low else 'session' if '5-hour' in low else ''
     if lim is not None:
         model = lim in qr.MODEL_LIMITS

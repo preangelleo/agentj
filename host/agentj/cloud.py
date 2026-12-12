@@ -164,7 +164,7 @@ def status_class(status: int) -> str:
     return f"http_{status // 100}xx"
 
 
-def post_json(url: str, payload: dict, timeout: float = HTTP_TIMEOUT, max_response: int = MAX_RESPONSE, *, control_retired: bool = False) -> tuple[int, dict]:
+def post_json(url: str, payload: dict, timeout: float = HTTP_TIMEOUT, max_response: int = MAX_RESPONSE, *, control_retired: bool = False, auth: str | None = None) -> tuple[int, dict]:
     """POST JSON with TLS verification on. Returns (status, response object or {}). Raises CloudError on transport errors.
     Answers larger than `max_response` bytes are read as {} (16 KiB by default; the plaza reads up to 2 MiB)."""
     check_url(url)
@@ -186,7 +186,8 @@ def post_json(url: str, payload: dict, timeout: float = HTTP_TIMEOUT, max_respon
     req = urllib.request.Request(url, data=data, method="POST",
                                  headers={"content-type": "application/json", "accept": "application/json",
                                           "user-agent": AGENT,
-                                          **({"X-AgentJ-Control-Retired": "1"} if control_retired else {})})
+                                          **({"X-AgentJ-Control-Retired": "1"} if control_retired else {}),
+                                          **({"authorization": "Bearer " + auth} if auth else {})})   # R8 gateway token
     try:
         with opener.open(req, timeout=timeout) as r:
             status, raw = r.status, r.read(max_response + 1)

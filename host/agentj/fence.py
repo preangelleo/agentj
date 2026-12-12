@@ -121,13 +121,14 @@ def code_ro(home: str | None = None) -> list[str]:
 
 def ro_trees(home: str | None = None, environ=None) -> list[str]:
     """#455 F3 B: harness install trees + the installed agentj (read-only in every fence)."""
-    from .binaries import trees
+    from .binaries import SETUP, trees
     env = dict(os.environ if environ is None else environ)
     if home:
         env["HOME"] = home
     if not sys.platform.startswith("linux"):
         return []
-    return sorted({t for _, t in trees(env)} | set(code_ro(env.get("HOME"))))
+    npm = _real(os.path.join(env.get("HOME") or "~", SETUP))     # R14's official-source install prefix (not a pin tree)
+    return sorted({t for _, t in trees(env)} | set(code_ro(env.get("HOME"))) | ({npm} if os.path.isdir(npm) else set()))
 
 
 SELF_UPDATE = re.compile(r"(?is)(?:auto-?update|self-?update|upgrade|update failed).{0,300}?(?:read-only file system|erofs|eacces|"
@@ -1181,6 +1182,10 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
             a += ["--tmpfs", d]
     if os.path.isdir(prefs) and visible(prefs):
         a += ["--tmpfs", prefs]
+    try:                         # V1: serve makes it only with a configured Agent; a fenced probe before that needs it too
+        os.mkdir(st.perm_dir, 0o700)
+    except (FileExistsError, FileNotFoundError):
+        pass
     a += ["--tmpfs", root, "--bind", perm, perm]
     slot = slot and slot_dir(st, slot)
     if slot:                                   # 0311 N3: only this bwrap (one login / check / read) sees that one slot

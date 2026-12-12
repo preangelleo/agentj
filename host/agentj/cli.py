@@ -2341,9 +2341,10 @@ def cmd_approvals(a) -> None:
                          "`agentj approvals --last 10 --json` in a terminal on the Agent J host; keep state permissions intact.") from None
     recs = every[-a.last:] if a.last else every
     index = {str(r.get("id")): r for r in every if r.get("kind") == "control" or r.get("decision") in ("allow", "allow_batch")}
+    rep = [str(r.get("id")) for r in every if r.get("reason") == "repeat"]
     bad = 0
     for r in recs:
-        v = approvals.check_record(st, r, index) if a.verify else ""
+        v = ("bad" if r.get("reason") == "repeat" and rep.count(str(r.get("id"))) > 1 else approvals.check_record(st, r, index)) if a.verify else ""
         bad += v == "bad"
         if a.json:
             print(json.dumps({**r, **({"verify": v} if v else {})}, ensure_ascii=False))
@@ -3411,8 +3412,11 @@ def cmd_update(a) -> None:
         res = run_rollback(st)
         if res.get("ok"):
             service_result = run_restart_serve(st)
-            if not service_result.get("ok") and service_result.get("why") != "not_installed":
-                res = {"ok": False, "why": "service_restart_failed"}
+            why = service_result.get("why")
+            if not service_result.get("ok") and why != "not_installed":
+                # g44: say which closed restart code (maintenance_busy …), not only service_restart_failed
+                res = {"ok": False, "why": "service_restart_failed"
+                       + (f" · restart_code: {why}" if why in service.MESSAGES else "")}
         print("rollback: " + ("ok" if res.get("ok") else res.get("why", "failed")))
         raise SystemExit(0 if res.get("ok") else 1)
     if a.mode == "apply" and reinstall:

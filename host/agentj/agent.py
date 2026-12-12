@@ -153,6 +153,24 @@ _CODEX_NETWORK = ("workspace routing discovery failed", "network", "connection",
                   "failed to fetch", "stream disconnected", "httpconnectionfailed", "responsestreamconnectionfailed",
                   "responsestreamdisconnected", "certificate", "tls handshake", "error sending request")
 CODEX_FEEDBACK = "feedback@agentj.app"
+_API_ERR = re.compile(r"API Error:\s*(\d{3})\s*(?=\{)")
+_API_WHY = {"429": ("请求过于频繁，请稍后再试", "rate limited, try again later"), "529": ("服务繁忙，请稍后再试", "overloaded, try again later")}
+
+
+def api_brief(text, lang="zh"):
+    """0.31.13 (QA A-02b): 「API Error: <code> {json}」 → the code + one readable reason; the raw body never reaches the owner."""
+    out, i = [], 0
+    while isinstance(text, str) and (m := _API_ERR.search(text, i)):
+        try:
+            body, end = json.JSONDecoder().raw_decode(text, m.end())
+        except ValueError:
+            body, end = {}, len(text)
+        err = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else {}
+        why = _API_WHY.get({"rate_limit_error": "429", "overloaded_error": "529"}.get(err.get("type"), m[1]))
+        why = pick(lang, *why) if why else clean_line(err["message"], 160) if isinstance(err.get("message"), str) else ""
+        out.append(text[i:m.start()] + f"API Error: {m[1]}" + (pick(lang, f"（{why}）", f" ({why})") if why else ""))
+        i = end
+    return "".join(out) + text[i:] if out else text
 
 
 def _codex_retry_at(raw: str) -> str | None:
@@ -570,12 +588,14 @@ class Agent:
         signal = fallback.API_CREDIT_LOW if fallback.credit_low(text) else None
         if signal:
             text = fallback.credit_help(getattr(self.host, "lang", self.cfg.get("language", "zh")))
+        else:
+            text = api_brief(text, getattr(self.host, "lang", "zh"))
         fn = getattr(self.host, "turn_failed", None)
         if fn:
             fn()
-        capture = getattr(self.host, "fallback_failure", None)
-        if capture:
-            capture(signal or text)
+        capture, kind = getattr(self.host, "fallback_failure", None), self.__dict__.pop("fail_kind", None)
+        if capture:     # R-0109 R1: the type the adapter read from the harness (fail_kind), for the Default Agent's classifier
+            capture(signal or text, kind) if kind else capture(signal or text)
         own = getattr(self.host, "owner_failure", None)
         if not recovery and own and self.own_turns() and own(text):   # never a task / avatar / busy runner's failure
             return
@@ -1591,7 +1611,8 @@ class ClaudeAgent(Agent):
                         self.fail_notice(fallback.API_CREDIT_LOW)
                     else:
                         self._auth_signal(last)
-                        self.fail_notice(claude_auth.failure_notice(self.cfg.get("language", "zh")) if claude_auth.login_failure(last) else
+                        self.fail_kind = "login" if claude_auth.login_failure(last) else None
+                        self.fail_notice(claude_auth.failure_notice(self.cfg.get("language", "zh")) if self.fail_kind else
                                          f"Claude Code 退出了（{code}）" + (f"：{last}" if last else ""))
             self.turn_done.set()
 
@@ -1772,6 +1793,7 @@ class ClaudeAgent(Agent):
                     self.fail_notice(fallback.API_CREDIT_LOW)
                 elif not self._unsupported_model(ev):
                     self._auth_signal(r)
+                    self.fail_kind = "login" if not claude_account_resume.refused(r) and claude_auth.login_failure(r) else None
                     self.fail_notice(claude_account_resume.NOTICE[pick(self.cfg.get("language", "zh"), "zh", "en")]
                                      if claude_account_resume.refused(r) else   # vr-cc2341: before login_failure ("sign in again")
                                      claude_auth.failure_notice(self.cfg.get("language", "zh")) if claude_auth.login_failure(r) else

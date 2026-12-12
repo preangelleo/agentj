@@ -16,7 +16,8 @@ T = {'zh': {'offer': '选一个 AI 订阅：在你自己的浏览器里注册付
             'login': '登录 {h}：点下面的「重新登录」，授权只在这台手机上完成。', 'r': '安装回执：', 'inst': '✓ 装了 {h}',
             'log': '✓ 登录了 {h}', 'main': '✓ 主力：{h}（探测通过才切换，失败自动切回）',
             'doc': 'doctor：{ok} 项正常、{warn} 项提醒、{fail} 项失败', 'note': '安装期已完成：装了 {i}、登录了 {l}。',
-            'free': '安装期已完成：主力先用 OpenCode 免费模型。', 'sep': '、'},
+            'free': '安装期已完成：主力先用 OpenCode 免费模型。', 'sep': '、',
+            'still': '安装助手：{s}还没有新进展，弄好后回我「好了」，我再查一次。', 'steps': {'install': '安装 {h} ', 'login': '登录 {h} ', 'switch': '切换到 {h} '}},
      'en': {'offer': 'Pick an AI subscription: sign up and pay in your own browser, then reply "done"',
             'later': ('Leave it', 'Main AI uses the OpenCode free model for now'),
             'inst_ok': 'If you pick this and reply "done", I install the {h} command line on this computer from its '
@@ -25,7 +26,9 @@ T = {'zh': {'offer': '选一个 AI 订阅：在你自己的浏览器里注册付
             'inst': '✓ installed {h}', 'log': '✓ signed in {h}', 'main': '✓ main AI: {h} (switched after a probe, rolls back '
             'on failure)', 'doc': 'doctor: {ok} ok, {warn} warnings, {fail} failed',
             'note': 'Install phase complete: installed {i}, signed in {l}.',
-            'free': 'Install phase complete: the main AI uses the OpenCode free model for now.', 'sep': ', '}}
+            'free': 'Install phase complete: the main AI uses the OpenCode free model for now.', 'sep': ', ',
+            'still': 'Install assistant: {s}no progress yet; reply "done" when ready and I check again.',
+            'steps': {'install': 'installing {h}: ', 'login': 'signing in to {h}: ', 'switch': 'switching to {h}: '}}}
 
 
 def _lang(host):
@@ -86,6 +89,21 @@ def save(st, s):
         pass
 
 
+def still(s, step, lang='zh'):
+    """V1: the true line for an owner turn the checklist took without showing anything (never an empty reply)."""
+    t, h = T[lang], LABEL.get(_target(s)) if s['pick'] or s['later'] else None
+    x = t['steps'].get(step) if h else None
+    return t['still'].format(s=x.format(h=h) if x else '')
+
+
+def say(host, text, own=False, **kw):
+    f = getattr(host, 'owner_failure', None) if own or getattr(host, '_da_say', False) else None
+    if f and f(text):
+        from .login_flow import mark
+        return mark(host, host.cur_turn, kw.get('login'))
+    host.agent_notice(text, **kw)
+
+
 def owner_says(s, text):
     m = SAY.match(text) if isinstance(text, str) and len(text) <= 20 else None
     if m:
@@ -141,15 +159,17 @@ def facts(host, s):
 
 
 async def offer(host, s, f):
-    from .ai_route import guide_lines
+    from .ai_route import GUIDE, link_line
     z = _lang(host)
+    g, name = GUIDE[z == 'en'], lambda i: i.get('name_zh' if z == 'zh' else 'name', i['name'])  # noqa: E731
     items = [i for i in f['guide']['items'] if not i['soon']][:3]
-    o = [{'l': LABEL.get(i['id']) or i.get('name_zh' if z == 'zh' else 'name', i['name']), 'd': i['fit'][z] + ' · ' + i['price'][z]
-          + ('\n' + T[z]['inst_ok'].format(h=LABEL[i['id']]) if i['id'] in CLIS else '')} for i in items]
-    qs = [{'q': T[z]['offer'], 'h': '\n'.join(guide_lines(s['route'], z)), 'm': False,
-           'o': o + [dict(zip('ld', T[z]['later']))]}]
+    # V8: one header line (a multi-line one is a no-wrap terminal screen on the phone); the link rides in each option
+    o = [{'l': LABEL.get(i['id']) or name(i), 'd': (T[z]['inst_ok'].format(h=LABEL[i['id']]) + '\n' if i['id'] in CLIS else '')
+          + i['fit'][z] + ' · ' + i['price'][z] + '\n' + link_line({'link': i['url'], 'invite': i.get('invite')}, z)} for i in items]
+    qs = [{'q': T[z]['offer'], 'h': g[0] + T[z]['sep'].join(name(i) + (f' [{g[2]}]' if i['soon'] else '') for i in f['guide']['items']),
+           'm': False, 'o': o + [dict(zip('ld', T[z]['later']))]}]
     m = {}
-    d, p = await host.question(qs, None, task='default-agent', keep=True, meta=m)
+    d, p = await host.question(qs, None, keep=True, meta=m)
     p = p[0] if d == 'answer' and p else None
     s['offered'] = d == 'answer'           # timeout / no device: offer again next time
     if isinstance(p, list) and len(p) == 1 and p[0] in range(1, len(o) + 2):
@@ -169,8 +189,8 @@ async def login(host, s, step, f):
     import secrets
     k = step['harness']
     await asyncio.to_thread(host.auth_rescue._health_mark, k, {'ok': False, 'cls': 'login'})
-    host.agent_notice(T[_lang(host)]['login'].format(h=LABEL[k]),
-                      login={'agent': k, 'why': 'expired', 'health': secrets.token_hex(8)})
+    say(host, T[_lang(host)]['login'].format(h=LABEL[k]),
+        login={'agent': k, 'why': 'expired', 'health': secrets.token_hex(8)})
     return 'pending'
 
 
@@ -188,7 +208,7 @@ async def switch(host, s, step, f, **kw):
         return sw.request(host.st, step['harness'], m, **kw)
     r = await asyncio.to_thread(go)
     if r.get('privacy'):
-        host.agent_notice(r['privacy'])
+        say(host, r['privacy'])
     return None if r.get('ok') and r.get('complete') else r.get('reason') or 'pending'
 
 
@@ -255,7 +275,7 @@ async def _run(host, s, tr, ops):
         if n == 'doctor':
             s['main'] = s['main'] or LABEL.get(f.get('switched'))
             s['receipt'] = receipt(s, await o['doctor'](host), z)
-            host.agent_notice(s['receipt'])
+            say(host, s['receipt'])
         elif n == 'step_down':
             t = T[z]
             o['notify'](host, t['free'] if s['later'] else t['note'].format(i=t['sep'].join(s['installed']) or '—',

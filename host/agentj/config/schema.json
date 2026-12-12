@@ -1000,7 +1000,7 @@
   },
   "agent.default_agent": {
    "type": "boolean",
-   "default": false,
+   "default": true,
    "description": "Default Agent: Agent J's maintenance helper answers while the main AI is down / 默认助手：主 AI 不可用时由 Agent J 的维护助手先接手",
    "aliases": [
     "default agent",
@@ -1010,6 +1010,24 @@
    "apply": "hot",
    "verify": "agentj config get agent.default_agent",
    "since": "0.31.12"
+  },
+  "agent.default_agent_region": {
+   "type": "string",
+   "default": "auto",
+   "description": "Default Agent data region: auto, cn (mainland China) or global (outside it) / 默认助手的数据地区：auto 自动、cn 境内、global 境外",
+   "aliases": [
+    "default agent region",
+    "数据地区"
+   ],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config get agent.default_agent_region",
+   "since": "0.31.13",
+   "enum": [
+    "auto",
+    "cn",
+    "global"
+   ]
   },
   "agent.fallback_skip": {
    "type": "array",

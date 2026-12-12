@@ -656,7 +656,15 @@ def rollback_fields(res) -> dict:
         out["rollback_tail"] = str(res["rollback_tail"])[-ROLLBACK_TAIL_MAX:]
     if res.get("rollback_check") in ROLLBACK_CHECKS:
         out["rollback_check"] = res["rollback_check"]
+    if res.get("rollback_restart_code") in SERVICE_RESTART_WORDS:    # g44: the rollback restart's closed code
+        out["rollback_restart_code"] = res["rollback_restart_code"]
     return out
+
+
+def service_restart_code(res, rec=None) -> str | None:
+    """g44: the closed code of a refused / failed service restart (step service), for both report bodies."""
+    step = (rec or {}).get("step", res.get("step"))
+    return res["detail"] if step == "service" and res.get("detail") in SERVICE_RESTART_WORDS else None
 
 
 SERVICE_STATES = ("inactive", "failed", "activating", "deactivating", "not_loaded", "unknown")
@@ -805,13 +813,16 @@ def body(res: dict, kind: str | None = None) -> str:
             lines.append("service reason: " + res["service_reason"])
     elif category(res.get("reason")) == "doctor_failed":
         lines.append("failed checks: not recorded")
-    if res.get("detail"):
+    if service_restart_code(res, rec):
+        lines.append("restart_code: " + res["detail"])
+    elif res.get("detail"):
         lines.append("detail: " + str(res["detail"])[:120])
     if res.get("stderr_tail"):
         lines += ["installer stderr (last lines, redacted):", str(res["stderr_tail"])]
     rb = rollback_fields(res)
     if rb.get("rollback_failure"):
         lines.append("rollback failure: " + rb["rollback_failure"]
+                     + (" · restart_code: " + rb["rollback_restart_code"] if rb.get("rollback_restart_code") else "")
                      + (" · installed version unchanged: still " + str(res.get("from") or "?")
                         if rb.get("rollback_check") == "version_unchanged" else ""))
     if rb.get("rollback_tail"):
@@ -845,6 +856,9 @@ def _metadata_check_ids(value: str) -> bool:
 META_FIELDS = {
     "from": lambda v: _clean_version(v) == v, "to": lambda v: _clean_version(v) == v,
     "result": lambda v: v in (*RESULTS, "refused"), "reason": _known_reason, "step": lambda v: v in STEPS,
+    # g44: Jarvis ruling 2026-12-12 — closed restart codes and the rollback's category only
+    "restart_code": lambda v: v in SERVICE_RESTART_WORDS,
+    "rollback_failure": _known_reason, "rollback_restart_code": lambda v: v in SERVICE_RESTART_WORDS,
     "failure_stage": lambda v: v in STEPS, "artifact_stage": lambda v: v in ARTIFACT_STAGES,
     "subreason": lambda v: v in SUBREASONS, "cache_status": lambda v: v in ("miss", "invalid"),
     "exception_type": lambda v: v in EXCEPTION_TYPES,
@@ -889,6 +903,8 @@ def metadata_body(res: dict, kind: str | None = None) -> str:
               **({"failed_checks": ", ".join(checks)} if checks and category(res.get("reason")) == "doctor_failed" else {}),
               **({"service_reason": service_reason(res.get("service_reason")) or "unknown"}
                  if "service" in checks and category(res.get("reason")) == "doctor_failed" and "service_reason" in res else {}),
+              "restart_code": service_restart_code(res, rec),
+              **{k: v for k, v in rollback_fields(res).items() if k in ("rollback_failure", "rollback_restart_code")},
               **artifact_fields(res), **exception_fields(res), **dependency_fields(res)}
     if fields["reason"] == "not_owner":     # 0395: nothing ran, no evidence to give
         fields = {**{k: fields.get(k) for k in ("from", "to", "result", "reason", "step")}, "owner_paths": res.get("owner_paths")}

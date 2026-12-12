@@ -1457,7 +1457,7 @@ def _diagnose(st, result, diag, hold=False):
                **({'failed_checks': update.check_ids(diag['failed_checks'])} if diag.get('failed_checks') else {}),
                **({'service_reason': diag['service_reason']} if upgrade_diag.service_reason(diag.get('service_reason')) else {}),
                **({'detail': diag['detail']} if diag.get('detail') else {}),
-               **{k: diag[k] for k in ('rollback_failure', 'rollback_tail', 'rollback_check') if diag.get(k)}}
+               **{k: diag[k] for k in ('rollback_failure', 'rollback_tail', 'rollback_check', 'rollback_restart_code') if diag.get(k)}}
         if result.get('result') == 'rolled_back':
             res.update(result='failed', rollback='ok')
         elif result.get('result') == 'failed' and result.get('reason') == 'rollback_failed':
@@ -1792,8 +1792,8 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
         stage = 'service'
 
         def restart_failed(code):
-            if diagnose:        # vr-upgrade-svc-restart-1210: the recovery receipt's closed code, not a bare ValueError
-                diag['detail'] = upgrade_diag.restart_code(code)
+            # vr-upgrade-svc-restart-1210: the recovery receipt's closed code, not a bare ValueError; g44: the rollback's too
+            (diag if diagnose else rb)['detail' if diagnose else 'restart_code'] = upgrade_diag.restart_code(code)
             return ValueError('restart_failed')
         if restart:
             restart(version)
@@ -1814,7 +1814,10 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
                 if rec.get('target') == version and rec.get('status') == 'ok':
                     break
                 if rec.get('status') in ('failed', 'rolled_back'):
-                    raise restart_failed(rec.get('reason') if rec.get('target') == version else None)
+                    code = rec.get('reason') if rec.get('target') == version else None
+                    if not diagnose and code == 'maintenance_busy' and service_recovery.process_version(st) == version:
+                        break   # g44: busy host refused the rollback's restart; the previous version still serves
+                    raise restart_failed(code)
                 if time.monotonic() >= end:
                     raise restart_failed('restart_receipt_timeout')
                 time.sleep(.25)
@@ -1956,6 +1959,8 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
                 diag['rollback_failure'] = failure_reason(r_e, rb)
                 if rb.get('stderr_tail'):
                     diag['rollback_tail'] = rb['stderr_tail']
+                if rb.get('restart_code'):
+                    diag['rollback_restart_code'] = rb['restart_code']
                 if str(r_e) != 'revocation_downgrade_blocked' and installed_is(job.get('argv'), job.get('from'), runner):
                     result['result'] = 'rolled_back'
                     diag['rollback_check'] = 'version_unchanged'

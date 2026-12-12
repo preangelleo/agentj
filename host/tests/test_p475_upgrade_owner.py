@@ -387,7 +387,11 @@ class MetadataReport(_Mac):
                         # SECURITY-0395-not-owner-dead-end-1204): the receipt of an unattended `not_owner` refusal names
                         # which kinds of Agent J path another account owns — closed words in a fixed order
                         # (upgrade_diag.OWNER_PATHS; test_0395 Receipt). `owner_kind` stays out.
-                        "owner_paths"})
+                        "owner_paths",
+                        # g44 (ticket st_G44Ibc): 贾维斯 ruling 2026-12-12 approves the closed restart code of the upgrade and
+                        # of the rollback plus the rollback's failure category (SERVICE_RESTART_WORDS / KNOWN_REASONS;
+                        # test_g44 Metadata); security review in REPORT-vr-ticket-g44-upgrade-1212.md
+                        "restart_code", "rollback_failure", "rollback_restart_code"})
 
     def test_ruling_locks_the_exact_field_whitelist(self):
         self.assertEqual(frozenset(upgrade_diag.META_FIELDS), self.LOCKED)
@@ -402,8 +406,10 @@ class MetadataReport(_Mac):
         body = upgrade_diag.metadata_body(everything, "uv")
         keys = {ln.split(": ", 1)[0] for ln in body.split("\n")[1:]}
         # 0334 dependency keys only come with an install failure (test_0334 covers them and the 20-line cap)
-        # owner_paths only comes with a not_owner refusal (test_0395)
-        self.assertEqual(keys, self.LOCKED - {"failed_checks", "service_reason", "owner_paths", *upgrade_diag.DEPENDENCY_KEYS})
+        # owner_paths only comes with a not_owner refusal (test_0395); the g44 restart / rollback codes only with a
+        # service-step or rollback failure (test_g44 Metadata)
+        self.assertEqual(keys, self.LOCKED - {"failed_checks", "service_reason", "owner_paths", *upgrade_diag.DEPENDENCY_KEYS,
+                                              "restart_code", "rollback_failure", "rollback_restart_code"})
         self.assertTrue(support.metadata_ok(body))
         for leak in ("catherine", "Permission", "agentj sudo", "platform", "python", "uv tool"):
             self.assertNotIn(leak, body)

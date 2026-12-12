@@ -245,6 +245,7 @@ class Revocations:
                 if not card['fut'].done(): card['fut'].set_result({'result':'denied'})
                 card['revoked']=True
             h.__dict__.pop('_parked_ok',None)
+            h.__dict__.pop('_approval_repeat', None)
             for a in getattr(h,'questions',{}).values():
                 fut = getattr(a,'fut',None)
                 if fut and not fut.done(): fut.set_result(('gone',None,None,None,None))

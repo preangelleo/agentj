@@ -82,7 +82,7 @@ async def report(host, tr, sig=None, *, send=None):
     tr.reported = True
     body = draft(tr, why, sig)             # one string: what the owner saw is what is sent
     qs = card(tr, why, body, _lang(host), sig)
-    decision, picks = await host.question(qs, None, task='default-agent', keep=True)
+    decision, picks = await host.question(qs, None, keep=True)
     pick = picks[0] if decision == 'answer' and picks else None
     act = ACTS[pick[0]] if isinstance(pick, list) and len(pick) == 1 and pick[0] in (1, 2, 3, 4) else None
     host.st.log('default_agent_stuck', reason=why, result=act or decision)

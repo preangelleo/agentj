@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -1930,15 +1931,25 @@ def host_op(st, req: dict, mem: dict, run=None) -> dict:
         ok = upgrade_diag.write(st, keep)
         st.log("upgrade_host", op=op, result="ok" if ok else "refused")
         return {"ok": ok}
-    if op == "health":
-        info = install_kind()
-        try:
-            h = run(new_argv(info) + ["doctor", "--json"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                    timeout=HEALTH_TIMEOUT)
-            rows = json.loads(h.stdout)["checks"]
-        except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as e:
-            _logged(st, "upgrade_host_health_failed", e)
-            return {"ok": False, "why": "doctor"}
+    if op == "health":      # 0.31.13 review: `diag` = the Default Agent's doctor, read-only (doctor.diag), one run at a time, kept 60 s
+        diag = req.get("diag") is True
+        c = mem.setdefault("diag", [threading.Lock(), 0, None]) if diag else [threading.Lock(), 0, None]
+        if c[0].acquire(blocking=False):      # never wait: a waiting request would hold a to_thread worker (re-review N-a)
+            try:
+                if c[2] is None or time.monotonic() - c[1] > 60:
+                    argv = [sys.executable, "-P", "-c", "from agentj import doctor; doctor.diag()"] if diag else \
+                        new_argv(install_kind()) + ["doctor", "--json"]
+                    try:
+                        h = run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=HEALTH_TIMEOUT)
+                        c[1:] = time.monotonic(), json.loads(h.stdout)["checks"]
+                    except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as e:
+                        _logged(st, "upgrade_host_health_failed", e)
+                        return {"ok": False, "why": "doctor"}
+            finally:
+                c[0].release()
+        elif c[2] is None or time.monotonic() - c[1] > 60:
+            return {"ok": False, "why": "busy"}
+        rows = c[2]
         if not isinstance(rows, list):
             return {"ok": False, "why": "doctor"}
         keep = ("id", "status", "summary", "hint", "unverifiable")

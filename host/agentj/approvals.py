@@ -363,6 +363,14 @@ def check_record(st, r: dict, index: dict | None = None) -> str:
         if not c or c.get("kind") != "control" or c.get("tool") != "approval_set" or c.get("object_sha256") not in want:
             return "bad"
         return "auto" if check_record(st, c) in ("ok", "ok_removed") else "bad"
+    if r.get("reason") == "repeat":
+        g = (index or {}).get(str(r.get("grant")))
+        if (not g or g.get("decision") != "allow" or g.get("reason") != "device" or g.get("device") != r.get("device")
+                or g.get("tool") != r.get("tool") or g.get("input_sha256") != r.get("input_sha256")
+                or not isinstance(r.get("ts"), int) or not isinstance(g.get("ts"), int) or not 0 <= r["ts"] - g["ts"] <= 601
+                or sum(x.get("reason") == "repeat" and x.get("grant") == r.get("grant") for x in index.values()) > 1):
+            return "bad"
+        return "auto" if check_record(st, g) in ("ok", "ok_removed") else "bad"
     if r.get("reason") == "parked":
         g = (index or {}).get(str(r.get("grant")))
         if not g or g.get("decision") not in ("allow", "allow_batch") or g.get("reason") != "device" \

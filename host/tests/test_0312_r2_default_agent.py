@@ -224,8 +224,7 @@ class Egress(Base):
         diag.assert_called_once()
         self.assertEqual(h.texts, ['p401'])
         self.assertEqual(FakeOC.made, [])
-        self.assertIn('默认助手先帮你处理', h.notices[0])             # shown at once, then the honest fallback line
-        self.assertEqual(h.notices[1], da.TEXT['zh']['off'])
+        self.assertFalse([n for n in h.notices if '默认助手' in n])   # 0.31.13 V2: unavailable → nothing announced
 
     async def test_zero_retention_model_is_the_one_used(self):
         h, diag = await self.case({FREE})
@@ -389,7 +388,8 @@ class RealAdapter(Base):
             self.assertIn('OPENCODE_SERVER_PASSWORD', seen, base)              # the real chain ran up to the exec
             self.assertEqual(sorted(keys & set(seen)), [], base)
             self.assertFalse(any('pw-canary' in v for v in seen.values()), base)    # NIT-3: no proxy userinfo
-            self.assertEqual(seen.get('HTTPS_PROXY'), 'http://127.0.0.1:8', base)
+            self.assertNotIn('HTTPS_PROXY', seen, base)          # 0.31.13 re-review N-c: a value with credentials is dropped
+            self.assertEqual(seen.get('http_proxy'), 'http://127.0.0.1:8', base)
 
     async def test_foreign_session_stops_the_server(self):
         """FIX-A (a): a session that is neither ours nor our child (e.g. made with the server password) is tampering."""

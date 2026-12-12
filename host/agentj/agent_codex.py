@@ -478,6 +478,7 @@ class CodexAgent(Agent):
             fn = getattr(self.host, "models_changed", None)
             if fn:
                 fn()
+        self.fail_kind = kind               # R-0109 R1: the raw type, not the notice, decides the Default Agent signal
         super().fail_notice(notice)
         if kind == "usage" and not getattr(self, "_quota_no_replay", False):
             from . import quota_resume

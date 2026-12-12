@@ -87,7 +87,7 @@ class NativePlatform:
         # A killed worker's scratch/config/temp files are removed by the parent.
         root = self.host.st.root
         with tempfile.TemporaryDirectory(prefix='setup-native-', dir=root) as scratch:
-            env = {k:os.environ[k] for k in ('HOME','PATH','LANG','SYSTEMROOT','AGENTJ_CLAUDE_BIN','AGENTJ_CODEX_BIN','AGENTJ_OPENCODE_BIN') if k in os.environ}
+            env = {k:os.environ[k] for k in ('HOME','PATH','LANG','SYSTEMROOT','XDG_CONFIG_HOME','AGENTJ_SERVICE_NAME','AGENTJ_CLAUDE_BIN','AGENTJ_CODEX_BIN','AGENTJ_OPENCODE_BIN') if k in os.environ}
             env.update(TMPDIR=scratch, TEMP=scratch, TMP=scratch)
             argv = [sys.executable, '-m', 'agentj.setup_native', action, str(root), scratch]
             if action == 'install':
@@ -145,10 +145,6 @@ async def login(backend, cli, owner_device):
     from . import binaries, harness
     from .setup_login import LoginProcess, LOGIN_ARGV, login_url, _DEVCODE, _ANSI
     exe = binaries.resolve(cli)['path']
-    if not exe:
-        candidate = Path.home()/'.local/share/agentj-setup/npm/bin'/cli
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            exe = str(candidate)
     if not exe:
         raise RuntimeErrorCode('not_installed')
     env = {k:v for k,v in os.environ.items() if not k.startswith('AGENTJ_')}
@@ -213,9 +209,10 @@ def worker(argv):
         cli, source = args
         if cli not in ('claude','codex','opencode') or source not in ('official','mirror'):
             return 1
-        if binaries.resolve(cli)['path']:
-            return 0  # retain the owner's selected existing executable
-        prefix = Path.home()/'.local/share/agentj-setup/npm'
+        prefix = Path.home()/binaries.SETUP
+        found = binaries.resolve(cli)['path']
+        if found and not os.path.realpath(found).startswith(os.path.realpath(prefix)+os.sep):
+            return 0  # retain the owner's selected existing executable (not one found only in our own prefix)
         try:
             install(cli, source, prefix, scratch)
             env_edit(service.env_file(service.name()), {binaries.ENV[cli]:str(prefix/'bin'/cli)})

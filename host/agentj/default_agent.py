@@ -6,27 +6,32 @@ import os
 import re
 import time
 
-from . import default_agent_signals as sig, scratch
+from . import bg, default_agent_gateway as gw, default_agent_signals as sig, scratch
 from .preference_values import get
 
 KEY, REGION = 'agent.default_agent', 'agent.default_agent_region'
-QUIET = PROBE = 900
-TICK = 60
+QUIET, PROBE, TICK = 900, 60, 20     # V7: recovered → back within PROBE + TICK + one probe call (≤ 2 min)
 BACK = re.compile(r'\s*(?:好了|好啦|可以了|恢复了|(?:回到|切回)\s*\S+|(?:go |switch )?back to\b|done\b)', re.I)
 TEXT = {'zh': {'name': '默认助手', 'take': '主力 {h} {why}{when}，默认助手先帮你处理。', 'when': '（约 {t} 恢复）',
                'fail': '默认助手没能完成这一步，可重发或等主力恢复。', 'off': '默认助手现在不可用，这条照常处理。',
                'S0': '还没准备好', 'S1': '暂时被限流', 'rate_limit_5h': '撞到 5 小时限额', 'S2': '周额度用完了',
                'S3': '登录失效了', 'S4': '订阅或余额不可用', 'S5': '没能启动',
                'back': '主力 {h} 已恢复，默认助手已退下。', 'n': '期间处理了 {n} 条消息。',
-               'wait': '主力 {h} 还没恢复，默认助手继续帮你。'},
+               'wait': '主力 {h} 还没恢复，默认助手继续帮你。', 'again': '请把刚才的消息再发一次。'},
         'en': {'name': 'Default Agent', 'take': 'Main AI {h} {why}{when}; the Default Agent is helping meanwhile.',
                'when': ' (back ~{t})', 'fail': 'The Default Agent could not finish this; send again or wait.',
                'off': 'The Default Agent is unavailable; this goes the usual way.', 'S0': 'is not ready',
                'S1': 'is rate-limited', 'rate_limit_5h': 'hit its 5-hour limit', 'S2': 'used its weekly limit',
                'S3': 'is signed out', 'S4': 'has a billing problem', 'S5': 'did not start',
                'back': '{h} is back; the Default Agent stepped aside.', 'n': 'It handled {n} message(s).',
-               'wait': '{h} is not back yet; the Default Agent goes on.'}}
-NOTICE_ID = 'free-v1'     # R8: a new id
+               'wait': '{h} is not back yet; the Default Agent goes on.', 'again': ' Please send your last message again.'}}
+NOTICE_ID, PAID_ID = 'free-v1', 'gateway-v1'      # one notice per route, each shown once
+PAID_NOTE = {'zh': '默认助手现在经 Agent J 的服务使用{region}的云端模型：你发给它的消息和它读到的诊断信息会交给该模型服务处理；'
+                   'Agent J 只记用量，不保存内容。可在设置里关闭；数据地区可在 agentj config 里改。',
+             'en': "The Default Agent now uses a cloud model {region} through Agent J's service: your messages to it and the "
+                   'diagnostics it reads are sent to that model service; Agent J records usage only, not content. You can turn it '
+                   'off in settings and change the data region with agentj config.'}
+REGION_NAME = {'zh': {'cn': '境内', 'global': '境外'}, 'en': {'cn': 'in mainland China', 'global': 'outside mainland China'}}
 REGION_NOTE = {'zh': '默认助手目前使用承诺不留存、不训练的免费模型服务：你发给它的消息和它读到的诊断信息会交给该服务处理。'
                       '可在设置里关闭。',
                'en': 'The Default Agent currently uses a free model service that promises no retention or training: your '
@@ -38,7 +43,8 @@ NOFREE = {'zh': '没有可用的承诺不留存、不训练的免费模型，主
 PROMPT = ("You are Agent J's Default Agent while the owner's main AI ({h}) is down{eta}. Only: set up Agent J and AI tools; "
           "diagnose (agentj doctor / quota, host logs); repair Agent J's own config, sign-in or harness via agentj; draft "
           "agentj feedback (send only if the owner agrees); reconnect relay / service. Other work waits for the main AI{eta}. "
-          "Never read credentials (agentj secret request <NAME>), pay, or name your model. Reply in {lang}.\n\nOwner:\n")
+          "Never read credentials (agentj secret request <NAME>), pay, or name your model. Reply in {lang}; begin with one short "
+          "sentence saying what you did or found.\n\nOwner:\n")
 
 
 def _lang(host):
@@ -67,9 +73,9 @@ def region(prefs=None, lang='zh', h=None):
     return 'cn' if re.match(r'zh(?![-_](?:tw|hk|mo|hant))', str(lang), re.I) else 'global'
 
 
-def _told(st):
+def _told(st, nid=NOTICE_ID):
     from .state import _write_private
-    path = st.root / ('default-agent-notice-' + NOTICE_ID)
+    path = st.root / ('default-agent-notice-' + nid)
     try:
         return path.exists() or _write_private(path, b'1\n')
     except OSError:
@@ -80,26 +86,50 @@ async def take_over(host, agent):
     if not on(host) or getattr(host, '_da', None) or time.time() < getattr(host, '_da_quiet', 0):
         return False
     s = sig.classify(getattr(host, '_fallback_error', ''), owner_turn=sig.owner_turn(agent), harness=getattr(agent, 'kind', ''),
-                     quota=getattr(host, 'meter_state', None))
+                     quota=getattr(host, 'meter_state', None), raw=getattr(host, '_fallback_kind', None))
     if s and s['signal'] == 'S5' and getattr(agent, 'kind', '') != 'opencode' and not await asyncio.to_thread(_any_harness):
         s = sig.classify(harness_ready=False)        # S0: nothing to run the main conversation on yet (R14)
     if not s or not await asyncio.to_thread(_v2):
         return False
     d = Session(host, agent, s)
-    host.agent_notice(d.line())
-    d.model = await asyncio.to_thread(free_model, host)
-    if not d.model:
-        host.agent_notice(d.t['off'])
+    d.gw = await asyncio.to_thread(_gate, host, s['signal'])          # R8: the paid route first, then the free model
+    d.model = d.gw and gw.MODEL or d.free() and await asyncio.to_thread(free_model, host)
+    if not d.model:          # V2: availability is decided before anything is announced
         return False
     host._da = d
-    if not await asyncio.to_thread(_told, host.st):
-        host.agent_notice(REGION_NOTE[_lang(host)])
+    note = await d.note()
+    tid, at = getattr(host, 'cur_turn', None), getattr(host, '_failed_at', None)
+    page = host.hist.get(tid) if at and at[0] == tid is not None else None
+    if page is None:
+        for x in filter(None, (d.line(), note)):
+            host.agent_notice(x)
+    else:   # V3: the failure is on the owner's open page → the notice replaces the raw error there; the stand-in answers it
+        host.hist_update(tid, text='\n\n'.join(filter(None, (page['reply'].get('text', '')[:at[1]].rstrip(), d.line(), note))))
     d.watch = asyncio.get_running_loop().create_task(d._watch())
+    if d.gw:
+        d.hbt = bg.spawn(d._beat(), 'default_agent_beat', host.st.log)
     if s['signal'] == 'S0':
         from .default_agent_stuck import Tracker
         d.tr = Tracker()
         d.job = asyncio.get_running_loop().create_task(d.install())
+    elif page is not None and note is None and getattr(send := getattr(agent, 'cur_send', None), 'text', None):
+        # review: the first take-over only shows the data notice — nothing reaches the third-party model before it was seen
+        host.cur_failed = ok = False      # the stand-in's own failure report may set it again
+        try:
+            ok = await d.turn(send)
+        except Exception:  # noqa: BLE001 — runs in the failed turn's finally: never breaks the owner queue
+            host.st.log('default_agent_turn', result='error')
+        finally:            # review: not answered, or cancelled → the owner's turn stays failed
+            host.cur_failed = host.cur_failed or not ok
     return True
+
+
+def _gate(host, signal):
+    if gw.base():
+        g = gw.Gate(host, signal, region(host.preferences, getattr(host, 'lang', 'zh')))
+        with contextlib.suppress(Exception):
+            if g.open():
+                return g
 
 
 def _any_harness():
@@ -108,9 +138,36 @@ def _any_harness():
     return bool(installed([k for k in KINDS if k != 'opencode']))   # OpenCode = the Default Agent's own runtime
 
 
+def provisional(host):
+    """V9: switch on, no main Agent and no harness but the Default Agent's own OpenCode → a provisional main entry
+    (Claude Code, not installed): the first phone message fails as S5 → S0 → R14, whose pick / switch replaces it."""
+    st = host.st
+    once = st.root / 'default-agent' / 'provisional'    # one-shot: an owner who removes the Agent later keeps that
+    try:
+        if once.exists() or st.agent_config() or not on(host) or _any_harness() or not _v2():
+            return None
+        from . import working_root
+        from .state import _write_private
+        st.set_agent_config('claude', str(working_root.select(st)), None, record_root=False, narrow=True)  # root must exist
+        with contextlib.suppress(OSError):
+            once.parent.mkdir(mode=0o700, exist_ok=True)
+            _write_private(once, b'1\n')
+        st.log('default_agent_provisional', agent='claude')
+        return st.agent_config(prefs=host.preferences)
+    except Exception:  # noqa: BLE001 — as before: no Agent
+        return None
+
+
+def _r14(host, on):
+    if getattr(host, '_da_r14', False) != on:
+        host._da_r14 = on
+        getattr(host, 'status_changed', bool)()
+
+
 async def replied(agent, send):
     """After a main-harness owner turn: the first real reply ends the install phase (R14 step-down, one host notice)."""
     host = agent.host
+    _r14(host, False)
     if getattr(host, '_da', None) or getattr(host, 'cur_failed', True) is not False or agent.halting \
             or not sig.owner_turn(agent):
         return
@@ -131,7 +188,12 @@ async def route(agent, send):
     if s is not None and not on(host):
         await s.end()
     elif s is not None and own and await s.turn(send):
+        if getattr(host, 'turn_shown', True) is False:      # V1: never an empty reply
+            from .default_agent_install import say, still
+            say(host, still(s.inst, s.step, _lang(host)) if s.inst is not None else s.t['fail'], True)
         return None
+    if not getattr(host, '_da', None):
+        _r14(host, False)         # the main harness runs this turn (even if it raises): its own status speaks
     text, note = compactprep.decorate(agent, send), getattr(host, '_da_note', None)
     if note and own and isinstance(text, str):
         host._da_note = None
@@ -153,10 +215,10 @@ def free_model(host):
 
 def adapter_class():
     # OpenCode 2.x only: v1's parent-config behaviour is not live-checked (fail closed → P401)
-    from .agent_opencode import _bin
     from .agent_opencode2 import OpenCodeV2Agent
+    from .fallback import opencode_bin
     from .harness import opencode_v2, selected_version
-    if opencode_v2(selected_version('opencode', _bin('AGENTJ_OPENCODE_BIN', 'opencode'))):
+    if opencode_v2(selected_version('opencode', opencode_bin())):
         return type('DefaultAgentOpenCode', (_OC, OpenCodeV2Agent), {})
 
 
@@ -166,20 +228,60 @@ def _v2():
     return False
 
 
+def _gist(t, limit=70):
+    """V6: the reply's first real sentence (PROMPT: what it did), cut on a clause boundary, never inside a `code` mark."""
+    from .text import clean_line
+    t = re.sub(r'```\w*\n?\s*([^\n`]*)[\s\S]*?(?:```|\Z)|^[ \t]*\|.*', lambda m: m[1] and f' `{m[1].strip()}` ' or ' ', t[:8000], flags=re.M)
+    a = [x for x in re.findall(r'`[^`]+`|.', clean_line(re.sub(r'\*\*|__|^#+ ', '', t, flags=re.M), 4000)) if x != '`']
+    out, cut = '', 0
+    for n, x in enumerate(a):
+        if len(out) + len(x) > limit:
+            return (out[:cut or len(out)].rstrip(' ，,；;：:、') or x.strip('`')[:limit - 1]) + '…'
+        if out or x != ' ':
+            out += x
+        if x in '。！？!?' or x == '.' and a[n + 1:n + 2] in ([], [' ']):
+            if len(out) > 6 or n + 1 == len(a):
+                return out
+            out, cut = '', 0       # a bare 「好的。」 says nothing: the next sentence does
+        elif x in '，,；;：:、 ':
+            cut = len(out)
+    return out
+
+
 def _extra(root, ok):
     return [r for d, ds, fs in os.walk(root) for n in ds + fs
             if (r := os.path.relpath(os.path.join(d, n), root)) not in ok or os.path.islink(os.path.join(d, n))]
 
 
+# N3 (0.31.13): an allowlist, not a deny list — what the fenced OpenCode server and its shell need, nothing else (no key name,
+# no CLAUDE_CONFIG_DIR / CODEX_HOME, no other Agent J socket, no test stand-in); the server password is per launch
+ENV = re.compile(r'HOME|PATH|USER|LOGNAME|SHELL|TERM|TZ|TMPDIR|LANG|LANGUAGE|LC_(ALL|CTYPE|COLLATE|MESSAGES|MONETARY|NUMERIC|TIME)|'
+                 r'XDG_RUNTIME_DIR|SSL_CERT_(FILE|DIR)|NODE_EXTRA_CA_CERTS|(?i:(https?|all|no)_proxy)|OPENCODE_(SERVER_(USERNAME|PASSWORD)|CONFIG_(CONTENT|DIR)|'
+                 r'DISABLE_(?!.*(KEY|TOKEN|SECRET|PASS|AUTH|CRED))[A-Z_]+)|AGENTJ_(ELEVATE_SOCK|INSTANCE)')
+
+
+def origin(v):
+    """review: scheme://host[:port] of a proxy / relay URL — no path or query; None when unparseable / unknown or carrying an
+    '@' anywhere (credentials: `http://u:123/w@h` must not keep 123 as the port)."""
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(v.strip())
+        h, p = u.hostname, u.port
+    except (ValueError, AttributeError):
+        return None
+    if u.scheme.lower() not in ('http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h', 'ws', 'wss') or not h or '@' in v:
+        return None
+    return f'{u.scheme.lower()}://' + (f'[{h}]' if ':' in h else h) + (f':{p}' if p else '')
+
+
 class _OC:
+    gw = None
+
     def _launch_env(self, env):
-        from .fence import PLAN_KEY_ENV
-        from .harness import OPENCODE_KEY_ENV
-        from .provider_runtime import configured, key_name
-        drop = {*PLAN_KEY_ENV, *OPENCODE_KEY_ENV, *map(key_name, configured())}
-        return {k: v for k, v in env.items() if k == 'OPENCODE_SERVER_PASSWORD' or k not in drop and not re.match(
-            r'AGENTSRELAY_|.*(KEY|TOKEN|SECRET|PASSWORD)$', k)} | {k: re.sub('//[^/]*@', '//', env[k]) for k in env
-                                                                   if k.upper() in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY')}
+        out = {k: v if k.upper() == 'NO_PROXY' or not k.upper().endswith('PROXY') else origin(v) for k, v in env.items() if ENV.fullmatch(k)}
+        if self.gw and self.gw.token:
+            out[gw.ENV] = self.gw.token          # R8: from host memory only, never on the argv or in a file
+        return {k: v for k, v in out.items() if v is not None}
 
     def start_refused(self):
         # both config dirs are writable inside the fence: at a (re)start the XDG one is emptied and the other may hold only
@@ -207,13 +309,15 @@ class _OC:
         await super()._attach()
 
     def argv(self, port):
-        h = self.da_home
+        h, c = self.da_home, {'autoupdate': False, 'share': 'disabled', 'small_model': self.cfg['model']}
+        if self.gw:
+            c['provider'] = {'agentj': {'npm': '@ai-sdk/openai-compatible', 'name': 'Agent J', 'models': {'default-agent': {}},
+                                        'options': {'baseURL': gw.base() + '/v1', 'apiKey': '{env:%s}' % gw.ENV}}}
         # no config / plugins from the cwd's parents (FIX-8)
         return ['/usr/bin/env', '-u', 'OPENCODE_CONFIG', 'OPENCODE_DISABLE_PROJECT_CONFIG=1',
                 f"OPENCODE_CONFIG_DIR={self.cfg['dir']}/.opencode",
                 *(f'XDG_{k}_HOME={h}/{k.lower()}' for k in ('CONFIG', 'DATA', 'CACHE', 'STATE')),
-                'OPENCODE_TEST_HOME=' + h, 'OPENCODE_DISABLE_CLAUDE_CODE=1', 'OPENCODE_CONFIG_CONTENT=' + json.dumps(
-                    {'autoupdate': False, 'share': 'disabled', 'small_model': self.cfg['model']}), *super().argv(port)]
+                'OPENCODE_TEST_HOME=' + h, 'OPENCODE_DISABLE_CLAUDE_CODE=1', 'AGENTJ_DEFAULT_AGENT=1', 'OPENCODE_CONFIG_CONTENT=' + json.dumps(c), *super().argv(port)]
 
     def _switch(self, version):
         return False
@@ -259,7 +363,7 @@ class Session:
         self.host, self.agent, self.sig, self.kind, self.model = host, agent, s, getattr(agent, 'kind', ''), model
         self.zh = _lang(host) == 'zh'
         self.t = TEXT['zh' if self.zh else 'en']
-        self.oc = self.home = self.watch = self.job = self.inst = self.tr = None
+        self.oc = self.home = self.watch = self.job = self.inst = self.tr = self.gw = self.hbt = None
         self.lock, self.step = asyncio.Lock(), None
         self.n, self.noted, self.lines = 0, False, []
         self.next_at = 0 if s['signal'] in ('S1', 'S2') and s.get('retry_at') else time.time() + PROBE
@@ -272,10 +376,43 @@ class Session:
         why = self.t.get(self.sig['reason']) or self.t[self.sig['signal']]
         return self.t['take'].format(h=_name(self.kind), why=why, when=self.eta(self.t['when']))
 
+    async def note(self):
+        z = 'zh' if self.zh else 'en'
+        n = ((PAID_ID,), PAID_NOTE[z].format(region=REGION_NAME[z]['cn' if self.gw.region == 'cn' else 'global'])) if self.gw \
+            else ((), REGION_NOTE[z])
+        return None if await asyncio.to_thread(_told, self.host.st, *n[0]) else n[1]
+
+    async def _beat(self):
+        while getattr(self.host, '_da', None) is self and self.gw:
+            await asyncio.sleep(self.gw.every)
+            if self.gw:
+                await asyncio.to_thread(self.gw.beat)
+
+    def _close(self):
+        g, self.gw = self.gw, None
+        if g:
+            bg.spawn(asyncio.to_thread(g.close), 'default_agent_close', self.host.st.log)
+
+    def free(self):
+        # review F1: an explicit data region never hands the owner's chats to the free service (→ P401 instead)
+        return get(self.host.preferences or {}, REGION, 'auto') not in ('cn', 'global')
+
+    async def renew(self):
+        # the new token voids the old one the running stand-in holds → restart it; no token → the free model (or P401).
+        # True = the free route's notice was the whole turn (review F3: nothing leaves before it was seen; N4: shown on every
+        # paid → free switch, so the route shown never mismatches; N3: the owner is asked to resend)
+        if not await asyncio.to_thread(self.gw.open):
+            self._close()
+            self.model = self.free() and await asyncio.to_thread(free_model, self.host)
+            if self.model:
+                await asyncio.to_thread(_told, self.host.st)
+                self.host.agent_notice(REGION_NOTE['zh' if self.zh else 'en'] + self.t['again'])
+        await self._stop()
+        return bool(self.model and not self.gw)
+
     def said(self, t):
-        from .text import clean_line
         if (t or '').strip():
-            self.lines.append(clean_line(t.strip().splitlines()[0], 60))
+            self.lines.append(_gist(t))
 
     def cfg(self, model):
         return {'kind': 'opencode', 'dir': self.home + '/work', 'model': model, 'language': 'zh' if self.zh else 'en',
@@ -285,10 +422,10 @@ class Session:
     async def start(self):
         try:
             cls = await asyncio.to_thread(adapter_class)
-            self.home = await asyncio.to_thread(scratch.make, 'agentj-default-agent-')
-            os.mkdir(self.home + '/work', 0o700)
+            self.home = self.home or await asyncio.to_thread(scratch.make, 'agentj-default-agent-')
+            os.makedirs(self.home + '/work', 0o700, exist_ok=True)
             self.oc = cls(_Host(self.host, self), self.cfg(self.model), persist=False)
-            self.oc.da_home = self.home
+            self.oc.da_home, self.oc.gw = self.home, self.gw
             return True
         except Exception:  # noqa: BLE001
             return False
@@ -299,13 +436,15 @@ class Session:
             return sig.recovered(s, quota=getattr(self.host, 'meter_state', None), now=now)
         return now >= self.next_at
 
-    async def back(self, locked=False):
+    async def back(self, locked=False, owner=False):
+        t0 = time.time()
         try:
             ok = (await asyncio.to_thread(probe, self.kind, (getattr(self.agent, 'cfg', None) or {}).get('model'))).get('ok') is True
         except Exception:  # noqa: BLE001
             ok = False
         if not ok:
-            self.next_at = time.time() + PROBE
+            if not (owner and self.next_at > t0):     # the owner's word probes now, never postpones the schedule
+                self.next_at = t0 + PROBE
             return False
         async with contextlib.nullcontext() if locked else getattr(self.host, 'turn_lock', None) or contextlib.nullcontext():
             if getattr(self.host, '_da', None) is self:
@@ -315,7 +454,7 @@ class Session:
     async def finish(self):
         await self.end()
         h, more = _name(self.kind), self.lines[-3:]
-        self.host.agent_notice('\n'.join([self.t['back'].format(h=h), self.t['n'].format(n=self.n), *('- ' + x for x in more)]))
+        self.host.agent_notice('\n'.join([self.t['back'].format(h=h), self.t['n'].format(n=self.n), *('- ' + x.replace('`', '') for x in more)]))
         from . import provenance
         self.host._da_note = provenance.envelope('agentj-host', NOTE.format(h=h, why=self.sig['reason'], n=self.n),
                                                  provenance.system())
@@ -327,14 +466,15 @@ class Session:
             return
         async with self.lock:
             self.inst = self.inst or await asyncio.to_thread(i.load, self.host.st) or i.new()
+            _r14(self.host, True)          # QA 0.31.13: status session_help false
             try:
                 step = await i.run(self.host, self.inst, self.tr)
             except Exception as e:  # noqa: BLE001 — a host fact, fed to R15
                 self.tr.feed('setup', False, type(e).__name__)
-                return
+                return _r14(self.host, False)
         self.step = step['step']
         if step['step'] == 'manual' and self.inst['later']:
-            self.host.agent_notice(NOFREE['zh' if self.zh else 'en'])
+            i.say(self.host, NOFREE['zh' if self.zh else 'en'])
         if step['step'] in ('wait_reply', 'idle'):
             await self.end()               # the main harness takes the next owner turn; replied() steps down
 
@@ -360,17 +500,27 @@ class Session:
         if self.inst is not None:          # R14: route() passes owner turns only
             from .default_agent_install import owner_says
             if owner_says(self.inst, getattr(send, 'text', '') or ''):
-                await self.install()
+                host._da_say = True        # QA 0.31.13 V1: install lines are this page's reply
+                try:
+                    await self.install()
+                finally:
+                    host._da_say = False
                 return True
-        if self.model not in await asyncio.to_thread(zero_retention_today):
+        if not self.gw and (not self.free() or self.model not in await asyncio.to_thread(zero_retention_today)):   # N1
             await self.end()
             return False
         text = getattr(send, 'text', '') or ''
         word = len(text) <= 40 and BACK.match(text)
-        if (word or self.due()) and await self.back(locked=True):
+        if (word or self.due()) and await self.back(locked=True, owner=bool(word)):
             return False
         if word:
             host.agent_notice(self.t['wait'].format(h=_name(self.kind)))
+        if self.gw and self.gw.due():     # R8: refused, < 10 min or < $0.10 left (review F8: a stand-in notice alone never)
+            if await self.renew():
+                return True
+            if not self.model:
+                await self.end()
+                return False
         host._fallback_used = True
         if self.oc is None and not await self.start():
             host._fallback_used, host._da_quiet = False, time.time() + QUIET
@@ -388,18 +538,23 @@ class Session:
     async def end(self):
         if getattr(self.host, '_da', None) is self:
             self.host._da = None
-        oc, self.oc = self.oc, None
-        for t in (self.watch, self.job):
+        for t in (self.watch, self.job, self.hbt):
             if t is not None and t is not asyncio.current_task():
                 t.cancel()
+        self._close()
+        await self._stop()
+        if self.home:
+            await asyncio.to_thread(scratch.remove, self.home)
+        if self.inst is not None and self.step != 'wait_reply':   # only a switched install outlives the session
+            from .default_agent_install import discard
+            _r14(self.host, False)
+            await asyncio.to_thread(discard, self.host.st)
+
+    async def _stop(self):
+        oc, self.oc = self.oc, None
         if oc is not None:
             with contextlib.suppress(Exception):
                 await oc.halt(False)
                 for t in list(oc.tasks):
                     t.cancel()
                 await oc._stop_control_paths()
-        if self.home:
-            await asyncio.to_thread(scratch.remove, self.home)
-        if self.inst is not None and self.step != 'wait_reply':   # only a switched install outlives the session
-            from .default_agent_install import discard
-            await asyncio.to_thread(discard, self.host.st)

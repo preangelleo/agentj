@@ -17,18 +17,18 @@ SKILL = Path(da.__file__).with_name('skills') / 'agentj-config' / 'SKILL.md'
 
 class Settings(Base):
     def test_schema_defaults_and_values(self):
-        self.assertIs(SCHEMA[da.KEY]['default'], False)
+        self.assertIs(SCHEMA[da.KEY]['default'], True)
         d = preferences.defaults()
-        self.assertIs(d['agent']['default_agent'], False)
-        # 0.31.12 release: off by default, so a host on shipped defaults never starts the Default Agent
+        self.assertIs(d['agent']['default_agent'], True)
+        # 0.31.13: on by default again (QA r1 + r2 passed); the owner's false still switches it off
         from types import SimpleNamespace as NS
-        self.assertFalse(da.on(NS(preferences=d, st=NS(perm_dir=None))))
-        self.assertTrue(da.on(NS(preferences={'agent': {'default_agent': True}}, st=NS(perm_dir=None))))
+        self.assertTrue(da.on(NS(preferences=d, st=NS(perm_dir=None))))
+        self.assertFalse(da.on(NS(preferences={'agent': {'default_agent': False}}, st=NS(perm_dir=None))))
         preferences.validate({'agent': {'default_agent': False}})
-        # security review FIX-5: no owner-facing region setting until the gateway uses it (region() stays internal)
-        self.assertNotIn(da.REGION, SCHEMA)
-        self.assertNotIn('default_agent_region', d['agent'])
-        self.assertNotIn('default_agent_region', SKILL.read_text())
+        # security review FIX-5 held in 0.31.12; R8 (0.31.13) routes by it: an `agentj config` preference, auto by default
+        self.assertEqual(SCHEMA[da.REGION]['enum'], ['auto', 'cn', 'global'])
+        self.assertEqual(d['agent']['default_agent_region'], 'auto')
+        self.assertIn('default_agent_region', SKILL.read_text())
 
     def test_region_rules(self):
         h = lambda zone=None, region=None: {'zone': zone, 'locale': None, 'region': region}

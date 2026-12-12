@@ -187,6 +187,7 @@ class PermissionContext:
     process: object = None
     wait_id: int | None = None
     root_wait: Callable[[], bool] | None = None
+    tool_use_id: str | None = None
 
     @property
     def session(self):
@@ -373,7 +374,14 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         if isinstance(receipt,dict):
             receipt.update(reason='request_continuation',approval_card_shown=False)
         return {'behavior':'allow','updatedInput':inp,**({'grant_info':resumed} if grant_info else {})}
-    from . import approval_offlist
+    from . import approval_offlist, approval_repeat
+    repeat = (confirmed_outbound and child_request is None and not goal_step and not grant_info and gone is not None
+              and type(native_context) is PermissionContext and native_context.tool_use_id
+              and (native_context.tool_use_id, native_context.session, tool, approvals.input_digest(inp), _seam_cwd(host, cwd)))
+    if (repeat and not gone.done() and approval_offlist.source(host)['type'] in ('owner_remote', 'owner_terminal')
+            and (hit := approval_repeat.take(host, repeat)) is not None):
+        return approval_repeat.allowed(host, hit, tool, inp, state_subject, receipt)
+    turn = repeat and (host._task_id() and host._approval_live_authority(), getattr(host.agent, 'cur_send', None))
     listed = goal_card or bool(uv) or task_actions is not None or tool in (approval_offlist.NATIVE_CARDS if harness_permission
                                                               else approval_offlist.CARD_LIST)
     if not listed and (harness_permission or tool not in policy_registry.HOST_TOOLS):
@@ -707,6 +715,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     if goal_step and not goal_card and decision != "allow":
         host.goals.steps.mark_approval(request_agent, request_send, denied=True)
     if decision == 'allow':
+        if repeat and a.uv_ok and request_typed['type'] in ('owner_remote', 'owner_terminal'):
+            approval_repeat.note(host, repeat, a.rid, did, sk, *turn)
         if a.settings_session is not None:
             from . import auth_settings_uv
             auth_settings_uv.mint(host,a.settings_session,a)

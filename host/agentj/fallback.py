@@ -11,7 +11,6 @@ import html
 import json
 import os
 import re
-import shutil
 import subprocess
 import threading
 import urllib.request
@@ -128,8 +127,14 @@ def notify_missing(st, notify, lang):
            'OpenCode no longer lists free DeepSeek. That fallback layer has been skipped.')
 
 
+def opencode_bin():
+    # 0.31.13 V2: the adapter's own lookup (owner PATH + service pin), never serve's narrowed PATH
+    from .binaries import resolve
+    return resolve('opencode')['path']
+
+
 def free_chain(st, lang, notify, exe=None, prefs=None):
-    exe = exe or os.environ.get('AGENTJ_OPENCODE_BIN') or shutil.which('opencode')
+    exe = exe or opencode_bin()
     from .preferences import fallback_skip
     skip = fallback_skip(prefs, st if hasattr(st, 'root') else None)   # 0390: serve's last good copy first: the owner's off list for the layers below (agent.fallback_skip)
     models = free_models(exe) if not {'deepseek', 'glm'} <= skip else None

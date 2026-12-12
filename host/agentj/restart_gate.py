@@ -45,6 +45,42 @@ def readiness(call):
     return _legacy_status_idle(call({"cmd": "status"}))
 
 
+R0102 = (0, 31, 11)       # serves from here judge restart-surviving work themselves (restart_work)
+BOARD_LISTED_MAX = 32     # = busy.MAX_ITEMS: a full list may hide work the old serve did not judge
+
+
+def _plain_version(value):
+    m = re.fullmatch(r"(\d{1,4})\.(\d{1,4})\.(\d{1,4})", value) if isinstance(value, str) else None
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def board_only_busy(call):
+    """vr-ticket-g44 (option A, Jarvis 2026-12-12): a pre-R-0102 serve still counts board work that outlives its restart as
+    busy. → (listed count, serve version) when its own answers say nothing but such work keeps it busy, else None:
+    status idle (turn, asks, task); its generic busy check false; its upgrade impact (P203: the restart_split of the
+    listed board work, cards, friends, tasks, queue) lists only a task due soon; and there IS listed board work to explain
+    the refusal. Not visible here (residual, see ARCHITECTURE): terminal page, secret run, relay --full, auth rescue,
+    native background / shared-session registry, sub-second admissions, and a `bg` the old impact() could not compute."""
+    status = call({"cmd": "status"})
+    version = status.get("version") if isinstance(status, dict) else None
+    plain = _plain_version(version)
+    if plain is None or plain >= R0102 or not _legacy_status_idle(status):
+        return None
+    generic = call({"cmd": "upgrade_ready"})       # no purpose: the old serve's `not busy(host)`
+    if not (isinstance(generic, dict) and generic.get("ok") is True and generic.get("ready") is True):
+        return None
+    board = call({"cmd": "busy_list"})            # first: it refreshes the sources the impact then judges
+    busy = board.get("busy") if isinstance(board, dict) and board.get("ok") is True else None
+    tasks = busy.get("tasks") if isinstance(busy, dict) else None
+    if not isinstance(tasks, list) or not 0 < len(tasks) < BOARD_LISTED_MAX:
+        return None
+    impact = call({"cmd": "upgrade_impact"})
+    items = impact.get("items") if isinstance(impact, dict) and impact.get("ok") is True else None
+    if not isinstance(items, list) or any(not isinstance(x, dict) or x.get("k") != "task_soon" for x in items):
+        return None
+    return len(tasks), version
+
+
 def _legacy_status_idle(status):
     return bool(isinstance(status, dict) and status.get("ok") is True
                 and (status.get("agent_status") == "idle"

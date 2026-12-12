@@ -207,6 +207,9 @@ def wait_ready(st, *, limit=READY_LIMIT, poll=READY_POLL, ctl=None, sleep=time.s
         try:
             if purpose == restart_gate.PURPOSE:
                 agreed = restart_gate.readiness(lambda message: ctl(st, message, 10))
+                bridge = _night_bridge(st) if agreed is False else None
+                if bridge is not None:
+                    agreed = bridge.sample(lambda message: ctl(st, message, 10))
                 if agreed is None and manager_status is not None:
                     # Socket absence while the manager still has a process is unknown, including startup.
                     if manager_status().get('active') not in ('inactive', 'failed', 'not_loaded'):
@@ -230,6 +233,50 @@ def wait_ready(st, *, limit=READY_LIMIT, poll=READY_POLL, ctl=None, sleep=time.s
         if time.monotonic() >= end:
             return 'timeout'
         sleep(poll)
+
+
+class _Bridge:
+    """vr-ticket-g44 (option A): restart_gate.board_only_busy must hold for LEGACY_RECHECK s in a row; host.log says why."""
+
+    def __init__(self, st):
+        self.st, self.since, self.last, self.noted = st, None, None, False
+
+    def sample(self, call):
+        try:
+            proof = restart_gate.board_only_busy(call)
+        except Exception:
+            self.since = None       # an unanswered sample breaks the run (security review F2)
+            raise
+        if proof is None:
+            self.since = None
+            return False
+        now = time.monotonic()
+        if self.since is None or now - self.last > BRIDGE_GAP:
+            self.since = now        # unobserved for too long: hold again
+        self.last = now
+        if now - self.since < restart_gate.LEGACY_RECHECK:
+            return False
+        if not self.noted:
+            self.noted = True
+            with contextlib.suppress(OSError):
+                self.st.log('upgrade_gate', status='bridged', reason='board_only', serve=proof[1], count=proof[0],
+                            held=str(restart_gate.LEGACY_RECHECK))
+        return True
+
+
+_BRIDGES = {}
+BRIDGE_GAP = 60     # s between two positive proofs (the wait's polls; the install steps before the final check)
+NIGHT_HOURS = range(3, 7)     # the unattended attempt starts 03:00–05:00 local; its waits may run past 05:00
+
+
+def _night_bridge(st, now=None):
+    """Only the unattended night upgrade to this very version (job when=night, phase installed, local 03:00–07:00)."""
+    from . import __version__, auto_update
+    job = auto_update.read(st, auto_update.JOB)
+    if (job.get('phase') != 'installed' or job.get('when') != 'night' or job.get('to') != __version__
+            or time.localtime(now).tm_hour not in NIGHT_HOURS):
+        return None
+    return _BRIDGES.setdefault(str(st.root), _Bridge(st))
 
 
 def _legacy_cutover(st):

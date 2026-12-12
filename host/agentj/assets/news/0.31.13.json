@@ -1,0 +1,84 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.13",
+ "items": [
+  {
+   "zh": {
+    "what": "默认助手默认开启：主力 AI（如 Claude Code）被限流、额度用完、要重新登录或起不来时，默认助手先接手你的消息，帮你排查、修 Agent J 设置或重新连接，并在主屏告诉你它接手了。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The Default Agent is now on by default. When your main AI (such as Claude Code) is rate-limited, out of quota, needs to sign in again or will not start, it takes your messages, helps you diagnose, fix Agent J settings or reconnect, and says so on the main screen.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "主力恢复后约两分钟内自动切回，附几行摘要说明做了什么。第一次接手前会先说明数据怎么处理。不想要可以跟 Agent 说「关掉默认助手」。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "About two minutes after your main AI is back, the Default Agent hands over with a few lines on what it did. Before its first takeover it explains how your data is handled. To turn it off, tell your Agent “turn off the Default Agent”.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "新电脑上还没装任何 AI 时，默认助手会带你装好、登录并切回主力。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "On a new computer with no AI installed yet, the Default Agent walks you through installing one, signing in and switching to it.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "AI 报错时不再把整段原始错误数据贴给你，只显示错误码和一句看得懂的原因。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When the AI reports an error you now see the error code and one readable reason instead of the raw error data.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复同一个操作在你批准后又重复弹出确认卡的问题：同一次调用只确认一次。新的一次操作仍会单独请你确认。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed an approved step asking for confirmation again: the same call is confirmed once. A new step still asks you separately.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复从较早版本自动升级时，后台有长期任务就每晚升级失败、还误报「回滚失败」的问题：升级到这一版后，夜间无人使用时会自动完成升级；真回滚失败时报告会写明原因码。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed automatic updates from older versions failing every night, and reporting a rollback failure, while a long background task was running. After updating to this version the update finishes on its own at night when nobody is using the computer; a real rollback failure now reports its reason code.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

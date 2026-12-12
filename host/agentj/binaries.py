@@ -14,6 +14,7 @@ from . import fence
 owner_path = getattr(fence, "owner_path", lambda e: e.get("PATH", ""))
 NAMES = ("claude", "codex", "opencode", "kimi", "qwen", "dsh")
 ENV = {n: "AGENTJ_" + n.upper() + "_BIN" for n in (*NAMES, "gemini")}
+SETUP = ".local/share/agentj-setup/npm"
 
 
 def wrapper(path):
@@ -132,10 +133,11 @@ def _resolve(name, e):
     override = e.get(ENV[name]) or e.get(ENV[name].replace("AGENTJ_", "AGENTJARVIS_"))
     home = Path(e.get("HOME", str(Path.home())))
     original = (str(home / override[2:]) if override.startswith("~/") else override) if override else shutil.which(name, path=owner_path(e))
-    if not original and not override and name == "opencode":
-        native = home / ".opencode/bin/opencode"
+    # V1: last, the npm prefix of R14's official install (setup_native.worker)
+    for native in [] if original or override else [home / ".opencode/bin/opencode"] * (name == "opencode") + [home / SETUP / "bin" / name]:
         if native.is_file() and os.access(native, os.X_OK):
             original = str(native)
+            break
     result = {"requested": original, "path": None, "wrapper": False, "reason": "missing"}
     if not original or not Path(original).is_file() or not os.access(original, os.X_OK):
         return result

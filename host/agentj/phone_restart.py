@@ -248,6 +248,7 @@ async def _reopen(host, old, cfg, sid, replacement, fresh, stale, ended):
         for gid in list(getattr(host, 'grants', {})):
             host.end_grant(gid, 'turn_end')
         host.__dict__.pop('_parked_ok', None)
+        host.__dict__.pop('_approval_repeat', None)
         for attempt in range(2):
             if host.stopped():
                 replacement()  # do_resume starts this dormant actor after the owner's explicit resume

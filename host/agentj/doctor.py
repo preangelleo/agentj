@@ -1702,7 +1702,7 @@ def check_heartbeat_prompt():
               "设置 → 心跳 → 合并出厂清单 / Settings → Heartbeat → Merge factory checklist")
 
 
-def run(st: State | None = None, offline: bool = False) -> list[dict]:
+def run(st: State | None = None, offline: bool = False, diag: bool = False) -> list[dict]:
     st = st or State()
     try:
         svc = service.status()
@@ -1725,13 +1725,13 @@ def run(st: State | None = None, offline: bool = False) -> list[dict]:
     mode_row = check_session_mode(st)
     if mode_row:
         out.append(mode_row)
-    inbound_row = check_shared_inbound(st)
+    inbound_row = check_shared_inbound(st, read_only=diag)
     if inbound_row:
         out.append(inbound_row)
     statusline_row = check_shared_statusline(st)
     if statusline_row:
         out.append(statusline_row)
-    hooks_row = check_shared_hooks(st)
+    hooks_row = check_shared_hooks(st, read_only=diag)
     if hooks_row:
         out.append(hooks_row)
     shared_row = check_codex_shared(st)
@@ -1746,7 +1746,7 @@ def run(st: State | None = None, offline: bool = False) -> list[dict]:
     reach_row = check_chatgpt(st, offline)
     if reach_row:
         out.append(reach_row)
-    out += [check_agent_cli(st, svc), check_harness(svc), *filter(None, [check_claude_task_auth(st)]),
+    out += [check_agent_cli(st, svc), check_harness(svc), *filter(None, [check_claude_task_auth(st, read_only=diag)]),
             check_fence(st), check_danger(st), check_passphrase(st), check_bound(st), check_seat(st), *filter(None, [check_jev_key(svc)]), check_onboarding(st),
             check_serve(st), check_friends(st, _serve_status(st)), *filter(None, [check_turn(st, _serve_status(st))]), check_service(_seen(st, svc), service.legacy_status()), check_resources(svc), check_alias(),
             check_estop(st), check_tasks(st), check_activity(st), *filter(None, [check_plaza(st)])]
@@ -1912,8 +1912,35 @@ def run_read_only(st=None):
     return rows
 
 
+def _host_rows():
+    """0.31.13 V4: in the Default Agent's fence (scratch XDG, hidden state) the host's own rows — what its main harness sees,
+    local relay and state — over the elevate `health` op with `diag` (review: read-only on the host; only a serve of this very
+    version is asked — an older one would run its full doctor); None → the fenced rows."""
+    if os.environ.get("AGENTJ_DEFAULT_AGENT") != "1" or not _fenced():
+        return None
+    h = update.host_channel(st := State()) and update._host(st, "health", update.HEALTH_TIMEOUT + 30, diag=True) or {}
+    rows = [r for r in h.get("checks") or () if isinstance(r, dict) and r.get("status") in MARK and isinstance(r.get("summary"), str)]
+    return [{"id": "", "hint": "", **r} for r in rows] or None
+
+
+def diag():
+    """Serve's `health` op with `diag` (the Default Agent's doctor): read-only — no upgrade repair or hand-off, shared hooks /
+    inbound / task auth inspected only — and nothing identifying (it reaches a third-party model): no account slug or peer
+    id, URLs as scheme://host[:port], host / user names and homes redacted."""
+    from .default_agent import origin
+    from .upgrade_diag import redact
+    rows = run(diag=True)
+    for r in rows:
+        if r["id"] == "bound" and r["status"] == OK or r["id"] == "friends" and r["summary"].startswith("开"):
+            r["summary"] = "已绑定 / bound" if r["id"] == "bound" else "已开 / on"
+        for k in ("summary", "hint"):
+            r[k] = redact(re.sub(r"(?i)[a-z][a-z0-9+.-]*://[^\s)]+", lambda m: origin(m[0]) or "<url>", r.get(k) or ""))
+    print(json.dumps({"checks": rows}, ensure_ascii=False))
+
+
 def main(as_json: bool = False, offline: bool = False, isolation_only: bool = False, upgrade_only: bool = False, post_upgrade: bool = False, read_only: bool = False) -> int:
-    checks = run_read_only() if read_only else [isolation_preflight()] if isolation_only else run_upgrade() if upgrade_only else run(offline=offline)
+    host = None if read_only or isolation_only or upgrade_only or offline else _host_rows()
+    checks = host or (run_read_only() if read_only else [isolation_preflight()] if isolation_only else run_upgrade() if upgrade_only else run(offline=offline))
     # Also handles old apply versions that only know plain `doctor --json`.
     st = State()
     upgrade_context = not read_only and not offline and not isolation_only and not _fenced() and (post_upgrade or update.upgrade_due(st))
@@ -1923,7 +1950,7 @@ def main(as_json: bool = False, offline: bool = False, isolation_only: bool = Fa
             checks = run_upgrade(st) if upgrade_only else run(offline=False)
         if "upgrade-handoff" in ids:    # #460: read by service_recovery.via_host through the host's `health` op
             checks.append(_c("upgrade-handoff", OK, "升级后的服务重启已安排 / the upgraded service's restart is scheduled"))
-    if not (read_only or isolation_only or upgrade_only or upgrade_context):
+    if not (read_only or isolation_only or upgrade_only or upgrade_context or host):
         if finding := check_notify_schedules(st):
             checks.append(finding)
     failed = bool(update.upgrade_blockers(checks)[0]) if upgrade_context else any(c["status"] == FAIL for c in checks)

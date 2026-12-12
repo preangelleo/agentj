@@ -22,7 +22,7 @@ import time
 import weakref
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as dc_replace
 
 from websockets.asyncio.client import connect
 
@@ -3716,7 +3716,8 @@ class Host:
         if since > self.seq:            # a device that remembers a seq from before this serve started: replay it all
             since = 0
         status = self._status_msg()
-        if newly_paired and "session_help" in status and not status["session_help"] and self.agent.cfg.get("shared_session_id"):
+        if newly_paired and "session_help" in status and not status["session_help"] and self.agent is not None \
+                and not getattr(self, "_da_r14", False) and self.agent.cfg.get("shared_session_id"):
             status["agent"] = self.agent.kind
             status["session_help"] = "new_device"
         await self.send_app(s, status)
@@ -3917,6 +3918,8 @@ class Host:
                         and isinstance(self.agent, SharedClaudeAgent) and self.agent.startup_reconnecting()):
                     # Old remotes offer repair for a named, down Agent regardless of session_help.
                     m.update(s="down", agent=None)
+        if getattr(self, "_da_r14", False):
+            m["session_help"] = False     # R-0109 R14 install assistant at work
         if m["s"] == "waiting" and self._open_question():
             m["kind"] = "question"
         if m["s"] == "working" and self.phase_now:
@@ -5517,15 +5520,16 @@ class Host:
             return False
         said = getattr(self, "agent_said_at", 0)
         from .system_text import remote
+        self._failed_at = (self.cur_turn, len(page["reply"].get("text") or ""))   # 0.31.13 V3: default_agent.take_over
         self.agent_text(remote(one(self.lang, text)))
         self.agent_said_at = said
         login_flow.mark(self, self.cur_turn, login_flow.take_pending(self))
         return True
 
-    def fallback_failure(self, text: str) -> None:
+    def fallback_failure(self, text: str, kind: str | None = None) -> None:
         from .privacy import owner_text
         from .silent import strip_markers
-        self._fallback_error = owner_text(strip_markers(text)[:4000])
+        self._fallback_error, self._fallback_kind = owner_text(strip_markers(text)[:4000]), kind
 
     def _quota_pct(self):
         h5 = self.meter_state.get("h5")
@@ -5757,7 +5761,7 @@ class Host:
         approval_material.turn_start(self, send)
         if (peers := getattr(self, "peers", None)) is not None:
             peers.xfer.begin_execution(send)
-        self._fallback_error, self._fallback_used = "", False
+        self._fallback_error, self._fallback_used, self._fallback_kind = "", False, None
         self._turn_send = send                        # owner_failure: the queue clears agent.cur_send before turn end
         if getattr(self, "heartbeat", None) is not None:
             self.heartbeat.usage_start(send)
@@ -6421,6 +6425,8 @@ class Host:
                                         launch_context = PermissionContext(self, w, launch_context.cwd,
                                                                            wait_id=rid, root_wait=root_wait)
                                         wait = roster.permission_wait(m['tool_use_id'])
+                                if launch_context is not None and isinstance(m.get("tool_use_id"), str) and len(m["tool_use_id"]) <= 128:
+                                    launch_context = dc_replace(launch_context, tool_use_id=m["tool_use_id"])
                                 with wait:
                                     ans = await self.ask(clean_line_tool(tool), tool_input, gone.get(rid), _harness_permission=True, _native_context=launch_context,
                                                          **({"background": background} if background else {"background": "detached"} if stale else {}))
@@ -7073,6 +7079,7 @@ class Host:
         self.emit("estop", on=True, by=by)
         self.activity("estop", by=name)
         self.__dict__.pop("_parked_ok", None)
+        self.__dict__.pop("_approval_repeat", None)
         self.__dict__.pop("_uv_list_resumes", None)    # Exact question continuations also die with emergency stop.
         for a in list(self.asks.values()):
             if not a.fut.done():
@@ -10419,6 +10426,9 @@ class Host:
                 self.st.log("orders_bridge", lost=len(lost))
             except Exception as e:  # noqa: BLE001 — orders never stop serve
                 bg.swallowed(self.st.log, "orders_bridge_failed", e, every=0)
+        if not self.agent_cfg:                       # V9: zero harness + Default Agent on → R14 (default_agent.provisional)
+            from . import default_agent
+            self.agent_cfg = await asyncio.to_thread(default_agent.provisional, self)
         if self.agent_cfg:
             psock = self.st.perm_sock_path
             self.st.perm_dir.mkdir(mode=0o700, exist_ok=True)

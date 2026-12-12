@@ -1,5 +1,5 @@
 {
-  "version": "0.31.12",
-  "zh": "修复后台子 Agent 完成通知让你刚下的指令被当成来源不明而拒绝的问题；完成通知先于你的消息到达时，对外发送照旧要你确认。",
-  "en": "Fixed your turn being refused as unknown-source after a background sub-agent notice; if the notice comes first, sending out still needs your approval."
+  "version": "0.31.13",
+  "zh": "默认助手默认开启：主力 AI 被限流或起不来时先接手，恢复后自动切回；同一次调用批准后不再重复弹卡；修复旧版本有后台任务时每晚升级失败。",
+  "en": "Default Agent on by default: covers when your main AI is limited or down; one call is approved once; old versions with background tasks now update at night."
 }

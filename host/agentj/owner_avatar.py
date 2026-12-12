@@ -118,7 +118,7 @@ class _Host:
     def turn_failed(self):
         pass
 
-    def fallback_failure(self, _text):
+    def fallback_failure(self, _text, _kind=None):
         pass
 
     def agent_status(self, _s):
