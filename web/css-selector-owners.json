@@ -1537,7 +1537,7 @@
   ],
   "source6ProducerBindings": {
     "public/index.html": "8caeb1d9564076dd1ca87931f235a72be20ccbced38f36c1eb3eec6ff5fada0b",
-    "public/app.js": "59fe944d9b1196ba0dbf900959ee15243f6f803b783dd42d38f89fdee2e57706",
+    "public/app.js": "e9e803917272a39d4f8cb673a67365dd868bb0b29a267875b9f619c9c17b0d8d",
     "public/js/sendvol.js": "79eba168a4e860f1a17d0a2bc1054d1feff32f9549edfe349cc9609802360e80",
     "public/app.css": "fa52a3537142fcc60298c2c8622af7d6898c33ca93d17716bb842eeaadcf6e25",
     "public/js/relay.js": "94edd2e06ce3d17863de42165fdb25cdfe426d226e3d33f40ab058814f6eb0d3",

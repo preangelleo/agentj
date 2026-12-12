@@ -192,6 +192,7 @@ CONFIG_KEYS = MappingProxyType({
     **dict.fromkeys(('channels.items','telegram.groups','telegram.private_domains','telegram.forward','telegram.owner_commands'), 'Change inbound identity/routing or who can issue owner commands.'),
     **dict.fromkeys(('proxy.https_env','proxy.http_env','proxy.no_proxy_env','proxy.https','proxy.http','proxy.no_proxy'), 'Redirect outbound authenticated service traffic or bypass its configured route.'),
     **dict.fromkeys(('updates.mode','updates.auto_install','updates.skill_categories'), 'Change permission for installing executable host or skill updates.'),
+    **dict.fromkeys(('agent.default_agent','agent.default_agent_region'), 'Change whether the Default Agent may handle messages or where it processes them.'),
     'support.auto_submit': 'Send the Agent\'s support tickets without the owner\'s phone preview.',
 })
 

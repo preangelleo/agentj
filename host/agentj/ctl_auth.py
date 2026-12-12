@@ -36,7 +36,8 @@ CLAIM_TTL = 30
 AGENT_ENV = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
              "OPENCODE", "AGENTJ_PERM_TOKEN", "AGENTJ_PERM_SOCK", "AGENTJ_FENCED")
 SECURITY_PREFIXES = ("agent.allow_docker", "agent.approvals", "agent.high_risk_warnings", "agent.isolation",
-                     "agent.session_mode", "agent.working_root", "agent.private_instructions_file", "approval.", "human.",
+                     "agent.session_mode", "agent.working_root", "agent.private_instructions_file",
+                     "agent.default_agent", "approval.", "human.",
                      "jev.", "security.", "telegram.", "channels.", "updates.", "proxy.", "notify.")
 
 

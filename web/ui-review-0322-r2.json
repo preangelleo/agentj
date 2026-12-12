@@ -62,8 +62,9 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "00cd12e7ff4dad302a800d07cdf2544951a04ded4cacddea871c8ac9b7e8ee76",
+      "sha256": "0990c9774cae0df7264276bdc68800c35cb07bbdeee64be9d2cb8469a1cbab19",
       "approved": [
+        "R0114-unknown-price-increment-1212",
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.75_night_review",
@@ -220,8 +221,9 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "e804c4a88038bb2cfaff45d6129dcd4bb87aed06e528197091389e39efe7357b",
+      "sha256": "bfc5f54f56d79fb733fc5ccf24353bf65fa3f965fe45af62b38b51292c64a382",
       "approved": [
+        "R0114-unknown-price-increment-1212",
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.75_night_review",
@@ -270,8 +272,9 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "efce6a663558c079a84cb9b837a3c6b6b459294c3e33660439a9234d2025e130",
+      "sha256": "7ffffe980c5bd41b56d4d46de7363812c73c35f1cc3cb2ab0623ebe42d319e55",
       "approved": [
+        "R0114-unknown-price-increment-1212",
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.75_night_review",
@@ -320,8 +323,9 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "c391c0594b24cbb5b3bf028ad6a03c47ed79c0f3b89b7c81106bcce34f4a137d",
+      "sha256": "4a2b52e84f850ccb5321578fc68a09d0db920418bb113bafb1755affbdb38b32",
       "approved": [
+        "R0114-unknown-price-increment-1212",
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.75_night_review",
@@ -370,8 +374,9 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "eec18ee7925990d18d1b0cc5d22eeaaebacfd97896678ab0ad83e946e3a68ee2",
+      "sha256": "32cb84863e83e33b33a0a57e3761ceded7a7bd07365c907ad88d2f101ecaad7a",
       "approved": [
+        "R0114-unknown-price-increment-1212",
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.75_night_review",

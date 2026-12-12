@@ -9138,6 +9138,8 @@ class Host:
             if callable(refresh) and (pending is None or pending.done()):
                 async def refresh_catalogue():
                     from .agent_opencode import HTTPError
+                    from . import model_catalog
+                    await model_catalog.update(self)
                     with contextlib.suppress(OSError, ValueError, HTTPError, AttributeError, asyncio.TimeoutError):
                         await asyncio.wait_for(refresh(), MODEL_REFRESH_TIMEOUT)
                 self._catalogue_refresh_task = asyncio.create_task(refresh_catalogue())
@@ -10538,6 +10540,8 @@ class Host:
         self.mail = Mail(self)
         jobs.append(asyncio.create_task(self.mail.run()))
         jobs.append(asyncio.create_task(self.mail.triage.run()))
+        from . import model_catalog
+        jobs.append(asyncio.create_task(model_catalog.loop(self)))
         from . import support, support_outbox    # 0311 always-send: queued support messages retried until delivered
         support.AGENT_DIR = lambda: (self.agent_cfg or {}).get("dir")
         jobs.append(asyncio.create_task(support_outbox.loop(self)))

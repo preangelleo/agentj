@@ -1199,6 +1199,37 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     return a
 
 
+def assistant_argv(argv: list[str], workdir: str, home: str) -> list[str]:
+    """Default assistant only: keep the fence's hidden views, narrow every host bind.
+
+    The fresh scratch HOME is the only writable host tree; tmpfs mounts remain
+    private. Socket connections still work through a read-only agentperm mount.
+    """
+    h, work = _real(home), _real(workdir)
+    if h == _real('~') or not _under(work, h) or work == h:
+        raise ValueError('invalid assistant workspace')
+    a = list(argv)
+    if sys.platform == 'darwin':
+        if a[:2] != [SANDBOX_EXEC, '-p']:
+            raise ValueError('assistant requires isolation')
+        a[2] += '(deny file-write* (require-not (subpath (param "ASSISTANT_HOME"))))\n'
+        a[3:3] = ['-D', 'ASSISTANT_HOME=' + h]
+        return a
+    if '--' not in a or a[1:4] != ['--dev-bind', '/', '/']:
+        raise ValueError('assistant requires isolation')
+    # Reuse ALL existing redactions and readonly mounts, including code under
+    # /tmp. No ordinary host bind (root, checkout, HOME, agentperm) stays writable.
+    i = 0
+    while i < len(a) and a[i] != '--':
+        op = a[i]
+        if op == '--bind' or op == '--dev-bind' and a[i + 1:i + 3] == ['/', '/']:
+            a[i] = '--ro-bind'
+        i += 3 if op in ('--bind', '--ro-bind', '--dev-bind', '--dev-bind-try', '--setenv', '--symlink') else 1
+    at = a.index('--')
+    a[at:at] = ['--bind', h, h]
+    return a
+
+
 def _check_order(a, back, hidden=()) -> None:
     t, r, i, rev = [], [], 0, set()
     views = {v for k, v in enumerate(a[1:]) if a[k] == "--remount-ro" and not any(_under(h, v) for h in hidden)}

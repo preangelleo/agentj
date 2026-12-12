@@ -6106,7 +6106,8 @@ export default {
   "r0071.leadPlaza": "这张卡来自广场，它会做什么都列在「详情」里。看过后，再点一次开关就打开。",
   "r0071.leadPlazaDl": "这张卡来自广场。打开时，Agent J 主机会下载它要的数据，核对无误后存好；它会做什么都列在「详情」里。再点一次开关就打开。",
   "r0071.installing": "正在下载并核对数据，一般几秒钟……",
-  "r0071.failed": "没装好：Agent J 主机没能下载这份数据，可能是它连不上网络。"
+  "r0071.failed": "没装好：Agent J 主机没能下载这份数据，可能是它连不上网络。",
+  "use.unknownPrice": "未知价"
  },
  "en": {
   "p0287.hideDone": "Hide completed",
@@ -12214,6 +12215,7 @@ export default {
   "r0071.leadPlaza": "This card comes from the Plaza. Everything it can do is listed under Details. Tap the switch again to turn it on.",
   "r0071.leadPlazaDl": "This card comes from the Plaza. When you turn it on, your Agent J host downloads the data it needs, checks it and stores it. Everything it can do is listed under Details. Tap the switch again to turn it on.",
   "r0071.installing": "Downloading and checking the data — usually a few seconds…",
-  "r0071.failed": "Not installed: your Agent J host couldn't download the data. It may not be able to reach the internet."
+  "r0071.failed": "Not installed: your Agent J host couldn't download the data. It may not be able to reach the internet.",
+  "use.unknownPrice": "Unknown price"
  }
 };

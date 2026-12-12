@@ -277,6 +277,13 @@ def origin(v):
 class _OC:
     gw = None
 
+    def launch_argv(self, argv):
+        from . import fence
+        wrapped = super().launch_argv(argv)
+        if wrapped is None:
+            return None
+        return fence.assistant_argv(wrapped, self.cfg['dir'], self.da_home)
+
     def _launch_env(self, env):
         out = {k: v if k.upper() == 'NO_PROXY' or not k.upper().endswith('PROXY') else origin(v) for k, v in env.items() if ENV.fullmatch(k)}
         if self.gw and self.gw.token:
@@ -315,6 +322,7 @@ class _OC:
                                         'options': {'baseURL': gw.base() + '/v1', 'apiKey': '{env:%s}' % gw.ENV}}}
         # no config / plugins from the cwd's parents (FIX-8)
         return ['/usr/bin/env', '-u', 'OPENCODE_CONFIG', 'OPENCODE_DISABLE_PROJECT_CONFIG=1',
+                'HOME=' + h, 'TMPDIR=' + h + '/tmp', 'TMP=' + h + '/tmp', 'TEMP=' + h + '/tmp', 'XDG_RUNTIME_DIR=' + h + '/runtime',
                 f"OPENCODE_CONFIG_DIR={self.cfg['dir']}/.opencode",
                 *(f'XDG_{k}_HOME={h}/{k.lower()}' for k in ('CONFIG', 'DATA', 'CACHE', 'STATE')),
                 'OPENCODE_TEST_HOME=' + h, 'OPENCODE_DISABLE_CLAUDE_CODE=1', 'AGENTJ_DEFAULT_AGENT=1', 'OPENCODE_CONFIG_CONTENT=' + json.dumps(c), *super().argv(port)]
@@ -416,14 +424,15 @@ class Session:
 
     def cfg(self, model):
         return {'kind': 'opencode', 'dir': self.home + '/work', 'model': model, 'language': 'zh' if self.zh else 'en',
-                'fence': True, 'docker': False, 'high_risk_warnings': True, 'follow_harness': False,
+                'fence': True, '_isolation_strict': True, 'docker': False, 'high_risk_warnings': True, 'follow_harness': False,
                 'session_mode': 'independent'}
 
     async def start(self):
         try:
             cls = await asyncio.to_thread(adapter_class)
             self.home = self.home or await asyncio.to_thread(scratch.make, 'agentj-default-agent-')
-            os.makedirs(self.home + '/work', 0o700, exist_ok=True)
+            for name in ('work', 'tmp', 'runtime'):
+                await asyncio.to_thread(os.makedirs, self.home + '/' + name, 0o700, exist_ok=True)
             self.oc = cls(_Host(self.host, self), self.cfg(self.model), persist=False)
             self.oc.da_home, self.oc.gw = self.home, self.gw
             return True

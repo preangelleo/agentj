@@ -239,7 +239,7 @@ class Wire(unittest.TestCase):
         self.assertRegex(sec, r"ignore")
 
     def test_the_shipped_page_reads_a_closed_field_list(self):
-        """web/public/js/useof.js copies named fields only, so an older page drops `usd_est` and renders as before."""
+        """The page copies only approved fields, with estimates separate from actual USD."""
         src = AJ / "web" / "public" / "js" / "useof.js"
         if not src.is_file():
             self.skipTest("web sources are not part of this tree")
@@ -247,8 +247,9 @@ class Wire(unittest.TestCase):
         body = js[js.index("export function useOf"):]
         self.assertRegex(body, r"const o = \{ s: NUM\(u\.s")
         self.assertNotRegex(body, r"\.\.\.u\b|Object\.assign\(|Object\.entries\(u\)|for \(const \w+ in u\)")
-        self.assertEqual(set(re.findall(r"\bu\.(\w+)", body)) - {"s", "i", "o", "cr", "cw", "usd", "est", "b", "q", "tps",
+        self.assertEqual(set(re.findall(r"\bu\.(\w+)", body)) - {"s", "i", "o", "cr", "cw", "usd", "usd_est", "est", "b", "q", "tps",
                                                                  "tool_s", "m", "h"}, set())
+        self.assertRegex(body, r"usd_est: NUM\(u\.usd_est, 1e6\)")
 
 
 if __name__ == "__main__":

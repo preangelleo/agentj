@@ -1168,6 +1168,25 @@ class Agent:
     # ------------------------------------------------ model and effort pill (PROTOCOL §10.11)
     EFFORTS: tuple | None = None      # the harness's effort levels when its model list does not say (None = no effort)
 
+    @property
+    def models_cache(self) -> list:
+        from . import model_catalog
+        native = getattr(self, "_native_models_cache", [])
+        providers = {m["id"].split("/", 1)[0] for m in native if "/" in m.get("id", "")}
+        current = next((d.get("model") for d in (getattr(self, "cfg", {}), getattr(self, "thread", {}),
+                       getattr(self, "human", {})) if isinstance(d, dict) and d.get("model")), None)
+        rows = model_catalog.models(self.kind, native, blocked=getattr(self, "_hidden_models", ()),
+                                    allowed_providers=providers if self.kind == "opencode" else None, current=current)
+        unavailable = set(getattr(self, "unavailable_models", ())) | set(getattr(self, "_disabled_models", ()))
+        for row in rows:
+            if row["id"] in unavailable:
+                row["disabled"] = True
+        return rows
+
+    @models_cache.setter
+    def models_cache(self, rows):
+        self._native_models_cache = rows
+
     def cur_model(self) -> str | None:
         return self.cfg.get("model")
 
@@ -1176,7 +1195,7 @@ class Agent:
 
     async def list_models(self) -> list[dict]:
 
-        if not self.models_cache:
+        if not getattr(self, "_native_models_cache", []):
             with contextlib.suppress(Exception):
                 await self.refresh_models()
         return self.models_cache
@@ -1674,7 +1693,7 @@ class ClaudeAgent(Agent):
             if first:
                 m = self.cur_model()
                 self.meter(model=m, model_name=self.model_name(m), effort=self.cur_effort())
-                if not self.models_cache and getattr(self, "_models_task", None) is None:
+                if not getattr(self, "_native_models_cache", []) and getattr(self, "_models_task", None) is None:
                     self._models_task = asyncio.get_running_loop().create_task(self.refresh_models())
         elif t == "system" and ev.get("subtype") == "status":
             if ev.get("status") == "compacting":

@@ -1,0 +1,15 @@
+{
+  "schema": "agentj.models/v1",
+  "revision": 1,
+  "harnesses": {
+    "codex": [
+      {"id": "gpt-6.2-astra", "name": "GPT-6.2-Astra", "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-6.3-astra", "name": "GPT-6.3-Astra", "efforts": ["low", "medium", "high", "xhigh"]}
+    ]
+  },
+  "prices": {
+    "gpt-6.2-astra": {"in": 8, "out": 40, "cr": 0.4},
+    "gpt-6.3-astra": {"in": 8, "out": 40, "cr": 0.4}
+  },
+  "limits": {}
+}

@@ -92,12 +92,9 @@ still ask. Everything is logged and the result card still comes. This does not l
 Under the **Safe** approval level (「安全」) there is no 10-second countdown: a step the computer could undo gets an ordinary card
 that waits for a tap. Plan as if every step outside the grant waits.
 
-If an approval is denied with 「主人当前没有遥控器在线」 / "The owner has no remote online right now", the card stays on the
-owner's phone for 30 minutes and the owner was reminded. Do the work that does not depend on that step first, then retry the
-exact same step later (same command, same input); once the owner approves, a 〔Agent J 系统提示〕 says so and the identical retry
-runs without another card — only for the same requester (this main thread or this scheduled task, same harness, same
-folder), and 「全部停下」 cancels it. Retrying while the owner is still offline only gets the same answer, so don't loop. Denied → do not
-retry; report it in the result.
+收到「主人当前没有遥控器在线」时，先做不依赖这一步的工作，请主人打开 Agent J 查看请求状态和期限。同一次调用只确认一次，新的一次操作仍会单独请你确认。不承诺 30 分钟内同文本重试免卡；已拒绝、过期或结果不明的操作不要直接重做。
+
+When no remote is online, continue independent work and ask the owner to check the request status and deadline in Agent J. Confirm once for the same call; a new operation needs its own confirmation. Never promise timed approval reuse for identical new calls. Do not directly repeat denied, expired or unknown-result operations.
 
 **New sub-work outside the grant** (say, a benchmark on a test machine the plan did not mention): ask once for an extra grant
 instead of hitting one card per step — `agentj goal grant --cat send --what 'scp 测试脚本到 olares' --match scp --match olares:

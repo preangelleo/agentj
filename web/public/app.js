@@ -645,7 +645,7 @@ function onApp(m) {
     case 'hist_meta': snap.setMeta(m); relay.historyMeta(); relay.ownerRead(m); return;
     case 'hist_turn': snap.pushTurn(m); return;
     case 'meter': snap.setMeter(m); return;
-    case 'models': snap.setModels(m); return;
+    case 'models': snap.setModels(m); if (view === 'models') renderModels(); return;
     case 'msg':                                       // a host without p33 (§8): chat entries become in-memory pages
       if (Number.isInteger(m.seq)) lastSeq = m.seq;
       snap.synthMsg(m, api.myIdSync());
@@ -1572,15 +1572,21 @@ async function openModels() {
   const catalog = await api.models();
   if (view !== 'models') return;
   if (catalog) snap.setModels(catalog);
+  renderModels();
+}
+function renderModels() {
+  const modelBox = $('model-options');
+  modelBox.replaceChildren();
   const title = document.querySelector('#models-view h1');
-  if (title) title.textContent = [catalog?.harness, t('models.title')].filter(Boolean).join(' · ');
+  if (title) title.textContent = [snap.S.models?.harness, t('models.title')].filter(Boolean).join(' · ');
   const c = snap.snapshot().switch;
   for (const m of c?.models || []) {
     const b = document.createElement('button'); b.setAttribute('data-aj-owner', 'aj-action'); b.type = 'button'; b.className = 'aj-action'; b.dataset.modelId = m.id; b.textContent = m.name && m.name !== m.id ? `${m.name} · ${m.id}` : m.id;
+    b.disabled = m.disabled === true;
     b.addEventListener('click', async () => {
       b.disabled = true;
       const result = await api.model({model:m.id, effort:m.efforts?.[0] || null});
-      b.disabled = false; toast(t(result.ok ? 'models.changed' : 'models.failed'));
+      b.disabled = m.disabled === true; toast(t(result.ok ? 'models.changed' : 'models.failed'));
     }); modelBox.append(b);
   }
   if (!c?.models?.length) modelBox.textContent = t('r.pill.unsupported');

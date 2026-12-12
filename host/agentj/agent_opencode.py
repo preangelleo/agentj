@@ -2008,7 +2008,7 @@ class OpenCodeAgent(Agent):
                 pass  # Metadata failure must not discard measured tokens or the fallback.
         native = next((p for p in prov.get("providers") or [] if isinstance(p, dict) and m and p.get("id") == m["providerID"]), {})
         limit = opencode_context_limit(m["providerID"], m["modelID"], local.get(m["providerID"]), native) if m else opencode_context_limit(None, None)
-        if not self.models_cache:
+        if not getattr(self, "_native_models_cache", []):
             self._set_models(prov)
         mid = f"{m['providerID']}/{m['modelID']}" if m else selected
         upd = {"model": mid, "model_name": self.model_name(mid), "ctx": None}
@@ -2045,18 +2045,35 @@ class OpenCodeAgent(Agent):
     def _set_models(self, prov: dict) -> None:
         from .provider_runtime import configured
         out, seen = [], set()
+        self._hidden_models = set()
+        self._disabled_models = set()
         local = [{"id": pid, **p} for pid, p in configured().items() if isinstance(p, dict)]
-        for p in local + (prov.get("providers") or []):
+        providers = local + (prov.get("providers") or [])
+        for p in providers:
+            if not isinstance(p, dict) or not isinstance(p.get("id"), str) or not isinstance(p.get("models"), dict):
+                continue
+            for mid, mm in dict.items(p["models"]):
+                full = f"{p['id']}/{mid}"
+                if isinstance(mm, dict):
+                    if mm.get("hidden"):
+                        self._hidden_models.add(full)
+                    if mm.get("disabled"):
+                        self._disabled_models.add(full)
+        for p in providers:
             if not isinstance(p, dict) or not isinstance(p.get("id"), str) or not isinstance(p.get("models"), dict):
                 continue
             for mid, mm in p["models"].items():
                 full = f"{p['id']}/{mid}"
+                if full in self._hidden_models:
+                    continue
                 if isinstance(mid, str) and slash.MODEL_RE.match(full):
                     name = mm.get("name") if isinstance(mm, dict) and isinstance(mm.get("name"), str) else mid
                     if full in seen:
                         continue
                     seen.add(full)
-                    out.append({"id": clean_line(full, 100), "name": clean_line(name, 60), "efforts": None})
+                    if len(out) < 40:
+                        out.append({"id": clean_line(full, 100), "name": clean_line(name, 60), "efforts": None,
+                                    **({"disabled": True} if full in self._disabled_models else {})})
                     if len(out) >= 40:
                         break
             if len(out) >= 40:
@@ -2070,7 +2087,8 @@ class OpenCodeAgent(Agent):
                 for p in prov.get("providers") or [] if isinstance(p, dict) and isinstance(p.get("id"), str)
                 and isinstance(p.get("models"), dict) for mid, mm in p["models"].items()
                 if p.get("id") in conn or f"{p['id']}/{mid}" in anonymous
-                if isinstance(mid, str) and slash.MODEL_RE.match(f"{p['id']}/{mid}")][:40]
+                if isinstance(mid, str) and slash.MODEL_RE.match(f"{p['id']}/{mid}")
+                if f"{p['id']}/{mid}" not in self._hidden_models | self._disabled_models][:40]
         if out:
             self.models_cache = out[:40]
             fn = getattr(self.host, "models_changed", None)

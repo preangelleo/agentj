@@ -16,6 +16,13 @@ MODEL_LIMITS = {
 # Pool caps and the explicit gpt-6 alias are owner-approved product policy.
 
 
+def checked_limits(model):
+    from . import model_catalog
+    row = dict(MODEL_LIMITS.get(model, {}))
+    row.update(model_catalog.snapshot()["limits"].get(model, {}))
+    return row
+
+
 def positive(value):
     return value if type(value) is int and value > 0 else None
 
@@ -54,7 +61,7 @@ def context_limit(provider_id, model_id, configured=None, native=None):
         limit = positive(limits.get("context")) if isinstance(limits, dict) else None
         if limit is not None:
             return limit
-    row = MODEL_LIMITS.get(model_id)
+    row = checked_limits(model_id)
     effective = {**native, **configured}
     native_opts = native.get('options') if isinstance(native.get('options'), dict) else {}
     config_opts = configured.get('options') if isinstance(configured.get('options'), dict) else {}
@@ -85,7 +92,7 @@ def codex_context_limit(model, native_limit, metadata):
     limit = positive(native_limit) or positive(metadata.get('limit'))
     if limit is not None:
         return limit
-    row = MODEL_LIMITS.get(model)
+    row = checked_limits(model)
     kind = metadata.get('provider_kind')
     return row.get(kind + '_input') if row and kind in ('agentsrelay', 'openai') else None
 
@@ -104,9 +111,7 @@ OPENCODE_CONTEXT_LIMITS = {
 
 
 def opencode_context_limit(provider_id, model_id, configured=None, native=None):
-    """OpenCode metadata > existing checked policy > exact catalog > 200K.
-
-    Kept separate so Claude/Codex unknown-model handling is unchanged.
-    """
+    """OpenCode metadata > checked policy > sourced catalog > existing 200K default."""
     return (context_limit(provider_id, model_id, configured, native)
-            or OPENCODE_CONTEXT_LIMITS.get(model_id) or OPENCODE_DEFAULT_CONTEXT)
+            or checked_limits(model_id).get("context") or OPENCODE_CONTEXT_LIMITS.get(model_id)
+            or OPENCODE_DEFAULT_CONTEXT)

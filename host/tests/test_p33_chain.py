@@ -482,7 +482,9 @@ class CodexChain(_Chain):
             await c["wait"](lambda: c["of"]("models") and c["of"]("models")[-1]["models"])
             mm = c["of"]("models")[-1]
             self.assertEqual([(m["id"], m["efforts"]) for m in mm["models"]],
-                             [("gpt-fake", ["low", "medium", "high"]), ("gpt-fake-mini", None)])
+                             [("gpt-fake", ["low", "medium", "high"]), ("gpt-fake-mini", None),
+                              ("gpt-6.2-astra", ["low", "medium", "high", "xhigh"]),
+                              ("gpt-6.3-astra", ["low", "medium", "high", "xhigh"])])
             self.assertEqual(mm["default"], {"model": "gpt-fake", "effort": "medium"})
             await c["host"]._app(c["s"], {"t": "model_set", "r": "e1", "effort": "high"})
             await c["wait"](lambda: any(o["r"] == "e1" for o in c["of"]("model_res")))

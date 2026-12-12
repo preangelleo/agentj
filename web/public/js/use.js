@@ -22,10 +22,12 @@ export function money(x, est) {
   if (typeof x !== 'number' || !Number.isFinite(x)) return '—';
   return (est ? '≈' : '') + (x < 0.01 ? '$' + x.toFixed(4) : '$' + x.toFixed(2));
 }
-/** The cost part: subscription → quota share (or 「订阅」), API → dollars (or —). */
+/** Subscription quota, reported API dollars, or a separate display-only price estimate. */
 export function costText(u) {
   if (u.b === 'sub') return typeof u.q === 'number' ? t('use.quota', { q: u.q.toFixed(1) }) : t('use.sub');
-  return money(u.usd, u.est);
+  if (typeof u.usd === 'number') return money(u.usd, u.est);
+  if (typeof u.usd_est === 'number') return money(u.usd_est, true);
+  return u.i !== null || u.o !== null ? t('use.unknownPrice') : '—';
 }
 // A turn the harness reported no numbers for (e.g. a shared session) shows its time only — never a bare 「订阅」 / 「—」.
 const measured = (u) => u.i !== null || u.o !== null || u.usd !== null || u.q !== null;
@@ -42,7 +44,7 @@ export function useRows(u) {
     rows.push([t('use.tokens'), t('use.tokensVal', { i: ktok(u.i), o: ktok(u.o), c: ktok((u.cr || 0) + (u.cw || 0)) })]);
   if (u.tps !== null) rows.push([t('use.speed'), t('use.speedVal', { n: u.tps >= 100 ? Math.round(u.tps) : u.tps.toFixed(1) })]);
   if (u.m) rows.push([t('use.model'), u.m]);
-  if (measured(u)) rows.push([t(u.b === 'sub' ? 'use.quotaLabel' : 'use.cost'), costText(u) + (u.b !== 'sub' && u.est ? t('use.est') : '')]);
+  if (measured(u)) rows.push([t(u.b === 'sub' ? 'use.quotaLabel' : 'use.cost'), costText(u) + (u.b !== 'sub' && (u.est || u.usd === null && typeof u.usd_est === 'number') ? t('use.est') : '')]);
   return rows;
 }
 /** The load card's line: today's totals (`res.use`). */

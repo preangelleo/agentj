@@ -756,7 +756,7 @@ class CodexAgent(Agent):
             self.record_session(self.tid)
             m = self.cur_model()
             self.meter(model=m, model_name=self.model_name(m), effort=self.cur_effort())
-            if not self.models_cache:
+            if not getattr(self, "_native_models_cache", []):
                 self._bg(self.refresh_models())
         return True
 
@@ -781,6 +781,8 @@ class CodexAgent(Agent):
         except (RPCError, ConnectionError, OSError, asyncio.TimeoutError):
             return
         out = []
+        self._hidden_models = {m["id"] for m in (res or {}).get("data") or []
+                               if isinstance(m, dict) and isinstance(m.get("id"), str) and m.get("hidden")}
         for m in (res or {}).get("data") or []:
             if not isinstance(m, dict) or not isinstance(m.get("id"), str) or m.get("hidden") or not slash.MODEL_RE.match(m["id"]):
                 continue

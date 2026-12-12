@@ -1,0 +1,84 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.14",
+ "items": [
+  {
+   "zh": {
+    "what": "用 Codex 时，手机上的模型选择里可以选 GPT-6.3-Astra 了。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "With Codex you can now pick GPT-6.3-Astra in the model picker on your phone.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "模型名单改由服务器下发：以后上新模型不用等 Agent J 升级，大约 6 小时内自动出现，打开手机上的模型选择时也会立即刷新；拿不到名单时用内置名单，不会改动你已经选好的模型。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The model list now comes from our server: new models show up within about six hours without an Agent J update, and opening the model picker on your phone refreshes it right away. If the list cannot be fetched, the built-in list is used, and the model you already picked never changes.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "用量估算支持 GPT-6.2-Astra 和 GPT-6.3-Astra。不知道价格的模型显示「未知价」，不再显示 0，也不借用旧型号的价格；这只影响估算，不影响正常对话。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Usage estimates now cover GPT-6.2-Astra and GPT-6.3-Astra. Models without a known price show “Unknown price” instead of 0 or an older model's price. This only affects estimates; your conversations work as usual.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Agent 自己想改默认助手的开关或数据地区时，会先弹卡请你确认，批准后才生效。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "If your Agent tries to change the Default Agent switch or its data region, you get a card to approve first, and the change only applies after you approve.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "默认助手只能在它自己的工作目录里写文件，改不了 Agent J 的安装目录和你电脑上的其它位置。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The Default Agent can only write files inside its own working folder; it cannot change the Agent J installation or other places on your computer.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "确认说明改正：同一次调用只确认一次，新的一次操作仍会单独请你确认。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Corrected the confirmation help: the same call is confirmed once, and a new operation still asks you separately.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

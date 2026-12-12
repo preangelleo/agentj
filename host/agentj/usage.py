@@ -48,8 +48,6 @@ PRICES = {
     "claude-sonnet-4-6": {"in": 3.0, "out": 15.0, "cr": 0.3, "cw": 3.75},
     "claude-haiku-5-5": {"in": 0.1, "out": 0.5, "cr": 0.01, "cw": 0.125},
     "claude-haiku-4-5": {"in": 1.0, "out": 5.0, "cr": 0.1, "cw": 1.25},
-    # OpenAI, short context (<=272K), 30-minute cache write. `<model>:<tier>` uses Codex serviceTier;
-    # only documented tiers receive estimates. https://developers.openai.com/api/docs/pricing#ultrafast
     "gpt-6.1-sol": {"in": 2.0, "out": 10.0, "cr": 0.10, "cw": 2.50},
     "gpt-6.1-sol:ultrafast": {"in": 12.0, "out": 60.0, "cr": 0.60, "cw": 15.0},
     "gpt-6.1-terra": {"in": 1.0, "out": 5.0, "cr": 0.05, "cw": 1.25},
@@ -108,6 +106,9 @@ def _row(v) -> dict | None:
 
 def table(st=None) -> dict:
     t = {k: dict(v, src="built-in") for k, v in PRICES.items()}
+    from . import model_catalog
+    for k, v in {**model_catalog.builtin()["prices"], **model_catalog.snapshot()["prices"]}.items():
+        t[k] = dict(v, src="catalog")
     if st is not None:
         for k, v in owner_prices(st).items():
             t[k] = dict(v, src="owner")
@@ -115,37 +116,10 @@ def table(st=None) -> dict:
 
 
 def price_of(model, st=None, tab: dict | None = None) -> dict | None:
-    """Resolve an exact price, then a dated/patched model in the same known family.
-
-    A family fallback is deliberately marked with a warning: it keeps usage visible
-    when a vendor adds a model suffix, but does not pretend the price was verified.
-    """
     m = norm_model(model)
     if not m:
         return None
-    tab = tab if tab is not None else table(st)
-    if m in tab:
-        return tab[m]
-    # Prefer the current 5.2 row over the older broad `claude-*-5` rows.
-    # Future versions in these families are warned, not silently treated as exact.
-    for family in ("claude-fable-5-", "claude-mythos-5-"):
-        if m.startswith(family):
-            suffix = m[len(family):]
-            version = suffix.split("-", 1)[0]
-            if version.isdigit() and version != "1":
-                key = family + "2"
-                if key in tab:
-                    if m not in _WARNED_PRICE_MODELS:
-                        _WARNED_PRICE_MODELS.add(m)
-                        _LOG.warning("unverified model price fallback: %s uses %s", m, key)
-                    return tab[key]
-    for key in sorted(tab, key=len, reverse=True):
-        if m.startswith(key + "-"):
-            if m not in _WARNED_PRICE_MODELS:
-                _WARNED_PRICE_MODELS.add(m)
-                _LOG.warning("unverified model price fallback: %s uses %s", m, key)
-            return tab[key]
-    return None
+    return (tab if tab is not None else table(st)).get(m)
 
 
 def set_price(st, model: str, row: dict | None) -> None:
@@ -168,6 +142,8 @@ def estimate(toks: dict, price: dict | None) -> float | None:
         return None
     i, o, cr, cw = (toks.get(k) or 0 for k in TOKEN_KEYS)
     if not any((i, o, cr, cw)):
+        return None
+    if any(n and key not in price for n, key in ((i, "in"), (o, "out"), (cr, "cr"), (cw, "cw"))):
         return None
     usd = (i * price["in"] + o * price["out"] + cr * price.get("cr", price["in"]) + cw * price.get("cw", price["in"])) / 1e6
     return round(usd, 6)
