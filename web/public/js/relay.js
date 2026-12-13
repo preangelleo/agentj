@@ -1916,7 +1916,7 @@ function showPage(){
     // turn the Agent is on (activeTurn) or a page that already has words.
     const drop = C.api.canQueueDrop?.() === true && Number.isInteger(q.turn) && q.turn !== activeTurn && !!turn && !visibleReply(turn);
     return {wait, turn: q.turn, drop, source: (src?.k === 'phone' && src.dev === C.myDev()) ? t('p414.e.flag.app') : sourceOf(src).label, time: hhmm(turn?.ts || q.at / 1000),
-      text: (src?.text || q.text || src?.att?.[0]?.name || t('p0319.attachment')).replace(/\s+/g, ' ').trim().slice(0, 160)};
+      text: (src?.text || q.text || src?.att?.[0]?.name || t('p0319.attachment')).replace(/\s+/g, ' ').trim().slice(0, 160), held: selfheal.heldLine(holdOf(q), t)};
   }), HEAL.live(), queueStuck);
   const chan = chanCard(p);                              // P543 (#308): an owner-channel message shows its words
   el("words").dataset.chan = chan ? "1" : "0";
@@ -3760,10 +3760,20 @@ function withdrawn(q){
 }
 /** say_state from the host. */
 const early = new Map();  // P282: sid → taken / delivered that overtook its say_res (the Agent was idle), so it never shows as queued
+// st_oxUoy: sid → the host's latest held {stage, why} (a held may overtake its say_res); worded under the queue row
+const holds = new Map();
+const holdOf = (q) => q && holds.get(q.sid) || null;
 export function onSayState(m){
   // A live attachment result arrives on the originating phone, never through history replay.
   if (m.s === 'asr_route') { asrRouteNotice(m); return; }
   const q = queued.find(x => x.sid === m.sid);
+  if (m.s === 'held'){             // still queued: only the reason changes, the message stays where it is
+    const h = selfheal.heldOf(m);
+    if (!h) return;
+    holds.delete(m.sid); holds.set(m.sid, h); if (holds.size > 64) holds.delete(holds.keys().next().value);
+    if (q) paintQueued();
+    return;
+  }
   if (!q){
     if (m.s === "taken" || m.s === "delivered"){ early.set(m.sid, m.s); if (early.size > 32) early.delete(early.keys().next().value); }
     return;
@@ -5440,7 +5450,7 @@ export function forgetLocal(){
   forgetKill(); stash = null; hfind = null; fsed.forget();   // P412: the kill ring, Ctrl+S and the full-screen copy too
   clearTimeout(draftTimer); lastSent = null;
   if (inflight){ inflight.cancelled = true; inflight.forgotten = true; if (inflight.wake) inflight.wake(); }
-  queued.length = 0; queueWatch.reset(); observedQueue.clear(); queueStuck = false;
+  queued.length = 0; holds.clear(); queueWatch.reset(); observedQueue.clear(); queueStuck = false;
   outbox.wipe();
   for (const l of held.values()) for (const a of l) if (a.url){ URL.revokeObjectURL(a.url); a.url = null; }
   held.clear();

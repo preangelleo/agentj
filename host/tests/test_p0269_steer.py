@@ -303,7 +303,9 @@ class Units(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(codex_steer.eligible(b, send()), "no_turn")
         b = codex()
         b.q.put_nowait("earlier")
-        self.assertEqual(codex_steer.eligible(b, send()), "behind_queue")
+        self.assertIsNone(codex_steer.eligible(b, send()), "st_oxUoy: a queued host item never holds the owner back")
+        b.q.put_nowait(send("先到的"))
+        self.assertEqual(codex_steer.eligible(b, send()), "behind_queue", "a queued owner message keeps arrival order")
 
     def test_other_harnesses_unchanged(self):
         self.assertIs(agents.ClaudeAgent.submit, agents.Agent.submit)

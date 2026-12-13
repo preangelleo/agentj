@@ -3641,10 +3641,10 @@ def cmd_hint() -> None:
 JARVIS_NOTICE = "旧命令已由 `agentj` 兼容，请改用 `agentj`；迁移说明：https://agentj.app/docs/legacy-migration/ / Use `agentj`; the old command remains compatible. Migration guide: https://agentj.app/docs/legacy-migration/"
 
 
-def main_jarvis(argv=None) -> None:
+def main_jarvis(argv=None):
     """`python -m jarvis_host.cli` (≤ 0.9 service units) and the checkout's host/jarvis: the notice, then the same CLI."""
     print(JARVIS_NOTICE, file=sys.stderr, flush=True)
-    main(argv)
+    return main(argv)
 
 
 # `migrate status` reports, `migrate rollback` undoes, `docs-rule` prints (or, with --write and the human's y, appends to the
@@ -3761,7 +3761,7 @@ def _invalid_command(suggestion: str | None = None) -> None:
     raise SystemExit(2)
 
 
-def main(argv=None) -> None:
+def main(argv=None):
     from . import fence, instance
     fence.harden_env()
     try:
@@ -4348,8 +4348,9 @@ def main(argv=None) -> None:
     if a.cmd is None:
         cmd_hint()
         return
-    a.fn(a)
+    rc = a.fn(a)
+    return rc if type(rc) is int else None
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

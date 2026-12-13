@@ -164,9 +164,6 @@
           },
           "deepseek-v4-pro-0813": {
             "name": "DeepSeek V4 Pro 0813"
-          },
-          "deepseek-v4-flash-0731": {
-            "name": "DeepSeek V4 Flash 0731"
           }
         }
       }

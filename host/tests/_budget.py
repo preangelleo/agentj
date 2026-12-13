@@ -92,7 +92,7 @@ WIDER = {'combined bounded allocations': 4595969,   # P0269_BUDGET_WAIVER
          'P114 browser package allocation is bounded': 80775,                          # 0.31.3: measured 76,679 B + 4 KiB (贾维斯 12-08 0.31.3 裁决)
          'P155 harness-switch allocation (+ P282 + P312) is bounded': 42352,           # P0369_BUDGET_WAIVER
          # the label is the first 120 characters of the test message
-         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 5115062}   # R0115: prior cap + measured catalog net 3,712 B; decisions.jsonl:31 ts1797055657.361 (+8KB max); DECISION-vr0314-budget-retention-1212
+         'P118 approved bounded core ceiling + 0.18.x increments + P165 (0.20.0) + P198 (0.20.1) + 0.20.2 increments (P201 P203 P2': 5118361}   # st_oxUoy: prior 5,115,062 + measured net 3,299 B (decisions.jsonl:37 ts1797079349.88); R0115: prior cap + measured catalog net 3,712 B; decisions.jsonl:31 ts1797055657.361 (+8KB max); DECISION-vr0314-budget-retention-1212
 
 
 def judge(measured: int, ceiling: int, strict: bool, label: str = '') -> str:

@@ -58,6 +58,20 @@ class Withdrawn(Exception):
     pass
 
 
+def estopped(host) -> bool:
+    f = getattr(host, "stopped", None)
+    return callable(f) and f() is True
+
+
+def drop_stopped(host, s) -> None:
+    if getattr(s, "state", None) != "pending":
+        return
+    f = getattr(host, "queue_dropped", None)
+    if callable(f):
+        f(s, "stopped")
+    s.state = "cancelled"
+
+
 def split_text(text: str, limit: int = MAX_TEXT) -> list[str]:
 
     out, cur, n = [], [], 0
@@ -522,6 +536,13 @@ class Agent:
     async def native_hold(self, send=None) -> None:
         pass
 
+    async def skip_steered(self, send) -> bool:
+        if not getattr(send, "steering", False):
+            return False
+        async with send.lock:
+            pass
+        return send.state != "pending"
+
     def start(self) -> None:
         self.task = asyncio.create_task(self.run())
 
@@ -638,6 +659,9 @@ class Agent:
             if s.state == "cancelled" or (callable(guard) and not guard()):
                 s.state = "cancelled"
                 raise Withdrawn()
+            if estopped(self.host):
+                drop_stopped(self.host, s)
+                raise Withdrawn()
             if s.state == "delivered":          # a retry of the same message after the process died
                 if hasattr(s, "failover_deliveries"):
                     s.failover_deliveries += 1
@@ -697,7 +721,7 @@ class Agent:
                 continue
             if getattr(text, "sid", None) is not None:      # a phone's say (compose.Send): wait for its transcripts
                 send = text
-                if not await send.wait_ready() or send.state == "cancelled":     # withdrawn while it waited
+                if not await send.wait_ready() or send.state == "cancelled" or await self.skip_steered(send):
                     if self.q.empty() and self.status == "working":
                         self.set_status("down" if self.is_down() else "idle")
                     continue

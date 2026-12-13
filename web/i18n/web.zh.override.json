@@ -4622,5 +4622,18 @@
   "r0071.leadPlazaDl": "这张卡来自广场。打开时，Agent J 主机会下载它要的数据，核对无误后存好；它会做什么都列在「详情」里。再点一次开关就打开。",
   "r0071.installing": "正在下载并核对数据，一般几秒钟……",
   "r0071.failed": "没装好：Agent J 主机没能下载这份数据，可能是它连不上网络。",
-  "use.unknownPrice": "未知价"
+  "use.unknownPrice": "未知价",
+  "oxuoy.held.queued": "排队中",
+  "oxuoy.held.stage.waiting_turn_end": "等当前任务结束",
+  "oxuoy.held.stage.waiting_task": "等定时任务或工作流结束",
+  "oxuoy.held.stage.transcribing": "正在转写",
+  "oxuoy.held.stage.delivering": "正在送达",
+  "oxuoy.held.stage.agent_unresponsive": "Agent 没有响应",
+  "oxuoy.held.why.behind_queue": "前面还有你的消息在排",
+  "oxuoy.held.why.no_turn": "当前任务此刻不能插话",
+  "oxuoy.held.why.not_plain": "语音还在转写，或是命令，暂时不能插话",
+  "oxuoy.held.why.unsupported": "这版 Codex 不支持插话",
+  "oxuoy.held.why.retry": "Codex 这次没接，稍后自动再试",
+  "oxuoy.held.why.uncertain": "Codex 没有确认收到这次插话",
+  "oxuoy.held.why.not_tried": "这个 Agent 不支持插话"
 }

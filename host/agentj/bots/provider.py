@@ -82,11 +82,11 @@ GEMINI_BOT_MODEL='gemini-3.5-flash-lite'
 VENDORS={
  'ark':('火山方舟（按量付费）','Volcano Ark (pay as you go)','https://ark.cn-beijing.volces.com/api/v3','chat','doubao-seed-2-0-mini-260428','BOT_ARK_API_KEY','https://console.volcengine.com/ark'),
  'dashscope':('阿里云百炼 / 千问（按量付费）','Alibaba Cloud Bailian / Qwen (pay as you go)','https://dashscope.aliyuncs.com/compatible-mode/v1','chat','qwen-flash','BOT_DASHSCOPE_API_KEY','https://bailian.console.aliyun.com/'),
- 'deepseek':('DeepSeek','DeepSeek','https://api.deepseek.com/v1','chat','deepseek-chat','BOT_DEEPSEEK_API_KEY','https://platform.deepseek.com/api_keys'),
+ 'deepseek':('DeepSeek','DeepSeek','https://api.deepseek.com/v1','chat','deepseek-flash','BOT_DEEPSEEK_API_KEY','https://platform.deepseek.com/api_keys'),
  'moonshot':('Kimi / Moonshot 开放平台（按量付费）','Kimi / Moonshot platform (pay as you go)','https://api.moonshot.cn/v1','chat','kimi-k3.1-pro','BOT_MOONSHOT_API_KEY','https://platform.moonshot.cn/console/api-keys'),
  'zhipu':('智谱 GLM（按量付费）','Zhipu GLM (pay as you go)','https://open.bigmodel.cn/api/paas/v4','chat','glm-4.5-flash','BOT_ZHIPU_API_KEY','https://open.bigmodel.cn/usercenter/apikeys'),
  'minimax':('MiniMax（按量付费）','MiniMax (pay as you go)','https://api.minimaxi.com/v1','chat','MiniMax-M3.1-Flash','BOT_MINIMAX_API_KEY','https://platform.minimaxi.com/'),
- 'openrouter':('OpenRouter','OpenRouter','https://openrouter.ai/api/v1','chat','deepseek/deepseek-chat','BOT_OPENROUTER_API_KEY','https://openrouter.ai/keys'),
+ 'openrouter':('OpenRouter','OpenRouter','https://openrouter.ai/api/v1','chat','deepseek/deepseek-v4.1-flash-1017','BOT_OPENROUTER_API_KEY','https://openrouter.ai/keys'),
  'tianyi':('天翼云 TokenHub（天翼 AI，按量付费）','China Telecom Tianyi Cloud TokenHub (pay as you go)','https://ai.ctaigw.cn/v1','chat','DeepSeek-V3-0324','BOT_TIANYI_API_KEY','https://www.ctyun.cn/document/11061839/11062312'),
  'teleai':('天翼AI开放平台 · 星辰大模型（按量付费）','TeleAI open platform · TeleChat (pay as you go)','https://api-maas.teleai.com.cn/v1','chat','Xing4.0-29B-A4B','BOT_TELEAI_API_KEY','https://console.teleai.com.cn'),
  'agentsrelay':('AgentsRelay','AgentsRelay','https://agentsrelay.net/v1','chat',RELAY_BOT_MODEL,'BOT_AGENTSRELAY_API_KEY','https://agentsrelay.net/'),

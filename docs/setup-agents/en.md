@@ -18,6 +18,10 @@ Just want Agent J plus one AI, without setting up each tool? Use [one command](/
 
 [Install Agent J](/docs/install/) · [On the Agent J host](/docs/computer/) · [agentj command reference](/docs/cli/)
 
+## Default Agent gateway privacy {#default-agent-privacy}
+
+When enabled, Default Agent requests and replies pass as plaintext through Agent J gateway process memory and are discarded after forwarding to the model provider; they are not written to disk, not logged, and no content is retained. Only billing metadata is recorded: usage (token counts), times, credits deducted, and host or account IDs. Before first use, Agent J must disclose that the conversation passes through its gateway: owners in mainland China use domestic providers; owners in other regions use overseas providers. You can turn the Default Agent off in settings or use your own model account to bypass our gateway. Other conversations, media and credentials remain end-to-end encrypted. This describes the approved scope, not a deployment confirmation; first-use disclosure and region verification remain prerequisites for enabling it.
+
 ## One-command setup
 
 First install curl below. The setup asks which tools to install, checks official service connectivity with short requests that send no user data, and recommends a route. Reachable: native login. Unreachable: AgentsRelay, which provides an alternative service endpoint. You can change the recommendation with `--relay` / `--no-relay`. Connectivity does not prove regional eligibility or account access. Full-access settings are backed up and merged, and the script prints a warning while full access is on; `--no-full-access` keeps approval defaults. `--dry-run` downloads nothing and writes no files. Automatic setup supports macOS and Ubuntu/Debian/WSL2. In Hong Kong without a relay plan: add `--gemini` to use your own Google Cloud key, see [Google Gemini without a relay](#gemini).

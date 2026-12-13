@@ -238,7 +238,7 @@ class BotVendors(unittest.IsolatedAsyncioTestCase):
             resolve_bot(self.s, bid, "codex")                              # never another provider's file
         atomic(self.s.secrets(bid) / "BOT_DEEPSEEK_API_KEY", PAYG.encode())
         p = resolve_bot(self.s, bid, "codex")
-        self.assertEqual((p.base_url, p.model, p.api, p.key, p.name), ("https://api.deepseek.com/v1", "deepseek-chat", "chat", PAYG, "deepseek"))
+        self.assertEqual((p.base_url, p.model, p.api, p.key, p.name), ("https://api.deepseek.com/v1", "deepseek-flash", "chat", PAYG, "deepseek"))
         self.assertNotIn(PAYG, json.dumps(p.public()))
 
     def test_openai_bot_default_and_retired_model_use_terra_responses(self):

@@ -2185,6 +2185,13 @@ def wait_capacity(stop, path=None, interval=LOAD_EVERY):
     return False
 
 
+STATE_LABELS = {"queued": "排队中 / queued", "running": "执行中 / running", "stalled": "停滞 / stalled"}
+
+
+def state_label(t) -> str:
+    return STATE_LABELS.get(t.get("status"), "") if isinstance(t, dict) else ""
+
+
 def _root(a):
     from .state import state_dir
     return state_dir()
@@ -2241,8 +2248,8 @@ def cmd_busy(a) -> int:
             print(" ".join(f"{k}={snapshot[k]}" for k in totals))
             for t in tasks:
                 d = t.get("since") and _dur(time.time() - t["since"])
-                print(" · ".join(x for x in (t['who'] or '临时助理', t['label'], d and f"已运行 {d[0]} / running {d[1]}",
-                                             t.get("progress")) if x))
+                print(" · ".join(x for x in (t['who'] or '临时助理', t['label'], state_label(t),
+                                             d and (f"已排队 {d[0]} / waiting {d[1]}" if t.get("status") == "queued" else f"已运行 {d[0]} / running {d[1]}"), t.get("progress")) if x))
             if not tasks:
                 print("没有在后台干活的 Agent / nothing running")
         return 0
@@ -2321,6 +2328,7 @@ def cmd_busy(a) -> int:
         print(json.dumps(result, ensure_ascii=False))
         return 0 if result.get("ok") else 1
     if a.busy_cmd in ("run", "register"):
+        a.not_started = True  # st_oxUoy
         cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
         if not cmd:
             print("用法 / usage: agentj busy run --who 掌枢 --label 发布收尾 -- <command…>", file=sys.stderr)
@@ -2348,7 +2356,7 @@ def cmd_busy(a) -> int:
                 return detach(root, a, cmd, key)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
                 print(f"agentj busy: {exc}", file=sys.stderr)
-                return 1
+                return getattr(exc, "exit_code", 1)
         from .busy_dispatch import write_probe
         try:
             write_probe(os.getcwd())
@@ -2440,6 +2448,7 @@ def cmd_busy(a) -> int:
             finally:
                 if gate is not None:
                     os.close(gate)
+            a.not_started = False
             from .busy_probe import start_id
             it.update(child_pid=child.pid, child_start=start_id(child.pid), status="running")
             if release is not None:
@@ -2512,7 +2521,16 @@ def _run(a) -> int:
     code = cmd_busy(a)
     if getattr(a, "harness_exit", None) is not None:
         sys.exit(a.harness_exit)
+    if code and getattr(a, "not_started", False):
+        sys.exit(code)
     if getattr(a, "dispatch_token_file", None):
+        sys.exit(code)
+    return 0
+
+
+def _busy_exit(a) -> int:
+    code = cmd_busy(a)
+    if code and a.busy_cmd in ("delegate", "start"):
         sys.exit(code)
     return code
 
@@ -2576,4 +2594,4 @@ def add_parser(sub) -> None:
     x.add_argument("--no-units", action="store_true")
     x = ps.add_parser("stop", help="撤下一件 / remove an item")
     x.add_argument("key")
-    p.set_defaults(fn=cmd_busy)
+    p.set_defaults(fn=_busy_exit)

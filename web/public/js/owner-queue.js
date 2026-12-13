@@ -50,13 +50,16 @@ export function paintOwnerQueue(rows, live, stuck) {
   const clear = el('ownerQueueClear');
   clear.hidden = !offered.length;
   clear.disabled = dropping.size > 0;
-  el('ownerQueueList').replaceChildren(...rows.map(({source, time, text, turn, drop: can}) => {
+  el('ownerQueueList').replaceChildren(...rows.map(({source, time, text, turn, drop: can, held}) => {
     const row = document.createElement('li'), head = document.createElement('header');
     const channel = document.createElement('span'), when = document.createElement('time');
     channel.textContent = source; when.textContent = time;
     head.append(channel, when);
     const summary = document.createElement('p'); summary.textContent = text;
     row.append(head, summary);
+    // st_oxUoy: where this message waits and why it was not added to the running task (the host's held codes, worded by
+    // selfheal.heldLine); none = the row as before
+    if (held) { const why = document.createElement('p'); why.className = 'queueHeld'; why.textContent = held; row.append(why); }
     if (dropper && can === true) {
       const b = document.createElement('button');
       b.type = 'button'; b.dataset.queueDrop = String(turn);

@@ -209,7 +209,7 @@ def wait_ready(st, *, limit=READY_LIMIT, poll=READY_POLL, ctl=None, sleep=time.s
                 agreed = restart_gate.readiness(lambda message: ctl(st, message, 10))
                 bridge = _night_bridge(st) if agreed is False else None
                 if bridge is not None:
-                    agreed = bridge.sample(lambda message: ctl(st, message, 10))
+                    agreed = bridge.sample(lambda message: ctl(st, message, 10)) and _night_bridge(st) is bridge
                 if agreed is None and manager_status is not None:
                     # Socket absence while the manager still has a process is unknown, including startup.
                     if manager_status().get('active') not in ('inactive', 'failed', 'not_loaded'):
@@ -270,11 +270,13 @@ NIGHT_HOURS = range(3, 7)     # the unattended attempt starts 03:00–05:00 loca
 
 
 def _night_bridge(st, now=None):
-    """Only the unattended night upgrade to this very version (job when=night, phase installed, local 03:00–07:00)."""
+    """Only the unattended upgrade to this very version (job when=night, phase installed, local 03:00–07:00; idle: 22–08)."""
     from . import __version__, auto_update
-    job = auto_update.read(st, auto_update.JOB)
-    if (job.get('phase') != 'installed' or job.get('when') != 'night' or job.get('to') != __version__
-            or time.localtime(now).tm_hour not in NIGHT_HOURS):
+    job, at, t = auto_update.read(st, auto_update.JOB), auto_update.read(st).get('phone_at'), time.localtime(now)
+    if job.get('phase') != 'installed' or job.get('to') != __version__ or not (
+            t.tm_hour in NIGHT_HOURS if job.get('when') == 'night' else job.get('when') == 'idle' and t.tm_zone
+            and not 8 <= t.tm_hour < 22 and type(at) in (int, float) and 1.6e9 < at < 1e11
+            and time.time() - at >= auto_update.IDLE):
         return None
     return _BRIDGES.setdefault(str(st.root), _Bridge(st))
 

@@ -1640,6 +1640,12 @@ def _print(res: dict, as_json: bool) -> int:
     return 0 if res.get("result") not in ("refused", "unknown") else 2
 
 
+def _cmd_exit(a) -> None:
+    code = cmd_capability(a)
+    if code and a.cap_cmd == "dispatch":
+        sys.exit(code)
+
+
 def cmd_capability(a) -> int:
     if a.cap_cmd in ('pause', 'resume', 'verify'):
         sub = a.cap_cmd
@@ -1798,4 +1804,4 @@ def add_parser(sub) -> None:
     x.add_argument('--workflow', required=True)
     x.add_argument('--reviewer', choices=['auto','claude','codex','opencode'])
     x.add_argument('--json', action='store_true')
-    p.set_defaults(fn=cmd_capability)
+    p.set_defaults(fn=_cmd_exit)

@@ -360,6 +360,11 @@ class TurnHeal:
         tracked = getattr(failover, "current", None)
         self.state = await asyncio.to_thread(self.measure)
         self._refresh_pages()
+        from . import msg_stage
+        msg_stage.tick(self.h, self.state)
+        if callable(fn := getattr(getattr(self.h, "agent", None), "steer_queued", None)):
+            with contextlib.suppress(Exception):
+                fn()
         if failover is not None and await failover.tick(self.state if failover.current is tracked else {}):
             return
         if not self.state.get("stuck") or self.h.stopped():

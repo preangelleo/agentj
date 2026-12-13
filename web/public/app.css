@@ -5027,6 +5027,7 @@ body:has(#elev.secret:not([hidden])) #tools{visibility:hidden}
 #ownerQueueList li{padding:12px 0;border-top:1px solid var(--black-mana)}
 #ownerQueueList header{display:flex;justify-content:space-between;gap:12px;color:var(--banana-republic);font-size:.8rem}
 #ownerQueueList p{margin:5px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ownerQueueList .queueHeld{margin:4px 0 0;overflow:visible;white-space:normal;color:var(--banana-republic);font-size:.8rem;line-height:1.4}
 .queueActions{display:flex;gap:8px;margin-top:16px}
 #ownerQueueStop,#ownerQueueClose{min-height:44px;flex:1;padding:5px 9px;border:1px solid var(--black-mana);border-radius:24px;background:transparent;color:var(--lotion);font:inherit;cursor:pointer}
 .queueActions #ownerQueueStop{border:0;background:var(--lotion);color:var(--noir)}

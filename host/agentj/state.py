@@ -897,7 +897,9 @@ class State:
                   "epoch",
                   "registry", "waiting_for", "menu",
                   "detail",
-                  "upgrade_stage", "errno", "program"}   # vr-update-air-fnf-1209: update_launch_failed / update_check_failed step word, errno, fixed program name; their `detail` is the exception's own text, redacted twice, ≤ 300 chars — host-local only, never forwarded off the machine
+                  "upgrade_stage", "errno", "program",   # vr-update-air-fnf-1209: update_launch_failed / update_check_failed step word, errno, fixed program name; their `detail` is the exception's own text, redacted twice, ≤ 300 chars — host-local only, never forwarded off the machine
+                  "stage", "behind", "turn_age_s", "idle_s", "asking", "children", "steer", "waited_s",
+                  "busy_key", "busy_refusal"}   # st_oxUoy: fixed codes / ints / ids
 
     def log(self, ev: str, **kw) -> None:
         from .diagnostic_log import record

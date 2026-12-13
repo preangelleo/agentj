@@ -61,7 +61,7 @@ class Preset(Home):
             self.assertNotIn(retired, ms)  # official Agent Plan retirement notice, checked 2026-11-23 (kimi-k3: 11-25)
         self.assertEqual(set(ms), {"ark-code-latest", "doubao-seed-2.1-pro", "doubao-seed-evolving",
                                   "glm-5.3", "glm-5.3-flash", "glm-latest", "deepseek-v4.1-flash",
-                                  "deepseek-v4.1-flash-economy", "deepseek-v4-flash", "deepseek-v4-pro",
+                                  "deepseek-v4.1-flash-economy", "deepseek-v4-pro",
                                   "doubao-seed-2.1-lite", "doubao-seed-2.0-mini",
                                   "kimi-k2.8-preview", "kimi-k3.1-pro"})
         self.assertEqual(ms["kimi-k3.1-pro"]["modalities"]["input"], ["text", "image"])

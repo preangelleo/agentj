@@ -6107,7 +6107,20 @@ export default {
   "r0071.leadPlazaDl": "这张卡来自广场。打开时，Agent J 主机会下载它要的数据，核对无误后存好；它会做什么都列在「详情」里。再点一次开关就打开。",
   "r0071.installing": "正在下载并核对数据，一般几秒钟……",
   "r0071.failed": "没装好：Agent J 主机没能下载这份数据，可能是它连不上网络。",
-  "use.unknownPrice": "未知价"
+  "use.unknownPrice": "未知价",
+  "oxuoy.held.queued": "排队中",
+  "oxuoy.held.stage.waiting_turn_end": "等当前任务结束",
+  "oxuoy.held.stage.waiting_task": "等定时任务或工作流结束",
+  "oxuoy.held.stage.transcribing": "正在转写",
+  "oxuoy.held.stage.delivering": "正在送达",
+  "oxuoy.held.stage.agent_unresponsive": "Agent 没有响应",
+  "oxuoy.held.why.behind_queue": "前面还有你的消息在排",
+  "oxuoy.held.why.no_turn": "当前任务此刻不能插话",
+  "oxuoy.held.why.not_plain": "语音还在转写，或是命令，暂时不能插话",
+  "oxuoy.held.why.unsupported": "这版 Codex 不支持插话",
+  "oxuoy.held.why.retry": "Codex 这次没接，稍后自动再试",
+  "oxuoy.held.why.uncertain": "Codex 没有确认收到这次插话",
+  "oxuoy.held.why.not_tried": "这个 Agent 不支持插话"
  },
  "en": {
   "p0287.hideDone": "Hide completed",
@@ -12216,6 +12229,19 @@ export default {
   "r0071.leadPlazaDl": "This card comes from the Plaza. When you turn it on, your Agent J host downloads the data it needs, checks it and stores it. Everything it can do is listed under Details. Tap the switch again to turn it on.",
   "r0071.installing": "Downloading and checking the data — usually a few seconds…",
   "r0071.failed": "Not installed: your Agent J host couldn't download the data. It may not be able to reach the internet.",
-  "use.unknownPrice": "Unknown price"
+  "use.unknownPrice": "Unknown price",
+  "oxuoy.held.queued": "Queued",
+  "oxuoy.held.stage.waiting_turn_end": "waiting for the current task to finish",
+  "oxuoy.held.stage.waiting_task": "waiting for a scheduled task or workflow to finish",
+  "oxuoy.held.stage.transcribing": "transcribing",
+  "oxuoy.held.stage.delivering": "delivering",
+  "oxuoy.held.stage.agent_unresponsive": "the Agent isn't responding",
+  "oxuoy.held.why.behind_queue": "your earlier messages are still ahead of it",
+  "oxuoy.held.why.no_turn": "the current task can't take a message right now",
+  "oxuoy.held.why.not_plain": "a voice note still being transcribed, or a command, can't be added yet",
+  "oxuoy.held.why.unsupported": "this Codex version can't take messages mid-task",
+  "oxuoy.held.why.retry": "Codex didn't take it this time; it will try again by itself",
+  "oxuoy.held.why.uncertain": "Codex didn't confirm it got this message",
+  "oxuoy.held.why.not_tried": "this Agent can't take messages mid-task"
  }
 };

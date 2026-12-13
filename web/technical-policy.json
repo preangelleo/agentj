@@ -57,16 +57,9 @@
           "raw": " text-size-adjust: 100%",
           "start": 32,
           "end": 55
-        },
-        {
-          "property": "hanging-punctuation",
-          "value": "first last",
-          "raw": " hanging-punctuation: first last",
-          "start": 56,
-          "end": 88
         }
       ],
-      "declarationSha256": "6611ca3d585b0e45a0c9c492b84026f3e1aa02b6a9febd14b6c9dce706ffe5ae",
+      "declarationSha256": "1810328fa10e5cc4246ff830e952f04ace5df8b1a8543f7dfdee5005e05c9599",
       "reason": "Existing browser/reset/input-mode contract; exact properties and values frozen. New appearance does not inherit this permission.",
       "occurrence": 0
     },

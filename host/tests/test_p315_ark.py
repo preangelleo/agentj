@@ -165,7 +165,8 @@ class ArkPreset(Home):
             self.assertEqual(ms[m]["modalities"]["input"], ["text"], m)
             self.assertNotEqual(ms[m].get("attachment"), True, m)
         self.assertGreater(ms["glm-5.3"]["limit"]["output"], 32000)   # thinking used up the 32k default
-        self.assertEqual(len(ms), 14)  # current official OpenCode preset, 2026-11-11, less kimi-k3 (retired 2026-11-25)
+        self.assertEqual(len(ms), 13)  # official OpenCode preset 2026-11-11, less kimi-k3 (retired 11-25), less deepseek-v4-flash (0731; 0.31.15)
+        self.assertNotIn("deepseek-v4-flash", ms)
         self.assertNotIn("model", cfg)
         self.assertEqual((r["model"], r["vision"], r["kept"], r["written"]), ("ark-coding-plan/doubao-seed-2.1-pro", True, False, True))
         self.assertIn("--dest env:/svc/agentj.env#ARK_CODING_PLAN_API_KEY", r["next"][0])

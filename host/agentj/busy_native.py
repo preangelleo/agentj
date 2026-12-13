@@ -11,6 +11,7 @@ import copy
 import os
 from pathlib import Path
 import re
+import sys
 import time
 import threading
 
@@ -19,8 +20,32 @@ ENTRY = ('use trusted Host entry from the current main harness: busy run --detac
          '[--model MODEL] PROMPT | opencode run PROMPT; Claude Code '
          'uses its Agent tool or Bash run_in_background; other native plans use the Host workflow dispatcher')
 # R-0104: after a dispatch the main turn ends at once; the Host's completion note (background_done) wakes it.
-END_TURN = ('Background job started. Now reply one line to the owner (handed to <who>; you will report the result) and END '
+END_TURN = ('Background job accepted and queued: it starts when resources allow (`agentj busy list` shows 排队中 / queued, '
+            'then 执行中 / running). Now reply one line to the owner (handed to <who>; you will report the result) and END '
             'THIS TURN: do not sleep, poll or wait for it here. Agent J wakes you with a completion note; then check the report.')
+
+
+class Refusal(ValueError):
+
+    def __init__(self, category, message):
+        super().__init__(message)
+        self.category = category
+
+
+def refusal_answer(exc):
+    return {'ok': False, 'state': 'not_accepted', 'category': getattr(exc, 'category', 'refused'), 'error': str(exc)}
+
+
+def caller_table(pid, platform=None):
+    platform = platform or sys.platform
+    if platform.startswith('linux'):
+        from . import busy_launch
+        return busy_launch.procs()
+    if platform == 'darwin':
+        from .core import process_evidence
+        row = process_evidence.darwin_row(pid)
+        return {pid: (row[0], None, f'{row[1]:.6f}', row[1])} if row else {}
+    return {}
 
 
 def parse(argv):
@@ -150,9 +175,10 @@ def stop(host, req, pid, uid):
     return {'ok': True, 'native': True, 'stopped': running}
 
 
-def _main_peer(host, pid, table):
-    """A live main-harness descendant, independent of a human-message reference."""
+def _main_peer(host, pid, table, platform=None):
     from . import provenance
+    if not (platform or sys.platform).startswith('linux'):
+        return False
     agent = host.agent
     source = provenance.turn_source(agent)
     if ((source.get('role') == 'group' and source.get('kind') != 'unknown')
@@ -207,24 +233,31 @@ def main_launch_chain(host, pid, table):
 def policy(host, req, pid, uid):
     from . import approval_material, busy_launch, codex_perm, ctl_auth
     if uid != os.getuid() or type(pid) is not int or pid <= 1:
-        raise ValueError('unverified caller; use the paired Host session')
-    table = busy_launch.procs()
+        raise Refusal('caller_unverified', 'unverified caller; use the paired Host session')
+    table = caller_table(pid)
     if pid not in table:
-        raise ValueError('caller process is not live')
-    text, opts = parse(req.get('argv', []))
+        raise Refusal('caller_not_live', 'caller process is not live')
+    try:
+        text, opts = parse(req.get('argv', []))
+    except Refusal:
+        raise
+    except ValueError as exc:
+        raise Refusal('bad_command', str(exc)) from None
     kind = opts.get('harness', 'codex')
     agent = host.agent
     if agent is None or getattr(agent, 'kind', None) != kind or not isinstance(getattr(agent, 'cfg', None), dict):
-        raise ValueError('native plan must match the verified current ' + ('Codex' if kind == 'codex' else kind) + ' session')
+        raise Refusal('session_mismatch', 'native plan must match the verified current ' + ('Codex' if kind == 'codex' else kind) + ' session')
     cfg = copy.deepcopy(agent.cfg)
     origin = approval_material.verified_caller_origin(host, pid)
     if (not origin or origin.get('verified') is not True or origin.get('suspicious')) and _main_peer(host, pid, table):
         # Ordinary work inherits the native session, never synthetic owner authority.
         origin = copy.deepcopy(origin or {})
     elif not origin or origin.get('verified') is not True or origin.get('suspicious'):
+        if not sys.platform.startswith('linux'):
+            raise Refusal('source_unverified', 'unknown source; on this platform dispatch only from inside the paired Host owner session')
         if (origin is not None or ctl_auth.refusal(pid, os.getpid(), host._agent_pids())
                 or not ctl_auth.has_tty(pid) or 'sandbox' not in opts):
-            raise ValueError('unknown source; dispatch inside the paired Host owner session, or use an independent owner terminal with explicit --sandbox')
+            raise Refusal('source_unverified', 'unknown source; dispatch inside the paired Host owner session, or use an independent owner terminal with explicit --sandbox')
         # An independent terminal is authenticated by the existing kernel/TTY gate;
         # it still runs through Host approvals and the configured Agent fence.
         origin = _TerminalOrigin({'verified': True, 'suspicious': False, 'channel': 'terminal',
@@ -233,27 +266,27 @@ def policy(host, req, pid, uid):
         # R-0104: OpenCode runs through the same adapter class, cfg (fence, model, permission settings) and Host
         # approvals as the main session; there is no per-turn sandbox to narrow and nothing here widens it.
         if 'sandbox' in opts:
-            raise ValueError('native option cannot preserve Host policy: --sandbox')
+            raise Refusal('bad_command', 'native option cannot preserve Host policy: --sandbox')
         if (not isinstance(req.get('cwd'), str) or not Path(req['cwd']).is_absolute() or not cfg.get('dir')
                 or str(Path(req['cwd']).absolute()) != str(Path(cfg['dir']).absolute())):
-            raise ValueError('dispatch cwd must be the verified session working directory')
+            raise Refusal('cwd_mismatch', 'dispatch cwd must be the verified session working directory')
         cfg.update(kind=kind, _workflow_ceo=True, session_mode='independent', follow_harness=False, _native_permissions={})
         return text, cfg, origin, 'session', table[pid][2]
     thread = getattr(agent, 'thread', None)
     if not isinstance(thread, dict):
-        raise ValueError('current session sandbox is unverified; attach via the Host first')
+        raise Refusal('session_unverified', 'current session sandbox is unverified; attach via the Host first')
     sb = thread.get('sandbox')
     ceiling = codex_perm.mode_of(sb)
     modes = codex_perm.MODES
     if ceiling not in modes:
-        raise ValueError('current session sandbox is unverified; attach via the Host first')
+        raise Refusal('session_unverified', 'current session sandbox is unverified; attach via the Host first')
     requested = opts.get('sandbox', ceiling)
     effective = modes[min(modes.index(requested), modes.index(ceiling))]
     if not isinstance(req.get('cwd'), str) or not Path(req['cwd']).is_absolute() or not cfg.get('dir'):
-        raise ValueError('dispatch cwd must be the verified session working directory')
+        raise Refusal('cwd_mismatch', 'dispatch cwd must be the verified session working directory')
     cwd = str(Path(req['cwd']).absolute())
     if cwd != str(Path(cfg['dir']).absolute()):
-        raise ValueError('dispatch cwd must be the verified session working directory')
+        raise Refusal('cwd_mismatch', 'dispatch cwd must be the verified session working directory')
     # A simple workspace sandbox cannot reproduce arbitrary extra-root policies.
     # Narrow such a policy rather than broadening its roots/network defaults.
     if effective == 'workspace-write' and isinstance(sb, dict) and any(
@@ -276,10 +309,10 @@ def policy(host, req, pid, uid):
 async def start(host, req, pid, uid, *, relay_profile=None):
     from . import busy, approval_review, busy_launch
     if host.stopped():
-        raise ValueError('Stop everything is on; native dispatch was not started')
+        raise Refusal('stopped', 'Stop everything is on; native dispatch was not started')
     key = req.get('key')
     if not isinstance(key, str) or not re.fullmatch(r'run:[a-f0-9]{12}', key):
-        raise ValueError('invalid busy key')
+        raise Refusal('bad_request', 'invalid busy key')
     text, cfg, origin, mode, proc_start = policy(host, req, pid, uid)
     if relay_profile is not None:
         from .agentsrelay_dispatch import pinned_profile
@@ -289,10 +322,10 @@ async def start(host, req, pid, uid, *, relay_profile=None):
     digest = approval_review.digest(req)
     if key in rows:
         if rows[key]['binding'] != (pid, proc_start, digest):
-            raise ValueError('busy key already bound')
+            raise Refusal('bad_request', 'busy key already bound')
         return rows[key]['receipt']
     if len(rows) >= 128:
-        raise ValueError('native dispatch book full; inspect existing work')
+        raise Refusal('capacity', 'native dispatch book full; inspect existing work')
     kind = 'opencode' if cfg.get('kind') == 'opencode' else 'codex'
     it = busy.item(key, req.get('who'), 'ceo', req.get('label', ''), report=req.get('report'), cwd=cfg['dir'], harness=kind)
     it.update(started=time.time(), status='queued')
@@ -310,7 +343,7 @@ async def start(host, req, pid, uid, *, relay_profile=None):
     receipt = {'ok': True, 'key': key, 'manager': 'host-native-adapter',
                'harness': 'codex app-server' if kind == 'codex' else kind + ' (main session adapter)',
                'sandbox': mode if kind == 'codex' else 'main session settings, Agent J fence', 'model': cfg.get('model') or getattr(host.agent, 'thread', {}).get('model'), 'approval': copy.deepcopy(cfg['_native_permissions'].get('approvalPolicy', 'native default')), 'fence': bool(cfg.get('fence', True)),
-               'network': 'not checked: no approved probe target', 'next': 'end_turn', 'detail': END_TURN}
+               'network': 'not checked: no approved probe target', 'state': 'queued', 'next': 'end_turn', 'detail': END_TURN}
     try:
         dispatch = Dispatch(host, key, (pid, proc_start, digest), it, origin)
     except (AttributeError, TypeError, ValueError, KeyError):

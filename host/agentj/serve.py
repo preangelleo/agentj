@@ -35,7 +35,7 @@ from . import clone_guard
 from . import terminal as term_mod
 from . import cmdrun, compose, history, hsearch, humane, inbox, menu, uploads, preferences, proxy, provenance, queue_drop
 from . import receipts as receipts_mod
-from . import meeting
+from . import meeting, msg_stage
 from . import diskq
 from . import approval_policy, budget as budget_mod, interrupts as interrupts_mod, privacy   # 0269-w3-policy E1 / E3 / E4
 from .background_done import chain_turn as _chain_turn   # E2
@@ -2941,7 +2941,10 @@ class Host:
                     try:
                         await self._ctl_send(w, await busy_native.start(self, req, pid, puid))
                     except ValueError as exc:
-                        await self._ctl_send(w, {"ok": False, "error": str(exc)})
+                        self.st.log("busy_native_refused", busy_refusal=getattr(exc, "category", "refused"),
+                                    **({"busy_key": req["key"]} if isinstance(req.get("key"), str)
+                                       and re.fullmatch(r"run:[a-f0-9]{12}", req["key"]) else {}))
+                        await self._ctl_send(w, busy_native.refusal_answer(exc))
                 elif cmd in ("busy_dispatch_register", "busy_dispatch_claim", "busy_dispatch_start", "busy_dispatch_finish"):
                     from .busy_launch import procs
                     table = await asyncio.to_thread(procs)
@@ -5302,6 +5305,7 @@ class Host:
 
     def queue_pending(self, send) -> None:
         """Project existing host provenance for queue presentation, never authorization."""
+        msg_stage.pending(self, send)
         page = self.hist.get(getattr(send, "turn", None))
         if not page or page.get("end") != "open":
             return
@@ -7850,6 +7854,10 @@ class Host:
 
     def queue_dropped(self, item, why: str = "stopped") -> None:
 
+        if getattr(item, "steering", False):      # st_oxUoy: drain settles it
+            item.drop_after_steer = True
+            return
+        msg_stage.end(self, item, "cancelled")
         if getattr(item, "goal_step", None):
             self.goals.steps.dropped(item)
             item.state = "cancelled"
@@ -9287,6 +9295,7 @@ class Host:
             from . import upgrade_messages
             _rcpt(self, s.device, sid, "recv", send.turn,
                   reply_page=upgrade_messages.reply_page_coordinates(self, send))
+        send.stage_watch = True
         self.agent.submit(send)
         from . import switch_report
         if send.source == provenance.phone() and (switch_report.manual_request(turn["src"].get("text"))
@@ -9486,6 +9495,8 @@ class Host:
         finally:
             if send.ready is not None and not send.ready.done():
                 send.ready.set_result(True)
+            with contextlib.suppress(Exception):
+                self.agent.steer_queued()
 
     async def _say_asr_route(self, send: compose.Send, route: str, order: int) -> None:
 
@@ -9660,6 +9671,7 @@ class Host:
 
     def say_delivered(self, send: compose.Send) -> None:
 
+        msg_stage.end(self, send, "delivered")
         heal = getattr(self, "turn_heal", None)
         if heal is not None:
             heal.pages.discard(getattr(send, "turn", None))
@@ -9729,6 +9741,7 @@ class Host:
 
     def say_uncertain(self, send: compose.Send) -> None:
 
+        msg_stage.end(self, send, "uncertain")
         if getattr(send, 'bot_handoff_id', None):
             self.st.log("bot_handoff_delivery", id=send.bot_handoff_id, outcome="uncertain")
             return

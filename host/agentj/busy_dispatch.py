@@ -19,6 +19,24 @@ import time
 STALL_AFTER = 600
 
 
+class NotAccepted(RuntimeError):
+    exit_code = 3
+
+    def __init__(self, category, error):
+        self.category = category
+        super().__init__(f'未接单 / not_accepted (category={category}): {error}; nothing was queued or started, '
+                         'the background list stays empty; tell the owner why, fix the cause, then dispatch again')
+
+
+class OutcomeUnknown(RuntimeError):
+    exit_code = 4
+    category = 'outcome_unknown'
+
+    def __init__(self, key):
+        super().__init__(f'结果不明 / outcome_unknown: Host launch outcome unknown; inspect {key} with '
+                         '`agentj busy list`; never replay')
+
+
 class Progress:
     action = 'record-only'
 
@@ -131,9 +149,12 @@ def detach(root, a, cmd, key):
         try:
             answer = names.ctl_call(State(root), request, timeout=10)
         except names.ServeBusy:
-            raise RuntimeError('Host launch outcome unknown; inspect ' + key + '; never replay') from None
-        if not answer or not answer.get('ok'):
-            raise RuntimeError((answer or {}).get('error') or 'trusted Host unavailable; use the paired Host session; not launched')
+            raise OutcomeUnknown(key) from None
+        if answer is None:
+            raise NotAccepted('host_unreachable', 'Agent J control socket not reachable (service not running, or hidden '
+                                                  'inside the Agent sandbox); run this from the paired Host session')
+        if not answer.get('ok'):
+            raise NotAccepted(str(answer.get('category') or 'refused')[:40], str(answer.get('error') or 'refused by the Host')[:400])
         print(json.dumps(answer, ensure_ascii=False))
         return 0
     check_detach(cmd)

@@ -553,13 +553,23 @@ class CodexAgent(Agent):
     def submit(self, text) -> None:
         """0269-w2-steer (#471): an owner's message during the owner's running turn goes into it (codex_steer), else queued."""
         from . import codex_steer
-        if codex_steer.eligible(self, text) is None:
+        why = codex_steer.eligible(self, text)
+        if why is not None and getattr(text, "sid", None) is not None:
+            text.steer_why = "no_turn" if why == "turn_not_owner" and self.cur_send is None else why
+        if why is None:
             self.steer_n += 1
             self._bg(codex_steer.steer_or_queue(self, text, super().submit))
         elif self.steer_n:
             self._bg(codex_steer.after_steers(self, text, super().submit))
         else:
             super().submit(text)
+        if why == "behind_queue":
+            self.steer_queued()
+
+    def steer_queued(self) -> None:
+        from . import codex_steer
+        if self.steer_n or codex_steer.drainable(self):
+            self._bg(codex_steer.drain(self))
 
     def _bg(self, coro) -> None:
         t = asyncio.create_task(codex_children.wrap(self, coro))
@@ -820,6 +830,16 @@ class CodexAgent(Agent):
         return await super().apply_model(model, effort, default)
 
     async def _ready(self) -> bool:
+        p = self.proc
+        if p is not None and getattr(p, "_agentj_requested_stop", False) is True:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(p.wait(), 9)
+            if self.proc is p:
+                self.proc = None
+        if self.proc is None and _agentmod.estopped(self.host):
+            if self.cur_send is not None:
+                _agentmod.drop_stopped(self.host, self.cur_send)
+            return False
         if self.proc is None and not await self._spawn():
             return False
         try:
@@ -1579,6 +1599,7 @@ class CodexAgent(Agent):
                     or not expected_target.turn_id or expected_target.done is None or expected_target.done.is_set()):
                 return False
             params = {"threadId":expected_target.tid,"turnId":expected_target.turn_id}
+            self.interrupting = expected_target.turn_id
             try:
                 await self.call("turn/interrupt",params,3)
             except (RPCError,ConnectionError,OSError,asyncio.TimeoutError):
@@ -1589,6 +1610,7 @@ class CodexAgent(Agent):
         td = self.turn_done
         if td is None or td.is_set() or not self.tid or not self.turn_id:
             return
+        self.interrupting = self.turn_id
         with contextlib.suppress(RPCError, ConnectionError, OSError, asyncio.TimeoutError):
             await self.call("turn/interrupt", {"threadId": self.tid, "turnId": self.turn_id}, 3)
         with contextlib.suppress(asyncio.TimeoutError):

@@ -144,17 +144,6 @@
           "output": 393216
         }
       },
-      "deepseek-v4-flash": {
-        "name": "DeepSeek V4 Flash",
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        }
-      },
       "glm-5.3-flash": {
         "name": "GLM-5.3 Flash",
         "attachment": true,
@@ -268,7 +257,7 @@
     "medium_up": [],
     "prices_checked": "2026-10-19"
   },
-  "_comment_payg": "P371: the pay-as-you-go preset (standard /api/v3, billed per token, any program may call it — unlike the plan address). Model ids, image input and limits read from GET /api/v3/models on 2026-10-17 (that endpoint is also the read-only key check). OpenCode's built-in `volcengine` provider reads the same ARK_API_KEY but its list lacks the newest ids (no doubao-seed-2-1-pro-260915 in 1.18.34), so this is our own `ark-api` block. Agent Plan, Coding Plan and pay-as-you-go use their matching keys and endpoints; the Agent Plan key is not interchangeable with the other routes.",
+  "_comment_payg": "P371: the pay-as-you-go preset (standard /api/v3, billed per token, any program may call it — unlike the plan address). Model ids, image input and limits read from GET /api/v3/models on 2026-10-17 (that endpoint is also the read-only key check). OpenCode's built-in `volcengine` provider reads the same ARK_API_KEY but its list lacks the newest ids (no doubao-seed-2-1-pro-260915 in 1.18.34), so this is our own `ark-api` block. Agent Plan, Coding Plan and pay-as-you-go use their matching keys and endpoints; the Agent Plan key is not interchangeable with the other routes. 0.31.15: deepseek-v4-1-flash-260910 renamed -261017, the id Ark answered with on 2026-12-12 (plan address; /api/v3 not re-read).",
   "payg": {
     "provider": "ark-api",
     "key_env": "ARK_API_KEY",
@@ -366,8 +355,8 @@
             "output": 393216
           }
         },
-        "deepseek-v4-1-flash-260910": {
-          "name": "DeepSeek V4.1 Flash（260910）",
+        "deepseek-v4-1-flash-261017": {
+          "name": "DeepSeek V4.1 Flash（261017）",
           "modalities": {
             "input": [
               "text"

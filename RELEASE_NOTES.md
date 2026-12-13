@@ -1,5 +1,5 @@
-# Agent J v0.31.14
+# Agent J v0.31.16
 
-Pick GPT-6.3-Astra on your phone; the model list now comes from our server, so new models need no update; unknown prices show as unknown.
+Macs can dispatch background work, and refusals no longer report success; Stop keeps queued Codex messages; older Macs stop rolling back upgrades.
 
-手机可选 GPT-6.3-Astra；模型名单改由服务器下发，上新模型不用等升级；Astra 用量估算，未知价不再显示 0；Agent 改默认助手开关需你确认。
+Mac 能派后台任务，被拒时不再报成功；Codex 按 Stop 不丢排队消息，长任务插话更顺；旧版 Mac 升级不再反复回滚。

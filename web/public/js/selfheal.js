@@ -87,6 +87,33 @@ export function queueWait({ id, q, at, working, label }, now = Date.now()) {
 }
 export const canEnd = (q, sec) => !!q && (q.stuck || sec >= END_AFTER_S);
 
+// st_oxUoy (Jarvis 12-12): the host's `say_state {s: "held", stage, why}` on one of this phone's queued sends — where it waits
+// and why it was not added to the running task — as one plain line under its queue row. Codes only; an unknown code is
+// dropped (an unknown why shows the stage alone), nothing known = '' (an old host's row, unchanged).
+const HELD_STAGE = { waiting_turn_end: 'waiting_turn_end', waiting_task: 'waiting_task', waiting_queue: '', transcribing: 'transcribing',
+  delivering: 'delivering', agent_unresponsive: 'agent_unresponsive' };
+const HELD_ALONE = ['transcribing', 'delivering'];   // not a wait: their own word leads, no 「排队中」
+const HELD_WHY = { behind_queue: 'behind_queue', no_turn: 'no_turn', turn_not_owner: 'no_turn', not_plain: 'not_plain', unsupported: 'unsupported',
+  refused: 'retry', gone: 'retry', timeout: 'uncertain', uncertain: 'uncertain', not_tried: 'not_tried' };
+const own = (m, k) => Object.prototype.hasOwnProperty.call(m, k);
+/** {stage, why} (each a known code or null) from a held say_state, or null. */
+export function heldOf(m) {
+  if (!obj(m) || m.s !== 'held') return null;
+  const stage = typeof m.stage === 'string' && own(HELD_STAGE, m.stage) ? m.stage : null;
+  const why = typeof m.why === 'string' && own(HELD_WHY, m.why) ? m.why : null;
+  return { stage, why };
+}
+/** 「排队中 · 等当前任务结束 · 这版 Codex 不支持插话」, '' when nothing known. `t` = the page's dictionary lookup. */
+export function heldLine(h, t) {
+  if (!obj(h) || (!h.stage && !h.why)) return '';
+  const parts = [];
+  if (!HELD_ALONE.includes(h.stage)) parts.push(t('oxuoy.held.queued'));
+  if (h.stage && HELD_STAGE[h.stage]) parts.push(t('oxuoy.held.stage.' + HELD_STAGE[h.stage]));
+  if (h.why) parts.push(t('oxuoy.held.why.' + HELD_WHY[h.why]));
+  const s = parts.filter(Boolean).join(' · ');
+  return s && s[0].toUpperCase() + s.slice(1);
+}
+
 let tick = 0;
 /** Repaint while a waited line is on screen (every 15 s), stop by itself once none is. */
 export function keepTicking(repaint) {

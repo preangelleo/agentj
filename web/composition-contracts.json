@@ -1287,9 +1287,9 @@
     "styles/05-composition-layout.css": "48a0f2d6bb2e599a19ab5904606212932ccaaae29f1dacd67a68e8eb92e790ae",
     "styles/19-hero.css": "0e945eb51f97b7e117d24d9af66b7ad7ceffa79428321770972e46f9a1d8fa3b",
     "styles/20-composition-rhythm.css": "eef8954791dbdfd0a29e02de76a7ff35c08f091f3d45b208496f52c1558eb56d",
-    "public/index.html": "8caeb1d9564076dd1ca87931f235a72be20ccbced38f36c1eb3eec6ff5fada0b",
+    "public/index.html": "a0c049e72422d79d09dfd36426857a2062759773aad0dcee50045932efaebbdc",
     "public/js/elevate.js": "5f64a6d06a23832e116c66e4f76298aaf1a0d4b91cbd78c9b1247adb47fa993b",
-    "public/js/relay.js": "94edd2e06ce3d17863de42165fdb25cdfe426d226e3d33f40ab058814f6eb0d3",
+    "public/js/relay.js": "768932628ec61df0766fca78de7e013a456f0dedfcfa58934bc6b65539ffa862",
     "public/js/bots.js": "29752fd99e8be638ae0827a93a63bb8e35d9121223a65922cb9eb41edbe9b11a",
     "public/js/controls.js": "7e71852e9c89823f151914c620b794f65a8ad39c6448f973953edfcc8f046193",
     "public/js/friends.js": "ab5daa2333a0acc4444d855a88ff40a476f328e9ac7ac03c9bfa4d6bfde9bf73",
@@ -1299,6 +1299,6 @@
     "public/js/bang.js": "7d6af4c80e22f5d3957a97baddd5a20b0f3d677e56be57313d742c6351d39d6a",
     "public/js/md.js": "aa28f0f700037bcbf11965390fcff15cfffe64ba2190e577644e88c469ed94a7",
     "public/js/cardplace.js": "34a1ae3e7dcc92982db6221466d31c93c2e804d89d9d51508999b26dacdffcb7",
-    "public/app.css": "fa52a3537142fcc60298c2c8622af7d6898c33ca93d17716bb842eeaadcf6e25"
+    "public/app.css": "8c9647e8376a0b26be47a4dca9ad075b21ed0372fb91a262e1fff8ddb1dfcf04"
   }
 }

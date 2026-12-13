@@ -118,6 +118,8 @@ def _text(host, *texts, source_cfg=None):
 async def start(host, req, pid, uid):
     from . import busy_native
     req = copy.deepcopy(req)
+    if not sys.platform.startswith('linux'):
+        raise ValueError('relay_dispatch_refused')
     # Validate the same live kernel/session authority and native ceiling as busy.
     # Labels, JSON owner flags and an unfenced local process are not authority.
     try:
@@ -214,6 +216,8 @@ async def run_queued(host, cfg, text, mode, it):
 
 def query(host, req, pid, uid):
     from . import busy_native
+    if not sys.platform.startswith('linux'):
+        raise ValueError('relay_dispatch_refused')
     # Reuse the live kernel/session gate with a Host-constructed read-only plan.
     try:
         busy_native.policy(host, {'argv': ['codex', 'exec', 'inspect relay metadata'],

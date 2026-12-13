@@ -26,11 +26,13 @@ TEXT = {'zh': {'name': '默认助手', 'take': '主力 {h} {why}{when}，默认�
                'back': '{h} is back; the Default Agent stepped aside.', 'n': 'It handled {n} message(s).',
                'wait': '{h} is not back yet; the Default Agent goes on.', 'again': ' Please send your last message again.'}}
 NOTICE_ID, PAID_ID = 'free-v1', 'gateway-v1'      # one notice per route, each shown once
-PAID_NOTE = {'zh': '默认助手现在经 Agent J 的服务使用{region}的云端模型：你发给它的消息和它读到的诊断信息会交给该模型服务处理；'
-                   'Agent J 只记用量，不保存内容。可在设置里关闭；数据地区可在 agentj config 里改。',
-             'en': "The Default Agent now uses a cloud model {region} through Agent J's service: your messages to it and the "
-                   'diagnostics it reads are sent to that model service; Agent J records usage only, not content. You can turn it '
-                   'off in settings and change the data region with agentj config.'}
+PAID_NOTE = {'zh': '默认助手现在通过 Agent J 网关使用{region}的云端服务：你发给它的消息和它读到的诊断信息会交给该服务处理。'
+                   '请求与回复以明文经过网关内存；Agent J 不保存、不记录内容，只记计费元数据。可在设置里关闭默认助手，'
+                   '或改用自己的账号，不经我们的网关；数据地区可在 agentj config 里改。',
+             'en': 'The Default Agent now uses a cloud service {region} through the Agent J gateway: your messages to it and the '
+                   'diagnostics it reads are sent to that service. Requests and replies pass as plaintext through gateway memory; '
+                   'Agent J does not store or log content, only billing metadata. Turn it off in settings or use your own account '
+                   'to bypass our gateway. Change the data region with agentj config.'}
 REGION_NAME = {'zh': {'cn': '境内', 'global': '境外'}, 'en': {'cn': 'in mainland China', 'global': 'outside mainland China'}}
 REGION_NOTE = {'zh': '默认助手目前使用承诺不留存、不训练的免费模型服务：你发给它的消息和它读到的诊断信息会交给该服务处理。'
                       '可在设置里关闭。',

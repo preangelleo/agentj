@@ -2,4 +2,4 @@
 from agentj.cli import main_jarvis as main
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
