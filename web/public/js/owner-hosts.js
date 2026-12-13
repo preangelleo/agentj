@@ -3,6 +3,7 @@ import { t, onLang } from './t.js';
 import { signedWriteFa, whyText } from './controls.js';
 import { request, done, isReady } from './session.js';
 import { copyable } from './copycode.js';
+import { confirmTextLast } from './ui.js';
 import {groupedRows,batchRows,validDraft,reviewRows,cleanRow,OWNER_HOSTS_MAX} from './owner-hosts-view.js';
 
 let state = null, capable = false, busy = false, editingAlias = null, drafts = [];
@@ -50,7 +51,7 @@ async function write(rows, batch = false) {
     const res = await signedWriteFa('owner_hosts_set', target, { t: 'owner_hosts_set', target },
       r => {
         const result=faceIdStep(r,{title:'ownerHosts.title',text:'ownerHosts.confirm',yes:'ownerHosts.confirmYes'});
-        const box=$('confirm');if(box&&!box.hidden)$('confirm-text').append(node('pre',reviewRows(target.rows),'owner-hosts__review'));
+        const box=$('confirm');if(box&&!box.hidden){$('confirm-text').append(node('pre',reviewRows(target.rows),'owner-hosts__review'));confirmTextLast();}
         return result;
       });
     $('owner-hosts-message').textContent = res.ok ? t('set.saved') : whyText(res.why);

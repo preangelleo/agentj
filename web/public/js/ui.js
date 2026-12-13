@@ -359,13 +359,15 @@ if (typeof document !== 'undefined') addEventListener('keydown', (e) => {
 /** Two-step confirmation for every write (and /clear): → true / false. `danger` = a destructive yes (unbind, unpair);
  *  `no` = an optional label for the other button (P182). */
 const pkOff = () => { const b = el('confirm-pk'); if (b) { b.hidden = true; b.replaceChildren(); } };
+/** 0317 (chairman 12-13): a sheet with a code / details block puts its words under the buttons; a plain one keeps them above. */
+export const confirmTextLast = (on = true) => { const x = el('confirm-text'); if (on) el('confirm-pk').after(x); else el('confirm-details').before(x); };
 let activeConfirm = null;
 export function confirmSheet(title, text, yes, danger = false, no, details = '', presentation = 'center', onAnswer = null) {
   // An incoming confirmation may take the shared surface. The old one is dismissed, never answered.
   activeConfirm?.dismiss();
   return new Promise((resolve) => {
     el('confirm-title').textContent = title; fillText(el('confirm-text'), text);   /* P292: `agentj pair` in the text → code + ⧉ */ el('confirm-yes').textContent = yes;
-    const raw = el('confirm-details'); raw.open = false; raw.hidden = !details;
+    const raw = el('confirm-details'); raw.open = false; raw.hidden = !details; confirmTextLast(!!details);
     pkOff();   // P539: pkassist.pkSheet() fills #confirm-pk after this; every other sheet has none
     el('confirm-raw').textContent = details;
     el('confirm-yes').classList.toggle('aj-action--danger', !!danger);              // P171: unbind / unpair read as destructive

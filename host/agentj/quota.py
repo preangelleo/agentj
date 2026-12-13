@@ -64,7 +64,8 @@ def claude_source(state_root, now: float | None = None) -> dict:
             stats.append((p.stat(), p))
         except OSError:
             continue
-    week = h5 = None
+    week = h5 = skip = None
+    acc = _accounts(state_root)
     for st, p in sorted(stats, key=lambda x: x[0].st_mtime, reverse=True)[:20]:
         if week and h5 and st.st_mtime <= min(week[0], h5["source_at"]):
             break                                   # a reading is never newer than its file: nothing older can win
@@ -74,6 +75,10 @@ def claude_source(state_root, now: float | None = None) -> dict:
             data = json.loads(p.read_text())
             w = data.get("week")
             at = measured_at(data.get("session_id"), st.st_mtime)
+            o = owner(state_root, w["reset"], now, acc) if isinstance(w, dict) and _num(w.get("reset")) else None
+            if o is not None:
+                skip = _foreign(state_root, f"{p.stem}:{w['reset']}:{w.get('pct')}:{int(at)}", w, o, at, now, acc)
+                continue
             hw = _window(data.get("h5"), "pct", "reset", at)
             if hw and (h5 is None or at > h5["source_at"]):
                 h5 = hw
@@ -81,6 +86,9 @@ def claude_source(state_root, now: float | None = None) -> dict:
                 week = (at, data, w)
         except (OSError, ValueError, AttributeError):
             continue
+    c = _cache(state_root).get(f"claude:{acc['claude']['active']}") if skip is not None else None
+    if isinstance(c, dict) and _weekly_sample(c, now) and (not week or c["source_at"] > week[0]):
+        return {**c, "h5": h5} if h5 else c
     if week:
         at, data, w = week
         out = {"harness": "claude", "status": "ok", "source": "statusline", "used_pct": float(w["pct"]),
@@ -448,11 +456,47 @@ _WEEKLY_CACHE_LOCK = threading.Lock()
 
 def _weekly_sample(src, now):
     kind = src.get("harness")
-    return (kind in ("claude", "codex") and src.get("source") in (("session_log", "app_server") if kind == "codex" else ("statusline",))
+    return (kind in ("claude", "codex") and src.get("source") in (("session_log", "app_server") if kind == "codex" else ("statusline", "statusline-foreign"))
             and src.get("status") in ("ok", "stale") and src.get("weekly_valid") is not False
             and not ("weekly_valid" not in src and src.get("reading_valid") is False) and _num(src.get("used_pct")) and 0 <= src["used_pct"] <= 100
             and _num(src.get("source_at")) and 0 <= src["source_at"] <= now and _num(src.get("reset_at"))
             and now < src["reset_at"] <= now + WEEK_S)
+
+
+def _cache(state_root):
+    p = Path(state_root) / "quota-weekly-cache.json"
+    with contextlib.suppress(OSError, ValueError):
+        c = json.loads(p.read_text()) if not p.is_symlink() and p.stat().st_size <= 65536 else {}
+        return c if isinstance(c, dict) else {}
+    return {}
+
+
+def owner(state_root, reset, now, acc):
+    """R-0119: None = may be the active Claude account's weekly reset; else the id known to reset then, or ""."""
+    hd, c, known = acc.get("claude") or {}, _cache(state_root), {}
+    for it in hd.get("items") or []:
+        q = c.get("claude:" + it["id"])
+        r = (q if isinstance(q, dict) else it.get("last_quota") or {}).get("reset_at")
+        if _num(r) and r > now:
+            known[it["id"]] = r
+    near = [i for i, r in known.items() if abs(r - reset) <= 3600]
+    return None if hd.get("active") not in known or hd["active"] in near else (near + [""])[0]
+
+
+def _foreign(state_root, key, w, o, at, now, acc):
+    d = load_state(state_root)
+    f = d.get("foreign") if isinstance(d.get("foreign"), dict) else {}
+    seen = f.get("seen") if isinstance(f.get("seen"), list) else []
+    if key in seen:
+        return o
+    if o:
+        last_weekly(state_root, {"harness": "claude", "source": "statusline-foreign", "status": "ok", "used_pct": w.get("pct"),
+                                 "reset_at": w["reset"], "source_at": at}, {"claude": {**acc["claude"], "active": o}}, now)
+    d["foreign"] = {"n": int(f.get("n") or 0) + 1, "seen": (seen + [key])[-8:]}
+    save_state(state_root, d)
+    from .state import State
+    State(Path(state_root)).log("quota_foreign_reading", harness="claude", result="booked" if o else "dropped")
+    return o
 
 
 def last_weekly(state_root, src, acc, now):
@@ -463,15 +507,7 @@ def last_weekly(state_root, src, acc, now):
     key = kind + ":" + str((acc.get(kind) or {}).get("active") or "@unmanaged")
     path = Path(state_root) / "quota-weekly-cache.json"
     with _WEEKLY_CACHE_LOCK:
-        cache = {}
-        try:
-            if not path.is_symlink() and path.stat().st_size <= 65536:
-                cache = json.loads(path.read_text())
-        except (OSError, ValueError):
-            pass
-        if not isinstance(cache, dict):
-            cache = {}
-        cache = {k: v for k, v in cache.items() if isinstance(k, str) and isinstance(v, dict) and k.partition(":")[0] == v.get("harness") and _weekly_sample(v, now)}
+        cache = {k: v for k, v in _cache(state_root).items() if isinstance(k, str) and isinstance(v, dict) and k.partition(":")[0] == v.get("harness") and _weekly_sample(v, now)}
         known = {kind + ":" + it["id"] for it in (acc.get(kind) or {}).get("items") or []} | {kind + ":@unmanaged"}
         cache = {k: v for k, v in cache.items() if k.partition(":")[0] != kind or k in known}
         for account in (acc.get(kind) or {}).get("items", []):
@@ -532,7 +568,8 @@ def report(state_root, now: float | None = None, env=None, sources=None, meter_s
         if rows:
             a["accounts"] = rows
         out.append(a)
-    return {"ok": True, "at": now, "day_share_pct": round(DAY_SHARE, 2), "harnesses": out, "codex_accounts": next((a.get("accounts", []) for a in out if a["harness"] == "codex"), [])}
+    return {"ok": True, "at": now, "day_share_pct": round(DAY_SHARE, 2), "harnesses": out,
+            "foreign_readings": (load_state(state_root).get("foreign") or {}).get("n", 0), "codex_accounts": next((a.get("accounts", []) for a in out if a["harness"] == "codex"), [])}
 
 
 # ------------------------------------------------------------------ #427: readings per account (accounts.py)

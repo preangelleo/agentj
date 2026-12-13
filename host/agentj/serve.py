@@ -5204,6 +5204,8 @@ class Host:
         text = drop_replacement(text)
         if not text or not text.strip():
             return
+        from .run_block import rewrite
+        text = rewrite(text, getattr(self, "lang", "zh"))  # vr-1213 (c): a `! cmd` block becomes the run-button shape
         _hb_touch(self)
         self.turn_shown = True
         self.jev_plan = (getattr(self, "jev_plan", "") + "\n" + text)[-approval_jev.MAX_TEXT:]

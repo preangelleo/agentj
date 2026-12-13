@@ -3840,6 +3840,9 @@ def main(argv=None):
     if args[:2] == ["provider", "profile"]:
         from . import provider_profiles
         raise SystemExit(provider_profiles.command(args[2:]))
+    if args[:2] == ["provider", "default"]:     # vr-1213: the owner's default model / effort, only those keys
+        from . import harness_defaults
+        raise SystemExit(harness_defaults.command(args[2:]))
     if args and args[0] == "installer":
         from . import installer
         installer.main(args[1:])

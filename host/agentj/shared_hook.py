@@ -33,6 +33,12 @@ RECONNECT = ("[Agent J] The owner's phone link (Agent J) is not answering on the
              "`agentj doctor --reconnect` here (it repairs the service, the relay and attaches the session that runs it) and "
              "tell the owner its one-line result. If it still fails, follow the agentj-manual support steps.")
 BLOCKED = 'Agent J phone not connected; high-risk action blocked (this harness cannot hand it to a native prompt).'
+# vr-1213 (b/c): what the Agent hears when a protected write got no host answer. No card reached the phone; the owner
+# gets one plain line and a retry button, never a terminal command to type.
+UNANSWERED = ('Agent J is unavailable; protected control files require owner verification. No confirmation card was sent '
+              'to the phone. Tell the owner in one plain line that the phone card could not be sent this time and offer '
+              '[重试 / Retry](reply:重试); never give the owner a terminal command to type. For a default model or '
+              'reasoning effort run `agentj provider default codex|claude --model <id> [--effort <level>]` yourself.')
 
 
 def channel_path(root, family):
@@ -354,13 +360,23 @@ class Channel:
             answer = task.result()
             writer.write((json.dumps(answer) + '\n').encode())
             await writer.drain()
-        except (ValueError, OSError, ConnectionError, asyncio.TimeoutError):
-            pass
+        except (ValueError, OSError, ConnectionError, asyncio.TimeoutError) as e:
+            self._failed(task, e)
+        except Exception as e:  # noqa: BLE001 — vr-1213: never a silent close; the hook still denies a protected write
+            self._failed(task, e)
         finally:
             self.clients.discard(writer)
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
+
+    def _failed(self, task, error):
+        """vr-1213 (b): the host took the hook event but produced no answer (the hook then reports Agent J unavailable).
+        Record it in host.log — type name only — so a missing phone card is diagnosable afterwards."""
+        if task is None or not task.done() or task.cancelled() or task.exception() is None:
+            return
+        with contextlib.suppress(Exception):
+            self.adapter.host.st.log('shared_hook_failed', error=type(task.exception()).__name__[:64])
 
     async def stop(self):
         for writer in tuple(self.clients):
@@ -391,7 +407,7 @@ def fallback(name, family, event, valid_execution):
         if uv_list.git_config_read(event.get('tool_name'), event.get('tool_input')):
             return {'permissionDecision': 'deny', 'permissionDecisionReason': uv_list.GIT_CONFIG_READ_UV}
         if uv_list.protected_targets(event.get('tool_name'), event.get('tool_input'), cwd=event.get('cwd')):
-            return {'permissionDecision': 'deny', 'permissionDecisionReason': 'Agent J is unavailable; protected control files require owner verification.'}
+            return {'permissionDecision': 'deny', 'permissionDecisionReason': UNANSWERED}
     # F14: no Agent J decision. Native hooks/rules and dialogs remain authoritative.
     # Crucially this is neither allow nor an amendment to the session's permissions.
     return None

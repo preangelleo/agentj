@@ -57,9 +57,10 @@ function build() {
   acts.append(save, check, refresh, close);
   const tg = node('button', 'lqr-tg', 'aj-action aj-action--quiet lqr-tg'); tg.type = 'button'; tg.hidden = true;
   const later = node('button', 'lqr-later', 'aj-action aj-action--quiet lqr-later'); later.type = 'button';
+  // 0317: QR → its buttons → the how-to note, so the code and 「我扫好了」 share the first screen
   box.append(node('p', 'lqr-kicker', 'elev-kicker'), node('h2', 'lqr-title'), node('p', 'lqr-warning', 'elev-note'),
     frame, node('p', 'lqr-left', 'elev-left'),
-    node('p', 'lqr-note', 'elev-note'), acts, node('p', 'lqr-tgnote', 'elev-note lqr-tgnote'), tg, later);
+    acts, node('p', 'lqr-tgnote', 'elev-note lqr-tgnote'), tg, later, node('p', 'lqr-note', 'elev-note'));
   root.appendChild(box);
   $('lqr-note').setAttribute('aria-live', 'polite');
   document.body.appendChild(root);

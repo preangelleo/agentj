@@ -1,7 +1,7 @@
 ---
 title: Set up AI command-line tools
 nav: AI tool setup
-summary: Start on an empty computer: dependencies, four AI tools, PATH, sign-in and full-access settings.
+summary: Start on an empty computer: dependencies, six AI tools, PATH, sign-in and full-access settings.
 order: 17
 ---
 
@@ -958,6 +958,202 @@ gemini --yolo --sandbox=false
 
 Google has discontinued personal Gemini CLI login. Use a paid Gemini API key, entered only in your own terminal. Gemini is optional: select it explicitly; setup does not recommend it by default. The defaultApprovalMode setting does not accept yolo; keep --yolo in the launch command. Agent J currently connects to Claude/Codex/OpenCode; Gemini works on the Agent J host but is not yet an Agent J host adapter.
 
+## Grok Build CLI {#grok}
+
+Grok Build is xAI's command-line coding agent; the command is `grok`. Agent J does not yet use it as the main Agent; this section only covers install, sign-in and full-access launch.
+
+Check what is already installed:
+
+
+```bash
+grok --version
+```
+
+
+
+```bash
+command -v grok
+```
+
+
+Official script (macOS / Linux / WSL, no Node/npm required):
+
+```bash
+curl -fsSL https://grok.com/product/build/install.sh | bash
+```
+
+The script puts `grok` in `$HOME/.local/bin` (with the aliases `agent` and `gork`). If the terminal says command not found, add `$HOME/.local/bin` to PATH, not `~/.grok/bin`. Run the commands for your shell in order, copying each separately.
+
+zsh (macOS default):
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
+
+
+```bash
+source ~/.zshrc
+```
+
+
+```bash
+grok --version
+```
+
+bash (Linux / WSL; creates `~/.bashrc` if missing):
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+```
+
+
+```bash
+source ~/.bashrc
+```
+
+
+```bash
+grok --version
+```
+
+Verify once more in a new terminal. Put the bash PATH line before any noninteractive early-return; for a macOS bash login terminal, also load `~/.bashrc` from `~/.bash_profile`.
+
+Sign in yourself in your own terminal:
+
+
+```bash
+grok login
+```
+
+
+On a machine without a browser (SSH, server), use device-code sign-in: open the printed link on any device and enter the code.
+
+
+```bash
+grok login --device-auth
+```
+
+
+Check the sign-in:
+
+
+```bash
+grok whoami
+```
+
+
+Full-access launch:
+
+
+```bash
+grok --permission-mode bypassPermissions
+```
+
+
+`--always-approve` has the same effect. One prompt without the interactive screen: `grok -p "<prompt>"`.
+
+## Google Antigravity CLI {#antigravity}
+
+Antigravity CLI is Google's command-line coding agent; the command is `agy`. Agent J does not yet use it as the main Agent; this section only covers install, sign-in and full-access launch.
+
+Check what is already installed:
+
+
+```bash
+agy --version
+```
+
+
+
+```bash
+command -v agy
+```
+
+
+Official script (macOS / Linux / WSL, no Node/npm required):
+
+```bash
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+```
+
+The script puts `agy` in `$HOME/.local/bin`. If the terminal says command not found, let agy write the PATH line to your shell startup file, then open a new terminal:
+
+
+```bash
+"$HOME/.local/bin/agy" install
+```
+
+
+Or add it yourself; run the commands for your shell in order, copying each separately.
+
+zsh (macOS default):
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
+
+
+```bash
+source ~/.zshrc
+```
+
+
+```bash
+agy --version
+```
+
+bash (Linux / WSL; creates `~/.bashrc` if missing):
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+```
+
+
+```bash
+source ~/.bashrc
+```
+
+
+```bash
+agy --version
+```
+
+Verify once more in a new terminal. Put the bash PATH line before any noninteractive early-return; for a macOS bash login terminal, also load `~/.bashrc` from `~/.bash_profile`.
+
+Sign in yourself in your own terminal:
+
+
+```bash
+agy login
+```
+
+
+On a machine without a browser, open the printed link on any device, sign in, then paste the authorization code back into the terminal:
+
+
+```bash
+agy login --no-browser
+```
+
+
+Check the sign-in (exit code 0 means signed in):
+
+
+```bash
+agy login --status
+```
+
+
+Full-access launch:
+
+
+```bash
+agy --dangerously-skip-permissions
+```
+
+
+One prompt without the interactive screen: `agy -p "<prompt>"`.
+
 ## Full-access launch (three ways) {#full-access}
 
 Full access lets the Agent run commands and modify files without asking. Use it only on your own computer and in trusted directories. Managed policies and explicit deny rules can still apply.
@@ -1413,7 +1609,7 @@ Isolation and approvals: Qwen Code follows your isolation setting. It normally s
 
 Who it is for: our first recommendation in mainland China if you have no plan yet, and anyone who already has one. One subscription covers ByteDance Doubao, Kimi, Zhipu GLM, DeepSeek and MiniMax models. Buy Lite first: Lite and Pro have the same models and tools, and Pro only gives 5x the quota, so upgrade only if Lite runs short. `agentj agent route` shows the list prices; the order page is authoritative.
 
-Which models read images (measured on 2026-10-15): `doubao-seed-2.1-pro` (the default), `kimi-k2.7-code`, `glm-5-3-flash`, `minimax-m3` and `deepseek-v4-1-flash` can look at screenshots; `glm-5.3`, `deepseek-v4-pro` and `deepseek-v4-flash` are text only. `kimi-k3` also read images in that test, and Ark retires it on 2026-11-25 at 14:00 (UTC+8); Ark's official configuration says its replacement `kimi-k3.1-pro` reads images, which we have not tested yet. Agent J writes this into OpenCode's settings for you, together with higher output limits (GLM-5.3's thinking can use up OpenCode's 32k default). The Coding Plan has no image-generation model.
+Which models read images (measured on 2026-10-15): `doubao-seed-2.1-pro` (the default), `kimi-k2.7-code`, `glm-5-3-flash`, `minimax-m3` and `deepseek-v4-1-flash` can look at screenshots; `glm-5.3` and `deepseek-v4-pro` are text only. `kimi-k3` also read images in that test, and Ark retires it on 2026-11-25 at 14:00 (UTC+8); Ark's official configuration says its replacement `kimi-k3.1-pro` reads images, which we have not tested yet. Agent J writes this into OpenCode's settings for you, together with higher output limits (GLM-5.3's thinking can use up OpenCode's 32k default). The Coding Plan has no image-generation model.
 
 It is a monthly plan; Ark's console terms are authoritative. Your own scheduled tasks and background Agents may use the Coding Plan key. The provider may rate-limit long, continuous background work; if that happens, switch those tasks to a pay-as-you-go Ark key. A support bot serves other people, so Agent J never gives it the Coding Plan key: add a pay-as-you-go key for the bot (the bot's settings say where).
 

@@ -25,7 +25,8 @@ TEXT = {
  'unsupported': ('当前 AI 接口尚未接入自行压缩；交接已保留，请用 Agent J 网页的压缩按钮，并查看返回的具体原因。', 'This AI interface is not wired for self-compaction yet. Keep the handoff, use Compact in the Agent J web app and check the returned reason.'),
  'not_ready': ('当前会话还没有可核实的输入连接；交接保留，请在 Agent J 网页重新连接会话后再试。', 'This conversation has no verifiable input connection yet. Keep the handoff and reconnect the conversation in the Agent J web app, then retry.'),
  'caller': ('无法确认请求来自当前主会话；没有压缩任何会话。', 'The caller could not be verified as the current main conversation; nothing was compacted.'),
- 'source': ('这次压缩请求缺少有效的会话授权，没有执行压缩。', 'This compaction request has no valid conversation authorization; nothing was compacted.'),
+ 'source': ('没有压缩：这轮不是主人的消息，也不是带压缩邀请的那次心跳（只在那一轮用一次）。请主人从手机发一条消息，在那一轮再运行。',
+            'Not compacted: not an owner message, nor the heartbeat that carried the invite (that turn only, once). Ask the owner to send a phone message and run it in that turn.'),
  'handoff': ('请先按 agentj-handoff 写好交接，再请求自行压缩。', 'Write the handoff with agentj-handoff before requesting compaction.'),
  'stopped': ('Agent J 已急停，没有排入压缩。', 'Agent J is stopped; no compaction was queued.'),
  'stale': ('会话已更换，或交接已不再新鲜；这次自行压缩已取消，请重新写交接后再试。', 'The conversation changed or its handoff is no longer fresh. This compaction was cancelled; update the handoff and retry.'),
@@ -169,13 +170,13 @@ def heartbeat_invite(host, agent):
         return None
     # A beat is a host-written system turn (never an owner turn). Its source must still be exactly that — no paired,
     # task or request scope ranking it as someone else's, no delegated turn, no untrusted shared-terminal input.
-    if provenance.turn_source(agent).get('kind') != 'system' or provenance.delegated_turn(agent):
+    if provenance.turn_source(agent).get('kind') != 'system' or provenance.delegated_turn(agent) or getattr(agent, 'peer_low', False):
         return None
     req = provenance._REQUEST.get()
     if req is not provenance._UNSET and provenance.normalize(req).get('kind') not in ('system', 'phone', 'terminal'):
         return None
     fn = getattr(agent, 'untrusted', None)
-    if callable(fn) and fn():
+    if callable(fn) and fn() and getattr(agent, 'untrusted_foreign', True):    # 0317: shared marks its beat
         return None
     return token
 
@@ -289,6 +290,11 @@ async def enqueue(host, req, pid):
     invite = heartbeat_invite(host, agent)
     if invite is None and (not owner_channel(src) or provenance.untrusted_turn(agent) or provenance.delegated_turn(agent)):
         return refused('source')
+    nr = getattr(agent, 'no_route', None)
+    if nr and nr == (agent.session or {}).get('sessionId'):
+        from . import native_advisory as na, shared_controls as sc
+        if na.pty_identity(agent) is None and not sc.herdr_bin():      # 0317: no input route, it cannot run
+            return refused('control', sc.failed(getattr(host, 'lang', 'zh'), 'compact', 'no_herdr'))
     problem = handoff_problem(agent)
     if problem:
         return refused('handoff', handoff_detail(host, agent, problem), reason=problem)

@@ -16,7 +16,7 @@ def reminder(host):
         r = json.loads(raw)
         directory = (getattr(host.agent, 'cfg', None) or {}).get('dir')
         if r.get('paused') and r.get('directory') == directory:
-            return '有暂停交接，请先读 .agentj/handover/pause.md，再用 agentj capability resume 接续。'
+            return '有暂停交接（.agentj/handover/pause.md），心跳回合不能接续：等主人从手机发一句话（如「继续」），在那一轮读完再运行 agentj capability resume。'
     except (TypeError, ValueError, AttributeError):
         pass
     return ''

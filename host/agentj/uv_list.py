@@ -140,6 +140,7 @@ COMMANDS = MappingProxyType({
     'agentj local relink': 'Restore one registered missing owner-custom Codex skill link without executing code.',
     "agentj api manage": "Change the owner-signed seat API contract, routing, caller keys or callbacks.",
     'agentj local record': 'Record exact owner-approved local patch/feature bytes without applying them.',
+    'agentj provider default': 'Change the owner\'s default Codex / Claude Code model or effort from a turn the owner did not start.',
     'FriendsTellOnce': 'Send exactly one approved message to one fixed friend without widening the native sandbox.',
     'agentj mail workflow-grant': 'Create a durable delegation allowing a workflow to send mail to the owner.',
     'agentj automation grant': 'Create a durable grant letting one webhook / scheduled task mail listed third-party recipients.',

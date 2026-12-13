@@ -299,7 +299,21 @@ async function endStandalone(page, scene) {
 const rows = [];
 const failures = [];
 const lotion = 'rgb(250, 249, 245)', noir = 'rgb(44, 43, 38)';
-function check(sample, label, fraction, width) {
+// 0317 (chairman 12-13): approval / auth cards put their actions right after the code block and the words under them.
+// The shared sheet (details folded) must show them whole on the first screen (top). The dedicated cards are measured
+// with their command details opened by this fixture, so the actions follow that open block: they must be whole and in
+// their palette at one sampled scroll position (checked after the five states). Other cards keep theirs at the bottom.
+const actionsAt = { 'ordinary-approval': 0, 'goal-opening': 0, 'sudo-approval': 'after-details', 'secret-approval': 'after-details', 'secret-pickup-approval': 'after-details' };
+function buttonsWhole(sample, label, failures) {
+  for (const [index, button] of sample.buttons.entries()) {
+    if (!button.whole) failures.push(`${label} ${button.id} is clipped or blocked`);
+    const [fill, ink] = index === 0 ? [lotion, noir] : [noir, lotion];
+    if (button.fill !== fill || button.ink !== ink || button.fillImage !== 'none') {
+      failures.push(`${label} ${button.id} must use its opaque action palette`);
+    }
+  }
+}
+function check(sample, label, fraction, width, actionsAt = 1) {
   if (sample.maximum < 16) {
     failures.push(label + ' fixture must genuinely overflow');
     return;
@@ -312,15 +326,7 @@ function check(sample, label, fraction, width) {
   if (sample.panel.width !== width || sample.panel.system !== 'grow' || sample.panel.fill !== sample.panel.water || sample.panel.ink !== lotion) {
     failures.push(label + ' growth surface must match the waterline and keep Lotion text');
   }
-  if (fraction === 1) {
-    for (const [index, button] of sample.buttons.entries()) {
-      if (!button.whole) failures.push(`${label} ${button.id} is clipped or blocked`);
-      const [fill, ink] = index === 0 ? [lotion, noir] : [noir, lotion];
-      if (button.fill !== fill || button.ink !== ink || button.fillImage !== 'none') {
-        failures.push(`${label} ${button.id} must use its opaque action palette`);
-      }
-    }
-  }
+  if (fraction === actionsAt) buttonsWhole(sample, label, failures);
 }
 
 if (screenshots) mkdirSync(screenshots, { recursive: true });
@@ -355,12 +361,18 @@ try {
           const sample = await evaluate(page,
             `(${measureAt.toString()})(${fraction}, ${JSON.stringify(scene.layout || sharedSheet)})`);
           rows.push({ scene: scene.name, width, height, theme, state, ...sample });
-          check(sample, `${scene.name}/${width}/${theme}/${state}`, fraction, width);
+          check(sample, `${scene.name}/${width}/${theme}/${state}`, fraction, width, actionsAt[scene.name] ?? 1);
           if (screenshots && (standalone || scene.name === 'goal-opening') && (state === 'top' || state === 'bottom')) {
             const name = standalone ? `0383-${scene.name}-${screenshotVersion}-${width}-${theme}-${state}` : `rtaj-popup-gate-${width}-${theme}-${state}`;
             const file = join(screenshots, name + '.png');
             writeFileSync(file, await shoot(page, file));
           }
+        }
+        if (actionsAt[scene.name] === 'after-details') {
+          const mine = rows.filter(r => r.scene === scene.name && r.width === width && r.theme === theme && r.buttons?.length);
+          const shown = mine.find(r => r.buttons.every(b => b.whole));
+          if (!shown) failures.push(`${scene.name}/${width}/${theme} actions are never whole at any scroll position`);
+          else buttonsWhole(shown, `${scene.name}/${width}/${theme}/${shown.state}`, failures);
         }
         if (standalone) await endStandalone(page, scene);
         else await endApproval(host, page, scene, id);

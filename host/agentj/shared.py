@@ -113,9 +113,12 @@ def fresher_quota(root, m: dict) -> dict:
         return m
     def own_at(w):
         return w.get("at") if isinstance(w, dict) and isinstance(w.get("at"), (int, float)) else None
-    out = dict(m)
+    out, w = dict(m), m.get("week")
+    f = isinstance(w, dict) and quota._num(w.get("reset")) and quota.owner(root, w["reset"], time.time(), quota._accounts(root)) is not None
+    if f:
+        out["week"] = out["h5"] = None
     if q.get("status") in ("ok", "stale") and quota._num(q.get("used_pct")) and quota._num(q.get("source_at")) \
-            and quota._num(q.get("reset_at")) and own_at(m.get("week")) is not None and q["source_at"] > own_at(m["week"]):
+            and quota._num(q.get("reset_at")) and (f or own_at(m.get("week")) is not None and q["source_at"] > own_at(m["week"])):
         out["week"] = {"pct": round(float(q["used_pct"]), 1), "reset": int(q["reset_at"]), "at": q["source_at"],
                        **({"stale": True} if q.get("status") == "stale" else {})}
     h = q.get("h5")
@@ -1465,6 +1468,8 @@ class SharedClaudeAgent(Agent):
         if name == "UserPromptSubmit" and not event.get("agent_id"):
             if provenance.names_untrusted(str(event.get("prompt", ""))):
                 self._mark_untrusted("running", provenance.names_untrusted(str(event.get("prompt", "")), True))
+                o = shared_turn_origin   # 0317: not the host's own envelope = outside input
+                self.peer_low = self.peer_low or str(event.get("prompt", "")).removeprefix(o.NATIVE_PEER_PREFIX).removesuffix(o.NATIVE_PEER_SUFFIX) != self._pending_envelope
             elif self.untrusted_state == "running" and not str(event.get("prompt", "")).startswith("<task-notification>"):
                 self.untrusted_state = None
         if name == "UserPromptSubmit":
@@ -2022,9 +2027,11 @@ class SharedClaudeAgent(Agent):
                 return why
             sent_at = time.monotonic()
             why = await typed()
+            from . import shared_controls
+            self.no_route = why == 'no_herdr' and (self.session or {}).get('sessionId')
             if why != 'sent':
                 self.host.st.log("shared_control_failed", command=name, reason=why)
-                return Result(pick(lang, "没清成：无法安全控制这段桌面对话。请在 Agent J 主机上当前的 Claude Code 终端运行 /" + name + "；以后可在手机设置中把「会话模式」改为「独立会话」，由 Agent J 管理新会话。", "No change: this desktop conversation cannot be controlled safely. Run /" + name + " in its Claude Code terminal on the computer; for future phone controls, choose Use a separate session in Settings so Agent J manages the new session."), "error")
+                return Result(shared_controls.failed(lang, name, why), "error")
             # 0378: acceptance (the native started on it) is its own, short wait; completion keeps CONTROL_WAIT. The dialog
             # that swallowed a control used to cost ten silent minutes and the messages queued behind it.
             if not (self.control_accepted.is_set() or self.control_ack.is_set()):
@@ -3766,7 +3773,8 @@ class SharedClaudeAgent(Agent):
                                  and self.state.status in ("idle", "none") and not self.phone_turn)
 
     def _background_active(self) -> bool:
-        return bool((self.bg_live and self.bg_live_gen == self._generation()) or self._nested_now())
+        return bool(((self.bg_live and self.bg_live_gen == self._generation()) or self._nested_now())
+                    and not (self.__dict__.get("_reg_status") == "idle" and time.monotonic() - self._reg_since >= BUSY_FALLBACK_S))
 
     def _registry_idle(self) -> bool:
         live = claude_sessions(self.cfg["dir"], (self.session or {}).get("sessionId", "")) if self.session else []

@@ -21,6 +21,7 @@ AUTO_S = 10                               # the reversible tier's countdown
 GRANT_CATS = ("spend", "delete", "send", "price")    # credentials: never granted (always a card)
 MAX_GRANTS = 12
 MAX_ACCEPT = 5
+AIM = ("baseline", "target", "budget", "stop_when", "worry_example", "expected_result")
 MAX_BLOCKED = 30
 MAX_MILESTONES = 40
 DEFAULT_MAX = 50
@@ -123,7 +124,7 @@ def validate(prop, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     if not isinstance(prop, dict):
         raise GoalError("shape", "one JSON object")
-    unknown = set(prop) - {"goal", "acceptance", "deadline", "grants", "lang", "escape_after", "steps"}
+    unknown = set(prop) - {"goal", "acceptance", "deadline", "grants", "lang", "escape_after", "steps", *AIM}
     if unknown:
         raise GoalError("shape", "unknown keys: " + ", ".join(sorted(unknown))[:200])
     goal = _text(prop.get("goal"), 500, "goal")
@@ -157,6 +158,9 @@ def validate(prop, now: float | None = None) -> dict:
         if type(value) is not int or not 60 <= value <= 86400:
             raise GoalError('shape', 'escape_after: 60..86400 seconds')
         norm['escape_after'] = value
+    norm.update({k: _text(prop[k], 200, k) for k in AIM if k in prop})
+    if ("worry_example" in norm) != ("expected_result" in norm):
+        raise GoalError("shape", "worry_example and expected_result go together")
     if secret_like(json.dumps(norm, ensure_ascii=False)):
         raise GoalError("secret", "a goal must not hold a credential")
     return norm
@@ -238,12 +242,25 @@ def _when(ts: float) -> str:
     return time.strftime("%m-%d %H:%M", time.localtime(ts))
 
 
+def aim_lines(g: dict, en: bool) -> list:
+    w = ("Now ", "target ", "spend at most ", "Stop when: ", "What I fear getting wrong: ", " → the result I expect: ") if en else \
+        ("现在 ", "目标 ", "最多花 ", "停止条件：", "我最担心做错的是：", " → 我认为对的结果是：")
+    a = " → ".join(w[i] + g[k] for i, k in enumerate(AIM[:2]) if k in g)
+    s = (", " if en else "，").join(x for x in (a, "budget" in g and w[2] + g["budget"]) if x)
+    out = [s[:1].upper() + s[1:]] if s else []
+    if "stop_when" in g:
+        out.append(w[3] + g["stop_when"])
+    if "worry_example" in g:
+        out.append(w[4] + g["worry_example"] + w[5] + g["expected_result"])
+    return out
+
+
 def card_text(g: dict, lang: str = "zh") -> str:
     """Exactly what the owner signs (the approval card's summary): goal, acceptance, deadline, every grant with its limit,
     and the rules of the period."""
     en = lang == "en"
     lines = [("🎯 Goal mode — one approval for the whole goal" if en else "🎯 目标模式 · 开工授权（一次签名）"),
-             ("Goal: " if en else "目标：") + g["goal"]]
+             ("Goal: " if en else "目标：") + g["goal"], *aim_lines(g, en)]
     for a in g["acceptance"]:
         lines.append(("✓ Done when: " if en else "✓ 验收：") + (a['text'] if isinstance(a, dict) else a))
         if isinstance(a, dict):
@@ -271,7 +288,7 @@ def card_text(g: dict, lang: str = "zh") -> str:
 
 
 def digest(g: dict) -> str:
-    return hashlib.sha256(json.dumps({k: g[k] for k in ("goal", "acceptance", "deadline", "grants", "escape_after", "steps") if k in g}, sort_keys=True,
+    return hashlib.sha256(json.dumps({k: g[k] for k in ("goal", "acceptance", "deadline", "grants", "escape_after", "steps", *AIM) if k in g}, sort_keys=True,
                                      ensure_ascii=False).encode()).hexdigest()
 
 
@@ -1293,12 +1310,12 @@ def result_text(d: dict, lang: str = "zh") -> str:
     headline = ("Completed: " if en else "已完成：") if how in ("achieved", "completed") else (("Not finished before the deadline: " if en else "没在截止前完成：") if how == "expired" else ("Stopped before completion: " if en else "已停止，尚未完成："))
     lines = ["🎯 " + headline + d["goal"]]
     milestones = d.get("milestones") or []
-    if not d.get("summary"):
-        lines.append(("Progress: " if en else "当前进度：") + (milestones[-1].get("text", "") if milestones else ("No progress report received yet." if en else "暂未收到执行者的进度报告。")))
+    s = d.get("summary") or ("Progress: " if en else "当前进度：") + (milestones[-1].get("text", "") if milestones else ("No progress report received yet." if en else "暂未收到执行者的进度报告。"))
+    if "target" in d:
+        s = ("Target " if en else "目标 ") + d["target"] + ("; actual: " if en else "；实际：") + s
+    lines.append(s)
     if how not in ("achieved", "completed"):
         lines.append("Next: check the worker's report and continue the unfinished parts." if en else "下一步：核对执行者报告，接着处理未完成的部分。")
-    if d.get("summary"):
-        lines.append(d["summary"])
     used = d.get("used") or {}
     parts = []
     for i, g in enumerate(d.get("grants") or []):
@@ -1740,7 +1757,7 @@ class Goals:
                 return {"result": "status", "state": live["state"] if live else "none",
                         "text": status_text(self.st, live, self.lang()),
                         **({"goal": {k: live.get(k) for k in ("id", "goal", "acceptance", "deadline", "grants", "counts", "used",
-                                                              "blocked", "milestones", "steps")}} if live else {})}
+                                                              "blocked", "milestones", "steps", *AIM)}} if live else {})}
             if t == "goal_stop":
                 d = self.end("stopped", by=str(req.get("by") or "agent")[:16])
                 return {"result": "ended" if d else "none"}

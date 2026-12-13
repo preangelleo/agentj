@@ -302,6 +302,8 @@ class Runner:
         earlier = d["steps"][:i]
         if earlier:
             text += ("\nVerified evidence: " if en else "\n前序已验收证据：") + ", ".join(s["output"] for s in earlier)
+        elif "worry_example" in d:
+            text += ("\nAlso pass: " if en else "\n本步同时验收：") + goal.aim_lines(d, en)[-1]
         return title, text
 
     def _queue(self, agent, d, i, *, switch_guard=None):

@@ -2855,6 +2855,11 @@ class Elevator:
                 await w.drain()
                 w.close()
                 return
+            if isinstance(req, dict) and req.get("t") == "harness_default":   # vr-1213: owner turn writes, others get a card
+                from . import harness_defaults
+                await self.host._ctl_send(w, await harness_defaults.handle(self.host, req, peer if uid == os.getuid() else None))
+                w.close()
+                return
             if isinstance(req, dict) and req.get("t") == "tts_voice":
                 from . import tts_voice_cli
                 await self.host._ctl_send(w, await tts_voice_cli.handle(self.host, req))

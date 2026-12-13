@@ -50,7 +50,7 @@ export async function reviewSpecial(c,op){
 }
 export function specialQuestioned(m){const e=records.get(m.id);if(!e)return;if(m.ask)return; e.c.collapsed=true;e.c.review_state='questioned';e.repaint();refreshSpecialVisibility();}
 export function restoreSpecial(root){
- const d=decorations.get(root);if(d){for(const [n,mark]of d.homes){mark.replaceWith(n);}d.ui.remove();d.actions.remove();d.allow.className=d.allowClass;d.deny.className=d.denyClass;decorations.delete(root);}
+ const d=decorations.get(root);if(d){for(const [n,mark]of d.homes){mark.replaceWith(n);}d.ui.remove();d.actions.remove();d.action?.remove();d.allow.className=d.allowClass;d.deny.className=d.denyClass;decorations.delete(root);}
  root.classList.remove('approval-special541');
 }
 export function decorateSpecial(root,c,{title,metadata=[],allow,deny,fold,repaint,opened=false}){
@@ -70,8 +70,10 @@ export function decorateSpecial(root,c,{title,metadata=[],allow,deny,fold,repain
   const details=node('details','auth-details541');const summary=node('summary','',t('p541.details'));details.append(summary);const full=node('button','auth-full541',t('p541.full'));full.type='button';details.append(full);ui.append(details);
   const doubt=node('button','special-deny541 special-question541',t('p541.question'));doubt.type='button';
   const actions=node('div','special-buttons541');const homes=new Map();for(const n of [allow,deny,...metadata])if(n){const mark=document.createComment('541 dedicated control home');n.before(mark);homes.set(n,mark);}
-  decorations.set(root,{homes,ui,actions,allow,deny,allowClass:allow.className,denyClass:deny.className});
-  actions.append(allow,doubt,deny);box.append(actions);
+  // 0317: the step's words go under the buttons; the folded details (the command) stay above them
+  const action=ui.querySelector('.auth-action541');
+  decorations.set(root,{homes,ui,actions,action,allow,deny,allowClass:allow.className,denyClass:deny.className});
+  actions.append(allow,doubt,deny);box.append(actions);actions.after(action);
   allow.classList.add('special-allow541');deny.classList.add('special-deny541');for(const b of [allow,deny]){b.setAttribute('data-aj-owner','aj-action');b.setAttribute('data-aj-action-context','dialog');}
  }
  ui.hidden=false;box.querySelector('.special-buttons541').hidden=false;
@@ -84,7 +86,7 @@ export function decorateSpecial(root,c,{title,metadata=[],allow,deny,fold,repain
  const ch=t('p541.channel.'+src.channel),tm=Number(src.time),stamp=tm>0?new Date(tm<1e12?tm*1000:tm).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false}):'';
  source.append(node('span','auth-meta541',src.history_outside_window?t('p541.initiator',{name:src.initiator||'Agent J'}):[ch.startsWith('p541.')?src.channel:ch,src.sender||t('p541.you'),stamp].filter(Boolean).join(' · ')),node('span','auth-text541',src.history_outside_window?t('p541.older'):src.text||(trustedSource?'':t('p541.unknown'))),node('span','auth-id541',src.history_outside_window?t('p541.task',{task:src.task_record||''}):'Message ID · '+(src.message_id||'—')));
  source.disabled=!src.message_id||src.history_outside_window===true;source.onclick=()=>{c.collapsed=true;fold();dispatchEvent(new CustomEvent('approval541-locate',{detail:src}));refreshSpecialVisibility();};
- const action=ui.querySelector('.auth-action541');
+ const action=box.querySelector('.auth-action541');
  action.textContent=stepReason(e);
  if(c.kind==='sudo'&&c.envelope_verified===true&&e.close_intent===true&&typeof e.confirmation_trigger==='string'){
   action.append(node('span','scope541',t('approval.adminTrigger',{trigger:e.confirmation_trigger})));

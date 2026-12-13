@@ -1,5 +1,5 @@
-# Agent J v0.31.16
+# Agent J v0.31.17
 
-Macs can dispatch background work, and refusals no longer report success; Stop keeps queued Codex messages; older Macs stop rolling back upgrades.
+Ask your Agent to change the default model and it's done; command blocks get a run button; card buttons fit on the first screen; /goal cards show the target.
 
-Mac 能派后台任务，被拒时不再报成功；Codex 按 Stop 不丢排队消息，长任务插话更顺；旧版 Mac 升级不再反复回滚。
+让 Agent 改默认模型一句话就办好；回复里的命令块带运行按钮；确认卡按钮挪到首屏；/goal 开工卡写清现状和目标；修好后台列表、升级等待和额度记错账号。

@@ -457,7 +457,6 @@ async def run(host, cfg, text, mode, it):
     worker = asyncio.current_task()
     async def heartbeat():
         nonlocal pin
-
         while True:
             if host.stopped():
                 stop.set()
@@ -473,10 +472,9 @@ async def run(host, cfg, text, mode, it):
                             len(getattr(runner, 'collect', []) or []),
                             codex_session_snapshot(runner.image_home, getattr(runner, 'tid', None))
                             if getattr(runner, 'image_home', None) else ())
-                stalled = progress.stalled
                 if progress.observe(time.monotonic(), snapshot):
                     it.update(status='stalled', stalled_at=time.time())
-                elif stalled and not progress.stalled:
+                elif not progress.stalled:
                     it.update(status='running', stalled_at=None)
             elif admitted:
                 it['status'] = 'running'

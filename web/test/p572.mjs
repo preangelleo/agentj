@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // P572 (#385): an approval card's reason (host `reason`, the Agent's description) sits in plain words outside the code block,
-// right above the buttons; a Touch ID card's code block folds to half its old height (展开全部 opens it; the copy icon stays).
+// under the buttons since 0317 (chairman 12-13; P572 had it right above them); a Touch ID card's code block folds to half its old height (展开全部 opens it; the copy icon stays).
 // No reason given ("" from the host) → 「Agent 没说明理由」 in a lighter weight. No `reason` key (an older host) → as before.
 // The real web client against fakehost.mjs, own headless Chromium (never :9222). Cards: Touch ID (with reason), 长按 (with
 // reason), Touch ID without a reason, and zh with an English reason — 390 × 844 light / dark × zh / en, + 1440 × 900 light zh.
@@ -113,7 +113,7 @@ async function currentV2Contract() {
       check(await ev(p,`import('./js/snap.js').then(m=>m.approvalById(${JSON.stringify(id)})?.envelope_verified===true)`),'real client verified Host envelope, never fixture-supplied verified flag');
       check(await ev(p,`(async()=>{const t=await import('./js/t.js');return document.getElementById('action541').textContent===t.t('p0287.reason.missingFields')})()`),'real AuthRescue honestly states unsupported independent reason fields');
       check(await ev(p,`document.getElementById('cmdReason').hidden&&document.getElementById('details541').contains(document.getElementById('cmdBox'))&&!document.getElementById('details541').open`),'current v2 places command in folded details and hides the old reason line');
-      check(await ev(p,`(()=>{const ids=['source541','action541','details541','apprBtns'],r=ids.map(id=>document.getElementById(id).getBoundingClientRect());return r.every(x=>x.width>0&&x.left>=0&&x.right<=innerWidth)&&r.every((x,i)=>!i||x.top>=r[i-1].bottom)&&['apprAllow','doubt541c','apprDeny'].every(id=>{const n=document.getElementById(id),x=n.getBoundingClientRect();return !n.hidden&&x.width>=44&&x.height>=44&&x.top>=0&&x.bottom<=innerHeight})})()`),'current v2 source/reason/details/actions do not overlap and all three actions remain reachable');
+      check(await ev(p,`(()=>{const ids=['source541','details541','apprBtns','action541'],r=ids.map(id=>document.getElementById(id).getBoundingClientRect());return r.every(x=>x.width>0&&x.left>=0&&x.right<=innerWidth)&&r.every((x,i)=>!i||x.top>=r[i-1].bottom)&&['apprAllow','doubt541c','apprDeny'].every(id=>{const n=document.getElementById(id),x=n.getBoundingClientRect();return !n.hidden&&x.width>=44&&x.height>=44&&x.top>=0&&x.bottom<=innerHeight})})()`),'current v2 source/details/actions/reason do not overlap (0317: the reason under the buttons) and all three actions remain reachable');
       await trustedTap(p,'#details541 summary');await trustedTap(p,'#detailsFull541');await waitFor(p,`document.getElementById('full541').open`);
       check(await ev(p,`document.querySelector('#full541 pre').textContent.includes(${JSON.stringify(ask.envelope.details)})`),'fullscreen retains actual Host canonical details in full');
       await trustedTap(p,'#full541 pre');
@@ -168,7 +168,9 @@ try {
         const got = gap(m), want = gap(A);
         // 7aa5df0687 (formal 0286): a visible legacy-source box now separates code/reason.
         // Keep the historic code height and still-adjacent lower gap; never rewrite 10 as 95.
-        for (const k of ['pre','below']) check(Math.abs(got[k] - want[k]) <= 2, `${name}: ${k} ${got[k]} px = approved ${want[k]} px (±2)`);
+        // 0317 (chairman 12-13): the reason moved under the buttons, so the draft's reason→button gap ('below') no longer
+        // exists; the code block's own height is still the approved one, and the new order is checked below.
+        for (const k of ['pre']) check(Math.abs(got[k] - want[k]) <= 2, `${name}: ${k} ${got[k]} px = approved ${want[k]} px (±2)`);
       }
       if (TAG === 'after' && APPROVED && existsSync(`${APPROVED}/${name}.png`)) {
         const rectOf = (id) => ev(p, `(()=>{const e=document.getElementById(${JSON.stringify(id)});if(!e||e.hidden||!e.offsetParent)return null;const r=e.getBoundingClientRect();return {x:Math.floor(r.left)-2,y:Math.floor(r.top)-2,w:Math.ceil(r.width)+4,h:Math.ceil(r.height)+4}})()`);
@@ -182,7 +184,7 @@ try {
         const txt = await ev(p, `document.getElementById('cmdReason').textContent`);
         const want = (lang === 'en' ? "Agent's note: " : 'Agent 说明： ') + (SHOWN(card, lang, reason) || (lang === 'en' ? 'The agent gave no reason' : 'Agent 没说明理由'));
         check(txt === want, `${name}: the reason line reads ${JSON.stringify(want)}`);
-        check(m.reason && m.allow && m.reason.bottom <= m.allow.top && m.reason.top >= m.cmdBox.bottom, `${name}: reason sits between the code block and the buttons`);
+        check(m.reason && m.allow && m.cmdBox.bottom <= m.allow.top && m.allow.bottom <= m.reason.top, `${name}: 0317 code block → buttons → reason`);
         const source = await box(p, 'approvalSource572');
         check(source && source.h > 0 && source.w > 0 && source.left >= 0 && source.right <= w && m.cmdBox.bottom <= source.top && source.bottom <= m.reason.top, `${name}: honest legacy source is between command and reason without overlap`);
         check(await ev(p, `document.getElementById('approvalSource572').textContent`) === (lang === 'en' ? 'This card carries no source record.' : '这张卡没有附带来源记录。'), `${name}: legacy source is not presented as verified provenance`);

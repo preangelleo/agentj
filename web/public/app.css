@@ -1398,6 +1398,7 @@ textarea:where([data-aj-owner="aj-wallet-color"])::placeholder{color:var(--aj-wa
 .reason{margin:0 2px 12px;font:500 calc(16px*var(--fz))/1.5 var(--font-body);color:var(--ink);word-break:break-word}
 .reason.none{font-weight:400}
 .reason[hidden]{display:none}
+#sheet>#action541{margin-top:14px}   /* 0317: the step's words sit under the buttons, a gap away (v1's scope / source lines already have one) */
 .mailallow{display:flex;flex-direction:column;gap:6px;margin:0 2px 12px}
 .mailallow[hidden]{display:none}
 .mailallow label{display:flex;align-items:flex-start;gap:10px;font-size:calc(14.5px*var(--fz));line-height:1.4;color:var(--ink);word-break:break-word;cursor:pointer}
@@ -4510,7 +4511,7 @@ details.fixcmd>summary{min-height:44px;display:flex;align-items:center;cursor:po
 .approval-special541.ajmodal>.box{position:relative;margin:0 auto;width:min(100%,680px);max-width:680px;max-height:calc(100dvh - 110px);overflow-y:auto;border:0;border-radius:28px 28px 0 0;background:var(--peachy-feeling);color:var(--lotion);padding:28px 20px 18px;box-sizing:border-box}
 .special-main541 .auth-source541{color:var(--lotion);background:rgb(from var(--lotion) r g b / .15)}
 .special-main541 .special-fold541{position:absolute;right:18px;top:14px;min-height:44px;padding:0 4px;background:none;border:0;color:inherit;font:inherit}
-.special-main541 .auth-action541{white-space:pre-line}
+.approval-special541 .auth-action541{white-space:pre-line}
 .special-main541 .auth-details541{margin:0 0 14px}.special-main541 .auth-details541 summary{cursor:pointer;display:flex;align-items:center;min-height:44px;font-size:14px}.special-main541 .auth-details541 summary:before{content:'›';margin-right:8px}.special-main541 .auth-details541[open] summary:before{transform:rotate(90deg)}
 .special-main541 .auth-full541{min-height:44px;padding:0 16px;border-radius:22px;background:var(--lotion);color:var(--sooty);margin-bottom:8px}
 .special-buttons541{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.special-buttons541>.special-allow541{grid-column:1/-1;width:100%;min-height:64px;background:var(--lotion);color:var(--sooty);border:0;border-radius:36px;font:600 20px/1.3 var(--font-body)}.special-buttons541>.special-deny541{width:100%;min-height:52px;margin:0;border:2px solid rgb(from var(--lotion) r g b / .4);border-radius:28px;background:rgb(from var(--lotion) r g b / .12);color:var(--lotion);font:500 18px/1.3 var(--font-body)}

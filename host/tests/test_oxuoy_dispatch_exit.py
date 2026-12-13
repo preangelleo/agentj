@@ -355,10 +355,9 @@ class ListStates(unittest.TestCase):
         import io
         import time
         with tempfile.TemporaryDirectory() as tmp:
-            it = busy.item('run:123456abcdef', '掌枢', 'ceo', '排队的活', pid=os.getpid(), ns=busy.pidns())
-            it.update(status='queued', since=time.time() - 120)
-            from agentj.busy_probe import Processes
-            it['proc_start'] = Processes().identity(os.getpid())
+            # 0.31.17: the real shape busy_native.start() writes while the job waits for capacity — no pid yet
+            it = busy.item('run:123456abcdef', '掌枢', 'ceo', '排队的活', cwd=tmp, harness='codex')
+            it.update(started=time.time(), status='queued', since=time.time() - 120)
             busy.write_item(tmp, it)
             with patch('agentj.cli._ctl_quiet', return_value=None), patch.object(busy, '_root', return_value=tmp), \
                  contextlib.redirect_stdout(io.StringIO()) as out:

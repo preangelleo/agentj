@@ -115,9 +115,10 @@ function build() {
   // P406 #173: 「收起」 (down arrow) at every stage — the card leaves the screen, nothing is declined, the strip brings it back
   const hide = node('button', 'elev-hide', 'elev-hide'); hide.type = 'button';
   hide.append(chevron());
-  form.append(hide, node('p', 'elev-kicker', 'elev-kicker'), node('h2', 'elev-title'), node('p', 'elev-scope', 'cp-scope'), node('dl', 'elev-rows', 'elev-rows'), node('section', 'elev-auth', 'elev-auth'), bad, stale, vault, label, input,
-    empty, opt, saveOpt, node('p', 'elev-note', 'elev-note'), node('p', 'elev-left', 'elev-left'), err, acts);
-  acts.after(node('div', 'elev-pk', 'pkassist'));   // P539: assist remains directly under the existing decision row
+  form.append(hide, node('p', 'elev-kicker', 'elev-kicker'), node('h2', 'elev-title'), node('dl', 'elev-rows', 'elev-rows'), node('section', 'elev-auth', 'elev-auth'), bad, stale, vault, label, input,
+    empty, opt, saveOpt, node('p', 'elev-left', 'elev-left'), err, acts);
+  // P539: assist remains directly under the existing decision row · 0317: the scope line and the note go under both
+  acts.after(node('div', 'elev-pk', 'pkassist'), node('p', 'elev-scope', 'cp-scope'), node('p', 'elev-note', 'elev-note'));
   root.appendChild(form);
   document.body.appendChild(root);
   root.querySelector('#elev-form').addEventListener('submit', (e) => { e.preventDefault(); decide(true); });

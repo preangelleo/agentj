@@ -6653,6 +6653,32 @@ usage: agentj provider [-h] [--base-url BASE_URL] [--model MODEL]
 | `--dry-run` | `false` | false | — | `` |
 | `--json` | `false` | false | — | `` |
 
+### agentj provider default
+
+```text
+reasoning effort of Codex or Claude Code (only these keys; providers, keys and approval settings are never touched).
+```
+
+```bash
+agentj provider default --help
+```
+
+```text
+usage: agentj provider default [-h] [--model MODEL]
+                               [--effort {none,minimal,low,medium,high,xhigh}]
+                               [--show] [--json]
+                               {claude,codex}
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `harness` | `null` | true | `claude`, `codex` | `` |
+| `--model` | `null` | false | — | `` |
+| `--effort` | `null` | false | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` | `` |
+| `--show` | `false` | false | — | `print the current values only` |
+| `--json` | `false` | false | — | `` |
+
 ### agentj provider profile
 
 ```text
@@ -15558,6 +15584,32 @@ usage: agentj provider [-h] [--base-url BASE_URL] [--model MODEL]
 | `--harness` | `null` | false | `opencode`, `claude` | `ark：opencode（默认）或 claude（打印 Claude Code 的 profile 三步）/ ark: which harness` |
 | `--lang` | `null` | false | `zh`, `en` | `bailian` |
 | `--dry-run` | `false` | false | — | `` |
+| `--json` | `false` | false | — | `` |
+
+### agentj provider default
+
+```text
+Set the owner's default model
+```
+
+```bash
+agentj provider default --help
+```
+
+```text
+usage: agentj provider default [-h] [--model MODEL]
+                               [--effort {none,minimal,low,medium,high,xhigh}]
+                               [--show] [--json]
+                               {claude,codex}
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `harness` | `null` | true | `claude`, `codex` | `` |
+| `--model` | `null` | false | — | `` |
+| `--effort` | `null` | false | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` | `` |
+| `--show` | `false` | false | — | `print the current values only` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj provider profile

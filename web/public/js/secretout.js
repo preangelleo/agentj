@@ -55,8 +55,9 @@ function build() {
   main.append(open, setup, copy, dl, fin);
   // 「不要了」 is a quiet text button on its own line, away from the main action
   const decline = node('button', 'sout-decline', 'aj-action aj-action--quiet sout-decline'); decline.type = 'button';
-  box.append(node('p', 'sout-kicker', 'elev-kicker'), node('h2', 'sout-title'), node('p', 'sout-scope', 'cp-scope'), node('dl', 'sout-rows', 'elev-rows'), mask, val,
-    node('p', 'sout-note', 'elev-note'), node('p', 'sout-left', 'elev-left'), main, node('div', 'sout-pk', 'pkassist'), decline);
+  // 0317: the scope line and the note sit under the buttons (「不要了」 included)
+  box.append(node('p', 'sout-kicker', 'elev-kicker'), node('h2', 'sout-title'), node('dl', 'sout-rows', 'elev-rows'), mask, val,
+    node('p', 'sout-left', 'elev-left'), main, node('div', 'sout-pk', 'pkassist'), decline, node('p', 'sout-scope', 'cp-scope'), node('p', 'sout-note', 'elev-note'));
   root.appendChild(box);
   document.body.appendChild(root);
   open.addEventListener('click', () => openCard());

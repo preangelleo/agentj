@@ -98,7 +98,7 @@
 <link rel="preload" href="brand/fonts/ubuntu-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="brand/palette.css">
 <link rel="stylesheet" href="brand/base.css?rev=4ebbf8a24525675f9aacd5db531ce989faba86f7a790097883193ff287435b84">
-<link rel="stylesheet" href="app.css?rev=8c9647e8376a0b26be47a4dca9ad075b21ed0372fb91a262e1fff8ddb1dfcf04">
+<link rel="stylesheet" href="app.css?rev=ecea3422d039ab296973de01bb03d81e0a7e76b9614de0ee51c6df4e14ea9201">
 <link rel="stylesheet" href="menu.css">
 <script src="brand/ui.js" defer></script>
 <link rel="stylesheet" href="five-pages.css">
@@ -442,19 +442,12 @@
         <div class="frask" id="frAsk" hidden></div>
         <p id="warn541" class="warn541" hidden data-aj-owner="aj-approval"></p>
         <button type="button" id="source541" class="source541" hidden data-aj-owner="aj-approval"></button>
-        <p id="action541" class="action541" hidden data-aj-owner="aj-approval"></p>
         <details id="details541" hidden data-aj-owner="aj-approval"><summary data-aj-owner="aj-approval" data-i18n="p541.details">命令详情</summary><button type="button" class="full541" id="detailsFull541" data-i18n="p541.full" data-aj-owner="aj-approval">全屏查看</button></details>
         <div class="aj-approval-command" id="cmdBox">
           <!-- P154: the command shows 2 lines; 展开全部 / 收起 beside the tool tag when it is longer. -->
           <div class="cmdtop"><span class="tool" id="tool"></span><button class="cmdmore" id="cmdMore" type="button" hidden aria-expanded="false" aria-controls="cmd" data-aj-owner="aj-approval"><span id="cmdMoreLbl" data-i18n="r.appr.cmdMore">展开全部</span></button></div>
           <p class="cmddesc" id="cmdDesc" hidden></p><pre id="cmd" data-cc="ext" data-cc-btn="cmdCopy" data-aj-owner="aj-approval"></pre>
         </div>
-        <!-- 0.26.9 #472 ②: the card's class + the host's one line "why your task scope does not cover this" (cls / why_scope) -->
-        <p class="cp-scope" id="apprScope" hidden></p>
-        <section class="approval-source572" id="approvalSource572" aria-live="polite" hidden></section>
-        <p class="why" id="why" hidden></p>
-        <!-- P572: the Agent's own reason, in plain words, outside the code block and right above the buttons. -->
-        <p class="reason" id="cmdReason" hidden></p>
         <div class="mailallow" id="apprMailAllow" hidden></div>
         <div class="qs" id="qs" hidden></div>
         <p class="askstate" id="askState" hidden role="status" aria-live="polite"></p>
@@ -471,6 +464,15 @@
         <button class="apprbatch apprgoaladd" id="apprGoalAdd" type="button" hidden data-aj-owner="aj-approval"><span class="fill"></span><span class="lbl"><b data-i18n="p339.addHold">批准，并加进目标授权</b><small id="apprGoalAddText" data-aj-owner="aj-approval"></small></span></button>
         <button class="apprbatch" id="apprBatch" type="button" hidden data-aj-owner="aj-approval"><span class="fill"></span><span class="lbl"><b id="apprBatchLbl"></b><small id="apprBatchScope" data-aj-owner="aj-approval"></small></span></button>
         <p class="askleft" id="askLeft" hidden></p>
+        <!-- 0317 (chairman 12-13): the buttons follow the code block / plan and every explanation sits under them, so a
+             phone's first screen shows 批准 without scrolling. DOM order only (no CSS order); the signed text is unchanged. -->
+        <p id="action541" class="action541" hidden data-aj-owner="aj-approval"></p>
+        <!-- 0.26.9 #472 ②: the card's class + the host's one line "why your task scope does not cover this" (cls / why_scope) -->
+        <p class="cp-scope" id="apprScope" hidden></p>
+        <section class="approval-source572" id="approvalSource572" aria-live="polite" hidden></section>
+        <p class="why" id="why" hidden></p>
+        <!-- P572: the Agent's own reason, in plain words, outside the code block. -->
+        <p class="reason" id="cmdReason" hidden></p>
         <div class="elsewhere">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>
           <span id="elsewhereText"></span>

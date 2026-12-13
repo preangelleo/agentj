@@ -23,6 +23,7 @@ When the owner sends `/goal <task>` or starts a request with 「拆开执行：�
 ```
 
 - Use 2–12 linear steps. Agent J assigns their IDs. Describe each deliverable and the text that will establish its acceptance. Choose a distinct regular file under `reports/` for each step. The file must be at most 1 MiB. Use actual check output or an observed result as evidence.
+- Optional, shown on the card (any plan): `baseline` / `target` / `budget` (「现在 X → 目标 Y，最多花 Z」, numbers when known), `stop_when`, and together `worry_example` + `expected_result`: the case you most fear getting wrong and the right result (「我最担心做错的是：… → 我认为对的结果是：…」); signing confirms it, step 1 must pass it. ≤ 200 characters each.
 - Omit top-level `grants` and `acceptance`. Use `idempotent: false` for sends, publishes, payments and other operations whose repetition could change the result. The opening card confirms the plan. Each operation remains subject to its ordinary approval.
 - Execute only the step dispatched by the Host. Keep the earlier evidence files intact. The Host fingerprints each accepted file and checks it again before later steps. It finishes the goal when every step passes.
 - See the steps in the existing To-do card or run `agentj goal status`. On restart or compaction the Host resumes from the first failed or changed step. `/goal resume` can also continue a failed safe step. If an operation may already have taken effect, check the actual result. Use `/goal verify` to confirm an operation that took effect and has matching evidence, or `/goal resume` to confirm it needs a fresh attempt. Both decisions use the existing confirmation card.
@@ -111,7 +112,7 @@ what was decided and why from this log, not from memory. Background work for the
 compaction or a restart) first runs `agentj goal status` and continues an active goal.
 
 ## 3. End
-- Done: `agentj goal done --result achieved --summary '一两句结果'`; could not finish: `--result not_achieved` with what is
+- Done: `agentj goal done --result achieved --summary '一两句结果'`; the summary opens with what was achieved / how far from the target (no numeric target: what was done / what is not done yet). Could not finish: `--result not_achieved` with what is
   missing. The host posts the result card (grants used, automatic approvals, what waits for the owner).
 - The goal also ends by itself at the deadline, on `/goal stop` (phone) or `agentj goal stop`, on 「全部停下」, or when the
   granting phone is unpaired. After that every approval asks as usual again. You may stop your own goal; you cannot extend it —

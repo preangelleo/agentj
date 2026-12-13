@@ -1,7 +1,7 @@
 ---
 title: 装好 AI 命令行工具
 nav: 手动安装 AI 工具
-summary: 空Agent J 主机也能开始：三个系统的基础依赖、四个 AI 工具、PATH、登录和全权限设置。
+summary: 空Agent J 主机也能开始：三个系统的基础依赖、六个 AI 工具、PATH、登录和全权限设置。
 order: 17
 ---
 
@@ -960,6 +960,202 @@ gemini --yolo --sandbox=false
 
 Google 已停用 Gemini CLI 个人登录，只能使用付费 Gemini API key；当前 Gemini 默认审批设置不能填 yolo，必须在启动命令里带 --yolo。Agent J 当前可接 Claude/Codex/OpenCode；Gemini 可在Agent J 主机上使用，但尚不能作为 Agent J 主 Agent。
 
+## 安装 Grok Build CLI {#grok}
+
+Grok Build 是 xAI 的命令行编程 Agent，命令名 `grok`。Agent J 目前还不能把它当主 Agent；本段只讲安装、登录和全权限启动。
+
+检查是否已有：
+
+
+```bash
+grok --version
+```
+
+
+
+```bash
+command -v grok
+```
+
+
+官方脚本（macOS / Linux / WSL，不需要 Node/npm）：
+
+```bash
+curl -fsSL https://grok.com/product/build/install.sh | bash
+```
+
+脚本把 `grok` 装到 `$HOME/.local/bin`（另有别名 `agent`、`gork`）。终端提示找不到命令时，把 `$HOME/.local/bin` 加进 PATH，不是 `~/.grok/bin`。按自己的 shell 逐条复制执行。
+
+zsh（macOS 默认）：
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
+
+
+```bash
+source ~/.zshrc
+```
+
+
+```bash
+grok --version
+```
+
+bash（Linux / WSL；没有 `~/.bashrc` 也会自动创建）：
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+```
+
+
+```bash
+source ~/.bashrc
+```
+
+
+```bash
+grok --version
+```
+
+新开终端后再验证一次。bash 的 PATH 行应放在非交互 early-return 前；macOS 若使用 bash 登录终端，还需在 `~/.bash_profile` 中加载 `~/.bashrc`。
+
+在自己的终端里登录：
+
+
+```bash
+grok login
+```
+
+
+没有浏览器的机器（SSH、服务器）用设备码登录：在任意设备上打开终端里给出的链接，输入设备码。
+
+
+```bash
+grok login --device-auth
+```
+
+
+检查是否已登录：
+
+
+```bash
+grok whoami
+```
+
+
+全权限启动：
+
+
+```bash
+grok --permission-mode bypassPermissions
+```
+
+
+`--always-approve` 效果相同。不进交互界面、只跑一条提示：`grok -p "<提示>"`。
+
+## 安装 Google Antigravity CLI {#antigravity}
+
+Antigravity CLI 是 Google 的命令行编程 Agent，命令名 `agy`。Agent J 目前还不能把它当主 Agent；本段只讲安装、登录和全权限启动。
+
+检查是否已有：
+
+
+```bash
+agy --version
+```
+
+
+
+```bash
+command -v agy
+```
+
+
+官方脚本（macOS / Linux / WSL，不需要 Node/npm）：
+
+```bash
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+```
+
+脚本把 `agy` 装到 `$HOME/.local/bin`。终端提示找不到命令时，可以让 agy 自己把 PATH 写进 shell 启动文件，然后新开终端：
+
+
+```bash
+"$HOME/.local/bin/agy" install
+```
+
+
+也可以手动添加，按自己的 shell 逐条复制执行。
+
+zsh（macOS 默认）：
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
+
+
+```bash
+source ~/.zshrc
+```
+
+
+```bash
+agy --version
+```
+
+bash（Linux / WSL；没有 `~/.bashrc` 也会自动创建）：
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+```
+
+
+```bash
+source ~/.bashrc
+```
+
+
+```bash
+agy --version
+```
+
+新开终端后再验证一次。bash 的 PATH 行应放在非交互 early-return 前；macOS 若使用 bash 登录终端，还需在 `~/.bash_profile` 中加载 `~/.bashrc`。
+
+在自己的终端里登录：
+
+
+```bash
+agy login
+```
+
+
+没有浏览器的机器：在任意设备上打开终端里给出的链接，登录后把授权码贴回终端。
+
+
+```bash
+agy login --no-browser
+```
+
+
+检查是否已登录（退出码 0 表示已登录）：
+
+
+```bash
+agy login --status
+```
+
+
+全权限启动：
+
+
+```bash
+agy --dangerously-skip-permissions
+```
+
+
+不进交互界面、只跑一条提示：`agy -p "<提示>"`。
+
 ## 全权限启动（三种方式） {#full-access}
 
 全权限意味着 Agent 可不经询问执行命令、修改文件；只在自己的Agent J 主机和信任的目录里用。公司管理策略、显式禁止规则仍可能生效。
@@ -1413,7 +1609,7 @@ Qwen Code（`qwen`，阿里，Apache-2.0 开源）是阿里自己的编程 Agent
 
 适合谁：在中国大陆、还没有任何套餐的人，我们首推它；已经开通的人也直接用它。一个套餐就能用字节豆包、Kimi、智谱 GLM、DeepSeek 和 MiniMax 的模型。先买 Lite：Lite 和 Pro 的模型、工具一样，Pro 只是 5 倍用量，Lite 不够用再升级。`agentj agent route` 会显示标价，以下单页为准。
 
-哪些模型能看图（2026-10-15 实测）：`doubao-seed-2.1-pro`（默认）、`kimi-k2.7-code`、`glm-5-3-flash`、`minimax-m3`、`deepseek-v4-1-flash` 能看截图；`glm-5.3`、`deepseek-v4-pro`、`deepseek-v4-flash` 是纯文本。`kimi-k3` 当时也实测能看图，方舟于 2026-11-25 14:00（UTC+8）下线它；替代型号 `kimi-k3.1-pro` 方舟官方配置写支持看图，我们还没实测。Agent J 会把这些写进 OpenCode 的设置，同时调高输出上限（GLM-5.3 的思考会用光 OpenCode 默认的 32k）。Coding Plan 不含生图模型。
+哪些模型能看图（2026-10-15 实测）：`doubao-seed-2.1-pro`（默认）、`kimi-k2.7-code`、`glm-5-3-flash`、`minimax-m3`、`deepseek-v4-1-flash` 能看截图；`glm-5.3`、`deepseek-v4-pro` 是纯文本。`kimi-k3` 当时也实测能看图，方舟于 2026-11-25 14:00（UTC+8）下线它；替代型号 `kimi-k3.1-pro` 方舟官方配置写支持看图，我们还没实测。Agent J 会把这些写进 OpenCode 的设置，同时调高输出上限（GLM-5.3 的思考会用光 OpenCode 默认的 32k）。Coding Plan 不含生图模型。
 
 这是包月套餐，条款以方舟控制台为准。你自己的定时任务和后台 Agent 可以用 Coding Plan 的 key。长时间连续跑的后台任务，服务商可能限流，遇到了就把这些任务改用按量付费的方舟 key。客服 bot 是在服务别人，Agent J 不会把 Coding Plan 的 key 交给 bot，要给 bot 另填一把按量付费的 key（bot 设置页里会告诉你填在哪）。
 

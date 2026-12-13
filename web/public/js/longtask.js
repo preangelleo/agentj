@@ -178,6 +178,15 @@ function render() {
       const s = section(box, t('lt.choose', { n: choose.length }));
       for (const it of choose) { const r = itemRow(s, it); const spec = c.asks && c.asks[it.id]; if (spec) r.appendChild(choiceInput(it, spec)); }
     }
+    // 0317: the plan and the owner's choices → the buttons → setup, optional, the clauses and the full brief
+    box.appendChild(mk('p', 'lt-left', ''));
+    const go = mk('button', 'aj-action aj-action--primary lt-go', t(b.confirm || c.enable ? 'lt.go' : 'lt.goShort'), 'aj-action', 'dialog');
+    go.type = 'button'; go.id = 'lt-go';
+    go.addEventListener('click', () => decide('submit'));
+    const back = mk('button', 'aj-action aj-action--quiet lt-back', t('lt.back'), 'aj-action', 'dialog');
+    back.type = 'button'; back.id = 'lt-back';
+    back.addEventListener('click', () => decide('cancel'));
+    box.append(go, back);
     if (setup.length) {
       const s = section(box, t('lt.setup'));
       for (const it of setup) itemRow(s, it);
@@ -203,14 +212,6 @@ function render() {
     for (const r of b.red_lines || []) fl.appendChild(mk('li', '', t('lt.full.red', { text: r })));
     full.appendChild(fl);
     box.appendChild(full);
-    box.appendChild(mk('p', 'lt-left', ''));
-    const go = mk('button', 'aj-action aj-action--primary lt-go', t(b.confirm || c.enable ? 'lt.go' : 'lt.goShort'), 'aj-action', 'dialog');
-    go.type = 'button'; go.id = 'lt-go';
-    go.addEventListener('click', () => decide('submit'));
-    const back = mk('button', 'aj-action aj-action--quiet lt-back', t('lt.back'), 'aj-action', 'dialog');
-    back.type = 'button'; back.id = 'lt-back';
-    back.addEventListener('click', () => decide('cancel'));
-    box.append(go, back);
     root.hidden = false;
   }
   paintSubmit();

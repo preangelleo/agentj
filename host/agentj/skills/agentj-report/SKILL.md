@@ -9,6 +9,8 @@ Delegate by default; follow explicit owner requests to work personally. Verify a
 Fill one JSON file with real data only; never hand-write HTML. Engine/templates: plaza package web-page-report.
 The owner's gallery pick (https://agentj.app/web-report/) wins. Default R15; tech news R02; research R14.
 Only R15/R02/R14 and custom templates with email.html support mail.
+Every report (and `/goal done`) opens with two sentences: what was achieved / how far from the target; with no numeric
+target: what was done / what is not done yet. 首两句：达成了什么 / 离目标还差多少（无数字目标：做完了什么 / 还没做什么）。
 
 1. `agentj report templates` lists built-ins. `agentj report example <id> > report.json` gives fields;
    `agentj report schema <id>` gives the exact schema. Fill actual facts, omit unknown optional fields.

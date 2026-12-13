@@ -86,6 +86,7 @@ def pidns() -> str:
 RECEIPT_MAX = 16384
 HEARTBEAT = 30                 # `agentj busy run` in another PID namespace touches its file this often …
 STALE = 120                    # … and serve drops it after this long without one
+_BORN = time.time()
 
 
 def item(key: str, who, kind: str, label="", lk=None, since=None, pid=None, session=None, ns=None, report=None, **meta) -> dict:
@@ -1933,11 +1934,11 @@ class Board:
                     if not v.get("proc_start"):
                         v["proc_start"] = f["source"]["start"]
                     evidence[key] = f
+            evidence |= {k: {} for k, v in now.items() if v.get("status") == "queued" and not v.get("pid") and v.get("started", 0) >= _BORN}
             self.auto = [v for v in auto if v["key"] in found and found[v["key"]][2]]
             evidence.update({v["key"]: found[v["key"]][2] for v in self.auto})
             self.evidence = evidence
             self.progress = progress
-
 
     @_board_locked
     def has_running_work(self) -> bool:

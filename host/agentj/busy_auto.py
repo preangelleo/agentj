@@ -13,7 +13,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from .busy_probe import _ps
+from . import busy_probe as P
 
 MIN_AGE = 10
 MAX_ROWS = 8
@@ -70,7 +70,7 @@ class _Facts:
                 return [a for a in (self.proc / str(pid) / "cmdline").read_bytes()[:8192].decode("utf-8", "replace").split("\0") if a]
             return []
         with contextlib.suppress(OSError, subprocess.SubprocessError):
-            return _ps("-p", str(pid), "-o", "args=").stdout.split()
+            return P._ps("-p", str(pid), "-o", "args=").stdout.split()
         return []
 
     def name(self, pid):
@@ -88,7 +88,7 @@ class _Facts:
         if self._pgid is None:
             self._pgid = {}
             with contextlib.suppress(OSError, subprocess.SubprocessError):
-                for line in _ps("-axo", "pid=,pgid=").stdout.splitlines():
+                for line in P._ps("-axo", "pid=,pgid=").stdout.splitlines():
                     p = line.split()
                     if len(p) == 2 and p[0].isdigit() and p[1].isdigit():
                         self._pgid[int(p[0])] = int(p[1])
@@ -102,7 +102,7 @@ class _Facts:
                 return want.encode() in (self.proc / str(pid) / "environ").read_bytes()[:262144].split(b"\0")
             return False
         with contextlib.suppress(OSError, subprocess.SubprocessError):
-            return want in _ps("-wwEp", str(pid), "-o", "command=").stdout.split()
+            return want in P._ps("-wwEp", str(pid), "-o", "command=").stdout.split()
         return False
 
 

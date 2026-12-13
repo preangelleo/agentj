@@ -135,7 +135,7 @@ function build() {
   const sbad = node('p', 'term-sh-bad', 'term-hint'); sbad.setAttribute('role', 'alert');
   sheet.append(node('p', 'term-sh-origin', 'term-origin'), node('h2', 'term-sh-title'), node('p', 'term-sh-text'), copyable(pre, { variant: 'block', click: false }),
     node('p', 'term-sh-pre2l'), copyable(pre2, { variant: 'block', click: false }), node('p', 'term-sh-warn', 'term-warn'), shPwLab, shPw, sbad,
-    node('p', 'term-sh-note'), acts, node('div', 'term-sh-pk', 'pkassist'));   // P539: under the buttons
+    acts, node('div', 'term-sh-pk', 'pkassist'), node('p', 'term-sh-note'));   // P539: pk under the buttons · 0317: the note under both
   wrap.append(sheet);
   root.append(top, outBox, bottom, wrap);
   document.body.appendChild(root);
@@ -352,6 +352,8 @@ function openSheet(o) {
   $('term-sh-origin').textContent = o.origin || ''; $('term-sh-origin').hidden = !o.origin;
   $('term-sh-title').textContent = o.title;
   $('term-sh-text').textContent = o.text || ''; $('term-sh-text').hidden = !o.text;
+  // 0317: a command card's words (why / 「看清楚再运行」) go under its buttons; sudo's text labels its code block, stays on top
+  $(o.kind === 'agent' || o.kind === 'confirm' ? 'term-sh-pk' : 'term-sh-title').after($('term-sh-text'));
   $('term-sh-pre').textContent = o.pre || ''; $('term-sh-pre').parentElement.hidden = !o.pre;     // (the copy wrapper)
   $('term-sh-pre2l').textContent = o.pre2l || ''; $('term-sh-pre2l').hidden = !o.pre2;
   $('term-sh-pre2').textContent = o.pre2 || ''; $('term-sh-pre2').parentElement.hidden = !o.pre2;
