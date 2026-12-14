@@ -6,6 +6,7 @@ import { approvalReview } from './api.js';
 import { t } from './t.js';
 import { toast } from './ui.js';
 import { setApprovalAnchor } from './approval-anchor541.js';
+import { sourceMissing } from './approval-source572.js';
 const decorations=new WeakMap();
 const expired=new Map();
 const records=new Map();let normal='idle';
@@ -81,10 +82,10 @@ export function decorateSpecial(root,c,{title,metadata=[],allow,deny,fold,repain
  paintClose(close,c.kind==='sudo'&&c.envelope_verified===true&&e.close_intent===true&&!c.running&&!c.sending&&!c.started);
  close.onclick=()=>{c.collapsed=true;fold();refreshSpecialVisibility();};
  const trustedSource=c.envelope_verified===true&&src.verified===true&&!src.suspicious;
- const warning=ui.querySelector('.auth-warn541');warning.hidden=trustedSource;warning.textContent=t(src.suspicious?'p541.suspicious':'p541.unknown');
+ const warning=ui.querySelector('.auth-warn541');warning.hidden=trustedSource;warning.textContent=t(src.suspicious&&!sourceMissing(src)?'p541.suspicious':'p541.unknown');   // 0.31.18: no source found ≠ outside
  const source=ui.querySelector('.auth-source541');source.replaceChildren();
  const ch=t('p541.channel.'+src.channel),tm=Number(src.time),stamp=tm>0?new Date(tm<1e12?tm*1000:tm).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false}):'';
- source.append(node('span','auth-meta541',src.history_outside_window?t('p541.initiator',{name:src.initiator||'Agent J'}):[ch.startsWith('p541.')?src.channel:ch,src.sender||t('p541.you'),stamp].filter(Boolean).join(' · ')),node('span','auth-text541',src.history_outside_window?t('p541.older'):src.text||(trustedSource?'':t('p541.unknown'))),node('span','auth-id541',src.history_outside_window?t('p541.task',{task:src.task_record||''}):'Message ID · '+(src.message_id||'—')));
+ source.append(node('span','auth-meta541',src.history_outside_window?t('p541.initiator',{name:src.initiator||'Agent J'}):[ch.startsWith('p541.')?src.channel:ch,src.sender||(sourceMissing(src)?'':trustedSource?t('p541.you'):t('p541.external')),stamp].filter(Boolean).join(' · ')),node('span','auth-text541',src.history_outside_window?t('p541.older'):src.text||(trustedSource?'':t('p541.unknown'))),node('span','auth-id541',src.history_outside_window?t('p541.task',{task:src.task_record||''}):'Message ID · '+(src.message_id||'—')));
  source.disabled=!src.message_id||src.history_outside_window===true;source.onclick=()=>{c.collapsed=true;fold();dispatchEvent(new CustomEvent('approval541-locate',{detail:src}));refreshSpecialVisibility();};
  const action=box.querySelector('.auth-action541');
  action.textContent=stepReason(e);

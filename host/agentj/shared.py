@@ -1466,12 +1466,17 @@ class SharedClaudeAgent(Agent):
         elif (name == "PostCompact" or (name == "SessionStart" and event.get("source") == "compact")) and self.control_name != "compact":
             self.host.desktop_cmd_done("compact")
         if name == "UserPromptSubmit" and not event.get("agent_id"):
-            if provenance.names_untrusted(str(event.get("prompt", ""))):
-                self._mark_untrusted("running", provenance.names_untrusted(str(event.get("prompt", "")), True))
-                o = shared_turn_origin   # 0317: not the host's own envelope = outside input
-                self.peer_low = self.peer_low or str(event.get("prompt", "")).removeprefix(o.NATIVE_PEER_PREFIX).removesuffix(o.NATIVE_PEER_SUFFIX) != self._pending_envelope
-            elif self.untrusted_state == "running" and not str(event.get("prompt", "")).startswith("<task-notification>"):
+            p = str(event.get("prompt", ""))
+            named, tn = provenance.names_untrusted(p), p.startswith("<task-notification>")
+            if named:
+                self._mark_untrusted("running", provenance.names_untrusted(p, True))
+            elif self.untrusted_state == "running" and not tn:
                 self.untrusted_state = None
+            o, u = shared_turn_origin, shared_turn_origin.unwrap(p)
+            if u != self._pending_envelope and (named or self.phone_turn and not tn):   # 0318: outside input
+                self.peer_low = True
+                self.host.st.log("shared_prompt_foreign", reason="named" if named else "host_turn", pending=self._pending_envelope is not None,
+                                 wrap="full" if u != p else "partial" if p.startswith(o.NATIVE_PEER_PREFIX) or p.endswith(o.NATIVE_PEER_SUFFIX) else "none")
         if name == "UserPromptSubmit":
             emit = getattr(self.host, "emit", None)
             if emit:
@@ -3188,7 +3193,7 @@ class SharedClaudeAgent(Agent):
                     if not human_input(item, blocks, text):
                         self.native_source = provenance.normalize(None)
                         application_ingress_span(self)
-                        self.peer_low = self.peer_low or self.native_turn
+                        self.peer_low = self.peer_low or self.native_turn or self.phone_turn
                         continue
                     self.stop_since_end = False
                     self._turn_begins(item.get("promptId"))
@@ -3202,7 +3207,7 @@ class SharedClaudeAgent(Agent):
                         # upgrade a turn; all other phone-shaped input fails closed.
                         self.native_source = provenance.normalize(None)
                         application_ingress_span(self)
-                        self.peer_low = self.peer_low or self.native_turn
+                        self.peer_low = self.peer_low or self.native_turn or self.phone_turn
                         self._held_seen(text)
                         continue
                     if self._control_echo(text):

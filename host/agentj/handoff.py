@@ -495,15 +495,17 @@ def record_own(st, agent_kind, tool: str, tool_input: dict) -> str:
 
 def owner_side(agent) -> bool:
     """The turn asking is the owner's or Agent J's own host turn (〔Agent J 系统提示〕: the hello / resume after a switch,
-    a compaction recovery) — never a group / guest / delegated one, nor while an untrusted envelope is still running."""
+    a compaction recovery) in an own session — never a group / guest / delegated / webhook one, nor a shared Claude one's."""
     from . import provenance
     if not provenance.untrusted_turn(agent):
         return True
     if provenance.turn_source(agent).get("kind") != "system":
         return False
-    fn = getattr(agent, "untrusted", None)
-    if callable(fn) and fn():
-        return False
+    send = getattr(agent, "cur_send", None)
+    if send is not None and not provenance.unattended_send(send):
+        return False    # 0318 H1: a webhook / inbox batch notice is outside data, not Agent J's own words
+    if callable(getattr(agent, "untrusted", None)):
+        return False    # 0318 H2–H5: shared Claude — no system turn until a host-held proof exists (0.31.19 design)
     req = getattr(provenance, "_REQUEST", None)
     o = req.get() if req is not None else None
     return not (isinstance(o, dict) and provenance.rank(o) > 0)

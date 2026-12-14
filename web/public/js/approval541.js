@@ -6,7 +6,7 @@ import { specialApprovalById, reviewSpecial } from './approval-special541.js';
 import { setApprovalAnchor } from './approval-anchor541.js';
 import { approvalReview } from './api.js';
 import { stepTitle, stepReason, paintClose } from './approval-layout0281.js';
-import { verifiedPlazaForward } from './approval-source572.js';
+import { verifiedPlazaForward, sourceMissing } from './approval-source572.js';
 const detailIds=['cmdBox','why','apprScope','cmdReason'];
 const homes=new Map();
 let key='', current=null, hooks=null, active=false;
@@ -22,7 +22,7 @@ export const renderedApproval=p=>active&&current===p;
 const QUOTE_CH=new Set(['email','wechat','telegram','friend_report','support']);
 export const quotedMaterial=src=>src?.suspicious===true&&src?.root?.verified===true;
 export function warnText(src){
- if(!quotedMaterial(src))return t(src?.suspicious?'p541.suspicious':'p541.unknown');
+ if(!quotedMaterial(src))return t(src?.suspicious&&!sourceMissing(src)?'p541.suspicious':'p541.unknown');   // 0.31.18: no source found ≠ outside
  return t('p0304.quote',{ch:t('p0304.qch.'+(QUOTE_CH.has(src.channel)?src.channel:'other'))});
 }
 export function reset(){
@@ -55,7 +55,7 @@ export function paint(p, options){
  const source=el('source541');source.hidden=false;source.replaceChildren();
  const channel=t('p541.channel.'+src.channel),label=channel.startsWith('p541.')?String(src.channel||''):channel;
  const tm=Number(src.time),time=Number.isFinite(tm)&&tm>0?new Date(tm<1e12?tm*1000:tm).toLocaleTimeString(lang()==='zh'?'zh-CN':'en-GB',{hour:'2-digit',minute:'2-digit',hour12:false}):'';
- const who=quoted?t('p541.you'):suspect?t('p541.external'):String(src.sender||t('p541.you'));   // #0304 A2①: the owner's own turn quoting material still started with the owner
+ const who=quoted?t('p541.you'):suspect?(sourceMissing(src)?'':t('p541.external')):String(src.sender||t('p541.you'));   // #0304 A2①: the owner's own turn quoting material still started with the owner
  const meta=text('span','srcmeta541','');meta.append(text('span','srcsender541',outside?t('p541.initiator',{name:src.initiator||src.sender||'Agent J'}):(typed&&(hostTyped||src.verified!==true)?typed:[label,who].filter(Boolean).join(' · '))+(time?' · '+time:'')));
  if(!outside&&src.message_id)meta.append(text('span','',t('p541.source')));
  source.append(meta);

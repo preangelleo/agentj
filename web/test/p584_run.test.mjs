@@ -23,7 +23,7 @@ test('single-line cwd and compound syntax preserve the command in every POSIX sh
     }
   }
 });
-test('only a standalone positive Agent J host label applies to the adjacent shell fences', () => {
+test('a positive Agent J host label alone or ending the paragraph applies to the adjacent shell fences', () => {
   const block = (previousElementSibling, lang = 'sh', textContent = 'cd /tmp/agentj-demo && agentj --version') => ({
     previousElementSibling,
     matches: () => false,
@@ -41,8 +41,14 @@ test('only a standalone positive Agent J host label applies to the adjacent shel
     assert.deepEqual(targetFor(label, 'text'), ['unknown', 'unknown'], label);
   }
   for (const label of ['不要在 Agent J 主机上运行：', 'Do not run in the Agent J host’s web terminal:',
-    'Open the Agent J web terminal on your phone and run this line.', 'Quote: On the Agent J host:']) {
+    'Open the Agent J web terminal on your phone and run this line.',
+    '在 Agent J 主机上运行：然后打开设置看看。', 'Run on the Agent J host: then check settings.']) {
     assert.deepEqual(targetFor(label), ['unknown', 'unknown'], label);
+  }
+  // 0.31.18 (Jarvis 12-14, second miss): the label may end a longer paragraph, it need not stand alone.
+  for (const label of ['先确认版本，在 Agent J 主机上运行：', 'Check the version first. Run on the Agent J host:',
+    'Quote: On the Agent J host:']) {
+    assert.deepEqual(targetFor(label), ['host', 'host'], label);
   }
   assert.deepEqual(targetFor('On another computer:'), ['other', 'other']);
 });

@@ -71,8 +71,10 @@ const secs = (ms) => (Number.isInteger(ms) ? (ms < 10000 ? (ms / 1000).toFixed(1
 
 // A shell fence names a language, not a destination. Bind the positive host label to
 // its immediately following sibling blocks. A new paragraph, heading or list ends the group.
-const HOST_LABEL_ZH = /^请?在\s*Agent J\s*主机(?:上|的网页终端中?)运行\s*[:：]$/i;
-const HOST_LABEL_EN = /^(?:On the Agent J host|Run in the Agent J host['’]s web terminal)\s*[:：]$/i;
+// 0.31.18 (Jarvis 12-14, second miss): the label may END the paragraph right above the block (「…要加载的话，在 Agent J 主机上运行：」),
+// not only stand alone. A negated label (「不要在…运行：」, "don't run on …:") never counts; words after the label still fail.
+const HOST_LABEL_ZH = /(?:^|(?<!不|别|勿|不要|不能|不可|不用|无需|不必|千万别))请?在\s*Agent J\s*主机(?:上|的网页终端中?)运行\s*[:：]$/i;
+const HOST_LABEL_EN = /(?:^|(?<!\b(?:not|never|don['’]t|do not)\s+(?:run\s+(?:it\s+|this\s+)?)?)\b)(?:(?:run\s+(?:it\s+|this\s+)?)?on the Agent J host|Run in the Agent J host['’]s web terminal)\s*[:：]$/i;
 function commandTargets(root) {
   const targets = new Map();
   for (const block of root.querySelectorAll('.codeblock')) {

@@ -121,6 +121,7 @@ class _Frame:
         self.channel = host.channel
         self.epoch = str(host.hist.epoch)
         self.closed = False
+        self.why = None
 
     def _transport_live(self, check=None):
         try:
@@ -146,8 +147,9 @@ class _Frame:
 
 
 @contextlib.contextmanager
-def _enter(host, writer, frame, check, kind, *, terminal_turn=None):
+def _enter(host, writer, frame, check, kind, *, terminal_turn=None, why=None):
     row = _Frame(host, writer, frame, check, kind, terminal_turn)
+    row.why = why
     token = _CURRENT.set(row)
     try:
         yield
@@ -177,7 +179,12 @@ def native(host, writer, frame, pid, uid):
     binding = _session_binding(host, agent)
     send = getattr(agent, 'cur_send', None)
     task_source = provenance.turn_source(agent).get('kind') == 'same_owner'
-    scope = approval_material._direct_scope(host, pid) if start else None
+    codes = _Codes()
+    token = approval_material._SECRET_PROBE.set(codes)
+    try:
+        scope = approval_material._direct_scope(host, pid) if start else None
+    finally:
+        approval_material._SECRET_PROBE.reset(token)
     if scope is not None and scope.get('kind') == 'unknown_agent':
         scope = None
     def local_shell():
@@ -223,7 +230,67 @@ def native(host, writer, frame, pid, uid):
             return _process(pid) == start and not writer.is_closing() and local_shell()
         return terminal_turn() and check()
 
-    return _enter(host, writer, frame, check, kind, terminal_turn=terminal_check if terminal or local_turn else None)
+    try:
+        owner = _owner_turn(agent)
+    except Exception:
+        owner = False
+    why = (set(codes) | ({'clock_step'} if host.__dict__.get('_clock_step') else set()), owner, agent, binding)
+    return _enter(host, writer, frame, check, kind, terminal_turn=terminal_check if terminal or local_turn else None, why=why)
+
+
+class _Codes(list):
+    """Keeps every code (_source_failure fills only a falsy list)."""
+    def __bool__(self):
+        return False
+
+
+_TAINT = {'background_nonowner_overlap', 'background_inventory_overflow', 'background_origin_unresolved'}
+
+
+def explain(host):
+    """Refusals only: (entry_clause, frame kind) from what native() stored; never re-runs a proof."""
+    row = _CURRENT.get()
+    if type(row) is not _Frame or row.host is not host:
+        return 'no_frame', 'none'
+    if not row.why:
+        return 'unknown', row.kind
+    codes, owner, agent, binding = row.why
+    if host.agent is not agent or binding != _session_binding(host, agent):
+        clause = 'session_rebound'
+    elif not owner:
+        clause = 'turn_not_owner'
+    else:
+        clause = next((c for c in ('clock_step', 'lineage_nonowner_span', 'lineage_predates_turn', 'turn_stamp_missing')
+                       if c in codes),
+                      'anchor_tainted_background' if codes and codes <= _TAINT and sys.platform != 'darwin' else 'unknown')
+    return clause, row.kind
+
+
+def refused(host, op):
+    """host.log `ingress_refused`: metadata only, one line per (Send, clause); repeats fold into count."""
+    from . import policy_registry
+    clause = 'unknown'
+    try:
+        clause, kind = explain(host)
+        send = getattr(host.agent, 'cur_send', None)
+        t, last = time.monotonic(), host.__dict__.get('_ingress_refused')
+        if last and last[0] is send and last[1] == clause:
+            last[2] += 1
+            if t - last[3] < 60:
+                return clause
+            last[3] = t
+        else:
+            last = host.__dict__['_ingress_refused'] = [send, clause, 1, t]
+        online = sorted(host._online_approvers())
+        phone = provenance.normalize(getattr(send, 'source', None)).get('kind') == 'phone'
+        device = getattr(send, 'device', None) if phone else None
+        host.st.log('ingress_refused', op=op if op == 'plaza_install' or op in policy_registry.HOST_TOOLS else 'other',
+                    entry_clause=clause, kind=kind, send_device=device,
+                    send_device_online=device in host._online() if device else None,
+                    online_approvers=len(online), checked=online[:4], count=last[2])
+    except Exception:  # noqa: BLE001 — a diagnostic never changes the refusal
+        pass
+    return clause
 
 
 SPAN_MARGIN = 0.05     # seconds; widens every non-owner span (clock granularity), always toward refusing

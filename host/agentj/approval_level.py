@@ -510,13 +510,13 @@ def reminder_text(n: int, lang) -> str:
     return f"Agent J：有 {n} 张审批卡在等你，你的遥控器现在都不在线。打开手机上的 Agent J 就能看到并处理。"
 
 
-async def remind_offline(host, n: int) -> list[str]:
+async def remind_offline(host, n: int, why=None) -> list[str]:
     """One content-free reminder over the owner's own channels that are set up (Telegram private chat with the owner bot
     when forwarding is on; the e-mail channel to the owner's own addresses). → the channels that sent. Never raises."""
-    return await tell_owner(host, reminder_text(n, getattr(host, "lang", "zh")))
+    return await tell_owner(host, reminder_text(n, getattr(host, "lang", "zh")), why)
 
 
-async def tell_owner(host, text: str) -> list[str]:
+async def tell_owner(host, text: str, why=None) -> list[str]:
     """`text` to the owner's own channels that are set up (Telegram private chat / own e-mail) — never the Agent. Never raises."""
     import asyncio
     import html
@@ -536,6 +536,8 @@ async def tell_owner(host, text: str) -> list[str]:
             res = await asyncio.wait_for(mail.send_notes([], "Agent J", text, to_owner=True, quiet=True), 60)
             if res.get("ok"):
                 sent.append("mail")
+            elif why is not None:
+                why["mail"] = res.get("why")
     except Exception:  # noqa: BLE001
         pass
     return sent

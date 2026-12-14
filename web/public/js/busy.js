@@ -83,7 +83,7 @@ export function sanitize(m) {
       detected: x.detected && typeof x.detected === 'object' ? Object.fromEntries(['harness','model','effort','account','subscription'].map(k=>[k,str(x.detected[k],100)])) : null,
       reported: x.reported && typeof x.reported === 'object' ? {harness:str(x.reported.harness,32),model:str(x.reported.model,100)} : null,
       conflict: x.conflict === true,
-      status: x.status === 'unknown' ? 'unknown' : 'running',
+      status: x.status === 'unknown' ? 'unknown' : x.status === 'queued' ? 'queued' : 'running',   // 0.31.18: a queued dispatch (no pid yet) says so
       harness: str(x.harness, 32), model: str(x.model, 100), workflow: str(x.workflow, 80),
       where: str(x.where, 40),                                          // 0.26.9 #444: the machine it runs on (empty = this computer)
       company: str(x.company, 80), role: str(x.role, 80), parent: str(x.parent, 80),
@@ -328,7 +328,7 @@ function paintDialog() {
     const s = document.createElement('span'); s.textContent = what(x); s.title = what(x);
     const identity = document.createElement('div'); identity.className = 'busy-identity';
     const summary = document.createElement('small'); summary.setAttribute('data-aj-owner','aj-busy');
-    summary.textContent = [identityText(x), x.since ? t('p515.running', {d: dur(nowS()-x.since)}) : '', x.progress].filter(Boolean).join(' · ');
+    summary.textContent = [identityText(x), x.since ? t(x.status === 'queued' ? 'p0318.busy.queuedFor' : 'p515.running', {d: dur(nowS()-x.since)}) : '', x.progress].filter(Boolean).join(' · ');
     identity.append(summary);
     if (x.conflict && x.reported && (x.reported.harness || x.reported.model)) {
       const claim = document.createElement('small'); claim.setAttribute('data-aj-owner','aj-busy'); claim.className = 'error';
@@ -397,6 +397,7 @@ export function identityText(x) {
   const accounts = [...new Set(tasks.filter(v=>v.detected?.harness===d.harness).map(v=>v.detected?.account).filter(Boolean))].sort();
   if (d.account && accounts.length > 1) parts.push(t('p515.account',{h:shortHarness(d.harness),n:accounts.indexOf(d.account)+1}));
   if (x.status === 'unknown') parts.unshift(t('p508.state_unknown'));
+  else if (x.status === 'queued') parts.unshift(t('p0318.busy.queued'));
   { const w = whereText(x); if (w) parts.push(w); }
   return parts.filter(Boolean).join(' · ');
 }
@@ -488,7 +489,7 @@ function paintOne() {
     const w = document.createElement('div'); w.className = 'bo-what'; w.textContent = what(x); kids.push(w);
     const provenance = document.createElement('div'); provenance.className='busy-provenance'; provenance.textContent=identityText(x); if(provenance.textContent) kids.push(provenance);
     const since = (info && info.since) || x.since;
-    const meta = [info && info.src ? t('busy.src.' + info.src) : '', Number.isInteger(since) ? t('busy.detail.since', { d: dur(nowS() - since) }) : '']
+    const meta = [info && info.src ? t('busy.src.' + info.src) : '', Number.isInteger(since) ? t(x.status === 'queued' ? 'p0318.busy.queuedFor' : 'busy.detail.since', { d: dur(nowS() - since) }) : '']
       .filter(Boolean).join(' · ');
     if (info?.order && orderMain) kids.push(orderCard(info.order, { t, toMain: orderMain, input: async label => window.prompt(label), stopped: orderStopped() }));
     if (meta) { const m = document.createElement('div'); m.className = 'bo-meta'; m.textContent = meta; kids.push(m); }
@@ -623,6 +624,8 @@ export function rateText(bps) {
   return Math.round(bps / 1e3) + ' KB/s';
 }
 const pct = (v) => Math.round(v * 100) + '%';
+// 0.31.18 #18: the disk number is I/O busyness, not fullness — label it so 「98%」 never reads as a full disk.
+export const diskValue = (d, dash = '—') => (d && d.busy != null ? t('p0318.disk.busy', { pct: pct(d.busy) }) : dash);
 function row(k, value, fill, sub) {
   const li = $('resList') && $('resList').querySelector(`li[data-k="${k}"]`);
   if (!li) return;
@@ -649,7 +652,7 @@ function paintRes() {
   const d = r.disk;
   const free = d && d.free != null ? t('p181.res.free', { gb: d.free_gb != null ? (d.free_gb >= 100 ? Math.round(d.free_gb) : d.free_gb) : '—', pct: pct(d.free) }) : '';
   const diskInfo = d ? [t(d.scope === 'workdir' ? 'p553.disk.workdir' : 'p553.disk.home'), d.total_gb != null ? t('p553.disk.total', { gb: Math.round(d.total_gb) }) : '', free].filter(Boolean).join(' · ') : '';
-  row('disk', d && d.busy != null ? pct(d.busy) : dash, d ? d.busy : null, diskInfo);
+  row('disk', diskValue(d, dash), d ? d.busy : null, diskInfo);
   row('net', r.net ? `↓ ${rateText(r.net.rx)}  ↑ ${rateText(r.net.tx)}` : dash, undefined);
 }
 /** `{"t":"res",…}` from the computer (only while this card watches). */

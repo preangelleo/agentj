@@ -6163,10 +6163,14 @@ class Host:
         self._offline_reminded = now
         n = sum(1 for a in self.asks.values() if not a.fut.done())
         n += sum(1 for c in self.elevate.cards.values() if not c["fut"].done() and not c.get("busy"))
+        online = len(self._online_approvers())
 
         async def go():
-            sent = await approval_level.remind_offline(self, max(1, n))
-            self.st.log("offline_remind", result=",".join(sent) or "none", count=n)
+            why = {}
+            sent = await approval_level.remind_offline(self, max(1, n), why=why)
+            # no ingress frame in a background task: the mail leg refuses (GAP, ADR-0318)
+            self.st.log("offline_remind", result=",".join(sent) or "none", count=n, online=online,
+                        **({"mail": "no_frame"} if why.get("mail") == "denied" and not self.stopped() else {}))
         self._bg(go(), "offline_remind")
 
     def _park_key(self, tool: str, isha: str) -> tuple:

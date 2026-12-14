@@ -6120,7 +6120,10 @@ export default {
   "oxuoy.held.why.unsupported": "这版 Codex 不支持插话",
   "oxuoy.held.why.retry": "Codex 这次没接，稍后自动再试",
   "oxuoy.held.why.uncertain": "Codex 没有确认收到这次插话",
-  "oxuoy.held.why.not_tried": "这个 Agent 不支持插话"
+  "oxuoy.held.why.not_tried": "这个 Agent 不支持插话",
+  "p0318.disk.busy": "繁忙度 {pct}",
+  "p0318.busy.queued": "排队中",
+  "p0318.busy.queuedFor": "已排队 {d}"
  },
  "en": {
   "p0287.hideDone": "Hide completed",
@@ -12242,6 +12245,9 @@ export default {
   "oxuoy.held.why.unsupported": "this Codex version can't take messages mid-task",
   "oxuoy.held.why.retry": "Codex didn't take it this time; it will try again by itself",
   "oxuoy.held.why.uncertain": "Codex didn't confirm it got this message",
-  "oxuoy.held.why.not_tried": "this Agent can't take messages mid-task"
+  "oxuoy.held.why.not_tried": "this Agent can't take messages mid-task",
+  "p0318.disk.busy": "busy {pct}",
+  "p0318.busy.queued": "Queued",
+  "p0318.busy.queuedFor": "Queued for {d}"
  }
 };

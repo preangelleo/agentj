@@ -54,7 +54,7 @@ def _plain_version(value):
     return tuple(int(x) for x in m.groups()) if m else None
 
 
-def board_only_busy(call):
+def board_only_busy(call, why=None):
     """vr-ticket-g44 (option A, Jarvis 2026-12-12): a pre-R-0102 serve still counts board work that outlives its restart as
     busy. → (listed count, serve version) when its own answers say nothing but such work keeps it busy, else None:
     status idle (turn, asks, task); its generic busy check false; its upgrade impact (P203: the restart_split of the
@@ -64,20 +64,23 @@ def board_only_busy(call):
     status = call({"cmd": "status"})
     version = status.get("version") if isinstance(status, dict) else None
     plain = _plain_version(version)
-    if plain is None or plain >= R0102 or not _legacy_status_idle(status):
-        return None
+    note = why.append if why is not None else (lambda code: None)   # st_OASFAk: the closed refusal code, for host.log
+    if plain is None or plain >= R0102:
+        return note("not_legacy")
+    if not _legacy_status_idle(status):
+        return note("status_busy")
     generic = call({"cmd": "upgrade_ready"})       # no purpose: the old serve's `not busy(host)`
     if not (isinstance(generic, dict) and generic.get("ok") is True and generic.get("ready") is True):
-        return None
+        return note("generic_busy")
     board = call({"cmd": "busy_list"})            # first: it refreshes the sources the impact then judges
     busy = board.get("busy") if isinstance(board, dict) and board.get("ok") is True else None
     tasks = busy.get("tasks") if isinstance(busy, dict) else None
     if not isinstance(tasks, list) or not 0 < len(tasks) < BOARD_LISTED_MAX:
-        return None
+        return note("board_full" if isinstance(tasks, list) and tasks else "board_empty")
     impact = call({"cmd": "upgrade_impact"})
     items = impact.get("items") if isinstance(impact, dict) and impact.get("ok") is True else None
     if not isinstance(items, list) or any(not isinstance(x, dict) or x.get("k") != "task_soon" for x in items):
-        return None
+        return note("impact")
     return len(tasks), version
 
 

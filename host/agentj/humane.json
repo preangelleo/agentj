@@ -9,6 +9,7 @@
     "plaza.install.estop": {"zh": "没有安装：Agent J 已急停，没有发卡；恢复后再请求。", "en": "NOT INSTALLED: Agent J is stopped (emergency stop); no card was sent. Resume, then ask again."},
     "plaza.install.serve_stop": {"zh": "没有安装：Agent J 正在停止或重启，卡已撤回；稍后再请求。", "en": "NOT INSTALLED: Agent J is stopping or restarting; the card was withdrawn. Ask again shortly."},
     "plaza.install.application_ingress_unverified": {"zh": "没有安装：认不出是主人会话，没发卡；重说一次，仍不行点「重启 Agent」", "en": "NOT INSTALLED: not recognised as the owner's session; no card. Ask again; if that fails, tap Restart Agent."},
+    "plaza.install.ingress_background_running": {"zh": "没有安装：后台子任务还在跑，认不出是否你这一轮；等它结束或点「重启 Agent」", "en": "NOT INSTALLED: a background sub-task is running; can't tie this to your turn. Ask later or tap Restart Agent."},
     "card.application_ingress_unverified": {"zh": "没发卡：认不出是主人会话；重说一次，仍不行点「重启 Agent」", "en": "No card sent: not recognised as the owner's session. Ask again; if that fails, tap Restart Agent."},
     "plaza.install.authority_changed": {"zh": "没有安装：你批准了，但发起的会话已失效，请让 Agent 重新请求。", "en": "NOT INSTALLED: you approved, but the asking session had ended, so it was not used. Have the Agent ask again."},
     "plaza.install.group_source": {"zh": "没有安装：这条请求不是主人发起的（群聊或外部数据），不发卡。", "en": "NOT INSTALLED: this request did not come from the owner (group or outside data); no card."},

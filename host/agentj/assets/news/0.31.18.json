@@ -1,0 +1,123 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.18",
+ "items": [
+  {
+   "zh": {
+    "what": "网页聊天里，Agent 把「在 Agent J 主机上运行：」写在一段话的末尾、下面紧跟命令块时，现在也会显示运行按钮，不用再要求这句话单独成行。点了照常先弹确认卡。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "In web chat, when your Agent ends a paragraph with “Run on the Agent J host:” right above a command block, the run button now appears too; the line no longer has to stand on its own. Tapping it still shows a confirmation card first.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "后台任务列表里，还在排队的派单显示「排队中」。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Dispatched tasks that are still waiting show “Queued” in the background task list.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "负载卡上的硬盘一行改写成「繁忙度」，98% 指硬盘很忙，不是快满了。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The disk row on the load card now reads as busyness: 98% means the disk is very busy, not nearly full.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "添加自有 SSH 设备的确认里，到期时间显示成日期；英文的命令确认卡标题不再过早截断；确认弹窗里的详情太长时在框内滚动，按钮始终留在首屏。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When you add your own SSH device, the expiry now shows as a date. English command card titles are no longer cut short, and long details in a confirmation dialog scroll inside their box so the buttons stay on the first screen.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "sudo 和密钥专用卡：窄屏手机上主按钮的文字在按钮内换行，不再超出屏幕；按钮和下面的说明之间留出了间距。找不到是谁发起的请求，卡上就只写「找不到是谁发起的」，不再写成来自你或来自外部消息。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "sudo and secret cards: on narrow phones the main button's text wraps inside the button instead of running off the screen, and there is now space between the buttons and the text below. When nobody can tell who started a request, the card says only “Cannot verify who started this” instead of naming you or an outside message.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "需要你确认的卡已经送到另一台在线设备时，不再误发离线提醒；邮件那一路的提醒也不再被自己拦下。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When a card that needs your approval has already reached another online device, you no longer get an offline reminder, and the email reminder no longer blocks itself.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "后台子任务替你发起的操作被拒时，提示会说明原因，你本人发起的那一轮只会被告知一次。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When an action started by a background sub-task is refused, the message now says why, and you are told only once per turn you started.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "升级时旧版主机拒绝交接，日志里会写明是哪一项检查没通过，方便排查。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When an older host refuses the hand-over during an upgrade, the log now names the check that failed, which makes it easier to track down.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "安全加固：外部 webhook 通知和共享会话里的系统消息不能再免确认读写交接文件；上一轮安全复审遗留的几处判定也都改得更严。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Security hardening: outside webhook notices and system messages in shared sessions can no longer read or write the handoff file without a confirmation, and the checks left over from the last security review are now stricter.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

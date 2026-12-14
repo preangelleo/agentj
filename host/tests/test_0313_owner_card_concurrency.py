@@ -769,7 +769,7 @@ while not release.exists():
         self.assertEqual(code, 0)
         result = json.loads(stdout)
         self.assertFalse(result["ok"])
-        self.assertEqual(result["why"], "application_ingress_unverified")
+        self.assertEqual(result["why"], "ingress_background_running")   # 0318 st_Mvv48: the taint clause's own words
         self.assertFalse(self.host.asks)
 
 

@@ -25,7 +25,7 @@
   "retained_manifest": "deferred/0.30.22/manifest.json",
   "active": {
     "web/public/app.css": {
-      "sha256": "ecea3422d039ab296973de01bb03d81e0a7e76b9614de0ee51c6df4e14ea9201",
+      "sha256": "8d46264f0b0d8e637d09703089e758ead3047928b67304a9a88df868f57ec041",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -50,6 +50,8 @@
         "INCOMING-0311-compact-while-busy-1204.md",
         "SCOPE-0.31.15-oxUoy.md",
         "SCOPE-0.31.17.md",
+        "SCOPE-0.31.18.md",
+        "SCOPE-0.31.18-sudo.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -64,7 +66,7 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "d7500d5df1ffb398e8253b5cef35806b1a6dc0c9c4e8bbcd9ca14ebeaf402ddc",
+      "sha256": "8ae9d7488ecf4877d4e5ab9263fa1dd30ad0f607f5b0923030a3cbec2bb8d800",
       "approved": [
         "R0114-unknown-price-increment-1212",
         "r3_final_decision",
@@ -102,7 +104,8 @@
         "SCOPE-vr-r0101-cfcli-1210.md",
         "vr-r0104-dispatch-1211_R-0104_queue_line",
         "vr-0311-r0071_R-0071_card_deps",
-        "SCOPE-0.31.15-oxUoy.md"
+        "SCOPE-0.31.15-oxUoy.md",
+        "SCOPE-0.31.18.md"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -116,7 +119,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "01cf953c2b46a1366efab8ef6df2b298ce98da2f545438afb470b685bbbb2dbb",
+      "sha256": "6e8d48144a8d8b21f540ad7b25ed8edcdd23e74a3e58365c6b020581241aa2c1",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -145,6 +148,8 @@
         "SCOPE-0.31.15-oxUoy.md",
         "SCOPE-vr-hanging-punct-1212.md",
         "SCOPE-0.31.17.md",
+        "SCOPE-0.31.18.md",
+        "SCOPE-0.31.18-sudo.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -167,20 +172,22 @@
       ]
     },
     "web/public/js/approval-layout0281.js": {
-      "sha256": "6c85d9d5aa4c2d2d5da80aff6f4a9b675a4ef1721b34f039e2067457e85a99f3",
+      "sha256": "88f3f1f21aee3612970cc88b407aa7013ebb85e29e3c7e4efca8c6241de2dc1d",
       "approved": [
         "r3_final_decision",
         "INCOMING-0388-ticket-IUrh-1201.md",
-        "SCOPE-approval-card-igBDPF-0313.md"
+        "SCOPE-approval-card-igBDPF-0313.md",
+        "SCOPE-0.31.18.md"
       ]
     },
     "web/public/js/approval541.js": {
-      "sha256": "7f9d368a8807c19aec6259d2b3aa21fad5e331025354f07bd03a879ad3a9afa5",
+      "sha256": "ba59d6498de3a86ff1ca590f117e1e2e9a99fa9bb3ac069ed8d28355d36f470c",
       "approved": [
         "r3_final_decision",
         "SCOPE-continuous-wf-fix3-0313.md",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
-        "INCOMING-0388-ticket-IUrh-1201.md"
+        "INCOMING-0388-ticket-IUrh-1201.md",
+        "SCOPE-0.31.18-sudo.md"
       ]
     },
     "web/public/js/authrescue.js": {
@@ -227,7 +234,7 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "07fbf034afea5376c249d8851c71ceb9044ff903df433198ba16dff5a99001e0",
+      "sha256": "facc484b3c5205fd0c31b89ea5758e5a57b089551085389ce23cd4f95b35e6b4",
       "approved": [
         "R0114-unknown-price-increment-1212",
         "r3_final_decision",
@@ -265,7 +272,8 @@
         "SCOPE-vr-r0101-cfcli-1210.md",
         "vr-r0104-dispatch-1211_R-0104_queue_line",
         "vr-0311-r0071_R-0071_card_deps",
-        "SCOPE-0.31.15-oxUoy.md"
+        "SCOPE-0.31.15-oxUoy.md",
+        "SCOPE-0.31.18.md"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -279,7 +287,7 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "6c000fa0ca17d74648b14764ddf3a794380a17b7a0b6aca7f60081139a2a1345",
+      "sha256": "364cf9c604dd54e78aee4aacb52f855a6266aa8dc954c313336fc252194bc1cd",
       "approved": [
         "R0114-unknown-price-increment-1212",
         "r3_final_decision",
@@ -317,7 +325,8 @@
         "SCOPE-vr-r0101-cfcli-1210.md",
         "vr-r0104-dispatch-1211_R-0104_queue_line",
         "vr-0311-r0071_R-0071_card_deps",
-        "SCOPE-0.31.15-oxUoy.md"
+        "SCOPE-0.31.15-oxUoy.md",
+        "SCOPE-0.31.18.md"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -331,7 +340,7 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "2cd972138e67e675bcdd70cb76df2b99b92f0d989dd8aabf348513f247d00d0f",
+      "sha256": "c42c1b4a1b54c6d2e26e7c80019e2c4cc8ac1ea98f87dc013f426aa699a15686",
       "approved": [
         "R0114-unknown-price-increment-1212",
         "r3_final_decision",
@@ -369,7 +378,8 @@
         "SCOPE-vr-r0101-cfcli-1210.md",
         "vr-r0104-dispatch-1211_R-0104_queue_line",
         "vr-0311-r0071_R-0071_card_deps",
-        "SCOPE-0.31.15-oxUoy.md"
+        "SCOPE-0.31.15-oxUoy.md",
+        "SCOPE-0.31.18.md"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -383,7 +393,7 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "dcf2ea2784e7834aa4f55a6f29671b58db21e24209a81e209c83cc3a13563918",
+      "sha256": "4bd82a4fa2efd9ea32a42a5b14e90aa73da17d2d42916b510e36af9307a8bf63",
       "approved": [
         "R0114-unknown-price-increment-1212",
         "r3_final_decision",
@@ -421,7 +431,8 @@
         "SCOPE-vr-r0101-cfcli-1210.md",
         "vr-r0104-dispatch-1211_R-0104_queue_line",
         "vr-0311-r0071_R-0071_card_deps",
-        "SCOPE-0.31.15-oxUoy.md"
+        "SCOPE-0.31.15-oxUoy.md",
+        "SCOPE-0.31.18.md"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",

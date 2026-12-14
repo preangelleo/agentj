@@ -242,13 +242,15 @@ class _Bridge:
         self.st, self.since, self.last, self.noted = st, None, None, False
 
     def sample(self, call):
+        why = []
         try:
-            proof = restart_gate.board_only_busy(call)
+            proof = restart_gate.board_only_busy(call, why)
         except Exception:
             self.since = None       # an unanswered sample breaks the run (security review F2)
             raise
         if proof is None:
             self.since = None
+            _not_bridged(self.st, why[0])
             return False
         now = time.monotonic()
         if self.since is None or now - self.last > BRIDGE_GAP:
@@ -269,14 +271,28 @@ BRIDGE_GAP = 60     # s between two positive proofs (the wait's polls; the insta
 NIGHT_HOURS = range(3, 7)     # the unattended attempt starts 03:00–05:00 local; its waits may run past 05:00
 
 
+def _not_bridged(st, code):
+    """st_OASFAk: the first time per worker that a closed check refuses the bridge, host.log names it (no content)."""
+    if (str(st.root), code) not in _NOTED:
+        _NOTED.add((str(st.root), code))
+        with contextlib.suppress(OSError):
+            st.log('upgrade_gate', status='not_bridged', reason=code)
+
+
+_NOTED = set()
+
+
 def _night_bridge(st, now=None):
     """Only the unattended upgrade to this very version (job when=night, phase installed, local 03:00–07:00; idle: 22–08)."""
     from . import __version__, auto_update
     job, at, t = auto_update.read(st, auto_update.JOB), auto_update.read(st).get('phone_at'), time.localtime(now)
-    if job.get('phase') != 'installed' or job.get('to') != __version__ or not (
-            t.tm_hour in NIGHT_HOURS if job.get('when') == 'night' else job.get('when') == 'idle' and t.tm_zone
-            and not 8 <= t.tm_hour < 22 and type(at) in (int, float) and 1.6e9 < at < 1e11
-            and time.time() - at >= auto_update.IDLE):
+    if job.get('phase') != 'installed' or job.get('to') != __version__:
+        return None
+    when = job.get('when')
+    window = t.tm_hour in NIGHT_HOURS if when == 'night' else when == 'idle' and bool(t.tm_zone) and not 8 <= t.tm_hour < 22
+    quiet = when == 'night' or (type(at) in (int, float) and 1.6e9 < at < 1e11 and time.time() - at >= auto_update.IDLE)
+    if not (window and quiet):
+        _not_bridged(st, 'phone' if window else 'window' if when in ('night', 'idle') else 'lane')
         return None
     return _BRIDGES.setdefault(str(st.root), _Bridge(st))
 

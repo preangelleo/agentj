@@ -189,24 +189,24 @@ class NightBridge(_Env):
         for impact in ([{'k': 'bg', 'n': 1}], [{'k': 'turn', 'n': 1}], [{'k': 'ask', 'n': 1}], [{'k': 'friend', 'n': 1}],
                        [{'k': 'task', 'n': 1}], [{'k': 'bg', 'n': 1}, {'k': 'task_soon', 'n': 1}]):
             with self.subTest(impact=impact):
-                service_recovery._BRIDGES.clear()
+                service_recovery._BRIDGES.clear(), service_recovery._NOTED.clear()
                 result, _, logged = self._wait(OldServe(impact=impact))
                 self.assertEqual(result, 'timeout')
-                self.assertEqual(logged, [])
+                self.assertEqual(logged, [(('upgrade_gate',), {'status': 'not_bridged', 'reason': 'impact'})])
 
     def test_unexplained_or_unseen_busy_still_refuses(self):
-        cases = {'unseen_busy_no_board_work': OldServe(tasks=0, maint_ready=False),
-                 'generic_busy': OldServe(generic=False),
-                 'turn': OldServe(status={'agent_status': 'busy', 'asks': 0, 'task_running': None}),
-                 'card': OldServe(status={'agent_status': 'idle', 'asks': 1, 'task_running': None}),
-                 'task': OldServe(status={'agent_status': 'idle', 'asks': 0, 'task_running': 't1'}),
-                 'full_list': OldServe(tasks=32)}
-        for name, serve in cases.items():
+        cases = {'unseen_busy_no_board_work': (OldServe(tasks=0, maint_ready=False), 'board_empty'),
+                 'generic_busy': (OldServe(generic=False), 'generic_busy'),
+                 'turn': (OldServe(status={'agent_status': 'busy', 'asks': 0, 'task_running': None}), 'status_busy'),
+                 'card': (OldServe(status={'agent_status': 'idle', 'asks': 1, 'task_running': None}), 'status_busy'),
+                 'task': (OldServe(status={'agent_status': 'idle', 'asks': 0, 'task_running': 't1'}), 'status_busy'),
+                 'full_list': (OldServe(tasks=32), 'board_full')}
+        for name, (serve, code) in cases.items():
             with self.subTest(name):
-                service_recovery._BRIDGES.clear()
+                service_recovery._BRIDGES.clear(), service_recovery._NOTED.clear()
                 result, _, logged = self._wait(serve)
                 self.assertEqual(result, 'timeout')
-                self.assertEqual(logged, [])
+                self.assertEqual(logged, [(('upgrade_gate',), {'status': 'not_bridged', 'reason': code})])
 
     def test_only_the_unattended_night_upgrade_of_this_version(self):
         for kw in ({'when': 'idle'}, {'hour': 14}, {'hour': 2}, {'phase': 'rollback'}, {'to': '9.9.9'}):

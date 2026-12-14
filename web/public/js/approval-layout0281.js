@@ -50,9 +50,15 @@ export function stepTitle(e,fallback='',context=null) {
  description=description.replace(/\s+/g,' ').trim();
  const title=String((lang()==='en'&&e?.title_en)||e?.title||'').replace(/\s+/g,' ').trim();
  const quotedText=value=>quoted.some(q=>q===value||q.includes(value)||value.includes(q));
- const value=(description&&!quotedText(description)?description:title&&Array.from(title).length<=20&&!quotedText(title)?title:action&&!quotedText(action)?action:fallback).split(/[。！？\n]/u)[0];
- const chars=Array.from(value||fallback);return chars.length>20?chars.slice(0,19).join('')+'…':chars.join('');
+ const value=(description&&!quotedText(description)?description:title&&titleCols(title)<=TITLE_COLS&&!quotedText(title)?title:action&&!quotedText(action)?action:fallback).split(/[。！？\n]/u)[0];
+ return fitTitle(value||fallback);
 }
+// 0.31.18 #16: the one-line title cap is a width, not a character count. A CJK / full-width character takes two columns,
+// anything else one, so 20 CJK characters (unchanged) = 40 Latin ones; CSS ellipsis on #sheetTitle still guards narrow screens.
+const TITLE_COLS=40,WIDE=/[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u;
+const colsOf=c=>WIDE.test(c)?2:1;
+export const titleCols=s=>Array.from(String(s)).reduce((n,c)=>n+colsOf(c),0);
+export function fitTitle(s){const chars=Array.from(String(s));if(titleCols(s)<=TITLE_COLS)return chars.join('');let out='',n=0;for(const c of chars){if(n+colsOf(c)>TITLE_COLS-2)break;out+=c;n+=colsOf(c);}return out+'…';}
 
 // Projection of authenticated metadata only; never classify a command or change its authority.
 export function stepReason(e,context=null) {

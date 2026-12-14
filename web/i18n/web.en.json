@@ -6631,5 +6631,8 @@
   "oxuoy.held.why.unsupported": "this Codex version can't take messages mid-task",
   "oxuoy.held.why.retry": "Codex didn't take it this time; it will try again by itself",
   "oxuoy.held.why.uncertain": "Codex didn't confirm it got this message",
-  "oxuoy.held.why.not_tried": "this Agent can't take messages mid-task"
+  "oxuoy.held.why.not_tried": "this Agent can't take messages mid-task",
+  "p0318.disk.busy": "busy {pct}",
+  "p0318.busy.queued": "Queued",
+  "p0318.busy.queuedFor": "Queued for {d}"
 }

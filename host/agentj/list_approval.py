@@ -396,6 +396,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         if not state_subject.live(host):
             return refused('state_authority_changed', 'Controller state changed; no operation confirmed.')
         if result['behavior'] != 'allow':
+            if result['reason'] == 'application_ingress_unverified':
+                application_ingress.refused(host, tool)
             return refused(result['reason'], 'No live authenticated application request; no operation executed.')
         if isinstance(receipt, dict):
             receipt.update(reason='harness', approval_card_shown=False)

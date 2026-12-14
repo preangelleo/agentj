@@ -1420,7 +1420,7 @@ class Elevator:
         result = await approval_delivery.deliver(self.host, frame, rid=rid, only=only)
         if result["failed"]:
             self.st.log("elev_delivery", id=rid, result="transport_failed")
-        if result["queued"]:
+        if result["queued"] and not result["accepted"]:
             self.host._remind_offline()
         return result
 

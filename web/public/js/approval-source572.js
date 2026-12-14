@@ -8,6 +8,14 @@ export function verifiedPlazaForward(p) {
     s.verified === false && !s.message_id && !s.root?.verified && !s.material_unknown && !s.material_verified &&
     typeof s.source_label === 'string' && Boolean(s.source_label);
 }
+// 0.31.18 (Jarvis A-only, 12-14): 「来自外部消息」 only for a source the host marked as outside — an outside-material record
+// (role unknown_external / material_unknown) or a named channel. A source that simply cannot be found (the host's own
+// default: channel 'unknown', no mark — e.g. an ssh-started `agentj sudo` with no terminal and no turn) says only
+// 「找不到是谁发起的」, and is neither 「你」 nor 「外部消息」. Display only: the card stays unverified, admission never reads this.
+export function sourceMissing(s) {
+  if (s?.role === 'unknown_external' || s?.material_unknown) return false;
+  return !s?.channel || s.channel === 'unknown';
+}
 export function sourceLines(e) {
   const s = e?.source || {}, root = s.root || {};
   const chain = Array.isArray(s.chain) ? s.chain.map(x => typeof x === 'string' ? x : [x?.kind,x?.agent || x?.unit || x?.task || x?.id].filter(Boolean).join(' ')).filter(Boolean).join(' → ') : '';

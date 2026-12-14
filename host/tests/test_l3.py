@@ -762,7 +762,8 @@ class WheelInstall(unittest.TestCase):
         # R-0043 (0.30.33, approved 掌枢 0.30.33 R-0043): the R-0056 candidate (0.30.32 word lists) measured 5,184,073 B,
         # +2,850 B (+0.055 %) over 5,181,223; main 12041705fe measures 5,171,875 B. New cap = 5,184,073 + 16 KiB headroom for
         # the 0.30.33 lanes (R-0061 guard tables) = 5,200,457 B. Label unchanged so release ledgers keep matching the row.
-        self.assertLessEqual(pathlib.Path(self.wheel).stat().st_size,5_184_073+16384,'0.30.7 combined wheel cap (贾维斯 11-11 批)')
+        # 0.31.18 (贾维斯 12-14, APPROVAL-0318-p118-1214): the 0.30.7 combined wheel cap is retired (5,737,191 B measured vs
+        # 5,200,457 B, waived since 0.31.16); the P118 core ceiling and the per-feature allocations above are the single measure.
         # flagged to Jarvis.
         self.assertFalse([n for n in names_ if n.startswith("tests/") or "wiredump" in n or "fakeclaude" in n])
         ep = next(n for n in names_ if n.endswith("entry_points.txt"))

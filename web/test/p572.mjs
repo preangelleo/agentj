@@ -111,7 +111,7 @@ async function currentV2Contract() {
       check(ask?.approval_v===2&&ask.tool==='AuthRescue'&&ask.envelope?.details,'current v2 comes from real Host listed operation with canonical details');
       const id=ask.id;
       check(await ev(p,`import('./js/snap.js').then(m=>m.approvalById(${JSON.stringify(id)})?.envelope_verified===true)`),'real client verified Host envelope, never fixture-supplied verified flag');
-      check(await ev(p,`(async()=>{const t=await import('./js/t.js');return document.getElementById('action541').textContent===t.t('p0287.reason.missingFields')})()`),'real AuthRescue honestly states unsupported independent reason fields');
+      check(await ev(p,`(async()=>{const t=await import('./js/t.js');return document.getElementById('action541').textContent===t.t('approval.rescueReason')})()`),'real AuthRescue states why the verified host rescue waits for approval (eab0596e49)');
       check(await ev(p,`document.getElementById('cmdReason').hidden&&document.getElementById('details541').contains(document.getElementById('cmdBox'))&&!document.getElementById('details541').open`),'current v2 places command in folded details and hides the old reason line');
       check(await ev(p,`(()=>{const ids=['source541','details541','apprBtns','action541'],r=ids.map(id=>document.getElementById(id).getBoundingClientRect());return r.every(x=>x.width>0&&x.left>=0&&x.right<=innerWidth)&&r.every((x,i)=>!i||x.top>=r[i-1].bottom)&&['apprAllow','doubt541c','apprDeny'].every(id=>{const n=document.getElementById(id),x=n.getBoundingClientRect();return !n.hidden&&x.width>=44&&x.height>=44&&x.top>=0&&x.bottom<=innerHeight})})()`),'current v2 source/details/actions/reason do not overlap (0317: the reason under the buttons) and all three actions remain reachable');
       await trustedTap(p,'#details541 summary');await trustedTap(p,'#detailsFull541');await waitFor(p,`document.getElementById('full541').open`);
@@ -185,8 +185,9 @@ try {
         const want = (lang === 'en' ? "Agent's note: " : 'Agent 说明： ') + (SHOWN(card, lang, reason) || (lang === 'en' ? 'The agent gave no reason' : 'Agent 没说明理由'));
         check(txt === want, `${name}: the reason line reads ${JSON.stringify(want)}`);
         check(m.reason && m.allow && m.cmdBox.bottom <= m.allow.top && m.allow.bottom <= m.reason.top, `${name}: 0317 code block → buttons → reason`);
-        const source = await box(p, 'approvalSource572');
-        check(source && source.h > 0 && source.w > 0 && source.left >= 0 && source.right <= w && m.cmdBox.bottom <= source.top && source.bottom <= m.reason.top, `${name}: honest legacy source is between command and reason without overlap`);
+        // Measure the source and the reason in the same settled layout (a late source box pushes the reason down).
+        const [source, reasonNow] = [await box(p, 'approvalSource572'), await box(p, 'cmdReason')];
+        check(source && reasonNow && source.h > 0 && source.w > 0 && source.left >= 0 && source.right <= w && m.cmdBox.bottom <= source.top && source.bottom <= reasonNow.top, `${name}: honest legacy source is between command and reason without overlap`);
         check(await ev(p, `document.getElementById('approvalSource572').textContent`) === (lang === 'en' ? 'This card carries no source record.' : '这张卡没有附带来源记录。'), `${name}: legacy source is not presented as verified provenance`);
         check(await ev(p, `(()=>{const c=getComputedStyle(document.getElementById('cmdBox')),r=getComputedStyle(document.getElementById('cmdReason')),s=getComputedStyle(document.getElementById('approvalSource572'));return c.marginBottom==='10px'&&r.marginTop==='0px'&&s.marginTop==='12px'&&s.marginBottom==='12px'&&s.paddingTop==='12px'&&s.paddingBottom==='12px'&&s.borderTopWidth==='1px'})()`), `${name}: component spacing keeps the original command gap and formal legacy-source styles`);
         m.legacySource = source; m.historicalAbove = {got:m.reason.top-m.cmdBox.bottom,prototype:approvedMetrics?.[name] ? approvedMetrics[name].reason.top-approvedMetrics[name].cmdBox.bottom : null,contract:'non-adjacent since formal 0286 7aa5df0687'};
@@ -240,7 +241,7 @@ try {
       await fake.send({t:'elev',id:hex(57600 + ++n),kind,n:hex(57600+n),epk:b64(Buffer.alloc(32,9)),ttl:120,tries:3,
         ...(kind === 'sudo' ? {cmd:'ls /tmp',why:text,effect:''} : kind === 'secret' ? {name:'EXAMPLE_API_KEY',purpose:text,dest:'local config',verify:''} : {dev:'Qx7cK2mN9pLw',name:'Tablet',cred:'cr3dABCDEFGHIJKLMNOPqrstuv',paired:1760400000,flags:['web'],v:{has:1}}),
         reason:hasReason ? text : ''});
-      await waitFor(p, `!document.getElementById('elev').hidden`);
+      await waitFor(p, `!!document.getElementById('elev') && !document.getElementById('elev').hidden`);   // elevate.js builds #elev on the first card
       const rows = await ev(p, `[...document.querySelectorAll('#elev-rows dd')].map(e=>e.textContent)`);
       check(rows.includes(hasReason ? text : 'Agent 没说明理由'), `${kind}: signed explanation or no-reason fallback shown`);
       writeFileSync(`${OUT}/${kind}-${hasReason ? 'reason' : 'fallback'}.png`, await shoot(p,''));

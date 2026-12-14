@@ -1,5 +1,5 @@
-# Agent J v0.31.17
+# Agent J v0.31.18
 
-Ask your Agent to change the default model and it's done; command blocks get a run button; card buttons fit on the first screen; /goal cards show the target.
+Run buttons show up more reliably; queued tasks say Queued; sudo card buttons fit the screen; no false offline reminders; stricter security checks.
 
-让 Agent 改默认模型一句话就办好；回复里的命令块带运行按钮；确认卡按钮挪到首屏；/goal 开工卡写清现状和目标；修好后台列表、升级等待和额度记错账号。
+执行按钮更容易出现；后台列表显示排队中；sudo 卡按钮不再超出屏幕；修好离线提醒误发和几处界面文字；安全判定再收紧。

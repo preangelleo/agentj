@@ -31,4 +31,8 @@ export async function validDraft(row,now=Date.now()/1000){
   return row.fingerprint==='SHA256:'+btoa(String.fromCharCode(...digest)).replace(/=+$/,'');
  }catch{return false;}
 }
-export function reviewRows(rows){return rows.map(row=>`${row.alias} · ${row.user}@${row.hostname}:${row.port}\n${row.public_key}\n${row.fingerprint}\n${row.peer||'—'} · ${row.expires}`).join('\n\n');}
+// 0.31.18 #15: `expires` is shown as a local date and time (same format as the remotes list), never the raw epoch.
+export function expiresText(sec,locale){if(!Number.isInteger(sec)||sec<=0)return '—';try{return new Date(sec*1000).toLocaleString(locale,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}catch{return '—';}}
+// The page language as t.js locale() names it (this module stays import-free for the node tests).
+const pageLocale=()=>globalThis.window?.AJLang?.get?.()==='en'?'en-GB':'zh-CN';
+export function reviewRows(rows,locale=pageLocale()){return rows.map(row=>`${row.alias} · ${row.user}@${row.hostname}:${row.port}\n${row.public_key}\n${row.fingerprint}\n${row.peer||'—'} · ${expiresText(row.expires,locale)}`).join('\n\n');}
