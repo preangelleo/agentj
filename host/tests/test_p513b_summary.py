@@ -10,7 +10,7 @@ import pathlib
 import tempfile
 import unittest
 from types import SimpleNamespace
-from agentj import action_policy, approvals, approval_review, serve, wire
+from agentj import action_policy, approvals, approval_review, diskq, serve, wire
 from agentj.noise import CipherState
 from agentj.state import State
 from test_l1 import _ready
@@ -220,6 +220,8 @@ class HostCards(unittest.IsolatedAsyncioTestCase):
                 finally:
                     if not task.done(): task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
+                    # The final answer queues host.log on a separate writer. Drain it before removing this tool’s root.
+                    self.assertTrue(await diskq.aflush())
 
     async def test_host_held_source_and_root_are_private_on_actual_wire(self):
         with tempfile.TemporaryDirectory() as d:

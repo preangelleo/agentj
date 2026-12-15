@@ -3129,7 +3129,13 @@ def cmd_service(a) -> None:
             if fence.inside():
                 raise SystemExit(service_recovery.via_host(State(), a.deferred))
             job = getattr(a, "peer_upgrade_job", None)
-            service_recovery.schedule(State(), service.agentj_argv(), a.deferred, **({"job": job} if job else {}))
+            st = State()
+            if not job and service_recovery.legacy_auto(st, a.deferred):
+                if refusal := service_recovery.legacy_install(st, service.agentj_argv(), a.deferred):
+                    print(refusal, file=sys.stderr)
+                    raise SystemExit(1)
+                return
+            service_recovery.schedule(st, service.agentj_argv(), a.deferred, **({"job": job} if job else {}))
             print("✓ 服务重启已交给独立任务 / service restart scheduled independently")
             return
         if a.mode == "install" and service.needs_deferred_install():

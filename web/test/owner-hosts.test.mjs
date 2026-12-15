@@ -30,9 +30,9 @@ function setup() {
   vm.runInContext(script + '\nglobalThis.api = {init, capability, onState, targetFor};', context);
   context.api.init();
   const sample = { t: 'owner_hosts_state', scope: { channel: 'CH', host: 'HOST', seat: 'SEAT' }, rev: 'revision', valid: true,
-    rows: [{ alias: 'box', hostname: '192.168.1.9', user: 'dev', port: 22, public_key: 'ssh-ed25519 public',
+    rows: [{ alias: 'box', hostname: '192.0.2.9', user: 'dev', port: 22, public_key: 'ssh-ed25519 public',
       fingerprint: 'SHA256:public', peer: '', owner: 'self', expires: 1799999999, status: 'active', ssh: 'ssh pinned', scp: 'scp pinned' }],
-    candidates: [{ alias: 'lan', hostname: '192.168.1.10', user: 'coder', port: 22, status: 'pending' }] };
+    candidates: [{ alias: 'lan', hostname: '192.0.2.10', user: 'coder', port: 22, status: 'pending' }] };
   const key=Buffer.concat([Buffer.from([0,0,0,11]),Buffer.from('ssh-ed25519'),Buffer.from([0,0,0,32]),Buffer.alloc(32,3)]);
   sample.rows[0].public_key='ssh-ed25519 '+key.toString('base64');sample.rows[0].fingerprint='SHA256:'+createHash('sha256').update(key).digest('base64').replace(/=+$/,'');sample.rows[0].expires=Math.floor(Date.now()/1000)+3600;
   return { api: context.api, elements, requests, writes, sample };

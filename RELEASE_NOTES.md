@@ -1,4 +1,4 @@
-# Agent J v0.31.19
+# Agent J v0.31.20
 
 Own files guarded against accidental edits, one-tap unlock; sudo needs Face ID (reinstall the helper once); stricter secrets; browser tasks end when done.
 

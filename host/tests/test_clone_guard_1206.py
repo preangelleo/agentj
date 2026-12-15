@@ -174,7 +174,7 @@ class MachineIds(unittest.TestCase):
 
     def test_containers_have_no_fingerprint(self):
         """A pod / container gets a fresh machine id on every restart (Olares): never a basis for refusing."""
-        for env, ex in (({"KUBERNETES_SERVICE_HOST": "10.0.0.1"}, lambda _: False), ({}, lambda q: q == "/.dockerenv"),
+        for env, ex in (({"KUBERNETES_SERVICE_HOST": "192.0.2.1"}, lambda _: False), ({}, lambda q: q == "/.dockerenv"),
                         ({}, lambda q: q == "/run/.containerenv")):
             self.assertEqual(machine_fp.machine_id(system="Linux", env=env, paths=(), wsl=False, exists=ex), (None, "container"))
 

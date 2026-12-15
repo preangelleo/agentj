@@ -855,7 +855,7 @@ class Cert(unittest.IsolatedAsyncioTestCase):
         os.environ[peer_service.TEST_CERT_ENV] = wire.b64u(self.seed)
         self.addCleanup(os.environ.pop, peer_service.TEST_CERT_ENV, None)
         self.assertIsNone(peer_service.test_seed("wss://relay.agentj.app"))
-        self.assertIsNone(peer_service.test_seed("ws://10.0.0.1:8787"))
+        self.assertIsNone(peer_service.test_seed("ws://192.0.2.1:8787"))
         self.assertEqual(peer_service.test_seed("ws://127.0.0.1:8787"), self.seed)
         self.assertEqual(peer_service.test_seed("ws://localhost:8787"), self.seed)
         host, svc = self.make(relay="wss://relay.example", bound=True)

@@ -198,12 +198,12 @@ export function approveTap() {
   const a = currentAsk();
   if (!a || a.needsSetup || (a.exp && a.exp * 1000 <= H.now())) return null;
   let p;
-  try { p = H.approve(a.ch, a.fa); } catch (e) { p = Promise.reject(e); }
+  try { p = H.approve(a.ch, a.fa, a.id); } catch (e) { p = Promise.reject(e); }
   return Promise.resolve(p).then(async (fa) => {
     a.sent = true;                                    // the card steps aside; pk_peer_answer_res says how it went
     hide();
     await H.send({ t: 'pk_peer_answer', id: a.id, ok: true, fa });
-  }, () => { toast(t('pkp.approveFail'), 5000); });
+  }, (e) => { if (e?.name !== 'CardEnded') toast(t('pkp.approveFail'), 5000); });
 }
 /** host → the approver: its answer was taken (ok) or not (passkey_failed: the card comes back · gone / expired: it ended). */
 export function onAnswerRes(m) {

@@ -44,11 +44,29 @@ class Split:
 
 
 class Compatible(unittest.TestCase):
-    def test_every_role_still_trusts_exactly_the_legacy_key(self):
-        for role in ('release', 'plaza', 'control'):
-            self.assertEqual(minisign.keyring(role), {minisign.LEGACY_KEY_ID: minisign.SIGNERS[minisign.LEGACY_KEY_ID]}, role)
-        self.assertEqual(minisign.TRUSTED_SIGNERS, {minisign.LEGACY_KEY_ID: minisign.SIGNERS[minisign.LEGACY_KEY_ID]})
+    def test_bridge_pins_two_distinct_role_keys_and_keeps_legacy_for_one_hop(self):
+        old = minisign.LEGACY_KEY_ID
+        self.assertEqual(old, 'B79F925B0585F9D4')
+        expected = {'release': '0A1B8A2C53885ACD', 'plaza': '69D2D4647C48C5F4'}
+        self.assertEqual(minisign.ROLES, {'control': (old,), **{r: (old, k) for r, k in expected.items()}})
+        self.assertEqual(set(minisign.TRUSTED_SIGNERS), {old, *expected.values()})
+        self.assertEqual(len({minisign.parse_pubkey(v)[1] for v in minisign.TRUSTED_SIGNERS.values()}), 3)
+        for kid, pub in minisign.TRUSTED_SIGNERS.items():
+            self.assertEqual(minisign.parse_pubkey(pub)[0], kid)
         self.assertEqual(minisign.REVOKED, frozenset())
+
+    def test_old_to_bridge_then_retirement(self):
+        old, new = Key(b'bridge01'), Key(b'bridge02')
+        data = b'upgrade fixture'
+        old_sig, new_sig = (k.minisig(data, 'test') for k in (old, new))
+        for ring, yes, no in (([old], [old_sig], [new_sig]), ([old, new], [old_sig, new_sig], []),
+                              ([new], [new_sig], [old_sig])):
+            keys = {k.id: k.pub for k in ring}
+            for signature in yes:
+                self.assertEqual(minisign.verify(data, signature, keys), 'test')
+            for signature in no:
+                with self.assertRaises(minisign.MinisignError):
+                    minisign.verify(data, signature, keys)
 
     def test_notice_pin_is_the_control_ring(self):
         self.assertEqual(notices.official_keys(), [minisign.parse_pubkey(minisign.SIGNERS[minisign.LEGACY_KEY_ID])[1]])

@@ -61,7 +61,7 @@ settings.setReloadGuard(reloadGuard);
 import { createRegrant } from './js/permregrant.js';   // 0388: a refused microphone / camera → 「重新允许」 (one tap)
 const permRegrant = createRegrant({ t: (k, v) => t(k, v), toast: (x, ms) => toast(x, ms), toastAction: (...a) => toastAction(...a),
   reload: () => reloadGuard('perm_regrant', { manual: true }), standalone: () => push.standalone() });
-import {initVersionNotice,setHostVersion,yieldTo as versionYield,offerVersion} from './js/version-notice.js';
+import {compareVersion,initVersionNotice,setHostVersion,yieldTo as versionYield,offerVersion} from './js/version-notice.js';
 import * as conndlg from './js/conn-dlg.js';   // 0.30.6: the offline notice = the centred dialog after 10 s (no row under the header)
 import {initShare, onShareReady, forgetShare} from './js/share.js';
 import * as elevate from './js/elevate.js';     // F17: sudo / secret cards (§11)
@@ -521,6 +521,8 @@ api.setStopRedirect(stuckSession.stopRedirect);
 
 const voiceCall = mountCall({send: m => session.sendApp(m), ready: () => session.isReady(), lang});
 
+// Only hosts since 0.31.19 reserve the cwd marker and reject agent-supplied copies.
+let hostSignsCwd = false;
 function onApp(m) {
   if (m.t === 'call_capability') { voiceCall.capability(m); return; }
   if (m.t === 'call_event') { voiceCall.event(m); return; }
@@ -530,7 +532,7 @@ function onApp(m) {
   switch (m.t) {
     case 'pair_guide': showPairGuide(m.kind); return;
     case 'cmds_state': settings.setRunCmds(m.names, m.harnesses); rerender(); return;
-    case 'preferences': ownerHosts.capability(m.host); setHostVersion(m.host?.version); relay.hostVersionIs(m.host?.version, m.host?.platform); relay.applyPreferences(m.value); settings.setPrefs(m.value, m.host); setupcard.setIsolation(m.host?.isolation); rerender(); if(m.problem)relay.configProblem(m.problem.error); return;
+    case 'preferences': hostSignsCwd = [0,1].includes(compareVersion(m.host?.version, '0.31.19')); ownerHosts.capability(m.host); setHostVersion(m.host?.version); relay.hostVersionIs(m.host?.version, m.host?.platform); relay.applyPreferences(m.value); settings.setPrefs(m.value, m.host); setupcard.setIsolation(m.host?.isolation); rerender(); if(m.problem)relay.configProblem(m.problem.error); return;
     case 'status': mainThread.set(m.main_thread); setAgentName(m.name); document.body.dataset.goalActive = m.goal_active === true ? '1' : '0'; wechat.channelStatus(m); snap.setStatus(m); stuckSession.set(m.stuck); settings.agentSeen(m.agent); renderTg(); return;   // 0390: the harness in use stays on in 「停用的 AI」
     // P150 (§22): who works in the background (display only)
     // P575: 在办 empty → 全部完成
@@ -547,6 +549,7 @@ function onApp(m) {
     case 'ask_done': {
       const card = snap.S.asks.get(m.id);
       relay.approvalEnded(m.id); friends.answerDone(m); snap.askDone(m, true); relay.approvalResult(card);
+      if (!snap.S.asks.has(m.id)) passkey.endPrompt('ask:' + m.id);
       cardReceipt.drop('ask', m.id); pkhandin.answered('ask:' + m.id); rosterbind.grantEnded(m.id);
       return;
     }
@@ -565,16 +568,16 @@ function onApp(m) {
     case 'owner_grant_notice': friends.ownerGrantNotice(m); return;
     case 'fr_changed': friends.changed(m); return;   // §17.7: something changed on the computer → the friends page re-reads
     case 'hook_changed': webhooks.changed(); return;   // P366: a webhook changed on the computer → the open Webhook page re-reads
-    case 'elev': if (m.kind === 'login' && m.assist_gid) { assistTerminal.onElev(m); return; } if (m.kind === 'login') termhook.msg(m); else elevate.add(m); return;   // F17 (§11) · P408: the terminal's login card stays in its page
+    case 'elev': if (m.kind === 'login' && m.assist_gid) { assistTerminal.onElev(m); return; } if (m.kind === 'login') termhook.msg(m); else elevate.add(m, hostSignsCwd); return;   // F17 (§11) · P408: the terminal's login card stays in its page
     case 'auth_rescue': authrescue.onPush(m); return;   // P258 (§31)
     case 'quota_resume': qresume.onPush(m); return;     // P314 (§32)
     case 'rescue': rescue.onRescue(m); return;          // P332 (§33): the rescue watchdog answers instead of Agent J
     case 'ark_plan': rescue.onArkPlan(m); return;
     case 'reset_done': rescue.onDone(m); return;        // P332: a repair's end that reached this remote without its request
     case 'reset_step': return;                          // (steps of another remote's repair: its own card shows them)
-    case 'elev_progress': elevate.progress(m); pkhandin.answered('elev:' + m.id); return;   // P566: the host took the handed-in answer
+    case 'elev_progress': if (m.state === 'running' && m.phase === 'started') passkey.endPrompt('elev:' + m.id); elevate.progress(m); pkhandin.answered('elev:' + m.id); return;   // P566: the host took the handed-in answer
     case 'elev_out': elevate.output(m); return;        // P406 (§11.2): a running sudo command's masked output (the strip)
-    case 'elev_done': if (assistTerminal.onElevResult(m)) { pkhandin.answered('elev:' + m.id); return; } termhook.msg(m); elevate.done(m); pkhandin.answered('elev:' + m.id); return;
+    case 'elev_done': passkey.endPrompt('elev:' + m.id); if (assistTerminal.onElevResult(m)) { pkhandin.answered('elev:' + m.id); return; } termhook.msg(m); elevate.done(m); pkhandin.answered('elev:' + m.id); return;
     case 'elev_refused': if (assistTerminal.onElevResult(m)) { pkhandin.answered('elev:' + m.id); return; } termhook.msg(m); elevate.refused(m); pkhandin.answered('elev:' + m.id); return;   // ADR-A163: Face ID not accepted, the card stays open
     case 'assist_term_event': assistTerminal.onEvent(m); return;
     case 'assist_report': assistTerminal.onReport(m); return;
@@ -593,7 +596,7 @@ function onApp(m) {
     case 'ct_card_err': contacts.cardErr(m); return;
     case 'form_draft_res': forms.onDraftRes(m); return;   // P212 (§29): the computer kept a Deep Dive draft
     case 'pk_offer': offerPasskey(m).catch(() => {}); return;    // F20 (§12)
-    case 'pk_peer_done': case 'pk_peer_ask': case 'pk_peer_close': case 'pk_peer_answer_res': pkpeer.handle(m); if (m.t === 'pk_peer_answer_res') pkhandin.answered('peer:' + m.id); return;   // P547: another remote approves · P566: its handed-in answer
+    case 'pk_peer_done': case 'pk_peer_ask': case 'pk_peer_close': case 'pk_peer_answer_res': pkpeer.handle(m); if (m.t === 'pk_peer_close') passkey.endPrompt('peer:' + m.id); if (m.t === 'pk_peer_answer_res') pkhandin.answered('peer:' + m.id); return;   // P547: another remote approves · P566: its handed-in answer
     case 'seat_xfer_state': seatxfer.onState(m); return;   // P547: the transfer code was issued / revoked / used
     case 'host_moved': hostMoved(m).catch(() => {}); return;    // P547: the seat moved to a new Agent J host
     case 'setup_card': setupcard.card(m); return;     // P115: the first-run checklist (host snapshot)
@@ -602,7 +605,7 @@ function onApp(m) {
     case 'devs': case 'dev_pending': case 'dev_pair_end': if (m.t === 'devs') noteRemotes(m); if (!rvpair.onRemotes(m)) settings.onRemotes(m); return;   // P171 (§24) · P190 (§27)
     case 'secret_out': secretout.add(m); return;       // F32 (§18): a pickup card (no value)
     case 'secret_out_val': secretout.value(m); pkhandin.answered('sout:' + m.id); return; // the value, after Face ID, to this session only
-    case 'secret_out_done': secretout.done(m); pkhandin.answered('sout:' + m.id); return;
+    case 'secret_out_done': passkey.endPrompt('sout:' + m.id); secretout.done(m); pkhandin.answered('sout:' + m.id); return;
     case 'secret_out_err': secretout.failed(m); pkhandin.answered('sout:' + m.id); return;
     case 'wechat_state': wechat.route(m); relay.onForwardChanged(); return;
     case 'login_qr': logincard.add(m); return;          // P114: a sign-in QR card (only the QR, never chat history)
@@ -735,6 +738,7 @@ async function forgetLocal() {
   friends.forget();
   snap.S.touched.clear(); snap.S.handledWaiting = false;
   blobs.forgetAll();
+  hostSignsCwd = false;
   elevate.clear();
   contacts.clear();
   secretout.clear();
@@ -956,7 +960,7 @@ pkpeer.configure({
     // P566 (#364): an approval of another remote's set-up carries this remote's Face ID — handed in the same way (≤ 2 min)
     : o && o.t === 'pk_peer_answer' && o.ok ? pkhandin.put('peer:' + o.id, { send: (g) => session.sendApp(o, g), until: Date.now() + 120000, ch: readyCh }).then((ok) => { if (!ok) throw new Error('offline'); })   // review N1: the computer the card came from
     : session.sendApp(o)),
-  approve: passkey.approve,
+  approve: (ch, fa, id) => passkey.approve(passkey.forCard(ch, 'peer:' + id), fa),
   prepareAsk: async (m) => introductionChallenge(m, session.channel(), await api.myDeviceId()),
   // P550 (P545 × P547): a key made after another remote's approval is this seat's Home Screen passkey hint too (pkSaved);
   // register() still reaches navigator.credentials.create in the tap's tick (no await before it)

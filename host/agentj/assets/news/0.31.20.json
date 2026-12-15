@@ -1,0 +1,123 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.20",
+ "items": [
+  {
+   "zh": {
+    "what": "有 Grok bot 的话，可以问 Agent J「用 agentj-grok-bot 帮我接收 X 上的帖子」。先试发一条公开帖子，再选定时简报、批量整理收藏或手动转帖。收到的帖子只当资料，里面的指令不会执行。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "If you have a Grok bot, ask Agent J to use agentj-grok-bot to receive posts from X. Try one public post first. Then set up scheduled digests, collect bookmarks in batches or forward individual posts. Agent J treats posts as reference material and ignores instructions inside them.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "想亲自检查一条命令时，点回复里单行命令旁的终端图标。网页会把命令填进终端，等你检查、修改并按回车才执行。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "To review a command yourself, tap the terminal icon next to a supported single-line command in a reply. The web terminal fills it in so you can check or edit it. It runs only when you press Enter.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "电脑内存压力过高时，Linux 上的新后台任务会先排队。压力缓解后，电脑有余力就会继续启动任务。如果系统因内存压力终止了任务，Agent J 在确认原因后会提醒你先核对已完成的进度和远端资源，再决定是否继续。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "On Linux, new background jobs queue while memory pressure is high. They start as capacity returns. If Agent J confirms the system stopped a job to free memory, it reminds you to check saved progress and remote resources before resuming.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "在办列表会标出哪些任务还在排队。对 Antigravity 和 Grok，能从正在运行的程序确认模型时，列表也会显示模型名。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The task list shows which jobs are queued. For Antigravity and Grok, it also shows the model name when Agent J can verify it from the running program.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "批准管理员命令前，可以单独查看执行目录。在 390 像素宽的手机上，密码卡的三个操作按钮都能在首屏看到。填写密钥前，如果校验网址指向陌生服务，卡片会突出显示域名。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Review the working folder on its own line before approving an administrator command. All three password card actions fit on the first screen at 390 pixels wide. Before you enter a secret, the card highlights the domain if the verification address points to an unfamiliar service.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "升级邮件会引导你用 Agent J 自带的更新命令安装。它会先验证安装包的签名。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Upgrade emails now direct you to the built-in updater, which checks the package signature before installation.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "后台任务排队等前一项结束或等电脑腾出资源时，已经认领任务的进程最多可等 72 小时。轮到它时会重新核对授权，只能启动原命令一次。票据被拒或排队超时，主会话会收到任务未启动的通知。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "A background job that has claimed its ticket can wait up to 72 hours for earlier work to finish or resources to free up. Agent J rechecks authorization before starting the original command once. If the ticket is refused or the wait expires, the main session gets a notice that the job did not start.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "在另一台已配对的设备上批准或拒绝后，网页会取消这张卡的通行密钥验证。其他卡片不受影响。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When you approve or decline a request on another paired device, the web app cancels the passkey prompt for that card. Other cards stay open.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "从早于 0.31.13 的版本自动升级时，如果服务无法重启，升级报告会注明原因，便于排查。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When an automatic upgrade from a version before 0.31.13 cannot restart the service, the upgrade report includes a reason to help with troubleshooting.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

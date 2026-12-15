@@ -18,7 +18,7 @@ import { mk, toast, human } from './ui.js';
 import { copyable } from './copycode.js';   // P292
 import { registerLayer, TOP_RANK } from './layers.js';
 import { createSecretPreview } from './secretpreview.js';
-import { elevateChallenge, canAssert, approve, SECRET_OUT_CTX, SECRET_OUT_KIND, secretOutFields, secretOutDigest } from './faceid.js';
+import { elevateChallenge, canAssert, approve, forCard, SECRET_OUT_CTX, SECRET_OUT_KIND, secretOutFields, secretOutDigest } from './faceid.js';
 
 export const CTX = SECRET_OUT_CTX;
 export const KIND = SECRET_OUT_KIND;
@@ -246,7 +246,7 @@ async function openCard() {
   busy = true; render();
   let fa = null;
   let faErr = null;
-  try { fa = await approve(c.faCh, c.fa); } catch (e) { fa = null; faErr = errName(e); }
+  try { fa = await approve(forCard(c.faCh, 'sout:' + id), c.fa); } catch (e) { if (e?.name === 'CardEnded') return; fa = null; faErr = errName(e); }
   // P566 (#364): the sheet may have cost the socket; the re-sent card (same nonce) is the same card
   const cur = cards.get(id), same = !!cur && cur.n === n;
   if (cur) cur.faErr = fa ? null : faErr || 'Error';   // P539: the card says why and offers 再试一次

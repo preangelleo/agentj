@@ -49,7 +49,7 @@ VM_STAT = ('Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages fr
 NETSTAT_IB = ("Name       Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll\n"
               "lo0        16384 <Link#1>                        100     0      99999      100     0      99999     0\n"
               "en0        1500  <Link#6>    aa:bb:cc:dd:ee:ff   1000     0    5000000      900     0    1000000     0\n"
-              "en0        1500  10.20.30      10.20.30.10       1000     -    5000000      900     -    1000000     -\n"
+              "en0        1500  10.20.30      192.0.2.10       1000     -    5000000      900     -    1000000     -\n"
               "utun0      1380  <Link#9>                        10     0       7777       10     0       7777     0\n")
 IOREG_GPU = '| "PerformanceStatistics" = {"In use system memory"=1,"Device Utilization %"=37,"Renderer Utilization %"=30}\n'
 IOREG_DISK = ('"Statistics" = {"Total Time (Read)"=1000000000,"Total Time (Write)"=500000000,"Bytes (Read)"=1}\n'

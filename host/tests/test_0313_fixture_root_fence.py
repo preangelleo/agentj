@@ -2,7 +2,7 @@
 
 The Agent J fence hides /tmp and /var/tmp and binds a fake HOME back only from under /tmp. Olares has /tmp on disk and no
 XDG_RUNTIME_DIR, so the P202 rule fell back to /var/tmp and every fenced host test failed there ("the stand-in runs inside
-the fence where bubblewrap works", "fence mount order") while the same bytes passed on TensorBook (tmpfs /tmp)."""
+the fence where bubblewrap works", "fence mount order") while the same bytes passed on a developer Linux box (tmpfs /tmp)."""
 import os
 import pathlib
 import shutil

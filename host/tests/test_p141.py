@@ -63,10 +63,20 @@ class Signatures(unittest.TestCase):
                 self.assertFalse(out.exists())
 
     def test_production_signer_matches_host_and_existing_release(self):
-        self.assertEqual(installer.TRUSTED_SIGNERS, minisign.TRUSTED_SIGNERS)
+        self.assertEqual(set(installer.TRUSTED_SIGNERS), {'B79F925B0585F9D4'})
+        self.assertEqual(installer.TRUSTED_SIGNERS, minisign.keyring('control'))
+        release = minisign.keyring('release')
+        self.assertEqual(release, {**installer.TRUSTED_SIGNERS,
+                                   '0A1B8A2C53885ACD': minisign.TRUSTED_SIGNERS['0A1B8A2C53885ACD']})
         dl = ROOT / 'site/public/dl'
         name = (dl / 'latest.txt').read_text().strip()
-        installer.verify_wheel((dl / name).read_bytes(), (dl / (name + '.minisig')).read_bytes(), name)
+        data = (dl / name).read_bytes()
+        signature = (dl / (name + '.minisig')).read_bytes()
+        installer.verify_wheel(data, signature, name)
+        version = name.split('-')[1]
+        self.assertEqual(name, f'agentj-{version}-py3-none-any.whl')
+        self.assertEqual(minisign.verify(data, signature.decode('ascii'), release),
+                         f'agentj-host/v1 version={version} sha256={hashlib.sha256(data).hexdigest()}')
         self.assertEqual((ROOT / 'site/public/dl/install-assistant.py').read_bytes(), (ROOT / 'support/installation/installer.py').read_bytes())
 
     def test_missing_signature_and_missing_verifier_fail_closed(self):

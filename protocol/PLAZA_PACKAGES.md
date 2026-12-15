@@ -80,13 +80,14 @@
 
 ## 2. Signature (official packages)
 - minisign (Ed25519, default prehashed mode `ED`: signature over BLAKE2b-512 of the bundle), made by `minisign -S` with the
-  plaza key (secret key file mode 600 on the admin's machine only, never uploaded; public key id
-  `B79F925B0585F9D4`, `RWTU+YUFW5KftwwG/MQxB1V0OEpzftjDN8udv1Id9oYK9+OUanc2uyb5`, compiled into the host).
+  plaza signing key. During the 0.31.20 transition the host accepts the legacy key and the dedicated offline plaza
+  key. The legacy key also serves the online control plane. Until legacy trust is removed, compromise of that
+  signer can affect package authentication. The new release key cannot certify plaza packages.
 - **Trusted comment** (exact): `agentjarvis-plaza/v1 name=<name> version=<version> type=<type> sha256=<bundle sha256 hex>`.
-  The host verifies the signature, the global signature over the trusted comment, the key id ∈ `TRUSTED_SIGNERS`, and that all four
+  The host verifies the signature, the global signature over the trusted comment, the key id ∈ `keyring("plaza")`, and that all four
   fields equal the manifest's and the bundle's. Any mismatch → refuse (exit 5, nothing written). The same exit 5 for a package
   the server flags official / certified that carries no signature, and for any served signature that does not verify.
-- The `.minisig` text (≤ 1 KiB) is stored with the version row and served with it; the server never holds the secret key.
+- The `.minisig` text (≤ 1 KiB) is stored with the version row and served with it; the dedicated plaza private key stays offline.
 
 ## 3. Data (D1 migration `0012_packages.sql`, self-contained like 0011)
 - `plaza_pkgs` (`pk_` + 22 b64url id; `name` UNIQUE; `type`; `track` official|community; `certified` 0/1; `tenant_id` NULL for

@@ -31,7 +31,7 @@ const serveMedia = async (c, m, send) => {
   }
   return true;
 };
-// One fresh paired page per picture: a WPEWebProcess segfault (TensorBook flake) only costs that case, which is retried.
+// One fresh paired page per picture: a WPEWebProcess segfault (a developer-box flake) only costs that case, which is retried.
 async function one(standalone, name, i) {
   fake.reset(); fake.st.onApp = serveMedia;
   const ctx = await B.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: UA });
@@ -58,7 +58,7 @@ async function one(standalone, name, i) {
     const tapToLoad = b.length > 5 * 1024 * 1024;
     if (tapToLoad) {
       assert.match(await card.textContent(), /点一下加载/);
-      // DOM click, as p183/p196/p483 do: on TensorBook's WPE a Playwright touch tap on .mtap crashes WPEWebProcess
+      // DOM click, as p183/p196/p483 do: on a developer box's WPE a Playwright touch tap on .mtap crashes WPEWebProcess
       // (environment; the card's gesture handler skips buttons). Real-iPhone tap stays a manual check.
       await p.evaluate((mid) => document.querySelector(`.mcard[data-mid="${mid}"] .mtap`).click(), mid);
     }

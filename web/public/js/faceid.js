@@ -297,6 +297,40 @@ export function clearFailed(id = null) {
 /** WebAuthn get() exists at all (no platform check: the record already holds a passkey made on this phone). */
 export const canAssert = () => !!(globalThis.PublicKeyCredential && navigator.credentials?.get);
 
+// One owner can answer a card from another paired device while this browser's
+// system prompt is open. Only prompts belonging to the settled card are closed.
+// Bind by the per-request challenge object (never its bytes). A PRF and an
+// ordinary assertion for the same elevation share the card's lifecycle.
+const cards = new WeakMap();
+export function forCard(challenge, card) {
+  cards.set(challenge, card);
+  return challenge;
+}
+const prompts = new Map();
+export function endPrompt(card) {
+  for (const controller of prompts.get(card) || []) controller.abort();
+}
+export async function getForCard(publicKey) {
+  const card = cards.get(publicKey.challenge);
+  if (!card) return navigator.credentials.get({publicKey});
+  const active = prompts.get(card) || new Set(), controller = new AbortController();
+  active.add(controller);
+  prompts.set(card, active);
+  try {
+    const cred = await navigator.credentials.get({publicKey, signal: controller.signal});
+    if (!controller.signal.aborted) return cred;
+  } catch (e) {
+    if (!controller.signal.aborted) throw e;
+  } finally {
+    active.delete(controller);
+    if (!active.size) prompts.delete(card);
+  }
+  // Also drop a stale assertion from a provider which ignored the abort signal.
+  const error = new Error('card ended');
+  error.name = 'CardEnded';
+  throw error;
+}
+
 /** Face ID for one card. NOT async on purpose: get() starts synchronously inside the tap (iOS user-gesture rule).
  *  st = where the key lives (default: this remote's pk_state; the P555 self-check passes 'local' — is it HERE?).
  *  → a promise of the `fa` object {id, cd, ad, sig}; rejects on cancel / failure. */
@@ -307,9 +341,9 @@ export function approve(challenge, credId, where = false, st = own) {
   const seen = () => { if (doc?.hidden) hidden = true; };   // P566 (#350): the page went to the background meanwhile
   doc?.addEventListener?.('visibilitychange', seen);
   const off = () => doc?.removeEventListener?.('visibilitychange', seen);
-  return navigator.credentials.get({ publicKey: {
+  return getForCard({
     challenge, rpId: location.hostname, userVerification: 'required', timeout: GET_TIMEOUT, ...wantOf(key, st, plain, ids),
-  } }).then((cred) => {
+  }).then((cred) => {
     off();
     const r = cred.response;
     const out = { id: b64u(buf(cred.rawId)), cd: b64u(buf(r.clientDataJSON)), ad: b64u(buf(r.authenticatorData)), sig: b64u(buf(r.signature)) };
@@ -318,7 +352,7 @@ export function approve(challenge, credId, where = false, st = own) {
     const a = where ? attachmentOf(cred) : null;    // P555 self-check: + where the key lives (`aa`, advisory)
     if (a) out.aa = a;
     return out;
-  }, (e) => { off(); if (st !== 'borrowed') noteResult(key, false, plain, e && e.name, { hidden, ms: Date.now() - t0 }); throw e; });
+  }, (e) => { off(); if (st !== 'borrowed' && e?.name !== 'CardEnded') noteResult(key, false, plain, e && e.name, { hidden, ms: Date.now() - t0 }); throw e; });
 }
 
 // ---------------------------------------------------------------- F32 (P73, ADR-A180, PROTOCOL §18): the secret pickup card

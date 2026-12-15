@@ -390,7 +390,14 @@ function vendorMark(value, isModel=false) {
 }
 const shortHarness = (h) => harnessName(h).split(' · ')[0];
 export function identityText(x) {
-  const d = x.detected || {harness:x.harness,model:x.model};
+  // Queued jobs have no process yet. Some runners expose a harness but
+  // no model. Never combine a conflicting report with a detected identity.
+  const detected = x.detected || {};
+  const harness = detected.harness || x.harness || (!x.conflict && x.reported?.harness) || '';
+  const matching = (h) => !h || h === harness;
+  const model = detected.model || (!x.conflict && (
+    (matching(x.harness) && x.model) || (matching(x.reported?.harness) && x.reported?.model))) || '';
+  const d = {...detected, harness, model};
   const parts = [shortHarness(d.harness), d.model];
   if (d.effort) parts.push(['minimal','low','medium','high','xhigh','max'].includes(d.effort) ? t('p515.effort.'+d.effort) : d.effort);
   // Account fingerprints stay on the wire for equality only, never in owner-facing copy.
@@ -409,7 +416,7 @@ export function whereText(x) {
 }
 export function harnessName(h) {
   return ({claude:'Claude Code · Anthropic', codex:'Codex · OpenAI', opencode:'OpenCode', gemini:'Gemini · Google',
-    deepseek:'DeepSeek'})[h] || h || '';
+    deepseek:'DeepSeek', agy:'Antigravity', grok:'Grok'})[h] || h || '';
 }
 function paintWorkflow() {
   if (!$('busyWorkflow')) return;

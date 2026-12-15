@@ -115,8 +115,8 @@ def points_to(path, source):
 
 def _needs_copy(source):
     # Codex skills/list skips symlinked SKILL.md files. Keep this exception scoped
-    # to the new skill, leaving the placement of the existing inventory intact.
-    return source.name == 'SKILL.md' and source.parent.name == 'agentj-ego-lite'
+    # to named skills, leaving the placement of the existing inventory intact.
+    return source.name == 'SKILL.md' and source.parent.name in {'agentj-ego-lite', 'agentj-grok-bot'}
 
 def installed_logic(path, source):
     if not _needs_copy(source):

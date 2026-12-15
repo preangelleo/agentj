@@ -126,15 +126,25 @@ def task_read(tasks, name, args):
     return False
 
 
+def _record(agent, cid, grant):
+    from .claude_children import KEEP, Roster
+    book = agent.__dict__.setdefault('_continuation_chains', {})
+    pending = getattr(agent.host, 'dispatch_registrations', None)
+    if pending and cid not in book and len(book) >= KEEP:
+        protected = pending.queued_chains()
+        # At most LIMIT tickets + LIMIT runs, below the regular roster bound.
+        book.pop(next(key for key in book if key not in protected))
+    Roster._put(book, cid, grant)
+
+
 def remember(agent, send, cid):
     if getattr(getattr(agent, 'host', None), 'agent', None) is not agent:
         return
-    from .claude_children import Launch, Roster
+    from .claude_children import Launch
     anchor = HostLaunch(agent)
     proof = Launch.capture(anchor, send, TTL)
     if proof:
-        book = agent.__dict__.setdefault('_continuation_chains', {})
-        Roster._put(book, cid, Grant(agent, (proof,)))
+        _record(agent, cid, Grant(agent, (proof,)))
         agent._continuation_opening = anchor
 
 
@@ -173,7 +183,6 @@ def begin(host, send):
 
 def link(host):
     """Attach a new launch window to the same original authority once the adapter proves delivery."""
-    from .claude_children import Roster
     grant = current(host)
     if grant is None:
         return
@@ -183,7 +192,7 @@ def link(host):
     launch = host.busy.launch
     chain = send.owner_chain
     if cid := launch.follow(chain['at'], chain['words']):
-        Roster._put(host.agent._continuation_chains, cid, grant)
+        _record(host.agent, cid, grant)
         send.continuation_linked = True
 
 

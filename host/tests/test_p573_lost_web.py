@@ -13,7 +13,7 @@ class Where(unittest.TestCase):
         self.assertEqual(r('~/bin/olares-run -c abc --at /w -o /o -- bash run.sh'), 'Olares')
         self.assertEqual(r('ssh -i ~/.ssh/k -p 2222 olares@olares "ls /data"'), 'olares')
         self.assertEqual(r('cd x && ssh -o BatchMode=yes fixture-remote uptime'), 'fixture-remote')
-        self.assertEqual(r('ssh 10.0.0.5 ls'), 'ssh')            # an address is never shown
+        self.assertEqual(r('ssh 192.0.2.5 ls'), 'ssh')            # an address is never shown
         self.assertEqual(r('ssh root@[fe80::1] ls'), 'ssh')
         for local in ('python3 -m pytest', 'echo /usr/bin/ssh-keygen', 'git push origin x', '', None):
             self.assertIsNone(r(local), local)
@@ -106,10 +106,10 @@ class HostMarker(unittest.IsolatedAsyncioTestCase):
 class RemoteAliases(unittest.TestCase):
     def test_labels_validate_and_do_not_configure_connections(self):
         from agentj import preferences
-        rows=[{'host':'10.0.0.5','name':'Olares worker'},{'host':'lab','name':'Lab'}]
+        rows=[{'host':'192.0.2.5','name':'Olares worker'},{'host':'lab','name':'Lab'}]
         self.assertTrue(preferences.remote_servers_ok(rows))
         preferences.validate({'ui':{'remote_servers':rows}})
-        self.assertEqual(busy.remote_of('ssh root@10.0.0.5 uptime',rows),'Olares worker')
+        self.assertEqual(busy.remote_of('ssh root@192.0.2.5 uptime',rows),'Olares worker')
         self.assertEqual(busy.remote_of('ssh -p 2222 lab uptime',rows),'Lab')
         for bad in ([{'host':'x','name':'x','command':'ls'}],rows+rows,[{'host':'user@host','name':'x'}],[{'host':'x','name':'x\ny'}],[{'host':'x','name':'x'*41}]):
             self.assertFalse(preferences.remote_servers_ok(bad))

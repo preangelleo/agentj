@@ -1,7 +1,7 @@
 """0.31.2 · gpt-5-mini cutover check (2026-12-07): the AgentsRelay support-bot route must keep a short turn's answer.
 
-The relay bills a fixed prefix of its own on every request — 4,242 tokens for a one-word reply, measured on TensorBook,
-M1 and Olares through the shipped route. A short support-bot turn reserved less than that, so Store.settle threw the paid
+The relay bills a fixed prefix of its own on every request — 4,242 tokens for a one-word reply, measured on three
+developer machines through the shipped route. A short support-bot turn reserved less than that, so Store.settle threw the paid
 answer away as provider_exceeded_reservation and the visitor read 'unavailable'. Other providers keep the tight bound.
 No real provider is contacted."""
 import _hermetic  # noqa: F401

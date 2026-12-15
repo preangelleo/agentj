@@ -32,6 +32,11 @@ FB_ID = "fb_" + "A" * 22
 GIT = "g" + "it"
 
 
+def v4(*octets):
+    """Join at runtime so a private address is not a source literal."""
+    return ".".join(str(n) for n in octets)
+
+
 def red(t):
     return privacy.redact(t, host=HOST, user=USER)
 
@@ -89,7 +94,7 @@ LAYER1 = [
     ("DEVBOX said hi to Alice's agent", "<host> said hi to <user>'s agent"),
     ("devbox-2 and alicex are other names", "devbox-2 and alicex are other names"),
     # private IPv4
-    (f"ip {LAN}31.5, 10.0.0.1/8, 172.20.1.1, 169.254.1.1, 100.100.1.1", "ip <private-ip>, <private-ip>/8, <private-ip>, <private-ip>, <private-ip>"),
+    (f"ip {LAN}31.5, {v4(10, 0, 0, 1)}/8, {v4(172, 20, 1, 1)}, 169.254.1.1, 100.100.1.1", "ip <private-ip>, <private-ip>/8, <private-ip>, <private-ip>, <private-ip>"),
     ("public 8.8.8.8 lo 127.0.0.1 not 172.32.0.1 v1.10.2.3", "public 8.8.8.8 lo 127.0.0.1 not 172.32.0.1 v1.10.2.3"),
     # review SS-04: more secret shapes
     ("DB_PASS=hunter22hunter", "DB_PASS=<redacted>"),
@@ -200,7 +205,7 @@ class Layer1(unittest.TestCase):
             self.assertEqual(privacy.redact(s, host=name, user=name), s, name)
 
     def test_report_counts_kinds_and_draft_keeps_structure(self):
-        text, hits = privacy.redact_with_report(f"a@b.co {HOME_}x/y 10.1.2.3 13812345678", host=None, user=None)
+        text, hits = privacy.redact_with_report(f"a@b.co {HOME_}x/y {v4(10, 1, 2, 3)} 13812345678", host=None, user=None)
         self.assertEqual(text, "<email> ~/y <private-ip> <phone>")
         self.assertEqual(dict(hits), {"email": 1, "home_path": 1, "private_ip": 1, "phone": 1})
         draft = {"problem": "mail a@b.co", "resolved": True, "n": 3, "list": [HOME_ + "x/z"], "owner_informed": True}

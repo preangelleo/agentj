@@ -33,7 +33,7 @@ class _Page:
     async def asyncTearDown(self):
         """The Host here is never stopped: its off-loop writers (background tasks, the receipts thread, host.log through
         diskq) can still be writing into the fixture folder when the body returns → ENOTEMPTY on <tmp>/s at cleanup (2 in 12
-        on TensorBook). Settle them first, as test_p0378_compact_stall.settle_host / SettledTmp do."""
+        on a developer Linux box). Settle them first, as test_p0378_compact_stall.settle_host / SettledTmp do."""
         from agentj import diskq
         for _ in range(8):
             tasks = [t for t in self.host.__dict__.get('_bg_tasks', ()) if not t.done()]

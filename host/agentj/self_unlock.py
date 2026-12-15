@@ -49,9 +49,22 @@ def unlocked(st, now: float | None = None) -> float | None:
 
 def open_roots(st=None) -> list[str]:
     """Agent J's code the classifier lets the Agent write while the owner's unlock lasts (else [])."""
-    from . import fence
+    from . import fence, owner_call, provenance
     from .state import State
     try:
+        # M4: a file lease is not a turn identity. Only a live paired frame or
+        # owner broker call may use it; a task cannot inherit its parent's scope.
+        if provenance.task_scope() is not None:
+            return []
+        paired = provenance._paired_source()
+        source = provenance._REQUEST.get()
+        if source is not provenance._UNSET and not provenance.is_owner(source):
+            return []
+        if paired is provenance._UNSET:
+            if not (provenance.is_owner(source) and owner_call.bound()):
+                return []
+        elif not provenance.is_owner(paired):
+            return []
         st = st or State()
         if unlocked(st) is None:
             return []

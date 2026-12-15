@@ -213,7 +213,7 @@ class Refusals(unittest.TestCase):
 
     def test_evidence_pointers_are_not_secrets_and_since_is_bounded(self):
         for ev in ("~/work/wf/reports/run.log:12", os.path.expanduser("~/work/wf/reports/run.log"), "c5afbcb96",
-                   "a" * 40, "10.0.0.8:8787", "agentj/serve.py:5095"):
+                   "a" * 40, "192.0.2.8:8787", "agentj/serve.py:5095"):
             decisions.add("x", "y", ev, root=str(self.root), environ={})
         t = time.time()
         self.assertEqual(len(decisions.entries(root=str(self.root), since=decisions.parse_since("99999999d"))), 6)

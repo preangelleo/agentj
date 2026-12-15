@@ -37,6 +37,8 @@ def one_line(text) -> str:
 def status_only(value, archived):
     # Retry only the fact of completion after an ambiguous write. A registered
     # job's receipt is also enough for this narrow notice while recovery is full.
+    if value.get("delivery_reason") in ("dispatch_ticket", "predecessor_query", "queue_timeout", "review_failed") and value.get("foreign") is True:
+        return True
     return value.get("notice_attempted") is True or (
         not archived and re.fullmatch(r"run:[a-f0-9]{12}", value.get("task_id") or "") is not None
         and type(value.get("exit_code")) is int)
@@ -210,6 +212,7 @@ class Notifier:
                     "report_path": (v.get("report") or "") if privacy.owner_text(v.get("report") or "") == (v.get("report") or "") else "", "task_id": privacy.owner_text(v["key"]), "generation": v.get("generation"), "ended": v["ended"],
                     **self.restart_identity(v), **ending(v),
                     **({"notice_suppressed": True} if not self.enabled() else {}),
+                    **({"stop_reason": "oomd"} if v.get("stop_reason") == "oomd" and v.get("exit_code") == -9 else {}),
                     **({"stop_reason": "sigterm"} if v.get("stop_reason") == "sigterm" and (v.get("exit_code") in (-15, 143, None) or (v.get("exit_code") == 0 and v.get("stop_signal") == 15)) else {}),
                     **({"chain": str(v["chain"])[:32]} if v.get("foreign") is False and v.get("chain") else {}),
                     **(end_meta(v) if str(v["key"]).startswith("run:") else
@@ -469,6 +472,8 @@ class Notifier:
             else:
                 lines.append(f"后台活『{label}』已结束（用时 {seconds} 秒，退出码 {code}）。" if zh else
                              f"Background job '{label}' ended ({seconds}s, exit code {code}).")
+            if v.get("stop_reason") == "oomd":
+                lines.append(_oom_notice(zh))
             if isinstance(refused := v.get("host_refused"), str) and re.fullmatch(r"[a-z_]{1,48}", refused):
                 lines.append(f"其中的密钥卡请求被主机拒绝：{refused}，密钥卡没有发出。" if zh else
                              f"Its secret card request was refused by the host: {refused}; no secret card was sent.")
@@ -586,6 +591,11 @@ def task_rows(host, batch):
     return rows if ok else ()
 
 
+def _oom_notice(zh):
+    return ("任务被系统内存保护杀掉。先核对远端资源和已保存进度，再从断点续办，勿自动重跑。" if zh else
+            "Killed by systemd-oomd. Check remote resources and saved progress before resuming. Do not replay automatically.")
+
+
 def status_line(value, zh):
     label = one_line(value["label"])[:160]
     # Use only bounded, redacted metadata. No report path, payload, linked to-do,
@@ -596,13 +606,23 @@ def status_line(value, zh):
         label += f" ({task})"
     seconds = max(0, int(value["ended"] - value["since"]))
     code = value["exit_code"]
-    if type(code) is int:
+    if value.get("delivery_reason") == "queue_timeout":
+        status = "排队已达 72 小时，命令未启动。" if zh else "Queue limit of 72 hours reached, command not started."
+    elif value.get("delivery_reason") == "review_failed":
+        status = "启动前快照未确认，命令未启动。" if zh else "Review snapshot not acknowledged, command not started."
+    elif value.get("delivery_reason") == "predecessor_query":
+        status = "无法确认前序任务状态，命令未启动。" if zh else "Predecessor status unavailable, command not started."
+    elif value.get("delivery_reason") == "dispatch_ticket":
+        status = "派单票据核验失败，命令未启动。" if zh else "Dispatch ticket verification failed, command not started."
+    elif type(code) is int:
         code = code_text(value, zh)
         status = f"后台活已结束（用时 {seconds} 秒，退出码 {code}）。" if zh else f"Background job ended ({seconds}s, exit code {code})."
     elif value.get("outcome") == "completed":
         status = "后台活已结束（退出码未知）。" if zh else "Background job ended (exit code unknown)."
     else:
         status = "后台活结果不明。" if zh else "Background job outcome is unknown."
+    if value.get("stop_reason") == "oomd":
+        status += " " + _oom_notice(zh)
     return f"{status} {label_prefix}{label}"
 
 

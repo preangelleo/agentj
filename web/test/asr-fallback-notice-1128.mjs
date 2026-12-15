@@ -82,7 +82,7 @@ try {
       await waitState(p, 'awaiting-approval');
       await host.approve();
       await waitState(p, 'ready');
-      await host.send({ t: 'status', s: 'idle', agent: 'claude', name: 'TensorBook（验收）' });
+      await host.send({ t: 'status', s: 'idle', agent: 'claude', name: 'Lab box（验收）' });
       await evaluate(p, `document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click();
         document.documentElement.dataset.theme=${JSON.stringify(theme)};
         window.__asrNotices=0;
@@ -169,7 +169,7 @@ try {
       await p.send('Page.reload');
       await reloaded;
       await waitState(p, 'ready');
-      await host.send({ t: 'status', s: 'idle', agent: 'claude', name: 'TensorBook（验收）' });
+      await host.send({ t: 'status', s: 'idle', agent: 'claude', name: 'Lab box（验收）' });
       await evaluate(p, "document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click()");
       await waitFor(p, "document.body.dataset.status==='idle'");
       await record(p, '同次故障网页重开', { fallback: true });

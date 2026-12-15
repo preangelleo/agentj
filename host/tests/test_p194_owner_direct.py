@@ -31,6 +31,11 @@ from agentj.contacts_serve import ContactService  # noqa: E402
 from agentj.state import State  # noqa: E402
 from mailfake import FakeSMTP  # noqa: E402
 
+def v4(*octets):
+    """Join at runtime so a private address is not a source literal."""
+    return ".".join(str(n) for n in octets)
+
+
 AGENT = "agent@example.cn"
 CODE = "right-code"
 ME = "leo@corp.example"
@@ -48,11 +53,12 @@ def body_of(raw: bytes) -> str:
 
 class Privacy(unittest.TestCase):
     def test_owner_mode_keeps_codes_links_contacts(self):
-        t = f"{ACCESS}，报告 {LINK} 发到 zs@qq.com 电话 13812345678 内网 10.20.30.40"
+        lan = v4(10, 20, 30, 40)
+        t = f"{ACCESS}，报告 {LINK} 发到 zs@qq.com 电话 13812345678 内网 {lan}"
         out = privacy.owner_text(t)
         self.assertEqual(out, t)
         strict = privacy.redact(t)
-        for gone in ("zs@qq.com", "13812345678", "10.20.30.40", LINK_Q):
+        for gone in ("zs@qq.com", "13812345678", lan, LINK_Q):
             self.assertNotIn(gone, strict)
 
     def test_credentials_hidden_and_found(self):

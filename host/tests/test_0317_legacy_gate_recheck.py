@@ -117,7 +117,7 @@ class RefusalIsLogged(unittest.TestCase):
             with self.assertRaises(service.ServiceError) as cm:
                 service_recovery.restart_systemd(st, 'agentj.service')
         self.assertEqual(cm.exception.reason, 'maintenance_busy')
-        self.assertIn(('upgrade_gate', {'status': 'refused', 'reason': 'pty_child'}), logged)
+        self.assertIn(('upgrade_gate', {'status': 'refused', 'reason': 'pty_child', 'where': 'commit'}), logged)
 
     # F1: a failing host.log write never turns the refusal into another error (another error = rollback branch)
     def test_a_log_write_failure_keeps_maintenance_busy(self):

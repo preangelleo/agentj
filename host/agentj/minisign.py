@@ -26,12 +26,14 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 # key id (hex as `minisign` prints it) → public key (the base64 line of the .pub file)
 LEGACY_KEY_ID = "B79F925B0585F9D4"
 SIGNERS = {LEGACY_KEY_ID: "RWTU+YUFW5KftwwG/MQxB1V0OEpzftjDN8udv1Id9oYK9+OUanc2uyb5"}
-# P191 (audit B2): one signer per purpose. Until the split ships every role trusts only the legacy key, so behaviour is
-# unchanged; a new key is added to SIGNERS and to its one role (release = /dl wheels and installers, plaza = official
-# packages, control = cloud-signed notices / remote pairing / snapshots). Adding a backup key id here is how a rotation
-# is pre-announced: hosts trust it before it ever signs anything. Key ids in REVOKED are refused for every role and for
-# injected keyrings too. Compiled in only: no network, env or config can add or remove a key.
-ROLES = {"release": (LEGACY_KEY_ID,), "plaza": (LEGACY_KEY_ID,), "control": (LEGACY_KEY_ID,)}
+# H1 bridge. Legacy signs this upgrade so existing hosts can install the two
+# offline verification keys. Retire legacy from release/plaza only after rollout.
+RELEASE_KEY_ID = "0A1B8A2C53885ACD"
+SIGNERS[RELEASE_KEY_ID] = "RWTNWohTLIobCjJF5AJMRORDPuw8ADHJ5sxLgIfdoQHf6ijVaOlnJrK/"
+PLAZA_KEY_ID = "69D2D4647C48C5F4"
+SIGNERS[PLAZA_KEY_ID] = "RWT0xUh8ZNTSabPuuOJNWLBsX+ip9BcRmHz/AhZNNXpmI+jF8yVYBMKf"
+ROLES = {"release": (LEGACY_KEY_ID, RELEASE_KEY_ID), "plaza": (LEGACY_KEY_ID, PLAZA_KEY_ID),
+         "control": (LEGACY_KEY_ID,)}
 REVOKED: frozenset = frozenset()
 
 

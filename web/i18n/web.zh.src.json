@@ -3662,6 +3662,8 @@
   "p366.tri.continue": "继续",
   "p366.tri.ask": "请你拍板",
   "p366.tri.spam": "已忽略",
+  "p299.sk.agentj-grok-bot": "让 Grok bot 把 X 帖子、收藏或每日简报发给 Agent J。",
+  "p299.su.agentj-grok-bot": "说「接上我的 Grok bot，每天给我一份 X 简报」。",
   "p299.sk.agentj-hooks": "Webhook：外部服务（视频生成、Stripe、GitHub、服务器告警）做完或出事时直接通知 Agent。",
   "p299.su.agentj-hooks": "说「做完了回调我」或「接 Stripe 收款」。",
   "p299.sk.agentj-cloudflare": "Cloudflare：用官方命令行查看和管理 DNS、Workers、R2 等。token 存在手机密钥卡里，Agent 看不到；改动先问你。",
@@ -6633,5 +6635,7 @@
   "oxuoy.held.why.not_tried": "这个 Agent 不支持插话",
   "p0318.disk.busy": "繁忙度 {pct}",
   "p0318.busy.queued": "排队中",
-  "p0318.busy.queuedFor": "已排队 {d}"
+  "p0318.busy.queuedFor": "已排队 {d}",
+  "p0320.cwd": "执行目录",
+  "p0320.domain": "注意：Agent J 不认识 {host}，请确认你认得这个服务再填。"
 }

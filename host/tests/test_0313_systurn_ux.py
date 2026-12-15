@@ -1,4 +1,4 @@
-"""0313 systurn-ux (paid ticket st_WKlT, co-22aee8 on 0.31.2; Jarvis hit items 1, 2, 6 on TensorBook).
+"""0313 systurn-ux (paid ticket st_WKlT, co-22aee8 on 0.31.2; Jarvis hit items 1, 2, 6 on a developer Linux box).
 
 1. A host system turn (a background job's completion, the compaction recovery, Claude's own notice for an owner-launched
    job) reads without the owner: the working root, the job's declared output folder (its report's folder, also on an

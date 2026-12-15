@@ -1,4 +1,6 @@
 {
+  "p299.sk.agentj-grok-bot": "让 Grok bot 把 X 帖子、收藏或每日简报发给 Agent J。",
+  "p299.su.agentj-grok-bot": "说「接上我的 Grok bot，每天给我一份 X 简报」。",
   "p0287.hideDone": "不显示已完成",
   "fr.ask.failed": "确认没生效，请再点一次。",
   "pair.learn": "还没有 Agent J？去官网了解和注册 →",
@@ -4638,5 +4640,7 @@
   "oxuoy.held.why.not_tried": "这个 Agent 不支持插话",
   "p0318.disk.busy": "繁忙度 {pct}",
   "p0318.busy.queued": "排队中",
-  "p0318.busy.queuedFor": "已排队 {d}"
+  "p0318.busy.queuedFor": "已排队 {d}",
+  "p0320.cwd": "执行目录",
+  "p0320.domain": "注意：Agent J 不认识 {host}，请确认你认得这个服务再填。"
 }

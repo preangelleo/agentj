@@ -17,16 +17,16 @@ from agentj import danger, owner_hosts as oh
 def row():
     blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(32))
     key = "ssh-ed25519 " + base64.b64encode(blob).decode()
-    return {"alias": "devbox", "hostname": "192.168.1.9", "user": "developer", "port": 22,
+    return {"alias": "devbox", "hostname": "192.0.2.9", "user": "developer", "port": 22,
             "public_key": key, "fingerprint": oh.fingerprint(key), "owner": "self", "peer": "",
             "expires": int(time.time()) + 3600}
 
 
 class Discovery(unittest.TestCase):
     def test_supported_subset_pending_not_lan_trust(self):
-        rows = oh.parse_config("Host devbox\n HostName 192.168.1.9\n User developer\n Port 2222\n")
+        rows = oh.parse_config("Host devbox\n HostName 192.0.2.9\n User developer\n Port 2222\n")
         self.assertEqual(len(rows), 1)
-        self.assertEqual((rows[0]["status"], rows[0]["port"], rows[0]["hostname"]), ("pending", 2222, "192.168.1.9"))
+        self.assertEqual((rows[0]["status"], rows[0]["port"], rows[0]["hostname"]), ("pending", 2222, "192.0.2.9"))
 
     def test_include_proxy_and_expansion_never_executed(self):
         text = "Host box\n Include /never/read\n ProxyCommand $(touch /never/write)\n HostName $(hostname)\nHost * !prod\nHost safe\nHostName safe.local\n"
@@ -89,7 +89,7 @@ class Transport(unittest.TestCase):
 
     def test_wrappers_expansions_external_forwarding_options_fail_closed(self):
         good = oh.command(self.row, source="code.py", destination="code/")
-        for bad in ["scp code.py devbox:code/", "scp code.py 192.168.1.9:code/", "env " + good,
+        for bad in ["scp code.py devbox:code/", "scp code.py 192.0.2.9:code/", "env " + good,
                     "bash -c " + shlex.quote(good), good + " ; echo changed", good.replace("code.py", "$(cat .env)"),
                     good.replace("ProxyCommand=none", "ProxyCommand=evil"), good.replace("-F /dev/null", "-F ./config"),
                     good.replace("scp -F", "scp -O -F"), good.replace("scp -F", "scp -R -F"),

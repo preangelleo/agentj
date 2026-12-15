@@ -136,6 +136,15 @@ class LegacyUpgrader(unittest.TestCase):
         self.assertRefused(self.upgrade(OLD_0313, {**BOARD_ONLY, "tasks": 0}, local_hour=0))
         self.assertRefused(self.upgrade(OLD_0313, {**BOARD_ONLY, "generic": False}, local_hour=0))
 
+    def test_0313_refusal_reaches_old_last_upgrade_and_p277(self):
+        out = self.upgrade(OLD_0313, {**BOARD_ONLY, "tasks": 0}, local_hour=0)
+        self.assertRefused(out)
+        line = "restart_refused code=maintenance_busy gate=not_bridged:board_empty where=wait"
+        self.assertEqual(out["last_upgrade"].get("stderr_tail", "").strip(), line, out)
+        self.assertIn(line, out["p277"])
+        self.assertEqual(out["workers"][-1]["cli_rc"], 1)
+        self.assertEqual(out["workers"][-1]["receipt"]["gate"], "not_bridged:board_empty")
+
     def test_03055_idle_lane_upgrades(self):
         """st_ajMn9b class: a 0.30.55 serve answers without `purpose`; its own gate never counted board work."""
         out = self.upgrade(OLD_03055, {**BOARD_ONLY, "version": "0.30.55", "purpose_aware": False}, local_hour=0)

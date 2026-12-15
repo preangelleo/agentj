@@ -2,6 +2,7 @@
 signed metering, OpenAPI, provisioning capability and signed callbacks."""
 import _hermetic
 import asyncio
+import ipaddress
 import json
 from pathlib import Path
 import socket
@@ -198,11 +199,25 @@ class CallbackTest(Base):
             with self.assertRaisesRegex(BotError,'invalid_callback'):callbacks.check_url(bad)
         self.assertEqual(callbacks.check_url('https://hooks.example.com/agentj?x=1'),'https://hooks.example.com/agentj?x=1')
         def res(*addrs):return lambda *a,**k:[(socket.AF_INET,socket.SOCK_STREAM,6,'',(x,443)) for x in addrs]
-        for bad in ('10.0.0.5','169.254.169.254','100.64.1.1','192.168.1.2','127.0.0.1','0.0.0.0','224.0.0.1','::ffff:10.0.0.1','fd00::1','fe80::1'):
+        for bad in ('192.0.2.5','169.254.169.254','100.64.1.1','198.51.100.2','127.0.0.1','0.0.0.0','224.0.0.1','::ffff:192.0.2.1','fd00::1','fe80::1'):
             with self.assertRaisesRegex(BotError,'callback_address'):callbacks.resolve('h.example.com',res(bad))
         # Rebinding defence: any private answer refuses the whole name.
-        with self.assertRaisesRegex(BotError,'callback_address'):callbacks.resolve('h.example.com',res('93.184.216.34','10.0.0.5'))
+        with self.assertRaisesRegex(BotError,'callback_address'):callbacks.resolve('h.example.com',res('93.184.216.34','192.0.2.5'))
         self.assertEqual(callbacks.resolve('h.example.com',res('93.184.216.34')),'93.184.216.34')
+    def test_rfc1918_and_mixed_dns_answers_are_rejected(self):
+        # Build one synthetic host in each RFC 1918 block, never resolve a real name.
+        blocks = [(bytes([10, 0, 0, 0]), 8), (bytes([172, 16, 0, 0]), 12), (bytes([192, 168, 0, 0]), 16)]
+        public = '93.184.216.34'
+        for block in blocks:
+            private = str(ipaddress.IPv4Network(block)[1])
+            for answers in ((private,), (public, private), (private, public), ('::ffff:' + private,)):
+                def resolver(host, port, *, type):
+                    return [(socket.AF_INET6 if ':' in ip else socket.AF_INET, type, 6, '', (ip, port))
+                            for ip in answers]
+                with self.subTest(prefix=block[1], answers=answers):
+                    with self.assertRaisesRegex(BotError, 'callback_address'):
+                        callbacks.resolve('h.example.com', resolver)
+
     def test_signed_post_connects_to_vetted_address_and_refuses_redirect(self):
         seen={}
         class Conn:

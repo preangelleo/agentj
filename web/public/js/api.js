@@ -15,7 +15,7 @@ import { Upload, newId } from './blobs.js';
 import { approveMessage, mailAllowMessage, approvalV2Message, approvalReviewMessage, questionMessage, controlMessage, keyOpMessage, b64u, deviceId } from '../proto/wire.js';
 import { deviceKey, signKey } from './store.js';
 import * as snap from './snap.js';
-import { approve as passkeyApprove, canAssert } from './faceid.js';
+import { approve as passkeyApprove, canAssert, forCard } from './faceid.js';
 import { checkGrantTime } from './ownergrant.js';
 import { put as handIn } from './pkhandin.js';   // P566 (#364): a Face ID approval outlives the socket the sheet drops
 import { unb64u } from '../proto/wire.js';
@@ -224,7 +224,11 @@ export async function approve(p, action, allowAdd) {
   }
   if (action !== 'deny' && p.passkey_required) {
     if (action === 'batch' || !p.fa || !p.fa_ch || !canAssert()) return { ok: false, why: 'passkey_required' };
-    try { fa = await passkeyApprove(unb64u(p.fa_ch), p.fa); } catch (e) { return { ok: false, why: 'passkey_required', err: errName(e) }; }   // P539: the card says why
+    try { fa = await passkeyApprove(forCard(unb64u(p.fa_ch), 'ask:' + p.id), p.fa); }
+    catch (e) {
+      if (e?.name === 'CardEnded') return {ok:false, why:'request_ended', settled:true};
+      return { ok: false, why: 'passkey_required', err: errName(e) };
+    }   // P539: the card says why
     if (!fa) return { ok: false, why: 'passkey_required' };
   }
   const sk = await signKey();

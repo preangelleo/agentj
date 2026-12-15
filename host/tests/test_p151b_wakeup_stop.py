@@ -1,6 +1,6 @@
-"""P151b: 0.18.4a1 still showed 「共享 Claude 未确认回合完成」 (owner, 10-12 11:02 → 11:07:23, turn_end secs 300.3).
-Root cause in the real transcript + logs: that turn (phone message → Bash → Edit → answer only in the visible thinking →
-ScheduleWakeup) DID get a native Stop hook (relay went idle at 11:02:45) — but with no last_assistant_message. AgentState
+"""P151b: 0.18.4a1 still showed 「共享 Claude 未确认回合完成」 when a turn ran about 300 s.
+Shape of that turn (synthetic records, same order): phone message → Bash → Edit → answer only in the visible thinking →
+ScheduleWakeup. It DID get a native Stop hook (relay went idle) — but with no last_assistant_message. AgentState
 commits nothing for such a Stop, while P151 took any Stop as 「this turn has its committed end」 and so swallowed the
 turn_duration path. Now: only a Stop that carries the reply counts; an empty Stop, the ScheduleWakeup result and
 turn_duration each close the turn — exactly once. Plus 追加 4: the wait line, the stall card, the reason on the page."""
@@ -26,7 +26,7 @@ def end():
     return rec("system", subtype="turn_duration", durationMs=1000)
 
 
-THOUGHT = "今天的想法都已整理成任务书并排队，有进展再汇报。"
+THOUGHT = "整理好了，有进展再告诉你。"
 
 
 class NotedHost:
@@ -65,15 +65,15 @@ class EmptyStop(Rig):
     async def stop(self, message=""):
         await self.a.hook_event({"hook_event_name": "Stop", "session_id": SID, "last_assistant_message": message})
 
-    async def test_leo_1102_empty_stop_then_schedulewakeup_then_turn_duration(self):
-        """The real 11:02 order. Before: Stop (empty) set stop_since_end, turn_duration was swallowed, 300 s → 「未确认」."""
-        task = await self.phone_turn("好的，暂时就这些想法了，你跟进吧。")
-        await self.submit("好的，暂时就这些想法了，你跟进吧。")
-        self.write(rec("user", isMeta=True, message={"role": "user", "content": phone_msg("好的，暂时就这些想法了，你跟进吧。")}),
-                   asst("m1", tool_use("Bash", "t1", description="restart p154")), result("t1"),
-                   asst("m2", tool_use("Edit", "t2", file_path="/x/PROMPT-154.md")), result("t2"),
+    async def test_empty_stop_then_schedulewakeup_then_turn_duration_order(self):
+        """Empty Stop, then the wakeup result, then turn_duration. Before: Stop set stop_since_end and swallowed the end."""
+        task = await self.phone_turn("先这样，后面的你接着办。")
+        await self.submit("先这样，后面的你接着办。")
+        self.write(rec("user", isMeta=True, message={"role": "user", "content": phone_msg("先这样，后面的你接着办。")}),
+                   asst("m1", tool_use("Bash", "t1", description="restart the job")), result("t1"),
+                   asst("m2", tool_use("Edit", "t2", file_path="/x/notes.md")), result("t2"),
                    asst("m3", {"type": "thinking", "thinking": THOUGHT, "signature": "s"}),
-                   asst("m3", tool_use("ScheduleWakeup", "t3", reason="20 分钟心跳")))
+                   asst("m3", tool_use("ScheduleWakeup", "t3", reason="稍后提醒")))
         self.a.read_transcript()
         await self.stop("")                 # Claude Code's Stop with no last_assistant_message, before the tool result is read
         self.write(result("t3"), end())
@@ -168,7 +168,7 @@ class EmptyStop(Rig):
 
 
 def peer_msg(body):
-    """How Claude Code 2.1.296 writes the phone message (10-12 11:32): an isMeta user record, turnOrigin 'peer'."""
+    """A peer phone message: an isMeta user record, turnOrigin 'peer'."""
     return rec("user", isMeta=True, turnOrigin="peer", origin={"kind": "peer"},
                message={"role": "user", "content": "Another Claude session sent a message:\n" + phone_msg(body) + "\n\nThis came from…"})
 
@@ -184,22 +184,22 @@ class StreamedText(Rig):
         p.start()
         self.addCleanup(p.stop)
 
-    async def test_leo_1132_text_then_schedulewakeup_text_arrives_before_any_end(self):
-        """The real 11:32 order (isMeta peer record → text → ScheduleWakeup → result → turn_duration; Stop without
-        last_assistant_message). Before: 「（无文字回复）」 + 「未确认」 at 300 s."""
-        task = await self.phone_turn("我扫码了")
-        await self.submit("我扫码了")
-        self.write(peer_msg("我扫码了"), asst("m1", {"type": "text", "text": "好的，谢谢。公众号登录态已恢复。"}),
-                   asst("m1", tool_use("ScheduleWakeup", "t1", reason="心跳")))
+    async def test_text_then_schedulewakeup_arrives_before_any_end(self):
+        """Peer record → text → ScheduleWakeup → result → turn_duration; Stop without last_assistant_message.
+        Before: 「（无文字回复）」 + 「未确认」 at 300 s."""
+        task = await self.phone_turn("我确认了")
+        await self.submit("我确认了")
+        self.write(peer_msg("我确认了"), asst("m1", {"type": "text", "text": "好的，状态已恢复。"}),
+                   asst("m1", tool_use("ScheduleWakeup", "t1", reason="稍后提醒")))
         self.a.read_transcript()
-        self.assertEqual(self.host.phone, ["好的，谢谢。公众号登录态已恢复。"], "on the phone before any end signal")
+        self.assertEqual(self.host.phone, ["好的，状态已恢复。"], "on the phone before any end signal")
         self.assertFalse(task.done())
         await self.stop("")
         self.write(result("t1"), end())
         await self.settle(task)
         await asyncio.sleep(0.3)
         self.a.read_transcript()
-        self.assertEqual(self.host.phone, ["好的，谢谢。公众号登录态已恢复。"], "once")
+        self.assertEqual(self.host.phone, ["好的，状态已恢复。"], "once")
         self.assertEqual(self.host.notices, [])
         self.assertFalse(self.host.failed)
 
@@ -321,7 +321,7 @@ class ToolWhat(unittest.TestCase):
         self.assertEqual(shared.tool_what("Bash", {"command": "curl -H 'Authorization: Bearer sk-abc' https://x"}), "curl")
         self.assertEqual(shared.tool_what("Bash", {"command": "FOO=sk-abc ./run.sh"}), "")
         self.assertEqual(shared.tool_what("Bash", {"command": "x", "description": "channels-login-guard"}), "channels-login-guard")
-        self.assertEqual(shared.tool_what("Edit", {"file_path": "/home/u/p/PROMPT-154.md"}), "PROMPT-154.md")
+        self.assertEqual(shared.tool_what("Edit", {"file_path": "/tmp/notes.md"}), "notes.md")
         self.assertEqual(shared.tool_what("WebFetch", {"url": "https://user:pw@example.com/a?k=1"}), "example.com")
         self.assertEqual(shared.tool_what("WebFetch", {"url": "https://example.com/a?k=1"}), "example.com")
         self.assertEqual(shared.tool_what("X", None), "")

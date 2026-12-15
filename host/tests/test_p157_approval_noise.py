@@ -24,30 +24,30 @@ from agentj import approval_jev, approvals, danger, preferences  # noqa: E402
 
 from test_l1 import Phone, _owner_host, _ready, _state  # noqa: E402
 
-# The four commands of 2026-10-12 that asked (or were refused) for nothing (see REPORT-157), reproduced
+# Synthetic commands with the same shapes: words inside a heredoc stay data; a service manager after it still asks.
 TODAY = {
     "prompt_append_and_restart": (
-        "cat >> notes/PROMPT-154.md <<'EOF'\n\n## 追加 1（2026-10-12 10:23，Leo 原话）\n"
-        "截图：`~/work/.agentj/inbox/2026-10-12/102308-粘贴.png`（Agent J 主机端审批弹窗）。\n"
-        "> 「弹窗的那个『运行一条指令』右边就可以放一个 copy icon……用户这个长按一旦发送以后，前端马上就知道……」\n"
-        "→ 追加要求：① 拷贝图标；② `wrangler deploy` 之前先 git push；③ 写进 ~/.ssh/config 的不算 credentials。\n"
-        "Leo's note: don't `rm -rf` anything, curl -X POST https://api.telegram.org/botX/sendMessage is an example.\n"
+        "cat >> notes/sample.md <<'EOF'\n\n## note 1\n"
+        "shot: `~/proj/inbox/paste.png` (an approval card).\n"
+        "> 「put a copy icon beside the run button; once the long-press sends, the page already knows.」\n"
+        "→ follow-ups: ① a copy icon; ② `wrangler deploy` only after git push; ③ a line in ~/.ssh/config is not credentials.\n"
+        "note: don't `rm -rf` anything, curl -X POST https://api.telegram.org/botX/sendMessage is an example.\n"
         "EOF\n"
-        "systemctl --user stop agentj-p154; sleep 1; systemd-run --user --collect --unit=agentj-p154 --setenv=RESUME=1 "
-        "--description \"掌枢 · 手机 UX 五项\" -p WorkingDirectory=$HOME/work/app "
-        "bash $HOME/work/app/scripts/run-px.sh 154 p154-ux-batch claude 2>&1 | tail -1"),
+        "systemctl --user stop agentj-sample; sleep 1; systemd-run --user --collect --unit=agentj-sample --setenv=RESUME=1 "
+        "--description \"sample job\" -p WorkingDirectory=$HOME/proj/app "
+        "bash $HOME/proj/app/scripts/run-px.sh 154 sample-batch claude 2>&1 | tail -1"),
     "python_heredoc_edit": (
-        "python3 - <<'EOF'\np='/srv/u/work/handoff/LATEST.md'\nt=open(p).read()\n"
-        "t=t.replace(\"- 收尾（合 main、fleet 推送、升级邮件）已交 `agentj-p152` RESUME。\",\n"
-        "\"- 06:31 收尾完成：合 main 99012717、fleet 10 账号、本机 0.18.4a1（`serve restart_scheduled`）。\")\n"
+        "python3 - <<'EOF'\np='/tmp/handoff/LATEST.md'\nt=open(p).read()\n"
+        "t=t.replace(\"- wrap-up handed to `agentj-sample` RESUME.\",\n"
+        "\"- wrap-up done: merged, ten accounts, local restart (`serve restart_scheduled`).\")\n"
         "open(p,'w').write(t)\nEOF\necho ok"),
     "wrangler_dry_run": (
-        "cd ~/work/app/.worktrees/p153-relay-hotfix/agentjarvis/relay && timeout 180 wrangler deploy --dry-run "
-        "--outdir /tmp/relay-dry 2>&1 | tee -a ../../reports/qa/p153/relay-deploy.log"),
+        "cd ~/proj/app/relay && timeout 180 wrangler deploy --dry-run "
+        "--outdir /tmp/relay-dry 2>&1 | tee -a /tmp/relay-deploy.log"),
     "wait_loop": (
-        "for i in $(seq 1 150); do s=$(systemctl --user is-active agentj-p149 agentj-p150 agentj-p151 | tr '\\n' ' '); "
-        "case \"$s\" in *inactive*|*failed*) echo \"CEO finished: $s\"; exit 0;; esac; sleep 10; done; "
-        "echo \"25min heartbeat: $s\""),
+        "for i in $(seq 1 150); do s=$(systemctl --user is-active agentj-a agentj-b agentj-c | tr '\\n' ' '); "
+        "case \"$s\" in *inactive*|*failed*) echo \"job finished: $s\"; exit 0;; esac; sleep 10; done; "
+        "echo \"heartbeat: $s\""),
 }
 
 # Must still ask, in both modes, with the category named (layer 1 hits; Jev is never asked for these)
@@ -90,10 +90,10 @@ QUIET = [
     "npm publish --dry-run",
     "git push --dry-run origin main",
     "wrangler versions list",
-    "nc -z -w3 10.0.0.5 22",
+    "nc -z -w3 192.0.2.5 22",
     "python3 - <<'EOF'\nimport json,urllib.request\nprint(json.load(urllib.request.urlopen(f\"https://api.telegram.org/bot{v}/getMe\")))\nEOF",
-    "grep -o '^VOLC[A-Z_]*\\|^VOLCENGINE[A-Z_]*' ~/work/.env | head",
-    "systemctl --user restart agentj-p157",
+    "grep -o '^SAMPLE_[A-Z_]*' ~/proj/notes.txt | head",
+    "systemctl --user restart agentj-sample",
 ]
 
 
@@ -141,7 +141,7 @@ class LayerOne(unittest.TestCase):
 
     def test_quiet(self):
         for cmd in QUIET:
-            service = cmd == "systemctl --user restart agentj-p157"
+            service = cmd == "systemctl --user restart agentj-sample"
             self.assertEqual(shared(cmd).cats, ["credentials"] if service else [], cmd)
             if service:
                 self.assertIn("cred.service", shared(cmd).rules, cmd)

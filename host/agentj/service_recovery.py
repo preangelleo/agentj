@@ -6,6 +6,7 @@ credential is copied to job arguments, plists or logs.
 from __future__ import annotations
 import asyncio
 import contextlib
+from contextvars import ContextVar
 import json
 import os
 import plistlib
@@ -40,8 +41,23 @@ def read(st):
     return max(records, key=lambda r:r['at']) if records else None
 
 
-def record(st, status, target, reason=None, *, external=False, verified_upgrade=False):
+# Only fixed diagnostics may enter the old upgrader's stderr (and hence its P277 report).
+_GATES = ('not_idle', 'no_answer', 'serve_replaced', 'pty_child', 'work_scope', 'proc_unreadable',
+          'recheck_busy', 'gate_error', 'commit_refused', *('not_bridged:' + code for code in (
+    'window', 'phone', 'lane', 'not_legacy', 'status_busy', 'generic_busy', 'board_full', 'board_empty', 'impact')))
+_WHERE = ('wait', 'final', 'commit')
+_bridge_reason = ContextVar('bridge_reason', default=None)
+
+
+def record(st, status, target, reason=None, *, external=False, verified_upgrade=False, gate=None, where=None):
     rec = {'status': status, 'target': target, 'at': time.time()}
+    worker = os.environ.get('AGENTJ_JOB_LABEL', '')
+    if not external and worker.startswith('net.agentj.recovery.') and service.JOB_RX.fullmatch(worker):
+        rec['worker'] = worker
+    if gate in _GATES:
+        rec['gate'] = gate
+    if where in _WHERE:
+        rec['where'] = where
     if verified_upgrade:
         rec['source'] = 'upgrade_worker'
     if reason:
@@ -144,7 +160,46 @@ def cleanup_job(st):
                 service._launchctl('bootout', service._gui() + '/' + label)
 
 
+def legacy_auto(st, target):
+    """The old manager sets this label on its updater. A stale job alone must never stall phone or drift."""
+    from . import __version__, auto_update
+    label = os.environ.get('AGENTJ_JOB_LABEL', '')
+    if not label.startswith('net.agentj.autoupdate.') or not service.JOB_RX.fullmatch(label):
+        return False
+    job = auto_update.read(st, auto_update.JOB)
+    source = restart_gate._plain_version(job.get('from'))
+    return (source is not None and source < (0, 31, 13) and job.get('phase') == 'installed'
+            and job.get('to') == target == __version__)
+
+
+def legacy_install(st, argv, target):
+    """0.31.3 captures stderr only for a nonzero hand-off, losing refusals in the ordinary async receipt."""
+    label = 'net.agentj.recovery.' + uuid.uuid4().hex
+    end = time.monotonic() + READY_LIMIT + 60
+    try:
+        _schedule(st, argv, target, label=label)
+    except (OSError, subprocess.SubprocessError, service.ServiceError):
+        return 'restart_refused code=launch_failed gate=unknown where=launch'
+    while time.monotonic() < end:
+        rec = read(st) or {}
+        if rec.get('worker') == label and rec.get('target') == target:
+            if rec.get('status') == 'ok':
+                return None
+            if rec.get('status') in ('failed', 'rolled_back'):
+                code, gate, where = rec.get('reason'), rec.get('gate'), rec.get('where')
+                if code not in ('maintenance_busy', 'recovery_version_mismatch', 'rolled_back', 'restart_failed'):
+                    code = 'recovery_failed'
+                return (f"restart_refused code={code} gate={gate if gate in _GATES else 'unknown'} "
+                        f"where={where if where in _WHERE else 'worker'}")
+        time.sleep(max(0, min(.25, end - time.monotonic())))
+    return 'restart_refused code=receipt_timeout gate=unknown where=wait'
+
+
 def schedule(st, argv, target, *, job=None):
+    _schedule(st, argv, target, job=job)
+
+
+def _schedule(st, argv, target, *, job=None, label=None):
     if job is not None:
         from .phone_update import outcome_path
         outcome_path(st, job)  # validate the opaque job ID before forwarding it
@@ -154,7 +209,8 @@ def schedule(st, argv, target, *, job=None):
         e.step = 'write ' + receipt_path().name
         raise
     try:
-        launch_job(st, argv + ['service', 'install', '--recovery-worker', target] + (['--peer-upgrade-job', job] if job else []))
+        args = argv + ['service', 'install', '--recovery-worker', target] + (['--peer-upgrade-job', job] if job else [])
+        launch_job(st, args, **({'label': label} if label else {}))
     except Exception as e:
         reason = e.reason if isinstance(e, service.ServiceError) and e.reason in service.NO_MANAGER else 'launch_failed'
         record(st, 'failed', target, reason, external=True)
@@ -206,6 +262,7 @@ def wait_ready(st, *, limit=READY_LIMIT, poll=READY_POLL, ctl=None, sleep=time.s
     while True:
         try:
             if purpose == restart_gate.PURPOSE:
+                _bridge_reason.set(None)  # Only this sample may explain the refusal, even after a previous bridge miss.
                 agreed = restart_gate.readiness(lambda message: ctl(st, message, 10))
                 bridge = _night_bridge(st) if agreed is False else None
                 if bridge is not None:
@@ -273,6 +330,7 @@ NIGHT_HOURS = range(3, 7)     # the unattended attempt starts 03:00–05:00 loca
 
 def _not_bridged(st, code):
     """st_OASFAk: the first time per worker that a closed check refuses the bridge, host.log names it (no content)."""
+    _bridge_reason.set('not_bridged:' + code)
     if (str(st.root), code) not in _NOTED:
         _NOTED.add((str(st.root), code))
         with contextlib.suppress(OSError):
@@ -324,7 +382,9 @@ def _observed_ctl():   # co-aa0545: remembers the last answer: not_idle | no_ans
 def _refused(st, why, where):
     with contextlib.suppress(OSError):
         st.log('upgrade_gate', status='refused', reason=why, where=where)
-    return service.ServiceError('maintenance_busy')
+    error = service.ServiceError('maintenance_busy')
+    error.gate, error.where = (_bridge_reason.get() if where != 'commit' else None) or why, where
+    return error
 
 
 def require_maintenance(st, *, limit=READY_LIMIT, manager_status=None, allow_legacy_cutover=False, until=None):
@@ -414,7 +474,7 @@ def restart_systemd(st, unit, *, allow_legacy_cutover=True):
                 return      # the manager already replaced that serve (a rollback's crashed new serve): nothing to restart
         if accepted is not None:
             if not accepted:
-                raise service.ServiceError("maintenance_busy")
+                raise _refused(st, 'commit_refused', 'commit')
             if not restart_gate.wait_restarted(current_pid, previous):
                 raise service.ServiceError("maintenance_restart_unconfirmed")
             return
@@ -437,9 +497,7 @@ def restart_systemd(st, unit, *, allow_legacy_cutover=True):
             ready = False
             why.append('gate_error')
         if not ready:
-            with contextlib.suppress(OSError):    # co-086342: which check refused; a log write never changes the outcome
-                st.log('upgrade_gate', status='refused', reason=why[-1] if why else 'not_idle')
-            raise service.ServiceError("maintenance_busy")
+            raise _refused(st, why[-1] if why else 'not_idle', 'commit')
     else:
         confirm_maintenance(st)       # co-aa0545
     service._systemctl("restart", unit, check=True)
@@ -621,7 +679,8 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
         recovered = True
         return 0
     except Exception as e:
-        record(st, 'failed', target, e.reason if isinstance(e, service.ServiceError) else type(e).__name__)
+        record(st, 'failed', target, e.reason if isinstance(e, service.ServiceError) else type(e).__name__,
+               gate=getattr(e, 'gate', None), where=getattr(e, 'where', None))
         return 1
     finally:
         if job:

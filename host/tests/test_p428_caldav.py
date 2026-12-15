@@ -220,7 +220,7 @@ class Discovery(Base):
         self.assertEqual(self.connect()['why'], 'auth')
 
     def test_private_address_and_http_refused_by_the_real_transport(self):
-        with mock.patch.object(ics.socket, 'getaddrinfo', return_value=[(2, 1, 6, '', ('10.0.0.8', 443))]), \
+        with mock.patch.object(ics.socket, 'getaddrinfo', return_value=[(2, 1, 6, '', ('192.0.2.8', 443))]), \
                 mock.patch.object(ics.socket, 'create_connection') as conn:
             with self.assertRaises(rm.RemoteError) as e:
                 dav.https('PROPFIND', 'https://caldav.icloud.com/', {}, b'')
@@ -549,7 +549,7 @@ class Allowlist(Base):
     def test_owner_listed_host_and_its_redirect_rule(self):
         self.assertEqual(self.elevate(server='https://dav.example.net/', user_key='CALDAV_WORK_USER_SECRET',
                                       pass_key='CALDAV_WORK_PASS_SECRET')['why'], 'server_not_allowed')
-        self.hosts('# the owner\'s own servers\nDAV.EXAMPLE.NET\n  dav.example.net   # work\nbad host.example\n10.0.0.8\n')
+        self.hosts('# the owner\'s own servers\nDAV.EXAMPLE.NET\n  dav.example.net   # work\nbad host.example\n192.0.2.8\n')
         self.assertEqual(dav.owner_hosts(self.st), frozenset({'dav.example.net'}))
         fake = FakeDAV(entry='dav.example.net', part='dav.example.net')
         with mock.patch.object(dav, 'TRANSPORT', fake):

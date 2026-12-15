@@ -1,10 +1,10 @@
-"""P550 (chairman, 10-26 17:5x): with 「跟随 AI 编程工具（Harness）」 on, Face ID is kept only for four kinds — spending money,
+"""P550: with 「跟随 AI 编程工具（Harness）」 on, Face ID is kept only for four kinds — spending money,
 deleting the owner's data (not the Agent's own temp files / git-ignored build output), unbinding / cancelling / moving a seat,
 a key going off this machine. Everything else follows the harness: when it does not ask, no card at all. The default level
 is unchanged (P551).
 
-The 20 cards of 10-26 15:26–16:43 (FEEDBACK #321, REPORT-551 table C) are replayed: with the level on, only the Cloudflare call
-carrying a token variable still asks for Face ID. Rows marked 估 were redacted in the activity log and are reconstructed.
+Twenty synthetic commands of those same shapes are replayed: with the level on, only the call carrying a token variable
+still asks for Face ID. A few rows stand in for entries that were redacted in an activity log.
 """
 import _hermetic  # noqa: F401,I001
 import os
@@ -21,28 +21,28 @@ from agentj import confirm_tier, danger, policy_registry as reg  # noqa: E402
 from test_p551_confirm_levels import Base, HookHarness  # noqa: E402
 
 CF = 'curl -sS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/zones/z/purge_cache -d \'{"purge_everything":true}\''
-# (time, tool, input, kind under the harness level) — today's 20 cards
+# (time, tool, input, kind under the harness level) — twenty synthetic commands
 CARDS = [
-    ("15:26:30", "Bash", CF, "secret_out"),                                                       # 估: token variable going out
-    ("15:26:54", "Bash", "mkdir -m 700 -p ~/.config/cf && printf %s z1 > ~/.config/cf/id", None),  # 估
+    ("15:26:30", "Bash", CF, "secret_out"),                                                       # token variable going out
+    ("15:26:54", "Bash", "mkdir -m 700 -p ~/.config/cf && printf %s z1 > ~/.config/cf/id", None),
     ("15:27:19", "Bash", "shred -u /tmp/tmp.Xc81PZ", None),
     ("16:20:23", "Bash", "cat ~/.ssh/config", None),
-    ("16:20:39", "Bash", "printf 'Host mac-intel\\n  HostName 10.0.0.9\\n' >> ~/.ssh/config", None),
-    ("16:26:04", "Bash", "grep -A3 mac-intel ~/.ssh/config", None),
-    ("16:26:16", "Bash", "sed -i 's/10.0.0.9/10.0.0.10/' ~/.ssh/config", None),
-    ("16:27:21", "Bash", "ssh mac-intel 'zsh -lc \"for b in $(ls /Volumes); do echo $b; done\"'", None),
-    ("16:27:36", "Bash", "chmod 600 ~/.ssh/config && printf '  User admin\\n' >> ~/.ssh/config", None),
+    ("16:20:39", "Bash", "printf 'Host lab-box\\n  HostName 192.0.2.9\\n' >> ~/.ssh/config", None),
+    ("16:26:04", "Bash", "grep -A3 lab-box ~/.ssh/config", None),
+    ("16:26:16", "Bash", "sed -i 's/192.0.2.9/192.0.2.10/' ~/.ssh/config", None),
+    ("16:27:21", "Bash", "ssh lab-box 'zsh -lc \"for b in $(ls /Volumes); do echo $b; done\"'", None),
+    ("16:27:36", "Bash", "chmod 600 ~/.ssh/config && printf '  User dev\\n' >> ~/.ssh/config", None),
     ("16:29:09", "Bash", "agentj secret request --help 2>&1 | head -25", None),
-    ("16:29:18", "Bash", "mkdir -m 700 -p ~/.config/mac-intel && touch ~/.config/mac-intel/pw", None),  # 估
-    ("16:30:23", "Bash", "shred -u /tmp/mi.pw; ssh mac-intel 'rm -P /tmp/mi.pw'", None),
-    ("16:31:35", "Bash", "shred -u /tmp/mi.pw2; agentj secret request --replace --name MAC_INTEL_ADMIN_PASSWORD "
-                         "--purpose sudo --dest env:/tmp/mi.env", None),                                 # 估
+    ("16:29:18", "Bash", "mkdir -m 700 -p ~/.config/lab-box && touch ~/.config/lab-box/pw", None),
+    ("16:30:23", "Bash", "shred -u /tmp/lb.pw; ssh lab-box 'rm -P /tmp/lb.pw'", None),
+    ("16:31:35", "Bash", "shred -u /tmp/lb.pw2; agentj secret request --replace --name LAB_BOX_ADMIN_PASSWORD "
+                         "--purpose sudo --dest env:/tmp/lb.env", None),
     ("16:32:11", "Bash", "python3 -c \"import base64;exec(base64.b64decode('cHJpbnQoMSk='))\"", None),
     ("16:32:26", "Bash", "shred -u /tmp/tmp.Q1 && echo gone", None),
-    ("16:39:14", "Bash", "agentj secret request --name MAC_INTEL_ADMIN_PASSWORD --purpose sudo --dest env:/tmp/mi.env", None),
-    ("16:40:24", "Write", {"file_path": "~/.ssh/config", "content": "Host mac-intel\n"}, None),
-    ("16:40:35", "Bash", "ssh mac-intel 'sudo -n pmset -g'", None),
-    ("16:41:07", "Bash", "ssh mac-intel 'sudo -n fdesetup status'", None),
+    ("16:39:14", "Bash", "agentj secret request --name LAB_BOX_ADMIN_PASSWORD --purpose sudo --dest env:/tmp/lb.env", None),
+    ("16:40:24", "Write", {"file_path": "~/.ssh/config", "content": "Host lab-box\n"}, None),
+    ("16:40:35", "Bash", "ssh lab-box 'sudo -n pmset -g'", None),
+    ("16:41:07", "Bash", "ssh lab-box 'sudo -n fdesetup status'", None),
     ("16:43:09", "Agent", {"subagent_type": "general-purpose", "prompt": "slim the docs", "description": "docs"}, None),
 ]
 # the four kinds that stay Face ID
@@ -52,7 +52,7 @@ STAYS = [
     ("agentj data", {"summary": "buy"}, "spend"),
     ("Bash", "rm -rf ~/Documents/taxes", "delete"),
     ("Bash", "rm -rf src", "delete"),
-    ("Bash", "ssh mac-intel 'rm -rf ~/Photos'", "delete"),
+    ("Bash", "ssh lab-box 'rm -rf ~/Photos'", "delete"),
     ("Bash", "git clean -fdx", "delete"),
     ("Bash", "rm -rf /tmp", "delete"),
     ("Bash", "rm -rf /tmp/../srv/x", "delete"),
@@ -118,7 +118,7 @@ class Kinds(unittest.TestCase):
 
     def test_own_scratch_is_not_owner_data(self):
         for c in ("rm -rf build", "rm -rf build/out.o", "rm -f build/*.o", "rm -rf node_modules/.cache", "rm -f /tmp/tmp.*",
-                  "rm -f /tmp/agentj-x/report.md", "shred -u /tmp/k2", "ssh mac-intel 'rm -P /tmp/x'"):
+                  "rm -f /tmp/agentj-x/report.md", "shred -u /tmp/k2", "ssh lab-box 'rm -P /tmp/x'"):
             self.assertIsNone(self.keeps("Bash", c), c)
         for c in ("cd elsewhere && rm -rf build", "rm -rf ./build/../src", "rm -rf ~bob/tmp", "rm -rf data", "rm -rf .env",
                   "rm -rf build/.env", "rm -rf build/*", "ssh mac 'rm -rf /tmp/l/*'", "ssh mac 'rm -rf /tmp/l/Documents'",

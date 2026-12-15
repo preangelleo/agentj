@@ -4424,6 +4424,7 @@ body[data-sheet="1"]:has(.reply-notices>#sheet.cp-docked) .scrim{opacity:0}
 .codeblock .bar .term-command{display:inline-flex;align-items:center;gap:0;width:44px;min-height:44px;justify-content:center;margin-left:auto;padding:0;border:0;border-radius:12px;
   background:none;color:var(--ink);font:500 calc(14px*var(--fz,1))/1 var(--font-body);cursor:pointer;white-space:nowrap}
 .codeblock .bar .term-command>svg{width:21px;height:21px;pointer-events:none}
+.codeblock .bar .term-command+.term-command{margin-left:8px}
 .codeblock .bar .term-command+.copy{margin-left:8px}
 .codeblock .bar .term-command:active{background:rgba(250,249,245,.16)}
 .codeblock .bar .term-command:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
@@ -5044,3 +5045,18 @@ body:has(#elev.secret:not([hidden])) #tools{visibility:hidden}
 #ownerQueueList li:has([data-queue-drop])>:not([data-queue-drop]){grid-column:1}
 #ownerQueueList [data-queue-drop]{grid-column:2;grid-row:1/span 2;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:var(--lotion);color:var(--noir);cursor:pointer}
 #ownerQueueClear:disabled,#ownerQueueList [data-queue-drop]:disabled{opacity:.45;cursor:default}
+
+/* Compact the top of the password card without reducing controls or hiding the source. */
+#elev[data-sudo].approval-special541 .elev-kicker{margin-top:0}
+#elev[data-sudo].approval-special541 .special-status0282{margin-bottom:var(--sp-2)}
+#elev[data-sudo].approval-special541 .auth-warn541{margin-bottom:var(--sp-2)}
+#elev[data-sudo].approval-special541 .auth-source541{min-height:var(--ui-tap);padding-block:var(--sp-2);margin-bottom:var(--sp-1)}
+#elev[data-sudo].approval-special541 #elev-label{margin-top:var(--sp-2)}
+#elev[data-sudo].approval-special541 .elev-save-opt{margin-top:var(--sp-2)}
+#elev[data-sudo].approval-special541 .elev-left{margin-top:var(--sp-1)}
+/* The controls moved to the decision grid. Leave no gap for the original, now empty row. */
+#elev[data-sudo].approval-special541 .elev-acts:empty{margin-block:0}
+#elev[data-sudo].approval-special541 .auth-details541{margin-bottom:var(--sp-1)}
+#elev[data-sudo].approval-special541 .special-buttons541{margin-top:var(--sp-2)}
+#elev[data-sudo].interpreter .elev-rows .mono{background:var(--sooty);border-radius:var(--sp-1)}
+#elev .elev-rows .verify-warning{margin-top:var(--sp-2);padding:var(--sp-3);border-radius:var(--sp-2);background:var(--sooty);color:var(--peachy-feeling);font-weight:600}

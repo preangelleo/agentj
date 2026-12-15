@@ -499,6 +499,9 @@ class OwnerUnlock(unittest.TestCase):
         edit = {"file_path": str(PKG / "approval_level.py"), "old_string": "a", "new_string": "b"}
         dev = {"file_path": str(ROOT / "devices.json"), "content": "{}"}
         self.assertTrue(approval_level._own_code("Edit", edit))
+        from agentj import owner_call, provenance
+        self.enterContext(provenance.request_source(provenance.phone()))
+        self.enterContext(owner_call.request(lambda: True))
         self._unlock()
         self.assertFalse(approval_level._own_code("Edit", edit), "unlocked: no second card for the owner's own request")
         self.assertTrue(approval_level._own_code("Write", dev), "pairing state never opens")

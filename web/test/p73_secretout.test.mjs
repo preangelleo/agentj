@@ -43,8 +43,12 @@ test('§18 the page never stores or sends a value; Face ID comes before the open
   assert.deepEqual(sends.map((s) => s[0]).sort(), ['secret_out_decline', 'secret_out_open']);
   for (const [, body] of sends) assert.ok(!/value|data/.test(body), 'no value goes back to the host');
   const open = SRC.slice(SRC.indexOf('async function openCard'), SRC.indexOf('async function declineCard'));
-  assert.ok(open.indexOf('approve(c.faCh, c.fa)') > 0 && open.indexOf('approve(') < open.indexOf("t: 'secret_out_open'"),
-    'the assertion is made before the request');
+  const auth = open.indexOf("fa = await approve(forCard(c.faCh, 'sout:' + id), c.fa);");
+  const recheck = open.indexOf('const cur = cards.get(id), same = !!cur && cur.n === n;');
+  const request = open.indexOf("sendApp({ t: 'secret_out_open', id, n, fa }, g2)");
+  assert.ok(auth > 0 && auth < recheck && recheck < request, 'authenticate this card, recheck its nonce, then open');
+  assert.match(open.slice(auth, recheck), /if \(e\?\.name === 'CardEnded'\) return;/);
+  assert.match(open.slice(recheck, request), /if \(!fa \|\| !same\) \{[^}]*return; \}/);
   assert.match(open, /if \(!c\.fa\) \{ toast\(t\('sout\.noPasskey'\)/, 'no passkey → no open, no fallback');
   assert.match(SRC, /opened\.bytes\.fill\(0\)/, 'file bytes are zeroed when closed');
   assert.match(SRC, /SHOW_MS = 120000/);

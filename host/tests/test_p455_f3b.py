@@ -44,7 +44,7 @@ TODAY = ("systemd-run --user --collect --unit={unit} -p WorkingDirectory={ws} ag
 
 
 def layout(root):
-    """A HOME like TensorBook's: mise installs (two claude versions + `latest`), codex, shims → mise, an empty ~/.local/bin."""
+    """A HOME like a developer Linux box: mise installs (two claude versions + `latest`), codex, shims → mise, an empty ~/.local/bin."""
     home = pathlib.Path(root) / "home"
     tree = home / ".local/share/mise/installs/claude"
     for v in ("2.1.296", "2.1.316"):
@@ -198,7 +198,7 @@ class Registry(unittest.TestCase):
         self.assertEqual(self.check()[1], "bash:unit_env_unknown")
 
     def test_today_with_mise_shims_first_is_proven(self):
-        """TensorBook 11-04: the user manager's PATH has mise shims FIRST; busy run pins the registered install folder."""
+        """A developer Linux box: the user manager's PATH has mise shims FIRST; busy run pins the registered install folder."""
         shims = f"{self.f.home}/.local/share/mise/shims"
         self.f.unit["PATH"] = f"{shims}:{self.f.home}/.local/bin:{SYS}/usr/bin"
         self.plant("claude")

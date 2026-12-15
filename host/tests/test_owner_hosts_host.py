@@ -69,7 +69,7 @@ class OwnerHostsHost(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('send', self.classify(state['rows'][0]['scp']).cats)
         restarted = oh.Desk(self.host)
         self.assertEqual(restarted.state(discovery=False)['rows'][0]['status'], 'active')
-        edited = row(); edited['hostname'] = '192.168.1.10'
+        edited = row(); edited['hostname'] = '192.0.2.10'
         await self.bind([edited])
         self.assertIn('send', self.classify(state['rows'][0]['scp']).cats)
         await self.bind([])

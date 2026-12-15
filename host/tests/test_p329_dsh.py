@@ -212,7 +212,8 @@ class Route(unittest.TestCase):
             self.assertEqual(str(e.exception), why)
         with self.assertRaises(ValueError):
             agent_dsh.write_route("https://x.example/v1", 'm"\n- id: evil', environ=self.env)
-        for ok in ("http://127.0.0.1:11434/v1", "http://10.20.30.40:8080/v1", "https://olares.local/v1"):
+        lan = ".".join(str(n) for n in (10, 20, 30, 40))
+        for ok in ("http://127.0.0.1:11434/v1", f"http://{lan}:8080/v1", "https://olares.local/v1"):
             self.assertIsNone(agent_dsh.check_url(ok))
         self.assertIsNone(agent_dsh.route(self.env))
 

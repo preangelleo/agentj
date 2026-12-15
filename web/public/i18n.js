@@ -3216,6 +3216,8 @@ export default {
   "p366.tri.continue": "继续",
   "p366.tri.ask": "请你拍板",
   "p366.tri.spam": "已忽略",
+  "p299.sk.agentj-grok-bot": "让 Grok bot 把 X 帖子、收藏或每日简报发给 Agent J。",
+  "p299.su.agentj-grok-bot": "说「接上我的 Grok bot，每天给我一份 X 简报」。",
   "p299.sk.agentj-hooks": "Webhook：外部服务（视频生成、Stripe、GitHub、服务器告警）做完或出事时直接通知 Agent。",
   "p299.su.agentj-hooks": "说「做完了回调我」或「接 Stripe 收款」。",
   "p299.sk.agentj-cloudflare": "Cloudflare：用官方命令行查看和管理 DNS、Workers、R2 等。token 存在手机密钥卡里，Agent 看不到；改动先问你。",
@@ -6123,7 +6125,9 @@ export default {
   "oxuoy.held.why.not_tried": "这个 Agent 不支持插话",
   "p0318.disk.busy": "繁忙度 {pct}",
   "p0318.busy.queued": "排队中",
-  "p0318.busy.queuedFor": "已排队 {d}"
+  "p0318.busy.queuedFor": "已排队 {d}",
+  "p0320.cwd": "执行目录",
+  "p0320.domain": "注意：Agent J 不认识 {host}，请确认你认得这个服务再填。"
  },
  "en": {
   "p0287.hideDone": "Hide completed",
@@ -9341,6 +9345,8 @@ export default {
   "p366.tri.continue": "Carried on",
   "p366.tri.ask": "Needs your call",
   "p366.tri.spam": "Ignored",
+  "p299.sk.agentj-grok-bot": "Have your Grok bot send X posts, bookmarks or a daily briefing to Agent J.",
+  "p299.su.agentj-grok-bot": "Say “Connect my Grok bot and send me a daily X briefing.”",
   "p299.sk.agentj-hooks": "Webhooks: external services (video generation, Stripe, GitHub, server alerts) tell the Agent directly when a job is done or something goes wrong.",
   "p299.su.agentj-hooks": "Say \"call me back when it's done\" or \"connect Stripe payments\".",
   "p299.sk.agentj-cloudflare": "Cloudflare: view and manage DNS, Workers, R2 and more with the official CLI. The token stays in your phone's secret card, out of the Agent's sight; changes ask you first.",
@@ -12248,6 +12254,8 @@ export default {
   "oxuoy.held.why.not_tried": "this Agent can't take messages mid-task",
   "p0318.disk.busy": "busy {pct}",
   "p0318.busy.queued": "Queued",
-  "p0318.busy.queuedFor": "Queued for {d}"
+  "p0318.busy.queuedFor": "Queued for {d}",
+  "p0320.cwd": "Working directory",
+  "p0320.domain": "Warning: Agent J does not recognize {host}. Enter a value only if you know this service."
  }
 };

@@ -18,7 +18,7 @@ from pathlib import Path
 
 SUPPORT_SHA256 = '15475a888a1459492a808bdb285b791e5e05ddf7d2da87ce063c41ecfbc87cce'
 UNIT = 'support-desk.service'
-MAIL_SHA256 = '7a8e523fabd12a0c406edbe27e838deab08fd9c4b6c9ed13fa93de18bbda9cdc'
+MAIL_SHA256 = '84e1aa0e253915fe490b47626f58540fc7a32b4e33636e8fdb4f7a764cb9488e'
 PROFILES = {UNIT: ('support_desk.py', ('active',)),
             'feedback-mail.service': ('mail_desk.py', ('active', 'activating'))}
 

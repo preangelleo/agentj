@@ -148,7 +148,9 @@ test('lazy: the page module and its CSS stay out of the first screen; routing; t
   assert.doesNotMatch(HTML, /(?:src|href)="[^"]*terminal\.(js|css)/);
   assert.match(HOOK, /s\.type = 'module'; s\.src = new URL\('\.\/terminal\.js', import\.meta\.url\)\.href;/);
   assert.match(TERM, /l\.href = new URL\('\.\.\/terminal\.css', import\.meta\.url\)\.href;/);
-  assert.match(APP, /case 'elev': if \(m\.kind === 'login' && m\.assist_gid\) \{ assistTerminal\.onElev\(m\); return; \} if \(m\.kind === 'login'\) termhook\.msg\(m\); else elevate\.add\(m\); return;/);
+  assert.match(APP, /case 'elev': if \(m\.kind === 'login' && m\.assist_gid\) \{ assistTerminal\.onElev\(m\); return; \} if \(m\.kind === 'login'\) termhook\.msg\(m\); else elevate\.add\(m, hostSignsCwd\); return;/);
+  assert.match(APP, /let hostSignsCwd = false;/);
+  assert.match(APP, /case 'preferences': hostSignsCwd = \[0,1\]\.includes\(compareVersion\(m\.host\?\.version, '0\.31\.19'\)\);/);
   assert.match(APP, /case 'term_prefill_res': case 'term_out': case 'term_confirm': case 'term_sudo': case 'term_close': termhook\.msg\(m\); return;/);
   assert.match(TERM, /if \(S\.phase !== 'opening' \|\| !S\.r2 \|\| m\.term !== S\.r2 \|\| m\.state === 'running'\) return;/, 'only this device\'s own pending open');
   // colours: the closed palette only

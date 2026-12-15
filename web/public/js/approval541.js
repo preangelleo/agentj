@@ -65,7 +65,7 @@ export function paint(p, options){
   const body=outside?t('p541.older'):src.text||t('p541.unknown');
   const dupTyped=trustedTyped&&!outside&&(body===typed||body===src.source_label);
   if(!dupTyped)source.append(text('span','srctext541',body));
-  if(outside||src.message_id||!trustedTyped)source.append(text('span','srcid541',outside?t('p541.task',{task:src.task_record||''}):'Message ID · '+(src.message_id||'—')));
+  if(outside||src.message_id||!trustedTyped)source.append(text('span','srcid541',outside?t('p541.task',{task:src.task_record||''}):t('p541.triggerRef',{id:src.message_id||'—'})));
  }
  // @ix appr.source
  source.disabled=outside||!src.message_id;
@@ -89,7 +89,7 @@ export function paint(p, options){
  if(p.envelope_verified!==true){el('askState').textContent=t('p541.invalid');el('askState').hidden=false;}
  // @ix appr.details_full
  el('details541').ontoggle=()=>{}; // @ix appr.details
- el('detailsFull541').onclick=()=>{const d=el('full541');d.querySelector('pre').textContent=safeDetails(e);options.fold();d.addEventListener('close',()=>options.open(),{once:true});d.showModal();d.querySelector('button').focus();};
+ el('detailsFull541').onclick=()=>{const d=el('full541');d.dataset.card=p.id;d.querySelector('pre').textContent=safeDetails(e);options.fold();d.addEventListener('close',()=>{if(p.state==='open')options.open();},{once:true});d.showModal();d.querySelector('button').focus();};
  el('full541').querySelector('button').onclick=()=>el('full541').close();
 }
 export function updateAnchor(count,folded,open,fallback){

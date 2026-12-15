@@ -1691,7 +1691,8 @@ usage: agentj busy register [-h] [--who WHO] [--label LABEL]
                             [--kind {ceo,temp}] [--report REPORT]
                             [--harness HARNESS] [--model MODEL]
                             [--workflow WORKFLOW] [--role ROLE]
-                            [--parent PARENT] [--ok-exit 0,1]
+                            [--parent PARENT] [--review-fd REVIEW_FD]
+                            [--after-unit AFTER_UNIT] [--ok-exit 0,1]
                             --token-file TOKEN_FILE --unit UNIT [--inspection]
                             [--repair]
                             ...
@@ -1709,6 +1710,8 @@ usage: agentj busy register [-h] [--who WHO] [--label LABEL]
 | `--workflow` | `null` | false | — | `self-reported display metadata (not detection): workflow` |
 | `--role` | `null` | false | — | `self-reported display metadata (not detection): role` |
 | `--parent` | `null` | false | — | `self-reported display metadata (not detection): parent` |
+| `--review-fd` | `null` | false | — | `Linux: inherited private review socket for a pre-launch snapshot` |
+| `--after-unit` | `null` | false | — | `先等此服务结束（最多 32 项）/ wait for this user service (repeat up to 32 times)` |
 | `--ok-exit` | `null` | false | — | `exit codes declared expected at dispatch (e.g. diff's 1): the notice says so instead of a failure` |
 | `--token-file` | `null` | true | — | `new private ticket file in a 0700 directory` |
 | `--unit` | `null` | true | — | `destination user systemd service` |
@@ -1730,6 +1733,7 @@ agentj busy run --help
 usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
                        [--report REPORT] [--harness HARNESS] [--model MODEL]
                        [--workflow WORKFLOW] [--role ROLE] [--parent PARENT]
+                       [--review-fd REVIEW_FD] [--after-unit AFTER_UNIT]
                        [--ok-exit 0,1]
                        [--dispatch-token-file DISPATCH_TOKEN_FILE]
                        [--todo TODO] [--watch WATCH] [--watch-git] [--detach]
@@ -1748,6 +1752,8 @@ usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
 | `--workflow` | `null` | false | — | `self-reported display metadata (not detection): workflow` |
 | `--role` | `null` | false | — | `self-reported display metadata (not detection): role` |
 | `--parent` | `null` | false | — | `self-reported display metadata (not detection): parent` |
+| `--review-fd` | `null` | false | — | `Linux: inherited private review socket for a pre-launch snapshot` |
+| `--after-unit` | `null` | false | — | `先等此服务结束（最多 32 项）/ wait for this user service (repeat up to 32 times)` |
 | `--ok-exit` | `null` | false | — | `exit codes declared expected at dispatch (e.g. diff's 1): the notice says so instead of a failure` |
 | `--dispatch-token-file` | `null` | false | — | `consume the registered private dispatch ticket` |
 | `--todo` | `null` | false | — | `linked To-do id (tN); completion requires separate acceptance and an explicit todo done` |
@@ -10684,7 +10690,8 @@ usage: agentj busy register [-h] [--who WHO] [--label LABEL]
                             [--kind {ceo,temp}] [--report REPORT]
                             [--harness HARNESS] [--model MODEL]
                             [--workflow WORKFLOW] [--role ROLE]
-                            [--parent PARENT] [--ok-exit 0,1]
+                            [--parent PARENT] [--review-fd REVIEW_FD]
+                            [--after-unit AFTER_UNIT] [--ok-exit 0,1]
                             --token-file TOKEN_FILE --unit UNIT [--inspection]
                             [--repair]
                             ...
@@ -10702,6 +10709,8 @@ usage: agentj busy register [-h] [--who WHO] [--label LABEL]
 | `--workflow` | `null` | false | — | `self-reported display metadata (not detection): workflow` |
 | `--role` | `null` | false | — | `self-reported display metadata (not detection): role` |
 | `--parent` | `null` | false | — | `self-reported display metadata (not detection): parent` |
+| `--review-fd` | `null` | false | — | `Linux: inherited private review socket for a pre-launch snapshot` |
+| `--after-unit` | `null` | false | — | `先等此服务结束（最多 32 项）/ wait for this user service (repeat up to 32 times)` |
 | `--ok-exit` | `null` | false | — | `派活时声明的预期退出码（如 diff 的 1），完成提示写「声明为预期」不按失败` |
 | `--token-file` | `null` | true | — | `new private ticket file in a 0700 directory` |
 | `--unit` | `null` | true | — | `destination user systemd service` |
@@ -10723,6 +10732,7 @@ agentj busy run --help
 usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
                        [--report REPORT] [--harness HARNESS] [--model MODEL]
                        [--workflow WORKFLOW] [--role ROLE] [--parent PARENT]
+                       [--review-fd REVIEW_FD] [--after-unit AFTER_UNIT]
                        [--ok-exit 0,1]
                        [--dispatch-token-file DISPATCH_TOKEN_FILE]
                        [--todo TODO] [--watch WATCH] [--watch-git] [--detach]
@@ -10741,6 +10751,8 @@ usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
 | `--workflow` | `null` | false | — | `self-reported display metadata (not detection): workflow` |
 | `--role` | `null` | false | — | `self-reported display metadata (not detection): role` |
 | `--parent` | `null` | false | — | `self-reported display metadata (not detection): parent` |
+| `--review-fd` | `null` | false | — | `Linux: inherited private review socket for a pre-launch snapshot` |
+| `--after-unit` | `null` | false | — | `先等此服务结束（最多 32 项）/ wait for this user service (repeat up to 32 times)` |
 | `--ok-exit` | `null` | false | — | `派活时声明的预期退出码（如 diff 的 1），完成提示写「声明为预期」不按失败` |
 | `--dispatch-token-file` | `null` | false | — | `consume the registered private dispatch ticket` |
 | `--todo` | `null` | false | — | `linked To-do id (tN); completion requires separate acceptance and an explicit todo done` |

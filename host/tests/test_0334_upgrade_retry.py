@@ -1014,7 +1014,7 @@ class Round3(_Env):
             self.assertNotIn(claim, block)
 
 
-HOSTILE = ("sk-short123456", "mirror.corp.internal", "10.0.0.5", "AKIA" + "QZ7X" * 4,
+HOSTILE = ("sk-short123456", "mirror.corp.internal", "192.0.2.5", "AKIA" + "QZ7X" * 4,
            "q7Zr" "Lm2P" "x9Tb" "Vc4N" "w8Ky" "R5j",            # 23-char opaque token, built at run time
            "acme-internal-billing")
 
@@ -1257,7 +1257,7 @@ class VerificationUntouched(unittest.TestCase):
         "update.py:verified_plan": "0a617923bc254796ed30dabc0dc6ad18225be5fd39dfa96a1d4ee5243224e6fb",
         "update.py:verified_wheel": "a1d58bc60630e39dec064e892179928169d7daaee06349a25e89aeab4f73c896",
         "auto_update.py:run.install.verify": "3e655ba102045942de8bbbee79f95b2026c0e838902c62c8d1be48fd038242d3",
-        "minisign.py": "3ab541819e9bb1494f9fb9d2baac06c54092f6ad775e571d86cd7b93323a001b",
+        "minisign.py": "171caf8fea82c6a66121e67c4e6f7363f17616f84a7779d9477f986e43272a89",
     }
 
     def test_verification_sources_match_base(self):

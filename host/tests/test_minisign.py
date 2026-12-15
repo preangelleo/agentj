@@ -47,9 +47,15 @@ class Vector(unittest.TestCase):
             minisign.verify(self.msg, VEC["minisig"])
 
     def test_compiled_key(self):
-        self.assertEqual(list(minisign.TRUSTED_SIGNERS), ["B79F925B0585F9D4"])
-        kid, pk = minisign.parse_pubkey(minisign.TRUSTED_SIGNERS["B79F925B0585F9D4"])
-        self.assertEqual((kid, len(pk)), ("B79F925B0585F9D4", 32))
+        # Bridge release: control, release and plaza, in the reviewed order.
+        expected = ["B79F925B0585F9D4", "0A1B8A2C53885ACD", "69D2D4647C48C5F4"]
+        self.assertEqual(list(minisign.TRUSTED_SIGNERS), expected)
+        keys = set()
+        for signer in expected:
+            kid, pk = minisign.parse_pubkey(minisign.TRUSTED_SIGNERS[signer])
+            self.assertEqual((kid, len(pk)), (signer, 32))
+            self.assertNotIn(pk, keys)
+            keys.add(pk)
 
     def test_malformed(self):
         for bad in ("", "x", VEC["minisig"].replace("trusted comment", "trusted kommentar"), VEC["minisig"] * 2,

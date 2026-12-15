@@ -30,7 +30,7 @@ AGENTJ = HERE.parent / "agentj"
 
 class ProxyValues(unittest.TestCase):
     def test_validation_accepts_local_proxies_and_refuses_credentials(self):
-        for url in ("http://127.0.0.1:7890", "socks5h://proxy.lan:1080", "https://[::1]:8443/", "SOCKS5://10.0.0.2:7891"):
+        for url in ("http://127.0.0.1:7890", "socks5h://proxy.lan:1080", "https://[::1]:8443/", "SOCKS5://192.0.2.2:7891"):
             prefs.validate({"proxy": {"https": url}})
         secret = "pw-" + "q" * 12
         with self.assertRaises(prefs.ConfigError) as e:
@@ -44,7 +44,7 @@ class ProxyValues(unittest.TestCase):
                     "http://h:99999", "http://bad host:1"):
             with self.assertRaises(prefs.ConfigError, msg=bad):
                 prefs.validate({"proxy": {"https": bad}})
-        prefs.validate({"proxy": {"no_proxy": "localhost,127.0.0.1,::1,.internal,10.0.0.0/8"}})
+        prefs.validate({"proxy": {"no_proxy": "localhost,127.0.0.1,::1,.internal,192.0.2.0/24"}})
         for bad in ("a b", "x@y", ",".join(["h"] * 65)):
             with self.assertRaises(prefs.ConfigError, msg=bad):
                 prefs.validate({"proxy": {"no_proxy": bad}})

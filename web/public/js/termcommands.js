@@ -121,6 +121,19 @@ export function paint(root, page) {
     state(b, online, busy);
     b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (!online) return toast(t('p584.offline'), 4000); tap(); });
     bar.insertBefore(b, bar.querySelector('.copy'));
+    // An agent may have been refused by a hook. The owner can instead open a draft
+    // from the same reply. No chat turn, command run, or synthetic Enter.
+    if ((route === 'agent' || route === 'term') && probes.canOpen()) {
+      const draft = mkBtn('term-command term-draft', t(dangerous(cmd) ? 'terminal.danger' : 'terminal.draft'), 'terminal');
+      draft.classList.toggle('term-command--danger', dangerous(cmd));
+      state(draft, online, busy);
+      draft.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (!isReady()) return toast(t('p584.offline'), 4000);
+        enter(cmd);
+      });
+      bar.insertBefore(draft, b);
+    }
     if (r) wrap.after(box(key, r, cmd, route, name, page));
   });
 }

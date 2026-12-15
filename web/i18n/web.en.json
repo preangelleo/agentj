@@ -3662,6 +3662,8 @@
   "p366.tri.continue": "Carried on",
   "p366.tri.ask": "Needs your call",
   "p366.tri.spam": "Ignored",
+  "p299.sk.agentj-grok-bot": "Have your Grok bot send X posts, bookmarks or a daily briefing to Agent J.",
+  "p299.su.agentj-grok-bot": "Say “Connect my Grok bot and send me a daily X briefing.”",
   "p299.sk.agentj-hooks": "Webhooks: external services (video generation, Stripe, GitHub, server alerts) tell the Agent directly when a job is done or something goes wrong.",
   "p299.su.agentj-hooks": "Say \"call me back when it's done\" or \"connect Stripe payments\".",
   "p299.sk.agentj-cloudflare": "Cloudflare: view and manage DNS, Workers, R2 and more with the official CLI. The token stays in your phone's secret card, out of the Agent's sight; changes ask you first.",
@@ -6634,5 +6636,7 @@
   "oxuoy.held.why.not_tried": "this Agent can't take messages mid-task",
   "p0318.disk.busy": "busy {pct}",
   "p0318.busy.queued": "Queued",
-  "p0318.busy.queuedFor": "Queued for {d}"
+  "p0318.busy.queuedFor": "Queued for {d}",
+  "p0320.cwd": "Working directory",
+  "p0320.domain": "Warning: Agent J does not recognize {host}. Enter a value only if you know this service."
 }

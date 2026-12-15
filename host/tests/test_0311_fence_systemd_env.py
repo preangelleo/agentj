@@ -1,7 +1,7 @@
 """P0 SECURITY-1205b: a fenced Agent must not change the environment systemd gives later services, and serve (plus every
 agentj process the user manager starts) must not trust what it inherits from that manager.
 
-Entries (measured on TensorBook 0.31.0, see .jarvis/REPORT-P0-envd-1205.md): ~/.config/environment.d (writable), the
+Entries (measured on a developer Linux box, 0.31.0, see .jarvis/REPORT-P0-envd-1205.md): ~/.config/environment.d (writable), the
 session bus /run/user/UID/bus (reachable: SetEnvironment, StartTransientUnit), systemd/private and the runtime unit dirs
 (transient, user.control, generator*: writable) — the last three because an ancestor pin `--bind /run /run` for the unit
 path /run/systemd/user undid the runtime dir's tmpfs. Unit drop-ins under ~/.config/systemd were already read-only.

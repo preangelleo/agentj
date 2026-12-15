@@ -502,7 +502,7 @@ class BotRoutes(unittest.TestCase):
 
     def test_private_or_plain_addresses_never_get_the_key(self):
         with mock.patch.object(network, "PinnedHTTPS", side_effect=AssertionError("connected")):
-            with mock.patch.object(network.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("10.0.0.8", 443))]):
+            with mock.patch.object(network.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("192.0.2.8", 443))]):
                 with self.assertRaisesRegex(BotError, "unsafe_address"):
                     network.request_json("https://agentsrelay.net/v1/models", headers={"Authorization": SENTINEL})
             with self.assertRaisesRegex(BotError, "unsafe_url"):

@@ -893,6 +893,7 @@ async function apprPost(p, action){
   // P339: 「长按：批准，并加进目标授权」 = an allow whose signature also covers [goal_add] (the P296 allow_add line)
   const r = action === "goaladd" ? await C.api.approve(p, "allow", [p.goal_add])
     : await C.api.approve(p, action, action === "allow" && mailPicks.id === p.id ? [...mailPicks.set] : undefined);
+  if (r.settled) { apprBusy = false; foldEnded(p.id); return; }
   if (r.err && p.envelope_verified === true && p.envelope.close_intent === true) {
     const cancelled = await C.api.approvalReview(p, 'verify_failed');
     if (cancelled.ok) {
@@ -932,6 +933,8 @@ async function renewApproval(p) {
 
 export function approvalResult(p) {
   if (!approval541.enabled(p)) return;
+  const dialog = el('full541');
+  if (dialog?.open && dialog.dataset.card === p.id && p.state !== 'open') dialog.close();
   const sentHere = apprSent.id === p.id || apprOpt?.id === p.id;
   if (p.renewable && p.envelope_verified && gen()) {
     p.renewGeneration = gen();

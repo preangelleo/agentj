@@ -175,7 +175,7 @@ class Report(unittest.TestCase):
 
 class Urls(unittest.TestCase):
     def test_plain_http_only_to_loopback(self):
-        for bad in ("http://example.com", "http://10.0.0.1:8787", "http://agentj.app/api", "ftp://x",
+        for bad in ("http://example.com", "http://192.0.2.1:8787", "http://agentj.app/api", "ftp://x",
                     "https://u:p@agentj.app/api", "https://agentj.app/api/?x=1", "javascript:alert(1)", "",
                     "https://a\x1b[2J.net"):
             with self.assertRaises(cloud.CloudError, msg=bad):

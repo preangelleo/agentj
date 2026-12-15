@@ -1,5 +1,5 @@
 import { observeSpecial, visible } from './card-receipt.js';
-import { attachSpecial, canSpecialApprove, decorateSpecial, forgetSpecial, refreshSpecialVisibility } from './approval-special541.js';
+import { sudoRows, verificationRows, attachSpecial, canSpecialApprove, decorateSpecial, forgetSpecial, refreshSpecialVisibility } from './approval-special541.js';
 import { authOf, paintAuth } from './authcard.js';
 import {phoneConfirmation} from './tvremote.js';
 // F17 (PROTOCOL §11): the sudo card and the secret card. The Agent asked for an admin password (to run one exact command)
@@ -16,7 +16,7 @@ import { mk, executionToast as toast, notify, replyNotice } from './ui.js';
 import { registerLayer, TOP_RANK } from './layers.js';
 import { copyable } from './copycode.js';   // P292
 import { paintMailPassword } from './mail-password.js';
-import { elevateChallenge, canAssert, approve } from './faceid.js';
+import { elevateChallenge, canAssert, approve, forCard } from './faceid.js';
 import { offerLocalSetup, paintPk, errName } from './pkassist.js';   // P539: no own passkey here · why a passkey tap failed
 import { put as handIn } from './pkhandin.js';
 import { paintScope } from './cardplace.js';   // 0.26.9 #472 ②   // P566 (#364): the answer outlives the socket the sheet drops
@@ -148,7 +148,7 @@ function resetFields() {
 
 const str = (v, n) => (typeof v === 'string' && v.length <= n ? v : null);
 /** A card from the host (§11 `elev`); a re-sent one (wrong password → new nonce and key) replaces the old. */
-export function add(m) {
+export function add(m, hostSignsCwd = false) {
   if (typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id) || !['sudo', 'secret', 'vshare'].includes(m.kind)) return;
   if (completed.has(m.id)) return;
   if ((m.state !== 'running' && !/^[0-9a-f]{32}$/.test(m.n || '')) || typeof m.epk !== 'string') return;
@@ -162,6 +162,7 @@ export function add(m) {
   if (m.kind === 'sudo') {
     c.cmd = str(m.cmd, 2000); c.why = str(m.why, 300); c.effect = str(m.effect ?? '', 300);
     if (c.cmd === null || c.why === null || c.effect === null) return;
+    c.hostSignsCwd = hostSignsCwd;
     c.interpreter = m.interpreter === true;
     // P573: a sudo card is a button (passkey_required false); `helper_uv` 1 = the helper's approve-only path still needs Face ID.
     // A host that sends `helper_uv` (0 | 1) speaks this tier; an older one keeps ADR-A163 (Face ID whenever it names our passkey).
@@ -426,12 +427,16 @@ function render() {
       // P339 (backlog #44 ④): what it is for comes first and largest, right under the title; the command after it
       row(dl, t('elev.sudo.why') + ' · ' + t('elev.agentClaim'), c.why, 'purpose');
       row(dl, t('elev.sudo.cmd'), c.cmd, 'mono');
-      row(dl, t('elev.sudo.effect') + ' · ' + t('elev.agentClaim'), c.effect);
+      const {cwd, effect} = sudoRows(c.effect, c.hostSignsCwd);
+      row(dl, t('p0320.cwd'), cwd, 'mono');
+      row(dl, t('elev.sudo.effect') + ' · ' + t('elev.agentClaim'), effect);
     } else {
       row(dl, t('elev.secret.name'), c.name, 'mono');
       row(dl, t('elev.secret.purpose'), c.purpose);
       row(dl, t('elev.secret.dest'), c.dest, 'mono');
-      row(dl, t('elev.secret.verify'), c.verify, 'mono');
+      const {request, warning} = verificationRows(c.verify);
+      row(dl, t('elev.secret.verify'), request, 'mono');
+      if (warning) dl.append(mk('dd', 'verify-warning', warning));
     }
     row(dl, t('p572.label'), c.reason.length > 400 ? t('p572.longReason') : c.reason || t('p572.noReason'));
     $('elev-label').textContent = t(sudo || vs ? 'elev.sudo.label' : 'elev.secret.label', { name: c.names?.[0] || c.name || '' });
@@ -574,11 +579,12 @@ async function decide(ok, how) {
     if (!canAssert() || !c.fa) { setErr(c, 'elev.fa.none'); toast(t('elev.fa.none'), 5000); return; }
     if (!c.faCh) { setErr(c, 'elev.fail'); toast(t('elev.fail'), 3000); return; }
     busy = true; paintButtons();
+    forCard(c.faCh, 'elev:' + c.id);
     let faErr = null;
     try {
       if (vaultUse || save) { const r = await assertPrf(c.faCh, c.fa, c.v.vs, vaultUse ? c.v.vn : null); fa = r.fa; prf = r.prf; }
       else fa = await approve(c.faCh, c.fa);
-    } catch (e) { fa = null; faErr = errName(e); }
+    } catch (e) { if (e?.name === 'CardEnded') return; fa = null; faErr = errName(e); }
     // P566 (#364): the sheet may have cost the socket and the Agent J host re-sent the card meanwhile (a new object, the same
     // arming): go on with it. Gone, or re-armed (a new nonce the assertion does not cover): say so, nothing sent.
     const now = cards.get(c.id), same = !!now && now.n === c.n;

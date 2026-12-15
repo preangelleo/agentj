@@ -85,7 +85,8 @@ class FakeServe:
 
 
 def worker():
-    from agentj import macapp, names, service, service_recovery
+    from agentj import cli, fence, macapp, names, service, service_recovery
+    from types import SimpleNamespace
     serve = FakeServe(dict(SCENARIO["serve"], **({"touch_on_list": 5} if SCENARIO.get("phone_touch_in_worker") else {})))
     target = SCENARIO["target"]
     bootstrapped = []
@@ -100,7 +101,17 @@ def worker():
         _clock.sleep(SCENARIO.get("wrap_s", 2))     # the signed app's `--version` probe
         return argv, {}
 
+    rc = []
+
+    def launch(st, argv, *, label=None):
+        # Stand in for the service manager, including its worker label. The CLI still decides whether to wait.
+        assert argv[-4:] == ["service", "install", "--recovery-worker", target]
+        with patch.dict(os.environ, AGENTJ_JOB_LABEL=label or "net.agentj.recovery." + "b" * 32):
+            rc.append(service_recovery.run(st, target))
+
     with patch.object(names, "ctl_call", serve), \
+            patch.object(fence, "inside", return_value=False), \
+            patch.object(service_recovery, "launch_job", side_effect=launch), \
             patch.object(service, "platform", return_value="macos"), \
             patch.object(service, "status", return_value={"installed": True, "active": "active"}), \
             patch.object(service, "prepare_binary_env", return_value=({}, [])), \
@@ -115,11 +126,18 @@ def worker():
             patch.object(service, "migrate_calendar_jobs", return_value=[]), \
             patch.object(service_recovery, "restart_siblings", return_value=[]), \
             patch.object(macapp, "wrap", side_effect=wrap):
-        rc = service_recovery.run(State(), target)
-    out = {"rc": rc, "bootstrapped": bootstrapped, "receipt": service_recovery.read(State()),
+        try:
+            cli.cmd_service(SimpleNamespace(mode="install", deferred=target))
+            code = 0
+        except SystemExit as e:
+            if not isinstance(e.code, int):
+                raise
+            code = e.code
+    out = {"rc": rc[0], "cli_rc": code, "bootstrapped": bootstrapped, "receipt": service_recovery.read(State()),
            "waited_s": round(_clock.t - 1000.0, 1)}
     with open(SCENARIO["worker_out"], "a", encoding="utf-8") as f:
         f.write(json.dumps(out) + "\n")
+    raise SystemExit(code)
 
 
 def old():
@@ -165,7 +183,7 @@ def old():
                                    __import__("pathlib").Path(wheels) / f"agentj-{version}-py3-none-any.whl"))
 
     deferred = []
-    env = dict(os.environ, PYTHONPATH=SCENARIO["candidate_host"])
+    env = dict(os.environ, PYTHONPATH=SCENARIO["candidate_host"], AGENTJ_JOB_LABEL="net.agentj.autoupdate." + "a" * 32)
 
     def runner(argv, *a, **k):
         back = auto_update.read(st, auto_update.JOB).get("phase") == "rollback"
@@ -177,9 +195,7 @@ def old():
             if v == target:          # the candidate's own `service install --deferred` → its recovery worker
                 r = subprocess.run([sys.executable, os.path.abspath(__file__), "worker", sys.argv[2]], env=env,
                                    capture_output=True, text=True, timeout=300)
-                if r.returncode:
-                    sys.stderr.write(r.stderr[-4000:])
-                    return subprocess.CompletedProcess(argv, 1, "", "worker crashed")
+                return subprocess.CompletedProcess(argv, r.returncode, r.stdout, r.stderr)
             else:                    # the rollback: the old release's own worker meets the same busy old serve
                 service_recovery.record(st, "failed", v, "maintenance_busy")
             return subprocess.CompletedProcess(argv, 0, "", "")
@@ -202,6 +218,15 @@ def old():
         pass
     # a seam an older release does not have is simply not part of its path
     patches = [patch.object(o, n, **kw) for o, n, kw in seams if hasattr(o, n)]
+    p277 = []
+
+    def preview(st, res, **kw):
+        # Render exactly what the old _diagnose handed to P277. Keep all outbound reporting disabled.
+        p277.append(upgrade_diag.body(res, kw.get("kind")))
+        return {"status": "off"}
+
+    if frm == "0.31.3":
+        patches.append(patch.object(upgrade_diag, "report", side_effect=preview))
     patches.append(patch.object(names, "ctl_call", FakeServe(SCENARIO["serve"])))
     for p in patches:
         p.start()
@@ -213,6 +238,7 @@ def old():
     job = auto_update.read(st, auto_update.JOB)
     print(json.dumps({"scheduled": True, "lane": lane, "when": job.get("when"), "from": frm,
                       "result": {k: (result or {}).get(k) for k in ("result", "reason", "detail")},
+                      "p277": p277[-1] if p277 else None,
                       "deferred": deferred, "last_upgrade": upgrade_diag.read(st)}, default=str))
 
 

@@ -20,6 +20,7 @@
     "agentj-goal",
     "agentj-good-morning",
     "agentj-google",
+    "agentj-grok-bot",
     "agentj-handoff",
     "agentj-heartbeat",
     "agentj-hooks",
@@ -101,6 +102,9 @@
       "SKILL.md"
     ],
     "agentj-google": [
+      "SKILL.md"
+    ],
+    "agentj-grok-bot": [
       "SKILL.md"
     ],
     "agentj-handoff": [

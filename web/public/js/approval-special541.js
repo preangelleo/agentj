@@ -7,6 +7,31 @@ import { t } from './t.js';
 import { toast } from './ui.js';
 import { setApprovalAnchor } from './approval-anchor541.js';
 import { sourceMissing } from './approval-source572.js';
+// The 0319 host signs these suffixes inside effect / verify. Only translate
+// the fixed labels, never rewrite the card fields or the canonical envelope.
+const cwdLine = /(?:^|\n)执行目录 \/ runs in: (\/[^\n]*)$/;
+const domainLine = / · 注意：([^\s/]+) 不在 Agent J 认识的服务里，认得它再填 \/ not a service Agent J knows$/;
+export function sudoRows(effect, hostSignsCwd) {
+  const match = hostSignsCwd === true && effect.split('执行目录 / runs in:').length === 2 && cwdLine.exec(effect);
+  return match ? {effect: effect.slice(0, match.index), cwd: match[1]} : {effect};
+}
+export function verificationRows(value) {
+  const match = domainLine.exec(value);
+  return match ? {request: value.slice(0, match.index), warning: t('p0320.domain', {host:match[1]})} : {request:value};
+}
+function displayDetails(c, details) {
+  if (c.kind === 'sudo') {
+    const {cwd} = sudoRows(c.effect, c.hostSignsCwd);
+    if (cwd && details.endsWith(c.effect)) return details.replace(cwdLine, () => '\n'+t('p0320.cwd')+' · '+cwd);
+  } else if (c.kind === 'secret') {
+    // The envelope can mask the request header, so only match the exact final warning.
+    const {warning} = verificationRows(c.verify);
+    if (warning && domainLine.exec(details)?.[1] === domainLine.exec(c.verify)[1]) {
+      return details.replace(domainLine, () => '\n'+warning);
+    }
+  }
+  return details;
+}
 const decorations=new WeakMap();
 const expired=new Map();
 const records=new Map();let normal='idle';
@@ -22,7 +47,10 @@ export function attachSpecial(m,c,repaint){
  }).catch(()=>{c.envelope_verified=false;repaint();});
 }
 export function canSpecialApprove(c){return c?.approval_v!==2||(c.envelope_verified===true&&c.review_state!=='questioned');}
-export function forgetSpecial(id,result){const entry=records.get(id);if(entry&&['expired','timeout'].includes(result)){entry.c.state='expired';entry.c.collapsed=true;expired.set(id,entry);while(expired.size>64)expired.delete(expired.keys().next().value);}else expired.delete(id);records.delete(id);refreshSpecialVisibility();}
+export function forgetSpecial(id,result){
+ const dialog = globalThis.document?.getElementById?.('auth-full541');
+ if (dialog?.open && dialog.dataset.card === id) dialog.close();
+ const entry=records.get(id);if(entry&&['expired','timeout'].includes(result)){entry.c.state='expired';entry.c.collapsed=true;expired.set(id,entry);while(expired.size>64)expired.delete(expired.keys().next().value);}else expired.delete(id);records.delete(id);refreshSpecialVisibility();}
 export const specialApprovalById=id=>(records.get(id)||expired.get(id))?.c;
 export function clearSpecialApprovals(){records.clear();expired.clear();refreshSpecialVisibility();}
 export function refreshSpecialVisibility(){
@@ -78,6 +106,11 @@ export function decorateSpecial(root,c,{title,metadata=[],allow,deny,fold,repain
   allow.classList.add('special-allow541');deny.classList.add('special-deny541');for(const b of [allow,deny]){b.setAttribute('data-aj-owner','aj-action');b.setAttribute('data-aj-action-context','dialog');}
  }
  ui.hidden=false;box.querySelector('.special-buttons541').hidden=false;
+ if (ui.dataset.card !== c.id) {
+   ui.dataset.card = c.id;
+   ui.querySelector('details').open = false;
+   box.scrollTop = 0;
+ }
  const close=ui.querySelector('.special-fold541');
  paintClose(close,c.kind==='sudo'&&c.envelope_verified===true&&e.close_intent===true&&!c.running&&!c.sending&&!c.started);
  close.onclick=()=>{c.collapsed=true;fold();refreshSpecialVisibility();};
@@ -85,7 +118,8 @@ export function decorateSpecial(root,c,{title,metadata=[],allow,deny,fold,repain
  const warning=ui.querySelector('.auth-warn541');warning.hidden=trustedSource;warning.textContent=t(src.suspicious&&!sourceMissing(src)?'p541.suspicious':'p541.unknown');   // 0.31.18: no source found ≠ outside
  const source=ui.querySelector('.auth-source541');source.replaceChildren();
  const ch=t('p541.channel.'+src.channel),tm=Number(src.time),stamp=tm>0?new Date(tm<1e12?tm*1000:tm).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false}):'';
- source.append(node('span','auth-meta541',src.history_outside_window?t('p541.initiator',{name:src.initiator||'Agent J'}):[ch.startsWith('p541.')?src.channel:ch,src.sender||(sourceMissing(src)?'':trustedSource?t('p541.you'):t('p541.external')),stamp].filter(Boolean).join(' · ')),node('span','auth-text541',src.history_outside_window?t('p541.older'):src.text||(trustedSource?'':t('p541.unknown'))),node('span','auth-id541',src.history_outside_window?t('p541.task',{task:src.task_record||''}):'Message ID · '+(src.message_id||'—')));
+ source.append(node('span','auth-meta541',src.history_outside_window?t('p541.initiator',{name:src.initiator||'Agent J'}):[ch.startsWith('p541.')?src.channel:ch,src.sender||(sourceMissing(src)?'':trustedSource?t('p541.you'):t('p541.external')),stamp].filter(Boolean).join(' · ')),node('span','auth-text541',src.history_outside_window?t('p541.older'):src.text||(trustedSource?'':t('p541.unknown'))));
+ if (src.history_outside_window || src.message_id) source.append(node('span','auth-id541',src.history_outside_window?t('p541.task',{task:src.task_record||''}):t('p541.triggerRef',{id:src.message_id})));
  source.disabled=!src.message_id||src.history_outside_window===true;source.onclick=()=>{c.collapsed=true;fold();dispatchEvent(new CustomEvent('approval541-locate',{detail:src}));refreshSpecialVisibility();};
  const action=box.querySelector('.auth-action541');
  action.textContent=stepReason(e);
@@ -93,7 +127,7 @@ export function decorateSpecial(root,c,{title,metadata=[],allow,deny,fold,repain
   action.append(node('span','scope541',t('approval.adminTrigger',{trigger:e.confirmation_trigger})));
  }
  const details=ui.querySelector('details');for(const n of metadata)if(n)details.append(n);
- ui.querySelector('.auth-full541').onclick=()=>{let d=document.getElementById('auth-full541');if(!d){d=document.getElementById('full541').cloneNode(true);d.id='auth-full541';for(const n of [d,...d.querySelectorAll('*')]){if(n!==d)n.removeAttribute('id');n.setAttribute('data-aj-owner','aj-auth-card');}document.body.append(d);}d.querySelector('pre').textContent=[e.details||'',src.root_message_id?t('p541.rootRef',{id:src.root_message_id}):'',src.message_id?t('p541.triggerRef',{id:src.message_id}):'',src.task_record?t('p541.task',{task:src.task_record}):''].filter(Boolean).join('\n\n');c.collapsed=true;fold();d.addEventListener('close',()=>{if(records.get(c.id)?.c===c){c.collapsed=false;repaint();}},{once:true});d.showModal();d.querySelector('button').onclick=()=>d.close();};
+ ui.querySelector('.auth-full541').onclick=()=>{let d=document.getElementById('auth-full541');if(!d){d=document.getElementById('full541').cloneNode(true);d.id='auth-full541';for(const n of [d,...d.querySelectorAll('*')]){if(n!==d)n.removeAttribute('id');n.setAttribute('data-aj-owner','aj-auth-card');}document.body.append(d);}d.dataset.card=c.id;d.querySelector('pre').textContent=[displayDetails(c,e.details||''),src.root_message_id?t('p541.rootRef',{id:src.root_message_id}):'',src.message_id?t('p541.triggerRef',{id:src.message_id}):'',src.task_record?t('p541.task',{task:src.task_record}):''].filter(Boolean).join('\n\n');c.collapsed=true;fold();d.addEventListener('close',()=>{if(records.get(c.id)?.c===c){c.collapsed=false;repaint();}},{once:true});d.showModal();d.querySelector('button').onclick=()=>d.close();};
  deny.textContent=t('r.appr.deny');
  const doubt=box.querySelector('.special-question541');doubt.onclick=()=>reviewSpecial(c,'question');doubt.disabled=!c.envelope_verified;
  if(title)title.textContent=stepTitle(e,title.textContent);

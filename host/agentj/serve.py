@@ -2949,7 +2949,8 @@ class Host:
                                     **({"busy_key": req["key"]} if isinstance(req.get("key"), str)
                                        and re.fullmatch(r"run:[a-f0-9]{12}", req["key"]) else {}))
                         await self._ctl_send(w, busy_native.refusal_answer(exc))
-                elif cmd in ("busy_dispatch_register", "busy_dispatch_claim", "busy_dispatch_start", "busy_dispatch_finish"):
+                elif cmd in ("busy_dispatch_register", "busy_dispatch_claim", "busy_dispatch_wait",
+                            "busy_dispatch_ready", "busy_dispatch_start", "busy_dispatch_finish"):
                     from .busy_launch import procs
                     table = await asyncio.to_thread(procs)
                     from .busy_registration import peer_waiting

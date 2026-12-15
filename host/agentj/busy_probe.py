@@ -144,6 +144,24 @@ class Processes:
             except (OSError, ValueError, subprocess.SubprocessError):
                 return {}
         # Only executable positions. A prompt containing "codex" is not a harness.
+        if exe in ("agy", "grok"):
+            # Read only the leading structured options. Never interpret prompt data as flags.
+            opts = {}
+            i = 1
+            while i < len(argv) and argv[i].startswith("-") and argv[i] not in ("--", "-p", "--print", "--prompt"):
+                key, eq, value = argv[i].partition("=")
+                if key in ("-m", "--model", "--effort", "--cwd", "--mode", "--settings", "--add-dir"):
+                    if not eq:
+                        i += 1
+                        value = argv[i] if i < len(argv) else ""
+                    if key in ("-m", "--model", "--effort"):
+                        opts["effort" if key == "--effort" else "model"] = identifier(value)
+                elif key != "--always-approve":
+                    break
+                i += 1
+            return {"harness": exe, "model": opts.get("model"), "effort": opts.get("effort"),
+                    "account": None, "subscription": None, "pid": pid, "start": self.identity(pid),
+                    "model_source": "argv" if opts.get("model") else None}
         names = [exe] + ([Path(argv[1]).name] if exe in ('node', 'bun') and len(argv) > 1 else [])
         h = next((h for h in ('claude', 'codex', 'opencode') if any(n == h or n in (h + '.js', h + '.mjs') for n in names)), None)
         if not h and exe in ('node', 'bun') and len(argv) > 1:

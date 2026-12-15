@@ -17,7 +17,7 @@ same rig for an owner phone turn and gets the `native` frame (so the rig itself 
 reached (see REPORT-relay-native-frame-0313.md): the HandoffSend carries no host `approval_origin` (`_root` None →
 no scope), its turn opens a non-owner span before the turn stamp (every process born in it is guest-born →
 `unknown_agent`), a delegated turn records no busy-unit launch reference, and the terminal kind refuses Agent
-descendants. Linux /proc branch (Olares / TensorBook); synthetic state, HOME, device and addresses only.
+descendants. Linux /proc branch (developer Linux hosts); synthetic state, HOME, device and addresses only.
 """
 import _hermetic  # noqa: F401,I001
 import asyncio

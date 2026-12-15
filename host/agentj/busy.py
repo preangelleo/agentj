@@ -793,7 +793,7 @@ def restart_meta(v):
         out["started"] = v["started"]
     if v.get("stop_signal") == 15:
         out["stop_signal"] = 15
-    if v.get("stop_reason") in ("sigterm", "timeout"):
+    if v.get("stop_reason") in ("sigterm", "timeout", "oomd"):
         out["stop_reason"] = v["stop_reason"]
     return out
 
@@ -816,6 +816,10 @@ def current_unit():
 
 def delivery_status(it, code):
     """Evidence only: report contents never become authority or receipt text."""
+    if it.get("queue_failure") in ("queue_timeout", "predecessor_query", "review_failed"):
+        return {"delivery": "unfinished", "delivery_reason": it["queue_failure"]}
+    if it.get("dispatch_refused") is True:
+        return {"delivery": "unfinished", "delivery_reason": "dispatch_ticket"}
     if not it.get("report"):
         return {}
     result = {"delivery": "unfinished", "delivery_reason": "exit_not_successful"}
@@ -2143,6 +2147,34 @@ def _mem_available_mib() -> int | None:
     return None
 
 
+def _pressure_high():
+    if sys.platform.startswith("linux"):
+        with contextlib.suppress(OSError, UnicodeError):
+            for row in Path("/proc/pressure/memory").read_text().splitlines():
+                fields = row.split()
+                if fields and (limit := {"some": 20, "full": 10}.get(fields[0])):
+                    for value in fields[1:]:
+                        if value.startswith("avg10="):
+                            with contextlib.suppress(ValueError):
+                                if limit <= float(value[6:]) <= 100:
+                                    return True
+    return False
+
+
+def _oomd(pid, started, code):
+    # SIGKILL alone cannot identify the sender. Match the user manager's
+    # kill receipt, this boot, child scope and job lifetime. No journal payload is retained.
+    if code == -signal.SIGKILL and sys.platform.startswith("linux"):
+        unit = f"agentj-work-{pid}.scope"
+        with contextlib.suppress(OSError, subprocess.SubprocessError, UnicodeError):
+            r = subprocess.run(["/usr/bin/journalctl", "--user", "-b", "--no-pager", "-o", "cat",
+                                "--since", f"@{started:.6f}", "-n", "1", "_SYSTEMD_USER_UNIT=init.scope",
+                                "_COMM=systemd", "USER_UNIT=" + unit, "MESSAGE_ID=d989611b15e44c9dbf31e3c81256e4ed"],
+                               capture_output=True, text=True, timeout=3)
+            return r.returncode == 0 and r.stdout.startswith(unit + ": systemd-oomd killed ")
+    return False
+
+
 def capacity(running: int = 0, cores: int | None = None, load: float | None = -1.0, avail_mib: int | None = -1) -> dict:
 
 
@@ -2152,12 +2184,15 @@ def capacity(running: int = 0, cores: int | None = None, load: float | None = -1
         load = None
         with contextlib.suppress(OSError, AttributeError):
             load = round(os.getloadavg()[0], 2)
+    pressure = avail_mib == -1 and _pressure_high()
     if avail_mib == -1:
         avail_mib = _mem_available_mib()
     cpu_room = cores * CPU_SHARE - load if load is not None else cores / 2 - running
     mem_room = (avail_mib - RESERVE_MIB) / PER_JOB_MIB if avail_mib is not None else cpu_room
     more = max(0, min(CAP_MAX, int(min(cpu_room, mem_room))))
     tight = "cpu" if cpu_room <= mem_room else "memory"
+    if pressure:
+        more, tight = 0, "memory_pressure"
     return {"cores": cores, "load1": load, "mem_available_mib": avail_mib, "running": running, "can_start": more,
             "limited_by": tight if more < CAP_MAX else None,
             "advice_zh": (f"机器空，可再起 {more} 条" if more else "机器紧，新活先排队，等手上的完成再起"),
@@ -2165,7 +2200,7 @@ def capacity(running: int = 0, cores: int | None = None, load: float | None = -1
 
 
 
-def wait_capacity(stop, path=None, interval=LOAD_EVERY):
+def wait_capacity(stop, path=None, interval=LOAD_EVERY, *, on_wait=None):
     """Queue against observed resources. Signals and busy stop cancel before exec."""
     announced = False
     while not stop.is_set():
@@ -2179,6 +2214,8 @@ def wait_capacity(stop, path=None, interval=LOAD_EVERY):
             from .busy_dispatch import reserve_capacity
             if path is None or reserve_capacity(path, available):
                 return not stop.is_set()
+        if on_wait:
+            on_wait()
         if not announced:
             print("机器紧，等待资源；可取消 / queued for resources; cancellable", file=sys.stderr)
             announced = True
@@ -2340,6 +2377,17 @@ def cmd_busy(a) -> int:
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 2
+        from . import busy_registration
+        after = getattr(a, "after_unit", None) or []
+        review_fd = getattr(a, "review_fd", None)
+        if review_fd is not None and (not sys.platform.startswith("linux") or review_fd < 3
+                                      or getattr(a, "detach", False) or getattr(a, "launch_token", None)):
+            return 2
+        if after:
+            if (not busy_registration.valid_after(after, getattr(a, "unit", None) or current_unit())
+                    or getattr(a, "detach", False) or getattr(a, "launch_token", None)):
+                print("Agent J: invalid --after-unit queue", file=sys.stderr)
+                return 2
         if a.busy_cmd == "register":
             from .busy_registration import register_cli
             return register_cli(root, a, cmd)
@@ -2366,10 +2414,15 @@ def cmd_busy(a) -> int:
             return 1
         dispatch = None
         if dispatch_file:
-            from . import busy_registration
+
+            def refused():
+                print("Agent J: dispatch ticket refused, command not started", file=sys.stderr)
+                return dict(item(key, a.who, a.kind, a.label), dispatch_bound=True, dispatch_refused=True)
+
             dispatch = busy_registration.claim_cli(root, a, cmd)
             if not dispatch.get("ok"):
-                print("Agent J: dispatch ticket refused, command not started", file=sys.stderr)
+                with contextlib.suppress(OSError):
+                    write_finished(root, refused(), 1)
                 return 1
             key = dispatch["key"]
         path = None
@@ -2418,11 +2471,40 @@ def cmd_busy(a) -> int:
                         os.killpg(child.pid, signal.SIGTERM)
         signal.signal(signal.SIGTERM, terminate)
         signal.signal(signal.SIGINT, terminate)
+        review_channel = None
         try:
-            if not wait_capacity(stop, path):
-                code = 130 if not terminated else 143
+            waiting = False
+
+            def checkpoint():
+                nonlocal waiting
+                if dispatch:
+                    busy_registration.check_queue(root, key, poll=waiting)
+                waiting = True
+
+            try:
+                predecessors_done = not after or busy_registration.wait_after(after, stop, path, checkpoint)
+                if not predecessors_done or not wait_capacity(stop, path, **({"on_wait": checkpoint} if dispatch else {})):
+                    code = 130 if not terminated else 143
+                    return code
+                it.update(json.loads(path.read_text()))
+                if review_fd is not None:
+                    review_channel = busy_registration.review(review_fd)
+                    if stop.is_set() or not path.exists():
+                        code = 130 if not terminated else 143
+                        return code
+                if dispatch:
+                    busy_registration.check_queue(root, key)
+                    if stop.is_set() or not path.exists():
+                        code = 130 if not terminated else 143
+                        return code
+            except busy_registration.QueueError as exc:
+                reason, code = str(exc), 1
+                if reason == "dispatch_ticket":
+                    it = refused()
+                else:
+                    print(f"Agent J: {reason}, command not started", file=sys.stderr)
+                    it = dict(item(key, a.who, a.kind, a.label), dispatch_bound=True, queue_failure=reason)
                 return code
-            it.update(json.loads(path.read_text()))
             from . import binaries, peer_origin
             n = peer_origin.pin_name(cmd)   # #455 F3 B pin: a dispatched harness runs from its read-only install folder
             from .resource_policy import work_argv
@@ -2450,6 +2532,9 @@ def cmd_busy(a) -> int:
                 if gate is not None:
                     os.close(gate)
             a.not_started = False
+            if review_channel is not None:
+                with contextlib.suppress(OSError):
+                    review_channel.sendall(b"STARTED\n")
             from .busy_probe import start_id
             it.update(child_pid=child.pid, child_start=start_id(child.pid), status="running")
             if release is not None:
@@ -2478,12 +2563,16 @@ def cmd_busy(a) -> int:
             if watched:
                 options["watch"] = watched[:16]
             code, tail = supervise(child, os.getcwd(), update_progress, **options)
+            if _oomd(child.pid, it["delivery_started"], code):
+                it["stop_reason"] = "oomd"
             it["log_tail"] = tail
             return code
         except OSError as e:
             print(e, file=sys.stderr)
             return 127
         finally:
+            if review_channel is not None:
+                review_channel.close()
             signal.signal(signal.SIGTERM, previous_term)
             signal.signal(signal.SIGINT, previous_int)
             stop.set()
@@ -2559,6 +2648,8 @@ def add_parser(sub) -> None:
         for field in ("harness", "model", "workflow", "role", "parent"):
             x.add_argument("--" + field, default=None, help="self-reported display metadata (not detection): " + field)
         if n != "start":
+            x.add_argument("--review-fd", type=int, help="Linux: inherited private review socket for a pre-launch snapshot")
+            x.add_argument("--after-unit", action="append", help="先等此服务结束（最多 32 项）/ wait for this user service (repeat up to 32 times)")
             x.add_argument("--ok-exit", type=ok_exit, default=None, metavar="0,1",
                            help="派活时声明的预期退出码（如 diff 的 1），完成提示写「声明为预期」不按失败 / exit codes declared "
                                 "expected at dispatch (e.g. diff's 1): the notice says so instead of a failure")
