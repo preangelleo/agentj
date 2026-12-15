@@ -996,7 +996,7 @@ class Agent:
             return None
         self.isolation_effective = False
         if not self.cfg.get("fence", True):
-            return argv
+            return fence.ro_wrap(self.host.st, argv, self.cfg["dir"], allow_docker=self.cfg.get("docker", False))
         why = fence.problem(self.host.st, self.cfg["dir"])
         if why:
             self._fence_failure = why
@@ -1027,8 +1027,7 @@ class Agent:
         return False
 
     async def authorized_launch_argv(self, argv: list[str]) -> list[str] | None:
-        if self.cfg.get("fence", True):
-            await asyncio.to_thread(fence.problem, self.host.st, self.cfg["dir"])
+        await asyncio.to_thread(fence.problem if self.cfg.get("fence", True) else fence.ro_problem, self.host.st, self.cfg["dir"])
         wrapped = self.launch_argv(argv)
         why = getattr(self, "_fence_failure", None)
         if wrapped is not None or not why or self.cfg.get("_workflow_ceo"):

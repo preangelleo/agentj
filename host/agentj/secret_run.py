@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import select
+import shlex
 import shutil
 import socket
 import stat
@@ -26,7 +27,10 @@ ID = re.compile(r"sr-[0-9a-f]{24}")
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 INTERP = re.compile(r"python(?:3(?:\.\d{1,2})?)?|node|bash|sh|zsh|ruby|perl")
 CODE = (".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".sh", ".bash", ".zsh", ".command", ".rb", ".pl", ".pm", ".mts", ".cts", ".so", ".dylib", ".pyd", ".node", ".pyc")
+CONF = (".toml", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".properties")      # 0319 R2-D: config is bound like code
+CONF_JSON = re.compile(r"(?:package|(?:[^/]*[._-])?(?:config|settings|conf))(?:[._-][^/]*)?\.json5?", re.I)
 SKIP, VENV = frozenset(("node_modules", ".git", "__pycache__")), frozenset((".venv", "venv"))   # __pycache__: unused (pyc prefix)
+SNAP, MAX_LINKS, MAX_INTERP = "secret-run-snap", 20000, 256 << 20
 SYSTEM = ("/usr", "/bin", "/sbin", "/opt/homebrew", "/System", "/Library", "/etc")
 DROP = frozenset(("PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "NODE_OPTIONS", "NODE_PATH", "BASH_ENV", "ENV", "LD_PRELOAD",
                   "LD_LIBRARY_PATH", "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB"))
@@ -105,7 +109,8 @@ def check(st, req) -> dict:
         raise Refused("script_symlink")
     real = os.path.realpath(script)
     from . import cloudflare                 # R-0101 M2: cf's launcher always runs under serve's own Python, whatever was asked
-    if real == os.path.realpath(cloudflare.launcher_path()):
+    launcher = real == os.path.realpath(cloudflare.launcher_path())
+    if launcher:                         # its arguments are the cf command itself (R-0101): not bound (0319 R2-D)
         interp, opts = sys.executable, []
     if any(_under(real, d) for d in SYSTEM):
         raise Refused("script_in_system_dir")
@@ -114,64 +119,98 @@ def check(st, req) -> dict:
     if interp is None and not os.access(real, os.X_OK):
         raise Refused("script_not_executable")
     return {"names": list(names), "interpreter": interp, "opts": opts, "script": real, "args": list(args), "cwd": cwd,
-            "timeout": timeout}
+            "timeout": timeout, **({"launcher": True} if launcher else {})}
 
 
-def _sha(path: str, own: bool) -> str:
+def _sha(path: str, own: bool, dst: str | None = None, cap: int = MAX_FILE) -> str:
+    """sha256 of the bytes read; `dst` gets those very bytes (0319)."""
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | (os.O_NOFOLLOW if own else 0))
+    out = None
     try:
         s = os.fstat(fd)
         if not stat.S_ISREG(s.st_mode) or (own and s.st_uid != os.getuid()):
             raise Refused("script_invalid")
-        if s.st_size > MAX_FILE:
+        if s.st_size > cap:
             raise Refused("script_too_large" if own else "too_many_code_files")
-        h = hashlib.sha256()
+        if dst:
+            out = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o500 if own or s.st_mode & 0o111 else 0o400)
+        h, n = hashlib.sha256(), 0
         while chunk := os.read(fd, 1 << 16):
+            n += len(chunk)
+            if n > cap:
+                raise Refused("script_too_large" if own else "too_many_code_files")
             h.update(chunk)
+            while out is not None and chunk:
+                chunk = chunk[os.write(out, chunk):]
         return h.hexdigest()
     finally:
         os.close(fd)
+        out is None or os.close(out)
+
+
+def _bound(f: str) -> bool:
+    return f.lower().endswith(CODE + CONF) or bool(CONF_JSON.fullmatch(f))
+
+
+def _link(src: str, dst: str | None, n: list) -> None:
+    if dst:
+        n[0] += 1
+        if n[0] > MAX_LINKS:
+            raise Refused("too_many_files")
+        os.symlink(src, dst)
 
 
 def _raise(e):
     raise e
 
 
-def _top(path: str, name: str) -> str:
+def _top(path: str, name: str, dst: str | None = None, n: list | None = None) -> str:
     """.venv / venv (thousands of files): its entry names, pyvenv.cfg and the code files at its top level only."""
     h = hashlib.sha256()
-    for n in sorted(os.listdir(path)):
-        p = os.path.join(path, n)
-        h.update(n.encode(errors="surrogateescape") + b"\0")
-        if (n == "pyvenv.cfg" or n.lower().endswith(CODE)) and os.path.isfile(p):
-            h.update(_sha(p, False).encode())
+    dst and os.mkdir(dst, 0o700)
+    for e in sorted(os.listdir(path)):
+        p = os.path.join(path, e)
+        h.update(e.encode(errors="surrogateescape") + b"\0")
+        if (e == "pyvenv.cfg" or e.lower().endswith(CODE)) and os.path.isfile(p):
+            h.update(_sha(p, False, dst and os.path.join(dst, e)).encode())
+        else:
+            _link(p, dst and os.path.join(dst, e), n)
     return f"{name}/\0{h.hexdigest()}\n"
 
 
-def core_of(spec: dict) -> tuple[dict, int]:
-    """(grant core, code files in the script's folder and its subfolders ≤ 4 deep, SKIP aside, VENV top level only);
-    re-read on every run."""
+def core_of(spec: dict, snap: str | None = None) -> tuple[dict, int]:
+    """(grant core, code files in the script's folder ≤ 4 deep, SKIP aside, VENV top level only); `snap` gets the copy."""
     try:
-        own, folder, rows = _sha(spec["script"], True), os.path.dirname(spec["script"]), []
+        folder = os.path.dirname(spec["script"])
+        top = snap and os.path.join(snap, os.path.basename(folder) or "root")
+        top and os.mkdir(top, 0o700)
+        own, rows, n = _sha(spec["script"], True, top and os.path.join(top, os.path.basename(spec["script"]))), [], [0]
         for d, subs, files in os.walk(folder, onerror=_raise, followlinks=True):     # an unreadable folder: refused
             rel = os.path.relpath(d, folder)
             deep, keep = rel.count(os.sep) + (rel != ".") >= 4, []
-            for n in sorted(set(subs) - SKIP):
-                if n in VENV:
+            here = top and os.path.normpath(os.path.join(top, rel))
+            for e in sorted(subs):
+                into = here and os.path.join(here, e)
+                if e in VENV:
                     if len(rows) >= MAX_CODE:
                         raise Refused("too_many_code_files")
-                    rows.append(_top(os.path.join(d, n), os.path.normpath(os.path.join(rel, n))))
-                elif not deep:
-                    keep.append(n)
+                    rows.append(_top(os.path.join(d, e), os.path.normpath(os.path.join(rel, e)), into, n))
+                elif e in SKIP or deep:
+                    _link(os.path.join(d, e), into, n)
+                else:
+                    keep.append(e)
+                    into and os.mkdir(into, 0o700)
             subs[:] = keep
-            for f in files:
+            for f in sorted(files):
                 name, p = os.path.normpath(os.path.join(rel, f)), os.path.join(d, f)
-                if not f.lower().endswith(CODE) or os.path.isdir(p):
+                mine = rel == "." and f == os.path.basename(spec["script"])
+                if not _bound(f) or os.path.isdir(p):
+                    mine or _link(p, here and os.path.join(here, f), n)
                     continue
                 if len(rows) >= MAX_CODE:
                     raise Refused("too_many_code_files")
                 try:
-                    rows.append(f"{name}\0{_sha(p, False)}\n")
+                    rows.append(f"{name}\0{own if mine else _sha(p, False, here and os.path.join(here, f))}\n")
                 except Refused as e:
                     if e.why == "too_many_code_files":
                         raise
@@ -182,9 +221,30 @@ def core_of(spec: dict) -> tuple[dict, int]:
     except OSError:
         raise Refused("script_invalid") from None
     i = spec["interpreter"]
-    return {"v": 1, "names": sorted(spec["names"]), "script": spec["script"], "script_sha256": own,
+    try:
+        isha = i and _sha(os.path.realpath(i), False, cap=MAX_INTERP)       # R2-D: the interpreter by content
+    except (OSError, Refused):
+        raise Refused("interpreter_missing", os.path.basename(i)) from None
+    return {"v": 2, "names": sorted(spec["names"]), "script": spec["script"], "script_sha256": own,
             "siblings_sha256": hashlib.sha256("".join(rows).encode()).hexdigest(), "interpreter": i,
-            "interpreter_real": i and os.path.realpath(i)}, len(rows)     # a re-pointed venv link is another core
+            "interpreter_real": i and os.path.realpath(i), "interpreter_sha256": isha, "opts": spec["opts"],
+            "args": None if spec.get("launcher") else spec["args"], "cwd": spec["cwd"]}, len(rows)
+
+
+def snapshot(st) -> str:
+    """A fresh 0700 folder in the state dir; old leftovers removed."""
+    base = os.path.join(str(st.root), SNAP)
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(base, 0o700)
+    if os.path.islink(base) or os.stat(base).st_uid != os.getuid():
+        raise Refused("state_unsafe")
+    for e in os.listdir(base):
+        with contextlib.suppress(OSError):
+            if time.time() - os.lstat(os.path.join(base, e)).st_mtime > TIMEOUT_MAX + 600:
+                shutil.rmtree(os.path.join(base, e))
+    p = os.path.join(base, secrets.token_hex(8))
+    os.mkdir(p, 0o700)
+    return p
 
 
 def core_sha(core: dict) -> str:
@@ -409,19 +469,27 @@ def _home(p):
     return "~" + p[len(h):] if p and h != "/" and (p == h or p.startswith(h + "/")) else p
 
 
+def _shown(s: str) -> str:
+    """Format / control characters written out."""
+    import unicodedata
+    return "".join(f"\\u{ord(c):04x}" if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp", "Co", "Cs") else c for c in s)
+
+
 def card_input(core: dict, files: int) -> dict:
     return {
         "action": ("Let this script use saved secrets by name. Later runs of the same script use them without asking "
                    "again. Revoke in Settings → Safety → Automation send grants. / 允许这个脚本按名字使用已存的密钥。之后"
                    "同一脚本自动使用、不再问你；可在 设置 → 安全 → 自动化外发授权 撤销。"),
-        "names": core["names"], "script": _home(core["script"]),
-        "interpreter": _home(core["interpreter"]) or "(the script itself / 脚本自身)",
+        "names": core["names"], "script": _shown(_home(core["script"])),
+        "interpreter": _shown(_home(core["interpreter"]) or "(the script itself / 脚本自身)"),
         "script_sha256": core["script_sha256"][:12], "code_files_in_folder": files,
+        "args": "(any / 任意)" if core.get("args") is None else _shown(shlex.join(core["args"])), "cwd": _shown(_home(core["cwd"])),
         "limit": ("A change to the script or the code in its folder (subfolders included, up to 4 levels deep) asks you "
                   "again; in .venv / venv only the top level (pyvenv.cfg and its entries) is checked. Dependencies in "
                   "node_modules, installed in virtual environments or in the system are not in the fingerprint; they can "
-                  "use these keys just like the script. The Agent only sees masked output. / 脚本和它目录里（含子目录，最深 4 层）"
-                  "的代码改了会重新请你确认；.venv / venv 只核对顶层（pyvenv.cfg 和目录清单）；node_modules / 虚拟环境里装的包 / "
+                  "use these keys just like the script. Other arguments, another working folder, a changed interpreter or "
+                  "config file (.toml / .yaml / .ini / config*.json) also ask again. The Agent only sees masked output. / "
+                  "脚本和它目录里（含子目录，最深 4 层）的代码改了会重新请你确认；换参数、换工作目录、解释器或配置文件变了也会；.venv / venv 只核对顶层（pyvenv.cfg 和目录清单）；node_modules / 虚拟环境里装的包 / "
                   "系统里的依赖不在指纹里，它们和脚本一样能用这把密钥。Agent 只看到打码后的输出。"),
         "core_sha256": core_sha(core),
     }
@@ -543,11 +611,14 @@ async def _handle(host, req, emit, mark, peer) -> dict:
         with contextlib.suppress(Exception):
             host.activity("grant", by=host._dname(device), scope=f"{TOOL} {' '.join(core['names'])} → "
                                                                   f"{os.path.basename(core['script'])}")
-    try:                                   # what runs is what was bound: re-read after any card, right before spawn
-        if core_sha((await asyncio.to_thread(core_of, spec))[0]) != csha:
+    snap = None
+    try:                                   # what runs is what was bound: a private copy, hashed as copied (0319 TOCTOU)
+        prefix = await asyncio.to_thread(fence_prefix, host, spec["cwd"])
+        if prefix and not _mac():
+            snap = await asyncio.to_thread(snapshot, st)
+        if core_sha((await asyncio.to_thread(core_of, spec, snap))[0]) != csha:
             raise Refused("script_changed")
         values = await asyncio.to_thread(read_values, st, spec["names"])
-        prefix = await asyncio.to_thread(fence_prefix, host, spec["cwd"])
         if fence.SHARED_PROC[0]:                      # problem() may have opened it since the first look
             raise Refused("shared_proc_exposes_env")
         if host.stopped() or host.stopping.is_set():
@@ -557,11 +628,19 @@ async def _handle(host, req, emit, mark, peer) -> dict:
         if not await asyncio.to_thread(use, st, gid):
             raise Refused("grant_revoked")
     except Refused as e:
+        await _drop(snap)
         return _refused(host, e.why, e.detail, id=gid, **log)
-    argv = [*prefix, *([spec["interpreter"], *spec["opts"]] if spec["interpreter"] else []), spec["script"], *spec["args"]]
+    script = spec["script"]
+    if snap:                               # only this child sees it (its own tmpfs over the state dir)
+        prefix[prefix.index("--chdir"):prefix.index("--chdir")] = ["--ro-bind", snap, snap]
+        script = os.path.join(snap, os.path.basename(os.path.dirname(script)) or "root", os.path.basename(script))
+    argv = [*prefix, *([spec["interpreter"], *spec["opts"]] if spec["interpreter"] else []), script, *spec["args"]]
     mark["started"] = True
-    res = await _run(host, argv, child_env(values, pyc=os.path.join(str(st.root), "no-pycache")), spec,
-                     {**known, **values}, say)
+    try:
+        res = await _run(host, argv, child_env(values, pyc=os.path.join(str(st.root), "no-pycache")), spec,
+                         {**known, **values}, say)
+    finally:
+        await _drop(snap)
     res.update(grant=gid, card=carded)
     ms = res.pop("_ms")
     with contextlib.suppress(Exception):
@@ -570,6 +649,12 @@ async def _handle(host, req, emit, mark, peer) -> dict:
         with contextlib.suppress(Exception):
             host.activity("auto", tool=TOOL, t=os.path.basename(core["script"]))
     return res
+
+
+async def _drop(snap) -> None:
+    if snap:
+        with contextlib.suppress(Exception):
+            await asyncio.shield(asyncio.to_thread(shutil.rmtree, snap, True))
 
 
 async def _run(host, argv, env, spec, values, say) -> dict:

@@ -172,12 +172,13 @@ class _Apply(unittest.IsolatedAsyncioTestCase):
         for p in (patch.object(update, "install_kind", return_value=INFO),
                   patch.object(update, "new_argv", return_value=["agentj"]),
                   patch.object(update, "writable", return_value=True),
-                  patch.object(update, "rollback_wheel", side_effect=lambda st: self.old if st.root == self.host_st.root else None),
+                  patch.object(update, "rollback_wheel", side_effect=lambda st, signed=False: self.old if st.root == self.host_st.root and signed else None),
                   patch.object(update, "roll_back", side_effect=self.fake_roll_back)):
             p.start()
             self.addCleanup(p.stop)
 
-    def fake_roll_back(self, st, info, wheel_path, frm, run):
+    def fake_roll_back(self, st, info, wheel_path, frm, run, signed_only=False):
+        self.assertTrue(signed_only, "0319 S3: elevate.sock rollback is signed only")
         self.rolled.append((str(st.root), str(wheel_path) if wheel_path else None, frm))
         (st.root / update.PENDING).unlink(missing_ok=True)
         (st.root / update.UPGRADED).unlink(missing_ok=True)

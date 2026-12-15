@@ -226,7 +226,7 @@ def _decide(tool, inp, cats, rules, action, verdict, requirement, dispatch, work
         return FACE, "self_protect"
     try:
         keep = confirm_tier.harness_keeps(tool, inp, env=env, workdir=workdir)
-        floor = approval_level.harness_floor(tool, inp, verdict)
+        floor = approval_level.harness_floor(tool, inp, verdict, workdir)
     except Exception:  # noqa: BLE001 — cannot tell → the strictest step
         return FACE, "self_protect"
     if "opaque" in cats and "cred.service" in rules:

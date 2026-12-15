@@ -284,11 +284,22 @@ def command_outbound(text) -> bool:
                     return True
             if name in _DNS_PROGRAMS and ("subst" in flags or any(_dynamic(w) for w in raw[1:])):
                 return True
-            if name == "agentj" and any(a in _AGENTJ_SENDS for a in args[:4]):
+            if name == "agentj" and (any(a in _AGENTJ_SENDS for a in args[:4]) or _agentj_marked(args, raw)):
                 return True
             if name.startswith(("$", "`")):
                 return True             # a program named by a variable: not known to be local
     return False
+
+
+def _agentj_marked(args, raw) -> bool:
+    """0319 R2-D / R2-F: secret run / cf and friends-book writes."""
+    words = [w for w in raw if isinstance(w, str)]
+    if words[1:] in (["cf", "-h"], ["cf", "--help"], ["cloudflare", "-h"], ["cloudflare", "--help"]):
+        return False
+    sets = any(w == "--set" or w.startswith("--set=") for w in words)
+    return (args[:2] == ["secret", "run"] or args[:1] in (["cf"], ["cloudflare"]) and "install" not in args[1:2]
+            or args[:1] == ["friends"] and (args[1:2] in (["add"], ["group"]) or args[1:2] in (["profile"], ["context"])
+                                            and sets or args[1:3] == ["discoverable", "on"]))
 
 
 def outbound(tool, inp) -> bool:

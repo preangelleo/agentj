@@ -1,6 +1,7 @@
 """Agent J fence; developer reference: documentation/notes/P0262-HOST-REFERENCE.md."""
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -1492,6 +1493,309 @@ def wrap(st, argv: list[str], workdir: str, allow_docker: bool = False, slot=Non
         a[-1:-1] = ["--ro-bind", exe, exe]   # an agent binary under /tmp (tests): only that file comes back, read-only
     return a + argv
 
+
+
+# 0319 S1 (plan A): isolation off -> the Agent's whole tree still sees Agent J itself read-only ("light fence").
+def _uv_home(venv: str, h: str) -> str | None:
+    try:
+        with open(os.path.join(venv, "pyvenv.cfg"), encoding="utf-8", errors="replace") as f:
+            m = re.search(r"(?m)^home\s*=\s*(\S.*)$", f.read(8192))
+    except OSError:
+        return None
+    pre = os.path.dirname(m[1].strip()) if m else ""
+    p = _real(pre)   # chairman 12-15 (B): this interpreter only, not uv's whole python folder (uv python install)
+    return p if pre and _under(p, h) and p not in (h, _real(h + "/.local"), _real(h + "/.local/share")) else None
+
+
+def _interp(p: str) -> str:
+    """Chairman 12-15 (B): of uv's interpreter folder only the one this install runs on stays read-only (uv python install)."""
+    up = _real(os.path.dirname(sys.base_prefix))
+    return _real(sys.base_prefix) if os.path.basename(p) == "python" and up == p else p
+
+
+def _self_sets(st, home: str | None = None, environ=None) -> tuple[set, set]:
+    """0319 S1: (code, rest) — Agent J's program files (the owner can unlock them: agentj unlock-self) and its interpreter,
+    state, preferences, units and env (always read-only)."""
+    from . import service
+    from .preferences import path as preferences_path
+    env = os.environ if environ is None else environ
+    h = _real(home or env.get("HOME") or "~")
+    data = env.get("XDG_DATA_HOME") or os.path.join(h, ".local/share")
+    pys = {_interp(p) for p in code_ro(h)}
+    venvs = {p for p in pys if os.path.isfile(os.path.join(p, "pyvenv.cfg"))}
+    pys -= venvs
+    for d in {env.get("UV_TOOL_DIR") or os.path.join(data, "uv/tools"), os.path.join(h, ".local/share/uv/tools")}:
+        v = os.path.join(d, "agentj")
+        if os.path.isdir(v) and not os.path.islink(v):
+            venvs.add(_real(v))
+            pys |= {u} if (u := _uv_home(v, h)) else set()
+    out = pys | {_real(str(st.root)), _real(str(preferences_path().parent)), *other_states(st, home)}
+    from .uv_list import self_paths
+    out |= set(self_paths(h, config=env.get("XDG_CONFIG_HOME")))   # the classifier's set stays a subset of the RO set
+    code = set(venvs)
+    for b in {os.path.join(h, ".local/bin"), env.get("XDG_BIN_HOME") or "", env.get("UV_TOOL_BIN_DIR") or ""} - {""}:
+        try:
+            names = os.listdir(b)
+        except OSError:
+            continue
+        for p in (os.path.join(b, n) for n in names):
+            # security 0319-finish M1: a link counts only when it points into the venv (a relinked launcher must not open
+            # the state root); a plain launcher file named agentj is itself
+            if any(_under(_real(p), v) for v in venvs) or (os.path.basename(p) == "agentj" and not os.path.islink(p)
+                                                           and os.path.isfile(p)):
+                code.add(p)
+    out -= code
+    try:
+        n = service.name()
+        r = service.rescue_name(n)
+    except Exception:  # noqa: BLE001 - a bad AGENTJ_SERVICE_NAME: the defaults
+        n, r = ("net.agentj.host", "net.agentj.rescue") if sys.platform == "darwin" else ("agentj", "agentj-rescue")
+    if sys.platform == "darwin":
+        la = os.path.join(h, "Library/LaunchAgents")
+        return code, out | {os.path.join(la, x) for x in (f"{n}.plist", f"{n}.env", f"{r}.plist")}
+    cfg = env.get("XDG_CONFIG_HOME") or os.path.join(h, ".config")
+    roots = [os.path.join(cfg, "systemd/user"), os.path.join(cfg, "systemd/user.control"), os.path.join(data, "systemd/user")]
+    pre = n.split("-")[0] + "-.service.d"   # systemd prefix drop-in (applies to agentj-rescue too)
+    if os.path.isfile(os.path.join(roots[0], f"{n}.service")):   # review H1: create what does not exist yet, then bind it read-only
+        for d in roots:
+            for x in ("service.d", pre, f"{n}.service.d", f"{r}.service.d"):
+                with contextlib.suppress(OSError):
+                    os.makedirs(os.path.join(d, x), 0o755, exist_ok=True)
+        for f in (service.env_file(n, dict(env)), os.path.join(roots[0], f"{r}.env")):
+            with contextlib.suppress(OSError):
+                os.close(os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
+        with contextlib.suppress(OSError):
+            os.makedirs(os.path.join(cfg, "environment.d"), 0o755, exist_ok=True)
+        out.add(os.path.join(cfg, "environment.d"))
+    out |= {os.path.join(d, f"{u}{x}") for d in roots for u in (n, r) for x in (".service", ".service.d", ".env")}
+    out |= {os.path.join(d, x) for d in roots for x in ("service.d", pre)}
+    return code, out - code
+
+
+def self_ro_paths(st, home: str | None = None, environ=None) -> list[str]:
+    """0319 S1: Agent J's own install, units and state, read-only for the Agent."""
+    code, rest = _self_sets(st, home, environ)
+    return sorted(p for p in code | rest if sys.platform == "darwin" or os.path.lexists(p))
+
+
+def _clear(code, rest) -> set:
+    """M1: what an unlock may open never equals, contains or lies inside a path that stays read-only (state, units …)."""
+    fixed = {_real(p) for p in rest}
+    return {c for c in {_real(p) for p in code} if not any(_under(c, r) or _under(r, c) for r in fixed)}
+
+
+def self_code_paths(st, home: str | None = None, environ=None) -> list[str]:
+    """The part of self_ro_paths the owner's unlock opens (real paths, as mounted)."""
+    code, rest = _self_sets(st, home, environ)
+    return sorted(p for p in _clear(code, rest) if os.path.lexists(p))
+
+
+# Chairman 12-15 (B): setuid tools cannot gain privileges under bwrap (no_new_privs). Each listed one, when installed setuid
+# / setgid, runs through the owner's systemd user manager instead: outside the light fence, as the owner's own shell runs it.
+_SETUID_SHIMS = ("crontab", "at", "atq", "atrm", "batch")
+
+
+def _setuid_tool(name: str) -> str | None:
+    """L4: a root-owned setuid / setgid program in a system directory (never the caller's PATH), real path."""
+    p = shutil.which(name, path=sys_path())
+    try:
+        if not p or not (s := os.stat(p)).st_mode & (stat.S_ISUID | stat.S_ISGID) or s.st_uid != 0:
+            return None
+    except OSError:
+        return None
+    p = _real(p)
+    return p if any(_under(p, _real(d)) for d in sys_path().split(os.pathsep) if d) else None
+
+
+def _shims(st, env) -> list[str]:
+    import shlex
+    run = shutil.which("systemd-run", path=sys_path())
+    rt = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    if not run or not os.path.exists(os.path.join(rt, "systemd/private")):
+        return []
+    d, out = os.path.join(_real(str(st.root)), "fence-shims"), []
+    for name in _SETUID_SHIMS:
+        p = _setuid_tool(name)
+        if not p:
+            continue
+        try:
+            body = (f"#!/bin/sh\n# Agent J light fence: {name} is setuid, so it runs through your systemd user manager.\n"
+                    'if [ -t 0 ] && [ -t 1 ]; then m=--pty; else m=--pipe; fi\n'
+                    f'exec {shlex.quote(run)} --user --quiet --collect --wait "$m" --same-dir ${{EDITOR+-E EDITOR}} '
+                    f'${{VISUAL+-E VISUAL}} ${{LANG+-E LANG}} ${{TERM+-E TERM}} -- {shlex.quote(p)} "$@"\n')
+            f = os.path.join(d, name)
+            os.makedirs(d, 0o700, exist_ok=True)
+            try:
+                with open(f, encoding="utf-8") as r:
+                    same = r.read() == body
+            except OSError:
+                same = False
+            if not same:
+                with open(f + ".tmp", "w", encoding="utf-8") as w:
+                    w.write(body)
+                os.chmod(f + ".tmp", 0o755)
+                os.replace(f + ".tmp", f)
+        except OSError:
+            continue
+        out += ["--ro-bind", f, p]
+    return out
+
+
+def ro_argv(st, workdir: str, home: str | None = None, allow_docker: bool = False, environ=None) -> list[str]:
+    """Light fence prefix (ARCHITECTURE ADR-0319-s1-readonly). Chairman 12-15 (B): protection against accidental edits only —
+    user systemd, D-Bus, docker, the environment and setuid tools stay as the owner's shell has them (`allow_docker` kept
+    for the callers' signature)."""
+    from .self_unlock import unlocked
+    env = os.environ if environ is None else environ
+    home = _real(home or env.get("HOME") or "~")
+    with contextlib.suppress(FileExistsError, FileNotFoundError):
+        os.mkdir(st.perm_dir, 0o700)
+    code, rest = _self_sets(st, home, env)
+    opened = _clear(code, rest) if unlocked(st) else set()
+    ro = sorted(p for p in code | rest if sys.platform == "darwin" or os.path.lexists(p))
+    perm, real = _real(str(st.perm_dir)), [_real(p) for p in ro]
+    hand = os.path.join(_real(str(st.root)), "handoff")   # the shared-session handoff files the Agent writes (agentj-handoff)
+    with contextlib.suppress(FileExistsError, FileNotFoundError):
+        os.mkdir(hand, 0o700)
+    if sys.platform == "darwin":   # a running sandbox cannot change: an unlock opens the next launches
+        ro = [p for p in ro if _real(p) not in opened]
+        real = [_real(p) for p in ro]
+        pins = ancestors(real)
+        prof = "\n".join(["(version 1)", "(allow default)", "(deny file-write*",
+                          *[f'  (subpath (param "RO_{i}"))' for i in range(len(real))], *[f'  (literal (param "RO_L{i}"))' for i in range(len(ro))],
+                          *[f'  (literal (param "PIN_{i}"))' for i in range(len(pins))], ")", '(allow file-write* (subpath (param "PERM")))', '(allow file-write* (subpath (param "HAND")))']) + "\n"
+        params = {"PERM": perm, "HAND": hand, **{f"RO_{i}": p for i, p in enumerate(real)},
+                  **{f"RO_L{i}": p for i, p in enumerate(ro)}, **{f"PIN_{i}": p for i, p in enumerate(pins)}}
+        return [SANDBOX_EXEC, "-p", prof, *[x for k, v in params.items() for x in ("-D", f"{k}={v}")]]
+    a = [exe("bwrap"), "--dev-bind", "/", "/", "--die-with-parent"]
+    a += [x for d in ancestors(real) if not any(_under(d, r) for r in real) for x in ("--bind", d, d)]
+    ro = sorted(dict.fromkeys(_real(p) if os.path.islink(p) else p for p in ro))   # a folder before what lies inside it
+    # program files stay their own mount even while unlocked, so an unlock / its expiry flips running fences (set_code_writable)
+    a += [x for p in ro for x in ("--bind" if _real(p) in opened else "--ro-bind", p, p)] + ["--bind", perm, perm]
+    a += ["--bind", hand, hand] if os.path.isdir(hand) and not os.path.islink(hand) else []
+    a += _shims(st, env)
+    return a + ["--chdir", _real(workdir), "--"]
+
+
+_FLIP = r"""
+import ctypes, os, sys
+fd, rw, paths = int(sys.argv[1]), sys.argv[2] == "rw", sys.argv[3:]
+os.setns(fd, os.CLONE_NEWUSER | os.CLONE_NEWNS)
+libc = ctypes.CDLL(None, use_errno=True)
+class A(ctypes.Structure):
+    _fields_ = [("set", ctypes.c_uint64), ("clr", ctypes.c_uint64), ("prop", ctypes.c_uint64), ("userns", ctypes.c_uint64)]
+bad = 0
+for p in paths:
+    a = A(0, 1, 0, 0) if rw else A(1, 0, 0, 0)
+    if libc.syscall(442, -100, p.encode(), 0x100, ctypes.byref(a), ctypes.sizeof(a)) != 0:   # mount_setattr, MOUNT_ATTR_RDONLY
+        bad += 1
+        print(p, os.strerror(ctypes.get_errno()), file=sys.stderr)
+sys.exit(1 if bad == len(paths) else 0)
+"""
+
+
+def _points(pid: str) -> set:
+    with open(f"/proc/{pid}/mountinfo", encoding="utf-8", errors="replace") as f:
+        return {re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), ln.split()[4]) for ln in f if len(ln.split()) > 4}
+
+
+def _modes(pid: str) -> dict:
+    """mount point → 'ro' | 'rw' (the topmost mount wins)."""
+    out = {}
+    with open(f"/proc/{pid}/mountinfo", encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            x = ln.split()
+            if len(x) > 5:
+                out[re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), x[4])] = "ro" if "ro" in x[5].split(",") else "rw"
+    return out
+
+
+def set_code_writable(st, writable: bool, home: str | None = None, failed: list | None = None) -> int:
+    """Owner unlock / its expiry (Linux): flip Agent J's program-file mounts in every running light fence of this state
+    directory, from outside (the owner of a user namespace holds every capability in it). → fences flipped; a fence whose
+    mounts do not read back as asked is appended to `failed`. Security 0319-finish M2: only light fences of THIS instance —
+    same PID namespace (the full fence has its own) and this instance's perm dir bound on its own (another instance's
+    fence binds this state root whole)."""
+    if not sys.platform.startswith("linux"):
+        return 0
+    code, root, uid = self_code_paths(st, home), _real(str(st.root)), os.getuid()
+    perm, want = _real(str(st.perm_dir)), "rw" if writable else "ro"
+    try:
+        me, mine = os.readlink("/proc/self/ns/mnt"), os.readlink("/proc/self/ns/pid")
+        pids = [p for p in os.listdir("/proc") if p.isdigit()]
+    except OSError:
+        return 0
+    seen, n = set(), 0
+    for pid in pids:
+        try:
+            if (os.stat(f"/proc/{pid}").st_uid != uid or (ns := os.readlink(f"/proc/{pid}/ns/mnt")) == me or ns in seen
+                    or os.readlink(f"/proc/{pid}/ns/pid") != mine):
+                continue
+            points = _points(pid)
+        except OSError:
+            continue
+        hit = [p for p in code if p in points]
+        if root not in points or perm not in points or not hit:
+            continue
+        fd = None
+        try:
+            fd = os.pidfd_open(int(pid))                     # L6: pin the process, then re-check it is the same fence
+            if os.readlink(f"/proc/{pid}/ns/mnt") != ns:
+                continue
+            seen.add(ns)
+            subprocess.run([sys.executable, "-I", "-S", "-c", _FLIP, str(fd), want, *hit], pass_fds=(fd,),   # L5: no site
+                           capture_output=True, timeout=10, env={"PATH": sys_path(), "LANG": "C"})
+            modes = _modes(pid)                              # L1: read back every mount, not the helper's exit code
+            if all(modes.get(p) == want for p in hit):
+                n += 1
+            elif failed is not None:
+                failed.append(int(pid))
+        except (OSError, subprocess.SubprocessError, ValueError):
+            if failed is not None and ns in seen:
+                failed.append(int(pid))
+        finally:
+            if fd is not None:
+                os.close(fd)
+    return n
+
+
+_RO_CACHE: dict[str, str | None] = {}
+
+
+def ro_problem(st, workdir: str) -> str | None:
+    """None when the light fence starts, else the reason (probed once, logged)."""
+    if getattr(st, "root", None) is None:
+        return "no_state"
+    key = f"{st.root}|{workdir}"
+    if key in _RO_CACHE:
+        return _RO_CACHE[key]
+    with _PROBE_LOCK:
+        if key not in _RO_CACHE:
+            mac = sys.platform == "darwin"
+            why = ("unsupported_os" if not mac and not sys.platform.startswith("linux") else
+                   "no_sandbox_exec" if mac and not os.access(SANDBOX_EXEC, os.X_OK) else "no_bwrap" if not mac and not bwrap_exe() else None)
+            if why is None:
+                try:
+                    r = subprocess.run(ro_argv(st, workdir) + ["/bin/sh", "-c", "exit 0"], capture_output=True, timeout=10,
+                                       cwd=workdir, env={"PATH": sys_path(), "LANG": "C"})
+                    why = None if r.returncode == 0 else "sandbox_failed" if mac else \
+                        "apparmor_userns" if apparmor_userns_restricted() else "bwrap_failed"
+                except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+                    why = "sandbox_failed" if mac else "bwrap_failed"
+            _RO_CACHE[key] = why
+            st.log("agent_ro_fence", status="unavailable" if why else "on", reason=why)
+    return _RO_CACHE[key]
+
+
+def ro_wrap(st, argv: list[str], workdir: str, allow_docker: bool = False) -> list[str]:
+    """argv inside the light fence; unchanged when it cannot start."""
+    if ro_problem(st, workdir):
+        return list(argv)
+    try:
+        return ro_argv(st, workdir, allow_docker=allow_docker) + list(argv)
+    except (OSError, ValueError, TypeError):
+        st.log("agent_ro_fence", status="unavailable", reason="argv_failed")
+        return list(argv)
 
 REASONS = {
     "unsupported_os": "这个系统上还没有 Agent 隔离（支持 Linux 与 macOS；Windows 请用 WSL2）",

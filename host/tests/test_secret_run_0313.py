@@ -699,6 +699,7 @@ class FencedRun(Base):
         self.host.agent_cfg["fence"] = True
         sub = self.x / "sub"
         sub.mkdir()
+        (self.x / "env-seen.json").write_text("{}")   # 0319 S1: the run uses a read-only copy; files beside it must exist
         r = await self.run_("python3", str(self.script), cwd=sub)
         self.assertEqual((r["status"], r["exit_code"]), ("completed", 0), r)
         seen = self.seen_env()
@@ -763,7 +764,7 @@ class CliJourney(Base):
         self.assertNotIn(DECOY, json.dumps(self.seen_env()))
         self.assertEqual(self.seen_env()["argv"][1:], ["--voice", "a"])
         (self.x / "mode").write_text("")
-        rc, out, err = await self.cli("run", "--name", NAME, "--json", "--", "python3", "tts.py")
+        rc, out, err = await self.cli("run", "--name", NAME, "--json", "--", "python3", "tts.py", "--voice", "a")   # 0319 R2-D: same argv
         res = json.loads(out)
         self.assertEqual((rc, res["status"], res["card"]), (0, "completed", False), err)
         self.assertEqual(len(self.asks), 1)

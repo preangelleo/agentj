@@ -274,7 +274,8 @@ class CardListInventory(unittest.TestCase):
                           'agentj core mcp add', 'agentj learn', 'agentj plaza',
                           'FriendsTellOnce', 'agentj local record', 'agentj local relink',
                           'agentj relay', 'agentj google youtube upload',
-                          'agentj notify allow'}, set(approval_offlist.CARD_LIST))   # R-0087: held-notify registration card
+                          'agentj notify allow',   # R-0087: held-notify registration card
+                          'agentj unlock-self'}, set(approval_offlist.CARD_LIST))   # 0319 (chairman 12-15): owner unlock card
         self.assertEqual({'AskUserQuestion'}, set(approval_offlist.NATIVE_CARDS))
 
 

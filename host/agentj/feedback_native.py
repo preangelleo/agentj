@@ -281,7 +281,14 @@ class Binding:
             wrapped = Path(os.readlink(proc / str(anchor) / 'exe')).name == 'bwrap'
             if getattr(self.agent, 'cfg', {}).get('fence') and not wrapped:
                 return None
-            if wrapped:
+            from .approval_material import _ro_child
+            light = wrapped and not getattr(self.agent, 'cfg', {}).get('fence') and _ro_child(anchor)
+            if light:                   # 0319 S1: the light fence's one harness, as if unfenced
+                child = peer_origin._stat(proc, light)
+                if not child or child[1] != anchor:
+                    return None
+                anchor, row = light, child
+            elif wrapped:
                 children = (proc / str(anchor) / 'task' / str(anchor) / 'children').read_text().split()
                 if len(children) != 1:
                     return None

@@ -42,7 +42,9 @@ export function paint(p) {
     if(lines.chain) row(t('p572source.chain'),lines.chain);
     // #0304 A2①: an owner turn quoting material is named by #541's warning line (channel + 「发起人是你」), not 「来源未经确认」
     const quoted = s.suspicious === true && s.root?.verified === true;
-    if (!quoted && !verifiedPlazaForward(p) && (s.verified !== true || s.suspicious === true)) row('',t('p572source.external'));
+    const hostTyped = (s.source_trust === 'host' || s.source_trust === 'host_read' ||
+      (p.envelope_verified === true && s.source_trust === 'owner' && s.source_type === 'owner_terminal' && s.channel === 'host')) && s.suspicious !== true;
+    if (!quoted && !hostTyped && !verifiedPlazaForward(p) && (s.verified !== true || s.suspicious === true)) row('',t('p572source.external'));
     if (!p.envelope_verified) row('',t('p572source.invalid'));
   }
   box.hidden = !box.childNodes.length;

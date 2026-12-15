@@ -213,6 +213,8 @@ class OwnerAvatar:
                 if bad:
                     return _fail("fence")
                 argv = await asyncio.to_thread(fence.wrap, host.st, argv, wd, allow_docker=cfg.get("docker", False))
+            else:
+                argv = await asyncio.to_thread(fence.ro_wrap, host.st, argv, wd, allow_docker=cfg.get("docker", False))
             env = fence.launch_environment(env, cfg.get("docker", False), "claude")
             line = (channel_images.claude_input(text, list(images)) if images else
                     json.dumps({"type": "user", "message": {"role": "user", "content": text}}, ensure_ascii=False) + "\n")

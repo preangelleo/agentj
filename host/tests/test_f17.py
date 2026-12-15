@@ -324,7 +324,7 @@ class Flows(unittest.TestCase):
         async def script(host, s, ph):
             c = await self.wait_card()
             self.assertEqual((c["kind"], c["cmd"], c["why"], c["effect"]), ("sudo", "sh -c 'echo installed; id -un >/dev/null'",
-                                                                             "装 ffmpeg 转码", "装一个系统包"))
+                                                                             "装 ffmpeg 转码", "装一个系统包\n执行目录 / runs in: " + os.path.realpath(self.d)))
             self.assertLessEqual(c["ttl"], 120)
             await host._app(s, answer(ph, c, True, PW))
         res, host, ph = self.run_flow({**self.REQ, "cwd": str(self.d)}, script)
@@ -586,7 +586,9 @@ class Helper(unittest.TestCase):
         self.assertTrue(src.startswith("#!/usr/bin/python3 -I -S"))
         self.assertNotIn("agentj", "".join(l for l in src.splitlines() if l.startswith(("import", "from"))))
 
-    def helper_req(self, ph, argv, *, ts=None, n=None, why="w", effect="", device=None, sk=None):
+    def helper_req(self, ph, argv, *, ts=None, n=None, why="w", effect=None, device=None, sk=None):
+        from agentj import elevate_helper as eh
+        effect = eh.RULES["CWD"] + os.path.realpath(self.d) if effect is None else effect   # 0319 M3: the signed cwd line
         ch = self.st.config()["channel"]
         n = n or os.urandom(16).hex()
         ts = int(time.time() * 1000) if ts is None else ts
@@ -594,12 +596,18 @@ class Helper(unittest.TestCase):
         dg = elevate.shown_digest("sudo", elevate.shown_fields(card))
         rid = os.urandom(16).hex()
         sig = (sk or ph.sk).sign(elevate.signed_message(ch, device or ph.did, rid, "sudo", "allow", n, ts, dg, None))
-        return {"channel": ch, "device": device or ph.did, "id": rid, "n": n, "ts": ts, "sig": wire.b64u(sig), "argv": argv,
-                "why": why, "effect": effect, "cwd": str(self.d)}
+        req = {"channel": ch, "device": device or ph.did, "id": rid, "n": n, "ts": ts, "sig": wire.b64u(sig), "argv": argv,
+               "why": why, "effect": effect, "cwd": os.path.realpath(self.d)}
+        if getattr(ph, "auth", None):   # 0319 M3: root runs need the passkey (UV) assertion over this card
+            a = ph.auth.assert_(passkey.elevate_challenge(ch, device or ph.did, rid, "sudo", n, dg), b"0", nonce=b"0", flags=0x05)
+            req["fa"] = {k: a[k] for k in ("id", "cd", "ad", "sig")}
+        return req
 
     def test_helper_runs_only_signed_fresh_unreplayed(self):
         from agentj import elevate_helper as eh
         ph = Phone(self.st)
+        ph.auth = Authenticator()
+        self.assertTrue(self.st.set_passkey(ph.pub, pk_record(ph.auth)))   # 0319 M3: the helper checks UV itself
         cmd = sandbox_helper(self.d, eh.keys_doc(self.st))
         run = lambda req: subprocess.run(cmd, input=json.dumps(req).encode(), capture_output=True, timeout=60)  # noqa: E731
         req = self.helper_req(ph, ["/usr/bin/printf", "as-root\n"])

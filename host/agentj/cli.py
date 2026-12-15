@@ -4207,6 +4207,8 @@ def main(argv=None):
     wfrun.add_parser(sub)
     from . import keep_awake
     keep_awake.add_parser(sub)
+    from . import self_unlock
+    self_unlock.add_parser(sub)
     from . import browser
     browser.add_parser(sub)
     from . import first_run, google
@@ -4336,7 +4338,7 @@ def main(argv=None):
     host_owned = (host_owned or (a.cmd == "tasks" and a.mode == "list")
                   or (a.cmd == "news" and a.release is not None))
     host_owned = host_owned and (host_diagnostics.agent_side() or (a.cmd == "news" and a.release is not None))
-    if not host_owned and a.cmd not in NO_MIGRATE and not (a.cmd == "report" and getattr(a, "action", None)) and a.cmd not in ("keep-awake", "browser") and not (a.cmd == "doctor" and (a.isolation_only or a.read_only or a.latency)):
+    if not host_owned and a.cmd not in NO_MIGRATE and not (a.cmd == "report" and getattr(a, "action", None)) and a.cmd not in ("keep-awake", "browser", "unlock-self") and not (a.cmd == "doctor" and (a.isolation_only or a.read_only or a.latency)):
         from . import migrate
         try:
             if legacy is None and a.cmd == "serve" and not migrate._interactive():

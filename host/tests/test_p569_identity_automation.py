@@ -23,14 +23,14 @@ def core(lang):
 class IdentityV23(unittest.TestCase):   # 0.30.0: core v30; the v23 rules below must survive it
     def test_manifest_version_and_hashes(self):
         man = json.loads((main_identity.DATA / "manifest.json").read_text())
-        self.assertEqual(man["version"], 30)
-        self.assertEqual(main_identity.VERSION, 30)
-        self.assertEqual(main_identity.verify_core()["version"], 30)
+        self.assertEqual(man["version"], 31)
+        self.assertEqual(main_identity.VERSION, 31)
+        self.assertEqual(main_identity.verify_core()["version"], 31)
         for lang in ("zh", "en"):
             digest = hashlib.sha256((main_identity.DATA / f"core.{lang}.md").read_bytes()).hexdigest()
             self.assertEqual(man["hashes"][lang], digest)
             self.assertEqual(main_identity.HASHES[lang], digest)
-            self.assertTrue(core(lang).splitlines()[0].endswith("v30"))
+            self.assertTrue(core(lang).splitlines()[0].endswith("v31"))
 
     def test_self_repair_and_reporting_in_every_mode(self):
         for lang, policy in (("zh", "所有档"), ("en", "every mode")):

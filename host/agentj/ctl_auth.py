@@ -8,7 +8,7 @@ owner's phone off) — need a one-time claim, asked for on the same connection (
 - `{"cmd":"claim"}` → a token for this connection's peer process, single use, CLAIM_TTL s. It is refused when the peer
   (SO_PEERCRED / LOCAL_PEERPID) descends from a process serve runs or serves (owned Agent, scheduled task, the shared
   session), carries an Agent harness marker in its environment (Linux /proc, macOS KERN_PROCARGS2), has an environment
-  that cannot be read (0.31.1; not on a host that was never paired), or cannot be identified at all.
+  that cannot be read (0.31.1; not on a host that was never paired), cannot be identified at all, or is `detached()`.
 - `resume` additionally needs the remote pairing password, verified here by serve (the CLI checks it too), or — without one — a
   terminal on the caller's stdin.
 - `passphrase_consent` / `passphrase_replace` (#118, pass_reset.py) also need a terminal on the caller's stdin, a paired
@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -117,6 +118,62 @@ def refusal(pid, serve_pid: int, agent_pids, never_paired: bool = False) -> str 
     return None
 
 
+TRANSIENT = re.compile(r"run-[0-9a-z]+(?:-[0-9a-z]+)*\.service|(?:atd|crond?|cronie|anacron)\.service")
+
+
+def _cgroup(pid):
+    from .term_pty import _cg_path
+    return _cg_path(pid) if sys.platform.startswith("linux") else None
+
+
+def _sid(pid):
+    try:
+        return os.getsid(pid)
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def _ppid(pid):
+    from .shared_hook import _ppid as ppid
+    return ppid(pid)
+
+
+def _comm(pid) -> str:
+    with contextlib.suppress(OSError, TypeError):
+        return Path(f"/proc/{int(pid)}/comm").read_text().strip()
+    return ""
+
+
+def detached(pid, serve_pid=None) -> str | None:
+    """R2-A: None = may be the owner's terminal. Else: in serve's unit / an agentj-work scope; in a systemd-run, at or cron
+    unit; no HOME (`env -i`); or its session leader's parent is the service manager. Unknown facts = None."""
+    me = os.getpid() if serve_pid is None else serve_pid
+    if type(pid) is not int or pid <= 1:
+        return "unverifiable"
+    if pid == me:
+        return None
+    cg, own = _cgroup(pid), _cgroup(me)
+    if cg and own:
+        with contextlib.suppress(Exception):
+            from . import service
+            if own.endswith("/" + service.name() + ".service") and (cg + "/").startswith(own + "/"):
+                return "agent"
+        if cg != own and any(p.startswith("agentj-work-") for p in cg.split("/")):
+            return "agent"
+        if cg != own and any(TRANSIENT.fullmatch(p) for p in cg.split("/")):
+            return "detached"
+    env = _environ(pid)
+    if env is not None and "HOME" not in env:
+        return "detached"
+    sid = _sid(pid)
+    if sid is None or sid == _sid(me) or sid not in ancestors(pid):
+        return None                          # serve's own session, or the leader is gone: not judged here
+    up = _ppid(sid)
+    if up is not None and (up <= 1 or (sys.platform.startswith("linux") and _comm(up) == "systemd")):
+        return "detached"
+    return None
+
+
 def ctty(pid) -> int | None:
     """w2-sec M-1: the controlling terminal's device number (Linux /proc/<pid>/stat field 7, tty_nr); 0 = none, None = unreadable."""
     try:
@@ -129,6 +186,10 @@ def ctty(pid) -> int | None:
 
 
 def has_tty(pid) -> bool:
+    return _has_tty(pid) and detached(pid) is None
+
+
+def _has_tty(pid) -> bool:
     """The peer's stdin is a terminal (Linux /proc). P176: macOS has no /proc — there the peer's controlling terminal (`ps`).
     w2-sec M-1: on Linux the controlling terminal decides too: a process whose controlling terminal is a live web-terminal
     PTY is never "at the computer" (`</dev/tty` there has rdev 5,0, not the PTY's), and stdin = /dev/tty means "use the

@@ -757,6 +757,8 @@ class SharedCodexAgent(CodexAgent):
             with contextlib.suppress(asyncio.CancelledError): await self.observer
         await super().stop()
         self.follow_status(None)
+        if getattr(self,'hook_guard',None):
+            self.hook_guard.cancel()
         if self.risk_channel:
             await self.risk_channel.stop()
 
@@ -765,6 +767,9 @@ class SharedCodexAgent(CodexAgent):
             self.risk_channel=shared_hook.Channel(self.risk,shared_hook.channel_path(self.host.st.root,'codex'))
             await self.risk_channel.start()
             shared_hook.install(self.cfg['dir'],self.risk_channel.path,family='codex')
+            d,c=self.cfg['dir'],self.risk_channel.path
+            self.hook_guard=asyncio.ensure_future(shared_hook.guard(self.host,'Codex',lambda:shared_hook.missing(d,c,'codex'),
+                                                                     lambda:shared_hook.install(d,c,family='codex')))
         return await super()._spawn()
 
     def argv(self):

@@ -38,6 +38,7 @@
     "plaza.install.package_review": {"zh": "没有安装：发布方变更或静态审计拦截，需要按广场的审核规则处理。", "en": "NOT INSTALLED: a publisher change or a blocked audit requires Plaza review."},
     "plaza.install.no_signature": {"zh": "没有安装：未取得有效的手机签名授权，请重新发起安装确认。", "en": "NOT INSTALLED: no valid phone authorization was obtained. Request installation approval again."},
     "plaza.install.denied": {"zh": "没有安装：你已在手机上拒绝这次安装。", "en": "NOT INSTALLED: you declined this installation on the phone."},
+    "plaza.install.remote_gone": {"zh": "没有安装：遥控器已断开，没人签卡；打开手机上的 Agent J 再说一次", "en": "NOT INSTALLED: remote disconnected; no remote online to sign the card. Open Agent J on your phone, ask again."},
     "plaza.install.timeout": {"zh": "没有安装：手机确认卡已超时，请重新发起安装确认。", "en": "NOT INSTALLED: the phone approval card expired. Request installation approval again."},
     "clear.greet": {
       "zh": {

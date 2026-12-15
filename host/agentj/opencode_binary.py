@@ -148,6 +148,9 @@ def version(path,source,launch=None):
                     raise ProbeError('fence_unavailable')
                 command=fence.wrap(launch[0],command,root,allow_docker=bool(launch[1].get('docker')))
                 env=fence.launch_environment(env,bool(launch[1].get('docker')),'opencode')
+            elif launch and launch[0] is not None:
+                from . import fence
+                command=fence.ro_wrap(launch[0],command,root,allow_docker=bool(launch[1].get('docker')))
             proc=subprocess.run(command,env=env,cwd=root,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL,text=True,timeout=3)
         match=VERSION.fullmatch(proc.stdout.strip()) if proc.returncode==0 else None

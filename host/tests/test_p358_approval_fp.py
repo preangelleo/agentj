@@ -216,7 +216,7 @@ class Dumps(unittest.TestCase):
         serve = (src / "serve.py").read_text()
         self.assertIn("    def _classify(self, tool, tool_input):", serve)
         self.assertIn("        return danger.Verdict()", serve.split("    def _classify(self, tool, tool_input):", 1)[1][:400])
-        self.assertIn("uv_list.protected_targets(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host))",
+        self.assertIn("uv_list.protected_targets(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host), host=self.host)",
                       (src / "shared.py").read_text())
         self.assertIn("a.cfg.get('dir')", (src / "shared_risk.py").read_text())
         self.assertIn("cwd=event.get('cwd')", (src / "shared_hook.py").read_text())

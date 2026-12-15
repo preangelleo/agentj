@@ -221,7 +221,8 @@ class InstallCard(CardFixture):
         with mock.patch.object(self.host, "_park", side_effect=AssertionError("own card must not park")):
             rc, out = self.install_flow("disconnect")
         self.assertEqual(rc, market.EXIT_PERMISSION, out)
-        self.assertEqual(self.replies[-1]["why"], "timeout")
+        self.assertEqual(self.replies[-1]["why"], "remote_gone")      # 0.31.19 2b: nobody online -> remote-gone words
+        self.assertIn("遥控器已断开", out)
         self.assertFalse((self.e.root / "installed" / "demo-flow").exists())
 
     def test_missing_paired_device_reports_no_device(self):      # #428: the real reason, not "no signature"

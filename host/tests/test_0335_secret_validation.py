@@ -166,18 +166,22 @@ class SecretValidation(unittest.IsolatedAsyncioTestCase):
 
     async def test_chat_display_budgets_and_verifier_delivery(self):
         purpose = '🌿' * 143 + ' password=x'
-        one = await self.wire_card(purpose=purpose, verify_url='https://example.invalid/v1/models/{value}?q={value}')
-        two = await self.wire_card(verify_url='https://example.invalid/v1/models/lookup?q={value}')
+        # 0319 R2-E: {value} only in a header or the path of a known service, never a query
+        one = await self.wire_card(purpose=purpose, verify_url='https://api.telegram.org/bot{value}/getMe')
+        two = await self.wire_card(verify_url='https://api.telegram.org/getMe')
         self.assertLessEqual(wire.units(one['purpose']), 300)
         self.assertEqual(one['purpose'], one['reason'])
         self.assertNotIn('password=x',one['purpose'])
-        self.assertNotIn('/v1/models/', one['verify'])
+        self.assertNotIn('/getMe', one['verify'])
         self.assertIn('header Authorization', one['verify'])
         self.assertIn('URL path', one['verify'])
-        self.assertIn('URL query #1', one['verify'])
+        self.assertNotIn('URL query', one['verify'])
         self.assertNotEqual(one['verify'], two['verify'])
         for card in (one,two):
             await self.host._app(self.s, answer(self.ph, card, False))
+        for url in ('https://example.invalid/v1/models/{value}?q={value}', 'https://api.telegram.org/x?q={value}'):
+            with self.assertRaises(elevate.Refused):
+                elevate.norm_secret(self.req(verify_url=url), self.st.root)
 
     async def test_optional_http_runs_after_storage_and_reports_actual_status(self):
         path = self.d / 'value'
@@ -207,19 +211,20 @@ class SecretValidation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(path.read_text(),'ID=before\n')
 
     async def test_reserved_http_header_and_query_delivery_description(self):
-        m = await self.wire_card(verify_url='https://example.invalid/verify?raw=0&opaque={value}',
+        with self.assertRaises(elevate.Refused):   # 0319 R2-E: the value never goes into a query
+            elevate.norm_secret(self.req(verify_url='https://example.invalid/verify?raw=0&opaque={value}'), self.st.root)
+        m = await self.wire_card(verify_url='https://example.invalid/verify?raw=0',
                                  verify_header='uSeR-aGeNt: sensitive {value}')
         self.assertNotIn('header uSeR-aGeNt',m['verify'])
-        self.assertNotIn('opaque',m['verify'])
         self.assertNotIn('sensitive',m['verify'])
-        self.assertIn('URL query #2 (value)', m['verify'])
+        self.assertIn('no value sent', m['verify'])
         c = self.el.cards[m['id']]
         # Exercise the actual urllib Request/header/template construction with an in-memory receiver.
         class Receiver:
             def open(receiver, request, timeout):
                 self.assertEqual((self.d/'value').read_text(), 'fixture-only')
                 self.assertEqual(request.get_header('User-agent'), 'agentj')
-                self.assertEqual(request.selector, '/verify?raw=0&opaque=fixture-only')
+                self.assertEqual(request.selector, '/verify?raw=0')
                 from types import SimpleNamespace
                 return contextlib.nullcontext(SimpleNamespace(status=204))
         with patch.object(elevate.urllib.request, 'build_opener', return_value=Receiver()):
@@ -239,17 +244,21 @@ class SecretValidation(unittest.IsolatedAsyncioTestCase):
         server = await asyncio.start_server(receiver, '127.0.0.1', 0)
         async with server:
             port = server.sockets[0].getsockname()[1]
-            m = await self.wire_card(verify_url=f'http://127.0.0.1:{port}/me?k={{value}}#local-note',
-                                     verify_header='Connection: {value}')
-            self.assertNotIn('header Connection', m['verify'])
-            self.assertIn('URL query #1 (value)', m['verify'])
+            m = await self.wire_card(verify_url=f'http://127.0.0.1:{port}/me?k=1#local-note',
+                                     verify_header='X-Check: {value}')   # 0319 R2-E: header only, no query value
+            self.assertIn('header X-Check', m['verify'])
+            reserved = await self.wire_card(verify_url=f'http://127.0.0.1:{port}/me', verify_header='Connection: {value}')
+            self.assertNotIn('header Connection', reserved['verify'])   # review L3: urllib fixes Connection; the value never goes out
+            self.assertIn('no value sent', reserved['verify'])
+            await self.host._app(self.s, answer(self.ph, reserved, False))
             c = self.el.cards[m['id']]
             with patch.dict(os.environ, {'no_proxy':'127.0.0.1', 'NO_PROXY':'127.0.0.1'}):
                 await self.host._app(self.s, answer(self.ph, m, True, 'fixture-only'))
                 result = await asyncio.wait_for(c['fut'],5)
             wire_data = await asyncio.wait_for(received, 2)
         self.assertEqual((result['result'], result['receipt']['verify']), ('saved','ok'))
-        self.assertIn(b'GET /me?k=fixture-only HTTP/1.1', wire_data)
+        self.assertIn(b'GET /me?k=1 HTTP/1.1', wire_data)
+        self.assertIn(b'X-Check: fixture-only', wire_data)
         self.assertIn(b'Connection: close', wire_data)
         self.assertNotIn(b'local-note', wire_data)
 

@@ -262,8 +262,8 @@ class PhoneSandbox(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.a.authorized_launch_argv(['true']),['fenced','true'])
         self.assertFalse(self.host.asks)
         self.a.cfg['fence']=False
-        with patch.object(fence,'problem') as probe:
-            self.assertEqual(await self.a.authorized_launch_argv(['true']),['true']);probe.assert_not_called()
+        with patch.object(fence,'problem') as probe,patch.object(fence,'ro_wrap',side_effect=lambda st,a,*x,**k:['ro',*a]):   # 0319 S1: light fence
+            self.assertEqual(await self.a.authorized_launch_argv(['true']),['ro','true']);probe.assert_not_called()
 
 
 if __name__=='__main__':unittest.main()

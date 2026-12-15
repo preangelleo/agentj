@@ -1,23 +1,8 @@
-"""F17 advanced (P46): the admin helper — type the password once; direct commands then need 「同意」, while shells/interpreters still require a password.
-
-`agentj sudo-helper install` asks for ONE ordinary sudo card (the password typed on the phone, §11). That card's command:
-1. copies three files the host just generated into a root-owned staging folder (a snapshot the user can no longer change),
-2. checks each copy against the SHA-256 printed in the command itself (so the phone shows, and signs, exactly what goes in),
-3. installs them: the helper `/usr/local/libexec/agentj-elevate-<uid>` (root, 0755, Python standard library only, run as
-   `/usr/bin/python3 -I -S`, so nothing the user owns is imported), the allowlist `/etc/agentj/elevate-keys-<uid>.json` (root, 0644:
-   this host's channel + the Ed25519 approval keys of the phones paired NOW), and a sudoers drop-in that lets this one user run
-   exactly that helper command line without a password (checked with `visudo -cf` before it is moved into place).
-
-Why this is not "passwordless sudo for the Agent": the Agent is the same OS user and CAN run the helper, but the helper runs
-nothing without a fresh Ed25519 signature from a phone in its root-owned allowlist over `agentjarvis-elevate-v1 …` for THIS
-argv / why / effect (it recomputes the digest itself), a timestamp within ±120 s of its own clock and a nonce it has never seen
-(root-owned ledger, 10 min). The phone's private key is a non-extractable WebCrypto key; the Agent never holds it. A phone
-removed from Agent J must also leave the helper: `agentj sudo-helper sync` (one password card) or `uninstall`.
-
-Not done here (GAP, reported): Face ID / WebAuthn user verification before 「同意」; Windows (UAC cannot be fed remotely;
-only a service-style helper would work); a macOS privileged helper (SMJobBless / SMAppService) — on macOS the same sudoers
-helper is generated (`root:wheel`, `shasum -a 256`), covered by static tests only.
-"""
+"""F17 advanced (P46) admin helper — ARCHITECTURE ADR-A155 + ADR-0319-sudo-uv. One password card installs (hash-pinned,
+from a root-owned snapshot) a root-owned stdlib helper run as `python3 -I -S`, its allowlist (channel; each phone's Ed25519
+and passkey key) and a sudoers line for exactly that helper. The Agent can call it but cannot sign: it runs one command only
+with a fresh phone signature AND user-verified passkey assertion over this argv / why / effect (cwd line), ts ±120 s, an
+unseen nonce. Wrappers / interpreters need a password card. A removed phone: `agentj sudo-helper sync` or `uninstall`."""
 from __future__ import annotations
 
 import hashlib
@@ -45,12 +30,59 @@ HELPER_CMD = [PYTHON, "-I", "-S", HELPER]
 # The helper itself: standalone, standard library only (it runs as root; it must not import anything the user can write).
 HELPER_SOURCE = r'''#!/usr/bin/python3 -I -S
 """Agent J admin helper (F17). Runs ONE command as root when a paired phone signed it. Installed by `agentj sudo-helper`.
-stdin: {"channel","device","id","n","ts","argv","why","effect","cwd","sig"} → the command's stdout / stderr / exit status."""
-import fcntl, hashlib, json, os, re, shlex, subprocess, sys, time
+stdin: {"channel","device","id","n","ts","argv","why","effect","cwd","sig","fa"} → the command's stdout / stderr / exit status."""
+import base64, fcntl, hashlib, json, os, re, shlex, subprocess, sys, time, urllib.parse
 
 KEYS = "/etc/agentj/elevate-keys.json"
 STATE = "/var/lib/agentj-elevate"
 CONTEXT = "agentjarvis-elevate-v1"
+UVLABEL = "agentjarvis/passkey/elevate/v1"
+CWD = "\u6267\u884c\u76ee\u5f55 / runs in: "
+SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# 0319 (026#1, N4): the one list (serve uses it too): these run other programs → password, never approve-only
+PW = (r"(?:r?bash|sh|ash|dash|zsh|ksh|mksh|t?csh|fish|busybox|toybox|python[^/]*|pypy[^/]*|node(?:js)?|perl(?:[0-9.]+)?"
+      r"|lua(?:jit)?[0-9.]*|ruby[0-9.]*|irb[0-9.]*|php[0-9.]*|tclsh[0-9.]*|wish[0-9.]*|expect|deno|bun|java|jshell|osascript"
+      r"|pwsh|mise|asdf|rtx|env|timeout|nice|ionice|nohup|stdbuf|setsid|chrt|taskset|flock|xargs|parallel|watch|time|sudo|sudoedit"
+      r"|doas|su|runuser|pkexec|setpriv|capsh|chroot|unshare|nsenter|script|strace|ltrace|gdb|systemd-run|start-stop-daemon"
+      r"|run-parts|make|gmake|bmake|[gmn]?awk|git|vim?|nvim|r?view|ex|vimdiff|emacs[^/]*|nano|ed|less|more|man|ssh|scp|sftp|socat)")
+# name → (words, long options incl. getopt abbreviations, short letters)
+COND = {"find": ("-exec -execdir -ok -okdir", "", ""), "rsync": ("", "--rsh --rsync-path", "e"),
+        "systemctl": ("edit link set-environment import-environment", "", ""), "apt-get": ("", "--option --config-file", "oc"),
+        "tar": ("", "--checkpoint-action --to-command --use-compress-program --info-script --new-volume-script --rsh-command "
+                "--rmt-command", "IF")}
+COND.update(apt=COND["apt-get"], gtar=COND["tar"], bsdtar=COND["tar"])
+
+def password_needed(argv, reals=()):
+    names = {os.path.basename(argv[0])} | {os.path.basename(r) for r in reals if r}
+    if any(re.fullmatch(PW, n) for n in names):
+        return True
+    for n in names & set(COND):
+        words, longs, letters = COND[n][0].split(), COND[n][1].split(), COND[n][2]
+        for i, a in enumerate(argv[1:]):
+            k = a.split("=", 1)[0]
+            short = a[:1] == "-" and a[1:2] != "-" or (i == 0 and n.endswith("tar"))
+            if a in words or len(k) > 3 and k[:2] == "--" and any(o.startswith(k) for o in longs) \
+                    or short and any(c in a for c in letters) or n == "systemctl" and "/" in a and a[:1] != "-":
+                return True
+    return False
+
+def resolve(a0):
+    for p in ([a0] if os.path.isabs(a0) else [] if "/" in a0 else [os.path.join(d, a0) for d in SAFE_PATH.split(":")]):
+        if os.path.isfile(p) and os.access(p, os.X_OK) and root_safe(os.path.dirname(p)):
+            return os.path.realpath(p)
+    return None
+
+def root_safe(p):
+    try:
+        while True:
+            s = os.stat(p)
+            if s.st_uid or s.st_mode & 0o022:
+                return False
+            if p == os.path.dirname(p):
+                return True
+            p = os.path.dirname(p)
+    except OSError:
+        return False
 
 # ---- Ed25519 verification, RFC 8032 §5.1.7 (cofactorless), extended coordinates
 P = 2 ** 255 - 19
@@ -115,8 +147,61 @@ def ed25519_verify(pub, msg, sig):
         return False
 
 def unb64u(s):
-    import base64
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+# ---- P-256 ECDSA, affine (the key is from the root-owned allowlist)
+EP = 2 ** 256 - 2 ** 224 + 2 ** 192 + 2 ** 96 - 1
+EN = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+EG = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296,
+      0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5)
+
+def _ea(p, q):
+    if p is None or q is None:
+        return p or q
+    if p[0] == q[0] and (p[1] + q[1]) % EP == 0:
+        return None
+    m = (3 * p[0] * p[0] - 3) * pow(2 * p[1], EP - 2, EP) if p == q else (q[1] - p[1]) * pow(q[0] - p[0], EP - 2, EP)
+    x = (m * m - p[0] - q[0]) % EP
+    return x, (m * (p[0] - x) - p[1]) % EP
+
+def _em(k, p):
+    r = None
+    while k:
+        if k & 1:
+            r = _ea(r, p)
+        p, k = _ea(p, p), k >> 1
+    return r
+
+def uv_ok(k, fa, req, digest):
+    try:
+        cd, ad, sig = (unb64u(fa[x]) for x in ("cd", "ad", "sig"))
+        c, m = json.loads(cd), ad + hashlib.sha256(cd).digest()
+        ch = hashlib.sha256("\n".join([UVLABEL, req["channel"], req["device"], req["id"], "sudo", "approve", req["n"],
+                                       digest]).encode()).digest()
+        if (unb64u(fa["id"]) != unb64u(k["id"]) or c["type"] != "webauthn.get" or "topOrigin" in c
+                or c["challenge"].rstrip("=") != base64.urlsafe_b64encode(ch).decode().rstrip("=")
+                or c.get("crossOrigin", False) is not False or urllib.parse.urlsplit(c["origin"]).hostname != k["rp"]
+                or ad[:32] != hashlib.sha256(k["rp"].encode()).digest() or ad[32] & 5 != 5):
+            return False
+        v, h = k["k"], hashlib.sha256(m).digest()
+        if k["alg"] == -8:
+            return ed25519_verify(unb64u(v[0]), m, sig)
+        if k["alg"] != -7 or sig[0] != 0x30 or sig[1] != len(sig) - 2:
+            return False
+        rs, i = [], 2
+        while i < len(sig):
+            if sig[i] != 2:
+                return False
+            rs.append(int.from_bytes(sig[i + 2:i + 2 + sig[i + 1]], "big"))
+            i += 2 + sig[i + 1]
+        r, s = rs
+        if i != len(sig) or not (0 < r < EN and 0 < s < EN):
+            return False
+        w = pow(s, EN - 2, EN)
+        pt = _ea(_em(int.from_bytes(h, "big") * w % EN, EG), _em(r * w % EN, (int(v[0], 16), int(v[1], 16))))
+        return pt is not None and pt[0] % EN == r
+    except Exception:
+        return False
 
 def _h(s):
     return hashlib.sha256(s.encode()).hexdigest()
@@ -131,19 +216,27 @@ def main():
     try:
         req = json.loads(sys.stdin.read(70000))
         keys = json.load(open(KEYS))
-        argv, why, effect = req["argv"], req["why"], req.get("effect") or ""
+        argv, why, effect, cwd = req["argv"], req["why"], req.get("effect") or "", req.get("cwd")
         if not (isinstance(argv, list) and argv and all(isinstance(x, str) and x and "\x00" not in x for x in argv)):
             fail("argv")
-        if any(re.fullmatch(r"(?:sh|bash|dash|zsh|ksh|fish|python[^/]*|node(?:js)?|perl(?:[0-9.]+)?)", name)
-               for name in (os.path.basename(argv[0]), os.path.basename(os.path.realpath(argv[0])))):
+        real = resolve(argv[0])
+        if password_needed(argv, (real,)):
             fail("password_required")
+        if not re.fullmatch(r"[0-9a-f]{32}", req["id"]):
+            fail("id")
+        if not real or not root_safe(real):
+            fail("argv0")
+        if not (os.path.isabs(cwd) and os.path.realpath(cwd) == cwd and os.path.isdir(cwd)
+                and effect.split("\n")[-1] == CWD + cwd and effect.count(CWD) == 1):
+            fail("cwd")
+        cst = os.stat(cwd)
         if req["channel"] != keys["channel"]:
             fail("channel")
         pub = unb64u(keys["devices"][req["device"]])
         ts, n = int(req["ts"]), str(req["n"])
         if len(n) != 32 or any(c not in "0123456789abcdef" for c in n):
             fail("nonce")
-    except (ValueError, KeyError, TypeError, OSError):
+    except (ValueError, KeyError, TypeError, OSError, AttributeError):
         fail("shape")
     if abs(time.time() * 1000 - ts) > 120000:
         fail("stale")
@@ -157,6 +250,8 @@ def main():
     msg = "\n".join([CONTEXT, req["channel"], req["device"], req["id"], "sudo", "allow", n, str(ts), digest, "-"]).encode()
     if not ed25519_verify(pub, msg, unb64u(req["sig"])):
         fail("signature")
+    if not uv_ok(keys.get("uv", {}).get(req["device"]), req.get("fa"), req, digest):
+        fail("uv")
     os.makedirs(STATE, mode=0o700, exist_ok=True)
     with open(os.path.join(STATE, "nonces.lock"), "a+") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
@@ -176,10 +271,16 @@ def main():
     with open(os.path.join(STATE, "log"), "a") as f:
         f.write(json.dumps({"ts": int(time.time()), "device": req["device"], "id": req["id"],
                             "argv_sha256": hashlib.sha256(json.dumps(argv, ensure_ascii=False).encode()).hexdigest()}) + "\n")
-    cwd = req.get("cwd") if isinstance(req.get("cwd"), str) and os.path.isdir(req.get("cwd")) else "/"
-    env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "LANG": "C", "HOME": "/root"}
+    env = {"PATH": SAFE_PATH, "LC_ALL": "C", "LANG": "C", "HOME": "/root"}
+    try:   # review M2: the folder checked before the signature is the one we run in (no swap / symlink in between)
+        os.chdir(cwd)
+        here = os.stat(".")
+        if os.getcwd() != cwd or (here.st_dev, here.st_ino) != (cst.st_dev, cst.st_ino):
+            fail("cwd")
+    except OSError:
+        fail("cwd")
     try:
-        sys.exit(subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL).returncode)
+        sys.exit(subprocess.run(argv, executable=real, env=env, stdin=subprocess.DEVNULL).returncode)
     except OSError as e:
         fail("exec: " + e.__class__.__name__, 127)
 
@@ -190,6 +291,9 @@ if __name__ == "__main__":
 
 # Bind the standalone source to this installer UID; tests execute these exact bytes.
 HELPER_SOURCE = HELPER_SOURCE.replace('KEYS = "/etc/agentj/elevate-keys.json"', f'KEYS = "{KEYS}"').replace('STATE = "/var/lib/agentj-elevate"', f'STATE = "{STATE}"')
+# serve decides with the helper's own rules (one source): password_needed / resolve / root_safe / CWD.
+RULES = {"__name__": "agentj_elevate_rules"}
+exec(compile(HELPER_SOURCE, HELPER, "exec"), RULES)
 
 
 def is_mac() -> bool:
@@ -204,9 +308,24 @@ def sudoers_text(user: str) -> str:
             f"{user} ALL=(root) NOPASSWD: {' '.join(HELPER_CMD)}\n")
 
 
+def _uv_key(pk: dict) -> dict:
+    from cryptography.hazmat.primitives import serialization as ser
+    from .passkey import load_spki
+    k = load_spki(wire.unb64u(pk["spki"]), pk["alg"])       # RS256 passkeys: no helper (password card)
+    n = k.public_numbers() if pk["alg"] == -7 else None
+    v = [f"{n.x:x}", f"{n.y:x}"] if n else [wire.b64u(k.public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw))]
+    return {"id": pk["id"], "rp": pk["rp"], "alg": pk["alg"], "k": v}
+
+
 def keys_doc(st) -> dict:
     devs = {did: v["sk"] for did, v in st.devices().items() if v.get("sk")}
-    return {"version": 1, "channel": st.config()["channel"], "devices": devs}
+    uv = {}
+    for did in devs:
+        try:
+            uv[did] = _uv_key(st.passkey_of_device(did))
+        except Exception:  # noqa: BLE001 — no passkey: not a helper phone
+            pass
+    return {"version": 2, "channel": st.config()["channel"], "devices": devs, "uv": uv}
 
 
 def sha(data: bytes) -> str:
@@ -219,8 +338,7 @@ def files(st, user: str) -> dict[str, bytes]:
 
 
 def install_script(src: str, hashes: dict[str, str], mac: bool | None = None, keys_only: bool = False) -> str:
-    """The one shell line the sudo card shows. Copies into a root-owned staging folder FIRST, checks the hashes printed here,
-    then installs — the user-owned temp folder can change after the human looked, the staged root copy cannot."""
+    """The one shell line the card shows: root-owned snapshot first, then the printed hashes, then install."""
     mac = is_mac() if mac is None else mac
     grp = "wheel" if mac else "root"
     check = "shasum -a 256 -c" if mac else "sha256sum -c"
@@ -250,8 +368,7 @@ def uninstall_script() -> str:
 
 
 def status() -> dict:
-    """Installed = the helper and its allowlist exist and are root-owned (a non-root process cannot look into
-    /etc/sudoers.d; a missing drop-in shows up as `helper_missing` on first use). devices = the phones the helper accepts."""
+    """Installed = helper + allowlist root-owned; devices = phones with a passkey in the allowlist."""
     out = {"installed": False, "devices": [], "channel": None}
     try:
         for p in (HELPER, KEYS):
@@ -260,7 +377,7 @@ def status() -> dict:
         if pathlib.Path(HELPER).read_bytes() != HELPER_SOURCE.encode():
             return {**out, 'why': 'update_required'}
         d = json.loads(pathlib.Path(KEYS).read_text())
-        out.update(installed=True, devices=sorted(d.get("devices") or {}), channel=d.get("channel"))
+        out.update(installed=True, devices=sorted(d.get("uv") or {}), channel=d.get("channel"))
     except (OSError, ValueError):
         pass
     return out
@@ -320,8 +437,8 @@ def cmd(a) -> int:
     else:
         user = pwd.getpwuid(os.getuid()).pw_name
         fs = files(st, user)
-        if not keys_doc(st)["devices"]:
-            print("没有能批准的已配对手机 / no paired phone with an approval key", file=sys.stderr)
+        if not keys_doc(st)["uv"]:
+            print("没有设了通行密钥的已配对手机 / no paired phone with a passkey", file=sys.stderr)
             return EXIT_CARD
         st.perm_dir.mkdir(mode=0o700, exist_ok=True)       # visible to serve AND to a fenced Agent (its /tmp is private)
         src = tempfile.mkdtemp(prefix="helper-", dir=st.perm_dir)
@@ -332,9 +449,9 @@ def cmd(a) -> int:
         os.chmod(src, 0o755)
         keys_only = a.action == "sync"
         argv = ["sh", "-c", install_script(src, {n: sha(d) for n, d in fs.items()}, keys_only=keys_only)]
-        n = len(keys_doc(st)["devices"])
+        n = len(keys_doc(st)["uv"])
         why = (f"更新管理员小助手认可的手机（{n} 台）/ update the phones the admin helper accepts ({n})" if keys_only else
-               "安装 Agent J 管理员小助手：以后管理员操作只要在手机上点同意 / install the admin helper: later admin cards need only Approve")
+               "安装 Agent J 管理员小助手：以后管理员操作在手机上点同意并验证通行密钥 / install the admin helper: later admin cards need Approve + passkey")
         effect = (f"写入 {KEYS}" if keys_only else
                   f"写入 {HELPER}、{KEYS}、{SUDOERS}（只允许这个小助手免密，且它只认已配对手机的签名）")
     try:
@@ -355,12 +472,8 @@ def cmd(a) -> int:
 
 
 def add_parser(sub) -> None:
-    sp = sub.add_parser("sudo-helper", help="管理员小助手：install 装一次（手机上输一次密码），之后 sudo 卡只要点同意 · sync · uninstall · status / "
-                                            "the admin helper: one password card, then sudo cards need only Approve")
+    sp = sub.add_parser("sudo-helper", help="管理员小助手：install 装一次（手机上输一次密码），之后 sudo 卡点同意并验证通行密钥 · sync · uninstall · status / "
+                                            "the admin helper: one password card, then sudo cards need Approve + passkey")
     sp.add_argument("action", choices=["install", "sync", "uninstall", "status"])
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=lambda a: sys.exit(cmd(a)))
-
-
-def _b64(k: bytes) -> str:
-    return wire.b64u(k)

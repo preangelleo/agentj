@@ -79,8 +79,8 @@ class FriendsSkill(unittest.TestCase):
 class CoreV6(unittest.TestCase):
     def test_version_and_pins(self):
         # 0313-open ruling 11: v30 = shipped core (55eaf7c478); manifest + pinned hashes agree.
-        self.assertEqual(main_identity.VERSION, 30)   # P156: v11; P244: v12; 55eaf7c478: v30
-        self.assertEqual(main_identity.verify_core()["version"], 30)   # P156: v11; P244: v12; 55eaf7c478: v30
+        self.assertEqual(main_identity.VERSION, 31)   # P156: v11; P244: v12; 0.31.19: v31
+        self.assertEqual(main_identity.verify_core()["version"], 31)   # P156: v11; P244: v12; 0.31.19: v31
 
     def test_friend_messages_are_data(self):
         zh = main_identity.prompt({"language": "zh"})

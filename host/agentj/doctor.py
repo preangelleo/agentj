@@ -116,8 +116,13 @@ def check_resources(svc: dict) -> dict:
               "后台任务仍用 nice 降权 / work still uses nice; no root change is made")
 
 
-def check_version() -> dict:
-    return _c("version", OK, f"{DIST} {__version__}")
+def check_version(st=None) -> dict:
+    edits = None
+    if st is not None:
+        with contextlib.suppress(Exception):   # chairman 12-15: an upgrade replaced the owner's local edits (a copy was kept)
+            from . import self_unlock
+            edits = self_unlock.edits_notice(st, __version__) if st.exists() else None
+    return _c("version", OK, f"{DIST} {__version__}", *([edits] if edits else []))
 
 
 def check_websockets() -> dict:
@@ -887,7 +892,19 @@ def _fence_row(status: str, summary: str, hint: str = "") -> dict:
 def check_fence(st: State, *, required: bool = False) -> dict:
     c = st.agent_config() if st.exists() else None
     if c and not c.get("fence", True) and not required:
-        return _fence_row(WARN, "主 Agent 隔离已关闭 / main Agent isolation is off",
+        ro = fence.ro_problem(st, c["dir"]) if os.path.isdir(c.get("dir") or "") else "no_folder"
+        from . import self_unlock
+        until = self_unlock.unlocked(st)
+        if sys.platform == "darwin" and ro is None:
+            window = ("新会话解锁至 / New sessions unlocked until " + time.strftime("%H:%M", time.localtime(until))
+                      if until else "未解锁 / Unlock inactive.")
+            return _fence_row(WARN, "主 Agent 隔离已关闭 / main Agent isolation is off · " + window + " " + self_unlock.MAC_NOTE,
+                              "设置 → 安全 / Settings → Safety · agentj config set agent.isolation true")
+        return _fence_row(WARN, "主 Agent 隔离已关闭 / main Agent isolation is off" + (
+            ("；Agent J 程序文件已由主人解锁到 " + time.strftime("%H:%M", time.localtime(until)) + " / unlocked by the owner"
+             if until else "；Agent J 自身对 Agent 只读（防误改，主人要改：agentj unlock-self）/ Agent J itself stays read-only "
+             "for the Agent (accident guard; owner: agentj unlock-self)") if ro is None else
+            f"；Agent J 自身只读保护起不来（{ro}），只靠审批卡 / read-only protection unavailable ({ro}): approval cards only"),
                           "设置 → 安全 / Settings → Safety · agentj config set agent.isolation true")
     mac = sys.platform == "darwin"
     if not mac and not sys.platform.startswith("linux"):
@@ -1708,7 +1725,7 @@ def run(st: State | None = None, offline: bool = False, diag: bool = False) -> l
         svc = service.status()
     except PermissionError:
         svc = {"installed": False, "kind": "unknown"}
-    out = [check_version(), check_python(), check_websockets(), check_platform(), check_state(st), check_keep_awake(), check_browser(st)]
+    out = [check_version(st), check_python(), check_websockets(), check_platform(), check_state(st), check_keep_awake(), check_browser(st)]
     if offline:
         out += [_c("relay", WARN, "跳过 / skipped (--offline)"), _c("dashboard", WARN, "跳过 / skipped (--offline)")]
     else:
@@ -1851,7 +1868,7 @@ def run_upgrade(st=None):
     from . import main_identity
     st = st or State()
     svc = service.status()
-    rows = [check_version(), check_python(), check_websockets(), check_platform(), check_state(st),
+    rows = [check_version(st), check_python(), check_websockets(), check_platform(), check_state(st),
             check_serve(st), check_service(_seen(st, svc), service.legacy_status())]
     from . import preferences
     try:
@@ -1896,7 +1913,7 @@ def run_read_only(st=None):
     never run a harness, fence probe or updater as a side effect of inspection.
     """
     st = st or State()
-    rows = [check_version(), check_python(), check_platform(), check_state(st), check_heartbeat_prompt()]
+    rows = [check_version(st), check_python(), check_platform(), check_state(st), check_heartbeat_prompt()]
     rows += list(filter(None, [check_heartbeat_pickup(st)]))
     rows += list(filter(None, [check_session_mode(st), check_shared_inbound(st, read_only=True),
                               check_shared_hooks(st, read_only=True), check_shared_statusline(st), check_install_dir(),

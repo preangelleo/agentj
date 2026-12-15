@@ -236,7 +236,7 @@ class SocketFlows(unittest.TestCase):
             return {'result': 'done', 'code': 0, 'stdout': '', 'stderr': ''}
         async def phone(host, session, ph):
             card = await self.wait_card()
-            self.assertIn('HandleLidSwitchExternalPower=ignore', card['cmd']); self.assertEqual(card['effect'], k.LID_EFFECT)
+            self.assertIn('HandleLidSwitchExternalPower=ignore', card['cmd']); self.assertEqual(card['effect'], k.LID_EFFECT + '\n执行目录 / runs in: /')   # 0319 M3: signed cwd line
             await host._app(session, f17.answer(ph, card, True, f17.PW))
         def now():
             c = copy.deepcopy(current); c['lid_owned'] = c['lid_awake'] = k.LID_DROPIN in files

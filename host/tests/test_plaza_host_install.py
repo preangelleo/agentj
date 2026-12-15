@@ -225,11 +225,12 @@ class HostRequest(base.CardFixture):
         with mock.patch.object(self.host, "_park", side_effect=AssertionError("own card must not park")):
             res, progress = self.run_host(self.req(), "timeout", online=False)
         self.assertEqual(progress[0]["online"], False)
-        self.assertEqual(res["why"], "timeout")
-        self.assertIn("确认卡已超时", res["out"])
+        # 0.31.19 2b: nobody online when the card expires -> same refusal, words say the remote is gone + how to retry
+        self.assertEqual(res["why"], "remote_gone")
+        self.assertIn("遥控器已断开", res["out"])
         self.assertFalse(self.installed())
         self.assertEqual(len(self.notices), 1)
-        self.assertIn("超时", self.notices[0])
+        self.assertIn("遥控器已断开", self.notices[0])
 
     def test_estop_serve_stop_busy_group_owner_grant(self):
         self.package()

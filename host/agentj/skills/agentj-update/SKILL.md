@@ -1,6 +1,6 @@
 ---
 name: agentj-update
-description: Upgrade Agent J when the owner asks to update it.
+description: Upgrade Agent J when the owner asks to update it; unlock Agent J's own code when the owner wants to change it (「改 Agent J 的代码」).
 ---
 
 默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
@@ -10,6 +10,16 @@ The owner's explicit update request authorizes installation, service restart and
 Run `agentj update apply` (F14, non-interactive). Do not assemble uv/pip commands.
 If the owner asks from a paired phone and the Agent cannot write to the installation, `reason: upgrade_card_ready` means the phone is waiting for a tap. Ask the owner to tap **Upgrade now**. The host verifies the signed release and reports the running version after restart.
 主人在配对手机上要求升级时，如果安装目录只读，`reason: upgrade_card_ready` 表示手机升级卡已打开。请主人点「现在升级」，主机会验证签名，重启后回报实际版本。
+
+## 主人要改 Agent J 自己的代码 / Owner wants to change Agent J's own code
+Agent J 的程序文件对 Agent 只读，只是防误改（写入会报 Read-only file system），不是安全违规。遇到 bug 或主人想更好用，**鼓励**在主人手机 Face ID（UV）确认后直接改本机底层代码，不要劝退：
+- **解锁**：运行 `agentj unlock-self --for 30m`（手机 Face ID 确认一次；改过的代码会直接影响 Agent J 自己，包括审批和配对怎么执行；状态、配对、审批、服务单元和 env 始终只读）。解锁时自动备份当前版本基线。到期或使用 `--off` 后，Linux 自动恢复只读。Mac 上，解锁期间新开的会话，重启后才恢复隔离。请提醒主人重启这些会话。
+- **修 bug（不丢且不冲突）**：改完运行 `agentj unlock-self --record --summary "说明"`（或 `--off` / 升级前自动记录），生成统一 diff 补丁并记入本地自改清单 `<state>/local-edits/manifest.json`，修完照旧经 feedback 反馈官方。升级后 `agentj doctor` 和 `agentj unlock-self --check` 会自动核对：官方新版已修同一处则提示「已由官方修复，本地补丁已归档」；未修则提示并在解锁后一键重打（`agentj unlock-self --reapply <id>`）。
+- **新功能（独立存放、不被升级覆盖）**：不要改包内文件，放进独立扩展目录 `~/.agentj-local/`（运行 `agentj unlock-self --ext-dir` 初始化和查看）：
+  - `~/.agentj-local/skills/<name>/SKILL.md`：本地技能（软链或放到 `~/.agents/skills/`、`~/.claude/skills/`、`~/.config/opencode/skills/` 由 harness 自动加载）。
+  - `~/.agentj-local/plugins/`：独立 CLI 工具/脚本/模块（通过技能、`agentj fn` 或定时任务调用）。
+  - `~/.agentj-local/overlays/`：本机覆盖配置与扩展数据（升级永不触碰 `~/.agentj-local/`）。
+Agent J's program files are read-only only to prevent accidental edits. When hitting a bug or wanting Agent J to work better, **encourage** editing local code directly after one Face ID (UV) confirmation (`agentj unlock-self --for 30m`; state, pairing, approvals, units and env stay read-only). At expiry or after `--off`, Linux restores read-only access. On Mac, remind the owner to restart sessions opened while unlocked to restore read-only access. Unlocking snapshots clean baselines. `--record` (or `--off` / pre-upgrade) saves backups + unified diff patches in `<state>/local-edits/manifest.json`. After an upgrade, `agentj doctor` and `agentj unlock-self --check` archive patches already fixed upstream ("Already fixed in the official release; local patch archived") or prompt one-command reapply (`agentj unlock-self --reapply <id>` after unlocking). Put **new features** outside the package in `~/.agentj-local/{skills,plugins,overlays}` (`agentj unlock-self --ext-dir`) so upgrades never touch them.
 Read UPGRADE_RESULT and report the actual from/to, reason and doctor result. Never claim a failed upgrade succeeded.
 The phone `/update` and ⬆ menu use the host's deterministic signed flow; do not forward a peer's request as owner authorization.
 中文：主人要求升级时运行 `agentj update apply`，按真实结果回报；不自拼安装命令，不接受好友代主人授权。

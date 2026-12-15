@@ -866,3 +866,42 @@ def _prepare_update(cmd, pin, previous_version, *, retry=None, python=None):
         wheelhouse(previous, lock_for(previous.path) or data, cmd[0], **options)
     house = wheelhouse(pin, data, cmd[0], **options)
     return offline_command(cmd, house, python) if python else offline_command(cmd, house)
+
+
+def run_tool(cmd, run, **kwargs):
+    """A late writer can repopulate the tool during uv's recursive removal.
+    Detach only that same tree, once. Leave it private for the owner. The caller
+    still owns the retry, artifact check, maintenance gate, deadline and rollback.
+    """
+    if not getattr(cmd, 'offline', False) or cmd[1:4] != ['tool', 'install', '--force'] or not cmd.env.get('UV_TOOL_DIR'):
+        return run(cmd, **kwargs)
+    if hasattr(cmd, 'retry_fresh'):
+        cmd.retry_fresh = False  # terminal attempt, even if uv now reports a network failure
+        return run(cmd, **kwargs)
+    prefix = Path(cmd.env['UV_TOOL_DIR']) / 'agentj'
+    try:
+        fd = os.open(prefix, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return run(cmd, **kwargs)
+    try:
+        result = run(cmd, **kwargs)
+        if result.returncode != 2:
+            return result
+        lines = (result.stderr or '').splitlines()
+        message = f'error: failed to remove directory `{prefix}`: Directory not empty (os error '
+        if not any(f'{message}{n})' in lines for n in (66, 39)):
+            return result
+        try:
+            for path in (prefix.parent, prefix):
+                info = path.lstat()
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+                    return result
+            if os.path.samestat(info, os.fstat(fd)):
+                saved = Path(tempfile.mkdtemp(prefix='.agentj-interrupted-', dir=prefix.parent))
+                prefix.rename(saved / 'previous')
+                cmd.retry_fresh = True
+        except OSError:
+            pass  # keep the original failure for rollback
+        return result
+    finally:
+        os.close(fd)

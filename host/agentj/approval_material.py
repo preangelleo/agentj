@@ -285,6 +285,25 @@ def _fence_init(supervisor, child):
         return False
 
 
+def _ro_child(supervisor):
+    """0319 S1: the light fence's one harness (fence.ro_wrap) or None."""
+    from .core.process_evidence import row
+    from .fence import bwrap_exe
+    proc, b = Path('/proc'), bwrap_exe()
+    try:
+        s = proc / str(supervisor)
+        if not b or not (s / 'exe').samefile(b):
+            return None
+        kids = (s / 'task' / str(supervisor) / 'children').read_text().split()
+        c = proc / kids[0] if len(kids) == 1 else None
+        if (c and (c / 'ns/pid').samefile(s / 'ns/pid') and not (c / 'ns/mnt').samefile(s / 'ns/mnt')
+                and c.stat().st_uid == os.getuid() and (row(int(kids[0])) or (None,))[0] == supervisor):
+            return int(kids[0])
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
 def _direct_scope(host, peer, *, secret_input=False):
     """Independent harness/new-turn descendants and registered CEOs have host-held roots without Claude hooks."""
     from . import busy_launch, peer_origin
@@ -351,6 +370,7 @@ def _direct_scope(host, peer, *, secret_input=False):
             return None
         host.__dict__['_nonowner_floor'] = int(me[2]) / busy_launch.HZ
     current, seen = peer, set()
+    stop = (None if isinstance(session, dict) else _ro_child(pid)) or pid
     missing_stamp = not desktop and stamp is None
     if missing_stamp:
         _source_failure('turn_stamp_missing')
@@ -361,7 +381,7 @@ def _direct_scope(host, peer, *, secret_input=False):
     clean_generation = (secret_input and anchor_born >= host.__dict__['_nonowner_floor']
                         and not any(end is None or end + application_ingress.SPAN_MARGIN >= anchor_born
                                     for _, end in host.__dict__.get('_nonowner_spans') or ()))
-    while current > 1 and current != pid and current not in seen and len(seen) < 64:
+    while current > 1 and current != stop and current not in seen and len(seen) < 64:
         seen.add(current)
         branch = table.get(current)
         if not branch:
@@ -376,7 +396,7 @@ def _direct_scope(host, peer, *, secret_input=False):
             _source_failure('lineage_nonowner_span')
             ambiguous = True
         current = branch[0]
-    if current != pid or peer not in table:
+    if current != stop or peer not in table:
         return _source_failure('lineage_unavailable')
     return {'kind': 'unknown_agent' if ambiguous or not seen else 'desktop' if desktop else 'agent',
             'desktop': desktop, 'desktop_turn': getattr(host, 'desktop_turn', None),

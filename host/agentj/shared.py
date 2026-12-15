@@ -675,6 +675,9 @@ class SharedClaudeAgent(Agent):
             if isinstance(pid, int) and isinstance(served_pid, int) and served_pid not in (
                     chain if isinstance(chain, list) else shared_hook.ancestors(pid, 32, served_pid)):
                 why = "process"
+            elif (event.get("hook_event_name") == "UserPromptSubmit" and not event.get("agent_id") and isinstance(chain, list)
+                  and served_pid in chain[1:] and not self._own_hook_process(event)):
+                why = "process"     # R2-G: a token holder below Claude that is not its own hook never types as the owner
         if why:
             self.host.st.log("shared_hook_refused", event=str(event.get("hook_event_name") or "?")[:32], reason=why)
             emit = getattr(self.host, "emit", None)
@@ -723,7 +726,7 @@ class SharedClaudeAgent(Agent):
         if uv_list.git_config_read(tool, inp):
             return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                     'permissionDecisionReason': uv_list.GIT_CONFIG_READ_UV}}
-        if not uv_list.protected_targets(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host)):
+        if not uv_list.protected_targets(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host), host=self.host):
             return {}
         answer = await self.host.ask(tool, inp, gone, batch=False, _harness_permission=True)
         if answer.get('behavior') == 'allow':
@@ -4251,9 +4254,14 @@ class SharedOpenCodeAgent(OpenCodeAgent):
         self.risk_channel=shared_hook.Channel(self.risk,shared_hook.channel_path(self.host.st.perm_dir,'opencode'))
         await self.risk_channel.start()
         shared_opencode_hook.install(self.cfg['dir'],self.risk_channel.path)
+        d,c=self.cfg['dir'],self.risk_channel.path
+        self.hook_guard=asyncio.ensure_future(shared_hook.guard(self.host,'OpenCode',lambda:shared_opencode_hook.missing(d,c),
+                                                                 lambda:shared_opencode_hook.install(d,c)))
 
     async def stop(self):
         await super().stop()
+        if getattr(self,'hook_guard',None):
+            self.hook_guard.cancel()
         if self.risk_channel:
             await self.risk_channel.stop()
 

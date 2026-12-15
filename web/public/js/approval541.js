@@ -45,8 +45,10 @@ export function paint(p, options){
  // 「已核实 · 主机」: never painted as an external / unknown source. Display only — Allow rules never read it.
  const typed=typeof src.source_label==='string'&&src.source_label?((lang()==='en'&&src.source_label_en)||src.source_label):'';
  const hostTyped=src.source_trust==='host'||src.source_trust==='host_read';
+ const ownerTerminal=p.envelope_verified===true&&src.source_trust==='owner'&&src.source_type==='owner_terminal'&&src.channel==='host'&&src.suspicious!==true;
+ const trustedTyped=hostTyped||ownerTerminal;
  const devicePlaza=verifiedPlazaForward(p);
- const suspect=!hostTyped&&(src.suspicious===true||src.verified!==true),quoted=quotedMaterial(src);
+ const suspect=!hostTyped&&(src.suspicious===true||src.verified!==true)&&!ownerTerminal,quoted=quotedMaterial(src);
  const goalPlan=p.envelope_verified===true&&p.host_tool===true&&p.tool==='agentj goal'&&e.action===p.tool;
  if(key!==p.id){key=p.id;el('details541').open=false;}
  for(const id of detailIds){const n=el(id);if(!homes.has(id)){const mark=document.createComment('541 details home');n.before(mark);homes.set(id,mark);}el('details541').append(n);}
@@ -59,7 +61,12 @@ export function paint(p, options){
  const meta=text('span','srcmeta541','');meta.append(text('span','srcsender541',outside?t('p541.initiator',{name:src.initiator||src.sender||'Agent J'}):(typed&&(hostTyped||src.verified!==true)?typed:[label,who].filter(Boolean).join(' · '))+(time?' · '+time:'')));
  if(!outside&&src.message_id)meta.append(text('span','',t('p541.source')));
  source.append(meta);
- if(!devicePlaza)source.append(text('span','srctext541',outside?t('p541.older'):src.text||t('p541.unknown')),text('span','srcid541',outside?t('p541.task',{task:src.task_record||''}):'Message ID · '+(src.message_id||'—')));
+ if(!devicePlaza){
+  const body=outside?t('p541.older'):src.text||t('p541.unknown');
+  const dupTyped=trustedTyped&&!outside&&(body===typed||body===src.source_label);
+  if(!dupTyped)source.append(text('span','srctext541',body));
+  if(outside||src.message_id||!trustedTyped)source.append(text('span','srcid541',outside?t('p541.task',{task:src.task_record||''}):'Message ID · '+(src.message_id||'—')));
+ }
  // @ix appr.source
  source.disabled=outside||!src.message_id;
  source.onclick=async()=>{if(!source.disabled){options.fold();await options.locate(src);}};

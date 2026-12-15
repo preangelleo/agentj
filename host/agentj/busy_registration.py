@@ -230,6 +230,11 @@ class Book:
         self.tickets[_digest(token)] = Ticket(contract, *owner, inspection, unit, depth, tick)
         if parent:
             parent.children.add(inspection)
+        try:
+            if not (Path("/proc") / str(pid) / "exe").samefile(sys.executable):
+                self.host.st.log("busy_dispatch_cli_mismatch", reason="register_exe_mismatch")
+        except OSError:
+            pass
         self.host.st.log("busy_dispatch_registered", inspection=inspection, repair=repair)
         return {"ok": True, "ticket": token}
 
@@ -240,6 +245,19 @@ class Book:
                 or int(table[pid][2]) < ticket.issue_tick or len(self.runs) >= LIMIT
                 or busy.current_unit_of(pid) != ticket.unit
                 or not _matches_wrapper(pid, ticket.contract)):
+            why = "invalid_ticket"
+            if ticket is not None and self._live(ticket):
+                if req.get("contract") != ticket.contract:
+                    why = "contract_mismatch"
+                elif busy.current_unit_of(pid) != ticket.unit:
+                    why = "unit_mismatch"
+                else:
+                    try:
+                        same_exe = (Path("/proc") / str(pid) / "exe").samefile(sys.executable)
+                    except OSError:
+                        same_exe = False
+                    why = "wrapper_argv_mismatch" if same_exe else "wrapper_exe_mismatch"
+            self.host.st.log("busy_dispatch_refused", reason=why)
             return {"ok": False, "error": "dispatch_ticket"}
         key = "run:" + secrets.token_hex(6)
         if key in self.runs or self.host.busy.launch.ok(key):

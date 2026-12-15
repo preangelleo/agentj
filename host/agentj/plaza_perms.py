@@ -537,9 +537,11 @@ async def _signed_card(host, name: str, tool_input: dict, emit, *, require_passk
           and (not device_task or (receipt.get('reason') == 'device' and receipt.get('id') == proof.get('rid')))
           and bool(proof.get('rid') and proof.get('device') and proof.get('sign_pub'))
           and host.st.sign_key(proof['device']) == proof['sign_pub'])
-    return {'ok': ok, **({'rid': proof['rid'], 'device': proof['device'], 'proof': proof} if ok else
-                         {'why': ('denied' if answer.get('reason') == 'device' else answer.get('reason'))
-                          or ('authority_changed' if allowed and not live else 'no_signature')})}
+    why = ('denied' if answer.get('reason') == 'device' else answer.get('reason')) or ('authority_changed' if allowed and not live
+                                                                                     else 'no_signature')
+    if not ok and why == 'timeout' and not host._online_approvers():
+        why = 'remote_gone'                  # 2b: same deny; the words say no remote is online and how to retry
+    return {'ok': ok, **({'rid': proof['rid'], 'device': proof['device'], 'proof': proof} if ok else {'why': why})}
 
 
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?")

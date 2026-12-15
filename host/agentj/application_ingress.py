@@ -84,6 +84,8 @@ def _task_tree(host, pid, agent):
         anchor_row = row(anchor)
         if anchor_row is None:
             return False
+        from .approval_material import _ro_child
+        outer, anchor = anchor, (None if isinstance(session, dict) else _ro_child(anchor)) or anchor
         chain, current = [], pid
         while current != anchor:
             if type(current) is not int or current <= 1 or current in {p for p, _ in chain} or len(chain) >= 64:
@@ -94,7 +96,7 @@ def _task_tree(host, pid, agent):
                                 and not (evidence[0] == anchor and _fence_init(anchor, current))):
                 return False
             chain.append((current, evidence));current = evidence[0]
-        return (bool(chain) and row(anchor) == anchor_row
+        return (bool(chain) and row(outer) == anchor_row
                 and all(row(p) == evidence for p, evidence in chain)
                 and host.__dict__.get('_application_task_birth') is generation
                 and _live_same_owner_task(agent))
@@ -404,6 +406,7 @@ def _owner_tree(host, pid, agent):
         from . import approval_material
         if approval_material.lineage_blocked(host, agent, row[1]):
             return False
+        anchor = (None if isinstance(session, dict) else approval_material._ro_child(anchor)) or anchor
         current, seen = pid, set()
         while current != anchor:
             if type(current) is not int or current <= 1 or current in seen or len(seen) >= 64:

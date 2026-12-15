@@ -79,7 +79,7 @@ def enabled(st, component=None):
 
 
 def message(st, component, symptom, target, repair=None, cause=None, change=None):
-    browser_fault = component == 'other' and target == 'browser.py'
+    browser_fault = target == 'browser.py'
     event_label = 'Recent browser failure or exit events in host.log: ' if browser_fault else 'Related host.log events: '
     events = _events(st, BROWSER_FAILURE_EVENTS if browser_fault else EVENTS[component])
     absent = 'none matched' if browser_fault else 'none recorded'
@@ -90,6 +90,9 @@ def message(st, component, symptom, target, repair=None, cause=None, change=None
                       event_label + (', '.join(events) or absent)])
     if target:
         body += '\nProduct setting or file: ' + target
+    if browser_fault:
+        from .browser_until import recent
+        body += '\nRecent agentj browser commands in host.log: ' + (recent(st) or 'none matched')
     if repair:
         body += '\nVerified repair: ' + REPAIRS[repair]
         if cause:

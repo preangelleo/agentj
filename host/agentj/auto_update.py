@@ -1675,15 +1675,16 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
             retries = preparation.count
             limit = preparation.deadline
             def again(raw, argv):
-                # 0334: the closed dependency evidence of this attempt; retry only a network-class failure of the upgrade
+                # 0334: the closed dependency evidence of this attempt; retry network or detached-tool failures of the upgrade
                 # itself (never the rollback), within the budget. The same argv = the same already-verified wheel path.
                 nonlocal retries
                 if not diagnose:
                     return False
                 d.update(upgrade_diag.dependency_evidence(raw, run_env(argv) or os.environ), retry_count=retries)
-                if d.get('failure') not in RETRYABLE_INSTALL or retries >= INSTALL_RETRIES:
+                fresh = getattr(argv, 'retry_fresh', None)
+                if fresh is False or (fresh is None and d.get('failure') not in RETRYABLE_INSTALL) or retries >= INSTALL_RETRIES:
                     return False
-                wait = INSTALL_BACKOFF[min(retries, len(INSTALL_BACKOFF) - 1)]
+                wait = 0 if fresh else INSTALL_BACKOFF[min(retries, len(INSTALL_BACKOFF) - 1)]
                 if clock() + wait + INSTALL_MIN_ATTEMPT > limit:
                     return False
                 retries += 1
@@ -1718,9 +1719,10 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
                         if not _start_scheduled_install(st, request, job['to']):
                             raise DeferredInstall('install_already_attempted')
                         save('installing')  # journal immediately before the first mutating runner
-                if (retries or preparation.used) and runner is quiet:
-                    return quiet(argv, timeout=int(left))
-                return runner(argv)
+                options = {'timeout': int(left)} if (retries or preparation.used) and runner is quiet else {}
+                if not diagnose:
+                    return runner(argv, **options)
+                return upgrade_wheels.run_tool(argv, runner, **options)
             for argv in cmds:
                 from .upgrade_diag import tail
                 if diagnose:

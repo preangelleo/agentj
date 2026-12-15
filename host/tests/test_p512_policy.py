@@ -52,7 +52,9 @@ P0300_UV_HOST = frozenset({'pair_device','AuthRescue','agentj mail workflow-gran
                          # 0.30.22: closed, reviewed friend-send/local-record/local-relink executors; never derive from the runtime table.
                          'FriendsTellOnce','agentj local record','agentj local relink',
                          # 0.30.29: the reviewed full-permission Agents Relay executor (relay_full).
-                         'agentj relay'})
+                         'agentj relay',
+                         # 0.31.19: owner unlock of Agent J's own code (chairman 12-15 「只要他可以扫指纹」, DECISION-0319-unlock-faceid-1215).
+                         'agentj unlock-self'})
 P0300_REVIEWED_ACTIONS = {'plan.bounded': {'main':'uv','channel':'handoff','friend':'handoff','support':'deny'}}
 
 

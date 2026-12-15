@@ -851,7 +851,7 @@ def assess(tool, tool_input=None, *, env=None, cwd=None, registered_dispatch=Fal
         nodes = [s for c in danger.lex(text) for s in danger.unwrap(c)]
         if nodes and all(s.name in _DATA_OPERATIONS for s in nodes):
             return Assessment(evidence=("parsed_nonexecuting_operands",))
-    if "cred.hooks" in shared.rules or approval_level._own_code(canonical, normalized) or _state_write(canonical, normalized, text, cwd):
+    if "cred.hooks" in shared.rules or approval_level._own_code(canonical, normalized, cwd) or _state_write(canonical, normalized, text, cwd):
         return _result("approval_root", "settings", ("protected_write_operand",))
     if canonical == "agentj config" or policy_registry.tool_action(tool) in ("device.pair", "device.revoke"):
         return _result("approval_root", "settings", ("registered_authority_mutation",))

@@ -12,11 +12,32 @@ import sys
 from . import shared_hook
 
 
+def missing(directory, channel):
+    """0319 S1: ['plugin'] when the plugin file differs."""
+    try:
+        return [] if (Path(directory)/'.opencode/plugins/agentj-shared.js').read_text()==_text(channel) else ['plugin']
+    except (OSError, ValueError):
+        return ['plugin']
+
+
 def install(directory, channel):
     path=Path(directory)/'.opencode/plugins/agentj-shared.js'
     if path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
         raise ValueError('OpenCode plugin symlink refused')
-    data='''// Agent J owned shared pre-execution hook. Native permissions remain authoritative.
+    data=_text(channel)
+    path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if path.exists() and not path.read_text().startswith('// Agent J owned shared pre-execution hook.'):
+        raise ValueError('OpenCode plugin name is owned by another file')
+    if not path.exists() or path.read_text()!=data:
+        temp=path.with_suffix('.js.agentj-tmp')
+        fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,'w') as f:f.write(data)
+        os.replace(temp,path)
+    return path
+
+
+def _text(channel):
+    return '''// Agent J owned shared pre-execution hook. Native permissions remain authoritative.
 import { spawn } from 'node:child_process';
 const python=PYTHON, hook=HOOK, channel=CHANNEL;
 function request(event) {
@@ -45,12 +66,3 @@ export const AgentJShared = async ({directory}) => {
   }};
 };
 '''.replace('PYTHON',json.dumps(sys.executable)).replace('HOOK',json.dumps(str(Path(shared_hook.__file__).resolve()))).replace('CHANNEL',json.dumps(str(channel)))
-    path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
-    if path.exists() and not path.read_text().startswith('// Agent J owned shared pre-execution hook.'):
-        raise ValueError('OpenCode plugin name is owned by another file')
-    if not path.exists() or path.read_text()!=data:
-        temp=path.with_suffix('.js.agentj-tmp')
-        fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-        with os.fdopen(fd,'w') as f:f.write(data)
-        os.replace(temp,path)
-    return path

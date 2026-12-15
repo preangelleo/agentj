@@ -1,0 +1,149 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.19",
+ "items": [
+  {
+   "zh": {
+    "what": "想改 Agent J 的代码，可告诉 Agent，或运行 `agentj unlock-self --for 30m`，在手机上用 Face ID 确认。Linux 到期或使用 `--off` 后自动恢复只读。Mac 上，解锁期间新开的会话，重启后才恢复隔离。到期或使用 `--off` 后，请重启这些会话。配对、审批和状态文件始终只读。改动会影响 Agent J 本身，只在你想改时批准。升级前会备份本地改动，位置见 `agentj doctor`。",
+    "action": "想改 Agent J 的代码，可告诉 Agent，或运行 `agentj unlock-self --for 30m`，在手机上用 Face ID 确认。"
+   },
+   "en": {
+    "what": "To edit Agent J, ask the Agent or run `agentj unlock-self --for 30m` and confirm with Face ID. At expiry or after `--off`, Linux restores read-only access. On Mac, restart sessions opened while unlocked to restore read-only access. Pairing, approvals and state stay read-only. Edits affect Agent J itself. Approve only intended changes. See `agentj doctor` for pre-upgrade backups.",
+    "action": "To edit Agent J, ask the Agent or run `agentj unlock-self --for 30m` and confirm with Face ID."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "浏览器任务做完就收尾（付费工单）：新命令 `agentj browser wait --until-text / --until-url / --until-selector`，满足任意一条就输出 `DONE` 并结束；超时或检查次数用完输出 `BLOCKED`。浏览器技能写明看到 DONE 只回一句结果、不再调用工具。目前用于 Linux 上 Agent J 自己的浏览器，Mac 的 Ego Lite 后续版本提供。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "`agentj browser wait --until-text|--until-url|--until-selector` stops at a done condition (`DONE`) or reports `BLOCKED`; the browser skill ends the turn on DONE. Linux Agent J browser; Ego Lite on Mac later.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "没开隔离时，Agent J 自己的文件防误改。关掉「在隔离环境里运行」的电脑（Linux），Agent 看到的 Agent J 安装目录、`agentj` 启动入口、Agent J 的系统服务配置和状态文件是只读的，防止 Agent 不小心改坏 Agent J；你的项目文件、harness 设置照常可改。其它一切照旧：`systemctl --user`、crontab、at、docker、`uv python install` 在 Agent 里都能用。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "With isolation off, Agent J's own files are guarded against accidental edits (Linux). Agent J's install folder, the `agentj` launcher, its service files and its state are read-only to the Agent; your projects and harness settings stay writable, and everything else works as before inside the Agent: `systemctl --user`, crontab, at, docker, `uv python install`.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "这台电脑起不了这层保护时（没有 bubblewrap 等），会照常启动，`agentj doctor` 会说明原因。macOS 的同类保护本版只做了配置，还没有实机验证。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "If this protection cannot start, Agent J starts as before and `agentj doctor` says why. macOS: configured, not yet verified on a real Mac.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "管理员权限（sudo）一律要 Face ID。手机批准以 root 运行的命令时，每次都要通行密钥验证；卡上多一行「执行目录 / runs in」，换目录后旧的批准失效。`env`、`timeout`、`xargs`、`find -exec` 这类会再启动别的程序的写法，和解释器一样还要输电脑密码。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Every admin (sudo) run needs Face ID, and the card shows the folder it runs in; a different folder voids the approval. Wrapper forms (`env`, `timeout`, `xargs`, `find -exec`, …) also need the computer password, like interpreters.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "升级后请重装一次 sudo 助手。装过 sudo 助手的电脑升级到 0.31.19 后，`agentj doctor` 会显示助手「需要更新」（update_required），在这之前手机上的 sudo 卡会退回输电脑密码。在电脑终端运行 `agentj sudo-helper install` 一次（要输一次电脑密码），之后 sudo 卡恢复用 Face ID 批准。没装过 sudo 助手的电脑不用做。",
+    "action": "在电脑终端运行 `agentj sudo-helper install` 一次（要输一次电脑密码），之后 sudo 卡恢复用 Face ID 批准。"
+   },
+   "en": {
+    "what": "After upgrading, reinstall the sudo helper once: on computers that have it, `agentj doctor` shows it as needing an update and sudo cards fall back to the computer password until you run `agentj sudo-helper install` in a terminal (one password prompt); then Face ID approval is back. Computers without the helper need nothing.",
+    "action": "After upgrading, reinstall the sudo helper once: on computers that have it, `agentj doctor` shows it as needing an update and sudo cards fall back to the computer password until you run `agentj sudo-helper install` in a terminal (one password prompt);"
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "密钥相关收紧：`agentj secret run` 的授权绑定参数、执行目录和脚本内容，换了任何一项会重新出卡（每次参数都不同的脚本，会每次出卡）；Agent 存过密钥的文件位置，之后按凭据对待；密钥校验地址不能把密钥放进查询串（Telegram 机器人令牌除外，可放在 api.telegram.org 的路径里），不认识的服务会在卡上标出。开启隔离的 Linux 上，`secret run` 运行的是脚本的只读副本，哈希之后再替换脚本不起作用。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Secrets: `secret run` approvals bind arguments, folder and script content; files a secret was saved into count as credentials; a verify address may not carry the key in its query (Telegram bot tokens may use the api.telegram.org path); unknown services are flagged on the card.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "其它纵深：Agent 发起的升级/回滚只认签名的安装包；认不出来源的进程按 Agent 处理；用 `setsid`、`systemd-run --user`、`at` 等脱离出来的进程不能冒充你的本机终端；发到手机的文件名去掉了不可见和换向字符。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Agent-started upgrades and rollbacks accept signed packages only; detached processes (`setsid`, `systemd-run --user`, `at`) cannot pass as your terminal; invisible / bidi characters are stripped from file names sent to the phone.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "浏览器报障带上必要信息：报告指向浏览器模块时，会附上最近三条浏览器命令的结果码和检查次数（不含网页内容和网址）。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Browser fault reports include the last three browser commands' result codes.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "中文主人看到的进度说明也是中文（付费工单）：每轮给 AI 的语言提醒明确覆盖「工具调用之间的说明和进度句」，跟随外观语言。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The language reminder now covers progress notes between tool calls.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "本机客服服务的校验值与已部署副本对不上时，当天告警一次，不再静默失败。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "A local service whose pinned hash no longer matches its deployed copy raises an alert the same day.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

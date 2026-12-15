@@ -147,7 +147,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -1158,7 +1158,7 @@ agentj browser --help
 
 ```text
 usage: agentj browser [-h] [--json]
-                      {setup,status,enable,disable,endpoint,sandbox-fix,run,adopt,connect,open,check,login,telegram-qr,sites} ...
+                      {setup,status,enable,disable,endpoint,sandbox-fix,run,adopt,connect,open,wait,check,login,telegram-qr,sites} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -1507,6 +1507,36 @@ usage: agentj browser telegram-qr [-h] [--json] [{status,off}]
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `value` | `"status"` | false | `status`, `off` | `` |
+| `--json` | `false` | false | — | `` |
+
+### agentj browser wait
+
+```text
+wait for a done condition
+```
+
+```bash
+agentj browser wait --help
+```
+
+```text
+usage: agentj browser wait [-h] [--until-text UNTIL_TEXT]
+                           [--until-url UNTIL_URL]
+                           [--until-selector UNTIL_SELECTOR]
+                           [--timeout TIMEOUT] [--max-steps MAX_STEPS]
+                           [--confirm] [--tab TAB] [--json]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--until-text` | `null` | false | — | `` |
+| `--until-url` | `null` | false | — | `` |
+| `--until-selector` | `null` | false | — | `` |
+| `--timeout` | `60` | false | — | `` |
+| `--max-steps` | `null` | false | — | `` |
+| `--confirm` | `false` | false | — | `` |
+| `--tab` | `null` | false | — | `` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj budget
@@ -7872,7 +7902,7 @@ usage: agentj sudo [-h] --why WHY [--effect EFFECT] [--timeout TIMEOUT]
 ### agentj sudo-helper
 
 ```text
-the admin helper: one password card, then sudo cards need only Approve
+the admin helper: one password card, then sudo cards need Approve + passkey
 ```
 
 ```bash
@@ -8503,6 +8533,36 @@ usage: agentj unlink [-h]
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 
+### agentj unlock-self
+
+```text
+unlock Agent J's own program files, manage local bug-fix patches and extension dir
+```
+
+```bash
+agentj unlock-self --help
+```
+
+```text
+usage: agentj unlock-self [-h] [--for TIME] [--summary SUMMARY] [--json]
+                          [--off | --status | --record | --list | --check |
+                          --reapply ID | --ext-dir]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--for` | `"30m"` | false | — | `多久，如 30m、2h（最长 8h）/ how long, e.g. 30m, 2h (max 8h)` |
+| `--summary` | `""` | false | — | `short note for --record` |
+| `--json` | `false` | false | — | `print JSON` |
+| `--off` | `false` | false | — | `end unlock and record edits. On Mac, restart sessions opened while unlocked` |
+| `--status` | `false` | false | — | `show whether it is unlocked` |
+| `--record` | `false` | false | — | `back up edits & record patch` |
+| `--list` | `false` | false | — | `list self-mod patches and local extensions` |
+| `--check` | `false` | false | — | `对照当前版本检查自改补丁（官方已修则归档，未修提示重打）/ check patches after upgrade` |
+| `--reapply` | `null` | false | — | `一键重新打回指定补丁（需先解锁）/ reapply a recorded patch (requires unlock)` |
+| `--ext-dir` | `false` | false | — | `show local extension dir` |
+
 ### agentj update
 
 ```text
@@ -9080,7 +9140,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -10091,7 +10151,7 @@ agentj browser --help
 
 ```text
 usage: agentj browser [-h] [--json]
-                      {setup,status,enable,disable,endpoint,sandbox-fix,run,adopt,connect,open,check,login,telegram-qr,sites} ...
+                      {setup,status,enable,disable,endpoint,sandbox-fix,run,adopt,connect,open,wait,check,login,telegram-qr,sites} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -10440,6 +10500,36 @@ usage: agentj browser telegram-qr [-h] [--json] [{status,off}]
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `value` | `"status"` | false | `status`, `off` | `` |
+| `--json` | `false` | false | — | `` |
+
+### agentj browser wait
+
+```text
+等完成条件
+```
+
+```bash
+agentj browser wait --help
+```
+
+```text
+usage: agentj browser wait [-h] [--until-text UNTIL_TEXT]
+                           [--until-url UNTIL_URL]
+                           [--until-selector UNTIL_SELECTOR]
+                           [--timeout TIMEOUT] [--max-steps MAX_STEPS]
+                           [--confirm] [--tab TAB] [--json]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--until-text` | `null` | false | — | `` |
+| `--until-url` | `null` | false | — | `` |
+| `--until-selector` | `null` | false | — | `` |
+| `--timeout` | `60` | false | — | `` |
+| `--max-steps` | `null` | false | — | `` |
+| `--confirm` | `false` | false | — | `` |
+| `--tab` | `null` | false | — | `` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj budget
@@ -16805,7 +16895,7 @@ usage: agentj sudo [-h] --why WHY [--effect EFFECT] [--timeout TIMEOUT]
 ### agentj sudo-helper
 
 ```text
-管理员小助手：install 装一次（手机上输一次密码），之后 sudo 卡只要点同意 · sync · uninstall · status
+管理员小助手：install 装一次（手机上输一次密码），之后 sudo 卡点同意并验证通行密钥 · sync · uninstall · status
 ```
 
 ```bash
@@ -17435,6 +17525,36 @@ usage: agentj unlink [-h]
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
+
+### agentj unlock-self
+
+```text
+主人解锁 Agent J 自己的程序文件、管理自改补丁与本地扩展目录
+```
+
+```bash
+agentj unlock-self --help
+```
+
+```text
+usage: agentj unlock-self [-h] [--for TIME] [--summary SUMMARY] [--json]
+                          [--off | --status | --record | --list | --check |
+                          --reapply ID | --ext-dir]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--for` | `"30m"` | false | — | `多久，如 30m、2h（最长 8h）/ how long, e.g. 30m, 2h (max 8h)` |
+| `--summary` | `""` | false | — | `配合 --record：这次修复的一句话说明` |
+| `--json` | `false` | false | — | `输出 JSON` |
+| `--off` | `false` | false | — | `结束解锁并记录改动，Mac 上请重启解锁期间新开的会话` |
+| `--status` | `false` | false | — | `看现在是否解锁` |
+| `--record` | `false` | false | — | `备份当前 bug 修复并生成补丁记入本地自改清单` |
+| `--list` | `false` | false | — | `列出本地自改清单与独立扩展目录` |
+| `--check` | `false` | false | — | `对照当前版本检查自改补丁（官方已修则归档，未修提示重打）/ check patches after upgrade` |
+| `--reapply` | `null` | false | — | `一键重新打回指定补丁（需先解锁）/ reapply a recorded patch (requires unlock)` |
+| `--ext-dir` | `false` | false | — | `初始化并显示新功能独立扩展目录 ~/.agentj-local/` |
 
 ### agentj update
 

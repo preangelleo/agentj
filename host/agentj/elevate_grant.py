@@ -20,10 +20,7 @@ GRANT_CONTEXT = "agentjarvis-elevate-grant-v1"
 
 
 def _spec(short="", long=(), vshort="", vlong=(), need=(), ops="paths", subs=()):
-    """short: no-value letters · long: no-value long options · vshort / vlong: options that take a value (the value becomes
-    part of the class) · need: at least one of these must be present (the read-only mode) · ops: what operands are —
-    paths (checked) · pattern (grep: the first one is the pattern unless -e) · units (systemctl unit names) · words (ss
-    filter words) · none · subs: systemctl's allowed subcommands."""
+    """short / long: no-value options · vshort / vlong: options with a value (part of the class) · need: one required · ops: paths | pattern | units | words | none · subs: systemctl subcommands."""
     return {"short": short, "long": frozenset(long), "vshort": vshort, "vlong": frozenset(vlong), "need": frozenset(need),
             "ops": ops, "subs": frozenset(subs)}
 
@@ -109,7 +106,7 @@ _WORD = re.compile(r"[A-Za-z0-9:._=<>!()\[\]*,+%-][A-Za-z0-9:._=<>!()\[\]*,+%/-]
 
 
 def resolve_exe(argv0: str, path: str | None = None) -> str | None:
-    """The program sudo would run, as a real path; None when it cannot be pinned (relative path with a slash, not found)."""
+    """The real path sudo would run; None for a relative path with a slash or not found."""
     if not isinstance(argv0, str) or not argv0:
         return None
     if "/" in argv0:
@@ -123,7 +120,7 @@ def resolve_exe(argv0: str, path: str | None = None) -> str | None:
 
 
 def root_safe(real: str) -> bool:
-    """Only root can change this file or any folder above it (else the Agent could swap it inside the window)."""
+    """Only root can change this file or any folder above it."""
     try:
         cur = real
         while True:
@@ -161,8 +158,7 @@ def sensitive(path: str) -> bool:
 
 
 def path_ok(arg: str) -> bool:
-    """A path operand an auto-run may read: absolute, no `..` / `//` / symlink anywhere, a regular file or folder, every
-    folder above it only root can change (the Agent cannot swap it after this check), nothing sensitive."""
+    """An absolute, normalised, symlink-free regular file / folder under root-only folders, nothing sensitive."""
     if not os.path.isabs(arg) or os.path.normpath(arg) != arg or os.path.realpath(arg) != arg or sensitive(arg):
         return False
     try:
@@ -251,9 +247,7 @@ def parse(name: str, args: list[str]) -> tuple[str, tuple[str, ...], list[str], 
 
 
 def klass(argv: list[str], path: str | None = None, cwd: str = "/") -> tuple | None:
-    """(real executable, subcommand, options, folder) when this exact command may share a grant; None = it needs its own
-    card. folder: the one folder (realpath) every path operand belongs to — a file's folder, a folder operand itself —
-    for every program (P393 #116 review: 「同目录」 binds ls / stat / du / wc / sha256sum … too); "" = no path operands."""
+    """(real exe, subcommand, options, folder of every path operand) when the command may share a grant; None = own card."""
     from . import elevate
     if not argv or elevate.interpreter_command(argv):
         return None
@@ -275,13 +269,13 @@ def klass(argv: list[str], path: str | None = None, cwd: str = "/") -> tuple | N
 
 
 def class_hash(k: tuple) -> str:
-    """What the phone signs when the owner switches the toggle on: the program, its subcommand, its options, the window."""
+    """What the phone signs when the owner switches the toggle on."""
     real, sub, flags, folder = k
     return hashlib.sha256("\n".join([GRANT_CONTEXT, real, sub, *flags, "", str(GRANT_SECS), folder]).encode()).hexdigest()
 
 
 def offer_of(k: tuple) -> dict:
-    """The card's `grant` object: the program, the fixed options (and `<folder>/*` for path commands) it covers, the hash."""
+    """The card's `grant` object: program, fixed options (+ `<folder>/*`), hash."""
     real, sub, flags, folder = k
     shown = " ".join([os.path.basename(real)] + ([sub] if sub else []) + [f.replace("=", " ", 1) if f.startswith("-") and
                                                                            not f.startswith("--") else f for f in flags]
@@ -356,7 +350,7 @@ def _same_owner_binding(host, expected):
 
 
 class Grant:
-    __slots__ = ("gid", "key", "exe", "fmt", "device", "sk", "scope", "origin", "expires", "pw")
+    __slots__ = ("gid", "key", "exe", "fmt", "device", "sk", "scope", "origin", "expires", "pw", "cwd")
 
     def __init__(self, **kw):
         for k, v in kw.items():
@@ -401,7 +395,7 @@ class GrantBook:
             for g in [g for g in self.grants.values() if (g.key, g.device, g.scope) == (k, device, scope)]:
                 self._end(g, "replaced", push=False)     # a fresh approval of the same class starts a fresh window
             g = Grant(gid=gid, key=k, exe=k[0], fmt=off["fmt"], device=device, sk=sk, scope=scope,
-                      origin=card["id"], expires=self.clock() + GRANT_SECS, pw=pw)
+                      origin=card["id"], expires=self.clock() + GRANT_SECS, pw=pw, cwd=card.get("cwd") or "/")
             self.grants[g.gid] = g
             elevate.audit(self.el.st, None, kind="sudo", result="grant_on", grant=g.gid, origin=g.origin, device=device,
                           exe=g.exe, cls=off["h"], secs=GRANT_SECS, channel=self.el.host.channel)
@@ -464,7 +458,7 @@ class GrantBook:
         if k is None or scope is None:
             return None
         for g in self.grants.values():
-            if g.key == k and g.scope == scope:
+            if g.key == k and g.scope == scope and g.cwd == (card.get("cwd") or "/"):   # 0319: another cwd → a card
                 return g
         return None
 

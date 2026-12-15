@@ -235,6 +235,8 @@ def serve(exe: str, senv: dict, root: str, port: int, up_by: float, clock=time.m
                 if fence.problem(state, root):
                     raise ProbeError("fence_unavailable")
                 argv = fence.wrap(state, argv, root, allow_docker=bool(cfg.get("docker")))
+            elif state is not None:
+                argv = fence.ro_wrap(state, argv, root, allow_docker=bool(cfg.get("docker")))
             senv = fence.launch_environment(senv, bool(cfg.get("docker")), "opencode")
         else:
             argv = fence.unfenced(argv, root, config=True)

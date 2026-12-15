@@ -16,14 +16,14 @@ import sys
 import time
 from pathlib import Path
 
-SUPPORT_SHA256 = '65e7c0e3542f1dbbf08e5d57d0327bb6807085460c067a57c80210f03e3db9d7'
+SUPPORT_SHA256 = '15475a888a1459492a808bdb285b791e5e05ddf7d2da87ce063c41ecfbc87cce'
 UNIT = 'support-desk.service'
 MAIL_SHA256 = '7a8e523fabd12a0c406edbe27e838deab08fd9c4b6c9ed13fa93de18bbda9cdc'
 PROFILES = {UNIT: ('support_desk.py', ('active',)),
             'feedback-mail.service': ('mail_desk.py', ('active', 'activating'))}
 
 
-def verified(pid, uid, *, proc=Path('/proc'), home=None, run=subprocess.run):
+def verified(pid, uid, *, proc=Path('/proc'), home=None, run=subprocess.run, stale=None):
     if not sys.platform.startswith('linux') or uid != os.getuid() or type(pid) is not int or pid <= 1:
         return False
     home = Path.home() if home is None else Path(home)
@@ -52,7 +52,10 @@ def verified(pid, uid, *, proc=Path('/proc'), home=None, run=subprocess.run):
             st = path.stat()
             if not stat.S_ISREG(st.st_mode) or st.st_size > 1024 * 1024:
                 return False
-            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            actual = hashlib.sha256(path.read_bytes()).hexdigest()
+            if actual != digest:
+                if stale is not None:  # real unit process, installed file != bundled pin
+                    stale.append({'unit': unit, 'file': name, 'pinned': digest[:12], 'actual': actual[:12]})
                 return False
             mtimes.append(st.st_mtime)
         if os.path.realpath(os.readlink(base / 'exe')) != os.path.realpath('/usr/bin/python3'):
@@ -79,9 +82,55 @@ def verified(pid, uid, *, proc=Path('/proc'), home=None, run=subprocess.run):
         return False
 
 
-def deliver(host, req, *, service=UNIT):
+_TRIED = {}
+
+
+def pin_alarm(host, info, *, day=None, now=time.monotonic):
+    # 0.31.19 S6: first pin mismatch a day -> host.log + state file (heartbeat) + one main-Agent notice
+    day, unit = day or time.strftime('%Y-%m-%d'), info['unit']
+    key, path = (day, unit), Path(host.st.root) / 'local-service-pin.json'
+    if now() - _TRIED.get(key, -1e9) < 600:   # told today (inf), else retry every 10 min at most
+        return False
+    try:
+        seen = dict(json.loads(path.read_text()))
+    except (OSError, ValueError, TypeError):
+        seen = {}
+    last = seen.get(unit)
+    if isinstance(last, dict) and last.get('day') == day and last.get('told') == 'agent':
+        _TRIED[key] = float('inf')
+        return False
+    _TRIED[key], f, a, told = now(), info['file'], info['actual'], 'none'
+    text = (f"Agent J host alarm: {unit} runs {f} (sha256 {a}…), not the bundled pin ({info['pinned']}…); its notifications "
+            'are refused until it is reinstalled from the same release or Agent J is upgraded. Once a day; state: local-service-pin.json.')
+    try:
+        if host.agent is not None and not host.stopped():
+            _submit(host, _reserve(host, {'k': 'agent', 'via': 'auto', 'name': 'agentj', 'text': text}), text)
+            told, _TRIED[key] = 'agent', float('inf')
+    except Exception:
+        pass
+    seen[unit] = {**info, 'day': day, 'at': int(time.time()), 'told': told}
+    try:
+        from .state import _write_private
+        _write_private(path, json.dumps(seen, sort_keys=True).encode())
+    except OSError:
+        pass
+    host.st.log('local_service_pin_mismatch', name=unit, where=f, sha=a, day=day, result=told)
+    return told == 'agent'
+
+
+def _reserve(host, src):
+    return host.hist_add(src, '', 'open')['id']
+
+
+def _submit(host, page, body):
     from . import provenance
     from .compose import Send
+    send = Send('local_service', secrets.token_urlsafe(16), page, text=body, by='local_service')
+    send.source = provenance.system()
+    host.agent.submit(send)
+
+
+def deliver(host, req, *, service=UNIT):
     if not isinstance(req, dict) or set(req) != {'cmd', 'body'} or not isinstance(req['body'], str) or not req['body'].strip() or len(req['body'].encode()) > 16000:
         raise ValueError('shape')
     if service not in PROFILES:
@@ -109,12 +158,10 @@ def deliver(host, req, *, service=UNIT):
            'text': privacy.owner_text(req['body'])}
 
     def reserve():
-        return host.hist_add(src, '', 'open')['id']
+        return _reserve(host, src)
 
     def submit(body, _source, _batch=None):
-        send = Send('local_service', secrets.token_urlsafe(16), page, text=body, by='local_service')
-        send.source = provenance.system()
-        host.agent.submit(send)
+        _submit(host, page, body)
 
     if key:
         page = ib.batch('local:' + service, text, src, submit, shared=True, reserve=reserve)

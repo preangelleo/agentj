@@ -14,7 +14,7 @@ from . import uv_list   # 0313-secret-run: the credential refusal names agentj s
 # Together with uv_list.required() this IS the card list. A native (harness) request may only use AskUserQuestion.
 CARD_LIST = frozenset({"FriendsTellOnce", "AskUserQuestion", "SandboxOnce", "AuthRescue", "AgentJBoundedPlan", "company.write",
                        "agentj core mcp add", "agentj learn", "agentj plaza", "agentj local record", "agentj local relink",
-                       "agentj relay", "agentj google youtube upload", "agentj notify allow"})
+                       "agentj relay", "agentj google youtube upload", "agentj notify allow", "agentj unlock-self"})
 NATIVE_CARDS = frozenset({"AskUserQuestion"})
 
 TRUST = ("owner", "host", "host_read", "external", "unknown")

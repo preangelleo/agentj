@@ -182,7 +182,7 @@ def shared_launch(agent, argv):
     agent.isolation_effective = False
     agent.isolation_paused = False
     if not agent.cfg.get('fence', True):
-        return argv
+        return fence.ro_wrap(agent.host.st, argv, agent.cfg['dir'], allow_docker=agent.cfg.get('docker', False))
     why = fence.problem(agent.host.st, agent.cfg['dir'])
     if why:
         agent.isolation_paused = True

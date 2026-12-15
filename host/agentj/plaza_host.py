@@ -108,7 +108,7 @@ def _refuse(host, name, why, market) -> dict:
     return {"ok": False, "rc": market.EXIT_PERMISSION, "why": why, "out": market._perm_refusal(name, {"why": why})}
 
 
-SHORT = {"denied": ("你拒绝了", "declined"), "timeout": ("卡超时", "card expired"), "secret_path": ("路径像有密钥", "secret-like path"),
+SHORT = {"denied": ("你拒绝了", "declined"), "timeout": ("卡超时", "card expired"), "remote_gone": ("遥控器已断开", "remote disconnected"), "secret_path": ("路径像有密钥", "secret-like path"),
          "busy": ("已在安装或排队", "already queued"), "serve_stop": ("主机在停止", "host stopping")}
 RC_SHORT = {5: ("签名不对", "bad signature"), 2: ("审计拦下", "audit blocked"), 4: ("digest 不符", "digest mismatch")}
 

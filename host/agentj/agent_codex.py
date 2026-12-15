@@ -338,6 +338,8 @@ def start_probe(st, cfg: dict, limit: float = 150, *, clock=time.monotonic) -> d
             if fence.problem(st, d):
                 return None
             argv = fence.wrap(st, argv, d, allow_docker=cfg.get("docker", False))
+        elif cfg.get("session_mode") != "shared":
+            argv = fence.ro_wrap(st, argv, d, allow_docker=cfg.get("docker", False))
         env = fence.launch_environment(env, cfg.get("docker", False), "codex")
         err = tempfile.TemporaryFile()
         p = subprocess.Popen(argv, cwd=d, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,

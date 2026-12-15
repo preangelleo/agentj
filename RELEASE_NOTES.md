@@ -1,5 +1,5 @@
-# Agent J v0.31.18
+# Agent J v0.31.19
 
-Run buttons show up more reliably; queued tasks say Queued; sudo card buttons fit the screen; no false offline reminders; stricter security checks.
+Own files guarded against accidental edits, one-tap unlock; sudo needs Face ID (reinstall the helper once); stricter secrets; browser tasks end when done.
 
-执行按钮更容易出现；后台列表显示排队中；sudo 卡按钮不再超出屏幕；修好离线提醒误发和几处界面文字；安全判定再收紧。
+没开隔离时 Agent J 自己的文件防误改，想改可一键解锁；sudo 一律 Face ID（升级后重装一次 sudo 助手）；密钥规则收紧；浏览器任务做完就收尾；进度说明跟随中文。

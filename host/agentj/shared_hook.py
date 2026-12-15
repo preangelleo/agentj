@@ -175,6 +175,22 @@ def missing(directory, path, family='claude', *, denial_hook=False):
     return out
 
 
+async def guard(host, kind, missing, install, every=20.0):
+    """0319 S1: restore Agent J's own shared hook entries every 20 s and tell the owner."""
+    while True:
+        try:
+            gone = missing()
+            if gone:
+                install()
+                host.st.log("shared_hook_restored", events=",".join(gone)[:200], agent=kind)
+                host.agent_notice(f"Agent J 主机上的 {kind} 会话的 Agent J 审批钩子被改掉了，已自动恢复。如果不是你本人改的，请留意这个会话在做什么。"
+                                  f" / Agent J's approval hooks were removed from the shared {kind} session's settings; restored automatically.")
+        except Exception as e:  # noqa: BLE001 - the guard keeps running and says it failed
+            from . import bg
+            bg.swallowed(bg.host_log(host), "hooks_guard_failed", e, why=kind)
+        await asyncio.sleep(every)
+
+
 def token_path(root, pid):
     return Path(root) / TOKEN_DIR / f'{int(pid)}.token'
 

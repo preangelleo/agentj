@@ -417,8 +417,8 @@ class InstallPaused(Exception):
 
 def install_step(run, cmd, say, out: dict, target: str | None = None, store=None, *, sealed: bool = False,
                  lease_end=None, start_allowed=None) -> tuple[int, str, dict]:
-    """0334 (ARCHITECTURE): one installer command with auto_update's retry rule — only a network-class
-    dependency_download_failed is run again (INSTALL_RETRIES, INSTALL_BACKOFF, within auto_update.retry_limit). `sealed`:
+    """0334 (ARCHITECTURE): one installer command with auto_update's retry rule — a network failure or an interrupted
+    tool directory removal can retry (INSTALL_RETRIES, INSTALL_BACKOFF, within auto_update.retry_limit). `sealed`:
     the wheel is pinned from the verifier's bytes into `store` and re-hashed before every attempt. `store` None (inside
     the fence, no state dir): one attempt. → (rc, redacted tail, closed fields; `_untouched` when no installer ran)."""
     from . import auto_update, upgrade_diag
@@ -452,7 +452,7 @@ def install_step(run, cmd, say, out: dict, target: str | None = None, store=None
 
 
 def _install_attempts(run, cmd, say, out, pin, preparation, start_allowed=None):
-    from . import auto_update, upgrade_diag
+    from . import auto_update, upgrade_diag, upgrade_wheels
     retries, keep = preparation.count, {}
     limit = preparation.deadline
 
@@ -461,7 +461,7 @@ def _install_attempts(run, cmd, say, out, pin, preparation, start_allowed=None):
             auto_update.check_artifact(pin)          # before EVERY attempt (ValueError: changed / swapped)
         if start_allowed is not None and not start_allowed():
             raise InstallPaused()
-        return upgrade_diag.run_step(r, cmd, say, keep=keep)
+        return upgrade_diag.run_step(lambda c, **kw: upgrade_wheels.run_tool(c, r, **kw), cmd, say, keep=keep)
 
     def launch(c, **kw):
         left = limit - _install_clock()
@@ -485,14 +485,16 @@ def _install_attempts(run, cmd, say, out, pin, preparation, start_allowed=None):
     while rc:
         fields = {**upgrade_diag.dependency_evidence(keep.get("raw") or tl, auto_update.run_env(cmd) or os.environ),
                   "retry_count": retries}
-        if (upgrade_diag.installer_reason(stderr=tl) not in auto_update.RETRYABLE_INSTALL
+        fresh = getattr(cmd, 'retry_fresh', None)
+        if (fresh is False or (fresh is None and upgrade_diag.installer_reason(stderr=tl) not in auto_update.RETRYABLE_INSTALL)
                 or retries >= auto_update.INSTALL_RETRIES):
             return rc, tl, fields
-        wait = auto_update.INSTALL_BACKOFF[min(retries, len(auto_update.INSTALL_BACKOFF) - 1)]
+        wait = 0 if fresh else auto_update.INSTALL_BACKOFF[min(retries, len(auto_update.INSTALL_BACKOFF) - 1)]
         if _install_clock() + wait + auto_update.INSTALL_MIN_ATTEMPT > limit:
             return rc, tl, fields
         retries += 1
-        say(f"  依赖下载失败（网络），{wait} 秒后重试 {retries}/{auto_update.INSTALL_RETRIES} / dependency download failed "
+        say("  目录非空，已保留残余文件，重试一次 / Directory not empty. Saved remaining files, retrying once." if fresh else
+            f"  依赖下载失败（网络），{wait} 秒后重试 {retries}/{auto_update.INSTALL_RETRIES} / dependency download failed "
             f"(network); retry {retries}/{auto_update.INSTALL_RETRIES} in {wait} s")
         _install_sleep(wait)
         prev, keep = (rc, tl, fields), {}
@@ -881,11 +883,16 @@ def _logged(st, ev, e) -> None:
         pass
 
 
-def rollback_wheel(st):
+def rollback_wheel(st, *, signed=False):
     """The running version's wheel, verified and cached (auto_update's: published bytes or the RECORD-verified installed
     files). None when it cannot be prepared (a source checkout, an editable install): the upgrade then has no rollback."""
     try:
         from . import auto_update
+        if signed:      # 0319 S3 (elevate.sock): signed store copy / signed cache only; no repack, no download
+            store = artifact_store(st)
+            if store and auto_update.stored_artifact(store, __version__, signed_only=True):
+                return st.root / "upgrade-cache" / f"agentj-{__version__}-py3-none-any.whl"
+            return auto_update.signed_cached_wheel(st, __version__)
         return auto_update.cached_wheel(st, __version__, require_signature=False)
     except Exception as e:  # noqa: BLE001 — best effort: never blocks the upgrade itself (P192: but says why: rollback unavailable)
         _logged(st, "rollback_wheel_failed", e)
@@ -1620,6 +1627,11 @@ def _pre_snapshot(st) -> None:
         userdata.snapshot(st, "pre-upgrade-v" + __version__)
     except Exception:  # noqa: BLE001
         pass
+    try:   # chairman 12-15: an upgrade replaces the owner's local edits of Agent J — keep a copy, doctor says so
+        from . import self_unlock
+        self_unlock.backup_edits(st, __version__)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def apply(st, target=None, *, fenced=None, **kw):
@@ -1979,7 +1991,7 @@ def host_op(st, req: dict, mem: dict, run=None) -> dict:
         st.log("upgrade_host", op=op, result="ok" if rc == 0 else "failed")
         return {"ok": True, "rc": rc, "tail": tl}
     if op == "prepare":
-        old = rollback_wheel(st)
+        old = rollback_wheel(st, signed=True)
         mem["old"] = (to, str(old) if old else None)
         st.log("upgrade_host", op=op, result="ok" if old else "no_wheel")
         return {"ok": True, "rollback": bool(old)}
@@ -1989,7 +2001,7 @@ def host_op(st, req: dict, mem: dict, run=None) -> dict:
     elif op == "marker":
         write_marker(st, __version__, to)
     else:
-        ok = roll_back(st, install_kind(), old, __version__, run)
+        ok = roll_back(st, install_kind(), old, __version__, run, signed_only=True)
         rb = "ok" if ok else "failed" if old else "unavailable"
         st.log("upgrade_rollback", status=rb, reason="fenced_apply")
         return {"ok": True, "rollback": rb}

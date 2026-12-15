@@ -2881,7 +2881,8 @@ class Host:
                     break
                 cmd = req.get("cmd")
                 if cmd == "claim":               # A4: one-time claim for a sensitive command on this connection
-                    why = ctl_auth.refusal(pid, os.getpid(), self._agent_pids(), never_paired=not self.st.paired_ever())
+                    why = (ctl_auth.refusal(pid, os.getpid(), self._agent_pids(), never_paired=not self.st.paired_ever())
+                           or ctl_auth.detached(pid))       # R2-A: setsid / systemd-run / at / env -i are not the owner
                     if why:
                         self.st.log("ctl_refused", cmd="claim", reason=why)
                         self.emit("ctl_refused", cmd="claim", reason=why)
@@ -2896,8 +2897,11 @@ class Host:
                     continue
                 if cmd == "local_service_notice":
                     from . import local_service_notice
-                    service = await asyncio.to_thread(local_service_notice.verified, pid, puid)
+                    stale = []
+                    service = await asyncio.to_thread(local_service_notice.verified, pid, puid, stale=stale)
                     if not service:
+                        if stale:
+                            local_service_notice.pin_alarm(self, stale[0])
                         await self._ctl_send(w, {"ok": False, "error": "unverified_service"})
                     else:
                         try:
@@ -10566,6 +10570,8 @@ class Host:
         jobs.append(asyncio.create_task(support_outbox.loop(self)))
         from . import notify_pending
         jobs.append(asyncio.create_task(notify_pending.resume(self, 20)))
+        from . import self_unlock    # 0319: an owner unlock re-locks on time, across restarts too
+        jobs.append(asyncio.create_task(self_unlock.resume(self)))
         jobs.append(asyncio.create_task(self._approval_watch()))
         jobs.append(asyncio.create_task(self.scheduler.loop()))
         with contextlib.suppress(Exception):

@@ -154,7 +154,7 @@ def _peer(peer, anchor, row):
             return False
         parent, born, token = child
         fence = (sys.platform == 'linux' and current != peer and parent == anchor
-                 and approval_material._fence_init(anchor, current))
+                 and (approval_material._fence_init(anchor, current) or approval_material._ro_child(anchor) == current))
         if not fence and (born < row.began or (current, token) in row.existing):
             return False
         chain[current] = child

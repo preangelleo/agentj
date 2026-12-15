@@ -283,8 +283,20 @@ PACKAGE = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))   # #481:
 INTERNAL_NAME = {"zh": "这份资料", "en": "This file"}   # #481: never an internal file name on the page
 
 
+_UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0d\uffa0]")
+
+
+def clean_name(name) -> str:
+    """0319 052#2: no bidi control / invisible character in a name the phone saves or shares."""
+    import unicodedata
+    out = _UNSEEN.sub("", "".join(c for c in str(name or "") if unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp")))
+    out = out.strip()
+    return ("file" + out if out.startswith(".") and not str(name).startswith(".") else out) or "file"
+
+
 def bounded_name(name: str) -> str:
     """Keep a supported suffix inside the 128 UTF-16 units accepted by older phones."""
+    name = clean_name(name) if name else name
     if wire.units(name) <= NAME_MAX:
         return name
     stem, suffix = os.path.splitext(name)
@@ -817,7 +829,7 @@ class Media:
         return getattr(self._tl, "where", None)
 
     def _rec(self, parts, mime, kind, s, sha, ref, rroot) -> dict:
-        name = parts[-1][:NAME_MAX] if mime == "application/octet-stream" else bounded_name(parts[-1])
+        name = clean_name(parts[-1])[:NAME_MAX] if mime == "application/octet-stream" else bounded_name(parts[-1])
         rec = {"name": name, "mime": mime, "kind": kind, "bytes": s.st_size, "sha256": sha,
                 "ref": ref.text, "root": rroot, "parts": parts, "dev": s.st_dev, "ino": s.st_ino,
                 "mtime": s.st_mtime_ns, "ctime": s.st_ctime_ns}

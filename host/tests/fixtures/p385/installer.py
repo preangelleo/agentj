@@ -250,6 +250,14 @@ def command(args, *, allow_failure=False, timeout=240, repair_doctor=False, nati
     try:
         r = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, **kwargs)
         if r.returncode and not allow_failure:
+            tools = (kwargs.get('env') or {}).get('UV_TOOL_DIR')
+            if (r.returncode == 2 and args[1:4] == ['tool', 'install', '--force'] and '--offline' in args
+                    and tools and os.path.isabs(tools)):
+                prefix = os.fsencode(Path(tools) / 'agentj')
+                message = b'error: failed to remove directory `%s`: Directory not empty (os error %d)'
+                lines = r.stderr.splitlines()
+                if any(message % (prefix, code) in lines for code in (66, 39)):
+                    raise InstallError('uv_directory_not_empty')
             if repair_dispatch and r.returncode == 1 and b'Could not launch upgrade recovery:' in r.stderr:
                 raise InstallError('repair_worker_launch_failed')
             if native_update:
@@ -966,7 +974,7 @@ def private_owned(path, *, directory=False):
     return kind(mode.st_mode) and mode.st_uid == os.getuid() and not mode.st_mode & 0o022
 
 
-def repair_wheelhouse(directory, work, wheel, wheel_sha):
+def repair_wheelhouse(directory, work, wheel, wheel_sha, *, retry_pins=None):
     files = select_repair_artifacts(directory, wheel)
     expected = {name: (spec[1], spec[2]) for name, spec in files.items()}
     expected[wheel.name] = (wheel_sha, wheel.stat().st_size)
@@ -987,13 +995,19 @@ def repair_wheelhouse(directory, work, wheel, wheel_sha):
             except OSError:
                 if not target.is_dir():
                     raise
+    check_repair_wheels(target, expected)
+    if retry_pins is not None:
+        retry_pins.update(expected)
+    return target
+
+
+def check_repair_wheels(target, expected):
     if not private_owned(target, directory=True) or {f.name for f in target.iterdir()} != set(expected):
         raise InstallError('repair_wheelhouse_invalid')
     for name, (digest, size) in expected.items():
         local = target / name
         if not private_owned(local) or local.stat().st_size != size or hashlib.sha256(local.read_bytes()).hexdigest() != digest:
             raise InstallError('repair_wheelhouse_invalid')
-    return target
 
 
 def version_key(text):
@@ -1321,7 +1335,7 @@ def repair_guard(home, directory, selected_state=None):
 
 
 def install_with_local_rollback(run, install_args, install_env, env, executable, entry,
-                                before, target, home, old_key):
+                                before, target, home, old_key, *, recheck=None):
     # uv may replace the whole tool environment. Keep a separate copy on the
     # same filesystem so restoring the old interpreter, dependencies and receipt
     # requires only rename, even when both the package index and uv cache vanish.
@@ -1385,18 +1399,44 @@ def install_with_local_rollback(run, install_args, install_env, env, executable,
         else:
             verify_repair_install(run, executable, version, env, on_handoff=registered)
 
+    interrupted = tmp / 'interrupted'
+
+    def install():
+        # Keep a reference while uv removes files so a new directory cannot reuse the inode.
+        fd = os.open(prefix, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            try:
+                return run(install_args, env=install_env)
+            except InstallError as error:
+                if error.reason != 'uv_directory_not_empty' or not recheck:
+                    raise
+            # Only the original receipt-bound tool tree may move. Never parse paths from stderr.
+            repair_trusted_path(prefix.parent)
+            repair_trusted_path(entry.parent)
+            with finish_repair_file_change():
+                if (not private_owned(prefix, directory=True) or not os.path.samestat(prefix.lstat(), os.fstat(fd))
+                        or (os.path.lexists(entry) and (not entry.is_symlink() or os.readlink(entry) != link_target))):
+                    raise InstallError('repair_installation_changed')
+                prefix.rename(interrupted)
+        finally:
+            os.close(fd)
+        # One attempt in the now vacant destination, within the original repair guard.
+        recheck()
+        run(install_args, env=install_env)
+
     try:
         if not resume:
             shutil.copytree(prefix, backup, symlinks=True)
         try:
             if not resume:
-                run(install_args, env=install_env)
+                install()
             if resume and resume['phase'] == 'rollback':
                 raise InstallError('repair_worker_failed')
             verify(target, 'upgrade')
         except (InstallError, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as failure:
             keep_snapshot = True
-            if (isinstance(failure, InstallError) and failure.reason in ('repair_handoff_pending', 'repair_existing_worker')
+            if (isinstance(failure, InstallError) and failure.reason in (
+                    'repair_handoff_pending', 'repair_existing_worker', 'repair_installation_changed')
                     or isinstance(failure, KeyboardInterrupt) and marker.exists()):
                 if isinstance(failure, InstallError):
                     raise
@@ -1437,7 +1477,8 @@ def install_with_local_rollback(run, install_args, install_env, env, executable,
         marker.unlink(missing_ok=True)
         keep_snapshot = False
     finally:
-        if not keep_snapshot:
+        # A concurrent writer may have left owner data in the interrupted tree. Keep it and the snapshot.
+        if not keep_snapshot and not os.path.lexists(interrupted):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -1542,7 +1583,8 @@ def upgrade_existing(uv, *, home=None, run=command, repair_index=False, repair_r
         with tempfile.NamedTemporaryFile(prefix='.uv-', dir=directory, delete=False) as out:
             staging = Path(out.name)
             try:
-                out.write(Path(uv).read_bytes()); out.flush()
+                runtime = Path(uv).read_bytes()
+                out.write(runtime); out.flush()
                 staging.chmod(0o700); os.replace(staging, persistent)
             finally:
                 staging.unlink(missing_ok=True)
@@ -1563,7 +1605,13 @@ def upgrade_existing(uv, *, home=None, run=command, repair_index=False, repair_r
         install_args = [str(persistent), 'tool', 'install', '--force', '--python', python]
         install_env = env
         if repair_index:
-            wheelhouse = repair_wheelhouse(directory, work, wheel, sha)
+            retry_pins = {}
+            wheelhouse = repair_wheelhouse(directory, work, wheel, sha, retry_pins=retry_pins)
+            def recheck():
+                check_repair_wheels(wheelhouse, retry_pins)
+                if (not private_owned(persistent) or persistent.stat().st_size != len(runtime)
+                        or persistent.read_bytes() != runtime):
+                    raise InstallError('upgrade_runtime_changed')
             wheel = wheelhouse / name
             # Existing-tool repair uses the pinned offline source.
             # uv gets a fresh cache and retains its normal resolver and receipt writer.
@@ -1586,7 +1634,7 @@ def upgrade_existing(uv, *, home=None, run=command, repair_index=False, repair_r
                     if mode not in (b'0', b'1'):
                         raise InstallError('repair_handoff_invalid')
                 install_with_local_rollback(run, install_args, install_env, env, executable, entries[0],
-                                            before, target, home, old_key)
+                                            before, target, home, old_key, recheck=recheck)
         else:
             run(install_args, env=install_env)
             verify_repair_install(run, executable, target, env)

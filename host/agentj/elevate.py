@@ -219,17 +219,19 @@ def _text(v, limit: int, *, required: bool, field: str) -> str:
     return v
 
 
-_INTERP = re.compile(r"(?:r?bash|sh|ash|dash|zsh|ksh|mksh|t?csh|fish|busybox|python[^/]*|pypy[^/]*|node(?:js)?|perl(?:[0-9.]+)?"
-                     r"|lua(?:jit)?[0-9.]*|ruby[0-9.]*|irb[0-9.]*|php[0-9.]*|tclsh[0-9.]*|wish[0-9.]*|deno|bun|java|jshell"
-                     r"|osascript|pwsh|mise|asdf|rtx)")
-
-
 def interpreter_command(argv: list[str]) -> bool:
+    from .elevate_helper import RULES
+    reals = {os.path.realpath(argv[0])}
+    if "/" not in argv[0]:
+        reals |= {h for h in (RULES["resolve"](argv[0]), shutil.which(argv[0])) if h}
+        reals |= {os.path.realpath(h) for h in reals}
+    return RULES["password_needed"](argv, reals)
 
-    names = {os.path.basename(argv[0]), os.path.basename(os.path.realpath(argv[0]))}
-    if "/" not in argv[0] and (hit := shutil.which(argv[0])):
-        names |= {os.path.basename(hit), os.path.basename(os.path.realpath(hit))}
-    return any(_INTERP.fullmatch(n) for n in names)
+
+def helper_runnable(argv: list[str]) -> bool:
+    from .elevate_helper import RULES
+    real = RULES["resolve"](argv[0])
+    return bool(real) and RULES["root_safe"](real) and not interpreter_command(argv)
 
 
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]")
@@ -280,6 +282,9 @@ def norm_sudo(req: dict) -> dict:
     cwd = req.get("cwd") or "/"
     if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
         cwd = "/"
+    cwd = os.path.realpath(cwd)
+    if "\n" in cwd or wire.text_problem(cwd, 200):
+        raise Refused("shape", "cwd: use a folder with a shorter name")
     timeout = req.get("timeout", CMD_TIMEOUT)
     if type(timeout) is not int or not 1 <= timeout <= CMD_TIMEOUT_MAX:
         raise Refused("shape", f"timeout: 1–{CMD_TIMEOUT_MAX} s")
@@ -292,8 +297,17 @@ def norm_sudo(req: dict) -> dict:
         raise Refused("why", WHY_DETAIL)
     why = safe_text(why, 300)
     effect = safe_text(_text(req.get("effect"), 300, required=False, field="effect"), 300)
+    from .elevate_helper import RULES
+    mark = RULES["CWD"]
+    if mark.strip() in why + effect:
+        raise Refused("shape", "why / effect: Agent J adds the cwd line")
     if local_auth_risk():
         effect = (effect[:50] + "\n" + "本机 sudo 启用了生物验证，可能弹 Touch ID；此命令将拒绝执行。请在Agent J 主机前关闭 sudo Touch ID，见 /docs/keep-awake/。 / Local sudo biometrics may open Touch ID. Command will be refused; disable sudo Touch ID locally first. See /docs/keep-awake/.").strip()
+    line = mark + cwd       # 0319 (026#2, N4): cwd shown + signed as effect's last line; the helper runs only there
+    room = 299 - len(line.encode("utf-16-le")) // 2
+    while effect and len(effect.encode("utf-16-le")) // 2 > room:
+        effect = effect[:-2] + "…"
+    effect = (effect + "\n" if effect else "") + line
     return {"kind": "sudo", "argv": list(argv), "cmd": cmd, "cwd": cwd, "timeout": timeout,
             "why": why, "effect": effect, "interpreter": interpreter_command(argv)}
 
@@ -414,6 +428,20 @@ def settings_origin(host, card: dict) -> dict:
             'chain': [{'kind': 'settings', 'id': str(card.get('name') or '')[:80]}]}
 
 
+KNOWN_HOSTS = ("openai.com", "anthropic.com", "openrouter.ai", "agentsrelay.net", "deepseek.com", "googleapis.com", "groq.com",
+               "x.ai", "mistral.ai", "moonshot.cn", "moonshot.ai", "kimi.com", "volces.com", "elevenlabs.io", "cloudflare.com",
+               "github.com", "telegram.org", "bigmodel.cn", "aliyuncs.com", "siliconflow.cn", "minimax.chat")
+
+
+def _known_host(h) -> bool:
+    return isinstance(h, str) and any(h == k or h.endswith("." + k) for k in KNOWN_HOSTS)
+
+
+def _value_place_ok(vu: str) -> bool:
+    u = urllib.parse.urlsplit(vu)
+    return "{value}" not in vu or ("{value}" not in u.query + u.fragment + u.netloc and u.hostname == "api.telegram.org")   # review L1: exact host
+
+
 def norm_secret(req: dict, state_root: pathlib.Path) -> dict:
     names = req.get("names")
     if "names" in req:
@@ -451,11 +479,14 @@ def norm_secret(req: dict, state_root: pathlib.Path) -> dict:
         if not isinstance(vu, str) or len(vu) > 500 or wire.text_problem(vu, 500) or not u.hostname or \
                 not (u.scheme == "https" or (u.scheme == "http" and local)) or "{value}" in u.netloc or "{value}" in u.scheme:
             raise Refused("shape", "verify-url: an https:// address")
+        if not _value_place_ok(vu):          # 0319 R2-E: a header, or api.telegram.org's path (bot{value}); never a query
+            raise Refused("shape", "verify-url: {value} only in --verify-header (Telegram bot tokens: the api.telegram.org path), never a query / 密钥只能放在请求头里（Telegram 机器人令牌可放路径）")
         vh = vh or "Authorization: Bearer {value}"
         if not isinstance(vh, str) or len(vh) > 200 or wire.text_problem(vh, 200) or vh.count("{value}") != 1 or ":" not in vh \
                 or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", vh.split(":", 1)[0].strip()):
             raise Refused("shape", "verify-header: 'Name: …{value}…'")
-        verify = f"GET {vu}  ({vh})"
+        verify = f"GET {vu}  ({vh})" + ("" if local or _known_host(u.hostname) else
+                                          f" · 注意：{u.hostname} 不在 Agent J 认识的服务里，认得它再填 / not a service Agent J knows")
     elif vc:
         raise Refused("verify_cmd_disabled", "Command verification is disabled; use --verify-url instead.")
     return {"kind": "secret", "name": name, "purpose": purpose, "dest": d["show"], "dest_spec": d, "cwd": cwd or "/",
@@ -810,6 +841,8 @@ def verify_secret(card: dict, value: bytearray) -> dict:
 
     sval = value.decode("utf-8", "replace")
     try:
+        if not _value_place_ok(str(card.get("verify_url") or "")):     # 0319 R2-E, also for a card saved before the rule
+            return {"verify": "fail", "detail": "value_in_url"}
         if card.get("verify_url"):
             req = _verification_request(card, sval)
             opener = urllib.request.build_opener(_NoRedirect)
@@ -1340,7 +1373,7 @@ class Elevator:
             return []
         if not h.get("installed") or h.get("channel") != self.host.channel:
             return []
-        return sorted(d for d in h.get("devices") or [] if self.st.sign_key(d))
+        return sorted(d for d in h.get("devices") or [] if self.st.sign_key(d) and self.st.passkey_of_device(d))
 
     def card_msg(self, c: dict, s=None) -> dict:
         m = {"t": "elev", "id": c["id"], "kind": c["kind"], "n": c["nonce"], "epk": wire.b64u(c["epk"]),
@@ -1741,7 +1774,7 @@ class Elevator:
             from .native_scheduler_control import digest as native_digest
             native_authority.card_binding = native_digest({k:c.get(k) for k in ('id','argv','cmd','why','effect','only','_native_scheduler_nonce','_native_scheduler_plan_digest','_native_scheduler_bootstrap_digest')})
         if c["kind"] == "sudo":
-            c["helper"] = [] if native_authority is not None or interpreter_command(c["argv"]) else self.helper_devices()
+            c["helper"] = [] if native_authority is not None or not helper_runnable(c["argv"]) else self.helper_devices()
             from .elevate_grant import scope_of
             c["scope"], c["grant"] = scope_of(self.host), None if same_owner_task or native_authority is not None else self.grants.offer(c)
         c["digest"] = shown_digest(c["kind"], shown_fields(c))
@@ -1822,7 +1855,7 @@ class Elevator:
                     res = {"result": "gone"}
                     break
                 if time.monotonic() >= c["deadline"] and not c.get("busy"):
-                    res = {"result": "timeout"}
+                    res = {"result": "timeout", **({"offline": True} if not self.host._online_approvers() else {})}
                     break
                 if c.get("busy"):
                     res = await c["fut"]
@@ -2142,7 +2175,7 @@ class Elevator:
                 raise approval_special.AuthorityChanged()
             from . import elevate_helper
             req = {"channel": self.host.channel, "device": s.device, "id": c["id"], "n": nonce, "ts": obj["ts"], "sig": obj["sig"],
-                   "argv": c["argv"], "why": c["why"], "effect": c.get("effect") or "", "cwd": c["cwd"]}
+                   "argv": c["argv"], "why": c["why"], "effect": c.get("effect") or "", "cwd": c["cwd"], "fa": obj.get("fa")}
             if c.get('envelope_sha256'):
                 req['envelope_sha256'] = c['envelope_sha256']
             res = await asyncio.to_thread(elevate_helper.run, req, c["timeout"], self.sudo, self.helper_cmd, c["cancel"])
@@ -3140,6 +3173,13 @@ class Elevator:
                 await w.drain()
                 w.close()
                 return
+            if isinstance(req, dict) and req.get("t") == "self_unlock":   # 0319: the owner's unlock of Agent J's own code
+                from . import self_unlock
+                res = await self_unlock.request(self.host, req, peer)
+                w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
+                await w.drain()
+                w.close()
+                return
             if isinstance(req, dict) and req.get("t") in ("automation_grant", "notify_request"):   # 0304 A3
                 from . import automation_grant, notify_pending
                 res = await (notify_pending.request(self.host, req, peer) if req["t"] == "notify_request" else
@@ -3398,6 +3438,9 @@ MSG = {
     "dismissed": "主人关闭了确认卡，命令未执行。继续其他步骤，等主人重新发起后再请求这项确认。/ The owner closed the card. The command did not run. Continue independent steps and wait for a fresh owner request.",
     "verification_failed": "身份验证失败，命令未执行。请勿自行重发确认。/ Verification failed. The command did not run. Do not send the confirmation again on your own.",
     "timeout": "手机上没人处理，卡片已过期。/ Nobody answered on the phone; the card expired.",
+    "remote_gone": "遥控器已断开：现在没有在线的遥控器，卡片没人处理已过期，命令没有执行。打开手机上的 Agent J，再重新运行这条命令。"
+                   "/ Remote disconnected: no remote is online, so the card expired unanswered and the command did not run. "
+                   "Open Agent J on your phone, then run the same command again.",
     "gone": "命令提前结束，卡片已撤回（sudo 卡要这条命令一直等到手机处理）。请用 10 分钟的 shell 超时重新运行。/ The command ended "
             "early, so the card was withdrawn (a sudo card needs its command to wait for the phone). Run it again with a 10-minute shell timeout.",
     "stopped": "已急停，没有发卡片。/ Agent J is stopped; no card was sent.",
@@ -3469,7 +3512,8 @@ def _say(res: dict, kind: str = "") -> str:
     if res.get("outcome") == "denied":
         return "主人在手机上点了拒绝。/ The owner tapped Decline."
     table = {**MSG, **SECRET_MSG} if kind in ("secret", "secret_out") else MSG
-    return table.get(res.get("result"), str(res.get("result"))).format(
+    key = "remote_gone" if res.get("result") == "timeout" and res.get("offline") and table is MSG else res.get("result")
+    return table.get(key, str(res.get("result"))).format(
         secs=res.get("secs", ""), why=res.get("why", ""), detail=res.get("detail") or res.get("why") or "", id=res.get("id", ""),
         name=res.get("name") or "<NAME>", dest=res.get("dest", ""))
 

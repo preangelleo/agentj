@@ -53,16 +53,15 @@ def _agent_tree(host, pid) -> bool | None:
 def origin(host, pid=None, caller=None) -> dict | None:
     """{"kind", "fid"} when the main Agent's running turn came from a friend and the caller is that Agent, else None.
     caller="fenced": the elevate.sock peer is the fenced Agent by construction. Otherwise the caller is decided by process
-    ancestry when the peer pid is known; only an unknown peer falls back to the CLI's harness-marker claim."""
+    ancestry when the peer pid is known; an unknown peer fails closed (treated as the Agent)."""
     agent = getattr(host, "agent", None)
     send = getattr(agent, "cur_send", None) if agent is not None else None
     src = getattr(send, "source", None)
     if not (isinstance(src, dict) and src.get("kind") in KINDS):
         return None
     if caller != "fenced":
-        tree = _agent_tree(host, pid)
-        if not (tree if tree is not None else caller == "agent"):
-            return None                 # the owner's terminal / own separate session while a friend turn runs
+        if _agent_tree(host, pid) is False:
+            return None                 # the owner's terminal / own separate session (0319 S3: unknown peer = the Agent)
     fid = getattr(send, "fid", None)
     return {"kind": src["kind"], "fid": fid if isinstance(fid, str) else ""}
 

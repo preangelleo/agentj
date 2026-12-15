@@ -1441,6 +1441,9 @@ def execute(req: dict, st: State | None = None) -> dict:
     w = wake(st) if a in CDP_ACTIONS and (a == "endpoint" or backend() != "ego-lite") \
         and not (a == "check" and req.get("if_stale")) else None
     result = _woke(_execute(a, req, st), w)
+    if a != "wait":
+        from .browser_until import note as noted
+        noted(st, a, "ok" if result.get("ok") else "failed", result.get("reason"))
     if a == "check" and not req.get("if_stale") and result.get("ok"):
         note = _migration_notice(st)
         if note:
@@ -1471,6 +1474,9 @@ def _execute(a, req: dict, st: State) -> dict:
         return set_enabled(st, False)
     if a == "endpoint":
         return endpoint(st)
+    if a == "wait":
+        from .browser_until import probe
+        return probe(st, req)
     if a == "open":
         return bs.open_url(st, req.get("url"))
     if a == "check":
@@ -1604,6 +1610,9 @@ def cmd(a) -> int:
                 msg = res.get("hint") or LOGIN_MSG.get(res.get("result"), res.get("detail") or res.get("why") or "")
             print(f"BROWSER_LOGIN: {res.get('result')} {res.get('id', '')} — " + msg.format(ttl=res.get("ttl", ""), site=a.site))
         return 0 if res.get("result") in ("sent", "scanned", "done", "already", "host_login") else 75 if res.get("result") == "pending" else 125
+    if act == "wait":
+        from .browser_until import cmd as wait
+        return wait(a, _ask)
     if act == "sites":
         sa = a.sites_cmd or "list"
         req = {"action": "sites_" + sa}
@@ -1659,6 +1668,14 @@ def add_parser(sub) -> None:
     sp.add_argument("--json", action="store_true")
     sp = b.add_parser("open", help="在本机浏览器打开网页（主人在Agent J 主机前登录用）/ open a page on the Agent J host")
     sp.add_argument("url")
+    sp.add_argument("--json", action="store_true")
+    sp = b.add_parser("wait", help="等完成条件 / wait for a done condition")
+    for k in ("text", "url", "selector"):
+        sp.add_argument("--until-" + k)
+    sp.add_argument("--timeout", type=int, default=60)
+    sp.add_argument("--max-steps", type=int)
+    sp.add_argument("--confirm", action="store_true")
+    sp.add_argument("--tab")
     sp.add_argument("--json", action="store_true")
     sp = b.add_parser("check", help="只读登录体检 / read-only sign-in check")
     sp.add_argument("--site", action="append", help="repeatable; default all")

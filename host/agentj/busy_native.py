@@ -215,6 +215,9 @@ def main_launch_chain(host, pid, table):
     agent = host.agent
     session = getattr(agent, 'session', None)
     root = session.get('pid') if isinstance(session, dict) else getattr(agent.proc, 'pid', None)
+    if not isinstance(session, dict) and type(root) is int:
+        from .approval_material import _ro_child
+        root = _ro_child(root) or root      # 0319 S1: the light fence's harness, as if unfenced
     if pid == root:
         return None
     with launch.lock:

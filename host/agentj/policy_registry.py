@@ -91,6 +91,7 @@ HOST_TOOLS = MappingProxyType({
     "AgentJHook": "settings.write", "AgentJTerminal": "admin",
     "agentj mail workflow-grant": "settings.write",
     "agentj notify allow": "settings.write",
+    "agentj unlock-self": "settings.write",   # 0319: owner unlock of Agent J's own code (self_unlock)
     "agentj automation grant": "settings.write",   # 0304-frozen A3: automation outbound-send grant card (UV list)
     "agentj mail workflow-retry": "mail.send",
     "agentj mail": "mail.send", "agentj mail send": "mail.send",
@@ -350,7 +351,7 @@ def _legacy_main_requirement(tool, tool_input=None, *, env=None, cwd=None):
     # Actual credential access and writes to our approval/state boundary must
     # reach Host.ask even when the shared guard would otherwise return early.
     from . import approval_level
-    floor_reason = approval_level.harness_floor(name, inp, shared)
+    floor_reason = approval_level.harness_floor(name, inp, shared, cwd)
     if "credentials" in shared.cats or floor_reason not in (None, "injection"):
         return "uv"
     if {"cred.hooks", "cred.service", "service.restart"} & (set(verdict.rules) | set(shared.rules)):

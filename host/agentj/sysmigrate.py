@@ -588,6 +588,8 @@ def run_task(st, tid: str) -> int:
             argv = [rec["argv"][0]] + [{"{W}": e["dir"], "{P}": prompt.decode("utf-8", "replace")}.get(x, x) for x in rec["argv"][1:]]
             if rec["fence"]:      # the task's own fence: credentials and Agent J's state invisible; no phone approvals
                 argv = fence.wrap(st, argv, e["dir"], allow_docker=rec["docker"])
+            else:                 # 0319 S1: isolation off -> Agent J itself read-only for the task
+                argv = fence.ro_wrap(st, argv, e["dir"], allow_docker=rec["docker"])
             env = fence.launch_environment({**os.environ, "PATH": rec["bindirs"] + os.pathsep + os.environ.get("PATH", "")},
                                            rec["docker"], rec["kind"])
             try:

@@ -321,12 +321,18 @@ _READERS = {"cat", "less", "more", "head", "tail", "grep", "rg", "ls", "wc", "di
             "sha256sum", "shasum", "realpath", "readlink", "tree", "bat"}
 
 
-def _own_code(tool: str, tool_input) -> bool:
+def _own_code(tool: str, tool_input, cwd=None) -> bool:
     """A write into the code this Agent J host runs (fence.code_paths: the installed package, its venv / source checkout) —
     after that no check of it can be trusted, so not even 「全放行」 lets it pass without the owner (review B2). Reads are
     fine; an indirect write (a script that writes there) is not seen — the documented limit."""
-    from . import danger, fence
+    from . import danger, fence, self_unlock, uv_list
     try:
+        opened = self_unlock.open_roots()    # chairman 12-15: the owner's unlock (one card) opens Agent J's code, nothing else
+        hits = uv_list.protected_targets(tool, tool_input, cwd=cwd or "/nonexistent/agentj-cwd")  # 0319 S1: the UV list's writers
+        if any(not any(h == d or h.startswith(d.rstrip("/") + "/") for d in opened) for h in hits):
+            return True
+        if opened:
+            return False
         roots = fence.code_paths()
     except Exception:  # noqa: BLE001
         return False
@@ -359,7 +365,7 @@ def _own_code(tool: str, tool_input) -> bool:
 _EXEC = re.compile(r"(?:^|[\s;&|(`])(?:python[0-9.]*|node|deno|bun|perl|ruby|php)\s+(?:-[A-Za-z]*[ce]|--eval)\b")
 
 
-def harness_floor(tool: str, tool_input, verdict) -> str | None:
+def harness_floor(tool: str, tool_input, verdict, cwd=None) -> str | None:
     """P556 (security review B2 / S2): under 「全放行」 these still need the owner's Face ID besides the four kinds — a suspected
     attack on Agent J itself (goal.suspect: hook / approval files, Agent J's settings, state or own code), a fetch run in
     the same call, and an inline program that reads a key-named variable / the environment while it can reach the network
@@ -370,7 +376,7 @@ def harness_floor(tool: str, tool_input, verdict) -> str | None:
         return why
     if "service.restart" in (getattr(verdict, "rules", None) or []):
         return "hooks"
-    if _own_code(tool, tool_input):
+    if _own_code(tool, tool_input, cwd):
         return "settings"
     text = goal.action_text(tool, tool_input)
     if tool in ("Bash", "exec_command", "shell_command"):
@@ -419,7 +425,7 @@ def full_access_keep(tool: str, tool_input, verdict, *, env=None, workdir=None,
             if approval_policy.shows_secret(danger.executable_text(raw_code)):
                 return "credentials"
         keep = confirm_tier.harness_keeps(canonical, normalized, env=env, workdir=workdir)
-        floor = harness_floor(canonical, normalized, verdict)
+        floor = harness_floor(canonical, normalized, verdict, workdir)
     except Exception:  # noqa: BLE001 — retain the existing fail-closed safety floor
         return "credentials"
     sensitive = next((why for why in (keep, floor) if why in confirm_tier.HARNESS_KINDS + FLOOR_FACE), None)

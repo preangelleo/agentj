@@ -18,10 +18,10 @@ class Verification(unittest.TestCase):
         opener = MagicMock()
         opener.open.return_value.__enter__.return_value.status = 200
         with patch('urllib.request.build_opener', return_value=opener):
-            result = elevate.verify_secret({'verify_url': 'https://api.example.test/bot{value}/getMe',
+            result = elevate.verify_secret({'verify_url': 'https://api.telegram.org/bot{value}/getMe',
                                             'verify_header': 'Authorization: Bearer {value}'}, marker)
         req = opener.open.call_args.args[0]
-        self.assertEqual(req.full_url, 'https://api.example.test/botsynthetic%3A%2F%3F%23%20key/getMe')
+        self.assertEqual(req.full_url, 'https://api.telegram.org/botsynthetic%3A%2F%3F%23%20key/getMe')
         self.assertEqual(req.get_header('Authorization'), 'Bearer synthetic:/?# key')
         self.assertEqual(result, {'verify': 'ok', 'detail': 'HTTP 200'})
         self.assertNotIn('synthetic', json.dumps(result))
@@ -30,7 +30,7 @@ class Verification(unittest.TestCase):
         opener = MagicMock()
         opener.open.side_effect = OSError('synthetic-secret-in-url')
         with patch('urllib.request.build_opener', return_value=opener):
-            result = elevate.verify_secret({'verify_url': 'https://api.example.test/{value}',
+            result = elevate.verify_secret({'verify_url': 'https://api.telegram.org/{value}',
                                             'verify_header': 'Authorization: Bearer {value}'}, bytearray(b'synthetic'))
         self.assertEqual(result, {'verify': 'fail', 'detail': 'network'})
 
