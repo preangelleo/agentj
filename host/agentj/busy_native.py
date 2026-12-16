@@ -162,6 +162,9 @@ def stop(host, req, pid, uid):
     key = req.get('key')
     if uid != os.getuid() or not isinstance(key, str) or not re.fullmatch(r'run:[a-f0-9]{12}', key):
         return {'ok': False, 'error': 'invalid busy key'}
+    book = getattr(host, 'dispatch_registrations', None)
+    if book is not None:
+        book.cancel(key)
     row = host.__dict__.get('_busy_native', {}).get(key)
     if row is None:
         return {'ok': True, 'native': False}

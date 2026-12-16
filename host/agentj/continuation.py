@@ -16,6 +16,16 @@ def enabled(agent):
 
 
 def invalidate(agent):
+    agent._queue_epoch = object()
+    host = getattr(agent, 'host', None)
+    if host is not None and getattr(host, 'agent', None) is agent:
+        from . import queued_transport
+        queued_transport.discard(host)
+    end_continuation(agent)
+
+
+def end_continuation(agent):
+    """Only an independently received status can leave the claimed queue epoch intact."""
     agent._continuation_epoch = object()
     agent.__dict__.pop('_continuation_chains', None)
     agent.__dict__.pop('_continuation_opening', None)
@@ -144,7 +154,9 @@ def remember(agent, send, cid):
     anchor = HostLaunch(agent)
     proof = Launch.capture(anchor, send, TTL)
     if proof:
-        _record(agent, cid, Grant(agent, (proof,)))
+        grant = Grant(agent, (proof,))
+        grant.original = (send.source, send.approval_origin, agent.host._approval_origins[send.turn])
+        _record(agent, cid, grant)
         agent._continuation_opening = anchor
 
 

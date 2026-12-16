@@ -922,12 +922,14 @@ class Agent:
 
         if expected_target is not None:
             if not expected_target.live(self):return False
+            from . import continuation
+            continuation.invalidate(self)
             return bool(await self.interrupt_request(expected_target.proc,expected_target=expected_target))
 
         from . import continuation, default_agent
+        continuation.invalidate(self)
         if isinstance(d := getattr(getattr(self, 'host', None), '_da', None), default_agent.Session) and d.oc is not self:
             await d.end()                    # R-0109: any stop / estop ends the Default Agent (also after a harness switch)
-        continuation.invalidate(self)
         if clear_queue:
             for _, item in vars(self).pop("held", ()):
                 self.q.put_nowait(item)

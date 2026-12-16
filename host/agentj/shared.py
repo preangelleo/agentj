@@ -2366,6 +2366,8 @@ class SharedClaudeAgent(Agent):
         return any(d["pid"] == session.get("pid") for d in claude_sessions(self.cfg["dir"]))
 
     def _lost(self):
+        from . import continuation
+        continuation.invalidate(self)
 
         if self.session is not None:
             self.lost_started = int(self.session.get("startedAt") or 0)
@@ -2884,6 +2886,9 @@ class SharedClaudeAgent(Agent):
             self._repin(self.cfg.get("shared_session_id", ""), selected, "choice")
         if self.held and (self.session or {}).get("pid") not in (None, pid):
             native_advisory.clear_held(self.host, self)   # 0378: another process now — unconfirmed, never held for good
+        if self.session is not None:
+            from . import continuation
+            continuation.invalidate(self)
         self.session = selected
         generation = self._generation()
         if getattr(self, "bg_live_gen", None) != generation:
@@ -3058,9 +3063,11 @@ class SharedClaudeAgent(Agent):
         self._native_reading = bg.spawn(run(), "statusline_read", bg.host_log(self.host))
 
     def read_transcript(self):
+        from . import continuation, queued_notice
         import time
         with self.transcript.open("rb") as f:
             if f.seek(0, 2) < self.offset:
+                continuation.invalidate(self)
                 self.offset = 0
                 self.discard_line = False
             f.seek(self.offset)
@@ -3070,6 +3077,7 @@ class SharedClaudeAgent(Agent):
                 if not line:
                     break
                 if self.discard_line or len(line) > 1024 * 1024:
+                    queued_notice.ambiguous(self)
                     # Advance through oversized tool-result records in bounded
                     # chunks; otherwise one long line stalls every future turn.
                     self.offset = f.tell()
@@ -3081,12 +3089,19 @@ class SharedClaudeAgent(Agent):
                 self._identity_seen(line)
                 try:
                     item = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
+                    queued_notice.ambiguous(self)
                     continue
-                if not isinstance(item, dict):
+                if not isinstance(item, dict) or not isinstance(item.get("type"), str):
+                    queued_notice.ambiguous(self)
                     continue
                 ident = item.get("uuid")
+                if ident is not None and not isinstance(ident, str):
+                    queued_notice.ambiguous(self)
+                    continue
                 if ident and ident in self.seen:
+                    if item.get("type") == "user" and not queued_notice.tool_results(item):
+                        queued_notice.ambiguous(self)
                     continue
                 if ident:
                     self.seen.add(ident)
@@ -3095,6 +3110,8 @@ class SharedClaudeAgent(Agent):
                     msg = {}
                 role = item.get("type")
                 if item.get("isSidechain"):
+                    if role == "user" and not queued_notice.tool_results(item):
+                        queued_notice.ambiguous(self)
                     continue
                 if role in ("user", "queue-operation"):
                     self._native_done(item)
@@ -3107,6 +3124,11 @@ class SharedClaudeAgent(Agent):
                     self._phone_anchor(prompt)
                     continue
                 blocks = msg.get("content", "")
+                if not isinstance(blocks, (str, list)) or isinstance(blocks, list) and any(
+                        not isinstance(b, dict) or b.get("type") == "text" and not isinstance(b.get("text"), str)
+                        or b.get("type") == "tool_result" and not isinstance(b.get("tool_use_id"), str) for b in blocks):
+                    queued_notice.ambiguous(self)
+                    continue
                 text = blocks if isinstance(blocks, str) else "\n".join(
                     b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
                 if role in ("user", "assistant"):
@@ -3136,6 +3158,8 @@ class SharedClaudeAgent(Agent):
                 elif role == "user" and isinstance(blocks, list):
                     self._tool_results(blocks)
                 if not text or role not in ("user", "assistant"):
+                    if role == "user" and not queued_notice.tool_results(item):
+                        queued_notice.ambiguous(self)
                     continue
                 if role == "user":
                     receipt = shared_turn_origin.received(self, item, text)
@@ -3152,7 +3176,9 @@ class SharedClaudeAgent(Agent):
                     if item.get("isMeta") and self._from_phone(item, text):
                         self._held_seen(text)
                         self._phone_anchor(text)
-                    via = proactive_origin(item, text)
+                    origin = item.get("origin")
+                    peer = isinstance(origin, dict) and origin.get("kind") == "peer"
+                    via = None if peer else proactive_origin(item, text)
                     ids = re.findall(r"<task-id>\s*([^<\s]+)\s*</task-id>", text) if via == "task" else []
                     for tid in ids:
                         self.bg_live.pop(tid, None)
@@ -3162,6 +3188,8 @@ class SharedClaudeAgent(Agent):
                         if ids and proactive_origin(item) == "task" and not self.untrusted() and shared_turn_origin.notification_trusted(self,ids) and all(getattr(b, "launched", {}).get(f"shared-{self.kind}:{sid}:{t}") is False for t in ids):
                             self._host_turn("running")
                         else:
+                            if not delivery_echo:
+                                continuation.invalidate(self)
                             self.native_source = provenance.system()
                             self.untrusted_foreign = self.peer_low = True
                             from . import application_ingress
@@ -3190,10 +3218,11 @@ class SharedClaudeAgent(Agent):
                             self._phone_anchor(text)
                         continue
                     if self._peer_source(item, text):
-                        from . import continuation
-                        continuation.invalidate(self)
+                        if not queued_notice.observe(self, item, self.offset - len(line), text, os.fstat(f.fileno()), line):
+                            continuation.invalidate(self)
                         continue
                     if not human_input(item, blocks, text):
+                        continuation.invalidate(self)
                         self.native_source = provenance.normalize(None)
                         application_ingress_span(self)
                         self.peer_low = self.peer_low or self.native_turn or self.phone_turn
@@ -3203,7 +3232,6 @@ class SharedClaudeAgent(Agent):
                     if self.untrusted_state == "pending" and provenance.names_untrusted(text):
                         self._mark_untrusted("running", provenance.names_untrusted(text, True))   # a native version that runs it without UserPromptSubmit
                     if self._from_phone(item, text):
-                        from . import continuation
                         continuation.invalidate(self)
                         # Transcript labels and copied bodies are display data only.
                         # Only shared_turn_origin's host-held record attestation can
@@ -3214,8 +3242,8 @@ class SharedClaudeAgent(Agent):
                         self._held_seen(text)
                         continue
                     if self._control_echo(text):
+                        continuation.invalidate(self)
                         continue
-                    from . import continuation
                     continuation.invalidate(self)
                     self.native_source = provenance.terminal_input(item, blocks, text)
                     application_ingress_span(self)
@@ -4065,6 +4093,8 @@ class SharedClaudeAgent(Agent):
                 self.session.pop("_agentj_transcript_attestation", None)
 
     async def halt(self, clear_queue=True, expected_target=None):
+        from . import continuation
+        continuation.invalidate(self)
         if expected_target is not None:
             from .main_thread import interrupt_route
             if not expected_target.live(self) or not interrupt_route(self)[0]:return False
@@ -4128,6 +4158,8 @@ class SharedClaudeAgent(Agent):
         return result == "sent"
 
     async def stop(self):
+        from . import continuation
+        continuation.invalidate(self)
         self._clear_texts()
         if self._ready_watch is not None:
             self._ready_watch.cancel()

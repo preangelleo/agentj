@@ -4,11 +4,11 @@
  "items": [
   {
    "zh": {
-    "what": "修复你刚下指令的那一轮里，插进一条你早先派出的后台子 Agent 已完成的通知后，接下来的读写和命令被当成来源不明而拒绝的问题；这一轮仍算你发起的，对外发送照旧要你确认。无法确认来源时拒绝信息会说明原因，回一句「继续」即可。",
+    "what": "修复你刚下指令的那一轮里，插进一条你早先派出的后台子 Agent 已完成的通知后，接下来的读写和命令被当成来源不明而拒绝的问题；这一轮仍算你发起的，对外发送照旧要你确认。无法确认来源时，主机会说明原因。需要你重新发起时，点回复末尾的按钮即可。",
     "action": "本条未提供操作步骤，请核实是否需要设置。"
    },
    "en": {
-    "what": "Fixed reads, writes and commands being refused as coming from an unknown source after a notice that a background sub-agent you started earlier had finished arrived during your turn. The turn still counts as yours, and sending anything out still needs your approval. When the source cannot be confirmed, the refusal now explains why; reply “continue” to go on.",
+    "what": "Fixed reads, writes and commands being refused as coming from an unknown source after a notice that a background sub-agent you started earlier had finished arrived during your turn. The turn still counts as yours, and sending anything out still needs your approval. If the host cannot verify the source, it explains why. If you need to start a new turn, tap the button at the end of the reply.",
     "action": "No action steps were supplied for this change; check whether setup is needed."
    },
    "applies_to": [

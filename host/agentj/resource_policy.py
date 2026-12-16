@@ -74,7 +74,7 @@ def _work_scope(*, detached=False):
         return False
 
 
-def exec_work(argv):
+def prepare_work(argv):
     if not argv:
         raise SystemExit(2)
     if hasattr(os, "setpriority"):
@@ -88,6 +88,11 @@ def exec_work(argv):
         policy = "/usr/bin/taskpolicy" if os.access("/usr/bin/taskpolicy", os.X_OK) else None
         if policy:
             argv = [policy, "-b", *argv]
+    return argv
+
+
+def exec_work(argv):
+    argv = prepare_work(argv)
     os.execvpe(argv[0], argv, os.environ)
 
 

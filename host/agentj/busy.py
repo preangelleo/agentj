@@ -2377,7 +2377,14 @@ def cmd_busy(a) -> int:
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 2
-        from . import busy_registration
+        from . import busy_registration, queued_exec
+        try:
+            sealed = queued_exec.contract(a, cmd)
+            if sealed and (a.busy_cmd == "run" and not getattr(a, "dispatch_token_file", None)
+                           or getattr(a, "inspection", False) or getattr(a, "repair", False)):
+                return 2
+        except (ValueError, OSError):
+            return 2
         after = getattr(a, "after_unit", None) or []
         review_fd = getattr(a, "review_fd", None)
         if review_fd is not None and (not sys.platform.startswith("linux") or review_fd < 3
@@ -2493,10 +2500,16 @@ def cmd_busy(a) -> int:
                         code = 130 if not terminated else 143
                         return code
                 if dispatch:
-                    busy_registration.check_queue(root, key)
+                    decision = busy_registration.check_queue(root, key) or {}
+                    if (decision.get("controlled", False) is not bool(sealed)
+                            or decision.get("sealed", False) is not bool(sealed)
+                            or sealed and dispatch.get("server") != decision.get("server")):
+                        raise busy_registration.QueueError("dispatch_ticket")
                     if stop.is_set() or not path.exists():
                         code = 130 if not terminated else 143
                         return code
+                    if sealed:
+                        child = queued_exec.launch(root, a, cmd, review_channel, decision.get("server"), key, stop, path)
             except busy_registration.QueueError as exc:
                 reason, code = str(exc), 1
                 if reason == "dispatch_ticket":
@@ -2521,9 +2534,10 @@ def cmd_busy(a) -> int:
             if dispatch and dispatch.get("inspection"):
                 gate, release = os.pipe()
             try:
-                child = subprocess.Popen(work_argv(cmd) if gate is None else work_argv(cmd, gate), env=env,
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
-                                         pass_fds=() if gate is None else (gate,))
+                if child is None:
+                    child = subprocess.Popen(work_argv(cmd) if gate is None else work_argv(cmd, gate), env=env,
+                                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+                                             pass_fds=() if gate is None else (gate,))
             except BaseException:
                 if release is not None:
                     os.close(release)
@@ -2648,6 +2662,8 @@ def add_parser(sub) -> None:
         for field in ("harness", "model", "workflow", "role", "parent"):
             x.add_argument("--" + field, default=None, help="self-reported display metadata (not detection): " + field)
         if n != "start":
+            x.add_argument("--sealed-task", help="SHA256 of the task bytes on the private review socket")
+            x.add_argument("--sealed-review", help="SHA256 of the review snapshot on the same inherited socket")
             x.add_argument("--review-fd", type=int, help="Linux: inherited private review socket for a pre-launch snapshot")
             x.add_argument("--after-unit", action="append", help="先等此服务结束（最多 32 项）/ wait for this user service (repeat up to 32 times)")
             x.add_argument("--ok-exit", type=ok_exit, default=None, metavar="0,1",

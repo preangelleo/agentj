@@ -1,5 +1,7 @@
 """Process-local handoff for owner-authorized jobs launched outside the main harness."""
 import argparse
+import copy
+import math
 from dataclasses import dataclass
 import hashlib
 import json
@@ -15,8 +17,9 @@ import subprocess
 import sys
 import time
 
-from . import approval_review, busy, busy_launch, busy_native, continuation, names, provenance
+from . import approval_review, busy, busy_launch, busy_native, continuation, names, provenance, queued_exec, queued_transport
 from .state import State
+from .queued_authority import Original
 
 LIMIT = 128
 TOKEN = re.compile(r"[a-f0-9]{64}")
@@ -34,8 +37,8 @@ def _digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def _contract(args, command, cwd):
-    return {"argv": _digest(json.dumps(command, ensure_ascii=True)), "cwd": cwd, "ok_exit": getattr(args, "ok_exit", None),
+def _contract(args, command, cwd, pid=None):
+    return {**queued_exec.contract(args, command, pid), "argv": _digest(json.dumps(command, ensure_ascii=True)), "cwd": cwd, "ok_exit": getattr(args, "ok_exit", None),
             **({"review": True} if getattr(args, "review_fd", None) is not None else {}),
             **({"after": args.after_unit} if getattr(args, "after_unit", None) else {}),
             **{field: getattr(args, field, None) for field in DISPLAY}}
@@ -172,6 +175,7 @@ def check_queue(root, key, *, poll=None):
               _ctl(root, "wait", START_WAIT, key=key, poll=poll))
     if result.get("ok") is not True:
         raise QueueError("queue_timeout" if result.get("error") == "queue_timeout" else "dispatch_ticket")
+    return result
 
 
 def start_cli(root, key, child):
@@ -207,6 +211,7 @@ class Ticket:
     depth: int
     issue_tick: int
     wrapper: bytes | None = None
+    original: Original | None = None
 
 
 @dataclass
@@ -221,6 +226,17 @@ class Run:
     supervisor: tuple[int, str] | None = None
     admitted: bool = False
     waiting: bool = False
+    detached: bool = False
+    controlled: bool = False
+    checked: tuple = ()
+
+    def timely(self):
+        now = time.monotonic(), time.time()
+        if not (math.isfinite(now[0]) and math.isfinite(now[1]) and now[0] < self.deadline
+                and now[1] < self.wall and (not self.checked or all(a >= b for a, b in zip(now, self.checked)))):
+            return False
+        self.checked = now
+        return True
 
 
 class Book:
@@ -229,6 +245,8 @@ class Book:
         self.host = host
         self.tickets = {}
         self.runs = {}
+        self.notice_sequence = 0
+        self.notice_receiver = None
 
     def queued_chains(self):
         # Only affects cache eviction. Revocation, deadlines and consumption still win.
@@ -239,17 +257,32 @@ class Book:
         return (book.get(ticket.chain) is ticket.grant and ticket.grant.live()
                 and self.host.busy.launch.chain(ticket.chain) is not None)
 
-    def _waiting(self, run):
-        # This exact invocation already entered the wait while fully authorized. The
-        # original Grant still expires normally for all other uses (including finish).
-        if run is None or not run.waiting or run.admitted or time.monotonic() >= run.deadline or time.time() >= run.wall:
-            return False
-        agent = self.host.agent
-        grant = run.ticket.grant
-        return (agent is grant.agent and agent.__dict__.get("_continuation_chains", {}).get(run.ticket.chain) is grant
-                and grant.epoch is agent.__dict__.get("_continuation_epoch") and continuation.enabled(agent)
-                and self._inactive(run.ticket) == "grant_expired" and bool(grant.roots)
-                and all(root.authority_live() for root in grant.roots))
+    def _authorized(self, ticket, table, run=None):
+        original = ticket.original
+        entered = bool(run and run.waiting)
+        if original is not None:
+            if not original.live(ticket, table, entered):
+                return False
+            if run and run.detached:
+                return True
+        # Existing .20 expiry exception (including inspection) needs the original
+        # ordinary chain. It can never survive a notification or explicit revoke.
+        if entered and self._inactive(ticket) == "grant_expired":
+            agent, grant = self.host.agent, ticket.grant
+            return (agent is grant.agent and agent.__dict__.get("_continuation_chains", {}).get(ticket.chain) is grant
+                    and grant.epoch is agent.__dict__.get("_continuation_epoch") and continuation.enabled(agent)
+                    and bool(grant.roots) and all(root.authority_live() for root in grant.roots))
+        return self._live(ticket)
+
+    def notified(self, agent):
+        # Called synchronously on the event loop. No unclaimed or derived ticket survives.
+        for run in self.runs.values():
+            ticket = run.ticket
+            if (ticket.original is not None and (not run.admitted or run.controlled)
+                    and agent.__dict__.get("_continuation_chains", {}).get(ticket.chain) is ticket.grant
+                    and ticket.grant.epoch is agent.__dict__.get("_continuation_epoch")):
+                run.detached = True
+        continuation.end_continuation(agent)
 
     @staticmethod
     def _cwd(pid, expected):
@@ -273,9 +306,13 @@ class Book:
             return None
         grant = agent.__dict__.get("_continuation_chains", {}).get(chain)
         from .hook_service import owner_turn
-        if provenance.owner_intent(getattr(send, "source", None), send) and (not provenance.untrusted_turn(agent) or owner_turn(agent)):
+        direct = provenance.owner_intent(getattr(send, "source", None), send) and (
+            not provenance.untrusted_turn(agent) or owner_turn(agent))
+        if direct:
             opening = agent.__dict__.get("_continuation_opening")
-            if opening is not None and grant and any(root.roster is opening and root.send is send for root in grant.roots):
+            if not grant or not grant.roots or not any(root.send is send for root in grant.roots):
+                return None
+            if opening is not None and any(root.roster is opening and root.send is send for root in grant.roots):
                 opening.bind()
         else:
             # The socket's request origin is not the main adapter's completion source.
@@ -286,7 +323,7 @@ class Book:
                     return None
             finally:
                 approval_review.ORIGIN.reset(origin)
-        return (chain, grant) if grant and grant.live() else None
+        return (chain, grant, direct) if grant and grant.live() else None
 
     def _parent(self, pid, table, contract, inspection):
         for run in self.runs.values():
@@ -315,23 +352,36 @@ class Book:
             return {"ok": False, "error": "dispatch_contract"}
         parent = self._parent(pid, table, contract, inspection) if repair else None
         if repair:
-            owner = (parent.ticket.chain, parent.ticket.grant) if parent else None
+            owner = (parent.ticket.chain, parent.ticket.grant, False) if parent else None
         else:
             owner = self._owner(pid, table)
         if owner is None:
             return {"ok": False, "error": "no_owner_dispatch"}
         for key, row in list(self.tickets.items()):
-            if not self._live(row):
+            if not self._authorized(row, table):
                 self.host.st.log("busy_dispatch_retired", reason=self._inactive(row))
                 del self.tickets[key]
         self.runs = {key: run for key, run in self.runs.items() if self._pin(run, table)
-                     and (self._live(run.ticket) or self._waiting(run))}
+                     and (run.admitted and not run.controlled and self._live(run.ticket)
+                          or (not run.admitted or run.controlled) and run.timely()
+                          and self._authorized(run.ticket, table, run))}
         if len(self.tickets) >= LIMIT or len(self.runs) >= LIMIT:
             return {"ok": False, "error": "dispatch_capacity"}
         token = secrets.token_hex(32)
         tick = int(time.clock_gettime(time.CLOCK_BOOTTIME) * busy_launch.HZ)
         depth = parent.ticket.depth + 1 if parent else 0
-        self.tickets[_digest(token)] = Ticket(contract, *owner, inspection, unit, depth, tick)
+        chain, grant, direct = owner
+        ticket = Ticket(copy.deepcopy(contract), chain, grant, inspection, unit, depth, tick)
+        if direct and not inspection and not repair and provenance.is_owner(self.host.agent.cur_send.source):
+            try:
+                ticket.original = Original(self.host, grant, chain, contract, unit)
+                if not ticket.original.live(ticket, table, False):
+                    raise ValueError
+            except (OSError, AttributeError, IndexError, KeyError, TypeError, ValueError):
+                return {"ok": False, "error": "no_owner_dispatch"}
+        if "sealed" in contract and (not ticket.original or not queued_exec.registered(contract, pid)):
+            return {"ok": False, "error": "dispatch_contract"}
+        self.tickets[_digest(token)] = ticket
         if parent:
             parent.children.add(inspection)
         try:
@@ -350,7 +400,7 @@ class Book:
     def _refusal(self, ticket, pid, table, contract, waiter=None):
         if ticket is None:
             return "invalid_ticket"
-        if not self._live(ticket) and not self._waiting(waiter):
+        if not self._authorized(ticket, table, waiter):
             return self._inactive(ticket)
         if contract != ticket.contract:
             return "contract_mismatch"
@@ -384,10 +434,12 @@ class Book:
         label = fields["label"]
         it.update(started=table[pid][3], unit=ticket.unit,
                   restart_label=_digest(label) if label else None, **busy.end_meta(ticket.contract))
-        self.runs[key] = Run(ticket, pid, table[pid][2], it, set(), time.monotonic() + QUEUE_LIMIT,
-                             time.time() + QUEUE_LIMIT)
+        now = time.monotonic(), time.time()
+        self.runs[key] = Run(ticket, pid, table[pid][2], it, set(), now[0] + QUEUE_LIMIT,
+                             now[1] + QUEUE_LIMIT, checked=now)
         self.host.st.log("busy_dispatch_claimed", task_id=key, inspection=ticket.inspection)
-        return {"ok": True, "key": key, "since": it["since"], "inspection": ticket.inspection}
+        return {"ok": True, "key": key, "since": it["since"], "inspection": ticket.inspection,
+                **({"server": queued_exec.identity()} if "sealed" in ticket.contract else {})}
 
     def ready(self, req, pid, table):
         key = req.get("key")
@@ -396,7 +448,13 @@ class Book:
         if (run is None or run.admitted or run.pid != pid or not self._pin(run, table)
                 or waiting and req.get("poll", False) is not run.waiting):
             why = "admission_recheck"
-        elif time.monotonic() >= run.deadline or time.time() >= run.wall:
+            if run and run.pid == pid and not self._pin(run, table):
+                del self.runs[key]
+        elif getattr(self.host, "_queue_delivery", None) and not waiting:
+            continuation.invalidate(self.host.agent)
+            why = "notice_unconfirmed"
+            del self.runs[key]
+        elif not run.timely():
             why = "queue_timeout"
             del self.runs[key]
         else:
@@ -407,10 +465,45 @@ class Book:
             self.host.st.log("busy_dispatch_refused", reason=why)
             return {"ok": False, "error": "queue_timeout" if why == "queue_timeout" else "dispatch_ticket"}
         if waiting:
+            first = not run.waiting
             run.waiting = True
+            if first and run.ticket.original is not None:
+                queued_transport.waiting(self, run)
         else:
             run.admitted = True
+            run.controlled = run.detached or "sealed" in run.ticket.contract
+            if run.controlled:
+                return {"ok": True, "controlled": True, "server": queued_exec.identity(),
+                        "sealed": "sealed" in run.ticket.contract}
         return {"ok": True}
+
+    def cancel(self, key):
+        # busy_native.stop has already checked the kernel uid and exact key.
+        # Revoke before replying, independently of when the CLI removes its file.
+        run = self.runs.get(key)
+        if run and (not run.admitted or run.controlled):
+            del self.runs[key]
+            self.host.st.log("busy_dispatch_refused", reason="cancelled")
+
+    def execute(self, req, pid, table, connected):
+        key = req.get("key")
+        run = self.runs.get(key) if isinstance(key, str) else None
+        refused = {"ok": False, "error": "dispatch_ticket"}
+        if not run or not run.admitted or not run.controlled or table[pid][0] != run.pid:
+            return refused
+        # The sole child attempt burns the reservation even on a failed check.
+        del self.runs[key]
+        if (not connected or not connected() or getattr(self.host, "_queue_delivery", None)
+                or not run.timely() or not self._pin(run, table)
+                or not queued_exec.verify(req, run, pid, table, self.host.st.sock_path)
+                or self._refusal(run.ticket, run.pid, table, run.ticket.contract, run)
+                or not run.ticket.original or not run.ticket.original.caught_up()
+                or not run.timely() or not connected()):
+            self.host.st.log("busy_dispatch_refused", reason="final_recheck")
+            return refused
+        # Event-loop linearization point. No await between recheck, consumption and reply.
+        self.host.st.log("busy_dispatch_execution", result="released")
+        return {"ok": True, "execution": req["nonce"]}
 
     def start(self, req, pid, table):
         key, child = req.get("key"), req.get("child")
@@ -429,7 +522,7 @@ class Book:
                 or type(code) is not int or not -255 <= code <= 255):
             return {"ok": False, "error": "dispatch_finish"}
         del self.runs[key]
-        if not self._live(run.ticket):
+        if run.controlled or "sealed" in run.ticket.contract or not self._live(run.ticket):
             return {"ok": False, "error": "dispatch_finish"}
         it = dict(run.item, foreign=False, chain=run.ticket.chain)
         it.update(busy.restart_meta({k: req.get(k) for k in ("stop_signal", "stop_reason")}))
@@ -455,6 +548,8 @@ class Book:
             return self.claim(req, pid, table)
         if req["cmd"] in ("busy_dispatch_wait", "busy_dispatch_ready"):
             return self.ready(req, pid, table)
+        if req["cmd"] == "busy_dispatch_execute":
+            return self.execute(req, pid, table, peer_waiting)
         if req["cmd"] == "busy_dispatch_start":
             # A wrapper that stopped waiting already released its payload; a late pin could follow a
             # refused repair. Checked on the loop together with the pin, so no request slips between.
@@ -469,7 +564,7 @@ class Book:
 
 def _valid_contract(contract):
     return (isinstance(contract, dict) and contract.get("review", True) is True
-            and contract.keys() - {"after", "review"} == {"argv", "cwd", "ok_exit", *DISPLAY}
+            and queued_exec.valid(contract) and contract.keys() - {"after", "review", "sealed"} == {"argv", "cwd", "ok_exit", *DISPLAY}
             and valid_after(contract.get("after", []))
             and isinstance(contract["argv"], str) and TOKEN.fullmatch(contract["argv"])
             and isinstance(contract["cwd"], str) and contract["cwd"].startswith("/") and len(contract["cwd"]) <= 4096
@@ -507,7 +602,7 @@ def _matches_wrapper(pid, contract):
         busy.add_parser(parser.add_subparsers(dest="cmd", required=True, parser_class=_QuietParser))
         args = parser.parse_args([os.fsdecode(word) for word in words[2:-1]])
         return (bool(args.dispatch_token_file) and args.command[0] == "--" and not args.detach
-                and _contract(args, args.command[1:], os.readlink(proc / "cwd")) == contract
+                and _contract(args, args.command[1:], os.readlink(proc / "cwd"), pid=pid) == contract
                 and hashlib.sha256(raw).digest())
     except (OSError, ValueError, IndexError):
         return False

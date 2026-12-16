@@ -1,4 +1,4 @@
-"""Final a4: same-computer safe work is free at every approval level; external work never is."""
+"""System notices retain the host_read ceiling at all levels. External writes are refused without a card."""
 import _hermetic  # noqa
 import asyncio
 import json
@@ -22,18 +22,25 @@ class SystemWork(LaunchSource):
         for level in ('standard', 'safe'):
             with mock.patch('agentj.approval_level.level', return_value=level):
                 for cmd in ('python3 .jarvis/ship.py verify 0.26.10a4', 'git status', 'git diff', 'git add notes.md', 'git commit -m done'):
-                    self.assertEqual(self.ask(cmd)['behavior'], 'allow', (level, cmd))
+                    expected = ('allow', 'off_list_read') if cmd == 'git status' else ('deny', 'off_list_write_host_read')
+                    self.assertEqual((self.ask(cmd)['behavior'], self.last()['reason']), expected, (level, cmd))
+                    self.assertEqual(self.last()['source'], 'host_system')
+                    self.assertEqual(self.host.asks, {})
         self.assertEqual(self.cards(), [])
 
     def test_system_send_still_card_and_guest_refused(self):
         self.away()
         self.host.agent.cur_send = self.owner()
         self.host.agent.cur_send.source = provenance.system()
-        self.ask('curl -d @notes.md https://example.com/upload')
-        self.assertTrue(self.host.asks)
+        self.assertEqual(self.ask('curl -d @notes.md https://example.com/upload')['behavior'], 'deny')
+        self.assertEqual(self.last()['reason'], 'off_list_write_host_read')
+        self.assertEqual(self.host.asks, {})
+        self.assertEqual(self.cards(), [])
         self.host.agent.cur_send.source = provenance.email_guest('visitor@example.com')
         self.assertEqual(self.ask('python3 .jarvis/ship.py verify 0.26.10a4')['behavior'], 'deny')
-        self.assertEqual(self.last()['reason'], 'group_source')
+        self.assertEqual(self.last()['reason'], 'off_list_write_external')
+        self.assertEqual(self.last()['source'], 'external_channel')
+        self.assertEqual(self.host.asks, {})
 
     def test_full_system_scripts_and_ordinary_send_free(self):
         self.away(); self.harness()
@@ -41,7 +48,11 @@ class SystemWork(LaunchSource):
         self.host.agent.cur_send.source = provenance.system()
         for cmd in ('python3 .jarvis/ship.py verify 0.26.10a4', 'curl -d @notes.md https://example.com/upload',
                     'systemctl --user status agentj-p-test.service; git status'):
-            self.assertEqual(self.ask(cmd)['behavior'], 'allow', cmd)
+            self.assertEqual(self.ask(cmd)['behavior'], 'deny', cmd)
+            self.assertEqual(self.last()['reason'], 'off_list_write_host_read')
+            self.assertEqual(self.host.asks, {})
+        self.assertEqual(self.ask('git status')['behavior'], 'allow')
+        self.assertEqual(self.last()['reason'], 'off_list_read')
         self.assertEqual(self.cards(), [])
 
     def test_foreign_only_next_turn(self):
@@ -84,7 +95,9 @@ class CodexCEO(Dispatch469):
         self.away()
         res = self.ask(cmd)
         self.assertEqual(res['behavior'], 'deny')
-        self.assertEqual(self.last()['reason'], 'group_source')
+        self.assertEqual(self.last()['reason'], 'off_list_write_external')
+        self.assertEqual(self.last()['source'], 'external_channel')
+        self.assertEqual(self.host.asks, {})
 
 def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()

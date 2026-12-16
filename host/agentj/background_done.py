@@ -751,16 +751,31 @@ def own_clean(path, workdir) -> bool:
         os.close(fd)
 
 
-RETRY = ("后台活已经结束，结果已就绪；这一轮是系统通知，读报告要你在场。回我一句「看结果」我就读给你。[看结果](reply:看结果)",
-         "A background job has finished and its result is ready. This turn was a system notice, so reading the report needs "
-         "you. Reply \"show the result\" and I will read it to you. [Show the result](reply:Show the result)")
+RETRY = ("后台任务已结束。这次通知没有权限读取报告。你可以另发一条消息查看结果。\n\n[看结果](reply:看结果)",
+         "The background job finished. This notice cannot read the report. You can ask for the result in a new message."
+         "\n\n[Show the result](reply:Show the result)")
 
 
-def retry_notice(agent, message):
-    """#450 1c: the owner-facing line for a source refusal in a completion turn — None = not one (show the host's reason),
-    "" = already told this turn. The model still gets the host's full reason."""
+def retry_notice(agent, message, *, reason=None, tool=None, inp=None):
+    """One fixed reply shortcut per completion. The model still receives each refusal."""
     send = getattr(agent, "cur_send", None)
-    if not isinstance(send, CompletionSend) or "cannot request owner approval" not in str(message):
+    if not isinstance(send, CompletionSend):
+        return None
+    if reason == "off_list_write_unknown":
+        # Presentation only. Never turn a shell expression, a write or a sensitive refusal into a retry.
+        if not isinstance(inp, dict):
+            return None
+        if tool == "Bash":
+            command = inp.get("command")
+            match = isinstance(command, str) and re.fullmatch(r"cat +([^ ]+)", command)
+            path = match and match[1]
+        elif tool == "Read":
+            path = inp.get("file_path")
+        else:
+            return None
+        if not isinstance(path, str) or not re.fullmatch(r"(?:[\w-]+/)*[\w-]+[.](?:md|txt|log|json|csv)", path):
+            return None
+    elif reason is not None or "cannot request owner approval" not in str(message):
         return None
     if getattr(send, "retry_told", False):
         return ""

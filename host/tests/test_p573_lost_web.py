@@ -239,10 +239,19 @@ class SettingsUVLifecycle(unittest.IsolatedAsyncioTestCase):
         from agentj import auth_settings_uv as uv, serve
         from unittest.mock import Mock, patch
         host,sess=self.setup_host();uv.mint(host,sess,self.verified(sess))
+        # The stop hook revokes queued and ordinary continuation authority before persisting.
+        queue_epoch, continuation_epoch = object(), object()
+        host.agent = N(host=host, _queue_epoch=queue_epoch, _continuation_epoch=continuation_epoch,
+                       _continuation_chains={'fixture': object()})
+        host.queued_notice_receipts = {'pending': object()}
         # Abort after the real hook clears memory, before any persistent state write.
         with patch('agentj.serve.controls.set_estop',side_effect=RuntimeError('stop-after-clear')):
             with self.assertRaisesRegex(RuntimeError,'stop-after-clear'):
                 await serve.Host.do_estop(host,'terminal','test')
+        self.assertIsNot(host.agent._queue_epoch, queue_epoch)
+        self.assertIsNot(host.agent._continuation_epoch, continuation_epoch)
+        self.assertNotIn('_continuation_chains', vars(host.agent))
+        self.assertEqual(host.queued_notice_receipts, {})
         self.assertFalse(uv.reuse(host,sess,'add'))  # stop-on/off cannot revive it
         uv.mint(host,sess,self.verified(sess))
         host.bots=N(detach=Mock());host.reporter=N(trigger=Mock());host.pairing=None

@@ -1,0 +1,19 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.31.22",
+ "items": [
+  {
+   "zh": {
+    "what": "在 Linux 上，已接入新排队机制的启动器可以让任务在收到经主机核实的排队通知后继续等待。轮到它时，主机会重新核对授权，只能启动原命令一次。停止任务或撤销授权后，任务不会启动。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "On Linux, a job using a compatible launcher can stay in the queue when it receives a queue notice verified by the host. Before starting the original command once, the host checks authorization again. Stopping the job or revoking authorization prevents it from starting.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

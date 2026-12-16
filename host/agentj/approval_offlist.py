@@ -224,11 +224,19 @@ class _Art:
         kind, items = raw
         self.cwd, self.files, self.folders = cwd, {}, set()
         self.attachments = {}
+        self.report_dirs = set()
+        self.blocked_report = False
         if kind == "notify_paths":
             self.attachments = {item[0]: item for item in items}
             return
         for item in items:
             path, ident = (item, None) if isinstance(item, str) else (item[0], tuple(item[1:]))
+            if kind in ("report_paths", "report_checks") and isinstance(path, str) and path:
+                check = os.path.join(cwd, path)  # relative registrations can only restrict, never add a root
+                self.report_dirs.add(os.path.dirname(os.path.normpath(check)))
+                self.report_dirs.add(os.path.dirname(os.path.realpath(check)))
+            if kind == "report_checks":  # foreign completion: restrictions only, never a file or directory grant
+                continue
             if not isinstance(path, str) or not os.path.isabs(path) or os.path.realpath(path) != os.path.normpath(path):
                 continue
             path = os.path.normpath(path)
@@ -481,7 +489,10 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
         if turn in _SYSTEM_KINDS and callable(fn) and fn() and getattr(agent, "untrusted_foreign", True):
             # A foreign (group / guest) envelope may still be running in this session (provenance.unattended_turn → None):
             # the host-injected turn cannot vouch for what reaches the harness now.
-            return _make("unknown", None, "unknown")
+            unknown = _make("unknown", None, "unknown")
+            if turn == "background_done" and (paths := getattr(agent.cur_send, "report_paths", None)):
+                unknown["artifacts"] = ("report_checks", tuple(paths))
+            return unknown
         send = getattr(agent, "cur_send", None)
         if turn in _SYSTEM_KINDS:
             kind, name, trust = _SYSTEM_KINDS[turn]
@@ -499,9 +510,12 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
             _systurn(host, src)
         from .background_done import CompletionSend
         if src["type"] == "unknown" and type(send) is CompletionSend and host_turns._main_send(host) is send:
-            return _make("host_notice", ("后台活结束 · 仅状态", "background job done · status only")
-                         if getattr(send, "background_status_only", False) else
-                         ("后台活结束 · 非主人派发", "background job done · not owner-dispatched"), "unknown")
+            notice = _make("host_notice", ("后台活结束 · 仅状态", "background job done · status only")
+                           if getattr(send, "background_status_only", False) else
+                           ("后台活结束 · 非主人派发", "background job done · not owner-dispatched"), "unknown")
+            if paths := getattr(send, "report_paths", None):
+                notice["artifacts"] = ("report_checks", tuple(paths))
+            return notice
         if src["type"] == "automation" and host_turns._main_send(host) is send:
             return _artifacts(src, send, "notify_paths")
         return src
@@ -631,6 +645,8 @@ def sensitive(host, tool, inp, cwd, *, continuation=False):
 
 
 _REFUSALS = {
+    "report": ("主机无法确认这份后台报告可以安全读取，已拦下读取，没有发送确认卡。",
+               "The host could not verify that this background report is safe to read. It blocked the read without a card."),
     "credential": ("凭据文件不能由工具直接读取（不弹卡，也不执行）。请走既有凭据入口按名称使用。" + uv_list.RUN_ZH,
                    "Credential files cannot be read by a tool (no card, not executed). Use the configured credential entry by name. "
                    + uv_list.RUN_EN),
@@ -742,6 +758,14 @@ def _file_ok(word, here, roots, host=None, image=False):
     if real is None or _private(host, real):
         return False
     for root in roots:
+        # A workspace root must not bypass the completion report checks. This is a veto only:
+        # a clean file still has to pass the normal scope, link and attachment checks below.
+        if isinstance(root, _Art) and root.report_dirs and _within_any(real, roots):
+            typed = os.path.normpath(_expand(word, here, os.path.expanduser("~")))
+            if os.path.dirname(typed) in root.report_dirs or os.path.dirname(real) in root.report_dirs:
+                if typed != real or not _clean(real, root.cwd, image):
+                    root.blocked_report = True
+                    return False
         if isinstance(root, _Art) and root.attachments:
             typed = os.path.normpath(_expand(word, here, os.path.expanduser("~")))
             if typed in root.attachments:
@@ -790,7 +814,9 @@ def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None, tasks=Non
     from . import continuation, danger, host_turns
     if not isinstance(inp, dict) or not cwd:
         return False
-    roots = [os.path.realpath(cwd)] + ([_Art(extra, cwd, host)] if extra else [])
+    roots = [os.path.realpath(cwd)]
+    if extra:
+        roots.append(extra if isinstance(extra, _Art) else _Art(extra, cwd, host))
     if trust in ("host_read", "notice"):
         roots += host_turns._skill_roots() + ([_Touched(touched, cwd)] if touched else [])
     op = _operation(tool)
@@ -1152,9 +1178,13 @@ def decide(host, tool, inp, cwd, src):
     if trust in ("owner", "host"):
         return "allow", "off_list", None
     tier = ("notice" if src["native_notice"] == "owner" else "unknown") if src.get("native_notice") else trust
-    if closed_read(host, tool, inp, cwd, tier, src.get("artifacts"), src.get("touched") if tier != "unknown" else None,
+    art = _Art(src["artifacts"], cwd, host) if cwd and src.get("artifacts") else None
+    if closed_read(host, tool, inp, cwd, tier, art, src.get("touched") if tier != "unknown" else None,
                    src.get("tasks") if tier == "host_read" else None):
         return "allow", "off_list_read", None
+    if art and art.blocked_report:
+        src["held"] = "report"
+        return "deny", "off_list_report", "report"
     if trust == "external" and _same_owner_live(src) and closed_diag(host, tool, inp, cwd):
         return "allow", "off_list_diag", None
     if _handoff_reply(src, tool, inp):

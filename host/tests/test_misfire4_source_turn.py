@@ -7,29 +7,43 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
-from agentj import approval_review, busy, provenance
+from agentj import approval_review, busy, provenance, shared_turn_origin
 from agentj.compose import Send
 from test_p570b_resid import Shared, NOTE
 from test_p551_confirm_levels import Base
 
 
 class Turns(Shared):
-    def delivered(self, a, source, text):
-        send = Send('say', 's', 0, text=text, by='phone')
+    def delivered(self, a, source, text, *, send=None, match=True):
+        send = send or Send('say', 's', 0, text=text, by='phone')
         send.source = source
-        send.approval_origin = {'session': 'epoch', 'message_id': 7, 'root_message_id': 7,
-                                'trigger_message_id': 7, 'channel': 'phone', 'verified': True,
-                                'suspicious': False, 'text': 'owner work', 'chain': []}
+        if provenance.is_owner(source):
+            send.approval_origin = {'session': 'epoch', 'message_id': 7, 'root_message_id': 7,
+                                    'trigger_message_id': 7, 'channel': 'phone', 'verified': True,
+                                    'suspicious': False, 'text': 'owner work', 'chain': []}
         a.cur_send = send
         a.phone_turn = True
         a.pending_source = a.native_source = source
         a.pending_text = provenance.body(text, source)
-        a.native_request = ('owner', send, a.pending_text)
+        a.native_request = shared_turn_origin.mint(a, send, a.pending_text)
+        self.assertIsNotNone(a.native_request)
         if not provenance.is_owner(source):
             a._mark_untrusted('pending')
-        self.fire(a, {'type': 'user', 'isMeta': True, 'origin': {'kind': 'peer'},
-                      'message': {'content': provenance.envelope('fixture', text, source)}})
+        self.fire(a, {'type': 'user', 'isMeta': True, 'sessionId': 'owner',
+                      'origin': {'kind': 'peer', 'msg_id': a.native_request.record_id if match else 'unrelated'},
+                      'message': {'content': provenance.envelope('fixture', a.pending_text, source)}})
+        self.assertIs(a.native_request.consumed, match)
         return send
+
+    @mock.patch('agentj.shared.claude_sessions', return_value=[{'sessionId': 'owner'}])
+    async def test_unmatched_guest_echo_cannot_retire_pending_at_stop(self, _registry):
+        with tempfile.TemporaryDirectory() as td:
+            _, a = self.agent(td)
+            self.delivered(a, provenance.email_guest('guest@example.test'), 'guest data', match=False)
+            a._finish_stop('done')
+            self.assertEqual(a.untrusted_state, 'pending')
+            self.assertTrue(provenance.untrusted_turn(a))
+            self.assertFalse(a.input_seen.is_set())
 
     async def test_child_lifecycle_cannot_clear_parent_owner_or_task_origin(self):
         with tempfile.TemporaryDirectory() as td:
@@ -41,7 +55,9 @@ class Turns(Shared):
                 self.assertIs(a._owner_approval_origin, owner)
                 self.assertIs(a._native_task_origins, tasks)
 
-    async def test_completed_email_then_owner_and_own_task(self):
+    # _finish_stop rereads the transcript and rejects a changed/lost session.
+    @mock.patch('agentj.shared.claude_sessions', return_value=[{'sessionId': 'owner'}])
+    async def test_completed_email_then_owner_and_own_task(self, _registry):
         with tempfile.TemporaryDirectory() as td:
             b = busy.Board(None)
             h, a = self.agent(td, b)
@@ -50,6 +66,7 @@ class Turns(Shared):
             guest = provenance.email_guest('guest@example.test')
             self.delivered(a, guest, 'guest data')
             self.assertTrue(a.untrusted())
+            self.assertEqual(a.untrusted_state, 'running')
             a._finish_stop('done')
             a.session = {'sessionId': 'owner'}
             a.cur_send, a.phone_turn = None, False
@@ -62,7 +79,6 @@ class Turns(Shared):
             a._note_background('PostToolUse',{**launch,'hook_event_name':'PostToolUse',
                                              'tool_response':{'backgroundTaskId':'own'}})
             self.launch(b, 'own', True)
-            from agentj import shared_turn_origin
             shared_turn_origin.committed_launch(a, {'hook_event_name': 'PostToolUse', 'tool_response': {'backgroundTaskId': 'own'}})
             a._finish_stop('done')
             a.session = {'sessionId': 'owner'}
@@ -76,10 +92,9 @@ class Turns(Shared):
             a.session = {'sessionId': 'owner'}
             a.cur_send, a.phone_turn = Send('say', 'sys', 0, text='host notice'), False
             a.cur_send.source = provenance.system()
-            from agentj import shared_turn_origin
             shared_turn_origin.prepare(a, provenance.system())
             self.assertEqual(a.cur_send.approval_origin['root_message_id'], 7)
-            self.delivered(a, provenance.system(), 'host notice')
+            self.delivered(a, provenance.system(), 'host notice', send=a.cur_send)
             self.assertEqual(provenance.unattended_turn(a), 'system')
             self.assertTrue(approval_review.snapshot(h)['verified'])
             a._finish_stop('done')

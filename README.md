@@ -7,7 +7,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/python-%E2%89%A53.11-3776AB.svg" alt="Python 3.11 or newer">
-  <a href="https://github.com/preangelleo/agentj/releases/tag/v0.31.20"><img src="https://img.shields.io/badge/release-v0.31.20-orange.svg" alt="Latest release: v0.31.20"></a>
+  <a href="https://github.com/preangelleo/agentj/releases/tag/v0.31.22"><img src="https://img.shields.io/badge/release-v0.31.22-orange.svg" alt="Latest release: v0.31.22"></a>
   <img src="https://img.shields.io/badge/status-beta-yellow.svg" alt="Status: beta">
 </p>
 
@@ -17,7 +17,7 @@ You only need to talk to one main Agent: Agent J. It dispatches, monitors and ma
 Agent workflows for you, digests the messy details, and brings to your screen only what you need to know or decide.
 
 Agent J runs **your own** coding agent (Claude Code, Codex, OpenCode, Kimi Code or Qwen Code) on **your own** computer.
-You talk to it from your phone, from anywhere, end-to-end encrypted: chat with it, and approve or deny what it wants to do.
+Use your phone anywhere to chat with the agent and approve or deny its requests.
 
 ## What it is
 
@@ -71,9 +71,14 @@ Elsewhere, OpenCode also works with OpenRouter.
 - **Nightly signed upgrades** (on by default). Only a signed, hash-verified release installs, in a local 03:00–05:00
   idle window. A failure restores the previous version. Turn it off with `agentj config auto-update off`.
 
-**Zero access is the product rule:** our servers never hold a key that can read your messages, your agent's replies or
-your credentials. What we can and cannot see, and what is not done yet, is listed item by item at
-<https://agentj.app/security/>.
+**What stays encrypted?** The channel between your paired remote and your host protects chats, files, voice and
+approval decisions end to end. The relay can see connection times and traffic sizes. Your host decrypts the message
+and sends the model input to your model provider. The web client also needs your trust because our servers deliver its code.
+
+Other routes have their own privacy rules. Our support chat receives what you send it. By default, hosted webhooks pass
+through relay memory in plaintext. Where enabled, the Default Agent gateway and the Seat API's explicitly approved
+REST mode also process plaintext in memory. See [data security](https://agentj.app/security/) and
+[authentication by entry point](ARCHITECTURE.md#authentication-by-entry-point).
 
 ## Quick start
 
@@ -87,7 +92,7 @@ repository is the same file, byte for byte; the site publishes its SHA-256 at <h
 To install only the host, pinned to the release tag (Python 3.11 or newer; if yours is older, uv fetches one):
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.31.20#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.31.22#subdirectory=host"
 agentj --version
 ```
 

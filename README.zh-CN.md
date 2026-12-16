@@ -7,7 +7,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/python-%E2%89%A53.11-3776AB.svg" alt="Python 3.11 or newer">
-  <a href="https://github.com/preangelleo/agentj/releases/tag/v0.31.20"><img src="https://img.shields.io/badge/release-v0.31.20-orange.svg" alt="Latest release: v0.31.20"></a>
+  <a href="https://github.com/preangelleo/agentj/releases/tag/v0.31.22"><img src="https://img.shields.io/badge/release-v0.31.22-orange.svg" alt="Latest release: v0.31.22"></a>
   <img src="https://img.shields.io/badge/status-beta-yellow.svg" alt="Status: beta">
 </p>
 
@@ -16,8 +16,7 @@
 你只需要跟一个主 Agent 说话：Agent J。它替你调度、监控、维护几十甚至上百个 Agent 工作流，把繁杂的过程消化掉，
 只把你需要知道、需要拍板的事送到你的屏幕上。
 
-Agent J 跑的是**你自己的**编程 Agent（Claude Code、Codex、OpenCode、Kimi Code 或通义千问 Qwen Code），就在**你自己的**电脑上。你在手机上跟它说话，
-人在哪儿都行，全程端到端加密：跟它聊天，批准或拒绝它想做的事。
+Agent J 跑的是**你自己的**编程 Agent（Claude Code、Codex、OpenCode、Kimi Code 或通义千问 Qwen Code），就在**你自己的**电脑上。无论在哪儿，你都能用手机跟它聊天，批准或拒绝它的请求。
 
 ## 它是什么
 
@@ -63,8 +62,12 @@ Agent J 由两部分组成，都由你自己运行，代码都在本仓库：
 - **夜间签名升级**（默认开启）。只安装签过名、校验过哈希的版本，在本地 03:00–05:00 空闲时段进行；
   失败会恢复到上一个版本。用 `agentj config auto-update off` 关闭。
 
-**零访问是产品铁律：** 我们的服务器上没有任何能读你消息、Agent 回复或凭据的密钥。我们看得到什么、看不到什么，
-还有哪些没做完，逐条列在 <https://agentj.app/security/>。
+**哪些内容受端到端加密保护？** 已配对的遥控器与主机之间传输的对话、文件、语音和审批决定都受保护。
+中继能看到连接时间和流量大小。主机解密消息后，会把模型需要处理的内容发给模型服务商。使用网页版还需要信任我们下发的网页代码。
+
+其他入口各有自己的隐私规则。官网客服能看到你发给它的内容。托管 Webhook 默认以明文经过中继内存。
+默认助手网关和需要你单独批准的席位 API REST 模式如果启用，也会在内存中处理明文。
+详见[数据安全](https://agentj.app/security/)和[各入口的鉴权要求](ARCHITECTURE.md#authentication-by-entry-point)。
 
 ## 快速开始
 
@@ -78,7 +81,7 @@ Agent J 由两部分组成，都由你自己运行，代码都在本仓库：
 只装主机程序，锁定到发布标签（需要 Python 3.11 或更新；版本太旧的话 uv 会自己下载一个）：
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.31.20#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.31.22#subdirectory=host"
 agentj --version
 ```
 

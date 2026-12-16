@@ -1,5 +1,5 @@
 {
-  "version": "0.31.20",
-  "zh": "没开隔离时 Agent J 自己的文件防误改，想改可一键解锁；sudo 一律 Face ID（升级后重装一次 sudo 助手）；密钥规则收紧；浏览器任务做完就收尾；进度说明跟随中文。",
-  "en": "Own files guarded against accidental edits, one-tap unlock; sudo needs Face ID (reinstall the helper once); stricter secrets; browser tasks end when done."
+  "version": "0.31.22",
+  "zh": "Linux 上排队中的任务收到主机核实的通知后可继续等待，轮到时重新核对授权、原命令只启动一次；用 curl 明文外发凭据须先过验证卡；修复完成报告与审批的若干问题。",
+  "en": "Queued Linux jobs keep waiting after a host-verified notice and start the original command once; curl sending a plain credential needs a fresh check; fixes."
 }

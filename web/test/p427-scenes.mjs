@@ -40,6 +40,14 @@ for(const lang of ['zh','en']) for(const [name,width,height] of [['iphone',390,8
   }
  }
  await p.waitForTimeout(700);
+ if(name==='remotes') {
+  // Keep the two device labels and actions. Never publish IDs or pairing times, even in a demo.
+  const privateRows=p.locator('#rm-list .rmmeta, #rm-list .rmid');
+  assert.equal(await privateRows.count(),4);
+  await privateRows.evaluateAll(rows=>rows.forEach(row=>{row.style.visibility='hidden';}));
+  assert.equal(await privateRows.evaluateAll(rows=>rows.filter(row=>getComputedStyle(row).visibility==='hidden').length),4);
+  assert.ok(!(await p.locator('#rm-list').innerText()).includes('Ab4Tq7Wz9Lm3Xc8P'));
+ }
  await p.screenshot({path:`${out}/${name}.${lang}.webp`,type:'webp',quality:76,mask:name==='temporary'?[p.locator('#rv-qr')]:[]});
  if(name==='remotes') {
   await p.locator('[data-id="Ab4Tq7Wz9Lm3Xc8P"] [data-act="unbind"]').click();await p.locator('#confirm-yes').click();await p.waitForFunction(()=>document.querySelectorAll('#rm-list .rmitem').length===1);

@@ -1,12 +1,15 @@
 """Real Codex notification/retry functions with synthetic accepted-turn events."""
 import asyncio
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, AsyncMock
 from agentj.agent_codex import CodexAgent
 
 class Delivery(unittest.IsolatedAsyncioTestCase):
     def agent(self):
         a=object.__new__(CodexAgent)
+        a.proc = SimpleNamespace(returncode=None)
+        a.host = SimpleNamespace(failover=Mock())
         a.tid='thread';a.tail_cut=None;a.halting=False;a.rate_retry=None
         a.turn_done=asyncio.Event();a.thread={};a.touch=Mock();a.first_output=Mock()
         a.fail_notice=Mock();a.call=AsyncMock();a.collect=[];a.quiet=True
@@ -17,11 +20,21 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
             'error':{'message':'usage_limit_reached','codexErrorInfo':'usageLimitExceeded'}}})
         self.assertTrue(a.turn_done.is_set());self.assertIs(a.rate_retry,False)
         a.fail_notice.assert_called_once();a.call.assert_not_awaited()
+        self.assertIs(a._quota_evidence, True)
+        self.assertIs(a._quota_completed, True)
+        a.host.failover.quota.assert_called_once_with(a, {"at": None})
+        a.call.assert_not_called()
     async def test_accepted_transient_rate_turn_is_not_replayed(self):
         a=self.agent()
         a._on_note('turn/completed',{'threadId':'thread','turn':{'id':'accepted','status':'failed',
             'error':{'message':'429 rate limit'}}})
         self.assertIs(a.rate_retry,False);a.call.assert_not_awaited()
+        self.assertTrue(a.turn_done.is_set())
+        self.assertIs(a._quota_evidence, True)
+        self.assertIs(a._quota_completed, False)
+        a.fail_notice.assert_called_once()
+        a.host.failover.quota.assert_not_called()
+        a.call.assert_not_called()
     async def test_legacy_retry_unknown_result_never_starts_turn(self):
         a=self.agent();await a._retry_rate('unknown result')
         a.call.assert_not_awaited();a.fail_notice.assert_called_once_with('unknown result')

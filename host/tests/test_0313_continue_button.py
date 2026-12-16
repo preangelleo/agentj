@@ -107,6 +107,15 @@ class Lint(unittest.TestCase):
 
 
 class Words(unittest.TestCase):
+    def test_merged_notice_explains_the_refusal_and_offers_one_button(self):
+        from agentj.claude_children import MERGED
+        for lang, reason, template in (("zh", "无法确认", MERGED[0]), ("en", "no longer confirm", MERGED[1])):
+            text = template.format(run="fixture-run")
+            self.assertIn("fixture-run", text)
+            self.assertIn(reason, text)
+            self.assertEqual(LINK.findall(text), [BUTTON[lang]])
+            self.assertTrue(text.endswith(BUTTON[lang]))
+
     def test_compaction_recovery_stall_ends_in_the_button(self):
         for lang in ("zh", "en"):
             s = humane.say("recover.stalled", lang) + humane.continue_line(lang)   # what continue_notice sends

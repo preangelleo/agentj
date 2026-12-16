@@ -4,7 +4,7 @@ import asyncio
 import time
 import unittest
 from types import SimpleNamespace as NS
-from unittest.mock import Mock, AsyncMock
+from unittest.mock import Mock, AsyncMock, patch
 from agentj import provenance, approval_review
 from agentj.agent_codex import CodexAgent
 
@@ -51,8 +51,27 @@ class Children(unittest.IsolatedAsyncioTestCase):
         return a._answer.call_args.args[1]
 
     async def test_parent_done_child_read_passes(self):
-        a, _ = self.make(); self.spawn(a); a.cur_send = None
-        self.assertEqual(await self.request(a), {'decision': 'accept'})
+        # Host.ask also handles automatic decisions. Count actual phone frames, not calls into policy.
+        await RealHost.asyncSetUp(self)
+        a = self.agent
+        self.spawn(a)
+        a.cur_send = None
+        ask = self.h.ask
+        origins = []
+        async def record(*args, **kwargs):
+            origins.append(approval_review.snapshot(self.h)['task_record'])
+            return await ask(*args, **kwargs)
+        with patch.object(self.h, 'ask', side_effect=record) as routed, \
+                patch.object(self.st, 'log', wraps=self.st.log) as logged:
+            self.assertEqual(await self.request(a), {'decision': 'accept'})
+        routed.assert_awaited_once()
+        self.assertEqual(routed.await_args.args[0], 'Bash')
+        self.assertEqual(origins, [self.origin['task_record']])
+        self.assertEqual([tuple(c.kwargs[k] for k in ('tool', 'source_type', 'trust', 'decision', 'card'))
+                          for c in logged.call_args_list if c.args == ('ask_done',)],
+                         [('Bash', 'owner_remote', 'owner', 'allow', False)])
+        self.assertFalse(self.h.asks)
+        self.cards = [frame for _, frame in self.sent if frame.get('t') == 'ask']
         self.assertEqual(self.cards, [])
 
     async def test_danger_child_still_uses_normal_card_and_task_origin(self):
@@ -193,9 +212,11 @@ class RealHost(unittest.IsolatedAsyncioTestCase):
         a._on_request(dict(id=101, method='item/commandExecution/requestApproval', params=dict(
             threadId='child', turnId='childturn', command='rm /tmp/synthetic-stella', cwd=a.cfg['dir'])))
         for _ in range(100):
-            if self.h.asks: break
+            if self.h.asks and any(frame.get('t') == 'ask' for _, frame in self.sent): break
             await asyncio.sleep(.005)
         self.assertTrue(self.h.asks)
+        self.assertEqual(len(self.h.asks), 1)
+        self.assertEqual(len([frame for _, frame in self.sent if frame.get('t') == 'ask']), 1)
         ask = next(iter(self.h.asks.values()))
         self.assertEqual(ask.envelope['source']['task_record'], self.origin['task_record'])
         await self.h._answer(self.s, self.ph.answer(self.h._ask_msg(ask, self.s), True))

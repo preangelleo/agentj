@@ -654,6 +654,20 @@ def _desktop_push_log(host, **kw) -> None:
     if st is not None:
         st.log("desktop_reply_push", **kw)
 
+class _StopEvent(asyncio.Event):
+    """A transient shutdown still retires every pending dispatch."""
+    def __init__(self, host):
+        super().__init__()
+        self.host = host
+
+    def set(self):
+        super().set()
+        agent = getattr(self.host, "agent", None)
+        if agent is not None:
+            from . import continuation
+            continuation.invalidate(agent)
+
+
 class Host:
     desktop_turn = None
 
@@ -711,7 +725,7 @@ class Host:
         self.st.on_passkey_noted = lambda did: asyncio.get_running_loop() and self._bg(self.remotes.changed(), 'pk_noted')
         self.seat_xfer = seat_transfer.Desk(self)
         self.send_lock = asyncio.Lock()
-        self.stopping = asyncio.Event()
+        self.stopping = _StopEvent(self)
         self.relay_up = False
         self.relay_ever_up = False
         self.relay_replaced = None         # flap-1206: {"at", "count"} of the latest 4001 streak (another copy of this identity)
@@ -2950,12 +2964,19 @@ class Host:
                                        and re.fullmatch(r"run:[a-f0-9]{12}", req["key"]) else {}))
                         await self._ctl_send(w, busy_native.refusal_answer(exc))
                 elif cmd in ("busy_dispatch_register", "busy_dispatch_claim", "busy_dispatch_wait",
-                            "busy_dispatch_ready", "busy_dispatch_start", "busy_dispatch_finish"):
+                            "busy_dispatch_ready", "busy_dispatch_start", "busy_dispatch_finish", "busy_dispatch_execute"):
                     from .busy_launch import procs
                     table = await asyncio.to_thread(procs)
                     from .busy_registration import peer_waiting
-                    await self._ctl_send(w, self.dispatch_registrations.handle(
-                        req, pid, puid, table, peer_waiting=lambda: peer_waiting(w)))
+                    result = self.dispatch_registrations.handle(
+                        req, pid, puid, table, peer_waiting=lambda: peer_waiting(w))
+                    # A legacy wrapper treats any successful READY as permission to spawn.
+                    # Never expose a preparation-only result to an unsealed invocation.
+                    if result.get("controlled") and not result.get("sealed"):
+                        self.dispatch_registrations.runs.pop(req["key"], None)
+                        self.st.log("busy_dispatch_refused", reason="unsealed")
+                        result = {"ok": False, "error": "dispatch_ticket"}
+                    await self._ctl_send(w, result)
                 elif cmd == "busy_launch":
                     await self._ctl_send(w, {"ok": await asyncio.to_thread(self._busy_launch_request, req, pid, puid)})
                 elif cmd == "opencode_auth":
@@ -3627,6 +3648,9 @@ class Host:
             current = cloud.read_cloud(self.st)
             if not current or any(current.get(k) != expected.get(k) for k in ("api", "host_id", "linked_at", "via")):
                 return
+            if self.agent is not None:
+                from . import continuation
+                continuation.invalidate(self.agent)
             self.st.cloud_path.unlink()
             devices = list(self.st.devices())
         from .core import enabled as core_enabled
@@ -5456,9 +5480,11 @@ class Host:
     def agent_recovery_notice(self, text: str) -> None:
         self.agent_notice(text, recovery=True)
 
-    def agent_notice(self, text: str, *, recovery=False, card: dict | None = None,
+    def agent_notice(self, text: str, *, recovery=False, result_retry=False, card: dict | None = None,
                      repair: str | None = None, login: dict | None = None) -> int | None:
         from .system_text import remote
+        from .background_done import RETRY
+        result_retry = result_retry and text in RETRY
         go, self.notice_continue = getattr(self, "notice_continue", False), False
         tail = humane.continue_tail(text) if go else ""
         if tail and "](reply:" in text[:len(text) - len(tail)]:
@@ -5469,7 +5495,7 @@ class Host:
         self.emit("agent_notice", text=text)
         e = self._remember("notice", text)
         self._post(self._send_legacy, lambda s, e=e: self._render(e, s))
-        t = self.hist_add({"k": "agent", "text": ""} if tail else {"k": "sys", "text": "", **({"local": True} if local else {}),
+        t = self.hist_add({"k": "agent", "text": ""} if tail or result_retry else {"k": "sys", "text": "", **({"local": True} if local else {}),
                            **({"repair": repair} if repair in ("reconnect", "upgrade_guide") else {})}, text, "done",
                           card={"recovery": "restart_session"} if recovery else card,
                           **({"login": login} if login else {}))
@@ -7083,6 +7109,9 @@ class Host:
         from . import auth_settings_uv
         auth_settings_uv.clear(self)
 
+        if self.agent is not None:
+            from . import continuation
+            continuation.invalidate(self.agent)
         rec = controls.set_estop(self.st, True, by)
         self.estop = {**rec, "by_name": name}
         self.browser_profile.close("stopped")
@@ -7149,6 +7178,9 @@ class Host:
         self.hist_add({"k": "sys", "text": ""}, note, "done")
 
     async def do_resume(self, by: str, name: str) -> None:
+        if self.agent is not None:
+            from . import continuation
+            continuation.invalidate(self.agent)
         rec = controls.set_estop(self.st, False, by)
         self.estop = {**rec, "by_name": name}
         self.st.log("estop", status="off", device=by.split(":", 1)[1] if by.startswith("phone:") else None)

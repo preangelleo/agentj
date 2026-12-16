@@ -12,6 +12,7 @@ from .preferences import DATA, ConfigError
 
 # AJP2 adds pronunciation prefixes. AJP3 marks record starts with the high bit.
 # AJP4 pronunciation headers encode the prefix count and a four-record lookback.
+# AJP5 interleaves word and pronunciation records. word_size counts only word bytes.
 DICTIONARY_FRAME_MAX = 4 * 1024 * 1024
 DICTIONARY_RAW_MAX = 4 * 1024 * 1024
 _DICTIONARY_HEADER = struct.Struct('>4sIIB')
@@ -48,8 +49,8 @@ def decode_dictionary(blob):
     if len(frame) < _DICTIONARY_HEADER.size:
         raise ValueError('truncated dictionary header')
     magic, count, word_size, nphones = _DICTIONARY_HEADER.unpack_from(frame)
-    packed = magic in (b'AJP3', b'AJP4')
-    if (magic not in (b'AJP1', b'AJP2', b'AJP3', b'AJP4')
+    packed = magic in (b'AJP3', b'AJP4', b'AJP5')
+    if (magic not in (b'AJP1', b'AJP2', b'AJP3', b'AJP4', b'AJP5')
             or not 0 < count <= 200000 or not 0 < nphones < (128 if packed else 256)):
         raise ValueError('invalid dictionary header')
     position, table = _DICTIONARY_HEADER.size, []
@@ -69,10 +70,14 @@ def decode_dictionary(blob):
     minimum = count if packed else 2 * count
     if not minimum <= word_size <= len(frame) - position - minimum:
         raise ValueError('invalid dictionary word stream size')
-    words, sounds = frame[position:position + word_size], frame[position + word_size:]
+    interleaved = magic == b'AJP5'
+    if interleaved:
+        words = sounds = frame[position:]
+    else:
+        words, sounds = frame[position:position + word_size], frame[position + word_size:]
     wi = si = 0
     previous, previous_ids, output = b'', b'', bytearray()
-    recent = deque(maxlen=4) if magic == b'AJP4' else None
+    recent = deque(maxlen=4) if magic in (b'AJP4', b'AJP5') else None
     for _ in range(count):
         word_record, wi = _dictionary_record(words, wi, packed)
         prefix = word_record[0]
@@ -85,7 +90,12 @@ def decode_dictionary(blob):
             word.decode('utf-8')
         except UnicodeDecodeError as error:
             raise ValueError('invalid dictionary word encoding') from error
+        if interleaved:
+            word_size -= len(word_record)
+            si = wi
         ids, si = _dictionary_record(sounds, si, packed)
+        if interleaved:
+            wi = si
         if magic != b'AJP1':
             prefix_code = ids[0]
             base = previous_ids
@@ -105,6 +115,8 @@ def decode_dictionary(blob):
         if recent is not None:
             recent.appendleft(ids)
         previous, previous_ids = word, ids
+    if interleaved and word_size != 0:
+        raise ValueError('invalid dictionary word stream size')
     if wi != len(words) or si != len(sounds):
         raise ValueError('trailing dictionary records')
     return bytes(output)

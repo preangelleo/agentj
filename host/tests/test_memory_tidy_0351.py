@@ -108,14 +108,30 @@ class Nightly(unittest.TestCase):
 
     def test_active_or_unverified_todo_has_priority_over_maintenance(self):
         h = self.host("opencode")
-        from unittest.mock import patch
+        from agentj import heartbeat_todo
+        h.preferences.setdefault("updates", {})["auto_install"] = False
+        now = self.now
         for key, value in (("active", True), ("review", ["t2"]), ("ready", ["t3"])):
-            plan = {"active": False, "ready": [], "review": [], key: value}
-            with patch("agentj.heartbeat_todo.offer", return_value=plan), \
+            plan = heartbeat_todo.offer(self.st.root, now)
+            plan[key] = value
+            with self.subTest(key=key), patch.object(h.agent, "submit") as submit, \
+                    patch("agentj.heartbeat_todo.offer", return_value=plan) as offer, \
                     patch("agentj.memory_nightly.observe", return_value=None) as observe:
-                asyncio.run(h.heartbeat.tick(self.now))
+                asyncio.run(h.heartbeat.tick(now))
+                offer.assert_called_once_with(self.st.root, now)
+                observe.assert_called_once_with(h, now, idle=False)
                 self.assertFalse(any(call.kwargs["idle"] for call in observe.call_args_list))
+                if key in ("review", "ready"):
+                    submit.assert_called_once()
+                    sent = submit.call_args.args[0]
+                    self.assertIs(sent.todo_offer, plan)
+                    self.assertIn("--heartbeat " + plan["beat"], sent.text)
+            h.heartbeat.inflight = None
             h.heartbeat.last_checked.clear()
+            now += 400
+        with patch.object(h.agent, "submit"), patch("agentj.memory_nightly.observe", return_value=None) as observe:
+            asyncio.run(h.heartbeat.tick(now))
+            observe.assert_any_call(h, now, idle=True)
 
     def test_switch_closed_during_maintenance_stops_before_next_source(self):
         h = self.host("codex")
@@ -332,6 +348,9 @@ class Nightly(unittest.TestCase):
         archive = self.st.root/"memory_trash"
         other = self.tmp/"unrelated"
         other.mkdir(mode=0o750)
+        # mkdir is filtered by the runner's umask. Fix the synthetic inputs before checking preservation.
+        other.chmod(0o750)
+        self.assertEqual(stat.S_IMODE(other.stat().st_mode), 0o750)
         archive.symlink_to(other, target_is_directory=True)
         with self.assertRaises(memory.MemoryError_):
             memory._put_trash(self.st, {"path": str(source)})
@@ -341,9 +360,15 @@ class Nightly(unittest.TestCase):
         self.assertEqual(list(other.iterdir()), [])
         archive.unlink()
         archive.mkdir(mode=0o755)
+        archive.chmod(0o755)
+        self.assertEqual(stat.S_IMODE(archive.stat().st_mode), 0o755)
         with self.assertRaises(memory.MemoryError_):
             memory._put_trash(self.st, {"path": str(source)})
         self.assertEqual(stat.S_IMODE(archive.stat().st_mode), 0o755)
+        self.assertEqual(list(archive.iterdir()), [])
+        archive.chmod(0o700)
+        tid = memory._put_trash(self.st, {"path": str(source)})
+        self.assertEqual(stat.S_IMODE((archive / (tid + ".json")).stat().st_mode), 0o600)
 
     def test_archive_links_and_mismatched_record_ids_cannot_be_used(self):
         self.host("codex")

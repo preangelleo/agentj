@@ -1421,9 +1421,11 @@ class CodexAgent(Agent):
                 from .privacy import owner_text
                 why = owner_text(r["message"])[:2000]
                 from .background_done import retry_notice
-                told = retry_notice(self, r["message"])     # #450 1c: a completion turn's refusal → 「看结果」, once
-                if told != "":
-                    self.host.agent_notice(told or why)
+                told = retry_notice(self, r["message"], reason=r.get("reason"), tool=name, inp=inp)
+                if told:
+                    self.host.agent_notice(told, result_retry=True)
+                elif told is None:
+                    self.host.agent_notice(why)
                 from .refusal_intent import model_note
                 with contextlib.suppress(Exception):
                     await self.call("thread/inject_items", {"threadId": self.tid, "items": [{"type": "message",

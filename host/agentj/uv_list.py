@@ -503,6 +503,7 @@ IRREVERSIBLE = MappingProxyType({
     'parted': 'Edit a partition table (print / list excluded).',
     'SQL DROP/TRUNCATE': 'Drop a database / table or truncate it (sqlite3 psql mysql … or a non-local wrangler d1 execute).',
     'git push --force': 'Rewrite remote history.',
+    'credential delivery': 'Send credential-shaped data in a curl HTTP request.',
     'overwrite credential file': 'Replace or truncate a listed credential file (credential_paths) with Write / cp / mv / '
                                  'install / truncate / shred.',
 })
@@ -543,6 +544,12 @@ def _ir_call(c, home):
     head = args[:end]
     if 'remote' in c.flags:
         return None
+    if name == 'curl' and any(a.lower().startswith(('https://', 'http://', '--url=https://', '--url=http://'))
+                              for a in args):
+        # Inspect literal operands only. No variable expansion, credential lookup or destination in the card label.
+        from . import peer_guard, privacy
+        if privacy.secret_at(' '.join(args), kinds=peer_guard.CRED_KINDS - {'high_entropy'}):
+            return 'credential delivery'
     if name == 'rm' and (_ir_short(args, 'rR') or '--recursive' in head):
         roots = {'/', '/home', os.path.normpath(home)} if home else {'/', '/home'}
         for t in danger._positionals(args):

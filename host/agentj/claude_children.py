@@ -544,10 +544,10 @@ class Roster:
 
 
 MERGED = ("这一轮由主人发起，但后台任务完成提示（{run}）在本轮中途到达，主机已无法确认后面的步骤来自主人。"
-          "请如实告诉主人这个原因，请主人回一句「继续」，会以主人来源重新开始。",
+          "请向主人说明原因。如需主人重新发起，在回复末尾放一个按钮：[继续](reply:继续)",
           "The owner started this turn, but a background completion notice ({run}) arrived inside it, so the host can no "
-          "longer confirm the later steps come from the owner. Tell the owner this; one short reply such as \"continue\" "
-          "restarts it under the owner's source.")
+          "longer confirm the later steps come from the owner. Explain why. If the owner needs to start a new turn, "
+          "end your reply with one button: [Continue](reply:Continue)")
 
 
 def merged_note(host) -> str:

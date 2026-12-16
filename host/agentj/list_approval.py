@@ -591,6 +591,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
                        lambda s: host._ask_msg(a,s))
         host.status_changed()
         if previous is None:
+            # ADR-0269 E4 counts one interruption per request, including across native waiter renewals.
+            host._interrupt('cards', face=uv)
             host.push_notify('ask')
         if isinstance(receipt,dict):
             receipt.update(id=rid, reason='pending', approval_card_shown=None)
