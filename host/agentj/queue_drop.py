@@ -37,12 +37,19 @@ def _owner(page) -> bool:
     return src.get("k") in ("phone", "host")
 
 
-async def _drop(host, s, tid, explicit) -> bool:
+def _from(host, s, via) -> bool:
+    """A paired p33 phone, or (via="control") serve's own control socket: `agentj queue clear` (vr-stale-queue-1216)."""
+    return via == "control" or host._paired_live(s)
+
+
+async def _drop(host, s, tid, explicit, via="phone") -> bool:
     page = host.hist.get(tid) if type(tid) is int else None
     a = host.agent
-    if not host._paired_live(s) or not isinstance(page, dict) or tid == host.cur_turn:
+    if not _from(host, s, via) or not isinstance(page, dict) or tid == host.cur_turn:
         return False
     if (page.get("src") or {}).get("k") == "cmd":
+        if via == "control":                        # a waiting /clear · /compact stays cmd_cancel's (its own device)
+            return False
         # a waiting /clear · /compact: exactly `cmd_cancel`'s rule (its own device, shared Claude / workflow wait, not typed)
         if not explicit or not host.cancel_waiting_cmd(s, tid):
             return False
@@ -62,10 +69,12 @@ async def _drop(host, s, tid, explicit) -> bool:
                  if getattr(x, "sid", None) is not None and getattr(x, "turn", None) == tid
                  and getattr(x, "state", None) in ("pending", "delivering")), None)
     if send is not None:
-        if any(getattr(send, k, None) for k in HOST_SENDS):
+        if any(getattr(send, k, None) for k in HOST_SENDS) or via == "control":
+            # security review B1: an owner message still on its way is the owner's (phone) to take back — never the
+            # hosted Agent's. The control socket clears only held / orphaned rows.
             return False
         async with send.lock:                       # the lock Agent.deliver holds through the write: exact, like say_cancel
-            if not host._paired_live(s) or send.state != "pending" or tid == host.cur_turn:
+            if not _from(host, s, via) or send.state != "pending" or tid == host.cur_turn:
                 return False
             # cancelled + receipt + attachments released; its device hears `why:"dropped"` (not a withdraw: no refill)
             host.queue_dropped(send, why="dropped")
@@ -102,3 +111,36 @@ async def on_phone(host, s, obj) -> None:
     from . import wire
     await host.send_app(s, {"t": "queue_dropped", "turns": dropped, "skipped": [] if every else skipped,
                             **({"r": r} if wire.is_rid(r) else {})})
+
+
+# ------------------------------------------------------------------ vr-stale-queue-1216: `agentj queue` (serve's control socket)
+def listing(host) -> list[dict]:
+    """What the phone's 「排队消息」 lists: owner pages still waiting, oldest first (never the running turn)."""
+    out = []
+    for tid, p in list(host.hist.turns.items()):
+        if tid == host.cur_turn or not _queued(p) or not _owner(p):
+            continue
+        card, src = p.get("card") or {}, p.get("src") or {}
+        out.append({"id": tid, "ts": p.get("ts"), "source": src.get("source_kind") or src.get("k"),
+                    "held": card.get("held") == "pending", "text": " ".join(str(src.get("text") or "").split())[:80]})
+    return out
+
+
+async def on_ctl(host, req: dict) -> dict:
+    """`{"cmd":"queue_clear","turns":[…]}` / `{"all":true}`: the phone's queue_drop rules, narrowed (security review B1):
+    a page already written to the native leaves as unconfirmed; an orphan page (no live Send) as dropped; an owner
+    message still on its way is never touched from here."""
+    turns, every = req.get("turns"), req.get("all") is True
+    if every:
+        want = [x["id"] for x in listing(host)]
+    elif isinstance(turns, list) and 0 < len(turns) <= MAX_TURNS and all(type(x) is int for x in turns):
+        want = list(dict.fromkeys(turns))
+    else:
+        return {"ok": False, "error": "args"}
+    dropped, skipped = [], []
+    for tid in want:
+        (dropped if await _drop(host, None, tid, False, via="control") else skipped).append(tid)
+    host.st.log("queue_drop", count=len(dropped), by="control", **({"all": True} if every else {}))
+    if dropped:
+        host.status_changed()
+    return {"ok": True, "turns": dropped, "skipped": skipped}

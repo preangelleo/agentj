@@ -901,12 +901,19 @@ class State:
                   "stage", "behind", "turn_age_s", "idle_s", "asking", "children", "steer", "waited_s",
                   "busy_key", "busy_refusal",   # st_oxUoy: fixed codes / ints / ids
                   "rule",   # 0.31.19 shadow mode: fixed PreToolUse rule id for would_block
-                  "entry_clause", "send_device", "send_device_online", "online_approvers", "checked", "online", "mail"}
+                  "entry_clause", "send_device", "send_device_online", "online_approvers", "checked", "online", "mail",
+                  "isolation"}
+    REFUSALS = {"ask_done": ("decision", ("deny",)),
+                "mail_card_done": ("result", ("deny", "unverified")), "mail_password": ("result", ("refused",))}
 
     def log(self, ev: str, **kw) -> None:
         from .diagnostic_log import record
         if type(kw.get("epoch")) is not int:
             kw.pop("epoch", None)
+        rule = self.REFUSALS.get(ev)
+        if rule and kw.get(rule[0]) in rule[1]:
+            from .isolation import word
+            kw["isolation"] = word(self)
         rec = {"ts": int(time.time()), **record(ev, kw, self.LOG_FIELDS)}
         line = (json.dumps(rec, ensure_ascii=False) + "\n").encode()
         if ev == "approval_trace":

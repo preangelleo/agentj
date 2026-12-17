@@ -2457,6 +2457,34 @@ def cmd_resume(a) -> None:
     print("✓ 已恢复：Agent 接收新消息，定时任务按各自的启用状态继续。")
 
 
+def cmd_queue(a) -> None:
+    """vr-stale-queue-1216: list or clear the messages waiting in the phone's 「排队消息」 (the phone's own removal rules)."""
+    st = State()
+    _need_init(st)
+    if a.mode == "clear" and not (a.all or a.ids):
+        sys.exit("要清哪几条？给出编号，或用 --all / which ones? give ids, or --all")
+    req = ({"cmd": "queue_list"} if a.mode == "list" else
+           {"cmd": "queue_clear", **({"all": True} if a.all else {"turns": a.ids})})
+    try:
+        res = names.ctl_call(st, req, 15)
+    except names.ServeBusy:
+        res = None
+    if not isinstance(res, dict) or not res.get("ok"):
+        sys.exit("Agent J 服务没有响应，没有改动 / the Agent J service did not answer; nothing changed")
+    if a.json:
+        print(json.dumps(res, ensure_ascii=False))
+        return
+    if a.mode == "list":
+        items = res.get("items") or []
+        if not items:
+            print("排队里没有消息 / nothing is queued")
+        for x in items:
+            print(f"{x['id']}\t{x.get('source') or ''}\t{'已交给主会话 / handed over' if x.get('held') else '等待中 / waiting'}\t{x.get('text') or ''}")
+        return
+    done, skipped = res.get("turns") or [], res.get("skipped") or []
+    print(f"已从排队中移除 {len(done)} 条 / removed {len(done)}" + (f"；没动 {skipped}（正在执行、还没送出——请在手机上删——或已不在排队）/ left {skipped} (running, not yet sent — remove those on the phone — or no longer queued)" if skipped else ""))
+
+
 def cmd_pause(a) -> None:
     from . import hold
     _need_init(State())
@@ -4157,6 +4185,12 @@ def main(argv=None):
     feedback.add_parser(sub)
     sub.add_parser("stop", help="⛔ 全部停下：中断 Agent、拒绝待批准、收回批量授权、暂停定时任务（重启后仍停）/ stop everything"
                    ).set_defaults(fn=cmd_stop)
+    qu = sub.add_parser("queue", help="手机「排队消息」：list 列出 · clear <编号…>|--all 移出已交给主会话的排队（还没送出的只能在手机上删）/ the phone's queued messages: list, clear handed-over ones")
+    qu.add_argument("mode", nargs="?", default="list", choices=["list", "clear"], help="list 列出（默认）· clear 移出 / list (default), clear")
+    qu.add_argument("ids", nargs="*", type=int, help="页编号（list 第一列）/ page ids (first column of list)")
+    qu.add_argument("--all", action="store_true", help="全部排队消息 / every queued message")
+    qu.add_argument("--json", action="store_true")
+    qu.set_defaults(fn=cmd_queue)
     ps = sub.add_parser("pause", help="⏸ 暂停整只 Agent：这一轮做完，之后自动来的工作排队，你的消息照常（`agentj resume` 恢复）/ pause the whole Agent")
     ps.add_argument("what", nargs="?", default="on", choices=["on", "off", "status"], help="on 暂停（默认）· off 恢复 · status 状态 / pause (default), resume, show")
     ps.set_defaults(fn=cmd_pause)

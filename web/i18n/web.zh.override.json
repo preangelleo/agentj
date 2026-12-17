@@ -2917,10 +2917,14 @@
   "acct.safety": "登录凭据只存在 Agent J 主机上，这里只显示名字、登录方式和额度。添加账号需要主人的通行密钥确认。",
   "acct.current": "当前",
   "acct.use": "设为当前",
+  "acct.switching": "正在切换…",
   "acct.rename": "改名",
   "acct.del": "删除",
+  "acct.deleting": "正在删除…",
   "acct.add": "添加备用账号",
+  "acct.adding": "正在添加…",
   "acct.save": "保存",
+  "acct.saving": "正在保存…",
   "acct.next": "下一步：登录 {h}",
   "acct.mToken": "长期 token",
   "acct.mLogin": "本机登录",
@@ -4642,5 +4646,6 @@
   "p0318.busy.queued": "排队中",
   "p0318.busy.queuedFor": "已排队 {d}",
   "p0320.cwd": "执行目录",
-  "p0320.domain": "注意：Agent J 不认识 {host}，请确认你认得这个服务再填。"
+  "p0320.domain": "注意：Agent J 不认识 {host}，请确认你认得这个服务再填。",
+  "p0322.checkChat": "请确认对话连接。只回复「已连接」，不要执行或重试任何操作。"
 }

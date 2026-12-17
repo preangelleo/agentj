@@ -10,7 +10,7 @@ import platform
 import secrets
 import time
 
-from . import __version__, cloud, preferences
+from . import __version__, cloud, isolation, preferences
 from .state import _write_private
 
 PREFIX = "product-fault "
@@ -87,7 +87,7 @@ def message(st, component, symptom, target, repair=None, cause=None, change=None
     body = '\n'.join(['Agent J product fault' if not repair else 'Agent J repair follow-up',
                       'Component: ' + component, 'Symptom: ' + symptom, 'Agent J: ' + __version__,
                       'System: ' + (system if system in ('Linux','Darwin','Windows') else 'other'),
-                      event_label + (', '.join(events) or absent)])
+                      event_label + (', '.join(events) or absent), 'Isolation: ' + isolation.word(st)])
     if target:
         body += '\nProduct setting or file: ' + target
     if browser_fault:

@@ -1703,6 +1703,9 @@ class ClaudeAgent(Agent):
         elif t == "system" and ev.get("subtype") in ("model_refusal_fallback", "model_refusal_no_fallback"):
             self._refusal_notice(ev)
         elif t == "system" and ev.get("subtype") == "init":
+            kids = self.__dict__.get("claude_children")
+            if self.turn_done and kids is not None and kids.process is self.proc and kids.released:
+                self.turn_done.set()
             first = not self.init
             self.got_init = True
             self.init = ev
@@ -1862,7 +1865,8 @@ class ClaudeAgent(Agent):
                 self.host.agent_text(result if isinstance(result, str) and result.strip() else candidate or "[silent]")
             self._api_credit_failure = False
             self._report_candidate = None
-            if self.turn_done:
+            kids = self.__dict__.get("claude_children")
+            if self.turn_done and not (kids is not None and kids.process is self.proc and kids.owed):
                 self.turn_done.set()
 
     def _remember_report_candidate(self, message: dict) -> None:

@@ -118,7 +118,8 @@ class Roster:
         self.started, self.arrived = {}, {}
         self.owner_runs = {}      # st_EBCNrk: completed root background sub-agents an owner turn launched (owner_background)
         self.bracket, self.batch, self.at = None, [], 0.0
-        self.idle, self.fused, self.first = False, False, None
+        self.idle, self.fused, self.first, self.owed = False, False, None, False
+        self.owing = self.released = False
         self.closed_send = None
         self.counts = [0, 0]
         self.told = False
@@ -241,6 +242,7 @@ class Roster:
         return False
 
     def note(self, event):
+        self.owed = self.released = False
         kind, subtype = event.get('type'), event.get('subtype')
         sid = event.get('session_id')
         if not isinstance(sid, str) or not sid:
@@ -264,6 +266,7 @@ class Roster:
         if kind == 'system' and subtype == 'init' and not parent:
             ids = event.get('user_message_uuids')
             mine = [self.written[u] for u in ids if isinstance(u, str) and u in self.written] if isinstance(ids, list) else []
+            self.released, self.owing = self.owing and not mine, False   # jh1216 F2: another native turn first → old end
             if mine and not self.brackets:
                 self.brackets = True
                 self.agent.host.st.log('claude_native_turn', result='tracking')
@@ -339,6 +342,8 @@ class Roster:
                 self.revoke()
                 self.send = self.notice = None
         elif kind == 'result' and not parent:
+            # jh1216: a native turn's end while our written frame waits untaken is not that frame's end
+            self.owing = self.owed = self.turn == 'native' and self.pending is not None and self.pending[1] is self.agent.cur_send is not None
             opened = self.first is not None
             self._finish(event)
             self.send = self.notice = self.turn = self.opener = self.merged = None

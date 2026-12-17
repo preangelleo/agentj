@@ -319,8 +319,8 @@ if (answer.get('hookSpecificOutput',{}).get('decision',{}).get('behavior')=='all
             self.assertEqual(out, {'hookEventName': 'PreToolUse', 'permissionDecision': 'ask',
                 'permissionDecisionReason': 'Agent J checks the current owner page for this file operation.'})
         from agentj.text import pick
-        upgrade = pick(self.host.lang, '这个会话是升级前开的，请在本机对它 /clear 或开新会话。',
-                       'This session was opened before the upgrade: run /clear in it on this computer, or open a new session.')
+        upgrade = pick(self.host.lang, '未能核实这次调用。请在已配对的遥控器上重新连接此对话，保留当前上下文。',
+                       'Could not verify this call. Reconnect this chat on your paired remote to keep its context.')
         # No hook channel is started; this exercises the Host's exact decision seam.
         with patch.object(self.host.peers.xfer.broker, 'execute', return_value={'behavior': 'deny',
                 'message': 'No live native secret-call admission'}):

@@ -217,7 +217,7 @@ class Entrypoints(Phone):
         tree=ast.parse(path.read_text())
         fn=next(n for n in ast.walk(tree) if isinstance(n,ast.AsyncFunctionDef) and n.name==name)
         module=ast.Module(body=[fn],type_ignores=[])
-        scope={'__package__':'recovery_fixture','Session':N, 'asyncio':asyncio, **globs}
+        scope={'__package__':'recovery_fixture','Session':N, 'asyncio':asyncio, 'time':__import__('time'), **globs}  # 0.31.23: _admit_say times its handling (say_dedupe)
         exec(compile(module,str(path),'exec'),scope)
         return scope[name]
     async def test_actual_serve_card_route_enters_phone_ui(self):
@@ -235,6 +235,7 @@ class Entrypoints(Phone):
         from agentj.serve import Host
 
         self.h.send_app=AsyncMock(); self.h.receipts=None
+        self.h._post=Mock(); self.h._say_recv=AsyncMock()   # 0.31.23: the early say receipt is posted (say_state recv), never awaited here
         self.h.sends=N(used=lambda *a:False, full=lambda *a:False,add=Mock())
         self.h.stopped=lambda:False; self.h.seat_refusal=lambda:None
         self.h._quick_switch = types.MethodType(Host._quick_switch, self.h)

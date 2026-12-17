@@ -570,6 +570,7 @@ function onApp(m) {
     case 'hook_changed': webhooks.changed(); return;   // P366: a webhook changed on the computer → the open Webhook page re-reads
     case 'elev': if (m.kind === 'login' && m.assist_gid) { assistTerminal.onElev(m); return; } if (m.kind === 'login') termhook.msg(m); else elevate.add(m, hostSignsCwd); return;   // F17 (§11) · P408: the terminal's login card stays in its page
     case 'auth_rescue': authrescue.onPush(m); return;   // P258 (§31)
+    case 'acct_view': accounts.onPush(m); return;       // 0.31.22: background Codex reset_credits refresh after fast-view write
     case 'quota_resume': qresume.onPush(m); return;     // P314 (§32)
     case 'rescue': rescue.onRescue(m); return;          // P332 (§33): the rescue watchdog answers instead of Agent J
     case 'ark_plan': rescue.onArkPlan(m); return;

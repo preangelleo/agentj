@@ -20,6 +20,7 @@ const LONG = 11 * 60 * 1000;   // auth_start answers after the passkey card (up 
 const METHOD = { token: 'acct.mToken', login: 'acct.mLogin', device: 'acct.mDevice' };
 
 let view = null;          // the host's last acct view
+let open = false;         // true while Settings → 备用 AI 账号 is open
 let form = null;          // {harness, id?} — the name field open for a new account (no id) or a rename
 let adding = null;        // {harness, name, seen} — a login flow for a new account is running
 let poll = null, loadId = 0, watching = false;
@@ -27,6 +28,8 @@ let addGeneration = 0;   // monotonic even after an attempt ends (adding returns
 let repairing = null;     // the current page's passkey request
 let launchdRestart = null;  // this page is waiting for the host's reload
 let launchdPoll = null, launchdRefresh = null;
+let switching = null;     // {harness, id} — an acct_use switch is in flight
+let renaming = null;      // {harness, id} — an acct_rename is in flight
 let deleting = '';        // the id whose removal waits for the owner's answer on the host's confirmation card
 
 const tw = (k, fb) => { const s = t(k); return s === k ? (fb || '') : s; };
@@ -75,18 +78,46 @@ function watchLaunchd() {
   launchdPoll ??= setInterval(() => refreshLaunchd(), 45000);
 }
 
-function acceptView(next) {
-  if (launchdPending(next)) watchLaunchd();
+function preserveResetCredits(prev, next) {
+  const prevItems = prev?.codex?.items;
+  const nextItems = next?.codex?.items;
+  if (!Array.isArray(prevItems) || !Array.isArray(nextItems)) return next;
+  const known = new Map();
+  for (const it of prevItems) {
+    const rc = it?.reset_credits;
+    if (it?.id && rc && rc.status === 'ok' && Number.isSafeInteger(rc.count) && rc.count >= 0) known.set(it.id, rc);
+  }
+  if (!known.size) return next;
+  let changed = false;
+  const items = nextItems.map((it) => {
+    const rc = it?.reset_credits;
+    if (it?.id && rc?.why === 'cache_miss' && known.has(it.id)) {
+      changed = true;
+      return { ...it, reset_credits: known.get(it.id) };
+    }
+    return it;
+  });
+  return changed ? { ...next, codex: { ...next.codex, items } } : next;
+}
+
+function acceptView(next, { skipRender = false } = {}) {
+  const merged = preserveResetCredits(view, next);
+  if (launchdPending(merged)) watchLaunchd();
   else if (launchdPending()) stopLaunchdWatch();
-  view = next;
-  render();
+  view = merged;
+  if (!skipRender) render();
+}
+
+export function onPush(m) {
+  if (!open || !m || !m.view || typeof m.view !== 'object') return;
+  acceptView(m.view, { skipRender: !!(form || switching || renaming || deleting) });
 }
 
 async function refreshLaunchd({ afterRequest = false, reconnect = false } = {}) {
   const owner = loadId, connection = gen();
   if (launchdRestart !== owner || !isReady()
       || (launchdRefresh?.owner === owner && launchdRefresh.connection === connection)
-      || (!afterRequest && !reconnect && (document.hidden || repairing === owner || form || adding || deleting))) return;
+      || (!afterRequest && !reconnect && (document.hidden || repairing === owner || form || adding || switching || renaming || deleting))) return;
   const refresh = launchdRefresh = { owner, connection };
   if (launchdPending()) render();
   let m;
@@ -116,7 +147,7 @@ async function call(obj, ms = 15000) {
 }
 
 export async function load() {
-  stop(); stopLaunchdWatch(); relayKeys.loadRelay(el('acct-relay-keys')).catch(() => {}); const id = ++loadId; view = null; form = null;
+  stop(); stopLaunchdWatch(); relayKeys.loadRelay(el('acct-relay-keys')).catch(() => {}); const id = ++loadId; open = true; view = null; form = null; switching = null; renaming = null; deleting = '';
   el('acct-list')?.replaceChildren(); el('acct-primary')?.replaceChildren(); say(t('ar.checking'));
   watchFlow();
   const m = await call({ t: 'acct_get' });
@@ -126,11 +157,12 @@ export async function load() {
   const attempt = adding, generation = addGeneration;   // a pre-add snapshot cannot finish a newer same-name attempt
   if (isReady()) ask1({ t: 'auth_get', check: false }, 'auth_res', 15000).then((r) => { if (id === loadId && generation === addGeneration && adding === attempt && r?.t === 'auth_res') authrescue.onPush(r); });
 }
-export function close() { relayKeys.unmount(el('acct-relay-keys')); ++loadId; stop(); stopLaunchdWatch(); form = null; }
+export function close() { relayKeys.unmount(el('acct-relay-keys')); ++loadId; open = false; stop(); stopLaunchdWatch(); form = null; switching = null; renaming = null; deleting = ''; }
 export function onReady() { refreshLaunchd({ reconnect: true }); }
 /** Settings' Esc / Back (layers.js owns Esc in the capture phase): an open name field is put away first → true. */
 export function escape() {
   if (!form) return false;
+  if (renaming) return true;
   const h = form.harness; form = null; render();
   el('acct-list')?.querySelector(`[data-kind="${h}"] .acctadd, [data-kind="${h}"] .acctren`)?.focus({ preventScroll: true });
   return true;
@@ -156,6 +188,7 @@ function watchFlow() {
 }
 
 async function startAdd(harness, route, name) {
+  if (adding || switching || renaming || deleting) return;
   form = null;
   if (!isReady()) { render(); say(t('set.offline'), true); return; }
   ++addGeneration;
@@ -176,9 +209,18 @@ async function startAdd(harness, route, name) {
 }
 
 async function use(harness, it) {
+  if (switching || renaming || deleting) return;
+  if (!isReady()) { say(t('set.offline'), true); return; }
+  const owner = loadId;
+  switching = { harness, id: it.id };
   say('');
-  const m = await call({ t: 'acct_use', harness, id: it.id });
-  if (m && m.ok) toast(t('acct.switched', { name: it.name }), 5000);
+  render();
+  try {
+    const m = await call({ t: 'acct_use', harness, id: it.id, defer_verify: true });
+    if (owner === loadId && m && m.ok) toast(t('acct.switched', { name: it.name }), 5000);
+  } finally {
+    if (owner === loadId) { switching = null; render(); }
+  }
 }
 async function repairLaunchd(id, offer) {
   if (launchdButtonBusy() || !isReady()) return;
@@ -216,16 +258,32 @@ async function repairLaunchd(id, offer) {
 }
 
 async function rename(harness, it, name) {
-  const m = await call({ t: 'acct_rename', harness, id: it.id, name });
-  if (m && m.ok) { form = null; say(''); render(); }
+  if (renaming || switching || deleting) return;
+  if (!isReady()) { say(t('set.offline'), true); return; }
+  const owner = loadId;
+  if (form && form.harness === harness && form.id === it.id) form = { ...form, draft: name };
+  renaming = { harness, id: it.id };
+  say('');
+  render();
+  try {
+    const m = await call({ t: 'acct_rename', harness, id: it.id, name });
+    if (owner === loadId && m && m.ok) { form = null; say(''); }
+  } finally {
+    if (owner === loadId) { renaming = null; render(); }
+  }
 }
 // CEO 11-03: the host's own confirmation card is the one confirmation (no sheet here); the page waits as long as that card can.
 async function remove(harness, it) {
-  if (deleting) return;
+  if (deleting || switching || renaming) return;
+  if (!isReady()) { say(t('set.offline'), true); return; }
+  const owner = loadId;
   deleting = it.id; render(); say(t('acct.delWait', { name: it.name }));
-  const m = await call({ t: 'acct_del', harness, id: it.id }, LONG);
-  deleting = ''; render();
-  if (m && m.ok) { say(''); toast(t('acct.deleted', { name: it.name })); }
+  try {
+    const m = await call({ t: 'acct_del', harness, id: it.id }, LONG);
+    if (owner === loadId && m && m.ok) { say(''); toast(t('acct.deleted', { name: it.name })); }
+  } finally {
+    if (owner === loadId) { deleting = ''; render(); }
+  }
 }
 const CONFLICT_SOURCES = {
   process: 'acct.conflictSource0',
@@ -292,28 +350,36 @@ function launchdButton(id, offer, { allowed, pending }) {
 
 /** The inline name field (a new account, or a rename of `it`). Enter = go on, Esc = put it away. */
 function nameForm(harness, label, route, items, it) {
+  const isSaving = !!(it && renaming && renaming.harness === harness && renaming.id === it.id);
   const box = mk('div', 'acctform');
   const id = 'acct-name-' + harness + (it ? '-' + it.id : '');
   const lab = mk('label', 'setlab', t(it ? 'acct.renameLab' : 'p0269w4.nameLab')); lab.htmlFor = id;   // #452: a name for the NEW account
   const input = document.createElement('input'); input.setAttribute('data-aj-owner', 'aj-account');
   input.id = id; input.type = 'text'; input.className = 'aj-input'; input.autocomplete = 'off'; input.spellcheck = false;
-  input.maxLength = NAME_MAX * 2; input.value = it ? it.name : spareName(items);   // 0.26.9 #452: 「备用 1」 ready to go
+  input.maxLength = NAME_MAX * 2; input.value = form?.draft ?? (it ? it.name : spareName(items));   // 0.26.9 #452: 「备用 1」 ready to go
   input.placeholder = t(harness === 'claude' ? 'acct.namePhClaude' : 'acct.namePh');
+  input.disabled = isSaving;
   const err = mk('p', 'setnote ardanger acctform__err'); err.setAttribute('role', 'alert'); err.hidden = true;
   const go = () => {
+    if (isSaving) return;
     const n = input.value.trim(), k = nameProblem(n, items, it ? it.id : '');
     if (k) { err.textContent = t(k, { n: String(NAME_MAX) }); err.hidden = false; input.focus(); return; }
     if (it) rename(harness, it, n); else startAdd(harness, route, n);
   };
-  const cancel = () => { form = null; render(); };
+  const cancel = () => { if (isSaving) return; form = null; render(); };
   input.addEventListener('input', () => { err.hidden = true; });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } });   // Esc = escape() via the Settings layer
   const p = mk('p', 'mailbtns');
-  p.append(btn(it ? t('acct.save') : t('acct.next', { h: label }), 'aj-action--primary', go), btn(t('ar.cancel'), '', cancel));
+  const saveBtn = btn(isSaving ? t('acct.saving') : (it ? t('acct.save') : t('acct.next', { h: label })), 'aj-action--primary', go);
+  saveBtn.disabled = isSaving;
+  if (isSaving) saveBtn.setAttribute('aria-busy', 'true');
+  const cancelBtn = btn(t('ar.cancel'), '', cancel);
+  cancelBtn.disabled = isSaving;
+  p.append(saveBtn, cancelBtn);
   box.append(lab, input, err);
   if (!it) box.append(note(t(harness === 'claude' ? 'acct.addNoteClaude' : 'acct.addNoteCodex')), note(t('acct.noOverwrite')));
   box.append(p);
-  queueMicrotask(() => input.focus({ preventScroll: true }));
+  if (!isSaving) queueMicrotask(() => input.focus({ preventScroll: true }));
   return box;
 }
 
@@ -345,17 +411,25 @@ function itemRow(harness, label, route, h, it) {
   const launchd = harness === 'claude' ? launchdState(it.launchd_repair, it.method === 'login') : null;
   const saved = launchd && !active && credentialNames(view.managed_claude_api, false).join(', ');
   const description = launchd?.description || (saved ? t('acct.managedConflict', { n: saved }) : '');
+  const isSwitchingThis = !!(switching && switching.harness === harness && switching.id === it.id);
+  const isDeletingThis = deleting === it.id;
+  const busyCard = isSwitchingThis || isDeletingThis;
+  const busySwitch = !!switching || !!renaming || !!deleting;
   if (launchd?.names || launchd?.pending) p.append(launchdButton(it.id, it.launchd_repair, launchd));
   else if (!active) {
-    const u = btn(t('acct.use'), 'aj-action--primary acctuse', () => use(harness, it));
-    u.disabled = !!launchd?.blocked;
+    const u = btn(t(isSwitchingThis ? 'acct.switching' : 'acct.use'), 'aj-action--primary acctuse', () => use(harness, it));
+    u.disabled = !!launchd?.blocked || busySwitch;
+    if (isSwitchingThis) u.setAttribute('aria-busy', 'true');
     if (description) u.setAttribute('aria-describedby', 'acct-cf-' + it.id);
     p.append(u);
   }
-  p.append(btn(t('acct.rename'), 'acctren', () => { form = { harness, id: it.id }; say(''); render(); }));
-  const del = btn(t('acct.del'), 'aj-action--danger acctdel', () => remove(harness, it));
+  const ren = btn(t('acct.rename'), 'acctren', () => { form = { harness, id: it.id }; say(''); render(); });
+  ren.disabled = busyCard || !!renaming;
+  p.append(ren);
+  const del = btn(t(isDeletingThis ? 'acct.deleting' : 'acct.del'), 'aj-action--danger acctdel', () => remove(harness, it));
   if (active) { del.disabled = true; del.setAttribute('aria-describedby', 'acct-delnote-' + harness); }
-  else if (deleting) del.disabled = true;
+  else if (deleting || isSwitchingThis || renaming) del.disabled = true;
+  if (isDeletingThis) del.setAttribute('aria-busy', 'true');
   p.append(del);
   li.append(p);
   if (description) {
@@ -391,8 +465,10 @@ function harnessCard([harness, label, route]) {
     const p = mk('p', 'mailbtns');
     if (primary?.allowed || primary?.pending) p.append(launchdButton('primary', h.launchd_repair, primary));
     else {
-      const add = btn(t(items.length || h.in_use || view.primary?.[harness]?.state === 'in' ? 'p0269w4.addAnother' : 'acct.add'), 'acctadd', () => { form = { harness }; say(''); render(); });   // #452: another account, not a re-login
-      if (items.length >= ITEMS_MAX || adding) add.disabled = true;
+      const isAddingThis = !!(adding && adding.harness === harness && !adding.accepted);
+      const add = btn(isAddingThis ? t('acct.adding') : t(items.length || h.in_use || view.primary?.[harness]?.state === 'in' ? 'p0269w4.addAnother' : 'acct.add'), 'acctadd', () => { form = { harness }; say(''); render(); });   // #452: another account, not a re-login
+      if (items.length >= ITEMS_MAX || adding || switching || renaming || deleting) add.disabled = true;
+      if (isAddingThis) add.setAttribute('aria-busy', 'true');
       p.append(add);
     }
     box.append(p);

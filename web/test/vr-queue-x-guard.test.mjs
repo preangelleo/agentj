@@ -14,7 +14,8 @@ const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 test('queue × / 「清空」: the conditions that show them are unchanged', () => {
   const relay = read('../public/js/relay.js'), panel = read('../public/js/owner-queue.js'), html = read('../public/index.html');
   // a row offers × when the computer answers queue_drop and the page only waits — no source / count condition
-  assert.match(relay, /const drop = C\.api\.canQueueDrop\?\.\(\) === true && Number\.isInteger\(q\.turn\) && q\.turn !== activeTurn && !!turn && !visibleReply\(turn\);/);
+  // vr-stale-queue-1216 (chairman approved v2, APPROVAL-vr-stale-queue-1216): a held page keeps its × even with words
+  assert.match(relay, /const drop = C\.api\.canQueueDrop\?\.\(\) === true && Number\.isInteger\(q\.turn\) && q\.turn !== activeTurn && !!turn\s+&& \(!visibleReply\(turn\) \|\| turn\.card\?\.held === 'pending'\);/);
   assert.match(relay, /return \{wait, turn: q\.turn, drop, source:/, 'the drop flag reaches the panel');
   assert.match(relay, /what => C\.api\.queueDrop\(what\)\);/, 'the panel gets the dropper');
   // the panel draws × for every offered row and 「清空」 when at least one row is offered

@@ -76,6 +76,13 @@ def selected(st, doc=None) -> bool:
         return True
 
 
+def word(st) -> str:
+    try:
+        return "on" if selected(st) else "off"
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
 def reconcile(st, doc=None) -> bool:
     """0311 (F1): an older version writes this key into the owner's file only. At serve start an explicit on there
     beside a recorded off becomes a recorded on, marked as a conflict; the reverse never switches isolation off.

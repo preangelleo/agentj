@@ -1,5 +1,5 @@
-# Agent J v0.31.22
+# Agent J v0.31.23
 
-Queued Linux jobs keep waiting after a host-verified notice and start the original command once; curl sending a plain credential needs a fresh check; fixes.
+Fixes interruptions in standalone chats, stuck or duplicate messages, missing Codex reset credit details and some Mac upgrade failures.
 
-Linux 上排队中的任务收到主机核实的通知后可继续等待，轮到时重新核对授权、原命令只启动一次；用 curl 明文外发凭据须先过验证卡；修复完成报告与审批的若干问题。
+修复独立模式下后台提示打断当前操作、消息重复或滞留、切换账号后重置券信息丢失及部分 Mac 升级失败的问题。

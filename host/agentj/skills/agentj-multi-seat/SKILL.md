@@ -154,8 +154,8 @@ Covered: each instance's Agent runs fenced (bubblewrap on Linux, sandbox-exec on
 (keys, remotes, chat history) or preferences, the other instances' working folders, or instance 1's folder (unless that is the
 whole home or holds Agent J itself). Conversations are separate; one person's phone cannot connect to another's instance. Claude
 Code, Codex and OpenCode are fenced the same way. This needs isolation on in every instance: on a new host instance 1
-starts with it off and can run, unfenced, programs another seat's Agent wrote into the shared home, so have the owner
-turn it on (Settings → Safety → Run in an isolated environment) before adding a person.
+starts with it off and can run, unfenced, programs another seat's Agent wrote into the shared home. Tell the owner this
+before adding a person; turning it on (Settings → Safety → Run in an isolated environment) is their choice — explain once, do not push.
 
 Not covered: the rest of the OS user's files (`~/.ssh`, `~/.aws`, other projects, browser data) stay visible to every instance's
 Agent, and an Agent can manage this user's services, so a deliberately misbehaving Agent could leave the fence. If the computer

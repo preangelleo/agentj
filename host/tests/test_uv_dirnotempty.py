@@ -41,9 +41,9 @@ class ToolRace(fixtures._Env):
         cmd.offline = True
         return cmd
 
-    def manual(self, message, *, change=None, allowed=None, rc=2):
+    def manual(self, message, *, change=None, allowed=None, rc=2, sealed=True):
         calls = []
-        pin = au.pin_artifact(b"wheel", fixtures.NEW, self.st.root, signed=True)
+        pin = au.pin_artifact(b"wheel", fixtures.NEW, self.st.root, signed=True) if sealed else None
         def run(cmd, **kw):
             calls.append(list(cmd))
             if len(calls) == 1:
@@ -87,7 +87,7 @@ class ToolRace(fixtures._Env):
 
     def test_no_unsealed_fallback(self):
         self.cmd.offline = False
-        self.assertEqual(self.manual(self.error)[:2], (2, 1))
+        self.assertEqual(self.manual(self.error, sealed=False)[:2], (2, 1))
         self.assertTrue(self.late.exists())
 
     def test_network_after_fresh_retry_does_not_start_a_third_install(self):
@@ -102,6 +102,8 @@ class ToolRace(fixtures._Env):
                 retry.used = True
             return recovery(info, path, fetch=fetch, retry=retry)
         def child(argv, **kw):
+            if "--python" not in argv:
+                return subprocess.CompletedProcess(argv, 1, "", "install failed\n")
             return subprocess.CompletedProcess(argv, 2, "", self.error)
         with patch.object(au, "recovery_commands", side_effect=repair), \
              patch.object(au.subprocess, "run", side_effect=child), \

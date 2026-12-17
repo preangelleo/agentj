@@ -382,6 +382,10 @@ export function toPage(t) {
     // host system turn with the exact payload-free privacy card gets retry copy.
     ...(src.k === 'sys' && !src.via && t.card?.kind === 'support_feedback_retry'
       && Object.keys(t.card).length === 1 ? {feedbackRetry:true} : {}),
+    // Inspect the wire source before unknown kinds get the system presentation.
+    ...(src.k === 'sys' && src.text === '' && Object.keys(src).every(k => ['k','text','name'].includes(k))
+      && t.end === 'done' && t.card?.recovery === 'refresh_turn' && Object.keys(t.card).length === 1
+      ? {refreshTurn:true} : {}),
     silent: t.silent === true,
     silent_reply: t.silent === true && typeof reply.pre === "string" ? dropReplacement(reply.pre) : "",
     part: Array.isArray(reply.part) && reply.part.length === 2 ? reply.part.map(Number) : null,

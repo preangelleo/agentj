@@ -246,13 +246,18 @@ async def reopen(host) -> str | None:
     return await verify(host, "native")
 
 
-async def deliver(host, why: str, wait: bool = False) -> dict:
+async def deliver(host, why: str, wait: bool = False, *, defer_verify: bool = False) -> dict:
     """The owner's own terminal process is never signalled here: only their signed P435 「重启 Agent」."""
     kind, a = where(host)
     if kind == "none":
         return {"restart": "none", "verified": None}
     if kind == "owned":
         restart = a.request_restart(why)
+        if defer_verify and not wait:
+            bg = getattr(host, "_bg", None)
+            coro = _verify_told(host, kind, restart)
+            (bg(coro, "claude_live") if bg else asyncio.ensure_future(coro))
+            return {"restart": restart, "verified": None}
         bad = await verify(host, kind)
     elif kind == "native":
         if not wait:
@@ -262,6 +267,11 @@ async def deliver(host, why: str, wait: bool = False) -> dict:
             return {"restart": "reopening", "verified": None}
         restart, bad = "reopened", await reopen(host)
     else:
+        if defer_verify and not wait:
+            bg = getattr(host, "_bg", None)
+            coro = _verify_told(host, kind, None)
+            (bg(coro, "claude_live") if bg else asyncio.ensure_future(coro))
+            return {"restart": "pending", "verified": None}
         bad = await verify(host, kind)
         restart = "none" if bad is None else "owner_session"
         host.__dict__["_claude_live_pending"] = bad is not None
@@ -279,6 +289,14 @@ def tell(host, res: dict) -> None:
         notice(msg)
     else:
         host.agent_notice(text(lang, "bad", res.get("live")))
+
+
+async def _verify_told(host, kind: str, restart: str | None) -> None:
+    bad = await verify(host, kind)
+    if kind == "owner":
+        restart = "none" if bad is None else "owner_session"
+        host.__dict__["_claude_live_pending"] = bad is not None
+    tell(host, {"restart": restart, "verified": bad is None, **({"live": bad} if bad else {})})
 
 
 async def _reopen_told(host) -> None:

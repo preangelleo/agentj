@@ -28,6 +28,10 @@ export function verdict(r) {
   return 'drop';
 }
 
+/** vr-0322 (12-16): a live say with no say_res — the connection went (lost / offline) or no answer in 30 s (timeout: a
+ *  stalled computer may still take it) — waits here under its SAME sid, never re-sent under a new one by a second tap. */
+export const requeueable = (r) => !!r && r.ok !== true && (r.why === 'lost' || r.why === 'offline' || r.why === 'timeout');
+
 /** The computer this phone is paired with, as session.hostId() names it (channel + ":" + host key), or null. */
 export async function pairedHost() {
   const h = await dbGet('host');

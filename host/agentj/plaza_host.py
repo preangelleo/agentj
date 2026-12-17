@@ -448,9 +448,11 @@ async def verify(host, req: dict) -> dict:
 def _ingress_refused(host) -> str:
     """Taint clause: own words + one fixed owner notice per Send (the caller may be the sub-task). Grants nothing."""
     from . import application_ingress, provenance
+    send = getattr(host.agent, "cur_send", None)
+    if application_ingress.tainted(host) and send is not None and provenance.owner_intent(send.source, send):
+        host.__dict__["_renew_own_claude"] = getattr(host.agent, "proc", None)   # jinghai-1216 ②: "ask again" renews own Claude
     if application_ingress.refused(host, "plaza_install") != "anchor_tainted_background":
         return "application_ingress_unverified"
-    send = getattr(host.agent, "cur_send", None)
     src = provenance.normalize(getattr(send, "source", None))
     if send is not None and src.get("kind") == "phone" and provenance.is_owner(src) and host.__dict__.get("_ingress_told") is not send:
         host._ingress_told = send

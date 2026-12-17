@@ -14,7 +14,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-HUMAN = '这个会话是升级前开的，请在本机对它 /clear 或开新会话。'
+HUMAN = '未能核实这次调用。请在已配对的遥控器上重新连接此对话，保留当前上下文。'
 
 HARNESS = r'''
 import json,sys,socket,subprocess,pathlib,time
@@ -88,7 +88,7 @@ class RestartedServeOldSharedSession(unittest.IsolatedAsyncioTestCase):
         self.host.agent, self.host.agent_cfg = self.native, cfg
         self.native.loop = asyncio.get_running_loop()
         self.host.cur_turn = self.page['id']
-        self.notices = []; self.host.agent_notice = self.notices.append
+        self.notices = []; self.host.agent_notice = lambda text, **kw: self.notices.append(text)
         await self.host.elevate.start(); self.addAsyncCleanup(self.host.elevate.stop)
         self.addCleanup(self.host.stopping.set)
         self.hookpath = self.st.root / 'claude-hook.sock'
@@ -136,6 +136,7 @@ class RestartedServeOldSharedSession(unittest.IsolatedAsyncioTestCase):
             self.native.pending_source = self.native.native_source = provenance.phone()
             # Only a delivered owner message carries the host attestation; without it no owner turn exists to wait for
             # (shared.observe_phone_delivery waits NATIVE_FLUSH_WAIT only for a minted, not-yet-flushed record).
+            self.native._pending_envelope = text if prompt else None
             self.native.native_request = att if prompt else None
             self.host.peers.xfer.begin_execution(self.send)
             t0 = time.monotonic()

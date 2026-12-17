@@ -1,4 +1,4 @@
-"""Bind a shared Claude secret request to its native main Bash result during child overlap."""
+"""Bind a shared Claude secret request to its native main Bash result during child overlap or reattachment."""
 import argparse
 import asyncio
 import copy
@@ -56,6 +56,31 @@ def _body(req):
     return {k: v for k, v in req.items() if k not in ("early", "wait")}
 
 
+def _reattached(agent, call):
+    """Only a pre-existing harness awaiting its first Stop. Never mark its inventory clean."""
+    from . import application_ingress
+    from .core.process_evidence import row, start_matches
+
+    host, stamp = agent.host, call["started"]
+    pid, token = call["generation"]
+    if (agent.bg_known is not None or agent.bg_clean or agent.bg_parent or agent._foreground_open() or agent.peer_low
+            or host.__dict__.get("_turn_started") is not call["turn_stamp"]
+            or not agent._empty_background_inventory() or not approval_material._secret_turn(agent, call["send"])
+            or approval_material.snapshot(host, call["origin"]) is not None
+            or call["att"].send is not call["send"] or call["att"].session_id != agent.session.get("sessionId")):
+        return False
+    anchor = row(pid)
+    floor = host.__dict__.get("_nonowner_floor")
+    if floor is None:  # The first PreToolUse can precede the first CLI request that sets this floor.
+        me = row(os.getpid())
+        if not me:
+            return False
+        floor = me[1]
+    margin = application_ingress.SPAN_MARGIN
+    return (start_matches(token, anchor) and anchor[1] < floor and stamp >= floor + margin
+            and not any(end is None or end + margin >= stamp for _, end in host.__dict__.get("_nonowner_spans", ())))
+
+
 def _live(agent, row):
     host = agent.host
     att = agent.native_request
@@ -75,7 +100,8 @@ def _live(agent, row):
             and row["origin"].get("message_id") == send.turn
             and row["origin"] == getattr(send, "approval_origin", None) == host.__dict__.get("_approval_origins", {}).get(send.turn)
             and row["origin"].get("channel") == "phone" and row["origin"].get("verified") is True
-            and not row["origin"].get("suspicious") and time.monotonic() < row["expires"])
+            and not row["origin"].get("suspicious") and time.monotonic() < row["expires"]
+            and (not row["reattached"] or _reattached(agent, row)))
 
 
 async def observe(agent, event, answer):
@@ -97,8 +123,11 @@ async def observe(agent, event, answer):
             if name == "PostToolUse":
                 await _complete(agent, event, row)
         return
-    if (name != "PreToolUse" or not concurrent(agent) or call in calls or len(calls) >= 64
+    if (name != "PreToolUse" or call in calls or len(calls) >= 64
             or (answer.get("hookSpecificOutput") or {}).get("permissionDecision") == "deny"):
+        return
+    reattached = not concurrent(agent)
+    if reattached and (agent.bg_known is not None or agent.native_request is None):
         return
     req = _parse(event)
     if req is None or agent.native_request is None:
@@ -111,10 +140,12 @@ async def observe(agent, event, answer):
         return
     from .core.process_evidence import now
 
-    row = {"request": _body(req), "input": copy.deepcopy(event["tool_input"]),
+    row = {"reattached": reattached, "request": _body(req), "input": copy.deepcopy(event["tool_input"]),
            "send": send, "att": att, "session": agent.session, "generation": agent._generation(),
            "hook_token": agent.hook_token, "turn_gen": agent.turn_gen, "origin": copy.deepcopy(origin), "prompt": prompt,
            "started": now(), "expires": time.monotonic() + 120}
+    if reattached:
+        row["turn_stamp"] = agent.host.__dict__.get("_turn_started")
     if _live(agent, row):
         # Transcript readback above can establish the native prompt generation.
         if scope[1] != agent.turn_gen:
@@ -122,7 +153,8 @@ async def observe(agent, event, answer):
         scope[2][call] = row
 
 
-def _fresh_descendant(peer, root, token, started):
+def _fresh_descendant(peer, root, token, started, *, reattached_host=None):
+    from . import application_ingress
     from .core.process_evidence import row, start_matches
 
     pinned, chain = row(root), {}
@@ -133,10 +165,17 @@ def _fresh_descendant(peer, root, token, started):
     if sys.platform.startswith("linux"):
         hz = os.sysconf("SC_CLK_TCK")
         started = int(started * hz) / hz
+    if reattached_host is not None:
+        began = approval_material._turn_began(reattached_host, reattached_host.agent.cur_send)
+        if began is None:
+            return False
+        started = max(started, began)
     current = peer
     while type(current) is int and current > 1 and current != root and current not in chain and len(chain) < 64:
         record = row(current)
         if not record or record[1] < started:
+            return False
+        if reattached_host is not None and application_ingress._guest_born(reattached_host, record[1]):
             return False
         chain[current] = record
         current = record[0]
@@ -157,7 +196,8 @@ def receipt(host, req, peer):
         return None
     row = matches[0]
     pid, start = row["generation"]
-    if row.get("receipt") or not _fresh_descendant(peer, pid, start, row["started"]) or not _live(agent, row):
+    if (row.get("receipt") or not _fresh_descendant(peer, pid, start, row["started"],
+                reattached_host=host if row["reattached"] else None) or not _live(agent, row)):
         return None
     row["receipt"] = {"result": "native_pending", "ticket": secrets.token_hex(16)}
     return row["receipt"]

@@ -4928,10 +4928,14 @@
   "acct.safety": "Login credentials stay on the Agent J host; this page shows only names, login methods and quota. Adding an account needs the owner's passkey.",
   "acct.current": "Current",
   "acct.use": "Make current",
+  "acct.switching": "Switching…",
   "acct.rename": "Rename",
   "acct.del": "Delete",
+  "acct.deleting": "Deleting…",
   "acct.add": "Add backup account",
+  "acct.adding": "Adding…",
   "acct.save": "Save",
+  "acct.saving": "Saving…",
   "acct.next": "Next: sign in to {h}",
   "acct.mToken": "Long-lived token",
   "acct.mLogin": "Host login",
@@ -6638,5 +6642,6 @@
   "p0318.busy.queued": "Queued",
   "p0318.busy.queuedFor": "Queued for {d}",
   "p0320.cwd": "Working directory",
-  "p0320.domain": "Warning: Agent J does not recognize {host}. Enter a value only if you know this service."
+  "p0320.domain": "Warning: Agent J does not recognize {host}. Enter a value only if you know this service.",
+  "p0322.checkChat": "Check this chat connection. Reply “Connected” only. Do not run or retry anything."
 }

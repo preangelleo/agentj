@@ -86,7 +86,7 @@ DEP_PHASES = ("resolve", "download", "build", "install")
 PREPARE_STEPS = ("select", "fetch", "probe", "runtime", "python", "local")
 PREPARE_COUNTS = {"step_seconds": 9999, "prepare_seconds": 9999, "wheels_fetched": 999, "wheels_needed": 999}
 DEP_SOURCES = ("pypi", "mirror", "proxy", "unknown")
-UV_CLASSES = ("dns", "connect", "timeout", "tls", "http_status", "other")
+UV_CLASSES = ("dns", "connect", "timeout", "tls", "http_status", "dir_not_empty", "other")
 # More specific than a transport symptom. Only these words may leave the host.
 _RESOLVE_HINTS = (
     ("uv_option", ("unexpected argument", "unrecognized option", "unrecognized arguments", "unrecognized subcommand",
@@ -136,6 +136,7 @@ _UV_CLASS_NEEDLES = (
                      "503 service unavailable")),
     ("connect", ("connection refused", "connection reset", "connection closed", "connection aborted", "tcp connect error",
                  "network is unreachable", "failed to establish a new connection", "broken pipe")),
+    ("dir_not_empty", ("directory not empty", "enotempty", "os error 66", "os error 39")),
 )
 _IN_TICKS = re.compile(r"(?i)failed to (download and build|download|build|install|fetch|prepare)[^`\n]{0,40}`([^`\n]{1,400})`")
 _NOT_FOUND = re.compile(r"(?i)because ([A-Za-z0-9][A-Za-z0-9._-]{0,63}) was not found in the package registry")

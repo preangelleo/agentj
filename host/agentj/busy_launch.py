@@ -22,6 +22,42 @@ CHAIN_WORDS = 300
 HZ = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
 
+def _darwin_pids():
+    import ctypes
+    lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    n = lib.proc_listallpids(None, 0)
+    buf = (ctypes.c_int * (max(n, 0) + 64))()
+    got = lib.proc_listallpids(buf, ctypes.sizeof(buf))
+    if n <= 0 or not 0 < got < len(buf):
+        raise OSError("libproc list incomplete")    # security F2-1: a short list never closes a taint
+    return [p for p in buf[:got] if p > 1]
+
+
+def _darwin_procs():
+    """jinghai-1216 ③: macOS twin from XNU proc_bsdinfo (same-uid processes only); start_id is `ps -o lstart` under
+    TZ=UTC, the form busy_probe.start_id records. None = no complete list."""
+    from .core.process_evidence import _LSTART, darwin_row
+    out = {}
+    try:
+        pids = _darwin_pids()
+    except (OSError, AttributeError, TypeError, ValueError):
+        return None
+    for pid in pids:
+        row = darwin_row(pid)
+        try:
+            sid = os.getsid(pid) if row else None
+        except OSError:
+            continue
+        if row:
+            out[pid] = (row[0], sid, " ".join(time.strftime(_LSTART, time.gmtime(int(row[1]))).split()), row[1])
+    return out
+
+
+def launch_table():
+    """Launch's own process table: procs() on Linux, the libproc twin on macOS. Other callers keep procs()."""
+    return _darwin_procs() if sys.platform == "darwin" else procs()
+
+
 def procs(root=Path("/proc")):
     """{pid: (ppid, sid, start_id, wall_start)} — Linux only; elsewhere {} (every outside job stays foreign)."""
     out = {}
@@ -149,7 +185,8 @@ class Launch:
 
     # ---------------------------------------------------------------- scans (worker thread)
     def scan(self, contexts, table=None, cgroup=None, me=None):
-        table = procs() if table is None else table
+        table = launch_table() if table is None else table
+        complete, table = bool(table), table or {}
         sids, core = sessions(contexts, table, self.starts())
         cg = cgroup or _cgroup
         me = os.getpid() if me is None else me
@@ -164,18 +201,20 @@ class Launch:
                     todo.append(k)
         homes = {cg(p) for p in core} - {None}   # L1: a setsid / double-forked child keeps its harness cgroup
 
+        darwin = sys.platform == "darwin"   # no cgroups: below a harness process, launchd-adopted, or under another uid
+
         def ours(p, r):     # in a harness cgroup and either below a harness process or orphaned (its parent elsewhere)
-            if p in helpers or cg(p) not in homes:
+            if p in helpers or not darwin and cg(p) not in homes:
                 return False
             q, n = r[0], 0
             while q in table and q not in core and n < 64:
                 q, n = table[q][0], n + 1
-            return q in core or cg(r[0]) != cg(p)
+            return q in core or (r[0] == 1 or q != 1 and q not in table if darwin else cg(r[0]) != cg(p))
         now = time.time()
         with self.lock:
             live_turn = self.open is not None and not self.open[1]
             for i, t in enumerate(self.taint):
-                if t[1] is not None or (live_turn and i == len(self.taint) - 1):
+                if not complete or t[1] is not None or (live_turn and i == len(self.taint) - 1):
                     continue
                 if not any(r[3] >= t[0] - MARGIN and p not in core and (r[1] in sids or ours(p, r)) for p, r in table.items()):
                     t[1] = now
@@ -184,7 +223,7 @@ class Launch:
 
     def known_process(self, pid, table=None):
         """Only a live kernel ancestor pinned by the host proves a descendant; PID reuse fails."""
-        table = procs() if table is None else table
+        table = (launch_table() if table is None else table) or {}
         with self.lock:
             pins = {(v.get("pid"), v.get("proc_start")) for v in self.jobs.values() if isinstance(v, dict)}
         seen = set()
@@ -200,7 +239,7 @@ class Launch:
 
     def accept_verified(self, it, table=None, *, chain=None):
         """Host-only caller proof. Freeze wrapper identity and completion fields before it runs."""
-        table = procs() if table is None else table
+        table = (launch_table() if table is None else table) or {}
         pid, key = it.get("pid"), it.get("key")
         row = table.get(pid) if type(pid) is int else None
         if row is None or row[2] != it.get("proc_start") or not isinstance(key, str):

@@ -868,12 +868,14 @@ def _prepare_update(cmd, pin, previous_version, *, retry=None, python=None):
     return offline_command(cmd, house, python) if python else offline_command(cmd, house)
 
 
-def run_tool(cmd, run, **kwargs):
+def run_tool(cmd, run, *, allow_detach=None, **kwargs):
     """A late writer can repopulate the tool during uv's recursive removal.
     Detach only that same tree, once. Leave it private for the owner. The caller
     still owns the retry, artifact check, maintenance gate, deadline and rollback.
     """
-    if not getattr(cmd, 'offline', False) or cmd[1:4] != ['tool', 'install', '--force'] or not cmd.env.get('UV_TOOL_DIR'):
+    detachable = bool(getattr(cmd, 'offline', False)) if allow_detach is None else bool(allow_detach)
+    env = getattr(cmd, 'env', None)
+    if not detachable or not isinstance(env, dict) or cmd[1:4] != ['tool', 'install', '--force'] or not env.get('UV_TOOL_DIR'):
         return run(cmd, **kwargs)
     if hasattr(cmd, 'retry_fresh'):
         cmd.retry_fresh = False  # terminal attempt, even if uv now reports a network failure

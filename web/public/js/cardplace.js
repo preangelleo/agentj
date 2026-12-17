@@ -78,6 +78,7 @@ export const NOT_CARDS = Object.freeze([
   'reset_step', 'assist_task', 'msg_steered', 'devs', 'dev_pending', 'dev_pair_end', 'host_moved', 'pk_reg_res', 'pk_state', 'preauth',
   'draft_restore', 'rt', 'push_key', 'hist_read', 'hist_meta', 'hist_turn', 'models', 'msg', 'budget_state',
   'automation_grants', // #0304 A3: Settings → 安全 list (and the reply to a revoke); no card
+  'acct_view', // 0.31.23 switch-pending: background refresh of the open 备用 AI 账号 page; no card
 ]);
 
 /** Dialog-shaped roots that are pages, not cards (the test's surface scan skips exactly these). */

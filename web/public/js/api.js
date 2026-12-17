@@ -35,6 +35,7 @@ export function cleanText(s) {
 
 // say_res / say_state / say_cancel_res carry the send id (sid), not r.
 const sayWait = new Map();       // sid → resolve(say_res)
+const sayRecv = new Map();       // vr-0323: sid → stretch() of its open wait (the host's say_state recv)
 let reviewUpdate=()=>{};
 export function configureApprovalReview(fn){reviewUpdate=fn;}
 const reviewWait = new Map();
@@ -60,10 +61,11 @@ export function route(m) {
   }
   if (m.t === "tts_chunk" || m.t === "tts_end") { routeSpeech(m); return true; }
   if (m.t === "tts_script_res") { const f = scriptWait.get(m.r); if (f) { scriptWait.delete(m.r); f(m); } return true; }
-  if (m.t === 'say_res' && typeof m.sid === 'string') { const f = sayWait.get(m.sid); if (f) { sayWait.delete(m.sid); f(m); } return true; }
+  if (m.t === 'say_res' && typeof m.sid === 'string') { const f = sayWait.get(m.sid); if (f) { sayWait.delete(m.sid); sayRecv.delete(m.sid); f(m); } return true; }
   if (m.t === 'say_cancel_res' && typeof m.sid === 'string') { const f = cancelWait.get(m.sid); if (f) { cancelWait.delete(m.sid); f(m.r); } return true; }
   if (m.t === 'queue_dropped') { const named = [m.turns, m.skipped].flatMap((x) => Array.isArray(x) ? x : []);
     const i = dropWait.findIndex((w) => w.all || w.ids.some((id) => named.includes(id))); if (i >= 0) dropWait.splice(i, 1)[0].done(m); return true; }
+  if (m.t === 'say_state' && m.s === 'recv' && typeof m.sid === 'string') { sayRecv.get(m.sid)?.(); return true; }   // vr-0323
   if (m.t === 'say_state' && typeof m.sid === 'string') { onSayState(m); return true; }
   return false;
 }
@@ -93,23 +95,34 @@ export async function say({ sid, text, att = [], reply_to = null, excerpt = null
   }
   const exn = (m.excerpt ? m.excerpt.length : 0) + (m.quote_more || []).reduce((n, q) => n + (q.ex ? q.ex.length : 0), 0);
   if ((m.text.length + exn) > textMax()) return { ok: false, why: 'too_long' };
-  // P0391: the session going before say_res ends the wait as `lost` (the caller re-offers it with the same sid). The same
-  // sid can be offered again while an earlier wait for it is still open: the earlier one ends as `lost`, and each timer /
-  // failure / session end removes only its own waiter — never the newer one's.
-  let mine = null, off = () => {};
+  const w = awaitSay(sid, g);
+  try { await sendApp(m, g); } catch { w.drop(); return { ok: false, why: 'offline' }; }
+  const r = await w.res;
+  w.off();
+  return r.ok === true ? { ok: true, state: r.state === 'queued' ? 'queued' : 'delivered', turn: r.turn } : { ok: false, why: typeof r.why === 'string' ? r.why : 'other', att: r.att };
+}
+
+export const SAY_WAIT_MS = 30000, SAY_RECV_MAX_MS = 120000;
+/** The wait for one say's say_res → {res, off, drop}. P0391: the session going before say_res ends it as `lost` (the caller
+ *  re-offers it with the same sid). The same sid can be offered again while an earlier wait for it is still open: the
+ *  earlier one ends as `lost`, and each timer / failure / session end removes only its own waiter — never the newer one's.
+ *  vr-0323: SAY_WAIT_MS, or up to SAY_RECV_MAX_MS from the start once the host's say_state `recv` says it has the frame. */
+export function awaitSay(sid, g) {
+  let mine = null, off = () => {}, timer = 0;
+  const t0 = Date.now();
   const res = new Promise((resolve) => {
     mine = resolve;
-    const end = (r) => { if (sayWait.get(sid) === resolve) { sayWait.delete(sid); resolve(r); } };
+    const end = (r) => { if (sayWait.get(sid) === resolve) { sayWait.delete(sid); sayRecv.delete(sid); clearTimeout(timer); resolve(r); } };
+    const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => end({ ok: false, why: 'timeout' }), ms); };
     const prev = sayWait.get(sid);
     sayWait.set(sid, resolve);
     if (prev) prev({ ok: false, why: 'lost' });
-    setTimeout(() => end({ ok: false, why: 'timeout' }), 30000);
+    sayRecv.set(sid, () => { if (sayWait.get(sid) === resolve) arm(Math.max(0, t0 + SAY_RECV_MAX_MS - Date.now())); });
+    arm(SAY_WAIT_MS);
     off = onGenEnd(g, () => end({ ok: false, why: 'lost' }));
   });
-  try { await sendApp(m, g); } catch { off(); if (sayWait.get(sid) === mine) sayWait.delete(sid); return { ok: false, why: 'offline' }; }
-  const r = await res;
-  off();
-  return r.ok === true ? { ok: true, state: r.state === 'queued' ? 'queued' : 'delivered', turn: r.turn } : { ok: false, why: typeof r.why === 'string' ? r.why : 'other', att: r.att };
+  const drop = () => { off(); if (sayWait.get(sid) === mine) { sayWait.delete(sid); sayRecv.delete(sid); clearTimeout(timer); } };
+  return { res, off: () => off(), drop };
 }
 
 /** P398 (§10.2): after a reconnect, where this device's still-queued sends are — the answers come back as say_state. */

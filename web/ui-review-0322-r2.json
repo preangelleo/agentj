@@ -25,7 +25,7 @@
   "retained_manifest": "deferred/0.30.22/manifest.json",
   "active": {
     "web/public/app.css": {
-      "sha256": "2bb57d0d0a00077d7be5fce83c3c635dfbca50c3e977e79a02261a0e6a533969",
+      "sha256": "8d3d8b3b37b1b7b1d55159d064f2acb94fb96e9b179c7c7d11a5a453c5a64f4c",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -52,6 +52,9 @@
         "SCOPE-0.31.17.md",
         "SCOPE-0.31.18.md",
         "SCOPE-0.31.18-sudo.md",
+        "APPROVAL-vr-stale-queue-1216.md",
+        "SCOPE-0.31.23.md",
+        "INCOMING-resume-session-stale-1216.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -66,7 +69,7 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "988736f9218bd3bd54b0e15bff4f0766fff8d38aad4e4f74e4c4fc0d7023a239",
+      "sha256": "d6bfe0342dd38214a18af42fcb2f977ecd6f5f82ee7b7d676ae67c1d1ed73747",
       "approved": [
         "R0114-unknown-price-increment-1212",
         "r3_final_decision",
@@ -106,7 +109,9 @@
         "vr-0311-r0071_R-0071_card_deps",
         "SCOPE-0.31.15-oxUoy.md",
         "SCOPE-0.31.18.md",
-        "APPROVAL-0320-grok-bot-launch-1215.md"
+        "APPROVAL-0320-grok-bot-launch-1215.md",
+        "SCOPE-0.31.23.md",
+        "INCOMING-resume-session-stale-1216.md"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -120,7 +125,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "1764c5280753fe3664ab378515af6d057f91c6bd491deaf39982366b8e49129b",
+      "sha256": "e312d3cdc9f759c2098d4b69c4ed69f3772e854231cf0bff466cf0fa0d91b5e6",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -151,6 +156,9 @@
         "SCOPE-0.31.17.md",
         "SCOPE-0.31.18.md",
         "SCOPE-0.31.18-sudo.md",
+        "APPROVAL-vr-stale-queue-1216.md",
+        "SCOPE-0.31.23.md",
+        "INCOMING-resume-session-stale-1216.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -165,11 +173,12 @@
       }
     },
     "web/public/js/accounts.js": {
-      "sha256": "9940aaccfcb876c4020e6f9135d1b35e1724b1181b36b18d37057e9a7de1fe4a",
+      "sha256": "89f513608cc71c1a3fc60cd2dbe38624ac0193149d95d9da7c8189c46acb914a",
       "approved": [
         "r3_final_decision",
         "SCOPE-credit-low-fix3-0313.md",
-        "SCOPE-credit-low-fix4-0313.md"
+        "SCOPE-credit-low-fix4-0313.md",
+        "SCOPE-0.31.23.md"
       ]
     },
     "web/public/js/approval-layout0281.js": {
@@ -235,7 +244,7 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "40702f7971a1b3b0abd0c1d30bb1c24beb03eb029a8d788ab69954bdb9326fd0",
+      "sha256": "daf528ab6587135c5fb0063ad329fe4a0f506857a2a1172caeeb07f234166662",
       "approved": [
         "R0114-unknown-price-increment-1212",
         "r3_final_decision",
@@ -275,7 +284,9 @@
         "vr-0311-r0071_R-0071_card_deps",
         "SCOPE-0.31.15-oxUoy.md",
         "SCOPE-0.31.18.md",
-        "APPROVAL-0320-grok-bot-launch-1215.md"
+        "APPROVAL-0320-grok-bot-launch-1215.md",
+        "SCOPE-0.31.23.md",
+        "INCOMING-resume-session-stale-1216.md"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -289,7 +300,7 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "860927e9063dc133f99519f4b4f4575d3485f5bd7246fabeec2b2b9969e0392b",
+      "sha256": "7efb56eba3c52633aeb9f538de0488bd4813b86ec439563ef8b7424896e56897",
       "approved": [
         "R0114-unknown-price-increment-1212",
         "r3_final_decision",
@@ -329,7 +340,9 @@
         "vr-0311-r0071_R-0071_card_deps",
         "SCOPE-0.31.15-oxUoy.md",
         "SCOPE-0.31.18.md",
-        "APPROVAL-0320-grok-bot-launch-1215.md"
+        "APPROVAL-0320-grok-bot-launch-1215.md",
+        "SCOPE-0.31.23.md",
+        "INCOMING-resume-session-stale-1216.md"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -343,7 +356,7 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "39908c272571f1d63c055c1bd80e0ce79c6112ad5bf6dc149e60a1328356da5b",
+      "sha256": "a1634d5ad2425d525b52ac88f340a6391fe6d1f4ada92ab7c98244adf75cbe02",
       "approved": [
         "R0114-unknown-price-increment-1212",
         "r3_final_decision",
@@ -383,7 +396,9 @@
         "vr-0311-r0071_R-0071_card_deps",
         "SCOPE-0.31.15-oxUoy.md",
         "SCOPE-0.31.18.md",
-        "APPROVAL-0320-grok-bot-launch-1215.md"
+        "APPROVAL-0320-grok-bot-launch-1215.md",
+        "SCOPE-0.31.23.md",
+        "INCOMING-resume-session-stale-1216.md"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -397,7 +412,7 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "ac8e16e19ecc6fb6e86d35ed76fe012d9842ebf00244055980c3696f224a4843",
+      "sha256": "274cb52f5b19e11f8835ba6caad47ecdd11894cee342babed5f3f6c7cdaf694d",
       "approved": [
         "R0114-unknown-price-increment-1212",
         "r3_final_decision",
@@ -437,7 +452,9 @@
         "vr-0311-r0071_R-0071_card_deps",
         "SCOPE-0.31.15-oxUoy.md",
         "SCOPE-0.31.18.md",
-        "APPROVAL-0320-grok-bot-launch-1215.md"
+        "APPROVAL-0320-grok-bot-launch-1215.md",
+        "SCOPE-0.31.23.md",
+        "INCOMING-resume-session-stale-1216.md"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",
@@ -457,7 +474,7 @@
       ]
     },
     "web/public/js/api.js": {
-      "sha256": "cc1a21893d1b155971415de4a3f0fc13da6b8540ef04a04ac522be3ac5c137a8",
+      "sha256": "99d9a5309d7388363bd54fe74379b2de724fc40a068b82880788f2dc73db6119",
       "approved": [
         "r3_final_decision",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
@@ -465,7 +482,8 @@
         "APPROVAL-0388-preview-1202.md",
         "INCOMING-0388-ticket-IUrh-1201.md",
         "INCOMING-phone-weak-signal-reconnect-1203.md",
-        "INCOMING-0311-compact-while-busy-1204.md"
+        "INCOMING-0311-compact-while-busy-1204.md",
+        "SCOPE-0.31.23.md"
       ]
     },
     "web/public/js/authcard.js": {

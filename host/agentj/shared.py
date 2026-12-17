@@ -1590,15 +1590,33 @@ class SharedClaudeAgent(Agent):
         if name == "PermissionRequest":
             from .owner_broker import parse as secret_command
             if (getattr(self.host, "peers", None) is not None and not (event.get("agent_id") or event.get("parent_tool_use_id"))
-                    and secret_command(event.get("tool_name"), event.get("tool_input"), self.cfg["dir"])):
+                    and (req := secret_command(event.get("tool_name"), event.get("tool_input"), self.cfg["dir"]))):
                 # Refresh the host-read transcript, not a tool record supplied by this hook.
-                if getattr(self, "transcript", None) is not None:
+                xfer = self.host.peers.xfer
+                page_file = req["t"] == "file_show" and "delivery" not in req
+                call, inp = event.get("tool_use_id"), event["tool_input"]
+                idless = page_file and call is None
+                session, execution = self.session, getattr(xfer, "execution", None)
+                if self.transcript is not None:
                     self.read_transcript()
-                    await self._await_native_call(event.get("tool_use_id"), gone)
-                decision = await self.host.peers.xfer.broker.execute(event.get("tool_name"), event.get("tool_input"), event.get("tool_use_id"), gone)
-                if decision is not None and decision.get("message") == "No live native secret-call admission" and self._owner_call_open():
-                    decision = {**decision, "message": pick(getattr(self.host, "lang", "zh"), "这个会话是升级前开的，请在本机对它 /clear 或开新会话。",
-                                                            "This session was opened before the upgrade: run /clear in it on this computer, or open a new session.")}
+                scope = self._stop_context()
+                if self.transcript is not None:
+                    await self._await_native_call(call, gone, inp if idless else None)
+                if (self.session is not session or getattr(xfer, "execution", None) is not execution
+                        or not self._stop_current(scope) or self.host.agent is not self):
+                    decision = {"behavior": "deny", "message": "Native call expired"}
+                else:
+                    guard = self._file_turn_check() if idless else None
+                    decision = await xfer.broker.execute(event["tool_name"], inp, call, gone, file_live=guard)
+                reason = (decision or {}).get("message")
+                if page_file and self.cur_send is scope[2] and reason in (
+                        "No live native secret-call admission", "Native call expired",
+                        "Native secret call expired", "Ambiguous native secret call"):
+                    self.offer_turn_repair()
+                if reason == "No live native secret-call admission" and self._owner_call_open():
+                    decision = {**decision, "message": pick(getattr(self.host, "lang", "zh"),
+                            "未能核实这次调用。请在已配对的遥控器上重新连接此对话，保留当前上下文。",
+                            "Could not verify this call. Reconnect this chat on your paired remote to keep its context.")}
                 if decision is not None:
                     return {"hookSpecificOutput":{"hookEventName":"PermissionRequest", "decision":decision}}
             from . import policy_registry
@@ -1787,12 +1805,49 @@ class SharedClaudeAgent(Agent):
             if not self.phone_seen:
                 await asyncio.sleep(.05)
 
-    async def _await_native_call(self, call, gone=None):
+    def _file_turn_check(self):
+        # Pin an ID-less page call through the CLI receipt, completion and final attachment.
+        from .approval_material import feedback_pairing_live
+        session, token = self.session, self.hook_token
+        gen, sid, send, att = self._stop_context()
+
+        def live():
+            return (self.host.agent is self and self.session is session and self.hook_token == token
+                    and gen == self.turn_gen and self.cur_send is send and self.native_request is att
+                    and isinstance(att, shared_turn_origin.TranscriptAttestation) and att.consumed
+                    and att.session_id == sid == (self.session or {}).get("sessionId") and att.send is send
+                    and self.phone_seen and self.phone_turn and not self.peer_low and not self.untrusted()
+                    and self.native_source == att.source == send.source == provenance.phone()
+                    and send.state not in ("cancelled", "failed") and getattr(send, "phone_binding", None) is not None
+                    and feedback_pairing_live(self.host, send))
+        return live
+
+    def offer_turn_repair(self):
+        # Inform only the current phone conversation. Never carry the failed request into a new turn.
+        send = self.cur_send
+        if (not self.phone_turn or send is None or self.host.agent is not self or self.host.stopped()
+                or send.turn != self.host.cur_turn or provenance.normalize(send.source) != provenance.phone()
+                or send.state in ("cancelled", "failed") or getattr(send, "_repair_offered", False)):
+            return
+        self.host.agent_notice(pick(self.host.lang,
+            "没能确认这次操作来自你。点下方按钮恢复连接，也可以在这里发一条新消息。恢复后请再说一次要办的事。",
+            "I couldn’t verify this request came from you. Tap below or send a new message here, then ask again."),
+            card={"recovery": "refresh_turn"})
+        send._repair_offered = True
+
+    async def _await_native_call(self, call, gone=None, file_input=None):
         # an owner turn's exact call may reach the hook before Claude flushes its transcript line; never a hook-supplied record
         calls = self.host.peers.xfer.broker.calls
         send = self.cur_send
         deadline = asyncio.get_running_loop().time() + NATIVE_FLUSH_WAIT
-        while (isinstance(call, str) and call not in calls and send is self.cur_send
+        # PermissionRequest can omit tool_use_id. Wait for the same exact Bash input
+        # Broker.execute already requires. The broker still rejects ambiguous matches.
+        def waiting():
+            if call is None and file_input is not None:
+                return not any(row["tool"] == "Bash" and row["input"] == file_input for row in calls.values())
+            return isinstance(call, str) and call not in calls
+
+        while (waiting() and send is self.cur_send
                and (self._owner_call_open() or self._pending_phone_record() is not None) and not (gone is not None and gone.done())
                and asyncio.get_running_loop().time() < deadline):
             await asyncio.sleep(.05)
@@ -3120,6 +3175,7 @@ class SharedClaudeAgent(Agent):
                     continue
                 if role == "attachment":
                     prompt = (item.get("attachment") or {}).get("prompt") if isinstance(item.get("attachment"), dict) else None
+                    shared_turn_origin.received_queued(self, item)     # vr-stale-queue-1216: mid-turn queued_command
                     self._held_seen(prompt)
                     self._phone_anchor(prompt)
                     continue

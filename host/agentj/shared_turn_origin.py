@@ -113,6 +113,31 @@ def received(agent, item, text):
     return True
 
 
+def received_queued(agent, item):
+    """vr-stale-queue-1216: Claude Code 2.1.29x hands a message that arrives mid-turn to the model as an `attachment`
+    of type `queued_command` (no UserPromptSubmit, no user item). The same display-only receipt as received(): it lets
+    the input wait accept the Send instead of marking it held after the native already took it."""
+    a = item.get("attachment") if isinstance(item, dict) else None
+    att = getattr(agent, "native_request", None)
+    origin = a.get("origin") if isinstance(a, dict) else None
+    if (not isinstance(a, dict) or a.get("type") != "queued_command" or not isinstance(a.get("prompt"), str)
+            or not isinstance(att, TranscriptAttestation) or not isinstance(origin, dict)
+            or origin.get("msg_id") != att.record_id):       # security review N1: this form always carries our record id
+        return False
+    from datetime import datetime
+    stamps = [x for x in (a.get("timestamp"), item.get("timestamp")) if x]
+    try:
+        stamps.sort(key=lambda x: datetime.fromisoformat(x.replace("Z", "+00:00")).timestamp())
+    except (AttributeError, TypeError, ValueError, OverflowError, OSError):
+        return False
+    if not stamps:
+        return False
+    view = {"type": "user", "sessionId": item.get("sessionId"), "isMeta": a.get("isMeta"), "origin": origin,
+            "timestamp": stamps[0],                           # N2: the earlier stamp must be after the send too
+            **{k: item.get(k) for k in ("synthetic", "ignored", "isCompactSummary", "isSidechain")}}
+    return received(agent, view, a["prompt"])
+
+
 def phone_prompt(agent, event):
     """Identify a pending phone delivery to correlate with a native prompt hook."""
     att = getattr(agent, 'native_request', None)

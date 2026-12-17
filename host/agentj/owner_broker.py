@@ -209,7 +209,7 @@ class Broker:
                 row['invalid_native_shell'] = True
             row['start_ready'].set()
 
-    async def execute(self, tool, inp, call=None, gone=None):
+    async def execute(self, tool, inp, call=None, gone=None, *, file_live=None):
         x = self.xfer
         candidates = [(cid, row) for cid, row in self.calls.items() if row['tool'] == tool
                       and (row['input'] == inp or row.get('rpc_input') == inp)]
@@ -245,6 +245,10 @@ class Broker:
             return await self._approve_feedback(row, tool, inp, gone)
         if row.get('native_shell') is not None:
             return await self._decide_native_shell(row, tool, inp, gone)
+        if file_live is not None:
+            if not file_live():
+                return {'behavior': 'deny', 'message': 'Native call expired'}
+            row.setdefault('native_live', file_live)
         return await self._execute_row(row, tool, inp, gone)
 
     async def _decide_native_shell(self, row, tool, inp, gone):

@@ -4436,10 +4436,14 @@ export default {
   "acct.safety": "登录凭据只存在 Agent J 主机上，这里只显示名字、登录方式和额度。添加账号需要主人的通行密钥确认。",
   "acct.current": "当前",
   "acct.use": "设为当前",
+  "acct.switching": "正在切换…",
   "acct.rename": "改名",
   "acct.del": "删除",
+  "acct.deleting": "正在删除…",
   "acct.add": "添加备用账号",
+  "acct.adding": "正在添加…",
   "acct.save": "保存",
+  "acct.saving": "正在保存…",
   "acct.next": "下一步：登录 {h}",
   "acct.mToken": "长期 token",
   "acct.mLogin": "本机登录",
@@ -6127,7 +6131,8 @@ export default {
   "p0318.busy.queued": "排队中",
   "p0318.busy.queuedFor": "已排队 {d}",
   "p0320.cwd": "执行目录",
-  "p0320.domain": "注意：Agent J 不认识 {host}，请确认你认得这个服务再填。"
+  "p0320.domain": "注意：Agent J 不认识 {host}，请确认你认得这个服务再填。",
+  "p0322.checkChat": "请确认对话连接。只回复「已连接」，不要执行或重试任何操作。"
  },
  "en": {
   "p0287.hideDone": "Hide completed",
@@ -10565,10 +10570,14 @@ export default {
   "acct.safety": "Login credentials stay on the Agent J host; this page shows only names, login methods and quota. Adding an account needs the owner's passkey.",
   "acct.current": "Current",
   "acct.use": "Make current",
+  "acct.switching": "Switching…",
   "acct.rename": "Rename",
   "acct.del": "Delete",
+  "acct.deleting": "Deleting…",
   "acct.add": "Add backup account",
+  "acct.adding": "Adding…",
   "acct.save": "Save",
+  "acct.saving": "Saving…",
   "acct.next": "Next: sign in to {h}",
   "acct.mToken": "Long-lived token",
   "acct.mLogin": "Host login",
@@ -12256,6 +12265,7 @@ export default {
   "p0318.busy.queued": "Queued",
   "p0318.busy.queuedFor": "Queued for {d}",
   "p0320.cwd": "Working directory",
-  "p0320.domain": "Warning: Agent J does not recognize {host}. Enter a value only if you know this service."
+  "p0320.domain": "Warning: Agent J does not recognize {host}. Enter a value only if you know this service.",
+  "p0322.checkChat": "Check this chat connection. Reply “Connected” only. Do not run or retry anything."
  }
 };

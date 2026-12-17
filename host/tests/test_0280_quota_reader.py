@@ -10,6 +10,10 @@ from agentj.serve import Host
 
 class ReaderHost(Host):
     """Use the production phone admission methods with isolated quota dependencies."""
+    def _post(self, coro_fn, *args):
+        # 0.31.23 early say receipt (say_state recv) is posted, not awaited; the reader cases count only their own tasks.
+        if getattr(coro_fn, '__name__', '') != '_say_recv':
+            self._bg(coro_fn(*args), 'post_now')
     def __init__(self, **fields):
         self.__dict__.update(fields)
 

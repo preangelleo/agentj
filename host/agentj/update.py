@@ -461,7 +461,9 @@ def _install_attempts(run, cmd, say, out, pin, preparation, start_allowed=None):
             auto_update.check_artifact(pin)          # before EVERY attempt (ValueError: changed / swapped)
         if start_allowed is not None and not start_allowed():
             raise InstallPaused()
-        return upgrade_diag.run_step(lambda c, **kw: upgrade_wheels.run_tool(c, r, **kw), cmd, say, keep=keep)
+        return upgrade_diag.run_step(
+            lambda c, **kw: upgrade_wheels.run_tool(c, r, allow_detach=pin is not None, **kw),
+            cmd, say, keep=keep)
 
     def launch(c, **kw):
         left = limit - _install_clock()

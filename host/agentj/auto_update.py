@@ -1722,7 +1722,7 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
                 options = {'timeout': int(left)} if (retries or preparation.used) and runner is quiet else {}
                 if not diagnose:
                     return runner(argv, **options)
-                return upgrade_wheels.run_tool(argv, runner, **options)
+                return upgrade_wheels.run_tool(argv, runner, allow_detach=pinned.root is not None, **options)
             for argv in cmds:
                 from .upgrade_diag import tail
                 if diagnose:

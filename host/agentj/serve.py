@@ -1271,6 +1271,8 @@ class Host:
                 if late >= LOOP_STALL:
                     self._recovery_stall = (time.monotonic(), int(late * 1000))
                     self.st.log("loop_stall", ms=int(late * 1000), **probe.take())
+                    from . import say_dedupe
+                    say_dedupe.stalled(self, late)
                 else:
                     probe.take()
         finally:
@@ -3083,6 +3085,10 @@ class Host:
                     else:
                         ready = not auto_update.busy(self)
                     await self._ctl_send(w, {"ok": True, "ready": ready})
+                elif cmd == "queue_list":           # vr-stale-queue-1216: `agentj queue`
+                    await self._ctl_send(w, {"ok": True, "items": queue_drop.listing(self)})
+                elif cmd == "queue_clear":          # vr-stale-queue-1216: `agentj queue clear` — the phone's queue_drop rules
+                    await self._ctl_send(w, await queue_drop.on_ctl(self, req))
                 elif cmd == "busy_list":
                     await asyncio.to_thread(self.busy.refresh_sources)
                     await self._ctl_send(w, {"ok": True, "busy": self.busy_msg()})
@@ -8852,7 +8858,14 @@ class Host:
         ans = await self.ask("agentj mail", {"changes": keys, "before": old, "after": new}, batch=False,
                              always_ask=True)
         if ans.get("behavior") != "allow":
-            self.st.log("mail_card_done", result="deny")
+            nocard = ans.get("reason") == "application_ingress_unverified"
+            self.st.log("mail_card_done", result="unverified" if nocard else "deny")
+            if nocard:
+                from . import application_ingress, provenance
+                send = getattr(self.agent, "cur_send", None)
+                if application_ingress.tainted(self) and send is not None and provenance.owner_intent(send.source, send):
+                    self.__dict__["_renew_own_claude"] = getattr(self.agent, "proc", None)
+                return await self._ctl_send(w, {"ok": False, "why": "unverified", "keys": keys})
             return await self._ctl_send(w, {"ok": False, "why": "denied", "keys": keys,
                                             "detail": "主人没在手机上确认，邮件设置没有改动 / the owner did not confirm on the phone; "
                                                       "nothing changed"})
@@ -9245,10 +9258,9 @@ class Host:
         src.update(source_kind=origin["kind"], source_role=origin["role"])
         turn = held_page or self.hist_add(src, "", "open" if self.agent else "done", card={"queued": True} if self.agent else None)
         from .report_actions import phone_source
+        from .completion_recovery import notice_soon
         if phone_source(self, s) is not None:
-            note = await asyncio.to_thread(self.background_done.recovery.notice)
-            if note:
-                self.agent_notice(note)
+            notice_soon(self)          # vr-input-stuck-1216: bookkeeping after, never before, say_res
         if not self.agent:
             return None
         if held_page is None:
@@ -9371,7 +9383,17 @@ class Host:
         finally:
             self._phone_say_admissions -= 1
 
+    async def _say_recv(self, s: Session, sid: str) -> None:
+        """vr-0323: `say_state recv` (sid only) to the paired phone; posted before the P313 receipt fsync, page waits longer."""
+        if not (getattr(s, "p33", False) and self._paired_live(s)):
+            return
+        try:
+            await self.send_app(s, {"t": "say_state", "sid": sid, "s": "recv"})
+        except Exception as e:  # noqa: BLE001 — a lost receipt costs nothing; the say goes on
+            bg.swallowed(self.st.log, "post_failed", e, why="say_recv")
+
     async def _admit_say(self, s: Session, obj: dict) -> None:
+        started = time.monotonic()
         sid = obj.get("sid")
         if not wire.is_id22(sid):
             return
@@ -9403,6 +9425,7 @@ class Host:
             return await res(ok=False, why="dup")
         if self.sends.full(s.device):       # 16 of this device's sends still wait: refuse, never evict one (P33-C03)
             return await res(ok=False, why="too_many")
+        self._post(self._say_recv, s, sid)    # vr-0323: post queue, ahead of the receipt write; never awaited here
         form = obj.get("form")
         is_meeting = meeting.parse(text) is not None and form is None
         hc = slash.parse(text) if not att and reply_to is None and form is None and not is_meeting else None
@@ -9466,6 +9489,14 @@ class Host:
             held = await upgrade_messages.hold(self, s, sid, text)
             if held is not None:
                 return await res(**held)
+        from . import say_dedupe
+        dk = say_dedupe.key(text, reply_to, excerpt, more) if not att and form is None and not text.lstrip().startswith(("/", "／", "!")) else None
+        if (prev := say_dedupe.earlier(self, s.device, dk)) is not None:   # vr-0322: same words, new sid = a re-send
+            self.sends.add(compose.Send(s.device, sid, 0, state="delivered"))
+            await _rcpt_recv(self, s.device, sid)
+            _rcpt(self, s.device, sid, "done", prev)
+            self.st.log("msg_dup_text", cid=s.cid, device=s.device, turn=prev)
+            return await res(ok=True, state="delivered", turn=prev)
         await _rcpt_recv(self, s.device, sid)
         from . import main_thread
         main_thread.owner_queued(self)
@@ -9486,6 +9517,7 @@ class Host:
                                   extra_src={"form": {"id": frec["id"], "title": frec["spec"]["title"][:80]}} if frec else None)
         if frec is not None and send is not None:
             send.form_id = frec["id"]
+        say_dedupe.remember(self, s.device, dk, send.turn, started)
         self._post(self.send_app, s, {"t": "say_res", "sid": sid, "ok": True, "state": "queued", "turn": send.turn})
         if send.prep is not None:
             self._post(self._send_device, s.device, {"t": "say_state", "sid": sid, "s": "transcribing"})

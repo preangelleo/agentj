@@ -9,7 +9,7 @@ let dropper = null, dropFailed = () => {}, repaint = () => {};
 const dropping = new Set();          // page ids with a queue_drop in flight, 'all' for 「清空」
 function crossIcon() {
   const svg = document.createElementNS(SVG, 'svg');
-  for (const [k, v] of [['viewBox', '0 0 24 24'], ['width', '20'], ['height', '20'], ['fill', 'none'], ['stroke', 'currentColor'],
+  for (const [k, v] of [['viewBox', '0 0 24 24'], ['width', '18'], ['height', '18'], ['fill', 'none'], ['stroke', 'currentColor'],
     ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
   const path = document.createElementNS(SVG, 'path');
   path.setAttribute('d', 'M7 7l10 10M17 7L7 17');

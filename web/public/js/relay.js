@@ -72,7 +72,7 @@ import * as LR from './longrec.js';   // P182: long takes kept on the phone unti
 import { Speaker, configureSpeech, configureSharedSpeech } from './speak.js';
 import { isReady, sendApp, hostId, peer, ask1, gen, channel } from './session.js';
 import { getSealed, putSealed, dbDel } from './store.js';
-import { Outbox, paint as paintOutbox, MAX as OUT_MAX, isEcho } from './outbox.js';
+import { Outbox, paint as paintOutbox, MAX as OUT_MAX, isEcho, requeueable } from './outbox.js';
 import { onTheme } from './theme.js';   // P169 (§23)
 import { paintHeader } from './logo.js';   // P263: the five-state header logo
 import { waitRobot } from './busy.js';   // P281: every wait line starts with the theme's dancing robot
@@ -1916,8 +1916,10 @@ function showPage(){
     const line = selfheal.queueWait({...busy, id: turn?.id ?? q.turn, q: watchdog, at: q.at});
     const wait = line ? t(...line) : '';
     // 0378: a row can be removed when the computer answers queue_drop and the page is still only waiting — never the
-    // turn the Agent is on (activeTurn) or a page that already has words.
-    const drop = C.api.canQueueDrop?.() === true && Number.isInteger(q.turn) && q.turn !== activeTurn && !!turn && !visibleReply(turn);
+    // turn the Agent is on (activeTurn) or a page that already has words. vr-stale-queue-1216: a held page (already
+    // handed to the main session) is removable even with words — the host takes it off as 「可能仍会被执行」.
+    const drop = C.api.canQueueDrop?.() === true && Number.isInteger(q.turn) && q.turn !== activeTurn && !!turn
+      && (!visibleReply(turn) || turn.card?.held === 'pending');
     return {wait, turn: q.turn, drop, source: (src?.k === 'phone' && src.dev === C.myDev()) ? t('p414.e.flag.app') : sourceOf(src).label, time: hhmm(turn?.ts || q.at / 1000),
       text: (src?.text || q.text || src?.att?.[0]?.name || t('p0319.attachment')).replace(/\s+/g, ' ').trim().slice(0, 160), held: selfheal.heldLine(holdOf(q), t)};
   }), HEAL.live(), queueStuck);
@@ -3984,7 +3986,8 @@ async function say(voiceReady = false){
     if (S.cancelled) return;
     // P0391: the connection went before say_res (or before the frame left): the message waits in the outbox with the SAME
     // sid and goes out on the next ready — `dup` there if it had already arrived. Never an error left in the field.
-    if (!r.ok && !S.delivered && (r.why === "lost" || r.why === "offline") && S.sid && requeueLost(text, rt, live, S.sid)) return;
+    // vr-0322: a 30 s `timeout` too — a stalled computer takes it late; a new sid from a second tap was a duplicate turn.
+    if (!r.ok && !S.delivered && requeueable(r) && S.sid && requeueLost(text, rt, live, S.sid)) return;
     if (r.ok || S.delivered){
       landed = true;
       pushHist(text);

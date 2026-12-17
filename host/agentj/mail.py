@@ -2439,6 +2439,7 @@ class Mail:
         """See ARCHITECTURE."""
         cfg = read_config(self.st)
         if not cfg["address"] or not cfg["imap"]["host"] or not cfg["smtp"]["host"]:
+            self.log("password", result="refused", why="incomplete")
             return {"result": "refused", "why": "incomplete"}
         reused = await asyncio.to_thread(mail_recovery.recover, self.host, cfg, self.password(cfg)) if recover else None
         if reused is not None:
@@ -2531,7 +2532,12 @@ WHY = {
     "zh": {"imap_login": "IMAP 登录失败：授权码不对，或邮箱没开 IMAP 服务", "smtp_login": "SMTP 登录失败：授权码不对，或没开 SMTP 服务",
            "imap_network": "连不上 IMAP 服务器", "smtp_network": "连不上 SMTP 服务器", "imap_tls": "IMAP 加密连接失败",
            "smtp_too_big": "邮件太大，发信服务器拒收", "smtp_tls": "SMTP 加密连接失败", "imap_timeout": "IMAP 超时", "smtp_timeout": "SMTP 超时", "imap_select": "打不开收件箱",
-           "no_password": "还没设置授权码", "incomplete": "邮箱地址或服务器没填完", "off": "邮件通道是关着的",
+           "no_password": "还没设置授权码", "incomplete": "邮箱地址或服务器没填完",
+           "phone_setup": "请主人在已配对手机「设置 → 沟通渠道 → 邮件通道」填好邮箱并保存，再点「设置邮箱授权码」",
+           "fenced": "隔离会话里 Agent 改不了邮件设置；不用为此开关隔离",
+           "cfg_unverified": "没发卡，邮件设置没有改动：主机认不出这一轮是主人亲自发起的（如后台活结束、系统提示、压缩恢复的回合），主人并没有拒绝。"
+                             "请主人直接发一句话再让助手试，或自己在已配对手机「设置 → 沟通渠道 → 邮件通道」填写；这与隔离开关无关",
+           "off": "邮件通道是关着的",
            "not_running": "Agent J 没在运行（agentj service status）", "address": "邮箱地址格式不对", "preset": "没有这个邮箱预设",
            "not_configured": "Agent J 主机上还没配好邮件通道：请在手机「设置 → 沟通渠道 → 邮件通道」填邮箱并设置授权码",
            "not_named": "只能发给主人自己写过的邮箱地址（在 /会议总结 后面或之后的消息里写上地址）",
@@ -2558,6 +2564,11 @@ WHY = {
            "imap_network": "cannot reach the IMAP server", "smtp_network": "cannot reach the SMTP server", "imap_tls": "IMAP TLS failed",
            "smtp_too_big": "the mail server refused the size", "smtp_tls": "SMTP TLS failed", "imap_timeout": "IMAP timed out", "smtp_timeout": "SMTP timed out",
            "imap_select": "cannot open the inbox", "no_password": "no app password yet", "incomplete": "address or servers missing",
+           "phone_setup": "the owner fills the address on the paired phone (Settings → Channels → E-mail), saves, then taps Set email authorization code",
+           "fenced": "an isolated Agent cannot change mail settings; do not toggle isolation for this",
+           "cfg_unverified": "no card was sent and the mail settings did not change: the host could not tie this turn to the owner "
+                             "(background-done, system or compaction turns); the owner refused nothing. Ask the owner to send a message and "
+                             "try again, or fill it on the paired phone (Settings → Channels → E-mail); this is unrelated to isolation",
            "off": "the mail channel is off", "not_running": "Agent J is not running (agentj service status)",
            "address": "not an e-mail address", "preset": "no such preset",
            "not_configured": "the mail channel is not set up: on the phone, Settings → Channels → E-mail (address + app password)",
@@ -2592,6 +2603,11 @@ WHY = {
 
 def why_text(why: str, lang: str = "zh") -> str:
     return WHY.get(lang, WHY["zh"]).get(why, why)
+
+
+def phone_setup(lang: str, fenced: bool) -> str:
+    return why_text("phone_setup", lang) + (("（" + why_text("fenced", lang) + "）" if lang == "zh"
+                                             else " (" + why_text("fenced", lang) + ")") if fenced else "")
 
 
 def cmd(a) -> int:
@@ -2735,7 +2751,14 @@ def cmd(a) -> int:
         return out(res)
     if a.action == "password":
         res = call({"cmd": "mail_key"}, 700)
-        return out(res if res is not None else {"ok": False, "why": "not_running", "detail": why_text("not_running", lang)})
+        res = res if res is not None else {"ok": False, "why": "not_running", "detail": why_text("not_running", lang)}
+        if res.get("result") not in ("saved", None) and not res.get("detail"):   # st_8GQGfE: never a bare refusal
+            from . import fence
+            res["detail"] = why_text(res.get("why") or res["result"], lang) + (
+                ("：" if lang == "zh" else ": ") + phone_setup(lang, fence.inside()) if res.get("why") == "incomplete" else "")
+        if res.get("detail") and not res.get("ok"):
+            human(res["detail"])
+        return out(res)
     cfg, old_cfg = read_config(st), read_config(st)
     try:
         if a.action == "setup":
@@ -2769,11 +2792,13 @@ def cmd(a) -> int:
         return out({"ok": False, "why": e.why, "detail": why_text(e.why, lang)})
     res = call({"cmd": "mail_cfg", "cfg": cfg}, 200)
     if res is None:
-        return out({"ok": False, "why": "not_running", "detail": why_text("not_running", lang)})
+        from . import fence
+        why = "phone_setup" if fence.inside() else "not_running"
+        return out({"ok": False, "why": why, "detail": phone_setup(lang, True) if fence.inside() else why_text(why, lang)})
     if res.get("ok") and a.action == "setup" and not has_secret(st, cfg["address"]):
         res["next"] = ("下一步：agentj mail password（在已配对手机上填授权码）" if lang == "zh"
                        else "next: agentj mail password (enter the app password on the paired phone)")
-    if res.get("why") in ("denied", "stale"):
+    if res.get("why") in ("denied", "stale", "unverified"):
         res["detail"] = why_text("cfg_" + res["why"], lang)
         human(res["detail"])
     print(json.dumps(res, ensure_ascii=False, indent=None if a.json else 2))

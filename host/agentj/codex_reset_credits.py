@@ -171,7 +171,7 @@ def probe(home, now=None, env=None, timeout=TIMEOUT):
             rpc.close()
 
 
-def read_accounts(root, registry, now=None, env=None):
+def read_accounts(root, registry, now=None, env=None, *, cached_only=False):
     """Read every registered home, in a bounded pool, without switching the active login."""
     from .quota import codex_home
     from . import accounts
@@ -181,6 +181,13 @@ def read_accounts(root, registry, now=None, env=None):
     expected = binding(hd)
     items = hd.get("items") or []
     homes = {it["id"]: codex_home(env) if it["id"] == hd.get("active") else Path(root)/"accounts"/"codex"/it["id"] for it in items}
+    def _from_cache(cached):
+        result = copy.deepcopy(cached[1])
+        box = result.get("reset_credits", {})
+        if box.get("status") == "ok":
+            live = [c for c in box["credits"] if c["expires_at"] is None or c["expires_at"] > now]
+            box.update(credits=live, count=len(live), nearest_expires_at=next((c["expires_at"] for c in live if c["expires_at"] is not None), None))
+        return result
     def one(it):
         iid, home = it["id"], homes[it["id"]]
         # No credential bytes are opened. Stat is only a cache invalidation hint.
@@ -194,12 +201,24 @@ def read_accounts(root, registry, now=None, env=None):
         with _LOCK:
             cached = _CACHE.get(key)
             if cached and 0 <= now-cached[0] < CACHE_SECONDS:
-                result = copy.deepcopy(cached[1])
-                box = result.get("reset_credits", {})
-                if box.get("status") == "ok":
-                    live = [c for c in box["credits"] if c["expires_at"] is None or c["expires_at"] > now]
-                    box.update(credits=live, count=len(live), nearest_expires_at=next((c["expires_at"] for c in live if c["expires_at"] is not None), None))
-                return iid, result
+                return iid, _from_cache(cached)
+            if cached_only:
+                # Reuse the freshest known entry for this (root, iid, fp) even if auth.json
+                # mtime/home swapped or the 60s TTL elapsed; caller schedules a background
+                # refresh to push the freshly probed view without blocking the reply.
+                best_ok = None
+                best_any = None
+                for ck, cv in _CACHE.items():
+                    if ck[0] == str(root) and ck[1] == iid and ck[3] == it.get("fp") and cv[0] <= now:
+                        if best_any is None or cv[0] > best_any[0]:
+                            best_any = cv
+                        if cv[1].get("reset_credits", {}).get("status") == "ok":
+                            if best_ok is None or cv[0] > best_ok[0]:
+                                best_ok = cv
+                chosen = best_ok or best_any
+                if chosen is not None:
+                    return iid, _from_cache(chosen)
+                return iid, {"reset_credits": unknown("error", "cache_miss")}
         result = probe(home, now, env)
         with _LOCK:
             if len(_CACHE) > 128:
@@ -208,8 +227,11 @@ def read_accounts(root, registry, now=None, env=None):
         return iid, result
     if not items:
         return {}
-    with ThreadPoolExecutor(max_workers=min(4, len(items))) as pool:
-        out = dict(pool.map(one, items))
+    if cached_only:
+        out = dict(one(it) for it in items)
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, len(items))) as pool:
+            out = dict(pool.map(one, items))
     # A slot reading the same provider account as another slot is not evidence
     # for two separately registered accounts; suppress ambiguous attribution.
     identities = [r.get("identity") for r in out.values() if r.get("identity")]
@@ -217,6 +239,8 @@ def read_accounts(root, registry, now=None, env=None):
         if result.get("identity") and identities.count(result["identity"]) > 1:
             result.clear()
             result["reset_credits"] = unknown("error", "account_mismatch")
+    if cached_only:
+        return out
     try:
         # Do not hold the account mutation lock across network IO. A switch or
         # re-enrollment during probing invalidates all attribution, even switch-back.
@@ -228,6 +252,29 @@ def read_accounts(root, registry, now=None, env=None):
     except (OSError, accounts.AccountError):
         return {iid: {"reset_credits": unknown("error", "identity_store_failed")} for iid in out}
     return out
+
+
+def needs_refresh(root, registry, now=None, env=None) -> bool:
+    """True when any registered Codex slot lacks a fresh exact-mtime cache entry."""
+    from .quota import codex_home
+    now = time.time() if now is None else now
+    hd = (registry or {}).get("codex") or {}
+    items = hd.get("items") or []
+    if not items:
+        return False
+    for it in items:
+        iid = it["id"]
+        home = codex_home(env) if iid == hd.get("active") else Path(root)/"accounts"/"codex"/iid
+        try:
+            stamp = (home/"auth.json").stat().st_mtime_ns
+        except OSError:
+            stamp = None
+        key = (str(root), iid, str(home), it.get("fp"), stamp)
+        with _LOCK:
+            cached = _CACHE.get(key)
+            if not (cached and 0 <= now - cached[0] < CACHE_SECONDS):
+                return True
+    return False
 
 
 def expiring(box, now):

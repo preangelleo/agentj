@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import contextvars
 import fcntl
 import hashlib
 import json
@@ -599,12 +600,15 @@ def public(it: dict, quota: dict | None = None) -> dict:
     return {"id": it["id"], "name": it["name"], "method": it["method"], "added": it.get("added", 0), "quota": quota}
 
 
+_FAST_VIEW: contextvars.ContextVar[bool] = contextvars.ContextVar("_acct_fast_view", default=False)
+
+
 def view(root) -> dict:
     """The phone's / CLI's list: no token, no path, no fingerprint."""
     d = load(root)
     out = {}
     from . import codex_reset_credits
-    native = codex_reset_credits.read_accounts(root, d["harness"])
+    native = codex_reset_credits.read_accounts(root, d["harness"], cached_only=_FAST_VIEW.get())
     for h in HARNESSES:
         hd = d["harness"][h]
         rows = []
@@ -903,7 +907,7 @@ def _log(host, h: str, op: str, device, name: str, status=None) -> None:
         host.st.log("account", harness=h, op=op, device=device, name_hash=name_hash(name), **({"status": status} if status else {}))
 
 
-async def use(host, h: str, ref, device=None, untrusted=False) -> dict:
+async def use(host, h: str, ref, device=None, untrusted=False, *, defer_verify: bool = False) -> dict:
     """Then the main Agent restarts before its next message (P320; conversation kept)."""
     if h not in HARNESSES:
         return {"ok": False, "why": "unsupported"}
@@ -924,7 +928,8 @@ async def use(host, h: str, ref, device=None, untrusted=False) -> dict:
     rescue = getattr(host, "auth_rescue", None)
     if h == "claude":                    # #462: into the main session itself, then proven in its own context
         from . import claude_live
-        live = await claude_live.deliver(host, "auth_rescue")
+        live = await (claude_live.deliver(host, "auth_rescue", defer_verify=True)
+                      if defer_verify else claude_live.deliver(host, "auth_rescue"))
         claude_live.tell(host, live)
         res.update(live)
     else:
@@ -1123,6 +1128,45 @@ async def _repair_launchd(host, session, iid, obj):
     return {"ok": False, "why": switched["why"], "restart": "requested"}
 
 
+def _session_live(host, s) -> bool:
+    sessions = getattr(host, "sessions", None)
+    if not isinstance(sessions, dict) or sessions.get(getattr(s, "cid", None)) is not s:
+        return False
+    if getattr(s, "state", None) != "ready":
+        return False
+    st = getattr(host, "st", None)
+    return bool(st and st.is_allowed(getattr(s, "pub", None)))
+
+
+def _schedule_codex_refresh(host, s) -> None:
+    """After a fast-view write reply, probe Codex reset credits off the hot path and push acct_view."""
+    send_app = getattr(host, "send_app", None)
+    if not callable(send_app) or not _session_live(host, s):
+        return
+    from . import codex_reset_credits
+    try:
+        registry = load(host.st.root)["harness"]
+    except (OSError, AccountError):
+        return
+    if not codex_reset_credits.needs_refresh(host.st.root, registry):
+        return
+    seq = host.__dict__.get("_acct_refresh_seq", 0) + 1
+    host.__dict__["_acct_refresh_seq"] = seq
+
+    async def refresh() -> None:
+        fresh = await asyncio.to_thread(phone_view, host)
+        if host.__dict__.get("_acct_refresh_seq") != seq or not _session_live(host, s):
+            return
+        await _offer_launchd_repair(host, s, fresh)
+        if host.__dict__.get("_acct_refresh_seq") != seq or not _session_live(host, s):
+            return
+        await send_app(s, {"t": "acct_view", "view": fresh})
+
+    bg = getattr(host, "_bg", None)
+    coro = refresh()
+    (bg(coro, "acct_codex_refresh") if bg else asyncio.ensure_future(coro))
+
+
 async def phone(host, s, t: str, obj: dict) -> dict:
     """acct_* from a paired, ready session → acct_res fields."""
     h, iid = obj.get("harness"), obj.get("id")
@@ -1138,7 +1182,7 @@ async def phone(host, s, t: str, obj: dict) -> dict:
     elif h not in HARNESSES or not valid_id:
         res = {"ok": False, "why": "unsupported"}
     elif t == "acct_use":
-        res = await use(host, h, iid, device=s.device)
+        res = await use(host, h, iid, device=s.device, defer_verify=bool(obj.get("defer_verify")))
     elif t == "acct_rename":
         res = await rename(host, h, iid, obj.get("name"), device=s.device)
     elif t == "acct_del":
@@ -1150,7 +1194,15 @@ async def phone(host, s, t: str, obj: dict) -> dict:
         res = await remove(host, h, iid, device=s.device, confirm=ok)
     else:
         res = {"ok": False, "why": "unsupported"}
-    view = await asyncio.to_thread(phone_view, host)
+    if t in ("acct_use", "acct_rename", "acct_del"):
+        tok = _FAST_VIEW.set(True)
+        try:
+            view = await asyncio.to_thread(phone_view, host)
+        finally:
+            _FAST_VIEW.reset(tok)
+        _schedule_codex_refresh(host, s)
+    else:
+        view = await asyncio.to_thread(phone_view, host)
     await _offer_launchd_repair(host, s, view)
     out = {"ok": bool(res.get("ok")), "view": view}
     if res.get("why"):

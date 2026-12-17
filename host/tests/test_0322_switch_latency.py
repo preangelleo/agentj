@@ -1,0 +1,261 @@
+"""0.31.22 · vr-0322-switch-pending-1216: host latency regression tests for acct_use.
+
+Verifies:
+1. Claude acct_use with defer_verify=True returns immediately without blocking on
+   `claude auth status --json`, while background verification still runs and posts
+   the live-check notice (both owned and owner-terminal sessions).
+2. Codex acct_use reuses cached reset_credits (matched by account id + fp even after
+   auth.json mtime/home swaps) and never blocks on `codex app-server` RPC.
+3. Failure paths (conflict / slot_missing) still fail synchronously with exact why.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from agentj import accounts, claude_live, codex_reset_credits  # noqa: E402
+import test_p462_claude_live as p462  # noqa: E402
+import test_harness_accounts as tha  # noqa: E402
+
+GOOD = p462.GOOD
+
+
+def _jwt(sub: str) -> str:
+    hdr = base64.urlsafe_b64encode(b'{"alg":"none"}').decode().rstrip("=")
+    pay = base64.urlsafe_b64encode(json.dumps({"sub": sub}).encode()).decode().rstrip("=")
+    return f"{hdr}.{pay}.sig"
+
+
+class SwitchLatencyTests(p462.Base, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        super().setUp()
+        self.set_service_token(p462.GOOD)
+        self.backup = accounts.add_claude_token(self.root, "备用1", bytearray(p462.OTHER.encode()))
+
+    async def drain(self):
+        while self.host.tasks:
+            await self.host.tasks.pop(0)
+
+    async def test_claude_defer_verify_returns_fast_and_verifies_in_background(self):
+        self.host.agent = p462._Owned("claude")
+        real_status = claude_live.auth_status
+
+        def slow_status(env, ctx=None):
+            time.sleep(0.35)
+            return real_status(env, ctx)
+
+        with mock.patch.object(claude_live, "auth_status", side_effect=slow_status):
+            t0 = time.perf_counter()
+            res = await accounts.phone(
+                self.host,
+                tha._Sess(),
+                "acct_use",
+                {"harness": "claude", "id": self.backup["id"], "defer_verify": True},
+            )
+            fast_ms = (time.perf_counter() - t0) * 1000
+
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["view"]["claude"]["active"], self.backup["id"])
+        self.assertEqual(res["restart"], "next_turn")
+        self.assertEqual(self.host.agent.restarts, ["auth_rescue"])
+        self.assertLess(fast_ms, 200.0, f"defer_verify should not block on auth_status ({fast_ms:.1f}ms)")
+        self.assertEqual(len(self.host.tasks), 1, "background verify task scheduled")
+
+        with mock.patch.object(claude_live, "auth_status", side_effect=real_status):
+            await self.drain()
+        self.assertIn("主对话自己的环境里核对", self.host.notices[-1])
+        self.assert_no_token_anywhere(res)
+
+    async def test_owner_terminal_defer_verify_still_posts_recovery_notice(self):
+        term = self.terminal(CLAUDE_CODE_OAUTH_TOKEN=GOOD)
+        self.host.agent = p462._Shared(term.pid)
+
+        t0 = time.perf_counter()
+        res = await accounts.phone(
+            self.host,
+            tha._Sess(),
+            "acct_use",
+            {"harness": "claude", "id": self.backup["id"], "defer_verify": True},
+        )
+        fast_ms = (time.perf_counter() - t0) * 1000
+
+        self.assertTrue(res["ok"], res)
+        self.assertLess(fast_ms, 200.0)
+        self.assertEqual(len(self.host.tasks), 1)
+        await self.drain()
+        self.assertTrue(self.host.__dict__.get("_claude_live_pending"))
+        self.assertEqual(len(self.host.recovery), 1)
+        self.assertIn("重启 Agent", self.host.recovery[0])
+
+    async def test_codex_switch_does_not_block_on_reset_credits_probe(self):
+        codex_dir = Path(tempfile.mkdtemp(prefix="agentj-codex-home-"))
+        self.addCleanup(lambda: os.system(f"rm -rf {codex_dir}"))
+        auth1 = json.dumps({"tokens": {"id_token": _jwt("acct-one"), "access_token": "a1"}}).encode()
+        auth2 = json.dumps({"tokens": {"id_token": _jwt("acct-two"), "access_token": "a2"}}).encode()
+        (codex_dir / "auth.json").write_bytes(auth1)
+
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(codex_dir)}):
+            iid2, slot2 = accounts.new_codex_slot(self.root)
+            (slot2 / "auth.json").write_bytes(auth2)
+            accounts.commit_codex(self.root, iid2, "备用Codex")
+            d = accounts.load(self.root)
+            iid1 = d["harness"]["codex"]["active"]
+            fp1 = next(i["fp"] for i in d["harness"]["codex"]["items"] if i["id"] == iid1)
+            fp2 = next(i["fp"] for i in d["harness"]["codex"]["items"] if i["id"] == iid2)
+
+            now = time.time()
+            cached_box = {"reset_credits": {"status": "ok", "credits": [], "count": 0, "nearest_expires_at": None}}
+            with codex_reset_credits._LOCK:
+                codex_reset_credits._CACHE[(str(self.root), iid1, str(codex_dir), fp1, 1)] = (now, cached_box)
+                codex_reset_credits._CACHE[(str(self.root), iid2, str(slot2), fp2, 1)] = (now, cached_box)
+
+            def fail_if_probed(*args, **kwargs):
+                raise AssertionError("codex_reset_credits.probe must not run synchronously on acct_use")
+
+            with mock.patch.object(codex_reset_credits, "probe", side_effect=fail_if_probed):
+                t0 = time.perf_counter()
+                res = await accounts.phone(
+                    self.host,
+                    tha._Sess(),
+                    "acct_use",
+                    {"harness": "codex", "id": iid2, "defer_verify": True},
+                )
+                elapsed_ms = (time.perf_counter() - t0) * 1000
+
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["view"]["codex"]["active"], iid2)
+        self.assertLess(elapsed_ms, 200.0, f"codex switch took {elapsed_ms:.1f}ms")
+        items = {i["id"]: i for i in res["view"]["codex"]["items"]}
+        self.assertEqual(items[iid2]["reset_credits"]["status"], "ok")
+
+    async def test_codex_switch_preserves_stale_reset_credits_and_pushes_background_refresh(self):
+        codex_dir = Path(tempfile.mkdtemp(prefix="agentj-codex-home-"))
+        self.addCleanup(lambda: os.system(f"rm -rf {codex_dir}"))
+        auth1 = json.dumps({"tokens": {"id_token": _jwt("acct-one"), "access_token": "a1"}}).encode()
+        auth2 = json.dumps({"tokens": {"id_token": _jwt("acct-two"), "access_token": "a2"}}).encode()
+        (codex_dir / "auth.json").write_bytes(auth1)
+
+        s = tha._Sess()
+        self.host.sessions = {s.cid: s}
+        self.host.st.is_allowed = lambda pub: pub == s.pub
+        sent = []
+
+        async def send_app(sess, msg):
+            sent.append((sess, msg))
+        self.host.send_app = send_app
+
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(codex_dir)}):
+            iid2, slot2 = accounts.new_codex_slot(self.root)
+            (slot2 / "auth.json").write_bytes(auth2)
+            accounts.commit_codex(self.root, iid2, "备用Codex")
+            d = accounts.load(self.root)
+            iid1 = d["harness"]["codex"]["active"]
+            fp1 = next(i["fp"] for i in d["harness"]["codex"]["items"] if i["id"] == iid1)
+            fp2 = next(i["fp"] for i in d["harness"]["codex"]["items"] if i["id"] == iid2)
+
+            now = time.time()
+            stale_at = now - (codex_reset_credits.CACHE_SECONDS + 120)
+            exp1 = int(now + 10 * 86400)
+            exp2 = int(now + 12 * 86400)
+            stale_box1 = {"reset_credits": {"status": "ok", "credits": [{"id": "c1", "expires_at": exp1}], "count": 1, "nearest_expires_at": exp1}}
+            stale_box2 = {"reset_credits": {"status": "ok", "credits": [{"id": "c2", "expires_at": exp1}], "count": 1, "nearest_expires_at": exp1}}
+            with codex_reset_credits._LOCK:
+                codex_reset_credits._CACHE.clear()
+                codex_reset_credits._CACHE[(str(self.root), iid1, str(codex_dir), fp1, 1)] = (stale_at, stale_box1)
+                codex_reset_credits._CACHE[(str(self.root), iid2, str(slot2), fp2, 1)] = (stale_at, stale_box2)
+
+            def slow_probe(home, now_arg=None, env=None, timeout=codex_reset_credits.TIMEOUT):
+                time.sleep(0.25)
+                return {
+                    "reset_credits": {
+                        "status": "ok",
+                        "credits": [{"id": "c-new-1", "expires_at": exp2}, {"id": "c-new-2", "expires_at": exp2 + 86400}],
+                        "count": 2,
+                        "nearest_expires_at": exp2,
+                    }
+                }
+
+            with mock.patch.object(codex_reset_credits, "probe", side_effect=slow_probe):
+                t0 = time.perf_counter()
+                res = await accounts.phone(
+                    self.host,
+                    s,
+                    "acct_use",
+                    {"harness": "codex", "id": iid2, "defer_verify": True},
+                )
+                fast_ms = (time.perf_counter() - t0) * 1000
+
+                self.assertTrue(res["ok"], res)
+                self.assertEqual(res["view"]["codex"]["active"], iid2)
+                self.assertLess(fast_ms, 200.0, f"switch reply must not block on probe ({fast_ms:.1f}ms)")
+                items_fast = {i["id"]: i for i in res["view"]["codex"]["items"]}
+                # Stale cached reset_credits preserved immediately — never degrades to unavailable
+                self.assertEqual(items_fast[iid1]["reset_credits"]["status"], "ok")
+                self.assertEqual(items_fast[iid1]["reset_credits"]["count"], 1)
+                self.assertEqual(items_fast[iid2]["reset_credits"]["status"], "ok")
+                self.assertEqual(items_fast[iid2]["reset_credits"]["count"], 1)
+                self.assertEqual(len(self.host.tasks), 1, "background codex refresh task scheduled")
+
+                await self.drain()
+
+        self.assertEqual(len(sent), 1, f"expected 1 acct_view push, got {sent}")
+        self.assertIs(sent[0][0], s)
+        self.assertEqual(sent[0][1]["t"], "acct_view")
+        items_fresh = {i["id"]: i for i in sent[0][1]["view"]["codex"]["items"]}
+        self.assertEqual(items_fresh[iid2]["reset_credits"]["status"], "ok")
+        self.assertEqual(items_fresh[iid2]["reset_credits"]["count"], 2)
+        self.assertEqual(items_fresh[iid2]["reset_credits"]["nearest_expires_at"], exp2)
+
+    async def test_codex_background_refresh_skips_closed_or_revoked_session(self):
+        codex_dir = Path(tempfile.mkdtemp(prefix="agentj-codex-home-"))
+        self.addCleanup(lambda: os.system(f"rm -rf {codex_dir}"))
+        auth1 = json.dumps({"tokens": {"id_token": _jwt("acct-one"), "access_token": "a1"}}).encode()
+        auth2 = json.dumps({"tokens": {"id_token": _jwt("acct-two"), "access_token": "a2"}}).encode()
+        (codex_dir / "auth.json").write_bytes(auth1)
+
+        s = tha._Sess()
+        self.host.sessions = {s.cid: s}
+        allowed = [True]
+        self.host.st.is_allowed = lambda pub: allowed[0] and pub == s.pub
+        sent = []
+
+        async def send_app(sess, msg):
+            sent.append((sess, msg))
+        self.host.send_app = send_app
+
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(codex_dir)}):
+            iid2, slot2 = accounts.new_codex_slot(self.root)
+            (slot2 / "auth.json").write_bytes(auth2)
+            accounts.commit_codex(self.root, iid2, "备用Codex")
+            with codex_reset_credits._LOCK:
+                codex_reset_credits._CACHE.clear()
+
+            def slow_probe(home, now_arg=None, env=None, timeout=codex_reset_credits.TIMEOUT):
+                allowed[0] = False  # revoked mid-probe
+                return {"reset_credits": {"status": "ok", "credits": [], "count": 0, "nearest_expires_at": None}}
+
+            with mock.patch.object(codex_reset_credits, "probe", side_effect=slow_probe):
+                await accounts.phone(
+                    self.host,
+                    s,
+                    "acct_use",
+                    {"harness": "codex", "id": iid2, "defer_verify": True},
+                )
+                await self.drain()
+
+        self.assertEqual(sent, [], "revoked session must not receive acct_view push")
+
+
+if __name__ == "__main__":
+    unittest.main()

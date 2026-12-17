@@ -197,12 +197,18 @@ class Book:
             self.capacity_retry = 0
 
     def capture_due(self):
-        """Defer a full unchanged backlog; reconciliation makes the next poll eligible immediately."""
-        with self.lock:
+        """Defer a full unchanged backlog; reconciliation makes the next poll eligible immediately.
+        Runs on the event loop: a lock a worker thread holds across a slow disk write defers to the next poll instead of
+        stalling the loop (vr-0322: 20–30 s stalls held phone say_res past the page's 30 s wait)."""
+        if not self.lock.acquire(blocking=False):
+            return False
+        try:
             available = len(self.rows) < MAX or any(r.get('state') == 'reconciled' for r in self.rows.values())
             if available:
                 self._capacity_event(False)
             return available or time.monotonic() >= self.capacity_retry
+        finally:
+            self.lock.release()
 
     def _add_locked(self, key, row):
         """Mutate under the caller's lock; the caller persists its whole batch."""
@@ -411,6 +417,24 @@ _WHY = {
            'delivery_unconfirmed': 'Could not confirm the phone got it; tap again in a moment.', 'corrupt_state': 'The background-result record is unreadable and was kept as is; run agentj doctor on the host.',
            'shape': 'The command was not understood.'},
 }
+
+
+def notice_soon(host):
+    """After an owner phone message, off its say path: notice() holds the book lock that a worker can hold across a slow
+    rewrite of busy/completion.json (vr-input-stuck-1216: say_res 20–30 s late). One run at a time."""
+    book = host.background_done.recovery
+    if getattr(book, 'notice_running', False):
+        return
+    book.notice_running = True
+
+    async def run():
+        try:
+            note = await asyncio.to_thread(book.notice)
+            if note:
+                host.agent_notice(note)
+        finally:
+            book.notice_running = False
+    host._bg(run(), 'recovery_notice')
 
 
 def _when(ts, zh):

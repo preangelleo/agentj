@@ -2763,13 +2763,18 @@ class Elevator:
     async def _secret_refused(self, peer, chat_proof, fallback_proof, req=None):
         """R-0084: the refusal receipt. Only a background-overlap refusal outside a concurrent child may queue."""
         from . import secret_queue
-        res = _secret_source_result(self.host.agent, chat_proof, fallback_proof)
+        agent = self.host.agent
+        send = getattr(agent, "cur_send", None)
+        res = _secret_source_result(agent, chat_proof, fallback_proof)
         if req is not None and res.get("reason_code"):
             queue = self.__dict__.get("secret_queue") or self.__dict__.setdefault("secret_queue", secret_queue.Queue(self))
             res = await queue.offer(req, peer, res)
         if res.get("queue") != "queued":
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(secret_queue.bind_refusal, self.host, peer, res.get("reason_code") or res["why"])
+            if (getattr(agent, "offer_turn_repair", None) and agent.cur_send is send
+                    and self.host.agent is agent):
+                agent.offer_turn_repair()
         return res
 
     async def on_client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:

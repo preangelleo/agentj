@@ -139,7 +139,8 @@ async function tap(root, b) {
   const key = p.id + ':' + b.dataset.group;
   picked.set(key, say); paintGroup(root, c);
   let ok = false;
-  try { ok = await c.say(say, older(p, c.pages()) ? p : null); } catch (_) { ok = false; }
+  // A connection check always starts a plain turn, without quoting even an older notice.
+  try { ok = await c.say(say, !p.refreshTurn && older(p, c.pages()) ? p : null); } catch (_) { ok = false; }
   if (!ok && picked.get(key) === say) { picked.delete(key); paintGroup(root, c); }
 }
 const says = (root, group) => [...root.querySelectorAll('button.rbtn')].filter(b => b.dataset.group === group).map(b => b.dataset.say);
@@ -201,10 +202,14 @@ export function paint(root, page, ctx) {
     root._rb = root.firstChild;
     if (agentWords(page)) upgrade(root, root, clipped(page));
     else if (page.source?.k === 'sys' && page.end !== 'open') {
-      if (['wsl', 'loop'].includes(page.source.guide)) {
+      if (page.refreshTurn || ['wsl', 'loop'].includes(page.source.guide)) {
         const block = document.createElement('p'), span = document.createElement('span');
-        span.className = 'rlink'; span.dataset.say = t('p570c.' + page.source.guide + 'Guide'); span.textContent = span.dataset.say;
-        block.append(span); root.append(block); upgrade(block, root);
+        span.className = 'rlink';
+        span.dataset.say = page.refreshTurn ? t('p0322.checkChat') : t('p570c.' + page.source.guide + 'Guide');
+        span.textContent = page.refreshTurn ? t('p0311.stuck.recover') : span.dataset.say;
+        block.append(span); root.append(block);
+        const [button] = upgrade(block, root);
+        if (page.refreshTurn && button) button.dataset.recovery = 'refresh_turn';
       }
     }
     if (ctx.find) tags(root, ctx.find);

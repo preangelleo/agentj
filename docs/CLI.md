@@ -147,7 +147,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,queue,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -6887,6 +6887,28 @@ usage: agentj qr push [-h] [--page] [--selector CSS] [--tab TEXT] [--ttl TTL]
 | `--no-crop` | `false` | false | — | `send the picture as it is` |
 | `--vision` | `false` | false | — | `本地认不出时用主人配置的视觉模型兜底（AGENTJ_VISION_URL / _MODEL / _API_KEY）/ fall back to the owner's vision model` |
 
+### agentj queue
+
+```text
+手机「排队消息」：list 列出 · clear <编号…>\|--all 移出已交给主会话的排队（还没送出的只能在手机上删）/ the phone's queued messages: list, clear handed-over ones
+```
+
+```bash
+agentj queue --help
+```
+
+```text
+usage: agentj queue [-h] [--all] [--json] [{list,clear}] [ids ...]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `mode` | `"list"` | false | `list`, `clear` | `list (default), clear` |
+| `ids` | `null` | false | — | `页编号（list 第一列）/ page ids (first column of list)` |
+| `--all` | `false` | false | — | `every queued message` |
+| `--json` | `false` | false | — | `` |
+
 ### agentj quota
 
 ```text
@@ -9152,7 +9174,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,queue,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -15891,6 +15913,28 @@ usage: agentj qr push [-h] [--page] [--selector CSS] [--tab TEXT] [--ttl TTL]
 | `--wait-until` | `"none"` | false | `none`, `answered`, `page-change` | `none 推完就返回；answered 等主人点「我扫好了」；page-change 盯着页面，变了就自动关卡` |
 | `--no-crop` | `false` | false | — | `不裁剪，发原图` |
 | `--vision` | `false` | false | — | `本地认不出时用主人配置的视觉模型兜底（AGENTJ_VISION_URL / _MODEL / _API_KEY）/ fall back to the owner's vision model` |
+
+### agentj queue
+
+```text
+手机「排队消息」：list 列出 · clear <编号…>\|--all 移出已交给主会话的排队（还没送出的只能在手机上删）/ the phone's queued messages: list, clear handed-over ones
+```
+
+```bash
+agentj queue --help
+```
+
+```text
+usage: agentj queue [-h] [--all] [--json] [{list,clear}] [ids ...]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `mode` | `"list"` | false | `list`, `clear` | `list 列出（默认）· clear 移出` |
+| `ids` | `null` | false | — | `页编号（list 第一列）/ page ids (first column of list)` |
+| `--all` | `false` | false | — | `全部排队消息` |
+| `--json` | `false` | false | — | `` |
 
 ### agentj quota
 

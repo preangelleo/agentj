@@ -149,9 +149,9 @@ class _Frame:
 
 
 @contextlib.contextmanager
-def _enter(host, writer, frame, check, kind, *, terminal_turn=None, why=None):
+def _enter(host, writer, frame, check, kind, *, terminal_turn=None, why=None, pid=None):
     row = _Frame(host, writer, frame, check, kind, terminal_turn)
-    row.why = why
+    row.why, row.pid = why, pid
     token = _CURRENT.set(row)
     try:
         yield
@@ -237,7 +237,7 @@ def native(host, writer, frame, pid, uid):
     except Exception:
         owner = False
     why = (set(codes) | ({'clock_step'} if host.__dict__.get('_clock_step') else set()), owner, agent, binding)
-    return _enter(host, writer, frame, check, kind, terminal_turn=terminal_check if terminal or local_turn else None, why=why)
+    return _enter(host, writer, frame, check, kind, terminal_turn=terminal_check if terminal or local_turn else None, why=why, pid=pid)
 
 
 class _Codes(list):
@@ -266,6 +266,26 @@ def explain(host):
                        if c in codes),
                       'anchor_tainted_background' if codes and codes <= _TAINT and sys.platform != 'darwin' else 'unknown')
     return clause, row.kind
+
+
+def tainted(host):
+    """jinghai-1216 ②: an owner-turn frame refused only for background taint, its caller chain all born in this turn."""
+    from . import approval_material
+    from .core.process_evidence import row as prow
+    row, agent = _CURRENT.get(), host.agent
+    codes = set(row.why[0]) if type(row) is _Frame and row.host is host and row.why else set()
+    if not (codes and codes <= _TAINT and row.why[1] is True and row.why[2] is agent
+            and row.why[3] == _session_binding(host, agent)):
+        return False
+    began = approval_material._turn_began(host, getattr(agent, 'cur_send', None))
+    anchor = getattr(getattr(agent, 'proc', None), 'pid', None)
+    tops, pid, n = {anchor, approval_material._ro_child(anchor) if type(anchor) is int else None}, row.pid, 0
+    while began is not None and type(pid) is int and pid not in tops and n < 64:
+        r = prow(pid)
+        if not r or r[1] < began:
+            return False
+        pid, n = r[0], n + 1
+    return began is not None and n > 0 and pid in tops - {None}
 
 
 def refused(host, op):
