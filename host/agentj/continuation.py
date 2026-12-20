@@ -16,6 +16,14 @@ def enabled(agent):
 
 
 def invalidate(agent):
+    """Owner or safety withdrawal: also withdraws owner orders already waiting in a queue."""
+    agent._dispatch_epoch = object()
+    other_input(agent)
+
+
+def other_input(agent):
+    """Input the owner did not send ends this session's continuation and any queue proof. An order
+    the owner already gave keeps its pins (vr-dispatch-after-ticket-1220)."""
     agent._queue_epoch = object()
     host = getattr(agent, 'host', None)
     if host is not None and getattr(host, 'agent', None) is agent:
@@ -67,7 +75,7 @@ def accepted(agent, send, *, starting=False):
         roster.accept(send)
         return
     if not provenance.owner_intent(getattr(send, 'source', None), send):
-        invalidate(agent)
+        other_input(agent)
 
 
 def _session(agent):
@@ -269,6 +277,12 @@ def permission_grant(host):
 async def agent_question(agent, card, gone):
     host = agent.host
     task = getattr(host, 'task_label', None)
+    from . import harness_dialog
+    if harness_dialog.owner(agent):
+        if not harness_dialog.safe_card(card):
+            harness_dialog.fallback(agent, harness_dialog.display(card))
+            return 'cancel', None
+        return await host.question(card, gone, task=task, native_menu=True)
     if getattr(host, 'agent', None) is agent and permission_grant(host):
         return await host.question(card, gone, task=task, agent_choice=True)
     return await host.question(card, gone, task=task)

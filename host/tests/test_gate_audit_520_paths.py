@@ -2,7 +2,7 @@
 import _hermetic  # noqa: F401
 import asyncio
 from unittest import mock
-from agentj import approval_level, provenance
+from agentj import approval_level, approvals, provenance
 from agentj.compose import Send
 from test_p551_confirm_levels import Base
 
@@ -282,12 +282,12 @@ class FullAccessPaths(Base):
         self.assertEqual(active['result'], 'active')
         out = asyncio.run(framed(lambda: self.host.goals.extra([{'cat': 'send', 'what': 'push report', 'match': ['git push'], 'max': 2}])))
         # 0.30.0 UV list (chairman 2026-11-08): `agentj goal grant` is uv_list.COMMANDS ("Change approval
-        # preauthorization for a task"); every invocation needs its own fresh Face ID — the signed 「全放行」 level is no
-        # inherited grant for it. One passkey card; unanswered → declined, nothing added.
-        self.assertEqual((out['result'], out['reason']), ('declined', 'timeout'))
-        self.assertEqual(self.host.goals.current()['grants'], [])
-        self.assertEqual([(c['tool'], c['passkey_required']) for c in self.cards()], [('agentj goal grant', True)])
-        self.assertNotEqual(approval_level.level_grant(self.st), None)   # the level grant exists; it is simply not used
+        # preauthorization for a task"). vr-full-allow-zero-card-1220c (2026-12-20): under the signed 「全放行」
+        # level the owner's own goal grant is answered by the level itself — no card, no Face ID, audited.
+        self.assertNotEqual(out.get('result'), 'declined', out)
+        self.assertEqual(self.cards(), [])
+        self.assertTrue([r for r in approvals.read_log(self.st)
+                         if r['tool'] == 'agentj goal grant' and r['reason'] == 'level_harness'])
 
     def test_opencode2_form_cancels_after_synthetic_host_policy_without_fake_selection(self):
         import contextlib

@@ -165,16 +165,29 @@ class Bounds(unittest.TestCase):
             ph = enroll(st, Phone(st))
             session = _ready(host, ph)
             host.elevate.sudo = str(fake_sudo(root, PW))
-            req = elevate.norm_sudo({'argv': [sys.executable, '-c', 'import time; time.sleep(90)'],
+            # Wait for actual child startup. Its flock must be released when stop returns.
+            lock = root / 'child.lock'
+            started = root / 'started'
+            child = ('import fcntl, pathlib, sys, time; f=open(sys.argv[1],"w"); '
+                     'fcntl.flock(f,fcntl.LOCK_EX); pathlib.Path(sys.argv[2]).touch(); time.sleep(90)')
+            req = elevate.norm_sudo({'argv': [sys.executable, '-c', child, str(lock), str(started)],
                                     'why': 'Verify shutdown cancels running child', 'timeout': 120})
             request = asyncio.create_task(host.elevate.request(req))
             while not sent:
                 await asyncio.sleep(.01)
             card = next(obj for _, obj in sent if obj['t'] == 'elev')
             await host._app(session, answer(ph, card, True, PW))
-            await asyncio.sleep(.1)
+            async with asyncio.timeout(4):
+                while not started.exists():
+                    self.assertFalse(request.done())
+                    await asyncio.sleep(.01)
             await asyncio.wait_for(host.elevate.stop(), 2)
-            self.assertEqual((await request)['result'], 'timeout')
+            # 7aa9024978 / 1e8984339f: service shutdown revokes authority;
+            # only a signed device stop may classify the terminated child.
+            result = await request
+            self.assertEqual((result['result'], result['why']), ('unknown', 'authority_changed'))
+            with lock.open() as probe:
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertFalse(host.elevate.bg)
         with tempfile.TemporaryDirectory() as folder:
             asyncio.run(go(pathlib.Path(folder)))

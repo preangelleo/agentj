@@ -244,16 +244,17 @@ class Files:
         self.host, self.st = host, host.st
         self.lock = asyncio.Lock()
 
-    async def fetch(self, req):
+    async def fetch(self, req, owner_live=None):
         if self.lock.locked():
             return {"ok": False, "why": "busy"}
         async with self.lock:
             cancelled = threading.Event()
             try:
-                from . import provenance, approval_level
-                def permitted():
-                    return (not automatic or approval_level.autonomous(self.host)) and (not provenance.untrusted_turn(getattr(self.host, "agent", None)) or approval_level.autonomous(self.host))
-                automatic = approval_level.autonomous(self.host)
+                from . import approval_level, provenance
+                def internal():
+                    return provenance.unattended_turn(self.host.agent) == 'system' and approval_level.autonomous(self.host)
+                automatic = owner_live is None and internal()
+                permitted = owner_live or (internal if automatic else lambda: not provenance.untrusted_turn(self.host.agent))
                 if not permitted():
                     raise Refused("owner_turn_required")
                 source, stamp = await asyncio.to_thread(allowed_path, self.st, req.get("path"))
@@ -272,14 +273,14 @@ class Files:
                                                                    ("本次允许", "以后这个文件夹都允许", "拒绝"))]}])
                     if qs is None:
                         raise Refused("path_too_long")
-                    decision, picks = await self.host.question(qs)
-                    autonomous_once = decision == "autonomous" and approval_level.autonomous(self.host)
-                    if not autonomous_once and (decision != "answer" or picks not in ([[1]], [[2]])):
-                        raise Refused("denied")
-                    if autonomous_once:
-                        automatic = True
+                    decision, picks = await self.host.question(qs, keep=not automatic)
+                    if automatic and decision == 'autonomous' and permitted():
                         self.st.log("files_auto_once", reason="level_harness")
-                    if self.host.stopped() or (await asyncio.to_thread(allowed_path, self.st, str(source)))[1] != stamp:
+                    elif decision != "answer" or picks not in ([[1]], [[2]]):
+                        raise Refused("denied")
+                    if not permitted():
+                        raise Refused("source_changed")
+                    if (await asyncio.to_thread(allowed_path, self.st, str(source)))[1] != stamp or self.host.stopped() or not permitted():
                         raise Refused("changed_or_stopped")
                     if decision == "answer" and picks == [[2]]:
                         grant(self.st, str(source.parent), 0)

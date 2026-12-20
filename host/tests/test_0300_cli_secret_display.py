@@ -156,16 +156,31 @@ class NoiseCards(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn(value,json.dumps(card))
                 self.assertIn('/fixture/result',card['summary'])
                 self.assertIn('rm /fixture/adjacent-target',card['summary'])
-                self.assertEqual(ask.require_passkey,tool!='Bash')
+                # 608c0b590f, 0321 ruling 9. Literal credential delivery also requires UV.
+                self.assertIs(ask.require_passkey, True)
                 # A signature over altered visible details does not authorize the
                 # original card. The actual displayed snapshot does, with fresh
                 # request-bound UV for the listed action.
                 forged=self.ph.answer(card,True,summary=card['summary']+' changed')
                 await self.h._answer(self.s,forged);self.assertFalse(ask.fut.done())
                 answer=self.ph.answer(card,True)
-                if ask.require_passkey:
-                    no_uv=dict(answer);no_uv.pop('fa')
-                    await self.h._answer(self.s,no_uv);self.assertFalse(ask.fut.done())
+                no_uv=dict(answer);no_uv.pop('fa')
+                await self.h._answer(self.s,no_uv)
+                if tool == 'Bash':
+                    # 799ada7b66: verification failure retires this command card.
+                    denied=await asyncio.wait_for(task,2)
+                    self.assertEqual((denied['behavior'],denied['reason']),('deny','verification_failed'))
+                    await self.h._answer(self.s,answer)
+                    rows=[r for r in approvals.read_log(self.st) if r.get('id')==ask.rid]
+                    self.assertEqual([r['decision'] for r in rows],['deny'])
+                    old=ask.rid
+                    self.sent.clear();task,ask,card=await self.open(tool,inp)
+                    self.assertNotEqual(old,ask.rid)
+                    self.assertEqual(card['envelope']['input_sha256'],raw_digest)
+                    self.assertIs(ask.require_passkey, True)
+                    answer=self.ph.answer(card,True)
+                else:
+                    self.assertFalse(ask.fut.done())
                 await self.h._answer(self.s,answer)
                 result=await task
                 self.assertEqual(result['behavior'],'allow');self.assertEqual(result['updatedInput'],untouched)

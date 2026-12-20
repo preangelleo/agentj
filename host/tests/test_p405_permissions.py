@@ -48,10 +48,12 @@ class ApprovalPaths(Base):
         self.full()
         with patch.object(self.host.goals, 'current', return_value={'preauth': True}) as current, \
              patch.object(goal, 'tier', return_value=('low', None)) as tier:
-            self.assertEqual(self.ask('git push origin main', answer=False)['behavior'], 'deny')
-        current.assert_called()  # status goal_active may read the goal; its authority is never consumed
+            answer = self.ask('git push origin main', answer=False)
+        # Jarvis 12-20 (0.31.24, as p574): under Full access an off-list write from a same-owner device turn is refused
+        # at once, 0 cards, not executed; the goal's authority is never consumed (goal.tier not called).
+        self.assertEqual((answer['behavior'], answer.get('reason')), ('deny', 'off_list_write_external'))
         tier.assert_not_called()
-        self.assertEqual(len(self.cards()), 1)
+        self.assertEqual(len(self.cards()), 0)
 
     def test_jev_low_risk_never_skips_card(self):
         self.assertFalse(approval_jev.low_risk_pass(self.host, {'high_risk_warnings':True}, 'Bash', {'command':'ls'}))

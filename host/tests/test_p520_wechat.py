@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 from agentj import approvals, approval_level, provenance
 import test_p501_wechat as fixtures
+from test_p513b_summary import outbound_card
 
 
 class Wechat520(unittest.IsolatedAsyncioTestCase):
@@ -33,7 +34,7 @@ class Wechat520(unittest.IsolatedAsyncioTestCase):
         with self.full(), mock.patch.object(approval_level, 'level_grant', return_value='signed-full'):
             await f.c.confirm(row)
         self.assertFalse(f.c.cards)
-        self.assertFalse([p for p in f.posts if p.get('t') == 'ask'])
+        self.assertFalse([p for _, p in f.sent if p.get('t') == 'ask'])
         send = f.h.agent.submit.call_args.args[0]
         envelope = json.loads(send.text.rsplit('\n', 1)[1])
         self.assertTrue(envelope['untrusted'])
@@ -56,24 +57,36 @@ class Wechat520(unittest.IsolatedAsyncioTestCase):
     async def test_full_unbind_has_no_ordinary_card(self):
         f = self.f
         with self.full(), mock.patch.object(approval_level, 'level_grant', return_value='signed-full'):
-            self.assertTrue(await f.c.approval('unbind', {'op': 'unbind'}, .01, pk=False))
+            # 4676679f3a: a held-channel authorization must be retained and consumed once.
+            target, receipt = {'op': 'unbind'}, {}
+            self.assertFalse(await f.c.approval('unbind', target, pk=False))
+            self.assertTrue(await f.c.approval('unbind', target, pk=False, receipt=receipt))
+            self.assertTrue(f.c.consume_approval(receipt, target))
+            self.assertFalse(f.c.consume_approval(receipt, target))
         self.assertFalse(f.c.cards)
-        self.assertFalse(f.posts)
+        self.assertFalse(f.sent)
 
     async def test_setup_keeps_uv_even_in_full_mode(self):
         f = self.f
-        task = asyncio.create_task(f.c.approval('setup', {'op': 'setup'}, .01, pk=False))
         with self.full():
-            await asyncio.sleep(0)
+            # Wait through display normalization and real outbound delivery (4676679f3a).
+            task = asyncio.create_task(f.c.approval('setup', {'op': 'setup'}, 2, pk=False, receipt={}))
+            card = await outbound_card(self, f.h, f.sent, task)
+            self.assertTrue(card['passkey_required'])
             self.assertTrue(next(iter(f.c.cards.values())).require_passkey)
             self.assertFalse(await task)
+            self.assertFalse(f.c.cards)
 
     async def test_unsigned_full_keeps_standard_card(self):
         f = self.f; row = self.held()
         f.h.preferences = {'approval': {'level': 'harness'}}
         self.assertEqual(approval_level.level(f.h.preferences, f.st), 'standard')
-        self.assertFalse(await f.c.approval('transfer', {'id': row['id']}, .001, pk=False))
-        self.assertTrue([p for p in f.posts if p.get('t') == 'ask'])
+        task = asyncio.create_task(f.c.approval('transfer', {'id': row['id']}, 2, pk=False, receipt={}))
+        card = await outbound_card(self, f.h, f.sent, task)
+        self.assertEqual(card['id'], f.c.cards[row['id']].rid)
+        self.assertFalse(await task)
+        self.assertFalse(f.c.cards)
+        f.h.agent.submit.assert_not_called()
 
     async def test_stop_or_expiry_never_transfers_data(self):
         f = self.f; row = self.held(); f.stopped = True

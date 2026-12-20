@@ -139,7 +139,7 @@ def _command_env():
     return {k:v for k,v in os.environ.items() if k not in _COMMAND_ENV_DROP and not k.startswith('AGENTJ_')}
 
 
-def _command_audio(text,cfg,timeout):
+def _command_audio(text,cfg,timeout,card_kind=None,trigger=None):
     # The user's own script owns its service integration and local credentials.
     # Text is never placed in argv; stdout/stderr and exception details are never surfaced.
     validate_runtime(cfg)
@@ -147,10 +147,18 @@ def _command_audio(text,cfg,timeout):
         output=pathlib.Path(tmp)/'speech.wav'
         args=[a.replace('{output}',str(output)) for a in p.get(cfg,'voice.tts.command')]
         args[0]=os.path.expanduser(args[0])
+        from .custom_tts import header_names
+        env = _command_env()
+        for name in header_names(p.get(cfg, "voice.tts.custom", {})):
+            env.pop(name, None)
+        if card_kind:
+            env.update(AGENTJ_TTS_CARD_KIND=card_kind, AGENTJ_TTS_TRIGGER=trigger)
+            if hint := p.get(cfg, 'voice.tts.voice_hints', {}).get(card_kind):
+                env['AGENTJ_TTS_VOICE_HINT'] = hint
         proc=None
         try:
             proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                                  cwd=tmp,start_new_session=True,env=_command_env())
+                                  cwd=tmp,start_new_session=True,env=env)
             try:
                 proc.communicate(text.encode('utf-8'),timeout=min(timeout,p.get(cfg,'voice.tts.command_timeout')))
             finally:
@@ -583,12 +591,12 @@ def _outbound_speech(text, source=None):
     return text
 
 
-def synthesize(text,cfg,timeout=60, *, source=None, provider_key=None):
+def synthesize(text,cfg,timeout=60, *, source=None, provider_key=None, card_kind=None, trigger=None):
     complete_text = synthesis_text(text, cfg)
     _, settings = tts_options(cfg)
     mode=p.get(cfg,'voice.tts.mode'); voice=p.get(cfg,'voice.tts.voice')
     if mode=='phone':raise p.ConfigError('voice.tts.mode','phone speech runs on phone; use its Read button')
-    if mode=='host' and p.get(cfg,'voice.tts.provider')=='command':return _command_audio(text,cfg,timeout)
+    if mode=='host' and p.get(cfg,'voice.tts.provider')=='command':return _command_audio(text,cfg,timeout,card_kind,trigger)
     if mode=='cloud':
         key = provider_key or os.environ.get(p.get(cfg, 'voice.tts.key_env'))
         if not key:raise SpeechError('missing_key')

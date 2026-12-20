@@ -224,8 +224,14 @@ class HostDispatch572(unittest.TestCase):
                         self.assertEqual(result['hookSpecificOutput']['decision']['behavior'],'deny')
                         continue
                     await host._app(session,answer)
+                    # vr-full-allow-zero-card-1220b one-use native approval (test_verified_once_1220b): the owner's
+                    # verified card is the one approval for this native call; no second native allow/deny question.
                     result=await asyncio.wait_for(task,2)
                     self.assertEqual(result['hookSpecificOutput']['decision']['behavior'],'allow')
+                    self.assertFalse(host.questions)
+                    from agentj import approvals
+                    last=approvals.read_log(self.st)[-1]
+                    self.assertEqual((last['id'],last['decision'],last['reason']),(card['id'],'allow','device'))
                 finally:
                     if not task.done():task.cancel()
                     await asyncio.gather(task,return_exceptions=True)
@@ -237,7 +243,7 @@ class HostDispatch572(unittest.TestCase):
         import os
         import signal
         from types import SimpleNamespace as NS
-        from agentj import approval_review, busy_launch, agent_codex
+        from agentj import approval_review, busy, busy_launch, agent_codex
         command=self.command572()
         async def go():
             host,actor,phone,session,sent=await self.runtime('human root request')
@@ -281,7 +287,10 @@ sys.stdin.read()
             proc=None
             try:
                 await asyncio.sleep(.03)
-                with mock.patch.object(agent_codex,'CodexAgent',Adapter):
+                # Model a single available slot, independent of other Olares jobs.
+                # Keep wait_capacity, reservation, UDS peer checks and deadlines real.
+                with mock.patch.object(agent_codex,'CodexAgent',Adapter), \
+                     mock.patch.object(busy,'capacity',return_value={'can_start': 1}):
                     child_env={**os.environ,'PYTHONPATH':str(pathlib.Path(__file__).resolve().parents[1])}
                     proc=await asyncio.create_subprocess_exec(sys.executable,'-c',script,str(self.st.root),json.dumps(req),
                          stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,

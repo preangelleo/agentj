@@ -164,7 +164,9 @@ async def handle(host, req: dict, peer=None) -> dict:
                **({"effort": effort} if effort is not None else {})}
         answer = await host.ask(TOOL, inp, grant_info=True)
         proof = answer.get("grant_info") or {}
-        if not (answer.get("behavior") == "allow" and proof.get("uv") is True and proof.get("sign_pub")
+        from . import approval_level
+        if not (answer.get("behavior") == "allow" and (proof.get("uv") is True or approval_level.zero_card_proof(host, proof))
+                and proof.get("sign_pub")
                 and host.st.sign_key(proof.get("device")) == proof.get("sign_pub")
                 and not host.stopped() and not host.stopping.is_set()):
             host.st.log("harness_default", harness=harness, result="refused", via="card")

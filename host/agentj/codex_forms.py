@@ -46,9 +46,13 @@ def card_for(p):
             if constraint in f and type(f[constraint]) not in (int, float):
                 raise Unsupported('constraint')
         values = options(f)
-        if 'oneOf' in f and (not isinstance(f['oneOf'], list) or len(values) != len(f['oneOf'])):
+        # Only the display text travels on the card. Keep native values in schema order.
+        labels = f.get('enumNames', [str(v) for v in values])
+        if 'oneOf' in f:
+            labels = [o.get('title') or str(o['const']) for o in f['oneOf']]
+        if not isinstance(labels, list) or len(labels) != len(values):
             raise Unsupported('enum')
-        opts = [{'label': str(v), 'description': ''} for v in values] if values else [{'label': '…', 'description': '请在下方填写 / Enter your answer below'}]
+        opts = [{'label': label} for label in labels] or [text_option()]
         raw.append({'question': message + '\n' + text, 'header': str(p.get('serverName', 'MCP')), 'options': opts})
     card = approvals.norm_questions(raw)
     if card is None:
@@ -56,14 +60,50 @@ def card_for(p):
     return card
 
 
+def visible_text(p):
+    """Unsupported forms may have failed before any field was checked. Never serialize their schema."""
+    def visible(f):
+        return (isinstance(f, dict) and not any(f.get(k) for k in ('hidden', 'writeOnly', 'isSecret'))
+                and f.get('format') != 'password' and f.get('type') not in ('hidden', 'password')
+                and not any(isinstance(t, str) and SECRET.search(t) for t in (f.get('title'), f.get('description'))))
+
+    schema = p.get('requestedSchema')
+    message = p.get('message')
+    if not visible(schema) or not isinstance(message, str) or SECRET.search(message):
+        return ''
+    lines = [message]
+    props = schema.get('properties')
+    for key, f in props.items() if isinstance(props, dict) else ():
+        if not visible(f) or SECRET.search(key):
+            continue
+        lines.extend((f.get('title'), f.get('description')))
+        if 'enum' in f:
+            labels = f.get('enumNames', f['enum'])
+            if isinstance(labels, list):
+                lines.extend(str(x) for x in labels if type(x) in (str, int, float, bool))
+        for kind in ('oneOf', 'anyOf'):
+            for opt in f[kind] if isinstance(f.get(kind), list) else ():
+                if visible(opt):
+                    lines.extend((opt.get('title'), opt.get('description')))
+    return '\n'.join(line for line in lines if isinstance(line, str) and line)
+
+
+def text_option():
+    return {'label': '…', 'description': '请在下方填写 / Enter your answer below'}
+
+
 def options(f):
-    if f.get('type') == 'boolean':
-        return [True, False]
-    if isinstance(f.get('enum'), list):
+    if 'oneOf' in f:
+        rows = f['oneOf']
+        if ('enum' in f or not isinstance(rows, list) or not rows
+                or not all(isinstance(o, dict) and type(o.get('const')) in (str, int, float, bool) for o in rows)):
+            raise Unsupported('enum')
+        return [o['const'] for o in rows]
+    if 'enum' in f:
+        if not isinstance(f['enum'], list) or not f['enum']:
+            raise Unsupported('enum')
         return f['enum']
-    if isinstance(f.get('oneOf'), list):
-        return [v['const'] for v in f['oneOf'] if isinstance(v, dict) and isinstance(v.get('const'), str)]
-    return []
+    return [True, False] if f.get('type') == 'boolean' else []
 
 
 def content_for(p, picks, card):
@@ -128,7 +168,8 @@ async def answer(agent, rid, p, card, *, approval=None):
             decision = await agent.host.ask(harness_tool(tool), args, gone, batch=False, _harness_permission=True, **({'bind': bind} if bind else {}))
             if decision.get('behavior') != 'allow':
                 return
-        outcome, picks = await agent.host.question(card, gone, task=getattr(agent.host, 'task_label', None))
+        from .continuation import agent_question
+        outcome, picks = await agent_question(agent, card, gone)
         if outcome == 'answer' and picks:
             result = {'action': 'accept', 'content': content_for(p, picks, card)}
         elif outcome == 'cancel':

@@ -37,6 +37,21 @@ class Parse(unittest.TestCase):
             self.assertEqual(len(q[0]['o']),5)
             self.assertIn('Esc',q[0]['o'][-1]['l'])
 
+async def _paired_rewind(case):
+    """12-18: exercise the actual paired response including rejected unsigned and replay attempts."""
+    from test_shared_read_dialog import Paired
+    await Paired.asyncSetUp(case)
+    case.row['waitingFor'] = 'dialog open'
+    case.screen.return_value = REWIND
+    await case.desk.poll()
+    q = await Paired.card(case, case.desk.task)
+    case.assertEqual(q.qs[0]['q'], 'Rewind')
+    case.assertIn(REWIND.splitlines()[1], q.qs[0]['h'])
+    case.assertEqual([o['l'] for o in q.qs[0]['o']], ['Esc to cancel'])
+    case.send.assert_not_called()
+    return q
+
+
 class Routing(unittest.IsolatedAsyncioTestCase):
     def actor(self):
         a=SimpleNamespace(host=SimpleNamespace(lang='en',st=SimpleNamespace(log=Mock()),question=AsyncMock(),
@@ -66,12 +81,18 @@ class Routing(unittest.IsolatedAsyncioTestCase):
             with patch.object(d,'snapshot',new=snap),patch.object(d,'send',new=AsyncMock()) as send:
                 await d.poll();await d.task;send.assert_not_called()
     async def test_rewind_auto_escape_once_and_no_enter(self):
-        a=self.actor(); d=menu.Desk(a)
-        with patch.object(d,'snapshot',new=AsyncMock(return_value=(menu.detect(REWIND),'pane'))),patch.object(d,'send',new=AsyncMock(return_value=True)) as send:
-            await d.poll();await d.task;await d.poll()
-            self.assertEqual(send.await_count,1)
-            self.assertEqual(send.call_args.args[1],'esc')
-            a.host.agent_notice.assert_called_once()
+        from test_shared_read_dialog import Paired
+        q = await _paired_rewind(self)
+        self.screen.reset_mock()
+        with patch.object(self.h.st, 'log', wraps=self.h.st.log) as logged:
+            Paired.tap(self, q, 1)
+            await self.desk.task
+        self.assertEqual([c.kwargs for c in logged.call_args_list if c.args == ('shared_menu_key',)],
+                         [dict(kind='rewind', key='esc', keys='esc')])
+        self.screen.assert_called()
+        await self.desk.poll()
+        self.send.assert_called_once_with('herdr-fixture', 'agent', 'send-keys', 'w1:p1', 'esc')
+
     async def test_desktop_close_withdraws_card_and_marks_no_false_completion(self):
         a=self.actor(); d=menu.Desk(a)
         async def wait(qs,gone,**kwargs):
@@ -119,10 +140,14 @@ class Routing(unittest.IsolatedAsyncioTestCase):
             d.retry_at=0
             await d.poll();await d.task
             self.assertEqual(a.host.question.await_count,2)
-        d=menu.Desk(a)
-        with patch.object(d,'snapshot',new=AsyncMock(return_value=(menu.detect(REWIND),'pane'))),patch.object(d,'send',new=AsyncMock(return_value=True)):
-            await d.poll();await d.task
-            self.assertGreater(a._stop_esc_at,0)
+        from test_shared_read_dialog import Paired
+        q = await _paired_rewind(self)
+        self.assertFalse(getattr(self.a, '_stop_esc_at', 0))
+        Paired.tap(self, q, 1)
+        await self.desk.task
+        self.send.assert_called_once_with('herdr-fixture', 'agent', 'send-keys', 'w1:p1', 'esc')
+        self.assertGreater(self.a._stop_esc_at, 0)
+
     async def test_owned_pty_real_escape_and_number_bytes(self):
         a=self.actor();a.native=SimpleNamespace(pid=17,returncode=None)
         master,slave=pty.openpty();tty.setraw(slave);a.master=master
@@ -235,19 +260,25 @@ class Freeform(unittest.IsolatedAsyncioTestCase):
 
 class RewindFallback(unittest.IsolatedAsyncioTestCase):
     async def test_unconfirmed_auto_exit_offers_owner_exit_without_second_auto_key(self):
-        from test_p451_menu import REWIND
-        a=Routing().actor();d=menu.Desk(a)
-        a.host.question.return_value=('timeout',None)
-        with patch.object(d,'snapshot',new=AsyncMock(return_value=(menu.detect(REWIND),'pane'))),patch.object(d,'send',new=AsyncMock(return_value=True)) as send:
-            await d.poll();await d.task
-            self.assertEqual(send.await_count,1)
-            d.retry_at=0
-            await d.poll()
-            if d.task: await d.task
-            self.assertEqual(a.host.question.await_count,1,'an unconfirmed automatic Escape needs a signed manual exit fallback')
-            self.assertEqual(send.await_count,1,'the unchanged menu must not receive a second automatic Escape')
-
-
+        from test_shared_read_dialog import Paired
+        first = await _paired_rewind(self)
+        Paired.tap(self, first, 1)
+        await self.desk.task
+        self.send.assert_called_once_with('herdr-fixture', 'agent', 'send-keys', 'w1:p1', 'esc')
+        self.desk.retry_at = 0
+        await self.desk.poll()
+        retry = await Paired.card(self, self.desk.task)
+        self.assertEqual(self.send.call_count, 1, 'only the first signed Esc reached the pane')
+        self.assertEqual(len(self.h.questions), 1, 'the unchanged screen must have exactly one new card')
+        self.assertEqual(list(self.h.questions), [retry.qid])
+        self.assertNotEqual(first.qid, retry.qid)
+        self.assertEqual(first.qs, retry.qs)
+        self.send.assert_called_once()
+        self.screen.return_value = QUOTA
+        Paired.tap(self, retry, 1)
+        await self.desk.task
+        self.assertEqual(self.send.call_count, 1, 'no automatic or second Escape')
+        self.send.assert_called_once()  # even a new signed choice cannot land on a different screen
 
 
 class PartialHost(unittest.IsolatedAsyncioTestCase):

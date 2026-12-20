@@ -314,7 +314,7 @@ class InstallCard(CardFixture):
         self.INGRESS = "injected"
         self.harness()
         self.package()
-        with provenance.task_run(), \
+        with provenance.task_run(owner=True), \
              mock.patch.object(self.host, "_parked_take", side_effect=AssertionError("parked consumed")), \
              mock.patch.object(self.host, "_task_grant_use", side_effect=AssertionError("task consumed")):
             rc, out = self.install_flow()
@@ -336,11 +336,26 @@ class InstallCard(CardFixture):
         self.host.peers = SimpleNamespace(same_owner=SimpleNamespace(explicit_plan=lambda d: False, authorized=plan),
             answer=lambda *a, **kw: False)
         rc, out = self.install_flow()
-        self.assertEqual(rc, 0, out)
+        # Jarvis 12-20 (0.31.24, ruling a, as p405/p574): under Full access a same-owner device turn asking for this
+        # off-list write is refused at once (off_list_write_external), 0 cards, nothing installed, plan never used.
+        self.assertEqual(rc, market.EXIT_PERMISSION, out)
+        self.assertIn("off_list_write_external", out)
         plan.assert_not_called()
-        self.assertEqual(len(self.cards()), 1)                       # the plaza signature itself, not the plan
-        self.assertEqual(self.replies[-1]["device"], self.phone.did)
-        self.assertNotIn("inherited", self.replies[-1])
+        self.assertEqual(self.cards(), [])
+        self.assertFalse((self.e.root / "installed" / "demo-flow").exists())
+
+    def test_unowned_scheduled_task_install_refused_without_card(self):
+        # Jarvis 12-20 (0.31.24, ruling 2): a scheduled run the owner did not start is an outside source;
+        # the install is refused at once (off_list_write_external), 0 cards, nothing installed.
+        self.INGRESS = "injected"
+        self.harness()
+        self.package()
+        with provenance.task_run(owner=False):
+            rc, out = self.install_flow()
+        self.assertEqual(rc, market.EXIT_PERMISSION, out)
+        self.assertIn("off_list_write_external", out)
+        self.assertEqual(self.cards(), [])
+        self.assertFalse((self.e.root / "installed" / "demo-flow").exists())
 
     def test_background_order_still_needs_own_signature(self):
         self.harness()
@@ -436,7 +451,7 @@ class InstallCard(CardFixture):
         # The parked-grant retry lived in Host.ask's legacy engine, unreachable since the 2026-11-08 explicit-list cutover
         # and deleted in 23bf732d6a: no parked allow (UV or not) is consulted. Bash off the UV list in a scheduled run is
         # the list engine's own off_list answer (list_approval: scheduled runs have no runtime fingerprint gate, 0.30.11).
-        with provenance.task_run(), mock.patch.object(self.host, "_parked_take", wraps=self.host._parked_take) as parked:
+        with provenance.task_run(owner=True), mock.patch.object(self.host, "_parked_take", wraps=self.host._parked_take) as parked:
             key = self.host._park_key("Bash", approvals.input_digest({"command": "rm -rf ~/Documents/synthetic-only"}))
             self.host._parked_ok = {key: {"until": float("inf"), "device": self.phone.did, "rid": "synthetic-parked",
                                           "sk": self.st.sign_key(self.phone.did), "uv": False}}

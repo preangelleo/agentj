@@ -213,7 +213,8 @@ async def handle(host,request):
              'effect':'Create only this missing owner-custom skill link; no code execution or compatibility proof. / 只创建这个缺失的主人自定义技能链接；不执行代码、不证明功能兼容。'}
         input_sha=core.sha(core.encode(inp));answer=await host.ask(TOOL,inp,grant_info=True,batch=False,always_ask=True,require_passkey=True)
         grant=answer.get('grant_info') or {};until=time.monotonic()+min(30,host.ask_ttl)
-        if (input_sha!=core.sha(core.encode(inp)) or answer.get('behavior')!='allow' or grant.get('uv') is not True
+        from . import approval_level
+        if (input_sha!=core.sha(core.encode(inp)) or answer.get('behavior')!='allow' or not (grant.get('uv') is True or approval_level.zero_card_proof(host,grant))
                 or not grant.get('device') or not grant.get('sign_pub') or not grant.get('rid') or host.st.sign_key(grant['device'])!=grant['sign_pub']):raise core.Refused('fresh_owner_uv_required')
         def live():return context_live() and time.monotonic()<=until and host.st.sign_key(grant['device'])==grant['sign_pub']
         result=await asyncio.to_thread(commit,host.st,request['id'],work,prepared,live)

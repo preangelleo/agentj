@@ -930,6 +930,26 @@
    "verify": "agentj doctor --offline --json",
    "since": "0.15"
   },
+  "voice.tts.custom": {
+   "type": "object",
+   "default": {},
+   "description": "Host-only HTTP or command speech for replies and cards. Reference header keys by key_env / 回复与卡片的主机自定义朗读，仅用 key_env 引用密钥",
+   "aliases": ["自定义朗读服务", "custom speech service"],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config validate --json",
+   "since": "0.31.24"
+  },
+  "voice.tts.voice_hints": {
+   "type": "object",
+   "default": {"reply": "warm", "poem": "warm", "english": "bright"},
+   "description": "Voice hints by card unless overridden by custom speech / 按卡种配置朗读声线，自定义服务指定的声线优先",
+   "aliases": ["卡片朗读声线", "card voice hints"],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config validate --json",
+   "since": "0.31.24"
+  },
   "voice.tts.command_timeout": {
    "type": "number",
    "default": 60,

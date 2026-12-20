@@ -75,7 +75,8 @@ class Files(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(F.Refused): F.grant(self.st, str(self.source), expires)
 
     async def test_source_mutation_during_card_refused(self):
-        async def answer(*args):
+        async def answer(*args, keep):
+            self.assertIs(keep, True)
             self.file.write_text("changed"); return "answer", [[1]]
         self.h.question.side_effect = answer
         self.assertFalse((await self.fetch())["ok"])

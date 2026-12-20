@@ -213,13 +213,15 @@ class Merged(Fixture):
         self.assertNotIn("grant", self.last())
         self.assertEqual(self.cards(), [])
         # ADR-0308-fingerprint-scope / -trashbin: deleting an ordinary folder is off the list (the trashbin covers it);
-        # the home directory itself and a real charge keep Face ID under the released `full` too.
+        # vr-full-allow-zero-card-1220c: the home directory itself and a real charge are listed steps; the released
+        # `full` is in force as harness, so the owner's own listed step is answered by that grant: 0 cards, one
+        # level_harness audit row bound to the released signer record.
         self.assertEqual(self.ask("rm -rf ~/build")["behavior"], "allow")
         self.assertEqual(self.cards(), [])
         for listed in ("rm -rf ~", "stripe charges create --amount 500"):
-            n = len(self.cards())
-            self.assertEqual(self.ask(listed)["behavior"], "deny", listed)       # nobody taps within the test's 0.4 s
-            self.assertEqual([bool(c.get("passkey_required")) for c in self.cards()[n:]], [True], listed)
+            self.assertEqual(self.ask(listed)["behavior"], "allow", listed)
+            self.assertEqual((self.last()["reason"], self.last().get("grant")), ("level_harness", "a" * 32), listed)
+            self.assertEqual(self.cards(), [], listed)
         self.assertEqual(self.notices, [])
 
     def test_lapsed_released_full_is_shown(self):
@@ -316,7 +318,8 @@ class Background(Fixture):
                                                       "src": {"k": "terminal", "text": "Owner scheduled this"}},
                                           provenance.terminal())
         approval_review.register_task_origin(self.host, "fixture-run", "fixture-task", origin)
-        with provenance.task_run() as scope:
+        # vr-0324-release-1220b: the owner started this run at the terminal (tasks.Scheduler.request owner_started).
+        with provenance.task_run(owner=True) as scope:
             scope["approval_task_ref"] = "fixture-run"
             yield scope
 
@@ -402,17 +405,23 @@ class Background(Fixture):
         self.assertNotIn("fingerprint_headless", [r["reason"] for r in approvals.read_log(self.st)][-6:])
 
     def test_standard_keeps_its_own_face_id_floor(self):
-        def floor():
+        def floor(full=False):
             with self.task_scope():
                 self.answered("sudo systemctl restart x", "allow", "off_list", background="task")   # sudo asks by itself
                 self.assertNotIn("grant", self.last())
                 self.answered("cat .env", "deny", "off_list_credential", background="task")
                 self.answered("rm -rf ~/Documents/old", "allow", "off_list", background="task")   # trashbin (0308)
-                self.face_id("rm -rf ~", background="task")
+                if full:
+                    # vr-full-allow-zero-card-1220c: Full access answers the owner-started run's listed step itself,
+                    # 0 cards and one audited level_harness row bound to the live grant.
+                    self.answered("rm -rf ~", "allow", "level_harness", background="task")
+                    self.assertTrue(self.last().get("grant"))
+                else:
+                    self.face_id("rm -rf ~", background="task")
             self.answered("sudo systemctl restart x", "deny", "off_list_write_unknown", background="task")
         floor()
-        self.harness()          # the signed level changes none of it
-        floor()
+        self.harness()          # off-list answers and refusals are unchanged; only the listed step's card goes
+        floor(full=True)
 
     def test_attack_and_host_decisions_keep_their_card(self):
         n = len(self.cards())
@@ -453,9 +462,18 @@ class SharedChild(unittest.IsolatedAsyncioTestCase):
     async def child(self, tool_input, answer):
         host = SimpleNamespace(st=SimpleNamespace(log=lambda *a, **k: None), lang="zh",
                                ask=mock.AsyncMock(return_value={"behavior": answer}))
-        me = SimpleNamespace(host=host, cfg={"dir": "/tmp"})
-        out = await shared.SharedClaudeAgent._background_child(me, {"tool_name": "Bash", "tool_input": tool_input}, None)
+        # d2fc56f981: use the actual pre-tool method lookup, including the
+        # event working directory. A SimpleNamespace cannot resolve it.
+        me = object.__new__(shared.SharedClaudeAgent)
+        me.host, me.cfg = host, {"dir": "/tmp"}
+        out = await me._background_child({"hook_event_name": "PreToolUse", "cwd": "/tmp",
+                                          "tool_name": "Bash", "tool_input": tool_input}, None)
         return out, host.ask
+
+    async def test_unowned_child_fingerprint_is_refused_without_owner_grant(self):
+        out, ask = await self.child({"command": "git push --force origin synthetic"}, "allow")
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+        ask.assert_not_awaited()
 
     async def test_no_card_but_the_four_kinds(self):
         # 0.30 list model (shared.SharedClaudeAgent._background_child): a headless child of the served session reaches

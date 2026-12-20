@@ -564,6 +564,9 @@ class Broker:
                   if waiting else result)
         if row.get('ticket') in self.file_results:
             self._publish(row['ticket'], stored, final=not waiting)
+        if notice and not wechat and result.get('why') == 'too_big':
+            from .attachment_delivery import remember
+            notice = not remember(self.xfer.svc.host, result)
         if notice:
             self._notify(row, result)
         if waiting and row.get('ticket') in self.file_results:
@@ -712,6 +715,8 @@ class Broker:
             if denied or current is not row:
                 return denied or file_show.failure('native_admission_expired')
             if result:
+                from .attachment_delivery import remember
+                remember(self.xfer.svc.host, result)
                 # Consumed: a corrected retry gets its own admission instead of an ambiguous pair.
                 self.calls.pop(next((c for c, r in self.calls.items() if r is row), None), None)
                 return result

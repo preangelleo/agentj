@@ -1840,11 +1840,14 @@ class ClaudeAgent(Agent):
                     self.fail_notice(fallback.API_CREDIT_LOW)
                 elif not self._unsupported_model(ev):
                     self._auth_signal(r)
-                    self.fail_kind = "login" if not claude_account_resume.refused(r) and claude_auth.login_failure(r) else None
-                    self.fail_notice(claude_account_resume.NOTICE[pick(self.cfg.get("language", "zh"), "zh", "en")]
-                                     if claude_account_resume.refused(r) else   # vr-cc2341: before login_failure ("sign in again")
-                                     claude_auth.failure_notice(self.cfg.get("language", "zh")) if claude_auth.login_failure(r) else
-                                     "Agent J 这一轮没有正常完成" + (f"：{clean(r, 300)}" if isinstance(r, str) and r else "。"))
+                    lang = self.cfg.get("language", "zh")
+                    refused = claude_account_resume.refused(r)
+                    reason = fallback.claude_reason(ev, detail)
+                    self.fail_kind = None if refused else "login" if claude_auth.login_failure(r) else reason
+                    self.fail_notice(claude_account_resume.NOTICE[pick(lang, "zh", "en")] if refused else
+                                     claude_auth.failure_notice(lang) if self.fail_kind == "login" else
+                                     "Agent J 这一轮没有正常完成：" + clean(r, 300) if isinstance(r, str) and r else
+                                     fallback.reason_help(reason or "unknown", lang))
                     from . import quota_resume
                     if quota_resume.claude_limit(r):
                         desk = getattr(self.host, "failover", None)
@@ -1917,7 +1920,7 @@ class ClaudeAgent(Agent):
                 if not (isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("input"), dict)):
                     continue
                 from . import policy_registry
-                if policy_registry.tool_action(b.get("name")) is None:     # no row = what main_requirement denies
+                if policy_registry.tool_action(b.get("name")) is None:     # stream audit only
                     policy_registry.log_unknown(getattr(self.host, "st", None), b.get("name"), b["input"], agent=self.kind)
                 if b.get("name") == "Skill":
                     sk = b["input"].get("skill") or b["input"].get("command")

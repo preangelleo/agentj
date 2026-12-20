@@ -142,8 +142,12 @@ class Forward(_Svc):
         self.assertEqual((rec["result"], rec["to"], rec["files"], rec["skipped"], rec["refused"]), ("ok", 2, 1, 1, 0))
         self.assertEqual(rec["domains"], ["corp.example", "example.org"])
         self.assertEqual(rec["smtp"], "d2e1a3b4c5f6.123-gsmtp")
-        self.assertEqual(rec["msgid"], str(self.mails()[-1]["Message-ID"]).strip("<>"))
+        # b180c58304: diagnostic_log masks address-shaped Message-IDs too.
+        msgid = str(self.mails()[-1]["Message-ID"]).strip("<>")
+        self.assertIn("@", msgid)
+        self.assertEqual(rec["msgid"], "<email>")
         line = self.st.log_path.read_text()
+        self.assertNotIn(msgid, line)
         self.assertNotIn(WIFE, line)
         self.assertNotIn(OWNER, line)
 

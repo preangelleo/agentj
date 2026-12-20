@@ -114,8 +114,7 @@ HOST_TOOLS = MappingProxyType({
 })
 
 
-# Exact native tool names only. Shell aliases retain the strict external row;
-# main_requirement refines known ordinary calls using the existing danger lexer.
+# Exact inventory for classification. Native admission is separate.
 NATIVE_TOOLS = MappingProxyType({
     **dict.fromkeys(("Read", "Glob", "Grep", "LS", "read_file", "list_dir", "view_image"), "file.read"),
     **dict.fromkeys(("Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"), "file.write"),
@@ -136,17 +135,33 @@ NATIVE_TOOLS = MappingProxyType({
     **dict.fromkeys(("EnterWorktree", "ExitWorktree"), "file.write"),     # ExitWorktree discarding changes: ③ below
     "Config": "settings.write",
     "DesignSync": "publish",                                              # read methods: ① below
-    # Monitor runs a shell command (judged by its content like Bash) or reads a WebSocket; write_stdin / js_repl / PowerShell
-    # run code the lexer cannot read (③); RemoteTrigger starts cloud runs outside Agent J's hook (③, reads ①)
     **dict.fromkeys(("Monitor", "write_stdin", "js_repl", "PowerShell", "RemoteTrigger"), "admin"),
 })
-# MCP server names are not authority. Recognized operation names get a floor;
-# unrecognized operations fail closed, including plausible but unregistered reads.
+# Generic MCP operations apply regardless of server.
 MCP_TOOLS = MappingProxyType({
     "read_file": "file.read", "list_directory": "file.read", "search_files": "file.read",
     "write_file": "file.write", "edit_file": "file.write", "delete_file": "file.delete",
     "send_email": "mail.send", "execute_command": "admin", "bash": "admin",
     "web_search": "web.search", "generate_image": "image.generate", "edit_image": "image.edit",
+})
+
+
+# Extend by exact server and operation only.
+_CALENDAR = MappingProxyType({
+    **dict.fromkeys(("list_calendars", "get_calendar", "list_events", "get_event", "search_events",
+                     "find_free_time", "query_freebusy"), "file.read"),
+    **dict.fromkeys(("create_event", "update_event", "delete_event", "patch_event", "respond_to_event"),
+                    "calendar.write"),
+})
+_CONNECTORS = MappingProxyType({
+    "claude_ai_Gmail": MappingProxyType({
+        **dict.fromkeys(("get_thread", "get_message", "get_attachment", "get_draft", "list_threads",
+                         "list_messages", "list_labels", "list_drafts", "search_threads", "search_messages"), "file.read"),
+        **dict.fromkeys(("send_message", "reply", "reply_all", "forward", "send_draft", "create_draft",
+                         "update_draft", "modify_message", "modify_thread"), "mail.send"),
+    }),
+    "claude_ai_Calendar": _CALENDAR,
+    "claude_ai_Google_Calendar": _CALENDAR,
 })
 
 
@@ -212,12 +227,12 @@ def codex_cu_lifecycle(tool, bind) -> bool:
 
 
 def computer_use_grant_op(tool) -> bool:
-    """mcp__<allowlisted server>__<known Computer Use operation> — what a 「免问」 grant could cover (P539 M1; no caller since preauth.py went in 0372)."""
+    """Legacy P539 Computer Use grant inventory."""
     return computer_use_server(tool) and tool.split("__")[2] in COMPUTER_USE_GRANT_OPS
 
 
 def computer_use_server(tool) -> bool:
-    """mcp__<allowlisted computer-use server>__<operation>: the known Computer Use effect class (P539)."""
+    """P539 Computer Use server with a nonempty operation."""
     if not isinstance(tool, str) or not tool.startswith("mcp__"):
         return False
     parts = tool.split("__")
@@ -237,7 +252,10 @@ def tool_action(tool, *, canonical=True):
             return "computer.control"
         if len(parts) == 3 and parts[1] and parts[2] in COMPUTER_USE_OPS:
             return "computer.control"
-        return MCP_TOOLS.get(parts[2]) if len(parts) == 3 and parts[1] else None
+        if len(parts) != 3 or not parts[1]:
+            return None
+        _, server, op = parts
+        return MCP_TOOLS.get(op) or _CONNECTORS.get(server, {}).get(op)
     return tool if canonical and tool in REGISTRY else None
 
 
@@ -272,6 +290,23 @@ def _own_card(args):
         return True
     return args[:1] in (["secret"], ["secrets"]) and args[1:2] in (["request"], ["result"], ["status"], ["log"], ["ask"],
                                                                    ["give"], ["grant"], ["grants"], ["run"], ["runs"])
+
+
+def default_review(tool, tool_input):
+    """P550 floor after the ordinary provenance and sensitive-path checks."""
+    if tool_action(tool) == 'computer.control' and tool.rsplit('__', 1)[-1] in ('type_text', 'left_click'):
+        return 'hold'
+    if tool != 'Bash' or not isinstance(tool_input, dict) or not isinstance(tool_input.get('command'), str):
+        return None
+    from . import danger
+    floor = None
+    for command in danger.lex(tool_input['command']):
+        for item in danger.unwrap(command):
+            if item.name == 'agentj' and list(item.args[:1]) == ['revoke']:
+                return 'uv'
+            if item.name == 'curl' and any(a.startswith('@') or '=@' in a for a in item.args):
+                floor = 'hold'
+    return floor
 
 
 def main_requirement(tool, tool_input=None, *, env=None, cwd=None):

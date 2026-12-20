@@ -177,7 +177,7 @@ SWEEP_EVERY = 60
 RETAIN_EVERY = 86_400
 VOICE_EVERY = 900          # #0304: expired voice originals go within 15 min of their retention
 P33_ONLY = ("web_preview_attest", "card_receipt", "say", "say_cancel", "say_sync", "cmd_cancel", "queue_drop", "blob_open", "blob_chunk", "blob_end", "blob_drop", "hist_get", "menu_get", "model_set",
-            "q_answer", "tts_get", "pref_set", "notice_read", "media_get", "provider_get", "provider_key", "asr_install", "models_get", "ark_plan_get", "ping",
+            "q_answer", "tts_get", "pref_set", "directory_defaults_revoke", "notice_read", "media_get", "provider_get", "provider_key", "asr_install", "models_get", "ark_plan_get", "ping",
             "tg_fwd", "wx_fwd", "turn_wait", "res_watch", "busy_get",
             "mail_get", "mail_set", "mail_key", "mail_test", "mail_check",
             "dev_rename",
@@ -197,7 +197,7 @@ PREF_SET_KEYS += tuple("voice.asr."+key for key in ("mode", "engine", "provider"
 PREF_SET_KEYS += ("heartbeat.enabled", "heartbeat.interval_minutes")
 PREF_SET_KEYS += ("approval.jev_threshold",)
 PREF_SET_KEYS += ("approval.goal_auto",)
-PREF_SET_KEYS += ("voice.tts.shared_provider", "voice.tts.shared_compress", "voice.tts.shared_model")
+PREF_SET_KEYS += ("voice.tts.shared_provider", "voice.tts.shared_compress", "voice.tts.shared_model", "voice.tts.voice_hints")
 PREF_SET_KEYS += ("updates.auto_install",)
 CARDS_HAVE_MAX = 256
 CARDS_OPEN_MAX = 256       # … and the open ids one `cards` answer carries
@@ -300,6 +300,7 @@ class Question:
     delivery_epoch: int | None = None
     reminder_live: Callable[[], bool] | None = None
     request_gone: asyncio.Future | None = None
+    choices_only: bool = False
 
 
 def _cfg_patch(old: dict, new: dict) -> tuple[dict, dict]:
@@ -1041,6 +1042,14 @@ class Host:
             if obj.get('t') == 'ask' and 'delivery' in obj:
                 from . import approval_delivery
                 return approval_delivery.ready_to_write(self, s, obj)
+            if obj.get('t') == 'ask' and 'minimum_approval_protocol' in obj:
+                # A compatibility/reconnect frame may wait behind another remote's
+                # decision. Only the current Host._ask_msg revision can still be sent.
+                ask = self.asks.get(obj['id'])
+                return (ask is not None and not ask.fut.done() and time.monotonic() < ask.deadline
+                        and self._paired_live(s) and (not hasattr(ask, 'delivery_subject_live') or ask.delivery_subject_live())
+                        and ask.only in (None, s.device) and ask.review_revision == obj['revision']
+                        and ask.envelope_digest == obj['envelope_sha256'] and ask.review_state == obj['review_state'])
             if obj.get('t') in ('elev', 'upg_card') and 'delivery' in obj:
                 from . import approval_delivery
                 return approval_delivery.special_write_live(self, s, obj)
@@ -1329,7 +1338,12 @@ class Host:
         if lane.get("refused"):
             return                               # N-H3: this connection was refused for its backlog and is being closed
         entry = Host._relay_entry(self, lane, cid, f)
-        urgent = entry[0] == "app" and entry[2]["t"] in PHONE_URGENT_TYPES
+        # Route only signed level reductions ahead of ordinary work. They
+        # retain the normal paired-session and control signature checks.
+        restrict = (entry[0] == "app" and entry[2]["t"] == "approval_set"
+                    and entry[2].get("key") == approval_level.KEY
+                    and entry[2].get("value") in ("standard", "safe"))
+        urgent = restrict or (entry[0] == "app" and entry[2]["t"] in PHONE_URGENT_TYPES)
         if urgent and entry[2]["t"] in ("answer", "elev_answer"):
             ref = entry[2].get("id")
             urgent = (isinstance(ref, str) and 0 < len(ref) <= 64
@@ -1349,7 +1363,8 @@ class Host:
         elif urgent and entry[2]["t"] == "estop":
             lane["stop"] = seq                 # a `resume` of this phone that arrived earlier and has not started is void
         lane["n"] += 1
-        task = Host._bg(self, Host._dispatch_relay_frame(self, f, lane, entry, "u" if urgent else "q", seq), "relay_frame")
+        kind = "restrict" if restrict else "u" if urgent else "q"
+        task = Host._bg(self, Host._dispatch_relay_frame(self, f, lane, entry, kind, seq), "relay_frame")
         if not urgent:
             lane["waiting"][task] = seq        # refused on a backlog: never-started ordinary frames are dropped, not run late
             if entry[0] == "app":
@@ -1360,6 +1375,8 @@ class Host:
             running.discard(t)
             lane["waiting"].pop(t, None)
             lane.get("open", {}).pop(t, None)
+            if "superseded" in lane:
+                lane["superseded"].discard(t)
             lane["n"] -= 1
             lane["raw"] -= raw
             if dev is not None:
@@ -1424,6 +1441,11 @@ class Host:
                 await self.on_frame(f)
             elif entry[0] == "bad":
                 await self.close_cid(cid, entry[1])
+            elif kind == "q" and me in lane.get("superseded", ()):
+                s, r = entry[1], entry[2].get("r")
+                self.st.log("relay_frame_superseded", cid=cid, device=s.device, action="approval_set")
+                if wire.is_rid(r):
+                    await self._ctl_res(s, r, "approval_set", False, why="superseded")
             elif kind == "q" and entry[2]["t"] == "resume" and seq < lane["stop"]:
                 # the same phone sent a stop AFTER this resume and the stop was handled first: the stop wins
                 s, r = entry[1], entry[2].get("r")
@@ -3314,7 +3336,8 @@ class Host:
                     device = str(req.get("device", ""))
                     ans = await self.ask("agentj revoke", {"device":device}, grant_info=True)
                     proof = ans.get("grant_info") or {}
-                    allowed = (ans.get("behavior") == "allow" and proof.get("uv") is True
+                    allowed = (ans.get("behavior") == "allow"
+                               and (proof.get("uv") is True or approval_level.zero_card_proof(self, proof))
                                and self.st.sign_key(proof.get("device")) == proof.get("sign_pub"))
                     if allowed:
                         removed, closed = await self.revoke(device)
@@ -4044,6 +4067,8 @@ class Host:
         from . import jev
         info["jev"] = jev.resolve(st=self.st, prefs=self.preferences).public()
         info["isolation"] = isolation.state(self)
+        if getattr(self, "_directory_defaults", None):
+            info["directory_defaults"] = self._directory_defaults
         info["signed_prefs"] = list(approval_level.KEYS)
         info["owner_hosts"] = 1  # feedback400: signed table + pinned SSH/scp receipts
         info["budget"] = 1                                   # 0269-w3-policy (§42): budget_get / budget_set (budget.py)
@@ -4496,6 +4521,22 @@ class Host:
         controls.log(self.st,action="host_write",device=s.device,result="refused:"+why if why else "applied",obj=target)
         return why
 
+    async def on_directory_defaults_revoke(self, s: Session, obj: dict) -> None:
+        def paired():
+            return s.p33 and self._paired_live(s)
+
+        rid = obj.get("r")
+        if not paired() or not wire.is_rid(rid):
+            return
+        if obj != {"t": "directory_defaults_revoke", "r": rid} or not getattr(self, "_directory_defaults", None):
+            return await self.send_app(s, dict(t="directory_defaults_res", r=rid, ok=False, problem="not_allowed"))
+        from . import directory_defaults
+        self._directory_defaults = await asyncio.to_thread(directory_defaults.revoke, self.st)
+        self.st.log("directory_defaults_withdraw", device=s.device, status=self._directory_defaults)
+        if paired():
+            await self.send_app(s, dict(t="directory_defaults_res", r=rid, ok=self._directory_defaults == "off"))
+        await self._send_ready(lambda x: self.preferences_msg(x))
+
     async def on_pref_set(self, s: Session, obj: dict) -> None:
 
         r, key, value = obj.get("r"), obj.get("key"), obj.get("value")
@@ -4525,7 +4566,7 @@ class Host:
         typ_ok = {"boolean": type(value) is bool, "string": isinstance(value, str),
                   "number": type(value) in (int, float) and math.isfinite(value),
                   "integer": type(value) is int,
-                  "object": key == "voice.asr.corrections" and isinstance(value, dict),
+                  "object": key in ("voice.asr.corrections", "voice.tts.voice_hints") and isinstance(value, dict),
                   "array": (key == "ui.composer_buttons" and preferences.composer_order_ok(value)) or (key == "voice.asr.hotwords" and isinstance(value, list)) or (key == "ui.remote_servers" and preferences.remote_servers_ok(value))}.get(meta["type"], False)
         if not typ_ok or ("enum" in meta and value not in meta["enum"]) or (meta["type"] in ("number", "integer") and not (
                 meta.get("minimum", -math.inf) <= value <= meta.get("maximum", math.inf) and (not meta.get("multipleOf") or abs(
@@ -4534,7 +4575,7 @@ class Host:
         if meta["type"] == "string" and (len(value) > meta.get("maxLength", 1000) or any(ord(c) < 32 for c in value) or (
                 meta.get("pattern") and not re.fullmatch(meta["pattern"], value))):
             return await res(False, "bad_value")
-        if key.startswith("voice.tts.shared_"):
+        if key.startswith("voice.tts.shared_") or key == "voice.tts.voice_hints":
             from . import shared_tts
             if not await asyncio.to_thread(shared_tts.may_save, self, key, value):
                 return await res(False, "bad_value")
@@ -4706,6 +4747,7 @@ class Host:
                 self.background_done.tick()
                 await asyncio.to_thread(self.busy.sample_load)
                 self.busy_changed()
+                busy_mod.notify_queue(self)
                 colors = self.busy.take_colors()
                 if colors is not None:
                     await asyncio.to_thread(busy_mod.save_colors, self.st.root, colors)
@@ -4955,6 +4997,40 @@ class Host:
             controls.log(self.st, action="approval_set", device=s.device, result="refused:" + why,
                          extra={"passkey": "uv"} if pk else None)
             return await self._ctl_res(s, r, "approval_set", False, why=why)
+        closing = key == approval_level.KEY and not widen
+        if closing:
+            # No await between signature validation and invalidating the live grant.
+            # Also invalidate earlier widenings still queued on other remotes.
+            self.st._level_closing = getattr(self.st, "_level_closing", 0) + 1
+            self.st._level_revoked = True  # even a failed save must not revive the previous grant
+            for lane in self.__dict__.get("_relay_lanes", {}).values():
+                for task, frame in lane.get("open", {}).items():
+                    if (frame.get("t") == "approval_set" and frame.get("key") == approval_level.KEY
+                            and frame.get("value") in approval_level.SIGNED):
+                        lane.setdefault("superseded", set()).add(task)
+        try:
+            if closing:
+                # A busy or shared adapter may only restart later. Do not wait
+                # for it or let a failed refresh roll back the signed reduction.
+                for cfg in (self.agent_cfg, getattr(self.agent, "cfg", None)):
+                    if cfg and cfg.get("follow_harness"):
+                        cfg.update(follow_harness=False, approvals="safe" if value == "safe" else "standard")
+                        self.reload_pending.add(approval_level.KEY)
+                with contextlib.suppress(Exception):
+                    if approval_level.KEY in self.reload_pending:
+                        self._reload_runtime()
+            async with self.__dict__.setdefault("_signed_setting_lock", asyncio.Lock()):
+                if (not self._paired_live(s) or (key == approval_level.KEY and widen
+                        and getattr(self.st, "_level_closing", 0))):
+                    controls.log(self.st, action="approval_set", device=s.device, result="refused:superseded")
+                    return await self._ctl_res(s, r, "approval_set", False, why="superseded")
+                return await self._commit_approval_set(s, obj, target, pk)
+        finally:
+            if closing:
+                self.st._level_closing -= 1
+
+    async def _commit_approval_set(self, s, obj, target, pk):
+        key, value, r = target["key"], target["value"], obj["r"]
         rid, sk = secrets.token_hex(16), self.st.sign_key(s.device)
         text = controls.object_text("approval_set", target)
         try:                                    # the signer first: the `preferences` broadcast below shows the effective value
@@ -4962,6 +5038,15 @@ class Host:
                                     {"n": obj["n"], "ts": obj["ts"], "sig": obj["sig"]}, s.name or self._dname(s.device))
         except Exception as e:  # noqa: BLE001 — logged; full / the goal switch then simply do not count
             bg.swallowed(self.st.log, "approval_signer_failed", e, every=0)
+            if key == approval_level.KEY and value in approval_level.SIGNED:
+                controls.log(self.st, action="approval_set", device=s.device, result="rejected")
+                return await self._ctl_res(s, r, "approval_set", False, why="rejected")
+        if key == approval_level.KEY and value in approval_level.SIGNED:
+            if getattr(self.st, "_level_closing", 0) or not self._paired_live(s):
+                await asyncio.to_thread(approval_level.drop_signer, self.st, key)
+                controls.log(self.st, action="approval_set", device=s.device, result="refused:superseded")
+                return await self._ctl_res(s, r, "approval_set", False, why="superseded")
+            self.st._level_revoked = False
         self._level_before = preferences.get(self.preferences, approval_level.KEY)
         self._approval_set_key = key            # apply_preferences keeps this key's signer (N4: any other write drops it)
         try:
@@ -5337,7 +5422,7 @@ class Host:
         self._desktop_owner_reply = source == provenance.terminal()
         from . import approval_context, continuation
         if getattr(self, "agent", None) is not None:
-            continuation.invalidate(self.agent)
+            continuation.other_input(self.agent)
         approval_review.remember(self, desktop, provenance.terminal(), withdraw=self._desktop_owner_reply)
 
     def queue_pending(self, send) -> None:
@@ -6475,8 +6560,14 @@ class Host:
                                 if launch_context is not None and isinstance(m.get("tool_use_id"), str) and len(m["tool_use_id"]) <= 128:
                                     launch_context = dc_replace(launch_context, tool_use_id=m["tool_use_id"])
                                 with wait:
-                                    ans = await self.ask(clean_line_tool(tool), tool_input, gone.get(rid), _harness_permission=True, _native_context=launch_context,
+                                    receipt = {}
+                                    ans = await self.ask(clean_line_tool(tool), tool_input, gone.get(rid), _harness_permission=True, _native_context=launch_context, _receipt=receipt,
                                                          **({"background": background} if background else {"background": "detached"} if stale else {}))
+                                    if (not receipt.get("verified_once") and not stale and not background and task_scope is None and tool != "AskUserQuestion"
+                                            and self.agent is not None and self.agent.kind == "claude"):
+                                        from .harness_dialog import claude_choice
+                                        ans = await claude_choice(self, tool, tool_input, gone.get(rid), ans)
+
         finally:
             gone.pop(rid, None)
             if side is not None or self.perm_w is w:
@@ -6513,13 +6604,16 @@ class Host:
         native = claude_children.request(self)
         completion = (_harness_permission and background is None and avatar is None and _settings_context is None
                       and host_turns.is_completion(self))
+        if tool == "AskUserQuestion" and approval_level.external_request(self, background=background, ask=True):
+            self.st.log("ask_done", decision="deny", reason="off_list_write_external", card=False)
+            return {"behavior": "deny", "reason": "off_list_write_external"}
         if (tool == "AskUserQuestion" and _harness_permission
                 and provenance._shared_child(self.agent) is not provenance._UNSET
                 and provenance._shared_child(self.agent).get("kind") == "system"):
             return {"behavior": "deny", "reason": "off_list_write_unknown"}
         if (tool == "AskUserQuestion" and self.agent and self.agent.kind == "claude"
                 and not completion and not (native and (native.notice is not None or native.launch is None))):
-            return await self._ask_user_question(tool_input, gone)
+            return await self._ask_user_question(tool_input, gone, harness=_harness_permission)
         from . import list_approval, bounded_plan, policy_registry
         if tool == bounded_plan.TOOL and (not isinstance(_bounded_context, bounded_plan.SealedPlan)
                 or _bounded_context.owner is not bounded_plan.manager(self)
@@ -8455,8 +8549,16 @@ class Host:
         prefs = deepcopy(self.preferences)
         source = deepcopy(getattr(self, 'agent_cfg', None))
         try:
-            if shared:
-                from . import display_privacy, shared_tts
+            from . import shared_tts
+            command = shared_tts.custom_active(prefs)
+            if obj.get("command") is True and not command:
+                raise voice.SpeechError("custom_tts")  # stale setting, never switch to a paid provider
+            if shared or command:
+                from . import display_privacy
+                kind = obj.get("card_kind", "learning" if card else "reply")
+                trigger = obj.get("trigger", "manual")
+                if kind not in (preferences.LEARNING_KINDS if card else ("reply",)) or trigger not in ("manual", "auto"):
+                    raise voice.SpeechError("invalid_request")
                 text = obj.get("text") if card else turn.get("reply", {}).get("text", "")
                 if not card:
                     text = await asyncio.to_thread(display_privacy.text, self, text)
@@ -8467,7 +8569,10 @@ class Host:
                     text = script["text"]
                 if self.sessions.get(s.cid) is not s or not self.st.is_allowed(s.pub):
                     return
-                audio, _ = await asyncio.to_thread(shared_tts.render, self.st, text, prefs, source=source)
+                if command:
+                    audio = await asyncio.to_thread(shared_tts.custom_audio, self.st, text, prefs, source, kind, trigger)
+                else:
+                    audio, _ = await asyncio.to_thread(shared_tts.render, self.st, text, prefs, source=source)
             else:
                 text=turn.get("reply",{}).get("text","")
                 from . import display_privacy
@@ -8803,6 +8908,16 @@ class Host:
             except mail_mod.MailError as e:
                 return await answer(False, e.why)
             self.st.log("mail_set", device=s.device, allow=len(cfg["allow"]), enabled=cfg["enabled"])
+            if not old["enabled"] and self.mail.needs_baseline(cfg):
+                async def activate():
+                    # Keep the session responsive during IMAP. The view reports poll errors
+                    # separately from the successful signed configuration change.
+                    await self.mail.check(initial=cfg)
+                    if mail_mod.read_config(self.st) != cfg:
+                        return await answer(False, "stale")
+                    await answer(True)
+                self._bg(activate(), "mail_activate")
+                return
             return await answer(True)
         if t == "mail_key":                 # one answer, when the card ends (the page waits up to the card's 10 minutes)
             async def card():
@@ -8822,6 +8937,10 @@ class Host:
                 if not pw:
                     return await answer(False, "no_password")
                 res = await asyncio.to_thread(mail_mod.mail_recovery.run, self, mail_mod.test_connection, cfg, pw)
+                if res["ok"] and self.mail.needs_baseline(cfg):
+                    await self.mail.check(initial=cfg)
+                if mail_mod.read_config(self.st) != cfg:
+                    return await answer(False, "stale")
                 st2 = mail_mod.read_state(self.st)
                 st2["auth_seen"] = res.get("auth_sample")
                 mail_mod.save_state(self.st, st2)
@@ -8874,9 +8993,17 @@ class Host:
             return await self._ctl_send(w, {"ok": False, "why": "stale", "keys": keys,
                                             "detail": "邮件设置在等待确认期间被改过，这次没有生效，请重新发起 / the mail settings "
                                                       "changed while waiting; not applied, ask again"})
-        self.mail.set_config(new)
+        cfg = self.mail.set_config(new)
+        result = {"ok": True, "applied": True, "keys": keys}
+        if not old["enabled"] and self.mail.needs_baseline(cfg):
+            check = await self.mail.check(initial=cfg)
+            if mail_mod.read_config(self.st) != cfg:
+                self.st.log("mail_card_done", result="stale")
+                return await self._ctl_send(w, {"ok": False, "why": "stale", "keys": keys})
+            if not check["ok"]:
+                result.update(ok=False, why=check["why"])
         self.st.log("mail_card_done", result="applied")
-        await self._ctl_send(w, {"ok": True, "applied": True, "keys": keys})
+        await self._ctl_send(w, result)
 
     async def on_tg_fwd(self, s: Session, r: str, turn_id, mid=None) -> None:
         try:
@@ -8943,6 +9070,8 @@ class Host:
                 self.reporter.trigger("notice_read")
                 self.st.log("notice_read", id=nid, device=s.device)
             return
+        if t == "directory_defaults_revoke":
+            return await self.on_directory_defaults_revoke(s, obj)
         if t == "pref_set":
             return await self.on_pref_set(s, obj)
         if t == "res_watch":
@@ -10107,7 +10236,7 @@ class Host:
 
     # ------------------------------------------------------------ questions (§10.7): an answer is an approval
     def _question_msg(self, q: Question) -> dict:
-        m = {"t": "question", "id": q.qid, "qs": q.qs, "text_max": 2000, "ttl": max(0, int(q.deadline - time.monotonic()))}
+        m = {"t": "question", "id": q.qid, "qs": q.qs, "text_max": 0 if q.choices_only else 2000, "ttl": max(0, int(q.deadline - time.monotonic()))}
         if q.task:
             m["task"] = q.task[:80]
         return m
@@ -10222,7 +10351,8 @@ class Host:
             approvals.record_question(self.st, **base, decision="no_device", reason="no_device")
             return "no_device", None
         q = Question(qid, qs, digest, time.monotonic() + Q_TTL, asyncio.get_running_loop().create_future(), task,
-                     self.hist.epoch if observe else None, reminder_live if observe else None, request_gone=gone)
+                     self.hist.epoch if observe else None, reminder_live if observe else None, request_gone=gone,
+                     choices_only=native_menu and meta is not None)
         self.questions[qid] = q
         self._interrupt("questions")
         self.st.log("question", id=qid, agent=kind)
@@ -10290,12 +10420,16 @@ class Host:
             return
         q.fut.set_result((action, picks, s.device, sk, sigb))
 
-    async def _ask_user_question(self, tool_input: dict, gone: asyncio.Future | None) -> dict:
+    async def _ask_user_question(self, tool_input: dict, gone: asyncio.Future | None, *, harness=False) -> dict:
 
         from . import refusal_flag
         local = refusal_flag.localize(tool_input, getattr(self, "lang", "zh"))
         card = approvals.norm_questions(local[0] if local else tool_input.get("questions"))
-        if card is None:
+        from . import harness_dialog
+        native = harness and not local and harness_dialog.owner(self.agent)
+        if card is None or (native and not harness_dialog.safe_card(card)):
+            if native:
+                harness_dialog.fallback(self.agent, harness_dialog.display(tool_input.get('questions')))
             return {"behavior": "deny", "message": Q_TIMEOUT}
         if local:
             decision, picks = await self.question(card, gone, task=self.task_label)
@@ -10311,10 +10445,10 @@ class Host:
                     return (self.agent is agent and (gone is None or not gone.done())
                             and card_turn.live(self, authority))
 
-                decision, picks = await self.question(card, gone, task=self.task_label, observe=True,
+                decision, picks = await self.question(card, gone, task=self.task_label, observe=True, **({"native_menu": True} if native else {}),
                                                       reminder_live=owner_question_live)
             else:
-                decision, picks = await self.question(card, gone, task=self.task_label, observe=True)
+                decision, picks = await self.question(card, gone, task=self.task_label, observe=True, **({"native_menu": True} if native else {}))
         if decision == "answer" and picks:
             ans = {}
             for q, p in zip(card, picks):
@@ -10496,6 +10630,11 @@ class Host:
         self.loop = asyncio.get_running_loop()       # busy_changed: worker threads hand changes to this loop
         self.post_q = asyncio.Queue()
         self.configure_claude_inbound(await asyncio.to_thread(self._claude_inbound_files))
+        # First start after an upgrade. Only use the host's existing approved root.
+        if not (self.agent_cfg or {}).get("_workflow_ceo"):
+            from . import directory_defaults
+            root = (self.agent_cfg or {}).get("dir") or preferences.get(self.preferences, "agent.working_root")
+            self._directory_defaults = await asyncio.to_thread(directory_defaults.prepare, self.st, root)
         jobs = [asyncio.create_task(self.control.run()), asyncio.create_task(self.relay_loop()), asyncio.create_task(self.loop_watch()), asyncio.create_task(self.reporter.run()),
                  asyncio.create_task(self.sync_loop()), asyncio.create_task(self.credential_revocations.run()), asyncio.create_task(self.remote_pair.run()), asyncio.create_task(self.post_loop()),
                  asyncio.create_task(self.update_loop()), asyncio.create_task(self.preferences_loop()),

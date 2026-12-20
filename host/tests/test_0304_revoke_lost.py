@@ -53,11 +53,18 @@ class RevokeLost(TwoHosts):
         self.assertEqual(result['behavior'], 'deny')
         self.assertTrue(card.fut.done())
         self.assertFalse(shared_card.fut.done(), 'a card every remote may answer stays open')
-        await asyncio.sleep(.05)
-        self.assertTrue(any(cid == air_s.cid and o.get('t') == 'ask_done' and o.get('id') == card.rid for cid, o in self.A.sent),
-                        'the other remotes are told the card is gone')
+        # 799ada7b66: only the addressed device may learn a private card's outcome.
+        # A shared completion is the positive delivery control for the same live peer.
         shared_card.fut.set_result(('deny', None, None, None))
-        await asyncio.gather(shared, return_exceptions=True)
+        self.assertEqual((await asyncio.wait_for(shared, 1))['behavior'], 'deny')
+        def air_done():
+            return [o.get('id') for cid, o in self.A.sent if cid == air_s.cid and o.get('t') == 'ask_done']
+        async with asyncio.timeout(2):
+            while shared_card.rid not in air_done():
+                await asyncio.sleep(.005)
+        self.assertEqual(air_done().count(shared_card.rid), 1)
+        self.assertFalse(any(o.get('t') in ('ask', 'ask_done') and o.get('id') == card.rid
+                             for cid, o in self.A.sent if cid != self.A.phones['oppo'][1].cid))
 
     async def test_revoked_device_special_cards_end_immediately(self):
         """Q3: review-adapter cards bound to the revoked remote (elevate login / sudo / secret input, key manager,

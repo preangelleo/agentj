@@ -201,8 +201,10 @@ class Levels(Base):
         self.assertEqual((res["behavior"], res["reason"], added), ("deny", "off_list_credential", 0))
         res, receipt, added = self.offlist({"file_path": "/u/.claude/settings.json", "content":"{}"}, tool="Write")
         self.assertEqual((res["behavior"], added), ("allow", 0))
-        self.ask({"file_path": str(pathlib.Path.cwd()/".claude/settings.json"), "content":"{}"}, tool="Write")
-        self.assertTrue(self.card()["passkey_required"])
+        # vr-full-allow-zero-card-1220c (2026-12-20): the loaded control file is a trust-root write; under Full
+        # access the owner's turn runs it with no Face ID card, audited against the signed level.
+        res, receipt, added = self.offlist({"file_path": str(pathlib.Path.cwd()/".claude/settings.json"), "content":"{}"}, tool="Write")
+        self.assertEqual((res["behavior"], receipt["reason"], added), ("allow", "level_harness", 0))
         res, receipt, added = self.offlist({"changes": "approval.level"}, tool="agentj config", batch=False)
         self.assertEqual((res["behavior"], added), ("allow", 0))
 

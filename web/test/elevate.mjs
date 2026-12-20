@@ -248,12 +248,12 @@ try {
       assert.equal(answers().length, 0, 'Enter on an empty / blank field sends nothing (no false)');
       // Existing 844px error state may scroll; bring the unchanged decision pair into view before measuring.
       await ev(p, `document.getElementById('elev-deny').scrollIntoView({block:'nearest'})`);
-      // 0322 r4: both secret actions stack visibly inside the existing card, with equal width and a 12px gap.
+      // 273d504d3a (0382 popup contract): small screens use sp-2 (8px), with both tap targets intact.
       const geo = await ev(p, `(() => { const a = document.getElementById('elev-allow').getBoundingClientRect(), d = document.getElementById('elev-deny').getBoundingClientRect(), c = document.querySelector('#elev>.box').getBoundingClientRect();
         return { rects: {allow:{x:a.x,y:a.y,width:a.width,height:a.height},deny:{x:d.x,y:d.y,width:d.width,height:d.height},card:{x:c.x,y:c.y,width:c.width,height:c.height},scrollTop:document.querySelector('#elev>.box').scrollTop,scrollHeight:document.querySelector('#elev>.box').scrollHeight,viewport:innerHeight}, gap: d.top - a.bottom, sameColumn: Math.abs(a.left - d.left) < 1, equalWidth: Math.abs(a.width-d.width)<1,
           inside: [a,d].every(r=>r.left>=c.left+8&&r.right<=c.right-8&&r.top>=c.top+8&&r.bottom<=c.bottom-8&&r.bottom<=innerHeight-8),
           quiet: document.getElementById('elev-deny').classList.contains('aj-action--quiet') }; })()`);
-      assert.ok(geo.sameColumn && geo.equalWidth && Math.abs(geo.gap - 12) < .5 && geo.inside && geo.quiet, JSON.stringify(geo));
+      assert.ok(geo.sameColumn && geo.equalWidth && Math.abs(geo.gap - 8) < .5 && geo.rects.allow.height >= 44 && geo.rects.deny.height >= 44 && geo.inside && geo.quiet, JSON.stringify(geo));
       writeFileSync(OUT + 'p73-secret-card-zh-phone.png', await shoot(p, 'unused'));
       await ev(p, `document.getElementById('elev-deny').click()`);
       await new Promise((r) => setTimeout(r, 200));

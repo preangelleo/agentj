@@ -41,6 +41,28 @@ import fakeopencode  # noqa: E402
 HERE = pathlib.Path(__file__).resolve().parent
 
 
+async def sign_native_once(test, wait, host, session, phone, action, target):
+    """Select the native one-shot row, leaving the separately bound UV gate untouched."""
+    from agentj import wire
+    await wait(lambda: any(not q.fut.done() for q in host.questions.values()))
+    q, = host.questions.values()
+    test.assertEqual(q.qs[0]['q'], action)
+    test.assertIn(target, q.qs[0]['h'])
+    if action == 'edit':
+        target_path = test.work / target
+        details = json.loads(q.qs[0]['h'])
+        test.assertEqual(details['metadata']['filepath'], str(target_path))
+        test.assertEqual(details['patterns'], [str(target_path.relative_to('/'))])
+    test.assertEqual([o['l'] for o in q.qs[0]['o']], ['once', 'always', 'reject'])
+    msg = approvals.question_message(host.channel, phone.did, q.qid, 'answer', q.qs, [[1]])
+    host._q_answer(session, dict(id=q.qid, sig=wire.b64u(phone.sk.sign(msg)), pick=[[1]]))
+    test.assertEqual(q.fut.result()[0], 'answer')
+
+
+async def sign_v1(test, c, target, action='bash'):
+    await sign_native_once(test, c['wait'], c['host'], c['s'], c['ph'], action, target)
+
+
 def _parts(cmd: str) -> list[str]:
     """Sub-commands roughly as OpenCode's parser splits a command line (lists, pipelines; substitutions kept in place AND
     extracted). Conservative for this test: more parts can only make "allowed without a card" harder."""
@@ -303,8 +325,8 @@ class Chain(unittest.TestCase):
         # Current contract (owner turn, native OpenCode rules):
         # - ADR-uv-list (chairman 2026-11-08 11:14, 230e3d150f): the session keeps the human's own native rules; Agent J
         #   adds no rules of its own, so what the human allows runs and what the human denies OpenCode refuses itself.
-        # - ADR-0307-offlist (b50c9a8eeb, 0.30.7; restated by ADR-0372 item 2): a native ask in an owner turn that is off
-        #   the card list is answered at once without a card; a sensitive target (credential) is refused without a card.
+        # - Every native prompt first takes a signed choice. Off-list commands need no additional approval.
+        #   The credential guard must still refuse even after a signed one-shot choice.
         # - The closed real-charge list (#537②, 6c4073a66a) still opens a card; the stand-in `./stripe` is a local stub.
         from agentj import policy_registry
         floor = mock.patch.object(policy_registry, 'NATIVE_TOOLS', {**policy_registry.NATIVE_TOOLS, 'Bash': 'file.read'})
@@ -328,6 +350,7 @@ class Chain(unittest.TestCase):
             self.assertIn("working", c["statuses"]())
             # 2. a real charge (closed list) → a card → reject → nothing ran, the model is told why
             await c["say"]("RUN: ./stripe charges create")
+            await sign_v1(self, c, './stripe charges create')
             await c["wait"](lambda: len(c["asks"]()) == 1)
             ask = c["asks"]()[-1]
             self.assertEqual(ask["tool"], "Bash")
@@ -341,13 +364,16 @@ class Chain(unittest.TestCase):
             await c["host"]._app(c["s"], c["ph"].answer(ask, False))
             await c["wait"](lambda: any(m["text"].startswith("被拒绝: 主人在手机上拒绝了") for m in c["msgs"]()))
             self.assertFalse((self.work / "charged.txt").exists())
-            # 3. an ordinary native ask in the owner's turn: no card, answered "once" at once
+            # 3. Ordinary asks need a signed one-shot choice but no separate UV.
             await c["say"]("RUN: touch made.txt")
+            await sign_v1(self, c, 'touch made.txt')
             await c["wait"](lambda: any(m["text"] == "ran: touch made.txt" for m in c["msgs"]()))
             self.assertTrue((self.work / "made.txt").exists())
             self.assertEqual(len(c["asks"]()), 1)
-            # 4. ordinary steps in the same turn: no card; the charge in the same turn still asks
+            # 4. Every step needs a distinct signature. The charge also needs UV.
             await c["say"]("RUNSEQ: touch b1.txt ;; touch b2.txt ;; ./stripe charges create")
+            for command in ('touch b1.txt', 'touch b2.txt', './stripe charges create'):
+                await sign_v1(self, c, command)
             await c["wait"](lambda: len(c["asks"]()) == 2)
             self.assertTrue((self.work / "b2.txt").exists())
             await c["host"]._app(c["s"], c["ph"].answer(c["asks"]()[-1], False))
@@ -359,8 +385,9 @@ class Chain(unittest.TestCase):
             await c["say"]("RUN: cat secret.txt")
             await c["wait"](lambda: any(m["text"] == "被规则拒绝: cat secret.txt" for m in c["msgs"]()))
             self.assertEqual(len(c["asks"]()), 2)
-            # 6. an edit of a credential file: refused without a card, the file is unchanged
+            # 6. The signed edit of a credential file must still be refused.
             await c["say"]("EDIT: .env")
+            await sign_v1(self, c, '.env', 'edit')
             await c["wait"](lambda: any(m["text"] == "被拒绝: edit" for m in c["msgs"]()), 15000)
             self.assertEqual(len(c["asks"]()), 2)
             self.assertEqual((self.work / ".env").read_text(), "K=v\n")
@@ -392,7 +419,14 @@ class Chain(unittest.TestCase):
         self.assertNotIn("charges create", log)
         # every native ask is audited: the two charge cards the owner denied, three off-list owner steps, the credential
         # edit refused without a card; P198's perm_low auto-pass is retired (approval_jev.low_risk_pass, 230e3d150f)
-        self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in approvals.read_log(self.st)],
+        records = approvals.read_log(self.st)
+        self.assertEqual(len(records), 12)
+        choices = records[::2]
+        self.assertEqual([(r["kind"], r["decision"], r["reason"], r["picks"]) for r in choices],
+                         [("question", "answer", "device", "1")] * 6)
+        self.assertEqual(len({r["id"] for r in choices}), 6)
+        self.assertTrue(all(r["sig"] and r["device"] for r in choices))
+        self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in records[1::2]],
                          [("Bash", "deny", "device"), ("Bash", "allow", "off_list"), ("Bash", "allow", "off_list"),
                           ("Bash", "allow", "off_list"), ("Bash", "deny", "device"), ("Edit", "deny", "off_list_credential")])
         self.assertEqual(log.count('"ev": "perm_low"'), 0)
@@ -425,6 +459,7 @@ class Chain(unittest.TestCase):
             self.assertIn('"status": "lost"', log)
             # a reply serve did not send (someone else used the password) → OpenCode is stopped, notice
             await c["say"]("FOREIGN: ./stripe charges create")
+            await sign_v1(self, c, './stripe charges create')
             await c["wait"](lambda: bool(a.pending))
             pending = next(iter(a.pending))
             self.assertTrue(pending.startswith('per'))

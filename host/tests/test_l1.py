@@ -578,6 +578,15 @@ class Chain(unittest.TestCase):
                 self.assertEqual(ask2["envelope"]["input_sha256"],approvals.input_digest({"command":"touch made.txt"}))
                 self.assertNotEqual(ask2["id"],ask["id"])
                 await host._app(s, V2Phone.answer(ph, ask2, True))
+                await wait(lambda: host.questions)
+                q, = host.questions.values()
+                self.assertEqual(['allow', 'deny'], [o['l'] for o in q.qs[0]['o']])
+                self.assertIn("touch made.txt", q.qs[0]["h"])
+                self.assertFalse((self.work / "made.txt").exists())
+                from agentj import wire
+                msg = approvals.question_message(host.channel, ph.did, q.qid, 'answer', q.qs, [[1]])
+                host._q_answer(s, dict(id=q.qid, sig=wire.b64u(ph.sk.sign(msg)), pick=[[1]]))
+                self.assertEqual('answer', q.fut.result()[0])
                 await wait(lambda: any(m["text"].startswith("已执行") for m in msgs()))
                 self.assertTrue((self.work / "made.txt").exists())
                 # 4. nobody answers → default deny after ask_ttl
@@ -615,7 +624,7 @@ class Chain(unittest.TestCase):
         self.assertEqual(starts[1]["argv"][starts[1]["argv"].index("--resume") + 1], sid)
         self.assertEqual(starts[0]["cwd"], str(self.work.resolve()))
         log = approvals.read_log(self.st)
-        self.assertEqual([(r["decision"], r["reason"]) for r in log], [("deny", "device"), ("allow", "device"), ("deny", "timeout")])
+        self.assertEqual([(r["decision"], r["reason"]) for r in log], [("deny", "device"), ("allow", "device"), ("answer", "device"), ("deny", "timeout")])
         self.assertFalse(self.st.perm_sock_path.exists(), "perm.sock removed on stop")
         for f in (self.st.log_path, self.st.approvals_path):
             self.assertNotIn("victim", f.read_text())

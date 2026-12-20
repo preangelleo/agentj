@@ -197,6 +197,16 @@ def human(lang, result, *, both=False):
     return {**result, 'hint': zh + ' ' + en if both else pick(lang, zh, en)}
 
 
+def page_size(host, rec, ref, *, preflight=False):
+    tid = getattr(host, 'cur_turn', None)
+    ids = next((ids for ids in host.hist.parts.values() if tid in ids), [tid])
+    existing = {x['mid']: x for i in ids for x in (host.hist.get(i) or {}).get('media', [])}
+    used = sum(x['bytes'] for x in existing.values() if x.get('ref') != ref.text)
+    if (used or not preflight) and used + rec['bytes'] > media.PAGE_BYTES:
+        from .attachment_delivery import too_big
+        return too_big(rec, media.PAGE_BYTES, used=used)
+
+
 def page_preflight(host, req, root):
     """st_AJrC: after native admission and before a queued ticket, refuse what attach() would refuse anyway for the file's
     own content — over the phone's size cap, or an unsupported / mismatched type — so the Agent hears it from the command
@@ -209,7 +219,10 @@ def page_preflight(host, req, root):
     except Exception:  # noqa: BLE001 — never decide here what the full completion path can report
         return None
     if why == 'too_big' and rec:
-        return human(host.lang, {**failure(why), 'max_bytes': rec['max_bytes'], 'bytes': rec.get('bytes')}, both=True)
+        from .attachment_delivery import too_big
+        return too_big(rec, rec['max_bytes'])
+    if not why and rec:
+        return page_size(host, rec, ref, preflight=True)
     if why == 'type':
         return human(host.lang, failure(why), both=True)
     return None
@@ -352,14 +365,15 @@ async def attach(host, req, check, admitted_root=None, delivery_binding=None):
         if to_wechat and why == 'too_big':
             return size_failure(rec['max_bytes'])
         if why == 'too_big' and rec:
-            return {**failure(why), 'max_bytes': rec['max_bytes'], 'bytes': rec.get('bytes')}
+            from .attachment_delivery import too_big
+            return too_big(rec, rec['max_bytes'])
         return failure(why)
     existing = {item['mid']: item for pid in ids for item in (host.hist.get(pid) or {}).get('media', [])}
     retained = [item for item in existing.values() if item.get('ref') != rec['ref']]
     if len(retained) >= media.MAX_ITEMS:
         return failure('too_many')
-    if sum(item.get('bytes', 0) for item in retained) + rec['bytes'] > media.PAGE_BYTES:
-        return size_failure(media.PAGE_BYTES, scope='page') if to_wechat else {**failure('too_big'), 'max_bytes': media.PAGE_BYTES}
+    if over := page_size(host, rec, ref):
+        return size_failure(media.PAGE_BYTES, scope='page') if to_wechat else over
     with host.media.lock:
         old = next(((mid, r) for mid, r in host.media.table.items() if r.get('page') == owner_page
                     and r.get('ref') == rec['ref'] and r.get('sha256') == rec['sha256']), None)

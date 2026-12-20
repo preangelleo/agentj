@@ -1248,15 +1248,12 @@ class _ChatInput:
 
 
 def _pins_live_context(c: dict) -> bool:
-    """P541 pin scope (0.30.6): only a reviewed secret card that writes to a destination (the key-validation wait).
-    The owner's terminal login / sink cards keep the 0.30.1 rule — the Agent's turn moving on never refuses them."""
+    """Pin reviewed secret destination writes. Terminal login and sink cards survive turn changes."""
     return bool(c.get('review_adapter') is not None and c.get('kind') == 'secret' and not callable(c.get('sink')))
 
 
 def _pins_sink_write(c: dict) -> bool:
-    """0.30.7 N5a: a reviewed secret card with a host sink. The live task / source is recorded when the answer is accepted
-    (so answering after the Agent's turn moved on still works — the 0.30.1 rule) and re-checked only when a validating sink
-    calls `sink_write_gate()` between its check and its write. Login / vshare cards are never pinned."""
+    """Bind a reviewed secret sink at acceptance. Recheck validating sinks immediately before write."""
     return bool(c.get('review_adapter') is not None and c.get('kind') == 'secret' and callable(c.get('sink')))
 
 
@@ -1264,9 +1261,7 @@ _SINK_WRITE_GATE = contextvars.ContextVar('agentj_sink_write_gate', default=None
 
 
 def sink_write_gate(validated: bool = True) -> None:
-    """0.30.7 N5a: a validating secret sink calls this after its network check and right before its write. Inside
-    Elevator._save it raises approval_special.AuthorityChanged / LiveContextMoved when the authority or the live task /
-    source moved since the answer was accepted; called anywhere else (tests, direct calls) it does nothing."""
+    """After validation, recheck authority and source before writing. Active only inside Elevator._save."""
     gate = _SINK_WRITE_GATE.get()
     if gate is not None:
         gate(validated)
@@ -1276,11 +1271,8 @@ _VALIDATING_SINK = '_agentj_validating_sink'
 
 
 def validating_sink(fn):
-    """0.30.7 r1 B-2: host code marks a sink that validates the value (network check) before writing it — the mail app
-    password and the Claude setup-token / auth-code store. Such a sink must call `sink_write_gate()` between its check
-    and its write; a pinned card whose validating sink returns `saved` without having invoked the gate fails closed in
-    `Elevator._save` (a sink moved into an uncopied thread / context would otherwise lose the pin silently).
-    A function attribute: only host code builds callables (anything off the wire is refused as invalid_sink)."""
+    """Host-only validating sinks must call sink_write_gate between validation and write.
+    Elevator._save rejects saved results if the gate was skipped or lost across threads."""
     setattr(fn, _VALIDATING_SINK, True)
     return fn
 
@@ -1596,6 +1588,8 @@ class Elevator:
 
     def _source_allows(self, card):
         from . import approval_special
+        if '_owner_live' in card and not card['_owner_live']():
+            return False
         if '_switch_job' in card:
             live = self.host.__dict__.get('_switch_key_guards', {}).get(card['_switch_job'])
             if not live or not live():
@@ -1627,10 +1621,10 @@ class Elevator:
     async def request(self, card: dict, gone: asyncio.Future | None = None, on_card=None) -> dict:
         return await self._request(card, gone, on_card)
 
-    async def _request(self, card, gone, on_card, *, _chat=None):
+    async def _request(self, card, gone, on_card, *, _chat=None, _owner_live=None):
         from . import approval_review, provenance
         paired = provenance._PAIRED_REQUEST.get()
-        creator_live = None
+        creator_live = _owner_live
         if paired is not provenance._UNSET:
             source = provenance._paired_source()
             if source is provenance._UNSET or not provenance.is_owner(source):
@@ -1734,6 +1728,8 @@ class Elevator:
         if _creator_live is not None and not _creator_live():
             return {'result': 'refused', 'why': 'authority_changed'}
         c = dict(card, id=secrets.token_hex(16), fails=0, fut=asyncio.get_running_loop().create_future())
+        if _creator_live and card['kind'] == 'sudo':
+            c['_owner_live'] = _creator_live
         if '_switch_job' in c:
             if not self._source_allows(c):
                 return {'result':'refused', 'why':'authority_changed'}
@@ -1821,10 +1817,7 @@ class Elevator:
         try:
             delivery = await self._deliver_card(lambda s: self.card_msg(c, s), only, c["id"])
             if c["kind"] == "secret" or on_card is not None:
-                # The callback is a delivery receipt, not a card-construction
-                # hook.  Keep the one-argument contract, but expose the exact
-                # fan-out state so CLI callers never claim "sent" for queued,
-                # offline, or failed delivery.
+                # Report actual fan-out, including queued, offline and failed delivery.
                 c["delivery_status"] = (
                     "sent" if delivery.get("complete") else
                     "partial" if delivery.get("accepted") and delivery.get("queued") else
@@ -2003,7 +1996,7 @@ class Elevator:
                 detail = "passkey_rejected" if why == "passkey_bad" else "passkey_missing"
                 return self._sudo_verification_failed(c, detail)
             await self.host.send_app(s, {"t": "elev_refused", "id": c["id"], "why": refused_word(why)})
-            if why == "unverified_trigger" and c["kind"] == "secret" and not c.get("busy") and self._signed_by(s, c, obj):
+            if why == "unverified_trigger" and (c["kind"] == "secret" or "_owner_live" in c) and not c.get("busy") and self._signed_by(s, c, obj):
                 self._finish(c, {"result": "refused", "why": "authority_changed"})
             return
         sk = self.st.sign_key(s.device)
@@ -2806,9 +2799,18 @@ class Elevator:
                 await w.drain()
                 w.close()
                 return
+            op = req.get("t") if isinstance(req, dict) else None
+            payment = op == "policy_cli" and req.get("action") == "payment"
+            fetch = op == "files" and req.get("op") == "fetch"
+            owner_card = payment or fetch or op == "sudo"
+            agent = self.host.agent if owner_card else None
+            send = getattr(agent, "cur_send", None)
+            if owner_card and uid == os.getuid():
+                from . import approval_material
+                await approval_material.observe_phone_delivery(self.host, peer)
             app_scope = application_ingress.native(self.host, w, line, peer, uid)
             app_scope.__enter__()
-            if isinstance(req, dict) and req.get("t") in ("sudo", "secret", "secret_out", "fn", "secret_run"):
+            if owner_card or op in ("secret", "secret_out", "fn", "secret_run"):
                 from . import bounded_plan, approval_review, provenance, ctl_auth
                 if peer is None and sys.platform == "darwin":
                     from .core.process_evidence import peer_pid
@@ -2820,7 +2822,15 @@ class Elevator:
                     from . import approval_material
                     chat_source, chat_proof = await asyncio.to_thread(
                         approval_material.probe_secret_source, approval_material.verified_secret_chat, self.host, peer)
-                if req['t'] == 'secret_out' and uid == os.getuid():
+                if owner_card and uid != os.getuid():
+                    raise Refused("group_source")
+                if owner_card and send is not None:
+                    if provenance.turn_source(agent) == provenance.phone():
+                        proof = await asyncio.to_thread(approval_material.verified_secret_chat, self.host, peer)
+                        incoming_origin = proof[1] if proof and proof[0] is agent else None
+                    else:
+                        incoming_origin = await asyncio.to_thread(approval_material.secret_request_origin, self.host, peer)
+                elif req['t'] == 'secret_out' and uid == os.getuid():
                     incoming_origin = await asyncio.to_thread(approval_material.pickup_caller_origin, self.host, peer)
                 elif chat_source:
                     incoming_origin = chat_source[1]
@@ -2833,9 +2843,27 @@ class Elevator:
                 verified_token = None if req['t'] == 'secret_out' else card_turn.verified(self.host, incoming_origin)
                 agent_pids = self.host._agent_pids()
                 caller = ctl_auth.refusal(peer, os.getpid(), agent_pids) if incoming_origin is None else None
-                if incoming_origin is None and caller is None and ctl_auth.has_tty(peer):
+                if incoming_origin is None and caller is None and ctl_auth.has_tty(peer) and not (owner_card and send is not None):
                     turn = self.host.hist_add({"k": "host", "name": "Agent J 主机", "text": "本人在本机终端发起这项受控操作。"}, "", "done")
                     incoming_origin = approval_review.remember(self.host, turn, provenance.terminal())
+                if owner_card:
+                    roster = getattr(agent, 'claude_children', None)
+                    # Recheck the original issuer even if another turn starts while the signed card waits.
+                    def owner_live():
+                        return (self.host.agent is agent and (send is None or
+                                (getattr(send, 'state', None) not in ('cancelled', 'failed') and incoming_origin == getattr(send, 'approval_origin', None)
+                                 and provenance.owner_intent(getattr(send, 'source', None), send)
+                                 and approval_material.feedback_pairing_live(self.host, send))))
+                    valid = (owner_live() and send is getattr(agent, 'cur_send', None)
+                             and card_turn.owner_source(incoming_origin) and application_ingress.allowed(self.host)
+                             and provenance.owner_speaking(agent) and not getattr(agent, 'peer_low', False)
+                             and (not roster or roster.live() and roster.send is send and not roster.notice))
+                    if not valid and send and provenance.owner_intent(getattr(send, 'source', None), send) and application_ingress.tainted(self.host):
+                        self.host._renew_own_claude = getattr(agent, 'proc', None)
+                    sudo_card = norm_sudo(req) if op == 'sudo' else None
+                    if not valid and not payment and not (op == 'sudo' and peer == os.getpid() and send is None
+                            and provenance.turn_source(agent) == provenance.terminal() and not provenance.untrusted_turn(agent)):
+                        raise Refused("group_source")
                 origin_token = approval_review.ORIGIN.set(incoming_origin or {})
             if isinstance(req, dict) and req.get("t") == "fn":
                 from . import functions
@@ -2982,8 +3010,13 @@ class Elevator:
                     raise Refused("shape", "policy action")
 
                 observation = {}
-                ans = await self.host.ask(tool, params, batch=False, **({'_receipt':observation} if action == 'broker.execute' else {}))
+                options = {'_receipt': observation} if action == 'broker.execute' else {}
+                if payment:
+                    options['_host_card'] = valid
+                ans = await self.host.ask(tool, params, batch=False, **options)
                 res = {"result":"approved" if ans.get("behavior") == "allow" else "denied"}
+                if payment and not (valid and owner_live()):
+                    res = {"result":"denied"}
                 if action == 'broker.execute':
                     from .action_policy import CLI_REASONS
                     reason = observation.get('reason')
@@ -3138,7 +3171,8 @@ class Elevator:
             if isinstance(req, dict) and req.get("t") == "files":
                 from . import local_files
                 if req.get("op") == "fetch":
-                    res = await self.host.local_files.fetch(req)
+                    issued = card_turn.capture(self.host)
+                    res = await self.host.local_files.fetch(req, lambda: owner_live() and card_turn.live(self.host, issued))
                 elif req.get("op") == "status":
                     res = {"ok": True, **local_files.snapshot(self.st)}
                 else:
@@ -3280,7 +3314,7 @@ class Elevator:
             else:
                 if not isinstance(req, dict) or req.get("t") not in KINDS:
                     raise Refused("shape", "t: sudo | secret | secret_out | secret_result")
-                card = norm_sudo(req) if req["t"] == "sudo" else norm_secret(req, self.st.root)
+                card = sudo_card if req["t"] == "sudo" else norm_secret(req, self.st.root)
                 card["reason"] = card["why"] if card["kind"] == "sudo" else card["purpose"]
                 if card["kind"] == "secret":
                     spec = card['dest_spec']
@@ -3318,14 +3352,13 @@ class Elevator:
                         await w.drain()
                 if card["kind"] == "sudo":
 
-
                     async def eof():
                         with contextlib.suppress(Exception):
                             await r.read()
                         if not gone.done():
                             gone.set_result(True)
                     watch = asyncio.create_task(eof())
-                    res = await self.request(card, gone, on_card)
+                    res = await self._request(card, gone, on_card, _owner_live=owner_live if send else None)
                 elif existing:
 
 
@@ -3626,6 +3659,7 @@ def _sx_report(res: dict, as_json: bool) -> int:
         print(f"GRANT_REVOKED: {res['grant']} · 本机已撤回，等待 {res.get('pending', 0)} 台主机确认 / revoked here; waiting for peer acknowledgement")
     else:
         why = {"not_same_owner": "对方不是「同一个主人」好友 / not a Same owner friend",
+               "caller": "须由主人自己的主 Agent 会话在主人回合里单独运行这条命令（不接管道、分号或 $变量）/ run this as one plain command from the owner's own main Agent session during an owner turn (no pipes, ';' or $variables)",
                "old_peer": "对方的 Agent J 版本太旧，先升级它 / the other host's Agent J is too old: upgrade it first",
                "owner": "主人拒绝或没有批准 / the owner declined or did not answer",
                "no_passkey": "批准没有经过 Face ID / 指纹 / the allow carried no Face ID",

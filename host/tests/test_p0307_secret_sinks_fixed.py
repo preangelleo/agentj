@@ -30,7 +30,7 @@ SECRET = {
         'sinks': {'Mail.secret_card.sink': {
             "''.join", 'any', 'bool', 'bytearray', 'bytes', 'bytes(value).decode', 'elevate.sink_write_gate', 'len', 'ord',
             'password_provider', 'pw.encode', 'pw.split', 'read_config', 'read_state', 'res.get', 'save_state',
-            'self.wake.set', 'store_secret', 'test_connection'}},
+            'loop.call_soon_threadsafe', 'store_secret', 'test_connection'}},
         'writes': {'store_secret': (0, 2), 'save_state': (0,)},
         'origins': {'cfg': {'read_config(self.st)'}, 'path': {'str(root(self.st) / SECRET)'}, 'st2': {'read_state(self.st)'}},
         'gate_before': {'Mail.secret_card.sink': ('test_connection', 'store_secret')},
@@ -173,6 +173,19 @@ class SinksFixed(unittest.TestCase):
         self.assertEqual(odd, [], 'register the sink in a card dict literal so this test can see it')
         self.assertEqual(found - set(SECRET) - set(OTHER), set(), 'new sink site: register it (and its fixed target) here')
         self.assertEqual((set(SECRET) | set(OTHER)) - found, set(), 'stale registration')
+
+    def test_mail_sink_only_schedules_the_host_wake_event(self):
+        fns = _functions(_parse('mail.py'))
+        card, sink = fns['Mail.secret_card'], fns['Mail.secret_card.sink']
+        # The worker may signal the owning event loop, never forward secret material.
+        bindings = [n for n in ast.walk(card) if isinstance(n, ast.Name)
+                    and n.id == 'loop' and isinstance(n.ctx, ast.Store)]
+        self.assertEqual(len(bindings), 1)
+        self.assertTrue(any(isinstance(n, ast.Assign) and n.targets == bindings and n.lineno < sink.lineno
+                            and ast.unparse(n.value) == 'asyncio.get_running_loop()' for n in card.body))
+        scheduled = [ast.unparse(n) for n in ast.walk(sink)
+                     if isinstance(n, ast.Call) and ast.unparse(n.func) == 'loop.call_soon_threadsafe']
+        self.assertEqual(scheduled, ['loop.call_soon_threadsafe(self.wake.set)'])
 
     def test_secret_sink_calls_and_targets_are_host_fixed(self):
         for (rel, where, _kind), reg in SECRET.items():

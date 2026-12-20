@@ -27,6 +27,7 @@ from . import privacy, shared_hook, danger, provenance, handoff, approval_jev, h
 from .shared_state import AgentState
 from .agent import hooks_blocked, _bin, CLAUDE_EFFORTS
 from .shared_risk import RiskGuard
+from .list_approval import NativeContext
 from . import shared_opencode_hook
 
 CONTROL_WAIT = 600
@@ -352,6 +353,45 @@ class RecentIds:
         self._ids.clear()
 
 
+@dataclass(frozen=True)
+class _ClaudeProcess:
+    pid: int
+    start: object
+
+
+@dataclass(frozen=True)
+class _ClaudePreflight(NativeContext):
+    """Shared Claude uses an attached registry row, not a spawned adapter.proc."""
+    attachment: dict
+    turn: tuple
+    directory: str
+    call_id: str | None = None
+
+    @classmethod
+    def capture(cls, adapter, cwd, event=None):
+        process = _ClaudeProcess(*adapter._generation())
+        turn = adapter._stop_context()
+        # NativeContext.session is the opaque continuation key in list_approval.
+        # Bind it to the registry generation, never reuse an unbound approval.
+        key = json.dumps(['shared-claude', turn[1], process.start or {'unbound': uuid.uuid4().hex}])
+        event = event or {}
+        call = event.get("tool_use_id")
+        if (not isinstance(call, str) or not 0 < len(call) <= 128 or not process.start
+                or event.get("session_id") != turn[1] or event.get("agent_id") or event.get("parent_tool_use_id")
+                or event.get("cwd", adapter.cfg["dir"]) != cwd):
+            call = None
+        return cls(adapter, process, os.path.realpath(cwd), key, adapter.session, turn,
+                   os.path.realpath(adapter.cfg['dir']), call)
+
+    def live(self, host):
+        a = self.adapter
+        return (a.host is host and host.agent is a and a.session is self.attachment
+                and bool(self.turn[1]) and a._stop_current(self.turn)
+                and type(self.process.pid) is int and self.process.pid > 0
+                and a._generation() == (self.process.pid, self.process.start)
+                and os.path.realpath(a.cfg['dir']) == self.directory)
+
+
 class SharedClaudeAgent(Agent):
     kind = "claude"
 
@@ -642,7 +682,12 @@ class SharedClaudeAgent(Agent):
 
     def authentic(self, event) -> bool:
 
-        if not isinstance(event, dict) or not self.session:
+        if not isinstance(event, dict):
+            return True
+        if not self.session:
+            # A reconnect can leave the socket alive without an attached session.
+            if event.get('_agentj_token'):
+                event['_agentj_detached'] = True
             return True
         sid = event.get("session_id")
         served = sid == self.session.get("sessionId") or (
@@ -660,6 +705,7 @@ class SharedClaudeAgent(Agent):
                 event["session_id"] = self.session["sessionId"]
                 event["_agentj_main_hook"] = True
                 return True
+            event['_agentj_detached'] = True
             told = self.__dict__.get("alias_told")
             if not told or told[0] != self.hook_token:
                 told = self.alias_told = (self.hook_token, set())
@@ -684,9 +730,13 @@ class SharedClaudeAgent(Agent):
             if emit:
                 emit("shared_hook_refused", reason=why, hook=str(event.get("hook_event_name") or "?")[:32])
         if (why is None and isinstance(tok, str) and self.hook_token and hmac.compare_digest(tok, self.hook_token)
-                and event.get("hook_event_name") in ("Stop", "SubagentStop", "PreToolUse", "PostToolUse", "PostToolUseFailure")
+                and event.get("hook_event_name") in ("Stop", "SubagentStop", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest")
                 and self._own_hook_process(event)):
-            event["_agentj_main_hook"] = True
+            # The socket discards PID and ancestry after authentication.
+            if event["hook_event_name"] == "PermissionRequest":
+                event["_agentj_timer_hook"] = True
+            else:
+                event["_agentj_main_hook"] = True
         return why is None
 
     def _own_hook_process(self, event):
@@ -716,17 +766,73 @@ class SharedClaudeAgent(Agent):
         self.hook_alias = (self.hook_token, sid, time.monotonic())
         return None
 
+    def _fingerprint_cwd(self, event):
+        """Resolve against the native working directory, retaining the pinned directory check."""
+        from . import uv_list
+        if event.get('hook_event_name') != 'PreToolUse':
+            return None
+        here = event.get('cwd')
+        base = self.cfg['dir']
+        dirs = [here, base] if isinstance(here, str) and os.path.isabs(here) and here != base else [base]
+        for cwd in dirs:
+            if uv_list.fingerprint_command(event.get('tool_name'), event.get('tool_input') or {},
+                                           cwd=cwd, env=uv_list.host_environment(self.host), host=self.host):
+                return cwd
+        return None
+
+    def _native_call(self, event):
+        """vr-full-allow-zero-card-1220d: the live main-thread native call this hook event names, else None.
+        Bound only at the project directory the verification was decided for (capture drops the call id when the
+        hook's cwd differs), so list_approval re-evaluates the same protected inventory; otherwise the unbound ask."""
+        native = _ClaudePreflight.capture(self, self.cfg['dir'], event)
+        return native if native.call_id and native.live(self.host) else None
+
+    def unavailable_fingerprint(self, event):
+        if self._fingerprint_cwd(event) is None:
+            return {}
+        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                'permissionDecisionReason': shared_hook.UNANSWERED}}
+
+    async def _fingerprint_preflight(self, tool, inp, gone, cwd, event):
+        # Claude may never ask for permission. A headless allow is not UV.
+        native = _ClaudePreflight.capture(self, cwd, event)
+        host = self.host
+        state = host.st
+        receipt = {}
+        answer = await host.ask(tool, inp, gone, _harness_permission=True, batch=False,
+                                grant_info=True, _native_context=native, _receipt=receipt)
+        proof = answer.get('grant_info') or {}
+        # Host.ask may await a harness notice after recording the decision.
+        from . import approval_level
+        if (answer.get('behavior') == 'allow' and (proof.get('uv') is True or approval_level.zero_card_proof(host, proof))
+                and native.live(host)
+                and host.st is state and not host.stopping.is_set() and not host.stopped()
+                and (gone is None or not gone.done()) and proof.get('sign_pub') and proof.get('device')
+                and state.sign_key(proof['device']) == proof['sign_pub']):
+            if 'preflight' in receipt:
+                event['_verified_preflight'] = native, receipt['preflight']
+            return None
+        if answer.get('behavior') == 'allow':
+            host.st.log('ask_done', tool=tool, decision='deny', reason='fresh_owner_uv_required')
+        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                'permissionDecisionReason': answer.get('message') or 'Owner verification required.'}}
+
     async def _background_child(self, event, gone=None) -> dict:
 
         from . import uv_list
         tool, inp = event.get('tool_name'), event.get('tool_input') or {}
-        from .shared_risk import credential_read_refusal
-        if (refusal := credential_read_refusal(self.host, tool, inp, self.cfg.get('dir'))) is not None:
+        from .shared_risk import native_refusal
+        if (refusal := native_refusal(self.host, tool, inp, self.cfg.get('dir'))) is not None:
             return refusal
         if uv_list.git_config_read(tool, inp):
             return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                     'permissionDecisionReason': uv_list.GIT_CONFIG_READ_UV}}
         if not uv_list.protected_targets(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host), host=self.host):
+            # A different session's process ancestry is not an owner or scheduled-task grant.
+            if self._fingerprint_cwd(event) is not None:
+                self.host.st.log('ask_done', tool=tool, decision='deny', reason='fresh_owner_uv_required', card=False)
+                return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                        'permissionDecisionReason': 'Cannot verify the source of this background action.'}}
             return {}
         answer = await self.host.ask(tool, inp, gone, batch=False, _harness_permission=True)
         if answer.get('behavior') == 'allow':
@@ -840,6 +946,8 @@ class SharedClaudeAgent(Agent):
     def _note_background(self, name, event):
 
         import time
+        from . import owner_schedule
+        owner_schedule.observe(self, name, event)
         shared_turn_origin.launched(self, name, event)
         aid = event.get("agent_id")
         if not aid:
@@ -1161,9 +1269,37 @@ class SharedClaudeAgent(Agent):
         return ("来自子 Agent：" if zh else "From sub-agent: ") + who
 
     async def hook_event(self, event):
+        from . import approval_repeat
+        if not isinstance(event, dict):
+            return {}
+        event.pop('_verified_preflight', None)
+        name, call = event.get('hook_event_name'), event.get('tool_use_id')
+        bound = isinstance(call, str) and 0 < len(call) <= 128
+        if bound and name in ('PreToolUse', 'PostToolUse', 'PostToolUseFailure'):
+            approval_repeat.invalidate_shared(self.host, call)
+        try:
+            result = await self._verified_hook_event(event)
+            record = event.pop('_verified_preflight', None)
+            if (record and name == 'PreToolUse' and bound and record[0].live(self.host)
+                    and not (result.get('hookSpecificOutput') or {}).get('permissionDecision')):
+                approval_repeat.note(self.host, *record[1])
+            return result
+        finally:
+            event.pop('_verified_preflight', None)
+            if bound and name == 'PermissionRequest':
+                approval_repeat.invalidate_shared(self.host, call)
+
+    async def _verified_hook_event(self, event):
         from . import host_turns
         with host_turns.native_completion_request(self.host) if self._completion_tool(event) else contextlib.nullcontext():
-            result = await self._scoped_hook_event(event)
+            from . import owner_schedule
+            with owner_schedule.request(self, event) as tick:
+                result = await self._scoped_hook_event(event)
+                if (tick and (result.get("hookSpecificOutput") or {}).get("decision", {}).get("behavior") == "allow"
+                        and not owner_schedule.live(self, tick)):
+                    self.host.st.log("shared_timer_expired", decision="deny", card=False)
+                    return {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                            "decision": {"behavior": "deny", "message": "Scheduled task authority expired."}}}
         if (isinstance(event, dict) and event.get("hook_event_name") == "PreToolUse" and not event.get("agent_id")
                 and event.get("tool_name") in ("Agent", "Task") and isinstance(result, dict)
                 and (result.get("hookSpecificOutput") or {}).get("permissionDecision") == "deny"):
@@ -1238,6 +1374,8 @@ class SharedClaudeAgent(Agent):
                 if self.session is None:
                     return self._unattached_hint(sid)
         if not self.session:
+            if event.get('_agentj_detached') or (sid and sid == self.cfg.get('shared_session_id')):
+                return self.unavailable_fingerprint(event)
             return {}
         if name == "SessionStart" and event.get("source") == "clear" and sid != self.session["sessionId"]:
             # /clear changes UUID, but never which desktop process we serve.
@@ -1259,7 +1397,7 @@ class SharedClaudeAgent(Agent):
         if sid != self.session["sessionId"]:
             if event.pop("_agentj_child", False) and name == "PreToolUse":
                 return await self._background_child(event, gone)
-            return {}
+            return self.unavailable_fingerprint(event) if event.get('_agentj_detached') else {}
         name = event.get("hook_event_name")
         aid = event.get("agent_id")
         retry = claude_auto_retry.current(self, event)
@@ -1541,20 +1679,29 @@ class SharedClaudeAgent(Agent):
                 event.get("tool_name"), event.get("tool_input"), event.get("cwd") or self.cfg["dir"])
         if name == "PreToolUse":
             from . import uv_list
-            from .shared_risk import credential_read_refusal
+            from .shared_risk import native_refusal
             tool, inp = event.get('tool_name'), event.get('tool_input') or {}
-            if (refusal := credential_read_refusal(self.host, tool, inp, self.cfg.get('dir'))) is not None:
+            if (refusal := native_refusal(self.host, tool, inp, self.cfg.get('dir'))) is not None:
                 return refusal
             if (event.get('agent_id') or event.get('parent_tool_use_id')) and uv_list.git_config_read(tool, inp):
                 return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                         'permissionDecisionReason': uv_list.GIT_CONFIG_READ_UV}}
-            if uv_list.native_verification_required(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host)):
-                answer = await self.host.ask(tool, inp, gone, _harness_permission=True, batch=False)
+            if (fingerprint_cwd := self._fingerprint_cwd(event)) is not None:
+                refusal = await self._fingerprint_preflight(tool, inp, gone, fingerprint_cwd, event)
+                if refusal is not None:
+                    return refusal
+            elif uv_list.native_verification_required(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host)):
+                # vr-full-allow-zero-card-1220d: bind this verification to the native call (tool_use_id) like the
+                # fingerprint preflight, so the PermissionRequest for the same call reuses it instead of a 2nd UV card.
+                native, receipt = self._native_call(event), {}
+                bound = {'grant_info': True, '_native_context': native, '_receipt': receipt} if native else {}
+                answer = await self.host.ask(tool, inp, gone, _harness_permission=True, batch=False, **bound)
+                if native and answer.get('behavior') == 'allow' and 'preflight' in receipt:
+                    event['_verified_preflight'] = native, receipt['preflight']
                 if answer.get('behavior') != 'allow':
                     return {'hookSpecificOutput': {'hookEventName':'PreToolUse', 'permissionDecision':'deny',
                         'permissionDecisionReason':answer.get('message') or 'Owner verification required for protected control files.'}}
-            elif not uv_list.fingerprint_command(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host),
-                                                 host=self.host):
+            else:
                 from . import delete_redirect
                 if (text := delete_redirect.denial(self.cfg, tool, inp)) is not None:
                     self.host.st.log('ask_done', agent=getattr(self, 'kind', 'claude'), tool=tool, decision='deny',
@@ -1567,9 +1714,10 @@ class SharedClaudeAgent(Agent):
             if getattr(self.host, "peers", None) is not None and not (event.get("agent_id") or event.get("parent_tool_use_id")):
                 from .owner_broker import parse as owner_command
                 req = owner_command(tool, inp, self.cfg["dir"])
-                if req and req['t'] == 'file_show':
+                if req and (req['t'] == 'file_show' or req.get('op') in ('ask', 'give', 'grant')):
                     return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'ask',
-                            'permissionDecisionReason': 'Agent J checks the current owner page for this file operation.'}}
+                            'permissionDecisionReason': 'Agent J checks the current owner page for this '
+                            + ('file operation.' if req['t'] == 'file_show' else 'key transfer.')}}
             return {}
         if name == "SessionStart" and not event.get("agent_id"):
             note = self._handoff_context(event.get("source"))
@@ -1655,9 +1803,27 @@ class SharedClaudeAgent(Agent):
                     origin = self.card_origin(self.card_agent[withdraw])
                     try:
                         ctx = approval_jev.transcript_context(event.get("transcript_path")) if event.get("transcript_path") else None
+                        # Match only a live, uniquely identified request. No digest-only match.
+                        native = None
+                        if tool == 'Bash' and not owner and event.get('tool_use_id'):
+                            here = self._fingerprint_cwd(dict(event, hook_event_name='PreToolUse'))
+                            if here:
+                                native = _ClaudePreflight.capture(self, here, event)
+                        # vr-full-allow-zero-card-1220d: credential reads / trust-root edits verified at PreToolUse.
+                        from . import uv_list
+                        if (native is None and not owner and event.get('tool_use_id') and uv_list.native_verification_required(
+                                tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host))):
+                            native = self._native_call(event)
                         answer = await self.host.ask(policy_registry.harness_tool(tool), inp, _harness_permission=True, batch=False, risk_scope=bool(cats), gone=withdraw, _receipt=receipt,
+                                                     **({"_native_context": native} if native else {}),
                                                      **({"context": ctx} if ctx is not None else {}),
                                                      **({"origin": origin} if origin else {}))
+                        if tool != 'AskUserQuestion' and not receipt.get('verified_once'):
+                            from . import shared_dialog
+                            answer = await shared_dialog.hook_answer(self, event, answer, receipt, withdraw)
+                            if answer is None:
+                                self.state.clear_card(tool)
+                                return {}  # the original terminal owns the decision
                     finally:
                         self.card_agent.pop(withdraw, None)
                         if withdraw in self.open_cards.get(digest, []):
@@ -1680,6 +1846,8 @@ class SharedClaudeAgent(Agent):
             detail = None if why in ('dismissed', 'verification_failed') else answer.get('message')
             decision = {"behavior":"allow"} if answer.get("behavior") == "allow" else {
                 "behavior":"deny", "message":refusal_intent.message(why,getattr(self.host,'lang','zh'),detail)}
+            if decision['behavior'] == 'allow' and answer.get('updatedPermissions'):
+                decision['updatedPermissions'] = answer['updatedPermissions']
             if tool == "AskUserQuestion":
                 # The native dialog needs the signed picks in updatedInput.
                 upd = answer.get("updatedInput") if decision["behavior"] == "allow" else None
@@ -1998,8 +2166,7 @@ class SharedClaudeAgent(Agent):
         if self.session is None and not await self.attach():
             return Result(pick(getattr(self.host, "lang", "zh"), "没清成：Claude 会话未连接", "No change: Claude session unavailable"), "error")
         # The phone queue already serializes phone turns. Also wait for DESKTOP turns, which do not occupy that queue.
-        # Never an approval answer: the control is typed only while _control_ready holds (both typings), and the one other
-        # key near here is the menu desk's "not now" on the recognised autocompact advisory (native_advisory.advisory).
+        # A control is typed only while _control_ready holds, including retries after a signed menu choice.
         import time
         started = time.monotonic()
         deadline = started + DESKTOP_IDLE_WAIT
@@ -3241,11 +3408,15 @@ class SharedClaudeAgent(Agent):
                     if via:
                         b = getattr(self.host, "busy", None)
                         sid = (self.session or {}).get("sessionId")
-                        if ids and proactive_origin(item) == "task" and not self.untrusted() and shared_turn_origin.notification_trusted(self,ids) and all(getattr(b, "launched", {}).get(f"shared-{self.kind}:{sid}:{t}") is False for t in ids):
+                        from . import owner_schedule
+                        if via == "loop" and owner_schedule.tick(self, item, text):
+                            continuation.other_input(self)
+                            self._host_turn("running")
+                        elif ids and proactive_origin(item) == "task" and not self.untrusted() and shared_turn_origin.notification_trusted(self,ids) and all(getattr(b, "launched", {}).get(f"shared-{self.kind}:{sid}:{t}") is False for t in ids):
                             self._host_turn("running")
                         else:
                             if not delivery_echo:
-                                continuation.invalidate(self)
+                                continuation.other_input(self)
                             self.native_source = provenance.system()
                             self.untrusted_foreign = self.peer_low = True
                             from . import application_ingress
@@ -3275,10 +3446,10 @@ class SharedClaudeAgent(Agent):
                         continue
                     if self._peer_source(item, text):
                         if not queued_notice.observe(self, item, self.offset - len(line), text, os.fstat(f.fileno()), line):
-                            continuation.invalidate(self)
+                            continuation.other_input(self)
                         continue
                     if not human_input(item, blocks, text):
-                        continuation.invalidate(self)
+                        continuation.other_input(self)
                         self.native_source = provenance.normalize(None)
                         application_ingress_span(self)
                         self.peer_low = self.peer_low or self.native_turn or self.phone_turn
@@ -3288,7 +3459,7 @@ class SharedClaudeAgent(Agent):
                     if self.untrusted_state == "pending" and provenance.names_untrusted(text):
                         self._mark_untrusted("running", provenance.names_untrusted(text, True))   # a native version that runs it without UserPromptSubmit
                     if self._from_phone(item, text):
-                        continuation.invalidate(self)
+                        continuation.other_input(self)
                         # Transcript labels and copied bodies are display data only.
                         # Only shared_turn_origin's host-held record attestation can
                         # upgrade a turn; all other phone-shaped input fails closed.
@@ -3298,9 +3469,9 @@ class SharedClaudeAgent(Agent):
                         self._held_seen(text)
                         continue
                     if self._control_echo(text):
-                        continuation.invalidate(self)
+                        continuation.other_input(self)
                         continue
-                    continuation.invalidate(self)
+                    continuation.other_input(self)
                     self.native_source = provenance.terminal_input(item, blocks, text)
                     application_ingress_span(self)
                     self.host.desktop_input(public_text(text), source=self.native_source)

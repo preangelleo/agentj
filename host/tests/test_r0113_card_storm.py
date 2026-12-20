@@ -41,6 +41,18 @@ class StormBase(tt._Settled):
         self.assertIsNotNone(trust_taint.tainted(self.h.agent))
         return send
 
+    def answer_native(self, tool):
+        """Native selection is independent of the UV count and never reuses a UV signature."""
+        from agentj import wire
+        for q in list(self.h.questions.values()):
+            if q.fut.done():
+                continue
+            self.assertEqual(tool, q.qs[0]['q'])
+            self.assertEqual(['allow', 'deny'], [o['l'] for o in q.qs[0]['o']])
+            msg = approvals.question_message(self.h.channel, self.ph.did, q.qid, 'answer', q.qs, [[1]])
+            self.h._q_answer(self.s, dict(id=q.qid, sig=wire.b64u(self.ph.sk.sign(msg)), pick=[[1]]))
+            self.assertEqual('answer', q.fut.result()[0])
+
     async def step(self, send, tool, inp, *, approve=True):
         """One native permission request; a card that appears is answered by the paired phone. → (cards, answer)."""
         self.h.agent.cur_send = send
@@ -53,6 +65,7 @@ class StormBase(tt._Settled):
             for _ in range(800):
                 if task.done():
                     break
+                self.answer_native(tool)
                 pending = [a for a in self.h.asks.values() if not a.fut.done()]
                 if pending:
                     seen += 1

@@ -7,7 +7,7 @@ export const EAGER = 1024 * 1024;            // pictures up to this size load wi
 export const LRU_MAX = 64 * 1024 * 1024;
 export const MAX_ITEMS = 24;                 // P194: = the host's per-page cap (a gallery reply is one page)
 const MIB = 1024 * 1024;
-export const CAPS = { image: 10 * MIB, audio: 25 * MIB, video: 50 * MIB, pdf: 25 * MIB, html: 2 * MIB, file: 25 * MIB };
+export const CAPS = { image: 10 * MIB, audio: 25 * MIB, video: 50 * MIB, pdf: 25 * MIB, html: 4 * MIB, file: 25 * MIB };
 export const WHYS = ['failed', 'too_big', 'outside', 'secret', 'type', 'gone', 'masked', 'too_many',   // P194: masked / too_many
   'private', 'key_file', 'key_content', 'key_card'];   // P211: agentj's folder (others) · credential file · real key · pickup card
 export const HTML_CSP = "default-src 'none'; script-src 'none'; connect-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";   // no network at all
@@ -53,6 +53,10 @@ export function sanitize(t) {
       ...(privateOffer(m.download,m.bytes)&&(!m.download.sha256||m.download.sha256===m.sha256)?{download:privateOffer(m.download,m.bytes)}:{}) }));
   const skip = (Array.isArray(t && t.media_skip) ? t.media_skip : []).filter((s) => s && typeof s.name === 'string' && WHYS.includes(s.why))
     .slice(0, MAX_ITEMS * 2).map((s) => ({ name: cardName(s.name), why: s.why, bytes: Number.isInteger(s.bytes) && s.bytes > 0 ? s.bytes : 0,
+      ...(typeof s.ref === 'string' && s.ref.length <= 1024 ? {ref: s.ref} : {}),
+      ...(s.why === 'too_big' && Number.isSafeInteger(s.max_bytes) && s.max_bytes > 0
+        && (s.scope === 'file' || (s.scope === 'page' && Number.isSafeInteger(s.used_bytes) && s.used_bytes >= 0))
+        ? {scope: s.scope, max_bytes: s.max_bytes, ...(s.scope === 'page' ? {used_bytes: s.used_bytes} : {})} : {}),
       ...(privateOffer(s.download,s.bytes)?{download:privateOffer(s.download,s.bytes)}:{}),
       // P424 #142: where a key-like refusal is — the line and a two-character masked hint (never the text)
       ...(Number.isInteger(s.line) && s.line > 0 && s.line < 1e8 && typeof s.hint === 'string' && s.hint.length <= 4 ? { line: s.line, hint: s.hint } : {}) }));
@@ -105,7 +109,11 @@ export function placeSlots(refs, items, skips = []) {
   const rs = refs.map(normRef);
   rs.forEach((r, i) => {
     const m = items.find((x) => !used.has(x.mid) && normRef(x.ref) === r);
-    if (m) { at[i] = { mid: m.mid }; used.add(m.mid); }
+    if (m) { at[i] = { mid: m.mid }; used.add(m.mid); return; }
+    // A directory may be delivered as a differently named ZIP. Keep an exact refusal or private
+    // offer on its own link, ahead of unrelated items that happen to share its basename.
+    const k = r ? skips.findIndex(s => s.ref && normRef(s.ref) === r) : -1;
+    if (k >= 0) { at[i] = { skip: k }; usedSkip.add(k); }
   });
   const byName = (r) => { const n = base(r), all = n ? items.filter((x) => x.name === n) : []; return all.length === 1 ? all[0] : null; };
   rs.forEach((r, i) => {
@@ -119,8 +127,8 @@ export function placeSlots(refs, items, skips = []) {
     if (m) { at[i] = { mid: m.mid }; return; }
     const n = base(r);
     if (!n) return;
-    let k = skips.findIndex((s, j) => !usedSkip.has(j) && s.name === n);
-    if (k < 0) k = skips.findIndex((s) => s.name === n);
+    let k = skips.findIndex((s, j) => !s.ref && !usedSkip.has(j) && s.name === n);
+    if (k < 0) k = skips.findIndex((s) => !s.ref && s.name === n);
     if (k >= 0) { at[i] = { skip: k }; usedSkip.add(k); }
   });
   return { at, rest: items.filter((m) => !used.has(m.mid)), restSkips: skips.filter((_, j) => !usedSkip.has(j)) };

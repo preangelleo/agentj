@@ -7,7 +7,7 @@ import re
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 CHUNK = 65536
-MAX_BYTES = 100 * 1024 * 1024
+MAX_BYTES = 100_000_000
 _ID = re.compile(r'[0-9a-f]{32}')
 _CHANNEL = re.compile(r'[A-Za-z0-9_-]{22}')
 

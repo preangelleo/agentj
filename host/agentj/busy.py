@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 from . import fence
+import shutil
 import stat
 import sys
 import threading
@@ -273,6 +274,11 @@ def read_items(root, now: float | None = None) -> list[dict]:
             it.update(restart_meta(raw), **end_meta(raw))
             if raw.get("status") in ("queued", "running", "stalled"):
                 it["status"] = raw["status"]
+            if raw.get("status") == "queued" and raw.get("waiting_for") in ("predecessor", "relay"):
+                it["waiting_for"] = raw["waiting_for"]
+            if (it.get("status") in ("running", "stalled") and type(raw.get("delivery_started")) in (int, float)
+                    and it["since"] <= raw["delivery_started"] <= now):
+                it["running_since"] = raw["delivery_started"]
             if raw.get("status") == "stalled":
                 it["stall_action"] = "notify-owner"
                 if type(raw.get("stalled_at")) in (int, float):
@@ -1985,6 +1991,7 @@ class Board:
             used.add(c)
             out.append({"id": v["key"][-40:], "who": v["who"], "kind": v["kind"], "label": v["label"],
                         **({"lk": v["lk"]} if v.get("lk") else {}), "since": v["since"], "c": c, **task_meta(v), **(self.evidence.get(v["key"], {})), **({"status": v["status"]} if "status" in v else {}),
+                        **{k: v[k] for k in ("waiting_for", "running_since") if k in v},
                         **({"progress": p} if (p := self.__dict__.get("progress", {}).get(v["key"])) else {}),
                         **({"auto": True} if v.get("auto") else {})})
         return out
@@ -2054,7 +2061,7 @@ class Board:
         if fn is None:
             return None
         try:
-            running = counts(self.items())["task_count"]
+            running = sum(t.get("status") not in ("queued", "unknown") for t in self.items())
             return max(1, min(64, running + int(fn(running)["can_start"])))
         except Exception:  # noqa: BLE001 — display only
             return None
@@ -2081,7 +2088,7 @@ def detail_of(v: dict, last: dict | None, run=subprocess.run) -> dict:
     wid = v["key"][-40:]
     d = {"id": wid, "who": v["who"], "kind": v["kind"], "label": v["label"], "since": v["since"],
          **({"lk": v["lk"]} if v.get("lk") else {})}
-    d.update({k: v[k] for k in ("detected", "reported", "conflict", "source", "live_pids") if k in v})
+    d.update({k: v[k] for k in ("detected", "reported", "conflict", "source", "live_pids", "status", "waiting_for", "running_since") if k in v})
     src = v["key"].split(":", 1)[0]
     d["src"] = ("unit" if src == "unit" else "file" if src in ("cli", "run") else "workflow" if src == "wf"
                 else "codex" if src.endswith("codex") else "opencode" if src.endswith("opencode") else "claude")
@@ -2112,7 +2119,7 @@ def save_colors(root, colors: dict) -> None:
 
 PER_JOB_MIB = 700            # a headless Agent (claude -p / codex exec / opencode run) and its tools, typical resident size
 RESERVE_MIB = 1024           # kept free for the owner's own programs
-CPU_SHARE = 0.8              # never plan past 80 % of the cores
+CPU_SHARE = 0.8              # normal budget after the first worker
 CAP_MAX = 16
 
 
@@ -2129,8 +2136,8 @@ def _mem_available_mib() -> int | None:
             out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
             m = re.search(r"page size of (\d+) bytes", out)
             page = int(m.group(1)) if m else 4096
-            pages = sum(int(x) for x in re.findall(r"Pages (?:free|inactive|speculative):\s+(\d+)", out))
-            return pages * page // (1024 * 1024) if pages else None
+            counts = re.findall(r"Pages (?:free|inactive|speculative):\s+(\d+)", out)
+            return sum(map(int, counts)) * page // (1024 * 1024) if counts else None
     if sys.platform == "win32":
         with contextlib.suppress(Exception):
             import ctypes
@@ -2188,37 +2195,168 @@ def capacity(running: int = 0, cores: int | None = None, load: float | None = -1
     if avail_mib == -1:
         avail_mib = _mem_available_mib()
     cpu_room = cores * CPU_SHARE - load if load is not None else cores / 2 - running
+    # Only CPU can yield the first slot.
+    floor = running == 0 and cpu_room < 1
+    if floor:
+        cpu_room = 1
     mem_room = (avail_mib - RESERVE_MIB) / PER_JOB_MIB if avail_mib is not None else cpu_room
     more = max(0, min(CAP_MAX, int(min(cpu_room, mem_room))))
-    tight = "cpu" if cpu_room <= mem_room else "memory"
+    tight = "memory" if avail_mib is not None and (mem_room < 1 or mem_room < cpu_room) else "cpu"
     if pressure:
         more, tight = 0, "memory_pressure"
+    if not more:
+        zh, en = REASONS[tight] + "，新任务排队中", f"queued ({tight})"
+    elif floor:
+        zh, en = "当前无任务运行，保留一个启动名额", "one first-worker slot"
+    else:
+        zh, en = f"可再起 {more} 条", f"room for {more} more"
     return {"cores": cores, "load1": load, "mem_available_mib": avail_mib, "running": running, "can_start": more,
             "limited_by": tight if more < CAP_MAX else None,
-            "advice_zh": (f"机器空，可再起 {more} 条" if more else "机器紧，新活先排队，等手上的完成再起"),
-            "advice_en": (f"room for {more} more" if more else "busy: queue new work until something finishes")}
+            "first_slot": floor and more == 1, "advice_zh": zh, "advice_en": en}
+
+
+WARN_AFTER = 600
+WARNING = ("后台已排队 10 分钟以上，请用 agentj busy list 查看原因，勿重复提交。",
+           "Queued for 10 minutes or more. Check agentj busy list. Do not resubmit.")
+REASONS = {
+    "memory": "可用内存不足",
+    "memory_pressure": "内存压力过高",
+    "cpu": "CPU 负载高",
+    "admission": "等待启动名额",
+    "predecessor": "等待前序任务",
+    "relay": "等待中继并发名额",
+}
+
+
+def _diagnostic(argv):
+    name, args = Path(argv[0]).name, argv[1:]
+    if name in ("uptime", "vm_stat", "free") and not args:
+        target = Path("/usr/bin") / name
+    elif name == "agentj":
+        target = Path(sys.executable).parent / "agentj"
+        if args[:2] in (["doctor", "--read-only"], ["busy", "capacity"]):
+            allowed, flags = {"--json"}, args[2:]
+        elif args[:2] == ["busy", "show"] and len(args) >= 3 and not args[2].startswith("-"):
+            allowed, flags = {"--json", "--no-units"}, args[3:]
+        elif args[:2] == ["busy", "list"]:
+            allowed, flags = {"--json", "--no-units"}, args[2:]
+        else:
+            return None
+        if len(flags) != len(set(flags)) or not set(flags) <= allowed:
+            return None
+    else:
+        return None
+    resolved = shutil.which(argv[0])
+    if resolved and os.path.realpath(resolved) == os.path.realpath(target):
+        return [str(target), *args]
+    return None
+
+
+def _queue_details(tasks, root):
+    queued = [t for t in tasks if t.get("status") == "queued"]
+    if not queued:
+        return
+    c = _capacity_at(root)
+    now = time.time()
+    reason = c["limited_by"] if not c["can_start"] else "admission"
+    for task in queued:
+        age = max(0, int(now - task["since"]))
+        task.update(waited_seconds=age, limited_by=task.get("waiting_for", reason),
+                    load1=c["load1"], mem_available_mib=c["mem_available_mib"])
+        if age >= WARN_AFTER:
+            task["warning"] = WARNING[0]
+            task["warning_en"] = WARNING[1]
+
+
+def _queue_text(task):
+    reason = task["limited_by"]
+    mem = task["mem_available_mib"]
+    load = task["load1"]
+    return (f"{REASONS.get(reason, '等待资源')} (limited_by={reason}) · load1={load if load is not None else '—'} · "
+            f"mem={mem if mem is not None else '—'} MiB" +
+            (f" · {task['warning']} / {task['warning_en']}" if task.get("warning") else ""))
+
+
+def _verified_since(host, item):
+    key = item["key"]
+    evidence = host.busy.evidence.get(key)
+    if evidence is None:
+        return None
+    if not item.get("pid"):
+        row = getattr(host, "_busy_native", {}).get(key, {})
+        task = row.get("task")
+        if task is not None and not task.done() and not task.cancelling():
+            return row.get("queued_since")
+        return None
+    source = evidence.get("source", {})
+    pid, start = source.get("pid"), source.get("start")
+    if not pid or not start:
+        return None
+    if item.get("dispatch_bound"):
+        run = host.dispatch_registrations.runs.get(key)
+        if run and run.waiting and not run.admitted and (run.pid, run.start) == (pid, start):
+            return run.item["since"]
+        return None
+    launch = host.busy.launch
+    with launch.lock:
+        pin = launch.jobs.get(key)
+        if isinstance(pin, dict) and (pin.get("pid"), pin.get("proc_start")) == (pid, start):
+            return pin.get("started")
+    return None
+
+
+def notify_queue(host, now=None):
+    """One fixed system notice per batch of verified waiters."""
+    board = host.busy
+    now = time.time() if now is None else now
+    queued = {v["key"]: v for v in board.outside if v.get("status") == "queued"}
+    told = host.__dict__.setdefault("_busy_queue_warned", set())
+    told.intersection_update(queued)
+    if not queued or host.agent is None or host.stopped():
+        return
+    overdue = {key for key, v in queued.items() if key not in told
+               and (since := _verified_since(host, v)) is not None and now - since >= WARN_AFTER}
+    if not overdue:
+        return
+    from . import provenance
+    from .compose import Send
+    text = WARNING[host.lang == "en"]
+    page = host.hist_add({"k": "agent", "via": "auto", "name": "agentj", "text": text}, "", "open")
+    send = Send("busy_wait", uuid.uuid4().hex, page["id"], text=text, by="busy_wait", source=provenance.system())
+    host.agent.submit(send)
+    told.update(overdue)
+
+
+def _running_at(root):
+    return sum(v.get("status") in ("running", "stalled") for v in read_items(root))
+
+
+def _capacity_at(root):
+    return capacity(running=_running_at(root))
 
 
 
 def wait_capacity(stop, path=None, interval=LOAD_EVERY, *, on_wait=None):
     """Queue against observed resources. Signals and busy stop cancel before exec."""
-    announced = False
+    announced = warned = False
+    started = time.monotonic()
     while not stop.is_set():
         if path is not None and not path.exists():
             return False
-        running = 0
-        if path is not None:
-            running = sum(v.get("status") in ("running", "stalled") for v in read_items(path.parents[2]))
-        available = capacity(running=running)["can_start"]
+        sample = _capacity_at(path.parents[2]) if path is not None else capacity(running=0)
+        available = sample["can_start"]
         if available > 0:
             from .busy_dispatch import reserve_capacity
-            if path is None or reserve_capacity(path, available):
+            if path is None or reserve_capacity(path, available, first_slot=sample.get("first_slot", False)):
                 return not stop.is_set()
         if on_wait:
             on_wait()
         if not announced:
             print("机器紧，等待资源；可取消 / queued for resources; cancellable", file=sys.stderr)
             announced = True
+        if not warned and time.monotonic() - started >= WARN_AFTER:
+            print(" / ".join(WARNING), file=sys.stderr)
+            warned = True
         stop.wait(interval)
     return False
 
@@ -2269,6 +2407,7 @@ def cmd_busy(a) -> int:
         tasks = snapshot["tasks"]
         if a.no_units:
             tasks = [t for t in tasks if t.get("source", {}).get("kind") != "unit" and not t["id"].startswith("unit:")]
+        _queue_details(tasks, root)
         snapshot = {**snapshot, "tasks": tasks, **totals}
         partial = None
         if not snapshot["complete"]:
@@ -2285,22 +2424,16 @@ def cmd_busy(a) -> int:
                 print(partial)
             print(" ".join(f"{k}={snapshot[k]}" for k in totals))
             for t in tasks:
-                d = t.get("since") and _dur(time.time() - t["since"])
+                d = t.get("since") and _dur(max(0, time.time() - t.get("running_since", t["since"])))
                 print(" · ".join(x for x in (t['who'] or '临时助理', t['label'], state_label(t),
-                                             d and (f"已排队 {d[0]} / waiting {d[1]}" if t.get("status") == "queued" else f"已运行 {d[0]} / running {d[1]}"), t.get("progress")) if x))
+                                             d and (f"已排队 {d[0]} / waiting {d[1]}" if t.get("status") == "queued" else f"已运行 {d[0]} / running {d[1]}"),
+                                             _queue_text(t) if "waited_seconds" in t else None,
+                                             t.get("progress")) if x))
             if not tasks:
                 print("没有在后台干活的 Agent / nothing running")
         return 0
     if a.busy_cmd == "capacity":
-        b = Board(root, verify_sources=True)
-        with contextlib.suppress(Exception):
-            b.refresh_outside(units=True)
-        try:
-            b.refresh_sources()
-            running = counts(b.items())["task_count"]
-        except Exception:  # noqa: BLE001
-            running = 0
-        c = capacity(running)
+        c = capacity(_running_at(root))
         if a.json:
             print(json.dumps(c, ensure_ascii=False))
         else:
@@ -2315,12 +2448,28 @@ def cmd_busy(a) -> int:
         b.refresh_outside(units=not a.no_units)
         b.refresh_sources()
         d = b.detail(a.id)
+        if d is None:
+            # Native jobs without a pid need serve evidence.
+            from .cli import _ctl_quiet
+            from .state import State
+            result = _ctl_quiet(State(), {"cmd": "busy_list"})
+            if result and result.get("ok"):
+                d = next((t for t in result["busy"]["tasks"]
+                          if t["id"] == a.id and t.get("status") == "queued"), None)
+        if d:
+            _queue_details([d], root)
         if a.json:
             print(json.dumps(d, ensure_ascii=False))
         elif d is None:
             print("没有这一条（已结束？）/ not running", file=sys.stderr)
         else:
             print(f"{d['who'] or '临时助理'} · {d['label']}")
+            if "waited_seconds" in d:
+                zh, en = _dur(d["waited_seconds"])
+                print(f"{state_label(d)} · 已排队 {zh} / waiting {en} · {_queue_text(d)}")
+            elif "running_since" in d:
+                zh, en = _dur(max(0, time.time() - d["running_since"]))
+                print(f"{state_label(d)} · 已运行 {zh} / running {en}")
             if d.get("last"):
                 print("最近 / latest: " + d["last"]["text"])
             if d.get("cmd"):
@@ -2440,6 +2589,8 @@ def cmd_busy(a) -> int:
                       unit=current_unit(), **end_meta({"ok_exit": getattr(a, "ok_exit", None),
                                                        "harness_task": None if getattr(a, "managed", False) else harness_task()}))
             it = {**it, **restart_meta(it), "status": "queued"}
+            if after:
+                it["waiting_for"] = "predecessor"
             if dispatch:
                 it.update(dispatch_bound=True, since=dispatch["since"])
             path = write_item(root, it)
@@ -2490,8 +2641,21 @@ def cmd_busy(a) -> int:
 
             try:
                 predecessors_done = not after or busy_registration.wait_after(after, stop, path, checkpoint)
-                if not predecessors_done or not wait_capacity(stop, path, **({"on_wait": checkpoint} if dispatch else {})):
-                    code = 130 if not terminated else 143
+                if not predecessors_done or stop.is_set() or not path.exists():
+                    code = 143 if terminated else 130
+                    return code
+                if after:
+                    it.pop("waiting_for", None)
+                    write_item(root, it)
+                # Keep registered argv intact.
+                diagnostic = None if dispatch or review_fd is not None else _diagnostic(cmd)
+                if diagnostic:
+                    cmd = diagnostic
+                    ready = not stop.is_set() and path.exists()
+                else:
+                    ready = wait_capacity(stop, path, **({"on_wait": checkpoint} if dispatch else {}))
+                if not ready:
+                    code = 143 if terminated else 130
                     return code
                 it.update(json.loads(path.read_text()))
                 if review_fd is not None:

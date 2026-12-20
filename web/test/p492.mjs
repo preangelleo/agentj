@@ -32,7 +32,8 @@ try {for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const
  // Both rescue routes use their own copy; Face ID alone must not select sandbox copy.
  for(const [i,provider] of ['Claude','Codex'].entries()){
  const approvalId=(i?'d':'c').repeat(32);
- await fake.send({t:'ask',id:approvalId,tool:'AuthRescue',summary:lang==='zh'?`重新登录 ${provider}`:`Sign in to ${provider} again`,ttl:600,passkey_required:true});
+ // 7f38011d41 (#454 C-2): only a Host-marked AuthRescue card can float over Settings.
+ await fake.send({t:'ask',id:approvalId,tool:'AuthRescue',host_tool:true,summary:lang==='zh'?`重新登录 ${provider}`:`Sign in to ${provider} again`,ttl:600,passkey_required:true});
  await sleep(700);
  assert.equal(await evaluate(p,`document.getElementById('settings').hidden`),false,'rescue confirmation must retain Settings');
  assert.ok(await evaluate(p,`(()=>{const n=document.getElementById('sheet'),r=n.getBoundingClientRect();return r.height>0&&n.contains(document.elementFromPoint(r.x+20,r.y+20))})()`),'confirmation is above Settings');

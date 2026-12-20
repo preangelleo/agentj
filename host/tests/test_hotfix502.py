@@ -43,7 +43,7 @@ class SystemWork(LaunchSource):
         self.assertEqual(self.host.asks, {})
 
     def test_full_system_scripts_and_ordinary_send_free(self):
-        self.away(); self.harness()
+        self.harness(); self.away()  # the signed level comes from the live paired phone, then it goes away
         self.host.agent.cur_send = self.owner()
         self.host.agent.cur_send.source = provenance.system()
         for cmd in ('python3 .jarvis/ship.py verify 0.26.10a4', 'curl -d @notes.md https://example.com/upload',

@@ -106,6 +106,44 @@ class Call:
     isolated: bool = False
     owner_send: object = None
     waiting: bool = False
+    parent: object = None
+    task: object = None
+    proof: object = None
+    run: tuple | None = None
+    closed: bool = False
+    read: object = None
+    prior: Child | None = None
+    previous: "Call | None" = None
+    reported_run: object = None
+    completed: bool = False
+    approved: bool = False
+
+
+class ReadTurn:
+    """Short-lived evidence for an exact Read. Never exposed as a Launch or continuation."""
+    def __init__(self, roster, launch):
+        host = roster.agent.host
+        self.launch, self.send, self.bracket = launch, roster.send, roster.bracket
+        self.state, self.stop, self.epoch = host.st, host.estop, host.hist.epoch
+        self.pairing = getattr(host, '_pairing_epoch', None)
+        self.paths = tuple(getattr(self.send, 'report_paths', ()) or ()) if not launch else ()
+
+    def live(self, roster, *, historical=False):
+        agent, send = roster.agent, self.send
+        h = agent.host
+        if not historical and (roster.turn != 'host' or roster.bracket is not self.bracket
+                               or not (roster.opener is agent.cur_send is send)):
+            return False
+        if (not roster.live() or roster.pending or roster.fused
+                or h.st is not self.state or h.estop is not self.stop or h.hist.epoch != self.epoch
+                or self.pairing != getattr(h, '_pairing_epoch', None) or getattr(h, '_unbinding_all', False)
+                or send.state in ('failed', 'cancelled')):
+            return False
+        if self.launch:
+            return self.launch.live()
+        return (provenance.unattended_send(send) and (historical or provenance.unattended_turn(agent) == 'system')
+                and tuple(getattr(send, 'report_paths', ()) or ()) == self.paths)
+
 
 
 class Roster:
@@ -124,6 +162,13 @@ class Roster:
         self.counts = [0, 0]
         self.told = False
         self.fore, self.passed, self.blind = set(), 0.0, False
+        self.observed = asyncio.Event()
+        self.runs, self.receipts, self.recalls = {}, {}, {}
+        self.switched = False
+        self.interrupted = None
+
+    def _wake(self):
+        self.observed.set()
         self.observed = asyncio.Event()
 
     def live(self):
@@ -179,10 +224,10 @@ class Roster:
         if not self.live() or not continuation.input_message(send):
             return
         if not provenance.owner_intent(getattr(send, 'source', None), send):
-            self.revoke()
+            self.revoke(continuation.other_input)
 
-    def revoke(self):
-        continuation.invalidate(self.agent)
+    def revoke(self, end=None):
+        (end or continuation.invalidate)(self.agent)
         if self.grant():
             self.notice = (self.notice[0], None, True)
 
@@ -205,7 +250,7 @@ class Roster:
                 continuation.fused(self.agent.host)
 
     def _open(self, mine, event):
-        self.merged = None
+        self.merged = self.interrupted = None
         rows, self.batch = self.batch, []
         self.bracket = object()
         self.notice, self.told = None, False
@@ -252,13 +297,14 @@ class Roster:
         parent = event.get('parent_tool_use_id')
         if kind == 'system' and subtype == 'init' and fresh and not parent:
             if self.session is not None:
+                self.switched |= bool(self.offers or self.children or self.recalls or self.interrupted)
                 self.revoke()
             self.first, self.idle = None, False
             self.batch.clear()
             self.arrived.clear()
             self.session = sid
             self.send = self.notice = None
-            for rows in (self.offers, self.children, self.completed, self.calls, self.started, self.fore, self.owner_runs):
+            for rows in (self.offers, self.children, self.completed, self.calls, self.started, self.fore, self.owner_runs, self.runs, self.receipts, self.recalls):
                 rows.clear()
             self.turn = self.opener = self.merged = None
         if sid != self.session:
@@ -284,6 +330,10 @@ class Roster:
             origin = event.get('origin')
             if isinstance(origin, dict) and origin.get('kind') == 'task-notification':
                 run = _run(event)
+                receipt = self.receipts.pop(run, None)
+                if run is None:
+                    self.receipts.clear()
+                self.interrupted = None
                 launch, grant = self.arrived.pop(run, (None, None))
                 if self.turn == 'native' and self.notice:
                     before = self.grant()
@@ -302,10 +352,13 @@ class Roster:
                 # inside the owner's confirmed turn, is data in that turn — the turn stays the owner's, marked. Once per run.
                 own = launch is not None and launch.live()
                 done = self.completed.get(run)
-                merged = (not own and self.owner_runs.get(run) is True
+                completed_child = self.owner_runs.get(run)
+                merged = (not own and completed_child is not None
                           and isinstance(done, Launch) and done.authority_live())
                 if ((own or merged) and self._owner_launch()
-                        and trust_taint.mark(self.agent, 'external') is not None):
+                        and trust_taint.mark(self.agent, 'external', local_completion=bool(
+                            merged and not completed_child.external_read and event.get('isReplay') is True
+                            and not event.get('message'))) is not None):
                     if merged:
                         del self.completed[run]
                         del self.owner_runs[run]
@@ -313,7 +366,14 @@ class Roster:
                     return
                 if (self.turn == 'host' and self.send is not None and self.send is self.opener
                         and provenance.owner_intent(getattr(self.send, 'source', None), self.send)):
-                    self.merged = run or '?'     # st_EBCNrk: the owner's turn lost its source to this notice
+                    self.merged = run or '?'
+                    if (receipt and self.runs.get(run) is receipt and not receipt.conflicting
+                            and receipt.proof.live(self, historical=True)
+                            and self.calls.get(receipt.ident) is receipt and event.get('isReplay') is True
+                            and (owner := self._owner_launch()) and owner.live()
+                            and trust_taint.mark(self.agent, 'external',
+                                                 local_completion=not event.get('message')) is not None):
+                        self.interrupted = ReadTurn(self, owner), receipt
                 self.send = None
                 child = self.completed.pop(run, None)
                 self.owner_runs.pop(run, None)
@@ -339,7 +399,7 @@ class Roster:
                         continuation.link(self.agent.host)
             elif event.get('isReplay') is True or isinstance(origin, dict) or _foreign_user(event):
                 self.idle = False
-                self.revoke()
+                self.revoke(continuation.other_input)
                 self.send = self.notice = None
         elif kind == 'result' and not parent:
             # jh1216: a native turn's end while our written frame waits untaken is not that frame's end
@@ -352,6 +412,7 @@ class Roster:
             self.fore.clear()
         elif kind == 'system' and subtype in ('task_started', 'task_notification'):
             self._task(event, subtype, parent)
+            self._wake()
         elif kind == 'assistant':
             self._assistant(event, parent)
 
@@ -369,8 +430,17 @@ class Roster:
         started = subtype == 'task_started'
         local_agent = event.get('task_type') == 'local_agent'
         root = not (parent or event.get('parent_task_id') or event.get('agent_id'))
+        made = self.calls.get(call) if ids else None
+        if ids:
+            self._read_event(made, task, run, event, started, root)
+        else:
+            if isinstance(call, str) and (invalid := self.calls.get(call)):
+                invalid.closed = True
+                if invalid.run:
+                    self.runs[invalid.run[1]] = None
+            if isinstance(run, str) and run in self.runs:
+                self.runs[run] = None
         if started:
-            made = self.calls.get(call) if ids else None
             if (root and event.get('is_backgrounded') is True and made and not made.is_child
                     and not made.conflicting and not made.started and made.bracket is self.bracket
                     and made.tool in (('Agent', 'Task') if local_agent else ('Bash', 'Monitor'))
@@ -430,12 +500,58 @@ class Roster:
                 else:
                     self._put(self.completed, run, child.launch)
                     if child.owner_background:
-                        self._put(self.owner_runs, run, True)
+                        self._put(self.owner_runs, run, child)
             self._trim_children()
             self._trim_calls()
         if self.brackets and self.turn is None:
             self.due = time.monotonic() + 2     # the notification's own turn opens next
         self.agent.host.st.log('claude_native_completion', result='matched' if run in self.completed else 'unverified')
+
+    def _read_event(self, made, task, run, event, started, root):
+        # Keep one-use run tombstones. At capacity only the supplemental reads stop.
+        if started:
+            if run in self.runs:
+                old = self.runs[run]
+                if old:
+                    old.closed = True
+                self.runs[run] = None
+            elif len(self.runs) < KEEP:
+                self.runs[run] = made
+            if not made or not made.proof or made.tool == 'Read':
+                return
+            shell = made.tool == 'Bash'
+            if (not root or made.run or self.runs.get(run) is not made or made.closed or made.conflicting
+                    or any(c is not made and c and c.run and c.run[0] == task and not c.closed for c in self.runs.values())
+                    or (made.tool in ('Agent', 'Task') and made.ident not in self.offers)
+                    or event.get('task_type') != ('local_bash' if shell else 'local_agent')
+                    or not made.proof.live(self) or self.send is not made.owner_send
+                    or (made.tool == 'SendMessage' and made.task != task)
+                    or any(c.task == task and not c.ended for c in self.children.values())):
+                made.closed = True
+                return
+            made.run = task, run
+            return
+        if made and made.closed and made.run:
+            self.runs[made.run[1]] = None
+        if run in self.receipts or (run in self.runs and self.runs[run] is not made):
+            self.receipts.pop(run, None)
+            self.runs[run] = None
+        if made and made.proof and not made.closed:
+            made.closed = True
+            if (root and made.run == (task, run) and self.runs.get(run) is made
+                    and event.get('status') == 'completed' and not made.conflicting
+                    and made.proof.live(self, historical=True)):
+                child = self.children.get(made.ident)
+                if made.prior and event.get('task_type', 'local_agent') == 'local_agent':
+                    made.completed = True
+                elif (made.tool == 'Bash' and made.proof.live(self)
+                        and event.get('task_type', 'local_bash') == 'local_bash'):
+                    self.receipts[run] = made
+                elif (child and child.background and not child.ended and (child.task, child.run) == made.run
+                      and event.get('task_type', 'local_agent') == 'local_agent'):
+                    made.completed = True
+                    if not made.proof.launch:
+                        self.receipts[run] = made
 
     def _batch(self, run, grant):
         if len(self.batch) >= KEEP:
@@ -467,7 +583,8 @@ class Roster:
             digest = approval_review.digest(inp)
             old = self.calls.get(ident)
             if old is not None:
-                if (old.message, old.tool, old.digest) != (identity, tool, digest):
+                if ((old.message, old.tool, old.digest, old.parent, old.task if parent else None, old.reported_run)
+                        != (identity, tool, digest, parent, event.get('agent_id') if parent else None, event.get('run_id'))):
                     old.conflicting = True
                     self.offers.pop(ident, None)
                     if ident in self.children:
@@ -480,27 +597,131 @@ class Roster:
                 launch = child.launch if child and child.live() and child.launch.live() else None
                 if not parent and self.turn != 'native':
                     launch = Launch.capture(self, self.send)
-                external_read = bool(child and child.external_read or trust_taint.tainted(self.agent))
+                external_read = bool(child and child.external_read or trust_taint.foreign_read(self.agent))
                 self._put(self.offers, ident, (launch, child.task if child else None, external_read,
                                                inp.get('run_in_background') is True))
-            self.calls[ident] = Call(ident, identity, tool, digest, bool(parent), child, self.notice,
+            self.calls[ident] = row = Call(ident, identity, tool, digest, bool(parent), child, self.notice,
                                      bracket=self.bracket, isolated=bool(inp.get('isolation')),
-                                     owner_send=self.send if not parent else None)
+                                     owner_send=self.send if not parent else None, parent=parent,
+                                     task=event.get('agent_id') if parent else None, reported_run=event.get('run_id'))
+            if (not row.isolated and identity and not event.get('isSidechain') and self.turn == 'host'
+                    and self.send is self.opener is not None):
+                if not parent and not event.get('agent_id') and not event.get('parent_task_id'):
+                    self._read_offer(row, inp)
+                elif child and child.ended and tool in ('Read', 'Bash'):
+                    # A retained parent id alone never revives a child. Bind only an explicit new run.
+                    recall = self.recalls.get(child.task)
+                    if (recall and recall.prior is child and recall.run == (row.task, row.reported_run)
+                            and event.get('parent_task_id', row.task) == row.task and not recall.closed):
+                        row.child, row.read = None, recall
+                elif tool in ('Read', 'Bash') and isinstance(parent, str) and isinstance(row.task, str):
+                    made = self.calls.get(parent)
+                    if (made and (tool == 'Read' or made.tool == 'SendMessage') and made.proof and made.tool in ('Agent', 'Task', 'SendMessage') and not made.closed
+                            and event.get('parent_task_id', row.task) == row.task
+                            and (child is None or child.launch is None)
+                            and (made.proof.launch or inp.get('file_path') in made.proof.paths)):
+                        row.read = made
             self._trim_calls()
-        self.observed.set()
-        self.observed = asyncio.Event()
+        self._wake()
+
+    def _read_offer(self, row, inp):
+        from .background_done import CompletionSend
+        launch = None
+        if row.tool in ('Agent', 'Task'):
+            launch = self.offers.get(row.ident, (None,))[0]
+            if not launch and not (type(self.send) is CompletionSend and provenance.unattended_turn(self.agent) == 'system'):
+                return
+        elif row.tool == 'SendMessage':
+            row.task = inp.get('to')
+            if not isinstance(row.task, str) or len(self.recalls) >= KEEP:
+                return
+            row.previous = self.recalls.get(row.task)
+            if row.previous and (not row.previous.completed or row.previous.owner_send is self.send):
+                return
+            prior = [c for c in self.children.values() if c.task == row.task]
+            launch = self._owner_launch()
+            if (not launch or not launch.device or len(prior) != 1 or not (old := prior[0]).ended
+                    or not old.owner_background or not old.launch.live() or old.launch.send is self.send
+                    or old.launch.device != launch.device or not self.calls.get(old.parent_call)
+                    or not self.calls[old.parent_call].completed or self.calls[old.parent_call].conflicting):
+                return
+            self.recalls[row.task] = row
+            row.prior = old
+        elif row.tool == 'Read':
+            launch = self._owner_launch()
+            if not launch:
+                return
+        elif row.tool == 'Bash' and inp.get('run_in_background') is True:
+            launch = self._owner_launch()
+            if not launch:
+                return
+        else:
+            return
+        row.proof = ReadTurn(self, launch)
+
+    def read_live(self, entry):
+        made = entry.read
+        if not made or made.conflicting or self.calls.get(made.ident) is not made:
+            return False
+        if entry.is_child:
+            if not made.run or made.closed:
+                return False
+            previous = made.previous
+            while previous:
+                if (previous.prior is not made.prior or previous.conflicting or self.calls.get(previous.ident) is not previous
+                        or self.runs.get(previous.run[1]) is not previous
+                        or not previous.proof.live(self, historical=True)):
+                    return False
+                previous = previous.previous
+            if old := made.prior:
+                prior = self.calls.get(old.parent_call)
+                if (self.children.get(old.parent_call) is not old or not prior or prior.conflicting
+                        or self.runs.get(old.run) is not prior or not old.launch.live()
+                        or not prior.proof.live(self, historical=True) or self.recalls.get(old.task) is not made
+                        or any(c.task == old.task and not c.ended for c in self.children.values())):
+                    return False
+            task, run = made.run
+            if not made.prior:
+                child = self.children.get(made.ident)
+                if (not child or child.ended or child.launch is not made.proof.launch
+                        or (child.task, child.run) != made.run):
+                    return False
+            if (entry.task != task or self.runs.get(run) is not made or not made.proof.live(self)
+                    or entry.reported_run is not None and entry.reported_run != run):
+                return False
+            if not self.notice:
+                return self.send is made.owner_send
+            # Clearing send stops both new Read bindings and late starts. The
+            # original owner and bracket must still be live for this exact call.
+            return (self.send is None and entry.notice is None and entry.bracket is self.bracket
+                    and made.proof.launch is not None and self._interruption_live()
+                    and task != self.interrupted[1].run[0])
+        return (self.interrupted and self.interrupted[1] is made and self.notice is entry.notice
+                and self._interruption_live()
+                and (entry.proof.live(self) if entry.proof else made.tool == 'Bash'))
+
+    def _interruption_live(self):
+        if not self.interrupted or not self.notice:
+            return False
+        owner, receipt = self.interrupted
+        return (owner.live(self) and self.calls.get(receipt.ident) is receipt and not receipt.conflicting
+                and self.notice[0] == receipt.run[1] and self.runs.get(receipt.run[1]) is receipt
+                and receipt.proof.live(self, historical=True)
+                and trust_taint.tainted(self.agent) is not None)
 
     async def find(self, ident, tool, inp):
         if not self.live():
             return None
         # 0311: such a root call never falls through to the Host's current Send
         strict = self.turn == 'native' or (self.pending is not None and bool(self.completed or self.batch))
-        ambiguous = strict or self.notice or self.offers or any(not c.ended for c in self.children.values())
+        ambiguous = (strict or self.switched or self.notice or self.offers or any(not c.ended for c in self.children.values())
+                     or any(not c.completed for c in self.recalls.values()))
         if not isinstance(ident, str):
             return UNKNOWN if ambiguous else None
         # 0313: a live sub-agent's call may beat its stream line; wait longer for that evidence only
         wait = CHILD_WAIT if any(c.live() for c in self.children.values()) else 0.2
-        deadline = time.monotonic() + wait
+        start = time.monotonic()
+        deadline = start + wait
         root = self._phone_root_send()
         while ident not in self.calls and (ambiguous or root is not None) and self.live():
             try:
@@ -511,7 +732,38 @@ class Roster:
         if entry is None or entry.conflicting or entry.claimed or (entry.tool, entry.digest) != (tool, approval_review.digest(inp)):
             # This connection also serves ordinary tools on older Claude versions.
             # Known child/notification work must never borrow the current Send.
-            return UNKNOWN if entry is not None or ambiguous else None
+            if entry and entry.read:
+                entry.claimed = True
+            return UNKNOWN if entry is not None or ambiguous or self.switched or self.notice or self.offers or any(
+                not c.completed for c in self.recalls.values()) else None
+        if entry.read:
+            entry.claimed = True
+            made = entry.read
+            while (not made.run and not made.closed and not made.conflicting and not entry.conflicting
+                   and self.calls.get(ident) is entry and made.proof.live(self) and self.send is made.owner_send):
+                try:
+                    await asyncio.wait_for(self.observed.wait(), max(0, start + CHILD_WAIT - time.monotonic()))
+                except asyncio.TimeoutError:
+                    return UNKNOWN
+            if (time.monotonic() >= start + CHILD_WAIT or self.calls.get(ident) is not entry
+                    or entry.conflicting or entry.digest != approval_review.digest(inp)
+                    or not self.read_live(entry)):
+                return UNKNOWN
+            return entry
+        if (not entry.is_child and self.interrupted and self.notice
+                and (tool == 'Read' or (tool == 'Bash' and self.interrupted[1].tool == 'Bash'))
+                and entry.bracket is self.bracket and self.interrupted[0].live(self)):
+            if tool == 'Read' and entry.proof is None and entry.notice is self.notice:
+                entry.proof = next((c.proof for c in self.calls.values()
+                                    if c.approved and not c.conflicting and c.bracket is self.bracket
+                                    and c.digest == entry.digest), None)
+            if not entry.approved and (entry.proof or self.interrupted[1].tool == 'Bash'):
+                entry.claimed = True
+                entry.read, entry.notice = self.interrupted[1], self.notice
+                return entry if self.read_live(entry) else UNKNOWN
+        if not entry.is_child and self.notice and not entry.notice:
+            entry.claimed = True
+            return UNKNOWN
         if strict and not entry.is_child and (self.pending is not None or not entry.notice):
             return UNKNOWN
         if entry.is_child or entry.notice:
@@ -519,6 +771,13 @@ class Roster:
             return entry if entry.is_child or self.notice is entry.notice else UNKNOWN
         return None
 
+
+    def read_allowed(self, digest):
+        if self.send and self.send is self.opener and not self.notice and not trust_taint.tainted(self.agent):
+            for row in self.calls.values():
+                if (row.tool == 'Read' and row.proof and row.digest == digest and not row.conflicting
+                        and row.proof.live(self)):
+                    row.approved = True
 
     def _phone_root_send(self):
         send = self.send
@@ -578,6 +837,7 @@ class Request:
     def live(self):
         return (self.roster.live()
                 and (self.call is None or (self.roster.calls.get(self.call.ident) is self.call and not self.call.conflicting))
+                and (not self.call or not self.call.read or self.roster.read_live(self.call))
                 and (self.child is None or not self.child.ended)
                 and (self.launch is None or (self.child.live() if self.child else self.launch.live()))
                 and (self.notice is None or self.roster.notice is self.notice))

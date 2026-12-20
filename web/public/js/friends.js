@@ -1,4 +1,4 @@
-import { ensureForCeremony, isBinding, requestOffer } from './rosterbind.js';
+import { descriptor, ensureForCeremony, isBinding, requestOffer } from './rosterbind.js';
 import { createSameOwnerStart, install as installSameOwnerStart } from './sameowner-start.js';
 import { copyButton } from './copycode.js';
 import { S, touch, askDone, retryPairingPreparation } from './snap.js';
@@ -10,10 +10,12 @@ import { S, touch, askDone, retryPairingPreparation } from './snap.js';
 // every write carries the §8 control signature of this device's approval key (controls.signedWrite).
 // Host data is untrusted display text: textContent only, lengths capped.
 import { ask1, isReady, gen, sendApp, channel, peer } from './session.js';
-import { friendAnswer, parseAgentId, friendLink, GROUP_ID_RE, FRIEND_CTX_MAX } from '../proto/wire.js';
+import { b64u, friendAnswer, parseAgentId, friendLink, GROUP_ID_RE, FRIEND_CTX_MAX } from '../proto/wire.js';
+import { sshScope, sshTarget } from './ssh-consent.js';
+import { ownerConfirmChallenge, verifyBinding } from './ownergrant.js';
 import { signKey } from './store.js';
 import { myDeviceId } from './api.js';
-import { signedWrite, commandFa, whyText } from './controls.js';
+import { signed, signedWrite, commandFa, whyText } from './controls.js';
 import { qrSvg } from './qr.js';
 import { t, locale, fillText } from './t.js';
 import { el, mk, toast, toastAction, notify, confirmSheet, pageCopy } from './ui.js';
@@ -87,7 +89,7 @@ function normList(m) {
       card: { name: str(card.name, 64), owner: str(card.owner, 32), intro: str(card.intro, 140) } },
     friends: (Array.isArray(m.friends) ? m.friends : []).filter((f) => f && typeof f.id === 'string').slice(0, 500).map((f) => ({
       id: f.id.slice(0, 64), remark: str(f.remark, 80), name: str(f.name, 64) || shortId(f.id), owner: str(f.owner, 32), intro: str(f.intro, 140), group: str(f.group, 32),
-      holdForOwner: f.hold_for_owner === true, sameOwner: ['active', 'pending'].includes(f.same_owner) ? f.same_owner : 'none',
+      ssh: sshScope(f), holdForOwner: f.hold_for_owner === true, sameOwner: ['active', 'pending'].includes(f.same_owner) ? f.same_owner : 'none',
       // P417 #186: the code shown in place (null = a host that does not send it), whether this side already said yes, why it ended
       soCode: typeof f.same_owner_code === 'string' ? (/^\d{6}$/.test(f.same_owner_code) ? f.same_owner_code : '') : null,
       // #0306 A5 R-F1: why this pending round cannot be confirmed here (the other computer's Agent J is too old / has no bound remote)
@@ -484,6 +486,56 @@ function sameOwnerState(box, f) {
   so.setAttribute('role', 'status');
   box.append(so);
 }
+// Reuse the existing same-owner signed control and passkey ceremony. The
+// checkbox reflects fr_list only, including after a failed or interrupted UV.
+const changingSsh = new Set();
+function sshSetting(box, scope) {
+  const { friend, local, remote } = scope;
+  const row = mk('label', 'fr-row');
+  const toggle = mk('input', undefined, undefined, 'aj-friends');
+  toggle.id = 'fr-ssh-keys';
+  toggle.type = 'checkbox';
+  toggle.checked = local;
+  toggle.disabled = changingSsh.has(friend) || !isReady();
+  const note = pageCopy(mk('p', 'small', t(local ? (remote ? 'fr.ssh.both' : 'fr.ssh.wait')
+    : (remote ? 'fr.ssh.peer' : 'fr.ssh.off')), 'aj-friends'));
+  note.id = 'fr-ssh-state';
+  note.setAttribute('role', 'status');
+  toggle.setAttribute('aria-describedby', note.id);
+  row.append(mk('span', 'fr-row__label', t('fr.ssh.label')), toggle);
+  box.append(row, note);
+  toggle.addEventListener('change', async () => {
+    toggle.checked = local;
+    if (changingSsh.has(friend)) return;
+    changingSsh.add(friend);
+    toggle.disabled = true;
+    const ch = channel();
+    const current = () => {
+      const live = friendOf(friend)?.ssh;
+      return isReady() && channel() === ch && V.view === 'detail' && V.friend === friend
+        && live?.relationship === scope.relationship && live.epoch === scope.epoch && live.local === local;
+    };
+    try {
+      if (!ch || !current()) return;
+      const entry = await descriptor(ch), dev = await myDeviceId();
+      if (!entry || entry.dev !== dev || entry.rp !== location.hostname
+          || entry.sign_pub !== b64u((await signKey()).pub) || !await verifyBinding(entry)) {
+        toast(t('fr.ssh.failed'), 5000);
+        return;
+      }
+      const target = await sshTarget(scope);
+      const obj = await signed('fr_set', target, { t: 'fr_set', ...target });
+      const challenge = await ownerConfirmChallenge(target, obj.n, ch, dev);
+      if (!current() || !await confirmSheet(t('fr.ssh.label'), t(local ? 'fr.ssh.stop' : 'fr.ssh.risk', { friend }),
+          t(local ? 'fr.ssh.disable' : 'fr.ssh.enable'), !local)) return;
+      if (!current() || Date.now() - obj.ts > 90000) { toast(t('fr.ssh.failed'), 5000); return; }
+      const fa = await passkeyApprove(challenge, entry.id);
+      const res = current() && await commandFa({ ...obj, fa }, ch);
+      toast(t(res?.ok ? 'fr.saved' : 'fr.ssh.failed'), 5000);
+    } catch { toast(t('fr.ssh.failed'), 5000); }
+    finally { changingSsh.delete(friend); refresh(); }
+  });
+}
 function viewDetail(box) {
   const f = friendOf(V.friend);
   if (!f) { box.append(pageCopy(mk('p', 'small', t('fr.gone'), 'aj-friends'))); return; }
@@ -522,6 +574,7 @@ function viewDetail(box) {
   row.append(sel);
   box.append(row);
   sameOwnerState(box, f);
+  if (f.ssh) sshSetting(box, f.ssh);
   const hold = mk('label', 'fr-row');
   const toggle = mk('input', undefined, undefined, 'aj-friends'); toggle.type = 'checkbox'; toggle.id = 'fr-hold-for-owner'; toggle.checked = f.holdForOwner;
   toggle.addEventListener('change', async () => {

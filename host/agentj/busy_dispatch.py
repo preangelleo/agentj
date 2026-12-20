@@ -1,8 +1,4 @@
-"""Independent busy dispatch: one-shot launch and bounded, data-only progress.
-
-This module does not load user configuration or make network probes. Manager
-acceptance is never retried: a lost response is an unknown launch outcome.
-"""
+"""Independent busy dispatch with bounded metadata-only progress."""
 from __future__ import annotations
 
 import contextlib
@@ -102,6 +98,27 @@ def reject_bypass(cmd):
         raise ValueError('unsafe permission bypass is not supported by busy run')
 
 
+def _bash_file(cmd):
+    import re
+    return (len(cmd) == 2 and cmd[0] == 'bash' and isinstance(cmd[1], str)
+            and re.fullmatch(r'[\w./][\w./ -]*', cmd[1]) is not None)
+
+
+def detached_bash_file(inp):
+    """Select a more specific refusal only. Never authorize a script by name."""
+    import shlex
+    argv = inp.get('command', inp.get('cmd'))
+    if isinstance(argv, str):
+        if '\n' in argv or '\r' in argv:
+            return False
+        try:
+            argv = shlex.split(argv)
+        except ValueError:
+            return False
+    return (isinstance(argv, list) and argv[:5] == ['agentj', 'busy', 'run', '--detach', '--']
+            and _bash_file(argv[5:]))
+
+
 def check_detach(cmd):
     # A user manager executes outside a bwrap/sandbox-exec session. Never escape
     # that confinement merely because the manager socket happens to be visible.
@@ -115,6 +132,9 @@ def check_detach(cmd):
     if names & {'codex', 'claude', 'opencode', 'codex.js', 'claude.js', 'opencode.js'}:
         raise ValueError('native sandbox/approval cannot be verified for detached harness; use session-managed dispatch')
     if cmd and Path(cmd[0]).name in {'sh', 'bash', 'zsh', 'fish', 'env'}:
+        if _bash_file(cmd):
+            from .refusal_intent import DETACHED_BASH
+            raise ValueError(' / '.join(DETACHED_BASH))
         raise ValueError('detached shell wrappers cannot prove the session permission boundary; use a direct command')
 
 
@@ -252,11 +272,7 @@ def cpu_snapshot(pid, start=None, root=Path("/proc")):
 
 
 def supervise(child, cwd, update, managed=False, watch=()):
-    """Drain both streams concurrently; forward bytes unchanged in foreground.
-
-    Store no raw output. Diagnostic tail is redacted only after complete lines;
-    oversized lines are omitted as a whole, never truncated across a credential.
-    """
+    """Drain both streams concurrently. Forward foreground bytes unchanged."""
     from .privacy import redact
     pin = cpu_snapshot(child.pid)
     def snapshot():
@@ -318,12 +334,8 @@ def supervise(child, cwd, update, managed=False, watch=()):
     return child.returncode, redact('\n'.join(tails), paths=True)[-2048:]
 
 
-def reserve_capacity(path, available, now=None):
-    """Serialize admission and reserve startup room while load1 catches up.
-
-    The reservation count is bounded by current capacity, never a fixed parallel
-    job threshold. Reservations disappear with their busy item or after 60s.
-    """
+def reserve_capacity(path, available, now=None, *, first_slot=False):
+    """Serialize admission until load catches up (capacity-bounded, 60s)."""
     import fcntl
     from .state import _write_private
     now = time.time() if now is None else now
@@ -348,6 +360,9 @@ def reserve_capacity(path, available, now=None):
                     if entry.stat(follow_symlinks=False).st_size > 4096:
                         continue
                     other = json.loads(Path(entry.path).read_text())
+                    # A peer can start between the resource sample and this lock.
+                    if first_slot and other.get('status') in ('running', 'stalled'):
+                        return False
                     admitted = other.get('admitted_at')
                     if type(admitted) in (int, float) and 0 <= now - admitted < 60:
                         recent += 1

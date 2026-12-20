@@ -335,6 +335,8 @@ async def start(host, req, pid, uid, *, relay_profile=None):
     kind = 'opencode' if cfg.get('kind') == 'opencode' else 'codex'
     it = busy.item(key, req.get('who'), 'ceo', req.get('label', ''), report=req.get('report'), cwd=cfg['dir'], harness=kind)
     it.update(started=time.time(), status='queued')
+    if relay_profile is not None:
+        it['waiting_for'] = 'relay'
     busy.write_item(host.st.root, it)
     # Host-held source, without pinning the Host PID as a worker ancestor.
     launch = host.busy.launch
@@ -354,7 +356,8 @@ async def start(host, req, pid, uid, *, relay_profile=None):
         dispatch = Dispatch(host, key, (pid, proc_start, digest), it, origin)
     except (AttributeError, TypeError, ValueError, KeyError):
         dispatch = None       # fail closed: an unbound runner's approvals are `unknown`, the dispatch itself is unchanged
-    rows[key] = {'binding': (pid, proc_start, digest), 'receipt': receipt, 'dispatch': dispatch}
+    rows[key] = {'binding': (pid, proc_start, digest), 'receipt': receipt, 'dispatch': dispatch,
+                 'queued_since': it['since']}
     token = approval_review.ORIGIN.set(copy.deepcopy(origin))
     try:
         if relay_profile is not None:
@@ -468,6 +471,10 @@ async def run(host, cfg, text, mode, it):
                 stop.set()
                 worker.cancel()
                 return
+            if not admitted:
+                # Don't overwrite wait_capacity's reservation.
+                await asyncio.sleep(busy.HEARTBEAT)
+                continue
             proc = getattr(runner, 'proc', None)
             if proc is not None:
                 from .busy_probe import start_id
@@ -482,13 +489,15 @@ async def run(host, cfg, text, mode, it):
                     it.update(status='stalled', stalled_at=time.time())
                 elif not progress.stalled:
                     it.update(status='running', stalled_at=None)
-            elif admitted:
+            else:
                 it['status'] = 'running'
             busy.write_item(host.st.root, it)
             await asyncio.sleep(busy.HEARTBEAT)
     beat = asyncio.create_task(heartbeat())
     try:
         path = busy.items_dir(host.st.root) / (busy._safe(it['key']) + '.json')
+        if it.pop('waiting_for', None):
+            busy.write_item(host.st.root, it)
         if not await asyncio.to_thread(busy.wait_capacity, stop, path):
             code = 130
             return code
@@ -506,7 +515,10 @@ async def run(host, cfg, text, mode, it):
                 code = 130
                 return code
         admitted = True
+        row.pop("queued_since", None)
         it["delivery_started"] = time.time()
+        it.update(status="running", admitted_at=it["delivery_started"])
+        busy.write_item(host.st.root, it)
         out, result = await runner.run_once(text)
         code = result if type(result) is int else None
         it['log_tail'] = redact((out or '') + '\n' + (getattr(runner, 'err_tail', '') or ''), paths=True)[-2048:]

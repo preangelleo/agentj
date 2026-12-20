@@ -46,7 +46,7 @@ class Handshake(LaunchSource):
 
 class Policy(LaunchSource):
     def test_full_service_dispatch_free_but_own_service_protected(self):
-        self.away(); self.harness()
+        self.harness(); self.away()  # the signed level comes from the live paired phone, then it goes away
         self.host.agent.cur_send = self.owner()
         self.host.agent.cur_send.source = provenance.system()
         # 0.30.7 ADR-0307-offlist: a host system turn is host_read whatever the level — compound commands, variables

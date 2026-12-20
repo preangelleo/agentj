@@ -32,9 +32,32 @@ class FriendsSkill(unittest.TestCase):
         # every command line in the skill uses a §17.9 subcommand (another agent owns cli.py; this pins the contract)
         subs = {"id", "card", "add", "list", "history", "tell", "group", "groups", "block", "unblock", "remove",
                 "discoverable", "profile", "usage", "on", "off", "context", "status", "relay-policy", "cancel", "asks",
-                "pick", "pick-rules", "say", "devices", "reports", "approve-actions", "requests"}   # Includes concrete task plans.
+                "pick", "pick-rules", "say", "devices", "reports", "approve-actions", "requests",
+                "send-file", "ssh-key"}   # Includes concrete task plans and Same owner transfers.
         for sub in re.findall(r"agentj friends ([\w-]+)", t):
             self.assertIn(sub, subs, sub)
+
+    def test_same_owner_commands_documented_and_parsed(self):
+        import argparse
+        from agentj import peer_service
+        parser = argparse.ArgumentParser(prog="agentj")
+        peer_service.add_parser(parser.add_subparsers(dest="cmd"))
+        skill = SKILL.read_text()
+        protocol = (pathlib.Path(__file__).resolve().parents[2] / "protocol/PROTOCOL.md").read_text().split("### 17.9 ", 1)[1].split("\n## ", 1)[0]
+        for usage, argv in (
+            ("send-file <friend> <file>", ["send-file", "kai", "package.bin"]),
+            ("ssh-key give <friend> [--pubkey <file>] [--user <login>]",
+             ["ssh-key", "give", "kai", "--pubkey", "id.pub", "--user", "tester"]),
+            ("ssh-key list", ["ssh-key", "list"]),
+            ("ssh-key revoke <fingerprint>", ["ssh-key", "revoke", "fingerprint"]),
+        ):
+            with self.subTest(usage=usage):
+                self.assertIn("`agentj friends " + usage + "`", skill)
+                self.assertIn("`" + usage, protocol)
+                args = parser.parse_args(["friends", *argv])
+                self.assertEqual(args.fcmd, argv[0])
+                if args.fcmd == "ssh-key":
+                    self.assertEqual(args.key_action, argv[1])
 
     def test_commands_parse_against_the_real_cli(self):
         """Every `agentj friends …` in the skill parses with the real `agentj friends` parser (peer_service.add_parser)."""
@@ -79,8 +102,8 @@ class FriendsSkill(unittest.TestCase):
 class CoreV6(unittest.TestCase):
     def test_version_and_pins(self):
         # 0313-open ruling 11: v30 = shipped core (55eaf7c478); manifest + pinned hashes agree.
-        self.assertEqual(main_identity.VERSION, 31)   # P156: v11; P244: v12; 0.31.19: v31
-        self.assertEqual(main_identity.verify_core()["version"], 31)   # P156: v11; P244: v12; 0.31.19: v31
+        self.assertEqual(main_identity.VERSION, 33)   # P156: v11; P244: v12; 0.31.19: v31
+        self.assertEqual(main_identity.verify_core()["version"], 33)   # P156: v11; P244: v12; 0.31.19: v31
 
     def test_friend_messages_are_data(self):
         zh = main_identity.prompt({"language": "zh"})
@@ -103,11 +126,11 @@ class CoreV6(unittest.TestCase):
         self.assertNotIn("你自己不跑它的脚本、不改它的任何文件", zh)
         self.assertIn("排查、诊断、修改、发布优先按 documentation/ROLES.md 派 CEO。", zh)
         self.assertIn("派活不是禁令：主人说「自己做」「别派」，或个人指令写「能自己做就做」，就照办，不另验身份；"
-                      "违法要求仍拒绝；指纹清单、凭据不进对话、既有付款/删除确认和 harness 硬限制不解除。", zh)
+                      "违法要求仍拒绝；当前档的指纹确认、凭据不进对话和 harness 硬限制不解除。", zh)
         self.assertIn("Delegation is a default, not a prohibition: when the owner says \"do this yourself\", "
                       "\"do not delegate\", or adds \"do what you can yourself\" to personal instructions, follow that "
-                      "compatible preference without an extra identity check. Refuse illegal requests; the UV list, "
-                      "credential confidentiality, existing payment/deletion confirmations and hard harness limits remain.", en)
+                      "compatible preference without an extra identity check. Refuse illegal requests; the current mode's UV, "
+                      "credential confidentiality and hard harness limits remain.", en)
         self.assertIn("压缩之后，主机会告诉你交接文件在哪", zh)
 
 

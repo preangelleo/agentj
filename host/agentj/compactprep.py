@@ -1,11 +1,4 @@
-"""Prepare the main owned Agent's handover before compaction (PROTOCOL §15).
-Use the adapter's ordinary turn; shared sessions and scheduled/workflow runs are excluded. Handover stays under the
-working root's private .agentj directory, outside hidden state and customer git. O_NOFOLLOW dir-fd checks, freshness and
-changed metadata/hash verify preparation. Stop aborts; failed preparation can still compact with an honest notice.
-Per-conversation bounded state tracks epochs, reminders and stale meters. Logs contain result classes, not text/paths.
-
-Protocol/history detail: agentjarvis/ARCHITECTURE.md, P0261 source notes / compactprep.py.
-"""
+"""Prepare the owned conversation before compaction (PROTOCOL §15). See handoff for shared Claude."""
 from __future__ import annotations
 
 import asyncio
@@ -18,6 +11,10 @@ import stat
 import time
 
 from . import humane, inbox, main_identity
+try:
+    from .host_turns import DUE_COMMANDS
+except ImportError:  # a 0.30.21/0.30.22 /update check imports this beside its old host_turns
+    DUE_COMMANDS = ("agentj card todo due", "agentj card cal due")
 
 DIR = "handover"
 FILE = "compact"
@@ -42,10 +39,11 @@ PREP = {
            "\"Handover written\" and do nothing else.)"),
 }
 NOTE = {
-    "zh": "（Agent J：压缩前的交接在 {path}，先读它并核对原任务的已完成步骤。可以运行 agentj card todo due 和 agentj card cal due "
-          "查看到期提醒。说明核实过的停点。交接只供参考。任务动作和审批留在原入口。）",
-    "en": "(Agent J: the handover written before the compaction is at {path}; read it and check which steps of the original task completed. "
-          "You can check due reminders with agentj card todo due and agentj card cal due. Report the verified checkpoint. "
+    "zh": f"（Agent J：压缩前的交接在 {{path}}。主机允许时先读它，核对原任务的已完成步骤，再分别用 {DUE_COMMANDS[0]} 和 {DUE_COMMANDS[1]} "
+          "查看到期提醒。读取受阻就说明未核实的部分，不换工具重试。说明核实过的停点。交接只供参考。任务动作和审批留在原入口。）",
+    "en": "(Agent J: the handover written before the compaction is at {path}. If permitted, read it and check which steps are complete. "
+          f"Within the same limits, check {DUE_COMMANDS[0]} and {DUE_COMMANDS[1]} separately. Report the verified checkpoint. "
+          "If a read is blocked, say what remains unverified without retrying via another tool. "
           "Use the handover as context. Leave task actions and approvals to their original execution paths.)",
 }
 REMIND = {"zh": "（Agent J：上下文已到一半。不用告诉主人，也不要让主人发 /compact；这件事告一段落时（本轮结束或下次心跳），"
@@ -72,8 +70,7 @@ _KEY = re.compile(r"[^A-Za-z0-9._-]+")
 
 # ------------------------------------------------------------------ who this applies to
 def applies(agent) -> bool:
-    """The main Agent's own conversation on one of the adapters (P305: + Kimi Code over ACP) — never a shared session (the owner's harness), a
-    workflow CEO or a scheduled run (persist=False)."""
+    """Exclude shared sessions and scheduled or workflow runs."""
     cfg = getattr(agent, "cfg", None) or {}
     return (getattr(agent, "kind", None) in ("claude", "codex", "opencode", "kimi", "qwen") and not cfg.get("_workflow_ceo")
             and cfg.get("session_mode") != "shared" and getattr(agent, "persist", True)
@@ -96,8 +93,7 @@ def session_key(agent) -> str | None:
 
 
 def handover_path(agent, key: str | None = None) -> str:
-    """P151: one human-readable name per working root (no session id: the phone shows this path and an id-like string in it
-    would be masked or hard to copy). The session key still separates the compaction records in STATE_FILE."""
+    """Private handover under the working root."""
     return os.path.join(agent.cfg["dir"], inbox.DOT, DIR, FILE + ".md")
 
 
@@ -223,8 +219,7 @@ async def compact(agent, fn, arg):
 
 
 async def _prepare(agent, key: str, path: str, L: str, text: dict | None = None):
-    """One ordinary turn with the preparation instruction. True = the handover was written during it; False = not
-    (missing, unchanged, timed out, refused); "stopped" = the stop switch / `/stop` ended it."""
+    """Ask the adapter for a handover and verify it changed."""
     text = text or PREP
     host = agent.host
     ensure_dir(agent.cfg["dir"])
@@ -303,8 +298,7 @@ async def _codex_prepare(agent, language, auto=False):
 
 
 async def compacted(agent, prev_at: float | None = None, auto: bool = False) -> None:
-    """A compaction of this conversation finished (ours, or the harness's own): a new epoch — the handover note is due
-    when the file was written in the epoch that ended; the reminder may come again."""
+    """Record compaction and invalidate the previous meter."""
     if not applies(agent):
         return
     key = session_key(agent)
@@ -335,11 +329,7 @@ async def compacted(agent, prev_at: float | None = None, auto: bool = False) -> 
 
 
 async def proactive(agent) -> bool:
-    """P59 (ADR-A165): the harness compacts by itself when its context is full (Codex inside a turn, with no hook for us to
-    run first). So at the END of a user turn whose meter reads ≥ AUTO_PREP_AT, and when this epoch has neither a fresh
-    handover nor an earlier attempt, run the preparation turn now (its one-line answer is not shown: collected, not sent).
-    Nothing is compacted here. Once per epoch whatever the outcome. Returns True when the handover was written.
-    Only for AUTO_KINDS (the adapters that can run a turn without showing it); never for a shared / CEO / scheduled run."""
+    """ADR-A165. Prepare silently at most once per epoch. Do not compact here."""
     if getattr(agent, "kind", None) not in AUTO_KINDS or not applies(agent) or getattr(agent, "halting", False) \
             or not hasattr(agent, "collect") or agent.collect is not None:
         return False
@@ -373,11 +363,7 @@ async def proactive(agent) -> bool:
 
 
 def resume(agent) -> bool:
-    """#0303 (chairman 11-09 15:3x): after the owner's /compact (phone, Telegram, self-compact) the handover pointer used to
-    wait for the NEXT message (decorate) while the Agent sat idle. Queue it now as one host turn (system provenance, its own
-    page, after this command and — 0385 — AHEAD of anything already waiting, e.g. the owner's message sent while the
-    compaction ran): the note moves from the record into that turn, so decorate never adds it twice. The queue is
-    in-process; a turn that fails or is uncertain is not replayed (as every host send). True = queued."""
+    """Queue the recovery message after compaction."""
     host = agent.host
     try:
         if getattr(host, "agent", agent) is not agent or getattr(agent, "halting", False):
@@ -442,8 +428,7 @@ def _ctx(agent):
 
 
 def due_note(agent) -> str | None:
-    """0385: the "read the handover" line still owed to the harness after a compaction, or None. Read only (a Codex steer
-    puts it in front of the owner's words and spends it with take_note only once the steer was written)."""
+    """Peek only. Spend the note after successful delivery."""
     try:
         key = session_key(agent) if applies(agent) else None
         r = load(agent.host.st).get(key) if key is not None else None
@@ -469,8 +454,7 @@ def take_note(agent) -> None:
 
 
 def decorate(agent, send) -> str:
-    """The text the harness gets for a user's message: the handover note in front (first message after a compaction), the
-    context reminder at the end (meter past REMIND_AT, once per epoch). Anything else → the text as it is."""
+    """Attach the outstanding handover reminder once."""
     text = getattr(send, "text", send) if not isinstance(send, str) else send
     # A completion retry cannot borrow the next owner turn's handover.
     if (not isinstance(text, str) or getattr(send, "official_notice_id", None)

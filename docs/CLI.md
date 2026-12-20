@@ -3695,7 +3695,7 @@ agentj friends --help
 
 ```text
 usage: agentj friends [-h] [--json]
-                      {relay-policy,cancel,asks,id,card,add,list,requests,reports,status,pick,pick-rules,history,tell,approve-actions,action-recovery,execute-action,say,devices,group,groups,block,unblock,remove,discoverable,profile,context,usage,on,off} ...
+                      {send-file,ssh-key,relay-policy,cancel,asks,id,card,add,list,requests,reports,status,pick,pick-rules,history,tell,approve-actions,action-recovery,execute-action,say,devices,group,groups,block,unblock,remove,discoverable,profile,context,usage,on,off} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -4242,6 +4242,111 @@ usage: agentj friends say [-h] [--json] text [text ...]
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `--json` | `false` | false | — | `machine-readable output` |
 | `text` | `null` | true | — | `` |
+
+### agentj friends send-file
+
+```text
+send a workspace file to a same-owner host
+```
+
+```bash
+agentj friends send-file --help
+```
+
+```text
+usage: agentj friends send-file [-h] [--json] friend file
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--json` | `false` | false | — | `machine-readable output` |
+| `friend` | `null` | true | — | `` |
+| `file` | `null` | true | — | `` |
+
+### agentj friends ssh-key
+
+```text
+same-owner SSH public keys
+```
+
+```bash
+agentj friends ssh-key --help
+```
+
+```text
+usage: agentj friends ssh-key [-h] [--json] {give,list,revoke} ...
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--json` | `false` | false | — | `machine-readable output` |
+
+### agentj friends ssh-key give
+
+```text
+send a public key
+```
+
+```bash
+agentj friends ssh-key give --help
+```
+
+```text
+usage: agentj friends ssh-key give [-h] [--user USER] [--json]
+                                   [--pubkey PUBKEY]
+                                   friend
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--user` | `null` | false | — | `receiving host account` |
+| `--json` | `null` | false | — | `` |
+| `friend` | `null` | true | — | `` |
+| `--pubkey` | `null` | false | — | `OpenSSH .pub` |
+
+### agentj friends ssh-key list
+
+```text
+list local keys
+```
+
+```bash
+agentj friends ssh-key list --help
+```
+
+```text
+usage: agentj friends ssh-key list [-h] [--user USER] [--json]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--user` | `null` | false | — | `receiving host account` |
+| `--json` | `null` | false | — | `` |
+
+### agentj friends ssh-key revoke
+
+```text
+revoke locally
+```
+
+```bash
+agentj friends ssh-key revoke --help
+```
+
+```text
+usage: agentj friends ssh-key revoke [-h] [--user USER] [--json] fingerprint
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--user` | `null` | false | — | `receiving host account` |
+| `--json` | `null` | false | — | `` |
+| `fingerprint` | `null` | true | — | `` |
 
 ### agentj friends status
 
@@ -12722,7 +12827,7 @@ agentj friends --help
 
 ```text
 usage: agentj friends [-h] [--json]
-                      {relay-policy,cancel,asks,id,card,add,list,requests,reports,status,pick,pick-rules,history,tell,approve-actions,action-recovery,execute-action,say,devices,group,groups,block,unblock,remove,discoverable,profile,context,usage,on,off} ...
+                      {send-file,ssh-key,relay-policy,cancel,asks,id,card,add,list,requests,reports,status,pick,pick-rules,history,tell,approve-actions,action-recovery,execute-action,say,devices,group,groups,block,unblock,remove,discoverable,profile,context,usage,on,off} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -13269,6 +13374,111 @@ usage: agentj friends say [-h] [--json] text [text ...]
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `--json` | `false` | false | — | `机器可读输出` |
 | `text` | `null` | true | — | `` |
+
+### agentj friends send-file
+
+```text
+发送工作区文件给同主人设备
+```
+
+```bash
+agentj friends send-file --help
+```
+
+```text
+usage: agentj friends send-file [-h] [--json] friend file
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--json` | `false` | false | — | `机器可读输出` |
+| `friend` | `null` | true | — | `` |
+| `file` | `null` | true | — | `` |
+
+### agentj friends ssh-key
+
+```text
+同主人 SSH 公钥
+```
+
+```bash
+agentj friends ssh-key --help
+```
+
+```text
+usage: agentj friends ssh-key [-h] [--json] {give,list,revoke} ...
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--json` | `false` | false | — | `机器可读输出` |
+
+### agentj friends ssh-key give
+
+```text
+发送登录公钥
+```
+
+```bash
+agentj friends ssh-key give --help
+```
+
+```text
+usage: agentj friends ssh-key give [-h] [--user USER] [--json]
+                                   [--pubkey PUBKEY]
+                                   friend
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--user` | `null` | false | — | `接收机当前系统用户` |
+| `--json` | `null` | false | — | `` |
+| `friend` | `null` | true | — | `` |
+| `--pubkey` | `null` | false | — | `OpenSSH .pub` |
+
+### agentj friends ssh-key list
+
+```text
+本机列表
+```
+
+```bash
+agentj friends ssh-key list --help
+```
+
+```text
+usage: agentj friends ssh-key list [-h] [--user USER] [--json]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--user` | `null` | false | — | `接收机当前系统用户` |
+| `--json` | `null` | false | — | `` |
+
+### agentj friends ssh-key revoke
+
+```text
+本机撤销
+```
+
+```bash
+agentj friends ssh-key revoke --help
+```
+
+```text
+usage: agentj friends ssh-key revoke [-h] [--user USER] [--json] fingerprint
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--user` | `null` | false | — | `接收机当前系统用户` |
+| `--json` | `null` | false | — | `` |
+| `fingerprint` | `null` | true | — | `` |
 
 ### agentj friends status
 

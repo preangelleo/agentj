@@ -67,12 +67,14 @@ export function refresh(){
  if(!r){busy=false;return;} timer=setTimeout(()=>finish(true),15000);
 }
 export function go(page,folder,at){
- if(!H)return;dismissCardReading();if(page==='friends'||page==='bots'){closeMenu();if(page==='friends')friendsCard.open('list');else supportCard.open();return;}if(page==='terminal'){closeMenu();terminalCard.enter();return;}if(page!==current||folder)dropFind();current=page;selected=folder||null;anchor=at||null;pinned=page==='workflows'&&folder||null;pinScroll=!!pinned;closeMenu();closeDetail();
+ if(!H)return;
+ if(page!==current || page==='card')H.stopSpeech?.();
+ dismissCardReading();if(page==='friends'||page==='bots'){closeMenu();if(page==='friends')friendsCard.open('list');else supportCard.open();return;}if(page==='terminal'){closeMenu();terminalCard.enter();return;}if(page!==current||folder)dropFind();current=page;selected=folder||null;anchor=at||null;pinned=page==='workflows'&&folder||null;pinScroll=!!pinned;closeMenu();closeDetail();
  $('srchBtn')?.setAttribute('aria-label',t(page==='chat'?'r.find.btn':'p363.find'));
  $('five-page').hidden=page==='chat';document.body.dataset.fivePage=page;place();$('five-page').scrollTop=0;
  if(page==='chat'){H.chat();arm();return;}H.chat();render();if(page!=='card')refresh();arm();
 }
-export function toggleMenu(){if(!$('five-menu'))return;const e=$('five-menu');if(!e.hidden){closeMenu();return;}place();buildDeck(true);refresh();}
+export function toggleMenu(){if(!$('five-menu'))return;const e=$('five-menu');if(!e.hidden){closeMenu();return;}H.stopSpeech?.();place();buildDeck(true);refresh();}
 // P360: rebuilt in place when the computer's card list changes while the menu is open (focus stays on the same card)
 function deckGroups() {
  const system=names(), tail=system.filter(([id])=>id==='friends'||id==='bots');

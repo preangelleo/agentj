@@ -334,7 +334,8 @@ async def handle(host,request):
         input_sha=sha(encode(inp))
         answer=await host.ask(TOOL,inp,grant_info=True,batch=False,always_ask=True,require_passkey=True)
         grant=answer.get('grant_info') or {};until=time.monotonic()+min(30,host.ask_ttl)
-        if (sha(encode(inp))!=input_sha or answer.get('behavior')!='allow' or grant.get('uv') is not True or not grant.get('device') or not grant.get('rid') or not grant.get('sign_pub') or host.st.sign_key(grant['device'])!=grant['sign_pub']):raise Refused('fresh_owner_uv_required')
+        from . import approval_level
+        if (sha(encode(inp))!=input_sha or answer.get('behavior')!='allow' or not (grant.get('uv') is True or approval_level.zero_card_proof(host,grant)) or not grant.get('device') or not grant.get('rid') or not grant.get('sign_pub') or host.st.sign_key(grant['device'])!=grant['sign_pub']):raise Refused('fresh_owner_uv_required')
         def live():return context_live() and time.monotonic()<=until and host.st.sign_key(grant['device'])==grant['sign_pub']
         result=await asyncio.to_thread(commit,host.st,value,work,prepared,old_workspace,live)
         host.st.log('local_record_created',id=result['id'],kind=result['kind'],rid=grant['rid'])

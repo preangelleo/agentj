@@ -260,10 +260,14 @@ class Book:
     def _authorized(self, ticket, table, run=None):
         original = ticket.original
         entered = bool(run and run.waiting)
+        # vr-dispatch-after-ticket-1220: the owner's fixed order has entered its queue. Admission keeps
+        # every original pin and withdrawal; it no longer needs this session's continuation, which any
+        # Monitor, peer or terminal input ends. Its completion carries no authority (finish needs _live).
+        held = entered and "sealed" not in ticket.contract and not run.detached
         if original is not None:
-            if not original.live(ticket, table, entered):
+            if not original.live(ticket, table, entered, held):
                 return False
-            if run and run.detached:
+            if run and (run.detached or held):
                 return True
         # Existing .20 expiry exception (including inspection) needs the original
         # ordinary chain. It can never survive a notification or explicit revoke.

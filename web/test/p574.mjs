@@ -82,9 +82,13 @@ try {
     check(await evaluate(p, `!document.querySelector('#why').hidden && document.querySelector('#why').textContent.includes(${JSON.stringify(card.why)})`),tag+' existing execution reason line');
     await evaluate(p, `import('./js/ui.js').then(m=>m.toastOff())`);
     await shot(p,tag+'-grant');
+    // Open the real preview control (P154 / 37ca759e2a) if folded.
+    if (await evaluate(p, `!document.querySelector('#cmdMore').hidden && document.querySelector('#cmd').classList.contains('fold')`)) await tap(p,'#cmdMore');
+    await evaluate(p, `document.querySelector('#cmd').scrollIntoView({block:'center'})`);
+    await waitFor(p, `(()=>{const e=document.querySelector('#cmd'),r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`);
     const area=await evaluate(p, `(()=>{const r=document.querySelector('#cmd').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
     await p.send('Input.dispatchMouseEvent',{type:'mouseWheel',...area,deltaX:0,deltaY:4000});
-    await sleep(180);
+    await waitFor(p, `(()=>{const e=document.querySelector('#cmd');return e.scrollHeight-e.clientHeight-e.scrollTop<3;})()`);
     check(await evaluate(p, `(()=>{const e=document.querySelector('#cmd');return e.scrollHeight-e.clientHeight-e.scrollTop<3;})()`),tag+' actual scrolling exposes last authorized step and scope');
     await shot(p,tag+'-grant-last');
     await tap(p,'#apprAllow');

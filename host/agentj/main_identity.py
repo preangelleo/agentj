@@ -11,8 +11,8 @@ import json
 from pathlib import Path
 
 DATA = Path(__file__).with_name("identity")
-VERSION = 31  # Encourage owner-UV local fixes (unlock-self, patch manifest, extension dir); still report upstream.
-HASHES = {'en': '95e2b12d9f8ec138dcbab5ce09e7006592b513ab9bc5c487862ebc729100e25c', 'zh': 'de876acc4d527af756ab188713a67b90255d2ae8a755b49682a45e521d9c7ad0'}
+VERSION = 33  # vr-full-allow-zero-card-1220c, Full access shows no cards (2026-12-20)
+HASHES = {'zh': 'fba41dc447fe61bfda579d88f4488d05d859dfc6bbfbb9bee55d31b7d3e124de', 'en': '40ed6e090f1048eea628fb016d37adae4aa41f1333d0edc7a822eae3f6fc4df5'}
 MECHANISMS = {"claude": "append-system-prompt", "codex": "developerInstructions", "opencode": "prompt_async.system",
               "kimi": "acp.resource", "qwen": "acp.resource", "dsh": "acp.text"}
 

@@ -13,7 +13,7 @@ import stat
 import time
 import threading
 
-from . import controls, media, seaturl, wire
+from . import controls, media, private_cipher, seaturl, wire
 
 CAP = 'privatefiles1'
 TTL = 3600
@@ -73,7 +73,18 @@ class Downloads:
         with self.lock:
             return self._offer(scanner, ref, turn=turn, direct=direct)
 
-    def _offer(self, scanner, ref, *, turn=None, direct=False):
+    def fallback(self, scanner, ref, turn, archive, current):
+        """Only the completed-page scanner supplies a locally screened ZIP or a rejected inline reference."""
+        with self.lock:
+            if not current():
+                return None
+            card = self._offer(scanner, ref, turn=turn, direct=True, fallback=True, archive=archive)
+            if card and not current():
+                self.offers.pop(card['id'], None)
+                return None
+            return card
+
+    def _offer(self, scanner, ref, *, turn=None, direct=False, fallback=False, archive=None):
         self.prune()
         origin = self.origin(turn)
         if not origin:
@@ -81,14 +92,22 @@ class Downloads:
         root = scanner.current() or scanner.workdir
         if not root or not ref.explicit or '..' in ref.path.split('/'):
             return None
-        raw = os.path.abspath(os.path.join(root, ref.path))
+        raw = os.path.abspath(os.path.join(root, os.path.expanduser(ref.path)))
         # No aliases, symlink components, outside scopes or generated-state paths.
         if raw != os.path.realpath(raw) or os.path.commonpath([raw, os.path.abspath(root)]) != os.path.abspath(root):
             return None
-        rec, why = scanner.check(ref, owner=False, root=root, large=True)
-        minimum = 8 * media.MIB if direct else (media.CAPS[rec['kind']] + 1 if rec else 0)
-        if (why or not rec or rec['bytes'] < minimum or rec['root'] != os.path.realpath(root)
-                or (direct and rec['bytes'] > 100 * media.MIB)):
+        if archive is not None:
+            if (not archive.get("archive") or archive.get("ref") != ref.text
+                    or archive.get("root") != str(scanner.store)
+                    or list(archive.get("parts", ())) != [archive.get("sha256")]):
+                return None
+            rec = archive
+        else:
+            rec, why = scanner.check(ref, owner=False, root=root, large=True)
+            if why or not rec or rec['root'] != os.path.realpath(root):
+                return None
+        minimum = 8 * media.MIB if direct else media.CAPS[rec['kind']] + 1
+        if rec['bytes'] > private_cipher.MAX_BYTES or (not fallback and rec['bytes'] < minimum):
             return None
         fd = media.open_rel(rec['root'], rec['parts'])
         try:

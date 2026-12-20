@@ -1536,11 +1536,11 @@
     }
   ],
   "source6ProducerBindings": {
-    "public/index.html": "e312d3cdc9f759c2098d4b69c4ed69f3772e854231cf0bff466cf0fa0d91b5e6",
-    "public/app.js": "17fc06203c1e25d82f0c5428146114083d42161dabf5afe0dc551e7edab85489",
+    "public/index.html": "6c0188a6c4db0ad83b762d6803f2dec730206653a5282f340509b1f3a2d27118",
+    "public/app.js": "912ce45d81872237048344f1082140dc05ac05fb83bd7e3e236c7fde4b18ec3e",
     "public/js/sendvol.js": "79eba168a4e860f1a17d0a2bc1054d1feff32f9549edfe349cc9609802360e80",
-    "public/app.css": "8d3d8b3b37b1b7b1d55159d064f2acb94fb96e9b179c7c7d11a5a453c5a64f4c",
-    "public/js/relay.js": "ab20cb3eedc51f0f4506a400468bcc328a6b6c22e5d6e1ba6745bf00cb9cd709",
+    "public/app.css": "dbc744a3ab6d20346192037e90b621c18dd9795a89904aeb6f8ad3f1e68a82e4",
+    "public/js/relay.js": "b9930dad52269b66d3432b3ae6d33030d316e81b6939ef76e3c1e5b36b590a90",
     "public/menu.css": "e1630a0a9dd25462325a8658ac98e8647cf912ade69efe8fb0639e537536eefc",
     "public/js/md.js": "aa28f0f700037bcbf11965390fcff15cfffe64ba2190e577644e88c469ed94a7",
     "public/js/render.js": "7ad1676b626ce53c0cef3d4b3f4a33317d8dd5857f59aceea3bb2ffccec921fe",

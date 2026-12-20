@@ -43,6 +43,7 @@ class Original:
         self.values = digest([self.source, self.origin, self.send.text])
         self.identity = _identity(host)
         self.generation = self.agent.__dict__.setdefault('_queue_epoch', grant.epoch)
+        self.withdrawal = self.agent.__dict__.setdefault('_dispatch_epoch', grant.epoch)
         self.until, self.wall = root.until, root.wall
         self.kernel = None
         if "sealed" in contract and isinstance(getattr(self.agent, "session", None), dict):
@@ -71,7 +72,8 @@ class Original:
             raise ValueError
         return row, image(pid)
 
-    def live(self, ticket, table, entered):
+    def live(self, ticket, table, entered, held=False):
+        """`held`: a claimed, waiting run. Other session input cannot end it; withdrawals still do."""
         try:
             host, agent, root, send = self.host, self.agent, self.root, self.send
             session = getattr(agent, 'session', None)
@@ -82,7 +84,8 @@ class Original:
             return ((self.kernel is None or self._process() == self.kernel)
                     and host.agent is agent and agent.host is host and host.dispatch_registrations is self.book
                     and host.busy.launch is self.launch and host.hist is self.hist
-                    and self.generation is agent.__dict__.get('_queue_epoch')
+                    and (held or self.generation is agent.__dict__.get('_queue_epoch'))
+                    and self.withdrawal is agent.__dict__.get('_dispatch_epoch')
                     and ticket.grant is self.grant and self.grant.agent is agent
                     and self.grant.epoch is self.epoch and self.grant.roots is self.roots
                     and root.roster is self.anchor and root.send is send and self.anchor.agent is agent

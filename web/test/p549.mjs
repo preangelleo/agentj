@@ -65,7 +65,10 @@ try {
       const card = { t: 'elev', id: hex(), n: hex(), kind: 'secret', epk: b64u(randomBytes(32)), ttl: 600, tries: 3, name: 'AGENTJ_MAIL_PASSWORD',
         purpose: 'Gmail App Password', dest: lang === 'zh' ? 'Agent J 邮件通道（本机加密）' : 'Agent J mail channel (encrypted on the host)', verify: 'IMAP + SMTP login' };
       await fake.send(card);
-      await waitFor(p, `!${$('elev')}.hidden`);
+      await waitFor(p, `${$('elev')}?.hidden === false && !!${$('elev-allow')}`);
+      // Scroll the long mail card as a user can. Retain the centre hit-test
+      // and focus assertion: scrolling cannot make a covering dialog pass.
+      await evaluate(p, `${$('elev-allow')}.scrollIntoView({block:'center'})`);
       await waitFor(p, onTop('elev-allow'));
       check(await evaluate(p, onTop('elev-allow')), 'the key card is not covered by the dialog');
       await waitFor(p, `${$('elev')}.contains(document.activeElement)`, 3000).catch(() => {});

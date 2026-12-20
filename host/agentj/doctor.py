@@ -1287,7 +1287,13 @@ def check_friends(st: State, serve_status: dict | None = None) -> dict:
             status = WARN
     else:
         parts.append("证书 / certificate —")
-    if fr is None:
+    if state == "recovering":
+        parts.append("正在恢复好友回执 / recovering friend receipts")
+        status = WARN
+    elif state in ("off", "start_failed") or (serve_status and fr is None):
+        parts.append("好友通道未启动 / friends unavailable")
+        status, hint = WARN, hint or "检查主机服务 / check agentj service status"
+    elif fr is None:
         parts.append("信箱 / mailbox —（serve 没在运行 / serve not running）")
     else:
         parts.append("信箱已连上 / mailbox connected" if fr.get("mbox_up") else "信箱未连上 / mailbox not connected")
@@ -1581,7 +1587,9 @@ def check_tasks(st: State) -> dict:
     s = f"{len(rows)} 个任务，{on} 个已启用 / {len(rows)} tasks, {on} enabled"
     if bad or stale:
         what = (f"{bad[0]['id']}: {bad[0]['problems'][0]}" if bad else f"{stale[0]['id']} 改动后需重新启用 / changed, enable again")
-        return _c("tasks", WARN, s + f" · {len(bad)} 无效 / invalid, {len(stale)} 待重新启用 / changed — " + what[:120],
+        failures = [p for r in bad for p in r["problems"] if p.startswith(tasks.READ_FAILED)]
+        details = " · ".join(failures) if failures else what[:120]
+        return _c("tasks", WARN, s + f" · {len(bad)} 无效 / invalid, {len(stale)} 待重新启用 / changed — " + details,
                   "agentj tasks list")
     return _c("tasks", OK, s)
 

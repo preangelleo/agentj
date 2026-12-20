@@ -56,10 +56,13 @@ const shown = (p, sel) => ev(p, `(()=>{const e=document.querySelector(${JSON.str
 // what the owner reads under the three buttons: every visible note paragraph of the level row (the lapsed line excluded)
 const notes = (p) => ev(p, `[...document.querySelectorAll('#set-level-row p.setnote')].filter(e=>!e.hidden&&e.offsetParent&&!e.closest('.setunsigned')).map(e=>e.textContent)`);
 const NOTE = {
-// P559 naming: headless Chromium is Linux (touch → Android family) → Touch ID; Face ID only on iPhone / iPad — the rest word for word
+// Desktop Linux retains its label. The mobile fixture emulates touch Linux (Android).
   zh: { harness: '全放行：Agent J 不再弹审批卡，AI 编程工具可以直接改文件、跑命令、联网。只有花钱、删除你的数据、解绑或转移席位、密钥外发，以及有人想改动 Agent J 本身时，仍要 Touch ID。风险由你自己承担，换来最快的速度。' },
   en: { harness: 'Full access: Agent J shows no approval cards, and the AI coding tool can change files, run commands and go online on its own. Only spending money, deleting your data, unbinding or moving a seat, sending a key out, and anyone trying to change Agent J itself still need Touch ID. You take the risk in exchange for the fastest speed.' },
 };
+// c9a5623609, 0284: keep every risk word, name the device verification accurately.
+const fullNote = (lang, w) => w >= 500 ? NOTE[lang].harness :
+  NOTE[lang].harness.replace(' Touch ID', lang === 'zh' ? '指纹或面容' : ' fingerprint or face');
 /** host.approval.max changes → the next `preferences` broadcast carries it (as the real host does on every change). */
 async function setMax(p, max) {
   fake.st.approvalMax = max;
@@ -104,7 +107,7 @@ try {
       L('safe=安全,standard=中等,harness=全放行', 'safe=Safe,standard=Standard,harness=Full access'), 'three labels ' + name);
     check(await ev(p, `document.querySelector('[data-set-level="harness"]').getAttribute('aria-pressed')`) === 'true', '全放行 pressed ' + name);
     check((await text(p, 'set-level-note')).startsWith(L('全放行：Agent J 不再弹审批卡', 'Full access: Agent J shows no approval cards')), 'risk note ' + name);
-    check(JSON.stringify(await notes(p)) === JSON.stringify([NOTE[lang].harness]), 'one paragraph, word for word ' + name + ' :: ' + JSON.stringify(await notes(p)));
+    check(JSON.stringify(await notes(p)) === JSON.stringify([fullNote(lang, w)]), 'one paragraph, word for word ' + name + ' :: ' + JSON.stringify(await notes(p)));
     check(await shown(p, '#set-level-more') && (await ev(p, `document.getElementById('set-level-more').getAttribute('href')`)) === 'https://agentj.app/docs/phone/#approval-level'
       && (await text(p, 'set-level-more')) === L('了解更多', 'Learn more'), '了解更多 → docs ' + name);
     const bad = await ev(p, LAYOUT);
@@ -138,7 +141,7 @@ try {
       const sel = lv === 'full' ? 'harness' : lv, ns = await notes(p);
       check(await ev(p, `document.querySelector('[data-set-level="${sel}"]').getAttribute('aria-pressed')`) === 'true', lv + ' pressed ' + name);
       check(ns.length === 1, lv + ' → one paragraph ' + name + ' :: ' + JSON.stringify(ns));
-      if (sel === 'harness') check(ns[0] === NOTE[lang].harness, lv + ' → the 全放行 words ' + name);
+      if (sel === 'harness') check(ns[0] === fullNote(lang, 390), lv + ' → the 全放行 words ' + name);
       else check(sentences(ns[0]) <= 2, lv + ' → one or two sentences ' + name + ' :: ' + ns[0]);
       check(!TECH.test(ns[0]), lv + ' → no technical words ' + name + ' :: ' + ns[0]);
       check(await shown(p, '#set-level-more'), lv + ' → 了解更多 ' + name);

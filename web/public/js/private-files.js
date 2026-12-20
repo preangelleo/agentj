@@ -8,7 +8,7 @@ import { dbGet, signKey } from './store.js';
 import { checkOffer, receiveFile, FILE_BUFFER_MAX } from './private-transfer.js';
 
 const fileError = code => Object.assign(new Error(t('p0280.file.' + code)), { code });
-export const downloadError = error => error?.code==='budget'?t('p578.file.budget',{mb:FILE_BUFFER_MAX/1048576}):error?.code==='claimed'?t('p578.file.claimed'):t('p0280.file.' + (['unsupported','unavailable','changed','invalid','expired'].includes(error?.code) ? error.code : 'failed'));
+export const downloadError = error => error?.code==='budget'?t('p578.file.budget',{mb:FILE_BUFFER_MAX/1_000_000}):error?.code==='claimed'?t('p578.file.claimed'):t('p0280.file.' + (['unsupported','unavailable','changed','invalid','expired'].includes(error?.code) ? error.code : 'failed'));
 const transfers=new Map();let active=null;
 export function forgetDownloads(){for(const x of transfers.values())x.controller?.abort();transfers.clear();active=null;if(locator){wipeReady();locator.root.hidden=true;locator.seq++;}}
 
@@ -54,6 +54,7 @@ async function directDownload(card,name,onProgress){
 export async function downloadFile(card, name, onProgress = () => {}) {
   if(card.transport==='https1')return directDownload(card,name,onProgress);
   if ((!peer.privatefiles1&&!peer.privatefiles2) || card.seat !== channel()) throw fileError('unavailable');
+  if (card.bytes > FILE_BUFFER_MAX) throw fileError('budget');
   if (typeof globalThis.showSaveFilePicker !== 'function') throw fileError('unsupported');
   const generation = gen();
   const handle = await showSaveFilePicker({ suggestedName: name });

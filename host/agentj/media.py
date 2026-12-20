@@ -28,7 +28,7 @@ CHUNK = 45_056                    # raw bytes per media_chunk → 60 075 base64u
 WINDOW = 8                        # chunks answered per media_get (the phone asks for the next window when it has them)
 FPS = 22                          # host → device pacing, the §10.3 boosted rate (≤ 22 frames / s)
 MIB = 1024 * 1024
-CAPS = {"image": 10 * MIB, "audio": 25 * MIB, "video": 50 * MIB, "pdf": 25 * MIB, "html": 2 * MIB, "file": 25 * MIB}
+CAPS = {"image": 10 * MIB, "audio": 25 * MIB, "video": 50 * MIB, "pdf": 25 * MIB, "html": 4 * MIB, "file": 25 * MIB}
 MAX_ITEMS = 24
 PAGE_BYTES = 100 * MIB
 KEEP_SECS = 24 * 3600              # a record served from its source file (no stored copy)
@@ -621,12 +621,15 @@ class Media:
             if not _sniff(mime, ext, os.pread(fd, 8192, 0)):
                 return None, "type"
             cap = min(CAPS[kind], max_bytes) if max_bytes is not None else CAPS[kind]
-            if s.st_size > cap and (not large or max_bytes is not None):
+            if large and max_bytes is None:
+                from .private_cipher import MAX_BYTES
+                cap = MAX_BYTES
+            if s.st_size > cap:
                 return {"name": parts[-1], "bytes": s.st_size, "max_bytes": cap}, "too_big"
             if s.st_size == 0:
                 return None, None
             if preflight:
-                return {"name": parts[-1]}, None
+                return {"name": parts[-1], "bytes": s.st_size}, None
             version = (bool(owner), bool(mask), rroot, tuple(parts), s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
             with self.lock:
                 cached = self._checked.get(version)
@@ -860,7 +863,7 @@ class Media:
         items, skips, _ = self.scan_keys(text, page)
         return items, skips
 
-    def scan_keys(self, text: str, page: int) -> tuple[list[dict], list[dict], list[tuple[dict, dict]]]:
+    def scan_keys(self, text: str, page: int, *, delivery=None) -> tuple[list[dict], list[dict], list[tuple[dict, dict]]]:
         """Owner scan plus explicit credential references as (skip, record) pairs for pickup cards."""
         items, skips, keys, total, seen = [], [], [], 0, set()
         for ref in refs(text):
@@ -878,21 +881,44 @@ class Media:
             except OSError:
                 rec, why = None, None
             values = self.last_values()
+            detail = delivery is not None and ref.explicit
+            if detail and delivery["pack"] and not rec and not why:
+                from .reply_archive import pack
+                if sum(a["bytes"] for a in delivery["archives"].values()) > STORE_BYTES - 100_000_000:
+                    why = "too_many"
+                else:
+                    rec, why = pack(self, ref)
+                if rec and rec.get("archive"):
+                    name = rec["name"]
+                    delivery["archives"][ref.text] = rec
+                    if rec["bytes"] > CAPS["file"]:
+                        why = "too_big"
             if why:
                 skip = {"name": owner_name(name, why, self.lang()), "why": why,
                         **({"bytes": rec["bytes"]} if rec and why == "too_big" else {}), **_at(self, why)}
+                if detail and why == "too_big":
+                    from .private_cipher import MAX_BYTES
+                    limit = MAX_BYTES if rec["bytes"] > MAX_BYTES else rec.get("max_bytes", CAPS["file"])
+                    skip.update(ref=ref.text, scope="file", used_bytes=0, max_bytes=limit)
+                elif detail and why in ("outside", "gone", "type", "too_many"):
+                    skip["ref"] = ref.text
                 skips.append(skip)
                 if why in ("key_file", "key_content") and rec and "sha256" in rec and ref.explicit:
                     keys.append((skip, rec))
                 continue
-            if rec is None or (rec["dev"], rec["ino"]) in seen:
+            if rec is None:
+                continue
+            identity = (rec["dev"], rec["ino"], ref.text if rec.get("archive") else None)
+            if identity in seen:
                 continue
             if values and ref.explicit:
                 keys.append((None, {"name": rec["name"], "sha256": rec["sha256"], "values": values}))
             if total + rec["bytes"] > PAGE_BYTES:
-                skips.append({"name": rec["name"], "why": "too_big", "bytes": rec["bytes"]})
+                skips.append({"name": rec["name"], "why": "too_big", "bytes": rec["bytes"],
+                              **({"ref": ref.text, "scope": "page", "used_bytes": total,
+                                  "max_bytes": PAGE_BYTES} if detail else {})})
                 continue
-            seen.add((rec["dev"], rec["ino"]))
+            seen.add(identity)
             total += rec["bytes"]
             with self.lock:
                 old = next(((mid, row) for mid, row in self.table.items()
@@ -911,6 +937,8 @@ class Media:
             with self.lock:
                 self._prune()
                 self._save()
+            self._gc()
+        elif delivery and delivery["archives"]:
             self._gc()
         skips = skips[:MAX_ITEMS * 2]
         return items, skips, [(sk, r) for sk, r in keys if sk is None or any(sk is x for x in skips)]

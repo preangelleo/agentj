@@ -81,9 +81,9 @@ test('texts: both languages, the owner\'s words; full access now says Face ID', 
   assert.equal(en['p551.harnessName'], 'Full access');
   assert.equal(zh['p336.confirmTitle'].replace('{name}', zh['p551.harnessName']), '改成「全放行」档？');
   assert.equal(zh['p551.harnessYes'], '改成全放行');
-  // P556 (10-27 copy): word for word, one paragraph, nothing technical (the details are on the docs page)
-  assert.equal(zh['p336.note.harness'], '全放行：Agent J 不再弹审批卡，AI 编程工具可以直接改文件、跑命令、联网。只有花钱、删除你的数据、解绑或转移席位、密钥外发，以及有人想改动 Agent J 本身时，仍要 Face ID。风险由你自己承担，换来最快的速度。');
-  assert.ok(en['p336.note.harness'].startsWith('Full access: Agent J shows no approval cards, and the AI coding tool can change files'));
+  // vr-full-allow-zero-card-1220c (2026-12-20): Full access confirms nothing; outside sources are still refused.
+  assert.equal(zh['p336.note.harness'], '全放行下，Agent 能自行改文件、运行命令和联网，付款、删除、凭据、信任根都不再确认，新设备配对仍需在已配对设备批准，全部记进记录。好友、邮件、网页等外部来源仍一律拒绝。');
+  assert.equal(en['p336.note.harness'], 'With Full access, the Agent edits files, runs commands and goes online, and payments, deletions, credentials and trust-root changes are no longer confirmed; a new device\'s pairing still needs approval on a paired device. Everything is logged. Friends, mail, web pages and other outside sources are still refused.');
   for (const d of [zh, en]) for (const k of ['p336.note.safe', 'p336.note.standard', 'p336.note.harness']) assert.doesNotMatch(d[k], /钩子|参数|重启|全局配置|Claude Code|Codex|hook|parameter|restart|config/i, k);
   for (const k of ['p552.bgNote', 'p556.max.answer', 'p556.max.no_sandbox']) assert.ok(!(k in zh) && !(k in en), 'gone from the page: ' + k);
   assert.equal(zh['p556.more'], '了解更多');
@@ -91,8 +91,8 @@ test('texts: both languages, the owner\'s words; full access now says Face ID', 
   assert.equal(zh['p551.unbindFa'], '用 Face ID 解绑');
   assert.ok(zh['p551.unbindNoPasskey'].startsWith('这台设备还没有设置 Face ID / 指纹。解绑属于不可逆操作，需要本人验证：'));
   assert.ok(zh['p551.noPasskey'].startsWith('这台设备还没有设置 Face ID / 指纹，不能打开这个模式。'));
-  assert.ok(zh['p336.fullText'].includes('这几类仍然要你用 Face ID 一张张确认：疑似被攻击、改动或查看密码和密钥、花钱、改价、删除。'));
-  assert.ok(en['p336.fullText'].includes('Face ID'));
+  assert.ok(zh['p336.fullText'].includes('付款、删除、凭据、信任根也不再确认，新设备配对仍需在已配对设备批准。'));   // 1220c
+  assert.ok(!zh['p336.fullText'].includes('Face ID') && !en['p336.fullText'].includes('Face ID'));
   for (const d of [zh, en]) for (const k of ['p336.note.harness', 'p551.noPasskey']) assert.doesNotMatch(d[k], /试用|\btrial\b/i, k);
 });
 

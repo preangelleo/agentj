@@ -508,12 +508,13 @@ class Source(unittest.TestCase):
         sent = []
         host = _host(st, sent)
         host.ask_ttl = 1
-        _ready(host, Phone(st))
+        ph = Phone(st)
+        session = _ready(host, ph)
         gd = {"grant": {"rid": "g1"}, "grants": [], "preauth": False}
 
         def run(src):
             a, _, _ = agent(cls)
-            a.host, a.kind = host, cls.kind
+            a.host, a.kind, a.status = host, cls.kind, "working"
             host.agent = a
 
             async def go():
@@ -525,6 +526,9 @@ class Source(unittest.TestCase):
                     self.perm(a, "per_w", "ses_main", "rm -rf build")
                     for _ in range(300):
                         await asyncio.sleep(0.01)
+                        if host.questions and not next(iter(host.questions.values())).fut.done():
+                            self.assertEqual(src, provenance.phone())
+                            sign_once(self, host, session, ph)
                         if "per_w" in a.ours:
                             break
             asyncio.run(go())
@@ -552,6 +556,16 @@ class Source(unittest.TestCase):
 
 
 # ------------------------------------------------------------------ chains (stand-in serve inside the fence)
+def sign_once(test, host, session, phone):
+    from agentj import approvals, wire
+    q, = host.questions.values()
+    test.assertEqual([o['l'] for o in q.qs[0]['o']], ['once', 'always', 'reject'])
+    test.assertIn(q.qs[0]['q'], ('bash', 'shell'))
+    msg = approvals.question_message(host.channel, phone.did, q.qid, 'answer', q.qs, [[1]])
+    host._q_answer(session, dict(id=q.qid, sig=wire.b64u(phone.sk.sign(msg)), pick=[[1]]))
+    test.assertEqual(q.fut.result()[0], 'answer')
+
+
 class ChainBase:
     FAKE, LOGNAME = "", ""
 
@@ -644,6 +658,8 @@ class V1Chain(ChainBase, unittest.TestCase):
 
         async def script(c):
             await c.say("TASK: general :: RUN: echo kid")
+            await c.wait(lambda: c.host.questions)
+            sign_once(self, c.host, c.s, c.ph)
             await c.wait(lambda: "TASK DONE: ran: echo kid" in c.msgs())
             self.assertEqual(c.asks(), [])
             await c.idle()
@@ -758,6 +774,8 @@ class V2Chain(ChainBase, unittest.TestCase):
         # answered at once (allowed, audited, no card) — still on the CHILD's own permission route, never the main one.
         async def script(c):
             await c.say("TASK: general :: RUN: echo kid")     # default mode: no rules of ours; the fake child still asks
+            await c.wait(lambda: c.host.questions)
+            sign_once(self, c.host, c.s, c.ph)
             await c.wait(lambda: "TASK DONE: OUT: kid" in c.msgs(), 8000)
             self.main = c.host.agent.sid
             self.assertEqual(c.asks(), [])

@@ -3,7 +3,7 @@ import _hermetic  # noqa: F401
 import asyncio
 import time
 from types import SimpleNamespace as NS
-from test_stella_codex_children import Children
+from test_stella_codex_children import Children, sign_command
 from agentj import codex_children, provenance
 
 
@@ -18,6 +18,8 @@ class NativeActivity(Children):
         pin=a.__dict__.get('_child_sources',{}).get(child) or {}
         a._on_request(dict(id=100, method='item/commandExecution/requestApproval', params=dict(
             threadId=child, turnId=pin.get('native_turn','childturn'), itemId='call', command=command, cwd='/tmp')))
+        if a is getattr(self, 'agent', None):
+            await sign_command(self, command)
         while a.tasks:
             await asyncio.gather(*list(a.tasks))
         return a._answer.call_args.args[1]
@@ -34,11 +36,12 @@ class NativeActivity(Children):
         self.assertEqual(await self.request(a),{'decision':'accept'})
 
     async def test_native_interacted_rebinds_old_child_and_origin(self):
-        a,old=self.make();self.spawn(a);self.next_send(a)
+        a,old=self.make(rebound=True);self.spawn(a);self.next_send(a)
         old.state='cancelled';self.activity(a,'interacted',ident='new-task')
         pin=a._child_sources['child'];a.cur_send=None
         self.assertEqual(pin['origin']['task_record'],'message:epoch:2')
         self.assertEqual(await self.request(a),{'decision':'accept'})
+        self.assertEqual(self.cards, ['Bash'])
 
     async def test_native_complete_duplicate_does_not_rebind_newer_source(self):
         a,_=self.make();self.activity(a);pin=a._child_sources['child']
@@ -72,7 +75,7 @@ class NativeActivity(Children):
                 self.assertEqual(await self.request(a),{'decision':'decline'})
 
     async def test_legacy_send_input_rebinds_and_is_idempotent(self):
-        a,old=self.make();self.spawn(a);self.next_send(a);old.state='cancelled'
+        a,old=self.make(rebound=True);self.spawn(a);self.next_send(a);old.state='cancelled'
         p=dict(threadId='parent',turnId='turn2',item=dict(type='collabAgentToolCall',id='input',
             tool='sendInput',senderThreadId='parent',status='inProgress',receiverThreadIds=['child']))
         a._on_note('item/started',p)
@@ -83,6 +86,7 @@ class NativeActivity(Children):
         pin=a._child_sources['child'];a._on_note('item/completed',p)
         self.assertIs(a._child_sources['child'],pin)
         self.assertEqual(await self.request(a),{'decision':'accept'})
+        self.assertEqual(self.cards, ['Bash'])
 
     async def test_legacy_multireceiver_bindings_revoke_independently(self):
         a,_=self.make()

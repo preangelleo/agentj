@@ -312,44 +312,86 @@ def _mac() -> bool:
     return sys.platform == "darwin"
 
 
-MAC_READ = ("import ctypes,ctypes.util,sys\nm,n=sys.stdin.read().encode(),ctypes.c_size_t(1<<20)\nb=ctypes.create_string_buffer(1<<20)\n"
-            "c=ctypes.CDLL(ctypes.util.find_library('c'))\nok=c.sysctl((ctypes.c_int*3)(1,49,int(sys.argv[1])),3,b,ctypes.byref(n),None,0)==0\n"
-            "print('seen' if ok and m in b.raw[:n.value] else 'unseen')")
-
-
-HOLDER, PROBE_WAIT = "import time\nprint('r', flush=True)\ntime.sleep(60)", 30     # a child like the real one
+HOLDER, PROBE_WAIT = "import time\nprint('r', flush=True)\ntime.sleep(60)", 30
+MAC_READ = f"""
+import ctypes, ctypes.util, sys
+m = sys.stdin.read().encode()
+b = ctypes.create_string_buffer(1 << 20)
+n = ctypes.c_size_t(len(b))
+c = ctypes.CDLL(ctypes.util.find_library('c'))
+if c.sysctl((ctypes.c_int * 3)(1, 49, int(sys.argv[1])), 3, b, ctypes.byref(n), None, 0) != 0:
+    sys.exit(1)
+data = b.raw[:n.value]
+# Require a positive control (the known holder argv) before concluding the environment is hidden.
+print('seen' if m in data else 'unseen' if {HOLDER.encode()!r} in data else 'unclear')
+"""
 
 
 def read_other(prefix: list, pid: int, marker: str, code: str = MAC_READ) -> bool | None:
-    """From a second instance of the Agent's isolation: can it read `pid`'s environment? None = no clear answer."""
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
+    """Read only the synthetic holder. An unsuccessful reader cannot prove absence."""
+    with contextlib.suppress(OSError, subprocess.SubprocessError, UnicodeError):
         r = subprocess.run([*prefix, sys.executable, "-I", "-c", code, str(pid)], input=marker, capture_output=True,
                            text=True, timeout=PROBE_WAIT, env=child_env({}))
-        return {"seen": True, "unseen": False}.get(r.stdout.strip())
+        if r.returncode == 0:
+            return {"seen": True, "unseen": False}.get(r.stdout.strip())
     return None
 
 
-def env_visible(host, cwd: str, reader=None) -> bool:
-    """macOS (KERN_PROCARGS2, no /proc): once per serve and isolation setting, start a child like the real one with a
-    fake marker in its environment and read it from another instance of the same isolation. Seen or unclear → True."""
-    key = ("env_probe", bool((getattr(host, "agent_cfg", None) or {}).get("fence", True)))
-    cache = _rt(host)
-    if key not in cache:
-        marker, seen = "AJ" + secrets.token_hex(16), None
-        with contextlib.suppress(Refused, OSError):
-            prefix = fence_prefix(host, cwd)
-            p = subprocess.Popen([*prefix, sys.executable, "-I", "-c", HOLDER], env={**child_env({}), "AJ_PROBE": marker},
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                 start_new_session=True)
-            try:
-                if select.select([p.stdout], [], [], PROBE_WAIT)[0] and p.stdout.readline().strip() == b"r":   # inside
-                    seen = (reader or read_other)(prefix, p.pid, marker)
-            finally:
-                p.kill()
-                p.wait()
-                p.stdout.close()
-        cache[key] = seen is not False
-    return cache[key]
+def _probe_key(host):
+    return ("env_probe", bool((getattr(host, "agent_cfg", None) or {}).get("fence", True)))
+
+
+def _check_probe(host, key, seen=False):
+    """Recheck after awaits: a parallel probe can only invalidate a previous negative."""
+    if key is None:
+        return
+    if seen is True or _rt(host).get(key) is True:
+        raise Refused("env_visible_confirmed")
+    if seen is not False or key != _probe_key(host):
+        raise Refused("probe_unclear")
+
+
+def env_visible(host, cwd: str, reader=None) -> bool | None:
+    """One bounded attempt per request. Only a confirmed exposure persists for this serve and isolation setting."""
+    key, cache = _probe_key(host), _rt(host)
+    if cache.get(key) is True:
+        return True
+    marker = "AJ" + secrets.token_hex(16)
+    try:
+        prefix = fence_prefix(host, cwd)
+        p = subprocess.Popen([*prefix, sys.executable, "-I", "-c", HOLDER], env={**child_env({}), "AJ_PROBE": marker},
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        try:
+            # A partial line must not turn a successful select into an unbounded readline.
+            if not select.select([p.stdout], [], [], PROBE_WAIT)[0] or os.read(p.stdout.fileno(), 2) != b"r\n":
+                return None
+            seen = (reader or read_other)(prefix, p.pid, marker)
+            if seen is True:
+                cache[key] = True
+            if cache.get(key) is True:
+                return True
+            if seen is False and p.poll() is None and key == _probe_key(host):
+                return False
+        finally:
+            p.stdout.close()
+            p.kill()
+            p.wait(timeout=PROBE_WAIT)
+    except (Refused, OSError, subprocess.SubprocessError, ValueError):
+        pass
+    return None
+
+
+MAC_HINT = {
+    "env_visible_confirmed": (
+        "这台 Mac 上的其他进程能看到脚本环境，已停止注入密钥。请保留隔离，换到通过检查的主机，用 agentj secret run --name 按名授权。 / "
+        "Another process can see the script environment on this Mac. Keep isolation on and use agentj secret run --name "
+        "on a host that passes the check."),
+    "probe_unclear": (
+        "这台 Mac 未能确认脚本环境安全，未注入密钥。请检查隔离是否正常，再用 agentj secret run --name 重试，通过检查后才能按名注入。 / "
+        "The environment check on this Mac was inconclusive. No secret was injected. Check isolation and retry "
+        "agentj secret run --name. Injection requires a successful check."),
+}
 
 
 def load(st) -> dict:
@@ -503,13 +545,20 @@ def _verified(host, answer: dict, tool_input: dict, csha: str) -> str | None:
         return "denied" if r == "device" else (r if isinstance(r, str) and re.fullmatch(r"[a-z_]{1,40}", r) else "not_approved")
     proof = answer.get("grant_info") or {}
     rid, device, pub = proof.get("rid"), proof.get("device"), proof.get("sign_pub")
-    if not (rid and device and pub and proof.get("uv") is True and host.st.sign_key(device) == pub):
+    from . import approval_level
+    full = approval_level.zero_card_proof(host, proof)     # vr-full-allow-zero-card-1220c: signed Full access, audited
+    if not (rid and device and pub and (proof.get("uv") is True or full) and host.st.sign_key(device) == pub):
         return "fresh_owner_uv_required"
-    rows = [r for r in approvals.read_log(host.st) if r.get("id") == rid]
+    log = approvals.read_log(host.st)
+    rows = [r for r in log if r.get("id") == rid]
+    # A Full access row verifies through its signed approval_set control ('auto'); a card row by its own signature.
+    want = "auto" if full else "ok"
     if not (tool_input.get("core_sha256") == csha and len(rows) == 1 and rows[0].get("tool") == TOOL
-            and rows[0].get("decision") == "allow" and rows[0].get("reason") == "device"
-            and rows[0].get("device") == device and rows[0].get("input_sha256") == approvals.input_digest(tool_input)
-            and approvals.check_record(host.st, rows[0]) == "ok"):
+            and rows[0].get("decision") == "allow"
+            and (rows[0].get("reason") == "level_harness" and rows[0].get("grant") == proof["full_access"] if full else
+                 rows[0].get("reason") == "device" and rows[0].get("device") == device)
+            and rows[0].get("input_sha256") == approvals.input_digest(tool_input)
+            and approvals.check_record(host.st, rows[0], {r.get("id"): r for r in log}) == want):
         return "approval_not_bound"
     used = _rt(host)["used"]
     if rid in used:
@@ -554,6 +603,15 @@ async def handle(host, req: dict, emit=None, peer=None) -> dict:
                 "started": mark["started"]}
 
 
+async def _run_refused(host, error, *, carded=False, **log):
+    result = _refused(host, error.why, error.detail, **log)
+    if error.why in MAC_HINT:
+        result.update(hint=MAC_HINT[error.why], card=carded)
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(host.broadcast(result["hint"], frm="notice"), 3)
+    return result
+
+
 async def _handle(host, req, emit, mark, peer) -> dict:
     from . import fence
 
@@ -567,8 +625,10 @@ async def _handle(host, req, emit, mark, peer) -> dict:
             raise Refused("estop" if host.stopped() else "serve_stop")
         if fence.SHARED_PROC[0]:
             raise Refused("shared_proc_exposes_env")
-        if _mac() and await asyncio.to_thread(env_visible, host, spec["cwd"]):
-            raise Refused("env_visible_on_this_mac")
+        mac_key = _probe_key(host) if _mac() else None
+        if mac_key:
+            seen = await asyncio.to_thread(env_visible, host, spec["cwd"])
+            _check_probe(host, mac_key, seen)
         values = await asyncio.to_thread(read_values, st, spec["names"])
         known = {**await asyncio.to_thread(stored_values, st), **values}
         if any(mask(a, known) != a for a in spec["args"]):
@@ -577,8 +637,9 @@ async def _handle(host, req, emit, mark, peer) -> dict:
         csha = core_sha(core)
         await asyncio.to_thread(fence_prefix, host, spec["cwd"])
         row = await asyncio.to_thread(find, st, csha)
+        _check_probe(host, mac_key)
     except Refused as e:
-        return _refused(host, e.why, e.detail)
+        return await _run_refused(host, e)
     from . import automation_grant
     auto = row and await asyncio.to_thread(automation_grant.identity, host, peer)
     why = _caller(host, row is None, auto)
@@ -618,6 +679,7 @@ async def _handle(host, req, emit, mark, peer) -> dict:
             snap = await asyncio.to_thread(snapshot, st)
         if core_sha((await asyncio.to_thread(core_of, spec, snap))[0]) != csha:
             raise Refused("script_changed")
+        _check_probe(host, mac_key)
         values = await asyncio.to_thread(read_values, st, spec["names"])
         if fence.SHARED_PROC[0]:                      # problem() may have opened it since the first look
             raise Refused("shared_proc_exposes_env")
@@ -625,11 +687,13 @@ async def _handle(host, req, emit, mark, peer) -> dict:
             raise Refused("estop" if host.stopped() else "serve_stop")
         if len(_rt(host)["procs"]) >= RUNNING:
             raise Refused("busy")
+        _check_probe(host, mac_key)
         if not await asyncio.to_thread(use, st, gid):
             raise Refused("grant_revoked")
+        _check_probe(host, mac_key)
     except Refused as e:
         await _drop(snap)
-        return _refused(host, e.why, e.detail, id=gid, **log)
+        return await _run_refused(host, e, carded=carded, id=gid, **log)
     script = spec["script"]
     if snap:                               # only this child sees it (its own tmpfs over the state dir)
         prefix[prefix.index("--chdir"):prefix.index("--chdir")] = ["--ro-bind", snap, snap]
@@ -802,7 +866,7 @@ def command(a) -> int:
         sys.stdout.flush()
         sys.stderr.write(res.get("stderr") or "")
         why = res.get("error") or res.get("why") or ""
-        hint = HINT.get(why, "").format(d=res.get("detail") or "<NAME>")
+        hint = res.get("hint") or HINT.get(why, "").format(d=res.get("detail") or "<NAME>")
         print(f"SECRET_RUN: {res.get('status')} exit={res.get('exit_code')} grant={res.get('grant', '-')} "
               f"card={'yes' if res.get('card') else 'no'}" + (f" — {why}" if why else "") + (f" · {hint}" if hint else ""),
               file=sys.stderr)

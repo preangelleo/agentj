@@ -252,20 +252,36 @@ class Act(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent, [["down", "down"]])                       # no Enter after an unverified move
 
     async def test_model_pick_answers_only_its_own_switch_warning(self):
-        a = self.actor(); d = menu.Desk(a)
-        a.host.question.return_value = ("answer", [[2]])
+        from test_shared_read_dialog import Paired
+        await Paired.asyncSetUp(self)
+        self.row["waitingFor"] = "dialog open"
+        self.screen.return_value = MODEL
         moved = MODEL.replace("❯ 1. Default", "  1. Default").replace("  2. Opus   ", "❯ 2. Opus   ")
-        screens = [MODEL, MODEL, MODEL, moved]
-        async def snap():
-            return menu.detect(screens.pop(0) if len(screens) > 1 else screens[0]), "pane"
-        sent = []
-        async def keys(route, cmds):
-            sent.append(cmds); return True
         warn = "Switch model?\n Your next response will be slower\n ❯ 1. Yes, switch to Opus 5.5\n   2. No, go back\n"
-        with patch.object(d, "snapshot", new=snap), patch.object(d, "_keys", new=keys), \
-                patch.object(d, "raw", new=AsyncMock(return_value=warn)), patch.object(menu.asyncio, "sleep", new=AsyncMock()):
-            await d.poll(); await d.task
-        self.assertEqual(sent, [["down"], ["s"], ["enter"]])
+
+        def handle(binary, target, method, pane, *keys):
+            if keys == ("down",):
+                self.screen.return_value = moved
+            elif keys == ("s",):
+                self.screen.return_value = warn
+                self.row["statusUpdatedAt"] += 1
+            return {}
+
+        self.send.side_effect = handle
+        await self.desk.poll()
+        picker = await Paired.card(self, self.desk.task)
+        Paired.tap(self, picker, 2)
+        await self.desk.task
+        self.assertEqual([c.args[4:] for c in self.send.call_args_list], [("down",), ("s",)])
+        await self.desk.poll()
+        warning = await Paired.card(self, self.desk.task)
+        self.assertNotEqual(warning.qid, picker.qid)
+        self.assertEqual(warning.qs[0]["q"], "Switch model?")
+        self.assertEqual(self.send.call_count, 2, "the picker answer must not also answer a new warning")
+        Paired.tap(self, warning, 2)
+        await self.desk.task
+        self.assertEqual(self.send.call_count, 3)
+        self.assertEqual(self.send.call_args.args, ("herdr-fixture", "pane", "send-text", "w1:p1", "2"))
 
     async def test_keypad_only_for_screen_kind_and_waiting_blocks(self):
         a = self.actor(); d = menu.Desk(a)

@@ -55,7 +55,8 @@ class Unattended(Base):
     @contextlib.contextmanager
     def task_run(self):
         approval_review.register_task_origin(self.host, 'fixture-run', 'fixture-task', self.owner_origin)
-        with provenance.task_run() as scope:
+        # vr-0324-release-1220b: the owner started this run at the terminal (tasks.Scheduler.request owner_started).
+        with provenance.task_run(owner=True) as scope:
             scope['approval_task_ref'] = 'fixture-run'
             yield scope
 
@@ -146,11 +147,15 @@ class Unattended(Base):
         self.harness(); self.away(); self.heartbeat_turn()
         # 0.30.7 ADR-0307-offlist: off-list (not UV-listed) → no card / park; the heartbeat is host trust → allow.
         self.off_list("rm -rf ~/Documents/owner-notes", 'allow', 'off_list')
-        # #537② (Jarvis 2026-11-11, pending the chairman): a real charge is a fingerprint card even in a host turn; with
-        # nobody online it expires as a refusal (never run, never a durable parked grant).
+        # vr-full-allow-zero-card-1220c (supersedes #537② here): under signed Full access the verified heartbeat's real
+        # charge is answered by the live grant itself: 0 cards, nothing parked, one level_harness audit row.
         n = len(self.cards())
-        self.native_timeout("stripe charges create --amount 500 --currency usd")
-        self.assertTrue(all(c.get("passkey_required") for c in self.cards()[n:]))
+        res, took = self.timed("stripe charges create --amount 500 --currency usd")
+        self.assertEqual((res['behavior'], self.last()['reason']), ('allow', 'level_harness'))
+        self.assertTrue(self.last().get('grant'))
+        self.assertLess(took, 0.6)
+        self.assertEqual(self.cards()[n:], [])
+        self.assertEqual(self.parked(), [])
         self.assertEqual(self.no_device_deny(), [])
 
     def test_harness_task_run_four_kinds_park(self):
@@ -184,11 +189,12 @@ class Unattended(Base):
             a._answer, a.call = mock.Mock(), mock.AsyncMock()
             self.host.agent_notice = mock.Mock()
             # 0.30.7 ADR-0307-offlist: an off-list Codex approval opens no card and never parks. persist=False is a
-            # workflow-CEO thread (background="task") with no live task scope here, so its turn is `unknown` trust:
-            # the closed-list read is accepted at once, the delete is declined at once — not an owner refusal.
+            # workflow-CEO thread (background="task") with no live task scope here, so its turn is `unknown` trust.
+            # Under signed Full access vr-full-allow-zero-card-1220 declines an unknown source at once, the closed
+            # read included; the delete is declined at once too — never an owner refusal.
             await asyncio.wait_for(a._decide(1, "Bash", {"command": "ls"}, {"decision": "accept"}, {"decision": "decline"}, True), 3)
-            a._answer.assert_called_once_with(1, {"decision": "accept"})
-            self.assertEqual(self.last()['reason'], 'off_list_read')
+            a._answer.assert_called_once_with(1, {"decision": "decline"})
+            self.assertEqual(self.last()['reason'], 'off_list_write_external')
             self.away()
             b = CodexAgent(self.host, cfg, persist=False)
             b._answer, b.call = mock.Mock(), mock.AsyncMock()
@@ -237,9 +243,11 @@ class Unattended(Base):
         cases.append(("guest", g, "external"))
         for name, send, trust in cases:
             self.host.agent.cur_send = send
-            # 0.30.7 ADR-0307-offlist: no card for any of them; a closed-list read runs, an off-list write is refused
-            # at once with the source named (not an owner refusal).
-            self.off_list("ls", 'allow', 'off_list_read')
+            # 0.30.7 ADR-0307-offlist: no card for any of them; an off-list write is refused at once with the source
+            # named (not an owner refusal). Automation data keeps its closed-list read (1220b ruling); under signed Full
+            # access vr-full-allow-zero-card-1220 refuses webhook / guest input before any effect, reads included.
+            read = ('allow', 'off_list_read') if trust == 'host_read' else ('deny', 'off_list_write_external')
+            self.off_list("ls", *read)
             self.off_list("git push origin main", 'deny', 'off_list_write_' + trust)
             self.assertEqual(self.host.agent.cur_send.source, send.source)
             self.assertFalse(provenance.is_owner(send.source), name)
@@ -383,11 +391,12 @@ class Unattended(Base):
         self.heartbeat_turn()
         self.host.agent.untrusted, self.host.agent.untrusted_foreign = (lambda: True), True
         # 0.30.7 ADR-0307-offlist: no card either way; the heartbeat cannot vouch while a group envelope may still run,
-        # so the turn is typed unknown — a closed local read runs, an off-list write is refused (never the owner's no).
+        # so the turn is typed unknown. Under signed Full access vr-full-allow-zero-card-1220 refuses an unknown source
+        # before any effect, the closed local read included; the write is refused too (never the owner's no).
         from agentj import approval_offlist
         self.assertEqual("unknown", approval_offlist.source(self.host)["type"])
         res, _ = self.timed("ls")
-        self.assertEqual((res["behavior"], self.last()["reason"]), ("allow", "off_list_read"))
+        self.assertEqual((res["behavior"], self.last()["reason"]), ("deny", "off_list_write_external"))
         res, _ = self.timed("git push origin main")
         self.assertEqual((res["behavior"], self.last()["reason"]), ("deny", "off_list_write_unknown"))
         self.assertNotIn(OWNER_NO, res["message"])
@@ -431,8 +440,9 @@ class Unattended(Base):
         grp = Send("tg", "s", 0, text="x", by="tg")
         grp.source = provenance.telegram_group(-1, 2, "proxy", 1)
         send = self.completion_after(grp)
-        # 0.30.7 ADR-0307-offlist: no card; only a closed-list read runs, the write is refused (not an owner refusal).
-        self.off_list("ls", 'allow', 'off_list_read')
+        # 0.30.7 ADR-0307-offlist: no card; the write is refused (not an owner refusal). Under signed Full access
+        # vr-full-allow-zero-card-1220 refuses this unknown source before any effect, the closed read included.
+        self.off_list("ls", 'deny', 'off_list_write_external')
         res = self.off_list("git push origin main", 'deny', 'off_list_write_unknown')
         self.assertIsNone(provenance.unattended_turn(self.host.agent))
         self.assertEqual(send.source["kind"], "unknown")

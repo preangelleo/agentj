@@ -5,8 +5,8 @@ column, the ❯ row — and a tapped row is reached with ↑/↓ and confirmed, 
 picker is offered with versioned names and confirmed with `s` (this session only, the same as the phone's model label).
 A modal whose rows cannot be read is shown as its screen text with an ↑ ↓ Enter Esc keypad, never as Esc alone.
 Menu and screen text go only into the end-to-end signed question (credentials redacted, privacy.owner_text); nothing of
-it is logged (approvals.log keeps hashes). Only Rewind is auto-dismissed. Permissions/questions belong to the hooks,
-never this reader: anything that looks like a permission box is not a menu. A native question box the hooks
+it is logged (approvals.log keeps hashes). Rewind and compact wait for a signed choice. Generic menus exclude
+permissions. Native dialogs have a separate signed route with a live registry and screen check. A native question box the hooks
 stopped waiting on (host restart, hook timeout) can still be answered from a paired phone as an ordinary menu.
 P539: the "Session paused" card names only model names that pass a strict pattern; 「改一改再发」 hands the owner's OWN
 phone message back to that phone.
@@ -19,6 +19,7 @@ import re
 import time
 import unicodedata
 from .text import pick
+from . import shared_read_dialog as outside, shared_dialog
 
 
 class Screen:
@@ -158,6 +159,8 @@ def detect(text):
     text = text[-12000:]
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines: return None
+    if outside.TITLE in lines[-24:] or outside.QUESTION in lines[-12:] or _SECRET_PROMPT.search('\n'.join(lines[-18:])):
+        return None  # a changed or partial permission dialog never becomes a keypad
     offer = _autocompact_offer(lines) or _panel(lines) or _toggles(text)
     if offer: return offer
     if any(re.match(r'^[❯>](?!\s*\d{1,2}\.)', line) for line in lines[-2:]): return None
@@ -194,6 +197,8 @@ def detect(text):
     return parse_menu(region) or screen_card(region)
 
 
+_SECRET_PROMPT = re.compile(r'(?:password|passphrase|api key|access token|verification code|验证码|密码)\s*[:?：？]|'
+                           r'(?:enter|paste|type) (?:your |the )?(?:api key|password|passphrase|access token)', re.I)
 _PERMISSION = re.compile(r"Do you want to|Would you like to proceed|Allow (?:once|always)|Don.t allow|Yes, and don.t ask|\(y/n\)|"
                          r"tell Claude what to do|auto-accept|approve edits|bypass permissions|Yes, I accept|"
                          r"trust (?:the files|this folder)|New MCP server|MCP servers? (?:found|in this project)", re.I)
@@ -404,8 +409,8 @@ def parse_menu(lines):
         head.insert(0, lines[j])   # vr-cc2341: the ▔ border (2.1.336+) ends the title too
     hint = ' · '.join(lines[last + 1:end + 1])
     title = head[0] if head else 'Claude Code'
-    info = {'kind': 'menu', 'reset': '', 'keys': [], 'title': _clip(title, 120), 'sub': _clip(' '.join(head[1:]), 300),
-            'rows': [{**r, 'l': _clip(r['l'], 80), 'd': _clip(r['d'], 200)} for r in rows], 'hint': _clip(hint, 200)}
+    info = {'kind': 'menu', 'reset': '', 'keys': [], 'title': title, 'sub': ' '.join(head[1:]),
+            'rows': rows, 'hint': hint}
     if title == 'Select model':
         from .shared_modelswitch import row_name
         info['model'] = True
@@ -414,9 +419,8 @@ def parse_menu(lines):
 
 
 def screen_card(lines):
-    """The bottom of the screen (≤ 20 lines × 100 columns) for a modal whose rows could not be read."""
-    tail = [line[:100] for line in lines[-20:]]
-    return {'kind': 'screen', 'reset': '', 'keys': [], 'lines': tail}
+    # Keep the visible modal only, bounded by detect(). Never cut a credential in half.
+    return {'kind': 'screen', 'reset': '', 'keys': [], 'lines': lines}
 
 
 def row_keys(info, n):
@@ -430,8 +434,7 @@ def row_keys(info, n):
 
 def _owner(text):
     """Owner-channel redaction, then no control / bidi-format characters (a label must read as it is on screen)."""
-    from .privacy import owner_text
-    return ''.join(c for c in owner_text(text) if c == '\n' or unicodedata.category(c) not in ('Cc', 'Cf'))
+    return shared_dialog.clean(text)
 
 
 def where(lang):
@@ -481,9 +484,18 @@ def actions(info):
 
 
 def questions(info, lang):
+    if info.get('manual'):
+        return [dict(q=shared_dialog.clean(info['title']), h=shared_dialog.clean(info['body']), m=False,
+                     o=[dict(l=_owner(label), d=detail) for label, detail in info['manual']])]
+    if info['kind'] == shared_dialog.KIND:
+        return shared_dialog.questions(info)
+    if info['kind'] == outside.KIND:
+        return outside.questions(info, lang)
     if info['kind'] == 'paused':
         from .refusal_flag import paused_question
-        return [paused_question(info, lang)]
+        q = paused_question(info, lang)
+        q['h'] = info.get('original', q['h'])
+        return [q]
     if info['kind'] == 'menu':
         model = info.get('model')
         o, seen = [], set()
@@ -505,8 +517,8 @@ def questions(info, lang):
                      'Tap one to switch this session to it (this session only, like the phone’s model label)')
         else:
             q = _owner(pick(lang, 'Claude Code 停在菜单：', 'Claude Code is in a menu: ') + info['title'])
-            h = _owner(_clip(' · '.join(x for x in (info['sub'], pick(lang, '点哪项就选哪项（终端里的 ↑↓ + Enter）',
-                                                                       'Tap a row to choose it (↑↓ + Enter in the terminal)')) if x), 300))
+            h = _owner(' · '.join(x for x in (info['sub'], pick(lang, '点哪项就选哪项（终端里的 ↑↓ + Enter）',
+                                                                       'Tap a row to choose it (↑↓ + Enter in the terminal)')) if x))
         return [{'q': q, 'h': h, 'm': False, 'o': o}]
     if info['kind'] == 'toggles':
         o, seen = [], set()
@@ -532,13 +544,13 @@ def questions(info, lang):
         o = [{'l': pick(lang, '↑ 上移', '↑ Up'), 'd': ''}, {'l': pick(lang, '↓ 下移', '↓ Down'), 'd': ''},
              {'l': pick(lang, 'Enter 确认', 'Enter'), 'd': pick(lang, '选中 ❯ 指着的那一项', 'Chooses the ❯ row')},
              {'l': pick(lang, '退出菜单（Esc）', 'Exit menu (Esc)'), 'd': ''}]
-        return [{'q': q, 'h': _owner('\n'.join(info['lines']))[:2400] + '\n', 'm': False, 'o': o}]
+        return [{'q': q, 'h': _owner('\n'.join(info['lines'])) + '\n', 'm': False, 'o': o}]
     if info['kind'] == 'panel':
         q = _owner(waiting_line(lang, info['title']))
         o = [{'l': pick(lang, '取消这个面板（发 Esc）', 'Cancel this panel (send Esc)'),
               'd': pick(lang, f'什么都不选；关掉后手机消息就能进去。要选里面的项，请到 {where(lang)}操作。',
                         f'Chooses nothing; once it is closed, phone messages get in. To pick something in it, use {where(lang)}.')}]
-        return [{'q': q, 'h': _owner('\n'.join(info['lines']))[:2400] + '\n', 'm': False, 'o': o}]
+        return [{'q': q, 'h': _owner('\n'.join(info['lines'])) + '\n', 'm': False, 'o': o}]
     quota = info['kind']=='quota'
     text = pick(lang, 'Claude Code 额度已用完，恢复时间：', 'Claude Code limit reached; resets ') + info['reset'] if quota else pick(lang,'Claude Code 停在回退菜单。','Claude Code is in a menu; you can exit it.').replace('回退菜单', '菜单')
     if info['kind']=='autocompact_offer':
@@ -548,7 +560,34 @@ def questions(info, lang):
               pick(lang,'使用额外用量（可能收费）','Use extra credits (may cost money)'),
               pick(lang,'升级套餐（可能收费）','Upgrade (may cost money)')] if quota else []
     labels.append(pick(lang,'退出菜单（Esc）','Exit menu (Esc)'))
-    return [{'q':text,'h':'Claude Code','m':False,'o':[{'l':s,'d':''} for s in labels]}]
+    return [{'q':text,'h':info.get('original', 'Claude Code'),'m':False,'o':[{'l':s,'d':''} for s in labels]}]
+
+
+def _manual(info, text):
+    # Only a complete, non-permission advisory permits navigation. Include the cursor in the signed text.
+    lines = [s.strip() for s in text.splitlines() if s.strip()]
+    offer = info['kind'] == 'autocompact_offer'
+    start = next((i for i in range(len(lines)-1, -1, -1)
+                  if lines[i].lstrip('❯ ') == ('We recommend compacting earlier' if offer else 'Rewind')), None)
+    if start is None or _PERMISSION.search(text) or _PAID.search(text):
+        return None
+    if not offer and any(_ESC.search(s) or _ANSWER.match(s.lstrip('❯ '))
+                         or ((m := _MROW.match(s)) and _ANSWER.match(m[3])) for s in lines[:-1]):
+        return None
+    keys, labels = [], []
+    if offer:
+        for i, row in enumerate(filter(None, map(_OFFER_ROW.fullmatch, lines[start+1:]))):
+            key = 'enter' if row[1] else ('up' if i == 0 else 'down')
+            keys.append(key)
+            labels.append((row[0].lstrip('❯ '), {'enter':'enter confirm','up':'↑ choose','down':'↓ choose'}[key]))
+        keys.extend(('left', 'right'))
+        labels.extend([('← change size', ''), ('→ change size', '')])
+    elif (re.fullmatch(r'Enter to continue · Esc to (?:cancel|exit)', lines[-1], re.I)
+          and sum(s.startswith('❯') for s in lines[start+1:]) == 1):
+        keys.extend(('up', 'down', 'enter'))
+        labels.extend([('↑', ''), ('↓', ''), ('Enter to continue', '')])
+    labels.append((lines[-1].split(' · ')[-1], ''))
+    return dict(info, title=lines[start], body='\n'.join(lines[start+1:]), keys=keys, manual=labels)
 
 
 def prompt_ready(text):
@@ -563,7 +602,6 @@ class Desk:
     def __init__(self, agent):
         self.agent=agent
         self.stopping=False
-        self.rewind_auto=False
         self.surface=Screen()
         self.current=None
         self.task=None
@@ -603,11 +641,32 @@ class Desk:
             return screen(binary,pane),(binary,pane)
         return await asyncio.to_thread(read)
 
+    async def _switch_preview(self, text, route):
+        """Text only when the switch warning has no verified registry episode."""
+        if not shared_dialog.switch_lines(text):
+            return None
+        if route:
+            pane = await asyncio.to_thread(outside._pane, route[0], self.agent.session)
+            if not pane or pane[2] != route[1]:
+                return None
+        return dict(kind='switch_notice', body=shared_dialog.fallback(text))
+
     async def snapshot(self):
         a=self.agent
         if not a.session: return None,None
         text,route=await self.screen_text()
-        return (detect(text) if text is not None else False),route
+        info = detect(text) if text is not None else False
+        if info is None:
+            info = await self._switch_preview(text, route)
+        if info and info['kind'] in ('autocompact_offer', 'rewind'):
+            info = _manual(info, text)
+        if info and info['kind'] in ('quota', 'paused'):
+            lines = [s.strip(_BOX) for s in text.splitlines() if s.strip(_BOX)]
+            start = max((i for i, line in enumerate(lines)
+                         if line == 'Session paused' or re.match(r"You[’']ve hit your .*limit", line, re.I)), default=None)
+            if start is not None:
+                info['original'] = _owner('\n'.join(lines[start:]))
+        return info,route
 
     async def send(self, route, key, want=None):
         """want: 'screen' = Enter only on the P538 keypad screen; 'prompt' = Enter only on the prompt a P539 "Session
@@ -660,21 +719,8 @@ class Desk:
             else:
                 return False                            # the ❯ did not land where we aimed: no Enter
         if self.blocked() or self.agent.state.status=='waiting': return False
-        if not await self._press(route, [confirm]): return False
-        if info.get('model'):
-            # The one dialog answered here is Claude Code's own "Switch model?" warning this `s` raised.
-            from .shared_modelswitch import confirm_open
-            for _ in range(12):
-                await asyncio.sleep(.25)
-                raw=await self.raw(route)
-                if raw is None or 'Select model' in raw and 'use this session only' in raw: continue
-                bottom='\n'.join([x for x in raw.splitlines() if x.strip()][-8:])
-                # Only the warning itself, at the bottom, nothing permission-like, nothing changed meanwhile.
-                if confirm_open(bottom) and not _PERMISSION.search(bottom) \
-                        and not self.blocked() and self.agent.state.status!='waiting':
-                    return await self._keys(route, ['enter'])
-                break
-        return True
+        # A new model/effort warning is a separate question, never part of this picker answer.
+        return await self._press(route, [confirm])
 
     async def _trow(self, route, i):
         """R-0107: row i of a value-row menu — from the menu just re-read: move the ❯ there, see it there, then → (value
@@ -710,19 +756,10 @@ class Desk:
             else: t['stuck']=0;t['seen'].add(state)
         return t['stuck']>=3
 
-    async def raw(self, route):
-        """The same visible screen snapshot() reads, as text (None when unreadable)."""
-        a=self.agent
-        if self._native():
-            return self.surface.text() if self.surface.valid and not self.surface.pending else None
-        if not (isinstance(route, tuple) and len(route)==2): return None
-        from .shared_modelswitch import screen
-        return await asyncio.to_thread(screen, *route)
-
     async def _keys(self, route, commands):
         a=self.agent
         if self._native():
-            try: os.write(a.master,b''.join({'esc':b'\x1b','up':b'\x1b[A','down':b'\x1b[B','right':b'\x1b[C','enter':b'\r','s':b's'}[k] for k in commands))
+            try: os.write(a.master,b''.join({'esc':b'\x1b','up':b'\x1b[A','down':b'\x1b[B','right':b'\x1b[C','left':b'\x1b[D','enter':b'\r','s':b's'}[k] for k in commands))
             except OSError: return False
             return True
         if not route: return False
@@ -752,12 +789,46 @@ class Desk:
         if self.stopping or not a.session or not isinstance(a.session.get("pid"), int):
             self.withdraw();self.current=None;self.key=None;self.closed.set()
             return
-        if a.native_lock.locked() or a.state.status=='waiting' or self.blocked():
+        if a.native_lock.locked() and self.current and self.current['kind'] in (outside.KIND, shared_dialog.KIND):
+            return  # choose holds the lock during its final read; do not withdraw its own answer
+        # The delayed Notification/permission_prompt marks waiting even when no PermissionRequest hook ran.
+        missed = (a.state.status == 'waiting' and getattr(a, '_reg_status', None) == 'waiting'
+                  and not a.state.card and not a.open_cards and not a._asks_open())
+        if a.native_lock.locked() or (a.state.status=='waiting' and not missed) or self.blocked():
             self.withdraw()
             self.current=None;self.key=None;self.closed.set()
             return
-        info,route=await self.snapshot()
+        read = await outside.capture(self) if getattr(a, '_reg_status', None) == 'waiting' else None
+        if read:
+            info, route = read[:2]
+            if info and info['kind'] == shared_dialog.KIND and (
+                    (not shared_dialog.subject(info) and not shared_dialog.model_warning(info))
+                    or (info['identity'], info['stamp']) == getattr(self, 'mismatched_dialog', None)):
+                # No hook with concrete arguments. Send the visible question, never infer a UV decision.
+                self.read_hint = (info['identity'], info['stamp'], time.monotonic(), shared_dialog.fallback(read[2]))
+                info = None
+            if info is None:
+                from . import native_advisory
+                row = await asyncio.to_thread(native_advisory.registry, a)
+                if (row and row.get('status') == 'waiting' and row.get('waitingFor') == 'dialog open'
+                        and not outside._episode(row)):
+                    info = await self._switch_preview(*await self.screen_text())
+                elif row and (body := outside.hint(a, row)):
+                    key = (*self.read_hint[:2], body)
+                    if key != getattr(self, 'last_hint', None) and not self.blocked() and not a.open_cards:
+                        self.last_hint = key
+                        a.local_only(body)
+        elif missed or (self.current and self.current['kind'] in (outside.KIND, shared_dialog.KIND)):
+            info, route = None, None  # loss of corroboration withdraws a permission card
+        else:
+            info, route = await self.snapshot()
         identity=tuple(a.session.get(k) for k in ('sessionId','pid','startedAt')) if a.session else None
+        if info and info['kind'] == 'switch_notice':
+            key = (identity, info['body'])
+            if key != getattr(self, 'last_hint', None) and not self.blocked() and not a.open_cards:
+                self.last_hint = key
+                a.local_only(info['body'])
+            info = None
         if info is False:
             if self.key and self.key[0]!=identity:
                 self.withdraw();self.current=None;self.key=None;self.closed.set()
@@ -769,7 +840,7 @@ class Desk:
             if was and not info and self.keyed: self.closed_at=time.monotonic()
             if not info: self.trail=None
             self.keyed=False
-            self.key=key;self.current=info;self.attempted=False;self.retry_at=0;self.rewind_auto=False
+            self.key=key;self.current=info;self.attempted=False;self.retry_at=0
             if info:
                 self.closed.clear()
                 if not was:
@@ -785,13 +856,6 @@ class Desk:
                 self.retry_at=time.monotonic()+30;self.attempted=False
             self.task=None
         if not info or (self.task and not self.task.done()) or self.attempted or time.monotonic()<self.retry_at: return
-        if info['kind']=='autocompact_offer' and self._native():
-            # 0378: Claude Code's own advisory on the pty Agent J started — "not now" once, registry agreeing; no card
-            from . import native_advisory
-            state=await native_advisory.advisory(a,info)
-            if state=='closed':
-                self.current=None;self.key=None;self.closed.set()
-            if state!='card': return
         self.attempted=True
         self.gone=asyncio.get_running_loop().create_future()
         from . import bg
@@ -799,39 +863,61 @@ class Desk:
 
     async def _act(self, info, route, identity, gone):
         a=self.agent;lang=getattr(a.host,'lang','zh')
-        meta=None
-        if info['kind']=='rewind' and not self.rewind_auto:
-            self.rewind_auto=True
-            key='esc'
-        else:
-            a.host.turn_queued_note(False)
-            if a.phone_turn:
-                a.host.agent_notice(questions(info,lang)[0]['q'])
-                a.phone_reply_seen=True
-                a.done.set()  # End waiting for this blocked turn; no fake Stop or delivery receipt.
-            if info['kind']=='menu' and info.get('model'):
-                learn=getattr(a,'learn_picker_rows',None)
-                if callable(learn): learn(info['names'])
-            if info['kind']=='paused':
-                from .refusal_flag import phone_draft
-                self.draft=phone_draft(a,a.host)      # the flagged turn's own words, taken before anything moves on
-            meta={} if info['kind']=='panel' else None
-            qs=questions(info,lang)
-            if info['kind'] in ('screen','toggles') and self._seen(info): qs=stuck_card(qs,info,lang)
-            decision,picks=await (a.host.question(qs,gone=gone,meta=meta,keep=True,native_menu=True) if meta is not None
-                                  else a.host.question(qs,gone=gone,native_menu=True))
-            acts=options(info,lang)
-            if decision=='answer' and picks and len(picks)==1 and isinstance(picks[0],list) and len(picks[0])==1:
-                n=picks[0][0]
-                if not isinstance(n,int) or not 1<=n<=len(acts): return
-                key=acts[n-1]
-            elif decision=='cancel': key='esc'
-            else:
-                if self.gone is gone:
-                    self.retry_at=time.monotonic()+(2 if decision=='answer' else 30);self.attempted=False
-                    if decision=='answer':
-                        a.host.agent_notice(pick(lang,'请点菜单按钮；自填文字不会送到终端，请重新选择。','Choose a menu button; text replies do not control the terminal.'))
+        if info['kind'] == shared_dialog.KIND:
+            await shared_dialog.choose(self, info, route, gone)
+            return
+        if info['kind'] == outside.KIND:
+            result = await outside.choose(self, info, route, gone)
+            if self.gone is gone:
+                self.attempted = False
+                self.retry_at = time.monotonic() + (2 if result in ('key', 'stale') else 30)
+                if result == 'protected':
+                    a.local_only(pick(lang, '这次读取需要额外验证，请在 Agent J 主机上处理。',
+                                     'This read needs verification. Review it on your computer.'))
+            return
+        a.host.turn_queued_note(False)
+        if a.phone_turn:
+            a.host.agent_notice(questions(info,lang)[0]['q'])
+            a.phone_reply_seen=True
+            a.done.set()  # End waiting for this blocked turn; no fake Stop or delivery receipt.
+        if info['kind']=='menu' and info.get('model'):
+            learn=getattr(a,'learn_picker_rows',None)
+            if callable(learn): learn(info['names'])
+        if info['kind']=='paused':
+            from .refusal_flag import phone_draft
+            self.draft=phone_draft(a,a.host)      # the flagged turn's own words, taken before anything moves on
+        manual = info['kind'] in ('rewind', 'autocompact_offer')
+        if manual:
+            from . import native_advisory
+            session, pty = a.session, native_advisory.pty_identity(a)
+            stamp = await asyncio.to_thread(outside._stamp, a) if info.get('manual') else None
+            pane = await asyncio.to_thread(outside._pane, route[0], session) if stamp and route else None
+        meta={} if info['kind']=='panel' or manual else None
+        qs=questions(info,lang)
+        if info['kind'] in ('screen','toggles') and self._seen(info): qs=stuck_card(qs,info,lang)
+        answer=await (a.host.question(qs,gone=gone,meta=meta,keep=True,native_menu=True) if meta is not None
+                      else a.host.question(qs,gone=gone,native_menu=True))
+        if not isinstance(answer, tuple) or len(answer) != 2: return
+        decision,picks=answer
+        if manual:
+            device = meta.get('device')
+            signer = device and a.host.st.sign_key(device)
+            if not signer or not stamp or stamp[0] != 'dialog open':
+                self.attempted=False;self.retry_at=time.monotonic()+2
+            if not signer and decision in ('answer', 'cancel'):
                 return
+        acts=options(info,lang)
+        if decision=='answer' and picks and len(picks)==1 and isinstance(picks[0],list) and len(picks[0])==1:
+            n=picks[0][0]
+            if not isinstance(n,int) or not 1<=n<=len(acts): return
+            key=acts[n-1]
+        elif decision=='cancel': key='esc'
+        else:
+            if self.gone is gone:
+                self.retry_at=time.monotonic()+(2 if decision=='answer' else 30);self.attempted=False
+                if decision=='answer':
+                    a.host.agent_notice(pick(lang,'请点菜单按钮；自填文字不会送到终端，请重新选择。','Choose a menu button; text replies do not control the terminal.'))
+            return
         if gone.done() or self.blocked() or a.state.status=='waiting': return
         async with a.native_lock:
             fresh,fresh_route=await self.snapshot()
@@ -848,7 +934,19 @@ class Desk:
                 await self._panel_esc(info,route,'card',(meta or {}).get('device'))
                 return
             self.sent=[]
-            if await self.send(route,key,want='screen' if info['kind']=='screen' else None):
+            if manual:
+                if (not stamp or stamp[0] != 'dialog open' or session is not a.session
+                        or await native_advisory.advisory(a, info) != 'card'
+                        or (route and (not pane or pane[2] != route[1]
+                                       or await asyncio.to_thread(outside._pane, route[0], session) != pane))
+                        or native_advisory.pty_identity(a) != pty or a.open_cards or a.host.agent is not a
+                        or self.blocked() or gone.done() or a.host.st.sign_key(device) != signer
+                        or outside._stamp(a) != stamp or await self.snapshot() != (info, route)):
+                    return
+                sent = await self._press(route, [key])
+            else:
+                sent = await self.send(route,key,want='screen' if info['kind']=='screen' else None)
+            if sent:
                 self.keyed=True
                 if self.trail and self.trail['id']==ident(info): self.trail['pressed']=True
                 a.host.st.log('shared_menu_key',kind=info['kind'],key=key if isinstance(key,str) else 'row',
@@ -857,10 +955,7 @@ class Desk:
                 if then:
                     self.attempted=False;self.retry_at=time.monotonic()+2
                     await self._after_paused(then,info,route,identity)
-                if info['kind']=='rewind':
-                    a.host.agent_notice(pick(lang,'Claude Code 停在回退菜单，已发送 Esc 退出。','Claude Code was in Rewind; sent Esc to exit.'))
-                    self.attempted=False;self.retry_at=time.monotonic()+2
-                elif info['kind'] in ('menu','screen','panel','toggles'):
+                if manual or info['kind'] in ('menu','screen','panel','toggles'):
                     self.attempted=False;self.retry_at=time.monotonic()+2   # an unchanged screen is offered again
             elif self.gone is gone:
                 self.attempted=False;self.retry_at=time.monotonic()+30

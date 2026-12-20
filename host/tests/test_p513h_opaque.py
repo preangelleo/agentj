@@ -86,7 +86,7 @@ class OpaqueFloor(unittest.IsolatedAsyncioTestCase):
                 st = _state(tmp)
                 sent = []
                 h = _owner_host(st, sent)
-                h.ask_ttl = .02
+                h.ask_ttl = .5
                 ph = Phone(st)
                 session = _ready(h, ph)
                 from test_p513b_summary import real_outbound

@@ -105,8 +105,9 @@ class SharedV2Chain(_DefaultMode, p60.V2Chain):
             self.assertFalse(any("尚未接入" in m for m in c.msgs()))
             sid = a.sid
             self.assertEqual((self.st.agent_session("opencode"), a.cfg["shared_session_id"]), (sid, sid))
-            # ADR-0307-offlist: OpenCode's own question for an off-list command in an owner turn runs at once, no card
+            # OpenCode asks for a signed choice. Off-list commands require no extra UV.
             await c.say("RUN: echo free-shared")
+            await p60.sign_v2(self, c, 'echo free-shared')
             await c.wait(lambda: "OUT: free-shared" in c.msgs())
             await c.idle()
             self.assertEqual(c.asks(), [])
@@ -114,11 +115,13 @@ class SharedV2Chain(_DefaultMode, p60.V2Chain):
             from _listed_cards import listed
             listed(self, 'Bash')
             await c.say("RUN: echo hi-shared")
+            await p60.sign_v2(self, c, 'echo hi-shared')
             await c.wait(lambda: len(c.asks()) == 1)
             await approve_uv(c)
             await c.wait(lambda: "OUT: hi-shared" in c.msgs())
             await c.idle()
             await c.say("RUN: echo no")
+            await p60.sign_v2(self, c, 'echo no')
             await c.wait(lambda: len(c.asks()) == 2)
             await c.host._app(c.s, c.ph.answer(c.asks()[-1], False))
             await c.wait(lambda: any(m.startswith("REJECTED: ") for m in c.msgs()))
@@ -260,8 +263,9 @@ class OwnerV2(_DefaultMode, p60.V2Chain):
             self.assertFalse(a.owned_server or a.owns_harness())
             self.assertEqual(a.sid, self.owner_sid)
             self.assertFalse(any(m for m in c.msgs() if "没关系" in m or "尚未接入" in m))
-            # ADR-0307-offlist (b50c9a8eeb): an ordinary native ask in the owner's turn is answered without a card ...
+            # A one-shot native choice is sufficient for an off-list command ...
             await c.say("RUN: echo plain-owner")
+            await p60.sign_v2(self, c, 'echo plain-owner')
             await c.wait(lambda: "OUT: plain-owner" in c.msgs())
             await c.idle()
             self.assertEqual(c.asks(), [])
@@ -271,6 +275,7 @@ class OwnerV2(_DefaultMode, p60.V2Chain):
             stub.chmod(0o700)
             # (the native permission and the installed pre-tool guard each take their own request-bound UV)
             await c.say("RUN: ./stripe charges create")
+            await p60.sign_v2(self, c, './stripe charges create')
             approved, auth = 0, None
             while "OUT: hi-owner" not in c.msgs():
                 await c.wait(lambda: len(c.asks()) > approved or "OUT: hi-owner" in c.msgs())
@@ -287,14 +292,16 @@ class OwnerV2(_DefaultMode, p60.V2Chain):
             self.assertIn(("in", "typed at the desk"), mirror)
             await c.wait(lambda: mirror[-1] == ("end",))
             self.assertNotIn("ECHO: typed at the desk", c.msgs())
-            # an ordinary step typed at the desk (owner_terminal): no card, runs, mirrored
+            # An ordinary step typed at the desk receives its native choice and is mirrored.
             self.owner_call("POST", f"/api/session/{self.owner_sid}/prompt", {"text": "RUN: echo desk-plain"})
+            await p60.sign_v2(self, c, 'echo desk-plain')
             await c.wait(lambda: ("text", "OUT: desk-plain") in mirror)
             self.assertEqual(len(c.asks()), phone_cards)
             # the desktop approves a charge request the phone was also shown: the card resolves, no tampering, still
             # attached (the installed pre-tool guard then takes its own phone UV)
             stub.write_text("#!/bin/sh\nprintf desk-ok\n")
             self.owner_call("POST", f"/api/session/{self.owner_sid}/prompt", {"text": "RUN: ./stripe charges create"})
+            await p60.sign_v2(self, c, './stripe charges create')
             await c.wait(lambda: len(c.asks()) == phone_cards + 1)
             pending = self.owner_call("GET", f"/api/session/{self.owner_sid}/permission")["data"]
             self.owner_call("POST", f"/api/session/{self.owner_sid}/permission/{pending[0]['id']}/reply", {"decision": "once"})

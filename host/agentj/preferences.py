@@ -69,6 +69,15 @@ def remote_servers_ok(rows):
         seen.add(host)
     return True
 
+LEARNING_KINDS = ('poem', 'english', 'learning')
+
+
+def voice_hints_ok(hints):
+    return (isinstance(hints, dict) and all(
+        k in ('reply', *LEARNING_KINDS) and isinstance(v, str) and
+        (not v or re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}', v)) for k, v in hints.items()))
+
+
 def validate(doc,raw=''):
     if not isinstance(doc,dict): raise ConfigError('/', 'expected an object')
     dotted=_dotted(doc)
@@ -79,6 +88,9 @@ def validate(doc,raw=''):
         if m['tier']!='user' and k!='version':
             raise ConfigError(k,'security floor is locked' if m['tier']=='locked' else 'human-only; use the existing human command',line,2 if m['tier']=='human' else 1)
         if k=='version' and v!=1: raise ConfigError(k,'supported version: 1',line)
+        if k == 'voice.tts.custom':
+            from . import custom_tts
+            custom_tts.validate(v)
         typ=m['type']
         valid={'boolean':type(v) is bool,'integer':type(v) is int,'number':type(v) in (int,float) and math.isfinite(v),'string':isinstance(v,str),'array':isinstance(v,list),'object':isinstance(v,dict)}.get(typ,False)
         if not valid: raise ConfigError(k,'expected '+typ,line)
@@ -131,6 +143,12 @@ def validate(doc,raw=''):
         if get(doc,key) is None:
             put(out,key,SCHEMA[key].get('providerDefaults',{}).get(provider,SCHEMA[key]['default']))
     tts_options(out)
+    hints = get(doc, 'voice.tts.voice_hints')
+    if hints is not None:
+        if not voice_hints_ok(hints):
+            raise ConfigError('voice.tts.voice_hints', 'expected short voice IDs by card type')
+        # This map replaces the factory hints. Missing entries mean no hint.
+        put(out, 'voice.tts.voice_hints', hints.copy())
     command=get(out,'voice.tts.command')
     if len(command)>32 or any(not isinstance(a,str) or not a or len(a)>1000 or any(ord(c)<32 for c in a) for a in command):
         raise ConfigError('voice.tts.command','expected at most 32 non-empty argv strings; no inline credentials')
@@ -571,7 +589,9 @@ def command(args):
                         if value is None: raise ConfigError(key,'value required')
                         if a.json_value or m['type']!='string':
                             try: value=json5.loads(value,allow_duplicate_keys=False)
-                            except ValueError: raise ConfigError(key,'expected '+m['type']) from None
+                            except ValueError:
+                                detail = 'expected JSON object / 请填有效 JSON 对象' if key == 'voice.tts.custom' else 'expected '+m['type']
+                                raise ConfigError(key, detail) from None
                     newraw=edit(raw,key,value,remove=a.action!='set')
                 elif a.action=='reset':
                     if a.all:

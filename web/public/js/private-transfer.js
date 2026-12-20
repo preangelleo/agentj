@@ -1,7 +1,7 @@
 // #578 ciphertext-only HTTPS data plane. Keys and metadata arrive only through paired Noise.
 import { b64u, unb64u, sha256hex } from '../proto/wire.js';
 export const FILE_CHUNK = 65536;
-export const FILE_BUFFER_MAX = 64 * 1024 * 1024; // one buffered transfer; worst case ~3x with WebCrypto/Blob copies
+export const FILE_BUFFER_MAX = 100_000_000; // 100 MB, one buffered transfer; worst case ~3x with WebCrypto/Blob copies
 export const fileRetryDelay = value => 1000*Math.max(1,Math.min(60,/^\d+$/.test(value||'')?Number(value):1));
 const fail = code => Object.assign(new Error(code), {code});
 const hex32 = value => typeof value==='string'&&/^[0-9a-f]{32}$/.test(value);

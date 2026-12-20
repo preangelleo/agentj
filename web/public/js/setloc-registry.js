@@ -150,6 +150,8 @@ export const LOCATORS = Object.freeze({
   "budget-save": Object.freeze({"sel":"#set-budget-save","page":"main","kind":"button"}),
   "preauth-row": Object.freeze({"sel":"#set-preauth-row","page":"main","kind":"row"}),
   "autogrant-row": Object.freeze({"sel":"#set-autogrant-row","page":"main","kind":"row"}),
+  "dirs-row": Object.freeze({"sel":"#set-dirs-row","page":"main","kind":"row"}),
+  "dirs-revoke": Object.freeze({"sel":"#set-dirs-revoke","page":"main","kind":"button"}),
   "gnc-row": Object.freeze({"sel":"#set-gnc-row","page":"main","kind":"row"}),
   "gnc": Object.freeze({"sel":"#set-gnc","page":"main","kind":"switch"}),
   "gnc-resign": Object.freeze({"sel":"#set-gnc-resign","page":"main","kind":"button"}),

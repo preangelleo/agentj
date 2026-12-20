@@ -127,7 +127,9 @@ async def handle(host, req: dict, *, peer=None) -> dict:
         grant = answer.get("grant_info") or {}
         if answer.get("behavior") != "allow":
             raise Refused(answer.get("reason") or "not_approved")
-        if (grant.get("uv") is not True or not grant.get("rid") or not grant.get("device") or
+        from . import approval_level
+        # vr-full-allow-zero-card-1220c: a live signed Full access allow stands in for the fresh UV.
+        if (not (grant.get("uv") is True or approval_level.zero_card_proof(host, grant)) or not grant.get("rid") or not grant.get("device") or
                 not grant.get("sign_pub") or host.st.sign_key(grant["device"]) != grant["sign_pub"] or
                 host.stopped() or host.stopping.is_set()):
             raise Refused("fresh_owner_uv_required")

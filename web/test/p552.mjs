@@ -62,6 +62,9 @@ try {
   for (const [w, h, scheme, lang] of VIEWS) {
     const name = `${w}-${scheme}-${lang}`;
     const L = (zh, en) => (lang === 'en' ? en : zh);
+    // c9a5623609 / 59fea5de07: touch Linux maps to Android and deduplicates fingerprint.
+    const android = w < 500;
+    const unlock = android ? L('指纹或面容', 'fingerprint or face') : 'Touch ID';
     // ③ the merged menu, a released `full` in force (the host already answers `harness`)
     {
       const p = await paired(w, h, scheme, lang, (st) => { st.prefs.approval = { level: 'harness' }; });
@@ -71,8 +74,7 @@ try {
       check(await pressed(p) === 'harness', 'in force → 全放行 pressed ' + name);
       check((await text(p, 'set-level-note')).startsWith(L('全放行：Agent J 不再弹审批卡', 'Full access: Agent J shows no approval cards')), 'merged note ' + name);
       check((await text(p, 'set-level-note')).includes(L('AI 编程工具可以直接改文件、跑命令、联网', 'the AI coding tool can change files, run commands and go online')), 'note says the AI coding tool acts on its own (P556) ' + name);
-      // P559 naming: headless Chromium is Linux (touch → Android family) → Touch ID; Face ID only on iPhone / iPad
-      check((await text(p, 'set-level-note')).includes(L('仍要 Touch ID', 'still need Touch ID')), 'note keeps the Face ID kinds (P556) ' + name);
+      check((await text(p, 'set-level-note')).includes(L(android ? '仍要指纹或面容' : '仍要 Touch ID', 'still need ' + unlock)), 'note keeps the Face ID kinds (P556) ' + name);
       check(!(await shown(p, 'set-level-unsigned')) && !(await shown(p, 'set-gnc-unsigned')), 'nothing lapsed → no line ' + name);
       writeFileSync(OUT + `1-menu-${name}.png`, await shoot(p, ''));
       await p.dispose();
@@ -85,7 +87,7 @@ try {
       check(await shown(p, 'set-level-unsigned') && await shown(p, 'set-gnc-unsigned'), 'both rows say not in force ' + name);
       const why = await text(p, 'set-level-unsigned-why');
       check(why.startsWith(L('未生效：', 'Not in force:')) && why.includes('Mac M1') && why.includes(L('已经解绑', 'no longer paired')), 'why (unpaired) ' + name + ' :: ' + why);
-      { const wr = await text(p, 'set-gnc-unsigned-why'); check(/重新设置了 (Face|Touch) ID \/ 指纹|set up (Face|Touch) ID \/ fingerprint again/.test(wr), 'why (rekeyed) ' + name + ' :: ' + wr); }
+      { const wr = await text(p, 'set-gnc-unsigned-why'); check(wr.includes(L('重新设置了' + (android ? unlock : ' Touch ID / 指纹'), 'set up ' + (android ? unlock : 'Touch ID / fingerprint') + ' again')), 'why (rekeyed) ' + name + ' :: ' + wr); }
       check(await text(p, 'set-level-resign') === L('用本机重新确认', 'Confirm again on this device'), 'resign button ' + name);
       const bad = await ev(p, LAYOUT);
       check(!bad.length, 'layout ' + name + ' ' + bad.join(' · '));
@@ -95,7 +97,7 @@ try {
       check((await text(p, 'confirm-title')).includes(L('全放行', 'Full access')), 'confirm names the merged switch ' + name);
       if (w === 390 && scheme === 'light') writeFileSync(OUT + `3-resign-confirm-${name}.png`, await shoot(p, ''));
       await click(p, '#confirm-yes');
-      await waitFor(p, `document.getElementById('toast').classList.contains('on') && document.getElementById('toast').textContent.includes(${JSON.stringify(L('还没有设置 Touch ID', 'no Touch ID'))})`);
+      await waitFor(p, `document.getElementById('toast').classList.contains('on') && document.getElementById('toast').textContent.includes(${JSON.stringify(L(android ? '还没有设置指纹或面容' : '还没有设置 Touch ID', 'no ' + unlock))})`);
       check(fake.st.approvalSets.length === 1 && fake.st.approvalSets[0].value === 'harness' && fake.st.approvalSets[0].sigOk, 'resign signs the merged value ' + name);
       check(await ev(p, `[...document.querySelectorAll('#toast button')].some(b=>b.textContent.length>0)`), 'no key → one button to set it up here (P547) ' + name);
       if (w === 390 && scheme === 'light') writeFileSync(OUT + `4-no-passkey-${name}.png`, await shoot(p, ''));
@@ -116,7 +118,7 @@ try {
     await waitFor(p, `!document.getElementById('confirm').hidden`);
     const yes = async () => { const r = await rect(p, '#confirm-yes'); await tap(p, r.x, r.y); };
     await yes();
-    await waitFor(p, `!document.getElementById('confirm').hidden && document.getElementById('confirm-title').textContent===${JSON.stringify(L('用 Touch ID 确认', 'Confirm with Touch ID'))}`);
+    await waitFor(p, `!document.getElementById('confirm').hidden && document.getElementById('confirm-title').textContent===${JSON.stringify(L('用指纹或面容确认', 'Confirm with fingerprint or face'))}`);
     await yes();
     await waitFor(p, `document.querySelector('[data-set-level="harness"]').getAttribute('aria-pressed')==='true'`);
     const [s1, s2] = fake.st.approvalSets;

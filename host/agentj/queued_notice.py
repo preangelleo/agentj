@@ -13,7 +13,7 @@ def ambiguous(agent):
     book = getattr(host, 'dispatch_registrations', None)
     if (getattr(host, '_queue_delivery', None) or
             (book and (book.tickets or any(not r.admitted or r.controlled for r in book.runs.values())))):
-        continuation.invalidate(agent)
+        continuation.other_input(agent)
 
 
 def tool_results(item):

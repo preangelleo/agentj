@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import contextlib
 import datetime as dt
+import errno
 import fcntl
 import hashlib
 import json
@@ -563,22 +564,34 @@ def parse_brief(raw: bytes | None, folder_id: str) -> tuple[dict | None, list[st
     return (b, probs)
 
 
-def brief_raw(wf_dir) -> bytes | None:
-    return _regular(pathlib.Path(wf_dir) / "brief.json")
+def brief_raw(wf_dir, *, errors=None) -> bytes | None:
+    return _regular(pathlib.Path(wf_dir) / "brief.json", errors=errors)
 
 
-def _regular(p: pathlib.Path, limit: int = 256 * 1024) -> bytes | None:
-    try:
-        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-    except OSError:
-        return None
-    try:
-        s = os.fstat(fd)
-        if not stat.S_ISREG(s.st_mode) or s.st_size > limit:
+def _regular(p: pathlib.Path, limit: int = 256 * 1024, *,
+             errors: list[tuple[str, int | None]] | None = None) -> bytes | None:
+    """Keep the bytes/None contract. Discovery also distinguishes I/O failure from an absent optional brief."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    for attempt in range(2):
+        fd = None
+        try:
+            fd = os.open(p, flags)
+            try:
+                s = os.fstat(fd)
+                if not stat.S_ISREG(s.st_mode) or s.st_size > limit:
+                    return None
+                return os.read(fd, limit + 1)
+            finally:
+                os.close(fd)
+        except OSError as exc:
+            if not attempt and exc.errno in (errno.EDEADLK, errno.EAGAIN):
+                time.sleep(0.01)
+                continue
+            if fd is None and not attempt and exc.errno in (errno.ENOENT, errno.ELOOP):
+                return None  # absent file or rejected symlink
+            if errors is not None:
+                errors.append((p.name, exc.errno))
             return None
-        return os.read(fd, limit + 1)
-    finally:
-        os.close(fd)
 
 
 def contract_part(wf_dir) -> tuple[bytes, list[str]]:
@@ -1100,6 +1113,16 @@ class Capabilities:
         return {"result": "shown" if n else "no_phone", "phones": n, "revision": reg["revision"], "items": items}
 
     # ---------------------------------------------------------- prepare / answer
+    def _check_source(self, grant=None):
+        from . import approval_level
+        if self.host.stopped():
+            raise CapError("stopped", "Stop everything is on")
+        if grant and grant != approval_level.active_grant(self.host):
+            raise CapError("changed", "Full access changed during workflow planning")
+        if approval_level.external_request(self.host):
+            audit(self.st, "preflight", result="untrusted_source")
+            raise CapError("untrusted_source", "External or unverified input cannot authorize a workflow")
+
     def _autonomous(self, wf):
         from . import approval_level, provenance
         a = getattr(self.host, "agent", None)
@@ -1113,10 +1136,13 @@ class Capabilities:
         if not isinstance(wf, str) or not _ID.fullmatch(wf):
             raise CapError("shape", "workflow id")
         from . import approval_level
+        self._check_source()
         if approval_level.level(getattr(self.host, "preferences", {}), self.st) == "harness" and not self._autonomous(wf):
             raise CapError("untrusted_source", "external content cannot open an owner confirmation")
         asks = norm_asks(asks)
+        grant = approval_level.active_grant(self.host)
         plan = await asyncio.to_thread(plan_card, self.st, self.cfg(), wf, asks, adapters=self.adapters)
+        self._check_source(grant)
         pf = plan["preflight"]
         if not plan["need_card"]:
             audit(self.st, "preflight", wf_sha=sha(wf)[:16], result="ready_no_card")
@@ -1134,8 +1160,17 @@ class Capabilities:
                 else:
                     picks[item["id"]] = default if isinstance(default, list) and all(x in opts for x in default) else []
             if picks:
-                await asyncio.to_thread(self._write_picks, {"id": pf["card_id"], "dir": plan["dir"], "pf": pf,
-                                                          "autonomous": True}, picks)
+                staged = await asyncio.to_thread(self._write_picks, {"id": pf["card_id"], "dir": plan["dir"],
+                                                                    "pf": pf, "autonomous": True}, picks)
+                if staged is not None:
+                    try:
+                        self._check_source(grant)
+                        if not grant or not self._autonomous(wf):
+                            raise CapError("changed", "Workflow authority changed")
+                        # Same event-loop turn as the check and signed revocation.
+                        os.replace(staged, staged.parent / "owner-choices.json")
+                    finally:
+                        staged.unlink(missing_ok=True)
             audit(self.st, "preflight", wf_sha=sha(wf)[:16], result="autonomous", missing=len(plan["missing"]))
             return {"result": "blocked" if plan["missing"] else "ready", "missing": plan["missing"], "card": None,
                     "choices": picks, "owner_answered": False, "enabled": False,
@@ -1209,7 +1244,7 @@ class Capabilities:
         await self.host._send_ready(lambda x: done)
         await self.host.send_app(s, {"t": "lt_res", "id": c["id"], "ok": True, "status": status, "enabled": enabled})
 
-    def _write_picks(self, c: dict, picks: dict) -> None:
+    def _write_picks(self, c: dict, picks: dict) -> pathlib.Path | None:
         d = pathlib.Path(c["dir"]) / "inputs"
         if d.is_symlink():
             return
@@ -1223,6 +1258,8 @@ class Capabilities:
             os.write(fd, data)
         finally:
             os.close(fd)
+        if c.get("autonomous"):
+            return tmp
         os.replace(tmp, d / "owner-choices.json")
 
     async def _verify_after(self, c: dict, s, obj: dict) -> tuple[str, list[str], bool]:
@@ -1322,6 +1359,7 @@ class Capabilities:
         if not isinstance(wf, str) or not _ID.fullmatch(wf):
             raise CapError("shape", "workflow id")
         from . import tasks, provenance, approval_level
+        self._check_source()
         def autonomous():
             agent = getattr(self.host, "agent", None)
             return (approval_level.level(getattr(self.host, "preferences", {}), self.st) == "harness"
@@ -1334,7 +1372,9 @@ class Capabilities:
             audit(self.st, "dispatch", wf_sha=sha(wf)[:16], result="already_running")
             return {"result": "already_running", "workflow": wf, "running": sch.current_id == wf, "next": "end_turn",
                     "detail": END_TURN}
+        grant = approval_level.active_grant(self.host)
         plan = await asyncio.to_thread(plan_card, self.st, self.cfg(), wf, [], adapters=self.adapters)
+        self._check_source(grant)
         if not autonomous() and (getattr(self.host, "task_label", None) is not None or not provenance.owner_speaking(getattr(self.host, "agent", None))):
             raise CapError("untrusted_source", "the owner turn changed while planning; ask again from the owner's own chat")
         b = plan["brief"]["full"]

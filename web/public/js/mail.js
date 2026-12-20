@@ -6,7 +6,7 @@ import { t, lang, onLang } from './t.js';
 import { renderTriage } from './mail-triage.js';
 import { el, toast, notify, settingsSaid } from './ui.js';
 import { signed } from './controls.js';
-import { ask1, isReady, peer } from './session.js';
+import { ask1, hostId, isReady, peer } from './session.js';
 // 0.30.6: the select shows short names; the chosen level's full meaning sits on the line under it.
 const AUTH_WHY = { standard: 'mail.authStd', strict: 'mail.authStrict', off: 'mail.authOff' };
 function authWhy() { const n = el('mail-auth-why'), s = el('mail-auth'); if (n && s) n.textContent = t(AUTH_WHY[s.value] || AUTH_WHY.standard); }
@@ -16,7 +16,7 @@ let view = null;          // the host's last `mail_res.view`
 let busy = false;
 let trustWant = null;     // 0.30.6: the owner's tick while its signed save is open (render shows host truth otherwise)
 let testedConnection = null;
-const connectionKey = () => JSON.stringify([cfg().address, cfg().username, cfg().imap, cfg().smtp, cfg().auth]);
+const connectionKey = () => JSON.stringify([hostId(), cfg().generation, cfg().address, cfg().username, cfg().imap, cfg().smtp, cfg().auth]);
 const ADDR = /^[A-Za-z0-9._%+'=-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 
 // 0.30.7 (chairman 11-11): the panel line is the one place the sentence stays; a notice that only repeated it goes
@@ -60,6 +60,37 @@ function renderPresetNote() {
   el('mail-custom').open = !!(p && p.id === 'custom') || el('mail-custom').open;
 }
 
+// Keep the existing action and its receipt beside the current step, including after a plain +.
+function addAndEnable() {
+  return el('mail-allow-card').open && !!el('mail-add-addr').value.trim() && el('mail-add-role').value === 'owner'
+    && !(cfg().allow || []).some(r => r.role === 'owner');
+}
+function nextStep() {
+  const card = el('mail-allow-card'), button = el('mail-enable-next'), msg = el('mail-msg');
+  const anchor = card.open ? el('mail-add').parentElement : el('mail-test').parentElement;
+  if (button.previousElementSibling !== anchor) anchor.after(button, msg);
+  button.hidden = cfg().enabled || testedConnection !== connectionKey() || !cfg().address;
+  button.disabled = busy;
+  button.dataset.i18n = addAndEnable() ? 'mail.addEnable' : 'p574.mailEnable';
+  button.textContent = t(button.dataset.i18n);
+}
+async function reportInbox(result, {activating = false} = {}) {
+  if (!cfg().enabled) return say(t('mail.testOff'));
+  // Older hosts can acknowledge enabling before the first inbox check finishes.
+  if (!view.last_ok && !view.error) {
+    // A login test or key save must never ask the host to process messages.
+    if (!activating) return say(t('mail.confirmInbox'));
+    say(t('mail.checking'));
+    result = await call({ t: 'mail_check' }, 300000);
+    if (!result) return;  // call already explained the timeout or disconnect
+  }
+  if (!result.ok || !cfg().enabled || view.error || !view.last_ok) {
+    say(t('mail.testFail', {why: why(result.why || view.error || 'off')}));
+    return;
+  }
+  say(t(cfg().allow?.length ? 'mail.ready' : 'mail.noSender'));
+}
+
 function render(form = true) {
   if (!view) return;
   const c = cfg();
@@ -81,8 +112,8 @@ function render(form = true) {
   authWhy();
   renderPresetNote();
   }
-  el('mail-enable-next').hidden = c.enabled || testedConnection !== connectionKey() || !c.address;
-  el('mail-enable-next').disabled = busy;
+  nextStep();
+  el('mail-add').disabled = busy;
   el('mail-key').textContent = t(view.has_password ? 'mail.passwordSet' : 'mail.key');
   // status
   const parts = [];
@@ -174,9 +205,10 @@ function render(form = true) {
 
 async function save(patch, note) {
   busy = true; render(false); say(t('set.saving'));
-  const m = await call({ t: 'mail_set', cfg: patch });
+  const m = await call({ t: 'mail_set', cfg: patch }, patch.enabled ? 300000 : undefined);
+  if (m?.ok && patch.enabled) await reportInbox(m, {activating:true});
+  else if (m) say(m.ok ? (note || t('set.saved')) : t('mail.saveFail', { why: why(m.why) }));
   busy = false;
-  if (m) say(m.ok ? (note || t('set.saved')) : t('mail.saveFail', { why: why(m.why) }));
   render(!!(m && m.ok));
   return !!(m && m.ok);
 }
@@ -239,18 +271,23 @@ export function configure() {
     busy = true; render(false); say(t('mail.keyOpen'));
     const m = await call({ t: 'mail_key' }, 660000);
     testedConnection = m?.ok && m.verify === 'ok' ? connectionKey() : null;
-    busy = false; render();
-    if (m?.ok && m.verify === 'ok') notify({ kind: 'success', shape: 'circle', text: t('mail.passwordSaved'), ms: 2400 });
+    if (m?.ok && m.verify === 'ok') {
+      notify({ kind: 'success', shape: 'circle', text: t('mail.passwordSaved'), ms: 2400 });
+      await reportInbox(m);
+    }
     // 0.30.7 N4b: a new task started between the confirmation and the save → its own sentence, not the generic failure
     const newTask = !m?.ok && { new_task: 'p0307.secret.newTask', new_task_during_validation: 'p0307.secret.newTaskValidated' }[m?.why];
-    if (m) say(m.ok ? t(m.verify === 'fail' ? 'mail.testFail' : 'mail.testOk', {why: why(m.detail)}) : newTask ? t(newTask) : t('mail.keyFail', {why: why(m.why)}));
+    if (m?.ok && m.verify !== 'ok') say(t('mail.testFail', {why: why(m.detail)}));
+    else if (m && !m.ok) say(newTask ? t(newTask) : t('mail.keyFail', {why: why(m.why)}));
+    busy = false; render();
   });
   el('mail-test').addEventListener('click', async () => {
     busy = true; render(); say(t('mail.testing'));
     const m = await call({ t: 'mail_test' }, 90000);
     testedConnection = m?.ok ? connectionKey() : null;
+    if (m?.ok) await reportInbox(m);
+    else if (m) say(t('mail.testFail', { why: why(m.why) }));
     busy = false; render();
-    if (m) say(m.ok ? t('mail.testOk') : t('mail.testFail', { why: why(m.why) }));
   });
   el('mail-check').addEventListener('click', async () => {
     busy = true; render(); say(t('mail.checking'));
@@ -260,7 +297,15 @@ export function configure() {
     if (m) say(m.ok ? (c && c.baseline ? t('mail.checkBase') : t('mail.checkOk', { n: (c && c.delivered) || 0, m: (c && c.new) || 0 }))
       : t('mail.testFail', { why: why(m.why) }));
   });
-  el('mail-enable-next').addEventListener('click', () => save({ enabled: true }));
+  el('mail-allow-card').addEventListener('toggle', nextStep);
+  el('mail-add-role').addEventListener('change', nextStep);
+  el('mail-enable-next').addEventListener('click', () => {
+    if (busy || cfg().enabled || testedConnection !== connectionKey()) return;
+    // A late autofill or role change must not turn an enable-only tap into an allowlist write.
+    if (addAndEnable() !== (el('mail-enable-next').dataset.i18n === 'mail.addEnable')) return nextStep();
+    if (addAndEnable()) addSender(true);
+    else save({ enabled: true });
+  });
   el('mail-trusted-check').addEventListener('change', async () => {
     const want = el('mail-trusted-check').checked, patch = busy ? null : trustPatch(view, want);
     if (!patch) { render(false); return; }
@@ -273,16 +318,22 @@ export function configure() {
     el('mail-add-role').disabled = domain;
     if (domain) el('mail-add-role').value = 'guest';
     el('mail-add-subdomains').disabled = !domain;
+    nextStep();
   });
   el('mail-add-subdomains').disabled = true;
-  el('mail-add').addEventListener('click', () => {
+  el('mail-add').addEventListener('click', () => addSender(false));
+  async function addSender(enable) {
     const a = el('mail-add-addr').value.trim();
     if (!(a.startsWith('@') ? ADDR.test('x' + a) : ADDR.test(a))) { say(t('mail.why.address')); el('mail-add-addr').focus(); return; }
     const domain = a.startsWith('@');
     const role = domain || el('mail-add-role').value === 'guest' ? 'guest' : 'owner';
     const rest = (cfg().allow || []).filter((x) => x.addr.toLowerCase() !== a.toLowerCase());
-    save({ allow: [...rest, { addr: a, role, ...(domain ? {subdomains: el('mail-add-subdomains').checked} : {}) }] }).then((ok) => { if (ok) el('mail-add-addr').value = ''; });
-  });
+    const allow = [...rest, { addr: a, role, ...(domain ? {subdomains: el('mail-add-subdomains').checked} : {}) }];
+    if (await save(enable ? {allow, enabled:true} : {allow}, cfg().enabled ? undefined : t('mail.addOff'))) {
+      el('mail-add-addr').value = '';
+      nextStep();
+    }
+  }
 }
 
 // for screens tests

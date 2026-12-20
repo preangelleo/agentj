@@ -81,6 +81,9 @@
       // Local argv, no shell; stdin text and {output} WAV. No inline credentials.
       "command": [],
       "command_timeout": 60,
+      // Host-only service and optional card overrides. Use key_env names only.
+      "custom": {},
+      "voice_hints": {"reply": "warm", "poem": "warm", "english": "bright"},
       // Local owner choices keyed by provider. Empty preserves the original request.
       "text_prefix": {},
       "settings": {},

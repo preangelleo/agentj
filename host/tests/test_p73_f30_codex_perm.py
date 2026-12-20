@@ -1,7 +1,7 @@
 """P73 F30 (ADR-A175): the main Agent's Codex runs directly on the system unless the owner explicitly restricted it.
 
 - unset `sandbox_mode` → thread/start|resume `sandbox: danger-full-access`, ADR-A73 no longer refuses `curl`;
-- explicit `sandbox_mode = "workspace-write"` → ADR-A73 still refuses network commands (with the config.toml way out);
+- explicit `sandbox_mode = "workspace-write"` → the signed native decline keeps the network command blocked;
 - research tasks stay read-only; friends' peer sessions stay read-only / tool-less whatever config.toml says;
 - thread/resume carries the current sandbox: change config → restart → the same thread follows at once;
 - a `sandbox_mode` appended inside the last [table] → doctor and /status say "written but not in effect"; writes go top level;
@@ -272,6 +272,21 @@ class Chain(_Chain):
         p.start()
         self.addCleanup(p.stop)
 
+    async def native_pick(self, c, refused):
+        from agentj import approvals, wire
+        host, ph = c['host'], c['ph']
+        await c["wait"](lambda: host.questions)
+        question, = host.questions.values()
+        q = {"qs": question.qs}
+        self.assertEqual([o["l"] for o in q["qs"][0]["o"]],
+                         ["accept", "acceptForSession", "acceptWithExecpolicyAmendment", "decline", "cancel"])
+        self.assertIn("curl", q["qs"][0]["h"])
+        self.assertFalse(any(m["text"].startswith(("ran: curl", "declined: curl")) for m in c["msgs"]()))
+        picks = [[4 if refused else 1]]
+        signed = approvals.question_message(host.channel, ph.did, question.qid, 'answer', question.qs, picks)
+        host._q_answer(c["s"], dict(id=question.qid, sig=wire.b64u(ph.sk.sign(signed)), pick=picks))
+        self.assertEqual(question.fut.result()[0], "answer")
+
     def curl(self, refused):
         # Sandbox and approval are independent: request native untrusted review explicitly
         # so a full-access command reaches the phone rather than Codex auto-running it.
@@ -279,14 +294,13 @@ class Chain(_Chain):
         async def script(c):
             notices = lambda: [m["text"] for m in c["msgs"](("notice",))]  # noqa: E731
             await c["say"]("RUN: curl -s -d x=1 https://awscli.amazonaws.com")   # P198: a send (a plain GET is low risk: no card)
+            await self.native_pick(c, refused)
             if refused:
                 await c["wait"](lambda: any(m["text"].startswith("declined: curl") for m in c["msgs"]()))
                 await c["idle"]()
-                self.assertEqual(c["asks"](), [], "explicitly restricted: refused without a card (ADR-A73)")
-                self.assertTrue(any("agentj codex-sandbox default" in n for n in notices()), notices())
+                self.assertEqual(c["asks"](), [], "signed decline needs no second approval")
+                self.assertEqual([n for n in notices() if "agentj codex-sandbox default" in n], [])
             else:
-                # ADR-0307-offlist: the owner's own turn, off the card list → answered at once (allowed, audited), no
-                # card and no sandbox refusal (the int-line card expectation predates the off-list rule).
                 await c["wait"](lambda: any(m["text"].startswith("ran: curl") for m in c["msgs"]()))
                 await c["idle"]()
                 self.assertEqual(c["asks"](), [])
@@ -294,11 +308,9 @@ class Chain(_Chain):
         self.run_chain(script)
 
     def reviewed_curl(self):
-        # ADR-0307-offlist (replaces the int-line "native review → phone card" expectation): the owner's own turn under
-        # Agent J's FULL default; Codex's native untrusted review still sends the request to Host.ask, which answers an
-        # off-list owner request at once — allowed, audited, no card (curl is not on the fingerprint list).
         async def script(c):
             await c["say"]("RUN: curl -s -d x=1 https://example.invalid")
+            await self.native_pick(c, False)
             await c["wait"](lambda: any(m["text"].startswith("ran: curl") for m in c["msgs"]()))
             await c["idle"]()
             self.assertEqual(c["asks"](), [])

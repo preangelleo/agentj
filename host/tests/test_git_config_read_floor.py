@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from agentj import approval_level, approval_offlist, controls, danger, goal, passkey, permtool, provenance, shared_hook, uv_effect
+from agentj import approval_level, approval_offlist, approvals, controls, danger, goal, passkey, permtool, provenance, shared_hook, uv_effect
 from agentj.shared_risk import RiskGuard
 from test_p336_approval_level import PROP, sign
 import test_uv_list as fixture
@@ -96,9 +96,18 @@ class GitConfigReadFloor(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len([msg for _, msg in self.sent if msg["t"] == "ask"]), card_count)
 
     async def test_signed_full_access_requires_uv_before_git_config_reads(self):
+        # vr-full-allow-zero-card-1220c (2026-12-20): signed Full access runs the owner's git config reads with
+        # no card and no UV, audited as level_harness (name kept for the test id; Default keeps UV — see the goal test).
         await self.signed_setting(approval_level.KEY, "harness")
         self.assertEqual(approval_level.level(self.h.preferences, self.st), "harness")
-        await self.exercise_native_queries()
+        home, _, git, env = self.config_fixture()
+        guard = RiskGuard(self.h.agent)
+        for args in (("config", "list"), ("config", "--list"), ("config", "-l")):
+            with self.subTest(args=args):
+                self.assertTrue(await guard.check("Bash", {"command": shlex.join([git, "-C", str(home), *args])}))
+                self.assertFalse(self.h.asks)
+                self.assertFalse([msg for _, msg in self.sent if msg["t"] == "ask"])
+                self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "level_harness")
 
     async def test_active_goal_requires_uv_before_git_config_reads(self):
         await self.signed_setting(approval_level.GOAL_KEY, True)

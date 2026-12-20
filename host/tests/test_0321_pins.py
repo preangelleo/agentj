@@ -19,6 +19,7 @@ class Pins(binding.Binding):
     poll = fixture.QueuedPeer.poll
     checkpoint = fixture.QueuedPeer.checkpoint
     reject = fixture.QueuedPeer.reject
+    held = fixture.QueuedPeer.held
 
     def changed(self, **fields):
         msg = self.notice()
@@ -27,7 +28,7 @@ class Pins(binding.Binding):
         self.host.queued_notice_receipts[mid] = replace(sent, **fields)
         self.host.queued_notice_acks[mid] = replace(sent, **fields)
         self.deliver(msg)
-        self.reject()
+        self.held()  # vr-dispatch-after-ticket-1220: a bad receipt is no transport proof, not a withdrawal
 
     async def test_out_of_order(self):
         self.queue()
@@ -54,14 +55,14 @@ class Pins(binding.Binding):
         msg = self.peer()
         msg.update(turnOrigin='scheduled')
         self.deliver(msg)
-        self.reject()
+        self.held()
 
     async def test_non_peer_unverified_meta(self):
         self.queue()
         msg = self.peer()
         del msg['origin']
         self.deliver(msg, None)
-        self.reject()
+        self.held()
 
     async def test_revoke_then_restore_after_receipt(self):
         self.queue()

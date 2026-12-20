@@ -33,8 +33,8 @@ class OwnerExecutionPreference(unittest.TestCase):
             self.assertIn(cfg['instructions'], text)
             self.assertIn(owner_file.read_text(), text)
             self.assertLess(text.index('派活不是禁令'), text.index(cfg['instructions']))
-            self.assertIn('指纹清单、凭据不进对话', text)
-            self.assertIn('既有付款/删除确认和 harness 硬限制不解除', text)
+            self.assertIn('当前档的指纹确认、凭据不进对话', text)
+            self.assertIn('凭据不进对话和 harness 硬限制不解除', text)
 
     def test_higher_priority_reminders_do_not_reinstate_a_delegation_ban(self):
         for lang, default, preference in (

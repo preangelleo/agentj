@@ -307,7 +307,8 @@ class PeerService:
         self.keys: PeerKeys | None = None
         self.net = None
         self.task: asyncio.Task | None = None
-        self.state = "off"           # off | need_seat | connecting | connected
+        self.state = "off"
+        self._recovery: asyncio.Task | None = None
         self.cert_exp: int | None = None
         self.mbox_up = False
         self.asks: dict[str, FriendAsk] = {}
@@ -316,6 +317,8 @@ class PeerService:
         self.same_owner = SameOwner(self)
         from .secret_xfer import Xfer
         self.xfer = Xfer(self)
+        from .owner_channel import Channel
+        self.owner_channel = Channel(self)
         from .relay_guards import RelayGuards
         self.guards = RelayGuards(self)
         from .owner_group import OwnerGroup
@@ -392,8 +395,39 @@ class PeerService:
     # ------------------------------------------------------------ lifecycle
     async def start(self) -> None:
         from . import report_actions
-        await report_actions.recover_replies(self)
-        await self._start_sock()
+        self.state = "recovering"
+        try:
+            await report_actions.recover_replies(self)
+        except report_actions.ReplyFlushTimeout:
+            self.log("peer_start_wait", reason="reply_flush_timeout")
+            self._recovery = asyncio.create_task(self._resume_start())
+            return
+        except Exception:
+            self.state = "start_failed"
+            raise
+        await self._finish_start()
+
+    async def _resume_start(self) -> None:
+        from . import diskq
+        try:
+            # Never repeat reconciliation or send anything while writes are pending.
+            while not await diskq.aflush():
+                await asyncio.sleep(1)
+            await self._finish_start()
+        except Exception as exc:
+            self.state = "start_failed"
+            self.log("peer_start_failed", reason=type(exc).__name__)
+
+    async def _finish_start(self) -> None:
+        stopping = getattr(self.host, "stopping", None)
+        if stopping is not None and stopping.is_set():
+            return
+        try:
+            await self._start_sock()
+        except Exception:
+            self.state = "start_failed"
+            raise
+        self.state = "off"
         await self.apply()
         self.restore_asks()
         with contextlib.suppress(Exception):
@@ -403,6 +437,8 @@ class PeerService:
     async def apply(self) -> None:
         """Bring the mailbox in line with the settings: off → no mailbox; on + (account or loopback test key) → connect."""
         async with self._lock:
+            if self.state in ("recovering", "start_failed"):
+                return
             if not self.store.on and not self._assist_live():   # 0269-w2-assist: a live grant keeps the mailbox up
                 await self._stop_net()
                 self.state = "off"
@@ -446,6 +482,7 @@ class PeerService:
             self._card_update()
 
     async def _stop_net(self) -> None:
+        self.owner_channel.stop()
         net, task = self.net, self.task
         self.task = None
         if net is None:
@@ -461,6 +498,10 @@ class PeerService:
         self.mbox_up = False
 
     async def stop(self) -> None:
+        if self._recovery:
+            self._recovery.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._recovery
         if self.house:
             self.house.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -487,6 +528,7 @@ class PeerService:
         if self.net is not None:
             self.net.stopped(on)
         if on:
+            self.owner_channel.stop()
             self.xfer.stop()
         if on and self.sessions is not None:
             await self.sessions.stop_all()
@@ -665,6 +707,9 @@ class PeerService:
     def outbound_allowed(self, fid, obj):
         a = self._assist()
         t = obj.get("t", "")
+        from .owner_channel import TYPES
+        if t in TYPES:
+            return self.owner_channel.outbound(fid, obj)
         if t == "assist_term_end":
             return bool(a and a.g and a.g.get("revoked") and a.g["id"] == obj.get("gid") and fid in a.pinned_ids())
         if t == "assist_term_event":
@@ -691,10 +736,13 @@ class PeerService:
         f = self.store.get(fid)
         if f is None:
             return
-        if t in ("same_owner", "owner_status", "owner_status_res", "plaza_pub", "plaza_pub_res"):
+        if t in ("same_owner", "owner_status", "owner_status_res", "plaza_pub", "plaza_pub_res", "ssh_consent", "ssh_consent_ack"):
             if not self.store.is_blocked(fid):
                 self.same_owner.on_app(fid, obj)
             return
+        from .owner_channel import TYPES
+        if t in TYPES:
+            return self.owner_channel.on_app(fid, obj)
         from .secret_xfer import TYPES as SX_TYPES
         if t in SX_TYPES:
             return self.xfer.on_app(fid, obj)
@@ -1600,6 +1648,9 @@ class PeerService:
                 r = self.same_owner.row(pid)
                 if not device or not proof or not self.same_owner.may_confirm(target, device, proof):
                     return False, "phone_required", pid
+                if op == "owner-confirm-v3" and self.same_owner.active(pid) and value != self.same_owner.challenge(pid):
+                    from . import ssh_consent
+                    return ssh_consent.edit(self.same_owner, pid, target, proof)
                 if (not value or value != self.same_owner.challenge(pid)
                         or r.get('expires', 0) <= self.clock()):
                     self.same_owner.clear_stale(pid)
@@ -1918,10 +1969,13 @@ class PeerService:
             self.sock_path.unlink()
         old = os.umask(0o077)
         try:
-            self.server = await asyncio.start_unix_server(self.on_client, path=str(self.sock_path), limit=REQ_MAX)
+            # Own the bound server before start_serving yields to a concurrent stop.
+            self.server = await asyncio.start_unix_server(self.on_client, path=str(self.sock_path),
+                                                          limit=REQ_MAX, start_serving=False)
         finally:
             os.umask(old)
         os.chmod(self.sock_path, 0o600)
+        await self.server.start_serving()
         os.environ[ENV] = str(self.sock_path)      # the harness serve starts inherits it (inside the fence too)
 
     async def on_client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
@@ -1938,12 +1992,15 @@ class PeerService:
             req = None
             try:
                 req = json.loads(await asyncio.wait_for(r.readline(), 10))
-                if isinstance(req, dict) and req.get("t") == "tell-card":
+                if isinstance(req, dict) and req.get("t") in ("tell-card", "send-file", "ssh-key"):
                     from . import application_ingress, friends_tell_action
                     from .shared_hook import peer_pid
                     pid, caller_uid = peer_pid(sock)
                     with application_ingress.native(self.host, w, req, pid, caller_uid):
-                        res = await friends_tell_action.handle(self, req)
+                        if req["t"] == "tell-card":
+                            res = await friends_tell_action.handle(self, req)
+                        else:
+                            res = await self.owner_channel.send(req)
                 elif isinstance(req, dict) and req.get("t") in ("approve-actions", "execute-action", "action-recovery"):
 
                     from . import bounded_plan, approval_review
@@ -2135,6 +2192,9 @@ def ask(req: dict, timeout: float = 30) -> dict | None:
             s.settimeout(timeout)
             try:
                 s.connect(path)
+            except OSError:
+                continue
+            try:
                 s.sendall((json.dumps(req, ensure_ascii=False) + "\n").encode())
                 buf = b""
                 while b"\n" not in buf:
@@ -2144,7 +2204,7 @@ def ask(req: dict, timeout: float = 30) -> dict | None:
                     buf += chunk
                 return json.loads(buf.split(b"\n", 1)[0])
             except (OSError, ValueError):
-                continue
+                return None  # May have been delivered. Never replay on another socket.
     return None
 
 
@@ -2200,6 +2260,21 @@ def add_parser(sub) -> None:
         def add_parser(name, **kw):
             return fr_sub.add_parser(name, parents=[sub_json], **kw)
     s = _S
+    send = s.add_parser("send-file", help="发送工作区文件给同主人设备 / send a workspace file to a same-owner host")
+    send.add_argument("friend")
+    send.add_argument("file")
+    keys = s.add_parser("ssh-key", help="同主人 SSH 公钥 / same-owner SSH public keys")
+    actions = keys.add_subparsers(dest="key_action", required=True)
+    for action, help_text in (("give", "发送登录公钥 / send a public key"), ("list", "本机列表 / list local keys"),
+                              ("revoke", "本机撤销 / revoke locally")):
+        item = actions.add_parser(action, help=help_text)
+        item.add_argument("--user", help="接收机当前系统用户 / receiving host account")
+        item.add_argument("--json", dest="json_sub", action="store_true", default=argparse.SUPPRESS)
+        if action == "give":
+            item.add_argument("friend")
+            item.add_argument("--pubkey", help="OpenSSH .pub")
+        if action == "revoke":
+            item.add_argument("fingerprint")
     rp = s.add_parser("relay-policy", help="转交限流和租约 / handover limits and leases")
     rp.add_argument("--per-minute", type=int)
     rp.add_argument("--claim-seconds", type=int)
@@ -2283,6 +2358,11 @@ def add_parser(sub) -> None:
 
 def _req(a) -> dict:
     f = a.fcmd
+    if f == "send-file":
+        return {"t": f, "friend": a.friend, "path": os.path.abspath(os.path.expanduser(a.file))}
+    if f == "ssh-key":
+        from . import owner_ssh
+        return {"t": f, "friend": a.friend, "public": owner_ssh.load_public(a.pubkey), "user": a.user}
     if f == "asks":
         dismiss = "all" if getattr(a, "all_asks", False) else a.dismiss
         return {"t": f, **({"dismiss": dismiss} if dismiss is not None else {})}
@@ -2379,10 +2459,22 @@ def _edit_profile(current: str) -> str | None:
 
 def cmd_friends(a) -> None:
     if not a.fcmd:
-        sys.exit("用法：agentj friends id | card | add | list | history | tell | say | devices | pick | pick-rules | group | "
+        sys.exit("用法：agentj friends id | card | add | list | history | tell | send-file | ssh-key | say | devices | pick | pick-rules | group | "
                  "groups | block | unblock | remove | discoverable | profile | context | usage | on | off")
     if a.fcmd == "card" and a.name is not None:
         print("名片上的名字就是 Agent 的名字：用 `agentj name <新名字>` 改。", file=sys.stderr)
+    if a.fcmd in ("send-file", "ssh-key"):
+        from . import owner_ssh
+        try:
+            if a.fcmd == "ssh-key" and a.key_action != "give":
+                res = (owner_ssh.list_keys(a.user) if a.key_action == "list"
+                       else owner_ssh.revoke(a.fingerprint, a.user))
+            else:
+                res = ask(_req(a), timeout=1350) or {"ok": False, "why": "no_receipt"}
+        except (ValueError, OSError):
+            res = {"ok": False, "why": "invalid_key_user_or_file"}
+        print(json.dumps(res, ensure_ascii=False))
+        sys.exit(0 if res.get("ok") else 1)
     req = _req(a)
     if a.fcmd == "profile" and a.edit:
         cur = ask({"t": "profile"})
@@ -2400,9 +2492,18 @@ def cmd_friends(a) -> None:
         if req["t"] in ("id", "card", "profile", "groups", "on", "off", "context", "relay-policy", "pick-rules", "requests") and st.exists():
             res = local_cmd(st, FriendStore(st), req)
         else:
+            from . import fence, names
+            # Probe liveness only. A lost reply must never cause a second tell.
+            try:
+                down = not fence.inside() and names.ctl_call(st, {"cmd": "status"}, timeout=2) is None
+            except names.ServeBusy:
+                down = False
             if a.json or getattr(a, "json_sub", False):
-                print(json.dumps({"ok": False, "why": "serve_not_running"}, ensure_ascii=False))
+                why = "serve_not_running" if down else "friends_unavailable"
+                print(json.dumps({"ok": False, "why": why}, ensure_ascii=False))
                 sys.exit(1)
+            if not down:
+                sys.exit("好友通道没有回应，操作结果未知。请运行 agentj doctor。 / Friends unavailable. Check agentj doctor.")
             sys.exit("agentj serve 没在运行：先启动它（agentj service status / agentj serve）。")
     if getattr(a, "json_sub", False):
         a.json = True

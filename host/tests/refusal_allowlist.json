@@ -6,6 +6,10 @@
    "category": "anti_injection",
    "why": "No live owner request frame: caller is a friend/visitor/group turn, a guest-born process, or not in the owner session tree (owner_local admits the owner's own jobs since 0.30.3). Actionable text via humane/plaza template."
   },
+  "authorization_source_refused": {
+   "category": "anti_injection",
+   "why": "Report generation or delivery no longer has its workflow or effect authorization."
+  },
   "automation_grant_owner_turn": {
    "category": "anti_injection",
    "why": "0304 A3: an automation send grant (agentj automation grant) is requested/widened only in the owner's own turn (Web App, owner terminal, verified owner channel); a webhook/task/guest/group/friend turn asking for its own wider card is refused with no card and told to ask the owner. Same-owner/friend/wechat/assist/chain turns are refused here too (security r1 F13). Security impl r1 L1: the CLI `agentj automation revoke` over elevate.sock is refused with this code outside the owner's turn too (the CLI list then shows counts only; the phone's Settings revoke is unchanged). Siblings, not listed because the scanner word filter does not match them: automation_grant_required/_stale/_invalid (scope results carrying the exact extend command; _stale also covers deleted target, Stop everything and a changed SMTP account), automation_grant_domain_refused (F2: a public suffix or consumer mailbox domain may only be granted as exact addresses), automation_grant_context (F13: no issuance inside a goal grant, batch approval or bounded-plan continuation), automation_grant_idn_ambiguous (impl r1 M2: a domain IDNA 2003 and UTS-46 would map differently must be typed as its exact punycode)."
@@ -22,6 +26,10 @@
    "category": "anti_injection",
    "why": "capability_pause / self_compact: caller process is not the current main conversation (another session or guest process)."
   },
+  "caller_unverified": {
+   "category": "anti_injection",
+   "why": "Shared reconnect could not authenticate the caller when required."
+  },
   "corrupt_original": {
    "category": "not_a_refusal",
    "why": "Scheduler control: original record unreadable; data integrity, name matched by the scanner filter."
@@ -34,33 +42,89 @@
    "category": "anti_injection",
    "why": "ADR-0306-friend-handoff-mail: `agentj mail send` in a friend_task turn whose host-held 「交给主 Agent 来办」 handoff record (serve._friend_main → friend_handoff.mint, keyed by the F3 nonce, bound to that Send) is not live — replayed onto another Send, never minted, past its TTL, or the friend removed/blocked; no card, nothing sent. A live handoff gets the owner's UV card for third-party mail and the owner-only pass."
   },
+  "git_config_read_source": {
+   "category": "uv",
+   "why": "Protected Git configuration read cannot reach UV without a live verified request."
+  },
   "group_source": {
    "category": "anti_injection",
    "why": "Request text came from a group chat, forwarded/external data or an unverified sender posing as the owner; owner TG/WeChat/verified mail are owner since 0.30.3 (R1); since 0.30.6 (#0304) `agentj mail send` whose every final To/Cc/Bcc is an owner address (slot 0 / owner allowlist rows, exact match) passes from any turn."
+  },
+  "host_unverified": {
+   "category": "state",
+   "why": "Friend upgrade received no valid typed result from the host."
   },
   "level_harness": {
    "category": "not_a_refusal",
    "why": "Full-access allow label (harness level), not a refusal."
   },
+  "message_or_source_refused": {
+   "category": "anti_injection",
+   "why": "Friend message failed content screening or no longer matches its live intent."
+  },
   "missing_source": {
    "category": "not_a_refusal",
    "why": "Bounded plan input validation: a move/copy step without a source path."
+  },
+  "native_write_unverified": {
+   "category": "state",
+   "why": "Task creation could not establish native sandbox write access to its working root."
+  },
+  "no_card_source": {
+   "category": "anti_injection",
+   "why": "Login rescue lacks a trusted source for the requested recovery card."
   },
   "no_owner_address": {
    "category": "state",
    "why": "Owner has no mail address configured; actionable setup state."
   },
+  "no_owner_dispatch": {
+   "category": "anti_injection",
+   "why": "Busy registration cannot prove the local owner's dispatch ancestry."
+  },
   "no_owner_session": {
    "category": "state",
    "why": "No owner session exists to deliver to; availability."
+  },
+  "nonowner_generation": {
+   "category": "not_a_refusal",
+   "why": "Claude process restart audit label after background activity."
   },
   "not_owner": {
    "category": "anti_injection",
    "why": "Official assist / admin action requested by a non-owner identity."
   },
+  "not_owner_turn": {
+   "category": "anti_injection",
+   "why": "Browser login requires a verified owner ingress for the request."
+  },
+  "off_list_write_external": {
+   "category": "anti_injection",
+   "why": "Full access cannot be borrowed by external or unidentified requests, including questions."
+  },
+  "owner_application_required": {
+   "category": "anti_injection",
+   "why": "Local record and relink require the owner application context or owner terminal."
+  },
   "owner_at_computer_required": {
    "category": "frozen",
    "why": "Local files: switching a protected root needs the owner at the computer (pairing-level local presence)."
+  },
+  "owner_card": {
+   "category": "frozen",
+   "why": "The owner did not approve the default harness settings card."
+  },
+  "owner_changed": {
+   "category": "frozen",
+   "why": "The owner application request expired after a turn or identity change."
+  },
+  "owner_channel_shape": {
+   "category": "not_a_refusal",
+   "why": "Only an active, reusable hook targeting main can be configured as a channel."
+  },
+  "owner_confirmed": {
+   "category": "not_a_refusal",
+   "why": "Keep-awake verification state set by owner confirmation."
   },
   "owner_denied_before": {
    "category": "state",
@@ -77,6 +141,18 @@
   "owner_later": {
    "category": "not_a_refusal",
    "why": "First-run checklist label: owner chose later."
+  },
+  "owner_needs_default_secret": {
+   "category": "frozen",
+   "why": "The hook does not have the expected default signing configuration."
+  },
+  "owner_needs_hmac": {
+   "category": "frozen",
+   "why": "Verification of the webhook authentication configuration failed."
+  },
+  "owner_not_approved": {
+   "category": "frozen",
+   "why": "The signed owner webhook channel widening was not approved."
   },
   "owner_only": {
    "category": "anti_injection",
@@ -98,6 +174,18 @@
    "category": "state",
    "why": "Owner revoked this subscription."
   },
+  "owner_sender": {
+   "category": "anti_injection",
+   "why": "The proposed webhook sender failed local service validation."
+  },
+  "owner_sender_inactive": {
+   "category": "state",
+   "why": "Owner webhook sender service has no active main process."
+  },
+  "owner_sender_unsupported": {
+   "category": "state",
+   "why": "Owner webhook sender verification requires a supported Linux service manager."
+  },
   "owner_signature_required": {
    "category": "frozen",
    "why": "Subscription change needs the owner's signature (frozen signing layer)."
@@ -109,6 +197,18 @@
   "owner_source": {
    "category": "anti_injection",
    "why": "Secret transfer requested by a non-owner source; secrets never move on guest text."
+  },
+  "owner_terminal_only": {
+   "category": "anti_injection",
+   "why": "Local update cannot start inside the agent environment or its fence."
+  },
+  "owner_terminal_required": {
+   "category": "anti_injection",
+   "why": "Failover configuration requires a trusted terminal request with the expected fields."
+  },
+  "owner_turn": {
+   "category": "anti_injection",
+   "why": "Enabling owner hooks, pending notifications and self-unlock require an actual owner turn."
   },
   "owner_turn_required": {
    "category": "anti_injection",
@@ -125,6 +225,10 @@
   "owner_unused": {
    "category": "not_a_refusal",
    "why": "First-run checklist label."
+  },
+  "ownership_unverified": {
+   "category": "state",
+   "why": "Uninstall cannot establish installed file ownership from its paths, hashes or receipt."
   },
   "paired_owner_required": {
    "category": "frozen",
@@ -150,6 +254,14 @@
    "category": "anti_injection",
    "why": "core/hostside: request provenance is a guest/group/external source."
   },
+  "recovery_unverified": {
+   "category": "state",
+   "why": "Uninstall cannot validate its recovery copy."
+  },
+  "release_unverified": {
+   "category": "state",
+   "why": "The requested upgrade version is malformed or is not the verified newer release."
+  },
   "same_owner_required": {
    "category": "anti_injection",
    "why": "Peer action allowed only for a same-owner device; strangers refused."
@@ -157,6 +269,10 @@
   "same_owner_run_directly": {
    "category": "not_a_refusal",
    "why": "Guidance for same-owner turns: run steps directly; UV steps pop the owner card. Not a block."
+  },
+  "secret_source": {
+   "category": "uv",
+   "why": "Credential request lacks a verified, non-suspicious owner source for its protected card."
   },
   "source": {
    "category": "anti_injection",
@@ -178,6 +294,14 @@
    "category": "not_a_refusal",
    "why": "Scheduler: source job already has a pending control; state."
   },
+  "source_inside_protected_root": {
+   "category": "not_a_refusal",
+   "why": "Relink source path intersects an install or protected target root."
+  },
+  "source_refused": {
+   "category": "anti_injection",
+   "why": "Friend delivery or uninstall lacks live application authority or is stopped."
+  },
   "task_plan": {
    "category": "anti_injection",
    "why": "Batch action list from a guest/group/scheduled turn; message tells the agent to run steps directly (UV steps pop the owner card)."
@@ -190,6 +314,18 @@
    "category": "not_a_refusal",
    "why": "Skill link target unreadable; file integrity."
   },
+  "unsafe_source_directory": {
+   "category": "not_a_refusal",
+   "why": "Relink input directory has the wrong owner or unsafe write permissions."
+  },
+  "unsafe_source_file": {
+   "category": "not_a_refusal",
+   "why": "Relink input file must be regular, single-linked, owned and not writable by others."
+  },
+  "unsupported_owner_skill_mapping": {
+   "category": "not_a_refusal",
+   "why": "Local relink input must be a supported non-reserved Codex skill mapping."
+  },
   "untrusted_source": {
    "category": "anti_injection",
    "why": "Capability dispatch from a guest/group/external source; owner channels are owner since 0.30.3 (R1)."
@@ -201,6 +337,10 @@
   "untrusted_turn_live": {
    "category": "anti_injection",
    "why": "Shared session: untrusted (foreign) input is live in the native turn."
+  },
+  "unverified": {
+   "category": "anti_injection",
+   "why": "Mail settings lacked verified application ingress and were not changed."
   },
   "unverified_plan_producer": {
    "category": "anti_injection",

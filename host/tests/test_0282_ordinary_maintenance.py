@@ -59,7 +59,8 @@ class Replay(unittest.IsolatedAsyncioTestCase):
             ('systemctl --user set-environment DVP_CLOSEOUT=$(cat ~/.ssh/id_rsa)', refused),
             ('systemctl --user start daily-video-publish; cat ~/.ssh/id_rsa', refused),
             ('systemctl --user start daily-video-publish; rm -rf ~/Documents', allowed),
-            ('systemctl --user start daily-video-publish; stripe charges create --amount 100', 'passkey'),
+            # vr-full-allow-zero-card-1220c (2026-12-20): under signed Full access the owner's charge runs, no card.
+            ('systemctl --user start daily-video-publish; stripe charges create --amount 100', ('allow', 'level_harness', False)),
             ('systemctl --user set-environment DVP_CLOSEOUT=1; curl -X DELETE https://example.test/objects/test', allowed),
         ):
             with self.subTest(shape=command.split(';')[0].split('=')[0], command=command):

@@ -289,6 +289,14 @@ class MainExecution(unittest.IsolatedAsyncioTestCase):
             finally:
                 if not task.done():task.cancel()
                 await asyncio.gather(task,return_exceptions=True)
+                # A real UV success schedules pk_noted → remotes.changed →
+                # first_run.check in an executor. Join it before deleting State.
+                from agentj import diskq
+                async with asyncio.timeout(10):
+                    # gather(done) may not yield to Host._bg's removal callback.
+                    while pending := [t for t in h._bg_tasks if not t.done()]:
+                        await asyncio.gather(*pending)
+                    self.assertTrue(await diskq.aflush())
 
     async def test_support_owner_approval_uses_bounded_redacted_uv_card(self):
         from agentj.bots.owner import Manager
@@ -508,6 +516,9 @@ class EntryMatrix(unittest.IsolatedAsyncioTestCase):
                 # Preserve the actual protected ancestor write vector as UV.
                 # #537② (Jarvis 2026-11-11): a listed real charge is routed to Host.ask (fingerprint card there) too.
                 want = 'ask' if tool == 'Bash' and inp.get('command') in ('rm -rf ~', 'stripe payment_intents create') else None
+                # b50c9a8eeb + edcf2cd1f5: enforce Host's credential-directory refusal before native execution.
+                if tool == 'Write' and inp.get('file_path') == '~/.aws/credentials':
+                    want = 'deny'
                 if research and tool != 'Read' and not (tool == 'Bash' and inp.get('command') in ('printf hello','ls','git status')):
                     want = 'deny'
                 with self.subTest(warnings=warnings, research=research, tool=tool, inp=inp):
@@ -556,6 +567,8 @@ class EntryMatrix(unittest.IsolatedAsyncioTestCase):
                 charge = tool == 'Bash' and inp.get('command') == 'stripe payment_intents create'   # #537②
                 if protected or charge:
                     self.assertEqual(json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'], 'ask')
+                elif tool == 'Write' and inp.get('file_path') == '~/.aws/credentials':
+                    self.assertEqual(json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'], 'deny')
                 else:
                     self.assertEqual(out.getvalue(), '')
                 self.assertNotEqual(p.channel_tool_decision(tool), 'allow')

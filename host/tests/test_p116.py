@@ -336,8 +336,13 @@ class Picker(Tmp):
 
     def test_confirm_dialog_is_ours_and_answered(self):
         self.set(confirm=True)
-        self.assertEqual(ms.apply(self.sess, "sonnet", None)["result"], ms.SENT)
-        self.assertEqual(self.tui_()["model"], "Sonnet 5")
+        result = ms.apply(self.sess, "sonnet", None)
+        self.assertEqual((result["result"], result["why"]), (ms.BLOCKED, "model_confirmation"))
+        t = self.tui_()
+        self.assertEqual(t["mode"], "confirm", "the original warning is still waiting for its own signed answer")
+        self.assertEqual(t["model"], "Opus 5.5 (1M context)")
+        self.assertNotIn("default_written", t)
+        self.assertEqual([a[3:] for a in t["argv"] if a[:2] == ["agent", "send-keys"]], [["down"], ["s"]])
 
     def test_red_lines(self):
         self.set(status="working"); self.assertEqual(ms.apply(self.sess, "fable", "high")["result"], ms.BUSY)

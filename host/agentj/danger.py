@@ -638,6 +638,29 @@ def unresolved_execution(tool: str, tool_input=None) -> bool:
     return any(s.name == _DEEP for c in lex(text) for s in unwrap(c))
 
 
+def native_refusal(tool, inp, cwd, host=None):
+    """Mandatory refusals also apply when the harness never raises PermissionRequest."""
+    from . import uv_list
+    from . import approval_level
+    if host is not None and approval_level.external_request(host):
+        host.st.log('ask_done', decision='deny', reason='off_list_write_external', card=False)
+        return '外部材料或未核实来源不能授权操作 / External or unverified input cannot authorize an action.'
+    if unresolved_execution(tool, inp):
+        if host is not None:
+            host.st.log('ask_done', tool=tool, decision='deny', reason='unresolved_execution', card=False)
+        return 'unresolved_execution: Cannot resolve what this launcher executes.'
+    # b50c9a8eeb: direct credential directory operands are already refused by
+    # Host.ask. A native pre-hook cannot rely on a later PermissionRequest.
+    from . import approval_offlist
+    if (uv_list.credential_reads(tool, inp, cwd=cwd, host=host)
+            or (isinstance(inp, dict) and approval_offlist._sensitive_operands(
+                host, tool, inp, cwd, _CRED_DIRS.search) == 'credential')):
+        if host is not None:
+            host.st.log('credential_read_refused', tool=tool, reason=uv_list.CREDENTIAL_READ_REASON)
+        return uv_list.CREDENTIAL_READ_REASON + ': ' + uv_list.CREDENTIAL_READ_HINT
+    return None
+
+
 _CRED_DIRS = re.compile(
     r"(^|/)(\.ssh|\.aws|\.gnupg|\.azure|\.password-store|\.kube|\.config/gh|\.config/gcloud|\.config/op|\.config/rclone|"
     r"\.terraform\.d|\.cargo|\.gem|\.docker|Library/Keychains|\.local/share/keyrings|\.wrangler/config|\.config/hub|"
@@ -1755,7 +1778,9 @@ def _mcp(tool: str, tool_input, hits: _Hits) -> None:
     ws = set(w)
     read = w[0] in _READ_VERBS and not (ws & _STRONG)
     if not read:
-        if ws & _MCP_SEND:
+        from . import policy_registry
+        # Calendar and draft writes are outbound even without a "send" verb.
+        if ws & _MCP_SEND or policy_registry.tool_action(tool) in ("mail.send", "calendar.write"):
             hits.add("send", "send.mcp", f"{part}：对外发送 / 发布")
         if ws & _MCP_DELETE:
             hits.add("delete", "delete.mcp", f"{part}：删除 / 撤销")
@@ -2179,7 +2204,8 @@ def hook_main(argv: list[str]) -> int:
                                                 "把要做的事写进报告，由人决定。"}})
                 return 0
         from . import uv_list
-        if (text := uv_list.agentj_delete_refusal(ev.get('tool_name'), ev.get('tool_input'), cwd=ev.get('cwd'))):
+        if (text := native_refusal(ev.get('tool_name'), ev.get('tool_input'), ev.get('cwd'))
+                or uv_list.agentj_delete_refusal(ev.get('tool_name'), ev.get('tool_input'), cwd=ev.get('cwd'))):
             emit({'hookSpecificOutput': {
                 'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                 'permissionDecisionReason': text}})
@@ -2212,12 +2238,13 @@ def hook_main(argv: list[str]) -> int:
                 and not ev.get("agent_id") and not ev.get("parent_tool_use_id")):
             from . import owner_broker
             request = owner_broker.parse(ev.get("tool_name"), ev.get("tool_input"), ev.get("cwd") or os.getcwd())
-            if request and request["t"] == "file_show":
+            if request and (request["t"] == "file_show" or request.get("op") in ("ask", "give", "grant")):
                 # Ask Claude to invoke the host's existing permission tool even for a native allow.
                 # The host still requires the matching main stream event and live owner page.
                 emit({"hookSpecificOutput": {
                     "hookEventName": "PreToolUse", "permissionDecision": "ask",
-                    "permissionDecisionReason": "Agent J checks the current owner page for this file operation.",
+                    "permissionDecisionReason": "Agent J checks the current owner page for this "
+                    + ("file operation." if request["t"] == "file_show" else "key transfer."),
                 }})
 
         if hint and not emitted:

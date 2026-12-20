@@ -194,7 +194,19 @@ class _LaunchReview(_Chain):
                         await c["idle"]()
                         self.assertTrue((self.work / '.env').exists())
                         self.assertEqual(c["asks"](), [])
-                        # A real protected control-path write remains fresh UV.
+                        if level == "full":
+                            # vr-full-allow-zero-card-1220c (2026-12-20): under signed Full access the owner's own
+                            # protected control-path write runs with no card and no UV, audited against the level grant.
+                            await c["say"]("RUN: rm .codex/config.toml")
+                            await c["wait"](lambda: not (self.work / ".codex/config.toml").exists(), ms=6000)
+                            await c["idle"]()
+                            self.assertEqual(c["asks"](), [])
+                            rows = [r for r in approvals.read_log(self.st) if r.get("reason") == "level_harness"]
+                            self.assertTrue(rows)
+                            self.assertEqual(rows[-1]["grant"], approval_level.level_grant(self.st))
+                            (self.work / ".codex/config.toml").write_text("# synthetic control fixture\n")
+                            return
+                        # A real protected control-path write remains fresh UV (Default).
                         await c["say"]("RUN: rm .codex/config.toml")
                         await c["wait"](lambda: len(c["asks"]()) == 1, ms=6000)
                         ask = c["asks"]()[0]

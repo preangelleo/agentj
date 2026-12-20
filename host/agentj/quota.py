@@ -1,7 +1,4 @@
-"""P254: the quota steward — each harness's weekly quota pace and reset opportunities, in the heartbeat and the morning brief.
-
-Developer reference: documentation/notes/P0263-HOST-REFERENCE.md#quota.
-"""
+"""Quota readings and resets. See documentation/notes/P0263-HOST-REFERENCE.md#quota."""
 from __future__ import annotations
 
 import argparse
@@ -46,11 +43,7 @@ def unknown(harness: str, why: str) -> dict:
 
 
 def claude_source(state_root, now: float | None = None) -> dict:
-    """The most recently *measured* tapped Claude Code status line with a seven-day window.
-
-    usage-card-1206: every Claude Code session on this computer taps its own file, and an idle one re-draws its status
-    line with the numbers of its last API reply; ranking by file time let a 19-hour-old 45 % beat the live 88 %. A file's
-    reading is as old as its session's last model reply (claude_statusline.measured_at), and the newest of those wins."""
+    """Rank Claude readings by last model reply. Idle sessions redraw stale data with fresh mtimes."""
     now = time.time() if now is None else now
     d = Path(state_root) / "claude-statusline"
     try:
@@ -204,8 +197,7 @@ def codex_source(env=None, now: float | None = None) -> dict:
 
 
 def opencode_source(meter_state: dict | None = None) -> dict:
-    """OpenCode keeps no quota itself; when serve already measured the provider's own public usage endpoint (P67 meter
-    `quota_windows`, weekly window) the used share is known, but no provider reports a reset time: partial, no pace."""
+    """Provider meters lack reset times, so weekly usage has no pace."""
     ws = (meter_state or {}).get("quota_windows")
     for w in ws if isinstance(ws, list) else []:
         if isinstance(w, dict) and w.get("window") == "weekly" and _num(w.get("pct")):
@@ -582,8 +574,7 @@ def _accounts(state_root) -> dict:
 
 
 def since_switch(src: dict, acc: dict) -> dict:
-    """After an account switch only readings taken later belong to the new account (Codex rate_limits events,
-    Claude's tapped status line); an older one is `since_switch` — never shown as the new account's."""
+    """Never attribute a pre-switch or undated sample to a new account."""
     hd = acc.get(src.get("harness")) or {}
     t = hd.get("switched")
     if not t or not hd.get("items"):
@@ -599,7 +590,7 @@ def since_switch(src: dict, acc: dict) -> dict:
 
 
 def account_rows(acc: dict, harness: str, a: dict) -> list[dict]:
-    """[{id, name, active, quota:{pct, window, at}|None}]: the account in use = this reading; the others = their last one."""
+    """Use current readings for the active account and cached readings for others."""
     hd = acc.get(harness) or {}
     rows = []
     for it in hd.get("items") or []:
@@ -677,11 +668,8 @@ def heartbeat_lines(state_root, prefs: dict | None, lang: str = "zh", now: float
 
 
 # ------------------------------------------------------------------ new work to another AI account (RESUME 1)
-# Scope: the workflow tasks Agent J itself starts (scheduled or dispatched, tasks.py) — never the main conversation (that
-# stays /switch-harness). When the harness about to run one is in alarm (5-hour ≥ 80 % or weekly ≥ 90 %), another harness
-# whose own readings show room is handshaken (harness.probe: one tool-free call) and, if it answers, used — at once when
-# `quota.auto_switch` is on (default off), otherwise only after the owner says yes on a phone card. A task.json that names
-# `harness` is never moved outside it. Any failure keeps the original harness: nothing is ever worse than today.
+# Workflow tasks only. Respect pinned harnesses, require a live probe and
+# owner consent unless auto_switch is enabled. Keep the original on failure.
 SWITCH_TOOL = "agentj quota switch"          # the phone card's tool name (approvals.log); never sorted by a goal tier
 
 
@@ -694,8 +682,7 @@ def alarmed(a: dict, th: dict | None = None) -> bool:
     return (a.get("h5") or {}).get("used_pct", 0) >= th["h5"] or (a.get("status") in ("ok", "partial") and a["used_pct"] >= th["week"])
 
 
-# R-0106 (chairman 12-11): the switch line is the owner's (50–99; out of range → the default, logged + doctor WARN), and by
-# default new work rotates the harness's own registered accounts instead of moving to another harness.
+# R-0106 defaults to same-harness rotation. Doctor reports invalid thresholds.
 SWITCH_AT = {"h5": ("quota.switch_at_5h", int(H5_WARN_PCT)), "week": ("quota.switch_at_weekly", int(WEEK_WARN_PCT))}
 
 
@@ -712,7 +699,7 @@ def switch_at(prefs: dict | None) -> tuple[dict, list]:
 
 
 def same_harness(prefs: dict | None) -> bool:
-    """serve's validated copy when given, else the config file (as switch_harness.disabled); unreadable = the default."""
+    """Use validated preferences first."""
     from . import preferences
     if not isinstance(prefs, dict):
         try:
@@ -723,8 +710,7 @@ def same_harness(prefs: dict | None) -> bool:
 
 
 def next_account(root, harness: str, th: dict, now: float | None = None, known: bool = False) -> dict | None:
-    """The harness's registered account after the active one, in list order and wrapping; one whose last reading is at or
-    over its window's line (window not yet reset) is skipped; known=True also skips one never measured."""
+    """Cycle past accounts above threshold. known=True also skips unmeasured accounts."""
     from . import accounts
     if harness not in accounts.HARNESSES:
         return None
@@ -800,10 +786,7 @@ def switch_text(cur: dict, alt: str, title: str, lang: str = "zh", th: dict | No
 
 
 async def pick_alt(rep: dict, kind: str, allowed: tuple, probe=handshake) -> str | None:
-    """Prefer measured headroom; an unknown quota is not exhaustion. Always require a live, tool-free reply.
-
-    Unknown quotas never appear as a made-up percentage in the reminder. Known high readings disqualify a candidate.
-    """
+    """Probe non-alarmed candidates, preferring measured headroom."""
     import asyncio
     preferred = [c["harness"] for c in headroom(rep, kind)]
     candidates = preferred + [a["harness"] for a in rep["harnesses"]
@@ -984,7 +967,8 @@ def _lang() -> str:
     return "zh"
 
 
-WHY = {"no_statusline_tap": ("查不到：Claude 状态栏接入没开（agentj config claude-statusline on）", "unknown: status-line tap is off (agentj config claude-statusline on)"),
+WHY = {"no_statusline_tap": ("还没读到 Claude 订阅额度。请在主机运行 agentj config claude-statusline on，再用 Claude Code 发一条消息。",
+                             "No Claude subscription reading yet. On the host, run agentj config claude-statusline on, then send a message in Claude Code."),
        "no_week_window": ("查不到：数据里没有 7 天窗口", "unknown: no 7-day window in the data"),
        "no_session_logs": ("查不到：本机没有 Codex 会话记录", "unknown: no Codex session logs here"),
        "no_rate_limits": ("查不到：Codex 会话记录里还没有额度数据", "unknown: no rate limits in the Codex logs yet"),
@@ -1132,6 +1116,9 @@ def cmd_quota(a) -> None:
         return
     res = call({"op": "quota"})
     if a.json:
+        for row in res.get("harnesses", []):
+            if row.get("harness") == "claude" and row.get("why") == "no_statusline_tap":
+                row["hint"] = WHY["no_statusline_tap"][lang == "en"]
         print(json.dumps(res, ensure_ascii=False))
         return
     print(render(res, lang))

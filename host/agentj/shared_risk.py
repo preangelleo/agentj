@@ -9,13 +9,12 @@ from . import policy_registry
 from .text import pick
 
 
-def credential_read_refusal(host, tool, inp, cwd):
-    from . import uv_list
-    if not uv_list.credential_reads(tool, inp, host=host, cwd=cwd):
-        return None
-    host.st.log('credential_read_refused', tool=tool, reason=uv_list.CREDENTIAL_READ_REASON)
-    return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-            'permissionDecisionReason': uv_list.CREDENTIAL_READ_REASON + ': ' + uv_list.CREDENTIAL_READ_HINT}}
+def native_refusal(host, tool, inp, cwd):
+    from . import danger
+    if text := danger.native_refusal(tool, inp, cwd, host):
+        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                'permissionDecisionReason': text}}
+    return None
 
 
 WHY = {
@@ -30,6 +29,15 @@ WHY = {
     'host': ('Agent J：{msg} 如果这一步确实需要，用一句话告诉主人为什么，请他在手机上再批准一次。',
              'Agent J: {msg} If this step is really needed, tell the owner why in one sentence and ask them to approve it on the phone again.'),
 }
+
+def _codex_alias_collision(tool):
+    """Reject ambiguous names in the Codex adapter's namespaces without claiming arbitrary MCP tools."""
+    if not isinstance(tool, str) or tool.startswith("mcp__") or policy_registry.tool_action(tool) is not None:
+        return False
+    flat = tool.casefold().replace(".", "").replace("_", "")
+    return (flat in ("web", "run") or flat.startswith(("collaboration", "imagegen"))
+            or any(name.replace("_", "") in flat for name in policy_registry.CODEX_HOOK_TOOLS))
+
 
 class RiskGuard:
     def __init__(self, adapter):
@@ -60,10 +68,7 @@ class RiskGuard:
     def reason(self) -> str:
         """The deny reason for the agent (P539): which of unknown / denied before / stopped / revoked / the host's own."""
         kind,msg=self.why or ('host','')
-        from . import uv_list
-        if kind == uv_list.CREDENTIAL_READ_REASON:
-            return kind + ': ' + uv_list.CREDENTIAL_READ_HINT
-        if kind == 'trash':
+        if kind in ('trash', 'native'):
             return msg
         lang=getattr(getattr(self.adapter,'host',None),'lang','zh')
         if kind=='host':
@@ -82,10 +87,10 @@ class RiskGuard:
         # requests still reach Host.ask. Explicit Agent J executors own UV.
         if self.adapter.host.stopped():
             return self._deny('stopped')
-        from . import uv_list
+        from . import danger, uv_list
         a = self.adapter
-        if credential_read_refusal(a.host, tool, inp, getattr(a, 'cfg', {}).get('dir')):
-            return self._deny(uv_list.CREDENTIAL_READ_REASON)
+        if text := danger.native_refusal(tool, inp, getattr(a, 'cfg', {}).get('dir'), a.host):
+            return self._deny('native', text)
         if (text := uv_list.agentj_delete_refusal(tool, inp, cwd=getattr(a, 'cfg', {}).get('dir'))):
             a.host.st.log('ask_done', agent=getattr(a, 'kind', '?'), tool=tool, decision='deny',
                           reason=uv_list.AGENTJ_DELETE_REASON, card=False)
@@ -142,6 +147,13 @@ class RiskGuard:
             tool=policy_registry.codex_hook_tool(tool)
             from . import browser_login_native
             browser_login_native.prehook(a, event, tool, inp)
+        # Only exact Codex aliases above enter the action registry. An unknown
+        # alias must not be evaluated as a normal dispatch, even by a peer adapter.
+        if _codex_alias_collision(tool):
+            policy_registry.log_unknown(a.host.st, tool, inp, agent=a.kind)
+            self._deny('unknown', tool)
+            return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                    'permissionDecisionReason': self.reason()}}
         from . import main_thread
         dispatch=main_thread.of(a).check(tool,inp,event)
         dispatch_output=dispatch.get('hookSpecificOutput',{})
@@ -198,7 +210,7 @@ class NativePathGuard:
             from . import browser_login_native, feedback_native
             browser_login_native.prehook(a, event, tool, inp)
             feedback_native.codex_prehook(a, event, tool, inp)
-        if (refusal := credential_read_refusal(a.host, tool, inp, a.cfg.get('dir'))) is not None:
+        if (refusal := native_refusal(a.host, tool, inp, a.cfg.get('dir'))) is not None:
             return refusal
         if (text := uv_list.agentj_delete_refusal(tool, inp, cwd=event.get('cwd') or a.cfg.get('dir'))):
             a.host.st.log('ask_done', agent=getattr(a, 'kind', '?'), tool=tool, decision='deny',

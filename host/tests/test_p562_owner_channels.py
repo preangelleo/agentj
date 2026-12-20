@@ -25,10 +25,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import owner_channels, provenance  # noqa: E402
+from agentj import danger, owner_channels, provenance  # noqa: E402
 from agentj.peer_session import TurnResult  # noqa: E402
 
-from test_p336_approval_level import Base  # noqa: E402
+from test_p336_approval_level import Base as LevelCards  # noqa: E402
+from test_p551_confirm_levels import Base  # noqa: E402
 from _testtmp import TEST_TMP  # noqa: E402
 
 PNG = b'\x89PNG\r\n\x1a\n' + b'\0' * 32
@@ -80,6 +81,10 @@ class Identity(unittest.TestCase):
 class Approvals(Base):
     """A step of an owner-channel turn: the channel's card on the Web App; refused sources stay refused."""
 
+    # b50c9a8eeb ADR-0307-offlist. The P336 fixture adds Bash to both card lists.
+    # Borrow its observer only. Source-policy tests must use the real lists.
+    cards = LevelCards.cards
+
     def turn(self, source, told=None):
         self.host.agent.cur_send = NS(source=source, on_card=(lambda: told.append(1)) if told is not None else None)
 
@@ -87,6 +92,8 @@ class Approvals(Base):
         async def run():
             t = asyncio.ensure_future(self.host.ask(tool, {'command': cmd} if tool == 'Bash' else cmd))
             for _ in range(300):
+                if t.done():
+                    break
                 await asyncio.sleep(0.01)
                 open_ = [o for o in self.cards() if o['id'] in self.host.asks]
                 if open_:
@@ -100,29 +107,49 @@ class Approvals(Base):
             return asyncio.run(run())
 
     def test_each_channel_asks_on_a_card_and_tells_the_channel_once(self):
-        for source, label in ((provenance.wechat_owner(), '来自微信'), (provenance.telegram_owner(5), '来自 Telegram'),
-                              (provenance.email_owner('boss@example.com'), '来自邮件')):
-            told = []
-            self.turn(source, told)
-            self.sent.clear()
-            res = self.go('rm -rf build', True)
-            self.assertEqual(res['behavior'], 'allow', label)
-            card = self.cards('Bash')[-1]
-            self.assertIn(label, card['summary'])
-            self.assertEqual(told, [1], 'the channel hears where to confirm, once')
-            self.assertFalse(self.host.grants, 'never a batch grant')
+        from _listed_cards import listed
+        listed(self, 'Bash')  # retain the ordinary signed-button fixture for notification only
+        for source, label in ((provenance.wechat_owner(), '主人消息 · 微信'), (provenance.telegram_owner(5), '主人消息 · Telegram'),
+                              (provenance.email_owner('boss@example.com'), '主人消息 · 邮件')):
+            with self.subTest(channel=label):
+                told = []
+                self.turn(source, told)
+                self.sent.clear()
+                res = self.go('rm -rf build', True)
+                self.assertEqual(res['behavior'], 'allow', label)
+                card = self.cards('Bash')[-1]
+                self.assertEqual(card['envelope']['source']['source_type'], 'owner_channel')
+                self.assertEqual(card['envelope']['source']['source_label'], label)
+                self.assertEqual(told, [1], 'the channel hears where to confirm, once')
+                self.assertFalse(self.host.grants, 'never a batch grant')
+
+    def test_two_waiting_cards_in_one_owner_message_tell_once(self):
+        from _listed_cards import listed
+        listed(self, 'Bash')
+        told = []
+        self.turn(provenance.wechat_owner(), told)
+        for cmd in ('ls -l', 'pwd'):
+            self.assertEqual(self.go(cmd, True)['behavior'], 'allow')
+        self.assertEqual(len(self.cards('Bash')), 2)
+        self.assertEqual(told, [1])
 
     def test_full_level_face_id_kinds_stay_on_the_card(self):
-        self.full()
+        from test_p551_confirm_levels import HookHarness
+        self.harness()
         told = []
         self.turn(provenance.wechat_owner(), told)
         res = self.go('ls -la', None)                       # ① passes like the main conversation (P559)
         self.assertEqual(res['behavior'], 'allow'); self.assertEqual(self.cards('Bash'), [])
-        res = self.go('rm -rf ~/Documents/owner-notes', None)  # owner data is one of the four ③ kinds: Face ID on the Web App card
-        self.assertEqual(res['behavior'], 'deny')
-        card = self.cards('Bash')[-1]
-        self.assertTrue(card.get('passkey_required')); self.assertIn('来自微信', card['summary'])
-        self.assertEqual(told, [1])
+        # c6252b4a42 ADR-0308: main-thread rm is refused at the hook. Use a real
+        # fingerprint hit for the channel's still-unanswered Face ID card.
+        self.assertEqual(HookHarness.run_hook(self, [danger.encode_extra([]), 'policy-only', 'harness'],
+                                              'Bash', {'command': 'rm -rf ~/Documents/owner-notes'}), 'deny')
+        # vr-full-allow-zero-card-1220c (2026-12-20): an owner-channel turn is the web's level (CONSTITUTION
+        # #192), so a fingerprint hit now runs without a card; nothing is forwarded to the channel.
+        res = self.go('git push --force origin synthetic', None)
+        self.assertEqual(res['behavior'], 'allow')
+        self.assertEqual(self.cards('Bash'), [])
+        self.assertEqual(told, [])
 
     def test_no_card_no_channel_notice(self):
         """Review S3: a slow decision that ends without a card never sends 「已转到 Agent J 网页」."""
@@ -275,6 +302,8 @@ class PublishedFormat(unittest.IsolatedAsyncioTestCase):
             old.save(); old.close()
             host = _host(st, [])
             c = WeChat(host)
+            # 4676679f3a: only the active controller can hold a live channel card.
+            host.wechat = c
             try:
                 self.assertEqual({k: r['state'] for k, r in c.store.data['records'].items()},
                                  {'held': 'pending', 'done': 'replied', 'wait': 'waiting_model'})

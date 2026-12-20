@@ -218,6 +218,9 @@ class Direct:
                 or not wire.is_id22(obj.get('rid'))):
             return
         ok = await self.authorize(obj)
+        channel = getattr(getattr(self.host, 'peers', None), 'owner_channel', None)
+        if not ok and channel is not None:
+            ok = await channel.authorize(obj)
         if self.host.ws is ws:
             await ws.send(json.dumps({'t': 'file_authorize_result', 'rid': obj['rid'], 'ok': ok}, separators=(',', ':')))
 

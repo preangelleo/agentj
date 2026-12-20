@@ -3,11 +3,14 @@
 systemd-run --user are judged by their inner command in classify, harness_keeps and main_requirement alike. A wrapper chain
 past the cap fails closed. The #469 roster-dispatch shapes keep exactly their old verdict (rules == {cred.service})."""
 import _hermetic  # noqa: F401
+import argparse
+import contextlib
+import io
 import json
 from pathlib import Path
 import unittest
 
-from agentj import confirm_tier, danger, policy_registry as pr
+from agentj import confirm_tier, danger, elevate, policy_registry as pr, uv_list
 
 DANGEROUS = ("git push --force origin main", "rm -rf ~/x")
 WRAPPERS = ("agentj busy run --label x -- {c}", "agentj busy run -- bash -c \"{c}\"", "agentj busy run --label=x --who a {c}",
@@ -24,6 +27,10 @@ def verdict(cmd):
 
 
 class Launchers(unittest.TestCase):
+    def hook(self, inp):
+        from test_p551_confirm_levels import HookHarness
+        return HookHarness.run_hook(self, [danger.encode_extra([])], "Bash", inp)
+
     def test_wrapped_dangerous_command_gets_the_bare_verdict(self):
         for c in DANGEROUS:
             bare = verdict(c)
@@ -36,7 +43,18 @@ class Launchers(unittest.TestCase):
         for w in WRAPPERS[:8]:
             cmd = w.format(c="agentj secret get k")
             with self.subTest(cmd=cmd):
-                self.assertEqual(verdict(cmd)[1:], ("secret_out", "uv"))
+                # 230e3d150f / a2eb5bdd93 (ADR-uv-list): Bash is not the secret executor.
+                # c4c4280cec: the CLI has no 'get' operation. Prove actual parser refusal for each inner argv.
+                self.assertEqual(verdict(cmd)[1], "secret_out")
+                inner = [s.args for c in danger.lex(cmd) for s in danger.unwrap(c) if s.name == 'agentj']
+                self.assertEqual(inner, [["secret", "get", "k"]])
+                parser = argparse.ArgumentParser()
+                elevate.add_secret_parser(parser.add_subparsers())
+                self.assertEqual(parser.parse_args(["secret", "status", "k"]).action, "status")
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as refused:
+                    parser.parse_args(inner[0])
+                self.assertEqual(refused.exception.code, 2)
+                self.assertEqual(pr.main_requirement("agentj secret send", {"name": "k"}), "uv")
 
     def test_systemd_run_user_around_busy_run_sees_the_inner_command(self):
         for c in DANGEROUS:
@@ -46,7 +64,18 @@ class Launchers(unittest.TestCase):
                 with self.subTest(cmd=cmd):
                     self.assertTrue(set(v.rules) > {"cred.service"}, v.rules)     # never the #469 dispatch shape
                     self.assertIsNotNone(confirm_tier.harness_keeps("Bash", {"command": cmd}))
-                    self.assertEqual(pr.main_requirement("Bash", {"command": cmd}), "uv")
+                    if c == "rm -rf ~/x":
+                        # c6252b4a42, 02b1434771: this local native deletion is denied, even under a wrapper.
+                        self.assertEqual(self.hook({"command": cmd}), "deny")
+                    else:
+                        # DECISION-vr-safety-adjudicate-1219 §2 「只卡指纹清单」.
+                        # 230e3d150f, c6252b4a42: the native fingerprint check
+                        # covers force pushes independently of the Host command list.
+                        inp = {"command": cmd}
+                        self.assertEqual(pr._legacy_main_requirement("Bash", inp), "uv")
+                        self.assertEqual(pr.main_requirement("Bash", inp), "allow")
+                        self.assertEqual(uv_list.fingerprint_command("Bash", inp), "git push --force")
+                        self.assertEqual(self.hook(inp), "ask")
 
     def test_harmless_inner_command_stays_without_a_card(self):
         for w in WRAPPERS[:8] + ("env -S \"{c}\"",):
@@ -65,7 +94,13 @@ class Launchers(unittest.TestCase):
                 d, keep, req = verdict(cmd)
                 self.assertTrue(d)
                 self.assertIsNotNone(keep)
-                self.assertEqual(req, "uv")
+                # bc29ff75ae, b50c9a8eeb and 48f9c6db39: no approval can
+                # override an unresolved execution. The hook must reject it.
+                inp = {"command": cmd}
+                self.assertEqual(pr._legacy_main_requirement("Bash", inp), "uv")
+                self.assertEqual(req, "allow")
+                self.assertTrue(danger.unresolved_execution("Bash", inp))
+                self.assertEqual(self.hook(inp), "deny")
 
     def test_469_roster_dispatch_shapes_unchanged(self):
         direct = ("systemd-run --user --collect --unit=agentj-p469b-ceo -p WorkingDirectory=/tmp/ws agentj busy run --who 掌枢 "

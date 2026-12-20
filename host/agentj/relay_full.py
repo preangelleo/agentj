@@ -400,17 +400,22 @@ def _verified(host, answer: dict, tool_input: dict, spec: dict) -> str | None:
         return "denied" if r == "device" else (r if isinstance(r, str) and re.fullmatch(r"[a-z_]{1,40}", r) else "not_approved")
     proof = answer.get("grant_info") or {}
     rid, device, pub = proof.get("rid"), proof.get("device"), proof.get("sign_pub")
-    if not (rid and device and pub and proof.get("uv") is True and host.st.sign_key(device) == pub):
+    from . import approval_level
+    full = approval_level.zero_card_proof(host, proof)     # vr-full-allow-zero-card-1220c: signed Full access, audited
+    if not (rid and device and pub and (proof.get("uv") is True or full) and host.st.sign_key(device) == pub):
         return "fresh_owner_uv_required"
     if tool_input.get("request_sha256") != request_sha(spec):
         return "approval_not_bound"
-    rows = [r for r in approvals.read_log(host.st) if r.get("id") == rid]
+    log = approvals.read_log(host.st)
+    rows = [r for r in log if r.get("id") == rid]
     if not (len(rows) == 1 and rows[0].get("tool") == TOOL and rows[0].get("decision") == "allow"
-            and rows[0].get("reason") == "device" and rows[0].get("device") == device):
+            and (rows[0].get("reason") == "level_harness" and rows[0].get("grant") == proof["full_access"] if full else
+                 rows[0].get("reason") == "device" and rows[0].get("device") == device)):
         return "approval_not_bound"
     if rows[0].get("input_sha256") != approvals.input_digest(tool_input):
         return "approval_not_bound"
-    if approvals.check_record(host.st, rows[0]) != "ok":
+    # A Full access row verifies through its signed approval_set control ('auto'); a card row by its own signature.
+    if approvals.check_record(host.st, rows[0], {r.get("id"): r for r in log}) != ("auto" if full else "ok"):
         return "approval_not_bound"
     used = _rt(host)["used"]
     if rid in used:

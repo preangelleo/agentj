@@ -39,5 +39,8 @@ class LauncherAdmission(unittest.TestCase):
         cards = self.fx.cards()[before:]
         print(json.dumps({'case': 'git_force', 'behavior': result.get('behavior'),
                           'cards': len(cards), 'uv': bool(cards and cards[-1].get('passkey_required'))}))
-        self.assertNotEqual(result.get('behavior'), 'allow')
-        self.assertTrue(cards and cards[-1].get('passkey_required'))
+        # vr-full-allow-zero-card-1220c (2026-12-20): the resolved force push is still recognised as a listed step,
+        # and under signed Full access the owner's turn runs it with no card, audited against the level grant.
+        self.assertEqual(result.get('behavior'), 'allow')
+        self.assertEqual(cards, [])
+        self.assertEqual(self.fx.last()['reason'], 'level_harness')

@@ -1379,6 +1379,7 @@ addEventListener('storage', e => {
 // the newest page whose turn has no visible reply yet (a pending input stays behind the reply he reads, P87) — the intent
 // survives, so that reply, when it lands, still takes him there.
 const hist = {activityRevision: 0, turns: [], count: 0, firstId: 0, lastId: 0, epoch: 0, route: true, busy: false, want: 0, older: false, trimmed: []};
+let speaker = null, spokenPage = null;
 const queued = [];        // {sid, text, atts, rt, turn, at} accepted with state "queued", not yet delivered
 let histSettled = () => false;   // P398: settleQueued (the queue section sets it) — a page the host updated may end a queued send
 let pageAt = -1, follow = true, tailWait = false, pagesCache = null, shownKey = null, unreadReply = false;
@@ -1515,7 +1516,11 @@ function noteHistory(s){
   }
   showPage();
 }
+export function stopSpeech() {
+  if (speaker?.id != null) speaker.stop();
+}
 function resetHistory(ep){
+  stopSpeech();
   search.onEpoch(ep);                                // P188: a /clear empties the search cache
   hist.count = 0; hist.epoch = ep; hist.turns = []; hist.lastId = 0; hist.firstId = 0; hist.want = 0; hist.trimmed = [];
   pagesCache = null; follow = true; tailWait = false; pageAt = -1; shownKey = null; tailSeen.id = 0; tailSeen.primed = false; tailSeen.seg = ""; unreadReply = false;
@@ -1828,6 +1833,10 @@ function showPage(){
   el("pgLatest").title = t(unreadReply ? "r.newReply" : "r.pg.latestHint");
   el("pgCorner").dataset.unread = unreadReply ? "1" : "0";
   const p = ps[pageAt];
+  if (speaker?.id != null && !isLearningSpeech(speaker.id) && !String(speaker.id).startsWith('notification-')) {
+    if (speaker.id !== p.id || (spokenPage && spokenPage !== pageKey(p))) speaker.stop();
+    else spokenPage = pageKey(p);
+  }
   paintUnread(ps, p);
   const key = pageKey(p) + "|" + pageAt;
   const om = el("om"), src = p.source;
@@ -2630,7 +2639,10 @@ function selRetry(){
 }
 
 // ---- 朗读: the phone's own voices (§10.14) ---------------------------------------------------
-let speaker = null;
+function replyInFront() {
+  return !document.hidden && document.visibilityState !== 'hidden' && document.body.dataset.view === 'chat'
+    && el('five-page')?.hidden && el('five-menu')?.hidden && el('settings').hidden;
+}
 const speakSt = new Map();
 function paintSpeak(){
   if (!speaker) return;
@@ -2648,8 +2660,9 @@ function shownReply(p){
 }
 function speakTap(){
   const p = currentPage();
-  if (p.id === null) return;
+  if (p.id === null || !replyInFront()) return;
   speaker.tap(p.id, shownReply(p));
+  if (speaker.id === p.id) spokenPage = pageKey(p);
 }
 
 // ---- 分享 / 转发: with the host's `tgfwd` one tap → the owner's own Telegram (relay /forward, P118 B10); else the phone's
@@ -5534,11 +5547,15 @@ export function init(ctx){
       if (st === 'failed') speakFailed(errorKey);
       return;
     }
-    if (st === "idle") speakSt.delete(id); else speakSt.set(id, st);
+    if (st === "idle") { spokenPage = null; speakSt.delete(id); } else speakSt.set(id, st);
     if (st === "failed"){ speakFailed(errorKey); setTimeout(() => { if (speakSt.get(id) === "failed"){ speakSt.delete(id); paintSpeak(); } }, 3000); }
     paintSpeak();
   }, why=>{if(why==='voice_fallback')toast(t('r.speak.voice_fallback'),2600);});
   bindLearningSpeaker(speaker);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || document.visibilityState === 'hidden') stopSpeech();
+  });
+  window.addEventListener('pagehide', stopSpeech);
   document.addEventListener('pointerdown',()=>speaker?.unlock(),{passive:true});
   mainEl.addEventListener("scroll", () => { stick = atBottom(); paintMore(); }, {passive: true});   // @ix page.scroll
   try{ const ro = new ResizeObserver(() => paintMore()); ro.observe(mainEl); ro.observe(el("read")); }
@@ -6456,10 +6473,11 @@ export function applyPreferences(value){
   loadMenu();
 }
 export function announceTurn(turn,old){
+  if (!replyInFront()) return;
   if(!visibleReply({silent:turn.silent,reply:typeof turn.reply === 'string' ? turn.reply : turn.reply?.text}) || !old || turn.end!=='done' || new URLSearchParams(location.search).has('watcher'))return;
   if (isLearningSpeech(speaker?.id) && ['gen', 'playing'].includes(speaker.st)) return;
   const said=typeof turn.reply==='string'?turn.reply:(turn.reply?.text||'');
-  if(userPreferences.voice?.speak_replies)speaker?.tap(turn.id,cleanSilentMarkers(shownReply({...turn,reply:said})));
+  if(userPreferences.voice?.speak_replies)speaker?.tap(turn.id,cleanSilentMarkers(shownReply({...turn,reply:said})), { trigger: 'auto' });
   else if (userPreferences.voice?.speak_notifications) {
     const tt = userPreferences.tts;
     const deviceVoice = (tt && !tt.legacy_reply ? tt.provider : userPreferences.voice.tts?.mode) === 'phone';

@@ -3,15 +3,19 @@
     "03074c685f9a9dca62de": 1,
     "0df45b3fadcfc2189c2b": 1,
     "160f478c71348484facd": 1,
+    "29cec5cb21c477998ce6": 1,
     "32aa178bcec22291e5bd": 1,
     "488d8362a5df19798c80": 1,
     "4958db9ee95ad467d1ba": 1,
     "52ed71f4bf952a14af0d": 1,
+    "8d615384aaf0676dd41b": 1,
     "c66adddfc801ad625b0b": 1,
     "cdd4fc618294f465516b": 1,
     "d44b688f0b70d4204dae": 1
   },
   "agent_codex.py": {
+    "5f72bbb0f53c9433edca": 1,
+    "8f35e4c6555dc0962e3b": 1,
     "b9517dffb5cf5268c748": 1
   },
   "agent_opencode.py": {
@@ -47,9 +51,11 @@
   },
   "auth_rescue.py": {
     "16fd3d82c308cdb16656": 1,
+    "35d6217cf6318ed04e4c": 1,
     "450fc066f6a8f58eaca6": 1,
     "488d8362a5df19798c80": 1,
     "58e4b4d8fd4cd94faee7": 1,
+    "cb39d2daa79c5652a738": 1,
     "e09acd74d7955c197729": 1,
     "e3cc35a4962900152268": 1,
     "eac65f7918d2cf07bed3": 1,
@@ -57,12 +63,15 @@
   },
   "background_done.py": {
     "5aa324b3daf931bca9e2": 1,
-    "9592bc8f4a06c97440fc": 1
+    "6946122bb1e259693fe4": 1,
+    "9592bc8f4a06c97440fc": 1,
+    "9d375f0bd38ecc1bd97d": 1
   },
   "bailian.py": {
     "5b674cf2339aacc9662f": 1
   },
   "bots/owner.py": {
+    "5fcdfb638b94cdbcdb4f": 1,
     "cd09854b99fd81c4b9ae": 1
   },
   "bounded_plan.py": {
@@ -80,23 +89,53 @@
   "channel_context.py": {
     "2ab745e36cd0bbfd05e9": 1
   },
+  "chat_secret_report.py": {
+    "0f7dd6fb918a611d56ac": 1,
+    "6d233677c8c2acc71ef2": 1
+  },
   "claude_live.py": {
     "77cb32357e1e5a4aca50": 1,
     "d56b12b8399448c67502": 1
   },
   "cmdrun.py": {
-    "8e9ce99c987e148bb34c": 1
+    "8e9ce99c987e148bb34c": 2
   },
   "codex_full_access.py": {
     "e17b8cbbf69df81a36db": 1
   },
+  "completion_recovery.py": {
+    "98f8d8e71defb30a6fb1": 1
+  },
+  "continuation.py": {
+    "356e2d40107b367bc0a8": 1,
+    "edbfcab8b254e3f4f3c9": 1
+  },
+  "default_agent.py": {
+    "22c42bcae2515afd6458": 1,
+    "4317bcb17f3e0af89758": 1,
+    "8f63a0440be05052eb28": 1,
+    "9c02ecd94f0e8caaa2ef": 1,
+    "d6f6a0c236566ffccaac": 1,
+    "ff645df3f4e85fce12ef": 1
+  },
+  "default_agent_install.py": {
+    "76c34de194ef128bb059": 1
+  },
+  "default_agent_stuck.py": {
+    "270228faf007cf7a5d14": 1
+  },
   "elevate.py": {
     "027cbffc54f1cbdfe0f4": 1,
     "3f95a65fcb65a71bc624": 1,
+    "a8692e3942dd090471eb": 1,
     "de92bb9e29a8c7ff59f4": 1
   },
   "elevate_grant.py": {
     "c5a9ed51884ef9320bf8": 1
+  },
+  "event_inbox.py": {
+    "65b6cde57efdeccc1c8b": 1,
+    "8bbb80650885c0be86d5": 1
   },
   "external_channels.py": {
     "2f87a77bbbfd13ee3203": 1,
@@ -105,8 +144,15 @@
   "external_mcp.py": {
     "740d6545ae74de9e79e5": 1
   },
+  "failover.py": {
+    "7064d3156308acc8a558": 1
+  },
   "fallback.py": {
+    "abfd1a1fc7b1da1167d2": 1,
     "e17b8cbbf69df81a36db": 1
+  },
+  "feedback_native.py": {
+    "980a113515f653014692": 1
   },
   "forms.py": {
     "55eeb343086d85bc696d": 1
@@ -120,23 +166,37 @@
     "ea128d8c37b2e2b74e20": 1,
     "f6cf3bb1b5c9e59bd705": 1
   },
+  "goal_steps.py": {
+    "5e0f2294152630973d70": 1,
+    "96578894886b6f9465e3": 1,
+    "c347b35915c517c9dbb9": 1,
+    "ed2f57e9d902a1b8b790": 1
+  },
   "heartbeat.py": {
+    "5d109cab2814c8c6201a": 1,
     "80a3a965c246911b319d": 1
   },
   "held.py": {
     "89b23623a067c1b7d0d8": 1,
     "bc34bb9176a61fed8ead": 1
   },
+  "hold.py": {
+    "72ae0633d9a7bdf401cf": 1
+  },
   "hook_service.py": {
     "49db448cce14fdf2cd13": 1,
     "551bc9093bcc19165498": 1,
     "9737ec018a1408309e87": 1
+  },
+  "humane.py": {
+    "e17b8cbbf69df81a36db": 1
   },
   "imessage.py": {
     "00150d9c11deaaf858e9": 1,
     "3a8e42e1195b51503fcd": 1
   },
   "local_service_notice.py": {
+    "9e8b586c7886f7331c19": 1,
     "ca41c437384e1c87622e": 1
   },
   "login_flow.py": {
@@ -151,12 +211,21 @@
     "7dc4d045786abac47beb": 1,
     "d730a661d20602b01dc0": 1
   },
+  "opencode_switch_key.py": {
+    "8d397bfedc1878e316cb": 1,
+    "c079d806bc8934987aef": 1
+  },
   "owner_broker.py": {
     "1296236401df4e6b5728": 1,
+    "45efb294931269cc0820": 1,
+    "9a29d75af8d788a18ad2": 1,
     "e2dfa9d85ead38ef61a2": 1
   },
   "owner_channels.py": {
     "5ede9ebfc7e6f886fc5e": 1
+  },
+  "peer_origin.py": {
+    "c63d0fbe87a1b22e1756": 1
   },
   "peer_service.py": {
     "29ad2d72f1bdfa5bda36": 1,
@@ -171,6 +240,7 @@
     "abfd1a1fc7b1da1167d2": 1
   },
   "privacy_host.py": {
+    "618341515df4af4c6d4a": 1,
     "9c0e21d4f3ca37e7c67b": 1
   },
   "provenance.py": {
@@ -178,6 +248,9 @@
   },
   "provider_runtime.py": {
     "529d1f60e40bcff126b8": 1
+  },
+  "quota.py": {
+    "70eefe84e79059e2405b": 1
   },
   "quota_refresh.py": {
     "00a7ca7847f0137d2bdf": 1
@@ -190,6 +263,9 @@
   "refusal_flag.py": {
     "df35d372670b3a097e64": 1
   },
+  "relay_full.py": {
+    "dbd85118f20f779ccd62": 1
+  },
   "report_actions.py": {
     "db592c048a9182621d7a": 1
   },
@@ -199,25 +275,36 @@
   "secret_out.py": {
     "663fc2ca66d1651bb4b7": 1
   },
+  "self_unlock.py": {
+    "6dd06f0bfbcaa4c41467": 1,
+    "b519f44a6fb3e5a1aad7": 1
+  },
   "serve.py": {
+    "09752878346f75c7b6c3": 1,
     "0dd498f57d8ebd78f0dc": 1,
     "0e3da4887bc983c12145": 2,
     "11ee1ea1b4a849648733": 1,
     "16f2c8fec095983daf77": 2,
+    "1abf5ec07e3a93bdf7d0": 1,
     "1c498942041c5753a603": 1,
     "1f254d28b93309aa23aa": 1,
     "1f88dcc785c536ca3fee": 1,
     "2620a95a2f2187cc9298": 1,
+    "341568d6add0a485e5a5": 1,
     "39f59eea8b143272d0f8": 1,
     "3c96edf5306104f0413c": 1,
     "435b2f1cd8628f7d0f1c": 1,
+    "46d791fc0787654601f5": 1,
+    "493e22b14cab0bf8cfc0": 1,
     "4e52843eafb9b391692a": 1,
+    "596c27ee76abe643627a": 1,
     "6332a8e0d8b5a35708b2": 1,
     "6e1a7790bb4a903e1783": 1,
     "7031834c066536cf2bef": 1,
     "7a186b7d0e68f9580213": 1,
     "7a62a3909ab73852338d": 1,
     "7c2baca722f378aabe3a": 1,
+    "7f26e3003574c8af061a": 1,
     "800c224a2ad2bdc6d254": 1,
     "896b76c9763bc4a3fed3": 1,
     "8ba0c5296937733944e0": 1,
@@ -225,6 +312,7 @@
     "8ee6be2aaaaf1834e1a0": 1,
     "914077f55808fba6af56": 5,
     "97058399dfcdb1673102": 1,
+    "a4171fd3ccd6f1c146fd": 1,
     "a54113e801e7804985e5": 1,
     "a76dbe206d7d3b973d25": 3,
     "ad1bf4ce32328e8f38a2": 2,
@@ -233,8 +321,11 @@
     "b78d544c15a1e46f348e": 1,
     "bd1bf818e6cb1a196e46": 1,
     "c21cc75d12b673ca2961": 1,
+    "c44b76b5c6d04ba32730": 1,
     "ca4960e5a601d61c1404": 1,
     "ccd8114d10308c2e33d3": 1,
+    "ccfef953312139102c48": 1,
+    "d037a380dceeb7a586fb": 1,
     "d05fee64d92986471c3c": 1,
     "d0b52cfe60d76a3a4b4e": 1,
     "dcf195208e7e56a00d6a": 1,
@@ -242,8 +333,12 @@
     "ea78387be5a4d4b3694f": 1,
     "ec25fdadba1ca2406d2a": 1,
     "ef7b738584018173bde7": 3,
+    "f02a1089704fc9945345": 1,
     "f4ee6ee73fd479700dff": 1,
     "fc2eb45078806ba7f7bb": 2
+  },
+  "session_update.py": {
+    "29fb789f6eaa8997f0a1": 1
   },
   "shared.py": {
     "28e8f868fe51bdaa6f8b": 1,
@@ -252,6 +347,7 @@
     "488d8362a5df19798c80": 1,
     "5cb5b0e9a876336491f0": 1,
     "6cfbbc5cbbdc25ec1280": 1,
+    "8039f77d650de75e7064": 1,
     "8a420d60355ac0a7f1f4": 1,
     "8ac99acec0715d8709fb": 1,
     "a1fe16345501f7b0dc70": 1,
@@ -271,8 +367,12 @@
     "ec3d84c2826a1b9e8862": 1,
     "ece619540d514aac61bb": 1
   },
+  "shared_hook.py": {
+    "2d6ba4950155b42ce2fd": 1
+  },
   "shared_menu.py": {
     "35b0a76b49e900880ec0": 1,
+    "4bdcc673c39b1ffc70a0": 1,
     "6c3db65e748274ab009e": 1,
     "8531d700401df9514d63": 1,
     "b814c2be8a53db1ebe58": 1,
@@ -282,10 +382,14 @@
     "e6b22b17905bea7bac6f": 1,
     "e839f8ba8cf3c204f656": 1
   },
+  "switch_report.py": {
+    "e52aacb7d0426e056ff2": 1
+  },
   "sysmigrate.py": {
     "72ae0633d9a7bdf401cf": 2,
     "851da8ba28ffa6f07dea": 1,
     "861542a48e82d2cbb4c0": 1,
+    "bf5c511ce61b71aed6d4": 1,
     "d328900f6995fe3b61be": 1
   },
   "term_cli.py": {
@@ -297,7 +401,20 @@
   "turn_heal.py": {
     "f5f71f4d35a340c7738c": 1
   },
+  "upgrade_friend.py": {
+    "4a824386f7bf2e6a097f": 1
+  },
+  "upgrade_messages.py": {
+    "7a69fb603d6fa2659dde": 1,
+    "da517fa3246a7222aeb6": 1
+  },
+  "web_watch.py": {
+    "9c8d0d7de567186a7edb": 1
+  },
   "wechat.py": {
     "9610d8b19056675ed0f9": 1
+  },
+  "work_root_fix.py": {
+    "96322b3651b3bdc3c01a": 1
   }
 }

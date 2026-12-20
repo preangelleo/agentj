@@ -912,7 +912,7 @@
         },
         {
           "file": "public/js/friends.js",
-          "line": 836,
+          "line": 896,
           "purpose": "error small好友表单失败"
         }
       ],
@@ -1287,18 +1287,18 @@
     "styles/05-composition-layout.css": "48a0f2d6bb2e599a19ab5904606212932ccaaae29f1dacd67a68e8eb92e790ae",
     "styles/19-hero.css": "0e945eb51f97b7e117d24d9af66b7ad7ceffa79428321770972e46f9a1d8fa3b",
     "styles/20-composition-rhythm.css": "eef8954791dbdfd0a29e02de76a7ff35c08f091f3d45b208496f52c1558eb56d",
-    "public/index.html": "e312d3cdc9f759c2098d4b69c4ed69f3772e854231cf0bff466cf0fa0d91b5e6",
+    "public/index.html": "6c0188a6c4db0ad83b762d6803f2dec730206653a5282f340509b1f3a2d27118",
     "public/js/elevate.js": "2a12303d999e2cff1b1ad7c8ad47b7e535c305389c58c89b1342d1344588f8de",
-    "public/js/relay.js": "ab20cb3eedc51f0f4506a400468bcc328a6b6c22e5d6e1ba6745bf00cb9cd709",
+    "public/js/relay.js": "b9930dad52269b66d3432b3ae6d33030d316e81b6939ef76e3c1e5b36b590a90",
     "public/js/bots.js": "29752fd99e8be638ae0827a93a63bb8e35d9121223a65922cb9eb41edbe9b11a",
     "public/js/controls.js": "7e71852e9c89823f151914c620b794f65a8ad39c6448f973953edfcc8f046193",
-    "public/js/friends.js": "ab5daa2333a0acc4444d855a88ff40a476f328e9ac7ac03c9bfa4d6bfde9bf73",
+    "public/js/friends.js": "1d9e9a5786f7767a2146df381bd6bf675af25d14e28cfcaaf6fc9e8cc205de72",
     "public/js/version-notice.js": "d0aeaca668dfef979c09ec05a25d3cc5196511825dba68cfe579ebbc54ba1b95",
     "public/js/ui.js": "7fc9cb3e74bd513c6b95d6fb7f6f13047140f48555b1aff7a3fcf1e7797ad919",
     "public/js/copycode.js": "532771d02b97e947c3f464b597c0ea4f0b67abf225fef246390bc24fa38695c5",
     "public/js/bang.js": "7d6af4c80e22f5d3957a97baddd5a20b0f3d677e56be57313d742c6351d39d6a",
     "public/js/md.js": "aa28f0f700037bcbf11965390fcff15cfffe64ba2190e577644e88c469ed94a7",
     "public/js/cardplace.js": "10daba47eeb5a09bd66f6db2280488760407c9da79e197c5b80889504fcc762a",
-    "public/app.css": "8d3d8b3b37b1b7b1d55159d064f2acb94fb96e9b179c7c7d11a5a453c5a64f4c"
+    "public/app.css": "dbc744a3ab6d20346192037e90b621c18dd9795a89904aeb6f8ad3f1e68a82e4"
   }
 }

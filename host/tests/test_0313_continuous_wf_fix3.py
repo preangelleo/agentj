@@ -1,4 +1,5 @@
 """Independent 0.31.3 workflow capacity and parked-wait regressions."""
+import asyncio
 import json
 import socket
 import time
@@ -130,6 +131,7 @@ class ParkedCallRoster(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = child_approval.ChildExpiry.asyncSetUp
     begin = child_approval.ChildExpiry.begin
     until = child_approval.ChildExpiry.until
+    sign_native = child_approval.ChildExpiry.sign_native
     renew = child_approval.ChildExpiry.renew
     note = native.Sources.note
     tool = native.Sources.tool
@@ -149,7 +151,7 @@ class ParkedCallRoster(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(old.envelope['nonce'], fresh.envelope['nonce'])
         self.assertEqual(old.input_sha, fresh.input_sha)
         await self.host._answer(self.remote, self.phone.answer(self.host._ask_msg(fresh, self.remote), True))
-        await self.until(task.done)
+        await asyncio.gather(self.sign_native(), self.until(task.done))
         await task
         self.assertEqual([frame for frame in self.link_frames if frame['t'] == 'answer'],
                          [{'t': 'answer', 'id': 7, 'behavior': 'allow',

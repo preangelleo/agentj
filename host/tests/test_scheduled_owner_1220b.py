@@ -1,0 +1,191 @@
+"""Host-held native schedules and old shared completion receipts. No external requests."""
+import _hermetic  # noqa: F401
+import asyncio
+import json
+import os
+import time
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+from agentj import approval_level, background_done, provenance, shared, trust_taint
+import test_p551_confirm_levels as fixtures
+import test_0380_background_done as completion
+
+
+class Scheduled(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.f = fixtures.Base()
+        self.f.setUp()
+        self.addCleanup(self.f.doCleanups)
+        h = self.h = self.f.host
+        a = self.a = h.agent = shared.SharedClaudeAgent(h, dict(h.agent_cfg))
+        self.sid = str(uuid.uuid4())
+        a.session = {"sessionId": self.sid, "cwd": a.cfg["dir"], "pid": os.getpid(), "procStart": "fixture"}
+        a.transcript = Path(self.f.tmp.name) / "transcript.jsonl"
+        a.transcript.touch()
+        a.hook_token = uuid.uuid4().hex
+        a.submit = lambda send: setattr(a, "cur_send", send)
+        a.phone_turn = a.phone_seen = True
+        await h._app(self.f.s, {"t": "msg", "text": "Check Drive and Gmail every hour"})
+        self.prompt = "Check Drive and Gmail"
+        self.task = "205c5723"
+
+    def authenticated(self, event):
+        event = {"_agentj_peer": 123, "_agentj_chain": [123, os.getpid()],
+                 "_agentj_token": self.a.hook_token, **event}
+        self.assertTrue(self.a.authentic(event))
+        for key in ("_agentj_peer", "_agentj_token", "_agentj_chain"):
+            event.pop(key)
+        return event
+
+    def create(self, *, tool="CronCreate", altered=False, failed=False, main=True):
+        a = self.a
+        event = {"session_id": self.sid, "tool_use_id": "call", "tool_name": tool,
+                 "tool_input": {"prompt": self.prompt, "recurring": True},
+                 "_agentj_chain": [123, os.getpid()] if main else [123, 234, 345, os.getpid()]}
+        a._note_background("PreToolUse", self.authenticated({**event, "hook_event_name": "PreToolUse"}))
+        if altered:
+            event["tool_input"] = {"prompt": "another job"}
+        name = "PostToolUseFailure" if failed else "PostToolUse"
+        a._note_background(name, self.authenticated({**event, "hook_event_name": name, "tool_response": {"id": self.task}}))
+        with patch.object(a, "read_transcript"):
+            a._finish_stop("Scheduled")
+        a.cur_send = None
+        a.phone_turn = a.phone_seen = False
+
+    def fire(self, **updates):
+        a = self.a
+        item = {"type": "user", "uuid": str(uuid.uuid4()), "sessionId": self.sid, "turnOrigin": "scheduled",
+                "scheduledTaskId": self.task, "isMeta": True, "promptId": "tick",
+                "message": {"role": "user", "content": self.prompt}, **updates}
+        with a.transcript.open("a") as f:
+            f.write(json.dumps(item) + "\n")
+        with patch.object(shared, "claude_sessions", return_value=[a.session]):
+            a.read_transcript()
+
+    async def ask(self, tool="mcp__claude_ai_Google_Drive__list_files", inp=None, **extra):
+        event = self.authenticated({"hook_event_name": "PermissionRequest", "session_id": self.sid,
+             "prompt_id": "tick", "_agentj_chain": [123, os.getpid()], "tool_name": tool, "tool_input": inp or {}, **extra})
+        decision = await self.a.hook_event(event)
+        self.assertFalse(self.f.cards())
+        return decision["hookSpecificOutput"]["decision"]["behavior"]
+
+    async def check_reads(self):
+        self.assertEqual(provenance.unattended_turn(self.a), "system")
+        self.assertEqual(await self.ask(), "allow")
+        self.assertEqual(await self.ask("mcp__claude_ai_Gmail__search_threads", {"query": "is:unread"}), "allow")
+        self.assertEqual(await self.ask("mcp__claude_ai_Gmail__send_email"), "deny")
+        self.assertEqual(await self.ask("mcp__other__list_files"), "deny")
+        self.assertEqual(await self.ask(inp={"command": "write"}), "deny")
+        self.assertEqual(await self.ask(prompt_id="different"), "deny")
+        self.assertEqual(await self.ask(agent_id="child"), "deny")
+        self.assertEqual(await self.ask(_agentj_chain=[123, 456, 789, os.getpid()]), "deny")
+        trust_taint.mark(self.a, "mcp")
+        self.assertEqual(await self.ask(), "deny")
+
+    async def test_owner_cron(self):
+        self.create()
+        self.fire()
+        await self.check_reads()
+
+    async def test_owner_cron_safe(self):
+        self.h.preferences = {**self.h.preferences, "approval": {"level": "safe"}}
+        self.create()
+        self.fire(origin={"kind": "scheduled"}, message={"role": "user", "content": [{"type": "text", "text": self.prompt}]})
+        await self.check_reads()
+
+    async def test_late_revocation(self):
+        self.create()
+        self.fire()
+        async def expire(agent, event, answer, receipt, withdraw):
+            self.assertEqual(answer["behavior"], "allow")
+            self.h._pairing_epoch = object()
+            return answer
+        with patch("agentj.shared_dialog.hook_answer", expire):
+            self.assertEqual(await self.ask(), "deny")
+
+    async def test_owner_loop_full(self):
+        await asyncio.to_thread(self.f.harness)
+        self.assertEqual(approval_level.level(self.h.preferences, self.h.st), "harness")
+        self.create(tool="ScheduleWakeup")
+        self.fire()
+        await self.check_reads()
+
+    async def test_delete(self):
+        self.create()
+        self.a._note_background("PreToolUse", self.authenticated({"hook_event_name": "PreToolUse",
+           "tool_name": "CronDelete", "tool_use_id": "remove", "session_id": self.sid, "tool_input": {"id": self.task}}))
+        self.fire()
+        self.assertEqual(await self.ask(), "deny")
+
+    async def test_one_shot_cannot_repeat(self):
+        self.create(tool="ScheduleWakeup")
+        self.fire()
+        self.assertEqual(await self.ask(), "allow")
+        with patch.object(self.a, "read_transcript"):
+            self.a._finish_stop("Read once")
+        self.fire(promptId="replay")
+        self.assertEqual(await self.ask(prompt_id="replay"), "deny")
+
+    async def test_bad_evidence(self):
+        self.create()
+        for change in ({"scheduledTaskId": "unknown"}, {"message": {"content": "altered"}},
+                       {"sessionId": "other"}, {"synthetic": True}, {"origin": {"kind": "peer"}}):
+            with self.subTest(change=change):
+                self.fire(**change)
+                self.assertNotEqual(provenance.unattended_turn(self.a), "system")
+                self.assertEqual(await self.ask(), "deny")
+
+    async def test_changed_input(self):
+        self.create(altered=True)
+        self.fire()
+        self.assertEqual(await self.ask(), "deny")
+
+    async def test_no_main_process(self):
+        self.create(main=False)
+        self.fire()
+        self.assertEqual(await self.ask(), "deny")
+
+    async def test_failure(self):
+        self.create(failed=True)
+        self.fire()
+        self.assertEqual(await self.ask(), "deny")
+
+    async def test_external_cannot_arm(self):
+        self.a.cur_send.source = provenance.automation("fixture")
+        self.create()
+        self.fire()
+        self.assertEqual(await self.ask(), "deny")
+
+    async def test_revoke(self):
+        self.create()
+        self.fire()
+        self.h._pairing_epoch = object()
+        self.assertEqual(await self.ask(), "deny")
+
+
+class Settled(unittest.TestCase):
+    def setUp(self):
+        f = self.f = completion.Completion()
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        self.key = "shared-claude:session:oldtask"
+        self.job = dict(key=self.key, native=True, harness="claude", since=int(time.time())-100,
+                        generation="a"*32, foreign=True, label="stopped task")
+
+    def test_reconciled_native_completion_suppresses_old_unknown_over_restart(self):
+        h = self.f.h
+        h.busy.finish(self.job, outcome="completed", end_reason="stop_hook", ended=time.time()-80)
+        n = h.background_done
+        n.collect()
+        rid, = n.pending
+        n.recovery.capture(rid, n.pending[rid], snapshot=False)
+        n.recovery.native_done([self.key])
+        n = self.f.restart()
+        self.assertEqual(n.recovery.rows[rid]["state"], "reconciled")
+        self.assertIsNone(n.tick())
+        self.assertFalse(self.f.restart().pending)
+        h.busy.finish({**self.job, "generation": "b"*32, "since": int(time.time())}, exit_code=7)
+        self.assertIsNotNone(n.tick(now=time.time()+61), "a new launch is independent")

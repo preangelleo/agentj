@@ -655,8 +655,98 @@ class MacEnvProbe(Base):
                                                                                       self.reader(calls)):
             rs = [await self.run_(), await self.run_()]                # isolation off: same user, /proc readable
         for r in rs:
-            self.assertEqual((r["status"], r["error"], r["started"]), ("refused", "env_visible_on_this_mac", False))
+            self.assertEqual((r["status"], r["error"], r["started"]), ("refused", "env_visible_confirmed", False))
         self.assertEqual((len(calls), self.asks), (1, []))
+
+    async def test_unclear_reprobes_without_reading_keys_or_sending_a_card(self):
+        cache = secret_run._rt(self.host)
+        with mock.patch.object(secret_run, "_mac", return_value=True), \
+                mock.patch.object(secret_run, "read_other", side_effect=[None, False, True]) as reader:
+            with mock.patch.object(secret_run, "read_values") as values, mock.patch.object(secret_run, "stored_values") as stored:
+                r = await self.run_()
+                values.assert_not_called()
+                stored.assert_not_called()
+            self.assertEqual((r["error"], r["started"], r["_events"], self.asks), ("probe_unclear", False, [], []))
+            self.assertNotIn(("env_probe", False), cache)
+            self.assertEqual(reader.call_count, 1)
+            self.assertEqual((await self.run_())["status"], "completed")
+            self.assertEqual(len(self.asks), 1)
+            self.assertTrue(self.asks[0][2]["require_passkey"])
+            self.assertNotIn(("env_probe", False), cache)
+            # A prior grant and a previous hidden result cannot override new exposure.
+            with mock.patch.object(secret_run, "read_values") as values:
+                for _ in range(2):
+                    self.assertEqual((await self.run_())["error"], "env_visible_confirmed")
+                values.assert_not_called()
+            self.assertIs(cache[("env_probe", False)], True)
+            self.assertEqual(reader.call_count, 3)
+            self.assertEqual(len(self.asks), 1)
+
+    async def test_exposure_confirmed_during_approval_prevents_launch(self):
+        ask = self.host.ask
+
+        async def concurrent(*args, **kwargs):
+            secret_run._rt(self.host)[("env_probe", False)] = True
+            return await ask(*args, **kwargs)
+
+        with mock.patch.object(self.host, "ask", concurrent), mock.patch.object(secret_run, "_mac", return_value=True), \
+                mock.patch.object(secret_run, "read_other", return_value=False), mock.patch.object(secret_run, "_run") as run:
+            r = await self.run_()
+            self.assertEqual((r["error"], r["card"], r["started"]), ("env_visible_confirmed", True, False))
+            self.assertIn("agentj secret run --name", r["hint"])
+            self.assertNotIn("未读取", r["hint"])
+            run.assert_not_called()
+
+    async def test_exposure_confirmed_while_counting_use_prevents_launch(self):
+        use = secret_run.use
+
+        def concurrent(st, gid):
+            allowed = use(st, gid)
+            secret_run._rt(self.host)[("env_probe", False)] = True
+            return allowed
+
+        with mock.patch.object(secret_run, "use", concurrent), mock.patch.object(secret_run, "_mac", return_value=True), \
+                mock.patch.object(secret_run, "read_other", return_value=False), mock.patch.object(secret_run, "_run") as run:
+            r = await self.run_()
+            self.assertEqual(run.call_count, 0)
+            self.assertEqual((r["error"], r["started"]), ("env_visible_confirmed", False))
+
+    async def test_concurrent_exposure_before_read_beats_negative_result(self):
+        def concurrent(host, cwd):
+            secret_run._rt(host)[("env_probe", False)] = True
+            return False
+
+        with mock.patch.object(secret_run, "_mac", return_value=True), \
+                mock.patch.object(secret_run, "env_visible", concurrent), mock.patch.object(secret_run, "read_values") as keys:
+            r = await self.run_()
+            keys.assert_not_called()
+            self.assertEqual((r["error"], self.asks), ("env_visible_confirmed", []))
+
+    async def test_failed_isolation_and_partial_ready_never_read(self):
+        with mock.patch.object(secret_run, "_mac", return_value=True), \
+                mock.patch.object(secret_run, "read_other") as reader, mock.patch.object(secret_run, "read_values") as values:
+            with mock.patch.object(secret_run, "fence_prefix", side_effect=secret_run.Refused("isolation_unavailable")):
+                self.assertEqual((await self.run_())["error"], "probe_unclear")
+            with mock.patch.object(secret_run, "HOLDER", "import time;print('r',end='',flush=True);time.sleep(5)"):
+                r = await asyncio.wait_for(self.run_(), 3)
+                self.assertEqual(r["error"], "probe_unclear")
+            reader.assert_not_called()
+            values.assert_not_called()
+            self.assertEqual(self.asks, [])
+            self.assertNotIn(("env_probe", False), secret_run._rt(self.host))
+
+    def test_sysctl_error_empty_and_nonzero_are_not_hidden(self):
+        # Run the actual reader code in an isolated interpreter with a synthetic libc.
+        for rc, data, want in ((-1, secret_run.HOLDER.encode(), None), (0, b"", None),
+                               (0, secret_run.HOLDER.encode(), False), (0, b"synthetic-marker", True)):
+            fake = ("import ctypes, ctypes.util\n"
+                    "class Lib:\n"
+                    "    def sysctl(self, mib, size, buf, *args):\n"
+                    f"        buf.value = {data!r}\n        return {rc}\n"
+                    "ctypes.util.find_library = lambda name: None\nctypes.CDLL = lambda name: Lib()\n")
+            self.assertIs(secret_run.read_other([], 0, "synthetic-marker", fake + secret_run.MAC_READ), want)
+        for code in ("print('unseen');raise SystemExit(1)", "print('other')"):
+            self.assertIsNone(secret_run.read_other([], 0, "synthetic-marker", code))
 
     async def test_unseen_runs_and_unclear_fails_closed(self):
         for answer, want in ((False, "completed"), (None, "refused")):
@@ -676,7 +766,7 @@ class MacEnvProbe(Base):
             with mock.patch.object(secret_run, "_mac", return_value=True), mock.patch.object(secret_run, "PROBE_WAIT", 1), \
                     mock.patch.multiple(secret_run, **patch):
                 r = await self.run_()
-            self.assertEqual((r["status"], r["error"]), ("refused", "env_visible_on_this_mac"), patch)
+            self.assertEqual((r["status"], r["error"]), ("refused", "probe_unclear"), patch)
             self.assertLess(time.monotonic() - began, 15)
         self.assertEqual(self.asks, [])
 
@@ -750,6 +840,33 @@ class CliJourney(Base):
     async def _close(self):
         self.server.close()
         await self.server.wait_closed()
+
+    async def test_mac_refusal_before_card_reaches_phone_cli_and_json(self):
+        with mock.patch.object(secret_run, "_mac", return_value=True), mock.patch.object(secret_run, "read_values") as keys:
+            for seen, reason, lang, word in ((None, "probe_unclear", "zh", "重试"),
+                                              (True, "env_visible_confirmed", "en", "Another process")):
+                self.host.lang = lang
+                with mock.patch.object(secret_run, "read_other", return_value=seen):
+                    for as_json in (False, True):
+                        self.sent.clear()
+                        rc, out, err = await self.cli("run", "--name", NAME, *(["--json"] if as_json else []),
+                                                      "--", "python3", "tts.py")
+                        self.assertEqual(rc, 2, err)
+                        self.assertIn(word, json.dumps(self.sent, ensure_ascii=False))
+                        if as_json:
+                            r = json.loads(out)
+                            self.assertEqual((r["status"], r["error"], r["started"]), ("refused", reason, False))
+                            hint = r["hint"]
+                        else:
+                            self.assertIn("card=no", err)
+                            self.assertIn(reason, err)
+                            self.assertEqual(out, "")
+                            hint = err
+                        self.assertIn(word, hint)
+                        self.assertIn("agentj secret run --name", hint)
+                        self.assert_no_value(out + err + str(self.sent))
+            keys.assert_not_called()
+            self.assertEqual(self.asks, [])
 
     async def test_cli_gets_masked_output_and_the_childs_exit_code(self):
         (self.x / "mode").write_text("exit3")

@@ -23,6 +23,13 @@ def note(host, key, rid, device, sk, authority, send):
         book[key] = rec
 
 
+def invalidate_shared(host, call):
+    book = host.__dict__.get(KEY) or {}
+    for key in list(book):
+        if key[:2] == ("shared-claude", call):
+            del book[key]
+
+
 def take(host, key):
     rec = (host.__dict__.get(KEY) or {}).pop(key, None)
     return rec if rec is not None and _live(host, rec) else None

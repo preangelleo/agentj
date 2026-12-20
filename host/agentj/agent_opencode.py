@@ -1564,6 +1564,10 @@ class OpenCodeAgent(Agent):
                     "options": q.get("options")} for q in qs] if isinstance(qs, list) else None
             card = norm_questions(self._label(raw, sid)) if raw and not self.research else None
             with self._src_ctx(sid):
+                if card is None:
+                    from . import harness_dialog
+                    if harness_dialog.owner(self):
+                        harness_dialog.fallback(self, harness_dialog.display(qs))
                 if card is not None and self._req_src(sid) is not None and self._refused():
                     card = None                         # S3: a group member's sub-agent asks the owner nothing
                 if card is not None:
@@ -1611,7 +1615,7 @@ class OpenCodeAgent(Agent):
             self._bg(self._kill(p))
 
     # ------------------------------------------------ approvals
-    def _on_perm(self, req: dict) -> None:
+    def _on_perm(self, req: dict, *, original=None) -> None:
         self.touch()
         rid = req.get("id")
         if not isinstance(rid, str) or not rid.startswith("per") or rid in self.pending or rid in self.ours:
@@ -1620,7 +1624,7 @@ class OpenCodeAgent(Agent):
         self.pending[rid] = gone
         if isinstance(req.get("sessionID"), str):
             self.__dict__.setdefault("perm_sid", {})[rid] = req["sessionID"]
-        self._bg(self._decide(rid, req, gone))
+        self._bg(self._decide(rid, req, gone, original=original))
 
     def _use_part(self, part) -> None:
         """P204 (§29): a tool part of ours running → "tool"; finished / a text part → "gen"."""
@@ -1739,7 +1743,7 @@ class OpenCodeAgent(Agent):
         wd = getattr(self, "tool_dirs", {}).get(call)
         return self._owner_shell_call(sid, message, call, {**md, "workdir": wd})
 
-    async def _decide(self, rid: str, req: dict, gone: asyncio.Future) -> None:
+    async def _decide(self, rid: str, req: dict, gone: asyncio.Future, *, original=None) -> None:
         reply, msg = "reject", "已拒绝。"
         sessions = getattr(self, "perm_sid", {})
         sid = sessions.get(rid)
@@ -1769,11 +1773,50 @@ class OpenCodeAgent(Agent):
                     else:
                         broker = None  # v2 resource summaries are insufficient native call evidence.
                 ans = await broker.execute(name, inp, call, gone) if broker else None
+                from . import harness_dialog
+                guards = []
+                additional_reads = []
+                native = "once"
+                if ans is None and harness_dialog.owner(self):
+                    raw = original or req
+                    target = {k: raw[k] for k in ('patterns', 'resources', 'always', 'save', 'metadata') if raw.get(k)}
+                    native = await harness_dialog.choose(self, gone, raw.get('title') or raw.get('action') or raw.get('permission') or tool,
+                        harness_dialog.display(target or inp), [(v, '', v) for v in ('once', 'always', 'reject')], guards=guards)
+                    if native not in ('once', 'always'):
+                        ans = {'behavior': 'deny'}
+                    elif req.get('permission') == 'read':
+                        # The native decision covers every resource. Each needs the normal Read checks.
+                        paths = list(dict.fromkeys(os.path.join(self.root, f) for f in req.get('patterns') or []))
+                        if not paths:
+                            ans = {'behavior': 'deny'}
+                        additional_reads = paths[1:]
+                    elif req.get('permission') == 'edit':
+                        # v1 represents an absolute metadata filepath as a root-relative pattern.
+                        absolute = (req.get('metadata') or {}).get('filepath')
+                        paths = {os.path.join(self.root, inp['file_path'])}
+                        if isinstance(absolute, str):
+                            paths.add(os.path.join(self.root, absolute))
+                        for f in req.get('patterns') or []:
+                            if self.v2 or absolute != '/' + f:
+                                paths.add(os.path.join(self.root, f))
+                        if len(paths) > 1:
+                            operands = harness_dialog.patch_operands([dict(path=f, kind='update') for f in sorted(paths)])
+                            if not operands:
+                                ans = {'behavior': 'deny'}
+                            else:
+                                name, inp = 'apply_patch', operands
                 ans = ans if ans is not None else ({"behavior": "allow"} if low_risk_pass(self.host, self.cfg, name, inp)
                        else await self.host.ask(name, inp, gone, _harness_permission=True, **({"origin": o} if o else {}),
                                          **({"background": "task"} if self.cfg.get("_workflow_ceo") else {})))
+                for path in additional_reads:
+                    if ans.get('behavior') != 'allow' or not all(check() for check in guards):
+                        break
+                    ans = await self.host.ask(name, {'file_path': path}, gone, _harness_permission=True,
+                                              **({'origin': o} if o else {}))
+                if not all(check() for check in guards):
+                    ans = {'behavior': 'deny'}
             if ans.get("behavior") == "allow":
-                reply = "once"
+                reply = native
             else:
                 msg = ans.get("message") if isinstance(ans.get("message"), str) else msg
         except Exception:  # noqa: BLE001 — fail closed: an adapter bug is a reject, never an allow
@@ -1788,7 +1831,7 @@ class OpenCodeAgent(Agent):
             await self._reply_permission(rid, reply, msg, sid)
 
     async def _reply_permission(self, rid: str, reply: str, msg: str, sid=None) -> None:
-        body = {"reply": reply} if reply == "once" else {"reply": "reject", "message": msg}
+        body = {"reply": reply} if reply in ("once", "always") else {"reply": "reject", "message": msg}
         await self.client.request("POST", f"/permission/{rid}/reply", body)
 
     # ------------------------------------------------ turns

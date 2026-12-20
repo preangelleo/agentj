@@ -26,7 +26,7 @@ from agentj.history import History  # noqa: E402
 from agentj.shared_menu import Screen, detect  # noqa: E402
 from agentj.state import State  # noqa: E402
 import test_p424_held as p424  # noqa: E402
-from test_l1 import Phone, _host, _state  # noqa: E402
+from test_l1 import Phone, _host, _ready, _state  # noqa: E402
 from test_p313_receipts import sid as new_sid  # noqa: E402
 
 RULE = "─" * 100
@@ -226,6 +226,41 @@ class Native(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
 
+    def pair_offer(self):
+        """Bind this PTY to a real local signed question. Keep the control and queue spies."""
+        self.a.session["statusUpdatedAt"] = 42
+        self.h = _host(_state(self.root), [])
+        self.phone = Phone(self.h.st)
+        self.client = _ready(self.h, self.phone)
+        self.client.p33 = True
+        self.h.agent = self.a
+        self.host.st.sign_key.side_effect = self.h.st.sign_key
+        self.host.question = AsyncMock(side_effect=self.h.question)
+        self.addAsyncCleanup(self.a.menu_desk.stop)
+
+    def check_offer(self, question):
+        self.assertEqual(question["q"], "We recommend compacting earlier")
+        self.assertIn("Want to autocompact at 400k tokens instead?", question["h"])
+        self.assertEqual([o["l"] for o in question["o"]], [
+            "Keep auto (1m tokens)", "Autocompact at ‹ 400k › tokens",
+            "← change size", "→ change size", "esc not now"])
+
+    async def choose_not_now(self, seen):
+        from test_shared_read_dialog import Paired
+        desk = self.a.menu_desk
+        q = await Paired.card(self, desk.task)
+        self.check_offer(q.qs[0])
+        self.assertEqual(seen, [])
+        self.assertEqual(self.typed(), b"", "no automatic escape or queued command before the signed choice")
+        with patch.object(desk, "snapshot", wraps=desk.snapshot) as reread:
+            Paired.tap(self, q, len(q.qs[0]["o"]))
+            await desk.task
+            reread.assert_awaited()
+        self.assertEqual(self.logs("shared_native_notice"), [])
+        self.assertEqual(self.logs("shared_menu_key"),
+                         [{"kind": "autocompact_offer", "key": "esc", "keys": "esc"}])
+        return q
+
     def typed(self) -> bytes:
         try:
             return os.read(self.slave, 4096)
@@ -253,23 +288,29 @@ class Native(unittest.IsolatedAsyncioTestCase):
 # ------------------------------------------------------------------ H3: one Esc, only there
 class Advisory(Native):
     async def test_offer_on_our_own_pty_is_dismissed_once(self):
+        self.pair_offer()
         self.show(OFFER)
         self.reg, self.waiting_for = "waiting", "dialog open"
         seen = []
         watcher = asyncio.create_task(self.close_on_esc(seen))
         try:
             await self.a.menu_desk.poll()
+            await self.choose_not_now(seen)
+            for _ in range(100):
+                if seen:
+                    break
+                await asyncio.sleep(.01)
+            await self.a.menu_desk.poll()
             self.assertIsNone(self.a.menu_desk.current)
             await self.a.menu_desk.poll()
         finally:
             watcher.cancel()
         self.assertEqual(seen, [b"\x1b"], "a single Esc, nothing else")
-        self.assertEqual(self.logs("shared_native_notice"),
-                         [{"kind": "autocompact_offer", "action": "not_now", "result": "closed"}])
-        self.host.question.assert_not_called()
+        self.host.question.assert_awaited_once()
         self.assertEqual(self.a._control_gate("idle"), (True, "idle"))
 
     async def test_offer_is_dismissed_before_a_phone_message_is_written(self):
+        self.pair_offer()
         self.show(OFFER)
         self.reg, self.waiting_for = "waiting", "dialog open"
         seen, order = [], []
@@ -278,23 +319,34 @@ class Advisory(Native):
         try:
             with patch.object(shared, "claude_send", side_effect=lambda *x: order.append(b"".join(seen))), \
                     patch.object(shared, "CLAUDE_INPUT_WAIT", .05), patch.object(claude_inbound, "hold_reason", return_value="default"):
-                await asyncio.wait_for(self.a.turn("手机上的下一条"), 8)
+                task = asyncio.create_task(self.a.turn("手机上的下一条"))
+                await self.choose_not_now(seen)
+                await asyncio.wait_for(task, 8)
         finally:
             watcher.cancel()
         self.assertEqual(order, [b"\x1b"], "the dialog was told `not now` before the message went to the native queue")
 
     async def test_still_open_is_not_pressed_again_and_becomes_the_owners_card(self):
+        self.pair_offer()
         self.show(OFFER)
         self.reg, self.waiting_for = "waiting", "dialog open"
-        with patch.object(native_advisory.asyncio, "sleep", new=AsyncMock()):
-            await self.a.menu_desk.poll()
-            await self.a.menu_desk.poll()
-        for _ in range(5):
-            await asyncio.sleep(0)
+        from test_shared_read_dialog import Paired
+        desk = self.a.menu_desk
+        await desk.poll()
+        first = await self.choose_not_now([])
         self.assertEqual(self.typed(), b"\x1b")
-        self.assertEqual(self.logs("shared_native_notice")[0]["result"], "still_open")
+        desk.retry_at = 0
+        await desk.poll()
+        retry = await Paired.card(self, desk.task)
+        self.assertNotEqual(first.qid, retry.qid)
+        self.check_offer(retry.qs[0])
+        self.assertEqual(self.typed(), b"")
         self.assertEqual(self.a._control_gate("idle"), (False, "menu"), "a control is never typed onto it")
-        self.host.question.assert_awaited()
+        self.assertEqual(self.host.question.await_count, 2)
+        self.show(PERMISSION)
+        Paired.tap(self, retry, len(retry.qs[0]["o"]))
+        await desk.task
+        self.assertEqual(self.typed(), b"", "a signed stale choice must not reach the new permission dialog")
 
     async def test_registry_must_agree(self):
         self.show(OFFER)                                    # registry still `idle`: a screen alone presses nothing
@@ -354,14 +406,13 @@ class Advisory(Native):
         with patch.object(type(desk), "screen_text", new=AsyncMock(return_value=(OFFER, ("herdr", "pane-1")))), \
                 patch("agentj.shared_interrupt._run") as run, patch("agentj.shared_interrupt._agents", return_value=[]):
             await desk.poll()
-            for _ in range(5):
-                await asyncio.sleep(0)
+            await asyncio.wait_for(desk.task, 2)
             run.assert_not_called()
         self.assertEqual(self.typed(), b"")
         self.assertEqual(self.logs("shared_native_notice"), [])
         self.assertEqual(desk.current["kind"], "autocompact_offer", "it stays blocked there")
         self.host.question.assert_awaited()                 # the owner's own menu card, as for any other menu
-        self.assertIn("建议提早自动压缩", self.host.question.await_args.args[0][0]["q"])
+        self.check_offer(self.host.question.await_args.args[0][0])
 
 
 # ------------------------------------------------------------------ H4: the control's life is logged and bounded
@@ -688,6 +739,7 @@ class Control(Native):
             self.assertEqual((await asyncio.wait_for(task, 2)).kind, "ok")
 
     async def test_gate_dismisses_the_offer_then_types(self):
+        self.pair_offer()
         self.show(OFFER)
         self.reg, self.waiting_for = "waiting", "dialog open"
         seen = []
@@ -695,6 +747,7 @@ class Control(Native):
         try:
             with patch.object(native_advisory, "CONTROL_SETTLE_S", .2):
                 task = asyncio.create_task(self.a.command("compact", ""))
+                await self.choose_not_now(seen)
                 end = time.monotonic() + 5
                 while b"".join(seen) != b"\x1b/compact\r" and time.monotonic() < end:
                     await asyncio.sleep(.05)
@@ -704,7 +757,7 @@ class Control(Native):
                 self.assertEqual((await asyncio.wait_for(task, 2)).kind, "ok")
         finally:
             watcher.cancel()
-        self.assertEqual(self.logs("shared_native_notice")[0]["result"], "closed")
+        self.assertIsNone(self.a.menu_desk.current)
 
     async def test_progress_reaches_the_command_page_after_it_was_typed(self):
         st = State(self.root / "s")

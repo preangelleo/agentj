@@ -1,20 +1,20 @@
-"""ADR-0307: audit off-list permissions without a card.
-
-Derive trust from the Host's request and turn records. Refuse sensitive targets and
-unresolved execution across all sources. Owner and Host turns may proceed within
-policy. Other turns use closed reads or an explicit restricted continuation proof.
-"""
+"""ADR-0307. Audit every off-list decision without issuing a card."""
 from __future__ import annotations
 
 import os
+import re
 import secrets
-from . import uv_list   # 0313-secret-run: the credential refusal names agentj secret run
+from . import host_turns, uv_list   # 0313-secret-run: the credential refusal names agentj secret run
+try:
+    from .refusal_intent import DETACHED_BASH
+except ImportError:  # a 0.30.21/0.30.22 /update check imports this beside its old refusal_intent
+    DETACHED_BASH = ("busy run --detach 未启动。", "busy run --detach did not start.")
 
 # Host-owned explicit cards: each one is a concrete host executor's own question / grant, not a harness request.
 # Together with uv_list.required() this IS the card list. A native (harness) request may only use AskUserQuestion.
 CARD_LIST = frozenset({"FriendsTellOnce", "AskUserQuestion", "SandboxOnce", "AuthRescue", "AgentJBoundedPlan", "company.write",
                        "agentj core mcp add", "agentj learn", "agentj plaza", "agentj local record", "agentj local relink",
-                       "agentj relay", "agentj google youtube upload", "agentj notify allow", "agentj unlock-self"})
+                       "agentj data", "agentj relay", "agentj google youtube upload", "agentj notify allow", "agentj unlock-self"})
 NATIVE_CARDS = frozenset({"AskUserQuestion"})
 
 TRUST = ("owner", "host", "host_read", "external", "unknown")
@@ -136,8 +136,7 @@ def _systurn(host, src):
 
 
 def _artifacts(src, send, attr):
-    """0311-systurn: the paths this host-written turn names (a completion's reports, an automation post's attachments),
-    raw — resolved and checked off the loop by _Art when a read asks."""
+    """Resolve raw Host registrations off-loop at read time."""
     raw = getattr(send, attr, None)
     if raw:
         src["artifacts"] = (attr, tuple(raw))
@@ -187,8 +186,7 @@ def _bad_part(x):
 
 
 def output_folder(up, cwd, host=None) -> bool:
-    """Under HOME (not HOME, not the working root) or deep enough on a drive; never around HOME or the state dir; no
-    dot / credentials / secrets part, on a drive no home-like part."""
+    """Dedicated HOME or mounted output folder, excluding private trees."""
     from .host_turns import _within
     home = os.path.realpath(os.path.expanduser("~"))
     if not os.path.isabs(up) or up != os.path.normpath(up) or up == os.path.realpath(cwd or os.sep):
@@ -217,8 +215,7 @@ def _sibling(real, folders, image):
 
 
 class _Art:
-    """The turn's own files: a path with no symlink anywhere; for a report also the plain .md/.txt/.json/.log/.csv files
-    (and, for Read, images) beside it in an output_folder(). Every read re-checks the bytes and an attachment's identity."""
+    """Revalidate each attachment identity and scan report bytes on every read."""
 
     def __init__(self, raw, cwd, host=None):
         kind, items = raw
@@ -280,9 +277,7 @@ def _touched_book(host, create=False):
 
 
 def note_touched(host, tool, inp, cwd):
-    """After an owner turn's off-list allow (worker thread): files it read or wrote with a file tool (a shell reader's
-    output may never reach the context — r2/r3 N1) and folders it listed (ls / cd, list only — r1 F1) outside the
-    working root; no link, no `..`, nothing private; never in a turn that read external content."""
+    """Remember only clean owner file tools and listed directories outside the workspace."""
     from . import danger, trust_taint
     from .host_turns import _within
     try:
@@ -349,9 +344,7 @@ class _Touched:
 
 
 class _SameOwnerSeat:
-    """R-0056 (chairman 11-18): the live, host-held fact that this turn is the paired same-owner device's own forwarded
-    task — never a friend's (`friend_task`), never 「本机另一个会话」 (provenance.SameHost), never a reply / end message,
-    never a wire- or transcript-shaped dict. Only `capture` makes one; `live()` is re-read at decision time."""
+    """Live Host-held forwarded task. Never infer ownership from the transcript."""
     __slots__ = ("host", "send")
 
     def __init__(self, host, send):
@@ -428,9 +421,7 @@ def _dispatch_live(host, background):
 
 
 def source(host, *, settings_context=None, background=None, order_owner=False):
-    """The typed label of the turn asking now. Host-held objects only; `unknown` only when none says who.
-    `owner_dispatch` (security 0310 H1): True only where the owner created / started this work — settings pages, an
-    order the owner's own turn dispatched (host-held parent), a scheduled run the owner enabled / started."""
+    """Resolve Host-held request evidence. Only owner-created work gets owner_dispatch."""
     from . import host_turns, provenance
     try:
         if isinstance(background, tuple) and len(background) == 2 and background[0] == "busy_dispatch":
@@ -469,6 +460,17 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
         from . import claude_children, continuation
         native = claude_children.request(host)
         if native is not None:
+            if native.call and native.call.read and native.live():
+                if native.call.read.tool == "SendMessage" and native.call.tool == "Bash":
+                    # Roster.read_live has verified the new owner run. Keep the
+                    # restricted workspace-only reader, never the parent's shell.
+                    return dict(_make("host_system", _SYSTEM_NAMES["background_done"], "host_read"),
+                                native_notice=True, read_only=True)
+                if native.call.read.tool == "Bash" and (native.call.tool != "Read" or not native.call.proof):
+                    return dict(_make("host_system", _SYSTEM_NAMES["background_done"], "host_read"),
+                                native_notice=True, read_only=True)
+                return dict(_make("host_system", ("子任务或本轮文件", "subtask or current turn file"), "host_read"),
+                            read_digest=native.call.digest)
             if (native.notice is not None and native.call is not None and native.live()
                     and (native.launch is not None or len(native.notice) == 3)):
                 src = dict(_make("host_system", _SYSTEM_NAMES["background_done"], "host_read"),
@@ -542,10 +544,13 @@ def _command(inp):
 
 
 def _words(tool, inp):
-    """Every path-like operand a reviewer could name: tool path fields, and every word of every simple command
-    (including inside substitutions / wrappers) plus redirect targets. Over-inclusive on purpose."""
+    """Include nested commands, redirects and all potential path fields."""
     from . import danger
     out = [inp.get(k) for k in _PATH_KEYS if isinstance(inp.get(k), str)]
+    if _operation(tool) in ('apply_patch', 'applypatch'):
+        # A batch must retain the same credential and private-state checks as a single Edit.
+        patch = inp.get('patch', inp.get('input', inp.get('command', '')))
+        out.extend(re.findall(r'^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$', str(patch), re.M))
     text = _command(inp) if _operation(tool) in _SHELL_TOOLS else ""
     if text:
         try:
@@ -592,14 +597,18 @@ def _host_redacted_log(host, real):
 
 
 def sensitive(host, tool, inp, cwd, *, continuation=False):
-    """'credential' | 'private_state' | None. Credentials by uv_list's explicit inventory and danger.cred_path names;
-    Agent J's own state dir (browser login profiles, account logs, raw job output) except the closed redacted list."""
+    """Deny credential stores and private state except explicitly redacted logs."""
     from . import danger, uv_list
     try:
         if uv_list.credential_reads(tool, inp, host=host, cwd=cwd):
             return "credential"
     except Exception:  # noqa: BLE001 — fail closed
         return "credential"
+    return _sensitive_operands(host, tool, inp, cwd, danger.cred_path, continuation=continuation)
+
+
+def _sensitive_operands(host, tool, inp, cwd, credential_path, *, continuation=False):
+    """Use identical expansion and real paths at the native and Host boundaries."""
     home = (uv_list.host_environment(host).get("HOME") if host is not None else None) or os.path.expanduser("~")
     words, text = _words(tool, inp)
     roots = _private_roots(host)
@@ -616,7 +625,7 @@ def sensitive(host, tool, inp, cwd, *, continuation=False):
                     return "credential"
         expanded += [p for p in parts if p]
     for word in expanded:
-        if danger.cred_path(word):
+        if credential_path(word):
             return "credential"
         if any(c in word for c in "\n\x00") or word.startswith("-"):
             continue
@@ -625,7 +634,7 @@ def sensitive(host, tool, inp, cwd, *, continuation=False):
             continue
         path = os.path.normpath(_expand(word, cwd, home))
         real = os.path.realpath(path)
-        if danger.cred_path(real):
+        if credential_path(real):
             return "credential"
         for root in roots:
             for candidate in {path, real}:
@@ -645,6 +654,7 @@ def sensitive(host, tool, inp, cwd, *, continuation=False):
 
 
 _REFUSALS = {
+    "detached_bash": DETACHED_BASH,
     "report": ("主机无法确认这份后台报告可以安全读取，已拦下读取，没有发送确认卡。",
                "The host could not verify that this background report is safe to read. It blocked the read without a card."),
     "credential": ("凭据文件不能由工具直接读取（不弹卡，也不执行）。请走既有凭据入口按名称使用。" + uv_list.RUN_ZH,
@@ -692,7 +702,7 @@ async def refuse_unowned(host, tool, inp, src, shape, *, receipt=None):
     return {"behavior": "deny", "reason": reason, "message": message}
 
 
-def _record(host, tool, inp, decision, reason, state_subject=None, src=None):
+def _record(host, tool, inp, decision, reason, state_subject=None, src=None, shown="[off list: no card]", **extra):
     from . import approvals
     rid = secrets.token_hex(16)
     agent = getattr(getattr(host, "agent", None), "kind", "?")
@@ -701,8 +711,9 @@ def _record(host, tool, inp, decision, reason, state_subject=None, src=None):
             return None
         record = (lambda **fields: state_subject.record(host, **fields)) if state_subject is not None else (lambda **fields: approvals.record(host.st, **fields))
         saved = record(rid=rid, agent=agent, tool=tool, input_sha256=approvals.input_digest(inp),
-                         shown_sha256=approvals.shown_digest(tool, "[off list: no card]"), decision=decision,
-                         reason=reason, cats=[], **({"source": src["type"]} if isinstance(src, dict) and src.get("type") else {}))
+                         shown_sha256=approvals.shown_digest(tool, shown), decision=decision,
+                         reason=reason, cats=[], **({"source": src["type"]} if isinstance(src, dict) and src.get("type") else {}),
+                         **extra)
         if state_subject is not None and (saved is None or not state_subject.live(host)):
             return None
     except Exception:  # noqa: BLE001 — no unconfirmed subject may become an allow
@@ -714,8 +725,7 @@ def _record(host, tool, inp, decision, reason, state_subject=None, src=None):
 
 
 def _auto_row(host, rid, tool, inp, src):
-    """#562 + 0313-open ruling 9: an automatic allow is one 「记录」 row — fixed labels from approval_audit (no operands),
-    the typed source and the task — never an owner notification. Presentation never changes the decision."""
+    """Audit fixed labels only. No operands or owner notification."""
     lang = "en" if str(getattr(host, "lang", "") or "").lower().startswith("en") else "zh"
     row = {"cats": [], "effects": []}
     try:
@@ -789,8 +799,7 @@ def _dir_ok(word, here, roots, host=None):
 
 
 def _cd_target(word, here):
-    """security r3 F1: the real directory of `cd <word>`, only when the shell's logical move (typed path, `..` taken
-    lexically) lands where the real path says — no symlink component followed by `..`. Else None."""
+    """Reject symlink/.. ambiguity between logical and physical cd."""
     from .host_turns import _path
     real = _path(word, here)
     if real is None:
@@ -807,20 +816,23 @@ def _quiet(redirs, ok):
     return not redirs or ok and all(r == "/dev/null" for r in redirs)
 
 
-def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None, tasks=None):
-    """security r1 C1/C2/H2: the only reads a host_read / external / unknown turn runs without the owner — a closed
-    program list on closed flags and verified operands, never danger.readonly's open list. `notice` (a native
-    completion) = host_read without git; `extra` = the turn's own artifacts (_Art); `touched` → _Touched (0313)."""
-    from . import continuation, danger, host_turns
-    if not isinstance(inp, dict) or not cwd:
+def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None, tasks=None, *, system=True):
+    """Closed flags and operands. Native notices exclude git."""
+    from . import continuation, danger
+    if not isinstance(tool, str) or not isinstance(inp, dict):
         return False
+    sys_turn = trust in ("host_read", "notice")
+    if not cwd:
+        # A recovery adapter may not have restored its working directory yet.
+        # Only these exact, path-free invocations can be checked without one.
+        return system and sys_turn and tool.lower() in _SHELL_TOOLS and _command(inp) in host_turns.DUE_ONLY
     roots = [os.path.realpath(cwd)]
     if extra:
         roots.append(extra if isinstance(extra, _Art) else _Art(extra, cwd, host))
     if trust in ("host_read", "notice"):
         roots += host_turns._skill_roots() + ([_Touched(touched, cwd)] if touched else [])
     op = _operation(tool)
-    if op in ("read", "read_file", "file_read"):
+    if op in (host_turns.READ_TOOL.lower(), "read_file", "file_read"):
         if set(inp) - {"file_path", "filePath", "path", "offset", "limit", "pages"}:
             return False
         word = inp.get("file_path") or inp.get("filePath") or inp.get("path")
@@ -831,11 +843,31 @@ def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None, tasks=Non
     commands = danger.lex(text) if text else []
     if not commands:
         return False
-    import re
-    if (any(s.name == "cd" for c in commands for s in danger.unwrap(c))
-            and (any(c.piped for c in commands) or re.search(r"[();\n]|\|\||&>|(?<![&>])&(?![&>])", text))):
+    # Reject compound reads from unknown sources. A solitary absolute cd prefix
+    # is also how approval_jev.with_cwd represents an adapter's working directory.
+    checks = sum(c.words[:1] != ["cd"] for c in commands)
+    if not sys_turn and checks > 1:
         return False
-    here, sys_turn = cwd, trust in ("host_read", "notice")
+    if any(s.name == "cd" for c in commands for s in danger.unwrap(c)):
+        if re.search(r"[();\n]|\|\||&>|(?<![&>])&(?![&>])", text):
+            return False
+        if any(c.piped for c in commands):
+            import shlex
+            first = commands[0].words
+            if (not system or not sys_turn or len(first) != 2 or first[0] != "cd" or not os.path.isabs(first[1])
+                    or not text.startswith("cd " + shlex.quote(first[1]) + " && ")
+                    or any(c.words[:1] == ["cd"] for c in commands[1:])):
+                return False
+    filters = {c.words[0] for c in commands if c.words and c.words[0] in host_turns.FILTERS}
+    if sys_turn and (filters or len(commands) > 1 or re.search(r"[|;&]", text)):
+        # Preserve the handoff pager's stderr merge. No file may be opened for writing.
+        line = re.sub(r"(?<!\\)\s2>&1(?=\s*\|)", " ", text)
+        if not host_turns.filter_line(line, commands):
+            return False
+    if filters and (not system or not sys_turn or tool.lower() not in _SHELL_TOOLS
+                    or not all(_exe_ok(host, name, cwd) for name in filters)):
+        return False
+    here = cwd
     for n, command in enumerate(commands):
         if (command.subst or command.heredoc or command.ins or not _quiet(command.redirs, sys_turn)
                 or getattr(command, "owner", None) is not None or (command.piped and (n == 0 or not sys_turn))):
@@ -847,6 +879,19 @@ def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None, tasks=Non
         if s.ins or not _quiet(s.redirs, sys_turn) or set(s.flags) - ({"piped"} if command.piped else set()) or command.words[:1] != [s.name]:
             return False
         args = list(s.args)
+        if s.name in filters:
+            operands = host_turns.filter_operands(s)
+            if operands is None or (command.piped and operands) or (not command.piped and not operands):
+                return False
+            # Standalone filters may target a registered report. Compound reads check every
+            # source against exactly the same workspace/attachment boundary as cat.
+            for word in operands:
+                if checks == 1 and not any(isinstance(r, _Art) and host_turns._path(word, here) in r.files
+                                           for r in roots):
+                    return False
+                if not _file_ok(word, here, roots, host):
+                    return False
+            continue
         if command.piped:
             if s.name not in host_turns.READERS or host_turns._operands(s) != []:
                 return False
@@ -858,7 +903,7 @@ def closed_read(host, tool, inp, cwd, trust, extra=None, touched=None, tasks=Non
         elif s.name == "pwd":
             if args:
                 return False
-        elif s.name == "ls":
+        elif s.name == host_turns.LIST_DIR:
             flags = [a for a in args if a.startswith("-")]
             if set(flags) - _LS_FLAGS or _private(host, os.path.realpath(here)) or not all(
                     _dir_ok(a, here, roots, host) or _file_ok(a, here, roots, host) for a in args if not a.startswith("-")):
@@ -886,7 +931,7 @@ _DIAG_LS = frozenset("lahAt1SrdFpinsgoGcuUXv")          # read-only ls letters; 
 _DIAG_LS_LONG = frozenset({"--all", "--almost-all", "--human-readable", "--full-time"})
 _DIAG_FIND = {"-name": "pattern", "-iname": "pattern", "-path": "pattern", "-type": "type", "-maxdepth": "depth",
               "-mtime": "number", "-size": "size", "-print": None}
-_DIAG_SYSTEM = frozenset({"journalctl", "systemctl", "ps", "ls", "find", "cat", "head", "tail", "nl", "wc"})
+_DIAG_SYSTEM = frozenset({"journalctl", "systemctl", "ps", "ls", "find", "cat", "head", "tail", "nl", "wc"})  # + host_turns.FILTERS at call time (old /update check)
 
 
 def _diag_units():
@@ -996,8 +1041,7 @@ def _log_ok(host, word, here):
 
 
 def _exe_ok(host, name, cwd):
-    """The program the shell would run for `name` (host PATH) is a real installed binary: no relative PATH entry before
-    it, not inside the working folder, not group/other-writable; system tools root-owned (not a planted `journalctl`)."""
+    """Require a trusted installed executable outside the workspace."""
     from . import uv_list
     from .host_turns import _within
     env = uv_list.host_environment(host) if host is not None else os.environ
@@ -1015,7 +1059,7 @@ def _exe_ok(host, name, cwd):
             return False
         if _within(real, work) or row.st_mode & 0o022 or _private(host, real):
             return False
-        return row.st_uid == 0 if name in _DIAG_SYSTEM else row.st_uid in (0, os.getuid())
+        return row.st_uid == 0 if name in _DIAG_SYSTEM or name in host_turns.FILTERS else row.st_uid in (0, os.getuid())
     return False
 
 
@@ -1025,11 +1069,7 @@ _DIAG_PATTERN_OPS = frozenset({"-name", "-iname", "-path"})
 
 
 def _diag_tokens(text):
-    r"""security r1/r2: the ONLY words a diagnostic request may be, by a positive whole-text grammar independent of
-    danger.lex — one simple command on one line. Outside quotes: [A-Za-z0-9._/=:,+@%-] and single spaces between
-    words; inside '…' or "…": the same plus space and * ? [ ] (a quoted glob, kept for find patterns only). Nothing
-    else anywhere — no newline / CR / NUL / tab, # ; & | < > ( ) $ ` \ { } ~ !, no empty or unterminated quotes.
-    Returns (words, glob flags) or None."""
+    """Parse one command by positive grammar. Only quoted find patterns may glob."""
     if not isinstance(text, str) or not text or len(text) > 4096:
         return None
     words, globbed, cur, glob, quote, opened = [], [], None, False, None, 0
@@ -1066,8 +1106,7 @@ def _diag_tokens(text):
 
 
 def _diag_command(text, cwd):
-    """(directory, command text, words) of a diagnostic request: one simple command, optionally behind EXACTLY the prefix the host
-    itself writes for a harness-reported folder (approval_jev.with_cwd: "cd " + shlex.quote(dir) + " && "). Else None."""
+    """Allow only the exact approval_jev cwd prefix before a diagnostic."""
     import shlex
     here, rest = cwd, text
     if isinstance(text, str) and text.startswith("cd ") and " && " in text:
@@ -1162,25 +1201,41 @@ def decide(host, tool, inp, cwd, src):
     try:
         if danger.unresolved_execution(tool, inp):
             src["held"] = "opaque"
-            return "deny", "unresolved_execution", "unresolved_execution"
+            from .busy_dispatch import detached_bash_file
+            return "deny", "unresolved_execution", "detached_bash" if detached_bash_file(inp) else "unresolved_execution"
         hit = sensitive(host, tool, inp, cwd, continuation="continuation" in src)
     except Exception:  # noqa: BLE001 — fail closed (a refusal, still no card)
         hit = "credential"
     if hit:
         src["held"] = hit
         return "deny", "off_list_" + hit, hit
+    if digest := src.get("read_digest"):
+        from . import approval_review
+        path = inp.get("file_path")
+        if tool == "Read" and approval_review.digest(inp) == digest:
+            if closed_read(host, tool, inp, cwd, "unknown"):
+                return "allow", "off_list_read", None
+            if (set(inp) == {"file_path"} and isinstance(path, str) and os.path.isabs(path)
+                    and os.path.realpath(path) == path and not _private(host, path)
+                    and _kind(path, False) and not _bad_part(os.path.basename(path)) and _clean(path, cwd, False)):
+                return "allow", "off_list_read", None
+        return "deny", "off_list_write_host_read", "write"
     if grant := src.get("continuation"):
         from . import continuation
         if held := not grant.live() or continuation.restricted(host, tool, inp, cwd, grant, src.get("tasks")):
             src["held"] = held
             return "deny", "off_list_write_host_read", "write"
         return "allow", "off_list_continuation", None
+    if trust == "host_read" and src.get("scheduled_read"):
+        from . import owner_schedule
+        if owner_schedule.read(host.agent, tool, inp) is src["scheduled_read"]:
+            return "allow", "off_list_read", None
     if trust in ("owner", "host"):
         return "allow", "off_list", None
     tier = ("notice" if src["native_notice"] == "owner" else "unknown") if src.get("native_notice") else trust
     art = _Art(src["artifacts"], cwd, host) if cwd and src.get("artifacts") else None
     if closed_read(host, tool, inp, cwd, tier, art, src.get("touched") if tier != "unknown" else None,
-                   src.get("tasks") if tier == "host_read" else None):
+                   src.get("tasks") if tier == "host_read" else None, system=src.get("type") == "host_system"):
         return "allow", "off_list_read", None
     if art and art.blocked_report:
         src["held"] = "report"
@@ -1193,18 +1248,24 @@ def decide(host, tool, inp, cwd, src):
 
 
 async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, src=None, background=None,
-                 fingerprint=None, state_subject, request_live=None):
-    """The answer to an off-list request: audited, never a card. The source is read on the loop (paired requests and
-    shared children are bound to the running task); filesystem checks and the audit row run off-loop."""
+                 fingerprint=None, state_subject, request_live=None, denial=None):
+    """Resolve authority on-loop and recheck after off-loop inspection and audit."""
     import asyncio
     from . import claude_children
     turn_agent = getattr(host, "agent", None)
     send = getattr(turn_agent, "cur_send", None)
     native = claude_children.request(host)
     from .failover import allowed_request
+    from . import approval_level
+    grant_id = approval_level.active_grant(host)
+    from . import owner_schedule
+    scheduled = owner_schedule.read(turn_agent, tool, inp)
     def live():
         return (state_subject.live(host) and allowed_request(host) and (native is None or native.live())
+                and (not grant_id or (approval_level.active_grant(host) == grant_id
+                     and not approval_level.external_request(host, background=background)))
                 and (request_live is None or request_live())
+                and (not scheduled or owner_schedule.live(turn_agent, scheduled))
                 and (src.get("type") != "busy_dispatch" or _dispatch_live(host, background))
                 and (src.get("type") != "goal_step" or host.goals.steps.authorizes(turn_agent, send))
                 and (src.get("verified_same_owner") is not True or _same_owner_live(src)))
@@ -1219,13 +1280,15 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     src = src or source(host, settings_context=settings_context, background=background)
     if not live():
         return changed()
+    if scheduled and src.get("type") == "host_system" and src.get("trust") == "host_read":
+        src = dict(_make("scheduled_task", ("会话内", "in session"), "host_read"), scheduled_read=scheduled)
     grant = src.get("continuation")
     if not cwd:     # no host agent_cfg (e.g. a configured-later host): the running adapter's own working directory
         cwd = ((getattr(getattr(host, "agent", None), "cfg", None) or {}).get("dir")) or None
     from . import handoff
     own_cfg = None
     try:
-        if (not grant and src.get("trust") != "unknown" and src.get("type") not in ("avatar", "busy_dispatch") and handoff.owner_side(getattr(host, "agent", None))
+        if (denial is None and not grant and "read_digest" not in src and not src.get("read_only") and src.get("trust") != "unknown" and src.get("type") not in ("avatar", "busy_dispatch") and handoff.owner_side(getattr(host, "agent", None))
                 and not host.stopped()):
             own_cfg = host._switch_cfg()
     except Exception:  # noqa: BLE001 — no exemption, the ordinary decision below
@@ -1235,7 +1298,16 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
         or ((native is None or native.notice is None) and handoff.own_state(tool, inp, own_cfg)))
     if not live():
         return changed()
-    decision, reason, key = ("allow", "own_handoff", None) if own else await asyncio.to_thread(decide, host, tool, inp, cwd, src)
+    # Preserve the first refusal across audit. A second path inspection could
+    # see a changed file and skip the default confirmation entirely.
+    if denial is not None:
+        if denial[0] != "deny":
+            return changed()
+        decision, reason, key = denial
+    elif own:
+        decision, reason, key = "allow", "own_handoff", None
+    else:
+        decision, reason, key = await asyncio.to_thread(decide, host, tool, inp, cwd, src)
     if not live():
         return changed()
     if fingerprint and decision == "allow":
@@ -1260,12 +1332,24 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
         if (src.get("trust") == "owner" and src.get("type") in ("owner_remote", "owner_terminal", "owner_channel")
                 and not grant and not fingerprint):
             await asyncio.to_thread(note_touched, host, tool, inp, cwd)
+            if not live():
+                return changed()
+            if (native is None and tool == "Read" and getattr(turn_agent, "cur_send", None) is send
+                    and type(roster := getattr(turn_agent, "claude_children", None)) is claude_children.Roster):
+                from . import approval_review
+                roster.read_allowed(approval_review.digest(inp))
         return {"behavior": "allow", "updatedInput": inp}
     zh, en = _REFUSALS[key]
     message = zh.format(**src) + " / " + en.format(**src)
     from . import provenance
     if key == "write" and src.get("type") == "host_system" and provenance.loop_refused(host):
         message += "\n" + provenance.LOOP[0] + " / " + provenance.LOOP[1]
+    elif (key == "write" and src.get("type") == "host_system" and src.get("trust") == "host_read"
+            and src.get("native_notice") is not True and not src.get("read_digest")):
+        message = (f"这一轮来自「{src['label']}」。这项操作超出了该来源允许的范围。主机已拦下操作，没有弹出确认卡（不是主人拒绝）。"
+                   f"只读核对可用 {host_turns.READ_HINT}。管道、&& 和 ; 的每一段都须只读，禁止写重定向和命令替换。"
+                   f" / {src['label_en']}. The host blocked this operation without a card. Read-only checks include "
+                   f"{host_turns.READ_HINT}. Each stage must be read-only. No output files or command substitution.")
     if key == "write" and src.get("type") in ("unknown", "host_system"):
         from . import claude_children
         message += claude_children.merged_note(host)

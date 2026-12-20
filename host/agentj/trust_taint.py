@@ -46,13 +46,23 @@ def tainted(agent) -> dict | None:
     return dict(value) if isinstance(value, dict) and value.get("state") == "external_read" else None
 
 
-def mark(agent, kind: str) -> dict | None:
+def foreign_read(agent) -> bool:
+    """A verified local completion alone is still data for outbound checks.
+    It does not turn the owner's current work into a foreign instruction.
+    """
+    value = tainted(agent)
+    return bool(value and not value.get("local_completion"))
+
+
+def mark(agent, kind: str, *, local_completion=False) -> dict | None:
     """Monotone within a turn: the first category stays (audit label only)."""
     if agent is None:
         return None
     current = tainted(agent)
-    if current is None:
+    if current is None or (current.get("local_completion") and not local_completion):
         current = {"state": "external_read", "kind": kind if kind in KINDS else "external"}
+        if local_completion:
+            current["local_completion"] = True
         try:
             setattr(agent, _ATTR, dict(current))
         except Exception:  # noqa: BLE001 — an adapter that cannot hold the mark (no current one): say so once
@@ -91,7 +101,7 @@ def clear(agent) -> None:
 
 def restore(agent, value) -> None:
     """A queued message merged into a running turn starts no new turn: what was read stays read."""
-    if isinstance(value, dict) and tainted(agent) is None:
+    if isinstance(value, dict) and not foreign_read(agent):
         mark(agent, value.get("kind"))
 
 

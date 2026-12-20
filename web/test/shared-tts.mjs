@@ -416,8 +416,12 @@ try {
           await waitFor(page, status(cardPlay, 'playing'));
           assert.equal(calls.text.length, requestCount + 1, 'resume reuses the current audio');
           await open(poetry);
-          assert.equal(await evaluate(page, 'ttsAudio.at(-1).paused'), false, 'changing pages preserves the loop');
+          assert.equal(await evaluate(page, 'ttsAudio.at(-1).paused'), true, 'changing cards stops the loop');
+          assert.equal(await evaluate(page, 'ttsAudio.at(-1).hasAttribute("src")'), false, 'audio released');
           await open(english);
+          await waitFor(page, status(cardPlay, 'idle'));
+          assert.equal(calls.text.length, requestCount + 1, 'returning does not request a replay');
+          await clickAt(cardPlay);
           await waitFor(page, status(cardPlay, 'playing'));
           const playingSource = await evaluate(page, 'ttsAudio.at(-1).src');
           await clickAt(wordPlay);

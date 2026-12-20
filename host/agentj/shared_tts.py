@@ -12,7 +12,7 @@ import time
 import wave
 from copy import deepcopy
 
-from . import preferences as p, service, spoken, voice, voice_engines
+from . import custom_tts, preferences as p, service, spoken, tts_http, voice, voice_engines
 
 PROVIDERS = ("phone", "elevenlabs", "volcengine")
 CREDENTIAL_BASENAME = ".env.read-aloud"
@@ -194,11 +194,35 @@ def _credential_metadata(value, credentials):
             or any(secret and len(secret) < 8 and value == secret for secret in values))
 
 
+def _private_values(tts, credentials):
+    # Only use these for filtering. They must never enable built-in providers.
+    return {**credentials, **{"custom:" + name: os.environ[name] for name in custom_tts.header_names(tts.get("custom", {}))
+                              if os.environ.get(name)}}
+
+
 def public_legacy_prefs(tts, credentials):
-    private_fields = {"command", "text_prefix", "settings", "app_id", "key_env", "shared_model", "shared_provider",
+    credentials = _private_values(tts, credentials)
+    private_fields = {"custom", "command", "voice_hints", "text_prefix", "settings", "app_id", "key_env", "shared_model", "shared_provider",
                       "shared_compress", "elevenlabs_voice", "elevenlabs_voice_name", "volcengine_voice", "volcengine_voice_name"}
     return {key: value for key, value in tts.items()
             if key not in private_fields and not _credential_metadata(value, credentials)}
+
+
+def _safe_hints(host, hints, credentials):
+    # Check the same host secret inventory before sharing or saving a hint as before synthesis.
+    safe = {k: v for k, v in hints.items() if not _credential_metadata(v, credentials)}
+    values = set(filter(None, safe.values()))
+    if values:
+        try:
+            guard_text("\n".join(sorted(values)), host.preferences, getattr(host, "agent_cfg", None),
+                       credentials=credentials)
+        except voice.SpeechError:
+            return {}
+    return safe
+
+
+def custom_active(prefs):
+    return bool(p.get(prefs, custom_tts.KEY)) or voice_engines.engine_of(prefs) == "local"
 
 
 def view(host, *, credentials=None):
@@ -207,12 +231,19 @@ def view(host, *, credentials=None):
         credentials = _credentials()
     providers = configured(prefs, credentials)
     provider = _provider(prefs, providers)
+    credentials = _private_values(p.get(prefs, "voice.tts", {}), credentials)
     routes = [row for row in model_routes(host)
               if not any(_credential_metadata(row[field], credentials) for field in ("id", "name"))]
     saved = p.get(prefs, SETTINGS[2], "")
     missing = bool(saved) and not any(row["id"] == saved for row in routes)
+    speech = {}
+    if custom_active(prefs):
+        hints = p.get(prefs, "voice.tts.voice_hints", {})
+        speech = {"command": True, "voice_hints": _safe_hints(host, hints, credentials)}
+    elif _legacy_reply(prefs, providers):
+        speech = {"legacy_reply": True}
     return {"providers": providers, "provider": provider, "voice": _voice_view(prefs, provider, credentials),
-            **({"legacy_reply": True} if _legacy_reply(prefs, providers) else {}),
+            **speech,
             "compress": compress(prefs),
             "imported": [{"provider": k, "source": v["source"]} for k, v in sorted(_imported().items())],
             "models": [{"id": row["id"], "name": row["name"]} for row in routes],
@@ -233,6 +264,10 @@ def _legacy_reply(prefs, providers):
 
 
 def may_save(host, key, value):
+    if key == "voice.tts.voice_hints":
+        credentials = _credentials()
+        return (custom_active(host.preferences) and p.voice_hints_ok(value)
+                and _safe_hints(host, value, credentials) == value)
     if key == SETTINGS[0]:
         return value in ("auto", *configured(host.preferences))
     if key == SETTINGS[2]:
@@ -305,18 +340,24 @@ def _parts(text, limit):
         yield text
 
 
-def _synthesize(text, cfg, source, key):
+def _synthesize(text, cfg, source, key, *, http=None, timeout=60, **context):
+    def generate(part, left):
+        if http:
+            route, hint = http
+            return tts_http.synthesize(route, part, context["card_kind"], hint, context["trigger"], left)
+        return voice.synthesize(part, cfg, timeout=left, source=source, provider_key=key, **context)
+
     parts = list(_parts(text, 4000))
     if len(parts) == 1:
-        return voice.synthesize(parts[0], cfg, source=source, provider_key=key)
+        return generate(parts[0], timeout)
     pcm = bytearray()
     rate = None
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + timeout
     for part in parts:
         left = deadline - time.monotonic()
         if left <= 0:
             raise voice.SpeechError("network")
-        audio = voice.synthesize(part, cfg, timeout=left, source=source, provider_key=key)
+        audio = generate(part, left)
         with wave.open(io.BytesIO(audio), "rb") as wav:
             if wav.getnchannels() != 1 or wav.getsampwidth() != 2 or (rate and wav.getframerate() != rate):
                 raise voice.SpeechError("engine")
@@ -325,6 +366,36 @@ def _synthesize(text, cfg, source, key):
             if len(pcm) > voice.MAX_AUDIO - 44:
                 raise voice.SpeechError("too_long")
     return voice._pcm_wav(pcm, rate)
+
+
+def custom_audio(st, text, prefs, source, kind, trigger):
+    # Routes and keys can change outside Agent J. Never reuse the shared cloud cache.
+    if not custom_active(prefs):
+        raise voice.SpeechError("custom_tts")
+    if not isinstance(text, str) or not text.strip():
+        raise voice.SpeechError("empty")
+    if len(text) > MAX_TEXT:
+        raise voice.SpeechError("too_long")
+    guard_text(text, prefs, source)
+    route, hint = custom_tts.select(prefs, kind)
+    if hint:
+        guard_text(hint, prefs, source)
+    http = None
+    timeout = route.get("timeout", 30) if route else 60
+    if route.get("type") == "http":
+        http = (route, hint)
+    elif route:
+        prefs = deepcopy(prefs)
+        prefs["voice"]["tts"].update(mode="host", provider="command", command=route["command"],
+                                      command_timeout=timeout, voice_hints={kind: hint})
+    t0 = time.monotonic()
+    try:
+        audio = _synthesize(text, prefs, source, None, card_kind=kind, trigger=trigger, http=http, timeout=timeout)
+    except Exception:
+        raise voice.SpeechError("custom_tts") from None
+    voice_engines.record(st, seconds=time.monotonic() - t0, engine="custom" if route else "local",
+                         chars=len(text), lang=spoken.lang_of(text))
+    return audio
 
 
 def render(st, text, prefs, *, source=None, provider=None, voice_id=None):
@@ -367,7 +438,7 @@ def guard_text(text, prefs, source, *, credentials=None):
     if credentials is None:
         credentials = _credentials()
     index = peer_guard.SecretIndex(fragment_size=8)
-    for value in credentials.values():
+    for value in _private_values(p.get(prefs, "voice.tts", {}), credentials).values():
         # Even a partial value is inappropriate in the provider request or in audio.
         index.add(value)
         if len(value) < 8 and value in text:

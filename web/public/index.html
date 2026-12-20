@@ -98,7 +98,7 @@
 <link rel="preload" href="brand/fonts/ubuntu-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="brand/palette.css">
 <link rel="stylesheet" href="brand/base.css?rev=4ebbf8a24525675f9aacd5db531ce989faba86f7a790097883193ff287435b84">
-<link rel="stylesheet" href="app.css?rev=8d3d8b3b37b1b7b1d55159d064f2acb94fb96e9b179c7c7d11a5a453c5a64f4c">
+<link rel="stylesheet" href="app.css?rev=dbc744a3ab6d20346192037e90b621c18dd9795a89904aeb6f8ad3f1e68a82e4">
 <link rel="stylesheet" href="menu.css">
 <script src="brand/ui.js" defer></script>
 <link rel="stylesheet" href="five-pages.css">
@@ -1181,7 +1181,7 @@
             <div class="setrow" id="set-hold-row" hidden><button type="button" id="set-hold" class="aj-action" data-aj-owner="aj-action" data-aj-action-context="dialog"><span id="set-hold-label" data-i18n="hold.menu">暂停 Agent</span></button><p class="setnote" id="set-hold-note" aria-live="polite" hidden></p></div>
             <div class="setrow" data-paired id="set-level-row" hidden>
               <span class="setlab" data-i18n="p336.level">审批档位</span>
-              <div class="segrow" role="group" data-i18n-attr="aria-label=p336.level" aria-label="审批档位"><button class="setsegment" type="button" data-set-level="safe" aria-pressed="false" data-i18n="p336.safe" data-aj-owner="aj-settings-control">安全</button><button class="setsegment" type="button" data-set-level="standard" aria-pressed="false" data-i18n="p336.standard" data-aj-owner="aj-settings-control">中等</button><button class="setsegment" type="button" data-set-level="harness" aria-pressed="false" data-i18n="p336.harness" data-aj-owner="aj-settings-control">全放行</button></div>
+              <div class="segrow" role="group" data-i18n-attr="aria-label=p336.level" aria-label="审批档位"><button class="setsegment" type="button" data-set-level="safe" aria-pressed="false" data-i18n="p336.safe" data-aj-owner="aj-settings-control">安全</button><button class="setsegment" type="button" data-set-level="standard" aria-pressed="false" data-i18n="p336.standard" data-aj-owner="aj-settings-control">默认</button><button class="setsegment" type="button" data-set-level="harness" aria-pressed="false" data-i18n="p336.harness" data-aj-owner="aj-settings-control">全放行</button></div>
               <p class="setnote" id="set-level-note" aria-live="polite"></p>
               <!-- P556 (10-27 copy): one plain paragraph per level; the technical detail (per-tool parameters, background work) is on the docs page -->
               <p class="setlinks"><a id="set-level-more" href="https://agentj.app/docs/phone/#approval-level" target="_blank" rel="noopener" data-i18n="p556.more" data-aj-owner="aj-settings">了解更多</a></p>
@@ -1213,6 +1213,11 @@
               <p class="setnote" data-i18n="p0304.ag.note">下面这些自动化可以不经你确认地运行：Webhook 和定时任务给列出的收件人发邮件，脚本使用已存的密钥（Agent 看不到密钥本身）。自动化或脚本一改就要重新授权；撤销立即生效。</p>
               <p class="setnote" id="set-autogrant-empty" data-i18n="p0304.ag.empty">还没有授权任何自动化对外发信或使用密钥。</p>
               <ul class="preauth__list" id="set-autogrant-list"></ul>
+            </div>
+            <div class="setrow" id="set-dirs-row" data-paired hidden>
+              <span class="setlab" data-i18n="dirs.title">默认目录读写</span>
+              <button type="button" id="set-dirs-revoke" class="aj-action" data-i18n="dirs.revoke" data-aj-owner="aj-action" data-aj-action-context="dialog">撤销</button>
+              <p class="setnote" id="set-dirs-note" aria-live="polite"></p>
             </div>
             <div class="setrow" data-paired id="set-gnc-row" hidden>
               <span class="setlab" data-i18n="p336.goal">设了目标就不弹窗</span>

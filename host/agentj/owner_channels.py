@@ -61,6 +61,28 @@ def main_draws(host) -> bool:
     return getattr(getattr(host, "agent", None), "kind", None) == "codex"
 
 
+async def _tell_once(send):
+    notify = getattr(send, "on_card", None)
+    if callable(notify) and not getattr(send, "card_told", False):
+        send.card_told = True
+        with contextlib.suppress(Exception):
+            r = notify()
+            if asyncio.iscoroutine(r):
+                await r
+
+
+async def tell_pending(host, send, card):
+    """Only this channel's live card may trigger its existing one-line callback."""
+    import time
+    from . import provenance
+    await asyncio.sleep(CARD_NOTICE_AFTER)
+    if (send is not None and getattr(host.agent, "cur_send", None) is send
+            and provenance.owner_channel_turn(host.agent) in NAME
+            and host.asks.get(card.rid) is card and not card.fut.done() and not card.review_pause.done()
+            and time.monotonic() < card.deadline and card.delivery_subject_live()):
+        await _tell_once(send)
+
+
 async def ask(host, via: str, call) -> dict:
     """serve.ask for a step of an owner-channel turn: the same request as the channel's (`avatar=` label); a card still open
     after CARD_NOTICE_AFTER s → the Send's `on_card` (the channel's one line where to confirm), once per message."""
@@ -69,14 +91,9 @@ async def ask(host, via: str, call) -> dict:
     task = asyncio.ensure_future(call(label(via, lang_of(host))))
     try:
         done, _ = await asyncio.wait({task}, timeout=CARD_NOTICE_AFTER)
-        notify = getattr(send, "on_card", None)
         carded = bool(set(getattr(host, "asks", None) or ()) - before)
-        if not done and carded and callable(notify) and not getattr(send, "card_told", False):
-            send.card_told = True
-            with contextlib.suppress(Exception):
-                r = notify()
-                if asyncio.iscoroutine(r):
-                    await r
+        if not done and carded and getattr(host.agent, "cur_send", None) is send:
+            await _tell_once(send)
         return await task
     except asyncio.CancelledError:
         task.cancel()

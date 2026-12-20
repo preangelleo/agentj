@@ -446,6 +446,11 @@ class HostFlows(unittest.IsolatedAsyncioTestCase):
                 if (res.get('behavior')=='deny' and str(res.get('reason','')).startswith('fingerprint_unowned_')
                         and uv_list.fingerprint_command('Bash',{'command':command})):
                     return res
+                # 0.31.24 ruling A (Jarvis 12-20, 1220c baseline chain): a same-owner task command outside its signed
+                # grant is refused at once, fail-closed, without a card.
+                if (not approve and res.get('behavior')=='deny' and res.get('reason')=='off_list_write_unknown'
+                        and (getattr(self.send,'source',None) or {}).get('kind')=='same_owner'):
+                    return res
             self.assertFalse(task.done(),'a grant must not silently answer a native permission prompt')
             ask=next(iter(self.h.asks.values()))
             # #537② (Jarvis 2026-11-11, pending the chairman): a listed real charge in an owner / host turn is a

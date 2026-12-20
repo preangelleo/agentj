@@ -64,6 +64,7 @@ try {
           steps: cards.map((c) => c.querySelectorAll('ol.steps > li').length),
           primaries: cards.map((c) => [...c.querySelectorAll('.aj-action--primary')].filter(vis).length),
           ph: document.getElementById('pair-link').placeholder,
+          alt: document.querySelector('#pm-term [data-i18n="pair.m2.alt"]').textContent,
           cmd: document.getElementById('pm-cmd').textContent,
           cmdLink: document.getElementById('pm-cmd-link').textContent,
           past: (() => { const s = document.getElementById('pm-past'); return s && vis(s) ? s.getBoundingClientRect().top : -1; })(),
@@ -78,7 +79,13 @@ try {
       check(r.titles[0] === plain(T['pair.m1.title']) && r.titles[1] === plain(T['pair.m2.title']) && r.titles[2] === plain(T['pair.m3.title']), `${tag}: card titles from the dictionary`, 'methods');
       check(r.steps.every((n) => n >= 2 && n <= 3), `${tag}: every card has 2–3 steps (${r.steps})`, 'methods');
       check(JSON.stringify(r.primaries) === '[0,1,1]', `${tag}: one primary per card; the reverse card's action is its code (${r.primaries})`, 'methods');
-      check(r.ph === plain(T['pair.placeholder']) && /https:\/\//.test(r.ph) && /agentj pair --link/.test(r.ph), `${tag}: placeholder says the https:// link from agentj pair --link`, 'methods');
+      check(r.ph === plain(T['pair.placeholder']) && /https:\/\//.test(r.ph),
+        `${tag}: placeholder requires an https:// link`, 'methods');
+      // 0a5d20e683, 0284 chairman 18:25: paired remote first, terminal second.
+      const first = r.alt.indexOf(lang === 'zh' ? '设置' : 'Settings');
+      check(first >= 0 && r.alt.indexOf('agentj pair --link') > first &&
+        (lang === 'zh' ? /5 分钟.*只能用一次/ : /5 minutes.*once/).test(r.alt),
+        `${tag}: both sources, one use within five minutes`, 'methods');
       check(r.cmd === 'agentj pair' && r.cmdLink === 'agentj pair --link', `${tag}: both commands as code blocks`, 'copy');
       check(r.past === -1, `${tag}: no Face ID here → no 「以前配过？」 section`, 'past');
       check(r.wide.length === 0, `${tag}: nothing wider than the screen (${r.wide})`);

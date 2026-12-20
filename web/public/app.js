@@ -318,6 +318,7 @@ let backToSettings = false;   // P187: see leavePage()
 const VIEWS = { pair: 'pair-view', scan: 'scan-view', models: 'models-view', sas: 'sas-view', mem: 'mem-view', act: 'act-view', tasks: 'tasks-view', friends: 'friends-view', bots: 'bots-view', setup: 'setup-view', revoked: 'revoked-view', error: 'error-view' };
 const PAIRED_VIEWS = ['chat', 'mem', 'act', 'tasks', 'models', 'friends', 'bots', 'setup'];
 function show(v) {
+  if (v !== view) relay.stopSpeech();
   view = v;
   pagefind.close();
   if (v !== 'pair') rvpair.stopCode();
@@ -432,6 +433,7 @@ session.configure({
     return host;
   },
   onReady() {
+    session.onGenEnd(session.gen(), relay.stopSpeech);
     backfillPairing().catch(() => { /* only a hint for later */ });
     learnHost().catch(() => { /* only a hint for later */ });
     restoringPasskey = false; pkTakeover = false; outageRestore = false; outageRecovery = null;
@@ -1791,6 +1793,7 @@ function wire() {
     view: () => view,
     forget: forgetHost,                               // P171: this remote unbound itself from 遥控器管理
     setupFaceId: () => { setupFaceId().catch(() => {}); },   // P547: 转移席位 on a remote without Face ID
+    stopSpeech: relay.stopSpeech,
     updateSpeech: relay.applySharedSpeech,
     speechAssist: () => { fivePages.go('chat'); relay.sayVoiceAssist(); },
     assist: (text) => { show('chat'); relay.insertText(text); },   // P274: 「让 Agent J 帮我改」 → a draft, never sent
@@ -1923,7 +1926,7 @@ async function main() {
   });
   permRegrant.resume().catch(() => {});   // 0388: the one ask left by 「重新允许」 before its reload
   fivePages.init({ chat: () => controls.openPanel('chat'), memory: () => controls.openPanel('mem'), insert: relay.insertText, send: () => $('send').click(),
-    sayReviewedLearning: relay.sayReviewedLearning });
+    stopSpeech: relay.stopSpeech, sayReviewedLearning: relay.sayReviewedLearning });
   let host;
   try { host = await bootRead(() => dbGet('host')); } catch { return fatal('error.noStore'); }   // N-W1: unknown is not "deleted"
   // 0.15.1: the browser deleted this phone's pairing (Safari private tab closed, site data cleared, …) — say so, not "removed"

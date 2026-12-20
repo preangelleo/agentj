@@ -90,7 +90,12 @@ class Levels(Base):
             for avatar in (None, '来自 Telegram 分身'):
                 n = len(self.cards('Bash'))
                 res = self.ask(cmd, answer=False, **({'avatar': avatar} if avatar else {}))
-                if face:
+                if face and avatar is None:
+                    # vr-full-allow-zero-card-1220c (2026-12-20): the owner's main thread runs it under Full
+                    # access with no card; the avatar (host_read) below keeps its Face ID card.
+                    self.assertEqual((res['behavior'], self.last()['reason']), ('allow', 'level_harness'), (cmd, avatar))
+                    self.assertEqual(len(self.cards('Bash')), n, (cmd, avatar))
+                elif face:
                     self.assertEqual(res['behavior'], 'deny', (cmd, avatar))
                     self.assertEqual(len(self.cards('Bash')), n + 1, (cmd, avatar))
                     self.assertTrue(self.cards('Bash')[-1].get('passkey_required'), (cmd, avatar))

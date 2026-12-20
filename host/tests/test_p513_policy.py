@@ -25,7 +25,7 @@ import signal
 
 
 class PaidLibrary(unittest.IsolatedAsyncioTestCase):
-    async def native_call(self, st, host, body, boundary=None, env=None, *, ingress='valid'):
+    async def native_call(self, st, host, body, boundary=None, env=None, *, ingress='valid', owner_terminal=False):
         """Actual kernel child → elevate socket → application admission.
 
         Only the external HTTP sink is supplied inside the child. The observer
@@ -42,8 +42,8 @@ class PaidLibrary(unittest.IsolatedAsyncioTestCase):
         proc = await asyncio.create_subprocess_exec(sys.executable,'-c',anchor,body,env=child_env,
                     stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,start_new_session=True)
         old_agent, ask = host.agent, host.ask
-        host.agent = SimpleNamespace(kind='claude',session={'sessionId':'paid-library-fixture','pid':proc.pid,
-                    'procStart':codex_procs.start_token(proc.pid)},native_source=provenance.system(),
+        host.agent = SimpleNamespace(kind='claude',status='working',session={'sessionId':'paid-library-fixture','pid':proc.pid,
+                    'procStart':codex_procs.start_token(proc.pid)},native_source=provenance.terminal() if owner_terminal else provenance.system(),
                     research=False,phone_turn=False,cfg={'kind':'claude','dir':str(st.root.parent)})
         if ingress == 'invalid_start':
             # Keep the actual kernel peer/ancestor; its declared session start
@@ -90,7 +90,15 @@ class PaidLibrary(unittest.IsolatedAsyncioTestCase):
                 root=pathlib.Path(d); st=State(root/'state'); st.init()
                 cfg={'api':'http://127.0.0.1:9','host_id':'fixture-host','tenant':{'slug':'fixture','name':'Fixture'},'linked_at':1,'last_seq':0}
                 cloud.write_cloud(st,cfg)
-                h=_owner_host(st,[]); ph=Phone(st,with_passkey=mode!='no_passkey'); _ready(h,ph)
+                h=_owner_host(st,[]); ph=Phone(st,with_passkey=mode!='no_passkey'); remote=_ready(h,ph)
+                cards = []
+                deliver = h.send_app
+                async def respond(session, obj):
+                    if obj.get('t') == 'ask':
+                        cards.append(obj)
+                        await h._app(remote, ph.answer(obj, True))
+                    return await deliver(session, obj)
+                h.send_app = respond
                 fields={'op':'search','text':'fixture query','source':'fixture-library','top_k':2}
                 posts=root/'posts.json'
                 body = """import json,pathlib
@@ -114,8 +122,9 @@ print(json.dumps(answer))
                     self.assertEqual(inp['credits_max'],library.PRICES[fields['op']])
                     self.assertEqual(inp['currency'],'Agent J credits')
                     if mode=='changed': cloud.write_cloud(st,{**cfg,'host_id':'other-host'})
-                result,seen=await self.native_call(st,h,body,boundary)
+                result,seen=await self.native_call(st,h,body,boundary,owner_terminal=True)
                 self.assertEqual(len(seen),1)
+                self.assertEqual([card['tool'] for card in cards], ['agentj data'])
                 actual=json.loads(posts.read_text())
                 if mode=='changed':
                     self.assertIn('changed',result['error']); self.assertEqual(actual,[])

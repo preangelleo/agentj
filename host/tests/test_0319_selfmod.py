@@ -22,12 +22,12 @@ HOST = pathlib.Path(__file__).resolve().parents[1]
 
 class CoreV31Encouraging(unittest.TestCase):
     def test_version_and_bilingual_encouraging_wording(self):
-        self.assertEqual(mi.VERSION, 31)
-        self.assertEqual(mi.verify_core()["version"], 31)
+        self.assertEqual(mi.VERSION, 33)
+        self.assertEqual(mi.verify_core()["version"], 33)
         zh = (mi.DATA / "core.zh.md").read_text(encoding="utf-8")
         en = (mi.DATA / "core.en.md").read_text(encoding="utf-8")
-        self.assertTrue(zh.splitlines()[0].endswith("v31"))
-        self.assertTrue(en.splitlines()[0].endswith("v31"))
+        self.assertTrue(zh.splitlines()[0].endswith("v33"))
+        self.assertTrue(en.splitlines()[0].endswith("v33"))
         for needle in ("鼓励", "指纹", "直接改本机底层代码", "不劝退", "反馈官方", "改审批先讲风险"):
             self.assertIn(needle, zh)
         for needle in ("UV confirmation", "agentj unlock-self", "edit local code directly",

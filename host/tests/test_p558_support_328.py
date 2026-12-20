@@ -54,10 +54,12 @@ class Support328(p552.Merged):
             self.assertNotIn("grant", self.last(), "an off-list answer is the turn's trust, not the level grant")
         self.assertEqual(self.cards(), [])
         self.assertEqual(self.notices, [])
-        # the list is not covered by the level: a real charge is a Face ID card (nobody answers within 0.4 s → refused)
+        # vr-full-allow-zero-card-1220c (2026-12-20): the list is covered by the level now — a real charge runs
+        # with no card and no Face ID, audited against the signed level grant.
         res = self.ask(self.CHARGE)
-        self.assertEqual((res["behavior"], self.last()["reason"]), ("deny", "timeout"))
-        self.assertEqual([bool(c.get("passkey_required")) for c in self.cards()], [True])
+        self.assertEqual((res["behavior"], self.last()["reason"]), ("allow", "level_harness"))
+        self.assertEqual(self.last()["grant"], approval_level.active_grant(self.host))
+        self.assertEqual(self.cards(), [])
 
     def test_lapsed_full_is_visible_ordinary_bash_runs_and_a_listed_step_gets_a_card(self):
         self.released_full()

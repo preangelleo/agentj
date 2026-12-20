@@ -356,15 +356,21 @@ export async function initSign() { signReady = !!(await signKey()); return signR
 
 
 const speechWait = new Map();
-export function speechAudio(id, { shared = false, text } = {}) {
+export function speechAudio(id, { shared = false, text, signal, cardKind, trigger, command } = {}) {
   const r=newId(), g=gen();
   if (!g) return Promise.reject(new Error('offline'));
   return new Promise((resolve,reject)=>{
     const timeout = shared && typeof text !== 'string' ? 190000 : 90000;
     const timer=setTimeout(()=>{speechWait.delete(r);reject(new Error('timeout'));},timeout);
     speechWait.set(r,{parts:[],size:0,g,resolve,reject,timer});
+    // Drop buffered chunks immediately. A late Host frame no longer has a listener.
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      if (speechWait.delete(r)) reject(new Error('cancelled'));
+    }, { once: true });
     const source = typeof text === 'string' ? { text } : { id };
-    sendApp({ t: 'tts_get', r, ...source, ...(shared && { shared }) }, g).catch(()=>{clearTimeout(timer);speechWait.delete(r);reject(new Error('offline'));});
+    sendApp({ t: 'tts_get', r, ...source, ...(shared && { shared }), ...(command && { command }),
+      card_kind: cardKind, trigger }, g).catch(()=>{clearTimeout(timer);speechWait.delete(r);reject(new Error('offline'));});
   });
 }
 // P208 (§10.14a): the spoken script of a reply for the phone's own voices (voice.tts.spoken = on); null = read the reply itself
@@ -386,7 +392,7 @@ function routeSpeech(m) {
     if(m.i!==w.parts.length || typeof m.data!=='string' || m.data.length>32768)return fail();
     try{const bytes=Uint8Array.from(atob(m.data),c=>c.charCodeAt(0));w.size+=bytes.length;if(w.size>8*1024*1024)return fail();w.parts.push(bytes);}catch{return fail();}
   }else{
-    if(m.ok===false)return fail(['missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready','missing','too_long'].includes(m.why)?m.why:'engine');
+    if(m.ok===false)return fail(['custom_tts','unsafe_text','missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready','missing','too_long'].includes(m.why)?m.why:'engine');
     if(!m.ok || m.bytes!==w.size || m.mime!=='audio/wav')return fail();
     clearTimeout(w.timer);speechWait.delete(m.r);w.resolve(new Blob(w.parts,{type:'audio/wav'}));
   }

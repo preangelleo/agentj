@@ -9,9 +9,11 @@ from . import resource_policy
 import asyncio
 import contextlib
 import datetime as dt
+import errno
 import hashlib
 import json
 import os
+import pathlib
 import re
 import signal
 import stat
@@ -58,18 +60,21 @@ class TaskError(Exception):
 
 
 # ------------------------------------------------------------------ discovery
-def _regular(path: str) -> bytes | None:
-    try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-    except OSError:
-        return None
-    try:
-        s = os.fstat(fd)
-        if not stat.S_ISREG(s.st_mode) or s.st_size > MAX_PROMPT:
-            return None
-        return os.read(fd, MAX_PROMPT + 1)[:MAX_PROMPT + 1]
-    finally:
-        os.close(fd)
+READ_FAILED = "读取失败 / read failed"
+
+
+def _errno_name(code: int | None) -> str:
+    # errno.errorcode may prefer the aliases EDEADLOCK and EWOULDBLOCK.
+    if code == errno.EDEADLK:
+        return "EDEADLK"
+    if code == errno.EAGAIN:
+        return "EAGAIN"
+    return errno.errorcode.get(code, f"errno={code}")
+
+
+def _regular(path: str, *, errors=None) -> bytes | None:
+    from .capability import _regular as read_regular
+    return read_regular(pathlib.Path(path), MAX_PROMPT, errors=errors)
 
 
 def _directory(path: str) -> bool:
@@ -80,7 +85,15 @@ def _directory(path: str) -> bool:
 
 
 def _task_dir(path: str, direct: bool) -> bool:
-    return _directory(path) and (not direct or os.path.lexists(os.path.join(path, "task.json")))
+    # lexists() also returns False on access errors, hiding unreadable tasks.
+    try:
+        if not stat.S_ISDIR(os.lstat(path).st_mode):
+            return False
+        if direct:
+            os.lstat(os.path.join(path, "task.json"))
+        return True
+    except FileNotFoundError:
+        return False
 
 
 def _discover_layout(root: str, direct: bool):
@@ -93,55 +106,74 @@ def _discover_layout(root: str, direct: bool):
         return
     for name in names:
         d = os.path.join(root, name)
-        if not _task_dir(d, direct):
-            continue
         ent = {"relative_dir": name if direct else "workflows/" + name, "id": name, "dir": d, "task": None, "problems": [], "tsha": None}
-        if not taskspec.ID_RE.fullmatch(name):
-            ent["problems"] = ["folder name is not a task id"]
-            yield ent
-            continue
-        raw = _regular(os.path.join(d, "task.json"))
-        if raw is None:
-            ent["problems"] = ["task.json is missing (or not a regular file)"]
-            yield ent
-            continue
+        errors = []
         try:
-            task = json.loads(raw)
-        except (ValueError, UnicodeDecodeError):
-            ent["problems"] = ["task.json is not valid UTF-8 JSON"]
-            yield ent
-            continue
-        probs = taskspec.problems(task, name)
-        prompt = None
-        bodies = {}
-        if not probs:
-            prompt = _regular(os.path.join(d, task["prompt_file"]))
-            bodies[task["prompt_file"]] = prompt
-            if prompt is None:
-                probs = [f"{task['prompt_file']} is missing, not a regular file or larger than 100 KiB"]
-            for step in task.get("steps") or ():
-                prompt_name = step["prompt_file"]
-                body = None if probs else bodies.get(prompt_name) if prompt_name in bodies else _regular(os.path.join(d, prompt_name))
-                bodies[prompt_name] = body
-                if body is None:
-                    probs = probs or [f"{step['prompt_file']} (step {step['id']}) is missing, not a regular file or larger than 100 KiB"]
-                    break
-                prompt += b"\0step:" + step["id"].encode() + b"\0" + body
-        ent["task"] = task if isinstance(task, dict) else None
-        extra = b""
-        if not probs:
-            from .capability import brief_raw, parse_brief, scope_digest
-            raw_brief = brief_raw(d)
-            ent["brief_bytes"] = raw_brief
-            if raw_brief is not None or os.path.lexists(os.path.join(d, "brief.json")):
-                brief, probs = parse_brief(raw_brief, name)
-                if not probs:
-                    extra = ("\0brief\0" + scope_digest(brief)).encode()
-        ent["problems"] = probs
-        if not probs:
-            ent["tsha"] = contract_sha(raw, prompt, extra)
-            ent["prompt_bytes"] = MappingProxyType(bodies)
+            if not _task_dir(d, direct):
+                continue
+            if not taskspec.ID_RE.fullmatch(name):
+                ent["problems"] = ["folder name is not a task id"]
+            else:
+                _load_task(ent, errors)
+        except OSError as exc:
+            # Failed probes can expose unrelated folder names before ID validation.
+            if not taskspec.ID_RE.fullmatch(name):
+                ent["id"] = "[invalid]"
+                ent["relative_dir"] = "[invalid]" if direct else "workflows/[invalid]"
+            filename = "task.json" if exc.filename == os.path.join(d, "task.json") else ""
+            errors.append((filename, exc.errno))
+        if errors:
+            filename, code = errors[0]
+            path = ent["relative_dir"] + ("/" + filename if filename else "")
+            reason = _errno_name(code)
+            ent["problems"] = [f"{READ_FAILED}: {path} ({reason})"]
+            ent["tsha"] = None
         yield ent
+
+
+def _load_task(ent: dict, errors: list[tuple[str, int | None]]) -> None:
+    d, name = ent["dir"], ent["id"]
+    raw = _regular(os.path.join(d, "task.json"), errors=errors)
+    if raw is None:
+        ent["problems"] = ["task.json is missing (or not a regular file)"]
+        return
+    try:
+        task = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        ent["problems"] = ["task.json is not valid UTF-8 JSON"]
+        return
+    probs = taskspec.problems(task, name)
+    prompt = None
+    bodies = {}
+    if not probs:
+        prompt = _regular(os.path.join(d, task["prompt_file"]), errors=errors)
+        bodies[task["prompt_file"]] = prompt
+        if prompt is None:
+            probs = [f"{task['prompt_file']} is missing, not a regular file or larger than 100 KiB"]
+        for step in task.get("steps") or ():
+            prompt_name = step["prompt_file"]
+            body = None if probs else bodies.get(prompt_name) if prompt_name in bodies else _regular(os.path.join(d, prompt_name), errors=errors)
+            bodies[prompt_name] = body
+            if body is None:
+                probs = probs or [f"{step['prompt_file']} (step {step['id']}) is missing, not a regular file or larger than 100 KiB"]
+                break
+            prompt += b"\0step:" + step["id"].encode() + b"\0" + body
+    ent["task"] = task if isinstance(task, dict) else None
+    extra = b""
+    if not probs:
+        from .capability import brief_raw, parse_brief, scope_digest
+        raw_brief = brief_raw(d, errors=errors)
+        if errors:
+            return
+        ent["brief_bytes"] = raw_brief
+        if raw_brief is not None or os.path.lexists(os.path.join(d, "brief.json")):
+            brief, probs = parse_brief(raw_brief, name)
+            if not probs:
+                extra = ("\0brief\0" + scope_digest(brief)).encode()
+    ent["problems"] = probs
+    if not probs:
+        ent["tsha"] = contract_sha(raw, prompt, extra)
+        ent["prompt_bytes"] = MappingProxyType(bodies)
 
 
 def discover(workdir: str | None) -> list[dict]:
@@ -155,9 +187,18 @@ def discover(workdir: str | None) -> list[dict]:
         other_exists = _directory(other)
         for row in _discover_layout(root, direct):
             # The other copy can lie beyond its own cap and can itself be invalid.
-            if other_exists and _task_dir(os.path.join(other, row["id"]), not direct):
-                row["problems"] = ["duplicate workflow id across root and legacy folders"]
+            try:
+                duplicate = (other_exists and taskspec.ID_RE.fullmatch(row["id"])
+                             and _task_dir(os.path.join(other, row["id"]), not direct))
+            except OSError as exc:
+                # An inaccessible counterpart cannot prove this id is unique.
+                path = ("workflows/" if direct else "") + row["id"]
+                row["problems"].append(f"{READ_FAILED}: {path} ({_errno_name(exc.errno)})")
                 row["tsha"] = None
+            else:
+                if duplicate:
+                    row["problems"].insert(0, "duplicate workflow id across root and legacy folders")
+                    row["tsha"] = None
             if row["problems"]:
                 if diagnostics >= MAX_DISCOVERED_TASKS:
                     continue
@@ -705,7 +746,24 @@ class Scheduler:
                               and str(on.get("by", "")).startswith(("phone:", "account:")))
         rec["owner_notify"] = owner_schedule and notify.task_allowed(getattr(self.host, "preferences", None), tid, e["task"])
         rec["completion_known"] = owner_schedule or (trigger == "manual" and caller_known is True) or (trigger == "dispatch" and not provenance.untrusted_turn(getattr(self.host, "agent", None)))
-        rec["owner_started"] = owner_schedule
+        # 1220b: or started by the owner personally, bound to this request's kernel-verified caller (never turn state
+        # alone, 0310 H1-r): the owner's local terminal, or a process of the current untainted owner turn (`agent`, or
+        # `desktop` typed into the shared session). Never from inside a live run (a terminal frame already excludes
+        # agent/serve children), never a busy unit (its origin is fixed at launch; taint is tracked on the main session).
+        from . import application_ingress, approval_material, trust_taint, workflow_mail
+        agent, frame = getattr(self.host, "agent", None), application_ingress.current(self.host)
+        via = (frame.kind if frame is not None and trigger in ("manual", "dispatch") and provenance.task_scope() is None
+               and (frame.kind == "terminal" or getattr(self.host, "task_label", None) is None) else None)
+        run = getattr(self, "mail_scope", None) or {}
+        if via and run.get("live") and any(p.returncode is None and workflow_mail.descendant(frame.pid, p.pid, token)
+                                           for p, token in run.get("mail_roots", [])):
+            via = None      # a caller inside the live run's pinned process tree (defense in depth for the terminal frame)
+        scope = approval_material._direct_scope(self.host, frame.pid) if via == "native" else None
+        proof = (approval_material.verified_caller_origin(self.host, frame.pid)
+                 if isinstance(scope, dict) and scope.get("kind") in ("agent", "desktop") else None)
+        rec["owner_started"] = owner_schedule or via == "terminal" or (
+            via in ("owner_local", "native") and not provenance.untrusted_turn(agent) and not trust_taint.foreign_read(agent)
+            and (via == "owner_local" or isinstance(proof, dict) and proof.get("verified") is True and not proof.get("suspicious")))
         def change(d):
             if len(d["runs"]) >= 1000:
                 raise TaskError("busy", "运行记录已满；请先核对未确认的运行 / Run journal full; review uncertain runs first")

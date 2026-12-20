@@ -62,4 +62,18 @@ class GateAudit520Contacts(Base):
             with self.subTest(cmd=cmd):
                 got = self.ask(cmd)
                 self.assertEqual(got['behavior'], 'deny')
-                self.assertTrue(self.cards()[-1]['passkey_required'])
+                # b50c9a8eeb ADR-0307-offlist, c6252b4a42 ADR-0308: a bare system notice has
+                # read-only authority. Refuse before offering any route to approve the action.
+                self.assertEqual(got['reason'], 'off_list_write_host_read')
+                self.assertEqual(self.cards(), [])
+                self.assertFalse(self.host.asks)
+                row = self.last()
+                self.assertEqual((row['decision'], row['reason']), ('deny', got['reason']))
+
+        # vr-full-allow-zero-card-1220c (2026-12-20): the identical listed charge from a verified owner now runs
+        # under Full access with no card and no passkey, audited against the signed level.
+        self.host.agent.cur_send = SimpleNamespace(source=provenance.phone())
+        result = self.ask('stripe charges create --amount 500')
+        self.assertEqual(result['behavior'], 'allow')
+        self.assertEqual(self.cards(), [])
+        self.assertEqual((self.last()['decision'], self.last()['reason']), ('allow', 'level_harness'))

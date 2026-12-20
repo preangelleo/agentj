@@ -2,7 +2,7 @@
 import asyncio
 import copy
 import re
-from . import media, privacy
+from . import attachment_delivery as delivery, media, privacy
 
 
 def explicit(text):
@@ -25,6 +25,8 @@ def schedule(host, tid):
         cwd = host.media.current()
         frozen.current = lambda: cwd
         row = pages[tid] = {'generation': 0, 'scanner': frozen, 'job': None, 'keys': set()}
+    if (host.hist.get(tid) or {}).get('end') != 'open':
+        delivery.capture(host, row)
     row['generation'] += 1
     if row['job'] is not None and not row['job'].done():
         return
@@ -51,35 +53,60 @@ async def scan(host, tid, row):
         text = re.sub(r':(?:codex-(?:file-)?citation|file-citation)\{[^}]*\}', '', text)
         if page.get('end') == 'open':
             text = explicit(text)
+        sender = row.get('sender')
+        pack = (page.get('end') == 'done' and sender and sender.turn in ids and delivery.live(host, row)
+                and (host.hist.get(ids[0]) or {}).get('src', {}).get('k') == 'phone')
+        def current():
+            return (generation == row['generation'] and host.hist.get(tid) is page
+                    and (not sender or delivery.live(host, row)))
+
+        if not current():
+            return
+        detail = {'pack': bool(pack), 'archives': {}}
         try:
-            items, skips, keys = await asyncio.to_thread(row['scanner'].scan_keys, text, ids[0])
+            options = {'delivery': detail} if page.get('end') != 'open' and explicit(text) else {}
+            items, skips, keys = await asyncio.to_thread(row['scanner'].scan_keys, text, ids[0], **options)
         except Exception:
             host.st.log('media_scan_fail', turn=tid)
             items, keys = [], []
             skips = [{'name': privacy.owner_text(r.path.rsplit('/', 1)[-1])[:media.NAME_MAX], 'why': 'failed'} for r in media.refs(text) if r.explicit]
-        if host.hist.get(tid) is not page:
-            return
         if generation != row['generation']:
             continue
+        if not current():
+            return
         if page.get('end') != 'open':
             # Only server-resolved explicit references become download offers; phone never sends a path.
             for ref in media.refs(text):
                 if not ref.explicit:
                     continue
-                name = ref.path.rsplit('/', 1)[-1]
-                skip = next((x for x in skips if x.get('why') == 'too_big' and x.get('name') == name), None)
+                skip = next((x for x in skips if x.get('why') == 'too_big' and x.get('ref') == ref.text), None)
                 item = next((x for x in items if x.get('ref') == ref.text and x.get('bytes', 0) >= 8 * media.MIB), None)
                 target = item if item is not None else skip
                 if target is None:
                     continue
                 try:
-                    card = await asyncio.to_thread(host.private_files.offer, row['scanner'], ref, turn=tid, direct=True)
-                    if host.hist.get(tid) is not page:
-                        return
+                    if not current():
+                        break
+                    archive = detail['archives'].get(ref.text)
+                    if skip or archive:
+                        if archive and skip:
+                            await asyncio.to_thread(row['scanner'].register, archive, ids[0])
+                            await asyncio.to_thread(row['scanner']._gc)
+                        if not current():
+                            break
+                        card = await asyncio.to_thread(host.private_files.fallback, row['scanner'], ref, tid, archive, current)
+                    else:
+                        card = await asyncio.to_thread(host.private_files.offer, row['scanner'], ref, turn=tid, direct=True)
+                    if not current():
+                        break
                     if card:
                         target['download'] = card
                 except (OSError, ValueError, media.Gone):
                     pass  # keep the honest existing too_big note
+        if generation != row['generation']:
+            continue
+        if not current():
+            return
         if keys:
             from . import owner_route
             fresh = [pair for pair in keys if pair[1].get('sha256') not in row['keys']]
@@ -88,7 +115,10 @@ async def scan(host, tid, row):
                 await owner_route.offer_files(host, fresh, getattr(host, 'lang', 'zh'))
         if generation != row['generation']:
             continue
+        if not current():
+            return
         if items or skips or page.get('media') or page.get('media_skip'):
             host.hist_update(tid, media=(items, skips))
             host.st.log('media_page', turn=tid, status=f'{len(items)}/{len(skips)}')
+        await delivery.finish(host, row, ids, page, items, skips)
         return

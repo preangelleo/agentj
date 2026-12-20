@@ -81,24 +81,49 @@ def _agents_v1(ags) -> list:
             for a in ags or [] if isinstance(a, dict)]
 
 
-def form_questions(form: dict) -> tuple[list | None, list]:
-    """form.created → (the question card's raw list, [(field key, multiselect?)]) — None when a field is not a choice the card
-    can show (free text, numbers, external links): the form is cancelled and the model asks in text."""
-    raw, keys = [], []
+def form_questions(form: dict, *, allow_text=False) -> tuple[list | None, list]:
+    """Keep choice values local. An empty value map marks a text-only question."""
+    from .codex_forms import SECRET, text_option
+    raw, keys, seen = [], [], set()
     for f in form.get("fields") or []:
-        if not isinstance(f, dict) or f.get("hidden"):
-            continue
-        opts = f.get("options") if isinstance(f.get("options"), list) else None
-        if f.get("type") not in ("multiselect", "string") or not opts:
+        if not isinstance(f, dict):
             return None, []
-        multi = f["type"] == "multiselect" and f.get("maxItems") != 1
-        raw.append({"question": f.get("title") or f.get("description") or form.get("title") or "?",
-                    "header": "", "multiSelect": multi,
-                    "options": [{"label": o.get("label") or o.get("value"), "description": o.get("description") or ""}
-                                for o in opts if isinstance(o, dict)]})
-        keys.append((f.get("key"), f["type"] == "multiselect", {o.get("label") or o.get("value"): o.get("value")
-                                                               for o in opts if isinstance(o, dict)}))
+        if f.get("hidden"):
+            continue
+        key = f.get("key")
+        if not isinstance(key, str) or not key.strip() or key in seen:
+            return None, []
+        seen.add(key)
+        opts = f.get("options", [])
+        multi = f.get("type") == "multiselect"
+        if (not isinstance(opts, list) or not all(isinstance(o, dict) and "value" in o for o in opts)
+                or (not multi and f.get("type") != "string") or (not opts and (multi or not allow_text))):
+            return None, []
+        title = "\n".join(t for t in (f.get("title"), f.get("description")) if isinstance(t, str) and t) or key
+        if not opts and (SECRET.search(" ".join((key, title, str(form.get("title")), str(form.get("description")))))
+                         or f.get("format") == "password" or f.get("writeOnly") or f.get("secret") or f.get("sensitive")):
+            return None, []
+        if not raw and isinstance(form.get("description"), str) and form["description"]:
+            title = form["description"] + "\n" + title
+        raw.append({"question": title, "header": form.get("title") or "", "multiSelect": multi and f.get("maxItems") != 1,
+                    "options": [{"label": o.get("label") or o["value"], "description": o.get("description") or ""}
+                                for o in opts] or [text_option()]})
+        keys.append((key, multi, {o.get("label") or o["value"]: o["value"] for o in opts}))
     return (raw or None), keys
+
+
+def _form_text(form):
+    """Visible prompt only. Never serialize hidden fields, defaults or opaque option values."""
+    lines = [form.get("title"), form.get("description")]
+    for f in form.get("fields") or []:
+        if isinstance(f, dict) and not f.get("hidden"):
+            lines.extend([f.get("title") or f.get("key"), f.get("description")])
+            for o in f["options"] if isinstance(f.get("options"), list) else []:
+                if isinstance(o, str):
+                    lines.append(o)
+                elif isinstance(o, dict):
+                    lines.extend([o.get("label") or o.get("value"), o.get("description")])
+    return "\n".join(line for line in lines if isinstance(line, str) and line)
 
 
 def opencode2_output(t) -> bool:
@@ -280,9 +305,9 @@ class OpenCodeV2Agent(OpenCodeAgent):
         elif kid and t == "session.execution.started":
             self.children[p["sessionID"]].pop("done", None)
         if t == "permission.asked" and (mine or kid):
-            self._on_perm(to_v1_request(p))
+            self._on_perm(to_v1_request(p), original=p)
         elif t == "permission.asked" and isinstance(p.get("sessionID"), str) and self.sid:
-            self._bg(self._adopt(p["sessionID"], lambda: self._on_perm(to_v1_request(p))))
+            self._bg(self._adopt(p["sessionID"], lambda: self._on_perm(to_v1_request(p), original=p)))
         elif t == "permission.replied":
             rid = p.get("requestID")
             f = self.pending.get(rid)
@@ -398,37 +423,52 @@ class OpenCodeV2Agent(OpenCodeAgent):
             self._offer_models()
 
     async def _form(self, form: dict) -> None:
-        """form.created → one question card (choices only); anything else, a cancel / timeout → the form is cancelled and the
-        model is told nobody chose (it asks in text)."""
+        """Return one signed answer for the entire form, never a partial selection."""
+        from . import harness_dialog
         from .approvals import norm_questions
+        sid = self.sid if form.get("sessionID") is None else form["sessionID"]
+        if not sid or (sid != self.sid and sid not in self.children):
+            return
         fid = form["id"]
         gone = asyncio.get_running_loop().create_future()
         self.questions[fid] = gone
         client = self.client
-        sid = form.get("sessionID") if form.get("sessionID") in self.children else self.sid
         answer = None
-        autonomous = False
+        autonomous = owner = False
         try:
-            raw, keys = form_questions(form)
-            card = norm_questions(self._label(raw, sid)) if raw and not self.research else None
             with self._src_ctx(sid):
-                if card is not None and self._req_src(sid) is not None and self._refused():
-                    card = None                         # S3: a group member's sub-agent asks the owner nothing
+                allowed = not self.research and not (self._req_src(sid) is not None and self._refused())
+                owner = allowed and harness_dialog.owner(self)
+                raw, keys = form_questions(form, allow_text=owner) if allowed else (None, [])
+                card = norm_questions(self._label(raw, sid)) if raw else None
+                if owner and card is None:
+                    harness_dialog.fallback(self, _form_text(form) or "OpenCode")
                 if card is not None:
                     from .continuation import agent_question
                     outcome, picks = await agent_question(self, card, gone)
                     autonomous = outcome == "autonomous"
+                    if owner and outcome == "no_device":
+                        harness_dialog.fallback(self, _form_text(form))
                     if outcome == "answer" and picks:
                         answer = {}
                         for (key, multi, values), q, pk in zip(keys, card, picks):
-                            labels = [pk] if isinstance(pk, str) else [q["o"][n - 1]["l"] for n in pk]
-                            vals = [pk] if isinstance(pk, str) else [values.get(lab, lab) for lab in labels]
+                            if not values and not isinstance(pk, str):
+                                self.local_only("未填写文字，表单未提交。 / Missing text. Form not submitted.")
+                                answer = None
+                                break
+                            if isinstance(pk, str) and not harness_dialog.safe_card(pk):
+                                self.local_only("敏感内容未提交。 / Sensitive answer not submitted.")
+                                answer = None
+                                break
+                            vals = [pk] if isinstance(pk, str) else [values[q["o"][n - 1]["l"]] for n in pk]
                             answer[key] = vals if multi else vals[0]
-        except Exception:  # noqa: BLE001 — fail closed: cancelled
+        except Exception:  # noqa: BLE001 — no partial reply or error details
             answer = None
+            if owner and not gone.done():
+                self.local_only("OpenCode 表单未提交。 / OpenCode form not submitted.")
         finally:
             self.questions.pop(fid, None)
-        if gone.done() or not client or self.client is not client:
+        if gone.done() or not client or self.client is not client or (sid != self.sid and sid not in self.children):
             return
         if autonomous:
             # The native form cannot carry free-text policy in an enum field. Add a
@@ -446,7 +486,7 @@ class OpenCodeV2Agent(OpenCodeAgent):
                 await client.request("DELETE", f"/api/session/{quote(sid)}/form/{quote(fid)}")
 
     async def _reply_permission(self, rid: str, reply: str, msg: str, sid=None) -> None:
-        body = {"decision": reply} if reply == "once" else {"decision": "reject", "message": msg}
+        body = {"decision": reply} if reply in ("once", "always") else {"decision": "reject", "message": msg}
         sid = sid or self.sid
         if sid != self.sid and sid not in self.children:
             return                   # the admitted child is gone, never retarget to the parent
@@ -491,7 +531,7 @@ class OpenCodeV2Agent(OpenCodeAgent):
                     if rid not in live and not f.done():
                         f.set_result(True)
                 for r in valid:
-                    self._on_perm(to_v1_request({**r, 'sessionID': sid}))
+                    self._on_perm(to_v1_request({**r, 'sessionID': sid}), original=r)
             await self._catch_up()
             if not self._sync_current(owner):
                 return

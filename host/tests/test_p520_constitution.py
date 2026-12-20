@@ -6,16 +6,17 @@ from agentj import main_identity
 
 class Constitution520(unittest.TestCase):
     def test_verified_bilingual_uv_only_waiting(self):
-        self.assertEqual(main_identity.verify_core()['version'], 26)
+        # fcb6c00ffc (0.31.19 owner-UV self modification): pin verified v31 and every bilingual rule below.
+        self.assertEqual(main_identity.verify_core()['version'], 33)
         rules = {
-            'zh': ('全放行档只等扫指纹级（UV）', '非 UV 自动执行并记录',
+            'zh': ('默认档指纹清单由主机验证（UV），同一次命令不重复请示；全放行档不弹卡', '全放行档全部自动执行并记录',
                    '来源判定、回合类型、待核对或普通卡', '非全放行档可普通按钮卡',
-                   'UV、凭据规则和底层硬限制不解除'),
-            'en': ('wait only for fingerprint-level user verification (UV)',
-                   'execute and log every non-UV action automatically',
+                   '凭据规则和底层硬限制不解除'),
+            'en': ('Default requires UV for listed actions; Full access shows no cards. Never re-ask for the same command',
+                   'execute and log every action automatically',
                    'source classification, turn type, pending verification or ordinary cards',
                    'Ordinary button cards belong only to other modes',
-                   'UV, credential rules and hard harness limits remain'),
+                   'Credential rules and hard harness limits remain'),
         }
         for lang, markers in rules.items():
             text = (main_identity.DATA / f'core.{lang}.md').read_text()

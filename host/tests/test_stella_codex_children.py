@@ -9,8 +9,23 @@ from agentj import provenance, approval_review
 from agentj.agent_codex import CodexAgent
 
 
+async def sign_command(case, command):
+    from agentj import approvals, wire
+    for _ in range(400):
+        if case.h.questions or case.agent._answer.called:
+            break
+        await asyncio.sleep(.005)
+    q, = case.h.questions.values()
+    case.agent._answer.assert_not_called()
+    case.assertIn(command, q.qs[0]['h'])
+    case.assertEqual(['accept', 'acceptForSession', 'decline', 'cancel'], [o['l'] for o in q.qs[0]['o']])
+    msg = approvals.question_message(case.h.channel, case.ph.did, q.qid, 'answer', q.qs, [[1]])
+    case.h._q_answer(case.s, dict(id=q.qid, sig=wire.b64u(case.ph.sk.sign(msg)), pick=[[1]]))
+    case.assertEqual('answer', q.fut.result()[0])
+
+
 class Children(unittest.IsolatedAsyncioTestCase):
-    def make(self, source=None):
+    def make(self, source=None, *, rebound=False):
         a = object.__new__(CodexAgent)
         origin = dict(message_id=1, root_message_id=1, session='epoch', channel='phone',
                       verified=True, suspicious=False, task_record='message:epoch:1', chain=[])
@@ -32,10 +47,23 @@ class Children(unittest.IsolatedAsyncioTestCase):
             src = provenance.turn_source(a)
             if provenance.untrusted_turn(a):
                 return {'behavior': 'deny', 'message': 'Unverified source'}
-            self.assertEqual(approval_review.snapshot(h)['task_record'], 'message:epoch:1')
+            if rebound:
+                self.assertEqual(approval_review.snapshot(h)['task_record'], 'message:epoch:2')
+            else:
+                self.assertEqual(approval_review.snapshot(h)['task_record'], 'message:epoch:1')
             self.cards.append(args[0])
             return {'behavior': 'allow'}
         self.cards = []
+        # This tiny harness mocks the paired endpoint. The real Host below verifies its signature.
+        h.agent_cfg, h._approvers = a.cfg, lambda: ['phone']
+        h._task_id = lambda: origin['task_record']
+        h._approval_live_authority = lambda: origin['task_record']
+        async def select(qs, *, gone, native_menu, meta):
+            self.assertTrue(native_menu)
+            self.assertEqual([o['l'] for o in qs[0]['o']], ['accept', 'acceptForSession', 'decline', 'cancel'])
+            meta['device'] = 'phone'
+            return 'answer', [[1]]
+        h.question = select
         h.ask = AsyncMock(side_effect=ask)
         return a, send
 
@@ -46,6 +74,8 @@ class Children(unittest.IsolatedAsyncioTestCase):
     async def request(self, a, command='ls /tmp', child='child'):
         a._on_request(dict(id=100, method='item/commandExecution/requestApproval', params=dict(
             threadId=child, turnId='childturn', itemId='call', command=command, cwd='/tmp')))
+        if a is getattr(self, 'agent', None):
+            await sign_command(self, command)
         while a.tasks:
             await asyncio.gather(*list(a.tasks))
         return a._answer.call_args.args[1]
@@ -211,6 +241,7 @@ class RealHost(unittest.IsolatedAsyncioTestCase):
         Children.spawn(self, a); a.cur_send = None
         a._on_request(dict(id=101, method='item/commandExecution/requestApproval', params=dict(
             threadId='child', turnId='childturn', command='rm /tmp/synthetic-stella', cwd=a.cfg['dir'])))
+        await sign_command(self, 'rm /tmp/synthetic-stella')
         for _ in range(100):
             if self.h.asks and any(frame.get('t') == 'ask' for _, frame in self.sent): break
             await asyncio.sleep(.005)

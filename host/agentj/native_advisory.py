@@ -4,9 +4,7 @@ Claude Code 2.1.323 shows a one-time "We recommend compacting earlier" dialog at
 `waiting` / "dialog open"). It swallowed the phone's `/compact`, the host waited 10 minutes in silence, and the phone
 messages behind it were written to a native queue that never dequeued them.
 
-- `advisory`: the exact dialog (shared_menu.detect → `autocompact_offer`), on the native Agent J itself started on its own
-  pty, with the registry agreeing → one Esc ("not now": nothing changes). Never another dialog, never a permission box,
-  never the owner's own terminal (there it is the owner's menu card).
+- No automatic response to a native dialog. The owner chooses on the signed menu card.
 - `watch` / `unaccepted`: a native that stays `waiting` with nothing on the phone for it, or took a phone message into its
   queue and never dequeued it, is said so once per episode: the queue card's `stuck` flag, and for a dialog one notice
   with the existing 「重启 Agent」 button.
@@ -23,7 +21,6 @@ from .text import pick
 
 CONTROL_ACCEPT_WAIT = 30.0     # s for the native to take a typed /compact · /clear (PreCompact · SessionStart(clear))
 CONTROL_SETTLE_S = 2.0         # s the registry must stay idle after a turn end before a control is typed
-ADVISORY_CONFIRM_S = 3.0       # s the registry may lag the screen; after it the dialog is offered as an ordinary menu card
 STUCK_WAITING_S = 45.0         # s of registry `waiting` with no ask / menu / card of ours before it is called stuck
 CLI_RESTART_WAIT = 120.0       # s `agentj agent restart` waits for a running turn before it restarts anyway
 STUCK_HELD_S = 30.0            # s a held message may still be dequeued (after CLAUDE_INPUT_WAIT) before the native is stuck
@@ -73,46 +70,21 @@ def pty_identity(a):
 
 
 async def advisory(a, info) -> str:
-    """Desk._poll saw the autocompact offer. → "closed" (Esc sent, dialog gone) · "wait" (not yet corroborated) ·
-    "card" (not ours to press: offer it like any other menu)."""
-    from .shared_menu import detect
-    now = time.monotonic()
+    """Compatibility for older callers. Only the signed card can act on an offer."""
+    if a.state.status == 'waiting' or a.host.stopped() or a.halting:
+        return 'wait'
     target = pty_identity(a)
-    ident = session_identity(a.session)
-    ep = a.__dict__.get("_advisory_ep")
-    if not ep or ep["id"] != ident:
-        ep = a._advisory_ep = {"id": ident, "since": now, "tried": False}
-    if ep["tried"] or target is None:
-        return "card"
-    if a.state.status == "waiting" or a.host.stopped() is True:
-        return "wait"                                   # a permission card / Stop everything: nothing is typed
+    session = a.session
     row = await asyncio.to_thread(registry, a)
-    if not row or row.get("status") != "waiting" or row.get("waitingFor") != "dialog open":
-        return "wait" if now - ep["since"] < ADVISORY_CONFIRM_S else "card"
-    desk = a.menu_desk
-    if (a.halting or desk.blocked() or a.host.agent is not a or pty_identity(a) != target
-            or session_identity(row) != ident or a.state.status == "waiting"
-            or not desk.surface.valid or desk.surface.pending or detect(desk.surface.text()) != info):
-        return "wait"
-    ep["tried"] = True
-    try:
-        os.write(a.master, b"\x1b")
-    except OSError:
-        return "card"
-    closed = False
-    for _ in range(12):
-        await asyncio.sleep(.25)
-        if pty_identity(a) != target or a.halting or desk.blocked():
-            return "wait"
-        text = desk.surface.text()
-        if desk.surface.valid and not desk.surface.pending and text and detect(text) != info:
-            closed = True
-            break
-    _log(a, "shared_native_notice", kind="autocompact_offer", action="not_now", result="closed" if closed else "still_open")
-    if not closed:
-        return "card"
-    a._advisory_closed = a._settle_at = time.monotonic()
-    return "closed"
+    if (not row or row.get('status') != 'waiting' or row.get('waitingFor') != 'dialog open'
+            or session is not a.session or session_identity(row) != session_identity(session)
+            or pty_identity(a) != target or a.host.agent is not a or a.halting or a.menu_desk.blocked()):
+        return 'wait'
+    if target:
+        from .shared_menu import detect
+        if (detect(a.menu_desk.surface.text()) or {}).get('kind') != info['kind']:
+            return 'wait'
+    return 'card'
 
 
 def turn_ended(a) -> None:
@@ -231,6 +203,9 @@ def stuck(a, why, row=None, tell=True) -> bool:
                     f"to restart the main session; the conversation continues.")
         if not owned(a):
             text = unseen_text(lang)
+        from .shared_read_dialog import hint
+        if prompt := hint(a, row):
+            text = pick(lang, "请在 Agent J 主机的 Claude 窗口处理这次请求。", "Review this prompt in Claude on your computer.") + "\n" + prompt
         notice = getattr(a.host, "agent_recovery_notice", None)
         (notice if callable(notice) else a.host.agent_notice)(text)
     return True

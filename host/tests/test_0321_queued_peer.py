@@ -118,32 +118,43 @@ class QueuedPeer(binding.Binding):
             self.assertFalse(self.grant.live())
             self.assertIsNone(continuation.current(self.host))
 
+    def held(self):
+        """vr-dispatch-after-ticket-1220: unattested input proves nothing and ends the session's continuation
+        (deliver() asserts that), but the owner's fixed queued order is withdrawn only by a withdrawal: it is
+        admitted once, never as a controlled transport run, and its finish restores no authority."""
+        self.assertFalse(self.run.detached)
+        self.assertTrue(self.checkpoint()['ok'])
+        self.assertEqual({'ok': True}, self.control('ready', 902, key=self.key))
+        self.assertFalse(self.control('ready', 902, key=self.key)['ok'])
+        self.assertFalse(self.control('finish', 902, key=self.key, code=0)['ok'])
+        self.assertIsNone(continuation.current(self.host))
+
     def ready_once(self):
         self.assertTrue(self.checkpoint()['ok'])
         self.advance(3720 - 600)
         self.assertTrue(self.control('ready', 902, key=self.key)['ok'])
         self.assertFalse(self.control('ready', 902, key=self.key)['ok'])
 
-    async def test_a2_without_receipt_refuses_at_600(self):
+    async def test_a2_without_receipt_keeps_only_the_owner_order(self):
         self.queue()
         self.deliver(self.peer())
         with mock.patch.object(self.host.st, 'log') as log:
-            self.reject()
-        log.assert_any_call('busy_dispatch_refused', reason='grant_inactive')
+            self.held()
+        self.assertNotIn('grant_inactive', [c.kwargs.get('reason') for c in log.call_args_list])
 
     async def test_missing(self):
         self.queue()
         msg = self.peer()
         msg['origin'] = {'kind': 'peer'}
         self.deliver(msg, 'relayed_or_mode')
-        self.reject()
+        self.held()
 
     async def test_spoof(self):
         self.queue()
         msg = self.peer()
         msg['origin']['name'] = next(iter(provenance.FROM_NAMES))
         self.deliver(msg, 'agentj_names')
-        self.reject()
+        self.held()
 
     async def test_peer_then_revoke(self):
         self.queue()
@@ -162,7 +173,7 @@ class QueuedPeer(binding.Binding):
         send = Send('say', 'fixture', 2, source={'kind': 'system', 'role': 'owner'})
         continuation.accepted(self.agent, send)
         self.assertFalse(self.grant.live())
-        self.reject()
+        self.held()
 
     async def test_host_system_delivery(self):
         self.queue()
@@ -268,14 +279,14 @@ class QueuedPeer(binding.Binding):
         msg = self.notice()
         msg['message']['content'] += ' changed'
         self.deliver(msg)
-        self.reject()
+        self.held()
 
     async def test_forwarded_id(self):
         self.queue()
         msg = self.notice()
         msg['origin']['msg_id'] = str(uuid.uuid4())
         self.deliver(msg)
-        self.reject()
+        self.held()
 
     async def test_proof_never_overrides_revocation(self):
         self.queue()
@@ -321,7 +332,7 @@ class QueuedPeer(binding.Binding):
         msg = self.notice()
         self.host.queued_notice_acks.clear()
         self.deliver(msg)
-        self.reject()
+        self.held()
 
     async def test_forwarded_between_sessions(self):
         self.queue()
@@ -330,14 +341,14 @@ class QueuedPeer(binding.Binding):
         ack = self.host.queued_notice_acks[mid]
         self.host.queued_notice_acks[mid] = replace(ack, receiver=(*ack.receiver[:3], 'other-session'))
         self.deliver(msg)
-        self.reject()
+        self.held()
 
     async def test_changed_frame_with_identical_content(self):
         self.queue()
         msg = self.notice()
         msg['promptId'] = 'different'
         self.deliver(msg)
-        self.reject()
+        self.held()
 
     async def test_review_revocation_before_ready(self):
         self.queue()

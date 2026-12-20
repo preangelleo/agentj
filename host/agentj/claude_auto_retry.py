@@ -5,7 +5,7 @@ import os
 import re
 import time
 
-from . import approval_offlist, approval_review, approvals, danger, provenance
+from . import approval_level, approval_offlist, approval_review, approvals, danger, provenance
 from .list_approval import NativeContext
 
 _DENIAL = re.compile(r"^\[(Destructive or Unwanted Actions|Undermining Oversight)\](?:\s|$)")
@@ -103,7 +103,8 @@ class Retry:
         answer = await host.ask("Bash", inp, gone=gone, ttl=target.until - time.monotonic(), batch=False,
                                 grant_info=True, _harness_permission=True, _native_context=target)
         proof = answer.get("grant_info") or {}
-        if (answer.get("behavior") != "allow" or proof.get("uv") is not True
+        # vr-full-allow-zero-card-1220c: a live signed Full access allow stands in for the one-time UV.
+        if (answer.get("behavior") != "allow" or not (proof.get("uv") is True or approval_level.zero_card_proof(host, proof))
                 or not all(proof.get(key) for key in ("rid", "device", "sign_pub"))):
             self.used = True
             return denial

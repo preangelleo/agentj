@@ -368,8 +368,11 @@ class OwnerDispatchTyping(unittest.TestCase):
 
     def test_scheduler_marks_owner_started(self):
         src = (AJ / "agentj" / "tasks.py").read_text()
-        # security 0310 H1-r: only the host-held phone / account enable marks a run (never the main thread's turn state)
-        self.assertIn('rec["owner_started"] = owner_schedule\n', src)
+        # security 0310 H1-r: never the main thread's turn state alone. vr-0324-release-1220b (Jarvis ruling 12-20 item 1):
+        # besides the phone / account enable, only a request whose kernel-verified caller (this connection's
+        # application_ingress frame: the owner's terminal, or a process of the current untainted owner turn) marks a run.
+        self.assertIn('rec["owner_started"] = owner_schedule or via == "terminal" or (\n', src)
+        self.assertIn('agent, frame = getattr(self.host, "agent", None), application_ingress.current(self.host)\n', src)
         self.assertIn('provenance.task_run(owner=rec.get("owner_started") is True)', src)
 
     def test_scheduler_request_marks_only_phone_enabled_schedules(self):

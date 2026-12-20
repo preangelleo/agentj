@@ -66,12 +66,25 @@ class _St:
 
 class _Host:
     def __init__(self, cfg, goal_live=False):
+        import asyncio
+        from types import SimpleNamespace
         self.st = _St()
+        self.hist = SimpleNamespace(epoch="fixture")
+        self.stopping = asyncio.Event()
+        self._approvers = lambda: ["fixture"]
+        self.st.sign_key = lambda device: b"fixture-key"
+        self._task_id = self._approval_live_authority = lambda: "fixture"
+
         self.agent = type("Owner", (), {"native_source": {"kind": "terminal", "role": "owner"}})()
         self.asked = []
         self.goals = type("G", (), {"current": lambda s: {"x": 1} if goal_live else None})()
         self.task_label = None
         self.agent_cfg = cfg
+
+    async def question(self, card, *, gone, native_menu, meta):
+        assert native_menu and [o["l"] for o in card[0]["o"]] == ["once", "always", "reject"]
+        meta["device"] = "fixture"
+        return "answer", [[1]]
 
     def stopped(self):
         return False

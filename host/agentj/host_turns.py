@@ -6,13 +6,22 @@ import contextlib
 import contextvars
 import json
 import os
+import re
 from pathlib import Path
 
 KINDS = ("heartbeat", "background_done", "compact_resume", "approval_review")
 # Listing branches only: jcards_todo.command / jcards_cal.command / jcards list / uv list / inbox avatar-log (read-only).
-AGENTJ_READ = (("card", "list"), ("card", "todo", "list"), ("card", "todo", "due"), ("card", "cal", "list"),
-               ("card", "cal", "due"), ("uv", "list"), ("inbox", "avatar-log"))
-READERS = frozenset({"cat", "head", "tail", "nl", "wc"})
+DUE = (("card", "todo", "due"), ("card", "cal", "due"))
+DUE_COMMANDS = tuple("agentj " + " ".join(shape) for shape in DUE)
+DUE_ONLY = frozenset(c + flag for c in DUE_COMMANDS for flag in ("", " --json"))
+AGENTJ_READ = (("card", "list"), ("card", "todo", "list"), ("card", "cal", "list"),
+               *DUE, ("uv", "list"), ("inbox", "avatar-log"))
+REPORT_READERS = ("cat", "head", "tail")
+READERS = frozenset((*REPORT_READERS, "nl", "wc"))
+READ_TOOL, LIST_DIR = "Read", "ls"
+FILTERS = {"grep": "grep", "sed": "sed -n"}
+SYSTEM_READS = (READ_TOOL, *REPORT_READERS, LIST_DIR, *FILTERS.values(), *DUE_COMMANDS)
+READ_HINT = ", ".join(SYSTEM_READS)
 _VALUE_FLAGS = {"head": {"-n", "-c"}, "tail": {"-n", "-c"}}
 _FLAGS = {"cat": {"-n", "-b", "-A", "-v", "-E", "-T", "-s"}, "nl": {"-ba"}, "wc": {"-l", "-w", "-c", "-m"},
           "head": set(), "tail": set()}
@@ -122,6 +131,39 @@ def _target(real):
     if real and os.path.isfile(real) and real.endswith(".md") and any(_within(real, r) for r in _skill_roots()):
         return "skill_doc"
     return None
+
+
+def filter_operands(simple):
+    """Return filenames only. A grep pattern cannot introduce options, sed may only print line ranges."""
+    args = list(simple.args)
+    if simple.name == "grep":
+        while args and re.fullmatch(r"-[EFivnchHwxoq]+", args[0]):
+            args.pop(0)
+        if args[:1] == ["--"]:
+            args.pop(0)
+        elif args and args[0].startswith("-"):
+            return None
+        if not args or not args.pop(0):
+            return None
+    elif (simple.name == "sed" and len(args) >= 2 and args[0] == "-n"
+          and re.fullmatch(r"[0-9]+(?:,[0-9]+)?p", args[1])):
+        args = args[2:]
+    else:
+        return None
+    return None if any(not w or w.startswith("-") for w in args) else args
+
+
+def filter_line(text, commands):
+    """danger.lex flattens control operators. Retain only |, && and ; outside literal quotes."""
+    if len(text) > 8192 or any(c in text for c in "$`<>\\\n\r\x00"):
+        return False
+    line = re.sub(r"""(?:'[^']*'|"[^"]*")""", "Q", text)
+    if re.search(r"""['"(){}*?#\[\]~!]""", line):
+        return False
+    parts = re.split(r"([|&;]+)", line)
+    return (len(parts) == len(commands) * 2 - 1 and all(w.strip() for w in parts[::2])
+            and all(op in ("|", "&&", ";") and (op == "|") == cmd.piped
+                    for op, cmd in zip(parts[1::2], commands[1:])))
 
 
 def _operands(simple):

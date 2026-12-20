@@ -1,9 +1,12 @@
 import { keysSet } from './api.js';
 import { ask1, gen, isReady } from './session.js';
-import { el, confirmSheet } from './ui.js';
+import { open as editText } from './text-editor.js';
+import { el, confirmSheet, toast } from './ui.js';
 import { t, onLang } from './t.js';
 
 export const TTS_KEYS = ['provider', 'compress', 'model'].map(name => 'voice.tts.shared_' + name);
+TTS_KEYS.push('voice.tts.voice_hints');
+const KINDS = ['reply', 'poem', 'english'];
 const PROVIDERS = ['phone', 'elevenlabs', 'volcengine'];
 const SETUP_KEYS = {
   ELEVENLABS_API_KEY: 'elevenlabs',
@@ -36,14 +39,18 @@ export function render() {
   const busy = savePending || !isReady();
   const provider = el('tts-provider');
   const providers = PROVIDERS.filter(name => view.providers.includes(name));
-  options(provider.id, providers.map(name => [name, t('tts.provider.' + name)]), view.provider);
-  provider.disabled = busy || providers.length < 2;
-  el('tts-provider-note').hidden = view.provider === 'phone' || view.legacy_reply === true;
+  const command = view.command === true;
+  options(provider.id, command ? [['command', t('tts.command')]] : providers.map(name => [name, t('tts.provider.' + name)]),
+    command ? 'command' : view.provider);
+  provider.disabled = command || busy || providers.length < 2;
+  el('tts-provider-note').hidden = command || view.provider === 'phone' || view.legacy_reply === true;
   el('tts-legacy-note').hidden = view.legacy_reply !== true;
   const voice = [view.voice?.name, view.voice?.id].filter(Boolean);
   el('tts-voice').textContent = voice.length ? [...new Set(voice)].join(' · ') : t(view.provider === 'phone' ? 'tts.voiceDefault' : 'tts.voiceUnset');
+  if (command) el('tts-voice').textContent = hintLines().join(' · ');
+  el('tts-assist').textContent = t(command ? 'tts.editHints' : 'tts.assist');
   el('tts-assist').disabled = busy;
-  const imported = (Array.isArray(view.imported) ? view.imported : []).find(row => row?.provider === view.provider);
+  const imported = !command && (Array.isArray(view.imported) ? view.imported : []).find(row => row?.provider === view.provider);
   el('tts-imported').hidden = !imported;
   el('tts-imported-note').textContent = imported ? t('tts.imported', { source: String(imported.source || '') }) : '';
   el('tts-import-remove').disabled = busy;
@@ -101,10 +108,43 @@ async function save(index, value) {
     const ok = await hooks.set(TTS_KEYS[index], value);
     if (ok) await refresh();
     else hooks.failed();
+    return ok;
   } finally {
     savePending = false;
     render();
   }
+}
+
+function hintLines() {
+  return KINDS.map(kind => t('tts.hint.' + kind) + ' = ' + (view.voice_hints?.[kind] || ''));
+}
+
+function editHints() {
+  if (!view?.command) return hooks.assist();
+  const connection = gen(), at = visit;
+  const labels = KINDS.map(kind => t('tts.hint.' + kind));
+  editText({
+    title: t('tts.editHints'), trigger: el('tts-assist'), maxLength: 300,
+    value: hintLines().join('\n'),
+    save: text => {
+      if (connection !== gen() || at !== visit || !view?.command || !hooks.active()) {
+        toast(t('set.offline'));
+        return false;
+      }
+      const hints = { ...view.voice_hints };
+      const lines = text.trim().split('\n');
+      for (const [i, kind] of KINDS.entries()) {
+        const pair = lines[i]?.split('=').map(s => s.trim());
+        if (lines.length !== KINDS.length || pair?.length !== 2 || pair[0] !== labels[i]
+          || (pair[1] && !/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/.test(pair[1]))) {
+          toast(t('tts.badHint'));
+          return false;
+        }
+        hints[kind] = pair[1];
+      }
+      return save(3, hints);
+    }
+  });
 }
 
 export function configure(callbacks) {
@@ -112,7 +152,7 @@ export function configure(callbacks) {
   el('tts-provider').addEventListener('change', e => save(0, e.target.value));
   el('tts-compress').addEventListener('click', () => save(1, view?.compress === false));
   el('tts-model').addEventListener('change', e => save(2, e.target.value));
-  el('tts-assist').addEventListener('click', hooks.assist);
+  el('tts-assist').addEventListener('click', editHints);
   for (const button of el('tts-keys').querySelectorAll('[data-tts-key]')) {
     button.addEventListener('click', async () => {
       const at = visit;

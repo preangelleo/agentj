@@ -8,12 +8,14 @@ export function configureSharedSpeech(value) {
   const models = Array.isArray(value?.models) ? value.models : [];
   const model = models.find(item => item?.id === value.model) || models[0];
   const next = value && ['phone', 'elevenlabs', 'volcengine'].includes(value.provider) ? {
+    command: value.command === true, hints: JSON.stringify(value.voice_hints || {}),
     provider: value.provider, voice: value.voice?.id || '', legacyReply: value.legacy_reply === true,
     compress: value.compress !== false, model: value.model_unavailable ? '' : model?.id || ''
   } : null;
   // A model refresh changes the next reply. It cannot invalidate an active passage.
   const changed = next?.provider !== sharedPrefs?.provider || next?.voice !== sharedPrefs?.voice
-    || next?.legacyReply !== sharedPrefs?.legacyReply;
+    || next?.legacyReply !== sharedPrefs?.legacyReply
+    || next?.command !== sharedPrefs?.command || next?.hints !== sharedPrefs?.hints;
   sharedPrefs = next;
   return changed;
 }
@@ -32,7 +34,7 @@ export const speechFailureWhy = (error) => {
   const why=error?.why || error?.message;
   if (why==='offline' || why==='missing') return 'not_ready';
   if (why==='timeout') return 'network';
-  return ['novoice','empty','unsupported','engine','missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready','too_long'].includes(why)?why:'engine';
+  return ['custom_tts','unsafe_text','novoice','empty','unsupported','engine','missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready','too_long'].includes(why)?why:'engine';
 };
 
 /** P208: does this reading go through the spoken rewrite? auto = only for a local model / cloud voice (never the free phone path). */
@@ -115,12 +117,16 @@ export class Speaker {
   stop() {
     const id = this.id;
     this.gen++;
+    this.audioRequest?.abort();
+    this.audioRequest = null;
     clearTimeout(this.startTimer);
     this.utterance = this.restartUtterance = null;
     if (this.audio) {
       this.audio.onended = this.audio.onerror = null;
       this.audio.pause();
+      this.audio.loop = false;
       this.audio.removeAttribute('src');
+      this.audio.load?.();
     }
     if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
     if (this.unlockUrl) { URL.revokeObjectURL(this.unlockUrl); this.unlockUrl = null; }
@@ -169,7 +175,7 @@ export class Speaker {
       if (gen === this.gen) this.fail(id, speechFailureWhy(error));
     }
   }
-  async hostTap(id, { loop = false, shared = false, text } = {}) {
+  async hostTap(id, { loop = false, shared = false, text, cardKind, trigger, command } = {}) {
     if (this.id === id && this.audio && this.url) {
       if (this.audio.paused) return this.playAudio(id);
       if (!loop && shared) return this.stop();
@@ -184,8 +190,10 @@ export class Speaker {
     this.set(id, 'gen');
     const generation = this.gen;
     try {
-      const blob = await speechAudio(id, { shared, text });
+      this.audioRequest = window.AbortController && new window.AbortController();
+      const blob = await speechAudio(id, { shared, text, cardKind, trigger, command, signal: this.audioRequest?.signal });
       if (generation !== this.gen) return;
+      this.audioRequest = null;
       this.url = URL.createObjectURL(blob);
       this.audio.src = this.url;
       this.audio.loop = loop;
@@ -198,12 +206,13 @@ export class Speaker {
     }
   }
   /** Learning cards pass literal text and loop. Reply cards pass Markdown and a history turn ID. */
-  async tap(id, words, { raw = false, loop = false } = {}) {
+  async tap(id, words, { raw = false, loop = false, cardKind = raw ? 'learning' : 'reply', trigger = 'manual' } = {}) {
     const notification = typeof id === 'string' && id.startsWith('notification-');
     const shared = !notification && !!sharedPrefs && (raw || !sharedPrefs.legacyReply);
-    const host = shared ? sharedPrefs.provider !== 'phone' : !raw && !notification && prefs.tts?.mode && prefs.tts.mode !== 'phone';
+    const command = shared && sharedPrefs.command;
+    const host = shared ? command || sharedPrefs.provider !== 'phone' : !raw && !notification && prefs.tts?.mode && prefs.tts.mode !== 'phone';
     if (this.id === id && this.st === 'gen') return this.stop();
-    if (host) return this.hostTap(id, { loop, shared, text: raw ? words : undefined });
+    if (host) return this.hostTap(id, { loop, shared, cardKind, trigger, command, text: raw ? words : undefined });
     if (!supported()) { this.onState(id, 'failed', 'unsupported'); return; }
     const ss = window.speechSynthesis;
     if (this.id === id) {

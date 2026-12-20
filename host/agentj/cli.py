@@ -94,6 +94,9 @@ def cmd_init(a) -> None:
     from . import preferences
     preferences.ensure()
     working_root.record(st, root)
+    from . import directory_defaults
+    if directory_defaults.prepare(st, root) == "partial":
+        print("目录权限未全部写入，请在设置里核对。 / Some directory defaults could not be applied. Check Settings.")
     from . import wizard
     wizard.bootstrap_root(root, lang=preferences.get(preferences.effective(st), "appearance.language", "zh"))
     _refresh_root(st, root)

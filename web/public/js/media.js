@@ -154,6 +154,12 @@ const mb = (n) => (Math.round(n / MIB * 10) / 10).toFixed(1);
 
 /** The note a refused file leaves on its page. */
 export function skipText(s) {
+  if (s.why === 'too_big' && s.scope) {
+    const unit = s.max_bytes === 100_000_000 ? 1_000_000 : MIB;
+    const size = n => Number((n / unit).toFixed(2)) + (unit === MIB ? ' MiB' : ' MB');
+    return t(s.scope === 'page' ? 'media.skip.pageLimit' : 'media.skip.fileLimit',
+      {name: s.name, size: size(s.bytes), limit: size(s.max_bytes), used: size(s.used_bytes || 0)});
+  }
   const at = s.line ? t('media.skip.at', { line: s.line, hint: s.hint || '' }) : '';   // P424 #142: 「（第 3 行：sk…）」
   return t('media.skip.' + s.why, { name: s.name, mb: mb(s.bytes || 0) }) + at;
 }
@@ -168,12 +174,12 @@ export function orphanPunct(note, next) {
 const privateLabels = new WeakMap();
 onLang(() => { if(typeof document!=='undefined')for(const box of document.querySelectorAll('[data-private-file]'))privateLabels.get(box)?.(); });
 function skipCard(s) {
-  const box = mk('div', 'mskip', skipText(s));
-  if (!s.download || (!peer.privatefiles1&&!peer.privatefiles2)) return box;
+  if (!s.download || (!peer.privatefiles1&&!peer.privatefiles2)) return mk('div', 'mskip', skipText(s));
+  const box = mk('div', 'mskip');
   box.dataset.privateFile='1';
   const label=mk('span'),revoke=mk('button','aj-action aj-action--quiet',undefined,'aj-action','dialog'),button=mk(s.download.locator?'a':'button','aj-action aj-action--quiet',undefined,'aj-action','dialog'),limitation=mk('span');
   const supported=s.download.transport==='https1'&&peer.privatefiles2||typeof globalThis.showSaveFilePicker==='function';let revoked=false,progress=null;
-  const paint=()=>{label.textContent=s.name+' · '+t(revoked?'p0280.file.revoked':s.download.transport==='https1'?'p578.file.card':'p0280.file.card');revoke.textContent=t('p0280.file.revoke');button.textContent=progress===null?t('p0280.file.save'):t('p578.file.preparing',{n:progress});limitation.textContent=' '+t('p0280.file.unsupported');};
+  const paint=()=>{label.textContent=(s.scope==='page'?skipText(s)+' ':s.name+' · ')+t(revoked?'p0280.file.revoked':s.download.transport==='https1'?'p578.file.card':'p0280.file.card');revoke.textContent=t('p0280.file.revoke');button.textContent=progress===null?t('p0280.file.save'):t('p578.file.preparing',{n:progress});limitation.textContent=' '+t('p0280.file.unsupported');};
   revoke.type='button';revoke.onclick=async()=>{
     revoke.disabled=true;
     try{await revokeFile(s.download);revoked=true;revoke.hidden=true;button.hidden=true;limitation.hidden=true;paint();}
@@ -199,7 +205,8 @@ function strip(words) {
 }
 const pageKey = (p, items, skips) => (p && p.id !== null && (items.length || skips.length)
   ? JSON.stringify([p.id, p.end, items.map((m) => m.mid),
-      skips.map(({name, why, bytes, line, hint, download}) => [name, why, bytes, line, hint, download?.id, download?.expires])]) : null);
+      skips.map(({name, why, bytes, line, hint, download, ref, scope, used_bytes, max_bytes}) =>
+        [name, why, bytes, line, hint, download?.id, download?.expires, ref, scope, used_bytes, max_bytes])]) : null);
 
 const plainRefs = new WeakMap();
 const refName = (ref) => normRef(ref).split(/[/\\]/).filter(Boolean).pop() || '';

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from agentj import approval_review, approvals, list_approval
+from agentj import approval_review, approvals, list_approval, wire
 from agentj.list_approval import PermissionContext
 import test_p0zhh_claude_children as native
 import test_rtaj_permtool as link
@@ -33,6 +33,20 @@ class ChildExpiry(unittest.IsolatedAsyncioTestCase):
                 return value
             await asyncio.sleep(.004)
         self.fail('approval lifecycle did not reach the expected state')
+
+    async def sign_native(self, command='printf protected-fixture'):
+        # Agent J's approval and the original Claude prompt are separate signed decisions.
+        await self.until(lambda: self.host.questions)
+        q, = self.host.questions.values()
+        row, = q.qs
+        self.assertTrue(q.choices_only)
+        self.assertEqual(row['q'], 'Bash')
+        self.assertEqual(json.loads(row['h']), {'command': command})
+        self.assertEqual([o['l'] for o in row['o']], ['allow', 'deny'])
+        self.assertFalse(any(f['t'] == 'answer' for f in self.link_frames))
+        msg = approvals.question_message(self.host.channel, self.phone.did, q.qid, 'answer', q.qs, [[1]])
+        self.host._q_answer(self.remote, dict(id=q.qid, pick=[[1]], sig=wire.b64u(self.phone.sk.sign(msg))))
+        self.assertEqual(q.fut.result()[:3], ('answer', [[1]], self.phone.did))
 
     async def begin(self, command='printf protected-fixture', ttl=.05, *, child=True):
         if child:
@@ -89,7 +103,7 @@ class ChildExpiry(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.assertFalse(task.done())
         await self.host._answer(session, self.phone.answer(self.host._ask_msg(fresh, session), True))
-        await asyncio.wait_for(task, 2)
+        await asyncio.wait_for(asyncio.gather(self.sign_native(), task), 2)
         self.assertEqual([wire['behavior'] for wire in self.link_frames if wire['t'] == 'answer'], ['allow'])
         rows = approvals.read_log(self.host.st)
         self.assertEqual([(row['id'], row['reason'], row['decision']) for row in rows if row['id'] in (old.rid, fresh.rid)],
@@ -136,7 +150,7 @@ class ChildExpiry(unittest.IsolatedAsyncioTestCase):
         await self.host._answer(self.remote, old_signature)
         self.assertFalse(task.done())
         await self.host._answer(self.remote, self.phone.answer(self.host._ask_msg(fresh, self.remote), True))
-        await asyncio.wait_for(task, 2)
+        await asyncio.wait_for(asyncio.gather(self.sign_native(command), task), 2)
         self.assertEqual([frame for frame in self.link_frames if frame['t'] == 'answer'],
                          [{'t': 'answer', 'id': 7, 'behavior': 'allow', 'updatedInput': {'command': command}}])
         self.agent.submit.assert_not_called()
@@ -217,7 +231,7 @@ class ChildExpiry(unittest.IsolatedAsyncioTestCase):
         # Advance the waiter side of the clock after the phone-side commitment.
         clock = SimpleNamespace(monotonic=lambda: old.deadline + .1, time=time.time)
         with mock.patch.object(list_approval, 'time', clock):
-            await asyncio.wait_for(task, 2)
+            await asyncio.wait_for(asyncio.gather(self.sign_native(), task), 2)
         self.assertEqual([wire['behavior'] for wire in self.link_frames if wire['t'] == 'answer'], ['allow'])
         self.assertEqual(old.review_state, 'executing')
         self.assertFalse(self.host.asks)

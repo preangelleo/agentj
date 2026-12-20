@@ -108,6 +108,20 @@ class ClaudePath(_Base):
             answers.append(obj)
         with mock.patch.object(self.h, '_perm_send', side_effect=fake_send):
             task = asyncio.create_task(self.h._perm_ask(w, {'id': 1, 'tool': tool, 'input': inp}, {}))
+            from agentj import approvals, wire
+            for _ in range(400):
+                if task.done() or self.h.asks or self.h.questions:
+                    break
+                await asyncio.sleep(.005)
+            if self.h.questions:
+                self.assertEqual(approval_offlist.source(self.h)['trust'], 'owner')
+                q, = self.h.questions.values()
+                self.assertEqual(tool, q.qs[0]['q'])
+                self.assertEqual(['allow', 'deny'], [o['l'] for o in q.qs[0]['o']])
+                self.assertEqual([], answers)
+                msg = approvals.question_message(self.h.channel, self.ph.did, q.qid, 'answer', q.qs, [[1]])
+                self.h._q_answer(self.s, dict(id=q.qid, sig=wire.b64u(self.ph.sk.sign(msg)), pick=[[1]]))
+                self.assertEqual('answer', q.fut.result()[0])
             kind, extra = await self.outcome(task)
         return kind, extra, answers
 

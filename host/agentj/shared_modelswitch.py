@@ -1,7 +1,7 @@
 """Shared Claude model/effort: read native picker rows, verify cursor, press session-only `s`.
 
 Never writes settings or types model IDs. Refuse busy/blocked panes, permission dialogs and nonempty drafts.
-Only our own model-switch warning may be confirmed. Success requires the session status-line receipt (shared.py).
+A second warning belongs to its own signed choice on the menu desk. Success requires the session status-line receipt (shared.py).
 """
 from __future__ import annotations
 import re
@@ -182,7 +182,9 @@ def _pick(binary, pane, find, effort, sleep, seen, picked):
 
     def bail(why):
         t = screen(binary, pane) or ""
-        if picker_open(t) or confirm_open(t):
+        if confirm_open(t):
+            return "model_confirmation"
+        if picker_open(t):
             keys(binary, pane, "esc")
         return why
 
@@ -223,8 +225,7 @@ def _pick(binary, pane, find, effort, sleep, seen, picked):
     for _ in range(SETTLE_TRIES):
         text = look()
         if confirm_open(text):
-            keys(binary, pane, "enter")
-            continue
+            return "model_confirmation"
         if picker_open(text):
             continue
         return None
@@ -267,5 +268,6 @@ def apply(session, model, effort, sleep=time.sleep):
             why = _pick(binary, pane, default_index, None, sleep, seen, picked)
             if why is None:
                 why = _pick(binary, pane, lambda t: row_index(t, model), effort, sleep, seen, picked)
-    return {"result": SENT if why is None else FAILED, "why": why, "rows": seen or None,
+    result = SENT if why is None else BLOCKED if why == "model_confirmation" else FAILED
+    return {"result": result, "why": why, "rows": seen or None,
             "picked": key_of(picked[-1]) if picked and not picked[-1].startswith("Default") else None}

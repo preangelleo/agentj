@@ -106,6 +106,23 @@ class _Matrix(base._Base):
                     answers.append(obj)
                 with mock.patch.object(self.h, '_perm_send', side_effect=fake_send):
                     task = asyncio.create_task(self.h._perm_ask(w, {'id': 1, 'tool': tool, 'input': inp}, {}))
+                    # The native prompt requires an owner signature. It must never create an extra
+                    # host approval, nor invite a phone answer on behalf of a non-owner.
+                    from agentj import approvals, wire
+                    for _ in range(400):
+                        if task.done() or self.h.asks or self.h.questions:
+                            break
+                        await asyncio.sleep(.005)
+                    if self.h.questions:
+                        self.assertEqual(approval_offlist.source(self.h)['trust'], 'owner')
+                        q, = self.h.questions.values()
+                        self.assertEqual(q.qs[0]['q'], tool)
+                        self.assertEqual([o['l'] for o in q.qs[0]['o']], ['allow', 'deny'])
+                        sign = approvals.question_message(self.h.channel, self.ph.did, q.qid, 'answer', q.qs, [[1]])
+                        self.h._q_answer(self.s, dict(id=q.qid, sig=wire.b64u(self.ph.sk.sign(sign)), pick=[[1]]))
+                        self.assertEqual(q.fut.result()[0], 'answer')
+                    elif approval_offlist.source(self.h)['trust'] == 'owner':
+                        self.assertTrue(self.h.asks or (answers and answers[-1]['behavior'] == 'deny'))
                     kind, _ = await self.outcome(task)
                 return kind, answers[-1]['behavior'] if answers else None
             flag = {'_harness_permission': True} if entry == 'flagged' else {}
@@ -273,7 +290,7 @@ class CardListInventory(unittest.TestCase):
         self.assertEqual({'AskUserQuestion', 'SandboxOnce', 'AuthRescue', 'AgentJBoundedPlan', 'company.write',
                           'agentj core mcp add', 'agentj learn', 'agentj plaza',
                           'FriendsTellOnce', 'agentj local record', 'agentj local relink',
-                          'agentj relay', 'agentj google youtube upload',
+                          'agentj data', 'agentj relay', 'agentj google youtube upload',
                           'agentj notify allow',   # R-0087: held-notify registration card
                           'agentj unlock-self'}, set(approval_offlist.CARD_LIST))   # 0319 (chairman 12-15): owner unlock card
         self.assertEqual({'AskUserQuestion'}, set(approval_offlist.NATIVE_CARDS))

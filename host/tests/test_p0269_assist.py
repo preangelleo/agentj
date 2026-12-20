@@ -413,12 +413,14 @@ class Tasks(_TaskRig):
         self.assertNotIn("0269-assist-canary", await alogs(self.st))
         self.assertNotIn("0269-assist-canary", self.st.controls_path.read_text() if self.st.controls_path.exists() else "")
         self.assertEqual(assist.read_grant(self.st)["seq"], 1)
-        # provenance: rank 1, delegated, never the owner
-        self.assertEqual(provenance.rank(send.source), 1)
+        # c2da9e292b / ADR-0372 (8c832d57c5). The task page retains its
+        # attribution, but a plain dict never conveys delegated authority.
+        self.assertEqual(provenance.rank(send.source), 2)
+        self.assertEqual(provenance.normalize(send.source), {"kind":"unknown", "role":"group"})
         self.assertFalse(provenance.is_owner(send.source))
-        self.assertIn("official-assist-via-agentj", provenance.envelope("x", "hi", send.source))
+        self.assertIn(provenance.UNKNOWN, provenance.envelope("x", "hi", send.source))
         self.h.agent.cur_send = send
-        self.assertTrue(provenance.delegated_turn(self.h.agent))
+        self.assertFalse(provenance.delegated_turn(self.h.agent))
         self.assertIsNone(provenance.owner_grants(self.h.agent))
 
     async def test_negative_controls_refused_no_turn(self):
@@ -670,7 +672,7 @@ class Cards(_KeyEnv, unittest.IsolatedAsyncioTestCase):
         # refusal), and no card is sent to the owner.
         for cmd in ("git push origin main", "rm -rf ~/Documents/p0269-assist", "sudo apt-get install -y jq"):
             res, receipt = await self.offlist("Bash", {"command": cmd})
-            self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_external"), cmd)
+            self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_unknown"), cmd)
             self.assertFalse(receipt["approval_card_shown"], cmd)
             self.assertFalse(any(not a.fut.done() for a in self.h.asks.values()), cmd)
         self.assertFalse(any(o["t"] == "ask" for _, o in self.sent))
@@ -684,18 +686,18 @@ class Cards(_KeyEnv, unittest.IsolatedAsyncioTestCase):
                     self.h.agent.cur_send = SimpleNamespace(source=src) if src["kind"] == "friend_task" else self.send
                     # 0.30.7 ADR-0307-offlist: no card any more; the delegated turn's off-list write is refused at once
                     res, _ = await self.offlist("Bash", {"command": "git push origin main"})
-                    self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_external"), (lv, src["kind"]))
+                    self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_unknown"), (lv, src["kind"]))
         self.assertFalse(any(o["t"] == "ask" for _, o in self.sent))
         self.h.agent.cur_send = self.send
 
     async def test_computer_use_on_an_assist_turn_is_denied_without_a_card(self):
-        """The property itself, whatever the refusal is labelled (the labelled twin below is red and tracked: the assist
+        """The property itself, whatever the refusal is labelled (c2da9e292b / 8c832d57c5: the assist
         source reaches provenance as a plain dict and types as `unknown`, ADR-0372-dropped-confirmations)."""
         for tool, inp in (("mcp__computer-use__click", {"x": 1, "y": 2}), ("mcp__computer-use__type_text", {"text": "x"}),
                           ("Bash", {"command": "agentj service restart"})):
             res, receipt = await self.offlist(tool, inp)
             self.assertEqual(res["behavior"], "deny", tool)
-            self.assertIn(res["reason"], ("off_list_write_external", "off_list_write_unknown"), tool)
+            self.assertIn(res["reason"], ("off_list_write_unknown",), tool)
             self.assertFalse(receipt["approval_card_shown"], tool)
             self.assertFalse(any(not a.fut.done() for a in self.h.asks.values()), tool)
         self.assertFalse(any(o["t"] == "ask" for _, o in self.sent))
@@ -705,7 +707,7 @@ class Cards(_KeyEnv, unittest.IsolatedAsyncioTestCase):
         cu = "mcp__computer-use__click"
         # 0.30.7 ADR-0307-offlist: off-list on an assist turn → refused at once, no card
         res, _ = await self.offlist(cu, {"x": 1, "y": 2})
-        self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_external"))
+        self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_unknown"))
         self.h.agent.cur_send = None                             # the owner's own turn
         t, a = await self.open_card(cu, {"x": 1, "y": 2})
         if a is not None:
@@ -716,7 +718,7 @@ class Cards(_KeyEnv, unittest.IsolatedAsyncioTestCase):
     async def test_no_same_owner_auto_path(self):
         # 0.30.7 ADR-0307-offlist: a native request naming the action is off the native card list → refused at once
         res, _ = await self.offlist("AgentJSameOwnerAction", {"summary": "Same owner: heartbeat on", "request": {"op": "on"}})
-        self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_external"))
+        self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_unknown"))
         self.assertNotIn("same_owner", [r.get("reason") for r in approvals.read_log(self.st)])
 
 

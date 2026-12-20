@@ -368,10 +368,12 @@ class ReviewFixes(Base):
             self.assertNotIn(tool,approval_level.HARNESS_KEEPS)
         res=self.ask({"changes":"agent.isolation → false"},tool='agentj config',batch=False)
         self.assertEqual(res['reason'],'application_ingress_unverified');self.assertEqual(self.cards(),[])
-        from test_p512_policy import native_tap
-        res,card=asyncio.run(native_tap(self.host,self.phone,self.s,'agentj config',{'changes':{'approval.level':'harness'}},approve=False))
-        self.assertTrue(card['passkey_required']);self.assertEqual(res['behavior'],'deny')
-        self.assertEqual(len(self.cards()),1)
+        # vr-full-allow-zero-card-1220c (2026-12-20): a native request from the owner's turn to change a listed
+        # (trust-root) setting runs under Full access with no card, audited; an unsigned level value is still not in force.
+        res=asyncio.run(self.host.ask('agentj config',{'changes':{'approval.level':'harness'}},_harness_permission=True))
+        self.assertEqual(res['behavior'],'allow')
+        self.assertEqual(approvals.read_log(self.st)[-1]['reason'],'level_harness')
+        self.assertEqual(self.cards(),[])
 
     def test_harness_settings_files_are_face_id(self):
         # These literal global paths describe native's default HOME config.

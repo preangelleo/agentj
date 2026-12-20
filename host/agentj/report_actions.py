@@ -248,6 +248,10 @@ def project_receipts(svc, states):
                 host.hist_update(page['id'], card={**card, 'friend_report':{**report, 'states':{**report.get('states', {}), **updates}}})
 
 
+class ReplyFlushTimeout(TimeoutError):
+    """Recovery writes were queued. Only the disk barrier needs another wait."""
+
+
 async def recover_replies(svc):
     """Reconcile durable send receipts and the original history cards before ingress starts."""
     from . import diskq
@@ -265,4 +269,4 @@ async def recover_replies(svc):
             svc.store._write('reports.json', data)
         project_receipts(svc, {rid:record['state'] for rid, record in data['records'].items()})
     if not await diskq.aflush():
-        raise OSError('peer reply recovery durability failed')
+        raise ReplyFlushTimeout('peer reply recovery flush timed out')

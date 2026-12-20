@@ -444,7 +444,10 @@ When the owner wants to send tasks by e-mail (「用邮件给你派活」「配�
    human-readable Face ID confirmation (technical data stays in Details), then the sealed input opens automatically.
    Gmail takes the 16-character App Password, copied spaces included. No separate Save is needed; unchanged settings
    go straight to the input. Explicitly setting/replacing the code always opens the card, without credential recovery.
-   Saving tests IMAP/SMTP without sending mail and shows the result; cancellation keeps the entered mailbox.
+   Saving tests IMAP/SMTP without sending mail. Cancellation keeps the entered mailbox. Testing and adding an address
+   alone leave receiving off. Choose 添加并开启收信 / Add and turn on mail, or turn on the channel separately.
+   Wait for the first successful inbox check, then send a new message from the exact allowlisted address. For an older
+   host use 立即检查 / Check now first. The initial check skips existing mail. No service restart is needed.
 
 What the owner should know: only allowlisted, sender-verified mail reaches you (others are only counted), including
 automatic notices from allowlisted senders (block-explorer alerts …), read-only and never answered; forwarded

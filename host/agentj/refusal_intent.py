@@ -1,6 +1,14 @@
 """Host-held refusal provenance for diagnostics/caching; never an approval decision."""
 from .text import pick
 
+DETACHED_BASH = (
+    'busy run --detach 无法保证 Bash 脚本沿用当前会话的权限，未启动。不要自动重试。'
+    '主人如需在当前会话前台运行，可另行请求 agentj busy run -- bash ./job.sh，仍按原权限检查。',
+    'busy run --detach cannot preserve session permissions for Bash scripts. Nothing started. Do not retry automatically. '
+    'The owner may separately request a foreground run in this session with agentj busy run -- bash ./job.sh. '
+    'The usual permission checks apply.',
+)
+
 def reason(receipt):
     value=receipt.get('reason') if isinstance(receipt,dict) else None
     return value if isinstance(value,str) and value else 'unknown'
@@ -61,8 +69,9 @@ def model_note(result, why, cls=None):
         return 'Agent J approval result: refused by the owner on a paired device. ' + why
     cls = cls or reason(result)
     if cls in ('dismissed', 'verification_failed', 'timeout', 'unresolved_execution'):
+        detached = cls == 'unresolved_execution' and msg == ' / '.join(DETACHED_BASH)
         return ('Agent J approval result (use this in place of the native decline label): '
-                + message(cls, 'en'))
+                + (DETACHED_BASH[1] if detached else message(cls, 'en')))
     if cls == 'unknown':
         return 'Agent J approval result: declined; reason unknown; treat as refused, do not retry another way. ' + why
     text = ('Agent J approval result: NOT refused by the owner (ignore the native "rejected by user" wording); '

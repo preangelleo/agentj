@@ -19,16 +19,17 @@ class ContextSubmission(unittest.IsolatedAsyncioTestCase):
     open=fixture.Review.open
     stop=fixture.Review.stop
 
-    async def scoped(self):
+    async def scoped(self, **kwargs):
         child = copy.deepcopy(self.origin)
         child['chain'] = [{'kind':'subagent','id':'synthetic-child'}]
         with review.origin_scope(child):
-            task, ask = await self.open()
+            task, ask = await self.open(**kwargs)
         self.assertNotEqual(ask.review_request_source, review.digest(review.snapshot(self.h)))
         return task, ask
 
     async def test_hook_context_valid_signed_uv_allow(self):
-        task, ask = await self.scoped()
+        task, ask = await self.scoped(command='git push --force origin synthetic')
+        self.assertTrue(ask.require_passkey)
         await self.h._app(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
         self.assertTrue(ask.fut.done(),self.sent)
         self.assertEqual((await task)['behavior'],'allow')
@@ -76,12 +77,28 @@ class ContextSubmission(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent[-1][1]['why'],'bad_signature')
 
     async def test_hook_context_missing_uv_refused(self):
-        task, ask = await self.scoped()
-        obj=self.ph.answer(self.h._ask_msg(ask,self.s),True)
-        obj.pop('fa',None)
-        await self.h._app(self.s,obj)
-        self.assertFalse(ask.fut.done())
-        self.assertEqual(self.sent[-1][1]['why'],'passkey_required')
+        # c6252b4a42 (ADR-0308): Review.open's default rm is blocked before a native ask.
+        # Exercise that boundary, then use a real fingerprint operation for the UV pair.
+        from agentj import danger
+        from test_p551_confirm_levels import HookHarness
+        self.assertEqual(HookHarness.run_hook(self, [danger.encode_extra([]), 'policy-only'], 'Bash',
+                                              {'command': 'rm -rf /synthetic/old'}), 'deny')
+        task, ask = await self.scoped(command='git push --force origin synthetic')
+        self.assertTrue(ask.require_passkey)
+        signed = self.ph.answer(self.h._ask_msg(ask, self.s), True)
+        obj = dict(signed)
+        self.assertTrue(obj.pop('fa'))
+        await self.h._app(self.s, obj)
+        # 799ada7b66, Command card close and verification outcomes: failed owner UV retires the request.
+        self.assertTrue(ask.fut.done())
+        self.assertEqual(ask.fut.result()[0], 'deny')
+        result = await task
+        self.assertEqual((result['behavior'], result['reason']), ('deny', 'verification_failed'))
+        self.assertFalse(ask.uv_ok)
+        await self.h._app(self.s, signed)
+        self.assertNotIn(ask.rid, self.h.asks)
+        self.assertEqual(ask.fut.result()[0], 'deny')
+        self.assertFalse(ask.uv_ok)
 
 class ReservationRelease(unittest.TestCase):
     def setUp(self):

@@ -12,7 +12,7 @@ import json
 import os
 import secrets
 
-from . import peer_guard
+from . import peer_guard, ssh_consent
 from .compose import Send
 
 
@@ -147,6 +147,7 @@ class SameOwner:
         self.waiters = {}
         self.queued = {}
         self.retry_at = 0.0
+        self.ssh_sent = {}
         self.any_signer = True        # 0304 A1: this host speaks scope v4 (tests model an older peer by clearing it)
         self.pub_waiters = {}         # 0311: plaza publisher-key proofs in flight
         self.pub_seen = {}            # 0311: fid → fingerprint it proved (memory; only ever skips a peer → the card)
@@ -160,6 +161,9 @@ class SameOwner:
         return bool(s.on and s.get(fid) and not s.is_blocked(fid) and r.get('token')
                     and r.get('remote') and r.get('echo') == r['token'] and r.get('verified') == self.challenge(fid))
 
+    def ssh_scope(self, fid):
+        return ssh_consent.scope(self, fid)
+
     def view(self, fid):
         r = self.row(fid)
         return ('active' if self.active(fid) else 'pending' if r.get('nonce') and r.get('expires', 0) > self.svc.clock()
@@ -171,7 +175,9 @@ class SameOwner:
         ended (declined / expired / ended), kept for a day."""
         r, v = self.row(fid), self.view(fid)
         out = {'same_owner': v}
-        if v == 'pending':
+        if v == 'active':
+            out.update(ssh_consent.info(self, fid))
+        elif v == 'pending':
             out['same_owner_code'] = self.code(fid) or ''
             out['same_owner_wait'] = bool(r.get('token') or (r.get('init') and (r.get('remote_v2') or not r.get('remote_nonce'))))
             if self.too_old(fid, r):
@@ -704,6 +710,8 @@ class SameOwner:
         t, rid = obj.get('t'), obj.get('r')
         if t == 'same_owner':
             self.receive(fid, obj)
+        elif t in ('ssh_consent', 'ssh_consent_ack'):
+            ssh_consent.receive(self, fid, obj)
         elif t == 'plaza_pub' and _RID(rid) and self.active(fid):
             self.svc._send(fid, {'t': 'plaza_pub_res', 'r': rid, 'pub': wire_pub(self.svc.st.signing_pub()),
                                  'sig': wire_pub(self.svc.st.signing_key().sign(pub_text(rid, fid, self.svc.keys.id)))})
@@ -962,6 +970,7 @@ class SameOwner:
         self.retry_at = now + 5
         admitted = 0
         for fid, relation in self.svc.store._read('same-owner.json', {}).items():
+            ssh_consent.retry(self, fid, relation)
             for key, entry in list(relation.get('queue', {}).items()):
                 row = self.svc.guards.row(fid, key) or {}
                 if entry.get('upgrade') and row.get('state') == 'claimed':

@@ -80,6 +80,9 @@ class Adapter:
         self.summary = '\n'.join(fields)
         self.reason, self.goal_what = action, ''
         self.cats = ['credentials']
+        if tool == 'AdminCommand':
+            from . import danger
+            self.cats = danger.classify('Bash', {'command': card['cmd']}).cats or ['admin']
         self.only = card.get('only')
         self.fut = card.get('fut') or asyncio.get_running_loop().create_future()
         self.render, self.rotate, self.finish = render, rotate, finish

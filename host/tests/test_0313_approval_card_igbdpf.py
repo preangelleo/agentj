@@ -13,7 +13,7 @@ class HostedApproval(fixture.ChildExpiry):
     async def assert_delivered_once(self, task, ask, output, command):
         answer = self.phone.answer(self.host._ask_msg(ask, self.remote), True)
         await asyncio.gather(self.host._answer(self.remote, answer), self.host._answer(self.remote, answer))
-        await asyncio.wait_for(task, 2)
+        await asyncio.wait_for(asyncio.gather(self.sign_native(command), task), 2)
         answers = [frame for frame in self.link_frames if frame['t'] == 'answer']
         self.assertEqual(answers, [
             {'t': 'answer', 'id': 7, 'behavior': 'allow', 'updatedInput': {'command': command}}

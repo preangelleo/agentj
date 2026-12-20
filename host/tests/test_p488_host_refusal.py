@@ -35,7 +35,9 @@ class LauncherHostRefusal(Base):
                 before = len(self.cards())
                 with mock.patch("subprocess.Popen", side_effect=AssertionError("classification only")) as execute:
                     result = self.ask(command, batch=False)
-                self.assertEqual(result["behavior"], "deny")  # no signed UV answer
-                self.assertEqual(len(self.cards()), before + 1)
-                self.assertTrue(self.cards()[-1]["passkey_required"])
+                # vr-full-allow-zero-card-1220c (2026-12-20): the inner command is still resolved (it is a listed
+                # step, audited as such), and signed Full access answers it for the owner's turn: no card, no UV.
+                self.assertEqual(result["behavior"], "allow")
+                self.assertEqual(len(self.cards()), before)
+                self.assertEqual(self.last()["reason"], "level_harness")
                 execute.assert_not_called()

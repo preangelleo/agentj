@@ -206,6 +206,8 @@ def drop_signer(st, key: str) -> None:
 def _live(st, key: str) -> dict | None:
     """The signer record of `key` when its control signature still verifies with the device's current approval key."""
     from . import controls, wire
+    if key == KEY and (getattr(st, "_level_closing", 0) or getattr(st, "_level_revoked", False)):
+        return None
     s = signers(st).get(key)
     if not isinstance(s, dict) or not s.get("device") or not s.get("rid") or not isinstance(s.get("sig"), str):
         return None
@@ -307,8 +309,8 @@ def _en(lang) -> bool:
     return str(lang or "").startswith("en")
 
 
-NAME = {"zh": {"safe": "安全", "standard": "中等", "full": "全放行", "harness": "全放行"},
-        "en": {"safe": "Safe", "standard": "Standard", "full": "Full access", "harness": "Full access"}}
+NAME = {"zh": {"safe": "安全", "standard": "默认", "full": "全放行", "harness": "全放行"},
+        "en": {"safe": "Safe", "standard": "Default", "full": "Full access", "harness": "Full access"}}
 
 MAX_HOW = {"codex": "no_sandbox"}
 
@@ -458,8 +460,8 @@ def unsigned_text(lang, value: str = "full") -> str:
     n = NAME["en" if _en(lang) else "zh"].get(value, NAME["en" if _en(lang) else "zh"]["full"])
     if _en(lang):
         return (f"🔐 The configuration says approval level 「{n}」, but it was not confirmed on a paired phone — "
-                "Standard applies. Switch it in Settings → Safety on your phone.")
-    return f"🔐 配置里写着审批档位「{n}」，但没有在已配对的手机上签名确认，现在按「中等」处理。要用这一档，请在手机 设置 → 安全 里切换。"
+                "Default applies. Switch it in Settings → Safety on your phone.")
+    return f"🔐 配置里写着审批档位「{n}」，但没有在已配对的手机上签名确认，现在按「默认」处理。要用这一档，请在手机 设置 → 安全 里切换。"
 
 
 def why_text(why: str, dev: str, lang) -> str:
@@ -477,9 +479,9 @@ def owner_unsigned_text(items: list, names: dict, lang) -> str:
         why = why_text(i["why"], names.get(i.get("device")) or "", lang)
         parts.append(f"「{what}」 — {why}" if en else f"「{what}」：{why}")
     if en:
-        return ("🔐 Agent J: " + "; ".join(parts) + ". So it is NOT in force — Standard applies and cards come as usual. "
+        return ("🔐 Agent J: " + "; ".join(parts) + ". So it is NOT in force — Default applies and cards come as usual. "
                 "To turn it back on: phone Settings → Safety → 「Confirm again on this device」 (Face ID once).")
-    return ("🔐 Agent J：" + "；".join(parts) + "，所以它现在没有生效，按「中等」处理，审批卡照常会弹。要恢复：手机 设置 → 安全 → "
+    return ("🔐 Agent J：" + "；".join(parts) + "，所以它现在没有生效，按「默认」处理，审批卡照常会弹。要恢复：手机 设置 → 安全 → "
             "点「用本机重新确认」（Face ID 一次）。")
 
 
@@ -549,6 +551,112 @@ async def tell_owner(host, text: str, why=None) -> list[str]:
     return sent
 
 
+def active_grant(host):
+    """The live grant for the actual configured level, for checks across awaits."""
+    from . import preference_values
+    value = preference_values.get(getattr(host, 'preferences', None) or {}, KEY, DEFAULT)
+    if value in SIGNED and getattr(host, 'st', None) is not None:
+        grant = _live(host.st, KEY)
+        if grant and grant.get('value') == value:
+            return grant['rid']
+    return None
+
+
+def external_request(host, *, background=None, ask=False) -> bool:
+    """A signed level never authorizes outsiders or instructions from tool output."""
+    from . import approval_offlist, claude_children, trust_taint
+    if not follow_harness(getattr(host, "preferences", None), getattr(host, "st", None)):
+        return False
+    # An explicit foreign request must also win inside a task scope:
+    # source() normally gives the live scheduler record precedence there.
+    from . import provenance
+    request = provenance._REQUEST.get()
+    if request is not provenance._UNSET:
+        explicit = approval_offlist._from_normalized(host, request)
+        # A notification carrying automation data is not the scheduler's
+        # own grant. Only a host-issued system request can be read-only here.
+        if explicit.get("trust") not in ("owner", "host") and type(request) is not provenance.HostSystem and (
+                explicit.get("type") != "automation" or ask or provenance.task_scope() is not None):
+            return True     # automation data outside a task run: its own closed reads (approval_offlist.decide), no question
+    src = approval_offlist.source(host, background=background)
+    if src.get("type") == "scheduled_task" and src.get("owner_dispatch") is not True:
+        return True
+    if src.get("trust") not in ("owner", "host", "host_read"):
+        return True
+    if background is not None:
+        return False  # independent adapter, checked against its own dispatch label
+    child = claude_children.request(host)
+    return bool(trust_taint.foreign_read(getattr(host, "agent", None))
+                or (child and child.child and child.child.external_read))
+
+
+# vr-full-allow-zero-card-1220c (2026-12-20 constitutional amendment): sources whose fingerprint-list
+# confirmations become audited allows under a live signed Full access. Refusals are never converted.
+# busy_dispatch workers carry a dispatch-time label and no per-worker foreign-data tracking: they keep their UV card.
+ZERO_CARD_SOURCES = frozenset({"owner_remote", "owner_terminal", "owner_channel",
+                               "host_heartbeat", "goal_step", "scheduled_task", "host_system"})
+# Cards that collect the owner's input or deliver to a remote are not confirmations; grants that hand authority to
+# another party (support, webhooks, workflows mailing third parties, another host) are not one of the four kinds.
+# Both keep their card under Full access.
+ZERO_CARD_KEEPS = frozenset({"AskUserQuestion", "agentj secret request", "agentj secret send", "agentj secret grant",
+                             "keys.copy", "vault.share", "terminal.open", "AuthRescue", "SandboxOnce",
+                             "AgentJBoundedPlan", "approval.set", "pair_device", "passkey.reset", "passphrase_reset",
+                             "agentj mail workflow-grant", "agentj automation grant", "agentj hook owner-channel",
+                             "agentj notify allow", "assist_grant", "assist_term_grant", "browser_grant",
+                             "agentj api manage", "owner_hosts_set", "fr_set [op=owner-confirm-v3]", "pk_peer_answer"})
+
+
+def zero_card(host, tool: str, *, background=None, settings_context=None, only=None, task_actions=None,
+              bounded_context=None) -> str | None:
+    """vr-full-allow-zero-card-1220c: the live Full access grant id when this fingerprint-list confirmation is
+    answered by the grant itself (0 cards, 0 UV, audited), else None.
+
+    Only the owner, verified host turns and owner-created scheduled work qualify (busy_dispatch keeps its card). External, unknown
+    and delegated requests never do (external_request); they keep their refusal. Owner input / delivery cards,
+    phone-initiated controls (`only`), Settings and the approval / pairing / passkey controls keep their card.
+    """
+    if (settings_context is not None or only is not None or task_actions is not None or bounded_context is not None
+            or tool in ZERO_CARD_KEEPS or tool in HOST_CARDS and tool not in HARNESS_FREE):
+        return None
+    st = getattr(host, "st", None)
+    grant = active_grant(host)
+    if not grant or st is None or level(getattr(host, "preferences", None), st) != "harness":
+        return None
+    if external_request(host, background=background):
+        return None
+    from . import approval_offlist, provenance
+    agent = getattr(host, "agent", None)
+    if provenance.owner_grant_required(agent):
+        return None
+    src = approval_offlist.source(host, background=background)
+    kind, trust = src.get("type"), src.get("trust")
+    if kind not in ZERO_CARD_SOURCES or trust not in ("owner", "host"):
+        return None
+    if trust == "owner" and kind not in ("owner_remote", "owner_terminal", "owner_channel"):
+        return None
+    if kind in ("scheduled_task", "host_system") and src.get("owner_dispatch") is not True:
+        return None
+    return grant if active_grant(host) == grant else None
+
+
+def zero_card_proof(host, proof) -> bool:
+    """A host executor's grant_info from a zero-card allow: bound to the still-live grant and its signing remote."""
+    if not isinstance(proof, dict) or not proof.get("full_access"):
+        return False
+    st = getattr(host, "st", None)
+    grant = _live(st, KEY) if st is not None else None
+    if not (grant and grant.get("value") in SIGNED and proof.get("full_access") == grant.get("rid")
+            and level(getattr(host, "preferences", None), st) == "harness"
+            and active_grant(host) == grant.get("rid") and proof.get("device") == grant.get("device")
+            and proof.get("sign_pub") and st.sign_key(proof.get("device")) == proof.get("sign_pub")
+            and not host.stopped()):
+        return False
+    # Bound to the audited allow it came from (round-3 review): a level_harness row under this very grant.
+    from . import approvals
+    return any(r.get("id") == proof.get("rid") and r.get("decision") == "allow" and r.get("reason") == "level_harness"
+               and r.get("grant") == grant.get("rid") for r in approvals.read_log(st))
+
+
 def autonomous(host) -> bool:
     """#520: existing signed Full access for an owner or a verified internal turn.
 
@@ -558,6 +666,7 @@ def autonomous(host) -> bool:
     from . import provenance
     agent = getattr(host, "agent", None)
     return (level(host.preferences, host.st) == "harness"
+            and not external_request(host)
             and not provenance.owner_grant_required(agent)
             and (not provenance.untrusted_turn(agent)
                  or provenance.unattended_turn(agent) in ("system", "same_host", "scheduled_task")

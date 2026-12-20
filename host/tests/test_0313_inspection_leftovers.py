@@ -23,6 +23,7 @@ class OpenCodeAdmission(unittest.IsolatedAsyncioTestCase):
     def adapter(self, cls):
         a = object.__new__(cls)
         a.host = self.host
+        a.status = "working"
         a.cfg = self.host.agent_cfg = {**self.cfg, "kind": "opencode", "session_mode": "independent"}
         a.root, a.sid = str(self.work), "ses_fixture"
         a.pending, a.perm_sid, a.ours = {}, {}, set()
@@ -44,7 +45,22 @@ class OpenCodeAdmission(unittest.IsolatedAsyncioTestCase):
 
     async def decision(self, a, req):
         a.perm_sid["perm"] = a.sid
-        await a._decide("perm", req, asyncio.get_running_loop().create_future())
+        from test_l1 import _ready
+        from agentj import approvals, wire
+        session = _ready(self.host, self.phone)
+        task = asyncio.create_task(a._decide("perm", req, asyncio.get_running_loop().create_future()))
+        for _ in range(400):
+            if task.done() or self.host.questions:
+                break
+            await asyncio.sleep(.005)
+        if self.host.questions:
+            q, = self.host.questions.values()
+            self.assertEqual(["once", "always", "reject"], [o["l"] for o in q.qs[0]["o"]])
+            self.assertFalse(task.done())
+            msg = approvals.question_message(self.host.channel, self.phone.did, q.qid, "answer", q.qs, [[1]])
+            self.host._q_answer(session, dict(id=q.qid, sig=wire.b64u(self.phone.sk.sign(msg)), pick=[[1]]))
+            self.assertEqual("answer", q.fut.result()[0])
+        await asyncio.wait_for(task, 3)
         self.assertEqual(a._reply_permission.await_args.args[1], "once")
 
     def event(self, a, kind, *, message="message", session=None, **fields):

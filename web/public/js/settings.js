@@ -347,9 +347,24 @@ export function resign(key) {
   if (u) approvalSet(u.key, u.value);
 }
 const curGnc = () => (typeof eff()?.goal_nocard === 'boolean' ? eff().goal_nocard : pget('approval.goal_nocard', false) === true);
+async function revokeDirectories() {
+  const button = el('set-dirs-revoke');
+  if (button.disabled || !isReady() || !H.paired() || !['on', 'partial'].includes(hostInfo?.directory_defaults)) return;
+  button.disabled = true;
+  try {
+    const res = await ask1({ t: 'directory_defaults_revoke' }, 'directory_defaults_res', 8000);
+    if (res.t !== 'directory_defaults_res' || !res.ok) say(t('dirs.error'), false, 'dirs.error');
+    else notify({ kind: 'success', shape: 'circle', text: t('dirs.off') });
+  } finally { button.disabled = false; }
+}
+
 function renderLevel() {
   const paired = H.paired(), lv = curLevel();
   el('set-level-row').hidden = !paired || !signedKey('approval.level');
+  const dirs = hostInfo?.directory_defaults;
+  el('set-dirs-row').hidden = !paired || !['on', 'off', 'partial'].includes(dirs);
+  el('set-dirs-revoke').hidden = dirs === 'off';
+  el('set-dirs-note').textContent = dirs === 'off' ? t('dirs.off') : (dirs === 'partial' ? t('dirs.partial') + ' ' : '') + t('dirs.note');
   el('set-gnc-row').hidden = !paired || !signedKey('approval.goal_nocard');
   el('set-goal-safe').hidden = el('set-level-row').hidden;
   for (const b of document.querySelectorAll('[data-set-level]')) b.setAttribute('aria-pressed', String(b.dataset.setLevel === lv));
@@ -386,7 +401,8 @@ async function approvalSet(key, value) {
   const title = cheap ? t('p0280.cheapTitle') : jev ? t(value === 'off' ? 'p409.offTitle' : 'p409.onTitle') : goal ? t(value ? 'p336.goalOnTitle' : 'p336.goalOffTitle') : t('p336.confirmTitle', { name });
   const text = cheap ? JSON.stringify(prefs?.jev?.cheap, null, 2) + '\n' + t('p0280.cheapNote') : jev ? t('p409.note') : harness ? t('p336.note.harness') + ' ' + t('p551.harnessSign') : full ? t('p336.fullText') : goal ? t(value ? 'p336.goalOnText' : 'p336.goalOffText') : t('p336.note.' + value) + ' ' + t('p336.signNote');
   const yes = cheap ? t('p0280.cheapYes') : jev ? t(value === 'off' ? 'p409.offYes' : 'p409.onYes') : goal ? t(value ? 'p336.turnOn' : 'p336.turnOff') : harness ? t('p551.harnessYes') : full ? t('p336.fullYes') : t('p336.switch');
-  if (!await confirmSheet(title, text, yes, full)) { if (jev) render(); return; }
+  const closeFull = key === 'approval.level' && curLevel() === 'harness' && (value === 'standard' || value === 'safe');
+  if (!closeFull && !await confirmSheet(title, text, yes, full)) { if (jev) render(); return; }
   if (!isReady()) { say(t('set.offline')); return; }
   say(t('set.saving'), true);
   const m = await signedWriteFa('approval_set', { key, value }, { t: 'approval_set', key, value }, faceIdStep);
@@ -746,6 +762,7 @@ const cardHooks = { note: (text) => say(text, false, 'p360.setFailed') };
 /** Opens Settings (any view but the camera); `page` = 'remotes' lands straight on 遥控器管理. */
 export function open(page = 'main', add = false) {
   if (document.body.dataset.view === 'scan') return;
+  H.stopSpeech?.();
   say('');
   if (!noPrefSet) hideCmd();
   render();
@@ -1079,6 +1096,7 @@ export function configure(hooks) {
   el('set-hb-time').addEventListener('change', () => { const v = el('set-hb-time').value; if (HHMM.test(v)) setPref('heartbeat.daily_at', v); });
   el('set-hostupg').addEventListener('click', () => { if (H.upgradeHost) H.upgradeHost(); });   // P203: impact → card → /update @ix app.upgrade_host
   for (const b of document.querySelectorAll('[data-set-level]')) b.addEventListener('click', () => { if (b.dataset.setLevel !== curLevel()) approvalSet('approval.level', b.dataset.setLevel); });
+  el('set-dirs-revoke').addEventListener('click', revokeDirectories);
   el('set-gnc').addEventListener('click', () => approvalSet('approval.goal_nocard', !curGnc()));
   el('set-level-resign').addEventListener('click', () => resign('approval.level'));       // P552 (#325 ①)
   el('set-gnc-resign').addEventListener('click', () => resign('approval.goal_nocard'));

@@ -209,9 +209,14 @@ class SharedClaudeHook(unittest.IsolatedAsyncioTestCase):
                          {('deny', False, 'Bash')})
 
     async def test_ordinary_remote_and_irreversible_are_not_redirected(self):
-        for command in ('ls -la', 'ssh h rm x', 'git rm --cached a', '$UNKNOWN -rf build', 'git push --force origin main'):
+        for command in ('ls -la', 'ssh h rm x', 'git rm --cached a', '$UNKNOWN -rf build'):
             self.assertEqual(await self.pre(command), {}, command)
         self.host.ask.assert_not_awaited()
+        # c6252b4a42: listed irreversible commands need the Host even when native permission never prompts.
+        out = await self.pre('git push --force origin main')
+        self.assertEqual(out['hookSpecificOutput']['permissionDecision'], 'deny')
+        self.host.ask.assert_awaited_once()
+        self.host.ask.reset_mock()
         # a protected target (home holds the Agent's own control files) keeps its Host.ask, before any trash hint
         out = await self.pre('rm -rf ~/')
         self.assertEqual(out, {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',

@@ -34,6 +34,9 @@ let learningSpeaker = null;
 const learningSpeechKey = 'learning:';
 export function bindLearningSpeaker(speaker) { learningSpeaker = speaker; }
 export function isLearningSpeech(id) { return typeof id === 'string' && id.startsWith(learningSpeechKey); }
+function stopLearningSpeech() {
+  if (isLearningSpeech(learningSpeaker?.id)) learningSpeaker.stop();
+}
 export function paintLearningSpeech(id, state) {
   for (const play of document.querySelectorAll('[data-learning-tts]')) {
     if (play.dataset.speechId === id) paintPlay(play, state);
@@ -50,7 +53,9 @@ function paintPlay(button, state) {
 }
 function learningPlay(id, kind, text, label) {
   const key = learningSpeechKey + id + ':' + kind;
-  const play = button('', () => learningSpeaker?.tap(key, text, { raw: true, loop: true }), 'jc-learning-play');
+  const cardKind = id.startsWith('tang-song-learning:') ? 'poem'
+    : id.startsWith('english-word-learning:') ? 'english' : 'learning';
+  const play = button('', () => learningSpeaker?.tap(key, text, { raw: true, loop: true, cardKind }), 'jc-learning-play');
   play.dataset.learningTts = kind;
   play.dataset.ttsLabel = label;
   play.dataset.speechId = key;
@@ -66,7 +71,7 @@ export const namedCards = () => [...system, ...deck()];
 export const deck = () => cards().filter((c) => c.on);
 export const nameOf = (c) => pick(c && c.name);
 export function onChange(fn) { subs.push(fn); }
-export function clear() { dismissCardEditor(); dismissCardReading(); todoScroll?.abort(); todoScroll = null; todoLimits.clear(); learningOriginal.clear(); hideDoneChoice = undefined; filterOf.clear(); resetPalettes(); system = []; list = null; busy = null; epoch++; view++; resetColors(); for(const d of document.querySelectorAll('.jc-dialog'))d.dispatchEvent(new Event('cancel',{cancelable:true})); }
+export function clear() { stopLearningSpeech(); dismissCardEditor(); dismissCardReading(); todoScroll?.abort(); todoScroll = null; todoLimits.clear(); learningOriginal.clear(); hideDoneChoice = undefined; filterOf.clear(); resetPalettes(); system = []; list = null; busy = null; epoch++; view++; resetColors(); for(const d of document.querySelectorAll('.jc-dialog'))d.dispatchEvent(new Event('cancel',{cancelable:true})); }
 // P360 (every card has a unique internal URL): a card's address is its id — card/<id>[#<anchor>] (the name may
 // repeat). ID / ANCHOR mirror host jcards.ID_RE / ANCHOR_RE.
 export const ID = /^[a-z][a-z0-9-]{1,31}$/, ANCHOR = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -315,6 +320,9 @@ function drawLearning(box, initial, id, live, hooks, cardTitle) {
     const hasScripts = typeof simplified?.body === 'string' && Array.isArray(simplified.sections);
     const showOriginal = learningOriginal.has(id);
     const reading = hasScripts && !showOriginal ? simplified : entry;
+    const speechId = entry && id + ':' + entry.id + ':' + (reading === simplified ? 'simplified' : 'original');
+    // Redrawing the same passage (e.g. a reminder change) keeps its pause position.
+    if (!speechId || !learningSpeaker?.id?.toString().startsWith(learningSpeechKey + speechId + ':')) stopLearningSpeech();
     const unit = pick(progress.unit_label) || t('learning.defaultUnit');
     const summary = node('div', undefined, 'jc-learning-progress');
     summary.append(
@@ -384,7 +392,6 @@ function drawLearning(box, initial, id, live, hooks, cardTitle) {
 
     const lesson = node('article', undefined, 'jc-learning-lesson');
     lesson.dataset.anchor = 'content';
-    const speechId = id + ':' + entry.id + ':' + (reading === simplified ? 'simplified' : 'original');
     const hasWord = id === 'english-word-learning';
     const original = learningBody(reading.body, speechId, hasWord, 'jc-learning-section');
     const copyTemplate = original.querySelector('.copy').cloneNode(true);
@@ -539,6 +546,7 @@ function breakdownTable(section) {
 
 /** Draws card `id` into `body` (the five-pages page). hooks: { title(text), say(text), draft(text), nav(jlink), at? }. */
 export async function render(body, id, hooks, {automationPage = 0} = {}) {
+  stopLearningSpeech();
   todoScroll?.abort(); todoScroll = null;
   const e = ++view, c = cards().find((x) => x.id === id), again = () => { if (e === view && body.isConnected) render(body, id, hooks, {automationPage}); };
   body.replaceChildren();

@@ -31,7 +31,8 @@ test('full access confirm is red; auto by:"full" audit-only; activity words; rej
   assert.match(controls, /export function showAuto\(_m\) \{\}/, '#562 automatic approvals are silent');
   assert.match(controls, /'parked'\]/);
   assert.match(controls, /'replay', 'rejected'/);
-  for (const [d, words] of [[zh, ['疑似被攻击', '定时任务', '直到你切回来', '花钱', '改价']], [en, ['suspected attacks', 'scheduled tasks', 'until you switch back', 'spending money', 'price changes']]]) {
+  // vr-full-allow-zero-card-1220c: Full access no longer keeps a Face ID list.
+  for (const [d, words] of [[zh, ['定时任务', '直到你切回来', '付款、删除、凭据、信任根也不再确认，新设备配对仍需在已配对设备批准']], [en, ['scheduled tasks', 'until you switch back', 'Payments, deletions, credentials and trust-root changes are no longer confirmed']]]) {
     for (const w of words) assert.ok(d['p336.fullText'].includes(w), w);
   }
 });

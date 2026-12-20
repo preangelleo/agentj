@@ -1019,7 +1019,14 @@ def fetch_new(cfg: dict, password: str, uidvalidity, last_uid, limit: int = FETC
         uv = c.untagged_responses.get("UIDVALIDITY", [b"0"])[-1]
         uv = int(uv) if str(uv, "ascii", "replace").isdigit() else 0
         typ, data = c.uid("SEARCH", None, "ALL")
-        uids = sorted(int(x) for x in (data[0] or b"").split() if x.isdigit()) if typ == "OK" and data else []
+        # Only a successful empty SEARCH means an empty inbox. A bogus zero
+        # cursor would turn the entire archive into new mail on the next poll.
+        if not uv or typ != "OK" or not data or not isinstance(data[0], bytes):
+            raise MailError("imap_select")
+        tokens = data[0].split()
+        if any(not x.isdigit() or not 0 < int(x) < 2**32 for x in tokens):
+            raise MailError("imap_select")
+        uids = sorted(map(int, tokens))
         top = uids[-1] if uids else 0
         if uidvalidity != uv or last_uid is None:
             return {"uidvalidity": uv, "baseline": True, "max_uid": top, "mails": []}
@@ -1715,30 +1722,50 @@ class Mail:
         s["allow_seen"] = now
         save_state(self.st, s)
 
-    async def check(self) -> dict:
-        """See ARCHITECTURE."""
+    def needs_baseline(self, cfg: dict) -> bool:
+        return cfg["enabled"] and read_state(self.st)["last_uid"] is None and has_secret(self.st, cfg["address"])
+
+    async def check(self, *, initial: dict | None = None) -> dict:
+        """An activation joins a concurrent first poll, never starting a second intake."""
         async with self.busy:
             cfg = read_config(self.st)
             if not cfg["enabled"]:
                 return {"ok": False, "why": "off"}
-            pw = self.password(cfg) or await self._lost(cfg)
+            if initial is not None:
+                if cfg != initial:
+                    return {"ok": False, "why": "stale"}
+                if read_state(self.st)["last_uid"] is not None:
+                    return {"ok": True}
+            pw = self.password(cfg)
+            if not pw and initial is None:
+                pw = await self._lost(cfg)
             s = read_state(self.st)
             s["last_check"], s["pw_state"] = int(time.time()), "ok" if pw else s["pw_state"]
             if not pw:
                 s["last_error"] = "no_password"
                 save_state(self.st, s)
                 return {"ok": False, "why": "no_password"}
-            await self.recover(cfg, s)
-            with contextlib.suppress(MailError):
-                await self.reconcile_read(cfg, pw)
+            if initial is None:
+                await self.recover(cfg, s)
+                with contextlib.suppress(MailError):
+                    await self.reconcile_read(cfg, pw)
             try:
-                got = await asyncio.to_thread(mail_recovery.run, self.host, fetch_new, cfg, pw, s["uidvalidity"], s["last_uid"])
+                if initial is not None:
+                    # Login tests must never resume replies, mark mail read or try alternate credentials.
+                    got = await asyncio.to_thread(fetch_new, cfg, pw, None, None)
+                else:
+                    got = await asyncio.to_thread(mail_recovery.run, self.host, fetch_new, cfg, pw, s["uidvalidity"], s["last_uid"])
             except MailError as e:
+                if read_config(self.st)["generation"] != cfg["generation"]:
+                    return {"ok": False, "why": "stale"}
                 s = read_state(self.st)
                 s["last_check"], s["last_error"] = int(time.time()), e.why
                 save_state(self.st, s)
                 self.log("check", result=e.why)
                 return {"ok": False, "why": e.why}
+            current = read_config(self.st)
+            if current["generation"] != cfg["generation"] or not current["enabled"]:
+                return {"ok": False, "why": "stale"}
             s = read_state(self.st)
             s["last_check"] = s["last_ok"] = int(time.time())
             s["last_error"] = None
@@ -2412,7 +2439,7 @@ class Mail:
         if credential_destination(old) != credential_destination(new):
             new["generation"] = uuid.uuid4().hex
             st2 = read_state(self.st)       # another account / server: a fresh baseline, never old mail
-            st2.update(uidvalidity=None, last_uid=None, last_error=None)
+            st2.update(uidvalidity=None, last_uid=None, last_error=None, last_ok=None, last_check=None)
             save_state(self.st, st2)
         else:
             new.setdefault("generation", old.get("generation") or uuid.uuid4().hex)
@@ -2442,11 +2469,20 @@ class Mail:
             self.log("password", result="refused", why="incomplete")
             return {"result": "refused", "why": "incomplete"}
         reused = await asyncio.to_thread(mail_recovery.recover, self.host, cfg, self.password(cfg)) if recover else None
+
+        async def verified(res):
+            # The owner can enable before entering the code. Only an enabled,
+            # verified account may open its first polling window.
+            if self.needs_baseline(cfg):
+                await self.check(initial=cfg)
+            return res if read_config(self.st) == cfg else {"result": "failed", "why": "stale"}
+
         if reused is not None:
             self.wake.set()
-            return {"result": "saved", "receipt": {"name": "AGENTJ_MAIL_PASSWORD", "dest": "mail", "verify": "ok", "detail": "IMAP+SMTP"}}
+            return await verified({"result": "saved", "receipt": {"name": "AGENTJ_MAIL_PASSWORD", "dest": "mail", "verify": "ok", "detail": "IMAP+SMTP"}})
         zh = self.lang() == "zh"
         path = str(root(self.st) / SECRET)
+        loop = asyncio.get_running_loop()
 
         def sink(value: bytearray) -> dict:
             try:
@@ -2472,7 +2508,7 @@ class Mail:
             st2 = read_state(self.st)
             st2["auth_seen"], st2["last_error"] = res.get("auth_sample"), None if res["ok"] else (res["imap"] if res["imap"] != "ok" else res["smtp"])
             save_state(self.st, st2)
-            self.wake.set()
+            loop.call_soon_threadsafe(self.wake.set)
             return {"result": "saved", "receipt": {"name": "AGENTJ_MAIL_PASSWORD", "dest": "mail", "length": len(value),
                                                    "verify": "ok" if res["ok"] else "fail", "detail": "IMAP+SMTP" if res["ok"] else st2["last_error"]}}
         from . import elevate as _elevate
@@ -2491,6 +2527,8 @@ class Mail:
             card["settings_origin"] = "mail"
         res = await el.request(card)
         self.log("password", result=res.get("result"))
+        if res.get("result") == "saved" and (res.get("receipt") or {}).get("verify") == "ok":
+            res = await verified(res)
         return {k: v for k, v in res.items() if k in ("result", "why", "detail", "id", "receipt")}
 
 
@@ -2711,6 +2749,9 @@ def cmd(a) -> int:
         if not pw:
             return out({"ok": False, "why": "no_password", "detail": why_text("no_password", lang)})
         res = test_connection(cfg, pw)
+        if res["ok"] and not cfg["enabled"]:
+            res["next"] = ("尚未开启收信。运行 agentj mail on，确认后用 agentj mail check 检查，再发新邮件。" if lang == "zh"
+                           else "Receiving is still off. Run agentj mail on, confirm, then agentj mail check before sending new mail.")
         res["detail"] = "" if res["ok"] else why_text(res["imap"] if res["imap"] != "ok" else res["smtp"], lang)
         return out(res)
     if a.action == "check":

@@ -3,6 +3,14 @@
 > Source of truth for the blind relay, the host (`host/`) and the web client (`web/`). PR1: the relay only ever sees
 > the bytes described in §2; everything a human types travels inside §3's Noise transport messages.
 
+<!-- generated: Relay/Codex, 2026-12-18 JST, candidate, human verification unchanged -->
+
+### Candidate amendment for native dialogs and directory access
+
+A native choice-only question advertises `text_max: 0`. The existing signature covers the exact questions and indexed picks. Only the host maps an index to its retained native response. Arbitrary text cannot issue a key or approve a choice. Ordinary questions retain their existing text limit and receipt rules.
+
+A paired P33 client may receive `preferences.host.directory_defaults` with `on`, `partial` or `off`. No field means no control. The sole request is `{"t":"directory_defaults_revoke","r":RID}`. Extra fields are rejected. The host replies with `directory_defaults_res` carrying the matching `r` and boolean `ok`, then broadcasts current preferences after an attempt. This command cannot grant access or supply paths.
+
 ## 0. Primitives (no third-party crypto code at runtime)
 | | Browser / Node | Host (Python) |
 |---|---|---|
@@ -1266,7 +1274,11 @@ tokens, characters, dollars when known); nothing leaves the computer.
 
 **Shared read-aloud (0.30.88).** A compatible Host includes a public `value.tts` view in `preferences`. Its `providers`, `provider`, `voice` (name and ID), `compress`, `models` (names and IDs) and `model` fields describe the available choices. The browser can refresh it using `tts_status {r}` → `tts_status_res {r,ok,view?}`. The existing `pref_set` accepts the validated `voice.tts.shared_provider`, `voice.tts.shared_compress` and `voice.tts.shared_model` keys. For credentials, `keys_set` accepts the reserved `scope:"tts"` and a name from the four Host-defined ElevenLabs and Volcengine slots. The Host chooses a private destination. The existing `elev` card can carry `key_scope:"tts"` metadata, and writes still require fresh user verification. A Host can report `legacy_reply:true` during a legacy voice migration, or `model_unavailable:true` when a saved model drops out of the discovered catalogue.
 
-A shared reply request adds `shared:true` to `tts_get` or `tts_script` and still carries its completed turn ID. A cloud reading of a card field uses `tts_get {r,shared:true,text}` with bounded plain text and no turn ID. It always uses the Host's selected provider and voice and skips compression. It returns the same ordered, bounded WAV stream as a reply. Browser-local card speech needs no Host request. `tts_clear {r}` clears the private read-aloud caches and returns `tts_clear_res {r,ok,why?}` to the requesting paired device. An in-flight synthesis or preview can return `busy`.
+A shared reply request adds `shared:true` to `tts_get` or `tts_script` and still carries its completed turn ID. A Host reading of a card field uses `tts_get {r,shared:true,text}` with bounded plain text and no turn ID. It skips compression and returns the same ordered, bounded WAV stream as a reply. Browser-local speech needs no synthesis request. `tts_clear {r}` clears the private read-aloud caches and returns `tts_clear_res {r,ok,why?}` to the requesting paired device. An in-flight synthesis or preview can return `busy`.
+
+**Card speech (candidate, 2026-12-19).** With a nonempty `voice.tts.custom` (HTTP or command), or the legacy `voice.tts.mode=host` and `voice.tts.provider=command`, the Host advertises `command:true` and `voice_hints` in the shared view. The browser requests Host audio even when the shared provider is `phone`. Shared `tts_get` carries `card_kind` (`reply` for a turn, `poem`, `english` or `learning` for a card) and `trigger` (`manual` or `auto`). The browser includes `command:true` for either custom transport. The Host must fail that request if custom speech becomes unavailable. A synthesis failure returns `tts_end` with `ok:false` and `why:"custom_tts"`. No paid synthesis retry follows.
+
+The existing `pref_set` accepts `voice.tts.voice_hints`, a map keyed by card kind. Each value is empty or matches `[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}`. Factory hints are `warm` for replies and poems and `bright` for English. A missing or empty entry in a saved map omits the hint. The selected service can override the hint. URLs, request templates, key references and command arguments stay on the Host. Only the local configuration interface can set `voice.tts.custom`.
 
 Key import (0.30.88). When a provider has no read-aloud key yet, the Host looks for one the owner already has: the legacy `voice.tts` cloud setting and its key name, the Host's environment, then the work folder's `.env`, the default work folder's `.env` (`coding` in the home folder), `~/.env`, the owner's extra key files, `environment.d` and the work folder's first-level `*/.env` files. It reads files with the same no-follow ownership checks as the keys page. It copies a key into the private read-aloud destination only after a provider check that costs nothing, or one character when it has to find the account that owns a cloned voice a workflow already uses. This import was approved by the owner and needs no card. Values never reach the browser, the model or logs. A private audit file keeps the source path, variable names and time. The view adds `imported:[{provider,source}]`. With no saved choice, the owner's imported clone becomes the default voice and provider. `tts_import_remove {r,provider}` → `tts_import_remove_res {r,ok,view?,why?}` deletes the copied names and stops automatic import for that provider.
 
@@ -1717,7 +1729,8 @@ is relative to the Agent's folder (`agentj agent … --dir`, = the session cwd);
 - Type = extension AND leading bytes: image png / jpeg / gif / webp / svg (svg is shown only as `<img>` from a Blob URL),
   audio mp3 / m4a / aac / ogg / opus / wav, video mp4 / m4v / mov / webm, pdf, html / htm, file (txt md csv tsv json jsonl
   log xml yaml toml zip gz docx xlsx pptx odt ods epub) — anything else, or bytes that contradict the extension: `type`.
-- Caps: image ≤ 10 MiB, audio ≤ 25, video ≤ 50, pdf ≤ 25, html ≤ 2, file ≤ 25 (`too_big`); ≤ 24 items (P194; was 8 — an explicit reference past the cap is listed `too_many`) and ≤ 100 MiB per page.
+- Caps: image ≤ 10 MiB, audio ≤ 25, video ≤ 50, pdf ≤ 25, html ≤ 4, file ≤ 25 (`too_big`). Each page holds up to 24 inline items (`too_many`) and 100 MiB total. Eligible explicit file links in a completed reply may carry a private download offer up to 100 MB (100,000,000 bytes). The one-device claim and 64 KiB encrypted transfer chunks are unchanged.
+- An explicit link to a project subfolder in a completed owner phone reply can attach a ZIP of eligible files. The host excludes credentials, links and private state. The ZIP retains the directory link's `ref` for placement and follows the same limits as other ZIP files.
 - Text content (svg, html, file text types) runs through the host's secret-fragment detector (`taskspec.secret_like` =
   `privacy.py` layer 1, secret kinds only) before it is offered (`secret`); `data:` payloads in html / svg are left out of
   that scan (pictures, not keys).
@@ -1732,7 +1745,7 @@ is relative to the Agent's folder (`agentj agent … --dir`, = the session cwd);
   (secret guess on text, `.agentj` / `.git` → `private`).
 - Implicit references offer only media kinds and deliverables (zip, gz, office files, epub, csv, tsv) and are silent when
   the file is missing, outside the folder, of another user or of an unknown type; explicit references offer every allowed
-  type and every refusal is listed. A refused file's content never leaves the computer — only its base name.
+  type and every refusal is listed. A refused file's content stays on the computer.
 
 **Page fields** (`hist_turn` / `hist_page`, §10.5; written to history like any change of the page):
 `"media":[{"mid":"<22 b64url>","name":"<base name ≤ 128>","mime","kind":"image"|"audio"|"video"|"pdf"|"html"|"file","bytes":n,
@@ -1742,6 +1755,7 @@ reference to a file that is not there; P194 `masked` = the reference holds a pri
 reply text was masked before the scan, so the file was never looked up and is NOT reported `gone`; `too_many` = past the
 per-page cap; ≤ 48 entries; an older phone drops the two new reasons; P211 `private` / `key_*` above — an older phone drops them like any unknown reason). `ref` (an addition to the brief) lets the phone put an item where the reply wrote `![](ref)`; it repeats
 text the reply already holds. A host without F21 sends neither field; an older phone ignores them.
+For `too_big`, the host may include the original `ref`, file size `bytes`, `scope` (`file` or `page`), `used_bytes` and `max_bytes`. Page scope describes the inline total already used and the page ceiling. An explicit link refused as `outside`, `gone`, `type` or `too_many` may also echo `ref`. A `download` offer on a skipped inline item allows a private download. The phone must not treat an offer as a completed download.
 P424: a `secret` / `key_content` entry of a multi-line text file may add `"line":<1-based line>,"hint":"<first two characters>…"`
 (where the key-like text is; never the text) — the phone appends 「（第 n 行：xx…）」, an older phone drops both. Scripts and source
 files (`.sh` `.py` `.ps1` `.js` … explicit links only) are offered as `kind:"file"`, `mime:"text/plain"`: previewed, never run.
@@ -1770,7 +1784,7 @@ the name with 「已过期」. The phone checks the SHA-256 of what it assembled
 
 **Phone.** md.js turns `![a](local path)` into `<span class="mslot" data-ref>` holding the source text; media.js fills it
 with the matching item (same `ref`, else the only item of that file name) and lists the rest under the words, then one line
-per `media_skip` (「<name> 太大（<x> MB），没有发到手机。」 · 「<name> 不在工作目录里，没有发。」 · 「<name> 的文件名或内容像密钥，所以没发；去掉密钥或改个名后让 Agent 再发。」 · P211 「<name> 是凭据文件（.env、私钥这类），不直接发；…」 ·
+per `media_skip` (the applicable file or page limit for `too_big`, with private download when offered · 「<name> 不在工作目录里，没有发。」 · 「<name> 的文件名或内容像密钥，所以没发；去掉密钥或改个名后让 Agent 再发。」 · P211 「<name> 是凭据文件（.env、私钥这类），不直接发；…」 ·
 「<name> 含密钥，没有直接发：已弹出密钥领取卡，验证 Face ID 后领取。」 ·
 「<name> 这种文件发不了。」 · 「<name> 找不到了，没有发。」). Pictures ≤ 1 MiB load with the page, bigger ones when they scroll into
 view, the rest on a tap. image → `<img>` (tap: a full-screen viewer, pinch / double-tap zoom, Esc / × closes); audio →
@@ -1784,8 +1798,8 @@ share (iOS: 「存储到文件」). Blobs live in an in-memory LRU ≤ 64 MiB (n
 page is shown and on unpair / revoke. The Web Worker CSP needed no change: `img-src` and `media-src` already allow `blob:`,
 and `srcdoc` is not a fetch (`frame-src` does not apply).
 - 0.15.3 (P59, ADR-A164, no wire change): a `[label](local file)` link is a slot too, and the full-screen reader fills its
-  slots from the same Blobs; an item placed at a slot is not repeated under the words, a `media_skip` whose name matches a
-  slot shows its note there. Matching uses `ref` as above.
+  slots from the same Blobs; an item placed at a slot is not repeated under the words, a `media_skip` shows its note at the matching
+  slot. Match by `ref` when supplied, falling back to an unambiguous file name for older entries.
 - Telegram (§10.15) is unchanged: it still sends the reply text only.
 - P183 (0.20.0): the card is a dashed outline with one row of icons (预览 · 下载 · 分享 · 转发到邮箱 · 转发到 Telegram). Loading:
   an item loads by itself when its card scrolls into view if it is small (image / pdf ≤ 5 MiB, every other kind ≤ 2 MiB) and
@@ -2102,6 +2116,21 @@ also without serve) · `usage [<friend>]` · `on|off` · (P426, §17.12) `pick [
 `pick-rules [show|order|set|unset|pace|reset] …` · `say <text>` · `devices [--before]` · `requests [--json]` (P590: read-only local lifecycle metadata, no message bodies; works without serve). `<friend>` = an ID or a unique name prefix.
 Stop-everything (§8) also stops every peer session and the mailbox sends; inbound messages are then answered nothing and kept
 for the owner.
+
+**Same owner transfers** require both hosts online and an active relationship. The Friends socket
+checks a live local terminal or verified owner invocation. The authenticated friend channel carries
+`own_begin`, `own_ready`, `own_send` and `own_done`, bound to the relationship, offer and a single-use
+receiver challenge. No key material goes through `tell`.
+
+- `send-file <friend> <file>` uses the private file relay (up to 100 MiB). The receiver verifies
+  the digest, commits to a fresh workspace inbox directory and notifies its main Agent.
+- `ssh-key give <friend> [--pubkey <file>] [--user <login>]` accepts one OpenSSH public key.
+  Installation requires separate signed, UV-verified `fr_set` edits on both sides, off by default.
+  Peer messages `ssh_consent` and `ssh_consent_ack` synchronize those decisions. The installation
+  scope includes both edit epochs. A receipt identifies the receiving hostname, account and fingerprint.
+- `ssh-key list [--user <login>]` and `ssh-key revoke <fingerprint> [--user <login>]` run locally on
+  the receiver even after unbinding. Only its current non-root account is eligible. Disabling
+  installation stops future additions. Revoke removes matching managed entries without ending open sessions.
 
 **Group** (policy group, `<state>/peer/groups.json`): `{"id":"<[a-z0-9-]{1,32}>","name":"<≤ 32>","builtin":bool,
 "limits":{"msg":{"min","hour","day","month"},"tok":{"min","hour","day","month"},"min_interval_s","max_len"},

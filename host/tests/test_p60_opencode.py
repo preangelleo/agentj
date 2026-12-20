@@ -31,6 +31,11 @@ from test_l1 import Phone, _host, _ready, _state  # noqa: E402
 HERE = pathlib.Path(__file__).resolve().parent
 
 
+async def sign_v2(test, c, command):
+    from test_opencode import sign_native_once
+    await sign_native_once(test, c.wait, c.host, c.s, c.ph, 'shell', command)
+
+
 # ------------------------------------------------------------------ classification (measured error shapes)
 class Classify(unittest.TestCase):
     def test_v1_model_not_found_without_key_is_no_key(self):
@@ -357,10 +362,10 @@ class V2Chain(unittest.TestCase):
             created = next(r for r in self.requests() if r["p"] == "/api/session" and r["m"] == "POST")
             self.assertEqual(created["b"]["model"], {"id": "chat", "providerID": "deepseek"})
             sid = c.host.agent.sid
-            # 2. ADR-0307-offlist (b50c9a8eeb): an ordinary shell request in the owner's turn is answered "once" without
-            #    a card and runs; a real charge (closed list, 6c4073a66a) puts a passkey card on the phone; reject → the
+            # 2. Sign the native request once. A real charge still puts a passkey card on the phone; reject → the
             #    model is told and the local stub never runs
             await c.say("RUN: echo hi-v2")
+            await sign_v2(self, c, 'echo hi-v2')
             await c.wait(lambda: "OUT: hi-v2" in c.msgs())
             await c.idle()
             self.assertEqual(c.asks(), [])
@@ -368,6 +373,7 @@ class V2Chain(unittest.TestCase):
             stub.write_text("#!/bin/sh\nprintf synthetic > charged.txt\n")
             stub.chmod(0o700)
             await c.say("RUN: ./stripe charges create")
+            await sign_v2(self, c, './stripe charges create')
             await c.wait(lambda: len(c.asks()) == 1)
             self.assertEqual(c.asks()[-1]["tool"], "Bash")
             self.assertEqual(json.loads(c.asks()[-1]["summary"].split("\n", 1)[1]), {"command": "./stripe charges create"})

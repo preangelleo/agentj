@@ -1,5 +1,6 @@
 """0.26.10: data is not a credential operation; every CEO launch is proved separately."""
 import _hermetic  # noqa: F401
+import contextlib
 import pathlib
 import sys
 import tempfile
@@ -60,11 +61,44 @@ class ClassifierHotfix(unittest.TestCase):
     def test_standard_delete_requirement_keeps_existing_face_id_floor(self):
         with tempfile.TemporaryDirectory() as td:
             (pathlib.Path(td)/'build').mkdir()
-            self.assertEqual(policy_registry.main_requirement('Bash',{'command':'rm -rf build'},cwd=td), 'uv')
+            # c6252b4a42, 02b1434771 (ADR-0308 C): the pre-tool guard refuses this outright.
+            # The target must stay in place. Only an explicit trashbin operation can move it.
+            from test_p551_confirm_levels import HookHarness
+            with contextlib.chdir(td):
+                decision = HookHarness.run_hook(self, [danger.encode_extra([])], 'Bash', {'command':'rm -rf build'})
+            self.assertEqual(decision, 'deny')
+            self.assertTrue((pathlib.Path(td)/'build').is_dir())
 
     def test_real_sensitive_paths_reach_shared_guard_card(self):
-        for command in ('cat ~/coding/.env', "printf x > ~/.local/state/agentj/approvals.json"):
-            self.assertEqual(policy_registry.main_requirement('Bash', {'command':command}), 'uv', command)
+        # DECISION-vr-safety-adjudicate-1219 §2 「只卡指纹清单」. 230e3d150f:
+        # the old category floor is independent of the closed control inventory.
+        from agentj import uv_list
+        from test_p551_confirm_levels import HookHarness
+        # eb71b48877 predates 62d4088430's proven-routine check. The
+        # historical approvals.json spelling is not the live signer file.
+        for command, legacy, expected in (('cat ~/coding/.env', 'uv', 'deny'),
+                                         ("printf x > ~/.local/state/agentj/approvals.json", 'allow', None)):
+            with self.subTest(command=command):
+                inp = {'command': command}
+                self.assertEqual(policy_registry._legacy_main_requirement('Bash', inp), legacy, command)
+                self.assertEqual(policy_registry.main_requirement('Bash', inp), 'allow', command)
+                self.assertIsNone(uv_list.fingerprint_command('Bash', inp))
+                # 2d4ea82f2a / 48f9c6db39: known credential reads fail before
+                # execution. a19d637aed protects the consumed signer file below.
+                self.assertEqual(HookHarness.run_hook(self, [danger.encode_extra([])], 'Bash', inp), expected)
+
+    def test_actual_approval_signer_state_requires_uv(self):
+        # 89ad4bd9ea stores signer records here. a19d637aed explicitly protects this file.
+        from agentj import approval_level, uv_list
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as td:
+            state = SimpleNamespace(root=pathlib.Path(td))
+            path = approval_level._path(state)
+            self.assertEqual(path, state.root / 'approval_signers.json')
+            env = {'HOME': td, 'AGENTJ_STATE_DIR': td}
+            inp = {'command': f'printf x > "{path}"'}
+            self.assertIn(str(path), uv_list.protected_targets('Bash', inp, cwd=td, env=env))
+            self.assertEqual(policy_registry.main_requirement('Bash', inp, cwd=td, env=env), 'uv')
 
     def launch(self, root, inner='codex exec ok', prefix='agentj', extra=''):
         return (f'systemd-run --user --collect --unit=agentj-test -p WorkingDirectory={root} '

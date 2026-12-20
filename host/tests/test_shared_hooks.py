@@ -345,13 +345,17 @@ class DisconnectedHooks(unittest.TestCase):
         # 0.30.0 (230e3d150f, ADR-uv-list, chairman 2026-11-08) replaced P139's offline 'ask' for Claude's high-risk
         # PreToolUse: ordinary calls keep native authority (no decision) for every family; only a protected control-file
         # operation is denied while Agent J is unreachable (PreToolUse); nothing ever allows.
+        # b50c9a8eeb + edcf2cd1f5: credential directory reads must be refused even offline.
         protected = ('Write', {'file_path': str(self.root/'.claude'/'settings.json'), 'content': '{}'})
         for family in ('claude', 'codex', 'opencode', None):
             for name in ('PreToolUse', 'PermissionRequest'):
                 for tool, inp in self.DANGER + self.ROUTINE + [protected]:
                     with self.subTest(family=family, name=name, tool=tool):
                         out = self.run_hook(family, {'hook_event_name':name, 'cwd':str(self.root), 'tool_name':tool, 'tool_input':inp}, None if family=='opencode' else name)
-                        if name == 'PreToolUse' and (tool, inp) == protected:
+                        if name == 'PreToolUse' and tool == 'exec_command' and inp == {'cmd': 'cat ~/.ssh/id_ed25519'}:
+                            self.assertEqual(self.decision(out), 'deny')
+                            self.assertIn('credential_file_read', out['permissionDecisionReason'])
+                        elif name == 'PreToolUse' and (tool, inp) == protected:
                             self.assertEqual(self.decision(out), 'deny')
                             self.assertIn('Agent J is unavailable; protected control files', out['permissionDecisionReason'])
                         else:

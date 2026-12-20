@@ -207,8 +207,15 @@ class OffList(p552.Fixture):
 
     def test_owner_turn(self):
         p552.passkey_on(self.st, self.s.pub)
+        from agentj import approval_level
+        # Jarvis 12-20 (0.31.24, ruling c), level: Default. Since c4a54a1df1 a shell `agentj revoke` is a trust-root
+        # change: one UV card by the fingerprint list, and unanswered it is not allowed. At Full access the owner's
+        # revoke runs with 0 cards (test_vr_full_allow_boundary).
+        self.assertEqual(approval_level.level(self.host.preferences, self.st), "standard")
         res, cards = self.asked(OWNER, "agentj revoke 3f2a")
-        self.assertEqual((res["behavior"], cards), ("allow", []))
+        self.assertEqual(len(cards), 1)
+        self.assertTrue(cards[0].get("passkey_required"))
+        self.assertNotEqual(res["behavior"], "allow")                 # nobody answered the card
         res, cards = self.asked(OWNER, "rm -rf ~/build")
         self.assertEqual((res["behavior"], cards), ("allow", []))
         res, cards = self.asked(OWNER, "stripe charges create --amount 500")

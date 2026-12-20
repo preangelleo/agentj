@@ -299,7 +299,10 @@ async def handle(host, request):
             expected = digest(inp)
             answer = await host.ask(TOOL, inp, grant_info=True, batch=False, always_ask=True, require_passkey=True)
             grant = answer.get('grant_info') or {}
-            if (answer.get('behavior') != 'allow' or grant.get('uv') is not True or not grant.get('rid')
+            from . import approval_level
+            # vr-full-allow-zero-card-1220c: a live signed Full access allow stands in for the fresh UV.
+            if (answer.get('behavior') != 'allow' or not (grant.get('uv') is True or approval_level.zero_card_proof(host, grant))
+                    or not grant.get('rid')
                     or not grant.get('device') or not grant.get('sign_pub') or digest(inp) != expected
                     or host.st.sign_key(grant['device']) != grant['sign_pub']):
                 raise Refused('fresh_owner_uv_required')

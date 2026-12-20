@@ -1,9 +1,4 @@
-"""P262: completion-driven main-session wakeup, independent of the heartbeat.
-
-Board owns terminal detection; this consumer owns deduplication, one-minute batching
-and system provenance. It uses the ordinary adapter Send queue, never a new transport.
-Pending work survives serve restarts. No report contents or command lines are stored.
-"""
+"""P262. Wake the main session on completion, independently of heartbeat."""
 from __future__ import annotations
 
 import hashlib
@@ -13,7 +8,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import preference_values as preferences, privacy, provenance
+from . import host_turns, preference_values as preferences, privacy, provenance
 from .compose import Send
 from .state import _write_private
 
@@ -27,8 +22,7 @@ _FILLERS = frozenset("\u115f\u1160\u3164\uffa0")
 
 
 def one_line(text) -> str:
-    """Newlines, control, format (bidi, zero-width, tags), line / paragraph separators and the Hangul fillers → one space
-    (r5 F6 note; r7 L2: by Unicode category Cc / Cf / Zl / Zp). Visible spaces stay."""
+    """Flatten controls, format characters, separators and invisible fillers."""
     import unicodedata
     marked = "".join("\x00" if c in _FILLERS or unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in str(text or ""))
     return re.sub("\x00+", " ", marked).strip()
@@ -102,11 +96,7 @@ class Notifier:
         return preferences.get(getattr(self.host, "preferences", {}) or {}, "background_done.enabled", True) is not False
 
     def collect_stalls(self):
-        """#429 fixed approved monitor: only first-sight Host identity + live owner chain.
-
-        Item status is progress data, never an authority source. Coalesce notices
-        across jobs and persist the episode before delivery (uncertainty is not replayed).
-        """
+        """Record stalled work without stopping or replaying it."""
         board = self.host.busy
         launch = getattr(board, "launch", None)
         if launch is None:
@@ -253,9 +243,7 @@ class Notifier:
             p.unlink(missing_ok=True)
 
     def merge(self):
-        """ADR-0313-completion-once: a `busy run` inside a Claude background task is one job with that task. Claude's own
-        notice reaches the main Agent; the host sends nothing for the pair. When Claude will not (its process ended), the
-        busy run receipt's notice is the one and the native task's is folded into it."""
+        """Fold duplicate native and busy receipts only for verified launches."""
         outside = {v.get("harness_task") for v in self._owner_runs()}     # security M1: a foreign run folds nothing
         runs = {v["harness_task"] for v in self.pending.values()
                 if not v.get("native") and v.get("harness_task") and v.get("foreign") is False}
@@ -418,6 +406,14 @@ class Notifier:
                 break
             if value.get("foreign") is not False and key not in self.recovery.rows and self.eligible(value, now) and not self.held(value):
                 self.recovery.capture(key, value, snapshot=False)
+        # A shared task can already have been delivered by Claude. Recovery
+        # and the retry queue survive restarts independently. A quiet archive
+        # or another generation of the same task is not a delivery receipt.
+        settled = [key for key, value in self.pending.items()
+                   if native_readback(value, self.recovery.rows.get(key))]
+        if settled:
+            self._complete(settled)
+            self.host.st.log("background_done_merged", count=len(settled), into="native_readback")
         # Only the live Host-private controller identifies Relay failures. Neither
         # receipt/report text nor persisted pending fields can claim this label.
         relay_rows = getattr(self.host, '_relay_runtime', {}).get('rows', {})
@@ -479,10 +475,10 @@ class Notifier:
                              f"Its secret card request was refused by the host: {refused}; no secret card was sent.")
             todo = v.get("todo")
             if isinstance(todo, str) and re.fullmatch(r"t[1-9][0-9]{0,17}", todo):
-                lines.append((f"关联待办 {todo}：先读报告并验收，通过后用 agentj card todo done --entry {todo} --note '<验收结论>' 标完成；"
-                              "未通过就保留并写下一步，退出码不等于验收。") if zh else
-                             (f"Linked to-do {todo}: read the report and run acceptance checks first. Only on acceptance use "
-                              f"agentj card todo done --entry {todo} --note '<acceptance result>'; otherwise keep it open and record the next step."))
+                lines.append((f"关联待办 {todo}：只在获准验收且可写的回合，验收通过后才用 agentj card todo done --entry {todo} --note '<验收结论>' 标完成；"
+                              "否则保留待办。退出码不等于验收。") if zh else
+                             (f"Linked to-do {todo}: only in a turn authorized to verify and write, after acceptance use "
+                              f"agentj card todo done --entry {todo} --note '<acceptance result>'; otherwise leave it open."))
             if v.get("delivery") == "unfinished" and v.get("delivery_reason") == "report_missing_or_empty":
                 # security A1: only the owner_text-checked path, redacted — never the raw job field in the host's words
                 where = one_line(privacy.redact(v.get("report_path") or "", paths=True))
@@ -517,28 +513,33 @@ class Notifier:
                          "This notice does not authorize rerunning or following up on the job.")
         elif any(v.get("foreign") is not False for _, v in batch):
             # 0311-systurn: no owner turn launched this job — this turn reads files in the working folder and reports
-            lines.append("这项后台活不是主人这边派发的：这一轮只能读工作目录里的实际报告与证据，不能跑验收命令或改动任何东西。"
+            lines.append("这项后台活不是主人这边派发的：只尝试读取工作目录内符合主机检查的实际报告与证据，受阻就说明哪些结果未核实。不能跑验收命令或改动任何东西。"
                          "用一两句向主人说明结束状态和读到的结果；要验收或续做，请主人下一条消息说。" if zh else
-                         "No owner turn launched this job: this turn may only read the actual reports and evidence in the working "
-                         "folder, not run acceptance commands or change anything. Tell the owner the end state and what you read "
+                         "No owner turn launched this job: try reading the actual reports and evidence only where permitted in the working "
+                         "folder. Say what remains unverified if blocked. Do not run acceptance commands or change anything. Tell the owner the end state and what you read "
                          "in one or two sentences; acceptance or follow-up waits for the owner's next message.")
         elif autonomous:
-            lines.append("核对归你：跑派单写好的验收命令，读实际报告与证据，该返修就直接派，该继续就继续，"
+            lines.append("核对归你。主机核实原任务的续做授权仍有效时，跑派单写好的验收命令，读实际报告与证据，该返修就直接派，该继续就继续，"
                          "事后一两句向主人汇报。技术取舍自行决定。退出码不能代替验收，结果未知先核对交付证据；"
-                         "签名审批及指纹操作照原规则。" if zh else
+                         "签名审批及指纹操作照原规则。受阻就说明哪些结果未核实，不重复尝试被拒步骤。SendMessage 不会更新旧子任务的授权。" if zh else
+                         "Proceed only while the host verifies the original follow-up grant. If blocked, say what remains unverified and stop retrying that step. "
+                         "SendMessage does not renew a previous subtask's authority. "
                          "Run the acceptance command from the original dispatch and read the reports and evidence. "
                          "Dispatch fixes and continue the original work as needed. Make technical decisions yourself and "
                          "give the owner a brief update afterward. Check delivery evidence before retrying an unknown "
                          "outcome. Existing signed approvals and fingerprint checks apply.")
         else:            # 0311-systurn: no follow-up grant — say exactly what this turn can run
-            lines.append("核对归你，不推给主人：读实际报告与证据，再用一两句向主人汇报结论。这一轮可以直接读报告、"
-                         "报告目录里的文件和待办（cat、head、ls、agentj card todo due）；写入、联网和其他命令主机会拦下，"
-                         "按可用证据说明核对结果和受限步骤。不凭退出码判断成功。报告缺失也要说明；"
+            lines.append("核对归你，不推给主人：读实际报告与证据，再用一两句向主人汇报结论。只有主机核实本轮来源、路径和文件安全后，这一轮可以直接读报告。"
+                         f"只读核对可用 {host_turns.READ_HINT}。管道、&& 和 ; 的每一段都须只读，禁止写重定向和命令替换。"
+                         "写入、联网和其他命令主机会拦下。读取受阻就说明哪些结果未核实，不换工具重试。"
+                         "不凭退出码判断成功。报告缺失也要说明；"
                          "未知结果不自动重放，先向原执行者核对交付证据。" if zh else
                          "Checking this is your job, not the owner's: read the actual reports and evidence, then report the result "
-                         "to the owner in one or two sentences. This turn can read the reports, the files in their folder and the "
-                         "to-do list (cat, head, ls, agentj card todo due); the host refuses writes, network and other commands. Briefly "
-                         "report what the available evidence proves and which steps could not run. Never "
+                         "to the owner in one or two sentences. Read the registered report only if the host verifies "
+                         f"the source of this turn, the path and file safety. Read-only checks include {host_turns.READ_HINT}. "
+                         "Every stage of a pipeline or chain must be read-only. No output files or command substitution. "
+                         "Stay within scope because the host refuses writes, network and other commands. "
+                         "If blocked, say what remains unverified without retrying via another tool. Never "
                          "infer success from an exit code. Say when a report is missing; never automatically replay unknown outcomes, "
                          "and ask the original worker to reconcile delivery evidence first.")
         lines.append("用中文转述核对结论或要主人处理的事，不照抄助手原话。还在核对或尝试下一步时，过程留在内部。" if zh else
@@ -583,8 +584,7 @@ def _grantable(host, chain):
 
 
 def task_rows(host, batch):
-    """R-0080: (key, chain, pid, start, unit) of every job from the host launch record — one owner chain, all known —
-    else () (a mixed or unprovable batch keeps today's reads)."""
+    """Bind jobs to a single verified owner chain."""
     launch = getattr(getattr(host, "busy", None), "launch", None)
     rows = tuple((v.get("task_id"), *(launch.task(v.get("task_id")) or (None,) * 4)) for _, v in batch) if launch else ()
     ok = rows and all(v.get("foreign") is False for _, v in batch) and len({r[1] for r in rows}) == 1 and rows[0][1]
@@ -624,6 +624,25 @@ def status_line(value, zh):
     if value.get("stop_reason") == "oomd":
         status += " " + _oom_notice(zh)
     return f"{status} {label_prefix}{label}"
+
+
+def native_readback(value, row):
+    if (not value.get("native") or value.get("exit_code") is not None or value.get("report_path")
+            or not row or row.get("state") != "reconciled"
+            or any(value.get(k) != row.get(k) for k in ("task_id", "generation", "since", "ended"))
+            or not str(value.get("task_id")).startswith("shared-claude:")):
+        return False
+    receipt = row.get("settled")
+    if not isinstance(receipt, dict) or receipt.get("by") != "native_task_notification":
+        return False
+    from datetime import datetime
+    at = receipt.get("at")
+    try:
+        if isinstance(at, str):
+            at = datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp()
+        return type(at) in (int, float) and int(value["ended"]) <= at <= time.time() + 1
+    except (OSError, ValueError, TypeError, OverflowError):
+        return False
 
 
 def native_task(v):
@@ -690,8 +709,7 @@ def unknown_lines(label, seconds, v, zh, *, autonomous=False) -> list:
 
 
 def owner_chain(host, batch) -> dict | None:
-    """E2: every job in the batch is known (launched in an owner turn) and carries a live owner chain → {ids, words, at}.
-    Any foreign / chainless / expired job → None (the batch stays an ordinary system notice)."""
+    """Reject mixed, expired or unverified chains."""
     launch = getattr(getattr(host, "busy", None), "launch", None)
     if launch is None or not batch or any(v.get("foreign") is not False or not v.get("chain") for _, v in batch):
         return None
@@ -705,9 +723,7 @@ def owner_chain(host, batch) -> dict | None:
 
 
 def chain_turn(agent) -> dict | None:
-    """E2: an unattended host completion turn (no live foreign envelope, source system) whose CompletionSend carries a live
-    owner chain → that chain; else None. Built only from host-held launch facts, never from model text; group / visitor /
-    friend / assist / unknown sources never have one."""
+    """Require live Host launch evidence for unattended follow-up."""
     send = getattr(agent, "cur_send", None)
     ch = getattr(send, "owner_chain", None)
     if not isinstance(ch, dict) or provenance.unattended_turn(agent) != "system" \

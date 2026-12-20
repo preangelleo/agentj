@@ -72,7 +72,7 @@ class BrowserPaymentRule(unittest.TestCase):
             for needle in needles:
                 self.assertIn(needle, main_identity.BROWSER_LINE[lang])
         # 0313-open ruling 11: v30 = shipped core (55eaf7c478); browser line unchanged since #520.
-        self.assertEqual(main_identity.verify_core()["version"], 31)
+        self.assertEqual(main_identity.verify_core()["version"], 33)
 
 
 

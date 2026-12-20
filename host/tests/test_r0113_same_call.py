@@ -44,6 +44,7 @@ class SameCallBase(storm.StormBase):
             for _ in range(800):
                 if task.done():
                     break
+                self.answer_native(tool)
                 pending = [a for a in self.h.asks.values() if not a.fut.done()]
                 if pending:
                     seen += 1
