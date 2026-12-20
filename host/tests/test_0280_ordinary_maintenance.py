@@ -25,7 +25,7 @@ class Maintenance(unittest.IsolatedAsyncioTestCase):
         # The handoff folder above is this Host's own state root; Agent J reads its own state dir from AGENTJ_STATE_DIR
         # (handoff.own_state → state.state_dir()). Point both at the same fixture root as a live install does, rather than
         # inheriting the gate runner's unrelated AGENTJ_STATE_DIR.
-        self.env=patch.dict(os.environ,HOME=str(self.home),AGENTJ_STATE_DIR=str(self.host.st.root));self.env.start();self.addCleanup(self.env.stop)
+        self.env=patch.dict(os.environ,HOME=str(self.home),CODEX_HOME=str(self.home/".codex"),AGENTJ_STATE_DIR=str(self.host.st.root));self.env.start();self.addCleanup(self.env.stop)
         try:
             from agentj import ordinary_maintenance
             self.roots=patch.object(ordinary_maintenance,'TEMP_ROOTS',(str(Path(self.base.tmp.name).parent),));self.roots.start();self.addCleanup(self.roots.stop)
@@ -97,13 +97,15 @@ class Maintenance(unittest.IsolatedAsyncioTestCase):
         from agentj import provenance
         self.host.agent.cur_send=None
         # 0.30.7 ADR-0307-offlist: the fixture's remaining turn is the owner's terminal (native_source) → an off-list
-        # write is allowed at once with no card; a turn nothing host-held vouches for is refused at once, no card.
+        # write is allowed at once with no card; an unknown turn is audited separately.
         receipt={}
         result=await self.host.ask('Bash',{'command':'rm -rf '+str(self.old)},_receipt=receipt)
         self.assertEqual((result['behavior'],receipt['reason'],receipt['source']),('allow','off_list','owner_terminal'))
         self.host.agent.native_source=provenance.normalize(None)
-        result,cards=await self.ask('Bash',{'command':'rm -rf '+str(self.old)})
-        self.assertEqual((result['behavior'],result.get('reason'),cards),('deny','off_list_write_unknown',[]))
+        receipt={}
+        result=await self.host.ask('Bash',{'command':'rm -rf '+str(self.old)},_receipt=receipt)
+        self.assertEqual((result['behavior'],receipt['reason'],receipt['source'],receipt['approval_card_shown']),
+                         ('allow','off_list','unknown',False))
 
     async def test_credentials_payment_price_and_owner_data_delete_keep_uv(self):
         from agentj import delete_redirect
@@ -112,8 +114,7 @@ class Maintenance(unittest.IsolatedAsyncioTestCase):
         # explicit-list only"; 0.30.7 ADR-0307-offlist; ADR-0308-fingerprint-scope):
         #  - credential reads are refused for every source, with no card (stricter than the old UV card);
         #  - a charge is on the fingerprint list → passkey card;
-        #  - ordinary deletion is off the list — "Ordinary file deletion is not on it (the trashbin covers it)" — and the
-        #    main-thread pre-tool hook denies native rm with the `agentj delete` hint (ADR-0308 Native deletion (C));
+        #  - ordinary deletion follows the harness and is audited;
         #  - an interpreter printing an env value is outside the command-line gate (ADR-0307 residual "indirect reads by
         #    launched programs"; uv_list.credential_reads: "not confinement of arbitrary runtime code");
         #  - raw payment HTTP is not recognised (ADR-0308 GAP (3)).
@@ -141,8 +142,10 @@ class Maintenance(unittest.IsolatedAsyncioTestCase):
                     continue
                 self.assertEqual((result['behavior'],receipt['reason'],receipt['approval_card_shown']),want)
                 self.assertEqual(receipt['source'],'owner_remote');self.assertEqual(cards,[])
-        self.assertEqual(delete_redirect.denial(self.host.agent_cfg,'Bash',{'command':'rm -rf ~/coding/project/data'}),
-                         delete_redirect.hint('rm'))
+        with patch.object(self.host.st, 'log') as log:
+            self.assertIsNone(delete_redirect.audit('Bash', {'command': 'rm -rf ~/coding/project/data'}, host=self.host))
+            self.assertEqual(log.call_args.args, ('native_delete',))
+            self.assertEqual(log.call_args.kwargs['program'], 'rm')
 
     async def test_permission_change_during_inspection_cannot_adopt_old_grant(self):
         from agentj import ordinary_maintenance, approval_level

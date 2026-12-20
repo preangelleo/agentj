@@ -197,9 +197,8 @@ class PermissionContext:
         return host is self.host and host.perm_w is self.writer
 
 
-def _seam_cwd(host, cwd):
-    from . import trust_taint
-    return trust_taint.effective_cwd(host, cwd)
+def _effective_cwd(host, cwd):
+    return cwd or ((getattr(getattr(host, "agent", None), "cfg", None) or {}).get("dir")) or None
 
 
 def _retry_display_matches(tool, cwd, inp, summary):
@@ -282,9 +281,24 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     from . import approval_level, approval_offlist
     initial_grant = approval_level.active_grant(host) if settings_context is None else None
 
-    def blocked_source():
-        return settings_context is None and approval_level.external_request(host, background=background)
+    # A tool request can reach the harness or a fresh UV card without
+    # inheriting any owner grant. Keep Host-owned business gates separate.
+    ordinary = (settings_context is None and task_actions is None and not goal_step
+                and (harness_permission or tool not in policy_registry.HOST_TOOLS)
+                and approval_offlist.ordinary_source(approval_offlist.source(host, background=background)))
 
+    requester = getattr(host, 'agent', None)
+    ordinary_send = getattr(requester, 'cur_send', None)
+
+    def blocked_source():
+        if ordinary and background is None:
+            return (getattr(host, 'agent', None) is not requester
+                    or getattr(requester, 'cur_send', None) is not ordinary_send)
+        return (not ordinary and settings_context is None
+                and approval_level.external_request(host, background=background))
+
+    if not approval_offlist._dispatch_live(host, background):
+        return refused('state_authority_changed', 'Background dispatch expired.')
     if child_request is not None and not child_request.live():
         return refused('state_authority_changed', 'Native request expired.')
     if blocked_source():
@@ -302,7 +316,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
             from . import claude_children
             return refused(reason, zh.format(**src) + ' / ' + en.format(**src) + claude_children.merged_note(host))
         return refused('off_list_write_external',
-                       '外部材料或未核实来源不能授权操作 / External or unverified input cannot authorize an action.')
+                       '外部或未核实的请求没有主人授权 / External or unverified requests lack owner authorization.')
     if harness_permission and background is None and settings_context is None:
         from . import approval_offlist, continuation
         grant = continuation.permission_grant(host)
@@ -319,12 +333,11 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
                 host.st.log('ask_done', tool=tool, decision='deny', reason='autonomous', card=False)
                 return continuation.choose()
             src['continuation'] = grant
-            return await approval_offlist.answer(host, tool, inp, _seam_cwd(host, cwd), src=src, receipt=receipt,
+            return await approval_offlist.answer(host, tool, inp, _effective_cwd(host, cwd), src=src, receipt=receipt,
                                                  state_subject=state_subject, request_live=live_continuation)
     triggers = []
     uv = retry or uv_list.required(tool, inp, cwd=cwd, env=uv_list.host_environment(host), trigger=triggers)
     fingerprint = headless_fingerprint = headless_src = None
-    confirmed_outbound = False
     if (not uv and settings_context is None and task_actions is None
             and (harness_permission or tool not in policy_registry.HOST_TOOLS)):
         # Parsed argv + a few stat calls on the closed credential inventory, like charge_command / required() above.
@@ -333,28 +346,16 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         from . import approval_offlist
         typed = approval_offlist.source(host, settings_context=settings_context, background=background,
                                         order_owner=order_owner)
-        if typed.get('type') in uv_list.FINGERPRINT_SOURCES and typed.get('trust') in ('owner', 'host'):
+        if approval_offlist.ordinary_source(typed) or typed.get('routine') or (typed.get('type') in uv_list.FINGERPRINT_SOURCES and typed.get('trust') in ('owner', 'host')):
             decided = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, cwd, typed)
             uv = decided[0] == 'allow'
             if uv:
                 triggers.append(fingerprint)
+            elif ordinary:
+                return await approval_offlist.answer(host, tool, inp, cwd, background=background,
+                        src=typed, receipt=receipt, denial=decided, state_subject=state_subject)
         else:
             headless_fingerprint, headless_src = fingerprint, typed
-    if (not uv and settings_context is None and task_actions is None and background is None
-            and (native_context is None or type(native_context) is PermissionContext)
-            and (harness_permission or tool not in policy_registry.HOST_TOOLS)):
-        from . import approval_offlist, trust_taint
-        child = child_request.child if child_request is not None else None
-        retained = {"retained": "external"} if child is not None and child.external_read else {}
-        if trust_taint.tainted(getattr(host, 'agent', None)) is not None or retained:
-            typed = approval_offlist.source(host, settings_context=settings_context, background=background,
-                                            order_owner=order_owner)
-            taint_kind = await asyncio.to_thread(trust_taint.escalates, host, tool, inp, _seam_cwd(host, cwd), typed, **retained)
-            if taint_kind:
-                uv = confirmed_outbound = True
-                host.st.log('trust_taint_uv', kind=taint_kind, source_type=typed.get('type'), trust=typed.get('trust'))
-            elif headless_src is None:
-                headless_src = typed      # one reading of the source for the seam and the off-list answer below
     if host.stopping.is_set():
         return refused('serve_stop', 'Agent J serve has stopped; no operation executed.')
     if host.stopped():
@@ -362,7 +363,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     if blocked_source() or (initial_grant and approval_level.active_grant(host) != initial_grant):
         return refused('authority_changed', 'Request authority changed; no operation executed.')
     completion = (harness_permission and background is None and settings_context is None and host_turns.is_completion(host))
-    if completion or (child_request is not None and (child_request.notice is not None or child_request.launch is None)):
+    if completion or (child_request is not None and (child_request.notice is not None or (child_request.launch is None and not ordinary))):
         from . import approval_offlist
         if uv or tool in approval_offlist.NATIVE_CARDS:
             if completion or child_request.notice is not None:
@@ -380,7 +381,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         from . import approval_offlist
         src = approval_offlist.source(host, background=background, order_owner=order_owner)
         authority = host._approval_live_authority()
-        decision, reason, key = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, _seam_cwd(host, cwd), src)
+        decision, reason, key = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, _effective_cwd(host, cwd), src)
         if decision != 'allow':
             zh, en = approval_offlist._REFUSALS[key]
             return refused(reason, zh.format(**src) + ' / ' + en.format(**src))
@@ -414,9 +415,6 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
             receipt.update(reason='request_continuation',approval_card_shown=False)
         return {'behavior':'allow','updatedInput':inp,**({'grant_info':resumed} if grant_info else {})}
     from . import approval_offlist, approval_repeat
-    repeat = (confirmed_outbound and child_request is None and not goal_step and not grant_info and gone is not None
-              and type(native_context) is PermissionContext and native_context.tool_use_id
-              and (native_context.tool_use_id, native_context.session, tool, approvals.input_digest(inp), _seam_cwd(host, cwd)))
     # Both hooks refer to the same native invocation. Never share a decision
     # between two commands with identical text, or issue a session grant.
     shared_call = None
@@ -424,35 +422,33 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
             and (tool == 'Bash' or uv_list.native_verification_required(tool, inp, cwd=cwd, env=uv_list.host_environment(host)))
             and child_request is None and not goal_step and not completion and background is None
             and not task_actions and not retry and not host_card):
-        from . import trust_taint
         from .shared import _ClaudePreflight
         if (type(native_context) is _ClaudePreflight and native_context.call_id
-                and native_context.live(host) and not trust_taint.tainted(host.agent)
+                and native_context.live(host)
                 and approval_offlist.source(host)['type'] in ('owner_remote', 'owner_terminal')):
             shared_call = ('shared-claude', native_context.call_id, native_context.session, native_context.turn[0],
                            native_context.process.pid, cwd, tool, approvals.input_digest(inp),
                            approval_level.level(host.preferences, host.st), initial_grant, card_turn.revocations(host))
-            repeat = shared_call
-    if (repeat and not grant_info and gone is not None and not gone.done() and approval_offlist.source(host)['type'] in ('owner_remote', 'owner_terminal')
-            and (hit := approval_repeat.take(host, repeat)) is not None):
+    if (shared_call and not grant_info and gone is not None and not gone.done()
+            and approval_offlist.source(host)['type'] in ('owner_remote', 'owner_terminal')
+            and (hit := approval_repeat.take(host, shared_call)) is not None):
         result = approval_repeat.allowed(host, hit, tool, inp, state_subject, receipt)
-        if shared_call and result['behavior'] == 'allow' and isinstance(receipt, dict):
+        if result['behavior'] == 'allow' and isinstance(receipt, dict):
             receipt['verified_once'] = True
         return result
-    if shared_call and not grant_info:
-        repeat = None
-    turn = repeat and (host._task_id() and host._approval_live_authority(), getattr(host.agent, 'cur_send', None))
+    turn = shared_call and grant_info and (host._task_id() and host._approval_live_authority(),
+                                          getattr(host.agent, 'cur_send', None))
     default_hold = False
     if (not uv and not initial_grant and not host_card and settings_context is None
             and background is None and not goal_card and not goal_step and task_actions is None
             and (floor := policy_registry.default_review(tool, inp))):
         typed = approval_offlist.source(host)
-        here = _seam_cwd(host, cwd)
+        here = _effective_cwd(host, cwd)
         checked = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, here, typed)
         if checked[0] != 'allow':
             return await approval_offlist.answer(host, tool, inp, here, src=typed, receipt=receipt, denial=checked,
                                                  state_subject=state_subject)
-        if typed.get('trust') != 'owner' or not state_subject.live(host):
+        if (not ordinary and typed.get('trust') != 'owner') or not state_subject.live(host):
             return refused('off_list_write_external', 'No eligible owner request for this action.')
         uv = floor == 'uv'
         default_hold = True
@@ -476,7 +472,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         if isinstance(receipt, dict):
             receipt.update(reason='harness', approval_card_shown=False)
         return result
-    if uv and not goal_card and not host_card_input(tool, inp) and (zero := approval_level.zero_card(
+    if uv and not ordinary and not goal_card and not host_card_input(tool, inp) and (zero := approval_level.zero_card(
             host, tool, background=background, settings_context=settings_context, only=only,
             task_actions=task_actions, bounded_context=bounded_context)):
         return await full_access_allow(host, tool, inp, cwd, zero, triggers=triggers, fingerprint=fingerprint,
@@ -519,7 +515,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     def subject_live():
         return (state_subject.live(host) and not host.stopped() and not host.stopping.is_set()
                 and (not initial_grant or approval_level.active_grant(host) == initial_grant)
-                and not blocked_source()
+                and not blocked_source() and approval_offlist._dispatch_live(host, background)
                 and allowed_request(host, child=child_request)
                 and (child_request is None or child_request.live())
                 and (gone is None or not gone.done())
@@ -601,9 +597,9 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     async def issue(previous):
         normalizer = display
         if previous is not None:
-            if confirmed_outbound or (fingerprint and uv):
+            if fingerprint and uv:
                 decision, reason, key = await asyncio.to_thread(
-                    approval_offlist.decide, host, tool, inp, _seam_cwd(host, cwd), request_typed)
+                    approval_offlist.decide, host, tool, inp, _effective_cwd(host, cwd), request_typed)
                 if decision != 'allow':
                     zh, en = approval_offlist._REFUSALS[key]
                     return refused(reason, zh.format(**request_typed) + ' / ' + en.format(**request_typed))
@@ -632,7 +628,6 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         a.close_intent = bool(harness_permission and not task_actions and not bounded_context
                               and tool != 'AskUserQuestion')
         a.confirmation_trigger = trigger
-        a.confirmed_outbound = confirmed_outbound
         a._list_display_snapshot = summary
         a.display_normalizer = normalizer
         a.settings_context = settings_context
@@ -808,12 +803,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     if goal_step and not goal_card and decision != "allow":
         host.goals.steps.mark_approval(request_agent, request_send, denied=True)
     if decision == 'allow':
-        if repeat and a.uv_ok and request_typed['type'] in ('owner_remote', 'owner_terminal'):
-            if shared_call:
-                if isinstance(receipt, dict):
-                    receipt['preflight'] = (repeat, a.rid, did, sk, *turn)
-            else:
-                approval_repeat.note(host, repeat, a.rid, did, sk, *turn)
+        if turn and a.uv_ok and request_typed['type'] in ('owner_remote', 'owner_terminal') and isinstance(receipt, dict):
+            receipt['preflight'] = (shared_call, a.rid, did, sk, *turn)
         if a.settings_session is not None:
             from . import auth_settings_uv
             auth_settings_uv.mint(host,a.settings_session,a)
@@ -856,7 +847,7 @@ async def full_access_allow(host, tool, inp, cwd, grant, *, triggers, fingerprin
     if not live():
         return refused('authority_changed', 'Request authority changed; no operation executed.')
     src = approval_offlist.source(host, background=background)
-    decision, reason, key = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, _seam_cwd(host, cwd),
+    decision, reason, key = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, _effective_cwd(host, cwd),
                                                     src)
     if not live():
         return refused('authority_changed', 'Request authority changed; no operation executed.')

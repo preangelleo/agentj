@@ -571,10 +571,9 @@ class ServeHandoff(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(lv=lv, cmd=cmd), mock.patch.object(approval_level, "level", return_value=lv):
                     n = len(approvals.read_log(self.st))
                     got, res = await self.ask_in(send, "Bash", {"command": cmd})
-                    # 0.30.7 ADR-0307-offlist: off-list → no card; the handed friend turn is external trust, so the
-                    # write is refused at once — still never an automatic allow from the access level.
-                    self.assertEqual((got, res["behavior"]), ("done", "deny"), res)
-                    self.assertEqual(self.reasons()[n:], ["off_list_write_external"])
+                    self.assertEqual((got, res["behavior"]), ("done", "allow"), res)
+                    self.assertEqual(self.reasons()[n:], ["off_list"])
+                    self.assertEqual(approvals.read_log(self.st)[-1]["source"], "friend")
                     self.assertFalse({"level_harness", "level_full", "batch", "goal", "owner_scope"} & set(self.reasons()))
 
     async def test_owner_only_paths_see_an_unverified_suspicious_delegated_turn(self):
@@ -608,8 +607,8 @@ class ServeHandoff(unittest.IsolatedAsyncioTestCase):
         self.host.agent.cur_send = send
         self.assertIsNone(self.host._grant_for("Bash", sc[:2]))
         got, res = await self.ask_in(send, "Bash", cmd)
-        # 0.30.7 ADR-0307-offlist: off-list → no card; external (friend) turn → refused, the grant is not spent.
-        self.assertEqual((got, res["behavior"], res["reason"]), ("done", "deny", "off_list_write_external"), res)
+        # Ordinary tools need no owner grant. The batch must remain intact.
+        self.assertEqual((got, res["behavior"], self.reasons()[-1]), ("done", "allow", "off_list"), res)
         self.assertNotIn("batch", self.reasons())
         self.assertEqual(self.host.grants["g" * 32].left, 5)
         # control: the owner's own phone turn IS matched by that live batch grant
@@ -624,8 +623,8 @@ class ServeHandoff(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(self.host.goals, "current", return_value=goal), \
                 mock.patch.object(goal_mod, "tier", return_value=("granted", [0])) as tier:
             got, res = await self.ask_in(send, "Bash", {"command": "touch p0304-goal.txt"})
-            # 0.30.7 ADR-0307-offlist: off-list → no card; external (friend) turn → refused, no goal consulted.
-            self.assertEqual((got, res["behavior"], res["reason"]), ("done", "deny", "off_list_write_external"), res)
+            # No owner goal may be consumed for this friend.
+            self.assertEqual((got, res["behavior"], self.reasons()[-1]), ("done", "allow", "off_list"), res)
             self.assertFalse(tier.called, "a goal was consulted for a handed friend turn")
             self.assertFalse({"goal", "goal_nocard"} & set(self.reasons()))
 
@@ -637,10 +636,9 @@ class ServeHandoff(unittest.IsolatedAsyncioTestCase):
         cmd = f"agentj friends tell {k.id} --reply-to {m['mid']} 周五可以发货。"
         self.assertIn(f"agentj friends tell {k.id} --reply-to {m['mid']} <回复>", send.text)
         got, res = await self.ask_in(send, "Bash", {"command": cmd})
-        # 0313-open ruling 8 + security r2 F2 (CEO 12-07, 「权限仍只是受限」): the no-card `off_list_handoff_reply` stays
-        # unreachable as on base 65cf4f100b; the plain native reply is refused without a card, the friend named as the
-        # source. The friends.sock reply below (and `friends tell --sandbox-card`'s UV card) still reach that friend only.
-        self.assertEqual((got, res["behavior"], res["reason"]), ("done", "deny", "off_list_write_external"), res)
+        # Native tools are audited independently of the recipient checks at friends.sock.
+        self.assertEqual((got, res["behavior"], self.reasons()[-1]), ("done", "allow", "off_list"), res)
+        self.assertEqual(approvals.read_log(self.st)[-1]["source"], "friend")
         self.assertNotIn("group_source", self.reasons())
         reply = await self.svc.cli({"t": "tell", "friend": k.id, "text": "周五可以发货。", "reply_to": m["mid"]})
         self.assertTrue(reply["ok"], reply)

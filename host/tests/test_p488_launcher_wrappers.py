@@ -65,8 +65,9 @@ class Launchers(unittest.TestCase):
                     self.assertTrue(set(v.rules) > {"cred.service"}, v.rules)     # never the #469 dispatch shape
                     self.assertIsNotNone(confirm_tier.harness_keeps("Bash", {"command": cmd}))
                     if c == "rm -rf ~/x":
-                        # c6252b4a42, 02b1434771: this local native deletion is denied, even under a wrapper.
-                        self.assertEqual(self.hook({"command": cmd}), "deny")
+                        from test_0313_open_delete_redirect import deletion_audit
+                        with deletion_audit(self):
+                            self.assertIsNone(self.hook({"command": cmd}))
                     else:
                         # DECISION-vr-safety-adjudicate-1219 §2 「只卡指纹清单」.
                         # 230e3d150f, c6252b4a42: the native fingerprint check

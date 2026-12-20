@@ -10,10 +10,9 @@ The phone's 「Agent J」 page lists the working root's `documentation/*.md` (be
 nobody edits). Everything after `/agentj-add-doc` says what the document is about. Nothing after it → ask in one line.
 
 1. Unclear what goes in it → ask at most two short questions in one message (what is it for, what must it contain);
-   stop until the owner answers. Clear enough → go on.
-2. Pick a short file name: upper-case words with `_`, `.md` (e.g. `HOME_NETWORK.md`); never a name that looks like a
-   credential (key, token, secret, password, .env). Never touch the boot documents (CONSTITUTION, IDENTITY, SOUL,
-   WORKFLOW, ROLES, NEXT_SESSION, MEMORY, STRUCTURE). Exists already → ask the owner before changing it.
+   continue independent work. Clear enough → go on.
+2. Pick a short file name in upper case with `_` and `.md` (e.g. `HOME_NETWORK.md`).
+   Use a new name unless the owner asked for an update. 主人要求更新就改原文档，否则另起文件名。
 3. Write it: `# <title>` first, then what the owner asked for, plain Markdown, no keys, passwords or codes (point to
    where they live instead). Write `<name>.md.tmp`, then rename it into `documentation/`.
 4. Answer in one line: written, and `doc/<name>.md` (the phone links it; it shows on the Agent J page).

@@ -26,7 +26,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import capability, controls, ltschema, tasks, wire  # noqa: E402
+from agentj import approvals, capability, controls, ltschema, tasks, wire  # noqa: E402
 
 from test_l1 import Phone, _host, _ready, _state  # noqa: E402
 
@@ -704,7 +704,7 @@ class BriefScope(Base):
         r = asyncio.run(self.native(h,"Bash", {"command": "agentj capability list --json"}))
         self.assertEqual(r, {}, "ordinary native observer adds no Agent J card; harness owns execution")
 
-    def test_serve_ask_allows_inside_the_brief_and_cards_the_rest(self):
+    def test_brief_does_not_replace_native_permission_or_grant_chat_authority(self):
         d = workflow(self.work)
         h = self.host()
         b = json.loads((d / "brief.json").read_text())
@@ -717,7 +717,9 @@ class BriefScope(Base):
         self.assertEqual(r["hookSpecificOutput"]["decision"]["behavior"], "deny", "actual native permission needs a paired approver, never a brief bypass")
         h.brief_scope = None
         r = asyncio.run(h.ask("Write", {"file_path": str(d / "reports" / "weekly.md"), "content": "x"}))
-        self.assertEqual(r["behavior"], "deny", "no brief scope (chat turn): the usual card path")
+        row = approvals.read_log(self.st)[-1]
+        self.assertEqual((r["behavior"], row["source"], row["reason"]), ("allow", "unknown", "off_list"))
+        self.assertFalse([o for _, o in self.sent if o.get("t") == "ask"])
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")

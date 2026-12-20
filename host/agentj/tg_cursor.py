@@ -1,7 +1,4 @@
-"""B3 (P117): the Telegram cursor across restarts, re-enrollment and a Relay ⇄ Agent J switch. Ids and numbers only, 0600:
-telegram-offset.json (next update_id, its bot, the update being handed over), telegram-outbox.json (turns owing a reply),
-telegram-fence.json (drain), telegram-status.json (what serve last saw), telegram-migration.json (import/export events).
-At-most-once like Relay; offsets only move forward. See documentation/ARCHITECTURE.md ADR-P117."""
+"""ADR-P117 B3: per-bot Telegram cursor across restarts, re-enrollment and Relay migration. Forward only, 0600."""
 from __future__ import annotations
 
 import argparse
@@ -53,9 +50,8 @@ def locked(root: pathlib.Path):
         os.close(fd)
 
 
-# ------------------------------------------------------------------ the cursor
 def load(root: pathlib.Path) -> dict:
-    """v1 {offset, enrollment} and v2 both read; anything malformed → a fresh cursor."""
+    """Read v1/v2 with safe defaults."""
     d = _read(root / OFFSET)
     d = d if isinstance(d, dict) else {}
     off = _int(d.get("offset"))
@@ -71,13 +67,11 @@ def load(root: pathlib.Path) -> dict:
 
 
 def save(root: pathlib.Path, cur: dict, reset: bool = False) -> dict:
-    """Write the cursor; under the lock the offset never goes below what is on disk for the same bot (a CLI import while
-    serve held an older number in memory). reset=True only when the bot itself changed. Returns what was written; the
-    caller's dict gets the merged offset too."""
+    """Under lock, merge the larger offset into disk and cur. Reset only for a new bot."""
     keep = {k: cur.get(k) for k in ("v", "offset", "bot", "enrollment", "inflight", "pending_updates", "imported", "uncertain")}
     keep["v"] = 2
     enr = keep.get("enrollment")
-    if isinstance(enr, dict):        # the enrollment record holds a variable NAME and ids only — never a value
+    if isinstance(enr, dict):  # Keep only the key name and IDs.
         keep["enrollment"] = {k: enr[k] for k in ("owner_id", "key_env", "generation", "at") if k in enr}
     with locked(root):
         disk = load(root)
@@ -93,14 +87,13 @@ def save(root: pathlib.Path, cur: dict, reset: bool = False) -> dict:
 
 
 def adopt(cur: dict, cfg: dict, bot_id) -> tuple[int, str]:
-    """B3: which offset a (re-)enrollment continues from. The cursor belongs to the bot, not to the enrollment generation:
-    the same bot keeps its offset (a new enrollment must not restart at 0 and replay). Another bot starts fresh."""
+    """Keep the offset across enrollments of the same bot."""
     old = cur.get("enrollment")
     if cur.get("bot") is not None:
         if cur["bot"] == bot_id:
             return cur["offset"], "same_bot"
         return 0, "other_bot"
-    # a v1 cursor (or an import without --bot-id) does not know its bot: same credential NAME → the same bot
+    # Without a bot ID, match owner and key name.
     if old is None and cur["offset"]:
         return cur["offset"], "unbound"
     if old is not None and old == {k: cfg.get(k) for k in old}:
@@ -110,7 +103,6 @@ def adopt(cur: dict, cfg: dict, bot_id) -> tuple[int, str]:
     return 0, "unknown_bot"
 
 
-# ------------------------------------------------------------------ the outbox (ids only)
 def outbox(root: pathlib.Path) -> list[dict]:
     d = _read(root / OUTBOX)
     rows = d.get("items") if isinstance(d, dict) and isinstance(d.get("items"), list) else []
@@ -119,7 +111,7 @@ def outbox(root: pathlib.Path) -> list[dict]:
 
 
 def _save_outbox(root: pathlib.Path, rows: list[dict]) -> bool:
-    """Best effort (crash recovery of owed replies): a full disk never breaks a turn's end or the poll loop."""
+    """Best effort. A full disk must not stop polling or replies."""
     try:
         with locked(root):
             _write(root / OUTBOX, {"items": rows[-OUTBOX_MAX:]})
@@ -146,7 +138,6 @@ def outbox_set(root: pathlib.Path, turn: int, state: str | None) -> None:
     _save_outbox(root, rows)
 
 
-# ------------------------------------------------------------------ fence + status
 def fence(root: pathlib.Path) -> dict | None:
     d = _read(root / FENCE)
     return d if isinstance(d, dict) and d.get("fence") == "drain" else None
@@ -178,7 +169,7 @@ POLLER = "telegram-poller.lock"
 
 
 def hold_poller(root: pathlib.Path):
-    """serve's Telegram loop holds this flock for its lifetime → the CLI knows a poller exists (not a heartbeat guess)."""
+    """Hold this flock for the poller lifetime."""
     fd = os.open(root / POLLER, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -197,8 +188,7 @@ def poller_running(root: pathlib.Path) -> bool:
 
 
 def quiet(root: pathlib.Path, since: float | None = None, need_fence: bool = False) -> tuple[bool, str]:
-    """Is it safe for the CLI to move the cursor? No poller at all, or serve acknowledged (after `since`) that it stopped
-    consuming. need_fence: only the drain fence counts (a disabled channel can be re-enabled at any moment)."""
+    """Require no poller or a fresh stop acknowledgement. A disabled channel alone cannot prove a drain."""
     if not poller_running(root):
         return True, "serve_not_running"
     s = status(root)
@@ -228,7 +218,6 @@ def record_migration(root: pathlib.Path, **event) -> None:
         _write(root / MIGRATION, {"events": rows[-100:]})
 
 
-# ------------------------------------------------------------------ Relay's cursor file (one integer)
 def read_relay(path: pathlib.Path) -> int:
     if path.is_symlink() or not path.is_file():
         raise ValueError("Relay offset file missing or a symlink")
@@ -252,7 +241,7 @@ def write_relay(path: pathlib.Path, value: int) -> None:
 
 
 def import_relay(root: pathlib.Path, relay: pathlib.Path, bot_id: int | None = None) -> dict:
-    """Relay → Agent J: continue from Relay's next update_id (the larger cursor wins; never lower)."""
+    """Resume at the larger cursor."""
     ok, why = quiet(root)
     if not ok:
         return {"ok": False, "error": why}
@@ -269,8 +258,7 @@ def import_relay(root: pathlib.Path, relay: pathlib.Path, bot_id: int | None = N
 
 
 def export_relay(root: pathlib.Path, relay: pathlib.Path, force: bool = False) -> dict:
-    """Agent J → Relay (rollback): Relay resumes after the last update Agent J consumed. Only on a drained channel whose
-    poller is gone or has acknowledged the drain fence."""
+    """Rollback requires a drained, stopped or fenced poller unless forced offline."""
     f = fence(root)
     ok, why = quiet(root, f["at"] if f else None, need_fence=True)
     if not ok:
@@ -293,7 +281,6 @@ def export_relay(root: pathlib.Path, relay: pathlib.Path, force: bool = False) -
     return {"ok": True, "offset": new, "relay_previous": old, "uncertain": cur["uncertain"], "pending_updates": cur["pending_updates"], "owed_turns": owed if force else []}
 
 
-# ------------------------------------------------------------------ CLI: agentj telegram-cursor …
 def _state_root():
     from .state import State
     return State().root

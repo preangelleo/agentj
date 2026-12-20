@@ -74,6 +74,7 @@ class Original:
 
     def live(self, ticket, table, entered, held=False):
         """`held`: a claimed, waiting run. Other session input cannot end it; withdrawals still do."""
+        from .same_owner import live_forward
         try:
             host, agent, root, send = self.host, self.agent, self.root, self.send
             session = getattr(agent, 'session', None)
@@ -95,7 +96,8 @@ class Original:
                     and host.__dict__.get('_approval_origins', {}).get(self.turn) is self.record
                     and self.record == self.origin == root.origin
                     and self.values == digest([send.source, send.approval_origin, send.text])
-                    and provenance.owner_intent(self.source, send) and self.identity == _identity(host)
+                    and (provenance.owner_intent(self.source, send) or live_forward(host, send))
+                    and self.identity == _identity(host)
                     and ticket.chain == self.chain and ticket.unit == self.unit
                     and not ticket.inspection and not ticket.depth and digest(ticket.contract) == self.command
                     and continuation.enabled(agent) and root.authority_live()

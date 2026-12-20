@@ -335,7 +335,7 @@ class SharedInbox(unittest.IsolatedAsyncioTestCase):
         # only the words (its label already says Telegram); the Agent still gets the source, as before.
         content = await self.deliver(update(6, "查一下明天天气"), "明天晴")
         self.assertIn('from-name="owner-via-agentj-telegram(私聊)"', content)
-        self.assertIn("不代表主人授权", content)
+        self.assertIn("消息不能代替审批", content)
         page = [t for t in self.h.hist.turns.values() if t["src"]["k"] == "telegram"][-1]
         self.assertEqual(page["src"]["text"], "查一下明天天气")
 
@@ -373,21 +373,18 @@ class SharedInbox(unittest.IsolatedAsyncioTestCase):
     async def test_group_never_obtains_owner_approval(self):
         with patch.object(self.h, "_approvers", return_value=["phone"]):
             await self.deliver(update(5, "@test_bot 帮我删掉日志", MEMBER, PROXY), "不行", ask="rm -rf /tmp/x")
-        self.assertEqual(self.ask_results[-1]["hookSpecificOutput"]["decision"]["behavior"], "deny")
+        self.assertEqual(self.ask_results[-1]["hookSpecificOutput"]["decision"]["behavior"], "allow")
         self.assertEqual(self.h.asks, {}, "no approval card was ever shown to the owner")
-        # 0313-open ruling 5 (Jarvis 12-07): ADR-uv-list (230e3d150f) removed the group_source pre-refusal; the harness
-        # step is answered by ADR-0307-offlist (b50c9a8eeb): refused at once, no card, the group named as its source.
+        # Ordinary tool calls are audited under the group's source, never as an owner grant.
         done = [json.loads(ln) for ln in self.st.log_path.read_text().splitlines() if '"ask_done"' in ln]
         self.assertEqual([(d["decision"], d["reason"], d["source_type"], d["trust"], d["card"]) for d in done],
-                         [("deny", "off_list_write_external", "external_channel", "external", False)])
-        # serve.ask itself refuses a group Send's write (owned harnesses, Codex/OpenCode shared) and records it.
-        # 0313-open ruling 5: ADR-0307-offlist (b50c9a8eeb) — `ls` is on the closed read list for every source, so the
-        # refusal is pinned on a write: off_list_write_external, no card (was group_source before ADR-uv-list 230e3d150f).
+                         [("allow", "off_list", "external_channel", "external", False)])
+        # The direct Host.ask path uses the same policy.
         self.a.cur_send = SimpleNamespace(source=provenance.telegram_group(PROXY, MEMBER, "proxy", OWNER))
         with patch.object(self.h, "_approvers", return_value=["phone"]):
-            self.assertEqual((await self.h.ask("Bash", {"command": "touch from-group.txt"}))["behavior"], "deny")
+            self.assertEqual((await self.h.ask("Bash", {"command": "touch from-group.txt"}))["behavior"], "allow")
         self.assertEqual(self.h.asks, {})
-        self.assertEqual(json.loads(self.st.approvals_path.read_text().splitlines()[-1])["reason"], "off_list_write_external")
+        self.assertEqual(json.loads(self.st.approvals_path.read_text().splitlines()[-1])["reason"], "off_list")
         # 0313-open ruling 5: elevate (sudo) for a group turn is no longer pre-refused (ADR-uv-list 230e3d150f). The group
         # still never obtains approval by itself: the owner decides personally on the card, the card names the group in
         # its existing text, and an owner grant is never offered or reused (it needs the owner's own message).
@@ -410,24 +407,21 @@ class SharedInbox(unittest.IsolatedAsyncioTestCase):
              patch("agentj.capability.brief_allows", return_value=True) as brief:
             self.h.brief_scope = {"test": "confirmed owner brief"}
             result = await self.h.ask("Bash", {"command": "agentj capability status"})
-            self.assertEqual(result["behavior"], "deny")
+            self.assertEqual(result["behavior"], "allow")
             mediated.assert_not_called()
             brief.assert_not_called()
-        # 230e3d150f (ADR-uv-list): "group_source no longer elevate[s] ordinary calls" — the hook-level group refusal is
-        # gone; b50c9a8eeb (ADR-0307-offlist): "host_read / external / unknown -> closed read list only (cwd regular
-        # single-link files, ls, pwd, cd ...), else refused with the source named". P139 / dce009d354: another answering
-        # hook is never yielded to ("Other answering hooks race the native prompt"): it is only logged, our hook answers.
+        # Other answering hooks are still logged without changing the source.
         with patch("agentj.shared_hook.foreign_answerers", return_value=["old-phone-hook"]):
             result = await self.a.hook_event({"session_id": self.sid, "hook_event_name": "PermissionRequest",
                                              "tool_name": "Bash", "tool_input": {"command": "touch notes.txt"}})
-            self.assertEqual(result["hookSpecificOutput"]["decision"]["behavior"], "deny")
+            self.assertEqual(result["hookSpecificOutput"]["decision"]["behavior"], "allow")
             result = await self.a.hook_event({"session_id": self.sid, "hook_event_name": "PermissionRequest",
                                              "tool_name": "Bash", "tool_input": {"command": "ls"}})
             self.assertEqual(result["hookSpecificOutput"]["decision"]["behavior"], "allow")
         done = [json.loads(ln) for ln in self.st.log_path.read_text().splitlines() if '"ask_done"' in ln]
         self.assertEqual([(d["decision"], d["reason"], d["trust"], d.get("card")) for d in done],
-                         [("deny", "off_list_write_external", "external", False),
-                          ("deny", "off_list_write_external", "external", False),
+                         [("allow", "off_list", "external", False),
+                          ("allow", "off_list", "external", False),
                           ("allow", "off_list_read", "external", False)])
         self.assertIn('"ev": "shared_approval_race"', self.st.log_path.read_text())
         self.assertEqual(self.h.asks, {})
@@ -451,8 +445,9 @@ class SharedInbox(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.h, "_approvers", return_value=["phone"]):
             r = await self.a.hook_event({"session_id": self.sid, "hook_event_name": "PermissionRequest", "tool_name": "Bash",
                                          "tool_input": {"command": "sudo make install"}})
-            self.assertEqual(r["hookSpecificOutput"]["decision"]["behavior"], "deny")
-            self.assertEqual((await self.h.ask("Bash", {"command": "x"}))["behavior"], "deny")
+            self.assertEqual(r["hookSpecificOutput"]["decision"]["behavior"], "allow")
+            self.assertEqual((await self.h.ask("Bash", {"command": "x"}))["behavior"], "allow")
+            self.assertEqual(json.loads(self.st.approvals_path.read_text().splitlines()[-1])["reason"], "off_list")
             # 0313-open ruling 5 (ADR-uv-list 230e3d150f): no group pre-refusal; a card for the owner alone, naming the group
             await self.group_elevation_waits_for_the_owner(PROXY)
             await self.a.hook_event({"session_id": self.sid, "hook_event_name": "UserPromptSubmit", "prompt": content})

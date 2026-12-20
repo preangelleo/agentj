@@ -145,7 +145,7 @@ def secret_like(text: str, owner: bool = False) -> bool:
     """Strict privacy secret check; owner files use shared credentials verdict without unlabelled entropy guesses."""
     from .privacy import credentials, redact_with_report
     if owner:
-        return bool(credentials(text, entropy=False))
+        return bool(credentials(text, entropy=False, owner=True))
     _, hits = redact_with_report(text, paths=True)
     return any(k in SECRET_KINDS for k in hits)
 
@@ -155,7 +155,7 @@ def secret_where(text: str, owner: bool = False) -> dict | None:
     from .privacy import credentials, secret_at, where
     if not owner:
         return where(text, secret_at(text, SECRET_KINDS))
-    found = credentials(text, entropy=False)
+    found = credentials(text, entropy=False, owner=True)
     if not found:
         return None
     kind, _value, s, e = found[0]

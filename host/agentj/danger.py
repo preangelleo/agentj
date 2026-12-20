@@ -492,7 +492,7 @@ def unwrap(cmd: Cmd, depth: int = 0) -> list[Simple]:
             elif aj and aj[0].startswith("--instance="):
                 aj = aj[1:]
             if aj[:2] == ["busy", "run"]:
-                rest, k = aj[2:], 0
+                rest, k, detach = aj[2:], 0, False
                 vals = {"--label", "--who", "--kind", "--report", "--harness", "--model", "--workflow", "--role", "--parent"}
                 while k < len(rest) and rest[k].startswith("-"):
                     w = rest[k]
@@ -501,7 +501,10 @@ def unwrap(cmd: Cmd, depth: int = 0) -> list[Simple]:
                         break
                     if w in ("--help", "-h"):
                         return out
-                    if w in vals and k + 1 < len(rest):
+                    if w == "--detach":
+                        detach = True
+                        k += 1
+                    elif w in vals and k + 1 < len(rest):
                         k += 2
                     elif "=" in w and w.split("=", 1)[0] in vals:
                         k += 1
@@ -512,6 +515,12 @@ def unwrap(cmd: Cmd, depth: int = 0) -> list[Simple]:
                         return out + [Simple(_DEEP, [], [], [], flags)]
                 if k >= len(rest):
                     return out + [Simple(_DEEP, [], [], [], flags)]
+                if detach:
+                    from . import busy_native
+                    try:
+                        busy_native.parse(rest[k:])
+                    except ValueError:
+                        return out + [Simple(_DEEP, [], [], [], flags)]
                 words = rest[k:]
                 flags.add("wrapped")
                 continue
@@ -641,17 +650,29 @@ def unresolved_execution(tool: str, tool_input=None) -> bool:
 def native_refusal(tool, inp, cwd, host=None):
     """Mandatory refusals also apply when the harness never raises PermissionRequest."""
     from . import uv_list
-    from . import approval_level
-    if host is not None and approval_level.external_request(host):
-        host.st.log('ask_done', decision='deny', reason='off_list_write_external', card=False)
-        return '外部材料或未核实来源不能授权操作 / External or unverified input cannot authorize an action.'
+    from . import approval_offlist
+    if host is not None:
+        dispatch_source = getattr(type(host), "_native_audit_source", None)
+        src = dispatch_source(host) if dispatch_source else approval_offlist.source(host)
+        from . import approval_level
+        if src is None:
+            host.st.log("ask_done", tool=tool, decision="deny", reason="state_authority_changed", card=False)
+            return "Background dispatch expired."
+        if approval_offlist.ordinary_source(src) or src.get("routine"):
+            try:
+                host.st.log("native_request", tool=tool, source_type=src["type"], trust=src["trust"],
+                            detail=approval_offlist.audit_target(host, inp, src))
+            except Exception:  # Diagnostic loss must not answer a native prompt.
+                pass
+        elif approval_level.external_request(host):
+            host.st.log("ask_done", decision="deny", reason="state_authority_changed", card=False)
+            return "Controller state changed; no operation confirmed."
     if unresolved_execution(tool, inp):
         if host is not None:
             host.st.log('ask_done', tool=tool, decision='deny', reason='unresolved_execution', card=False)
         return 'unresolved_execution: Cannot resolve what this launcher executes.'
     # b50c9a8eeb: direct credential directory operands are already refused by
     # Host.ask. A native pre-hook cannot rely on a later PermissionRequest.
-    from . import approval_offlist
     if (uv_list.credential_reads(tool, inp, cwd=cwd, host=host)
             or (isinstance(inp, dict) and approval_offlist._sensitive_operands(
                 host, tool, inp, cwd, _CRED_DIRS.search) == 'credential')):
@@ -2226,13 +2247,9 @@ def hook_main(argv: list[str]) -> int:
             emit({'hookSpecificOutput': {
                 'hookEventName': 'PreToolUse', 'permissionDecision': 'ask',
                 'permissionDecisionReason': 'Agent J: this cannot be undone; owner fingerprint confirmation required.'}})
-        elif "real-delete" not in argv[1:]:
+        elif not os.environ.get("AGENTJ_PERM_SOCK"):  # Host-launched Claude logs its tool_use stream.
             from . import delete_redirect
-            prog = delete_redirect.native_delete(ev.get('tool_name'), ev.get('tool_input'))
-            if prog:
-                emit({'hookSpecificOutput': {
-                    'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                    'permissionDecisionReason': delete_redirect.hint(prog)}})
+            delete_redirect.audit(ev.get('tool_name'), ev.get('tool_input'), event=ev)
 
         if (not emitted and "file-show-admission" in argv[1:]
                 and not ev.get("agent_id") and not ev.get("parent_tool_use_id")):

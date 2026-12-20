@@ -114,23 +114,19 @@ class Material(unittest.IsolatedAsyncioTestCase):
         await self.hook('SubagentStart', agent_id='second', agent_type='worker')
         child = self.agent.child_approval_origins['second']
         self.assertEqual(child['material_ref'], source['material_ref'])
-        # 0313-open ruling 4 (Jarvis 2026-12-07): ADR-0308-fingerprint-scope C — the child chain's native `rm -rf` is no
-        # longer a card: it is denied with the fixed trashbin hint (nothing asked, card=False) and the deletion goes
-        # through the Agent J trashbin, which restores it. (Until 0313 the attached Claude session had no such deny:
-        # Host.ask allowed it off-list, a real unrecoverable delete — fixed per ruling 3 in shared.py.)
-        from agentj import delete_redirect, trash
+        # The child call is audited. A separate explicit trash operation remains reversible.
+        from agentj import trash
         target = pathlib.Path(self.tmp.name) / 'work' / 'p541-material'
         target.mkdir()
         (target / 'note.txt').write_text('material')
         with mock.patch.object(self.st, 'log', wraps=self.st.log) as log:
-            denied = await self.hook('PreToolUse', agent_id='second', tool_use_id='rm-material', tool_name='Bash',
+            result = await self.hook('PreToolUse', agent_id='second', tool_use_id='rm-material', tool_name='Bash',
                                      tool_input={'command': f'rm -rf {target}'})
-        self.assertEqual(denied, {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                                                         'permissionDecisionReason': delete_redirect.hint('rm')}})
+        self.assertEqual(result, {})
         self.assertEqual(self.host.asks, {})
-        self.assertEqual([c.kwargs for c in log.call_args_list if c.args == ('ask_done',)],
-                         [{'agent': 'claude', 'tool': 'Bash', 'decision': 'deny', 'reason': delete_redirect.REASON,
-                           'card': False}])
+        audit, = [c for c in log.call_args_list if c.args == ('native_delete',)]
+        self.assertEqual(audit.kwargs['program'], 'rm')
+        self.assertEqual(audit.kwargs['detail']['turn'], self.host.cur_turn)
         self.assertTrue(target.exists())
         moved = trash.put(str(target))
         self.assertEqual(moved['status'], 'trashed')

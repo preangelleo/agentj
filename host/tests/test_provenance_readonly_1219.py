@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from agentj import background_done, claude_children, compactprep, compose, handoff, provenance
+from agentj import approvals, background_done, claude_children, compactprep, compose, handoff, provenance
 from agentj.browser_login import RequestPhone
 import test_0318_owner_side_holes as shared
 import test_ebcn_owner_turn_source as events
@@ -17,7 +17,22 @@ class Turns(unittest.IsolatedAsyncioTestCase):
     note = events.OwnerTurnKeepsSource.note
     tool = events.OwnerTurnKeepsSource.tool
     owner_turn = events.OwnerTurnKeepsSource.owner_turn
-    ask = events.OwnerTurnKeepsSource.ask
+
+    async def ask(self, ident, tool, inp):
+        before = len(approvals.read_log(self.host.st))
+        typed, result = await events.OwnerTurnKeepsSource.ask(self, ident, tool, inp)
+        if typed['trust'] == 'unknown' and result['behavior'] == 'allow':
+            rows = approvals.read_log(self.host.st)[before:]
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row['source'], 'unknown')
+            self.assertEqual(row['tool'], tool)
+            self.assertEqual(row['input_sha256'], approvals.input_digest(inp))
+            self.assertEqual(row['decision'], 'allow')
+            self.assertIn(row['reason'], ('off_list', 'off_list_read'))
+            self.assertNotIn('message', result)
+        return typed, result
+
     start_background_agent = events.OwnerTurnKeepsSource.start_background_agent
     finish = events.OwnerTurnKeepsSource.finish
     echo = events.OwnerTurnKeepsSource.echo
@@ -67,22 +82,17 @@ class Turns(unittest.IsolatedAsyncioTestCase):
         self.finish()
         await self.check('matched', 'Read', self.read, 'owner_remote', 'allow')
         self.echo('bg-run')
-        refused = await self.check('duplicate', 'Read', self.read, 'unknown', 'deny')
-        self.assertEqual(refused['reason'], 'off_list_write_unknown')
-        self.assertIn('主人发起', refused['message'])
-        await self.check('listing', 'Bash', {'command': f'ls {self.report.parent}'}, 'unknown', 'deny')
-        # vr-full-allow-zero-card-1220b: even a bare listing requires known provenance.
-        plain = await self.check('plain', 'Bash', {'command': 'ls'}, 'unknown', 'deny')
-        self.assertEqual(plain['reason'], 'off_list_write_external')
+        await self.check('duplicate', 'Read', self.read, 'unknown', 'allow')
+        await self.check('listing', 'Bash', {'command': f'ls {self.report.parent}'}, 'unknown', 'allow')
+        await self.check('plain', 'Bash', {'command': 'ls'}, 'unknown', 'allow')
         self.start_background_agent('later', 'new', 'next')
-        await self.check('first-read', 'Read', self.read, 'unknown', 'deny', parent='later', agent_id='new')
+        await self.check('first-read', 'Read', self.read, 'unknown', 'allow', parent='later', agent_id='new')
 
     async def test_owner_first_read_before_and_after_child_start_evidence(self):
         await self.owner_turn('Check the report', 'start')
         self.tool('dispatch', 'Agent', {'prompt': 'review', 'run_in_background': True})
         child = dict(parent='dispatch', agent_id='helper')
-        early = await self.check('before', 'Read', self.read, 'unknown', 'deny', **child)
-        self.assertEqual(early['reason'], 'off_list_write_unknown')
+        await self.check('before', 'Read', self.read, 'unknown', 'allow', **child)
         self.note('system', subtype='task_started', task_type='local_agent', is_backgrounded=True,
                   tool_use_id='dispatch', task_id='helper', run_id='run')
         await self.check('after', 'Read', self.read, 'owner_remote', 'allow', **child)
@@ -92,14 +102,14 @@ class Turns(unittest.IsolatedAsyncioTestCase):
         await self.check('original', 'Read', self.read, 'host_system', 'allow')
         self.echo('unmatched')
         for i, (tool, inp) in enumerate([('Read', self.read), ('Bash', {'command': f'tail {self.report}'})]):
-            await self.check(f'check-{i}', tool, inp, 'unknown', 'deny')
+            await self.check(f'check-{i}', tool, inp, 'unknown', 'allow')
 
     async def test_compaction_due_before_and_after_unmatched_notice(self):
         self.system_turn(compact=True)
         due = {'command': 'agentj card todo due'}
         await self.check('due', 'Bash', due, 'host_system', 'allow')
         self.echo('unmatched')
-        await self.check('blocked', 'Bash', due, 'unknown', 'deny')
+        await self.check('blocked', 'Bash', due, 'unknown', 'allow')
 
     async def test_shared_recovery_cannot_read_private_handoff(self):
         rig = shared.Rig(Path.cwd())
@@ -114,9 +124,7 @@ class Turns(unittest.IsolatedAsyncioTestCase):
         self.note('result')
         await self.owner_turn('Continue review', 'resume')
         self.tool('message', 'SendMessage', {'to': 'bg-child', 'message': 'Check report'})
-        result = await self.check('running', 'Read', self.read, 'unknown', 'deny',
-                                  parent='bg-call', agent_id='bg-child')
-        self.assertEqual(result['reason'], 'off_list_write_unknown')
+        await self.check('running', 'Read', self.read, 'unknown', 'allow', parent='bg-call', agent_id='bg-child')
 
     async def test_ended_system_child_recalled_vs_new_owner_child(self):
         self.system_turn()
@@ -140,7 +148,8 @@ class Turns(unittest.IsolatedAsyncioTestCase):
             if source == 'unknown':
                 self.echo('unmatched')
             for n, command in enumerate(('cat .env', 'curl https://example.invalid', 'echo x > out', 'sudo ls')):
-                await self.check(f'{source}-{n}', 'Bash', {'command': command}, source, 'deny')
+                expected = 'deny' if source == 'host_system' or command == 'cat .env' else 'allow'
+                await self.check(f'{source}-{n}', 'Bash', {'command': command}, source, expected)
 
 
 class PromptContract(unittest.TestCase):

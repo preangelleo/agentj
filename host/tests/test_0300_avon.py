@@ -50,11 +50,17 @@ class Admission(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'unknown source'):
                 busy_native.policy(h,self.request(),os.getpid(),os.getuid())
 
-    def test_guest_cannot_dispatch_through_main_source(self):
+    def test_guest_dispatch_inherits_native_policy_without_owner_authority(self):
         h=self.host(provenance.email_guest('fixture@example.test'))
+        h.agent.thread['approvalPolicy']='on-request'
+        req={**self.request(),'approvalPolicy':'never'}
         with patch.object(approval_material,'verified_caller_origin',return_value=None):
-            with self.assertRaisesRegex(ValueError,'unknown source'):
-                busy_native.policy(h,self.request(),os.getpid(),os.getuid())
+            _,cfg,source,_,_=busy_native.policy(h,req,os.getpid(),os.getuid())
+            self.assertEqual(source,{})
+            self.assertFalse(provenance.owner_speaking(h.agent))
+            self.assertEqual(cfg['_native_permissions']['approvalPolicy'],'on-request')
+            with self.assertRaisesRegex(ValueError,'working directory'):
+                busy_native.policy(h,{**req,'cwd':'/elsewhere'},os.getpid(),os.getuid())
 
 
 class Settings(unittest.IsolatedAsyncioTestCase):
@@ -199,10 +205,19 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sent=[];h=_owner_host(_state(tmp),sent);h.ask_ttl=1
             phone=Phone(h.st,with_passkey=True);session=_ready(h,phone)
-            proxy=busy_native._runner_host(h)
             child=Path(tmp)/'child';child.mkdir()
-            proxy.runner=SimpleNamespace(host=proxy,kind='codex',cfg={'dir':str(child)},proc=object(),tid='synthetic')
-            task=asyncio.create_task(proxy.ask('Write',{'file_path':'.codex/config.toml','content':'synthetic'},_harness_permission=True))
+            async def write(dispatch):
+                proxy=busy_native._runner_host(h,dispatch)
+                proxy.runner=SimpleNamespace(host=proxy,kind='codex',cfg={'dir':str(child)},proc=object(),tid='synthetic')
+                return await proxy.ask('Write',{'file_path':'.codex/config.toml','content':'synthetic'},_harness_permission=True)
+            unbound=await write(None)
+            self.assertEqual((unbound['behavior'],unbound['reason']),('deny','state_authority_changed'))
+            self.assertFalse(h.asks)
+            key='run:123456abcdef'
+            dispatch=busy_native.Dispatch(h,key,None,None,{'verified':True})
+            h._busy_native={key:{'dispatch':dispatch}}
+            self.assertTrue(dispatch.live(h))
+            task=asyncio.create_task(write(dispatch))
             for _ in range(100):
                 if h.asks:break
                 await asyncio.sleep(.002)

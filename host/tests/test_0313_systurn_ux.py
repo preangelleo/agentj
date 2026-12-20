@@ -208,16 +208,13 @@ class SystemTurnReads(LaunchSource):
                              ("Read", {"file_path": str(pdf), "pages": "1"}), ("Bash", {"command": f"cat {pdf}"}),
                              ("Bash", {"command": f"cat {wallet}"}), ("Read", {"file_path": str(wallet)})))
 
-    def test_systurn_ux_tainted_owner_turn_records_nothing(self):
-        """security r2 N1: an owner turn that already read external content cannot pave the way for a system turn."""
+    def test_systurn_ux_owner_read_still_records_after_an_external_read(self):
+        """Only actual file tools contribute touched paths. Read history does not change the owner."""
         from agentj import trust_taint
         note = _fake_home() / "Documents" / "plan.txt"
         note.parent.mkdir(exist_ok=True)
         note.write_text("plan\n")
         trust_taint.mark(self.host.agent, "web")
-        approval_offlist.note_touched(self.host, "Read", {"file_path": str(note)}, str(self.work))
-        self.assertIsNone(approval_offlist._touched_snapshot(self.host))
-        setattr(self.host.agent, trust_taint._ATTR, None)
         for mcp in ("mcp__fs__read_file", "mcp__up__write_file", "mcp__a.b__file_read"):     # security r4 note
             approval_offlist.note_touched(self.host, mcp, {"path": str(note)}, str(self.work))
             self.assertIsNone(approval_offlist._touched_snapshot(self.host), mcp)
@@ -433,14 +430,18 @@ class HostedChild(Sources):
         self.note("result")
         self.system_turn("compact")
         src, res = await self.child_asks("old", "Bash", {"command": "printf x > late.txt"}, 0.0)
-        self.assertEqual((src["type"], res["behavior"]), ("unknown", "deny"))
+        # Sources.ask checks the off_list audit and input digest. There must be no owner grant or card.
+        self.assertEqual((src["type"], src["trust"], res["behavior"]), ("unknown", "unknown", "allow"))
+        self.assertFalse(any(obj.get("t") == "ask" for _, obj in self.sent if isinstance(obj, dict)))
 
     async def test_systurn_ux_unbound_request_is_still_unknown(self):
         """No stream line ever names the call: the wait ends and the request stays unknown (no owner borrowing)."""
         self.launch()
         self.system_turn("compact")
         src, res = await self.ask("never", "Bash", {"command": "printf x > ghost.txt"})
-        self.assertEqual((src["type"], res["behavior"]), ("unknown", "deny"))
+        # Sources.ask checks the off_list audit and input digest. There must be no owner grant or card.
+        self.assertEqual((src["type"], src["trust"], res["behavior"]), ("unknown", "unknown", "allow"))
+        self.assertFalse(any(obj.get("t") == "ask" for _, obj in self.sent if isinstance(obj, dict)))
 
 
 # ---------------------------------------------------------------- 2: shared Claude sub-agents

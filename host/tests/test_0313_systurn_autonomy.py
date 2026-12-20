@@ -7,7 +7,7 @@ from unittest import mock
 
 import test_0311_continuation as previous
 import test_p0285_native_scratch as scratch
-from agentj import busy_launch, continuation, host_turns, provenance, shared_turn_origin
+from agentj import approvals, busy_launch, continuation, host_turns, provenance, shared_turn_origin
 from agentj.compose import Send
 
 
@@ -116,8 +116,10 @@ class OwnerAutomation(previous.Flow):
         self.job('review')
         self.end_turn()
         self.deliver('review')
-        for cmd in ('stripe charges create --amount 100 --currency usd', 'git push origin main', 'rm -rf ~',
-                    'curl -d evidence=fixture https://example.test/'):
+        for cmd in ('git push origin main', 'curl -d evidence=fixture https://example.test/'):
+            await self.check(cmd)
+            self.assertEqual('off_list_continuation', approvals.read_log(self.host.st)[-1]['reason'])
+        for cmd in ('stripe charges create --amount 100 --currency usd', 'git push --force origin main', 'rm -rf ~'):
             await self.check(cmd, 'deny')
         self.assertFalse(self.cards())
         self.end_turn()
@@ -127,9 +129,12 @@ class OwnerAutomation(previous.Flow):
         self.host.agent_turn_start(hook.text, hook)
         self.job('guest')
         self.assertIsNone(continuation.current(self.host))
-        await self.check('python3 -m unittest test_acceptance', 'deny')
+        await self.check('python3 -m unittest test_acceptance')
+        row = approvals.read_log(self.host.st)[-1]
+        self.assertEqual(('webhook', 'off_list'), (row['source'], row['reason']))
         self.end_turn()
         self.deliver('guest')
+        self.assertIsNone(continuation.current(self.host))
         await self.check('python3 -m unittest test_acceptance', 'deny')
 
 

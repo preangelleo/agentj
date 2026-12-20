@@ -3223,6 +3223,14 @@ class Host:
                     await self._ctl_send(w, res)
                 elif cmd == "ask_open":
                     from . import continuation
+                    if "routine" in req:
+                        from . import routine
+                        if puid != os.getuid() or not routine.caller(self, pid):
+                            await self._ctl_send(w, self.cli_asks.view(None, "bad", detail="current Agent required"))
+                            continue
+                        with approval_review.origin_scope(None):
+                            await self._ctl_send(w, await self.cli_asks.open(req))
+                        continue
                     with approval_review.origin_scope(None):
                         autonomous = continuation.cli_question(self, pid, puid)
                     await self._ctl_send(w, await self.cli_asks.open(req, autonomous=True) if autonomous
@@ -5895,7 +5903,12 @@ class Host:
             self.heartbeat.usage_start(send)
         if (launch := getattr(getattr(self, "busy", None), "launch", None)) is not None:
             from .hook_service import owner_send
-            owner_words = (text if send is not None and (provenance.is_owner(getattr(send, "source", None))
+            channel = provenance.verified_owner_turn(agent)
+            if channel and send.source.get("kind") == "same_owner" and not getattr(send, "approval_origin", None):
+                from . import approval_review
+                if page := self.hist.get(send.turn):
+                    send.approval_origin = approval_review.remember(self, page, send.source, withdraw=False, forwarded=send)
+            owner_words = (text if send is not None and (channel or provenance.is_owner(getattr(send, "source", None))
                                                          or owner_send(self, send)) and isinstance(text, str) else None)
             launch.turn(self.busy.trusted(), words=privacy.redact(owner_words) if owner_words else None)
             if (cid := launch.current_chain()) is not None and agent is not None:
@@ -5929,6 +5942,9 @@ class Host:
         from . import usage as usage_mod
         self.turn_acc = usage_mod.Turn(self.agent.kind if self.agent else None, self._quota_pct())
         self.cur_turn, self.cur_failed = (send.turn if send is not None else None), False
+        if getattr(send, 'routine', None):
+            from . import routine
+            routine.begin(self, send)
         self._reply_send, self._pending_silent_reply = send, None
         if (desk := getattr(self, "failover", None)) is not None:
             desk.start(send)
@@ -6774,7 +6790,9 @@ class Host:
         send.approval_origin = approval_context.remember(self, turn, source)
         send.approval_origin = approval_review.remember(self, turn, source)     # verified False, suspicious True
         from . import friend_handoff
-        friend_handoff.mint(self, send, agent_text)
+        if nonce := friend_handoff.mint(self, send, agent_text):
+            from . import routine
+            routine.attach(self, send, "friend", self._friend_handoffs[nonce]["fid"])
         try:
             self.agent.submit(send)
         except Exception:  # noqa: BLE001 — an adapter that raised on submit cannot deliver this instance
@@ -9479,6 +9497,9 @@ class Host:
             from . import upgrade_messages
             _rcpt(self, s.device, sid, "recv", send.turn,
                   reply_page=upgrade_messages.reply_page_coordinates(self, send))
+        if origin["kind"] == "email" and origin["role"] == "group" and getattr(s, "routine_sender", False):
+            from . import routine
+            routine.attach(self, send, "email", origin["sender"])
         send.stage_watch = True
         self.agent.submit(send)
         from . import switch_report
@@ -10330,7 +10351,7 @@ class Host:
     async def question(self, qs: list, gone: asyncio.Future | None = None, task: str | None = None, *,
                        observe: bool = False, reminder_live: Callable[[], bool] | None = None,
                        meta: dict | None = None, keep: bool = False,
-                       native_menu: bool = False, agent_choice: bool = False) -> tuple[str, list | None]:
+                       native_menu: bool = False, agent_choice: bool = False, choices_only: bool = False) -> tuple[str, list | None]:
 
         kind = self.agent.kind if self.agent else "?"
         qid = secrets.token_hex(16)
@@ -10352,7 +10373,9 @@ class Host:
             return "no_device", None
         q = Question(qid, qs, digest, time.monotonic() + Q_TTL, asyncio.get_running_loop().create_future(), task,
                      self.hist.epoch if observe else None, reminder_live if observe else None, request_gone=gone,
-                     choices_only=native_menu and meta is not None)
+                     choices_only=choices_only or (native_menu and meta is not None))
+        if choices_only and meta is not None:
+            meta.update(id=qid)
         self.questions[qid] = q
         self._interrupt("questions")
         self.st.log("question", id=qid, agent=kind)
@@ -10386,10 +10409,12 @@ class Host:
         if decision not in ("answer", "cancel"):
             decision = {"estop": "stopped", "serve_stop": "gone", "timeout": "timeout", "agent_gone": "gone"}.get(reason,
                                                                                                                   decision)
-        approvals.record_question(self.st, **base, decision=decision, reason=reason, device=did, sign_pub=sk, sig=sig,
+        proof = approvals.record_question(self.st, **base, decision=decision, reason=reason, device=did, sign_pub=sk, sig=sig,
                                   picks=approvals.picks_text(picks) if decision in ("answer", "cancel") else None)
         result = {"answer": "answered", "cancel": "cancelled"}.get(decision, decision)
         if meta is not None:
+            if choices_only:
+                meta["proof"] = proof
             meta.update(id=qid, device=did)     # 0311: the signing remote of a shared-window key, for controls.log
         self.st.log("question_done", id=qid, result=result, device=did)
         self.activity("question_done", id=qid, result=result, by=self._dname(did) if did else None)
@@ -10406,7 +10431,8 @@ class Host:
         cancel = obj.get("cancel") is True
         picks = None if cancel else obj.get("pick")
         if not isinstance(sig, str) or time.monotonic() > q.deadline or (cancel and "pick" in obj) \
-                or (not cancel and not approvals.check_picks(q.qs, picks)):
+                or (not cancel and (not approvals.check_picks(q.qs, picks)
+                                    or (q.choices_only and any(isinstance(p, str) for p in picks)))):
             self.st.log("answer_refused", id=qid, device=s.device, reason="shape_or_late")
             return
         sk = self.st.sign_key(s.device)

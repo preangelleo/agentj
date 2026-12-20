@@ -119,8 +119,10 @@ class Dispatch:
         verified = isinstance(origin, dict) and origin.get('verified') is True and not origin.get('suspicious')
         if type(origin) is _TerminalOrigin and verified:
             trust, name = 'host', ('本机终端', 'local terminal')     # independent owner terminal; its --sandbox ceiling stays
+        elif typed.get('type') == 'automation':
+            trust, name = 'external', None  # incoming message, not a read-only Host job
         elif typed.get('trust') == 'owner':
-            # _main_peer admits ordinary dispatch with an unverified / suspicious origin: never trusted from that.
+            # _session_peer admits ordinary dispatch with an unverified / suspicious origin: never trusted from that.
             trust, name = ('host' if verified else 'unknown'), None
         else:
             trust, name = {'external': 'external', 'host': 'host_read', 'host_read': 'host_read'}.get(
@@ -128,6 +130,7 @@ class Dispatch:
         if name is None:
             name = (typed.get('label', ''), typed.get('label_en', ''))
         self.label = approval_offlist.dispatch_label(name, trust)
+        self.label['audit_turn'] = getattr(host, 'cur_turn', None)
 
     def end(self):
         """Authority first, then every pending approval of this dispatch is answered `gone` (refused, no allow)."""
@@ -180,12 +183,17 @@ def stop(host, req, pid, uid):
 
 def _main_peer(host, pid, table, platform=None):
     from . import provenance
-    if not (platform or sys.platform).startswith('linux'):
-        return False
-    agent = host.agent
-    source = provenance.turn_source(agent)
+    source = provenance.turn_source(host.agent)
     if ((source.get('role') == 'group' and source.get('kind') != 'unknown')
-            or source.get('kind') == 'friend_task' or getattr(agent, 'research', False)):
+            or source.get('kind') == 'friend_task'):
+        return False
+    return _session_peer(host, pid, table, platform)
+
+
+def _session_peer(host, pid, table, platform=None):
+    """Process membership permits native dispatch, never owner attribution."""
+    agent = host.agent
+    if not (platform or sys.platform).startswith('linux') or getattr(agent, 'research', False):
         return False
     session = getattr(agent, 'session', None)
     if isinstance(session, dict):
@@ -255,7 +263,7 @@ def policy(host, req, pid, uid):
         raise Refusal('session_mismatch', 'native plan must match the verified current ' + ('Codex' if kind == 'codex' else kind) + ' session')
     cfg = copy.deepcopy(agent.cfg)
     origin = approval_material.verified_caller_origin(host, pid)
-    if (not origin or origin.get('verified') is not True or origin.get('suspicious')) and _main_peer(host, pid, table):
+    if (not origin or origin.get('verified') is not True or origin.get('suspicious')) and _session_peer(host, pid, table):
         # Ordinary work inherits the native session, never synthetic owner authority.
         origin = copy.deepcopy(origin or {})
     elif not origin or origin.get('verified') is not True or origin.get('suspicious'):
@@ -382,6 +390,11 @@ def _runner_host(host, dispatch=None):
             return (controller is host and super().live(proxy)
                     and (dispatch is None or dispatch.live(controller)))
     class Proxy(owner_avatar._Host):
+        def _native_audit_source(self):
+            if type(dispatch) is not Dispatch or not dispatch.live(host):
+                return None
+            return dict(dispatch.label)
+
         async def ask(self, tool, inp, gone=None, **kw):
             context = kw.get('_native_context')
             if context is None and kw.get('_harness_permission'):

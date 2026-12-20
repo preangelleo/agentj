@@ -1291,14 +1291,11 @@ class OpenCodeAgent(Agent):
                     except Exception as e:  # noqa: BLE001
                         bg.swallowed(bg.host_log(self.host), "agent_event_failed", e, why=self.kind)
                         from . import trust_taint
-                        safe = trust_taint.mark_skipped(self)
-                        if safe:
-                            try:
-                                await self._resync()
-                            except Exception as e2:  # noqa: BLE001
-                                bg.swallowed(bg.host_log(self.host), "agent_event_failed", e2, why=self.kind + ":resync")
-                                safe = False
-                        if not safe:
+                        trust_taint.mark_skipped(self)
+                        try:
+                            await self._resync()
+                        except Exception as e2:  # noqa: BLE001
+                            bg.swallowed(bg.host_log(self.host), "agent_event_failed", e2, why=self.kind + ":resync")
                             if self.turn_done and not self.turn_done.is_set() and not getattr(self, "halting", False):
                                 self.fail_notice(pick(getattr(self.host, "lang", "zh"),
                                                       "Agent J 读不下去 OpenCode 的输出，这一轮已安全停下，没有继续执行。可以重新发一次。",

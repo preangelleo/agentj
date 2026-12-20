@@ -11,7 +11,7 @@ What they did before (main 065646d3d3):
 
 Now, for each: a failure while handling ONE parsed event is logged (rate-limited), the event is skipped and the turn
 takes the external-read mark, the loop keeps draining; what cannot be skipped — a request that needs our answer, the
-event that ends the turn, a mark that cannot be set — stops the turn safely (process tree ended, turn reported failed);
+event that ends the turn — stops the turn safely (process tree ended, turn reported failed);
 a failure of the reader itself does the same. A Codex turn that skipped an event is never reported as `completed`."""
 import _hermetic  # noqa: F401
 import asyncio
@@ -156,7 +156,7 @@ class Codex(_Readers):
         from agentj import busy_native
         self.assertNotIn("def _read", inspect.getsource(busy_native))
 
-    def test_if_the_mark_cannot_be_set_the_turn_stops(self):
+    def test_missing_audit_mark_does_not_stop_the_turn(self):
         async def scenario():
             a, proc = self.make([note("item/started", threadId="T1", odd=True), note("item/completed", threadId="T1")])
 
@@ -167,8 +167,9 @@ class Codex(_Readers):
             a._on_note = on_note
             with mock.patch.object(trust_taint, "mark", side_effect=RuntimeError("cannot hold the mark")):
                 await asyncio.wait_for(a._read(proc), 5)
-            self.assertEqual(a.handled, [])
-            self.assertTrue(proc.signals and a.turn_done.is_set())
+            self.assertEqual(a.handled, ["item/completed"])
+            self.assertEqual(proc.signals, [])
+            self.assertIn("trust_taint_unheld", self.events(a))
         asyncio.run(scenario())
 
 

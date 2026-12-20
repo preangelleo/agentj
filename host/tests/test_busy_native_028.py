@@ -80,6 +80,19 @@ class Boundary(unittest.TestCase):
 
 
 class HostPolicy(unittest.TestCase):
+    def test_external_peer_inherits_sandbox_without_owner_authority(self):
+        from agentj import approval_material, busy_launch, provenance
+        host = SimpleNamespace(agent=SimpleNamespace(kind='codex', cfg={'dir': '/synthetic'},
+            thread={'sandbox': {'type': 'readOnly'}}, session={'pid': 100, 'procStart': '42'}))
+        table = {123: (100, None, '43', 0), 100: (1, None, '42', 0)}
+        with patch.object(approval_material, 'verified_caller_origin', return_value=None), \
+             patch.object(busy_launch, 'procs', return_value=table), \
+             patch.object(provenance, 'turn_source', return_value={'kind': 'friend_task'}):
+            self.assertFalse(busy_native._main_peer(host, 123, table))
+            _, _, origin, mode, start = busy_native.policy(host,
+                {'argv': ['codex', 'exec', 'work'], 'cwd': '/synthetic'}, 123, os.getuid())
+            self.assertEqual((origin, mode, start), ({}, 'read-only', '43'))
+
     def test_kernel_verified_owner_is_capped_and_fence_is_preserved(self):
         from agentj import approval_material, busy_launch
         host = SimpleNamespace(agent=SimpleNamespace(kind='codex', cfg={'kind': 'codex', 'dir': '/synthetic', 'fence': True},

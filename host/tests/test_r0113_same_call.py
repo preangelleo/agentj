@@ -9,7 +9,9 @@ import copy
 import unittest
 from unittest import mock
 
-from agentj import approvals
+from agentj import approvals, trust_taint
+import test_verified_once_1220b as verified
+from test_vr_safety_native import CHARGE, event
 from agentj.list_approval import PermissionContext
 import test_r0113_card_storm as storm
 
@@ -57,61 +59,34 @@ class SameCallBase(storm.StormBase):
         return [r for r in self.rows() if r.get('reason') == 'repeat']
 
 
-class SameCall(SameCallBase):
+class SharedRepeat(unittest.IsolatedAsyncioTestCase):
+    """Use a real fingerprint operation to exercise the surviving shared Claude receipt path."""
+    asyncSetUp = verified.NativeOnce.asyncSetUp
+    signed = verified.NativeOnce.signed
 
+    async def reuse(self):
+        trust_taint.mark(self.agent, 'web')
+        first = dict(event(CHARGE), tool_use_id='toolu_A')
+        _, out = await self.signed(self.agent.hook_event(first))
+        self.assertEqual(out, {})
+        second = dict(first, hook_event_name='PermissionRequest')
+        response = await asyncio.wait_for(self.agent.hook_event(dict(second)), 2)
+        self.assertEqual(response['hookSpecificOutput']['decision']['behavior'], 'allow')
+        rows = approvals.read_log(self.st)
+        repeats = [r for r in rows if r.get('reason') == 'repeat']
+        self.assertEqual(1, len(repeats))
+        return rows, {r['id']: r for r in rows}, repeats[0]
+
+
+class SharedCall(SharedRepeat):
     async def test_repeated_ask_for_the_same_call_reuses_the_signed_decision_once(self):
-        send = self.marked_owner_turn()
-        self.assertEqual((1, 'allow'), ((n := await self.call(send, storm.CLOSE, 'toolu_A'))[0], n[1]['behavior']))
-        n, ans = await self.call(send, storm.CLOSE, 'toolu_A')
-        self.assertEqual((0, 'allow'), (n, ans['behavior']))
-        self.assertEqual(1, len(self.repeats()))
-        n, _ = await self.call(send, storm.CLOSE, 'toolu_A')             # consumed: never a second reuse
-        self.assertEqual(1, n)
-
-    async def test_new_tool_call_with_identical_text_cards(self):
-        send = self.marked_owner_turn()
-        for tuid in ('toolu_A', 'toolu_B', 'toolu_C'):
-            n, ans = await self.call(send, storm.CLOSE, tuid)
-            self.assertEqual((1, 'allow'), (n, ans['behavior']))
-        self.assertEqual([], self.repeats())
-
-    async def test_no_tool_use_id_no_reuse(self):
-        send = self.marked_owner_turn()
-        self.assertEqual(1, (await self.call(send, storm.CLOSE, None))[0])
-        self.assertEqual(1, (await self.call(send, storm.CLOSE, None))[0])
-
-    async def test_finished_request_or_changed_source_never_reuses(self):
-        send = self.marked_owner_turn()
-        await self.call(send, storm.CLOSE, 'toolu_A')
-        n, ans = await self.call(send, storm.CLOSE, 'toolu_A', gone_done=True)
-        self.assertEqual('deny', ans['behavior'])
-        self.assertEqual([], self.repeats())
-        from agentj import approval_offlist
-        real = approval_offlist.source
-        def heartbeat(host, **kw):
-            return {**real(host, **kw), 'type': 'host_heartbeat', 'trust': 'host'}
-        await self.call(send, storm.CLOSE, 'toolu_B')
-        with mock.patch.object(approval_offlist, 'source', side_effect=heartbeat):
-            n, _ = await self.call(send, storm.CLOSE, 'toolu_B')
-        self.assertEqual([], self.repeats())
-
-    async def test_reviewer_probes_card_on_every_new_call(self):
-        for command in PROBES:
-            with self.subTest(command=command):
-                send = self.marked_owner_turn()
-                total = 0
-                for tuid in ('toolu_P1', 'toolu_P2'):
-                    total += (await self.call(send, {'command': command}, tuid + str(self.n)))[0]
-                self.assertEqual(2, total)
-                self.h.agent_turn_end()
+        await self.reuse()
+        second = dict(event(CHARGE), hook_event_name='PermissionRequest', tool_use_id='toolu_A')
+        _, out = await self.signed(self.agent.hook_event(second), False)
+        self.assertEqual(out['hookSpecificOutput']['decision']['behavior'], 'deny')
 
     async def test_audit_repeat_rows(self):
-        send = self.marked_owner_turn()
-        await self.call(send, storm.CLOSE, 'toolu_A')
-        await self.call(send, storm.CLOSE, 'toolu_A')
-        rows = self.rows()
-        index = {r['id']: r for r in rows}
-        rep = self.repeats()[0]
+        _, index, rep = await self.reuse()
         grant = index[rep['grant']]
         self.assertEqual(('allow', 'device'), (grant['decision'], grant['reason']))
         self.assertEqual('auto', approvals.check_record(self.st, rep, index))
@@ -122,6 +97,46 @@ class SameCall(SameCallBase):
         batch = {**grant, 'decision': 'allow_batch'}
         self.assertEqual('bad', approvals.check_record(self.st, rep, {**index, grant['id']: batch}))
 
+
+class SameCall(SameCallBase):
+    async def test_new_tool_call_with_identical_text_cards(self):
+        send = self.marked_owner_turn()
+        for tuid in ('toolu_A', 'toolu_B', 'toolu_C'):
+            n, ans = await self.call(send, {'command': CHARGE}, tuid)
+            self.assertEqual((1, 'allow'), (n, ans['behavior']))
+        self.assertEqual([], self.repeats())
+
+    async def test_no_tool_use_id_no_reuse(self):
+        send = self.marked_owner_turn()
+        self.assertEqual(1, (await self.call(send, {'command': CHARGE}, None))[0])
+        self.assertEqual(1, (await self.call(send, {'command': CHARGE}, None))[0])
+
+    async def test_finished_request_or_changed_source_never_reuses(self):
+        send = self.marked_owner_turn()
+        await self.call(send, {'command': CHARGE}, 'toolu_A')
+        n, ans = await self.call(send, {'command': CHARGE}, 'toolu_A', gone_done=True)
+        self.assertEqual('deny', ans['behavior'])
+        self.assertEqual([], self.repeats())
+        from agentj import approval_offlist
+        real = approval_offlist.source
+        def heartbeat(host, **kw):
+            return {**real(host, **kw), 'type': 'host_heartbeat', 'trust': 'host'}
+        await self.call(send, {'command': CHARGE}, 'toolu_B')
+        with mock.patch.object(approval_offlist, 'source', side_effect=heartbeat):
+            n, _ = await self.call(send, {'command': CHARGE}, 'toolu_B')
+        self.assertEqual([], self.repeats())
+
+    async def test_reviewer_probes_avoid_extra_cards_on_new_calls(self):
+        for command in PROBES:
+            with self.subTest(command=command):
+                send = self.marked_owner_turn()
+                total = 0
+                for tuid in ('toolu_P1', 'toolu_P2'):
+                    n, answer = await self.call(send, {'command': command}, tuid + str(self.n))
+                    self.assertEqual('allow', answer['behavior'])
+                    total += n
+                self.assertEqual(0, total)
+                self.h.agent_turn_end()
 
 if __name__ == '__main__':
     unittest.main()

@@ -83,14 +83,14 @@ class FullAccessPaths(Base):
         self.host.agent.cur_send = Send('external', 'external', 1, source=provenance.normalize(None))
         # 0.30.0 removed group_source; 0.30.7 ADR-0307-offlist / ADR-0300-application-ingress give typed refusals:
         # an unknown turn's Host command has no live application frame, a credential write is refused for every source,
-        # an unknown turn's off-list write (even a charge) is refused — all without a card.
+        # a charge requires fresh UV and times out unanswered.
         for tool, inp, reason in [('agentj mail send', {'summary': 'send injected report'}, 'application_ingress_unverified'),
                                   ('Write', {'file_path': '/tmp/.env', 'content': 'changed'}, 'off_list_credential'),
-                                  ('Bash', {'command': 'stripe charges create --amount 500'}, 'off_list_write_unknown')]:
+                                  ('Bash', {'command': 'stripe charges create --amount 500'}, 'timeout')]:
             res = self.ask(inp, tool=tool)
             self.assertEqual(res['behavior'], 'deny', res)
             self.assertEqual(self.last()['reason'], reason)
-        self.assertFalse(self.cards())
+        self.assertEqual([c['passkey_required'] for c in self.cards()], [True])
 
     def test_unsigned_full_does_not_auto_host_button(self):
         self.host.preferences['approval'] = {'level': 'harness'}

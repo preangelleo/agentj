@@ -52,8 +52,8 @@ After a reset, restore the requested earlier conversation with `agentj rescue un
 2. To attach the phone to a shared Claude Code conversation, run `agentj doctor --reconnect` **inside the intended Claude terminal session**, even when the phone is already online. Success names the verified terminal session ID. The check repairs the service, relay and AI attachment in that order as needed.
    Repeat its last line (✓ / ✗ sentence) to the owner word for word. A line naming the phone's current session or independent mode is a status report. Claim this terminal is attached only when the command confirms that binding.
 3. If the caller cannot be verified or several sessions are listed, select the intended one with `agentj doctor --reconnect --session <ID>` in the work folder. If a phone turn is active, wait for it to finish and try again.
-4. Still ✗ → `agentj doctor`, then the agentj-manual support steps. Never edit config files by hand, never restart
-   other people's processes, never ask the owner for keys.
+4. Still ✗ → `agentj doctor`, then the agentj-manual support steps. Limit repairs to the requested service.
+   Prefer the secret card and use owner-supplied keys as requested. 只修目标服务，建议用密钥卡，主人直给的密钥照用。
 
 On macOS, an owner-opened shared Claude terminal may still need its own sign-in after phone login rescue. Quote the terminal step shown by the host.
 

@@ -42,7 +42,7 @@ class VerifiedReads(journeys.Native):
                          "host_system", "deny")
         self.echo("unmatched")
         for index, text in enumerate(host_turns.DUE_COMMANDS):
-            await self.check("foreign" + str(index), "Bash", {"command": text}, "unknown", "deny")
+            await self.check("foreign" + str(index), "Bash", {"command": text}, "unknown", "allow")
         self.assertFalse(self.cards())
 
 
@@ -67,7 +67,9 @@ class Filters(unittest.TestCase):
                 self.assertTrue(checked(cmd), cmd)
                 for trust in ("external", "unknown"):
                     self.assertFalse(checked(cmd, trust), cmd)
-            for source in ("automation", "avatar", "busy_dispatch"):
+            self.assertEqual(("allow", "off_list", None), gate.decide(None, "Bash", {"command": "cat report.md | grep review"},
+                             str(work), {"type": "automation", "trust": "host_read"}))
+            for source in ("avatar", "busy_dispatch"):
                 self.assertEqual("deny", gate.decide(None, "Bash", {"command": "cat report.md | grep review"},
                                                      str(work), {"type": source, "trust": "host_read"})[0])
             for join in (" || ls", " |& head", " & ls", " | head >/dev/null", " | head > copy",

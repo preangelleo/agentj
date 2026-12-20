@@ -63,10 +63,10 @@ class CoreV10(unittest.TestCase):
 
     def test_handoff_before_compaction_and_plain_names(self):
         for needle in ("压缩前先用 agentj-handoff 写交接文件", "压缩之后，主机会告诉你交接文件在哪", "不等主人提醒",
-                       "不要含随机串", "当密钥打码", "用人话命名"):
+                       "公钥、地址正常读", "用人话命名", "方便辨认"):
             self.assertIn(needle, self.zh)
         for needle in ("Before a compaction, write the handover file with agentj-handoff", "without waiting for the owner to remind you",
-                       "Never put random strings", "masks them as secrets", "name things in plain words"):
+                       "Read public keys and addresses normally", "plain, recognizable filenames"):
             self.assertIn(needle, self.en)
 
     def test_no_private_names(self):

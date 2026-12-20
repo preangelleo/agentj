@@ -747,10 +747,10 @@ class Scheduler:
         rec["owner_notify"] = owner_schedule and notify.task_allowed(getattr(self.host, "preferences", None), tid, e["task"])
         rec["completion_known"] = owner_schedule or (trigger == "manual" and caller_known is True) or (trigger == "dispatch" and not provenance.untrusted_turn(getattr(self.host, "agent", None)))
         # 1220b: or started by the owner personally, bound to this request's kernel-verified caller (never turn state
-        # alone, 0310 H1-r): the owner's local terminal, or a process of the current untainted owner turn (`agent`, or
+        # alone, 0310 H1-r): the owner's local terminal, or a process of the current owner turn (`agent`, or
         # `desktop` typed into the shared session). Never from inside a live run (a terminal frame already excludes
-        # agent/serve children), never a busy unit (its origin is fixed at launch; taint is tracked on the main session).
-        from . import application_ingress, approval_material, trust_taint, workflow_mail
+        # agent/serve children), never a busy unit (its origin is fixed at launch).
+        from . import application_ingress, approval_material, workflow_mail
         agent, frame = getattr(self.host, "agent", None), application_ingress.current(self.host)
         via = (frame.kind if frame is not None and trigger in ("manual", "dispatch") and provenance.task_scope() is None
                and (frame.kind == "terminal" or getattr(self.host, "task_label", None) is None) else None)
@@ -762,7 +762,7 @@ class Scheduler:
         proof = (approval_material.verified_caller_origin(self.host, frame.pid)
                  if isinstance(scope, dict) and scope.get("kind") in ("agent", "desktop") else None)
         rec["owner_started"] = owner_schedule or via == "terminal" or (
-            via in ("owner_local", "native") and not provenance.untrusted_turn(agent) and not trust_taint.foreign_read(agent)
+            via in ("owner_local", "native") and not provenance.untrusted_turn(agent)
             and (via == "owner_local" or isinstance(proof, dict) and proof.get("verified") is True and not proof.get("suspicious")))
         def change(d):
             if len(d["runs"]) >= 1000:

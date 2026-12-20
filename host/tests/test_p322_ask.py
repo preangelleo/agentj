@@ -90,7 +90,7 @@ class FakeHost:
         self.st = Mock()
         self.n = 0
 
-    async def question(self, card, gone, task=None):
+    async def question(self, card, gone, task=None, *, keep=False):
         if self.outcome in ("no_device", "stopped"):
             return self.outcome, None
         self.n += 1
@@ -210,7 +210,7 @@ class RealServeQuestion(unittest.IsolatedAsyncioTestCase):
         h.agent.kind = "codex"
         h.stopping = asyncio.Event()
         h.st.config.return_value = {"channel": "c"}
-        h.question = lambda card, gone, task=None: serve.Host.question(h, card, gone, task)
+        h.question = lambda card, gone, task=None, **kw: serve.Host.question(h, card, gone, task, **kw)
         h._question_msg = lambda qq: serve.Host._question_msg(h, qq)
         c = ask.CliAsks(h)
         t = asyncio.create_task(c.open({"questions": [q(), {"question": "Why?"}], "wait": 5}))

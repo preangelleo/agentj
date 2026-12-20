@@ -147,8 +147,7 @@ class CodexNames(Fixture):
     async def test_computer_use_script_needs_binding(self):
         with tempfile.TemporaryDirectory() as d:
             g = self.guard(d)
-            # DECISION-vr-safety-adjudicate-1219 §2 and f4bf7c82dc, ADR-0372 item 2:
-            # "Owner turns stay card-free" and "a non-owner source's write is still refused".
+            # Ordinary native requests do not confer channel grants or override channel policy.
             for tool, inp in (("mcp__cua_repl__js", {"code": "click()"}), ("mcp__cua_repl__js_reset", {})):
                 with self.subTest(tool=tool):
                     self.assertEqual(p.main_requirement(tool, inp), "allow")
@@ -159,7 +158,7 @@ class CodexNames(Fixture):
                     self.assertFalse(p.computer_use_grant_op(tool))
                     self.assertIn(p.channel_tool_decision(tool), ("deny", "handoff"))
                     self.assertEqual(approval_offlist.decide(self.host, tool, inp, d, {"trust": "external"}),
-                                     ("deny", "off_list_write_external", "write"))
+                                     ("allow", "off_list", None))
             self.assertEqual(self.denied(), [])
             self.host.ask.assert_not_awaited()
             self.assertEqual(g.grants, {})

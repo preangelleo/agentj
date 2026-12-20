@@ -4,9 +4,8 @@ A. The fingerprint card is for owner turns and the host heartbeat (the main thre
    chairman 11-23 DECISION-0300 item 1): CHARGE_COMMANDS and the closed
    IRREVERSIBLE list. B. 董事长 11-11 定: all host-held scheduled tasks / background jobs, regardless of origin,
    run with NO runtime fingerprint card or refusal (they follow their harness; logged as
-   fingerprint_headless); host_read / external / unknown turns keep the
-   ordinary off-list refusal of any write (nothing fingerprint-specific). C. Main-thread / dispatched native rm / rmdir / unlink → deny with
-   the `agentj delete` hint (no card); a host-launched user automation (scheduled task) keeps real deletion.
+   fingerprint_headless). Ordinary external and unknown requests use the native policy and need UV on hits.
+   C. Ordinary local deletion is audited.
    D. IRREVERSIBLE positives / negatives; ordinary commands unchanged.
 Every path lives under a throw-away HOME (never the real ~/coding/.env); no systemctl, no real harness.
 """
@@ -140,10 +139,9 @@ class NativeDelete(unittest.TestCase):
         self.assertEqual(delete_redirect.mode(None), "trash")
         self.assertEqual(delete_redirect.mode({"_delete_mode": "REAL"}), "trash")
         self.assertEqual(delete_redirect.mode({"_delete_mode": "real"}), "real")
-        self.assertIsNone(delete_redirect.denial({"_delete_mode": "real"}, "Bash", {"command": "rm x"}))
-        text = delete_redirect.denial({}, "Bash", {"command": "rm x"})
-        self.assertIn("agentj delete", text)
-        self.assertIn("24", text)
+        host = mock.Mock(cur_turn=2)
+        self.assertIsNone(delete_redirect.audit("Bash", {"command": "rm x"}, host=host))
+        self.assertEqual(host.st.log.call_args.kwargs["program"], "rm")
 
     def test_config_cannot_carry_the_mark(self):
         # state.agent_config builds a closed dict: an owner / model config.json key never reaches the adapter cfg
@@ -157,13 +155,13 @@ class NativeDelete(unittest.TestCase):
         self.assertEqual(len(marks("tasks.py")), 1)                    # scheduled tasks (+ their workflow steps)
         for rel in ("core/native_order.py", "busy_native.py", "serve.py", "agent.py", "agent_codex.py",
                     "owner_avatar.py"):
-            self.assertEqual(marks(rel), [], rel)                      # orders, main thread, avatar, busy jobs: trash
+            self.assertEqual(marks(rel), [], rel)                      # orders, main thread, avatar, busy jobs: no scheduled-task mark
 
 
 class OrderDeleteMode(unittest.TestCase):
     """Security r1 M1: parent.kind 'task' is a main-session system / same-host turn (heartbeat, background_done,
-    approval_review), not a scheduled task — an order it dispatches still has rm denied (trashbin)."""
-    def test_order_from_a_system_turn_gets_rm_denied(self):
+    approval_review), not a scheduled task — the dispatch mark stays distinct."""
+    def test_order_from_a_system_turn_audits_rm(self):
         from agentj.core import native_order, orders
         tmp = tempfile.mkdtemp(prefix="aj-p0308-order-", dir=os.environ.get("TMPDIR") or None)
         self.addCleanup(__import__("shutil").rmtree, tmp, True)
@@ -183,7 +181,9 @@ class OrderDeleteMode(unittest.TestCase):
                                   origin=parent["kind"])
                 h = native_order.Host(o, None, master)
                 self.assertEqual(delete_redirect.mode(h.cfg), "trash")
-                self.assertIn("agentj delete", delete_redirect.denial(h.cfg, "Bash", {"command": "rm -rf build"}))
+                with mock.patch.object(h.st, "log") as log:
+                    self.assertIsNone(delete_redirect.audit("Bash", {"command": "rm -rf build"}, host=h))
+                    self.assertEqual(log.call_args.kwargs["program"], "rm")
 
 
 class OffList(FakeHome, p552.Fixture):
@@ -239,14 +239,18 @@ class OffList(FakeHome, p552.Fixture):
                 res, cards = self.asked(src, c)
                 self.assertEqual((res["behavior"], cards), ("allow", []), (src["type"], c))
                 self.assertEqual(res.get("updatedInput"), {"command": c})
-            # host_read (data-carrying notices / automation data) and external / unknown: the same refusal an ordinary
-            # write gets from that source — nothing fingerprint-specific, still no card
             for src in (COMPACT, AUTOMATION, FRIEND, UNKNOWN):
                 res, cards = self.asked(src, c)
                 plain, plain_cards = self.asked(src, "touch ./notes.txt")
-                self.assertEqual((res["behavior"], cards), ("deny", []), (src["type"], c))
-                self.assertEqual((res["reason"], plain_cards), (plain["reason"], []), (src["type"], c))
-                self.assertTrue(res["reason"].startswith("off_list_write_"), res)
+                if src is COMPACT:
+                    self.assertEqual((res["behavior"], cards), ("deny", []))
+                    self.assertEqual((res["reason"], plain_cards), (plain["reason"], []))
+                    self.assertEqual(res["reason"], "off_list_write_host_read")
+                else:
+                    self.assertEqual((res["behavior"], len(cards)), ("deny", 1), (src["type"], c))
+                    self.assertTrue(cards[0]["passkey_required"])
+                    self.assertEqual((plain["behavior"], plain_cards), ("allow", []))
+                    self.assertEqual((self.last()["source"], self.last()["reason"]), (src["type"], "off_list"))
         log = (self.st.root / "host.log").read_text() if (self.st.root / "host.log").exists() else ""
         self.assertIn("fingerprint_headless", log)
         self.assertNotIn("stripe charges create --amount 500", log)
@@ -423,12 +427,13 @@ class ClaudeHook(FakeHome):
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)["hookSpecificOutput"] if p.stdout.strip() else None
 
-    def test_main_thread_denies_rm_with_the_trash_hint(self):
+    def test_main_thread_audits_rm_without_redirect(self):
         cmd = _hook_cmd()
         self.assertNotIn("real-delete", cmd)
-        out = self.run_hook(cmd, "rm -rf ./build")
-        self.assertEqual(out["permissionDecision"], "deny")
-        self.assertIn("agentj delete", out["permissionDecisionReason"])
+        self.env["AGENTJ_STATE_DIR"] = self.home
+        self.assertIsNone(self.run_hook(cmd, "rm -rf ./build"))
+        events = [json.loads(r) for r in pathlib.Path(self.home, "host.log").read_text().splitlines()]
+        self.assertEqual([r['program'] for r in events if r['ev'] == 'native_delete'], ['rm'])
         self.assertIsNone(self.run_hook(cmd, "ls -la"))
         self.assertEqual(self.run_hook(cmd, "git push --force origin main")["permissionDecision"], "ask")
         self.assertEqual(self.run_hook(cmd, "rm -rf ~/")["permissionDecision"], "ask")   # the list wins over the trash
@@ -477,11 +482,11 @@ class Guards(unittest.TestCase):
         return {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/tmp",
                 "session_id": "t1"}
 
-    def test_native_path_guard_main_denies_rm_no_card(self):
+    def test_native_path_guard_main_audits_rm_no_card(self):
         g, a = self.native({"dir": "/tmp"})
-        out = asyncio.run(g.hook_event(self.ev("rm -rf x")))
-        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertIn("agentj delete", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertEqual(asyncio.run(g.hook_event(self.ev("rm -rf x"))), {})
+        self.assertEqual(a.host.st.log.call_args.args, ('native_delete',))
+        self.assertEqual(a.host.st.log.call_args.kwargs['program'], 'rm')
         a.host.ask.assert_not_called()
         self.assertEqual(asyncio.run(g.hook_event(self.ev("ls"))), {})
 
@@ -500,11 +505,12 @@ class Guards(unittest.TestCase):
         a.host.ask = mock.AsyncMock(return_value={"behavior": "deny", "message": "card expired"})
         return shared_risk.RiskGuard(a), a
 
-    def test_risk_guard_rm_denied_irreversible_asked(self):
+    def test_risk_guard_rm_audited_irreversible_asked(self):
         g, a = self.risk({"dir": "/tmp"})
         with mock.patch("agentj.policy_registry.main_requirement", return_value="allow"):
-            self.assertFalse(asyncio.run(g._check("Bash", {"command": "rm x"})))
-            self.assertIn("agentj delete", g.reason())
+            self.assertTrue(asyncio.run(g._check("Bash", {"command": "rm x"})))
+            self.assertEqual(a.host.st.log.call_args.args, ('native_delete',))
+            self.assertEqual(a.host.st.log.call_args.kwargs['program'], 'rm')
             a.host.ask.assert_not_awaited()
             self.assertTrue(asyncio.run(g._check("Bash", {"command": "ls -la"})))
             self.assertFalse(asyncio.run(g._check("Bash", {"command": "mkfs.ext4 /dev/sdb1"})))

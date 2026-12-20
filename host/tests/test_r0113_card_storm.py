@@ -1,13 +1,6 @@
-"""R-0113 (paid ticket st_wAF, 0.31.12): one owner turn, five confirmation cards, "each confirm popped five or six times".
+"""R-0113: browser read-back does not add UV to owner steps. Actual listed steps keep fresh UV.
 
-Repro on the real Host + real list_approval through the Claude permission connection (Host._perm_ask): a phone owner turn
-that has read external content (a browser read-back) raises the Face ID card for an outbound step (trust_taint seam). The
-owner approves it on the paired phone (signed v2 answer + passkey assertion). Before the fix every identical retry of the
-approved step opened a fresh Face ID card. Security review (UV once, #537 no repeat send): that stays so — every NEW tool call
-is a new card (test_identical_new_calls_card_each_time documents the open product question); only a repeated permission ask
-for the SAME tool call reuses its signed decision (test_r0113_same_call); UV-list,
-money / irreversible (fingerprint), a different step, another turn, a revoked key, an emergency stop and a host turn still
-card. Synthetic state, HOME, device and hosts only; nothing is sent anywhere.
+Real Host and Claude permission connection. Synthetic state, HOME, device and hosts only.
 """
 import _hermetic  # noqa: F401
 import asyncio
@@ -17,6 +10,8 @@ from unittest import mock
 
 from agentj import approvals, compose, provenance, trust_taint
 import test_p0325_trust_taint as tt
+
+from test_vr_safety_native import CHARGE
 
 CLOSE = {'command': 'curl -s -X PUT http://127.0.0.1:9222/json/close/SYNTHETIC1'}
 CLOSE2 = {'command': 'curl -s -X PUT http://127.0.0.1:9222/json/close/SYNTHETIC2'}
@@ -88,32 +83,31 @@ class StormBase(tt._Settled):
 
 
 class Storm(StormBase):
-    async def test_baseline_approved_outbound_card(self):
+    async def test_browser_readback_does_not_add_a_card(self):
         send = self.marked_owner_turn()
-        self.assertEqual(1, await self.run_steps(send, 'Bash', CLOSE, 1))
+        self.assertEqual(0, await self.run_steps(send, 'Bash', CLOSE, 1))
 
-    async def test_identical_new_calls_card_each_time(self):
-        """Current behaviour (product question for the chairman, UV semantics): identical re-runs as NEW calls = 1 card each."""
+    async def test_identical_browser_calls_never_add_cards(self):
         send = self.marked_owner_turn()
-        self.assertEqual(5, await self.run_steps(send, 'Bash', CLOSE, 5))
+        self.assertEqual(0, await self.run_steps(send, 'Bash', CLOSE, 5))
         self.assertFalse([r for r in self.rows() if r.get('reason') == 'repeat'])
 
-    async def test_a_different_step_still_asks(self):
+    async def test_a_different_browser_step_still_runs(self):
         send = self.marked_owner_turn()
-        self.assertEqual(1, await self.run_steps(send, 'Bash', CLOSE, 1))
-        self.assertEqual(1, await self.run_steps(send, 'Bash', CLOSE2, 1))
+        self.assertEqual(0, await self.run_steps(send, 'Bash', CLOSE, 1))
+        self.assertEqual(0, await self.run_steps(send, 'Bash', CLOSE2, 1))
 
     async def test_denied_card_leaves_no_pass(self):
         send = self.marked_owner_turn()
-        n, ans = await self.step(send, 'Bash', CLOSE, approve=False)
+        n, ans = await self.step(send, 'Bash', {'command': CHARGE}, approve=False)
         self.assertEqual((1, 'deny'), (n, ans['behavior']))
-        self.assertEqual(1, await self.run_steps(send, 'Bash', CLOSE, 1))
+        self.assertEqual(1, await self.run_steps(send, 'Bash', {'command': CHARGE}, 1))
 
-    async def test_host_turn_is_not_covered(self):
+    async def test_host_turn_also_adds_no_card(self):
         send = self.heartbeat()
         self.h.agent_turn_start('synthetic', send)
         trust_taint.observe_claude(self.h.agent, tt.post_tool('WebFetch', {'url': 'https://example.com/p'}, {}))
-        self.assertEqual(3, await self.run_steps(send, 'Bash', CLOSE, 3))
+        self.assertEqual(0, await self.run_steps(send, 'Bash', CLOSE, 3))
 
     async def test_uv_list_and_fingerprint_stay_one_card_each_time(self):
         send = self.marked_owner_turn()

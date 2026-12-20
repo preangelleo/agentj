@@ -23,7 +23,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agentj import approval_offlist, busy_native, compose, provenance, uv_list
+from agentj import approval_offlist, approvals, busy_native, compose, provenance, uv_list
 from agentj.agent_codex import CodexAgent
 from agentj.same_owner import ForwardSend
 from agentj.shared_risk import NativePathGuard
@@ -125,7 +125,9 @@ class Repro(_Fixture):
             self.h.agent.cur_send = main
             r = self.runner(None)
             answer, row = await self.codex_approval(r, self.write())
-            self.assertEqual(('decline', 'off_list_write_unknown', 'unknown'), (answer, row.get('reason'), row.get('source_type')))
+            self.assertEqual('unknown', approval_offlist.source(self.h, background=('busy_dispatch', None))['type'])
+            self.assertEqual(('decline', 'state_authority_changed'), (answer, row['reason']))
+            self.assertFalse(approval_offlist._dispatch_live(self.h, ('busy_dispatch', None)))
             out = await self.outcome(self.guard(r, CHARGE))
             self.assertEqual('none', out[0])
             self.assertEqual('deny', out[1]['hookSpecificOutput']['permissionDecision'])
@@ -222,7 +224,9 @@ class Origins(_Fixture):
     async def test_non_owner_origins_keep_their_own_trust(self):
         same_owner = ForwardSend(mock.Mock(), 'e' * 16, 'tok', 1, 'synthetic')
         guest = compose.Send('dev', 'sid', 1, text='x', by=None); guest.source = provenance.email_guest('guest@example.com')
+        automation = compose.Send('dev', 'sid', 1, text='x', by='notify', source=provenance.automation('nightly-report'))
         cases = (('same_owner', same_owner, {}, 'external'),
+                 ('automation', automation, {}, 'external'),
                  ('guest_mail', guest, {}, 'external'),
                  ('heartbeat', self.heartbeat(), {}, 'host_read'),
                  ('background_done', self.completion(), {}, 'host_read'),
@@ -233,14 +237,36 @@ class Origins(_Fixture):
                  ('owner_verified_not_true', self.owner(), dict(self.verified(), verified='yes'), 'unknown'))
         for name, main, origin, trust in cases:
             with self.subTest(origin=name):
+                self.h.cur_turn = 41
                 dispatch = await self.dispatch(main, origin)
                 self.assertEqual(('busy_dispatch', trust), (dispatch.label['type'], dispatch.label['trust']))
                 self.h.agent.cur_send = self.owner()               # an owner turn starts afterwards
-                answer, row = await self.codex_approval(self.runner(dispatch), self.write())
-                self.assertEqual(('decline', 'off_list_write_' + trust), (answer, row.get('reason')))
+                self.assertTrue(dispatch.live(self.h))
+                command = self.write()
+                detail = dict(turn=self.h.cur_turn, target_sha256=approvals.input_digest({'command': command}))
+                self.h.cur_turn += 1  # neither pre-hook nor permission audit may borrow this number
+                if trust in ('external', 'unknown'):
+                    offset = self.st.log_path.stat().st_size
+                    self.assertEqual({}, await self.guard(self.runner(dispatch), command))
+                    events = [json.loads(line) for line in self.st.log_path.read_bytes()[offset:].splitlines()]
+                    native, = [e for e in events if e['ev'] == 'native_request']
+                    self.assertEqual(('busy_dispatch', trust, 'Bash'),
+                                     (native['source_type'], native['trust'], native['tool']))
+                    self.assertEqual(native['detail'], detail)
+                answer, row = await self.codex_approval(self.runner(dispatch), command)
+                self.assertEqual(('busy_dispatch', trust, 'Bash'), (row['source_type'], row['trust'], row['tool']))
+                self.assertEqual(row['detail'], detail)
                 out = await self.outcome(self.guard(self.runner(dispatch), CHARGE))
-                self.assertEqual('none', out[0])                   # a non-owner dispatch's charge: refused, no card
-                self.assertEqual('deny', out[1]['hookSpecificOutput']['permissionDecision'])
+                if trust == 'host_read':
+                    self.assertEqual(('decline', 'off_list_write_host_read'), (answer, row['reason']))
+                    self.assertEqual('none', out[0])
+                    self.assertEqual('deny', out[1]['hookSpecificOutput']['permissionDecision'])
+                else:
+                    self.assertEqual(('accept', 'allow', 'off_list', False), (answer, row['decision'], row['reason'], row['card']))
+                    self.assertEqual(('card', True), out)
+                    payment = asyncio.create_task(self.codex_approval(self.runner(dispatch), CHARGE))
+                    self.assertEqual(('card', True), await self.outcome(payment))
+                    self.assertNotIn('owner_dispatch', dispatch.label)
         self.assertNotIn('fingerprint_headless', self.reasons())
 
     async def test_independent_terminal_origin(self):
@@ -286,10 +312,13 @@ class Origins(_Fixture):
 
 class Liveness(_Fixture):
     async def assert_dead(self, dispatch):
+        stale = await self.guard(self.runner(dispatch), self.write())
+        self.assertEqual('deny', stale['hookSpecificOutput']['permissionDecision'])
+        self.assertEqual('state_authority_changed', self.reasons()[-1])
         self.assertEqual('unknown', approval_offlist.source(self.h, background=('busy_dispatch', dispatch))['type'])
         answer, row = await self.codex_approval(self.runner(dispatch), self.write())
         self.assertEqual('decline', answer)
-        self.assertIn(row.get('reason'), ('native_context_changed', 'off_list_write_unknown', 'state_authority_changed', None))
+        self.assertIn(row.get('reason'), ('native_context_changed', 'state_authority_changed', None))
 
     async def test_estop_then_resume_kills_the_binding(self):
         dispatch = await self.dispatch(self.owner(), self.verified())

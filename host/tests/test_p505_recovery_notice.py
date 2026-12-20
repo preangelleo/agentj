@@ -74,7 +74,8 @@ class RecoveryNotice(Base):
         self.assertEqual(self.cards(), [])
 
     def test_external_and_request_taint_cannot_write_handoff(self):
-        root = pathlib.Path(self.tmp.name) / '.local/state/agentj'
+        # Bind both APIs to the actual fixture's private state, as in a live Host.
+        root = self.host.st.root
         inp = {'file_path': str(root / 'handoff/compact.md'), 'content': 'context'}
         for source in (None, provenance.email_guest('guest@example.test')):
             self.host.agent.cur_send = Send('external', 'external', 1, source=source)

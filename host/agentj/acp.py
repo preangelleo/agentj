@@ -471,7 +471,8 @@ class AcpAgent(Agent):
                 except Exception as e:  # noqa: BLE001
                     bg.swallowed(bg.host_log(self.host), "agent_event_failed", e, why=self.kind)
                     from . import trust_taint
-                    if not trust_taint.mark_skipped(self) or ("method" in m and "id" in m):
+                    trust_taint.mark_skipped(self)
+                    if ("method" in m and "id" in m):
                         broken = True
                         await self._kill(p)
                         break

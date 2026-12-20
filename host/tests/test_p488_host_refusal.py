@@ -11,7 +11,7 @@ class LauncherHostRefusal(Base):
         deep = "rm -rf ~/x"
         for _ in range(9):
             deep = "agentj busy run -- bash -c " + json.dumps(deep)
-        commands = (deep, "nohup " * 20 + "ls", "env -S \"rm -rf 'unbalanced\"")
+        commands = (deep, "agentj busy run --detach -- bash -c true", "nohup " * 20 + "ls", "env -S \"rm -rf 'unbalanced\"")
         for full in (False, True):
             if full:
                 self.harness()

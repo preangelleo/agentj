@@ -2,10 +2,10 @@
 
 - 023#1/#2: a fenced `secret run` child runs a private snapshot of the bound files, hashed as copied; swapping the
   script / a helper / planting a module after the hash changes nothing that runs.
-- R2-D: the grant binds argv, cwd, the interpreter's content and config files; a marked turn's `secret run` takes the Face ID.
+- R2-D: the grant binds argv, cwd, the interpreter's content and config files; `secret run` is classified as outbound.
 - R2-C: a file a secret card saved into is a credential path (Read, cat, grep -r, cp -r, tar c, a script naming it).
 - R2-E: `{value}` only in the verification header; an address outside the built-in services gets a warning on the card line.
-- R2-F: friends-book writes in a marked turn take the Face ID; the owner's unmarked turn is unchanged.
+- R2-F: friends-book writes keep the owner's off-list decision after a read.
 - 052#2: names the phone saves / shares lose bidi controls and invisible characters.
 
 Fake HOME / XDG_* (the secret_run fixture; a SimpleNamespace host elsewhere), files under TEST_TMP."""
@@ -157,7 +157,7 @@ class GrantBinds(Base):
                      for a in (("zones", "list"), ("dns", "list"))]
         self.assertEqual(cores[0], cores[1])
 
-    def test_marked_turn_secret_run_takes_the_face_id(self):
+    def test_secret_run_outbound_classification(self):
         for c in ("agentj secret run --name K -- python3 job/push.py", "agentj cf zones list"):
             self.assertTrue(trust_taint.command_outbound(c), c)
         for c in ("agentj secret runs", "agentj secret status", "agentj cf install"):
@@ -252,16 +252,13 @@ class FriendsTaint(_Plain):
     READS = ("agentj friends list", "agentj friends profile", "agentj friends discoverable off",
              "agentj friends context Mallory")
 
-    def test_marked_turn_writes_take_the_face_id_unmarked_owner_unchanged(self):
-        run = lambda c: trust_taint.escalates(self.host, "Bash", {"command": c}, str(self.proj), dict(OWNER))  # noqa: E731
-        for c in self.WRITES + self.READS:
-            self.assertIsNone(run(c), c)                                  # owner, unmarked: no new card
-            self.assertEqual(self.decide("Bash", {"command": c}), ("allow", "off_list"))
-        trust_taint.mark(self.agent, "web")
-        for c in self.WRITES:
-            self.assertEqual(run(c), "web", c)
-        for c in self.READS:
-            self.assertIsNone(run(c), c)
+    def test_owner_commands_keep_the_same_off_list_decision_after_a_read(self):
+        for marked in (False, True):
+            if marked:
+                trust_taint.mark(self.agent, "web")
+            for c in self.WRITES + self.READS:
+                with self.subTest(marked=marked, command=c):
+                    self.assertEqual(self.decide("Bash", {"command": c}), ("allow", "off_list"))
 
 
 class DownloadNames(unittest.TestCase):

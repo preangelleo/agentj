@@ -1,14 +1,7 @@
-"""ADR-0308-fingerprint-scope C (chairman 2026-11-11): native deletion in the main thread goes to the Agent J trashbin.
+"""Local deletion audit for PreToolUse. Only the harness and independent policy checks decide.
+The launch mode is retained for existing launchers. No native delete is redirected.
 
-The main session (owner and heartbeat turns, its sub-agents; launched or attached/shared) and the host-dispatched
-background jobs Agent J launches (orders, `agentj busy run` native jobs) delete through `agentj delete <paths…>` (moved
-into the trashbin, 24 h). A pre-tool hook that sees a local native deletion DENIES it with that hint — never a card,
-never a rewrite of arbitrary shell. User-created, tested automations (scheduled tasks and their workflow steps) keep real
-deletion: the host marks those launches `_delete_mode = "real"` in the adapter cfg it builds itself (tasks._exec only;
-orders are never marked — 0.30.8 security r1 M1). The key is never read from config.json (state.agent_config builds a
-closed dict), a tool field or model text; anything without the host's mark is "trash" (the stricter reading).
-
-0313-open (security r2 B-1/B-2): a speed bump, not a boundary. native_delete names one of SHAPES in a local call
+native_delete names one of SHAPES in a local call
 (danger.unwrap wrappers, `sh -c`, `toybox`, `chroot`, literal stdin of a local shell), reading program names as written,
 via static_shell.resolve and via a literal fallback (`VAR=word`, `${VAR:-word}`, `$(echo|which word)`, aliases). A
 reading whose expansion passes danger.MAX_CMD is abandoned. Remote calls, data words and unresolvable names are never
@@ -16,6 +9,7 @@ guessed. Exact coverage and known residuals: ARCHITECTURE ADR-0308-fingerprint-s
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 
@@ -24,7 +18,6 @@ PROGRAMS = frozenset({'rm', 'rmdir', 'unlink'})
 SHAPES = PROGRAMS | frozenset({'find -delete', 'trash --empty', 'gio trash --empty', 'gio remove', 'trash-empty',
                                'trash-rm', 'shred', 'srm', 'wipe'})
 REAL, TRASH = 'real', 'trash'
-REASON = 'native_delete_use_trash'
 _SHELL_OPS = ('bash', 'exec_command', 'shell_command', 'execute_command', 'shell')
 _DIRECT = frozenset({'trash-empty', 'trash-rm', 'shred', 'srm', 'wipe'})
 _EMPTY = frozenset({'-e', '--empty', '--force-empty', '--rm'})
@@ -45,10 +38,6 @@ _SHELL_VARS = frozenset({'$SHELL', '${SHELL}', '$BASH', '${BASH}'})
 class _TooLong(Exception):
     """A reading grew past danger.MAX_CMD (B-1)."""
 
-HINT = ('Agent J：不要用原生 {prog} 删除。请改用 `agentj delete <路径…>`：文件移进 Agent J 回收站（保留 24 小时，可恢复），'
-        '不弹卡。这次没有执行。 / Agent J: do not delete with native {prog}. Use `agentj delete <paths…>` instead: it moves '
-        'the files into the Agent J trashbin (kept 24 h, restorable), no card. Not run.')
-
 
 def mode(cfg) -> str:
     """'real' only when host code marked this launch a user automation; everything else 'trash'."""
@@ -58,6 +47,11 @@ def mode(cfg) -> str:
 def native_delete(tool, tool_input) -> str | None:
     """The shape (one of SHAPES: 'rm' | 'rmdir' | 'unlink' | 'find -delete' | …) of a local native deletion in this
     shell call, or None."""
+    hits = _deletions(tool, tool_input)
+    return hits[0][0] if hits else None
+
+
+def _deletions(tool, tool_input):
     from . import policy_registry
     if not isinstance(tool, str) or not isinstance(tool_input, dict):
         return None
@@ -88,10 +82,9 @@ def _scan(text, depth):
             break
         except _TooLong:
             continue
-    for src in dict.fromkeys(r for r in readings if r is not None):
-        if (shape := _calls(src, depth)):
-            return shape
-    return None
+    # A compound command can contain both literal and statically resolved deletes.
+    # Keep one reading so a wrapper and its expanded equivalent do not double count.
+    return max((_calls(src, depth) for src in dict.fromkeys(readings) if src), key=len, default=[])
 
 
 def _resolved(text):
@@ -144,7 +137,7 @@ def _literal(text, heads):
 
 def _calls(text, depth):
     from . import danger
-    calls, aliases = [], {}
+    calls, aliases, hits = [], {}, []
     commands = danger.lex(text)
     for i, command in enumerate(commands):
         words = list(command.words)
@@ -163,19 +156,18 @@ def _calls(text, depth):
             if call.name in _MULTICALL or call.name == 'chroot':
                 inner += _multicall(call)
         for body in bodies:
-            if (shape := _scan(body, depth + 1)):
-                return shape
+            hits.extend(_scan(body, depth + 1) or [])
         for call in inner:
             calls.append(call)
             if call.name == 'alias':
                 for arg in call.args:
                     name, eq, value = arg.partition('=')
                     if eq and name and not name.startswith('-') and (shape := _scan(value, depth + 1)):
-                        aliases[name] = shape
+                        aliases[name] = shape[0][0]
     for call in calls:
         if (shape := _shape(call, depth) or (aliases.get(call.name) if call.name != 'alias' else None)):
-            return shape
-    return None
+            hits.append((shape, call.args))
+    return hits
 
 
 def _shell(call):
@@ -269,13 +261,45 @@ def _shape(call, depth):
     return None
 
 
-def hint(prog: str) -> str:
-    return HINT.format(prog=prog if prog in SHAPES else 'rm')
+def _digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
 
 
-def denial(cfg, tool, tool_input) -> str | None:
-    """The deny text for a pre-tool hook, or None (not a native delete, or a user automation)."""
-    if mode(cfg) == REAL:
-        return None
-    prog = native_delete(tool, tool_input)
-    return hint(prog) if prog else None
+def _targets(program, args):
+    # Hash the operand spelling, never expand a glob, resolve a symlink or store a command.
+    options = True
+    for arg in args[1:] if program == 'gio remove' else args:
+        if options and arg == '--':
+            options = False
+        elif program == 'find -delete' and arg.startswith('-'):
+            break
+        elif not options or not arg.startswith('-') or arg == '-':
+            yield _digest(arg)
+
+
+def audit(tool, inp, *, host=None, event=None, cwd=None, phase='PreToolUse'):
+    """Observe the request, not its outcome. Audit failures cannot decide a native permission."""
+    try:
+        hits = _deletions(tool, inp)
+        if not hits:
+            return
+        from .state import State
+        st = host.st if host is not None else State()
+        ev = event or {}
+        turn = getattr(host, 'cur_turn', None)
+        detail = {'turn': turn if type(turn) is int else None}
+        for key in ('session_id', 'turn_id', 'tool_use_id'):
+            if isinstance(ev.get(key), str):
+                detail[key + '_sha256'] = _digest(ev[key])
+        directory = inp.get('workdir') or ev.get('cwd') or cwd
+        if isinstance(directory, str):
+            detail['cwd_sha256'] = _digest(directory)
+        # The wrapper parser may also see the inner shell body. One bounded event per tool use.
+        programs = list(dict.fromkeys(program for program, _ in hits))
+        files = list(dict.fromkeys(target for program, args in hits for target in _targets(program, args)))
+        if len(files) > 16:
+            detail['targets_sha256'] = _digest(''.join(files))
+        st.log('native_delete', phase=phase, program=programs[0], types=programs,
+               files=files[:16], count=len(files), detail=detail)
+    except Exception:  # A missing state directory or malformed input must not create a denial.
+        return

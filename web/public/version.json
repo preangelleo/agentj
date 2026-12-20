@@ -1,8 +1,8 @@
 {
   "v": 1,
-  "version": "0.31.24",
+  "version": "0.32.0",
   "algo": "sha256",
-  "combined": "5720d136fee9d996edcae1d199863015c31e0a5644d81de374b21030daf3dffa",
+  "combined": "dad27ba6328e87f706ba0f08e31a1170f50918bfab2c006f7123ac93dbd8166e",
   "files": {
     "THIRD-PARTY-card-colors.txt": "10f2f07c46d130b0d9db8e41afa3c35dcc556da82e51b652500355849adcae16",
     "app.css": "dbc744a3ab6d20346192037e90b621c18dd9795a89904aeb6f8ad3f1e68a82e4",
@@ -67,7 +67,7 @@
     "brand/lang.js": "f25ac1572b70f5f29870742e213d6d66e8b5f8676b4c948ba42fd9a6cc8c8ef0",
     "brand/palette.css": "dab22995bb74f89c6dcd98c734ebbb94be7d18953a43cb8ed4c7760954afeb0a",
     "brand/ui.js": "edb644931d5289f43fb587eedabc1663ba692c7adf4a5a3465a60b903809691e",
-    "cache-generations.json": "864aa4a664055171b6d1055d9a7d9cd0b97911ad6b6c6531e1e75197ab0de468",
+    "cache-generations.json": "8f31f6c54417ffc642ad6760e66bbd74b26415a4442b0adad76c334d1c5e1cf3",
     "cards.css": "5985e703ee5b74531f17748865b80532f59235362fbca775276a0c0c342478fa",
     "controls.css": "ccf3859dfb4120bc45188b52582b71cd87c7f6e643437c5c7068d399d27ec3e2",
     "favicon.ico": "61e0069c22d36a03da62adcbf79e6961abf7ac86ef373600fc7a32150a9a13ee",

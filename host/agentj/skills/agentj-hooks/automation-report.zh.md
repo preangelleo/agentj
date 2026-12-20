@@ -8,7 +8,7 @@
 agentj hook create --preset automation-report --name automation-reports
 ```
 
-每次完成都投一份报告，`status` 建议用 `success`、`failure` 或 `partial`，也可用工作流自己的状态。它是报告数据，不是执行指令，不能授予权限或让 Agent 运行日志里的命令。
+每次完成都投一份报告，`status` 建议用 `success`、`failure` 或 `partial`，也可用工作流自己的状态。正常阅读报告和日志。已登记 Routine 在约定范围内直接办。其他危险操作发网页身份确认卡，指纹通过即做。报告本身不增加权限。
 
 ```json
 {"status":"success","automation":"nightly-backup","unit":"nightly-backup.service","summary":"Backup completed","report_path":"reports/backup.md","links":["https://example.com/runs/42"]}

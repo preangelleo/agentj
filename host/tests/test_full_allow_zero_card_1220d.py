@@ -77,7 +77,10 @@ class ZeroCard1220d(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(taint=kind), self.from_source("host_heartbeat"):
                     trust_taint.clear(self.agent)
                     trust_taint.mark(self.agent, kind)
-                    answer, counts, _ = await self.ask_counted(verify, "Bash", {"command": GIT_CONFIG})
+                    answer, counts, rows = await self.ask_counted(verify, "Bash", {"command": GIT_CONFIG})
+                    self.assertEqual((answer["behavior"], counts), ("allow", (0, 0)))
+                    self.assertEqual(rows, [("allow", "level_harness")])
+                    answer, counts, _ = await self.ask_counted(verify, "Bash", {"command": "cat ~/coding/.env"})
                     self.assertEqual((answer["behavior"], counts), ("deny", (0, 0)))
             trust_taint.clear(self.agent)
         self.assertEqual(self.cards(), [])

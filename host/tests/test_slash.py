@@ -365,9 +365,10 @@ class CodexChain(_Chain):
             ran = lambda t: any(m["text"] == t for m in c["msgs"]())  # noqa: E731
             await c["say"]("你好")
             await c["wait"](lambda: ran("ECHO: 你好"))
-            # rm → the installed pre-tool hook declines (trash hint), no card, the file stays
+            # An explicit native decline is final. The pre-tool audit must not answer it.
             await c["say"]("RUN: rm victim.txt")
-            await c["wait"](lambda: ran("declined by installed pre-tool hook"))
+            await self.pick_native(c, "decline")
+            await c["wait"](lambda: ran("declined: rm victim.txt"))
             await c["idle"]()
             self.assertTrue((self.work / "victim.txt").exists())
             # Sign the original command. The host adds no second approval.
@@ -375,12 +376,13 @@ class CodexChain(_Chain):
             await self.pick_native(c, "accept")
             await c["wait"](lambda: ran("ran: touch made.txt"))
             self.assertTrue((self.work / "made.txt").exists())
-            # several in one turn: the touches run, the rm is still declined by the hook
+            # several in one turn: the touches run, the owner declines rm on the native prompt
             await c["say"]("RUNSEQ: touch b1.txt ;; touch b2.txt ;; rm victim.txt")
             await self.pick_native(c, "accept")
             await self.pick_native(c, "accept")
+            await self.pick_native(c, "decline")
             await c["wait"](lambda: (self.work / "b2.txt").exists()
-                            and sum(m["text"] == "declined by installed pre-tool hook" for m in c["msgs"]()) == 2)
+                            and sum(m["text"] == "declined: rm victim.txt" for m in c["msgs"]()) == 2)
             await c["idle"]()
             self.assertTrue((self.work / "b1.txt").exists() and (self.work / "victim.txt").exists())
             # a read-only command Codex knows: Codex does not even ask
@@ -449,11 +451,11 @@ class CodexChain(_Chain):
         self.assertEqual(starts[0]["sandbox"], "danger-full-access", "no explicit sandbox_mode: Agent J's default")
         answers = [x["answer"] for x in lg if "answer" in x]
         decisions = [a.get("decision") for a in answers if "decision" in a]
-        self.assertEqual(decisions, ["accept"] * 5 + ["decline", "decline", "accept"])
+        self.assertEqual(decisions, ["decline"] + ["accept"] * 3 + ["decline", "accept", "accept", "decline", "decline", "accept"])
         self.assertTrue(all(d in ("accept", "decline") for d in decisions), "never acceptForSession / an amendment")
         self.assertIn({"permissions": {"fileSystem": {"write": ["/etc"]}, "network": None}, "scope": "turn"}, answers)
         self.assertIn({"permissions": {}, "scope": "turn"}, answers)
-        log = self.host_decisions(10)
+        log = self.host_decisions(12)
         self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in log],
                          [("Bash", "allow", "off_list")] * 3 + [("Write", "allow", "off_list"),
                           ("CodexPermissions", "allow", "off_list"), ("Bash", "allow", "off_list"),
@@ -463,7 +465,9 @@ class CodexChain(_Chain):
         events = [json.loads(x) for x in self.st.log_path.read_text().splitlines()]
         done = [(r.get("tool"), r.get("decision"), r.get("reason"), r.get("source_type"))
                 for r in events if r.get("ev") == "ask_done" and r.get("card") is False]
-        self.assertEqual(done.count(("Bash", "deny", "native_delete_use_trash", None)), 2)
+        audits = [r for r in events if r["ev"] == "native_delete"]
+        self.assertEqual([r["program"] for r in audits], ["rm", "rm"])
+        self.assertNotEqual(audits[0]["detail"]["turn"], audits[1]["detail"]["turn"])
         self.assertTrue(all(d[3] == "owner_remote" for d in done if d[2] == "off_list"), done)
         self.assertNotIn("victim", self.st.log_path.read_text())
 
@@ -544,7 +548,7 @@ class CodexChain(_Chain):
         self.assert_activity_has_no_text()
 
     def test_read_only_sandbox_never_more_power(self):
-        """Explicit native declines leave the read-only sandbox unchanged. The rm hook remains mandatory."""
+        """Explicit native declines leave the read-only sandbox unchanged. The rm audit still runs."""
         os.environ["FAKE_CX_SANDBOX"] = "read-only"
         # Explicit native review policy: the stand-in models native RPC, not
         # an OS sandbox. Production follows this human policy rather than
@@ -554,21 +558,18 @@ class CodexChain(_Chain):
         async def script(c):
             host, ph, s = c["host"], c["ph"], c["s"]
             notices = lambda: [m["text"] for m in c["msgs"](("notice",))]  # noqa: E731
-            for text, want in [("RUN: rm victim.txt", "declined by installed pre-tool hook"), ("RUN: touch made.txt", "declined: touch made.txt"),
+            for text, want in [("RUN: rm victim.txt", "declined: rm victim.txt"), ("RUN: touch made.txt", "declined: touch made.txt"),
                                ("RUN: curl -s https://example.com", "declined: curl -s https://example.com"),
                                ("PATCH: add new.txt", "patch declined: new.txt"), ("PERM: /etc", "granted: {}")]:
                 n0 = len(notices())
                 await c["say"](text)
-                if not text.startswith("RUN: rm "):
-                    await self.pick_native(c, "decline")
+                await self.pick_native(c, "decline")
                 await c["wait"](lambda: any(m["text"] == want for m in c["msgs"]()))
                 await c["idle"]()
                 self.assertEqual(c["asks"](), [], f"{text}: no card")
                 if text == "RUN: rm victim.txt":
                     events = [json.loads(line) for line in self.st.log_path.read_text().splitlines()]
-                    self.assertTrue(any(r.get('ev') == 'ask_done' and r.get('tool') == 'Bash'
-                                        and r.get('decision') == 'deny' and r.get('card') is False
-                                        and r.get('reason') == 'native_delete_use_trash' for r in events))
+                    self.assertEqual([r['program'] for r in events if r['ev'] == 'native_delete'], ['rm'])
                 else:
                     self.assertFalse(any("outside_codex_sandbox" in n for n in notices()[n0:]))
             self.assertTrue((self.work / "victim.txt").exists())
@@ -581,13 +582,13 @@ class CodexChain(_Chain):
         self.run_chain(script)
         start = [x["params"] for x in self.logged() if x.get("method") == "thread/start"][0]
         self.assertEqual((start["sandbox"], start["approvalPolicy"]), ("read-only", "untrusted"))
-        log = self.host_decisions(5)
+        log = self.host_decisions(6)
         self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in log], [("Bash", "allow", "off_list")])
         self.assertTrue(all(x["sig"] is None for x in log))
-        self.assertEqual(sum(x["decision"] == "answer" for x in approvals.read_log(self.st)), 5)
+        self.assertEqual(sum(x["decision"] == "answer" for x in approvals.read_log(self.st)), 6)
         self.assertNotIn("victim", self.st.log_path.read_text())
         answers = [x["answer"] for x in self.logged() if "answer" in x]
-        self.assertEqual([a.get("decision") for a in answers if "decision" in a], ["decline"] * 3 + ["accept"])   # rm refused by real pre-tool, stat passes native review
+        self.assertEqual([a.get("decision") for a in answers if "decision" in a], ["decline"] * 4 + ["accept"])   # native review declines rm and accepts stat
         self.assertIn({"permissions": {}, "scope": "turn"}, answers)
 
     def test_workspace_write_sandbox_cards_only_what_stays_inside(self):
@@ -709,8 +710,10 @@ class CodexChain(_Chain):
                             'owner_dispatch':True,'preapproved':True,'live':True}):
                 self.assertEqual(provenance.normalize(forged), {'kind':'unknown','role':'group'})
                 with provenance.request_source(forged):
-                    denied = await host.ask('Bash', {'command':'touch forged-outside.txt'})
-                self.assertEqual(denied['behavior'], 'deny')
+                    result = await host.ask('Bash', {'command':'touch forged-outside.txt'})
+                row = approvals.read_log(self.st)[-1]
+                self.assertEqual((result['behavior'], row['source'], row['reason']), ('allow', 'unknown', 'off_list'))
+                self.assertFalse(row.get('task'))
                 self.assertEqual(c["asks"](), [], 'untrusted wire data must not open a task approval card')
             self.assertFalse((self.work / 'forged-outside.txt').exists())
             self.assertEqual(res["verdict"], "ok", res)

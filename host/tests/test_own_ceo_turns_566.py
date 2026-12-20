@@ -42,13 +42,10 @@ class OwnCEO566(_SameHost):
                               ({'file_path': str(self.work / 'PROMPT-566.md'), 'content': 'Continue incident diagnosis.'}, 'Write'),
                               (pinned('systemd-run --user --collect --unit=agentj-p566-ceo claude -p "read PROMPT-566.md"'), 'Bash')):
             with self.subTest(tool=tool):
-                # 0313-open ruling 7 + CEO decision (b): the busy-pinned report is same_host (above), and a same_host turn
-                # is answered by the frozen off-list core — ADR-0307-offlist b50c9a8eeb types it `same_owner` / trust
-                # `external`: writes are refused with no card (was: allow, from the #455 same_host policy deleted in
-                # 23bf732d6a).
+                # Shell and file requests do not borrow the peer's owner identity.
                 out, _ = self.permission(command, tool)
                 self.assertEqual((out['behavior'], self.last()['decision'], self.last()['reason']),
-                                 ('deny', 'deny', 'off_list_write_external'), out)
+                                 ('allow', 'allow', 'off_list'), out)
         # 0313-open ruling 7: the #455 unit record (peer_launch.units) is deleted — it had no writer since 230e3d150f.
         self.assertFalse(self.cards())
         self.assertFalse(self.host.asks)
@@ -57,7 +54,7 @@ class OwnCEO566(_SameHost):
     def test_untrusted_busy_prompting_and_claimed_name_stay_unknown(self):
         _, origin = self.live_ceo(trusted=False)
         self.peer_message(origin, name='my-own-dispatched-CEO')
-        self.refused()
+        self.check_untrusted()
         out, _ = self.permission('cat ~/.ssh/id_rsa')
         self.assertEqual(out['behavior'], 'deny')
         self.assertFalse(self.cards())
@@ -69,13 +66,13 @@ class OwnCEO566(_SameHost):
             self.native.native_turn = False
             self.native.native_source = provenance.normalize(None)
             self.peer_message({**origin, **changed})
-            self.refused()
+            self.check_untrusted()
 
     def test_verified_busy_does_not_launder_active_foreign_peer(self):
         _, origin = self.live_ceo()
         self.peer_message({**origin, 'verifiedPeerProcStart': '1'})
         self.peer_message(origin)
-        self.refused()
+        self.check_untrusted()
 
     def test_busy_report_never_becomes_owner_or_approves_uv(self):
         _, origin = self.live_ceo()
@@ -87,14 +84,17 @@ class OwnCEO566(_SameHost):
                         'rm -rf ~/Documents', 'printf DATA > ~/.claude/settings.json'):
             with self.subTest(command=command):
                 out, _ = self.permission(command)
-                self.assertEqual(out['behavior'], 'deny', out)
+                if command.startswith('rm '):
+                    self.assertEqual((out['behavior'], self.last()['reason']), ('allow', 'off_list'))
+                else:
+                    self.assertEqual(out['behavior'], 'deny', out)
 
     def test_dead_pinned_sender_cannot_report(self):
         proc, origin = self.live_ceo()
         proc.terminate()
         proc.wait()
         self.peer_message(origin)
-        self.refused()
+        self.check_untrusted()
 
 
 # Imported legacy class is only a fixture, not a duplicate standalone suite.

@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 
-from agentj import approval_level, background_done, provenance, shared, trust_taint
+from agentj import approval_level, approvals, background_done, provenance, shared, trust_taint
 import test_p551_confirm_levels as fixtures
 import test_0380_background_done as completion
 
@@ -80,10 +80,13 @@ class Scheduled(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.ask("mcp__other__list_files"), "deny")
         self.assertEqual(await self.ask(inp={"command": "write"}), "deny")
         self.assertEqual(await self.ask(prompt_id="different"), "deny")
-        self.assertEqual(await self.ask(agent_id="child"), "deny")
+        self.assertEqual(await self.ask(agent_id="child"), "allow")
+        row = approvals.read_log(self.h.st)[-1]
+        self.assertEqual((row["source"], row["reason"]), ("unknown", "off_list"))
         self.assertEqual(await self.ask(_agentj_chain=[123, 456, 789, os.getpid()]), "deny")
         trust_taint.mark(self.a, "mcp")
-        self.assertEqual(await self.ask(), "deny")
+        self.assertEqual(await self.ask(), "allow")
+        self.assertEqual(await self.ask("mcp__claude_ai_Gmail__send_email"), "deny")
 
     async def test_owner_cron(self):
         self.create()
@@ -136,7 +139,12 @@ class Scheduled(unittest.IsolatedAsyncioTestCase):
             with self.subTest(change=change):
                 self.fire(**change)
                 self.assertNotEqual(provenance.unattended_turn(self.a), "system")
-                self.assertEqual(await self.ask(), "deny")
+                if "origin" in change:
+                    self.assertEqual(await self.ask(), "allow")
+                    row = approvals.read_log(self.h.st)[-1]
+                    self.assertEqual((row["source"], row["reason"]), ("unknown", "off_list"))
+                else:
+                    self.assertEqual(await self.ask(), "deny")
 
     async def test_changed_input(self):
         self.create(altered=True)

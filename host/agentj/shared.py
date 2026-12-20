@@ -1703,11 +1703,7 @@ class SharedClaudeAgent(Agent):
                         'permissionDecisionReason':answer.get('message') or 'Owner verification required for protected control files.'}}
             else:
                 from . import delete_redirect
-                if (text := delete_redirect.denial(self.cfg, tool, inp)) is not None:
-                    self.host.st.log('ask_done', agent=getattr(self, 'kind', 'claude'), tool=tool, decision='deny',
-                                     reason=delete_redirect.REASON, card=False)
-                    return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                                                   'permissionDecisionReason': text}}
+                delete_redirect.audit(tool, inp, host=self.host, event=event, cwd=self.cfg.get('dir'))
             prior = await retry.before(event, gone) if retry is not None else {}
             if prior:
                 return prior

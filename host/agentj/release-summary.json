@@ -1,5 +1,5 @@
 {
-  "version": "0.31.24",
-  "zh": "全放行下，你本人和已核实回合发起的工作不再弹确认卡，外部来源仍一律拒绝；同主人设备可互传文件；修复连接器误记拒绝、体检中断和主机繁忙时后台任务排不上等问题。",
-  "en": "Full access no longer asks about work you start; outside sources stay refused. Your devices can share files. Fixes connector, health check and busy-host bugs."
+  "version": "0.32.0",
+  "zh": "修复读邮件或 SSH 输出后误拦主人操作的问题。新增 Routine，可按来源和动作范围记住你的选择。",
+  "en": "Reading mail or SSH output no longer blocks your routine work. Save a Routine to remember your choice for a specific source and action."
 }

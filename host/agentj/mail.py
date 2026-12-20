@@ -44,24 +44,23 @@ VERIFIED = ("dmarc", "dkim", "spf")
 ROLES = ("owner", "guest")
 POLL_DEFAULT, POLL_MIN, POLL_MAX = 5, 1, 60       # minutes
 ALLOW_MAX = 50
-FETCH_MAX = 10                                    # new mails taken per check
-MSG_MAX = 40 * 1024 * 1024                        # bigger mails are counted (`too_big`), never fetched
+FETCH_MAX = 10                                    # per poll
+MSG_MAX = 40 * 1024 * 1024                        # count larger mail as too_big, never fetch
 ATT_MAX, ATT_EACH, ATT_TOTAL = 10, 25 * 1024 * 1024, 50 * 1024 * 1024
 TEXT_MAX = 20000
-IN_PER_HOUR = 30                                  # mails that may become tasks per hour (the rest wait for the next hour)
-REPLY_PER_HOUR = 20                               # replies per hour, all senders together
+IN_PER_HOUR = 30                                  # defer excess tasks to next hour
+REPLY_PER_HOUR = 20                               # shared by all senders
 REPLY_FILES_MAX = 20 * 1024 * 1024
 KEEP_IDS = 500
 KEEP_BLOCKED = 20
 TIMEOUT = 180
-EHLO = "[127.0.0.1]"        # an address literal: no reverse-DNS wait (getfqdn), and the Agent J host's name is not sent out
+EHLO = "[127.0.0.1]"        # avoid reverse DNS and hostname disclosure
 MARK = "X-AgentJ"                                 # on every mail we send (mark())
 ADDR = re.compile(r"[A-Za-z0-9._%+'=-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+")
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 SERVID = re.compile(r"[A-Za-z0-9._-]{0,120}")
 
-# Presets: (zh name, en name, imap host, imap port, imap security, smtp host, smtp port, smtp security, domains, note key).
-# The note says where the app password (授权码) comes from; docs/30-email has the full steps.
+# Presets: zh/en, IMAP and SMTP host/port/security, domains, app password help (docs/30-email).
 PRESETS = {
     "qq": ("QQ 邮箱", "QQ Mail", "imap.qq.com", 993, "ssl", "smtp.qq.com", 465, "ssl", ("qq.com", "foxmail.com", "vip.qq.com"), "qq"),
     "163": ("网易 163 邮箱", "NetEase 163", "imap.163.com", 993, "ssl", "smtp.163.com", 465, "ssl", ("163.com",), "netease"),
@@ -77,9 +76,8 @@ PRESETS = {
     "yahoo": ("Yahoo 邮箱", "Yahoo Mail", "imap.mail.yahoo.com", 993, "ssl", "smtp.mail.yahoo.com", 465, "ssl", ("yahoo.com", "ymail.com", "rocketmail.com"), "yahoo"),
     "custom": ("其他邮箱（手动填写）", "Other (enter servers)", "", 993, "ssl", "", 465, "ssl", (), "custom"),
 }
-# 0304 A4: trusted check server (auth_servid) pinned automatically, keyed by the EXACT normalized IMAP host the owner
-# configured. Each value comes from a real sample of that provider's own topmost Authentication-Results header, never from
-# received mail. Adding a provider = one row. Outlook is deliberately absent: its AR headers carry no authserv-id (parse_ar).
+# A4: pin auth_servid by exact normalized IMAP host using provider header samples, never incoming mail.
+# Outlook lacks authserv-id (parse_ar).
 KNOWN_SERVID = {
     "imap.gmail.com": "mx.google.com",
 }
@@ -1960,6 +1958,7 @@ class Mail:
             send = drawn
         else:
             session = SimpleNamespace(device=device, name=who[:64], cid=0, source_kind="email", provenance=source,
+                                      routine_sender=v.auth in VERIFIED and bool(now.get("auth_servid")) and not notice,
                                       verified_mail_notice=notice and authenticate(msg, v.addr, "strict", now.get("auth_servid") or "")[0])
             send = await self.host._accept(session, clean(text, TEXT_MAX + 2000), None, blobs=blobs) if blobs else \
                 await self.host._accept(session, clean(text, TEXT_MAX + 2000), None)

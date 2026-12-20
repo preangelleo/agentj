@@ -50,6 +50,9 @@ class Scratch(unittest.IsolatedAsyncioTestCase):
     async def test_registered_external_channels_stop_then_actual_phone_ingress(self):
         from types import SimpleNamespace
         from agentj import provenance,shared_turn_origin,notify
+        from agentj.browser_login import RequestPhone
+        self.f.s.sign_pub = self.h.st.sign_key(self.f.s.device)
+        self.f.s.login_phone = RequestPhone.from_session(self.h, self.f.s)
         channels=[('telegram-owner','telegram',provenance.telegram_owner(1001)),
                   ('telegram-group','telegram',provenance.telegram_group(-100,2002,'proxy',1001)),
                   ('wechat','wechat',provenance.wechat_owner()),
@@ -82,7 +85,10 @@ class Scratch(unittest.IsolatedAsyncioTestCase):
                 self.actor.cur_send=None;self.actor.phone_turn=False
                 self.assertFalse(self.actor.untrusted())
                 await self.h._app(self.f.s,{'t':'msg','text':'Synthetic fresh owner maintenance'})
+                owner = self.actor.cur_send
+                self.h.agent_turn_start(owner.text, owner)
                 native_echo()
+                self.assertTrue(self.actor._file_turn_check()())
                 self.assertEqual(self.actor.cur_send.source,provenance.phone())
                 self.assertFalse(provenance.untrusted_turn(self.actor))
                 self.assertEqual(self.actor.cur_send.approval_origin['channel'],'phone')

@@ -155,7 +155,7 @@ def _data_spans(text: str) -> list[tuple[int, int]]:
 
 def mask_text(text: str, html: bool = False) -> tuple[str, list[tuple[str, str]]]:
     """Mask owner-file credential spans (entropy=False), preserving HTML/SVG data images; return text and value pairs."""
-    found = privacy.credentials(text, entropy=False)
+    found = privacy.credentials(text, entropy=False, owner=True)
     if html:
         data = _data_spans(text)
         found = [f for f in found if not any(a < f[3] and f[2] < b for a, b in data)]

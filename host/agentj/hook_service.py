@@ -163,6 +163,8 @@ class HookService:
     # ------------------------------------------------------------ start / stop
     async def start(self) -> None:
         await asyncio.to_thread(self.store.prune)
+        from . import routine
+        routine.seed_hooks(self)
         st = self.st
         st.perm_dir.mkdir(mode=0o700, exist_ok=True)
         path = st.perm_dir / SOCK_NAME
@@ -674,6 +676,8 @@ class HookService:
             s = Send("hook", secrets.token_urlsafe(16), page, text=body, by="hook")
             s.source = provenance.system()
             s.hook_notice = hid
+            from . import routine
+            routine.webhook(self, s, hid, src)
             a.submit(s)
             return "queued"
         except Exception as e:  # noqa: BLE001 — direct notices are best effort; the inbox retries its batches

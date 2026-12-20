@@ -140,10 +140,11 @@ class Approvals(Base):
         self.turn(provenance.wechat_owner(), told)
         res = self.go('ls -la', None)                       # ① passes like the main conversation (P559)
         self.assertEqual(res['behavior'], 'allow'); self.assertEqual(self.cards('Bash'), [])
-        # c6252b4a42 ADR-0308: main-thread rm is refused at the hook. Use a real
-        # fingerprint hit for the channel's still-unanswered Face ID card.
-        self.assertEqual(HookHarness.run_hook(self, [danger.encode_extra([]), 'policy-only', 'harness'],
-                                              'Bash', {'command': 'rm -rf ~/Documents/owner-notes'}), 'deny')
+        # Ordinary rm is left to the original native policy.
+        from test_0313_open_delete_redirect import deletion_audit
+        with deletion_audit(self):
+            self.assertIsNone(HookHarness.run_hook(self, [danger.encode_extra([]), 'policy-only', 'harness'],
+                                                  'Bash', {'command': 'rm -rf ~/Documents/owner-notes'}))
         # vr-full-allow-zero-card-1220c (2026-12-20): an owner-channel turn is the web's level (CONSTITUTION
         # #192), so a fingerprint hit now runs without a card; nothing is forwarded to the channel.
         res = self.go('git push --force origin synthetic', None)
@@ -167,11 +168,35 @@ class Approvals(Base):
         self.assertEqual(told, [])
 
     def test_groups_guests_and_questions_are_refused_without_a_card(self):
-        for source in (provenance.telegram_group(-100, 7, 'proxy', 5), provenance.email_guest('guest@example.com')):
-            self.turn(source, [])
-            self.sent.clear()
-            res = self.go('rm -rf build', None)
-            self.assertEqual(res['behavior'], 'deny'); self.assertEqual(self.cards(), [], source)
+        # vr-032-release-1221-r1 P562. A group or guest stays external even when native work can proceed.
+        from agentj import approval_level
+        from test_p551_confirm_levels import sign
+        from test_vr_safety_native import CHARGE
+        for level in ('standard', 'safe', 'harness'):
+            if level == 'harness':
+                self.harness()
+            else:
+                self.assertTrue(self.send(sign(self.phone, {'key': 'approval.level', 'value': level}))['ok'])
+            self.assertEqual(approval_level.level(self.host.preferences, self.st), level)
+            for source in (provenance.telegram_group(-100, 7, 'proxy', 5), provenance.email_guest('guest@example.com')):
+                self.assertIsNone(provenance.owner_channel(source))
+                self.turn(source, [])
+                with self.subTest(level=level, source=source['kind'], action='workspace'):
+                    self.sent.clear()
+                    res = self.go('rm -rf build', None)
+                    self.assertEqual(res['behavior'], 'allow')
+                    self.assertEqual(self.cards(), [], source)
+                    audit = self.last()
+                    self.assertEqual((audit['source'], audit['decision'], audit['reason']),
+                                     ('external_channel', 'allow', 'off_list'))
+                for tool, args in (('Bash', CHARGE), ('agentj secret send', {'name': 'SYNTHETIC_NOT_READ'})):
+                    with self.subTest(level=level, source=source['kind'], action=tool):
+                        self.sent.clear()
+                        self.assertEqual(self.go(args, False, tool=tool)['behavior'], 'deny')
+                        card, = self.cards()
+                        self.assertTrue(card['passkey_required'])
+                        self.assertEqual(card['envelope']['source']['source_type'], 'external_channel')
+        self.sent.clear()
         self.turn(provenance.wechat_owner(), [])
         res = self.go({'questions': []}, None, tool='AskUserQuestion')
         self.assertEqual(res['behavior'], 'deny'); self.assertNotIn('分身', res['message'])

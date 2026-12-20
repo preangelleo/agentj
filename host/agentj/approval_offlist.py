@@ -116,6 +116,9 @@ def _from_normalized(host, src, send=None):
         out = _make("same_owner", _short(getattr(send, "fid", None) or src.get("fid") or src.get("relay") or "", 12), "external")
         seat = _SameOwnerSeat.capture(host, src, send)
         if seat is not None:
+            if provenance.verified_owner_turn(host.agent, same_owner_only=True):
+                out = _make("owner_channel", (out["label"], out["label_en"]), "owner")
+                seat.owner_turn = True
             out.update(verified_same_owner=True, same_owner_seat=seat)
         return out
     if kind in ("wechat_task", "official_assist", "telegram", "email"):
@@ -278,11 +281,9 @@ def _touched_book(host, create=False):
 
 def note_touched(host, tool, inp, cwd):
     """Remember only clean owner file tools and listed directories outside the workspace."""
-    from . import danger, trust_taint
+    from . import danger
     from .host_turns import _within
     try:
-        if trust_taint.tainted(getattr(host, "agent", None)):
-            return
         home, work = os.path.realpath(os.path.expanduser("~")), os.path.realpath(cwd or os.sep)
         files, folders = [], []
         for word, is_dir in _touch_words(tool, inp)[:256]:
@@ -345,10 +346,10 @@ class _Touched:
 
 class _SameOwnerSeat:
     """Live Host-held forwarded task. Never infer ownership from the transcript."""
-    __slots__ = ("host", "send")
+    __slots__ = ("host", "send", "owner_turn")
 
     def __init__(self, host, send):
-        self.host, self.send = host, send
+        self.host, self.send, self.owner_turn = host, send, False
 
     @classmethod
     def capture(cls, host, src, send):
@@ -360,17 +361,13 @@ class _SameOwnerSeat:
 
     def live(self):
         from . import provenance
-        from .same_owner import ForwardSend
+        from .same_owner import live_forward
         try:
             host, send = self.host, self.send
-            owner = getattr(getattr(host, "peers", None), "same_owner", None)
-            data = send.data if isinstance(getattr(send, "data", None), dict) else {}
-            return (type(send) is ForwardSend and owner is not None and send.owner is owner and not send.approved
-                    and not data.get("irt") and not data.get("end")
-                    and type(send.source) is provenance.HostDelegated and send.source.get("kind") == "same_owner"
-                    and getattr(getattr(host, "agent", None), "cur_send", None) is send
+            return (getattr(getattr(host, "agent", None), "cur_send", None) is send
                     and getattr(host, "cur_turn", None) == send.turn and not host.stopped()
-                    and owner.active(send.fid) and owner.row(send.fid).get("token") == send.token)
+                    and (provenance.verified_owner_turn(host.agent, same_owner_only=True) if self.owner_turn
+                         else live_forward(host, send)))
         except Exception:  # noqa: BLE001 — no seat
             return False
 
@@ -518,10 +515,16 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
             if paths := getattr(send, "report_paths", None):
                 notice["artifacts"] = ("report_checks", tuple(paths))
             return notice
+        # A host-bound delivery supplies context for ordinary work, never
+        # owner identity or eligibility for a signed Full access grant.
+        if src["type"] in ("webhook", "automation", "friend", "external_channel"):
+            from . import routine
+            if routine.current(host) is not None:
+                src.update(trust="host_read", routine=True)
         if src["type"] == "automation" and host_turns._main_send(host) is send:
             return _artifacts(src, send, "notify_paths")
         return src
-    except Exception:  # noqa: BLE001 — a label never fails a request open; unknown is the strictest tier
+    except Exception:  # noqa: BLE001 — missing evidence cannot identify an owner
         return _make("unknown", None, "unknown")
 
 
@@ -1194,6 +1197,31 @@ def _same_owner_live(src):
     return src.get("verified_same_owner") is True and type(seat) is _SameOwnerSeat and seat.live()
 
 
+def ordinary_source(src):
+    """Unregistered messages are not owner grants. Explicit read-only jobs retain their scope."""
+    return (src.get("type") in ("unknown", "automation") or src.get("trust") == "external"
+            or (src.get("type") == "busy_dispatch" and src.get("trust") == "unknown"))
+
+
+def audit_target(host, inp, src):
+    from . import approvals
+    turn = src.get("audit_turn", getattr(host, "cur_turn", None))
+    return {"turn": turn if type(turn) is int else None, "target_sha256": approvals.input_digest(inp)}
+
+
+def unknown_read(host, tool, inp, cwd):
+    """Reuse the ordinary workspace reader for an unidentified main delivery.
+    No owner mapping, inherited authority, shell, or background request.
+    """
+    if tool != "Read":
+        return False
+    from . import compose, host_turns, provenance
+    send = host_turns._main_send(host)
+    return (type(send) is compose.Send and send is getattr(host, "_turn_send", None)
+            and send.turn == getattr(host, "cur_turn", None) and send.source == provenance.normalize(None)
+            and source(host)["type"] == "unknown" and closed_read(host, tool, inp, cwd, "unknown"))
+
+
 def decide(host, tool, inp, cwd, src):
     """(decision, reason, message_key) for an off-list request. Pure apart from filesystem stats."""
     from . import danger
@@ -1230,7 +1258,9 @@ def decide(host, tool, inp, cwd, src):
         from . import owner_schedule
         if owner_schedule.read(host.agent, tool, inp) is src["scheduled_read"]:
             return "allow", "off_list_read", None
-    if trust in ("owner", "host"):
+    if src.get("verified_same_owner") and not _same_owner_live(src):
+        return "deny", "off_list_write_external", "write"
+    if trust in ("owner", "host") or src.get("routine"):
         return "allow", "off_list", None
     tier = ("notice" if src["native_notice"] == "owner" else "unknown") if src.get("native_notice") else trust
     art = _Art(src["artifacts"], cwd, host) if cwd and src.get("artifacts") else None
@@ -1244,6 +1274,8 @@ def decide(host, tool, inp, cwd, src):
         return "allow", "off_list_diag", None
     if _handoff_reply(src, tool, inp):
         return "allow", "off_list_handoff_reply", None
+    if ordinary_source(src):
+        return "allow", "off_list", None
     return "deny", "off_list_write_" + trust, "write"
 
 
@@ -1251,7 +1283,7 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
                  fingerprint=None, state_subject, request_live=None, denial=None):
     """Resolve authority on-loop and recheck after off-loop inspection and audit."""
     import asyncio
-    from . import claude_children
+    from . import claude_children, routine
     turn_agent = getattr(host, "agent", None)
     send = getattr(turn_agent, "cur_send", None)
     native = claude_children.request(host)
@@ -1262,12 +1294,15 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
     scheduled = owner_schedule.read(turn_agent, tool, inp)
     def live():
         return (state_subject.live(host) and allowed_request(host) and (native is None or native.live())
+                and (not ordinary_source(src) or background is not None or
+                     (getattr(host, "agent", None) is turn_agent and getattr(turn_agent, "cur_send", None) is send))
                 and (not grant_id or (approval_level.active_grant(host) == grant_id
-                     and not approval_level.external_request(host, background=background)))
+                     and (ordinary_source(src) or not approval_level.external_request(host, background=background))))
                 and (request_live is None or request_live())
                 and (not scheduled or owner_schedule.live(turn_agent, scheduled))
-                and (src.get("type") != "busy_dispatch" or _dispatch_live(host, background))
+                and _dispatch_live(host, background)
                 and (src.get("type") != "goal_step" or host.goals.steps.authorizes(turn_agent, send))
+                and (not src.get("routine") or (routine.current(host) is not None and turn_agent.cur_send is send))
                 and (src.get("verified_same_owner") is not True or _same_owner_live(src)))
 
     def changed():
@@ -1317,7 +1352,7 @@ async def answer(host, tool, inp, cwd, *, receipt=None, settings_context=None, s
         return changed()
     rid, agent = recorded
     host.st.log("ask_done", id=rid, agent=agent, tool=tool, decision=decision, reason=reason,
-                source_type=src["type"], trust=src["trust"], card=False,
+                source_type=src["type"], trust=src["trust"], card=False, detail=audit_target(host, inp, src),
                 **({"shape": log_shape(fingerprint)} if fingerprint else {}))
     from . import continuation
     if grant:

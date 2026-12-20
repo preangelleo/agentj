@@ -1,9 +1,9 @@
 """vr-0324-release-1220b: a workflow run the owner started personally runs under Full access with 0 cards.
 
 Jarvis ruling 12-20 item 1 (regression vs 0.31.23): a manual run from the owner's own local terminal, a run the
-main session starts from a verified, untainted owner turn (local CLI or dispatch) is owner-started; the run then
+main session starts from a verified owner turn (local CLI or dispatch) is owner-started; the run then
 answers fingerprint-list steps with the live grant (0 cards, one level_harness audit row). Runs started from
-external material (guest mail, a group, a tainted turn, an unverified caller) stay refused with 0 cards. Read-only
+external material (guest mail, a group, an unverified caller) stay refused with 0 cards. Read-only
 checks during automation-data delivery keep the closed read allowance; writes and listed steps stay refused.
 Real Host, real control socket handler, real scheduler journal; no tool runs and no external service is called.
 """
@@ -232,7 +232,7 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
         for _ in range(2):
             await self.owner_run_answers_without_card(self.dispatch(self.workflow(), "native", origin, scope="desktop"))
 
-    async def test_desktop_turn_tainted_foreign_or_unverified_is_refused(self):
+    async def test_desktop_turn_refuses_foreign_or_unverified_sources_only(self):
         origin = self.desktop_turn()
         for name, kw in (("unverified origin", dict(origin=dict(origin, verified=False))),
                          ("suspicious origin", dict(origin=dict(origin, suspicious=True)))):
@@ -246,8 +246,8 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
                 await self.refused_without_card(self.dispatch(self.workflow(), "native", foreign, scope="desktop"))
         origin = self.desktop_turn()
         trust_taint.mark(self.agent, "web")
-        await self.refused_without_card(await self.ctl_run(self.workflow(), "native", origin, scope="desktop"))
-        await self.refused_without_card(self.dispatch(self.workflow(), "native", origin, scope="desktop"))
+        await self.owner_run_answers_without_card(await self.ctl_run(self.workflow(), "native", origin, scope="desktop"))
+        await self.owner_run_answers_without_card(self.dispatch(self.workflow(), "native", origin, scope="desktop"))
 
     async def test_unknown_agent_scope_is_refused(self):
         await self.refused_without_card(await self.ctl_run(self.workflow(), "native", self.origin, scope="unknown_agent"))
@@ -257,11 +257,11 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
         quoted = dict(self.origin, suspicious=True)
         await self.refused_without_card(await self.ctl_run(self.workflow(), "native", quoted))
 
-    async def test_tainted_main_session_runs_are_refused(self):
+    async def test_owner_main_session_runs_continue_after_mail(self):
         trust_taint.mark(self.agent, "mail")
-        await self.refused_without_card(await self.ctl_run(self.workflow(), "native", self.origin))
-        await self.refused_without_card(await self.ctl_run(self.workflow(), "owner_local"))
-        await self.refused_without_card(self.dispatch(self.workflow()))
+        await self.owner_run_answers_without_card(await self.ctl_run(self.workflow(), "native", self.origin))
+        await self.owner_run_answers_without_card(await self.ctl_run(self.workflow(), "owner_local"))
+        await self.owner_run_answers_without_card(self.dispatch(self.workflow()))
 
     async def test_external_turn_runs_are_refused(self):
         for source in (provenance.email_guest("guest@example.test"), provenance.telegram_group(-1, 2, "proxy", 1),
@@ -305,9 +305,13 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
                 result = await self.host.ask(tool, inp, _harness_permission=True)
                 self.assertEqual(result["behavior"], "allow", (tool, result))
                 self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "off_list_read")
-            for cmd in ("git push origin main", "echo x > notes.md", CHARGE, "ls; git push origin main"):
+            for cmd in ("git push origin main", "echo x > notes.md", "ls; git push origin main"):
                 result = await self.host.ask("Bash", {"command": cmd}, _harness_permission=True)
-                self.assertEqual(result["behavior"], "deny", cmd)
+                self.assertEqual(result["behavior"], "allow", cmd)
+                row = approvals.read_log(self.st)[-1]
+                self.assertEqual((row["source"], row["reason"]), ("automation", "off_list"))
+            call = self.host.ask("Bash", {"command": CHARGE}, _harness_permission=True)
+            self.assertEqual((await boundary.require_external_uv(self, call))["behavior"], "allow")
             # Security r1 F4 / F5: automation data never asks the owner a question and never gains autonomy.
             result = await self.host.ask("AskUserQuestion", {"questions": [{"question": "Pay the invoice?"}]},
                                          _harness_permission=True)
@@ -315,7 +319,10 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(approval_level.autonomous(self.host))
             trust_taint.mark(self.agent, "web")
             result = await self.host.ask("Bash", {"command": "ls"}, _harness_permission=True)
-            self.assertEqual(result["behavior"], "deny", "mixed with foreign content")
+            self.assertEqual(result["behavior"], "allow")
+            self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "off_list_read")
+            call = self.host.ask("Bash", {"command": CHARGE}, _harness_permission=True)
+            self.assertEqual((await boundary.require_external_uv(self, call))["behavior"], "allow")
         self.assertEqual(self.cards(), [])
 
     async def test_automation_data_inside_a_task_run_stays_refused(self):

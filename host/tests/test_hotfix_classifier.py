@@ -61,12 +61,13 @@ class ClassifierHotfix(unittest.TestCase):
     def test_standard_delete_requirement_keeps_existing_face_id_floor(self):
         with tempfile.TemporaryDirectory() as td:
             (pathlib.Path(td)/'build').mkdir()
-            # c6252b4a42, 02b1434771 (ADR-0308 C): the pre-tool guard refuses this outright.
-            # The target must stay in place. Only an explicit trashbin operation can move it.
+            # The hook defers to the harness and never moves the target itself.
             from test_p551_confirm_levels import HookHarness
             with contextlib.chdir(td):
-                decision = HookHarness.run_hook(self, [danger.encode_extra([])], 'Bash', {'command':'rm -rf build'})
-            self.assertEqual(decision, 'deny')
+                from test_0313_open_delete_redirect import deletion_audit
+                with deletion_audit(self):
+                    decision = HookHarness.run_hook(self, [danger.encode_extra([])], 'Bash', {'command':'rm -rf build'})
+            self.assertIsNone(decision)
             self.assertTrue((pathlib.Path(td)/'build').is_dir())
 
     def test_real_sensitive_paths_reach_shared_guard_card(self):

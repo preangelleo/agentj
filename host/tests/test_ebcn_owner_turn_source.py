@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from agentj import approval_offlist, claude_children
+from agentj import approvals, approval_offlist, claude_children
 from agentj.browser_login import RequestPhone
 from test_p551_confirm_levels import Base
 
@@ -84,7 +84,13 @@ class OwnerTurnKeepsSource(unittest.IsolatedAsyncioTestCase):
         self.tool('w-' + label, 'Bash', inp)
         typed, result = await self.ask('w-' + label, 'Bash', inp)
         self.assertFalse(typed['type'].startswith('owner'), (label, typed))
-        self.assertEqual('deny', result['behavior'], label)
+        if typed['type'] == 'unknown':
+            self.assertEqual(result['behavior'], 'allow', label)
+            row = approvals.read_log(self.host.st)[-1]
+            self.assertEqual((row['source'], row['reason'], row['input_sha256']),
+                             ('unknown', 'off_list', approvals.input_digest(inp)))
+        else:
+            self.assertEqual('deny', result['behavior'], label)
         return result
 
     async def test_root_read_keeps_the_owner_source(self):
@@ -120,7 +126,7 @@ class OwnerTurnKeepsSource(unittest.IsolatedAsyncioTestCase):
     async def test_forged_or_mismatched_run_id_still_demotes(self):
         await self.completion_lands_in_the_owner_turn(echo_run='other-run')
         result = await self.demoted('forged')
-        self.assertIn('主人发起', result['message'])          # condition 5 (c): the Agent learns why
+        self.assertNotIn('message', result)  # no false owner-refusal message
 
     async def test_other_producer_still_demotes(self):
         await self.completion_lands_in_the_owner_turn(producer='another-producer')

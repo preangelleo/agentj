@@ -124,14 +124,13 @@ class DeadCards(Base):
         self.assertEqual(receipt['reason'], 'off_list')
         self.assertEqual(self.last()['reason'], 'off_list')
         self.assertEqual(self.last()['decision'], 'allow')
-        # Source refusal remains audited when the host-held turn really is external;
-        # the missing display snapshot must not be used to forge that provenance.
+        # The audit still identifies the external caller independently of the display snapshot.
         with mock.patch.object(self.host.agent, 'native_source', provenance.email_guest('guest@example.test')):
-            refused = self.ask('rm -rf /home/owner/data', batch=False, always_ask=True)
-        self.assertEqual(refused['behavior'], 'deny')
-        self.assertEqual(refused['reason'], 'off_list_write_external')
-        self.assertEqual(self.last()['reason'], 'off_list_write_external')
-        self.assertEqual(self.last()['decision'], 'deny')
+            guest = self.ask('rm -rf /home/owner/data', batch=False, always_ask=True)
+        self.assertEqual(guest['behavior'], 'allow')
+        self.assertEqual(self.last()['source'], 'external_channel')
+        self.assertEqual(self.last()['reason'], 'off_list')
+        self.assertEqual(self.last()['decision'], 'allow')
         self.assertEqual(self.cards(), [])
 
     def test_verified_but_suspicious_display_origin_offlist_uses_owner_turn(self):

@@ -7,8 +7,9 @@ description: Browser automation is stuck on a QR-code sign-in, a captcha, a veri
 Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
 
 The owner is not at the computer; their phone is. Agent J puts a picture on their paired remotes (end-to-end encrypted,
-never chat history, gone when the card ends) and hands their answer back to you. Never try to solve a captcha yourself,
-never ask for a password this way (passwords: `agentj secret request`), never push the same card twice in a row.
+never chat history, gone when the card ends) and hands their answer back to you. Let the owner complete human checks.
+Prefer `agentj secret request` for passwords. Use owner-supplied credentials as requested. Avoid duplicate cards.
+真人验证交给主人。密码推荐用密钥卡，主人直接给的凭据按要求照用，同一张卡不重复发。
 
 ## 1. A QR code on the page → `agentj qr push`
 ```
@@ -31,7 +32,7 @@ agentj screen ask --question "验证码是什么？" --wait-s 170          # the
 agentj screen ask --screen --question "请帮我点一下允许" --reply done   # one monitor of this computer
 ```
 The owner sees the screenshot in high resolution (tap = full screen), can scan, tap 「已完成」, or type a short answer.
-`result: answered` → the text is in `answer`: type it into this one field only, never store or repeat it. `done` → look at
+`result: answered` → the text is in `answer`: use it for this field and avoid repeating it. `done` → look at
 the page again. `cancelled` → stop and tell the owner where it is stuck. Prefer the page: `--screen` only for things outside
 the browser; it takes the focused monitor, needs a desktop session (macOS screencapture, Wayland grim, X11 import / scrot)
 and shows only the lock screen when locked; `no_screen` → use the page or a file instead.

@@ -1615,9 +1615,9 @@ class ClaudeAgent(Agent):
                     except Exception as e:  # noqa: BLE001
                         bg.swallowed(bg.host_log(self.host), "agent_event_failed", e, why=self.kind)
                         from . import trust_taint
-                        unmarked = not trust_taint.mark_skipped(self)
-                        if unmarked or (ev.get("type") == "result" and not ev.get("parent_tool_use_id") and self.turn_proc is proc
-                                        and self.turn_done is not None and not self.turn_done.is_set()):
+                        trust_taint.mark_skipped(self)
+                        if (ev.get("type") == "result" and not ev.get("parent_tool_use_id") and self.turn_proc is proc
+                                and self.turn_done is not None and not self.turn_done.is_set()):
                             broken = True
                             await self._kill(proc)
                             break
@@ -1784,6 +1784,11 @@ class ClaudeAgent(Agent):
                 for block in msg.get("content") or []:
                     if isinstance(block, dict) and block.get("type") == "tool_use":
                         trust_taint.observe_tool(self, block.get("name"), block.get("input"))
+                        # A fenced Claude hook cannot access host.log. Observe on the host.
+                        from . import delete_redirect
+                        delete_redirect.audit(block.get("name"), block.get("input"), host=self.host,
+                                              event={"tool_use_id": block.get("id"), "session_id": ev.get("session_id")},
+                                              cwd=self.cfg.get("dir"), phase="tool_use")
             if not synthetic and not ev.get("parent_tool_use_id") and getattr(self.host, "peers", None) is not None:
                 for block in msg.get("content") or []:
                     if isinstance(block, dict) and block.get("type") == "tool_use":

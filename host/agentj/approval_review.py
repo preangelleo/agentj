@@ -223,11 +223,16 @@ def snapshot(host):
     return source(host)
 
 
-def remember(host, turn, source, *, withdraw=True):
+def remember(host, turn, source, *, withdraw=True, forwarded=None):
     from . import provenance
     src = turn.get('src') or {}
     kind = src.get('k', 'unknown')
     verified = provenance.is_owner(source) or provenance.owner_channel(source) is not None
+    if forwarded is not None:
+        verified = (forwarded is host.agent.cur_send and forwarded.source is source
+                    and turn['id'] == forwarded.turn and src.get('via') == 'same-owner'
+                    and src.get('friend') == forwarded.fid and src.get('mid') == forwarded.data.get('mid')
+                    and provenance.verified_owner_turn(host.agent, same_owner_only=True))
     # External material remains suspicious even when carried by an owner-authenticated channel.
     suspicious = not verified
     entry = {'host_received_monotonic': str(time.monotonic()), 'message_id': turn['id'], 'root_message_id': turn['id'], 'session': str(host.hist.epoch),
@@ -363,8 +368,6 @@ def bind(host, ask, origin=None, typed=None):
         env['close_intent'] = True
     if trigger := getattr(ask, 'confirmation_trigger', None):
         env['confirmation_trigger'] = trigger
-    elif getattr(ask, 'confirmed_outbound', False):
-        env['confirmation_rule'] = 'outbound_after_external_read'
     front = getattr(ask, 'front', None)
     if isinstance(front, dict):          # 0304 QA scene 3: host-built card front (list_approval host_summary tools only)
         for key in ('title', 'title_en'):

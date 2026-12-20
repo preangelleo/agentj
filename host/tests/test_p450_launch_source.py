@@ -373,7 +373,12 @@ class RetryButton(Base):
         return asyncio.run(run())
 
     def test_unknown_completion_refusal_shows_retry_button(self):
-        self._check_completion_retry(False)
+        # Outside a task scope the workflow runner is unknown and cannot borrow
+        # the main thread's dedicated read-only completion label.
+        from agentj.background_done import CompletionSend
+        send = CompletionSend(0, "fixture", ["k"])
+        send.source = provenance.normalize(None)
+        self.check_native_read(send, False, "unknown")
 
     def test_main_completion_retry_once(self):
         self._check_completion_retry(True)
@@ -428,21 +433,25 @@ class RetryButton(Base):
             self.assertNotIn("reply:", c.args[0])
 
     def test_other_refusals_unchanged(self):
-        self._check_other_refusal(False, "off_list_write_unknown")
+        self.check_group_read(False, "unknown")
 
     def test_main_group_refusal_stays_external(self):
-        self._check_other_refusal(True, "off_list_write_external")
+        self.check_group_read(True, "external_channel")
 
-    def _check_other_refusal(self, persist, reason):
+    def check_group_read(self, persist, source):
         send = Send("tg", "s", 0, text="x", by="tg")
         send.source = provenance.telegram_group(-1, 2, "proxy", 1)
-        self.run_decide(send, persist=persist)
-        told = self.host.agent_notice.call_args.args[0]
-        self.assertNotIn("reply:", told)
-        self.assertIn("不是主人拒绝", told)
-        self.assertIn("The host blocked it without sending a confirmation card", told)
-        self.assertEqual(self.host.agent_notice.call_count, 2)
-        self.assertEqual(self.last()["reason"], reason)
+        self.check_native_read(send, persist, source)
+
+    def check_native_read(self, send, persist, source):
+        a = self.run_decide(send, persist=persist)
+        self.assertEqual([c.args[1] for c in a._answer.call_args_list], [{"decision": "accept"}] * 2)
+        self.assertEqual(self.host.agent_notice.call_count, 0)
+        a.call.assert_not_awaited()
+        self.assertEqual(self.last()["source"], source)
+        self.assertEqual(self.last()["reason"], "off_list")
+        self.assertEqual(self.last()["decision"], "allow")
+        self.assertEqual(self.host.asks, {})
 
 
 if __name__ == "__main__":

@@ -40,7 +40,8 @@ class Launch:
         source = provenance.normalize(send.source)
         origin = getattr(send, 'approval_origin', None)
         epoch = str(host.hist.epoch)
-        if (not provenance.owner_intent(source, send) or not isinstance(origin, dict)
+        if (not (provenance.owner_intent(source, send) or provenance.verified_owner_turn(roster.agent))
+                or not isinstance(origin, dict)
                 or origin.get('verified') is not True or origin.get('suspicious')
                 or origin.get('session') != epoch or origin.get('message_id') != send.turn
                 or origin != host.__dict__.get('_approval_origins', {}).get(send.turn)):
@@ -60,6 +61,7 @@ class Launch:
         return not self.expired and self.authority_live()
 
     def authority_live(self):
+        from .same_owner import live_forward
         from .approval_material import feedback_pairing_live
         from .hook_service import owner_send
         host = self.roster.agent.host
@@ -69,6 +71,7 @@ class Launch:
                 and self.source == provenance.normalize(self.send.source)
                 and self.send.approval_origin == self.origin
                 and (self.source.get('kind') != 'hook' or owner_send(host, self.send))
+                and (self.source.get('kind') != 'same_owner' or live_forward(host, self.send))
                 and (not self.device or (self.state.sign_key(self.device) == self.key
                                          and feedback_pairing_live(host, self.send))))
 
@@ -223,7 +226,8 @@ class Roster:
     def accept(self, send):
         if not self.live() or not continuation.input_message(send):
             return
-        if not provenance.owner_intent(getattr(send, 'source', None), send):
+        if not (provenance.owner_intent(getattr(send, 'source', None), send)
+                or (self.agent.cur_send is send and provenance.verified_owner_turn(self.agent))):
             self.revoke(continuation.other_input)
 
     def revoke(self, end=None):
@@ -355,10 +359,10 @@ class Roster:
                 completed_child = self.owner_runs.get(run)
                 merged = (not own and completed_child is not None
                           and isinstance(done, Launch) and done.authority_live())
-                if ((own or merged) and self._owner_launch()
-                        and trust_taint.mark(self.agent, 'external', local_completion=bool(
-                            merged and not completed_child.external_read and event.get('isReplay') is True
-                            and not event.get('message'))) is not None):
+                if (own or merged) and self._owner_launch():
+                    trust_taint.mark(self.agent, 'external', local_completion=bool(
+                        merged and not completed_child.external_read and event.get('isReplay') is True
+                        and not event.get('message')))
                     if merged:
                         del self.completed[run]
                         del self.owner_runs[run]
@@ -370,9 +374,8 @@ class Roster:
                     if (receipt and self.runs.get(run) is receipt and not receipt.conflicting
                             and receipt.proof.live(self, historical=True)
                             and self.calls.get(receipt.ident) is receipt and event.get('isReplay') is True
-                            and (owner := self._owner_launch()) and owner.live()
-                            and trust_taint.mark(self.agent, 'external',
-                                                 local_completion=not event.get('message')) is not None):
+                            and (owner := self._owner_launch()) and owner.live()):
+                        trust_taint.mark(self.agent, 'external', local_completion=not event.get('message'))
                         self.interrupted = ReadTurn(self, owner), receipt
                 self.send = None
                 child = self.completed.pop(run, None)
@@ -388,11 +391,9 @@ class Roster:
                         # echoed, never named by an init: no bracket guard on this version (doctor shows it)
                         self.blind = True
                         self.agent.host.st.log('claude_native_turn', result='untracked')
-                    # N7: a notice landed before this echo — its text is in the owner's turn: mark it, or stay demoted
-                    if self.notice is not None and trust_taint.mark(self.agent, 'external') is None:
-                        self.pending = None
-                        self.agent.host.st.log('claude_native_notice', result='echo_unmarked')
-                        return
+                    # N7: record a notice preceding the verified owner echo for diagnostics.
+                    if self.notice is not None:
+                        trust_taint.mark(self.agent, 'external')
                     self.send = self.pending[1]
                     self.pending = self.notice = self.merged = None
                     if isinstance(getattr(self.send, 'continuation', None), continuation.Grant):
@@ -706,8 +707,7 @@ class Roster:
         owner, receipt = self.interrupted
         return (owner.live(self) and self.calls.get(receipt.ident) is receipt and not receipt.conflicting
                 and self.notice[0] == receipt.run[1] and self.runs.get(receipt.run[1]) is receipt
-                and receipt.proof.live(self, historical=True)
-                and trust_taint.tainted(self.agent) is not None)
+                and receipt.proof.live(self, historical=True))
 
     async def find(self, ident, tool, inp):
         if not self.live():
@@ -773,7 +773,7 @@ class Roster:
 
 
     def read_allowed(self, digest):
-        if self.send and self.send is self.opener and not self.notice and not trust_taint.tainted(self.agent):
+        if self.send and self.send is self.opener and not self.notice:
             for row in self.calls.values():
                 if (row.tool == 'Read' and row.proof and row.digest == digest and not row.conflicting
                         and row.proof.live(self)):

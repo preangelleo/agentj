@@ -67,7 +67,7 @@ class Core(unittest.TestCase):
                     self.assertNotIn(phrase, core(lang))
 
     def test_budgets_not_raised(self):
-        self.assertEqual(main_identity.verify_core()["version"], 33)          # manifest + pinned hashes agree
+        self.assertEqual(main_identity.verify_core()["version"], 34)          # manifest + pinned hashes agree
         for lang, cap in (("zh", 4408), ("en", 13957)):
             self.assertLessEqual(len(core(lang)), cap, lang)
         self.assertEqual((shared.SharedClaudeAgent.INLINE_MAX, shared.SharedClaudeAgent.HOOK_MAX), (9500, 10000))
@@ -153,15 +153,15 @@ class BackgroundDone(unittest.TestCase):
 
 
 class SkillsAndTemplates(unittest.TestCase):
-    """Every place that teaches dispatching names the acceptance command and the never-do-the-work rule."""
+    """Check default delegation in skills and the separate rules in workflow templates."""
 
     FILES = {
         "skills/agentj-capability/SKILL.md": ("验收命令", "Acceptance command", "agentj capability report-check --dir <workflow> --verdict ok --json",
-                                              "never do the work", "绝不下场干活", "never ask the owner to check it"),
-        "skills/agentj-automation/SKILL.md": ("acceptance command (验收命令)", "you do not investigate or fix it yourself",
+                                              "Delegate by default", "主人明确要求亲做就照办", "never ask the owner to check it"),
+        "skills/agentj-automation/SKILL.md": ("acceptance command (验收命令)", "delegate repairs by default",
                                               "never handed to the owner"),
         "skills/agentj-heartbeat/SKILL.md": ("acceptance command (验收命令)", "Checking it is yours, never the owner's",
-                                             "do not investigate it yourself", "never pick the work up yourself"),
+                                             "delegate investigation by default", "delegate recovery by default"),
         "wizard/rootdocs/zh/CONSTITUTION.md": ("预先写好的验收命令", "分担的是董事长的责任，不是 CEO 的活", "职责、能力和验收标准",
                                                "绝不下场干活", "不推给董事长"),
         "wizard/rootdocs/en/CONSTITUTION.md": ("pre-written acceptance command", "carries the Chairman's load, not a CEO's",

@@ -133,7 +133,7 @@ class GitConfigReadFloor(unittest.IsolatedAsyncioTestCase):
     async def test_existing_denials_survive_git_query_classification(self):
         home, _, _, env = self.config_fixture()
         for command, source, background, reason in (
-            ("git config list", approval_offlist._make("unknown", None, "unknown"), None, "off_list_write_unknown"),
+            ("git config list", approval_offlist._make("unknown", None, "unknown"), None, "git_config_read_source"),
             ("git config --list; cat " + shlex.quote(str(home / "coding" / ".env")),
              None, None, "off_list_credential"),
             ("git config list", None, "order", "git_config_read_source"),

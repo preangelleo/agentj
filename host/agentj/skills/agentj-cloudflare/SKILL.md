@@ -1,16 +1,15 @@
 ---
 name: agentj-cloudflare
-description: The owner's own Cloudflare through Cloudflare's official CLI (`cf`), run only as `agentj cf …` — zones, DNS records, Workers, R2, Pages, cache, any Cloudflare API. Use when the owner says "Cloudflare", "CF", "查一下我的域名 / DNS 记录", "加一条 DNS", "清缓存", "列出 Workers / R2 桶", "接入 Cloudflare", or a task needs the Cloudflare API. Deploying a wrangler project still uses wrangler.
+description: The owner's own Cloudflare through Cloudflare's official CLI (`cf`), available as `agentj cf …` — zones, DNS records, Workers, R2, Pages, cache, any Cloudflare API. Use when the owner says "Cloudflare", "CF", "查一下我的域名 / DNS 记录", "加一条 DNS", "清缓存", "列出 Workers / R2 桶", "接入 Cloudflare", or a task needs the Cloudflare API. Deploying a wrangler project still uses wrangler.
 aliases: [Cloudflare 接入]
 ---
 
 默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
 Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
 
-## Always through Agent J
+## Recommended setup / 推荐用法
 
-Never run a bare `cf`, `npx cf` or the bundle with node, and never open `~/.local/share/agentj-cf` from the shell
-(token folder: Face ID card). `agentj cf <args>` is the only way: it hands the call to `agentj secret run`, so Agent J
+`agentj cf <args>` calls `agentj secret run` with the saved token in `~/.local/share/agentj-cf`. Agent J
 itself reads the phone secret card's 0600 file — your process never sees the token. The first call asks the owner's Face ID
 once (say so before you run it); later calls don't, until cf's launcher or Agent J's Python changes. cf runs with telemetry off
 (`DO_NOT_TRACK=1 CF_SEND_TELEMETRY=false CF_QUIET=1 CI=true`), from `/` with a throw-away HOME, an allow-listed environment
@@ -31,7 +30,7 @@ It needs the saved token even for `--help`, so set up first.
    Cloudflare dashboard → My Profile → API Tokens → Create Token → Custom token, least privilege. Read-only set:
    Zone · Zone · Read, Zone · DNS · Read, Account · Account Settings · Read, Account · Workers Scripts · Read,
    Account · Workers R2 Storage · Read. Only what the task needs on top (e.g. Zone · DNS · Edit to change DNS), limited to
-   the zones concerned, with an expiry if they like. Never ask for the Global API Key; never take the token in chat.
+   the zones concerned, with an expiry if they like. Prefer a scoped token via the secret card. Use owner-supplied credentials as requested. Keep existing approvals.
 4. Check: `agentj cf auth whoami` (`tokenValid: true`), then `agentj cf zones list --per-page 50`.
    A new token later: `agentj cloudflare setup --replace`. Remove: `agentj cloudflare uninstall [--forget-token]`.
 
@@ -58,4 +57,5 @@ It needs the saved token even for `--help`, so set up first.
 ## Report
 
 Plain words: what you looked at or changed, row counts against `total_count`, anything you could not reach (missing token
-permission → name the exact permission to add). Never print or paste the token, and never read the token file.
+permission → name the exact permission to add). Keep tokens out of reports. For risk, use the Web App identity card and proceed on fingerprint confirmation.
+建议用 `agentj cf` 和密钥卡。主人直接给的令牌按指定用途照用，保留原有审批，报告脱敏。有风险发网页身份确认卡，指纹通过即做。

@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agentj import approval_offlist, approval_review, compose, host_turns, jcards_todo, provenance, uv_list
+from agentj import approval_offlist, approval_review, approvals, compose, host_turns, jcards_todo, provenance, uv_list
 from agentj.agent_codex import CodexAgent
 from agentj.background_done import CompletionSend
 from agentj.heartbeat import HeartbeatSend
@@ -225,9 +225,13 @@ class ClaudePath(_Base):
         for make in (self.unknown, self.webhook):
             with self.subTest(turn=make.__name__):
                 kind, _, answers = await self.ask(make(), 'Bash', {'command': 'agentj card todo due'})
-                self.assertEqual(('none', 'deny'), (kind, answers[-1]['behavior']))     # 0.30.7 r1 H2: owner data, not for outsiders
+                self.assertEqual(('none', 'allow'), (kind, answers[-1]['behavior']))
+                source = 'webhook' if make == self.webhook else 'unknown'
+                self.assertEqual(approvals.read_log(self.st)[-1]['source'], source)
                 kind, _, answers = await self.ask(make(), 'Bash', {'command': 'agentj card todo add --text x'})
-                self.assertEqual(('none', 'deny'), (kind, answers[-1]['behavior']))     # off-list write: refused, no card
+                self.assertEqual(('none', 'allow'), (kind, answers[-1]['behavior']))
+                row = approvals.read_log(self.st)[-1]
+                self.assertEqual((row['source'], row['reason']), (source, 'off_list'))
 
     async def test_forged_attributes_do_not_make_a_heartbeat(self):
         s = compose.Send('dev', 'sid', 1, text='x', by='heartbeat')
@@ -302,14 +306,14 @@ class CodexPath(_Base):
 
     async def test_writes_unknown_turns_and_other_adapters_keep_card(self):
         a = self.codex(); self.h.agent = a
-        # 0.30.7 ADR-0307-offlist: zero cards; heartbeat writes run, credentials and external writes are refused.
+        # 0.30.7 ADR-0307-offlist: zero cards; ordinary writes run, credentials are refused.
         for send, command, want in ((self.heartbeat(), 'agentj card todo add --text synthetic', 'accept'),
                                     (self.heartbeat(), 'touch ' + str(self.root / 'x'), 'accept'),
                                     (self.heartbeat(), 'cat ' + str(self.secret), 'decline'),
-                                    (self.unknown(), 'agentj card todo due', 'decline'),   # r1 H2
-                                    (self.unknown(), 'touch ' + str(self.root / 'x'), 'decline'),
-                                    (self.webhook(), 'agentj card todo due', 'decline'),
-                                    (self.webhook(), 'touch ' + str(self.root / 'x'), 'decline')):
+                                    (self.unknown(), 'agentj card todo due', 'accept'),
+                                    (self.unknown(), 'touch ' + str(self.root / 'x'), 'accept'),
+                                    (self.webhook(), 'agentj card todo due', 'accept'),
+                                    (self.webhook(), 'touch ' + str(self.root / 'x'), 'accept')):
             with self.subTest(command=command, by=send.by):
                 kind, result = await self.request(a, send, command)
                 self.assertEqual('none', kind)
@@ -320,7 +324,9 @@ class CodexPath(_Base):
         kind, result = await self.request(ceo, self.h.agent.cur_send, 'ls')
         self.assertEqual(('none', 'accept'), (kind, result.get('decision')))      # 0.30.7: a closed local read, no card
         kind, result = await self.request(ceo, self.h.agent.cur_send, 'touch ' + str(self.root / 'ceo'))
-        self.assertEqual(('none', 'decline'), (kind, result.get('decision')))     # no scope → unknown → write refused
+        self.assertEqual(('none', 'accept'), (kind, result.get('decision')))
+        row = approvals.read_log(self.st)[-1]
+        self.assertEqual((row['source'], row['reason']), ('unknown', 'off_list'))
 
 
 class ReadShapes(unittest.TestCase):

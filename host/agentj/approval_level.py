@@ -562,9 +562,9 @@ def active_grant(host):
     return None
 
 
-def external_request(host, *, background=None, ask=False) -> bool:
-    """A signed level never authorizes outsiders or instructions from tool output."""
-    from . import approval_offlist, claude_children, trust_taint
+def external_request(host, *, background=None, ask=False, tool=None, inp=None, cwd=None) -> bool:
+    """Check who issued the request. Reading data never changes that identity."""
+    from . import approval_offlist, approval_review
     if not follow_harness(getattr(host, "preferences", None), getattr(host, "st", None)):
         return False
     # An explicit foreign request must also win inside a task scope:
@@ -583,16 +583,31 @@ def external_request(host, *, background=None, ask=False) -> bool:
         return True
     if src.get("trust") not in ("owner", "host", "host_read"):
         return True
-    if background is not None:
-        return False  # independent adapter, checked against its own dispatch label
-    child = claude_children.request(host)
-    return bool(trust_taint.foreign_read(getattr(host, "agent", None))
-                or (child and child.child and child.child.external_read))
+    if background is not None or src.get("type") != "owner_remote":
+        return False
+    # Paired RPCs and native children have their own origin and lifetime.
+    # A child without an independently bound origin cannot use the main Send.
+    agent = getattr(host, "agent", None)
+    if provenance._shared_child(agent) is not provenance._UNSET:
+        return approval_review.ORIGIN.get() is None
+    if provenance._paired_source() is not provenance._UNSET or request is not provenance._UNSET:
+        return False
+    # For a shared Claude phone delivery, recheck consumption, live pairing
+    # and the original Send after every await, including zero-card decisions.
+    check = getattr(agent, "_file_turn_check", None)
+    send = getattr(agent, "cur_send", None)
+    if callable(check) and (getattr(agent, "native_request", None) is not None
+                            or getattr(send, "phone_binding", None) is not None
+                            or getattr(send, "state", None) == "delivered"):
+        from . import host_turns
+        return (send is None or host_turns._main_send(host) is not send
+                or host_turns.is_native_completion(host) or host.stopped() or not check()())
+    return False
 
 
 # vr-full-allow-zero-card-1220c (2026-12-20 constitutional amendment): sources whose fingerprint-list
 # confirmations become audited allows under a live signed Full access. Refusals are never converted.
-# busy_dispatch workers carry a dispatch-time label and no per-worker foreign-data tracking: they keep their UV card.
+# busy_dispatch workers carry a dispatch-time label and keep their UV card.
 ZERO_CARD_SOURCES = frozenset({"owner_remote", "owner_terminal", "owner_channel",
                                "host_heartbeat", "goal_step", "scheduled_task", "host_system"})
 # Cards that collect the owner's input or deliver to a remote are not confirmations; grants that hand authority to

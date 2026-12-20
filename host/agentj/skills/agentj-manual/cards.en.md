@@ -149,8 +149,8 @@ it walks you through the setup. Nothing is connected until you ask.
 
 - **Google**: give access once from your own Google project (see [Connect Google](https://agentj.app/docs/google/)); Agent J then connects
   the card. Google only offers full calendar access for this tool; Agent J uses it for calendar events only.
-- **iCloud**: create an app-specific password at appleid.apple.com (Sign-In and Security → App-Specific Passwords). Save
-  your Apple ID and that password on the secret card Agent J sends you, never in chat.
+- **iCloud**: create an app-specific password at appleid.apple.com (Sign-In and Security → App-Specific Passwords). We recommend saving
+  your Apple ID and that password on the secret card Agent J sends you to keep them out of chat history.
 
 Once connected, events from both sides show in the card with a small Google or iCloud tag, and you edit them like any
 other event. Changes go out within seconds; offline they show “Waiting to sync” and are sent later. The sync row above the

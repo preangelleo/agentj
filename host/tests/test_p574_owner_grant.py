@@ -446,23 +446,11 @@ class HostFlows(unittest.IsolatedAsyncioTestCase):
                 if (res.get('behavior')=='deny' and str(res.get('reason','')).startswith('fingerprint_unowned_')
                         and uv_list.fingerprint_command('Bash',{'command':command})):
                     return res
-                # 0.31.24 ruling A (Jarvis 12-20, 1220c baseline chain): a same-owner task command outside its signed
-                # grant is refused at once, fail-closed, without a card.
-                if (not approve and res.get('behavior')=='deny' and res.get('reason')=='off_list_write_unknown'
-                        and (getattr(self.send,'source',None) or {}).get('kind')=='same_owner'):
-                    return res
             self.assertFalse(task.done(),'a grant must not silently answer a native permission prompt')
             ask=next(iter(self.h.asks.values()))
-            # #537② (Jarvis 2026-11-11, pending the chairman): a listed real charge in an owner / host turn is a
-            # fingerprint card; every other ordinary native prompt stays a signed tap (no UV). (A doubtful source's
-            # charge is refused off-list in production; this fixture lists Bash to keep exercising the card.)
-            from agentj import uv_list
-            origin=getattr(ask,'review_origin',None) or {}
-            # 董事长 11-11 定: UV only on the main thread; a scheduled task / background job runs it card-free (this
-            # fixture lists Bash, so their prompt here is the ordinary signed tap)
-            trusted=origin.get('source_trust') in ('owner','host') and origin.get('source_type') in uv_list.FINGERPRINT_SOURCES
-            self.assertEqual(ask.require_passkey,trusted and bool(uv_list.charge_command('Bash',{'command':command})),
-                             ('ordinary native prompts use signed taps, not UV; a real owner charge uses UV',command))
+            # This fixture lists Bash for ordinary signed taps. The charge uses
+            # UV even if the source cannot be verified, independent of legacy grants.
+            self.assertEqual(ask.require_passkey, bool(uv_list.charge_command('Bash', {'command': command})), command)
             await self.h._answer(self.s,ReviewPhone.answer(self.phone,self.h._ask_msg(ask,self.s),approve))
             return await asyncio.wait_for(task,1)
         finally:

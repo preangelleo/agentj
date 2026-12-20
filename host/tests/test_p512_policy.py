@@ -268,10 +268,11 @@ class MainExecution(unittest.IsolatedAsyncioTestCase):
             auth=Authenticator();st.set_passkey(ph.pub,pk_record(auth));ph.auth=auth;h.ask_ttl=2
             # Preserve the old canonical company proposal input as a plain native
             # permission vector, without inventing a company-to-main UV exemption.
-            # 0.30.7 ADR-0307-offlist: as a NATIVE request it is off the card list → answered at once, no card; with no
-            # agent (h.agent=None) nothing host-held names the turn → unknown trust → an off-list write is refused.
-            result=await asyncio.wait_for(h.ask('company.write',{'digest':'a'*64,'summary':'sample'},_harness_permission=True),3)
-            self.assertEqual((result['behavior'],result.get('reason')),('deny','off_list_write_unknown'));self.assertFalse(h.asks)
+            receipt = {}
+            result=await asyncio.wait_for(h.ask('company.write',{'digest':'a'*64,'summary':'sample'},
+                                                _harness_permission=True, _receipt=receipt),3)
+            self.assertEqual((result['behavior'],receipt['reason'],receipt['source']), ('allow','off_list','unknown'))
+            self.assertFalse(h.asks)
             task=asyncio.create_task(h.ask('agentj fn run',{'name':'synthetic-test-only'}))
             try:
                 for _ in range(200):

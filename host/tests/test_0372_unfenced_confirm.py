@@ -788,11 +788,12 @@ class CallSites(unittest.TestCase):
 class RestartBySource(offlist._Matrix):
     """Decision 0300 item 3 option A (chairman 2026-11-23): the host no longer brokers `agentj service restart` (#510's
     card + fixed host action; `restart_guard.schedule` is gone). What must hold without it: the command is an ordinary
-    off-list write — the owner's own turn runs it without a card, every non-owner source is refused, nobody gets a card.
+    off-list write. External and unknown turns keep their source in the audit. Read-only host jobs still cannot write.
     Every turn source and every adapter entry of test_offlist_zero_cards_0307, built as their injectors build them."""
     COMMANDS = ("agentj service restart", "systemctl --user restart agentj.service")
 
-    async def test_owner_turn_runs_it_and_every_non_owner_source_is_refused(self):
+    async def test_restart_keeps_source_and_refuses_read_only_host_jobs(self):
+        from agentj import approval_offlist, approvals
         seen = set()
         for name, (send, extra, trust) in self.sources.all().items():
             if trust == "host":            # heartbeat / scheduled task / settings: decided elsewhere (decision item 1)
@@ -802,7 +803,15 @@ class RestartBySource(offlist._Matrix):
                 for command in self.COMMANDS:
                     with self.subTest(source=name, entry=entry, command=command):
                         kind, behavior = await self.run_one(entry, send, extra, "Bash", {"command": command})
-                        self.assertEqual((kind, behavior), ("none", "allow" if trust == "owner" else "deny"))
+                        allowed = trust != "host_read" or name == "automation"
+                        self.assertEqual((kind, behavior), ("none", "allow" if allowed else "deny"))
+                        if allowed and trust != "owner":
+                            src = approval_offlist.source(self.h)
+                            self.assertNotIn(src["trust"], ("owner", "host"))
+                            row = approvals.read_log(self.st)[-1]
+                            self.assertEqual((row["source"], row["tool"], row["decision"], row["reason"]),
+                                             (src["type"], "Bash", "allow", "off_list"))
+                            self.assertEqual(row["input_sha256"], approvals.input_digest({"command": command}))
         self.assertEqual(seen, {"owner", "host_read", "external", "unknown"})
 
     async def test_host_trust_sources_run_it_without_a_card_as_on_main(self):

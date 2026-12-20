@@ -69,7 +69,7 @@ def plan(text: str, via: str, lang: str, cards: bool) -> tuple[str, list[tuple[s
     """Prepare bounded pickup placeholders and (kind, value) pairs for the owner channel; excess stays withheld."""
     lang = _lang(lang)
     text = text or ""
-    found = privacy.credentials(text)
+    found = privacy.credentials(text, owner=True)
     opened = set(range(1, min(len(found), MAX_CARDS) + 1)) if cards else set()
     return _assemble(text, found, opened, via, lang), [(k, v) for n, (k, v, _s, _e) in enumerate(found, 1) if n in opened]
 
@@ -118,7 +118,7 @@ def prepare(host, text: str, via: str, lang: str) -> tuple[str, Pending]:
     """Reserve mail placeholders and transient values; open no cards until deliver after send authorization."""
     out, values = plan(text, via, lang, can_card(host))
     pending = Pending(values)
-    pending.found = len(privacy.credentials(text or ""))
+    pending.found = len(privacy.credentials(text or "", owner=True))
     return out, pending
 
 
@@ -139,7 +139,7 @@ async def divert(host, text: str, via: str, lang: str, label: str) -> tuple[str,
     """Offer cards before rendering placeholders for channels without mail confirmation; return text and counts."""
     lang = _lang(lang)
     text = text or ""
-    found = privacy.credentials(text)
+    found = privacy.credentials(text, owner=True)
     opened: set = set()
     box = getattr(getattr(host, "elevate", None), "out", None)
     if found and box is not None and can_card(host):

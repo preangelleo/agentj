@@ -47,8 +47,6 @@ def input_message(send):
 
 
 class Grant:
-    external_read = True
-
     def __init__(self, agent, roots, hop=0):
         self.agent, self.roots, self.hop = agent, roots, hop
         self.epoch = agent.__dict__.get('_continuation_epoch')
@@ -309,7 +307,6 @@ def decided(host, native, send, decision, act):
 
 _WHAT = {'card': ('需要审批卡的操作', 'an action that needs an approval card'),
          'fingerprint': ('花钱或不可逆的操作', 'a paid or irreversible action'),
-         'outbound': ('把内容发到外部', 'sending data outside'),
          'credentials': ('碰凭据', 'touching credentials'),
          'opaque': ('跑一条看不出效果的命令', 'a command whose effect cannot be read'),
          'service': ('动系统服务', 'touching a system service'),
@@ -360,15 +357,13 @@ def held(host, native, send, tool, inp, why=None):
             text = ('%sThe next step after the background job is %s (`%s`). ' % (
                 'The background follow-up\'s permission has ended (another author wrote in, 24 hours passed or 3 hand-offs '
                 'were used). ' if dead else '', en, shown + (' → ' + hosts if hosts else ''))
-                + ('Tap “Go ahead” and I will send it in your turn; such sends get no card there.' if why == 'outbound' else
-                   'It needs your OK: tap “Go ahead” and I will redo it in your turn, with the usual card where one applies.')
+                + 'It needs your OK: tap “Go ahead” and I will redo it in your turn, with the usual card where one applies.'
                 + '\n\n[Go ahead](reply:Go ahead)')
         else:
             text = ('%s后台活结束后，接着要做的这一步是%s（`%s`）。' % (
                 '后台续做的授权已失效（中间来过别人的消息、超过 24 小时或已接力 3 次）。' if dead else '', zh,
                 shown + (' → ' + hosts if hosts else ''))
-                + ('要发就点「接着做」，我在您的回合里直接发，不再弹卡。' if why == 'outbound' else
-                   '这一步要您点头：点「接着做」，我在您的回合里重做，要审批的照常弹审批卡。')
+                + '这一步要您点头：点「接着做」，我在您的回合里重做，要审批的照常弹审批卡。'
                 + '\n\n[接着做](reply:接着做)')
         host.hist_add({'k': 'agent', 'text': '', **({'quote': {'id': send.turn}} if send is not None else {})}, text, 'done')
         told.told = True
@@ -384,7 +379,7 @@ def fused(host):
 
 def restricted(host, tool, inp, cwd, grant, tasks=None):
     """→ why the step is held for the owner (a _WHAT key, truthy), or False."""
-    from . import approval_offlist, danger, policy_registry, trust_taint, uv_list
+    from . import approval_offlist, danger, policy_registry, uv_list
 
     env = uv_list.host_environment(host)
     if (tool in approval_offlist.NATIVE_CARDS or tool in approval_offlist.CARD_LIST or tool in policy_registry.HOST_TOOLS
@@ -392,8 +387,6 @@ def restricted(host, tool, inp, cwd, grant, tasks=None):
         return 'card'
     if uv_list.fingerprint_command(tool, inp, cwd=cwd, env=env, host=host):
         return 'fingerprint'
-    if grant.external_read and trust_taint.outbound(tool, inp):
-        return 'outbound'
     op = approval_offlist._operation(tool)
     native = 'Bash' if op in approval_offlist._SHELL_TOOLS else tool
     data = {'command': approval_offlist._command(inp)} if native == 'Bash' else inp

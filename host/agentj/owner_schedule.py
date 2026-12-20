@@ -4,7 +4,7 @@ import contextvars
 import hashlib
 import re
 
-from . import native_owner_launch, provenance, trust_taint
+from . import native_owner_launch, provenance
 
 
 def _digest(prompt):
@@ -35,7 +35,7 @@ def observe(agent, name, event):
             jobs.pop(tid, None)
         return
     pending = agent.__dict__.setdefault("_timer_calls", {})
-    clean = not (trust_taint.tainted(agent) or agent.peer_low or agent.untrusted_foreign)
+    clean = not (agent.peer_low or agent.untrusted_foreign)
     if name == "PreToolUse":
         from .approval_review import snapshot
         owner = native_owner_launch.capture(agent, snapshot(agent.host)) if clean else None
@@ -75,7 +75,7 @@ def tick(agent, item, text):
             or any(item.get(k) for k in
                  ("synthetic", "ignored", "isSidechain", "isCompactSummary", "agentId", "parentToolUseID"))
             or agent.cur_send is not None or agent.phone_turn or agent.untrusted()
-            or agent.untrusted_foreign or agent.peer_low or trust_taint.tainted(agent)):
+            or agent.untrusted_foreign or agent.peer_low):
         return False
     jobs = agent.__dict__.get("_owner_timers", {})
     job = jobs.get(tid)
@@ -108,7 +108,7 @@ def live(agent, tick):
     return (tick is not None and tick is getattr(agent, "_timer_tick", None)
             and (agent.turn_gen, agent.turn_prompt_id) == tick[:2] and not agent.turn_closed
             and agent.cur_send is None and not agent.phone_turn and not agent.peer_low
-            and not agent.untrusted_foreign and not trust_taint.tainted(agent)
+            and not agent.untrusted_foreign
             and provenance.unattended_turn(agent) == "system" and tick[2].live(agent)
             and (not tick[3] or agent._owner_timers.get(tick[3], (None,))[0] is tick[2]))
 

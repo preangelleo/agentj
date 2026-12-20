@@ -201,6 +201,7 @@ class Notifier:
                        if v.get("delivery") in ("unfinished", "delivered") else {}),
                     "report_path": (v.get("report") or "") if privacy.owner_text(v.get("report") or "") == (v.get("report") or "") else "", "task_id": privacy.owner_text(v["key"]), "generation": v.get("generation"), "ended": v["ended"],
                     **self.restart_identity(v), **ending(v),
+                    **({"completion_source": v["completion_source"]} if v.get("completion_source") in ("inspect", "dispatch-ceo") else {}),
                     **({"notice_suppressed": True} if not self.enabled() else {}),
                     **({"stop_reason": "oomd"} if v.get("stop_reason") == "oomd" and v.get("exit_code") == -9 else {}),
                     **({"stop_reason": "sigterm"} if v.get("stop_reason") == "sigterm" and (v.get("exit_code") in (-15, 143, None) or (v.get("exit_code") == 0 and v.get("stop_signal") == 15)) else {}),
@@ -560,6 +561,10 @@ class Notifier:
         send.owner_launched = any(v.get("chain") for _, v in batch)   # even when the chain has expired
         if minimal or any(v.get("foreign") is not False for _, v in batch):
             send.source = provenance.normalize(None)
+        elif all(str(v.get("task_id")).startswith("run:") and v.get("kind") != "stall" for _, v in batch):
+            from . import routine
+            sources = {v.get("completion_source", "busy run") for _, v in batch}
+            routine.attach(self.host, send, "completion", sources.pop() if len(sources) == 1 else "busy run")
         for _, value in batch:
             if (hist := getattr(self.host, "hist", None)) is not None:
                 value["notice_page"] = [hist.epoch, page["id"]]

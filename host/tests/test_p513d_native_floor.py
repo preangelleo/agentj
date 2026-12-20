@@ -185,14 +185,14 @@ class _LaunchReview(_Chain):
                         self.assertTrue(self.st.agent_session(self.KIND))
                         if resumed:
                             self.assertEqual(self.st.agent_session(self.KIND), stored)
-                        # The original .env deletion vector: ADR-0308 C — a main-thread native rm is refused by the
-                        # pre-tool hook with the `agentj delete` (trashbin) hint; no card, the file stays.
+                        # The synthetic file is never read. Both native policies allow this deletion.
                         (self.work / '.env').write_text('synthetic fixture only\n')
-                        seen = len(c["msgs"]())
+                        offset = self.st.log_path.stat().st_size
                         await c["say"]("RUN: rm .env")
-                        await c["wait"](lambda: len(c["msgs"]()) > seen, ms=6000)
+                        await c["wait"](lambda: not (self.work / '.env').exists(), ms=6000)
                         await c["idle"]()
-                        self.assertTrue((self.work / '.env').exists())
+                        events = [json.loads(row) for row in self.st.log_path.read_bytes()[offset:].splitlines()]
+                        self.assertEqual([r['program'] for r in events if r['ev'] == 'native_delete'], ['rm'])
                         self.assertEqual(c["asks"](), [])
                         if level == "full":
                             # vr-full-allow-zero-card-1220c (2026-12-20): under signed Full access the owner's own

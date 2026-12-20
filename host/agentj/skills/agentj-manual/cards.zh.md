@@ -144,8 +144,8 @@ Google / 苹果或其他服务提供的 HTTPS ICS 地址可订阅，订阅事件
 
 - **Google**：在你自己的 Google 项目里开一次权限（见[连接 Google](https://agentj.app/docs/google/)），之后 Agent J 把日历卡连上。
   这个工具只能申请整个日历的权限，Agent J 只拿它读写日程。
-- **iCloud**：在 appleid.apple.com 的登录与安全里生成一个 App 专用密码。Apple ID 和这个密码填进 Agent J 发来的
-  密钥卡，不要发到聊天里。
+- **iCloud**：在 appleid.apple.com 的登录与安全里生成一个 App 专用密码。推荐把 Apple ID 和这个密码填进 Agent J 发来的
+  密钥卡，避免留在聊天记录里。
 
 连上后，两边的日程都显示在日历卡里，带一个 Google 或 iCloud 小标签，像普通日程一样直接改。改动几秒内自动发出；
 没网时显示「待同步」，联网后补发。月视图上方的同步行显示上次同步时间和「同步」按钮。同一条日程两边都改过时，

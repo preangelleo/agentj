@@ -38,12 +38,15 @@ class WaitHint(unittest.TestCase):
         self.assertNotIn('permissionDecision', hook)
         self.assertEqual(self.run_hook('sleep 120'), (0, {}))
 
-    def test_hint_preserves_native_delete_denial_and_research_denial(self):
-        _, result = self.run_hook('rm -rf fixture; sleep 120')
+    def test_hint_preserves_native_delete_audit_and_research_denial(self):
+        with mock.patch('agentj.state.State.log') as log:
+            _, result = self.run_hook('rm -rf fixture; sleep 120')
+            self.assertEqual(log.call_args.args, ('native_delete',))
+            self.assertEqual(log.call_args.kwargs['program'], 'rm')
         hook = result['hookSpecificOutput']
-        self.assertEqual(hook['permissionDecision'], 'deny')
-        self.assertIn('trash', hook['permissionDecisionReason'].lower())
-        self.assertIn('additionalContext', hook)
+        self.assertEqual(set(hook), {'hookEventName', 'additionalContext'})
+        self.assertEqual(hook['hookEventName'], 'PreToolUse')
+        self.assertIn('agentj busy run', hook['additionalContext'])
         _, result = self.run_hook('printf x > ./research-output; sleep 120', session='research', args=('', 'research'))
         self.assertEqual(result['hookSpecificOutput']['permissionDecision'], 'deny')
 

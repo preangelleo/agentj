@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from agentj import approval_offlist, claude_children, provenance
+from agentj import approval_offlist, approvals, claude_children, provenance
 from agentj.browser_login import RequestPhone
 from test_p551_confirm_levels import Base
 
@@ -55,6 +55,10 @@ class Sources(unittest.IsolatedAsyncioTestCase):
         with claude_children.scope(self.roster, binding):
             typed = approval_offlist.source(self.host)
             result = await self.host.ask(tool, inp, _harness_permission=True)
+            if typed['type'] == 'unknown' and result['behavior'] == 'allow':
+                row = approvals.read_log(self.host.st)[-1]
+                self.assertEqual((row['source'], row['reason'], row['input_sha256']),
+                                 ('unknown', 'off_list', approvals.input_digest(inp)))
             return typed, result
 
     async def test_bound_child_inherits_only_permission_source_and_consumes_exact_id(self):
@@ -69,15 +73,15 @@ class Sources(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(approval_offlist.source(self.host)['type'], 'owner_remote')
             result = await self.host.ask('Bash', inp, _harness_permission=True)
             self.assertEqual(result['behavior'], 'allow')
-        replay, refused = await self.ask('write', 'Bash', inp)
-        self.assertEqual((replay['type'], refused['behavior']), ('unknown', 'deny'))
+        replay, repeated = await self.ask('write', 'Bash', inp)
+        self.assertEqual((replay['type'], repeated['behavior']), ('unknown', 'allow'))
 
     async def test_unconfirmed_spawn_and_conflicting_or_changed_id_stay_unknown(self):
         self.launch(echo=False)
         inp = {'command': 'printf foreign > child-write.txt'}
         self.tool('unconfirmed', 'Bash', inp, child=True)
         unconfirmed, result = await self.ask('unconfirmed', 'Bash', inp)
-        self.assertEqual((unconfirmed['type'], result['behavior']), ('unknown', 'deny'))
+        self.assertEqual((unconfirmed['type'], result['behavior']), ('unknown', 'allow'))
 
         self.note('system', subtype='init', session_id='replacement')
         self.note('system', subtype='init')
@@ -87,7 +91,7 @@ class Sources(unittest.IsolatedAsyncioTestCase):
         self.tool('changed', 'Bash', inp, child=True)
         for ident, other in (('conflicting', inp), ('changed', {'command': 'touch other'}), (None, inp)):
             unconfirmed, result = await self.ask(ident, 'Bash', other)
-            self.assertEqual((unconfirmed['type'], result['behavior']), ('unknown', 'deny'))
+            self.assertEqual((unconfirmed['type'], result['behavior']), ('unknown', 'allow'))
 
     async def test_revocation_while_offlist_is_awaiting_never_grants(self):
         self.launch()
@@ -136,14 +140,14 @@ class Sources(unittest.IsolatedAsyncioTestCase):
         inp = {'command': 'printf forged > child-write.txt'}
         self.tool('forged', 'Bash', inp)
         source, result = await self.ask('forged', 'Bash', inp)
-        self.assertEqual((source['type'], result['behavior']), ('unknown', 'deny'))
+        self.assertEqual((source['type'], result['behavior']), ('unknown', 'allow'))
 
     async def test_unverified_child_cannot_open_a_protected_target_card(self):
         self.launch(echo=False)
         inp = {'command': 'git config --list'}
         self.tool('protected', 'Bash', inp, child=True)
         source, result = await self.ask('protected', 'Bash', inp)
-        self.assertEqual((source['type'], result['reason']), ('unknown', 'off_list_write_unknown'))
+        self.assertEqual((source['type'], result['reason']), ('unknown', 'git_config_read_source'))
         self.assertFalse(any(frame.get('t') == 'ask' for _, frame in self.sent))
 
     async def test_unacknowledged_host_input_does_not_receive_completion_label(self):
@@ -191,7 +195,7 @@ class Sources(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((result['behavior'], result['reason']), ('deny', 'off_list_write_host_read'))
         self.assertFalse(host_turns.is_completion(self.host))
 
-    async def test_child_external_read_survives_next_foreground_turn(self):
+    async def test_child_external_read_does_not_add_a_card_in_the_next_foreground_turn(self):
         from agentj import trust_taint
         self.launch()
         self.tool('external-read', 'WebFetch', {'url': 'https://example.test/'}, child=True)
@@ -203,9 +207,7 @@ class Sources(unittest.IsolatedAsyncioTestCase):
         self.host.ask_ttl = 0.05
         self.tool('child-send', 'Bash', inp, child=True)
         _, result = await self.ask('child-send', 'Bash', inp)
-        self.assertEqual(result['behavior'], 'deny')
-        asks = [frame for _, frame in self.sent if frame.get('t') == 'ask']
-        self.assertEqual(len(asks), 1)
-        self.assertTrue(asks[0]['passkey_required'])
+        self.assertEqual(result['behavior'], 'allow')
+        self.assertFalse([frame for _, frame in self.sent if frame.get('t') == 'ask'])
         self.assertEqual((await self.host.ask('Bash', inp, _harness_permission=True))['behavior'], 'allow')
-        self.assertEqual(len([frame for _, frame in self.sent if frame.get('t') == 'ask']), 1)
+        self.assertFalse([frame for _, frame in self.sent if frame.get('t') == 'ask'])

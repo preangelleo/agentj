@@ -145,7 +145,9 @@ class StandardHook(unittest.TestCase):
         from agentj import danger
         extra = danger.encode_extra([])
         self.assertIsNone(self.run_hook([extra], "Bash", {"command": "git push origin main"}))
-        self.assertEqual(self.run_hook([extra], "Bash", {"command": "rm -rf ~/Documents/x"}), "deny")   # ADR-0308 C: trashbin hint, no card
+        from test_0313_open_delete_redirect import deletion_audit
+        with deletion_audit(self):
+            self.assertIsNone(self.run_hook([extra], "Bash", {"command": "rm -rf ~/Documents/x"}))
         self.assertEqual(self.run_hook([extra], "Write", {"file_path": str(pathlib.Path.cwd()/".claude/settings.json"), "content":"{}"}), "ask")
         self.assertIsNone(self.run_hook([extra], "Bash", {"command": "ls -la"}))
 
@@ -209,11 +211,10 @@ class Levels(Base):
         self.assertEqual((res["behavior"], added), ("allow", 0))
 
     def test_automation(self):
-        # 0.30.7 ADR-0307-offlist: an unattended background request has no host-held source (unknown) → an off-list
-        # write is refused at once with the reason, no card.
+        # An unidentified background request does not need an owner grant.
         for command in ("sudo systemctl restart x", "rm -rf ~/Documents/old"):
             res, receipt, added = self.offlist(command, background="task")
-            self.assertEqual((res["behavior"], res["reason"], added), ("deny", "off_list_write_unknown", 0), command)
+            self.assertEqual((res["behavior"], receipt["reason"], receipt["source"], added), ("allow", "off_list", "unknown", 0), command)
 
     def test_mail_widen_is_a_button_even_in_full_access(self):
         self.harness()
@@ -404,12 +405,11 @@ class TaskGrant(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(provenance.delegated_turn(self.h.agent))
             self.h.agent.cur_send=SimpleNamespace(source=provenance.HostDelegated(plain))
             if kind=='same_owner':self.assertTrue(provenance.delegated_turn(self.h.agent))
-            # 0.30.7 ADR-0307-offlist: a native request naming the action is off the native card list; a delegated
-            # (external) turn's off-list write is refused at once, no card, and no same-owner auto path either.
+            # A tool name cannot confer a same-owner grant.
             t,a=await self.open_card({'summary':'Same owner: heartbeat on','request':{'op':'on'}},tool='AgentJSameOwnerAction')
             self.assertIsNone(a)
             result=await t
-            self.assertEqual((result['behavior'],result['reason']),('deny','off_list_write_external'))
+            self.assertEqual((result['behavior'],approvals.read_log(self.st)[-1]['reason']),('allow','off_list'))
         self.assertNotIn('same_owner',[r['reason'] for r in approvals.read_log(self.st)])
 
 

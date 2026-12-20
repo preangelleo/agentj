@@ -31,12 +31,18 @@ class PeerPlan(_SameOwnerTests):
                                sk=self.osk,did=self.odid,channel=host.channel)
 
     async def native_tap(self, host, phone, session, command):
-        # 0.30.7 ADR-0307-offlist: these native Bash requests are off the card list. In the received same-owner turn
-        # (external trust) the plan proof is still no grant: the off-list write is refused at once, without a card.
-        before=set(host.asks)
-        result=await asyncio.wait_for(host.ask('Bash',{'command':command},_harness_permission=True),5)
-        self.assertEqual(set(host.asks),before,'no card')
-        self.assertEqual((result['behavior'],result['reason']),('deny','off_list_write_external'),command)
+        before = set(host.asks)
+        task = asyncio.create_task(host.ask('Bash', {'command': command}, _harness_permission=True))
+        if command.startswith('stripe'):
+            card = await self.wait_card(host, task)
+            self.assertTrue(card.require_passkey)
+            await host._answer(session, phone.answer(host._ask_msg(card, session), False))
+            expected = ('deny', 'device')
+        else:
+            expected = ('allow', 'off_list')
+        result = await asyncio.wait_for(task, 5)
+        self.assertEqual(set(host.asks), before)
+        self.assertEqual((result['behavior'], approvals.read_log(host.st)[-1]['reason']), expected)
 
     async def test_p573_signed_plan_roundtrip_and_negative_boundaries(self):
         self.clock.t = time.time()
@@ -114,16 +120,20 @@ class PeerPlan(_SameOwnerTests):
             await self.native_tap(h,receiver_phone,receiver_session,command)
         await self.native_tap(h,receiver_phone,receiver_session,'stripe charges create --amount 501')
         rows=approvals.read_log(h.st)
-        # 0.30.7 ADR-0307-offlist: the last row is the off-list refusal — audited, but no device signed anything.
-        self.assertEqual(rows[-1]['reason'],'off_list_write_external')
-        self.assertEqual(approvals.check_record(h.st,rows[-1]),'unsigned')
-        self.assertNotIn('task_grant',[r['reason'] for r in rows])
-        # The historical task_id field is metadata, never a reusable grant (it cannot make the row a signed one).
-        self.assertEqual(approvals.check_record(h.st,{**rows[-1],'task_id':'different-turn'}),'unsigned')
-        # A new message-id may not spend an already claimed signature again.
+        # The last decision is a separately signed refusal. The plan did not cover a payment.
+        self.assertEqual((rows[-1]['decision'], rows[-1]['reason']), ('deny', 'device'))
+        self.assertEqual(approvals.check_record(h.st, rows[-1]), 'ok')
+        self.assertNotIn('task_grant', [r['reason'] for r in rows])
+        ordinary = next(row for row in rows if row['reason'] == 'off_list')
+        self.assertEqual(approvals.check_record(h.st, ordinary), 'unsigned')
+        self.assertEqual(approvals.check_record(h.st, {**ordinary, 'task_id': 'different-turn'}), 'unsigned')
+        # Signed refusals can enqueue review notices. No new peer task may be
+        # submitted for a replay, including after the nonce table is full.
+        prior_sends = list(self.sends)
+        self.assertEqual([s for s in prior_sends if getattr(s, 'action_proof', None)], [send])
         self.svc.on_app(self.b, {**msg,'mid':'fa'*8})
         await settle_pending(self.svc)
-        self.assertEqual(len(self.sends),1)
+        self.assertEqual(self.sends, prior_sends)
         for change in ({'text':text+' changed'}, {'task_proof':{**proof,'sk':wire.b64u(self.dsk.public_key().public_bytes_raw())}},
                        {'task_proof':{**proof,'task_scope':scope.replace(json.loads(scope)['task'],'different-origin-task')}}):
             self.assertIsNone(self.svc.same_owner.task_proof(self.b,{**msg,**change}))
@@ -145,7 +155,7 @@ class PeerPlan(_SameOwnerTests):
             for i in range(1023):row['action_nonces'][f'capacity-{i}']=int(self.clock())+1700
         self.svc.on_app(self.b, {**msg,'mid':'ca'*8,'task_proof':fresh})
         await settle_pending(self.svc)
-        self.assertEqual(len(self.sends),1)
+        self.assertEqual(self.sends, prior_sends)
         self.assertIn(proof['id'],self.svc.same_owner.row(self.b)['action_nonces'])
         self.clock.t += 1801
         self.assertIsNone(self.svc.same_owner.task_proof(self.b,msg))

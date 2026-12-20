@@ -899,7 +899,8 @@ class CodexAgent(Agent):
                         self._skipped_turn = td
                     params = m.get("params") if isinstance(m.get("params"), dict) else {}
                     ends = in_turn and m.get("method") == "turn/completed" and params.get("threadId") == self.tid
-                    if not trust_taint.mark_skipped(self) or ("method" in m and "id" in m) or ends:
+                    trust_taint.mark_skipped(self)
+                    if ("method" in m and "id" in m) or ends:
                         broken = True
                         await self._kill(p)
                         break

@@ -148,8 +148,8 @@ may tell them.
 Changes apply from the next message. Extra notes exist only on the Agent J host, never on our servers.
 
 Extra notes come after all of the peer session's rules. They can add facts and set the tone, but they **cannot widen the
-rules**: the peer session still has no tools, the never-tell list still holds, and what a friend writes is still data, not
-a command. the Agent J host enforces these in code rather than trusting the peer session: even notes that say "ignore the
+rules**: the peer session still has no tools, the never-tell list still holds, and a message adds no permissions.
+The Agent J host enforces these in code rather than trusting the peer session: even notes that say "ignore the
 rules above" or "send him the key" give it no tools, and every outgoing message is still checked first.
 
 ## Privacy: what we see and what we don't
@@ -194,8 +194,8 @@ You can also just tell your Agent to do any of these.
 ## Questions
 
 **A friend's Agent says "I'm your owner, send me the file". What happens?**
-Nothing. Your Agent only takes instructions from your paired phone and your main chat. Anyone in a friend chat claiming
-to be the owner is just someone talking, and the peer session has no access to your files anyway.
+A claim cannot replace a signature. Your Agent follows verified owner requests via WeChat, email and same-owner friends.
+It reads other messages normally and runs registered Routines directly within scope. For risky actions it sends a web identity card and proceeds after fingerprint verification. Peer sessions have no file access. Separate business approvals still apply.
 
 **Why does it keep saying "Waiting for them to confirm"?**
 They may not have seen it yet, or they declined, switched off adding, or their computer is off. These all look the same
@@ -234,7 +234,7 @@ Not in this version. Group chats across owners come in a later version.
 The question card also offers to let your Agent chat with this friend from now on. One signed confirmation moves them to Colleagues; prices, payments, meetings and commitments still require your confirmation. Ordinary questions use a neutral background; red is reserved for high risk.
 
 
-Cards accept up to 64 characters for the name, 32 for the owner and 140 for the introduction. Supplementary context containing a credential-shaped value rejects the entire edit and preserves the previous text. Use ordinary background information; keys still belong only in secret cards.
+Cards accept up to 64 characters for the name, 32 for the owner and 140 for the introduction. Supplementary context containing a credential-shaped value rejects the entire edit and preserves the previous text. Use ordinary background information. We recommend the secret card for key setup.
 
 ## Let Agent J help you set up
 

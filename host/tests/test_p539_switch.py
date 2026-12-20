@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from agentj import handoff, shared_risk, switch_harness as sw
+from agentj import approvals, handoff, shared_risk, switch_harness as sw
 
 FAKE_TOKEN = "ghp" + "_" + "".join("aB3x"[i % 4] + chr(97 + i % 26) for i in range(18))   # synthetic token shape, built at run time
 BODY = "# Handoff\n1. owner said: ship the parser\n6. next step: run the tests in /work/parser\ntoken " + FAKE_TOKEN + "\n"
@@ -285,11 +285,11 @@ class SharedOwnRead(Base):
         g = shared_risk.RiskGuard(a)
         with patch("agentj.approvals.record") as rec:
             self.assertTrue(asyncio.run(g.check("Read", {"file_path": str(self.file)})))
-        # 0313-open ruling 9. dce009d354 (ADR-uv-list 230e3d150f): RiskGuard is a pre-tool observer with no permission
-        # layer, so it grants no own-handoff exemption and writes no row of its own — the harness decides; a native
-        # request that reaches Host.ask gets approval_offlist's `own_handoff` audit row there (P539 #301).
+        # The observer records a digest. Only the harness can request an approval.
         rec.assert_not_called()
-        host.st.log.assert_not_called()
+        host.st.log.assert_called_once_with(
+            "native_request", tool="Read", source_type="unknown", trust="unknown",
+            detail={"turn": None, "target_sha256": approvals.input_digest({"file_path": str(self.file)})})
         host.ask.assert_not_called()
         self.assertIsNone(g.why)
         self.assertNotIn(str(self.file), repr(host.st.log.call_args_list) + repr(rec.call_args))

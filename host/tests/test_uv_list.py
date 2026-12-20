@@ -146,8 +146,10 @@ class ListApproval(unittest.IsolatedAsyncioTestCase):
         adapter=SimpleNamespace(host=self.h)
         with mock.patch('agentj.danger.classify_shared',side_effect=AssertionError('effect classifier')):
             self.assertTrue(await RiskGuard(adapter).check('Bash',{'command':'mv /synthetic /synthetic.old'}))
-            # ADR-0308 C: a native rm is denied with the trashbin hint (no card, no classifier)
-            self.assertFalse(await RiskGuard(adapter).check('Bash',{'command':'rm -rf /synthetic'}))
+            with mock.patch.object(self.h.st, 'log') as log:
+                self.assertTrue(await RiskGuard(adapter).check('Bash',{'command':'rm -rf /synthetic'}))
+                self.assertEqual(log.call_args.args, ('native_delete',))
+                self.assertEqual(log.call_args.kwargs['program'], 'rm')
     def test_terminal_line_face_id_is_p573_three_classes_only(self):
         # 0.30.72 (chairman 11-23, DECISION-0300 item 4): the phone terminal's own confirmation asks Face ID for P573's
         # three classes again; the shared pre-tool guard above still never calls the effect classifier.

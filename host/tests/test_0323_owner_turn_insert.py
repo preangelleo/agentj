@@ -11,8 +11,8 @@ result that closes a native turn while the current Send's frame is still untaken
 Shared Claude (shared.SharedClaudeAgent) is NOT changed here (security review F1): P135 still lets the next committed
 Stop claim a phone message delivered to a busy native — SharedP135 pins that; the gap is an ADR GAP line.
 
-Never wider: the notice gets its own turn and stays as restricted as before; a guest Send and an owner frame absorbed
-into a native (notice-opened) turn keep today's refusals.
+The host notice keeps its read-only turn. An automation Send and a frame absorbed into a bare native turn can make
+ordinary off-list calls, but neither acquires owner attribution.
 """
 import _hermetic  # noqa: F401
 from _testtmp import TEST_TMP
@@ -26,7 +26,7 @@ import sys
 import unittest
 from unittest import mock
 
-from agentj import application_ingress, claude_children, claude_inbound, plaza_perms, provenance, shared
+from agentj import application_ingress, approvals, claude_children, claude_inbound, plaza_perms, provenance, shared
 from agentj.agent import ClaudeAgent
 from agentj.background_done import CompletionSend
 from agentj.browser_login import RequestPhone
@@ -207,8 +207,10 @@ class IndependentInsert(unittest.IsolatedAsyncioTestCase):
         self.emit('system', subtype='init', user_message_uuids=[uuid])
         self.emit('user', uuid=uuid, isReplay=True, message={'role': 'user', 'content': 'x'})
         typed, result = await self.call(*self.write('guest.md'))
-        self.assertFalse(typed['type'].startswith('owner'), typed)
-        self.assertEqual('deny', result['behavior'])
+        self.assertEqual('automation', typed['type'])
+        self.assertFalse(provenance.owner_speaking(self.agent))
+        row = approvals.read_log(self.host.st)[-1]
+        self.assertEqual(('allow', 'automation', 'off_list'), (result['behavior'], row['source'], row['reason']))
 
     async def test_a_second_native_turn_before_the_owner_frame_releases_the_turn(self):
         """Security review F2: Claude opens another bare-init native turn before taking the held owner frame — that
@@ -224,9 +226,9 @@ class IndependentInsert(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(application_ingress._owner_turn(self.agent))
         self.assertFalse(provenance.owner_speaking(self.agent))
 
-    async def test_owner_frame_absorbed_into_the_native_turn_ends_with_it_and_stays_refused(self):
+    async def test_owner_frame_absorbed_into_the_native_turn_ends_with_it_without_owner_authority(self):
         """Recorded `input_just_after_notification`: the frame is echoed inside the bare-init turn — that native result
-        is its end (no hang), and calls in the notification-opened turn stay refused as before."""
+        is its end (no hang), and calls in the notification-opened turn remain unattributed."""
         await self.owner_message('Start the render.')
         first = await self.frame(1)
         self.emit('system', subtype='init', user_message_uuids=[first])
@@ -241,7 +243,9 @@ class IndependentInsert(unittest.IsolatedAsyncioTestCase):
         owner = await self.frame(2)
         self.emit('user', uuid=owner, isReplay=True, message={'role': 'user', 'content': 'x'})    # absorbed
         typed, result = await self.call(*self.write('absorbed.md'))
-        self.assertEqual('deny', result['behavior'], typed)
+        self.assertEqual(('unknown', 'unknown'), (typed['type'], typed['trust']))
+        row = approvals.read_log(self.host.st)[-1]
+        self.assertEqual(('allow', 'unknown', 'off_list'), (result['behavior'], row['source'], row['reason']))
         self.emit('result', subtype='success', result='done',
                   origin={'kind': 'task-notification', 'producer': 'session-task', 'runId': 'bg-run'})
         await self.settle()

@@ -152,15 +152,15 @@ class WechatHandoffResidual(offlist._Matrix):
             with self.subTest(taint=name):
                 self.assertTrue(trust_taint.outbound("Bash", {"command": cmd}))
         self.assertEqual(trust_taint.ingress_kind(self.send), "channel")
-        # the Agent's own command: answered by ADR-0307-offlist for an external source — refused, no card, every entry
+        # the Agent's own command: native shell request audited, no card, every entry
         for name, cmd in SEND_CMDS.items():
             for entry in ("claude", "flagged", "unflagged"):
                 with self.subTest(command=name, entry=entry):
                     n = len(approvals.read_log(self.st))
                     kind, behavior = await self.run_one(entry, self.send, None, "Bash",
                                                         {"command": "cd " + str(self.cwd) + " && " + cmd})
-                    self.assertEqual((kind, behavior), ("none", "deny"))
-                    self.assertEqual([r.get("reason") for r in approvals.read_log(self.st)[n:]], ["off_list_write_external"])
+                    self.assertEqual((kind, behavior), ("none", "allow"))
+                    self.assertEqual([r.get("reason") for r in approvals.read_log(self.st)[n:]], ["off_list"])
         # the host executors behind them still ask the owner (no ingress here → refused before any card or send)
         self.asked.clear()
         with mock.patch.object(google_api, "ready", return_value=True), \

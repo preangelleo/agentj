@@ -104,10 +104,7 @@ class RiskGuard:
                 return self._deny('host', answer.get('message', 'Owner verification required.'))
         else:
             from . import delete_redirect
-            if (text := delete_redirect.denial(getattr(a, 'cfg', None), tool, inp)) is not None:
-                a.host.st.log('ask_done', agent=getattr(a, 'kind', '?'), tool=tool, decision='deny',
-                              reason=delete_redirect.REASON, card=False)
-                return self._deny('trash', text)
+            delete_redirect.audit(tool, inp, host=a.host, cwd=cwd)
         return True
 
     def authentic(self, event):
@@ -221,11 +218,7 @@ class NativePathGuard:
         if (not uv_list.native_verification_required(tool, inp, cwd=cwd, env=uv_list.host_environment(a.host))
                 and not uv_list.fingerprint_command(tool, inp, cwd=cwd, env=uv_list.host_environment(a.host), host=a.host)):
             from . import delete_redirect
-            if (text := delete_redirect.denial(a.cfg, tool, inp)) is not None:
-                a.host.st.log('ask_done', agent=getattr(a, 'kind', '?'), tool=tool, decision='deny',
-                              reason=delete_redirect.REASON, card=False)
-                return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                                               'permissionDecisionReason': text}}
+            delete_redirect.audit(tool, inp, host=a.host, event=event, cwd=cwd)
             if a.kind == 'codex':
                 from .owner_broker import codex_prehook
                 return await codex_prehook(a, event, tool, inp)

@@ -605,15 +605,16 @@ agentj ask --help
 ```
 
 ```text
-usage: agentj ask [-h] [-o LABEL] [--preview TEXT] [--header HEADER] [--multi]
-                  [--no-other] [--json FILE|-] [--wait ID] [--wait-s WAIT_S]
-                  [--compact]
+usage: agentj ask [-h] [--routine SCOPE] [-o LABEL] [--preview TEXT]
+                  [--header HEADER] [--multi] [--no-other] [--json FILE|-]
+                  [--wait ID] [--wait-s WAIT_S] [--compact]
                   [question]
 ```
 
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--routine` | `null` | false | — | `run once or save this source and scope` |
 | `question` | `null` | false | — | `the question` |
 | `-o / --option` | `null` | false | — | `选项（可重复；不给 = 开放题）/ an option (repeat; none = an open question)` |
 | `--preview` | `null` | false | — | `a preview for the option in the same position` |
@@ -9737,15 +9738,16 @@ agentj ask --help
 ```
 
 ```text
-usage: agentj ask [-h] [-o LABEL] [--preview TEXT] [--header HEADER] [--multi]
-                  [--no-other] [--json FILE|-] [--wait ID] [--wait-s WAIT_S]
-                  [--compact]
+usage: agentj ask [-h] [--routine SCOPE] [-o LABEL] [--preview TEXT]
+                  [--header HEADER] [--multi] [--no-other] [--json FILE|-]
+                  [--wait ID] [--wait-s WAIT_S] [--compact]
                   [question]
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--routine` | `null` | false | — | `按当前来信询问执行一次或登记范围` |
 | `question` | `null` | false | — | `问题` |
 | `-o / --option` | `null` | false | — | `选项（可重复；不给 = 开放题）/ an option (repeat; none = an open question)` |
 | `--preview` | `null` | false | — | `按顺序给选项附预览` |

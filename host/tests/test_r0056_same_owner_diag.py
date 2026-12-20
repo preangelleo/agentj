@@ -3,14 +3,15 @@
 A host-verified paired same-owner device's own forwarded task (provenance.HostDelegated kind same_owner, an ACTIVE
 same-owner relation at decision time) runs a closed diagnostic list without a card: journalctl / systemctl status for the
 agentj units, `agentj status` / `doctor --read-only --json` / the AGENTJ_READ listings, ls / find with positive grammars,
-cat / head / tail of working-folder files and exactly host.log. Every other source keeps closed_read unchanged; anything
-outside the grammars is refused (security r0 Claude + Codex must-refuse lists); UV-list actions still take the on-site card.
+cat / head / tail of working-folder files and exactly host.log. Only these commands get the diagnostic label.
+Other ordinary commands defer to the harness with an audit. UV-list actions still take the on-site card.
 
 Real Host + real Host.ask → list_approval → approval_offlist; nothing here executes a listed command (approvals only).
 Synthetic state, HOME, device and same-owner relation; PATH pinned to the system bin dirs for the executable check.
 """
 import _hermetic  # noqa: F401
 import asyncio
+import json
 import os
 import shlex
 import shutil
@@ -18,7 +19,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agentj import approval_offlist, approval_review, compose, peer_guard, provenance, uv_list
+from agentj import approval_offlist, approval_review, approvals, compose, peer_guard, provenance, uv_list
 from agentj.same_owner import ForwardSend, SameOwner
 import test_heartbeat_readonly_cards_0306 as hb
 
@@ -86,8 +87,16 @@ class _Fixture(hb._Base):
 
     async def ask(self, send, tool, inp):
         self.h.agent.cur_send = send
+        src = approval_offlist.source(self.h)
+        offset = self.st.log_path.stat().st_size
         task = asyncio.create_task(self.h.ask(tool, inp, batch=False, _harness_permission=True))
         kind, result = await self.outcome(task)
+        if kind == 'none' and result['behavior'] == 'allow':
+            events = [json.loads(line) for line in self.st.log_path.read_bytes()[offset:].splitlines()]
+            row, = [e for e in events if e['ev'] == 'ask_done']
+            self.assertEqual((row['decision'], row['card'], row['source_type'], row['trust'], row['tool']),
+                             ('allow', False, src['type'], src['trust'], tool))
+            self.assertEqual(row['detail'], dict(turn=self.h.cur_turn, target_sha256=approvals.input_digest(inp)))
         return kind, (result or {}).get('behavior') if kind == 'none' else result, (result or {}).get('reason') if kind == 'none' else None
 
     async def bash(self, send, command):
@@ -175,30 +184,31 @@ class Matrix(_Fixture):
                 with self.subTest(source=name, command=command):
                     kind, behavior, reason = await self.bash(send, 'cd ' + str(self.cwd) + ' && ' + command)
                     self.assertEqual('none', kind)
-                    if tier in ('diag', 'owner'):
+                    if tier != 'host_read':
                         want = 'allow'
-                    else:     # closed_read unchanged: only the host_read agentj listing shapes pass for host_read
-                        want = 'allow' if tier == 'host_read' and command in ('agentj card list', 'agentj uv list') else 'deny'
+                    else:     # The host's explicit read-only scope is unchanged.
+                        want = 'allow' if command in ('agentj card list', 'agentj uv list') else 'deny'
                     self.assertEqual(want, behavior, (name, command, reason))
-                    if tier == 'diag':
-                        self.assertEqual('off_list_diag', self.last_reason())
+                    if tier != 'host_read':
+                        self.assertEqual('off_list_diag' if tier == 'diag' else 'off_list', self.last_reason())
             with self.subTest(source=name, tool='Read host.log'):
                 kind, behavior, _ = await self.ask(send, 'Read', {'file_path': self.log})
-                self.assertEqual(('none', 'allow' if tier in ('diag', 'owner') else 'deny'), (kind, behavior))
+                self.assertEqual(('none', 'deny' if tier == 'host_read' else 'allow'), (kind, behavior))
+                if tier != 'host_read':
+                    self.assertEqual('off_list_diag' if tier == 'diag' else 'off_list', self.last_reason())
 
     def last_reason(self):
-        import json
         rows = [json.loads(line) for line in self.st.log_path.read_text().splitlines() if '"ask_done"' in line]
         return rows[-1].get('reason') if rows else None
 
     async def test_plain_reads_unchanged_for_same_owner(self):
-        # closed_read still answers first (reason off_list_read), and an off-list write is still refused.
+        # closed_read still answers first (reason off_list_read), and other ordinary requests retain the external source.
         kind, behavior, _ = await self.bash(self.same_owner(), 'cat notes.md')
         self.assertEqual(('none', 'allow', 'off_list_read'), (kind, behavior, self.last_reason()))
         for command in ('touch made.txt', 'git status', 'grep -n x notes.md', 'stat notes.md', 'rg x'):
             with self.subTest(command=command):
                 kind, behavior, _ = await self.bash(self.same_owner(), command)
-                self.assertEqual(('none', 'deny', 'off_list_write_external'), (kind, behavior, self.last_reason()))
+                self.assertEqual(('none', 'allow', 'off_list'), (kind, behavior, self.last_reason()))
 
     async def test_relation_revoked_mid_turn(self):
         send = self.same_owner()
@@ -211,7 +221,8 @@ class Matrix(_Fixture):
         self.assertEqual(('deny', 'off_list_write_external'),
                          approval_offlist.decide(self.h, 'Bash', command, str(self.cwd), src)[:2])
         kind, behavior, _ = await self.bash(send, 'tail -n 50 ' + self.log)
-        self.assertEqual(('none', 'deny'), (kind, behavior))
+        self.assertEqual(('none', 'allow', 'off_list'), (kind, behavior, self.last_reason()))
+        self.assertIsNone(approval_offlist.source(self.h).get('verified_same_owner'))
         self.relation['on'] = True
         self.h.cur_turn = 2                      # the forwarded task is no longer the running turn
         self.assertEqual('deny', approval_offlist.decide(self.h, 'Bash', command, str(self.cwd), src)[0])
@@ -247,11 +258,14 @@ class Matrix(_Fixture):
 
 
 class MustRefuse(_Fixture):
-    async def refused(self, command, reason=None, cwd=None):
-        kind, behavior, _ = await self.bash(self.same_owner(), 'cd ' + str(cwd or self.cwd) + ' && ' + command)
-        self.assertEqual(('none', 'deny'), (kind, behavior), command)
-        if reason:
-            self.assertEqual(reason, self.last_reason(), command)
+    """These shapes must stay outside closed_diag. Independent credential and UV rules still apply."""
+    async def outside_diag(self, command, reason=None):
+        # Preserve every negative grammar case. A failed diagnostic match no longer denies the native request.
+        text = 'cd ' + str(self.cwd) + ' && ' + command
+        self.assertFalse(approval_offlist.closed_diag(self.h, 'Bash', {'command': text}, str(self.cwd)), command)
+        kind, behavior, _ = await self.bash(self.same_owner(), text)
+        self.assertEqual(('none', 'deny' if reason else 'allow'), (kind, behavior), command)
+        self.assertEqual(reason or 'off_list', self.last_reason(), command)
 
     last_reason = Matrix.last_reason
 
@@ -266,14 +280,14 @@ class MustRefuse(_Fixture):
                       '-n -5', '--since yesterday', '--since "-1h"', '-S 2026-11-17', '--lines=5', '-e', '-x', '-r',
                       '--grep=x', '-u agentj -u agentj -u agentj', '--no-pager', '-n \uff15', '-n \u0665'):
             with self.subTest(extra=extra):
-                await self.refused(ok + ' ' + extra)
+                await self.outside_diag(ok + ' ' + extra)
         for command in ('journalctl --user -u "*" --no-pager', 'journalctl --user -u ssh --no-pager',
                         'journalctl --user -u agentj-other --no-pager', 'journalctl --user --no-pager',
                         'journalctl -u agentj --no-pager', 'journalctl --user -u agentj -n 5',
                         'journalctl --use -u agentj --no-pager', 'journalctl --user -u agentj --no-pag',
                         'journalctl --user --unit=agentj --no-pager', 'journalctl --file=/x'):
             with self.subTest(command=command):
-                await self.refused(command)
+                await self.outside_diag(command)
 
     @unittest.skipUnless(HAS_JOURNAL, 'needs root-owned journalctl / systemctl')
     async def test_systemctl_grammar(self):
@@ -286,7 +300,7 @@ class MustRefuse(_Fixture):
                         'systemctl --user is-active agentj agentj-rescue', 'systemctl --user cat agentj',
                         'systemctl --user show agentj', 'systemctl --user list-units'):
             with self.subTest(command=command):
-                await self.refused(command)
+                await self.outside_diag(command)
 
     async def test_find_grammar(self):
         outside = self.outside
@@ -300,13 +314,14 @@ class MustRefuse(_Fixture):
                         'find . -printf %p', 'find . -name -exec', 'find . -maxdepth \uff12', 'find ' + str(outside), 'find ~/other', 'find ..',
                         'find sub ' + str(outside), 'find "*"'):
             with self.subTest(command=command):
-                await self.refused(command)
-        await self.refused('find . -newer ' + str(self.secret), 'off_list_credential')
-        # A start point that holds the home folder or Agent J's state dir lists their names: refused.
+                await self.outside_diag(command)
+        await self.outside_diag('find . -newer ' + str(self.secret), 'off_list_credential')
+        # Wider search roots cannot carry the diagnostic label.
         src = self.diag_src()
         for cwd in (self.root, self.home):
             with self.subTest(cwd=cwd):
-                self.assertEqual('deny', approval_offlist.decide(self.h, 'Bash', {'command': 'find . -maxdepth 1'}, str(cwd), src)[0])
+                self.assertEqual(('allow', 'off_list'), approval_offlist.decide(
+                    self.h, 'Bash', {'command': 'find . -maxdepth 1'}, str(cwd), src)[:2])
 
     def diag_src(self):
         self.h.agent.cur_send = self.same_owner()
@@ -317,42 +332,46 @@ class MustRefuse(_Fixture):
     async def test_ls_grammar(self):
         os.symlink(self.st.root, self.cwd / 'state-link')
         os.symlink(self.home / '.ssh', self.cwd / 'ssh-link')
+        for command in ('ls -la state-link', 'ls -L state-link'):
+            await self.outside_diag(command, 'off_list_private_state')
+        await self.outside_diag('ls -la ssh-link', 'off_list_credential')
         for command in ('ls -R', 'ls -lR', 'ls -laR sub', 'ls --recursive', 'ls -L', 'ls -lL', 'ls -H',
-                        'ls --dereference', 'ls -la state-link', 'ls -la ssh-link', 'ls -L state-link', 'ls ../other-logs',
+                        'ls --dereference', 'ls ../other-logs',
                         'ls ' + str(self.outside), 'ls -I x', 'ls --hide=x', 'ls -w 5', 'ls *.md', 'ls --color=always'):
             with self.subTest(command=command):
-                await self.refused(command)
+                await self.outside_diag(command)
 
     async def test_reader_operands(self):
         state = self.st.root
         (state / 'approvals.log').write_text('synthetic\n')
         (state / 'host.log.1').write_text('synthetic\n')
         (state / 'cloud.json').write_text('{}\n')
-        await self.refused('tail -n 50 ' + str(state / 'approvals.log'), 'off_list_private_state')
-        await self.refused('tail ' + str(state / 'host.log.1'), 'off_list_private_state')
-        await self.refused('cat ' + self.log + '/../cloud.json', 'off_list_private_state')
-        await self.refused('cat ' + str(state / 'devices.json'))
+        await self.outside_diag('tail -n 50 ' + str(state / 'approvals.log'), 'off_list_private_state')
+        await self.outside_diag('tail ' + str(state / 'host.log.1'), 'off_list_private_state')
+        await self.outside_diag('cat ' + self.log + '/../cloud.json', 'off_list_private_state')
+        await self.outside_diag('cat ' + str(state / 'devices.json'), 'off_list_private_state')
+        await self.outside_diag('cat ' + str(state) + '/*.log', 'off_list_private_state')
         (self.root / '.env').write_text('SYNTHETIC=1\n')
-        await self.refused('cat ../.env', 'off_list_credential')
+        await self.outside_diag('cat ../.env', 'off_list_credential')
         for command in ('tail -f ' + self.log, 'tail -F ' + self.log, 'tail --follow=name ' + self.log,
-                        'tail -n 5 -f ' + self.log, 'cat ' + str(state) + '/*.log', 'cat *.md',
+                        'tail -n 5 -f ' + self.log, 'cat *.md',
                         'cat notes.md | head -5', 'cat notes.md 2>/dev/null', 'cat notes.md > copy.md',
                         'cat $(echo notes.md)', 'cat `echo notes.md`', 'cat ' + str(self.outside / 'job.log'),
                         'wc --files0-from=notes.md', 'head -c 5 ' + self.log + ' ' + str(self.outside / 'job.log')):
             with self.subTest(command=command):
-                await self.refused(command)
+                await self.outside_diag(command)
 
     async def test_host_log_links_and_ancestors(self):
         os.symlink(self.log, self.cwd / 'link.log')
-        await self.refused('cat link.log')
+        await self.outside_diag('cat link.log')
         alias = self.root / 'state-alias'
         os.symlink(self.st.root, alias)
-        await self.refused('tail -n 5 ' + str(alias / 'host.log'))
+        await self.outside_diag('tail -n 5 ' + str(alias / 'host.log'))
         kind, behavior, _ = await self.ask(self.same_owner(), 'Read', {'file_path': str(alias / 'host.log')})
-        self.assertEqual(('none', 'deny'), (kind, behavior))
-        os.link(self.log, self.cwd / 'twin.log')         # host.log now has two links: neither name passes
-        await self.refused('cat twin.log')
-        await self.refused('tail -n 5 ' + self.log)
+        self.assertEqual(('none', 'allow', 'off_list'), (kind, behavior, self.last_reason()))
+        os.link(self.log, self.cwd / 'twin.log')         # Neither name should match closed_diag.
+        await self.outside_diag('cat twin.log')
+        await self.outside_diag('tail -n 5 ' + self.log, 'off_list_private_state')
 
     async def test_host_log_swapped_or_ancestor_replaced(self):
         src = self.diag_src()
@@ -366,16 +385,16 @@ class MustRefuse(_Fixture):
         fake = self.cwd / 'journalctl'; fake.write_text('#!/bin/sh\n'); fake.chmod(0o755)
         for path in (str(self.cwd) + ':' + SYSTEM_PATH, '.:' + SYSTEM_PATH, ':' + SYSTEM_PATH, 'bin:' + SYSTEM_PATH):
             with self.subTest(path=path), mock.patch.dict(os.environ, {'PATH': path}):
-                await self.refused('journalctl --user -u agentj --no-pager')
+                await self.outside_diag('journalctl --user -u agentj --no-pager')
         user_bin = self.root / 'ubin'; user_bin.mkdir()
         for name in ('journalctl', 'ls', 'cat'):
             exe = user_bin / name; exe.write_text('#!/bin/sh\n'); exe.chmod(0o755)
         with mock.patch.dict(os.environ, {'PATH': str(user_bin) + ':' + SYSTEM_PATH}):
             for command in ('journalctl --user -u agentj --no-pager', 'ls -lt', 'cat ' + self.log):
                 with self.subTest(command=command):        # an owner-writable look-alike of a system tool
-                    await self.refused(command)
+                    await self.outside_diag(command)
         (self.bindir / 'agentj').chmod(0o777)
-        await self.refused('agentj status')
+        await self.outside_diag('agentj status')
         (self.bindir / 'agentj').chmod(0o755)
         for command in ('./journalctl --user -u agentj --no-pager', 'PATH=. journalctl --user -u agentj --no-pager',
                         'env PATH=. journalctl --user -u agentj --no-pager', 'SYSTEMD_PAGER=sh journalctl --user -u agentj --no-pager',
@@ -383,7 +402,7 @@ class MustRefuse(_Fixture):
                         'sudo journalctl --user -u agentj --no-pager', 'timeout 5 journalctl --user -u agentj --no-pager',
                         'bash -c "journalctl --user -u agentj --no-pager"'):
             with self.subTest(command=command):
-                await self.refused(command)
+                await self.outside_diag(command)
 
     async def test_agentj_shapes(self):
         for command in ('agentj doctor --json', 'agentj doctor', 'agentj doctor --reconnect', 'agentj doctor --offline --json',
@@ -391,7 +410,7 @@ class MustRefuse(_Fixture):
                         'agentj status --json', 'agentj status x', 'agentj card todo add --text x', 'agentj friends list',
                         'agentj --instance 2 status', 'agentj service status', 'agentj busy run -- ls'):
             with self.subTest(command=command):
-                await self.refused(command)
+                await self.outside_diag(command)
 
     async def test_uv_list_still_takes_the_on_site_card(self):
         target = str(self.st.root / 'devices.json')
@@ -399,29 +418,30 @@ class MustRefuse(_Fixture):
                                          env=uv_list.host_environment(self.h)))
         kind, uv, _ = await self.ask(self.same_owner(), 'Write', {'file_path': target, 'content': '{}'})
         self.assertEqual(('card', True), (kind, uv))
-        # `agentj revoke` is UV-gated inside the ctl op itself (uv_required); as a Bash request from the same-owner
-        # turn it is not on the diagnostic list, so it is refused here before it could reach that op.
+        # Native fingerprint classification still requires UV for a revoke.
         command = {'command': 'agentj revoke synthetic-device'}
         self.assertFalse(uv_list.required('Bash', command, cwd=str(self.cwd), env=uv_list.host_environment(self.h)))
-        kind, behavior, _ = await self.ask(self.same_owner(), 'Bash', command)
-        self.assertEqual(('none', 'deny'), (kind, behavior))
+        kind, uv, _ = await self.ask(self.same_owner(), 'Bash', command)
+        self.assertEqual(('card', True), (kind, uv))
 
     async def test_shell_expansion_is_refused(self):
         # security r1 F1 (Claude): danger.lex leaves these unexpanded; the harness shell turns them into find actions.
         log = self.log
+        for command in ('tail -n 5 ' + log + '{,.1}', 'tail -n 5 "' + log + '"{,.1}'):
+            await self.outside_diag(command, 'off_list_private_state')
         for command in ('find . -name {x,-delete}', 'find . -name {"*",-fprint,/tmp/o}', r'find . -name {x,-exec,id,\;}',
                         'find sub -path {x,-delete}', 'find . -iname {a,-fls,out}', 'find . -name x${IFS}-delete',
                         'find . -name x$IFS-delete', 'find . -name *', 'find . -name "x"{,} -print', r'find . -name x\ -delete',
                         'find . -name "$(id)"', 'find . -name "`id`"', 'find . -name "x', 'find . -name ~',
-                        'cat notes.md${IFS}/etc/hostname', 'tail -n 5 ' + log + '{,.1}', 'tail -n 5 "' + log + '"{,.1}',
+                        'cat notes.md${IFS}/etc/hostname',
                         'journalctl --user -u agentj{,-x} --no-pager', 'journalctl --user -u "$U" --no-pager',
                         'systemctl --user is-active agentj{,}', 'agentj status{,}', 'ls -lt ~', 'ls -lt s*', 'ls "s*"',
                         'cat "notes.md"*', 'head -n 5 [n]otes.md', 'cat no?es.md'):
             with self.subTest(command=command):
-                await self.refused(command)
+                await self.outside_diag(command)
         # The planted-file case: with files `a` and `-delete` here, an unquoted `*` would become `-name a -delete`.
         (self.cwd / 'a').write_text('x'); (self.cwd / '-delete').write_text('x')
-        await self.refused('find . -name *')
+        await self.outside_diag('find . -name *')
         for command in ('find . -maxdepth 2 -name "*.md" -type f -print', "find . -name '*.md'", 'find sub -path "*sub*"'):
             with self.subTest(allowed=command):
                 kind, behavior, _ = await self.bash(self.same_owner(), command)
@@ -443,7 +463,7 @@ class MustRefuse(_Fixture):
                         'cd ' + str(self.cwd) + '  && ls -lt', 'find . -name “x”', 'find . -name "x', "ls 'a\"b'"):
             with self.subTest(command=command):
                 kind, behavior, _ = await self.bash(self.same_owner(), command)
-                self.assertEqual(('none', 'deny'), (kind, behavior), command)
+                self.assertEqual(('none', 'allow', 'off_list'), (kind, behavior, self.last_reason()), command)
         for command in ('find . -maxdepth 2 -name "*.md" -type f -print', 'ls -lt', 'tail -n 5 ' + self.log,
                         'cd ' + str(self.cwd) + ' && ls -lt'):
             with self.subTest(allowed=command):
@@ -462,14 +482,14 @@ class MustRefuse(_Fixture):
                             'cd ' + lnk + ' && ls -la'):
                 with self.subTest(source=type(send).__name__, command=command):
                     kind, behavior, _ = await self.bash(send, command)
-                    self.assertEqual(('none', 'deny'), (kind, behavior))
+                    self.assertEqual(('none', 'allow', 'off_list'), (kind, behavior, self.last_reason()))
         # closed_diag also refuses a typed dir that is not already its own normal path (closed_read keeps `/./` and `//`,
         # which land in the same physical folder, for its own shapes).
         for command in ('cd ' + str(self.cwd) + '/./sub && ls -lt', 'cd ' + str(self.cwd) + '//sub && ls -lt',
                         'cd ' + str(self.cwd) + '/sub/.. && ls -lt'):
             with self.subTest(diag=command):
                 kind, behavior, _ = await self.bash(self.same_owner(), command)
-                self.assertEqual(('none', 'deny'), (kind, behavior))
+                self.assertEqual(('none', 'allow', 'off_list'), (kind, behavior, self.last_reason()))
         for send in (self.same_owner(), friend):          # the plain forms still work
             kind, behavior, _ = await self.bash(send, 'cd ' + str(self.cwd / 'sub') + ' && ls -la')
             self.assertEqual(('none', 'allow'), (kind, behavior))
@@ -483,7 +503,7 @@ class MustRefuse(_Fixture):
                             'wc -l [n]otes.md', 'cat "notes.md"*'):
                 with self.subTest(source=type(send).__name__, command=command):
                     kind, behavior, _ = await self.bash(send, command)
-                    self.assertEqual(('none', 'deny'), (kind, behavior))
+                    self.assertEqual(('none', 'allow', 'off_list'), (kind, behavior, self.last_reason()))
 
     async def test_seat_rechecked_after_the_audit_await(self):
         # security r1 F2 (Codex): the relation / turn / stop state changing while the audit row is written → refused.
@@ -509,12 +529,11 @@ class MustRefuse(_Fixture):
         self.assertEqual(('none', 'allow'), (kind, behavior))
 
     async def test_same_owner_money_and_irreversible_never_run(self):
-        # A charge / IRREVERSIBLE call from the same-owner device: not on the diagnostic list → refused, no card,
-        # never `fingerprint_headless` (same_owner is not a FINGERPRINT_SOURCES owner type).
+        # Neither a charge nor a force push inherits owner approval from the diagnostic seat.
         for command in ('stripe charges create --amount 100 --currency usd', 'git push --force origin main'):
             with self.subTest(command=command):
                 kind, behavior, _ = await self.bash(self.same_owner(), command)
-                self.assertEqual(('none', 'deny'), (kind, behavior))
+                self.assertEqual(('card', True), (kind, behavior))
                 self.assertNotEqual('fingerprint_headless', self.last_reason())
 
     def test_peer_reply_still_passes_the_outbound_gate(self):

@@ -15,8 +15,7 @@ def agent(src):
 async def actual_native_permission(case, adapter, owner):
     """Real Host answer for the served native request, with source left intact.
 
-    0.30.7 ADR-0307-offlist: `git push` is off the card list, so the real Host answers at once without a card: the
-    owner's own turn is allowed, an unknown / system (host_read) turn's off-list write is refused with the reason."""
+    Only a dedicated read-only host notice retains a write restriction."""
     import test_p568_task_source as source_fixture
     from test_p551_confirm_levels import Base
     rig = Base(); rig.setUp()
@@ -26,8 +25,11 @@ async def actual_native_permission(case, adapter, owner):
         result = await source_fixture.off_list(rig, adapter.hook_event({
             'hook_event_name':'PermissionRequest','session_id':'owner',
             'tool_name':'Bash','tool_input':{'command':'git push origin'}}))
-        case.assertEqual(result['hookSpecificOutput']['decision']['behavior'], 'allow' if owner else 'deny')
-        case.assertEqual(rig.last()['reason'], 'off_list' if owner else 'off_list_write_' + ('unknown' if source.get('kind') == 'unknown' else 'host_read'))
+        allowed = owner or source.get('kind') == 'unknown'
+        case.assertEqual(result['hookSpecificOutput']['decision']['behavior'], 'allow' if allowed else 'deny')
+        case.assertEqual(rig.last()['reason'], 'off_list' if allowed else 'off_list_write_host_read')
+        if source.get('kind') == 'unknown':
+            case.assertEqual(rig.last()['source'], 'unknown')
         case.assertEqual(p.turn_source(adapter), source)
         if not getattr(case,'_real_peer_isolation_checked',False):
             await source_fixture.guest_boundary(case)
@@ -204,16 +206,20 @@ class Consumers(unittest.IsolatedAsyncioTestCase):
                 h = _host(st, [])
                 h.agent = NS(kind='codex', status='idle', cur_send=NS(source=src))
                 h._approvers = lambda: []
-                refused = await h.ask('Bash', {'command': 'rm -rf /tmp/owned-fixture'}, _harness_permission=True)
+                decision = await h.ask('Bash', {'command': 'rm -rf /tmp/owned-fixture'}, _harness_permission=True)
                 await diskq.aflush()
-                expected = 'off_list' if owner else 'off_list_write_' + ('unknown' if src is None else 'host_read')
-                if owner:
-                    self.assertEqual(refused.get('behavior'), 'allow')
-                    self.assertIsNone(refused.get('reason'))
-                    self.assertEqual(approvals.read_log(st)[-1]['reason'], expected)
+                allowed = owner or src is None
+                expected = 'off_list' if allowed else 'off_list_write_host_read'
+                self.assertEqual(decision['behavior'], 'allow' if allowed else 'deny')
+                if allowed:
+                    self.assertIsNone(decision.get('reason'))
                 else:
-                    self.assertEqual(refused.get('reason'), expected)
-                    self.assertEqual(approvals.read_log(st)[-1]['reason'], expected)
+                    self.assertEqual(decision['reason'], expected)
+                row = approvals.read_log(st)[-1]
+                self.assertEqual(row['reason'], expected)
+                self.assertEqual(row['decision'], decision['behavior'])
+                if src is None:
+                    self.assertEqual(row['source'], 'unknown')
                 self.assertEqual(h.agent.cur_send.source, src)
                 h.seat_refusal = lambda: False
                 h.sends = NS(used=lambda *a: False, full=lambda *a: False)
@@ -290,11 +296,11 @@ class Consumers(unittest.IsolatedAsyncioTestCase):
                 oc.out_src = p.normalize(src); oc._reply_permission=AsyncMock()
                 oc.client=NS(request=AsyncMock())
                 # 0.30.7 ADR-0307-offlist: off-list, no card; a workflow-CEO OpenCode outside a task scope is a background
-                # harness (typed unknown, never the main turn's source), so its off-list write is refused at once.
+                # harness. The audit must keep its unknown source, never the main turn's authority.
                 with p.request_source(src):
                     await source_fixture.off_list(rig, oc._decide('r', {'permission':'bash','patterns':['git push origin']}, asyncio.get_running_loop().create_future()))
-                self.assertEqual(oc._reply_permission.await_args.args[1], 'reject')
-                self.assertEqual(rig.last()['reason'], 'off_list_write_unknown')
+                self.assertEqual(oc._reply_permission.await_args.args[1], 'once')
+                self.assertEqual((rig.last()['reason'], rig.last()['source']), ('off_list', 'unknown'))
                 self.assertEqual(oc.out_src,p.normalize(src))
             await source_fixture.guest_boundary(self)
         finally: rig.doCleanups()

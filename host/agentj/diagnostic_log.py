@@ -65,6 +65,12 @@ def record(ev, fields, allowed):
                 cut[0] = True
                 break
             out[key] = value(fields[key], DEPTH if key in priority and type(fields[key]) in (dict, list, tuple) else 0)
+    # Numeric runs in a canonical SHA-256 can look like phone numbers. Only
+    # retain the exact host-generated field, never a path or free-form text.
+    detail = fields.get("detail")
+    if (ev in ("native_request", "ask_done") and type(detail) is dict and type(out.get("detail")) is dict
+            and type(digest := detail.get("target_sha256")) is str and re.fullmatch("[0-9a-f]{64}", digest)):
+        out["detail"]["target_sha256"] = digest
     if cut[0]:
         out["diagnostic_truncated"] = True
     return out

@@ -23,23 +23,20 @@ class Trash(unittest.TestCase):
                 self.assertIn('credentials', danger.classify_shared('Bash', {'command': cmd}).cats, cmd)
 
     def test_reversible_trash_keeps_permanent_and_secret_floors(self):
-        # 0313-open ruling 4 (Jarvis 2026-12-07): ADR-uv-list (230e3d150f) — none of these is on the fingerprint list, so
-        # the policy floor is exactly 'none' (the harness decides, no card). The floors moved to ADR-0308-fingerprint-scope
-        # C: the main thread's native deletion is denied with the `agentj delete` hint (Agent J trashbin, restorable), and
-        # emptying the OS trash — irreversible, so per ruling 3 — is denied the same way; a host-marked user automation
-        # keeps real deletion. `agentj trash ~/.ssh/<key>` really lands in the trashbin and restores (below).
+        # Explicit trash remains reversible. Native deletion is only observed.
         from agentj import confirm_tier, delete_redirect
         for command in ('agentj trash -- sample.txt', 'gio trash -- sample.txt', 'trash-put sample.txt'):
             self.assertNotEqual(confirm_tier.agent_requirement('Bash', {'command': command}), 'uv', command)
-            self.assertIsNone(delete_redirect.denial(None, 'Bash', {'command': command}), command)
+            self.assertIsNone(delete_redirect.native_delete('Bash', {'command': command}), command)
         for command, shape in (('trash --empty', 'trash --empty'), ('gio trash --empty', 'gio trash --empty'),
                                ('rm ~/owner-notes.txt', 'rm')):
             self.assertEqual(confirm_tier.agent_requirement('Bash', {'command': command}), 'none', command)
-            self.assertEqual(delete_redirect.denial(None, 'Bash', {'command': command}), delete_redirect.hint(shape), command)
-            self.assertIsNone(delete_redirect.denial({'_delete_mode': 'real'}, 'Bash', {'command': command}), command)
+            host = mock.Mock(cur_turn=7)
+            self.assertIsNone(delete_redirect.audit('Bash', {'command': command}, host=host))
+            self.assertEqual(host.st.log.call_args.kwargs['program'], shape)
         self.assertEqual(confirm_tier.agent_requirement('Bash', {'command': 'agentj trash ~/.ssh/id_ed25519'}), 'none')
-        self.assertIsNone(delete_redirect.denial(None, 'Bash', {'command': 'agentj trash ~/.ssh/id_ed25519'}))
-        # what the redirect leads to: `agentj trash|delete <path>` = trash.put — in the bin, then restored byte-identical
+        self.assertIsNone(delete_redirect.native_delete('Bash', {'command': 'agentj trash ~/.ssh/id_ed25519'}))
+        # Explicit trash: `agentj trash|delete <path>` = trash.put — in the bin, then restored byte-identical
         with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMP")) as d, self._env(d):
             home = pathlib.Path(d) / 'home'
             (home / '.ssh').mkdir()

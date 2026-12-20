@@ -81,12 +81,12 @@ class LocalCompletion(journeys.Native):
         trust_taint.mark(self.agent, 'web')
         await self.begin()
         self.assertTrue(trust_taint.foreign_read(self.agent))
-        await self.check('out', 'Bash', {'command': journeys.DISPATCH}, 'owner_remote', 'deny')
+        await self.check('out', 'Bash', {'command': journeys.DISPATCH}, 'owner_remote', 'allow')
         self.assertFalse(self.cards())
 
     async def test_external_after_completion(self):
         await self.begin()
         self.assertFalse(trust_taint.foreign_read(self.agent))
         trust_taint.mark(self.agent, 'mail')
-        await self.check('out', 'Bash', {'command': journeys.DISPATCH}, 'owner_remote', 'deny')
+        await self.check('out', 'Bash', {'command': journeys.DISPATCH}, 'owner_remote', 'allow')
         self.assertFalse(self.cards())

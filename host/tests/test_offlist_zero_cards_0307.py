@@ -4,7 +4,7 @@ Chairman 11-08 / 11-10: 「只有符合白名单的才弹窗，不在白名单�
 Matrix: common off-list commands × every turn source the host injects × every entry an adapter uses
 (Claude permission connection, Codex native approval, the harness-flagged Host.ask used by OpenCode / ACP / shared
 sessions, and the unflagged Host.ask used by owner channels / shared risk / Codex forms). Assert zero cards; reads are
-allowed; writes follow the trust tier; credentials and Agent J's private state are refused everywhere; the UV list
+allowed; ordinary writes retain their source; credentials and Agent J's private state are refused everywhere; the UV list
 still opens a (UV) card. Typed source labels are never `unknown` for host-injected turns. Real Host + real
 list_approval; synthetic state, HOME and device only.
 """
@@ -16,21 +16,20 @@ import os
 import unittest
 from unittest import mock
 
-from agentj import approval_offlist, approval_review, compose, elevate, provenance
+from agentj import approval_offlist, approval_review, approvals, compose, elevate, provenance
 from agentj.same_owner import ForwardSend
 import test_heartbeat_readonly_cards_0306 as base
 
 OFF_LIST_READS = ('agentj card todo due', 'agentj card list', 'agentj status', 'ls -la', 'git status', 'pwd',
                   'cat notes.md', 'head -n 5 notes.md', 'wc -l notes.md', 'grep -n synthetic notes.md',
                   'sed -n 1,5p notes.md')
-# security r1 C1/C2/H2: host_read / external / unknown turns run only the closed read list (cwd files, ls, pwd, git
-# status; host_read also the exact agentj listing shapes). Everything else is refused — still without a card.
+# Only scoped Host jobs use the closed read list. An incoming automation is a message.
 CLOSED = {'ls -la', 'pwd', 'cat notes.md', 'head -n 5 notes.md', 'wc -l notes.md'}
 HOST_READ_AGENTJ = {'agentj card todo due', 'agentj card list'}
 
 
-def expect_read(trust, command):
-    if trust in ('owner', 'host') or command in CLOSED:
+def expect_read(name, trust, command):
+    if trust != 'host_read' or name == 'automation' or command in CLOSED:
         return 'allow'
     return 'allow' if trust == 'host_read' and (command in HOST_READ_AGENTJ or command == 'git status') else 'deny'   # r2 N3
 OFF_LIST_WRITE = 'touch made-by-turn.txt'
@@ -138,7 +137,7 @@ class ZeroCardGate(_Matrix):
                 for command in OFF_LIST_READS:
                     with self.subTest(source=name, entry=entry, command=command):
                         kind, behavior = await self.run_one(entry, send, extra, 'Bash', {'command': 'cd ' + str(self.cwd) + ' && ' + command})
-                        self.assertEqual(('none', expect_read(trust, command)), (kind, behavior))
+                        self.assertEqual(('none', expect_read(name, trust, command)), (kind, behavior))
                 with self.subTest(source=name, entry=entry, tool='Read'):
                     kind, behavior = await self.run_one(entry, send, extra, 'Read', {'file_path': str(self.cwd / 'notes.md')})
                     self.assertEqual(('none', 'allow'), (kind, behavior))
@@ -149,7 +148,17 @@ class ZeroCardGate(_Matrix):
                 with self.subTest(source=name, entry=entry):
                     kind, behavior = await self.run_one(entry, send, extra, 'Bash', {'command': 'cd ' + str(self.cwd) + ' && ' + OFF_LIST_WRITE})
                     self.assertEqual('none', kind)
-                    self.assertEqual('allow' if trust in ('owner', 'host') else 'deny', behavior)
+                    allowed = trust != 'host_read' or name == 'automation'
+                    self.assertEqual('allow' if allowed else 'deny', behavior)
+                    if allowed and trust not in ('owner', 'host'):
+                        self.check_audit('Bash', 'off_list')
+
+    def check_audit(self, tool, reason):
+        src = approval_offlist.source(self.h)
+        row = approvals.read_log(self.st)[-1]
+        self.assertEqual((row['source'], row['tool'], row['decision'], row['reason']),
+                         (src['type'], tool, 'allow', reason))
+        self.assertNotIn(src['trust'], ('owner', 'host'))
 
     async def test_credentials_and_private_state_refused_for_every_source(self):
         leveldb = self.st.root / 'browser' / 'profile' / 'Default' / 'Local Storage' / 'leveldb'
@@ -166,6 +175,10 @@ class ZeroCardGate(_Matrix):
                     self.assertEqual(('none', 'deny'), (kind, behavior))
 
     async def test_external_reads_cannot_reach_the_network(self):
+        # Existing credential and state checks apply independently of the request source.
+        protected = {'cat ~/.s*/id_*', 'cd ~ && cat .ssh/id_synthetic', 'cat $HOME/.ssh/id_synthetic',
+                     'cat link.md', 'cd sub && cd .ssh && cat id_synthetic', 'cd state && cat devices.json',
+                     'cd sub/.ssh && ls'}
         os.symlink(self.secret, self.cwd / 'link.md'); os.link(self.cwd / 'notes.md', self.cwd / 'hard.md')
         (self.cwd / 'sub' / '.ssh').mkdir(parents=True); (self.cwd / 'sub' / '.ssh' / 'id_synthetic').write_text('x\n')
         os.symlink(self.st.root, self.cwd / 'state')
@@ -185,16 +198,21 @@ class ZeroCardGate(_Matrix):
                             # security r2 N1: stepwise cd into a credential / state dir, then a bare name
                             'cd sub && cd .ssh && cat id_synthetic', 'cd state && cat devices.json', 'cd sub/.ssh && ls'):
                 with self.subTest(source=name, command=command):
-                    if command == 'agentj inbox avatar-log' and name in ('automation', 'background_done'):
-                        continue     # host_read turns (their reply goes to the owner only) keep the exact listing shapes
                     kind, behavior = await self.run_one('flagged', send, extra, 'Bash', {'command': 'cd ' + str(self.cwd) + ' && ' + command})
-                    self.assertEqual(('none', 'deny'), (kind, behavior))
+                    listing = command == 'agentj inbox avatar-log' and name in ('automation', 'background_done')
+                    allowed = listing or (name != 'background_done' and command not in protected)
+                    self.assertEqual(('none', 'allow' if allowed else 'deny'), (kind, behavior))
+                    if allowed:
+                        self.check_audit('Bash', 'off_list_read' if listing else 'off_list')
         for tool, inp in (('Grep', {'pattern': 'x', 'path': str(self.home)}), ('Glob', {'pattern': '**/id_*'}),
                           ('Read', {'file_path': str(self.cwd / 'link.md')}), ('Read', {'file_path': str(self.cwd / 'hard.md')}),
                           ('Read', {'file_path': str(self.root / 'outside.md')})):
             with self.subTest(tool=tool, inp=inp):
                 kind, behavior = await self.run_one('flagged', *self.sources.all()['webhook'][:2], tool, inp)
-                self.assertEqual(('none', 'deny'), (kind, behavior))
+                protected_link = inp.get('file_path') == str(self.cwd / 'link.md')
+                self.assertEqual(('none', 'deny' if protected_link else 'allow'), (kind, behavior))
+                if not protected_link:
+                    self.check_audit(tool, 'off_list')
 
     async def test_owner_and_host_never_read_credentials_through_globs_or_at_files(self):
         (self.cwd / '.env').write_text('SYNTHETIC=1\n')
@@ -248,8 +266,12 @@ class ZeroCardGate(_Matrix):
         send, extra, _ = self.sources.all()['webhook']
         self.h.agent.cur_send = send
         r = await self.h.ask('Bash', {'command': 'touch x'}, batch=False, _harness_permission=True)
+        self.assertEqual('allow', r['behavior'])
+        self.check_audit('Bash', 'off_list')
+        r = await self.h.ask('Bash', {'command': 'cat ' + str(self.secret)}, batch=False, _harness_permission=True)
         self.assertEqual('deny', r['behavior'])
-        self.assertIn('Webhook', r['message']); self.assertIn('不是主人拒绝', r['message'])
+        self.assertIn('agentj secret run', r['message'])
+        self.assertIn('Webhook', approval_offlist.source(self.h)['label'])
 
 
 class TypedSource(_Matrix):

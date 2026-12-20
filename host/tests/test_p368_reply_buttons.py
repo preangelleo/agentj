@@ -74,8 +74,10 @@ class AskLimits(unittest.TestCase):
         import json
         from contextlib import redirect_stdout
         from unittest.mock import patch
-        a = argparse.Namespace(json=None, question="Q?", option=["一" * 13, "B"], preview=None, header=None, multi=False,
-                               no_other=False, wait_id=None, wait_s=1, compact=True)
+        parser = argparse.ArgumentParser()
+        ask.add_parser(parser.add_subparsers())
+        a = parser.parse_args(["ask", "Q?", "-o", "一" * 13, "-o", "B", "--wait-s", "1", "--compact"])
+        self.assertIsNone(a.routine)
         out = io.StringIO()
         with patch("agentj.names.ctl_call", side_effect=lambda st, req, **k: {"ok": True, "questions": ask.build(req["questions"])}), \
              patch("agentj.state.State"), redirect_stdout(out), self.assertRaises(SystemExit) as ex:

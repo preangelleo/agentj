@@ -72,25 +72,22 @@ class FriendHandoffTurn(_Checks, unittest.IsolatedAsyncioTestCase):
         lines, log = [], self.host.st.log
         with mock.patch.object(self.host.st, "log", side_effect=lambda ev, **kw: (lines.append((ev, kw)), log(ev, **kw))[1]):
             got, res = await self.ask_in(send, "Bash", {"command": "touch made-by-friend-turn.txt"})
-        # ADR-0307-offlist: still refused without a card — only the named source changes from 「来源未知」 to the friend
-        self.assertEqual((got, res["behavior"], res["reason"]), ("done", "deny", "off_list_write_external"), res)
-        self.assertEqual(self.reasons()[n:], ["off_list_write_external"])
-        self.assertNotIn("来源未知", res["message"])
+        self.assertEqual((got, res["behavior"], res.get("reason")), ("done", "allow", None), res)
+        self.assertEqual(self.reasons()[n:], ["off_list"])
+        self.assertNotIn("message", res)
         done = [kw for ev, kw in lines if ev == "ask_done"]
         self.assertEqual([(d["source_type"], d["trust"], d["card"]) for d in done], [("friend", "external", False)])
 
 
     async def test_plain_reply_to_the_friend_stays_refused_without_a_card(self):
-        """security r2 F2 (CEO decision under ruling 8 「权限仍只是受限」): ADR-0304's no-card `off_list_handoff_reply` stays
-        unreachable, as on base 65cf4f100b — a plain `friends tell --reply-to` is refused without a card (base: the same
-        refusal, labelled unknown). The reply goes through the existing `--sandbox-card` FriendsTellOnce UV card."""
+        """Ordinary shell approval does not confer a FriendsTellOnce business grant."""
         self.no_jev()
         k, m, a, send = await self.click()
         n = len(self.reasons())
         cmd = f"agentj friends tell {k.id} --reply-to {m['mid']} 周五可以发货。"
         got, res = await self.ask_in(send, "Bash", {"command": cmd})
-        self.assertEqual((got, res.get("behavior"), res.get("reason")), ("done", "deny", "off_list_write_external"), res)
-        self.assertEqual(self.reasons()[n:], ["off_list_write_external"])
+        self.assertEqual((got, res.get("behavior"), res.get("reason")), ("done", "allow", None), res)
+        self.assertEqual(self.reasons()[n:], ["off_list"])
         self.assertNotIn("off_list_handoff_reply", self.reasons())
         self.assertEqual(self.host.asks, {})
 

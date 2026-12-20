@@ -1,7 +1,7 @@
 """0311-systurn-tools (paid customer mail 12-06): host-issued system turns — a background job's completion, an
 automation's `agentj notify` post, the compaction recovery — ask the Agent to check reports and run `agentj card todo
-due`. Those read-only steps must run without the owner; writes, outbound sends and approvals stay refused, and a turn
-the host itself wrote is never labelled 「来源未知」.
+due`. Explicit read-only turns keep their bounds. Ordinary automation can act off-list, without inheriting an owner
+identity or attributing unrelated reads to the attachment.
 
 Real Host.ask / Board / Notifier (test_p450's harness: real processes, kernel launch evidence). Fake HOME, temp dirs.
 """
@@ -16,7 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import approval_offlist, approvals, notify  # noqa: E402
+from agentj import approval_offlist, approvals, notify, policy_registry  # noqa: E402
 from agentj.compose import Send  # noqa: E402
 from agentj import provenance  # noqa: E402
 
@@ -156,6 +156,17 @@ class SystemTurnReads(LaunchSource):
         self.assert_refused(self.outside_writes() + (("Read", {"file_path": str(self.report)}),
                                                      ("Bash", {"command": "agentj card todo due"})))
 
+    def assert_automation(self, items, reason="off_list"):
+        # Ordinary automation is allowed, but only a bound read gets attachment attribution.
+        for tool, inp in items:
+            with self.subTest(tool=tool, inp=inp):
+                result = self.nask(inp, tool)
+                row = approvals.read_log(self.host.st)[-1]
+                self.assertEqual((result["behavior"], row["source"], row["reason"]),
+                                 ("allow", "automation", reason))
+                self.assertEqual(row["input_sha256"], approvals.input_digest(inp))
+        self.assertFalse(self.cards())
+
     # ---------------------------------------------------------------- 3: an automation's notify post with a file
     def test_systurn_notify_post_reads_its_attached_file(self):
         self.away()
@@ -167,17 +178,22 @@ class SystemTurnReads(LaunchSource):
         self.host.agent.cur_send = got[0]
         src = approval_offlist.source(self.host)
         self.assertEqual((src["type"], src["trust"]), ("automation", "host_read"))
-        self.assert_reads((("Read", {"file_path": str(self.report)}),
-                           ("Bash", {"command": f"cat {self.report}"}),
-                           ("Bash", {"command": "agentj card todo due"})))
-        self.assert_refused(self.outside_writes() + (("Bash", {"command": f"cat {self.out / 'evidence.log'}"}),))
+        self.assert_automation((("Read", {"file_path": str(self.report)}),
+                                ("Bash", {"command": f"cat {self.report}"}),
+                                ("Bash", {"command": "agentj card todo due"})), "off_list_read")
+        *ordinary, upload = self.outside_writes()
+        self.assert_automation([*ordinary, ("Bash", {"command": f"cat {self.out / 'evidence.log'}"})])
+        # P550 keeps the file/pipe upload review. Nobody is online to approve it.
+        self.assertEqual("hold", policy_registry.default_review(*upload))
+        self.assert_refused([upload])
+        self.assertEqual("timeout", self.last()["reason"])
         # security r1 F1: the attachment swapped after the post (another file, then a symlink) is no longer this turn's
         self.report.unlink()
         self.report.write_text("swapped\n")
-        self.assert_refused((("Read", {"file_path": str(self.report)}),))
+        self.assert_automation((("Read", {"file_path": str(self.report)}),))
         self.report.unlink()
         self.report.symlink_to(self.out / "evidence.log")
-        self.assert_refused((("Read", {"file_path": str(self.report)}),))
+        self.assert_automation((("Read", {"file_path": str(self.report)}),))
 
     def test_systurn_notify_attachment_rewrite_belongs_only_to_the_new_post(self):
         self.away()
@@ -190,7 +206,7 @@ class SystemTurnReads(LaunchSource):
         self.assertEqual(asyncio.run(post("first")), "queued")
         self.host.agent.cur_send = got[0]
         read = (("Read", {"file_path": str(self.report)}), ("Bash", {"command": f"cat {self.report}"}))
-        self.assert_reads(read)
+        self.assert_automation(read, "off_list_read")
 
         other = self.secret_dir / self.report.name
         other.write_text("belongs to a different location")
@@ -198,18 +214,18 @@ class SystemTurnReads(LaunchSource):
         target.mkdir()
         (self.out / "alias").symlink_to(target, target_is_directory=True)
         aliased = self.out / "alias" / ".." / self.report.name
-        self.assert_refused((("Read", {"file_path": str(aliased)}),))
+        self.assert_automation((("Read", {"file_path": str(aliased)}),))
 
         # Same inode and byte count. Restoring the mtime still leaves the attachment changed.
         original = self.report.stat()
         self.report.write_bytes(b"x" * original.st_size)
         os.utime(self.report, ns=(original.st_atime_ns, original.st_mtime_ns))
         self.assertEqual(self.report.stat().st_ino, original.st_ino)
-        self.assert_refused(read)
+        self.assert_automation(read)
 
         self.assertEqual(asyncio.run(post("second")), "queued")
         self.host.agent.cur_send = got[1]
-        self.assert_reads(read)
+        self.assert_automation(read, "off_list_read")
 
     # ---------------------------------------------------------------- 4: the compaction recovery
     def test_systurn_compact_resume_runs_due_lists(self):

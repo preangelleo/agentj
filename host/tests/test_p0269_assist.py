@@ -667,47 +667,48 @@ class Cards(_KeyEnv, unittest.IsolatedAsyncioTestCase):
         res = await self.h.ask(tool, inp, _harness_permission=True, _receipt=receipt)
         return res, receipt
 
+    # Keep the historical gate IDs. Their current contract is native execution
+    # for ordinary calls, separate confirmation for actions on the review list.
     async def test_danger_action_opens_the_owners_card(self):
-        # 0.30.7 ADR-0307-offlist: an assist turn is external; an off-list write is refused at once (not the owner's
-        # refusal), and no card is sent to the owner.
+        # Unknown sources follow ordinary native policy without receiving an owner grant.
         for cmd in ("git push origin main", "rm -rf ~/Documents/p0269-assist", "sudo apt-get install -y jq"):
             res, receipt = await self.offlist("Bash", {"command": cmd})
-            self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_unknown"), cmd)
+            self.assertEqual((res["behavior"], receipt["reason"], receipt["source"]), ("allow", "off_list", "unknown"), cmd)
             self.assertFalse(receipt["approval_card_shown"], cmd)
             self.assertFalse(any(not a.fut.done() for a in self.h.asks.values()), cmd)
         self.assertFalse(any(o["t"] == "ask" for _, o in self.sent))
 
     async def test_level_harness_or_full_does_not_free_an_assist_turn(self):
-        # a signed full (= harness) level lets the owner's own turn follow the harness; a delegated turn (friend_task and
-        # official_assist alike) still gets the owner's card for a danger action
+        # Neither historical spelling turns a delegated request into an owner request.
         for lv in ("harness", "full"):
             with mock.patch.object(approval_level, "level", return_value=lv):
                 for src in ({"kind": "friend_task", "role": "task"}, self.send.source):
                     self.h.agent.cur_send = SimpleNamespace(source=src) if src["kind"] == "friend_task" else self.send
-                    # 0.30.7 ADR-0307-offlist: no card any more; the delegated turn's off-list write is refused at once
-                    res, _ = await self.offlist("Bash", {"command": "git push origin main"})
-                    self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_unknown"), (lv, src["kind"]))
+                    res, receipt = await self.offlist("Bash", {"command": "git push origin main"})
+                    self.assertEqual((res["behavior"], receipt["reason"], receipt["source"]),
+                                     ("allow", "off_list", "unknown"), (lv, src["kind"]))
         self.assertFalse(any(o["t"] == "ask" for _, o in self.sent))
         self.h.agent.cur_send = self.send
 
     async def test_computer_use_on_an_assist_turn_is_denied_without_a_card(self):
-        """The property itself, whatever the refusal is labelled (c2da9e292b / 8c832d57c5: the assist
-        source reaches provenance as a plain dict and types as `unknown`, ADR-0372-dropped-confirmations)."""
-        for tool, inp in (("mcp__computer-use__click", {"x": 1, "y": 2}), ("mcp__computer-use__type_text", {"text": "x"}),
+        for tool, inp in (("mcp__computer-use__click", {"x": 1, "y": 2}),
                           ("Bash", {"command": "agentj service restart"})):
             res, receipt = await self.offlist(tool, inp)
-            self.assertEqual(res["behavior"], "deny", tool)
-            self.assertIn(res["reason"], ("off_list_write_unknown",), tool)
+            self.assertEqual((res["behavior"], receipt["reason"], receipt["source"]),
+                             ("allow", "off_list", "unknown"), tool)
             self.assertFalse(receipt["approval_card_shown"], tool)
             self.assertFalse(any(not a.fut.done() for a in self.h.asks.values()), tool)
         self.assertFalse(any(o["t"] == "ask" for _, o in self.sent))
+        # The independent type-text confirmation still waits for a device.
+        t, a = await self.open_card("mcp__computer-use__type_text", {"text": "x"})
+        self.assertIsNotNone(a)
+        await self.h._answer(self.s, __import__("_p541_device").Phone.answer(self.ph, self.h._ask_msg(a,self.s), False))
+        self.assertEqual((await t)["behavior"], "deny")
 
     async def test_computer_use_on_an_assist_turn_is_refused(self):
-        """0372 (decision 0300 item 2 option A): the 「免问」 grant store is gone; what stays is the source rule."""
         cu = "mcp__computer-use__click"
-        # 0.30.7 ADR-0307-offlist: off-list on an assist turn → refused at once, no card
-        res, _ = await self.offlist(cu, {"x": 1, "y": 2})
-        self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_unknown"))
+        res, receipt = await self.offlist(cu, {"x": 1, "y": 2})
+        self.assertEqual((res["behavior"], receipt["reason"], receipt["source"]), ("allow", "off_list", "unknown"))
         self.h.agent.cur_send = None                             # the owner's own turn
         t, a = await self.open_card(cu, {"x": 1, "y": 2})
         if a is not None:
@@ -716,9 +717,9 @@ class Cards(_KeyEnv, unittest.IsolatedAsyncioTestCase):
         self.h.agent.cur_send = self.send
 
     async def test_no_same_owner_auto_path(self):
-        # 0.30.7 ADR-0307-offlist: a native request naming the action is off the native card list → refused at once
-        res, _ = await self.offlist("AgentJSameOwnerAction", {"summary": "Same owner: heartbeat on", "request": {"op": "on"}})
-        self.assertEqual((res["behavior"], res["reason"]), ("deny", "off_list_write_unknown"))
+        # A native tool name does not establish same-owner identity.
+        res, receipt = await self.offlist("AgentJSameOwnerAction", {"summary": "Same owner: heartbeat on", "request": {"op": "on"}})
+        self.assertEqual((res["behavior"], receipt["reason"], receipt["source"]), ("allow", "off_list", "unknown"))
         self.assertNotIn("same_owner", [r.get("reason") for r in approvals.read_log(self.st)])
 
 

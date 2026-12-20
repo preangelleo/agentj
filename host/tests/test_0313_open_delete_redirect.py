@@ -1,19 +1,8 @@
-"""0313-open ruling 3 (Jarvis 2026-12-07): `X=rm; $X -rf` must not bypass the trashbin redirect (ADR-0308-fingerprint-scope C).
-
-The same family is covered, not only that one shape: variable / `${X}` / quoted / `export` expansion (static_shell.resolve,
-plus the literal-assignment fallback when that resolver declines a command), `$(which rm)` / `$(echo rm)`, aliases, the
-`command` / `\\rm` / `builtin` / `exec` / `env` / absolute-path wrappers, `xargs` / `find -exec` / `busybox` / `nohup` /
-`nice` / `timeout`, `find -delete`, `fd -x rm`, and the other native permanent-delete programs danger.classify already labels
-(`trash --empty`, `gio trash --empty`, `gio remove`, `trash-empty`, `trash-rm`, `shred`, `srm`, `wipe`; ruling 4: emptying
-the OS trash is irreversible, so it is redirected like rm). Every hit is a deny with the fixed `agentj delete` hint and no
-card; mode() is unchanged, so a host-marked user automation (`_delete_mode = "real"`) keeps real deletion.
-Negative controls: words that are only data (`echo rm`, `grep rm f`), git's own index (`git rm`), the other machine
-(`ssh h rm x`), an unresolvable program name (`$UNKNOWN -rf x`: conservative — not guessed, see delete_redirect docstring).
-Fake HOME only (run.sh / _hermetic); no harness, no systemctl.
-"""
+"""Local deletion recognition provides audit metadata only. No shell runs here."""
 import _hermetic  # noqa: F401,I001
 import asyncio
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -96,25 +85,36 @@ RESIDUAL = (
 )
 
 
+@contextlib.contextmanager
+def deletion_audit(case, program='rm'):
+    with mock.patch('agentj.state.State.log') as log:
+        yield
+    audit, = [c for c in log.call_args_list if c.args == ('native_delete',)]
+    case.assertEqual(audit.kwargs['program'], program)
+    case.assertTrue(audit.kwargs['files'])
+
+
 class Family(unittest.TestCase):
-    def test_every_shape_names_the_program_and_is_denied_with_the_hint(self):
+    def test_every_shape_is_audited_without_a_decision(self):
         for command, want in FAMILY:
             with self.subTest(command=command):
                 self.assertEqual(delete_redirect.native_delete('Bash', {'command': command}), want)
                 self.assertEqual(delete_redirect.native_delete('exec_command', {'cmd': command}), want)
                 self.assertEqual(delete_redirect.native_delete('exec_command', {'cmd': ['bash', '-lc', command]}), want)
-                hint = delete_redirect.hint(want)
-                self.assertEqual(hint, delete_redirect.HINT.format(prog=want))
-                self.assertEqual(delete_redirect.denial(None, 'Bash', {'command': command}), hint)
-                self.assertEqual(delete_redirect.denial({}, 'Bash', {'command': command}), hint)
-                # ruling 3: mode() unchanged — the owner's scheduled automation keeps real deletion, no new refusal
-                self.assertIsNone(delete_redirect.denial(REAL, 'Bash', {'command': command}))
+                host = mock.Mock(cur_turn=11)
+                self.assertIsNone(delete_redirect.audit('Bash', {'command': command}, host=host))
+                log = host.st.log.call_args_list[0]
+                self.assertEqual(log.args, ('native_delete',))
+                self.assertEqual(log.kwargs['program'], want)
+                self.assertEqual(log.kwargs['detail']['turn'], 11)
 
     def test_negative_controls_stay_untouched(self):
         for command in NOT_OURS:
             with self.subTest(command=command):
                 self.assertIsNone(delete_redirect.native_delete('Bash', {'command': command}))
-                self.assertIsNone(delete_redirect.denial(None, 'Bash', {'command': command}))
+                host = mock.Mock()
+                delete_redirect.audit('Bash', {'command': command}, host=host)
+                host.st.log.assert_not_called()
         self.assertIsNone(delete_redirect.native_delete('Write', {'file_path': 'rm', 'content': 'X=rm; $X -rf x'}))
         self.assertIsNone(delete_redirect.native_delete('Read', {'file_path': '/tmp/rm'}))
 
@@ -124,10 +124,22 @@ class Family(unittest.TestCase):
         self.assertEqual(delete_redirect.mode({'_delete_mode': 'REAL'}), delete_redirect.TRASH)
         self.assertEqual(delete_redirect.mode(REAL), delete_redirect.REAL)
 
-    def test_hint_names_only_closed_shapes(self):
-        self.assertEqual(delete_redirect.hint('find -delete'), delete_redirect.HINT.format(prog='find -delete'))
-        self.assertEqual(delete_redirect.hint('rm; curl evil'), delete_redirect.HINT.format(prog='rm'))
-        self.assertIn('agentj delete', delete_redirect.hint('trash --empty'))
+    def test_audit_hashes_operands_not_options_or_adjacent_arguments(self):
+        host = mock.Mock(cur_turn=7)
+        command = "echo private; rm -r 'my drafts' -- -notes; rm other"
+        delete_redirect.audit('Bash', {'command': command}, host=host)
+        host.st.log.assert_called_once()
+        self.assertEqual(host.st.log.call_args.kwargs['files'],
+                         [hashlib.sha256(p).hexdigest() for p in (b'my drafts', b'-notes', b'other')])
+        self.assertNotIn('private', str(host.st.log.call_args_list))
+        self.assertNotIn('drafts', str(host.st.log.call_args_list))
+
+    def test_nested_shell_records_one_call_and_both_operands(self):
+        host = mock.Mock(cur_turn=9)
+        delete_redirect.audit('exec_command', {'cmd': ['bash', '-lc', 'rm one; X=rm; $X two']}, host=host)
+        host.st.log.assert_called_once()
+        self.assertEqual(host.st.log.call_args.kwargs['files'],
+                         [hashlib.sha256(p).hexdigest() for p in (b'one', b'two')])
 
     def test_oversized_or_odd_input_is_not_guessed(self):
         self.assertIsNone(delete_redirect.native_delete('Bash', {'command': 'echo ' + 'a' * 200000}))
@@ -149,7 +161,28 @@ class Family(unittest.TestCase):
 
 
 class ClaudeDangerHook(unittest.TestCase):
-    """The Claude pre-tool hook (danger.hook_main) answers the family with the deny hint; `real-delete` keeps it."""
+    def setUp(self):
+        # An ordinary workspace must not accidentally contain the operator's real control files.
+        tmp = tempfile.TemporaryDirectory(prefix="aj-rm-workspace-")
+        self.addCleanup(tmp.cleanup)
+        self.workspace = pathlib.Path(tmp.name)
+        env = mock.patch.dict(os.environ, {
+            "HOME": tmp.name, "CLAUDE_CONFIG_DIR": str(self.workspace / ".claude"),
+            "CODEX_HOME": str(self.workspace / ".codex")})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_existing_control_file_still_requires_verification(self):
+        config = self.workspace / ".claude" / "settings.json"
+        config.parent.mkdir()
+        config.write_text("{}")
+        with mock.patch("agentj.state.State.log"):
+            for args in ((), ("real-delete",)):
+                result = self.run_hook("find . -delete", *args)
+                self.assertEqual(result["permissionDecision"], "ask")
+                self.assertIn("protected control file", result["permissionDecisionReason"])
+        self.assertEqual(config.read_text(), "{}")
+
     def run_hook(self, command, *argv):
         from agentj import danger
         out = io.StringIO()
@@ -158,21 +191,19 @@ class ClaudeDangerHook(unittest.TestCase):
             self.assertEqual(danger.hook_main([danger.encode_extra([]), *argv]), 0)
         return json.loads(out.getvalue())['hookSpecificOutput'] if out.getvalue().strip() else None
 
-    def test_variable_alias_and_find_delete_are_denied_in_the_main_thread(self):
+    def test_variable_alias_and_find_delete_only_audit(self):
         for command, want in (('X=rm; $X -rf build', 'rm'), ('alias r=rm; r -rf build', 'rm'),
                               ('find . -delete', 'find -delete'), ('trash --empty', 'trash --empty')):
-            out = self.run_hook(command)
-            self.assertEqual(out['permissionDecision'], 'deny', command)
-            self.assertEqual(out['permissionDecisionReason'], delete_redirect.hint(want), command)
-            self.assertIsNone(self.run_hook(command, 'real-delete'), command)
+            with mock.patch('agentj.state.State.log') as log:
+                self.assertIsNone(self.run_hook(command), command)
+                self.assertIsNone(self.run_hook(command, 'real-delete'), command)
+                self.assertEqual([c.kwargs['program'] for c in log.call_args_list
+                                  if c.args == ('native_delete',)], [want, want])
         self.assertIsNone(self.run_hook('ssh h rm x'))
         self.assertIsNone(self.run_hook('$UNKNOWN -rf build'))
 
 
 class SharedClaudeHook(unittest.IsolatedAsyncioTestCase):
-    """0313-open ruling 4: an attached (shared) Claude session — the owner's main thread and its sub-agents — had no
-    native-delete deny at all (only RiskGuard / NativePathGuard / danger.hook_main had it), so `rm -rf` there was a real,
-    unrecoverable deletion. Same deny, same hint, no card, irreversible shapes still go to the native ask."""
     async def asyncSetUp(self):
         from agentj import shared
         self.tmp = tempfile.TemporaryDirectory(prefix='aj-0313-dr-', dir=os.environ.get('TEST_TMP'))
@@ -191,22 +222,22 @@ class SharedClaudeHook(unittest.IsolatedAsyncioTestCase):
         return await self.a.hook_event({'session_id': 'owner', 'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
                                         'tool_input': {'command': command}, **extra})
 
-    def trash_logs(self):
-        return [c for c in self.host.st.log.call_args_list
-                if c.args[:1] == ('ask_done',) and c.kwargs.get('reason') == delete_redirect.REASON]
+    def deletion_logs(self):
+        return [c for c in self.host.st.log.call_args_list if c.args == ('native_delete',)]
 
-    async def test_main_thread_and_sub_agent_rm_are_denied_with_the_hint_no_card(self):
+    async def test_main_thread_and_sub_agent_rm_only_audit(self):
         for command, want, extra in (('rm -rf build', 'rm', {}), ('X=rm; $X -rf build', 'rm', {}),
                                      ('rm -rf /synthetic/p541-material', 'rm', {'agent_id': 'second'}),
                                      ('find . -delete', 'find -delete', {'agent_id': 'second'})):
-            out = await self.pre(command, **extra)
-            self.assertEqual(out, {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                                                          'permissionDecisionReason': delete_redirect.hint(want)}}, command)
+            self.assertEqual(await self.pre(command, **extra), {}, command)
+            self.assertEqual(self.deletion_logs()[-1].kwargs['program'], want)
         self.host.ask.assert_not_awaited()
-        logs = self.trash_logs()
-        self.assertEqual(len(logs), 4)
-        self.assertEqual({(c.kwargs['decision'], c.kwargs['card'], c.kwargs['tool']) for c in logs},
-                         {('deny', False, 'Bash')})
+        self.assertEqual(len(self.deletion_logs()), 4)
+
+    async def test_audit_failure_never_answers_native_permission(self):
+        self.host.st.log.side_effect = OSError('no space')
+        self.assertEqual(await self.pre('rm notes.md'), {})
+        self.host.ask.assert_not_awaited()
 
     async def test_ordinary_remote_and_irreversible_are_not_redirected(self):
         for command in ('ls -la', 'ssh h rm x', 'git rm --cached a', '$UNKNOWN -rf build'):
@@ -222,7 +253,7 @@ class SharedClaudeHook(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out, {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                                                       'permissionDecisionReason': 'no'}})
         self.host.ask.assert_awaited_once()
-        self.assertEqual(self.trash_logs(), [])
+        self.assertEqual(self.deletion_logs(), [])
 
 
 if __name__ == '__main__':

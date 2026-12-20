@@ -3,8 +3,8 @@
 One mark per running main-thread turn, held on the adapter object (never in a ContextVar: hook events, permission
 connections and the turn runner are different asyncio tasks). It is set only at host-observed facts — a completed
 tool call of the served session, or the host-built Send that starts the turn — never from text the model or the content
-supplies. It only ever raises a later outbound action to the existing Face ID card (list_approval.ask); it cannot turn
-a refusal into a card or a card into an allow. It is monotone until the next host-built turn starts.
+supplies. It records provenance for diagnostics only. It does not participate in authorization or tool approval.
+It is monotone until the next host-built turn starts.
 
 The value is {"state": "external_read", "kind": <fixed category>} — no body, URL, sender or tool input is kept or logged.
 """
@@ -47,9 +47,7 @@ def tainted(agent) -> dict | None:
 
 
 def foreign_read(agent) -> bool:
-    """A verified local completion alone is still data for outbound checks.
-    It does not turn the owner's current work into a foreign instruction.
-    """
+    """Whether the observation includes more than a verified local completion."""
     value = tainted(agent)
     return bool(value and not value.get("local_completion"))
 
@@ -75,20 +73,17 @@ def mark(agent, kind: str, *, local_completion=False) -> dict | None:
     return current
 
 
-def mark_skipped(agent) -> bool:
-    """An adapter's read loop skipped one event because OUR handler failed on it (audit 11-22 N-H5). The event may have
-    been a tool call observe_* would have seen, so the turn takes the mark. → False when the mark could not be set
-    (logged): the caller must then stop the turn instead of going on unmarked (security r1)."""
+def mark_skipped(agent) -> None:
+    """Record a skipped event for diagnostics. Reader errors follow the adapter's own policy."""
     try:
-        if mark(agent, "external") is not None and tainted(agent) is not None:
-            return True
+        if mark(agent, "external") is not None:
+            return
     except Exception:  # noqa: BLE001
         pass
     try:
         agent.host.st.log("trust_taint_unheld", agent=str(getattr(agent, "kind", "?"))[:16], reason="skipped_event")
     except Exception:  # noqa: BLE001
         pass
-    return False
 
 
 def clear(agent) -> None:
@@ -137,8 +132,8 @@ _URL_WORD = ("http://", "https://", "ftp://", "ssh://", "git@")
 
 
 def command_kind(text) -> str | None:
-    """The external-read category of a shell command line, or None. Over-inclusive on purpose (the mark only ever adds
-    a Face ID): a network client, a remote shell, git / gh fetching, an agentj read of somebody else's words, any
+    """The external-read category of a shell command line, or None. For diagnostics only: a network client,
+    a remote shell, git / gh fetching, an agentj read of somebody else's words, any
     program handed a URL, a program named by a variable — and a line that cannot be parsed but names one of them."""
     if not isinstance(text, str) or not text.strip():
         return None
@@ -268,13 +263,13 @@ def turn_start(host, send=None) -> dict | None:
     return mark(agent, kind) if kind else None
 
 
-# ------------------------------------------------------------------ the approval seam (list_approval.ask)
+# ------------------------------------------------------------------ offline replay attribution only
 def _dynamic(word) -> bool:
     return isinstance(word, str) and ("$" in word or "`" in word)
 
 
 def command_outbound(text) -> bool:
-    """Outbound shapes beyond danger.classify's `send`, for a MARKED turn only (it can only add a card): data that
+    """Outbound shapes beyond danger.classify's `send`, for replay attribution only: data that
     leaves inside a request line — a substitution / variable / @file / stdin / config file handed to an HTTP client, a
     request header or body, a DNS name built from a variable — any remote shell or raw socket, and agentj's own sending
     verbs. A plain fetch of a literal URL is not a send."""
@@ -324,32 +319,5 @@ def outbound(tool, inp) -> bool:
         if "send" in danger.classify(native, inp).cats:
             return True
         return bool(shell and command_outbound(inp["command"]))
-    except Exception:  # noqa: BLE001 — fail towards the card
+    except Exception:  # noqa: BLE001
         return True
-
-
-_NEVER = frozenset({"settings", "scheduled_task"})
-
-
-def escalates(host, tool, inp, cwd, typed, *, retained=None) -> str | None:
-    """The mark's category when this off-list request must take the Face ID card, else None. Runs off-loop.
-
-    Three conditions, all required (security review r3): the turn is marked; the request is an outbound send; and the
-    unchanged off-list decision ALLOWS it. A request the off-list rules refuse (credential / private-state access,
-    unresolved execution, a write from an unknown / external / host_read source) stays refused, with no card."""
-    from . import approval_offlist
-    taint = tainted(getattr(host, "agent", None))
-    kind = taint["kind"] if taint is not None else retained
-    if kind not in KINDS or not isinstance(typed, dict) or typed.get("type") in _NEVER:
-        return None
-    if not outbound(tool, inp):
-        return None
-    decision, reason, _ = approval_offlist.decide(host, tool, inp, cwd, typed)
-    if decision != "allow" or reason == "off_list_handoff_reply":   # the reply the owner's own Face ID already signed
-        return None
-    return kind
-
-
-def effective_cwd(host, cwd):
-    """The working directory approval_offlist.answer() itself falls back to (security review r3-2 M1)."""
-    return cwd or ((getattr(getattr(host, "agent", None), "cfg", None) or {}).get("dir")) or None

@@ -19,9 +19,8 @@ class ApprovalPaths(Base):
     def setUp(self):
         super().setUp()
         self.host.agent = SimpleNamespace(kind="claude", status="working", cur_send=SimpleNamespace(source=SOURCE))
-        # 0.30.7 ADR-0307-offlist: an off-list Bash from a same-owner turn is now refused at once without a card; these
-        # tests are about grants / goal / Jev never skipping a card and a tap covering one action, so Bash is a listed
-        # (tap) card again.
+        # These tests exercise the signed tap and prove delegated requests cannot
+        # borrow goals or grants. Explicitly list Bash to require a card.
         from _listed_cards import listed
         listed(self, 'Bash')
 
@@ -49,11 +48,10 @@ class ApprovalPaths(Base):
         with patch.object(self.host.goals, 'current', return_value={'preauth': True}) as current, \
              patch.object(goal, 'tier', return_value=('low', None)) as tier:
             answer = self.ask('git push origin main', answer=False)
-        # Jarvis 12-20 (0.31.24, as p574): under Full access an off-list write from a same-owner device turn is refused
-        # at once, 0 cards, not executed; the goal's authority is never consumed (goal.tier not called).
-        self.assertEqual((answer['behavior'], answer.get('reason')), ('deny', 'off_list_write_external'))
+        # This fixture explicitly lists Bash. A real card is still required under Full access.
+        self.assertEqual((answer['behavior'], self.last()['reason']), ('deny', 'device'))
         tier.assert_not_called()
-        self.assertEqual(len(self.cards()), 0)
+        self.assertEqual(len(self.cards()), 1)
 
     def test_jev_low_risk_never_skips_card(self):
         self.assertFalse(approval_jev.low_risk_pass(self.host, {'high_risk_warnings':True}, 'Bash', {'command':'ls'}))

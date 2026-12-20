@@ -538,12 +538,12 @@ class Source(unittest.TestCase):
                 mock.patch.object(host.goals, "current", return_value=gd), mock.patch.object(host.goals, "count"), \
                 mock.patch.object(goal, "tier", return_value=("low", None)):
             rec = run(FRIEND)
-            self.assertEqual((rec.get("decision"), rec.get("reason")), ("deny", "off_list_write_external"), rec)
+            self.assertEqual((rec["decision"], rec["reason"], rec["source"]), ("allow", "off_list", "friend"), rec)
             self.assertFalse([o for _, o in sent if o["t"] == "ask" and o["tool"] == "Bash"], "no card reached the phone")
             rec = run(GROUP)
-            self.assertEqual((rec.get("decision"), rec.get("reason")), ("deny", "off_list_write_external"), rec)
+            self.assertEqual((rec["decision"], rec["reason"], rec["source"]), ("allow", "off_list", "external_channel"), rec)
             rec = run(None)
-            self.assertEqual((rec.get("decision"), rec.get("reason")), ("deny", "off_list_write_unknown"), rec)
+            self.assertEqual((rec["decision"], rec["reason"], rec["source"]), ("allow", "off_list", "unknown"), rec)
             rec = run(provenance.phone())
             self.assertEqual((rec.get("decision"), rec.get("reason")), ("allow", "off_list"), "explicit owner wake still passes")
             self.assertFalse([o for _, o in sent if o["t"] == "ask"], "no card in any wake")

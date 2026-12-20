@@ -310,8 +310,8 @@ class Book:
             return None
         grant = agent.__dict__.get("_continuation_chains", {}).get(chain)
         from .hook_service import owner_turn
-        direct = provenance.owner_intent(getattr(send, "source", None), send) and (
-            not provenance.untrusted_turn(agent) or owner_turn(agent))
+        direct = provenance.verified_owner_turn(agent) or (provenance.owner_intent(getattr(send, "source", None), send)
+                                                       and (not provenance.untrusted_turn(agent) or owner_turn(agent)))
         if direct:
             opening = agent.__dict__.get("_continuation_opening")
             if not grant or not grant.roots or not any(root.send is send for root in grant.roots):
@@ -376,7 +376,8 @@ class Book:
         depth = parent.ticket.depth + 1 if parent else 0
         chain, grant, direct = owner
         ticket = Ticket(copy.deepcopy(contract), chain, grant, inspection, unit, depth, tick)
-        if direct and not inspection and not repair and provenance.is_owner(self.host.agent.cur_send.source):
+        if direct and not inspection and not repair and (provenance.is_owner(self.host.agent.cur_send.source)
+                                                        or provenance.verified_owner_turn(self.host.agent)):
             try:
                 ticket.original = Original(self.host, grant, chain, contract, unit)
                 if not ticket.original.live(ticket, table, False):
@@ -436,7 +437,7 @@ class Book:
         fields = {field: ticket.contract[field] for field in DISPLAY}
         it = busy.item(key, **fields, cwd=ticket.contract["cwd"])
         label = fields["label"]
-        it.update(started=table[pid][3], unit=ticket.unit,
+        it.update(started=table[pid][3], unit=ticket.unit, completion_source="inspect" if ticket.inspection else "dispatch-ceo",
                   restart_label=_digest(label) if label else None, **busy.end_meta(ticket.contract))
         now = time.monotonic(), time.time()
         self.runs[key] = Run(ticket, pid, table[pid][2], it, set(), now[0] + QUEUE_LIMIT,

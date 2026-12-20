@@ -13,27 +13,20 @@ import unittest
 from unittest import mock
 
 from agentj import approvals, cli, credential_revoke, phone_restart
-import test_r0113_card_storm as storm
+from test_vr_safety_native import CHARGE
 import test_r0113_same_call as same
 
 
-class Nits(same.SameCallBase):
-    async def reused(self):
-        send = self.marked_owner_turn()
-        await self.call(send, storm.CLOSE, 'toolu_A')
-        await self.call(send, storm.CLOSE, 'toolu_A')
-        rows = self.rows()
-        return rows, {r['id']: r for r in rows}, self.repeats()[0]
-
+class Nits(same.SharedRepeat):
     async def test_n1_string_ts_is_bad_not_an_error(self):
-        rows, index, rep = await self.reused()
+        rows, index, rep = await self.reuse()
         for ts in (str(rep['ts']), None, 1.5):
             self.assertEqual('bad', approvals.check_record(self.st, {**rep, 'ts': ts}, index), ts)
         grant = index[rep['grant']]
         self.assertEqual('bad', approvals.check_record(self.st, rep, {**index, grant['id']: {**grant, 'ts': str(grant['ts'])}}))
 
     async def test_n1_duplicate_repeat_ids_are_bad_in_verify(self):
-        rows, index, rep = await self.reused()
+        rows, index, rep = await self.reuse()
         self.st.append_private(self.st.approvals_path, json.dumps(rep))        # a forged copy with the same id
         out = io.StringIO()
         with mock.patch.dict(os.environ, {'AGENTJ_STATE_DIR': str(self.st.root)}), contextlib.redirect_stdout(out), \
@@ -44,12 +37,14 @@ class Nits(same.SameCallBase):
         signed = [json.loads(x).get('verify') for x in out.getvalue().splitlines() if '"reason": "device"' in x]
         self.assertTrue(signed and all(v in ('ok', 'ok_removed') for v in signed), signed)
 
+
+class NoRepeat(same.SameCallBase):
     async def test_n2_long_tool_use_id_never_reuses(self):
         send = self.marked_owner_turn()
         long_id = 'toolu_' + 'x' * 200
-        self.assertEqual(1, (await self.call(send, storm.CLOSE, long_id))[0])
-        self.assertEqual(1, (await self.call(send, storm.CLOSE, long_id[:128] + 'y' * 60))[0])
-        self.assertEqual(1, (await self.call(send, storm.CLOSE, long_id))[0])
+        self.assertEqual(1, (await self.call(send, {'command': CHARGE}, long_id))[0])
+        self.assertEqual(1, (await self.call(send, {'command': CHARGE}, long_id[:128] + 'y' * 60))[0])
+        self.assertEqual(1, (await self.call(send, {'command': CHARGE}, long_id))[0])
         self.assertEqual([], self.repeats())
 
 

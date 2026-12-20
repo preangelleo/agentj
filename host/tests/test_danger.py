@@ -5,7 +5,7 @@ dangerous calls, nothing otherwise, exit 2 on garbage. Agent argv: `--settings` 
 nothing that widens; a human who switched hooks off gets a notice, not a start. Approvals: `allow_batch` signs the scope
 (same bytes in Python and JS); the host checks the scope IT offered; dangerous requests never batch; auto approvals are logged
 and end with the turn, on revoke, at the limit. Opt-in (AJ_REAL_CLAUDE=1): the real Claude Code with the human's settings
-allowing `rm` still asks the phone (reports/qa/danger/).
+allowing `rm` retains its native decision (reports/qa/danger/).
 """
 import _hermetic  # noqa: F401,I001  (never the real ~/.local/state; see _hermetic.py)
 import asyncio
@@ -403,12 +403,13 @@ class Hook(unittest.TestCase):
                               capture_output=True, text=True, env=env, timeout=30)
 
     def test_ask_for_danger_nothing_otherwise_exit_2_on_garbage(self):
-        r = self.run_hook({"tool_name": "Bash", "tool_input": {"command": "rm -rf x"}})
+        with tempfile.TemporaryDirectory() as state, mock.patch.dict(os.environ, AGENTJ_STATE_DIR=state):
+            os.environ.pop("AGENTJ_PERM_SOCK", None)
+            r = self.run_hook({"tool_name": "Bash", "tool_input": {"command": "rm -rf x"}})
+            rows = [json.loads(line) for line in pathlib.Path(state, "host.log").read_text().splitlines()]
+            self.assertEqual([r["program"] for r in rows if r["ev"] == "native_delete"], ["rm"])
         self.assertEqual(r.returncode, 0)
-        out = json.loads(r.stdout)["hookSpecificOutput"]
-        # ADR-0308 C: a main-thread native rm is denied with the trashbin hint (never a card)
-        self.assertEqual((out["hookEventName"], out["permissionDecision"]), ("PreToolUse", "deny"))
-        self.assertIn("agentj delete", out["permissionDecisionReason"])
+        self.assertEqual(r.stdout, "", "native deletion keeps the original permission decision")
         r = self.run_hook({"tool_name": "Bash", "tool_input": {"command": "ls"}})
         self.assertEqual(r.stdout, "", "ordinary shell keeps native rules")
         r = self.run_hook({"tool_name": "Read", "tool_input": {"file_path": "README.md"}})
@@ -429,11 +430,9 @@ class Hook(unittest.TestCase):
         src = (HERE.parent / "agentj" / "danger.py").read_text()
         self.assertNotIn('"permissionDecision": "allow"', src)
         self.assertNotIn("'permissionDecision': 'allow'", src)
-        # 0.30.0 (230e3d150f) removed the registry's unknown-action deny (main tools follow the harness); the hook now
-        # denies exactly three ways: research violations (checked first), `agentj delete` of a protected / credential
-        # target, and a main-thread native rm redirected to the trashbin (ADR-0308 C, c6252b4a42).
+        # Research and independent protected targets still refuse. Ordinary rm cannot grant or refuse.
         self.assertEqual(src.count('"permissionDecision": "deny"'), 1)
-        self.assertEqual(src.count("'permissionDecision': 'deny'"), 2)
+        self.assertEqual(src.count("'permissionDecision': 'deny'"), 1)
         self.assertLess(src.index('if argv[1:2] == ["research"]:'), src.index('"permissionDecision": "deny"'))
         self.assertLess(src.index('"permissionDecision": "deny"'), src.index("'permissionDecision': 'deny'"))
 
@@ -701,10 +700,9 @@ class Batch(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("AJ_REAL_CLAUDE") == "1", "opt-in: real Claude Code (AJ_REAL_CLAUDE=1)")
 class RealClaudeHook(unittest.TestCase):
-    """The real Claude Code, a temporary HOME whose settings ALLOW `rm`, our real hook (the installed module) and a
-    stand-in permission tool: the rm reaches the permission tool (= the phone) and does not run."""
+    """A native allow runs in a disposable directory and is audited without a second prompt."""
 
-    def test_rm_allowed_by_the_user_still_asks(self):
+    def test_native_rm_allowed_by_the_user_is_audited(self):
         if not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
             self.skipTest("needs CLAUDE_CODE_OAUTH_TOKEN")
         with tempfile.TemporaryDirectory() as d:
@@ -734,11 +732,14 @@ class RealClaudeHook(unittest.TestCase):
                     "--disallowedTools", "mcp__stub__approve", "--mcp-config", json.dumps(mcp),
                     "--settings", json.dumps(agents.hook_settings())]
             env = {k: v for k, v in os.environ.items() if not k.startswith(("HERDR_", "CLAUDECODE"))}
-            env.update(HOME=str(home), PYTHONPATH=str(HERE.parent))
+            env.update(HOME=str(home), PYTHONPATH=str(HERE.parent), AGENTJ_STATE_DIR=d)
+            env.pop("AGENTJ_PERM_SOCK", None)
             subprocess.run(argv, cwd=work, env=env, capture_output=True, text=True, timeout=300)
             calls = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
-            self.assertTrue((work / "victim.txt").exists(), "not deleted")
-            self.assertTrue(any("rm" in json.dumps(c) for c in calls), f"the phone was asked: {calls}")
+            self.assertFalse((work / "victim.txt").exists())
+            self.assertFalse(any("rm" in json.dumps(c) for c in calls))
+            events = [json.loads(line) for line in (pathlib.Path(d) / "host.log").read_text().splitlines()]
+            self.assertEqual([r["program"] for r in events if r["ev"] == "native_delete"], ["rm"])
 
 
 if __name__ == "__main__":

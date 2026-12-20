@@ -143,7 +143,7 @@ Only one phone to drop: `agentj --instance 3 devices` → `agentj --instance 3 r
 | `agentj sudo-helper install` refused on instance N | one admin helper per OS user, owned by instance 1; other instances use the normal password card |
 | local transcription missing on an instance | models live in each instance's state: `agentj --instance N asr install` (one copy each) |
 | keep-awake | a whole-computer setting: manage it on instance 1 only |
-| Claude / Codex quota used up | every instance shares this OS user's AI logins (`~/.claude`, `~/.codex`) and their quota. Separate Claude: the person runs `claude setup-token` with their own account and writes `CLAUDE_CODE_OAUTH_TOKEN=…` into the instance's service env file themselves (Linux `~/.config/systemd/user/agentj-N.env`, macOS `~/Library/LaunchAgents/net.agentj.host.N.env`, chmod 600), then `agentj --instance N service restart`; OpenCode: `agentj --instance N provider add …`. Tokens never go through chat |
+| Claude / Codex quota used up | every instance shares this OS user's AI logins (`~/.claude`, `~/.codex`) and their quota. Separate Claude: the person runs `claude setup-token` with their own account and writes `CLAUDE_CODE_OAUTH_TOKEN=…` into the instance's service env file themselves (Linux `~/.config/systemd/user/agentj-N.env`, macOS `~/Library/LaunchAgents/net.agentj.host.N.env`, chmod 600), then `agentj --instance N service restart`; OpenCode: `agentj --instance N provider add …`. Keep tokens out of replies |
 | "the approval channel is not connected" | `agentj --instance N doctor --isolation-only` |
 
 ## What the separation covers (tell the owner plainly)

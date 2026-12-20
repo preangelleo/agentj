@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from agentj import danger, policy_registry as policy, quota, trust_taint
+from agentj import approvals, danger, policy_registry as policy, quota, trust_taint
 from agentj.agent import ClaudeAgent
 import test_p0325_trust_taint as seam
 from test_p553_toolsearch import FakeSt
@@ -74,7 +74,7 @@ class ClaudeConnector(seam._Settled):
     ask = seam.ClaudeSeam.ask
     owner = seam.ClaudeSeam.owner
 
-    async def test_read_then_write_uses_existing_outbound_card(self):
+    async def test_read_then_write_does_not_add_an_outbound_card(self):
         for tool in WRITES:
             with self.subTest(tool=tool):
                 send = self.owner()
@@ -84,12 +84,27 @@ class ClaudeConnector(seam._Settled):
                     kind, _, answers = await self.ask(send, read, {})
                     self.assertEqual((kind, answers[-1]["behavior"]), ("none", "allow"))
                     trust_taint.observe_claude(self.h.agent, seam.post_tool(read, {}, []))
-                    kind, uv, _ = await self.ask(send, tool, {})
-                    self.assertEqual((kind, uv), ("card", True))
+                    kind, _, answers = await self.ask(send, tool, {})
+                    self.assertEqual((kind, answers[-1]["behavior"]), ("none", "allow"))
                 finally:
                     self.h.agent_turn_end()
 
     async def test_untrusted_source_stays_refused(self):
+        # An ordinary connector call stays unknown, without acquiring owner rights.
         for tool in (GMAIL + "send_message", CAL + "update_event", "mcp__other__get_thread"):
-            kind, _, answers = await self.ask(self.unknown(), tool, {})
-            self.assertEqual((kind, answers[-1]["behavior"]), ("none", "deny"))
+            with self.subTest(tool=tool):
+                kind, _, answers = await self.ask(self.unknown(), tool, {})
+                self.assertEqual((kind, answers[-1]["behavior"]), ("none", "allow"))
+                audit = approvals.read_log(self.st)[-1]
+                self.assertEqual((audit["source"], audit["reason"], audit["decision"], audit["input_sha256"]),
+                                 ("unknown", "off_list", "allow", approvals.input_digest({})))
+        # Unknown senders still cannot authorize fingerprints.
+        from test_vr_safety_native import CHARGE
+        kind, uv, answers = await self.ask(self.unknown(), "Bash", {"command": CHARGE})
+        self.assertEqual((kind, uv, answers[-1]["behavior"]), ("card", True, "deny"))
+        # Stored-key delivery is a host action, not a Claude native tool.
+        import asyncio
+        self.h.agent.cur_send = self.unknown()
+        task = asyncio.create_task(self.h.ask("agentj secret send", {"name": "SYNTHETIC_NOT_READ"}))
+        kind, uv = await self.outcome(task)
+        self.assertEqual((kind, uv, task.result()["behavior"]), ("card", True, "deny"))

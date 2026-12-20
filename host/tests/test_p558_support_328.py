@@ -111,9 +111,10 @@ class Support328(p552.Merged):
         self.rekey()
         steps = ("python3 tools/report.py > reports/today.md", "mkdir -p reports && cp /tmp/r.md reports/")
         # "background" is no longer a claim the request makes about itself: without a live host-held task scope the
-        # request is of unknown source and its write is refused at once (still no card)
+        # audit names an unknown source. No owner grant is used.
         for c in steps:
-            self.assertEqual(self.ordinary(c, background="task"), ("deny", "off_list_write_unknown"), c)
+            self.assertEqual(self.ordinary(c, background="task"), ("allow", "off_list"), c)
+            self.assertEqual(self.last()["source"], "unknown")
         self.host.desktop_turn = 1
         origin = approval_review.remember(self.host, {"id": 1, "ts": int(time.time() * 1000),
                                                       "src": {"k": "terminal", "text": "Owner scheduled the report"}},
@@ -123,7 +124,8 @@ class Support328(p552.Merged):
             scope["approval_task_ref"] = "fixture-run"
             for c in steps:
                 self.assertEqual(self.ordinary(c, background="task"), ("allow", "off_list"), c)
-        self.assertEqual(self.ordinary(steps[0], background="task"), ("deny", "off_list_write_unknown"), "the scope ended")
+        self.assertEqual(self.ordinary(steps[0], background="task"), ("allow", "off_list"), "the scope ended")
+        self.assertEqual(self.last()["source"], "unknown")
         self.assertEqual(self.cards(), [])
 
     def test_one_reconfirmation_restores_full_access(self):

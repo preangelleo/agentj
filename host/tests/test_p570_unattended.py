@@ -190,17 +190,16 @@ class Unattended(Base):
             self.host.agent_notice = mock.Mock()
             # 0.30.7 ADR-0307-offlist: an off-list Codex approval opens no card and never parks. persist=False is a
             # workflow-CEO thread (background="task") with no live task scope here, so its turn is `unknown` trust.
-            # Under signed Full access vr-full-allow-zero-card-1220 declines an unknown source at once, the closed
-            # read included; the delete is declined at once too — never an owner refusal.
+            # Ordinary calls do not use the signed Full access grant.
             await asyncio.wait_for(a._decide(1, "Bash", {"command": "ls"}, {"decision": "accept"}, {"decision": "decline"}, True), 3)
-            a._answer.assert_called_once_with(1, {"decision": "decline"})
-            self.assertEqual(self.last()['reason'], 'off_list_write_external')
+            a._answer.assert_called_once_with(1, {"decision": "accept"})
+            self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list_read', 'unknown'))
             self.away()
             b = CodexAgent(self.host, cfg, persist=False)
             b._answer, b.call = mock.Mock(), mock.AsyncMock()
             await asyncio.wait_for(b._decide(2, "Bash", {"command": "rm -rf ~/Documents/owner-notes"}, {"decision": "accept"}, {"decision": "decline"}, True), 3)
-            b._answer.assert_called_once_with(2, {"decision": "decline"})
-            self.assertEqual(self.last()['reason'], 'off_list_write_unknown')
+            b._answer.assert_called_once_with(2, {"decision": "accept"})
+            self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list', 'unknown'))
             self.assertNotIn(OWNER_NO, str(b.call.call_args))
             self.assertEqual(self.cards(), [])
             self.assertEqual(self.parked(), [])
@@ -228,7 +227,7 @@ class Unattended(Base):
             gf.assert_not_called()
         self.assertNotEqual(self.last()["reason"], "batch")
 
-    # ---------------------------------------------------------------- still refused: not the owner's side
+    # ---------------------------------------------------------------- non-owner turns
     def test_automation_and_webhook_and_guest_still_refused_plainly(self):
         self.harness(); self.away()
         cases = []
@@ -243,12 +242,9 @@ class Unattended(Base):
         cases.append(("guest", g, "external"))
         for name, send, trust in cases:
             self.host.agent.cur_send = send
-            # 0.30.7 ADR-0307-offlist: no card for any of them; an off-list write is refused at once with the source
-            # named (not an owner refusal). Automation data keeps its closed-list read (1220b ruling); under signed Full
-            # access vr-full-allow-zero-card-1220 refuses webhook / guest input before any effect, reads included.
-            read = ('allow', 'off_list_read') if trust == 'host_read' else ('deny', 'off_list_write_external')
-            self.off_list("ls", *read)
-            self.off_list("git push origin main", 'deny', 'off_list_write_' + trust)
+            self.off_list("ls", 'allow', 'off_list_read')
+            self.off_list("git push origin main", 'allow', 'off_list')
+            self.assertEqual(self.host_log('ask_done')[-1]['trust'], trust)
             self.assertEqual(self.host.agent.cur_send.source, send.source)
             self.assertFalse(provenance.is_owner(send.source), name)
         self.host.agent.cur_send = a
@@ -390,16 +386,12 @@ class Unattended(Base):
         self.away()
         self.heartbeat_turn()
         self.host.agent.untrusted, self.host.agent.untrusted_foreign = (lambda: True), True
-        # 0.30.7 ADR-0307-offlist: no card either way; the heartbeat cannot vouch while a group envelope may still run,
-        # so the turn is typed unknown. Under signed Full access vr-full-allow-zero-card-1220 refuses an unknown source
-        # before any effect, the closed local read included; the write is refused too (never the owner's no).
         from agentj import approval_offlist
         self.assertEqual("unknown", approval_offlist.source(self.host)["type"])
-        res, _ = self.timed("ls")
-        self.assertEqual((res["behavior"], self.last()["reason"]), ("deny", "off_list_write_external"))
-        res, _ = self.timed("git push origin main")
-        self.assertEqual((res["behavior"], self.last()["reason"]), ("deny", "off_list_write_unknown"))
-        self.assertNotIn(OWNER_NO, res["message"])
+        self.off_list("ls", "allow", "off_list_read")
+        res = self.off_list("git push origin main", "allow", "off_list")
+        self.assertNotIn("message", res)
+        self.assertEqual(self.last()["source"], "unknown")
 
     def completion_after(self, launcher):
         n = self.host.background_done

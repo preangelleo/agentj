@@ -1,7 +1,7 @@
 """vr-full-allow-zero-card-1220c (2026-12-20 constitutional amendment, P44 L0).
 
 Full access × owner / verified host / owner-created work × fingerprint list (credentials, money, irreversible
-deletion, trust root) = 0 cards, 0 UV, one audited allow. External sources keep their 0-card refusal; Default keeps
+deletion, trust root) = 0 cards, 0 UV, one audited allow. External sources need fresh UV or a credential refusal; Default keeps
 exactly one UV and no second card; enabling Full access takes one UV, closing it takes none.
 Paired controls, signing records, audit and decisions are the real Host's; no tool is executed.
 """
@@ -139,16 +139,22 @@ class ZeroCard(unittest.IsolatedAsyncioTestCase):
         for src in sources:
             for name, tool, inp in self.fingerprint_steps():
                 with self.subTest(kind=(src or {}).get("kind"), step=name), provenance.request_source(src):
-                    answer = await self.host.ask(tool, inp, _harness_permission=True)
-                    self.assertEqual(answer["behavior"], "deny")
-                    self.assertEqual(approvals.read_log(self.st)[-1]["decision"], "deny")
+                    call = self.host.ask(tool, inp, _harness_permission=True)
+                    if name == "credentials":
+                        answer = await call
+                        self.assertEqual((answer["behavior"], answer["reason"]), ("deny", "git_config_read_source"))
+                        self.assertEqual(approvals.read_log(self.st)[-1]["decision"], "deny")
+                    else:
+                        answer = await boundary.require_external_uv(self, call)
+                        self.assertEqual(answer["behavior"], "allow")
         for kind in ("web", "mail", "channel", "mcp", "friend"):
             with self.subTest(taint=kind):
                 trust_taint.clear(self.agent)
                 trust_taint.mark(self.agent, kind)
-                self.assertIsNone(approval_level.zero_card(self.host, "Bash"))
+                self.assertEqual(approval_level.zero_card(self.host, "Bash"), approval_level.active_grant(self.host))
                 answer = await self.host.ask("Bash", {"command": CHARGE}, _harness_permission=True)
-                self.assertEqual(answer["behavior"], "deny")
+                self.assertEqual(answer["behavior"], "allow")
+                self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "level_harness")
         self.assertEqual(self.cards(), [])
 
     async def test_full_access_owner_scheduled_task_zero_cards_unowned_refused(self):

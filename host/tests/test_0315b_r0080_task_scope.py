@@ -20,7 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import busy, busy_launch, continuation, provenance  # noqa: E402
+from agentj import approvals, busy, busy_launch, continuation, provenance  # noqa: E402
 from agentj.compose import Send  # noqa: E402
 
 import test_p450_launch_source as p450  # noqa: E402
@@ -240,7 +240,9 @@ class Grant(autonomy.OwnerAutomation):
     async def test_notice_text_claiming_owner_authority_grants_nothing(self):
         send = await self.granted(CLAIM)
         self.assertIn("ps aux", send.text)                   # fenced job data, not the host's words
-        for cmd in ("ps aux", "systemctl --user stop other.service", "git push origin main"):
+        await self.check("git push origin main")
+        self.assertEqual("off_list_continuation", approvals.read_log(self.host.st)[-1]["reason"])
+        for cmd in ("ps aux", "systemctl --user stop other.service", "git push --force origin main"):
             await self.check(cmd, "deny")
         self.assertFalse(self.cards())
 

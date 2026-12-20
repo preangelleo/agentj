@@ -12,7 +12,7 @@ import unittest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from agentj import approvals, ask, wire
-from agentj.serve import Host
+from agentj.serve import Host, Question
 
 CARD = approvals.norm_questions([{"question": "Your answer?", "options": [{"label": "A"}, {"label": "B"}]}])
 TEXT = "我自己填写\nemoji 🐈 and ;1,2"
@@ -60,7 +60,8 @@ console.log(JSON.stringify({hex:Buffer.from(m).toString('hex'),bad:['','x'.repea
             sk = Ed25519PrivateKey.generate()
             pub = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
             import time
-            q = types.SimpleNamespace(qs=CARD, deadline=time.monotonic()+60, fut=asyncio.get_running_loop().create_future())
+            q = Question("id", CARD, approvals.question_digest(CARD), time.monotonic()+60,
+                         asyncio.get_running_loop().create_future())
             logs=[]
             h = types.SimpleNamespace(questions={"id":q},channel="ch", st=types.SimpleNamespace(sign_key=lambda _:pub, log=lambda *a,**k:logs.append((a,k))))
             s=types.SimpleNamespace(device="dev")
@@ -69,6 +70,10 @@ console.log(JSON.stringify({hex:Buffer.from(m).toString('hex'),bad:['','x'.repea
             self.assertFalse(q.fut.done())
             q.deadline=0;Host._q_answer(h,s,{"id":"id","pick":[TEXT],"sig":sig});self.assertFalse(q.fut.done())
             q.deadline=time.monotonic()+60
+            q.choices_only = True
+            Host._q_answer(h,s,{"id":"id","pick":[TEXT],"sig":sig})
+            self.assertFalse(q.fut.done())
+            q.choices_only = False
             Host._q_answer(h,s,{"id":"id","pick":[TEXT],"sig":sig})
             self.assertEqual(q.fut.result()[1],[TEXT])
             self.assertNotIn(TEXT,repr(logs))

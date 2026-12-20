@@ -454,6 +454,9 @@ class Inbox:
         s = Send("auto", secrets.token_urlsafe(16), page["id"], text=body, by="notify")
         s.source = provenance.automation("agentj-digest")
         s.auto_notify = "agentj-digest"
+        s.routine_digest = True
+        from . import routine
+        routine.attach(self.host, s, "automation", s.auto_notify)
         a.submit(s)
         return "queued"
 

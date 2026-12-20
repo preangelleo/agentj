@@ -10,7 +10,7 @@ import test_provenance_core_1219 as core
 
 class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
     for name in ('setUp', 'note', 'tool', 'owner_turn', 'ask', 'start_background_agent',
-                 'finish', 'echo', 'system_turn', 'start', 'allowed', 'denied', 'negatives', 'check'):
+                 'finish', 'echo', 'system_turn', 'start', 'allowed', 'unbound', 'negatives', 'check'):
         locals()[name] = getattr(core.Reads, name)
 
     async def begin(self):
@@ -27,7 +27,7 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
         await self.check('new', 'Read', self.read, 'owner_remote', 'allow',
                          parent='dispatch', agent_id='helper')
         self.echo('bg-run')
-        await self.check('replay', 'Read', self.read, 'unknown', 'deny')
+        await self.check('replay', 'Read', self.read, 'unknown', 'allow')
 
     async def test_system_tail_and_list_only_verified_report_directory(self):
         home = Path.cwd().parent
@@ -42,7 +42,7 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
             await self.check(ident, 'Bash', {'command': cmd}, 'host_system', 'allow')
         await self.check('other', 'Bash', {'command': f'ls {self.report.parent.parent}'}, 'host_system', 'deny')
         self.echo('unverified')
-        await self.check('changed', 'Bash', {'command': f'tail {self.report}'}, 'unknown', 'deny')
+        await self.check('changed', 'Bash', {'command': f'tail {self.report}'}, 'unknown', 'allow')
 
     async def recall(self, call):
         self.note('result')
@@ -53,6 +53,13 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
 
     def read_from(self, call, ident):
         self.tool(ident, 'Read', self.read, parent=call, agent_id='bg-child')
+
+    async def stale_read(self, ident):
+        # An explicit stale binding fails the authority check. An unbound read
+        # instead runs with unknown trust and is audited by Turns.ask.
+        typed, result = await self.ask(ident, 'Read', self.read)
+        self.assertEqual((typed['trust'], result['behavior'], result['reason']),
+                         ('unknown', 'deny', 'state_authority_changed'))
 
     async def test_separate_completed_recalls_with_new_owner_runs(self):
         await self.begin()
@@ -71,7 +78,7 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
         self.finish('run-second', call='second', status='failed')
         await self.recall('third')
         self.read_from('third', 'refused')
-        await self.denied('refused')
+        await self.unbound('refused')
 
     async def test_recalled_workspace_shell_uses_existing_limits(self):
         await self.begin()
@@ -82,7 +89,7 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
             self.tool(command, 'Bash', {'command': command}, **parent)
             _, result = await self.ask(command, 'Bash', {'command': command})
             self.assertEqual('allow', result['behavior'], result)
-        await self.negatives(**parent)
+        await self.negatives(notice=True, **parent)
 
     async def test_prior_completion_must_remain_unambiguous(self):
         await self.begin()
@@ -105,7 +112,7 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
         await self.recall('third')
         owner.state = 'cancelled'
         self.read_from('third', 'read')
-        await self.denied('read')
+        await self.unbound('read')
 
     async def test_fresh_owner_required_after_each_recall(self):
         await self.begin()
@@ -115,7 +122,7 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
         self.tool('duplicate', 'SendMessage', {'to': 'bg-child', 'message': 'check'})
         self.start('duplicate', 'bg-child', 'duplicate-run')
         self.read_from('duplicate', 'read')
-        await self.denied('read')
+        await self.unbound('read')
 
     async def test_unverified_or_colleague_recall_cannot_inherit_owner(self):
         await self.begin()
@@ -132,7 +139,7 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
             self.tool(call, 'SendMessage', {'to': 'bg-child', 'message': 'check'})
             self.start(call, 'bg-child', 'run-' + call)
             self.read_from(call, 'read-' + call)
-            await self.denied('read-' + call)
+            await self.unbound('read-' + call)
 
     async def test_original_parent_requires_exact_active_recall_run(self):
         await self.begin()
@@ -143,12 +150,12 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
                                                           input=inp or self.read, id=ident)]}, **extra)
         for run in ('bg-run', 'unrelated', ''):
             call('stale' + run, run)
-            await self.denied('stale' + run)
+            await self.stale_read('stale' + run)
         call('side', 'run-second', isSidechain=True)
-        await self.denied('side')
+        await self.stale_read('side')
         call('bound', 'run-second')
         await self.allowed('bound')
-        await self.denied('bound')
+        await self.unbound('bound')
         call('again', 'run-second')
         await self.allowed('again')
         for i, command in enumerate(('ls -la', 'cat .env', 'echo x > out', 'sudo ls')):
@@ -159,4 +166,4 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
             self.assertEqual('allow' if i == 0 else 'deny', result['behavior'], result)
         call('held', 'run-second')
         self.finish('run-second', call='second')
-        await self.denied('held')
+        await self.unbound('held')

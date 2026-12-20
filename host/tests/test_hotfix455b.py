@@ -35,7 +35,7 @@ class Hotfix455b(LaunchSource):
         res = self.host.background_done.recovery.recover(verify=lambda: True)
         return [i for i in res.get("items", []) if i.get("id") in rows]
 
-    def check_read_boundaries(self):
+    def check_read_boundaries(self, *, guest=False):
         # Same closed workspace read as test_p450_launch_source; ADR-0307
         # leaves that read available in standard mode, never an adjacent write.
         self.assertEqual(approval_level.level(self.host.preferences, self.st), "standard")
@@ -43,7 +43,8 @@ class Hotfix455b(LaunchSource):
         self.assertEqual((res["behavior"], self.last()["reason"]), ("allow", "off_list_read"))
         outside = self.work.parent / "outside.md"
         outside.write_text("ordinary text")
-        self.assertEqual(self.ask("cat ../outside.md")["behavior"], "deny")
+        self.assertEqual(self.ask("cat ../outside.md")["behavior"], "allow" if guest else "deny")
+        self.assertEqual(self.last()["reason"], "off_list" if guest else "off_list_write_unknown")
         self.assertEqual(self.cards(), [])
         self.assertEqual(self.host.asks, {})
 
@@ -61,8 +62,9 @@ class Hotfix455b(LaunchSource):
             with self.subTest(source=send.source["kind"]):
                 self.host.agent.cur_send = send
                 res = self.ask(READS[0])
-                self.assertEqual((res["behavior"], self.last()["reason"]), ("deny", "off_list_write_external"))
-                self.assertEqual(self.ask(ACCEPT[0])["behavior"], "deny")
+                expected = ("allow", "off_list_read") if send is visitor else ("deny", "off_list_write_external")
+                self.assertEqual((res["behavior"], self.last()["reason"]), expected)
+                self.assertEqual(self.ask(ACCEPT[0])["behavior"], "allow" if send is visitor else "deny")
                 self.assertEqual(self.cards(), [])
                 self.assertEqual(self.host.asks, {})
 
@@ -98,9 +100,9 @@ class Hotfix455b(LaunchSource):
         self.host.agent.cur_send = s
         with self.subTest(action="execute"):
             res = self.ask(ACCEPT[0])
-            self.assertEqual((res["behavior"], self.last()["reason"]), ("deny", "off_list_write_external"), ACCEPT[0])
-            self.assertEqual(self.reasons().count("off_list_write_external"), 1)
-        self.check_read_boundaries()
+            self.assertEqual((res["behavior"], self.last()["reason"]), ("allow", "off_list"), ACCEPT[0])
+            self.assertEqual(self.reasons().count("off_list"), 1)
+        self.check_read_boundaries(guest=True)
         self.assertEqual(self.host.background_done.recovery.notice(), "", "no 「待本人核对」 reminder")
 
 

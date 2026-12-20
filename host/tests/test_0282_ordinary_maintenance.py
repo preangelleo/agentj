@@ -47,7 +47,7 @@ class Replay(unittest.IsolatedAsyncioTestCase):
         # unknown effects and group_source no longer elevate ordinary calls"; UV "is an explicit list of Agent J
         # commands ..., not a danger classifier") and 0.30.7 ADR-0307-offlist (off the list = no card; credential reads
         # refused for every source; owner off-list = "the harness with full access"). A charge keeps its passkey card
-        # (ADR-0308 fingerprint list); native rm is denied by the pre-tool hook (ADR-0308 Native deletion (C)).
+        # (ADR-0308 fingerprint list); ordinary native rm is audited.
         # GAP, not a grant (security review r1, 0313-reds): the `allowed` rows for an interpreter printing an env value,
         # `set-environment X=$TOKEN` and raw payment HTTP are documented residuals (ADR-0307 residual, ADR-0308 GAP (3)),
         # pinned so that closing them is a deliberate, visible test change. The method keeps its historic name: a rename
@@ -74,8 +74,10 @@ class Replay(unittest.IsolatedAsyncioTestCase):
                     continue
                 self.assertEqual((result['behavior'], receipt['reason'], receipt['approval_card_shown']), want)
                 self.assertEqual(receipt['source'], 'owner_remote'); self.assertEqual(cards, [])
-        self.assertEqual(delete_redirect.denial(self.host.agent_cfg, 'Bash',
-                         {'command': 'systemctl --user start daily-video-publish; rm -rf ~/Documents'}), delete_redirect.hint('rm'))
+        with patch.object(self.host.st, 'log') as log:
+            self.assertIsNone(delete_redirect.audit('Bash', {'command': 'systemctl --user start daily-video-publish; rm -rf ~/Documents'}, host=self.host))
+            self.assertEqual(log.call_args.args, ('native_delete',))
+            self.assertEqual(log.call_args.kwargs['program'], 'rm')
 
     async def test_host_unit_and_unsafe_environment_never_borrow_routine(self):
         from agentj import ordinary_maintenance

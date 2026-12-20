@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from agentj import busy, busy_launch, busy_native, busy_registration, names
+from agentj import approvals, busy, busy_launch, busy_native, busy_registration, names
 from agentj import claude_children, compose, continuation, provenance, trust_taint
 from agentj.browser_login import RequestPhone
 from _p541_device import Phone
@@ -27,7 +27,7 @@ PIPE = "cat {} | head -n 20 | tail -n 10 | grep review | sed -n '1,3p'"
 class Native(unittest.IsolatedAsyncioTestCase):
     # Reuse the native event encoder and real Host.ask path, without inheriting other test cases.
     for name in ('note', 'tool', 'owner_turn', 'ask', 'start_background_agent', 'finish',
-                 'echo', 'system_turn', 'check', 'start', 'allowed', 'denied'):
+                 'echo', 'system_turn', 'check', 'start', 'allowed'):
         locals()[name] = getattr(core.Reads, name)
 
     def setUp(self):
@@ -75,7 +75,8 @@ class Autonomy(Native):
                 await self.check(who + tool, tool, inp, 'owner_remote', 'allow', **context)
         self.assertFalse(self.cards())
         self.echo('bg-run')
-        await self.check('replayed', 'Bash', {'command': DISPATCH}, 'unknown', 'deny')
+        await self.check('replayed', 'Bash', {'command': DISPATCH}, 'unknown', 'allow')
+        self.assertEqual(approvals.read_log(self.host.st)[-1]['reason'], 'off_list')
 
     def caller(self):
         # Fresh process in the current launch window. No fabricated Grant or source.
@@ -182,7 +183,8 @@ class Autonomy(Native):
         self.tool('fresh', 'Read', self.read, parent='resume', agent_id='bg-child')
         await self.allowed('fresh')
         self.tool('stale', 'Read', self.read, parent='bg-call', agent_id='bg-child')
-        await self.denied('stale')
+        _, result = await self.ask('stale', 'Read', self.read)
+        self.assertEqual(result['behavior'], 'deny')
         self.assertFalse(self.cards())
 
     async def test_untrusted_turn_cannot_dispatch_or_write(self):
@@ -196,7 +198,11 @@ class Autonomy(Native):
             for n, cmd in enumerate([DISPATCH, DETACH.format(self.report), 'printf x > draft.md']):
                 ident = f'other-{i}-{n}'
                 self.tool(ident, 'Bash', {'command': cmd})
-                await self.denied(ident, 'Bash', {'command': cmd})
+                typed, result = await self.ask(ident, 'Bash', {'command': cmd})
+                self.assertEqual(result['behavior'], 'allow', (i,n,typed['type'],result.get('reason')))
+                row = approvals.read_log(self.host.st)[-1]
+                self.assertEqual((row['source'], row['reason']), (typed['type'], 'off_list'))
+                self.assertNotIn(typed['trust'], ('owner', 'host'))
             self.note('result')
         self.assertFalse(self.cards())
 

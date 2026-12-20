@@ -143,4 +143,5 @@ def board_trusted(agent):
     except RuntimeError:task=None
     if value is not None and value[0] is agent and value[1] is task:return value[2]
     from .hook_service import owner_turn
-    return not provenance.untrusted_turn(agent) or provenance.unattended_turn(agent) in ('system','scheduled_task') or owner_turn(agent)
+    return (not provenance.untrusted_turn(agent) or provenance.unattended_turn(agent) in ('system','scheduled_task')
+            or owner_turn(agent) or provenance.verified_owner_turn(agent))

@@ -91,9 +91,9 @@ class ComputerControlStaysUv(Base):
     def test_content_never_lowers_a_uv_row(self):
         # DECISION-vr-safety-adjudicate-1219 §2 「只卡指纹清单」.
         # 230e3d150f / b50c9a8eeb, f4bf7c82dc ADR-0372 item 2:
-        # "Owner turns stay card-free" for Computer Use. Pairing remains UV.
+        # Native prompts survive in standard mode. Pairing remains UV in both modes.
         from test_p551_confirm_levels import native_offlist
-        from agentj import approval_offlist, provenance
+        from agentj import approval_offlist, approvals, provenance
         self.assertEqual(approval_level.level(self.host.preferences, self.st), "standard")
         self.assertEqual(approval_offlist.source(self.host)["trust"], "owner")
         rows = (("mcp__computer_use__type_text", {"text": "hello"}),
@@ -104,14 +104,23 @@ class ComputerControlStaysUv(Base):
             self.assertEqual(len(self.cards()), i)
             self.assertFalse(self.cards()[-1].get("passkey_required"))
         with provenance.request_source(provenance.email_guest("other@example.test")):
-            for tool, inp in rows:
-                self.assertEqual(native_offlist(self.host, tool, inp)[0]["behavior"], "deny")
-        self.assertEqual(len(self.cards()), 3)
+            self.assertEqual(approval_offlist.source(self.host)["trust"], "external")
+            for i, (tool, inp) in enumerate(rows, 1):
+                result, receipt = native_offlist(self.host, tool, inp)
+                self.assertEqual((result["behavior"], receipt["reason"]), ("deny", "timeout"))
+                self.assertEqual(len(self.cards()), len(rows) + i)
+                self.assertFalse(self.cards()[-1].get("passkey_required"))
         self.harness()
         start = len(self.cards())
         with provenance.request_source(provenance.email_guest("other@example.test")):
+            self.assertEqual(approval_offlist.source(self.host)["trust"], "external")
             for tool, inp in rows:
-                self.assertEqual(native_offlist(self.host, tool, inp)[0]["behavior"], "deny")
+                result, receipt = native_offlist(self.host, tool, inp)
+                self.assertEqual((result["behavior"], receipt["reason"]), ("allow", "off_list"))
+                self.assertFalse(receipt["approval_card_shown"])
+                audit = approvals.read_log(self.st)[-1]
+                self.assertEqual((audit["source"], audit["tool"], audit["input_sha256"]),
+                                 ("external_channel", tool, approvals.input_digest(inp)))
         self.assertEqual(len(self.cards()), start)
         for tool, inp in rows:
             with self.subTest(tool=tool):

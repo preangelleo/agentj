@@ -147,7 +147,7 @@ class TaskSource(Base):
                 self.assertFalse(approval_jev.low_risk_pass(self.host, cfg, 'Bash', {'command': 'date'}))
         from test_p512_policy import native_tap
         # 0.30.7 ADR-0307-offlist: these native requests are off the card list, so none waits for a tap any more; a
-        # guest / group / unlabeled turn is external / unknown trust and an off-list write is refused at once.
+        # guest / group / unlabeled turn keeps its audited source and cannot exercise owner grants.
         def ask(command):
             return asyncio.run(off_list(self, self.host.ask('Bash', {'command': command}, _harness_permission=True)))
         for source, trust in ((provenance.email_guest('guest@example.com'), 'external'),
@@ -155,7 +155,8 @@ class TaskSource(Base):
             self.host.agent.native_source = source
             self.assertFalse(approval_jev.low_risk_pass(self.host, cfg, 'Bash', {'command': 'date'}))
             result = ask('date')
-            self.assertEqual((result['behavior'], result['reason']), ('deny', 'off_list_write_' + trust), source)
+            self.assertEqual((result['behavior'], self.last()['reason']), ('allow', 'off_list'), source)
+            self.assertEqual(self.last()['source'], 'external_channel' if trust == 'external' else 'unknown')
             self.assertEqual(self.host.agent.native_source, source, 'historical label is never promoted to owner')
         # These are native permissions in the served owner harness. Live peer
         # execution is separately restricted by the real NoTools/fence boundary.
@@ -199,7 +200,7 @@ class TaskSource(Base):
                     a._answer = Mock()
                     a.call = AsyncMock()
                     # 0.30.7 ADR-0307-offlist: off-list, so no card on any of the three paths; each must still carry the
-                    # live task scope (host trust → allow) rather than an unknown / group source (→ refused).
+                    # live task scope without borrowing the current main turn.
                     await off_list(self, a._decide(1, tool, inp, {'decision': 'accept'}, {'decision': 'decline'}, True))
                     self.assertEqual(self.last()['reason'], 'off_list')
                     a._answer.assert_called_once_with(1, {'decision': 'accept'})

@@ -1,9 +1,5 @@
 """Audit 2026-11-22 N-S1: was this to-do written in a clean turn? — a record the host keeps for itself.
 
-The hole: trust_taint's "this turn has read external content" mark ends when the next host-built turn starts. An owner
-turn that had read a poisoned page could write a to-do (a local write: no card); the next idle heartbeat — trust `host`,
-a new turn — was told to pick it up and its outbound sends ran card-free.
-
 The record is NOT a field of the item: the Agent writes the to-do file, so anything in it can be forged. The host keeps
 `{item id: digest of the item's words}` for the items it saw being written in a clean turn, in its own state
 (`todo-provenance.json` in the state directory — private host state, which the off-list rules refuse to the Agent). It is
@@ -19,9 +15,8 @@ An item that is not clean never becomes clean by an edit (reading it is reading 
 else — an item older than the record, a lost or unreadable record, an unreadable to-do file, a first turn after a
 restart — is unknown, and unknown is not clean.
 
-Use: a heartbeat turn starts with the mark (kind `todo`) unless EVERY item in the active to-do file is clean — any
-owner, started or not, open or closed (security r1 H-1 / r2 HR-1: the heartbeat reads the whole list). The mark does what it always does and nothing more:
-an outbound send the unchanged off-list rules would allow takes the existing Face ID card. It adds cards only.
+The heartbeat records a diagnostic mark (kind `todo`) if any active file item lacks a clean record.
+This observation never changes authorization, tool approval or the fingerprint list.
 """
 from __future__ import annotations
 
@@ -89,7 +84,7 @@ def _save(host, st) -> None:
     from .state import _write_private
     try:
         _write_private(host.st.root / FILE, json.dumps({"v": 1, "clean": st["clean"]}).encode("utf-8"))
-    except Exception:  # noqa: BLE001 — not persisted: after a restart these items are unknown (the card), never the reverse
+    except Exception:  # noqa: BLE001 — not persisted: after a restart these items are unknown
         pass
 
 
@@ -136,8 +131,7 @@ def _sync_dir(root) -> None:
 
 def grandfather(st, version=None) -> int | None:
     """Chairman 2026-11-22, a deliberate one-time relaxation (the silent form): the to-do items that exist when the
-    updater first starts a version that keeps this record are recorded clean (id + digest, like every other record), so
-    old work does not raise Face ID cards at night. → how many were recorded; None when the question was already settled.
+    updater first starts a version that keeps this record are recorded clean (id + digest, like every other record). → how many were recorded; None when the question was already settled.
 
     Narrow by construction:
       - called from exactly one place, `cli.cmd_serve`, after config_migrations.run and before the Host exists — so
@@ -148,7 +142,7 @@ def grandfather(st, version=None) -> int | None:
       - only on an upgrade: the updater's own receipt must say this state was just moved from another version to the
         running one (_upgraded_to). A fresh install, a hand install, a state with no receipt: the marker is written and
         nothing is recorded;
-      - a crash after the marker and before the record leaves nothing recorded (cards), never a second run;
+      - a crash after the marker and before the record leaves nothing recorded, never a second run;
       - an item changed later follows the ordinary rules (its digest, status included, no longer matches).
     Marker, record and receipts are in the state directory, which the Agent's fence hides whole (fence.bwrap_argv
     `--tmpfs <state>`; fence.sbpl_profile `deny file-read* file-write* (subpath STATE)`). With isolation off the Agent
@@ -160,7 +154,7 @@ def grandfather(st, version=None) -> int | None:
     try:
         fd = os.open(root / GRANDFATHERED, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     except OSError:
-        return None                    # settled before — or the marker cannot be made: nothing is recorded (cards)
+        return None                    # settled before — or the marker cannot be made: nothing is recorded
     n, why = 0, "no_upgrade_receipt"
     try:
         with os.fdopen(fd, "w") as f:
@@ -226,7 +220,7 @@ def phone_wrote(host, session, before, item) -> bool:
         st["clean"] = dict(list(st["clean"].items())[-KEEP:])
         _save(host, st)
         return True
-    except Exception:  # noqa: BLE001 — not recorded: unknown (the card)
+    except Exception:  # noqa: BLE001 — not recorded: unknown
         return False
 
 

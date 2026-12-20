@@ -152,10 +152,18 @@ def _sluglike(tok: str) -> bool:
 
 
 
-_PUBLIC_CHAIN = re.compile(r"(?:[1-9A-HJ-NP-Za-km-z]{32,44}|[1-9A-HJ-NP-Za-km-z]{87,88}|0x(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64}))")
+# The entropy tokenizer includes '='. Treat "address=…" like "address: …"
+# for addresses only, not the longer signature and transaction forms.
+_PUBLIC_CHAIN = re.compile(
+    r"(?:[1-9A-HJ-NP-Za-km-z]{32,44}|0x[0-9a-fA-F]{40})"
+    r"|[1-9A-HJ-NP-Za-km-z]{87,88}|0x[0-9a-fA-F]{64}")
 
 
-def _public_chain(tok: str) -> bool:
+def _public_chain(tok: str, *, owner: bool = False) -> bool:
+    if owner and "=" in tok:
+        field, _, value = tok.partition("=")
+        if ("address" in field.lower() or field.lower() == "addr") and len(value) <= 44:
+            tok = value
     return _PUBLIC_CHAIN.fullmatch(tok) is not None
 
 
@@ -348,9 +356,26 @@ def is_secret(value: str, password: bool = False, quoted: bool = False, header: 
     return (classes >= 2 and entropy >= 2.5) or (len(v) >= 32 and entropy >= 4.0)
 
 
-def credential_value(match: re.Match, repl: str) -> bool:
+_SSH_FIELD = _re(r"""(?:(?:ssh[_-]?)?public[_-]?|(?<=public ))key["']?\s*[:：=]\s*(["']?)((?:ssh-|ecdsa-)[^"'\r\n]{1,8192})\1(?=[,}\r\n]|\Z)""", re.I)
+
+
+def _public_ssh_field(match: re.Match) -> bool:
+    # Both quoted and bare assignment patterns see the same field. Validate
+    # its complete value, even when the latter sees just the algorithm name.
+    field = _SSH_FIELD.match(match.string, match.start())
+    if not field:
+        return False
+    try:
+        from . import owner_ssh
+        # Validate the whole line, including the validator's comment checks.
+        return owner_ssh.validate(field[2]) == " ".join(field[2].split(maxsplit=2)[:2])
+    except (ImportError, ValueError):
+        return False
+
+
+def credential_value(match: re.Match, repl: str, *, owner: bool = False) -> bool:
     """Shared owner-channel verdict: reject non-value references, then apply is_secret to the labelled value."""
-    if _not_value(match, repl, True):
+    if _not_value(match, repl, True) or (owner and _public_ssh_field(match)):
         return False
     pre, value, quoted = _label_value(match, repl)
     cli = _cli_password_kind(match)
@@ -481,9 +506,9 @@ def _owner_pass(text: str, host: str | None, user: str | None, hits: collections
     return "".join(out)
 
 
-def credentials(text: str, entropy: bool = True) -> list[tuple[str, str, int, int]]:
+def credentials(text: str, entropy: bool = True, *, owner: bool = False) -> list[tuple[str, str, int, int]]:
     """P194: the real credentials in an owner-bound text — (kind, value, start, end), in order, not overlapping. The same
-    rules as owner mode: access codes and links are not credentials."""
+    rules as owner mode for links and access codes. Only owner-facing callers opt into public field handling."""
     spans: list[tuple[int, int, str]] = []
 
     def add(seg_start, m, repl, kind):
@@ -501,7 +526,7 @@ def credentials(text: str, entropy: bool = True) -> list[tuple[str, str, int, in
             if link and kind not in _LINK_HARD:
                 continue
             for m in pat.finditer(seg):
-                if R in m.group(0) or (kind in VALUE_KINDS and not credential_value(m, repl)):
+                if R in m.group(0) or (kind in VALUE_KINDS and not credential_value(m, repl, owner=owner)):
                     continue
                 add(base, m, repl, kind)
         if link:
@@ -509,7 +534,7 @@ def credentials(text: str, entropy: bool = True) -> list[tuple[str, str, int, in
         for m in _MNEMONIC.finditer(seg):
             spans.append((base + m.start(2), base + m.end(2), "mnemonic"))
         for m in _ENTROPIC.finditer(seg) if entropy else ():
-            if _ssh_public_key(m) or _public_chain(m.group(0)) or _pathlike(m) or _namelike(m.group(0)):   # P194 / P424: same as the owner mode — a path / name is no credential
+            if _ssh_public_key(m) or _public_chain(m.group(0), owner=owner) or _pathlike(m) or _namelike(m.group(0)):   # P194 / P424: same as the owner mode — a path / name is no credential
                 continue
             if _entropic(m.group(0)):
                 spans.append((base + m.start(), base + m.end(), "high_entropy"))
@@ -590,7 +615,7 @@ def _one_pass(text: str, host: str | None, user: str | None, hits: collections.C
             continue
         if (relaxed and kind in _LABELLED) or (owner and kind in VALUE_KINDS):
             def keep(m, repl=repl, kind=kind):
-                if _not_value(m, repl, owner) or (owner and not credential_value(m, repl)):   # P573: one owner verdict
+                if _not_value(m, repl, owner) or (owner and not credential_value(m, repl, owner=owner)):   # P573: one owner verdict
                     return m.group(0)
                 hits[kind] += 1
                 return m.expand(repl)
@@ -621,7 +646,7 @@ def _one_pass(text: str, host: str | None, user: str | None, hits: collections.C
         text = sub("private_ip", _PRIVATE_IP, "<private-ip>", text)
 
     def entropic(m):
-        if owner and _public_chain(m.group(0)):
+        if owner and _public_chain(m.group(0), owner=owner):
             return m.group(0)
         if owner and _ssh_public_key(m):    # #439: an OpenSSH public key (`ssh-ed25519 AAAA… comment`) is no credential
             return m.group(0)

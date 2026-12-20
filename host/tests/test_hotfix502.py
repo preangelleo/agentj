@@ -37,8 +37,8 @@ class SystemWork(LaunchSource):
         self.assertEqual(self.host.asks, {})
         self.assertEqual(self.cards(), [])
         self.host.agent.cur_send.source = provenance.email_guest('visitor@example.com')
-        self.assertEqual(self.ask('python3 .jarvis/ship.py verify 0.26.10a4')['behavior'], 'deny')
-        self.assertEqual(self.last()['reason'], 'off_list_write_external')
+        self.assertEqual(self.ask('python3 .jarvis/ship.py verify 0.26.10a4')['behavior'], 'allow')
+        self.assertEqual(self.last()['reason'], 'off_list')
         self.assertEqual(self.last()['source'], 'external_channel')
         self.assertEqual(self.host.asks, {})
 
@@ -94,8 +94,8 @@ class CodexCEO(Dispatch469):
         self.native.cur_send = Send('mail', 's', 0, source=provenance.email_guest('visitor@example.com'))
         self.away()
         res = self.ask(cmd)
-        self.assertEqual(res['behavior'], 'deny')
-        self.assertEqual(self.last()['reason'], 'off_list_write_external')
+        self.assertEqual(res['behavior'], 'allow')
+        self.assertEqual(self.last()['reason'], 'off_list')
         self.assertEqual(self.last()['source'], 'external_channel')
         self.assertEqual(self.host.asks, {})
 

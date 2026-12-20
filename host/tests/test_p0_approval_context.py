@@ -77,12 +77,13 @@ class ContextSubmission(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent[-1][1]['why'],'bad_signature')
 
     async def test_hook_context_missing_uv_refused(self):
-        # c6252b4a42 (ADR-0308): Review.open's default rm is blocked before a native ask.
-        # Exercise that boundary, then use a real fingerprint operation for the UV pair.
+        # Ordinary rm is left to the original native policy.
         from agentj import danger
         from test_p551_confirm_levels import HookHarness
-        self.assertEqual(HookHarness.run_hook(self, [danger.encode_extra([]), 'policy-only'], 'Bash',
-                                              {'command': 'rm -rf /synthetic/old'}), 'deny')
+        from test_0313_open_delete_redirect import deletion_audit
+        with deletion_audit(self):
+            self.assertIsNone(HookHarness.run_hook(self, [danger.encode_extra([]), 'policy-only'], 'Bash',
+                                                  {'command': 'rm -rf /synthetic/old'}))
         task, ask = await self.scoped(command='git push --force origin synthetic')
         self.assertTrue(ask.require_passkey)
         signed = self.ph.answer(self.h._ask_msg(ask, self.s), True)

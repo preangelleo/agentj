@@ -6,7 +6,7 @@ import inspect
 import unittest
 from types import SimpleNamespace
 
-from agentj import approval_jev, mail, provenance
+from agentj import approval_jev, approvals, mail, provenance
 from _p0304_cards import LiveCards, OWNER_TG, plain
 
 REQUESTS = (('Bash', {'command': 'echo synthetic'}), ('agentj fn run', {'name': 'synthetic'}))
@@ -18,12 +18,16 @@ class Parity(LiveCards):
         for tool, inp in REQUESTS:
             self.turn(row, source)
             if tool == 'Bash':
-                # 0.30.7 ADR-0307-offlist: an off-list request is answered at once without a card (owner → allow;
-                # external → refused with the reason). Same (card shown, UV required, result) shape.
+                # Off-list work keeps its original source in the audit and needs no additional card.
                 before = len(self.cards())
                 result = await self.h.ask(tool, inp)
                 self.assertFalse(self.h.asks)
                 self.assertEqual(len(self.cards()), before)
+                if not provenance.owner_intent(source):
+                    audit = approvals.read_log(self.h.st)[-1]
+                    self.assertEqual((audit['source'], audit['tool'], audit['reason'], audit['decision']),
+                                     ('external_channel', tool, 'off_list', 'allow'))
+                    self.assertEqual(audit['input_sha256'], approvals.input_digest(inp))
                 out.append((False, False, result.get('behavior')))
                 continue
             out.append(await self.decide(tool, inp))
@@ -45,9 +49,8 @@ class Parity(LiveCards):
         self.assertFalse(provenance.owner_intent(fwd))
         self.assertFalse(self.h.agent.cur_send.approval_origin['verified'])
         # A source label never grants authority: the listed card and its UV rule are the same, only the label differs.
-        # 0.30.7 ADR-0307-offlist: the off-list Bash write from a forwarded (external) turn is refused, no card.
         self.assertEqual(await self.decisions({'k': 'telegram', 'name': 'fwd', 'text': 'x'}, fwd),
-                         [(False, False, 'deny'), (True, True, 'allow')])
+                         [(False, False, 'allow'), (True, True, 'allow')])
 
     async def test_unpinned_owner_mail_is_guest(self):
         v = SimpleNamespace(ok=True, role='owner', auth='dmarc', addr='owner@example.com')
