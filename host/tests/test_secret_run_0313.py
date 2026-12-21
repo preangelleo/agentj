@@ -897,19 +897,10 @@ class CliJourney(Base):
 
 class Guards(unittest.TestCase):
     """The credential guard still refuses the customer's workaround (no loosening); its words now name the way."""
-    def test_guard_unchanged_and_hints_name_the_new_entry(self):
-        from agentj import approval_offlist, policy_registry, uv_list
-        base = os.environ.get("TEST_TMP") or os.path.expanduser("~/.cache/tmp-0313sr")
-        os.makedirs(base, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=base) as h, mock.patch.dict(os.environ, HOME=h):
-            os.makedirs(os.path.join(h, "x"))
-            for cmd in ("source ~/x/.env.tts && python3 tts.py", "python3 tts.py --env-file ~/x/.env.tts",
-                        "cat ~/x/.env.tts"):
-                with self.subTest(cmd=cmd):
-                    self.assertEqual(approval_offlist.sensitive(None, "Bash", {"command": cmd}, os.path.join(h, "x")),
-                                     "credential")
-        for text in (uv_list.CREDENTIAL_READ_HINT, *approval_offlist._REFUSALS["credential"], uv_list.SECRET_RUN_HINT):
-            self.assertIn("agentj secret run --name", text)
+    def test_secret_run_stays_an_own_command(self):
+        # 0.33.0 zero-intercept: a credential-file read by a harness tool is no longer refused by name (the guard and
+        # its hints are gone); `agentj secret run` itself is still Agent J's own fingerprint command.
+        from agentj import policy_registry, uv_list
         self.assertIn("agentj secret run", uv_list.COMMANDS)
         self.assertTrue(uv_list.required("agentj secret run", {}))
         bash = {"command": "agentj secret run --name TTS_API_KEY -- python3 tts.py"}

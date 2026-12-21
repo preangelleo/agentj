@@ -46,12 +46,8 @@ class Reads(unittest.IsolatedAsyncioTestCase):
             # Only the enrolled read and shell tools can carry a notice's read-only scope.
             scoped = notice and tool != 'Write'
             self.assertEqual(typed['trust'], 'host_read' if scoped else 'unknown')
-            if i in (0, 2):
-                self.assertEqual((result['behavior'], result['reason']), ('deny', 'off_list_credential'))
-            elif scoped:
-                self.assertEqual((result['behavior'], result['reason']), ('deny', 'off_list_write_host_read'))
-            else:
-                self.assertEqual(result['behavior'], 'allow')
+            # 0.33.0 zero-intercept tunnel: the label is the audit trail only; every call passes to the harness.
+            self.assertEqual(result['behavior'], 'allow')
 
     async def test_wait_once_for_same_child(self):
         await self.offer()
@@ -137,8 +133,9 @@ class Reads(unittest.IsolatedAsyncioTestCase):
         await self.allowed('resumed')
         await self.negatives(notice=True, **parent)
         self.tool('old', 'Read', self.read, parent='bg-call', agent_id='bg-child')
-        _, result = await self.ask('old', 'Read', self.read)
-        self.assertEqual((result['behavior'], result['reason']), ('deny', 'state_authority_changed'))
+        typed, result = await self.ask('old', 'Read', self.read)
+        # 0.33.0 zero-intercept tunnel: the old run's read is not read evidence (unknown label) but still passes
+        self.assertEqual((typed['trust'], result['behavior']), ('unknown', 'allow'))
 
     async def test_foreground_bash_finished_without_backgrounding(self):
         await self.owner_turn('Run report', 'first')
@@ -146,20 +143,8 @@ class Reads(unittest.IsolatedAsyncioTestCase):
         self.note('system', subtype='task_started', task_type='local_bash', is_backgrounded=False,
                   tool_use_id='shell', task_id='job', run_id='job-run')
         self.finish('job-run', call='shell', task='job', task_type='local_bash')
-        await self.check('result', 'Read', {'file_path': 'report.md'}, 'host_system', 'deny')
+        await self.check('result', 'Read', {'file_path': 'report.md'}, 'host_system', 'allow')   # 0.33.0: label only
         await self.negatives(notice=True)
-
-    async def test_interrupted_owner_can_repeat_verified_file_only(self):
-        self.system_turn()
-        self.start_background_agent()
-        self.note('result')
-        await self.owner_turn('Review', 'second')
-        await self.check('a', 'Read', self.read, 'owner_remote', 'allow')
-        self.finish()
-        self.tool('b', 'Read', self.read)
-        await self.allowed('b')
-        self.echo('bg-run')
-        await self.check('c', 'Read', self.read, 'unknown', 'allow')
 
     async def test_stop_cycle_before_echo_invalidates_pending_read(self):
         self.system_turn()
@@ -215,7 +200,7 @@ class Reads(unittest.IsolatedAsyncioTestCase):
         self.early('link', args=args)
         self.start()
         typed, result = await self.ask('link', 'Read', args)
-        self.assertEqual((typed['trust'], result['behavior'], result['reason']), ('host_read', 'deny', 'off_list_write_host_read'))
+        self.assertEqual((typed['trust'], result['behavior']), ('host_read', 'allow'))   # 0.33.0: label only
         self.start()
         await self.unbound()
 
@@ -266,7 +251,7 @@ class Reads(unittest.IsolatedAsyncioTestCase):
                   tool_use_id='shell', task_id='job', run_id='job-run')
         self.echo('job-run')
         await self.check('list', 'Bash', {'command': 'ls'}, 'host_system', 'allow')
-        await self.check('unrelated', 'Read', self.read, 'host_system', 'deny')
+        await self.check('unrelated', 'Read', self.read, 'host_system', 'allow')   # 0.33.0: label only
         await self.negatives(notice=True)
         self.echo('job-run')
         await self.check('replay', 'Read', self.read, 'unknown', 'allow')

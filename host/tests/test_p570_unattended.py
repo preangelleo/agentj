@@ -145,16 +145,10 @@ class Unattended(Base):
 
     def test_harness_four_kinds_park_with_nobody_text(self):
         self.harness(); self.away(); self.heartbeat_turn()
-        # 0.30.7 ADR-0307-offlist: off-list (not UV-listed) → no card / park; the heartbeat is host trust → allow.
-        self.off_list("rm -rf ~/Documents/owner-notes", 'allow', 'off_list')
-        # vr-full-allow-zero-card-1220c (supersedes #537② here): under signed Full access the verified heartbeat's real
-        # charge is answered by the live grant itself: 0 cards, nothing parked, one level_harness audit row.
-        n = len(self.cards())
-        res, took = self.timed("stripe charges create --amount 500 --currency usd")
-        self.assertEqual((res['behavior'], self.last()['reason']), ('allow', 'level_harness'))
-        self.assertTrue(self.last().get('grant'))
-        self.assertLess(took, 0.6)
-        self.assertEqual(self.cards()[n:], [])
+        # vr-033-zero-intercept: an ordinary harness call is the tunnel (allow, reason harness, no card, no park),
+        # a real charge included.
+        self.off_list("rm -rf ~/Documents/owner-notes", 'allow', 'harness')
+        self.off_list("stripe charges create --amount 500 --currency usd", 'allow', 'harness')
         self.assertEqual(self.parked(), [])
         self.assertEqual(self.no_device_deny(), [])
 
@@ -162,7 +156,7 @@ class Unattended(Base):
         self.harness(); self.away()
         with self.task_run():
             # 0.30.7 ADR-0307-offlist: off-list → no card / park; the owner's own scheduled task is host trust → allow.
-            self.off_list("rm -rf ~/Documents/owner-notes", 'allow', 'off_list', background="task")
+            self.off_list("rm -rf ~/Documents/owner-notes", 'allow', 'harness', background="task")
         self.assertEqual(self.no_device_deny(), [])
 
     def test_parked_face_id_allow_needs_its_face_id(self):
@@ -174,7 +168,9 @@ class Unattended(Base):
                                                   "until": time.monotonic() + 60, "uv": True}}
         self.assertIsNotNone(self.host._parked_take(key, uv=True))
         from test_p512_policy import native_tap
-        result, card = asyncio.run(native_tap(self.host, self.phone, self.s, "Bash", {"command": "rm -rf ~"}, approve=False))
+        # vr-033-zero-intercept: rm -rf ~ is the tunnel now; an own UV command still waits for its Face ID tap.
+        result, card = asyncio.run(native_tap(self.host, self.phone, self.s, "agentj api manage",
+                                              {"summary": "synthetic contract change"}, approve=False))
         self.assertTrue(card["passkey_required"])
         self.assertEqual(result["behavior"], "deny")
         self.assertEqual(self.last()["reason"], "device")
@@ -193,13 +189,13 @@ class Unattended(Base):
             # Ordinary calls do not use the signed Full access grant.
             await asyncio.wait_for(a._decide(1, "Bash", {"command": "ls"}, {"decision": "accept"}, {"decision": "decline"}, True), 3)
             a._answer.assert_called_once_with(1, {"decision": "accept"})
-            self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list_read', 'unknown'))
+            self.assertEqual((self.last()['reason'], self.last()['source']), ('harness', 'unknown'))
             self.away()
             b = CodexAgent(self.host, cfg, persist=False)
             b._answer, b.call = mock.Mock(), mock.AsyncMock()
             await asyncio.wait_for(b._decide(2, "Bash", {"command": "rm -rf ~/Documents/owner-notes"}, {"decision": "accept"}, {"decision": "decline"}, True), 3)
             b._answer.assert_called_once_with(2, {"decision": "accept"})
-            self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list', 'unknown'))
+            self.assertEqual((self.last()['reason'], self.last()['source']), ('harness', 'unknown'))
             self.assertNotIn(OWNER_NO, str(b.call.call_args))
             self.assertEqual(self.cards(), [])
             self.assertEqual(self.parked(), [])
@@ -208,13 +204,13 @@ class Unattended(Base):
     def test_standard_system_card_parks_not_group_source(self):
         self.away(); self.heartbeat_turn()
         # 0.30.7 ADR-0307-offlist: off-list → no card / park; the heartbeat is host trust (not a group source) → allow.
-        self.off_list("git push origin main", 'allow', 'off_list')
+        self.off_list("git push origin main", 'allow', 'harness')
         self.assertEqual(self.no_device_deny(), [])
 
     def test_standard_task_run_card_parks_instead_of_timing_out(self):
         self.away()
         # 0.30.7 ADR-0307-offlist: off-list → no card / park / timeout; the scheduled task is host trust → allow.
-        with self.task_run(): self.off_list("git push origin main", 'allow', 'off_list', background="task")
+        with self.task_run(): self.off_list("git push origin main", 'allow', 'harness', background="task")
 
     def test_standard_system_turn_does_not_ride_a_batch_grant(self):
         self.heartbeat_turn()
@@ -223,7 +219,7 @@ class Unattended(Base):
             self.host.ask_ttl = 0.3
             # 0.30.7 ADR-0307-offlist: off-list → answered at once by the heartbeat's host trust, no card; a batch
             # grant is still never consulted.
-            self.off_list("git push origin main", 'allow', 'off_list')
+            self.off_list("git push origin main", 'allow', 'harness')
             gf.assert_not_called()
         self.assertNotEqual(self.last()["reason"], "batch")
 
@@ -242,9 +238,8 @@ class Unattended(Base):
         cases.append(("guest", g, "external"))
         for name, send, trust in cases:
             self.host.agent.cur_send = send
-            self.off_list("ls", 'allow', 'off_list_read')
-            self.off_list("git push origin main", 'allow', 'off_list')
-            self.assertEqual(self.host_log('ask_done')[-1]['trust'], trust)
+            self.off_list("ls", 'allow', 'harness')
+            self.off_list("git push origin main", 'allow', 'harness')
             self.assertEqual(self.host.agent.cur_send.source, send.source)
             self.assertFalse(provenance.is_owner(send.source), name)
         self.host.agent.cur_send = a
@@ -305,25 +300,17 @@ class Unattended(Base):
         with self.task_run():
             for tool, inp in self.own_code_and_key_out():
                 # 0.30.7 ADR-0307-offlist: these legacy vectors are off-list (not UV) → no card; scheduled task = host.
-                self.off_list(inp, 'allow', 'off_list', tool=tool, background="task")
+                self.off_list(inp, 'allow', 'harness', tool=tool, background="task")
         self.assertFalse([r for r in approvals.read_log(self.st) if r["reason"] == "background"])
 
     def test_f1_order_background_keeps_the_harness_floor(self):
         self.harness()
-        from test_p512_policy import native_tap
-        for tool, inp in self.own_code_and_key_out():
-            # 0.30.7 ADR-0307-offlist: the legacy runtime-root / credential-word vectors are not control inventory
-            # (off-list) → no card; a background job the owner ordered is host trust → allow.
-            self.off_list(inp, 'allow', 'off_list', tool=tool, background="order")
-        # The old fence.code_paths()[0] is the Python runtime root, not the
-        # running Agent J package. Keep those original vectors and add the
-        # actual closed controller path explicitly rather than reclassifying it.
+        # vr-033-zero-intercept: the runtime root, the running Agent J package (code lock removed) and the
+        # credential-word vector are all the tunnel for an owner-ordered background job: allow, no card.
         target = str(pathlib.Path(__file__).resolve().parents[1] / 'agentj' / 'serve.py')
-        for tool, inp in (('Write', {'file_path':target,'content':'x'}),
-                          ('Bash', {'command': f"echo 'x = 1' >> {target}"})):
-            res, card = asyncio.run(native_tap(self.host, self.phone, self.s, tool, inp, approve=False, background='order'))
-            self.assertTrue(card['passkey_required'])
-            self.assertEqual(res['behavior'], 'deny')
+        for tool, inp in self.own_code_and_key_out() + [('Write', {'file_path':target,'content':'x'}),
+                                                       ('Bash', {'command': f"echo 'x = 1' >> {target}"})]:
+            self.off_list(inp, 'allow', 'harness', tool=tool, background="order")
         self.assertFalse([r for r in approvals.read_log(self.st) if r["reason"] in ("background", "level_harness")])
 
     def test_f2b_quota_resume_only_for_owner_or_host_turns(self):
@@ -388,8 +375,8 @@ class Unattended(Base):
         self.host.agent.untrusted, self.host.agent.untrusted_foreign = (lambda: True), True
         from agentj import approval_offlist
         self.assertEqual("unknown", approval_offlist.source(self.host)["type"])
-        self.off_list("ls", "allow", "off_list_read")
-        res = self.off_list("git push origin main", "allow", "off_list")
+        self.off_list("ls", "allow", "harness")
+        res = self.off_list("git push origin main", "allow", "harness")
         self.assertNotIn("message", res)
         self.assertEqual(self.last()["source"], "unknown")
 
@@ -421,9 +408,9 @@ class Unattended(Base):
         owner.source = provenance.phone()
         send = self.completion_after(owner)
         self.assertEqual(provenance.unattended_turn(self.host.agent), "system")
-        # 0.30.7 ADR-0307-offlist: a job-done turn is host_read: a closed-list read runs, a write is refused, no card.
-        self.off_list("ls", 'allow', 'off_list_read')
-        self.off_list("git push origin main", 'deny', 'off_list_write_host_read')
+        # vr-033-zero-intercept: a job-done turn is the tunnel too: read and write run, no card.
+        self.off_list("ls", 'allow', 'harness')
+        self.off_list("git push origin main", 'allow', 'harness')
         self.assertEqual(send.source, provenance.system())
 
     def test_r3_group_launched_job_completion_is_refused(self):
@@ -432,13 +419,11 @@ class Unattended(Base):
         grp = Send("tg", "s", 0, text="x", by="tg")
         grp.source = provenance.telegram_group(-1, 2, "proxy", 1)
         send = self.completion_after(grp)
-        # 0.30.7 ADR-0307-offlist: no card; the write is refused (not an owner refusal). Under signed Full access
-        # vr-full-allow-zero-card-1220 refuses this unknown source before any effect, the closed read included.
-        self.off_list("ls", 'deny', 'off_list_write_external')
-        res = self.off_list("git push origin main", 'deny', 'off_list_write_unknown')
+        # vr-033-zero-intercept: the source refusals are gone; the turn stays labelled unknown, never unattended.
+        self.off_list("ls", 'allow', 'harness')
+        self.off_list("git push origin main", 'allow', 'harness')
         self.assertIsNone(provenance.unattended_turn(self.host.agent))
         self.assertEqual(send.source["kind"], "unknown")
-        self.assertNotIn(OWNER_NO, res["message"])
         self.assertEqual(self.cards(), [])
 
     def test_r3_same_owner_change_on_a_workflow_run_parks_under_harness(self):
@@ -490,12 +475,12 @@ class Wakeups(unittest.IsolatedAsyncioTestCase):
                 rig.setUp()
                 try:
                     a.host = rig.host; rig.host.agent = a
-                    # 0.30.7 ADR-0307-offlist: the wake-up is a host_read notice turn, never the owner: the off-list
-                    # write is refused at once without a card.
+                    # vr-033-zero-intercept: the wake-up is never the owner, but an ordinary harness call is the
+                    # tunnel: allowed at once without a card.
                     d = await asyncio.wait_for(a.hook_event({"hook_event_name": "PermissionRequest", "session_id": "owner",
                                             "tool_name": "Bash", "tool_input": {"command": "git push origin"}}), 3)
-                    self.assertEqual(d["hookSpecificOutput"]["decision"]["behavior"], "deny")
-                    self.assertEqual(rig.last()['reason'], 'off_list_write_host_read')
+                    self.assertEqual(d["hookSpecificOutput"]["decision"]["behavior"], "allow")
+                    self.assertEqual(rig.last()['reason'], 'harness')
                     self.assertEqual(rig.cards(), [])
                     self.assertFalse(rig.host.asks)
                     self.assertEqual(a.native_source, provenance.system())

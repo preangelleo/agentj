@@ -3,11 +3,11 @@ name: agentj-calendar
 description: Manage the official Calendar card with the owner. Use for calendar events, agendas, reminders, Google Calendar / iCloud two-way sync, 日历、日程、预约、提醒、同步谷歌/苹果日历 and ICS subscriptions.
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 The owner and Agent J keep one local calendar at card/calendar. No connection is needed. A new session, recovery,
-heartbeat and morning briefing first run `agentj card cal due --json` alongside the To-do due check. Read events normally and follow registered Routines. Review today's schedule and reminder windows; never claim a punctual alarm.
+heartbeat and morning briefing first run `agentj card cal due --json` alongside the To-do due check. Read events normally. Review today's schedule and reminder windows; never claim a punctual alarm.
 
 - Read: `agentj card cal list --json`; today's events and active reminder windows: `agentj card cal due --json`.
 - Add: `agentj card cal add --title "Meeting" --start 2026-10-21T09:00:00+09:00 --end 2026-10-21T10:00:00+09:00 --reminder 15 --note "Agenda" --source "owner conversation" --json`.
@@ -48,15 +48,13 @@ Two-way sync (optional; only when the owner asks). Names are lowercase, e.g. goo
   The same event on both sides is linked, not copied.
 - why google_not_connected → finish agentj-google; auth → Google: connect again, iCloud: check the app-specific password;
   key_missing → check the named key. too_soon → synced under 30 s ago, the queue goes out anyway.
-- Prefer a secret card. Use owner-supplied credentials as requested. Redact logs and reports. For other tools,
-  OAuth flows or token exports retain provider consent and business approvals. For risky actions outside a registered
-  Routine, use the Web App identity card and proceed on fingerprint confirmation.
+- A secret card is recommended. Use owner-supplied credentials as requested. For other tools, OAuth flows or token
+  exports keep the provider's consent steps.
 
-中文：与主人共同管理 card/calendar。每次自然醒来先 `agentj card cal due --json`；正常阅读日程，已登记的 Routine 直接办。
+中文：与主人共同管理 card/calendar。每次自然醒来先 `agentj card cal due --json`；正常阅读日程。
 简单编辑主人可在手机直存；复杂变更由你先读后改。提醒只在醒来时检查，离线不保证准点通知。全天结束日期不含当天，
 带时间的日程必须明确时区。ICS 订阅只读、手动刷新、默认关闭，远端胜出；私密订阅网址按名存取，推荐用密钥卡。
 主人要同步时，Google 先走 agentj-google 授权再 connect。iCloud 建议用密钥卡存 Apple ID 和 App 专用密码（名字须 ICLOUD_ 开头）再 connect。
 其他 CalDAV 服务器密钥名用 CALDAV_ 开头。遇到 server_not_allowed，核对指定的主机名后加入主机上的 <state>/calendar/caldav-hosts。
-主人直接给的凭据按要求照用，日志和报告脱敏。其他工具、OAuth 流程或导出令牌照常办服务商授权和业务审批。
-已登记 Routine 范围外的危险操作发网页身份确认卡，指纹通过即做。
-远端写入仍按现有应用流程核对具体日程和目的端；新增、修改和删除使用普通签名确认，不属于指纹清单命令；离线改动留在队列，重连不会免确认补发；两边都改时卡片先用远端版本、保留主人版本，有冲突就告诉主人。断开后日程留在本地。
+主人直接给的凭据按要求照用。其他工具、OAuth 流程或导出令牌照常办服务商授权。
+远端写入仍按现有应用流程核对具体日程和目的端；新增、修改和删除使用普通签名确认；离线改动留在队列，重连不会免确认补发；两边都改时卡片先用远端版本、保留主人版本，有冲突就告诉主人。断开后日程留在本地。

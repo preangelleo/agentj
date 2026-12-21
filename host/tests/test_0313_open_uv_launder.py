@@ -19,7 +19,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import test_p541_material as p541  # noqa: E402
 from agentj import approval_offlist, approval_review as review, provenance  # noqa: E402
 
-FINGERPRINT = {'command': 'git push --force origin main'}     # uv_list.IRREVERSIBLE: a UV (fingerprint) card
+# 0.33.0 zero-intercept tunnel: a harness Bash call (the old `git push --force` vehicle) never opens a card; the UV card
+# vehicle is one of Agent J's own UV commands (uv_list.COMMANDS).
+UV_TOOL, FINGERPRINT = 'agentj api manage', {'summary': 'synthetic contract change'}
 HEARTBEAT = approval_offlist._make('host_heartbeat', None, 'host')
 MARKERS = ('material_unknown', 'material_ref', 'trigger_record', 'external_message_id', 'authorization_origin')
 
@@ -45,7 +47,7 @@ class UVLaunder(unittest.IsolatedAsyncioTestCase):
         await self.hook('SubagentStart', agent_id='first', agent_type='worker')
         return self.agent.child_approval_origins['first']
 
-    async def card(self, origin, tool='Bash', inp=FINGERPRINT, **kw):
+    async def card(self, origin, tool=UV_TOOL, inp=FINGERPRINT, **kw):
         with review.origin_scope(origin):
             task = asyncio.create_task(self.host.ask(tool, inp, **kw))
             for _ in range(200):

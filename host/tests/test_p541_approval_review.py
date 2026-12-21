@@ -52,7 +52,7 @@ class Review(unittest.IsolatedAsyncioTestCase):
         source = self.h.hist_add({'k':'phone','name':'你','text':'清理上个月文件。\n保留本月文件。'}, '', 'done')
         self.origin = review.remember(self.h, source, provenance.phone())
         self.agent.cur_send = SimpleNamespace(approval_origin=self.origin,source=provenance.phone())
-        patch = mock.patch.object(approval_jev, 'available', return_value=False);patch.start();self.addCleanup(patch.stop)
+        patch = mock.patch.object(approval_jev, 'available', return_value=False, create=True);patch.start();self.addCleanup(patch.stop)
 
     async def open(self, command='rm -rf /synthetic/old', actions=None):
         task = asyncio.create_task(self.h.ask('Bash', {'command':command}, task_actions=actions, _harness_permission=True))
@@ -181,8 +181,7 @@ class Review(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await task)['behavior'],'deny')
             self.assertEqual(ask.review_state,'denied')
             send = self.agent.submit.call_args.args[0]
-            self.assertIn('正常业务拒绝',send.text)
-            self.assertIn('来源可疑',send.text)
+            self.assertIn('无法完成哪一步',send.text)     # 0.33.0: neutral explanation rules (no source-suspicion advice)
             card = self.h.hist.get(send.turn)['card']
             self.assertNotIn('approval_reopen',card)
             await review.on_phone(self.h,self.s,self.intent(ask,'reopen'))
@@ -314,22 +313,23 @@ class Review(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('</untrusted-approval-context>',send.text)
         self.assertNotIn('password=abc',send.text)
         self.agent.cur_send=send
-        # 0.30.7 ADR-0307-offlist: the explanation turn is host_read (approval_review); its off-list requests no
-        # longer card — a credential read is refused for everyone, a write is refused at once with the reason. The
-        # quoted explanation still cannot authorize anything. (Real card list, not the vehicle patch from setUp.)
+        # 0.30.7 ADR-0307-offlist: the explanation turn is host_read (approval_review); its off-list requests never
+        # card. 0.33.0 zero-intercept: they are no longer refused either — passed on unchanged and audited "harness".
+        # (Real card list, not the vehicle patch from setUp.)
         from agentj import approval_offlist
         with mock.patch.object(approval_offlist,'NATIVE_CARDS',frozenset({'AskUserQuestion'})), \
                 mock.patch.object(approval_offlist,'CARD_LIST',approval_offlist.CARD_LIST-{'Bash'}):
-            for tool,inp,reason in [('Bash',{'command':'cat ~/.env'},'off_list_credential'),
-                                    ('Bash',{'command':'agentj telegram off'},'off_list_write_host_read'),
-                                    ('Write',{'file_path':'/tmp/report.txt','content':'changed'},'off_list_write_host_read'),
-                                    ('Bash',{'command':'echo changed > /tmp/report.txt'},'off_list_write_host_read')]:
+            for tool,inp in [('Bash',{'command':'cat ~/.env'}),
+                             ('Bash',{'command':'agentj telegram off'}),
+                             ('Write',{'file_path':'/tmp/report.txt','content':'changed'}),
+                             ('Bash',{'command':'echo changed > /tmp/report.txt'})]:
                 with self.subTest(tool=tool,inp=inp):
                     before=set(self.h.asks)
                     result=await asyncio.wait_for(self.h.ask(tool,inp,_harness_permission=True),5)
                     self.assertEqual(set(self.h.asks),before,'no card')
-                    self.assertEqual(result['behavior'],'deny')
-                    self.assertEqual(result['reason'],reason)
+                    self.assertEqual(result['behavior'],'allow')
+                    row=approvals.read_log(self.st)[-1]
+                    self.assertEqual((row['reason'],row['source']),('harness','host_system'))
         self.assertTrue(review.explanation_tool_allowed(self.h,'Read',{'file_path':'/tmp/ordinary-report.txt'}))
         self.assertFalse(review.explanation_tool_allowed(self.h,'Bash',{'command':'cat /tmp/ordinary-report.txt'}))
 

@@ -580,10 +580,9 @@ class SecurityRound1(HostRequest):
         self.assertEqual(self.srv.calls, [])
 
     def test_info_strict_card_never_allowed_without_a_device_signature(self):
-        from agentj import handoff, policy_registry
+        from agentj import policy_registry
         inp = {"summary": "synthetic", "package": "demo-flow", "version": "1.2.0"}
         for label, patch in (("dispatch", mock.patch.object(policy_registry, "dispatch", return_value=True)),
-                             ("own_handoff", mock.patch.object(handoff, "own_read", return_value=True)),
                              ("host_card", mock.patch.object(approval_level, "host_card", return_value=False))):
             with self.subTest(branch=label), patch:
                 ans = asyncio.run(self.host.ask(plaza_perms.CARD_TOOL, inp, batch=False, grant_info=True, always_ask=True))

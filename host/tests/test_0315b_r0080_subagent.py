@@ -4,7 +4,9 @@ conversation is compacted; a real cancellation of that work (TaskStop / its own 
 Shared Claude: a compaction is SessionStart(source=compact) in the same session — it ended nothing, so the owner's
 native task launches (and their cancellations) must survive it (red before: shared_turn_origin.launched wiped them).
 Independent Claude: a sub-agent's permission request in flight while the main thread's turn ends and the host's own
-completion notice starts is still the owner's; its own stop notification answers `state_authority_changed`.
+completion notice starts is still the owner's; after its own stop notification a new request is no longer the owner's.
+0.33.0 zero-intercept tunnel: every harness call is passed on (allow, reason "harness") whatever its source, so these
+tests pin the source attribution only, not a refusal.
 """
 import _hermetic  # noqa: F401,I001
 import asyncio
@@ -50,7 +52,7 @@ class SharedCompaction(autonomy.SharedOwnerAutomation):
         self.launch()
         self.compact('clear')
         self.assertFalse(self.complete())
-        self.assertEqual('deny', await self.follow_up())
+        self.assertEqual('allow', await self.follow_up())      # 0.33.0: not trusted, but the tunnel never refuses
 
     async def test_real_cancellation_survives_compaction(self):
         self.launch()
@@ -59,7 +61,7 @@ class SharedCompaction(autonomy.SharedOwnerAutomation):
                                                     'tool_input': {'task_id': 'own'}, 'tool_response': {}})
         self.compact()
         self.assertFalse(self.complete())
-        self.assertEqual('deny', await self.follow_up())
+        self.assertEqual('allow', await self.follow_up())      # 0.33.0: not trusted, but the tunnel never refuses
 
 
 class HostedChildAcrossTurns(ux.HostedChild):
@@ -70,7 +72,7 @@ class HostedChildAcrossTurns(ux.HostedChild):
         actual = asyncio.to_thread
 
         async def hold(fn, *a, **k):
-            if fn is approval_offlist.decide:
+            if fn is approval_offlist._record:      # 0.33.0: the tunnel's audit write (decide() is gone)
                 entered.set()
                 await resume.wait()
             return await actual(fn, *a, **k)
@@ -99,7 +101,7 @@ class HostedChildAcrossTurns(ux.HostedChild):
         src, res = await self.inflight(lambda: self.note(
             'system', subtype='task_notification', status='stopped', tool_use_id='agent-call',
             task_id='native-child', run_id='native-run'))
-        self.assertEqual((res['behavior'], res.get('reason')), ('deny', 'state_authority_changed'))
+        self.assertEqual(res['behavior'], 'allow')     # 0.33.0: the in-flight call is passed on, no state re-check
         src, res = await self.child_asks('after', 'Bash', {'command': 'printf x > child-2.txt'}, 0.0)
         self.assertNotEqual('owner_remote', src['type'])
 

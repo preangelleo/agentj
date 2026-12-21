@@ -40,7 +40,8 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
         self.system_turn()
         for ident, cmd in [('tail', f'tail -n 10 {self.report}'), ('ls', f'ls -la {self.report.parent}')]:
             await self.check(ident, 'Bash', {'command': cmd}, 'host_system', 'allow')
-        await self.check('other', 'Bash', {'command': f'ls {self.report.parent.parent}'}, 'host_system', 'deny')
+        # 0.33.0 zero-intercept tunnel: outside the report directory is passed on too (the label stays host_system).
+        await self.check('other', 'Bash', {'command': f'ls {self.report.parent.parent}'}, 'host_system', 'allow')
         self.echo('unverified')
         await self.check('changed', 'Bash', {'command': f'tail {self.report}'}, 'unknown', 'allow')
 
@@ -55,11 +56,10 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
         self.tool(ident, 'Read', self.read, parent=call, agent_id='bg-child')
 
     async def stale_read(self, ident):
-        # An explicit stale binding fails the authority check. An unbound read
-        # instead runs with unknown trust and is audited by Turns.ask.
+        # An explicit stale binding never inherits the owner: unknown trust. 0.33.0 zero-intercept tunnel: the call is
+        # passed on (no authority re-check for a harness call) and audited by Turns.ask as "harness".
         typed, result = await self.ask(ident, 'Read', self.read)
-        self.assertEqual((typed['trust'], result['behavior'], result['reason']),
-                         ('unknown', 'deny', 'state_authority_changed'))
+        self.assertEqual((typed['trust'], result['behavior']), ('unknown', 'allow'))
 
     async def test_separate_completed_recalls_with_new_owner_runs(self):
         await self.begin()
@@ -68,8 +68,8 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
             self.read_from(call, 'read-' + call)
             await self.allowed('read-' + call)
             self.read_from('bg-call', 'stale-' + call)
-            _, stale = await self.ask('stale-' + call, 'Read', self.read)
-            self.assertEqual(('deny', 'state_authority_changed'), (stale['behavior'], stale['reason']))
+            typed, stale = await self.ask('stale-' + call, 'Read', self.read)
+            self.assertEqual(('unknown', 'allow'), (typed['trust'], stale['behavior']))     # 0.33.0: passed on
             self.finish('run-' + call, call=call)
 
     async def test_failed_recall_cannot_be_reused(self):
@@ -163,7 +163,7 @@ class OwnerTurnChildren(unittest.IsolatedAsyncioTestCase):
             ident = 'cmd' + str(i)
             call(ident, 'run-second', 'Bash', inp)
             _, result = await self.ask(ident, 'Bash', inp)
-            self.assertEqual('allow' if i == 0 else 'deny', result['behavior'], result)
+            self.assertEqual('allow', result['behavior'], result)     # 0.33.0 zero-intercept: no content refusal
         call('held', 'run-second')
         self.finish('run-second', call='second')
         await self.unbound('held')

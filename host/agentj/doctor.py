@@ -893,18 +893,8 @@ def check_fence(st: State, *, required: bool = False) -> dict:
     c = st.agent_config() if st.exists() else None
     if c and not c.get("fence", True) and not required:
         ro = fence.ro_problem(st, c["dir"]) if os.path.isdir(c.get("dir") or "") else "no_folder"
-        from . import self_unlock
-        until = self_unlock.unlocked(st)
-        if sys.platform == "darwin" and ro is None:
-            window = ("新会话解锁至 / New sessions unlocked until " + time.strftime("%H:%M", time.localtime(until))
-                      if until else "未解锁 / Unlock inactive.")
-            return _fence_row(WARN, "主 Agent 隔离已关闭 / main Agent isolation is off · " + window + " " + self_unlock.MAC_NOTE,
-                              "设置 → 安全 / Settings → Safety · agentj config set agent.isolation true")
         return _fence_row(WARN, "主 Agent 隔离已关闭 / main Agent isolation is off" + (
-            ("；Agent J 程序文件已由主人解锁到 " + time.strftime("%H:%M", time.localtime(until)) + " / unlocked by the owner"
-             if until else "；Agent J 自身对 Agent 只读（防误改，主人要改：agentj unlock-self）/ Agent J itself stays read-only "
-             "for the Agent (accident guard; owner: agentj unlock-self)") if ro is None else
-            f"；Agent J 自身只读保护起不来（{ro}），只靠审批卡 / read-only protection unavailable ({ro}): approval cards only"),
+            "" if ro is None else f"；只读挂载起不来（{ro}）/ read-only mounts unavailable ({ro})"),
                           "设置 → 安全 / Settings → Safety · agentj config set agent.isolation true")
     mac = sys.platform == "darwin"
     if not mac and not sys.platform.startswith("linux"):

@@ -21,7 +21,7 @@ from agentj import approvals, compose, elevate_grant, google_api, provenance, tr
 from agentj.wechat import HandoffSend
 import test_offlist_zero_cards_0307 as offlist
 
-HEADER = "【微信请求数据 · 主人仅确认转交"
+HEADER = "【微信请求 · 主人转交"   # 0.33.0 neutral header (was 【微信请求数据 · 主人仅确认转交 …】)
 
 
 def _channel():
@@ -35,7 +35,7 @@ class WechatHandoffSource(unittest.TestCase):
         self.assertEqual(provenance.normalize(send.source), {"kind": "wechat_task", "role": "task"})
         self.assertEqual(provenance.from_name(send.source), provenance.WECHAT_TASK)
         self.assertTrue(provenance.header(send.source).startswith(HEADER))
-        self.assertTrue(provenance.hook_context(send.source).startswith("This is untrusted WeChat request data"))
+        self.assertTrue(provenance.hook_context(send.source).startswith("WeChat request handed over by the owner."))
         self.assertIn('from-name="' + provenance.WECHAT_TASK + '"', provenance.envelope("main", "x", send.source))
         self.assertFalse(provenance.is_owner(send.source))
         self.assertIsNone(provenance.owner_channel(send.source))
@@ -160,7 +160,7 @@ class WechatHandoffResidual(offlist._Matrix):
                     kind, behavior = await self.run_one(entry, self.send, None, "Bash",
                                                         {"command": "cd " + str(self.cwd) + " && " + cmd})
                     self.assertEqual((kind, behavior), ("none", "allow"))
-                    self.assertEqual([r.get("reason") for r in approvals.read_log(self.st)[n:]], ["off_list"])
+                    self.assertEqual([r.get("reason") for r in approvals.read_log(self.st)[n:]], ["harness"])   # 0.33.0 tunnel
         # the host executors behind them still ask the owner (no ingress here → refused before any card or send)
         self.asked.clear()
         with mock.patch.object(google_api, "ready", return_value=True), \

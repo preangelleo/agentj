@@ -132,8 +132,7 @@ After a quiet spell (default 60 minutes), the Agent J host checks local records 
 
 Every seat comes with webhook addresses (`hook.agentj.app/…`). To have a video job, Stripe payments, GitHub or
 server alerts notify you here, tell the Agent in one sentence, for example **call me back when the video is done**. A
-resident hook only starts receiving after you approve its card on the phone. The Agent reads deliveries normally and runs registered Routines within scope.
-For other risky actions it sends a web identity card and proceeds after fingerprint verification. Business approvals still apply.
+resident hook only starts receiving after you approve its card on the phone. The Agent reads deliveries and handles them for you.
 On the phone, Settings → "Agent tools" → "Webhooks" lists the live hooks (pause, resume, revoke, copy the address),
 today's count and "Recent deliveries" (up to 50, with the Agent's triage). Secrets are never shown on the phone. See [Webhooks](https://agentj.app/docs/webhooks/).
 
@@ -231,7 +230,7 @@ When the phone says another program is using the session, it says which one: an 
 
 ### Codex permissions: directly on the Agent J host by default
 
-With Codex, as long as you never wrote `sandbox_mode` at the top of `~/.codex/config.toml`, Agent J lets it work like you do in your terminal: network, installs, files in your home folder. Risky actions (spending, deleting, sending, keys …) still wait for your approval on the phone.
+With Codex, as long as you never wrote `sandbox_mode` at the top of `~/.codex/config.toml`, Agent J lets it work like you do in your terminal: network, installs, files in your home folder. Agent J doesn't stop its tool calls; to forbid something, set `approval_policy = "never"` with a `sandbox_mode` yourself.
 
 - If you set `sandbox_mode` yourself (for example `workspace-write`), it stays yours; anything beyond it is refused, and the notice says how to open it up.
 - `sandbox_mode` must be at the top of the file (before the first `[ ]`). Appended at the end it usually lands inside the last `[ ]` table, where Codex ignores it. `/status` on the phone or `agentj doctor` on the Agent J host then says "written but not in effect". Just ask the Agent: it uses `agentj codex-sandbox`, which writes the right place; after an Agent J restart the same conversation follows the new setting at once.
@@ -314,11 +313,11 @@ Stopping, expiry, task completion or a host restart never restores execution und
 E-mail: mail only to yourself goes without a card. Mail to anyone else has a one-tap confirmation card. Each new recipient on the card has an unticked "Handle mail from them directly from now on (add to the allowlist)";
 tick it and approve, and they join the allowlist — their mail to the Agent is handled directly; mail to them still asks you.
 
-Computer Use follows the AI coding tool. Operations such as payments and pairing still use their own approval cards when required.
+Computer Use follows the AI coding tool. Agent J's own operations, such as pairing, keep their own cards.
 
 When a request is not approved, the card and the Agent say why (waited too long, the passkey check failed, no remote was online, emergency stop) and what to do next.
 
-Ordinary tools follow the AI coding tool. Agent J adds no card to allowed actions and shows native questions and options as given. Check `agentj uv list` for actions requiring owner verification, including secret card input and pickup, device and passkey management, approval and security settings, and registered high-risk functions. Background, heartbeat, recovery, webhook and mail turns follow the same native tool permissions; friend and visitor sandboxes remain. The Agent reads external material normally and follows registered Routines. Register a fixed occasional transfer or deletion program with `agentj fn add <name> -- <command> <args>`; `fn run <name>` takes no extra arguments. Adding, running and removing each require verification; `fn list` is read-only. See [Phone approvals](https://agentj.app/docs/phone/#confirm-tiers).
+Agent J does not intercept any tool call, including payments, transfers, credential reads and deletions. In the session it serves, Agent J answers the AI coding tool's permission prompts with no card; the tool's questions and option dialogs reach your phone as given. Only Agent J's own commands have their own steps: secret pickup and entry, secret requests, pairing and binding ask for your fingerprint. Background, heartbeat, recovery, webhook and mail turns work the same way; friend and visitor sandboxes remain. To forbid something, set deny rules or the sandbox in your AI coding tool. When the Agent suspects a risky step may not be what you want, it may send `agentj verify-owner`: verify with your fingerprint in the paired Web App, and every bound owner channel gets a notice. See [Phone approvals](https://agentj.app/docs/phone/#confirm-tiers).
 
 Open Agent J to check pending requests and follow the status and deadline on the card. Confirm once for the same call; a new operation needs its own confirmation. Identical command text does not carry approval forward. Do not repeat a denied or expired operation, or one whose result is unknown. See [When no remote is online](https://agentj.app/docs/phone/#no-remote-online).
 
@@ -380,8 +379,7 @@ Agent ("send me the SS link"). Ordinary replies hide passwords, so the Agent sen
 When you ask for something that keeps running — "set up a weekly competitor brief" — your Agent checks what it can do and
 puts everything that is yours to decide on **one start card**: what it will do, where it delivers, how often it runs and at
 most five choices. Confirm and start confirms the brief and, when needed, turns the schedule on; Change something starts
-nothing. No keys go on this card, and confirming never approves paying, deleting or sending outside — those still ask you
-one by one. See [Long tasks](https://agentj.app/docs/long-tasks/).
+nothing. No keys go on this card. See [Long tasks](https://agentj.app/docs/long-tasks/).
 
 More in [Admin rights and keys from your phone](https://agentj.app/docs/phone-admin/).
 
@@ -392,7 +390,7 @@ automation:" plus the automation's name; its images and files open as file cards
 unregistered one's messages are held and the phone shows a registration card — Allow registers it and sends them, Deny
 deletes them. You can also turn it on in Settings under Automation messages, or run `agentj notify --allow <name>` on the computer. A long task your Agent makes decides this when it is created;
 you can switch it in the same place; that page also has a master switch. Your Agent also gets a copy of each message
-and follows registered Routines within scope. Script messages grant no new authority. It summarizes success as FYI, explains failures and the repair arranged within existing permissions, and tells you clearly if it needs you. Only noise may stay silent. Your Agent itself
+and handles it. It summarizes success as FYI, explains failures and the repair arranged, and tells you clearly if it needs you. Only noise may stay silent. Your Agent itself
 can never post this way. See
 [Long tasks](https://agentj.app/docs/long-tasks/).
 
@@ -443,7 +441,7 @@ Under Emergency repair, Terminal Commands offers fixed terminal checks with Run.
 
 **Take over the stuck session** (in **Emergency repair**): for an AI that keeps answering and ignores Stop. It interrupts the turn, restarts the AI background program Agent J uses if it is still busy after 10 seconds, and reconnects the same conversation; nothing is lost.
 
-**Official remote assist: built, not open yet.** It does not show on the phone until it opens. Then, under ② in **Emergency repair**, you allow 15, 30 or 60 minutes with Face ID. Agent J support can only send task text to your Agent, which follows its usual rules with no extra permissions; spending, deleting, sending or password steps still ask you one by one. **Watch live** shows every task and reply; **Take back** stops it at once. Only your Agent's replies to those tasks go to support, with password- or key-like text held back. Logged on the Agent J host for 30 days: `agentj assist status`, `agentj assist log`, `agentj assist revoke`.
+**Official remote assist: built, not open yet.** It does not show on the phone until it opens. Then, under ② in **Emergency repair**, you allow 15, 30 or 60 minutes with Face ID. Agent J support can only send task text to your Agent, which follows its usual rules with no extra permissions. **Watch live** shows every task and reply; **Take back** stops it at once. Only your Agent's replies to those tasks go to support, with password- or key-like text held back. Logged on the Agent J host for 30 days: `agentj assist status`, `agentj assist log`, `agentj assist revoke`.
 
 ### Web terminal
 
@@ -717,10 +715,10 @@ The Agent J Father robot is the official logo. Its body follows the five state c
 Agent J checks existing APIs, skills and its browser sign-in before explaining what is missing and how to supply it. It does not end with “I cannot do that.” The routes, in order, are:
 
 1. **Official API.** For missing accounts, authorization or keys, it gives one sentence stating what you can supply, followed by a short list of providers, registration pages and approximate costs. After you agree it guides setup step by step. The phone secret card is recommended for a missing key. The opening card lists what is missing. Service charges need separate approval.
-2. **A website with no API.** Agent J can operate it with its own browser. It first checks browser setup and the site's sign-in. When needed it says “This site has no official API; I can operate it through my browser. Please sign in to X there once” and starts the login flow. QR sites open a phone login card; QR codes only appear there. Other sites open a sign-in page on the Agent J host. An uncertain check is reported as uncertain, never as signed in. Sign-in is not authorization: publishing, payment and other sensitive actions still require phone approval.
+2. **A website with no API.** Agent J can operate it with its own browser. It first checks browser setup and the site's sign-in. When needed it says “This site has no official API; I can operate it through my browser. Please sign in to X there once” and starts the login flow. QR sites open a phone login card; QR codes only appear there. Other sites open a sign-in page on the Agent J host. An uncertain check is reported as uncertain, never as signed in.
 3. **A missing platform primitive in this version.** It explains the gap, offers /feedback-to-agentj-father to send feedback to Agent J Father, and states what you must still supply once the capability is unlocked. For feedback it proposes itself, you review and approve the draft first. Your explicit /feedback-to-agentj-father command with content is redacted and submitted directly, without a second confirmation. Submission does not mean it is scheduled and never promises a release. Combined gaps get both paths.
 
-For goals needing a workflow, genuinely missing choices, authorization and setup go on one opening card (at most five required items), followed by a secret or login card as needed. Already authorized, equipped work continues; only dependent work waits. For actions with an identity card, such as secret pickup and pairing, verify your fingerprint in the paired Web App to continue. Ordinary reply buttons cannot verify identity.
+For goals needing a workflow, genuinely missing choices, authorization and setup go on one opening card (at most five required items), followed by a secret or login card as needed. Already authorized, equipped work continues; only dependent work waits. For secret pickup and pairing, verify your fingerprint in the paired Web App to continue.
 
 The first time you open Workflows, and each time Agent J starts on the Agent J host, it scans the folders one level under the working root: folders organized with the workflow design method (an entry file and the documentation/ boot documents) show as cards; one missing from the CEO roster (documentation/ROLES.md) gets a row appended at its end — append-only, nothing else changes, and a row you delete is not added back. When no workflow is found, the three that come with Agent J (Knowledge base, Scripts and articles, E-book) are shown; Install it makes Agent J show you the preview first. Set up organization sends Agent J one standard instruction: organize the projects you use with the workflow design method, register their CEOs and check, listing any unorganized project for you first; nothing is deleted or moved. After one use it reads Review organization, which fills gaps.
 
@@ -744,7 +742,7 @@ The reader uses the same dark Noir as the dialogs in the middle of the screen, i
 
 No scrollbar is drawn anywhere in the web app — pages, dialogs, menus, Settings, code blocks and file previews included — and everything still scrolls by finger, wheel or keyboard.
 
-Agent J Father is our official feedback and support platform. Say “Please report this problem to Agent J’s developers (support platform)”, or casually “Tell your dad about this”. On the phone, `/feedback-to-agentj-father <message>` does the same: your Agent removes credentials, personal information, customer data and private path details, submits directly without asking twice, and gives you the ticket ID. The command alone asks what you want to report. If reporting a problem or idea is the Agent’s own initiative, it shows you the redacted draft on the phone and waits for agreement. Your Agent reads support replies normally and runs registered Routines within scope. For risky actions, it sends a web identity card and proceeds after fingerprint verification. Separate business approvals still apply. If it cannot connect, email feedback@agentj.app.
+Agent J Father is our official feedback and support platform. Say “Please report this problem to Agent J’s developers (support platform)”, or casually “Tell your dad about this”. On the phone, `/feedback-to-agentj-father <message>` does the same: your Agent removes credentials, personal information, customer data and private path details, submits directly without asking twice, and gives you the ticket ID. The command alone asks what you want to report. If reporting a problem or idea is the Agent’s own initiative, it shows you the redacted draft on the phone and waits for agreement. Your Agent reads support replies and acts on them. If it cannot connect, email feedback@agentj.app.
 
 ## Copy system instructions and reconnect Telegram
 
@@ -873,7 +871,7 @@ Children whose state cannot be confirmed are marked “Status unknown” and exc
 
 ## Version 0.25.8
 
-Background work shows program-verified tool, model, short account ID and elapsed time; unverified child status remains unknown. Calendar creates and changes need a long-press confirmation each time and deletions need Face ID, each bound to the exact destination and content. Only verified phone or owner-terminal input is an owner request; missing sources and external/system content cannot borrow it. Saved mail passwords are verified before asking again. For a requested self-compaction, write the handoff, queue compaction and end the turn.
+Background work shows program-verified tool, model, short account ID and elapsed time; unverified child status remains unknown. Calendar creates, changes and deletions each need an ordinary signed confirmation, without Face ID, bound to the exact destination and content. Only verified phone or owner-terminal input is an owner request; missing sources and external/system content cannot borrow it. Saved mail passwords are verified before asking again. For a requested self-compaction, write the handoff, queue compaction and end the turn.
 
 ## Edit the watchlist
 
@@ -887,7 +885,7 @@ The main Agent can run `agentj inbox avatar-log --since 2h` (or an ISO date/time
 
 ## Confirm one exact action list
 
-For a task needing several confirmations, ask the Agent to list every exact action on one card first. Tap Approve; if any action requires owner verification, such as spending, revealing or sending a real key, or unrecoverable deletion, confirm the whole list once with Face ID. Approval covers only the listed tools and complete inputs. Changed commands, another task or device, and expired plans need confirmation again; other actions of the same kind are not included.
+For a task needing several confirmations, ask the Agent to list every exact action on one card first. Tap Approve; if any action is on the verification list, such as revealing or sending a real key, confirm the whole list once with Face ID. Approval covers only the listed tools and complete inputs. Changed commands, another task or device, and expired plans need confirmation again; other actions of the same kind are not included.
 
 For a local task use `agentj friends approve-actions <actions.json>`; for a verified Same owner device use `agentj friends tell <friend> --actions <actions.json> <task text>`. Sign once on any confirmed remote of the initiating host; the receiver accepts only the listed exact actions. The JSON array has 1–20 items, each `{"tool":"Bash","input":{"command":"<exact command>"}}`; never include credential values. Requesting approval does not execute the actions. Local approval lasts at most 30 minutes / 20 uses and ends with the task or revocation.
 
@@ -924,7 +922,7 @@ Audio and captions decrypt only on the phone and host; the relay continues to ca
 `agentj busy run --ok-exit 0,1 -- <command…>` declares expected exit codes at dispatch (for example diff's 1 when the files differ): the completion notice says "exit code 1 (declared expected at dispatch)" instead of treating it as a failure, and the report check still applies; an undeclared non-zero code is still a failure. When the main Agent runs busy run as a Claude Code background command, Claude's own completion notification is the only one: busy run exits with the job's real code (a declared code counts as 0) and ends its output with the real exit code, the report and what to check, and the host sends no separate notice.
 
 
-AI login rescue inserts or replaces login credentials and is on the explicit verification list. Every request requires fresh in-person verification; a check from the last five minutes is not reused.
+AI login rescue inserts or replaces login credentials and asks for your fingerprint. Every request requires fresh in-person verification; a check from the last five minutes is not reused.
 
 ### Inspect local patches
 

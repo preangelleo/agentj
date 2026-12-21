@@ -5,6 +5,9 @@ main session starts from a verified owner turn (local CLI or dispatch) is owner-
 answers fingerprint-list steps with the live grant (0 cards, one level_harness audit row). Runs started from
 external material (guest mail, a group, an unverified caller) stay refused with 0 cards. Read-only
 checks during automation-data delivery keep the closed read allowance; writes and listed steps stay refused.
+
+0.33.0 zero-intercept: harness steps are no longer judged (no level_harness / fingerprint_headless / refusal); every
+run's harness steps pass with reason "harness" and 0 cards. Still pinned: which runs are owner-started.
 Real Host, real control socket handler, real scheduler journal; no tool runs and no external service is called.
 """
 import _hermetic  # noqa: F401,I001
@@ -17,7 +20,7 @@ import unittest
 from unittest import mock
 
 import test_vr_full_allow_boundary as boundary
-from agentj import (application_ingress, approval_level, approval_material, approval_review, approvals, ctl_auth, diskq,
+from agentj import (application_ingress, approval_material, approval_review, approvals, ctl_auth, diskq,
                     provenance, shared_hook, tasks, trust_taint)
 from agentj.compose import Send
 from test_hotfix492_scheduler import task_dir
@@ -104,31 +107,25 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
             scope["approval_task_ref"] = rec["run_id"]
             yield scope
 
-    async def owner_run_answers_without_card(self, rec):
-        self.assertIs(rec["owner_started"], True, rec)
-        self.sent.clear()
-        with self.run_scope(rec):
-            # A fingerprint-list step (protected operand) is answered by the live grant: 0 cards, one audit row.
-            result = await self.host.ask("Bash", {"command": LISTED}, _harness_permission=True, background="task")
-            self.assertEqual(result["behavior"], "allow", result)
-            last = approvals.read_log(self.st)[-1]
-            self.assertEqual((last["decision"], last["reason"]), ("allow", "level_harness"))
-            self.assertTrue(last.get("grant"))
-            # A charge in owner background work keeps today's audited headless answer (ADR-0311), no card.
-            result = await self.host.ask("Bash", {"command": CHARGE}, _harness_permission=True, background="task")
-            self.assertEqual(result["behavior"], "allow", result)
-            self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "fingerprint_headless")
-        self.assertEqual(self.cards(), [])
-
-    async def refused_without_card(self, rec):
-        self.assertIs(rec["owner_started"], False, rec)
+    async def harness_steps_pass(self, rec):
+        """0.33.0 zero-intercept: a run's harness steps (listed, charge, push) reach the harness unchanged whoever started
+        it: allow, one audit row with reason "harness", 0 cards. What still differs is the run's owner_started mark."""
         self.sent.clear()
         with self.run_scope(rec):
             for cmd in (LISTED, CHARGE, "git push origin main"):
                 result = await self.host.ask("Bash", {"command": cmd}, _harness_permission=True, background="task")
-                self.assertEqual(result["behavior"], "deny", cmd)
-                self.assertNotEqual(approvals.read_log(self.st)[-1].get("reason"), "level_harness")
+                self.assertEqual(result["behavior"], "allow", cmd)
+                self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "harness", cmd)
         self.assertEqual(self.cards(), [])
+
+    async def owner_run_answers_without_card(self, rec):
+        self.assertIs(rec["owner_started"], True, rec)
+        await self.harness_steps_pass(rec)
+
+    async def refused_without_card(self, rec):
+        # Name kept from 1220b: the run is not owner-started (the mark is still pinned); its harness steps pass.
+        self.assertIs(rec["owner_started"], False, rec)
+        await self.harness_steps_pass(rec)
 
     def turn(self, source):
         send = Send("fixture", "turn", self.origin["message_id"], source=source)
@@ -280,58 +277,6 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
     async def test_schedule_without_phone_enable_stays_refused(self):
         rec = self.record(self.host.scheduler.request(self.workflow(), "schedule"))
         await self.refused_without_card(rec)
-
-    async def test_default_level_keeps_its_rules(self):
-        await self.host.on_approval_set(self.session, boundary.setting(self.phone, "standard"))
-        rec = await self.ctl_run(self.workflow(), "terminal")
-        self.assertIs(rec["owner_started"], True)
-        self.sent.clear()
-        with self.run_scope(rec):
-            # Default keeps its Face ID card for the listed step; nobody taps, so it ends as a refusal.
-            task = asyncio.create_task(self.host.ask("Bash", {"command": LISTED}, _harness_permission=True,
-                                                     background="task", ttl=0.3))
-            result = await asyncio.wait_for(task, 5)
-        self.assertEqual(result["behavior"], "deny")
-        self.assertEqual([bool(c.get("passkey_required")) for c in self.cards()], [True])
-        self.assertNotIn("level_harness", [r.get("reason") for r in approvals.read_log(self.st)])
-
-    # ------------------------------------------------------------------ automation-data delivery
-    async def test_automation_data_read_allowed_write_refused(self):
-        self.turn(provenance.automation("rss"))
-        report = Path(self.agent.cfg["dir"]) / "feed.md"
-        report.write_text("synthetic feed item")
-        with provenance.request_source(provenance.automation("rss")):
-            for tool, inp in (("Bash", {"command": "ls"}), ("Read", {"file_path": str(report)})):
-                result = await self.host.ask(tool, inp, _harness_permission=True)
-                self.assertEqual(result["behavior"], "allow", (tool, result))
-                self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "off_list_read")
-            for cmd in ("git push origin main", "echo x > notes.md", "ls; git push origin main"):
-                result = await self.host.ask("Bash", {"command": cmd}, _harness_permission=True)
-                self.assertEqual(result["behavior"], "allow", cmd)
-                row = approvals.read_log(self.st)[-1]
-                self.assertEqual((row["source"], row["reason"]), ("automation", "off_list"))
-            call = self.host.ask("Bash", {"command": CHARGE}, _harness_permission=True)
-            self.assertEqual((await boundary.require_external_uv(self, call))["behavior"], "allow")
-            # Security r1 F4 / F5: automation data never asks the owner a question and never gains autonomy.
-            result = await self.host.ask("AskUserQuestion", {"questions": [{"question": "Pay the invoice?"}]},
-                                         _harness_permission=True)
-            self.assertEqual((result["behavior"], result["reason"]), ("deny", "off_list_write_external"))
-            self.assertFalse(approval_level.autonomous(self.host))
-            trust_taint.mark(self.agent, "web")
-            result = await self.host.ask("Bash", {"command": "ls"}, _harness_permission=True)
-            self.assertEqual(result["behavior"], "allow")
-            self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "off_list_read")
-            call = self.host.ask("Bash", {"command": CHARGE}, _harness_permission=True)
-            self.assertEqual((await boundary.require_external_uv(self, call))["behavior"], "allow")
-        self.assertEqual(self.cards(), [])
-
-    async def test_automation_data_inside_a_task_run_stays_refused(self):
-        rec = self.dispatch(self.workflow())
-        with self.run_scope(rec), provenance.request_source(provenance.automation("rss")):
-            for cmd in ("ls", CHARGE):
-                result = await self.host.ask("Bash", {"command": cmd}, _harness_permission=True)
-                self.assertEqual(result["behavior"], "deny", cmd)
-        self.assertEqual(self.cards(), [])
 
 
 if __name__ == "__main__":

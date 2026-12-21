@@ -497,8 +497,10 @@ class Surfaces(Base):
         preferences.validate({"browser": {"enabled": False, "mirror": "https://m.example/cft", "check_time": "07:30"}})
 
     def test_identity_line_both_languages(self):
-        for lang, needles in (("zh", ("agentj-good-morning", "agentj browser check", "二维码只走手机登录卡", "登录不等于授权")),
-                              ("en", ("agentj-good-morning", "agentj browser check", "never into chat", "not permission"))):
+        # 0.33.0 (identity v35): the browser line is advice now — QR codes "can" use the login card; the "login is not
+        # permission" / "never into chat" sentences are gone.
+        for lang, needles in (("zh", ("agentj-good-morning", "agentj browser check", "二维码可用手机登录卡")),
+                              ("en", ("agentj-good-morning", "agentj browser check", "QR codes can go to the owner with the phone sign-in card"))):
             t = main_identity.prompt({"language": lang})
             for n in needles:
                 self.assertIn(n, t)

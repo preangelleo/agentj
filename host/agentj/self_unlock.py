@@ -1,9 +1,8 @@
-"""Owner unlock of Agent J's own program files (chairman 12-15: the light fence's read-only bind only guards against
-accidental edits). One phone card, then the Agent may edit Agent J's code until the time runs out; state, pairing,
-approvals, units and env stay read-only. ARCHITECTURE ADR-0319-s1-readonly."""
+"""Local edits to Agent J's own program files: the Agent may edit them directly (0.33.0, no unlock). This module backs
+up and records those edits, checks them after an upgrade, reapplies a recorded patch and manages the local extension
+directory. The command keeps its name `agentj unlock-self` for these subcommands."""
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import difflib
 import hashlib
@@ -16,208 +15,11 @@ import time
 from pathlib import Path
 
 TOOL = "agentj unlock-self"
-FILE = "self-unlock.json"
 EDITS = "local-edits"
 MANIFEST = "manifest.json"
 EXT_DIR = ".agentj-local"
 EXT_SUBDIRS = ("skills", "plugins", "overlays")
-DEFAULT, LONGEST, CARD_TTL = 1800, 8 * 3600, 600
-MAC_ZH = "解锁期间新开的会话，重启后才恢复隔离。"
-MAC_EN = "Sessions started while unlocked regain read-only protection only after you restart them."
-MAC_NOTE = MAC_ZH + " / " + MAC_EN
-MAC_END = ("Mac 解锁已结束。" + MAC_ZH + "请现在重启这些会话。 / The Mac unlock has ended. "
-           + MAC_EN + " Please restart those sessions now.")
-HINT = ("这是防误改：Agent J 自己的程序文件平时只读。主人要改，运行 `agentj unlock-self --for 30m`（手机 Face ID 确认一次，到期自动恢复；"
-        "改动会直接影响 Agent J 自己，包括审批和配对怎么执行）"
-        " / Accident guard: Agent J's own program files are read-only. If the owner wants them changed: "
-        "`agentj unlock-self --for 30m` (one Face ID confirmation on the phone, re-locks by itself; the changes act on Agent J "
-        "itself, including how approvals and pairing run)")
-if sys.platform == "darwin":
-    HINT = HINT.replace("到期自动恢复", MAC_ZH.rstrip("。")).replace("re-locks by itself", MAC_EN.rstrip("."))
 MAX_FILE, MAX_TOTAL = 2 << 20, 50 << 20              # security 0319-finish M3: backup limits
-
-
-def unlocked(st, now: float | None = None) -> float | None:
-    """The unlock's end (epoch seconds) while it lasts, else None."""
-    try:
-        until = float(json.loads((Path(st.root) / FILE).read_text(encoding="utf-8"))["until"])
-    except (OSError, ValueError, TypeError, KeyError):
-        return None
-    now = time.time() if now is None else now
-    return until if now < until <= now + LONGEST + 60 else None      # L2: never longer than an unlock can be
-
-
-def open_roots(st=None) -> list[str]:
-    """Agent J's code the classifier lets the Agent write while the owner's unlock lasts (else [])."""
-    from . import fence, owner_call, provenance
-    from .state import State
-    try:
-        # M4: a file lease is not a turn identity. Only a live paired frame or
-        # owner broker call may use it; a task cannot inherit its parent's scope.
-        if provenance.task_scope() is not None:
-            return []
-        paired = provenance._paired_source()
-        source = provenance._REQUEST.get()
-        if source is not provenance._UNSET and not provenance.is_owner(source):
-            return []
-        if paired is provenance._UNSET:
-            if not (provenance.is_owner(source) and owner_call.bound()):
-                return []
-        elif not provenance.is_owner(paired):
-            return []
-        st = st or State()
-        if unlocked(st) is None:
-            return []
-        return fence.self_code_paths(st)        # L7: exactly the mounts an unlock opens (the interpreter stays protected)
-    except Exception:  # noqa: BLE001 - cannot tell: locked
-        return []
-
-
-def parse_for(text) -> int:
-    m = re.fullmatch(r"\s*(\d{1,5})\s*([smh]?)\s*", str(text or ""))
-    if not m:
-        raise ValueError("--for: 例如 30m、2h / e.g. 30m or 2h")
-    secs = int(m[1]) * {"s": 1, "": 60, "m": 60, "h": 3600}[m[2]]
-    if not 60 <= secs <= LONGEST:
-        raise ValueError("--for: 1 分钟到 8 小时 / between 1 minute and 8 hours")
-    return secs
-
-
-def _write(st, doc) -> None:
-    p = Path(st.root) / FILE
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(doc), encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, p)
-
-
-def _summary(en: bool, secs: int, paths: list[str]) -> str:
-    mins = max(1, secs // 60)                  # L3: the clock starts at the approval, so the card shows the length only
-    shown = "\n".join(p.replace(os.path.expanduser("~"), "~", 1) for p in paths[:4]) + ("\n…" if len(paths) > 4 else "")
-    mac = sys.platform == "darwin"
-    if en:
-        end = (f"Unlock ends {mins} min after approval" if mac else f"Re-locks {mins} min after you allow")
-        return (f"Unlock Agent J's own program files for {mins} min?\nThey are read-only only to stop accidental edits. "
-                f"Allow: {'New sessions' if mac else 'Agents on this computer'} may change Agent J's code:\n{shown}\n{end} "
-                f"(or `agentj unlock-self --off`). {MAC_EN + ' ' if mac else ''}The next upgrade replaces local changes; a copy is kept first.\n"
-                "Pairing and approval records and Agent J's state stay read-only, but changed code acts on Agent J itself "
-                "(including how approvals and pairing run). Allow only when you want it changed.")
-    end = "后解锁结束" if mac else "自动恢复只读"
-    who = "新开的会话" if mac else "这台 Agent J 主机上的 Agent "
-    return (f"解锁 Agent J 自己的程序文件 {mins} 分钟？\n平时只读只是为了防误改。批准后，{who}可以改 Agent J 的代码：\n"
-            f"{shown}\n批准后 {mins} 分钟{end}（也可以运行 `agentj unlock-self --off`）。{MAC_ZH if mac else ''}下次升级会覆盖本地改动，升级前会先备份一份。\n"
-            "配对记录、审批记录和 Agent J 的状态文件仍然只读；但改过的代码会直接影响 Agent J 自己（包括审批和配对怎么执行），"
-            "只在你自己要改时批准。")
-
-
-def _proof(st, inp, ans):
-    from . import approvals
-    g = ans.get("grant_info") or {}
-    rid, dev, pub = g.get("rid"), g.get("device"), g.get("sign_pub")
-    if ans.get("behavior") != "allow" or not (rid and dev and pub) or st.sign_key(dev) != pub:
-        return None
-    rows = [r for r in approvals.read_log(st) if r.get("id") == rid]
-    return rid if (len(rows) == 1 and rows[0].get("tool") == TOOL and rows[0].get("decision") == "allow"
-                   and rows[0].get("reason") == "device" and rows[0].get("device") == dev
-                   and rows[0].get("input_sha256") == approvals.input_digest(inp)
-                   and approvals.check_record(st, rows[0]) == "ok") else None
-
-
-async def _relock_at(host, until: float) -> None:
-    await asyncio.sleep(max(0.0, until - time.time()))
-    await relock(host, "expired")
-
-
-async def relock(host, why: str) -> dict:
-    st = host.st
-    if why == "expired" and unlocked(st) is not None:     # extended meanwhile: its own timer re-locks
-        return {"ok": True, "until": unlocked(st)}
-    with contextlib.suppress(Exception):
-        from . import __version__
-        await asyncio.to_thread(record_edits, st, __version__, "auto")
-    mac_notice = sys.platform == "darwin" and (Path(st.root) / FILE).is_file()
-    with contextlib.suppress(FileNotFoundError):
-        (Path(st.root) / FILE).unlink()
-    from . import fence
-    failed: list = []
-    n = await asyncio.to_thread(fence.set_code_writable, st, False, None, failed)
-    st.log("self_unlock", status="locked" if not failed else "relock_partial", reason=why, fences=n, failed=len(failed))
-    if sys.platform == "darwin":
-        if mac_notice:
-            with contextlib.suppress(Exception):
-                host.agent_notice(MAC_END)
-    elif why == "expired" or failed:             # L1: a fence that did not read back read-only is said, not hidden
-        with contextlib.suppress(Exception):
-            host.agent_notice("Agent J 自己的程序文件已恢复只读（主人解锁到期）。 / Agent J's own program files are read-only again "
-                              "(the owner's unlock ended)." if not failed else
-                              f"Agent J 的程序文件已恢复只读，但有 {len(failed)} 个正在运行的会话没能改回只读，重启这个会话即可。"
-                              f" / {len(failed)} running session(s) could not be set read-only again; restart that session.")
-    return {"ok": True, "locked": True, **({"not_relocked": len(failed)} if failed else {})}
-
-
-def _arm(host, until: float) -> None:
-    old = host.__dict__.get("_self_unlock_timer")
-    if old is not None and not old.done():
-        old.cancel()
-    host.__dict__["_self_unlock_timer"] = asyncio.ensure_future(_relock_at(host, until))
-
-
-async def resume(host) -> None:
-    """serve start: an unlock that ended while serve was down is closed; a live one gets its timer back."""
-    st = host.st
-    until = unlocked(st)
-    if until is not None:
-        _arm(host, until)
-    elif (Path(st.root) / FILE).exists():
-        await relock(host, "expired")
-
-
-async def request(host, req: dict, peer) -> dict:
-    """elevate.sock `{t:'self_unlock', op: unlock | off | status, secs}` (the CLI)."""
-    from . import automation_grant, fence, policy_registry
-    st, op = host.st, req.get("op")
-    if op == "status":
-        return {"ok": True, "until": unlocked(st)}
-    if op == "off":
-        return await relock(host, "owner")
-    if op != "unlock":
-        return {"ok": False, "why": "shape", "detail": "op: unlock | off | status"}
-    try:
-        secs = parse_for(f"{int(req.get('secs'))}s")
-    except (TypeError, ValueError) as e:
-        return {"ok": False, "why": "shape", "detail": str(e)}
-    if not automation_grant.owner_turn(host, peer, await asyncio.to_thread(automation_grant.owner_facts, host, peer)):
-        st.log("self_unlock", status="refused", reason="owner_turn")
-        return {"ok": False, "why": "owner_turn", "detail": "只有主人自己的回合（手机网页、本机终端或已认证的主人渠道）才能请求解锁；"
-                "请主人在自己的对话里说要改 Agent J 的代码 / Only the owner's own turn can ask for the unlock."}
-    if await asyncio.to_thread(automation_grant.context_refusal, host):
-        return {"ok": False, "why": "context"}
-    pending = host.__dict__.get("_self_unlock_card")
-    if pending is not None and not pending.done():
-        return {"ok": False, "why": "card_pending"}
-    paths = await asyncio.to_thread(fence.self_code_paths, st)
-    if not paths:
-        return {"ok": False, "why": "no_install", "detail": "这里不是装好的 Agent J（源码运行），没有只读的程序文件 / not an installed Agent J"}
-    en = str(getattr(host, "lang", "") or "").startswith("en")
-    inp = {"summary": _summary(en, secs, paths), "secs": secs, "paths": paths, "nonce": os.urandom(8).hex()}
-    card = asyncio.ensure_future(host.ask(TOOL, inp, batch=False, grant_info=True, always_ask=True, require_passkey=True,
-                                          ttl=CARD_TTL, _company_proposal=policy_registry.HOST_CARD,
-                                          _front={"title": "解锁 Agent J 程序文件？", "title_en": "Unlock Agent J's program files?"}))
-    host.__dict__["_self_unlock_card"] = card
-    ans = await card
-    rid = await asyncio.to_thread(_proof, st, inp, ans)
-    if rid is None or host.stopped():
-        st.log("self_unlock", status="denied")
-        return {"ok": False, "why": "denied", "detail": ans.get("message") or "主人没有批准 / not approved"}
-    until = time.time() + secs              # the clock starts at the owner's approval
-    with contextlib.suppress(Exception):
-        from . import __version__
-        await asyncio.to_thread(snapshot_baseline, st, __version__)
-    await asyncio.to_thread(_write, st, {"until": until, "request": rid, "device": (ans.get("grant_info") or {}).get("device")})
-    n = await asyncio.to_thread(fence.set_code_writable, st, True)
-    _arm(host, until)
-    st.log("self_unlock", status="unlocked", secs=secs, request=rid, fences=n)
-    return {"ok": True, "until": until, "fences": n}
 
 
 # ------------------------------------------------------------------ upgrades replace local edits: keep a copy first
@@ -521,9 +323,7 @@ def check_after_upgrade(st, running: str, pkg_dir: Path | None = None) -> dict:
 
 
 def reapply_patch(st, entry_id: str, running: str, pkg_dir: Path | None = None) -> dict:
-    """One-command reapply of a recorded bugfix patch. Requires an active owner UV unlock (`agentj unlock-self`)."""
-    if unlocked(st) is None:
-        return {"ok": False, "why": "locked", "detail": HINT}
+    """One-command reapply of a recorded bugfix patch."""
     pkg = Path(pkg_dir).resolve() if pkg_dir else Path(__file__).resolve().parent
     base = pkg.parent
     doc = load_manifest(st)
@@ -660,8 +460,8 @@ def edits_notice(st, running: str, days: int = 14, pkg_dir: Path | None = None) 
         if chk["pending"]:
             ids = ", ".join(e["id"] for e in chk["pending"])
             first = chk["pending"][0]["id"]
-            parts.append(f"官方新版未修复（{ids}），解锁后可一键重新打补丁：`agentj unlock-self --reapply {first}` / "
-                         f"Not fixed in the new release ({ids}); unlock then reapply: `agentj unlock-self --reapply {first}`")
+            parts.append(f"官方新版未修复（{ids}），可一键重新打补丁：`agentj unlock-self --reapply {first}` / "
+                         f"Not fixed in the new release ({ids}); reapply: `agentj unlock-self --reapply {first}`")
         if chk["conflicts"]:
             ids = ", ".join(e["id"] for e in chk["conflicts"])
             parts.append(f"本地补丁与新版冲突需人工核对（{ids}）/ Local patch conflict needs review ({ids})")
@@ -670,25 +470,21 @@ def edits_notice(st, running: str, days: int = 14, pkg_dir: Path | None = None) 
 
 # ------------------------------------------------------------------ CLI
 def add_parser(sub) -> None:
-    x = sub.add_parser("unlock-self", help="主人解锁 Agent J 自己的程序文件、管理自改补丁与本地扩展目录 / "
-                                         "unlock Agent J's own program files, manage local bug-fix patches and extension dir")
-    x.add_argument("--for", dest="for_", default="30m", metavar="TIME", help="多久，如 30m、2h（最长 8h）/ how long, e.g. 30m, 2h (max 8h)")
+    x = sub.add_parser("unlock-self", help="管理对 Agent J 程序文件的本地改动（备份、补丁、扩展目录）/ "
+                                         "manage local edits to Agent J's program files (backups, patches, extension dir)")
     x.add_argument("--summary", default="", help="配合 --record：这次修复的一句话说明 / short note for --record")
     x.add_argument("--json", action="store_true", help="输出 JSON / print JSON")
     g = x.add_mutually_exclusive_group()
-    g.add_argument("--off", action="store_true", help="结束解锁并记录改动，Mac 上请重启解锁期间新开的会话 / end unlock and record edits. On Mac, restart sessions opened while unlocked")
-    g.add_argument("--status", action="store_true", help="看现在是否解锁 / show whether it is unlocked")
     g.add_argument("--record", action="store_true", help="备份当前 bug 修复并生成补丁记入本地自改清单 / back up edits & record patch")
     g.add_argument("--list", action="store_true", help="列出本地自改清单与独立扩展目录 / list self-mod patches and local extensions")
     g.add_argument("--check", action="store_true", help="对照当前版本检查自改补丁（官方已修则归档，未修提示重打）/ check patches after upgrade")
-    g.add_argument("--reapply", metavar="ID", help="一键重新打回指定补丁（需先解锁）/ reapply a recorded patch (requires unlock)")
+    g.add_argument("--reapply", metavar="ID", help="一键重新打回指定补丁 / reapply a recorded patch")
     g.add_argument("--ext-dir", action="store_true", help="初始化并显示新功能独立扩展目录 ~/.agentj-local/ / show local extension dir")
     x.set_defaults(fn=cmd)
 
 
 def cmd(a) -> None:
     from . import __version__
-    from .elevate import client_request
     from .state import State
     st = State()
     if getattr(a, "ext_dir", False):
@@ -729,7 +525,7 @@ def cmd(a) -> None:
             for e in chk["archived"]:
                 print(f"✓ {e['id']}: 已由官方修复，本地补丁已归档 / Already fixed in official release; archived")
             for e in chk["pending"]:
-                print(f"! {e['id']}: 官方新版未修复，解锁后可一键重新打补丁：agentj unlock-self --reapply {e['id']}")
+                print(f"! {e['id']}: 官方新版未修复，可一键重新打补丁：agentj unlock-self --reapply {e['id']}")
             for e in chk["conflicts"]:
                 print(f"✗ {e['id']}: 与新版冲突，请人工核对 {e.get('patch_file')}")
             if not (chk["archived"] or chk["pending"] or chk["conflicts"]):
@@ -745,27 +541,6 @@ def cmd(a) -> None:
             print("✗ " + str(res.get("detail") or res.get("why")))
             sys.exit(2)
         return
-    if a.status:                                   # read locally: works with serve down too
-        res = {"ok": True, "until": unlocked(st)}
-    elif a.off:
-        res = client_request(st, {"t": "self_unlock", "op": "off"}, timeout=60)
-    else:
-        try:
-            req = {"t": "self_unlock", "op": "unlock", "secs": parse_for(a.for_)}
-        except ValueError as e:
-            sys.exit("✗ " + str(e))
-        res = client_request(st, req, timeout=CARD_TTL + 120)
-    until = res.get("until")
-    if res.get("ok") and sys.platform == "darwin":
-        if until:
-            print("Mac 新会话解锁至 / New sessions unlocked until " + time.strftime("%H:%M", time.localtime(until)), MAC_NOTE)
-        else:
-            print(MAC_END if a.off else "Mac 未解锁 / Mac unlock inactive. " + MAC_NOTE)
-    elif res.get("ok") and until:
-        print("✓ Agent J 自己的程序文件已解锁，到 " + time.strftime("%H:%M", time.localtime(until)) + " 自动恢复只读 / unlocked until "
-              + time.strftime("%H:%M", time.localtime(until)))
-    elif res.get("ok"):
-        print("✓ Agent J 自己的程序文件是只读的（防误改）/ Agent J's own program files are read-only (accident guard)")
-    else:
-        print("✗ " + json.dumps(res, ensure_ascii=False))
-        sys.exit(2)
+    print("Agent J 的程序文件 Agent 可以直接修改；升级前会先备份本地改动（agentj unlock-self --record 可手动记一版）。"
+          " / Agent J's program files are writable for the Agent. Local edits are backed up before an "
+          "upgrade (agentj unlock-self --record records one by hand).")

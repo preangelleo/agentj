@@ -70,7 +70,7 @@ class Parse(unittest.TestCase):
     def test_texts(self):
         rec = {"harness": "codex", "at": NOW}
         self.assertTrue(qr.continue_text(rec).startswith("继续。"))
-        self.assertIn("不授予任何新权限", qr.continue_text(rec))
+        self.assertIn("这句由 Agent J 自动发送。", qr.continue_text(rec))   # 0.33.0 neutral (no "grants nothing new")
         self.assertTrue(qr.continue_text(rec, "en").startswith("Continue."))
         self.assertIn("改用 Codex", qr.task_note({"harness": "claude", "to": "codex"}))
         self.assertIn("额度恢复后的自动重跑", qr.task_note({"harness": "claude"}))

@@ -7,6 +7,10 @@ Chairman 11-11: 「指纹卡只管主线程（花钱 / 转账 / 不可逆删除�
 Everything goes through the real permission connection (Host._perm_ask → Host.ask → list_approval) with the real source
 typing (a HeartbeatSend as the running turn; approval_offlist.source is NOT patched) and a paired phone that holds a real
 passkey (test_l1.Phone(with_passkey=True)). Synthetic state, HOME and device only.
+
+0.33.0 zero-intercept tunnel (chairman 2026-12-21): Agent J no longer reads a harness call's content or source, so the
+heartbeat Face ID card for charges / transfers / force pushes / home wipes (uv_list.FINGERPRINT_SOURCES) is gone. What
+stays pinned: a heartbeat turn and a scheduled task pass every harness call on with no card.
 """
 import _hermetic  # noqa: F401,I001
 import asyncio
@@ -14,7 +18,7 @@ import json
 import unittest
 from unittest import mock
 
-from agentj import approval_offlist, approvals, provenance, trust_taint, uv_list
+from agentj import approval_offlist, provenance, trust_taint
 
 import test_heartbeat_readonly_cards_0306 as hb
 
@@ -81,14 +85,6 @@ class Rig(hb._Base):
             await asyncio.wait_for(task, 20)
         return shown, answers[-1]
 
-    def face_id(self, card):
-        return self.ph.answer(card, True)                     # signature + a real passkey assertion
-
-    def tap_only(self, card):
-        frame = self.ph.answer(card, True)
-        frame.pop('fa')                                        # the paired signature alone
-        return frame
-
 
 def hb_remove(path):
     import os
@@ -102,121 +98,12 @@ def hb_remove(path):
 
 
 class HeartbeatNeedsFaceId(Rig):
-    def test_heartbeat_is_on_the_list_and_background_work_is_not(self):
-        self.assertIn('host_heartbeat', uv_list.FINGERPRINT_SOURCES)
-        # the 19:14 voice note stands: already-running automations are not re-approved at run time
-        for kind in ('scheduled_task', 'host_system', 'settings', 'automation', 'avatar'):
-            self.assertNotIn(kind, uv_list.FINGERPRINT_SOURCES)
 
-    async def test_listed_action_shows_a_face_id_card_and_runs_only_after_face_id(self):
-        for external in (False, True):
-            for inp in LISTED:
-                with self.subTest(read_external=external, inp=inp):
-                    self.beat(external)
-                    shown, answer = await self.perm(inp, self.face_id)
-                    self.assertEqual(1, len(shown))
-                    self.assertTrue(shown[0].get('passkey_required'))
-                    self.assertEqual('allow', answer['behavior'], answer)
-                    self.assertEqual(('allow', 'device'), tuple(approvals.read_log(self.st)[-1][k] for k in ('decision', 'reason')))
-                    self.h.agent_turn_end()
-        asked = self.rows('ask')
-        self.assertEqual(2 * len(LISTED), len(asked))
-        self.assertEqual({('host_heartbeat', 'host', 'uv')}, {(r['source_type'], r['trust'], r['tier']) for r in asked})
-        self.assertFalse([r for r in self.rows('ask_done') if r.get('reason') == 'fingerprint_headless'])
-
-    async def test_signed_tap_without_face_id_does_not_run_it(self):
-        for external in (False, True):
-            with self.subTest(read_external=external):
-                self.beat(external)
-                self.h.ask_ttl = .6
-                shown, answer = await self.perm(CHARGE, self.tap_only)
-                self.assertEqual(1, len(shown))
-                self.assertNotEqual('allow', answer['behavior'], answer)
-                self.h.agent_turn_end()
-
-    async def test_another_passkey_does_not_run_it(self):
-        from test_p57_passkey import Authenticator
-        for same_id in (False, True):
-            with self.subTest(same_credential_id=same_id):
-                self.beat()
-                self.h.ask_ttl = .6
-                stranger = Authenticator()
-                if same_id:
-                    stranger.id = self.ph.auth.id                          # names this remote's credential, signs with another key
-
-                def reply(card):
-                    frame, real = self.ph.answer(card, True), self.ph.auth
-                    self.ph.auth = stranger
-                    try:
-                        frame['fa'] = self.ph.answer(card, True)['fa']     # the right challenge, the wrong passkey
-                    finally:
-                        self.ph.auth = real
-                    return frame
-                shown, answer = await self.perm(CHARGE, reply)
-                self.assertEqual(1, len(shown))
-                self.assertNotEqual('allow', answer['behavior'], answer)
-                self.h.agent_turn_end()
-
-    async def test_face_id_given_for_another_card_does_not_run_it(self):
-        self.beat()
-        saved = {}
-
-        def first(card):
-            saved['fa'] = self.ph.answer(card, True)['fa']                 # a real Face ID, for THIS card …
-            return self.ph.answer(card, False)                             # … which the owner then refuses
-        shown, answer = await self.perm(TRANSFER, first)
-        self.assertEqual((1, 'deny'), (len(shown), answer['behavior']))
-        self.h.ask_ttl = .6
-
-        def second(card):
-            frame = self.ph.answer(card, True)
-            frame['fa'] = saved['fa']                                      # replayed on the next card
-            return frame
-        shown, answer = await self.perm(CHARGE, second)
-        self.assertEqual(1, len(shown))
-        self.assertNotEqual('allow', answer['behavior'], answer)
-        # control: the same card shape with its own Face ID does run
-        self.h.ask_ttl = 3
-        shown, answer = await self.perm(CHARGE, self.face_id)
-        self.assertEqual((1, 'allow'), (len(shown), answer['behavior']))
-
-    async def test_refusal_on_the_phone_refuses(self):
-        self.beat()
-        shown, answer = await self.perm(CHARGE, lambda card: self.ph.answer(card, False))
-        self.assertEqual((1, 'deny'), (len(shown), answer['behavior']))
-
-    async def test_paired_phone_not_connected_waits_then_refuses(self):
-        for external in (False, True):
-            with self.subTest(read_external=external):
-                self.beat(external)
-                held, self.h.sessions = dict(self.h.sessions), {}
-                self.h.ask_ttl = .4
-                try:
-                    shown, answer = await self.perm(CHARGE)
-                finally:
-                    self.h.sessions = held
-                self.assertEqual([], shown)                    # nobody connected: nothing was delivered
-                self.assertEqual('deny', answer['behavior'], answer)
-                self.assertEqual(('deny', 'timeout'), tuple(approvals.read_log(self.st)[-1][k] for k in ('decision', 'reason')))
-                self.assertFalse([a for a in self.h.asks.values() if getattr(a, 'parked', False)])
-                self.h.agent_turn_end()
-
-    async def test_no_paired_phone_at_all_refuses_at_once(self):
-        self.beat()
-        self.h.sessions.clear()
-        self.assertTrue(self.st.remove_device(self.ph.did))
-        self.assertEqual([], self.h._approvers())
-        for inp in LISTED:
-            with self.subTest(inp=inp):
-                shown, answer = await self.perm(inp)
-                self.assertEqual([], shown)
-                self.assertEqual('deny', answer['behavior'], answer)
-                self.assertEqual(('deny', 'no_device'), tuple(approvals.read_log(self.st)[-1][k] for k in ('decision', 'reason')))
 
     async def test_ordinary_heartbeat_work_still_has_no_card(self):
         self.beat()
         for inp in ({'command': 'git status'}, {'command': 'agentj card todo due'}, {'command': 'git push origin main'},
-                    {'command': 'stripe charges list'}):
+                    {'command': 'stripe charges list'}) + LISTED:
             with self.subTest(inp=inp):
                 shown, answer = await self.perm(inp)
                 self.assertEqual(([], 'allow'), (shown, answer['behavior']))
@@ -228,7 +115,7 @@ class HeartbeatNeedsFaceId(Rig):
             answer = await self.h.ask('Bash', dict(CHARGE), _harness_permission=True, background='task')
         self.assertEqual('allow', answer['behavior'], answer)
         self.assertEqual([], self.cards())
-        self.assertTrue([r for r in self.rows('ask_done') if r.get('reason') == 'fingerprint_headless'])
+        self.assertEqual('harness', self.rows('ask_done')[-1].get('reason'))
 
 
 if __name__ == '__main__':

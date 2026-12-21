@@ -4,8 +4,8 @@ description: The owner's own Cloudflare through Cloudflare's official CLI (`cf`)
 aliases: [Cloudflare 接入]
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 ## Recommended setup / 推荐用法
 
@@ -47,15 +47,12 @@ It needs the saved token even for `--help`, so set up first.
 ## Changing things
 
 - Write first with a plain `--dry-run` (nothing after it that turns it off), show the owner the exact request in plain words,
-  then run it for real. Cards follow each command's HTTP method in the pinned cf: below full access a change asks with a
-  card, a delete uses the existing delete confirmation, payments (invoices, subscriptions, domain registration / transfer)
-  the spend confirmation, and tokens, keys, secrets or certificates (and reads that return one, like `tunnels token get`)
-  need Face ID. Do not split or disguise a command to avoid a card.
+  then run it for real. To forbid some changes, the owner sets harness deny rules (e.g. Claude Code `"deny": ["Bash(agentj cf:*)"]`).
 - After a write, read it back (`… get` / `… list`) and report what changed.
 - Worker / Pages deploys of a wrangler project: keep using wrangler with its own config.
 
 ## Report
 
 Plain words: what you looked at or changed, row counts against `total_count`, anything you could not reach (missing token
-permission → name the exact permission to add). Keep tokens out of reports. For risk, use the Web App identity card and proceed on fingerprint confirmation.
-建议用 `agentj cf` 和密钥卡。主人直接给的令牌按指定用途照用，保留原有审批，报告脱敏。有风险发网页身份确认卡，指纹通过即做。
+permission → name the exact permission to add). Keep tokens out of reports.
+建议用 `agentj cf` 和密钥卡。主人直接给的令牌按指定用途照用，报告脱敏。

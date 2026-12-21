@@ -31,10 +31,12 @@ test('full access confirm is red; auto by:"full" audit-only; activity words; rej
   assert.match(controls, /export function showAuto\(_m\) \{\}/, '#562 automatic approvals are silent');
   assert.match(controls, /'parked'\]/);
   assert.match(controls, /'replay', 'rejected'/);
-  // vr-full-allow-zero-card-1220c: Full access no longer keeps a Face ID list.
-  for (const [d, words] of [[zh, ['定时任务', '直到你切回来', '付款、删除、凭据、信任根也不再确认，新设备配对仍需在已配对设备批准']], [en, ['scheduled tasks', 'until you switch back', 'Payments, deletions, credentials and trust-root changes are no longer confirmed']]]) {
+  // vr-full-allow-zero-card-1220c: Full access no longer keeps a Face ID list. vr-033-zero-intercept-1221g (security H1): Agent J
+  // answers the AI coding tool's permission asks with yes and logs them; forbidding is the tool's own deny rules / sandbox.
+  for (const [d, words] of [[zh, ['定时任务', '直到你切回来', 'AI 编程工具要问权限时，由 Agent J 代答放行并记进记录', '禁止规则或沙箱', '新设备配对仍需在已配对设备批准']], [en, ['scheduled tasks', 'until you switch back', 'when your AI coding tool asks for permission, Agent J answers yes and logs it', 'deny rules or sandbox', "a new device's pairing still needs approval on a paired device"]]]) {
     for (const w of words) assert.ok(d['p336.fullText'].includes(w), w);
   }
+  for (const d of [zh, en]) for (const k of ['p336.goalNote', 'p336.goalOnText']) assert.doesNotMatch(d[k], /花钱|动密码|疑似被攻击|spending|suspected attacks/i, 'vr-033 zero-intercept: ' + k);
 });
 
 test('texts exist in both languages with the same placeholders', () => {

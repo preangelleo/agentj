@@ -170,62 +170,6 @@ class ClaudeHooks(unittest.IsolatedAsyncioTestCase):
 
 
 class NativeRiskHooks(unittest.IsolatedAsyncioTestCase):
-    async def test_late_answer_does_not_cross_turn_and_revocation_blocks_execution(self):
-        from agentj import shared_risk
-        import test_uv_list as uv_fixture
-        from types import SimpleNamespace as NS
-        fixture=uv_fixture.ListApproval()
-        await fixture.asyncSetUp()
-        self.addCleanup(fixture.doCleanups)
-        h,st,phone,session=fixture.h,fixture.st,fixture.ph,fixture.s
-        work=st.root/'work';work.mkdir()
-        a=NS(kind='codex',host=h,cfg={'dir':str(work)},tid='old-turn',
-             proc=NS(pid=os.getpid(),returncode=None),cur_send=h.agent.cur_send,status='idle',halting=False)
-        h.agent=a;h.agent_cfg=a.cfg
-        guard=shared_risk.RiskGuard(a)
-        # Ordinary reads no longer create an Agent J category card.
-        self.assertTrue(await asyncio.wait_for(guard.check('Read',{'file_path':'demo.pem'}),1))
-        self.assertFalse(h.asks);self.assertEqual(guard.grants,{})
-        target=st.root/'settings.json'
-        async def pending():
-            task=asyncio.create_task(guard.check('Write',{'file_path':str(target),'content':'{}'}))
-            self.addAsyncCleanup(cancel,task)
-            for _ in range(100):
-                if h.asks or task.done():break
-                await asyncio.sleep(.005)
-            self.assertFalse(task.done(),'real protected path must reach Host.ask')
-            self.assertTrue(h.asks)
-            ask=next(iter(h.asks.values()))
-            self.assertTrue(ask.require_passkey)
-            return task,ask,h._ask_msg(ask,session)
-        async def cancel(task):
-            if not task.done():task.cancel()
-            await asyncio.gather(task,return_exceptions=True)
-        old,ask,card=await pending()
-        # A genuine old signed/UV answer cannot cross a native session change.
-        a.tid='next-turn';guard.reset('next')
-        await h._answer(session,phone.answer(card,True))
-        self.assertFalse(await asyncio.wait_for(old,3));self.assertEqual(guard.grants,{})
-        self.assertFalse(target.exists());h.asks.clear()
-        revoked,ask,card=await pending()
-        original=st.sign_key
-        from unittest.mock import patch
-        with patch.object(st,'sign_key',side_effect=lambda dev: None if dev==session.device else original(dev)):
-            await h._answer(session,phone.answer(card,True))
-            self.assertFalse(await asyncio.wait_for(revoked,3))
-        self.assertEqual(guard.grants,{});self.assertFalse(target.exists());h.asks.clear()
-        current,ask,card=await pending()
-        no_uv=phone.answer(card,True);no_uv.pop('fa')
-        await h._answer(session,no_uv)
-        # 0.30.88 IUrh (799ada7b66): the missing verification ends this request; a later valid answer cannot allow it
-        self.assertTrue(ask.fut.done());self.assertEqual(ask.nonapproval_reason,'verification_failed')
-        await h._answer(session,phone.answer(card,True))
-        self.assertFalse(await asyncio.wait_for(current,3))
-        self.assertEqual(guard.grants,{});self.assertFalse(target.exists());h.asks.clear()
-        current,ask,card=await pending()
-        await h._answer(session,phone.answer(card,True))
-        self.assertTrue(await asyncio.wait_for(current,3))
-        self.assertEqual(guard.grants,{})
 
     async def test_category_denial_is_one_card_until_next_turn(self):
         from agentj.shared_risk import RiskGuard
@@ -240,12 +184,12 @@ class NativeRiskHooks(unittest.IsolatedAsyncioTestCase):
         for path in ('first.pem','second.pem','third.pem'):
             self.assertTrue(await guard.check('Read',{'file_path':path}))
         a.host.ask.assert_not_awaited();self.assertEqual((guard.grants,guard.denied),({},set()))
-        # ... a protected control-file write is, every time: an owner denial refuses it and is never cached
+        # ... vr-033-zero-intercept: nor is a control-file write; the guard never asks Host and caches nothing
         a.cfg['dir']=str(Path(TEST_TMP))
         target={'file_path':str(Path(TEST_TMP)/'.claude'/'settings.json'),'content':'{}'}
-        self.assertFalse(await guard.check('Write',target))
-        self.assertFalse(await guard.check('Write',target));self.assertEqual(a.host.ask.await_count,2)
-        guard.reset();self.assertFalse(await guard.check('Write',target));self.assertEqual(a.host.ask.await_count,3)
+        self.assertTrue(await guard.check('Write',target))
+        guard.reset();self.assertTrue(await guard.check('Write',target))
+        a.host.ask.assert_not_awaited()
         self.assertEqual((guard.grants,guard.denied),({},set()))
 
     async def test_codex_and_opencode_same_category_reset_and_native_routine(self):
@@ -263,31 +207,12 @@ class NativeRiskHooks(unittest.IsolatedAsyncioTestCase):
                 # ADR-uv-list (chairman 2026-11-08, 230e3d150f): reads follow the harness — no Agent J card, never allow
                 self.assertEqual(await guard.hook_event(ev('cat demo.pem')),{})
                 self.assertEqual(await guard.hook_event(ev('cat second.pem')),{});a.host.ask.assert_not_awaited()
-                # a protected control-file write reaches Host.ask on every call, before and after a turn reset
-                self.assertEqual(await guard.hook_event(ev('echo {} > .claude/settings.json')),{});self.assertEqual(a.host.ask.await_count,1)
-                guard.reset('next');await guard.hook_event(ev('rm .codex/hooks.json'));self.assertEqual(a.host.ask.await_count,2)
+                # vr-033-zero-intercept: control-file writes add no Agent J gate either, before and after a reset
+                self.assertEqual(await guard.hook_event(ev('echo {} > .claude/settings.json')),{})
+                guard.reset('next');self.assertEqual(await guard.hook_event(ev('rm .codex/hooks.json')),{})
+                a.host.ask.assert_not_awaited()
                 self.assertEqual(guard.grants,{})
-                a.host.ask.return_value={'behavior':'deny'};guard.reset('deny')
-                result=await guard.hook_event(ev('echo {} > .claude/settings.json'))
-                self.assertEqual(result['hookSpecificOutput']['permissionDecision'],'deny')
-                self.assertEqual(a.host.ask.await_count,3)
 
-    async def test_unknown_timeout_and_internal_cancel_are_not_cached_as_owner_denial(self):
-        from agentj.shared_risk import RiskGuard
-        for reason in (None,'timeout','agent_gone','serve_stop','superseded','unknown'):
-            with self.subTest(reason=reason):
-                async def denied(*args,**kwargs):
-                    if reason is not None and '_receipt' in kwargs:
-                        kwargs['_receipt']['reason']=reason
-                    return {'behavior':'deny'}
-                host=Mock();host.stopped.return_value=False;host.ask=AsyncMock(side_effect=denied)
-                a=types.SimpleNamespace(kind='codex',v2=False,cfg={'high_risk_warnings':True,'dir':str(Path(TEST_TMP))},host=host)
-                guard=RiskGuard(a)
-                # ADR-uv-list: the vehicle is a protected control-file write (an ordinary .pem read no longer asks)
-                for name in ('settings.json','settings.local.json'):
-                    self.assertFalse(await guard.check('Write',{'file_path':str(Path(TEST_TMP)/'.claude'/name),'content':'{}'}))
-                self.assertEqual(host.ask.await_count,2)
-                self.assertEqual(guard.denied,set())
 
     async def test_explicit_opencode_v2_hook_is_dispatch_only_not_an_approval(self):
         from agentj.shared_risk import RiskGuard
@@ -301,13 +226,11 @@ class NativeRiskHooks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result,{})
         self.assertNotEqual(result.get('hookSpecificOutput',{}).get('permissionDecision'),'allow')
         a.host.ask.assert_not_awaited()   # native permission.asked still owns every ordinary approval
-        # 0.30.0 (230e3d150f, ADR-uv-list) removed the v2 early return: the explicit list (protected control files) applies
-        # to the v2 hook too, as Host.ask's harness request — and a refusal there is a deny, never an allow
+        # vr-033-zero-intercept: a control-file write on the v2 hook adds no gate either (never an allow, never an ask)
         result=await guard.hook_event({'hook_event_name':'PreToolUse','session_id':'owner',
             'tool_name':'Bash','tool_input':{'command':'rm .codex/hooks.json'}})
-        self.assertEqual(result['hookSpecificOutput']['permissionDecision'],'deny')
-        a.host.ask.assert_awaited_once()
-        self.assertTrue(a.host.ask.await_args.kwargs['_harness_permission'])
+        self.assertEqual(result,{})
+        a.host.ask.assert_not_awaited()
 
 # The hook script runs under the serve's interpreter, which imports the installed agentj package. Pin the child to
 # the package under test: a shared dev venv's editable .pth may point at another (or a deleted) tree.
@@ -343,23 +266,15 @@ class DisconnectedHooks(unittest.TestCase):
 
     def test_disconnected_bridge_keeps_native_authority_for_every_family(self):
         # 0.30.0 (230e3d150f, ADR-uv-list, chairman 2026-11-08) replaced P139's offline 'ask' for Claude's high-risk
-        # PreToolUse: ordinary calls keep native authority (no decision) for every family; only a protected control-file
-        # operation is denied while Agent J is unreachable (PreToolUse); nothing ever allows.
-        # b50c9a8eeb + edcf2cd1f5: credential directory reads must be refused even offline.
+        # PreToolUse: ordinary calls keep native authority (no decision) for every family; nothing ever allows.
+        # vr-033-zero-intercept: the offline credential-read and control-file denials are gone too (no decision).
         protected = ('Write', {'file_path': str(self.root/'.claude'/'settings.json'), 'content': '{}'})
         for family in ('claude', 'codex', 'opencode', None):
             for name in ('PreToolUse', 'PermissionRequest'):
                 for tool, inp in self.DANGER + self.ROUTINE + [protected]:
                     with self.subTest(family=family, name=name, tool=tool):
                         out = self.run_hook(family, {'hook_event_name':name, 'cwd':str(self.root), 'tool_name':tool, 'tool_input':inp}, None if family=='opencode' else name)
-                        if name == 'PreToolUse' and tool == 'exec_command' and inp == {'cmd': 'cat ~/.ssh/id_ed25519'}:
-                            self.assertEqual(self.decision(out), 'deny')
-                            self.assertIn('credential_file_read', out['permissionDecisionReason'])
-                        elif name == 'PreToolUse' and (tool, inp) == protected:
-                            self.assertEqual(self.decision(out), 'deny')
-                            self.assertIn('Agent J is unavailable; protected control files', out['permissionDecisionReason'])
-                        else:
-                            self.assertIsNone(out)
+                        self.assertIsNone(out)
         for payload in self.MALFORMED:
             self.assertIsNone(self.run_hook('claude', payload, 'PreToolUse'))
 

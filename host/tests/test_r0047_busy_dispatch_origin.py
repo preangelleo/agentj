@@ -23,14 +23,13 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agentj import approval_offlist, approvals, busy_native, compose, provenance, uv_list
+from agentj import approval_offlist, approvals, busy_native, compose, provenance
 from agentj.agent_codex import CodexAgent
 from agentj.same_owner import ForwardSend
 from agentj.shared_risk import NativePathGuard
 import test_heartbeat_readonly_cards_0306 as hb
 
 CHARGE = 'stripe charges create --amount 100 --currency usd'
-FORCE = 'git push --force origin main'
 
 
 def _cfg(cwd):
@@ -119,18 +118,17 @@ class _Fixture(hb._Base):
 
 class Repro(_Fixture):
     async def test_unbound_runner_is_unknown_on_both_routes(self):
-        # Before: route A said `unknown`; route B borrowed the main turn (heartbeat → card-free charge). Now both are
-        # the dispatch's own label, and a runner with no live binding is `unknown` whatever the main thread runs.
+        # A runner with no live binding is labelled `unknown` whatever the main thread runs. vr-033-zero-intercept:
+        # its ordinary harness calls are the tunnel (accept, reason harness, no card) and the PreToolUse guard adds
+        # no gate, a charge included.
         for main in (self.owner(), self.heartbeat()):
             self.h.agent.cur_send = main
             r = self.runner(None)
             answer, row = await self.codex_approval(r, self.write())
             self.assertEqual('unknown', approval_offlist.source(self.h, background=('busy_dispatch', None))['type'])
-            self.assertEqual(('decline', 'state_authority_changed'), (answer, row['reason']))
+            self.assertEqual(('accept', 'harness'), (answer, row['reason']))
             self.assertFalse(approval_offlist._dispatch_live(self.h, ('busy_dispatch', None)))
-            out = await self.outcome(self.guard(r, CHARGE))
-            self.assertEqual('none', out[0])
-            self.assertEqual('deny', out[1]['hookSpecificOutput']['permissionDecision'])
+            self.assertEqual(('none', {}), await self.outcome(self.guard(r, CHARGE)))
         self.assertNotIn('fingerprint_headless', self.reasons())
 
     async def test_run_binds_the_registered_dispatch(self):
@@ -161,6 +159,8 @@ class Repro(_Fixture):
 class HuaweiFileJourney(_Fixture):
     async def test_file_change_writes_only_while_its_dispatch_is_live(self):
         # A local app-server stand-in applies exactly the file change accepted by the real adapter.
+        # vr-033-zero-intercept: the live dispatch's call is the tunnel (reason harness) and its audit row carries the
+        # dispatch label; a dead dispatch's native context still declines it (busy_native._runner_host).
         dispatch = await self.dispatch(self.owner(), self.verified())
         runner = self.runner(dispatch)
         runner.call = mock.AsyncMock()  # acknowledge the model's policy notice on decline
@@ -188,21 +188,10 @@ class HuaweiFileJourney(_Fixture):
                 if live:
                     self.assertEqual(payload, path.read_text())
                     row = self.last_done()
-                    self.assertEqual(("busy_dispatch", "host"), (row["source_type"], row["trust"]))
+                    self.assertEqual(("harness", "busy_dispatch"), (row["reason"], row["source_type"]))
                     self.holds[-1].set()
                     await asyncio.wait_for(dispatch.task, 2)
                     self.assertFalse(dispatch.live(self.h))
-
-    async def test_completion_directory_query_gets_an_accurate_refusal(self):
-        self.h.agent.cur_send = self.completion()
-        receipt = {}
-        result = await self.h.ask("Bash", {"command": "find . -type f"}, _receipt=receipt)
-        self.assertEqual("deny", result["behavior"])
-        self.assertEqual("off_list_write_host_read", result["reason"])
-        self.assertFalse(receipt["approval_card_shown"])
-        self.assertNotIn("清单外的写操作", result["message"])
-        self.assertNotIn("an off-list write", result["message"])
-        self.assertIn("不是主人拒绝", result["message"])
 
 
 class Origins(_Fixture):
@@ -216,8 +205,8 @@ class Origins(_Fixture):
             with self.subTest(main=type(main).__name__):
                 self.h.agent.cur_send = main
                 answer, row = await self.codex_approval(self.runner(dispatch), self.write())
-                self.assertEqual(('accept', 'off_list', 'busy_dispatch', 'host'),
-                                 (answer, row.get('reason'), row.get('source_type'), row.get('trust')))
+                self.assertEqual(('accept', 'harness', 'busy_dispatch'),
+                                 (answer, row.get('reason'), row.get('source_type')))
         src = approval_offlist.source(self.h, background=('busy_dispatch', dispatch))
         self.assertNotIn('owner_dispatch', src)
 
@@ -245,35 +234,21 @@ class Origins(_Fixture):
                 command = self.write()
                 detail = dict(turn=self.h.cur_turn, target_sha256=approvals.input_digest({'command': command}))
                 self.h.cur_turn += 1  # neither pre-hook nor permission audit may borrow this number
-                if trust in ('external', 'unknown'):
-                    offset = self.st.log_path.stat().st_size
-                    self.assertEqual({}, await self.guard(self.runner(dispatch), command))
-                    events = [json.loads(line) for line in self.st.log_path.read_bytes()[offset:].splitlines()]
-                    native, = [e for e in events if e['ev'] == 'native_request']
-                    self.assertEqual(('busy_dispatch', trust, 'Bash'),
-                                     (native['source_type'], native['trust'], native['tool']))
-                    self.assertEqual(native['detail'], detail)
+                # vr-033-zero-intercept: every origin's ordinary call is the tunnel (accept, harness, no card); the
+                # PreToolUse guard adds no gate and no native_request row. The audit row keeps the dispatch label.
+                self.assertEqual({}, await self.guard(self.runner(dispatch), command))
                 answer, row = await self.codex_approval(self.runner(dispatch), command)
-                self.assertEqual(('busy_dispatch', trust, 'Bash'), (row['source_type'], row['trust'], row['tool']))
+                self.assertEqual(('accept', 'allow', 'harness', False), (answer, row['decision'], row['reason'], row['card']))
+                self.assertEqual(('busy_dispatch', 'Bash'), (row['source_type'], row['tool']))
                 self.assertEqual(row['detail'], detail)
-                out = await self.outcome(self.guard(self.runner(dispatch), CHARGE))
-                if trust == 'host_read':
-                    self.assertEqual(('decline', 'off_list_write_host_read'), (answer, row['reason']))
-                    self.assertEqual('none', out[0])
-                    self.assertEqual('deny', out[1]['hookSpecificOutput']['permissionDecision'])
-                else:
-                    self.assertEqual(('accept', 'allow', 'off_list', False), (answer, row['decision'], row['reason'], row['card']))
-                    self.assertEqual(('card', True), out)
-                    payment = asyncio.create_task(self.codex_approval(self.runner(dispatch), CHARGE))
-                    self.assertEqual(('card', True), await self.outcome(payment))
-                    self.assertNotIn('owner_dispatch', dispatch.label)
+                self.assertNotIn('owner_dispatch', dispatch.label)
         self.assertNotIn('fingerprint_headless', self.reasons())
 
     async def test_independent_terminal_origin(self):
         dispatch = await self.dispatch(self.unknown(), busy_native._TerminalOrigin(self.verified(), channel='terminal'))
         self.assertEqual(('busy_dispatch', 'host'), (dispatch.label['type'], dispatch.label['trust']))
         answer, row = await self.codex_approval(self.runner(dispatch), self.write())
-        self.assertEqual(('accept', 'off_list'), (answer, row.get('reason')))
+        self.assertEqual(('accept', 'harness'), (answer, row.get('reason')))
         # A plain dict that only looks like the terminal origin is not one (and is unverified here → unknown).
         plain = await self.dispatch(self.unknown(), dict(self.verified(), channel='terminal'))
         self.assertEqual('unknown', plain.label['trust'])
@@ -299,22 +274,12 @@ class Origins(_Fixture):
         agent = SimpleNamespace(cur_send=friend, session={'pid': 1, 'procStart': '1'})
         self.assertFalse(busy_native._main_peer(SimpleNamespace(agent=agent), os.getpid(), {1: (0, 0, '1')}))
 
-    async def test_parallel_dispatches_do_not_exchange_context(self):
-        owner = await self.dispatch(self.owner(), self.verified())
-        system = await self.dispatch(self.heartbeat(), {})
-        r_owner, r_system = self.runner(owner), self.runner(system)
-        self.h.agent.cur_send = self.owner()
-        a, row_a = await self.codex_approval(r_system, self.write())
-        b, row_b = await self.codex_approval(r_owner, self.write())
-        self.assertEqual(('decline', 'off_list_write_host_read'), (a, row_a.get('reason')))
-        self.assertEqual(('accept', 'off_list'), (b, row_b.get('reason')))
-
 
 class Liveness(_Fixture):
     async def assert_dead(self, dispatch):
-        stale = await self.guard(self.runner(dispatch), self.write())
-        self.assertEqual('deny', stale['hookSpecificOutput']['permissionDecision'])
-        self.assertEqual('state_authority_changed', self.reasons()[-1])
+        # vr-033-zero-intercept: the PreToolUse guard adds no gate; the dead binding is `unknown` and its native
+        # context still declines the runner's approval request.
+        self.assertEqual({}, await self.guard(self.runner(dispatch), self.write()))
         self.assertEqual('unknown', approval_offlist.source(self.h, background=('busy_dispatch', dispatch))['type'])
         answer, row = await self.codex_approval(self.runner(dispatch), self.write())
         self.assertEqual('decline', answer)
@@ -382,17 +347,6 @@ class Liveness(_Fixture):
             with self.subTest(background=background):
                 self.assertEqual('unknown', approval_offlist.source(self.h, background=background)['type'])
 
-    async def test_stop_during_off_list_decision(self):
-        dispatch = await self.dispatch(self.owner(), self.verified())
-        real = approval_offlist.decide
-        def decide(*a, **kw):
-            dispatch.ended = True                     # the job is stopped while the off-loop checks run
-            return real(*a, **kw)
-        with mock.patch.object(approval_offlist, 'decide', decide):
-            answer, row = await self.codex_approval(self.runner(dispatch), self.write())
-        self.assertEqual('decline', answer)
-        self.assertNotIn('off_list', [r for r in self.reasons()][-1:])
-
 
 class BusyStop(_Fixture):
     """security r1 (Codex F3 / Claude F4): `agentj busy stop run:<key>` ends a native dispatch at the Host — the real
@@ -434,37 +388,6 @@ class BusyStop(_Fixture):
         self.assertEqual({'ok': True, 'native': False}, await self.ctl_stop('run:' + 'f' * 12))
         self.assertFalse((await self.ctl_stop('cli:x'))['ok'])
 
-    async def test_stop_during_the_off_list_decision(self):
-        import threading
-        dispatch = await self.dispatch(self.owner(), self.verified())
-        entered, release = threading.Event(), threading.Event()
-        real = approval_offlist.decide
-        def decide(*a, **kw):
-            entered.set(); release.wait(5)
-            return real(*a, **kw)
-        with mock.patch.object(approval_offlist, 'decide', decide):
-            pending = asyncio.create_task(self.codex_approval(self.runner(dispatch), self.write()))
-            await asyncio.to_thread(entered.wait, 5)
-            await self.ctl_stop(dispatch.key)
-            release.set()
-            answer, row = await pending
-        self.assertEqual('decline', answer)
-        self.assertNotIn('off_list', self.reasons()[-1:])
-
-    async def test_stop_during_a_card_wait(self):
-        self.h.ask_ttl = 30
-        dispatch = await self.dispatch(self.owner(), self.verified())
-        task = self.guard(self.runner(dispatch), CHARGE)
-        for _ in range(600):
-            if self.h.asks or task.done():
-                break
-            await asyncio.sleep(.005)
-        ask = next(iter(self.h.asks.values()))
-        await self.ctl_stop(dispatch.key)
-        out = await asyncio.wait_for(task, 3)          # answered at once (agent_gone), no phone answer needed
-        self.assertEqual('deny', out['hookSpecificOutput']['permissionDecision'])
-        self.assertTrue(ask.fut.done())
-        self.assertIn('agent_gone', self.reasons())
 
     async def test_stop_caller_matrix(self):
         # Same uid may stop (as with `agentj stop`, the existing same-uid emergency-stop policy); another uid may not;
@@ -497,49 +420,6 @@ class BusyStop(_Fixture):
         with mock.patch.object(names, 'ctl_call') as call, mock.patch.object(busy, 'remove_item', return_value=True):
             self.assertEqual(0, busy.cmd_busy(SimpleNamespace(busy_cmd='stop', key='synthetic', state_dir=str(self.st.root))))
         call.assert_not_called()                          # cli: board items never reach the Host stop
-
-
-class Spending(_Fixture):
-    async def card(self, task):
-        for _ in range(600):
-            if self.h.asks or task.done():
-                break
-            await asyncio.sleep(.005)
-        return next(iter(self.h.asks.values()), None)
-
-    async def test_owner_dispatch_charge_and_irreversible_take_the_face_id_card(self):
-        self.assertIn('busy_dispatch', uv_list.FINGERPRINT_SOURCES)
-        dispatch = await self.dispatch(self.owner(), self.verified())
-        self.h.agent.cur_send = self.heartbeat()      # a heartbeat main turn no longer launders it card-free
-        for command in (CHARGE, FORCE):
-            self.assertTrue(uv_list.fingerprint_command('Bash', {'command': command}, cwd=str(self.cwd),
-                                                        env=uv_list.host_environment(self.h), host=self.h))
-            for route in ('guard', 'codex'):
-                with self.subTest(command=command, route=route):
-                    r = self.runner(dispatch)
-                    if route == 'guard':
-                        kind, uv = await self.outcome(self.guard(r, command))
-                    else:
-                        kind, uv = await self.outcome(asyncio.create_task(self.codex_approval(r, command)))
-                    self.assertEqual(('card', True), (kind, uv))
-        self.assertNotIn('fingerprint_headless', self.reasons())
-
-    async def test_card_answer_after_the_dispatch_died_is_refused(self):
-        self.h.ask_ttl = 30                           # the fixture's 2 s expires a passkey card under load
-        dispatch = await self.dispatch(self.owner(), self.verified())
-        for kill in (False, True):
-            with self.subTest(killed=kill):
-                task = self.guard(self.runner(dispatch), CHARGE)
-                ask = await self.card(task)
-                self.assertIsNotNone(ask)
-                self.assertTrue(ask.require_passkey)
-                if kill:
-                    dispatch.ended = True             # stop while the card waits
-                await self.h._answer(self.s, self.ph.answer(self.h._ask_msg(ask, self.s), True))
-                out = await asyncio.wait_for(task, 3)
-                self.h.asks.clear()
-                self.assertEqual({} if not kill else 'deny',
-                                 out if not kill else out['hookSpecificOutput']['permissionDecision'])
 
 
 if __name__ == '__main__':

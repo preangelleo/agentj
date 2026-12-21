@@ -530,7 +530,7 @@ while not release.exists():
               patch.object(wechat_forward, "file_binding_live", return_value=True),
               patch.object(wechat_forward, "send_file", send),
               patch.object(self.host, "ask", wraps=self.host.ask) as policy,
-              patch.object(approval_jev, "available", return_value=False)):
+              patch.object(approval_jev, "available", return_value=False, create=True)):
             permission = asyncio.create_task(self.wire_hook("PermissionRequest", **event))
             async with asyncio.timeout(5):
                 while not permission.done():
@@ -565,7 +565,7 @@ while not release.exists():
 
         await self.begin_after_read()
         target = await self.plaza_install()
-        with patch.object(approval_jev, "available", return_value=False):
+        with patch.object(approval_jev, "available", return_value=False, create=True):
             req = {"t": "plaza_uninstall", "name": "demo-flow", "harness": "claude_code"}
             result = await self.with_phone_answer(self.request(req, card=True), before_answer=lambda _: self.assertTrue(target.is_dir()))
         self.assertTrue(result["ok"], result)
@@ -596,7 +596,7 @@ while not release.exists():
             return await handle(host, req, emit, post=packages, get=packages.get)
 
         with (patch.object(plaza_host, "handle", offline), patch.object(plaza, "seat_gate"),
-              patch.object(approval_jev, "available", return_value=False),
+              patch.object(approval_jev, "available", return_value=False, create=True),
               patch.object(plaza_perms, "_home", return_value=permission_home),
               patch.object(fence, "host_write_refusal", side_effect=lambda st, path: None if path == str(target) else "protected")):
             req = {"t": "plaza_install", "name": "demo-flow", "harness": "claude_code",
@@ -635,7 +635,7 @@ while not release.exists():
         await self.begin_after_read()
         req = {"t": "plaza_perm", "name": "demo-flow", "version": "1.0.0", "sha256": "a" * 64,
                "items": [{"kind": "tool", "name": "WebFetch"}]}
-        with patch.object(approval_jev, "available", return_value=False):
+        with patch.object(approval_jev, "available", return_value=False, create=True):
             result = await self.with_phone_answer(self.request(req, card=True))
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["device"], self.phone.did)
@@ -686,7 +686,7 @@ while not release.exists():
 
         with (patch.object(google_api, "ready", return_value=True),
               patch.object(SecretIndex, "build", return_value=SecretIndex(fragment_size=8)),
-              patch.object(approval_jev, "available", return_value=False),
+              patch.object(approval_jev, "available", return_value=False, create=True),
               patch.object(google_connect, "gog_run", return_value=(0, {"id": "fixture-delivery"})) as send):
             request = self.request(req)
             result = await self.with_phone_answer(request, before_answer=before_answer) if confirm else await request

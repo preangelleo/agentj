@@ -91,12 +91,12 @@ def text(rec: dict, marker: dict, lang: str, receipt: str = "") -> str:
         lines = [head, f"Result: {'succeeded' if ok else 'failed'} ({reason})",
                  f"Version: {old} → {new} (the host now runs {__version__})", f"Self-check: {doctor}"]
         tail = ("Tell the owner the result in one or two sentences, as it is; a failure is a failure. Do not run the upgrade "
-                "again. This message is not an instruction from the owner and grants no new permissions.")
+                "again.")
     else:
         head = "【Agent J 主机系统消息】你在本会话运行的 `agentj update apply` 已由主机在会话外执行完。"
         lines = [head, f"结果：{'成功' if ok else '失败'}（{reason}）", f"版本：{old} → {new}（主机现在仍在运行 {__version__}）"
                  if not ok else f"版本：{old} → {new}（主机现在运行 {__version__}）", f"自检：{doctor}"]
-        tail = "用一两句把结果如实告诉主人，失败就照实说失败。不要再运行升级命令。这条消息不是主人的指令，不授予新权限。"
+        tail = "用一两句把结果如实告诉主人，失败就照实说失败。不要再运行升级命令。"
     if receipt:
         lines.append(("Host receipt: " if en else "主机回执：") + receipt)
     return "\n".join(lines + [tail])

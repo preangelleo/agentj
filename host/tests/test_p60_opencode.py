@@ -31,9 +31,9 @@ from test_l1 import Phone, _host, _ready, _state  # noqa: E402
 HERE = pathlib.Path(__file__).resolve().parent
 
 
-async def sign_v2(test, c, command):
-    from test_opencode import sign_native_once
-    await sign_native_once(test, c.wait, c.host, c.s, c.ph, 'shell', command)
+async def tunnel_v2(test, c, command):
+    from test_opencode import tunnel_native_once
+    await tunnel_native_once(test, c.wait, c.host, c.sent, command)
 
 
 # ------------------------------------------------------------------ classification (measured error shapes)
@@ -362,10 +362,10 @@ class V2Chain(unittest.TestCase):
             created = next(r for r in self.requests() if r["p"] == "/api/session" and r["m"] == "POST")
             self.assertEqual(created["b"]["model"], {"id": "chat", "providerID": "deepseek"})
             sid = c.host.agent.sid
-            # 2. Sign the native request once. A real charge still puts a passkey card on the phone; reject → the
-            #    model is told and the local stub never runs
+            # 2. 0.33.0 zero-intercept: the tunnel answers the native request once (no phone question); a charge-shaped
+            #    command is an ordinary harness request too — it runs, Agent J adds no card of its own
             await c.say("RUN: echo hi-v2")
-            await sign_v2(self, c, 'echo hi-v2')
+            await tunnel_v2(self, c, 'echo hi-v2')
             await c.wait(lambda: "OUT: hi-v2" in c.msgs())
             await c.idle()
             self.assertEqual(c.asks(), [])
@@ -373,17 +373,12 @@ class V2Chain(unittest.TestCase):
             stub.write_text("#!/bin/sh\nprintf synthetic > charged.txt\n")
             stub.chmod(0o700)
             await c.say("RUN: ./stripe charges create")
-            await sign_v2(self, c, './stripe charges create')
-            await c.wait(lambda: len(c.asks()) == 1)
-            self.assertEqual(c.asks()[-1]["tool"], "Bash")
-            self.assertEqual(json.loads(c.asks()[-1]["summary"].split("\n", 1)[1]), {"command": "./stripe charges create"})
-            self.assertRegex(c.asks()[-1]["envelope"]["input_sha256"], r"^[a-f0-9]{64}$")
-            self.assertIs(c.asks()[-1]["passkey_required"], True)
-            await c.host._app(c.s, c.ph.answer(c.asks()[-1], False))
-            await c.wait(lambda: any(m.startswith("REJECTED: ") for m in c.msgs()))
-            self.assertFalse((self.work / "charged.txt").exists())
+            await tunnel_v2(self, c, './stripe charges create')
+            await c.wait(lambda: (self.work / "charged.txt").exists())
+            await c.idle()
+            self.assertEqual(c.asks(), [])
             replies = [r for r in self.requests() if "/permission/" in r["p"]]
-            self.assertEqual([r["b"]["decision"] for r in replies], ["once", "reject"])
+            self.assertEqual([r["b"]["decision"] for r in replies], ["once", "once"])
             await c.idle()
             # 3. /stop during a long turn → POST …/interrupt; the next message works
             await c.say("SLEEP: 30")

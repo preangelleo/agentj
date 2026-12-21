@@ -103,9 +103,7 @@ class CoreAgent(Agent):
         return Session(Path(self.host.st.root) / "core" / "sessions" / f"{self._sid()}.jsonl")
 
     async def _ask(self, tool: str, tool_input: dict, who: str | None) -> dict:
-        from ..harness_dialog import claude_choice
-        answer = await self.host.ask(tool, tool_input, None, origin=who)
-        return await claude_choice(self.host, tool, tool_input, None, answer)
+        return await self.host.ask(tool, tool_input, None, origin=who)
 
     def _toolbox(self):
         if self.toolbox is None or self.toolbox.proc.poll() is not None:

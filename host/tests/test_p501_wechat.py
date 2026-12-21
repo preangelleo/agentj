@@ -193,7 +193,7 @@ class Channel(unittest.IsolatedAsyncioTestCase):
         session,text=self.h._accept.call_args.args[:2]
         self.assertEqual((session.source_kind,session.provenance),('wechat',provenance.wechat_owner()))
         self.assertEqual(provenance.owner_channel(session.provenance),'wechat');self.assertIn('one\ntwo',text)
-        self.assertTrue(text.startswith('【主人本人 · 从主人绑定的微信'))
+        self.assertTrue(text.startswith('【主人本人 · 主人绑定的微信经 Agent J 发来'), text[:60])   # 0.33.0 neutral header
         self.assertFalse(self.tr.calls,'nothing is said before the main conversation answers')
         rec=next(iter(self.c.store.data['records'].values()));data=json.loads(Path(rec['paths'][0]).read_text())
         self.assertEqual(data['source'],'wechat');self.assertFalse(data['execute']);self.assertEqual(data['text'],'one\ntwo')

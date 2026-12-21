@@ -3,7 +3,7 @@ import _hermetic  # noqa: F401
 import asyncio
 import time
 from types import SimpleNamespace as NS
-from test_stella_codex_children import Children, sign_command
+from test_stella_codex_children import Children, assert_no_native_question
 from agentj import codex_children, provenance
 
 
@@ -19,7 +19,7 @@ class NativeActivity(Children):
         a._on_request(dict(id=100, method='item/commandExecution/requestApproval', params=dict(
             threadId=child, turnId=pin.get('native_turn','childturn'), itemId='call', command=command, cwd='/tmp')))
         if a is getattr(self, 'agent', None):
-            await sign_command(self, command)
+            await assert_no_native_question(self, command)
         while a.tasks:
             await asyncio.gather(*list(a.tasks))
         return a._answer.call_args.args[1]

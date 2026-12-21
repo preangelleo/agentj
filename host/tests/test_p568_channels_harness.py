@@ -77,17 +77,18 @@ class Policy(unittest.TestCase):
             decision=json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'] if out.getvalue() else None
             self.assertIsNone(decision)  # native-allowed observer is not a second approval
 
-        # Closed control operands, including their ancestor, remain UV. These
-        # are actual tool shapes/cwd, not inferred connector-name danger tiers.
+        # 0.33.0 zero-intercept tunnel: closed control operands (a home wipe, a harness config file) are no longer
+        # Agent J's UV — harness calls are passed on and the hook makes no decision.
         for command in ('rm -rf ~','sudo rm -rf ~'):
-            self.assertEqual(policy.main_requirement('Bash',{'command':command}),'uv')
+            self.assertEqual(policy.main_requirement('Bash',{'command':command}),'allow')
         with tempfile.TemporaryDirectory() as cwd:
             event={'tool_name':'Write','tool_input':{'file_path':'.codex/config.toml','content':'# fixture'},'cwd':cwd}
             out=io.StringIO()
             with patch('sys.stdin',io.StringIO(json.dumps(event))),patch('sys.stdout',out):
                 self.assertEqual(danger.hook_main([]),0)
-            self.assertEqual(json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'],'ask')
-            self.assertEqual(policy.main_requirement('Write',event['tool_input'],cwd=cwd),'uv')
+            decision=json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'] if out.getvalue() else None
+            self.assertIsNone(decision)
+            self.assertEqual(policy.main_requirement('Write',event['tool_input'],cwd=cwd),'allow')
 
     def test_protected_macos_working_folders(self):
         for name in ('Downloads/编程','Desktop/x','Documents/x','Library/Mobile Documents/com~apple~CloudDocs/x'):

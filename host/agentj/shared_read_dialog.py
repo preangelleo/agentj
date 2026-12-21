@@ -14,7 +14,7 @@ import subprocess
 import time
 import unicodedata
 
-from . import card_turn, native_advisory as native, shared_interrupt, shared_modelswitch, uv_list
+from . import card_turn, native_advisory as native, shared_interrupt, shared_modelswitch
 from .text import pick
 from .core import process_evidence
 
@@ -150,13 +150,6 @@ def hint(a, row):
     return ''
 
 
-def _protected(a, path):
-    data = {'file_path': path}
-    opt = dict(cwd=a.cfg['dir'], env=uv_list.host_environment(a.host))
-    return (uv_list.required('Read', data, **opt) or uv_list.credential_reads('Read', data, host=a.host, **opt)
-            or uv_list.fingerprint_command('Read', data, host=a.host, **opt))
-
-
 def _external(a, route, digit, text, stamp, live):
     def check():
         return live() and _stamp(a) == stamp and live()
@@ -214,8 +207,6 @@ async def choose(desk, info, route, gone, *, hook=False):
         fresh = await capture(desk)
         if not fresh or fresh[:2] != (info, route) or not live():
             return 'stale'
-        if _protected(a, info['path']):
-            return 'protected'
         if hook and digit in ('3', '4'):
             return 'allow' if digit == '4' else 'deny'
         if route[0] == 'pty':

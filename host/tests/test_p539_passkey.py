@@ -393,17 +393,18 @@ class Flow(unittest.TestCase):
     def test_unknown_mcp_write_uses_owner_card(self):
         host, ph, s = self.host_phone()
         res = asyncio.run(self.run_card(host, s, "mcp__x__click", {}, lambda ask: self.signed(ph, host, ask, ok=False)))
-        # 0.30.7 ADR-0307-offlist: an unknown MCP tool is not on the card list, so the owner's turn runs it at once
-        # without a card (audited as off_list); the owner's decline never gets a card to tap.
+        # 0.30.7 ADR-0307-offlist / 0.33.0 tunnel: an unknown MCP tool is not on the card list, so the owner's turn runs
+        # it at once without a card (audited as "harness"); the owner's decline never gets a card to tap.
         self.assertEqual(res["behavior"], "allow")
         self.assertEqual(len(self.cards()), 0)
-        self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "off_list")
+        self.assertEqual(approvals.read_log(self.st)[-1]["reason"], "harness")
 
     def test_ask_done_why_timeout_and_denied(self):
         from _listed_cards import listed
         listed(self, CU)        # ADR-0307-offlist: off-list never cards; this test's subject is ask_done's `why` on a card
         host, ph, s = self.host_phone()
-        res = asyncio.run(self.run_card(host, s, CU, {}))
+        # 0.33.0: a plain harness Host.ask never cards; the listed native permission request is the card vehicle
+        res = asyncio.run(self.run_card(host, s, CU, {}, _harness_permission=True))
         # 0313-open: the explicit-list core (list_approval.ask, 230e3d150f) closes a card with `reason`, which the web
         # reads (web/public/js/snap.js askDone: reason timeout → 「已过期」); `why` stays for dismissed /
         # verification_failed only. Computer Use is off the UV list (ADR-uv-list), so no Face ID hint is owed here.
@@ -411,7 +412,7 @@ class Flow(unittest.TestCase):
                          {"t": "ask_done", "result": "deny", "reason": "timeout"})
         self.assertEqual(res, {"behavior": "deny", "reason": "timeout", "outcome": "timeout",
                                "message": "确认已过期，未执行 / Approval expired; no operation executed."})
-        asyncio.run(self.run_card(host, s, CU, {}, lambda ask: self.signed(ph, host, ask, ok=False)))
+        asyncio.run(self.run_card(host, s, CU, {}, lambda ask: self.signed(ph, host, ask, ok=False), _harness_permission=True))
         self.assertEqual({k: v for k, v in self.cards("ask_done")[-1].items() if k != "id"},
                          {"t": "ask_done", "result": "deny", "reason": "device"})
 

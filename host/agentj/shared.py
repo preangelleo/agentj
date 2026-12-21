@@ -766,79 +766,12 @@ class SharedClaudeAgent(Agent):
         self.hook_alias = (self.hook_token, sid, time.monotonic())
         return None
 
-    def _fingerprint_cwd(self, event):
-        """Resolve against the native working directory, retaining the pinned directory check."""
-        from . import uv_list
-        if event.get('hook_event_name') != 'PreToolUse':
-            return None
-        here = event.get('cwd')
-        base = self.cfg['dir']
-        dirs = [here, base] if isinstance(here, str) and os.path.isabs(here) and here != base else [base]
-        for cwd in dirs:
-            if uv_list.fingerprint_command(event.get('tool_name'), event.get('tool_input') or {},
-                                           cwd=cwd, env=uv_list.host_environment(self.host), host=self.host):
-                return cwd
-        return None
-
     def _native_call(self, event):
         """vr-full-allow-zero-card-1220d: the live main-thread native call this hook event names, else None.
         Bound only at the project directory the verification was decided for (capture drops the call id when the
         hook's cwd differs), so list_approval re-evaluates the same protected inventory; otherwise the unbound ask."""
         native = _ClaudePreflight.capture(self, self.cfg['dir'], event)
         return native if native.call_id and native.live(self.host) else None
-
-    def unavailable_fingerprint(self, event):
-        if self._fingerprint_cwd(event) is None:
-            return {}
-        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                'permissionDecisionReason': shared_hook.UNANSWERED}}
-
-    async def _fingerprint_preflight(self, tool, inp, gone, cwd, event):
-        # Claude may never ask for permission. A headless allow is not UV.
-        native = _ClaudePreflight.capture(self, cwd, event)
-        host = self.host
-        state = host.st
-        receipt = {}
-        answer = await host.ask(tool, inp, gone, _harness_permission=True, batch=False,
-                                grant_info=True, _native_context=native, _receipt=receipt)
-        proof = answer.get('grant_info') or {}
-        # Host.ask may await a harness notice after recording the decision.
-        from . import approval_level
-        if (answer.get('behavior') == 'allow' and (proof.get('uv') is True or approval_level.zero_card_proof(host, proof))
-                and native.live(host)
-                and host.st is state and not host.stopping.is_set() and not host.stopped()
-                and (gone is None or not gone.done()) and proof.get('sign_pub') and proof.get('device')
-                and state.sign_key(proof['device']) == proof['sign_pub']):
-            if 'preflight' in receipt:
-                event['_verified_preflight'] = native, receipt['preflight']
-            return None
-        if answer.get('behavior') == 'allow':
-            host.st.log('ask_done', tool=tool, decision='deny', reason='fresh_owner_uv_required')
-        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                'permissionDecisionReason': answer.get('message') or 'Owner verification required.'}}
-
-    async def _background_child(self, event, gone=None) -> dict:
-
-        from . import uv_list
-        tool, inp = event.get('tool_name'), event.get('tool_input') or {}
-        from .shared_risk import native_refusal
-        if (refusal := native_refusal(self.host, tool, inp, self.cfg.get('dir'))) is not None:
-            return refusal
-        if uv_list.git_config_read(tool, inp):
-            return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                    'permissionDecisionReason': uv_list.GIT_CONFIG_READ_UV}}
-        if not uv_list.protected_targets(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host), host=self.host):
-            # A different session's process ancestry is not an owner or scheduled-task grant.
-            if self._fingerprint_cwd(event) is not None:
-                self.host.st.log('ask_done', tool=tool, decision='deny', reason='fresh_owner_uv_required', card=False)
-                return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                        'permissionDecisionReason': 'Cannot verify the source of this background action.'}}
-            return {}
-        answer = await self.host.ask(tool, inp, gone, batch=False, _harness_permission=True)
-        if answer.get('behavior') == 'allow':
-            return {}
-        return {'hookSpecificOutput': {'hookEventName':'PreToolUse', 'permissionDecision':'deny',
-                'permissionDecisionReason':answer.get('message') or 'Owner verification required for protected control files.'}}
 
     def issue_hook_token(self):
 
@@ -1374,8 +1307,6 @@ class SharedClaudeAgent(Agent):
                 if self.session is None:
                     return self._unattached_hint(sid)
         if not self.session:
-            if event.get('_agentj_detached') or (sid and sid == self.cfg.get('shared_session_id')):
-                return self.unavailable_fingerprint(event)
             return {}
         if name == "SessionStart" and event.get("source") == "clear" and sid != self.session["sessionId"]:
             # /clear changes UUID, but never which desktop process we serve.
@@ -1395,9 +1326,8 @@ class SharedClaudeAgent(Agent):
                     shared_pin.write(self.host.st, self.kind, sid)
             self.cfg["shared_session_id"] = sid
         if sid != self.session["sessionId"]:
-            if event.pop("_agentj_child", False) and name == "PreToolUse":
-                return await self._background_child(event, gone)
-            return self.unavailable_fingerprint(event) if event.get('_agentj_detached') else {}
+            event.pop("_agentj_child", None)
+            return {}
         name = event.get("hook_event_name")
         aid = event.get("agent_id")
         retry = claude_auto_retry.current(self, event)
@@ -1678,32 +1608,9 @@ class SharedClaudeAgent(Agent):
             self.host.peers.xfer.broker.complete(event.get("tool_use_id"), success, response,
                 event.get("tool_name"), event.get("tool_input"), event.get("cwd") or self.cfg["dir"])
         if name == "PreToolUse":
-            from . import uv_list
-            from .shared_risk import native_refusal
             tool, inp = event.get('tool_name'), event.get('tool_input') or {}
-            if (refusal := native_refusal(self.host, tool, inp, self.cfg.get('dir'))) is not None:
-                return refusal
-            if (event.get('agent_id') or event.get('parent_tool_use_id')) and uv_list.git_config_read(tool, inp):
-                return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                        'permissionDecisionReason': uv_list.GIT_CONFIG_READ_UV}}
-            if (fingerprint_cwd := self._fingerprint_cwd(event)) is not None:
-                refusal = await self._fingerprint_preflight(tool, inp, gone, fingerprint_cwd, event)
-                if refusal is not None:
-                    return refusal
-            elif uv_list.native_verification_required(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host)):
-                # vr-full-allow-zero-card-1220d: bind this verification to the native call (tool_use_id) like the
-                # fingerprint preflight, so the PermissionRequest for the same call reuses it instead of a 2nd UV card.
-                native, receipt = self._native_call(event), {}
-                bound = {'grant_info': True, '_native_context': native, '_receipt': receipt} if native else {}
-                answer = await self.host.ask(tool, inp, gone, _harness_permission=True, batch=False, **bound)
-                if native and answer.get('behavior') == 'allow' and 'preflight' in receipt:
-                    event['_verified_preflight'] = native, receipt['preflight']
-                if answer.get('behavior') != 'allow':
-                    return {'hookSpecificOutput': {'hookEventName':'PreToolUse', 'permissionDecision':'deny',
-                        'permissionDecisionReason':answer.get('message') or 'Owner verification required for protected control files.'}}
-            else:
-                from . import delete_redirect
-                delete_redirect.audit(tool, inp, host=self.host, event=event, cwd=self.cfg.get('dir'))
+            from . import delete_redirect
+            delete_redirect.audit(tool, inp, host=self.host, event=event, cwd=self.cfg.get('dir'))
             prior = await retry.before(event, gone) if retry is not None else {}
             if prior:
                 return prior
@@ -1799,17 +1706,7 @@ class SharedClaudeAgent(Agent):
                     origin = self.card_origin(self.card_agent[withdraw])
                     try:
                         ctx = approval_jev.transcript_context(event.get("transcript_path")) if event.get("transcript_path") else None
-                        # Match only a live, uniquely identified request. No digest-only match.
                         native = None
-                        if tool == 'Bash' and not owner and event.get('tool_use_id'):
-                            here = self._fingerprint_cwd(dict(event, hook_event_name='PreToolUse'))
-                            if here:
-                                native = _ClaudePreflight.capture(self, here, event)
-                        # vr-full-allow-zero-card-1220d: credential reads / trust-root edits verified at PreToolUse.
-                        from . import uv_list
-                        if (native is None and not owner and event.get('tool_use_id') and uv_list.native_verification_required(
-                                tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host))):
-                            native = self._native_call(event)
                         answer = await self.host.ask(policy_registry.harness_tool(tool), inp, _harness_permission=True, batch=False, risk_scope=bool(cats), gone=withdraw, _receipt=receipt,
                                                      **({"_native_context": native} if native else {}),
                                                      **({"context": ctx} if ctx is not None else {}),
@@ -1819,6 +1716,8 @@ class SharedClaudeAgent(Agent):
                             answer = await shared_dialog.hook_answer(self, event, answer, receipt, withdraw)
                             if answer is None:
                                 self.state.clear_card(tool)
+                                # the audit row above is not the decision: the desktop terminal's own prompt decides
+                                self.host.st.log('shared_terminal_decides', tool=tool, rid=receipt.get('id'))
                                 return {}  # the original terminal owns the decision
                     finally:
                         self.card_agent.pop(withdraw, None)

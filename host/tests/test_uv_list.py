@@ -168,9 +168,6 @@ class ListApproval(unittest.IsolatedAsyncioTestCase):
         from agentj.agent_opencode import session_rules
         rules=[{'permission':'*','pattern':'*','action':'allow'}]
         self.assertEqual(session_rules(rules),rules)
-    def test_native_asks_never_use_jev_auto_answer(self):
-        from agentj.approval_jev import low_risk_pass
-        self.assertFalse(low_risk_pass(self.h,{'high_risk_warnings':True},'Read',{'file_path':'/synthetic'}))
     async def test_unlink_binds_exact_account_target(self):
         from agentj import list_approval
         before={'tenant':{'slug':'synthetic-a'}}
@@ -215,12 +212,12 @@ class ListApproval(unittest.IsolatedAsyncioTestCase):
 
     async def test_native_host_alias_is_not_autoallowed(self):
         # 0.30.7 ADR-0307-offlist: a native request may only card as AskUserQuestion; a host-tool alias is an ordinary
-        # off-list native request (no host-executor shortcut, no card), answered at once by the owner turn's trust.
+        # off-list native request (no host-executor shortcut, no card); 0.33: passed through as a harness call.
         result=await self.h.ask('DoomLoop',{'tool':'Bash'},_harness_permission=True)
         self.assertFalse(self.h.asks)
         self.assertFalse([o for _,o in self.sent if o.get('t')=='ask'])
         self.assertEqual(result['behavior'],'allow')
-        self.assertEqual(approvals.read_log(self.st)[-1]['reason'],'off_list')
+        self.assertEqual(approvals.read_log(self.st)[-1]['reason'],'harness')
     async def test_legacy_plan_remains_in_signed_envelope_and_audit(self):
         self.h.cur_turn=7
         file=self.st.root.parent/'ordinary-plan-file';file.write_text('ordinary contents')

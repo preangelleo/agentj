@@ -292,11 +292,12 @@ class Send(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(secret[:8], json.dumps(result))
 
     async def test_credential_file_does_not_upload(self):
+        # 0.33.0 zero-intercept: the harness call is no longer refused by file name (off_list_credential removed);
+        # the credential-shape filter on the transfer itself still keeps the file's values from leaving.
         doc = self.work/'.env'; doc.write_text('CUSTOM_SECRET=synthetic-only-value\n')
-        answer, _broker, _native, _inp = await self.admit_file(doc)
-        self.assertEqual(answer['behavior'], 'deny')
-        self.assertEqual(answer['reason'], 'off_list_credential')
-        self.assertEqual(self.requests, [])
+        result = await self.deliver_file(doc)
+        self.assertEqual(result['result'], 'failure'); self.assertEqual(self.requests, [])
+        self.assertNotIn('synthetic-only-value', json.dumps(result))
 
     async def test_outside_root_does_not_upload(self):
         doc = self.root/'outside.txt'; doc.write_text('outside fixture')

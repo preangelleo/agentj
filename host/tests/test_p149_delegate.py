@@ -54,19 +54,18 @@ class CoreV10(unittest.TestCase):
 
     def test_delegation_memory_never_lifts_approvals(self):
         for needle in ("这种不用问我", "这种要先问我", "documentation/MEMORY.md", "「放权规则」", "按决策类型", "不重复问",
-                       "不写凭据", "凭据规则和底层硬限制不解除"):
+                       "不写凭据"):   # v35: the credential/hard-limit sentence moved to 「安全归 harness」 (test_p0269_identity)
             self.assertIn(needle, self.zh)
         for needle in ("don't ask me about this", "ask me first", "documentation/MEMORY.md", '"Delegation rules"',
-                       "each decision type", "without repeating questions", "never credentials",
-                       "Credential rules and hard harness limits remain"):
+                       "each decision type", "without repeating questions", "never credentials"):
             self.assertIn(needle, self.en)
 
     def test_handoff_before_compaction_and_plain_names(self):
         for needle in ("压缩前先用 agentj-handoff 写交接文件", "压缩之后，主机会告诉你交接文件在哪", "不等主人提醒",
-                       "公钥、地址正常读", "用人话命名", "方便辨认"):
+                       "用人话命名", "方便辨认"):   # v35 deleted 「公钥、地址正常读」
             self.assertIn(needle, self.zh)
         for needle in ("Before a compaction, write the handover file with agentj-handoff", "without waiting for the owner to remind you",
-                       "Read public keys and addresses normally", "plain, recognizable filenames"):
+                       "plain, recognizable filenames"):
             self.assertIn(needle, self.en)
 
     def test_no_private_names(self):

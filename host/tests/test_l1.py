@@ -308,7 +308,8 @@ class Units(unittest.TestCase):
 # ------------------------------------------------------------------ approval flows (no relay)
 class Flows(unittest.TestCase):
     def setUp(self):
-        # 0.30.7 ADR-0307-offlist: these flows test the card machinery (signing, log, timeout); keep Bash a listed card.
+        # These flows test the card machinery (signing, log, timeout). Since 0.33.0 a harness call never cards, so a
+        # listed native Bash permission request is the test vehicle.
         from _listed_cards import listed
         listed(self, 'Bash')
         self.tmp = tempfile.TemporaryDirectory()
@@ -328,7 +329,7 @@ class Flows(unittest.TestCase):
         tool_input = tool_input or {"command": f"echo {MARK}"}
 
         async def go():
-            t = asyncio.create_task(host.ask("Bash", tool_input))
+            t = asyncio.create_task(host.ask("Bash", tool_input, _harness_permission=True))
             while not self.asks() and not t.done():
                 await asyncio.sleep(0.01)
             if self.asks():
@@ -578,16 +579,10 @@ class Chain(unittest.TestCase):
                 self.assertEqual(ask2["envelope"]["input_sha256"],approvals.input_digest({"command":"touch made.txt"}))
                 self.assertNotEqual(ask2["id"],ask["id"])
                 await host._app(s, V2Phone.answer(ph, ask2, True))
-                await wait(lambda: host.questions)
-                q, = host.questions.values()
-                self.assertEqual(['allow', 'deny'], [o['l'] for o in q.qs[0]['o']])
-                self.assertIn("touch made.txt", q.qs[0]["h"])
-                self.assertFalse((self.work / "made.txt").exists())
-                from agentj import wire
-                msg = approvals.question_message(host.channel, ph.did, q.qid, 'answer', q.qs, [[1]])
-                host._q_answer(s, dict(id=q.qid, sig=wire.b64u(ph.sk.sign(msg)), pick=[[1]]))
-                self.assertEqual('answer', q.fut.result()[0])
+                # 0.33.0 zero-intercept: the card's allow is the answer; no allow / deny question follows it
                 await wait(lambda: any(m["text"].startswith("已执行") for m in msgs()))
+                self.assertFalse(host.questions)
+                self.assertEqual([o for _, o in sent if o["t"] == "question"], [])
                 self.assertTrue((self.work / "made.txt").exists())
                 # 4. nobody answers → default deny after ask_ttl
                 t0 = time.monotonic()
@@ -624,7 +619,7 @@ class Chain(unittest.TestCase):
         self.assertEqual(starts[1]["argv"][starts[1]["argv"].index("--resume") + 1], sid)
         self.assertEqual(starts[0]["cwd"], str(self.work.resolve()))
         log = approvals.read_log(self.st)
-        self.assertEqual([(r["decision"], r["reason"]) for r in log], [("deny", "device"), ("allow", "device"), ("answer", "device"), ("deny", "timeout")])
+        self.assertEqual([(r["decision"], r["reason"]) for r in log], [("deny", "device"), ("allow", "device"), ("deny", "timeout")])
         self.assertFalse(self.st.perm_sock_path.exists(), "perm.sock removed on stop")
         for f in (self.st.log_path, self.st.approvals_path):
             self.assertNotIn("victim", f.read_text())

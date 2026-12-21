@@ -49,7 +49,7 @@ class CardTurn(unittest.IsolatedAsyncioTestCase):
         self.agent = self.h.agent
         self.submitted = []
         self.agent.submit = self.submitted.append
-        patch = mock.patch.object(approval_jev, 'available', return_value=False)
+        patch = mock.patch.object(approval_jev, 'available', return_value=False, create=True)
         patch.start()
         self.addCleanup(patch.stop)
         from agentj.hook_service import HookService
@@ -411,7 +411,7 @@ class OwnerBashCard(unittest.IsolatedAsyncioTestCase):
         self.agent.submit = self.submitted.append
         from agentj.hook_service import HookService
         self.h.hooks = self.h.hooks or HookService(self.h)
-        patch = mock.patch.object(approval_jev, 'available', return_value=False)
+        patch = mock.patch.object(approval_jev, 'available', return_value=False, create=True)
         patch.start()
         self.addCleanup(patch.stop)
 

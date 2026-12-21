@@ -163,8 +163,6 @@ class HookService:
     # ------------------------------------------------------------ start / stop
     async def start(self) -> None:
         await asyncio.to_thread(self.store.prune)
-        from . import routine
-        routine.seed_hooks(self)
         st = self.st
         st.perm_dir.mkdir(mode=0o700, exist_ok=True)
         path = st.perm_dir / SOCK_NAME
@@ -676,8 +674,6 @@ class HookService:
             s = Send("hook", secrets.token_urlsafe(16), page, text=body, by="hook")
             s.source = provenance.system()
             s.hook_notice = hid
-            from . import routine
-            routine.webhook(self, s, hid, src)
             a.submit(s)
             return "queued"
         except Exception as e:  # noqa: BLE001 — direct notices are best effort; the inbox retries its batches
@@ -1788,7 +1784,8 @@ def add_parser(sub) -> None:
     c.add_argument("--ts-header", dest="ts_header", help="时间戳请求头（ts.body 用）")
     c.add_argument("--id-header", dest="id_header", help="去重用的事件 id 请求头")
     c.add_argument("--ip", action="append", help="来源 IP / CIDR 白名单（可重复）")
-    c.add_argument("--note", help="给主 Agent 的一句话用途说明（≤ 200 字）")
+    note_help = "给 Agent 的用途和范围提示（≤ 200 字，不含凭据） / purpose and scope for the Agent (up to 200 characters, no secrets)"
+    c.add_argument("--note", help=note_help)
     c.add_argument("--notify", choices=("immediate", "digest"), help="immediate：每条都交主 Agent；digest：成功的例行报告进每晚 21:00 摘要，失败、部分完成、要动作的仍即时 / digest: routine successes wait for 21:00")
     c.add_argument("--secret-file", dest="secret_file", help="用别人生成的密钥（如 Stripe 的 whsec_…），从这个文件读")
     c.add_argument("--secret-out", dest="secret_out", help=f"生成的密钥写到 file:<路径> 或 env:<文件>#KEY（默认 {SECRET_DIR}/<id>.secret）")
@@ -1822,7 +1819,7 @@ def add_parser(sub) -> None:
             p.add_argument("--name")
             p.add_argument("--target")
             p.add_argument("--ttl")
-            p.add_argument("--note")
+            p.add_argument("--note", help=note_help)
             p.add_argument("--notify", choices=("immediate", "digest"), help="immediate：每条都交主 Agent；digest：成功的例行报告进每晚 21:00 摘要，失败、部分完成、要动作的仍即时 / digest: routine successes wait for 21:00")
             p.add_argument("--notify-unit", dest="notify_unit", action="append",
                            help="单元=immediate|digest，可重复，单元= 删掉单独设置 / per-unit override")

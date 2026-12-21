@@ -1,5 +1,5 @@
 """P173: install Step 9 asks only what the owner must decide — no "is your browser signed in to a bank?" question.
-Paying / ordering / moving money on any website always asks on the phone first, so that answer would change nothing."""
+Paying / ordering / moving money on any website follows the task and the AI coding tool's own permissions (0.33.0)."""
 import _hermetic  # noqa: F401
 import re
 import unittest
@@ -28,7 +28,10 @@ class InstallStep9(unittest.TestCase):
         s9 = step(self.install(), 9)
         self.assertNotIn("ask whether browsers", s9)
         self.assertIn("Do not ask whether their browsers are signed in to email, shops or banking", s9)
-        self.assertIn("always stops and asks them on the phone first", s9)
+        # 0.33.0 zero-intercept: Agent J does not stop website payments; the old "asks on the phone first" promise is gone.
+        self.assertIn("follows their task and their AI coding tool's own permissions (built-in skill `agentj-browser`)", s9)
+        self.assertNotIn("always stops and asks them on the phone first", s9)
+        self.assertNotIn("still asks them on the phone", s9)
 
     def test_one_message_with_defaults(self):
         s9 = step(self.install(), 9)
@@ -59,22 +62,24 @@ class InstallStep9(unittest.TestCase):
 class BrowserPaymentRule(unittest.TestCase):
     def test_skill_preserves_payment_mode_and_bank_privacy(self):
         s = (ROOT / "skills/agentj-browser/SKILL.md").read_text()
-        self.assertIn("Paying, placing an order or moving money on any website", s)
-        self.assertIn("follows the current permission mode", s)
-        self.assertIn("decision without extra checks", s)
+        # 0.33.0: website actions follow the owner's task and the harness's own permissions (no Agent J permission mode).
+        self.assertIn("Publishing, sending, paying and deleting on a website follow", s)
+        self.assertIn("the owner's task and the harness's own permissions", s)
+        self.assertIn("网页上的发布、发信、付款、删除按主人的任务和 harness 自己的权限办", s)
         self.assertIn("For privacy, avoid asking about bank sign-ins.", s)
 
     def test_identity_line(self):
-        # #520: ordinary browser actions follow the signed mode; UV and outside-content limits remain.
+        # 0.33.0: the browser line no longer carries permission wording (signed-in ≠ permission, UV, business approvals).
         for lang, needles in {
-            "zh": ("登录不等于授权", "按当前权限档执行", "只有 UV 等手机批准", "发信、发布、付款、删除按业务授权办，风险用身份确认卡"),
-            "en": ("Being signed in is not permission", "current permission mode", "only UV waits for phone approval",
-                   "Keep business approvals for these actions. Use the identity card for risks"),
+            "zh": ("agentj-browser", "是否已登录看 `agentj browser check`", "二维码可用手机登录卡发给主人"),
+            "en": ("agentj-browser", "Whether a site is signed in is shown by `agentj browser check`",
+                   "QR codes can go to the owner with the phone sign-in card"),
         }.items():
             for needle in needles:
                 self.assertIn(needle, main_identity.BROWSER_LINE[lang])
-        # 0313-open ruling 11: v30 = shipped core (55eaf7c478); browser line unchanged since #520.
-        self.assertEqual(main_identity.verify_core()["version"], 34)
+            for gone in ("登录不等于授权", "只有 UV", "Being signed in is not permission", "only UV waits"):
+                self.assertNotIn(gone, main_identity.BROWSER_LINE[lang])
+        self.assertEqual(main_identity.verify_core()["version"], 35)
 
 
 

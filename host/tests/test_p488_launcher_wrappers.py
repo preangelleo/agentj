@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import unittest
 
-from agentj import confirm_tier, danger, elevate, policy_registry as pr, uv_list
+from agentj import confirm_tier, danger, elevate, policy_registry as pr
 
 DANGEROUS = ("git push --force origin main", "rm -rf ~/x")
 WRAPPERS = ("agentj busy run --label x -- {c}", "agentj busy run -- bash -c \"{c}\"", "agentj busy run --label=x --who a {c}",
@@ -72,11 +72,12 @@ class Launchers(unittest.TestCase):
                         # DECISION-vr-safety-adjudicate-1219 §2 「只卡指纹清单」.
                         # 230e3d150f, c6252b4a42: the native fingerprint check
                         # covers force pushes independently of the Host command list.
+                        # 0.33.0 zero-intercept tunnel: the native fingerprint check (uv_list.fingerprint_command) is
+                        # gone; the hook passes a force push without a decision, like the deletion above.
                         inp = {"command": cmd}
                         self.assertEqual(pr._legacy_main_requirement("Bash", inp), "uv")
                         self.assertEqual(pr.main_requirement("Bash", inp), "allow")
-                        self.assertEqual(uv_list.fingerprint_command("Bash", inp), "git push --force")
-                        self.assertEqual(self.hook(inp), "ask")
+                        self.assertIsNone(self.hook(inp))
 
     def test_harmless_inner_command_stays_without_a_card(self):
         for w in WRAPPERS[:8] + ("env -S \"{c}\"",):
@@ -95,13 +96,13 @@ class Launchers(unittest.TestCase):
                 d, keep, req = verdict(cmd)
                 self.assertTrue(d)
                 self.assertIsNotNone(keep)
-                # bc29ff75ae, b50c9a8eeb and 48f9c6db39: no approval can
-                # override an unresolved execution. The hook must reject it.
+                # bc29ff75ae, b50c9a8eeb and 48f9c6db39: the classifier still reports an unresolved execution.
+                # 0.33.0 zero-intercept tunnel: the hook no longer judges content, so it makes no decision.
                 inp = {"command": cmd}
                 self.assertEqual(pr._legacy_main_requirement("Bash", inp), "uv")
                 self.assertEqual(req, "allow")
                 self.assertTrue(danger.unresolved_execution("Bash", inp))
-                self.assertEqual(self.hook(inp), "deny")
+                self.assertIsNone(self.hook(inp))
 
     def test_469_roster_dispatch_shapes_unchanged(self):
         direct = ("systemd-run --user --collect --unit=agentj-p469b-ceo -p WorkingDirectory=/tmp/ws agentj busy run --who 掌枢 "
@@ -118,11 +119,11 @@ class Launchers(unittest.TestCase):
             # Pure classifier fixture: this child's declared context is /tmp/ws,
             # not the unittest runner's installed Host source directory.
             self.assertEqual(pr.main_requirement("Bash", {"command": cmd}, cwd="/tmp/ws"), "allow")
-        # 0.30.84 M5 negative: the same roster shape still needs UV when its write lands in the protected Host
-        # package, judged against the caller's cwd (fail closed even though systemd-run names another directory).
+        # 0.30.84 M5 negative was: a write into the protected Host package needed UV. 0.33.0 zero-intercept: the code
+        # lock is removed (the Agent may edit Agent J's program files), so it is ordinary too.
         host_dir = str(Path(__file__).resolve().parents[1])
         protected = today.replace(".jarvis/run-x.log", "agentj/run-x.py")
-        self.assertEqual(pr.main_requirement("Bash", {"command": protected}, cwd=host_dir), "uv")
+        self.assertEqual(pr.main_requirement("Bash", {"command": protected}, cwd=host_dir), "allow")
         self.assertEqual(pr.main_requirement("Bash", {"command": today}, cwd=host_dir), "allow")   # an unprotected log path stays ordinary
 
 

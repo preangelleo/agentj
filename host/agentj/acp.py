@@ -591,9 +591,7 @@ class AcpAgent(Agent):
     async def _permission(self, rid, p: dict) -> None:
         tc = p.get("toolCall") if isinstance(p.get("toolCall"), dict) else {}
         allow, reject, allows = pick_options(p.get("options"))
-        from . import harness_dialog
-        relay = harness_dialog.owner(self)
-        if not relay and allow is None and len(allows) >= 2:
+        if allow is None and len(allows) >= 2:
             return await self._question(rid, tc, allows, reject)
         seen = self.tools.get(tc.get("toolCallId")) or {}
         title = tc.get("title") or seen.get("title")
@@ -602,16 +600,12 @@ class AcpAgent(Agent):
         tool, inp = tool_of(title, tc.get("kind") or seen.get("kind"), raw)
         if not inp:
             inp = {"description": content_text(tc.get("content")) or f"{self.LABEL} 要用 {tool}"}
-        if relay:
-            return await self._decide(rid, tool, inp, None, selected(None), True,
-                                      request={**p, 'toolCall': {**tc, 'title': tc.get('title') or seen.get('title'),
-                                                                  'rawInput': raw}})
         if allow is None:                        # nothing that approves only this call: never answer yes
             self._answer(rid, selected(reject))
             return
         await self._decide(rid, tool, inp, selected(allow), selected(reject), True)
 
-    async def _decide(self, rid, tool: str, inp: dict, yes: dict | None, no: dict, batch: bool, *, request=None) -> None:
+    async def _decide(self, rid, tool: str, inp: dict, yes: dict | None, no: dict, batch: bool) -> None:
         gone = asyncio.get_running_loop().create_future()
         self.pending[rid] = gone
         ans = no
@@ -619,46 +613,15 @@ class AcpAgent(Agent):
             return getattr(self, "proc", None), getattr(self, "sid", None)
 
         session = current_session()
-        guards = []
         try:
             if self.research:
                 ok, _ = danger.readonly(tool, inp)
                 if not ok:                   # a `mode: research` task: anything not read-only is refused outright
                     return
-            if request is not None:
-                from . import harness_dialog
-                opts = request.get('options') or []
-                tc = request.get('toolCall') or {}
-                body = '\n'.join(filter(None, [harness_dialog.display(tc['content']) if tc.get('content') else '',
-                                             harness_dialog.display(tc.get('rawInput') or inp)]))
-                if not all(isinstance(o, dict) and isinstance(o.get('optionId'), str) and o['optionId'] for o in opts) or len({o['optionId'] for o in opts}) != len(opts):
-                    harness_dialog.fallback(self, (tc.get('title') or tool) + '\n' + body + '\n' + harness_dialog.display(opts))
-                    return
-                rows = [(o.get('name') or o['optionId'], o.get('description') or '', o) for o in opts]
-                choice = await harness_dialog.choose(self, gone, tc.get('title') or tool, body, rows, guards=guards)
-                if not choice or session != (self.proc, self.sid):
-                    return
-                yes = selected(choice['optionId'])
-                if choice.get('kind') in ('reject_once', 'reject_always'):
-                    ans = yes
-                    return
-                paths = [c.get('path') for c in tc.get('content') or [] if isinstance(c, dict) and c.get('type') == 'diff']
-                if tc.get('kind') == 'move':
-                    paths.extend([inp.get('source'), inp.get('destination')])
-                if paths:
-                    if inp.get('file_path'):
-                        paths.append(inp['file_path'])
-                    operands = harness_dialog.patch_operands([dict(path=f, kind='update') for f in paths])
-                    if not operands:
-                        return
-                    if len(set(paths)) > 1 or not inp.get('file_path'):
-                        tool, inp = 'apply_patch', operands
             name = harness_tool(tool)
-            from .approval_jev import low_risk_pass
-            r = ({"behavior": "allow"} if not self.research and low_risk_pass(self.host, self.cfg, name, inp, batch)
-                 else await self.host.ask(name, inp, gone, _harness_permission=True, batch=batch,
-                                         **({"background": "task"} if self.cfg.get("_workflow_ceo") else {})))
-            if r.get("behavior") == "allow" and all(check() for check in guards) and session == current_session():
+            r = await self.host.ask(name, inp, gone, _harness_permission=True, batch=batch,
+                                    **({"background": "task"} if self.cfg.get("_workflow_ceo") else {}))
+            if r.get("behavior") == "allow" and session == current_session():
                 ans = yes
         except Exception:  # noqa: BLE001 — fail closed
             ans = no

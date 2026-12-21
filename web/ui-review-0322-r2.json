@@ -70,7 +70,7 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "d0f0974d806dbc7343d51a2893cf67c19b44818add056908a796c16180968b04",
+      "sha256": "49b0e3648f97d1cb8b6b7d25bde7c4955354ee955031cd42ef9e461256d612a8",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -115,7 +115,8 @@
         "SCOPE-0.31.23.md",
         "INCOMING-resume-session-stale-1216.md",
         "SCOPE-vr-file-limits-1219.md",
-        "REPORT-vr-0324-release-1220.md"
+        "REPORT-vr-0324-release-1220.md",
+        "REPORT-vr-033-zero-intercept-1221g.md"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -129,7 +130,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "6c0188a6c4db0ad83b762d6803f2dec730206653a5282f340509b1f3a2d27118",
+      "sha256": "5f880853a1f3ea7444f989294eae3173e98e4f6ead787888e8078d90f1740bb9",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "APPROVAL-0387-peachy-lotion-text-1202.md",
@@ -165,6 +166,7 @@
         "SCOPE-0.31.23.md",
         "INCOMING-resume-session-stale-1216.md",
         "REPORT-vr-0324-release-1220.md",
+        "REPORT-vr-033-zero-intercept-1221g.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -250,7 +252,7 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "fd583a4831ee6e11b9f822c07448d71ff36831727e50e9fba906f4b49a2e62d3",
+      "sha256": "0c2e9a079c81e9d781684e634bc89c4ef8de05fff5ea08789df784227f399b6d",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -295,7 +297,8 @@
         "SCOPE-0.31.23.md",
         "INCOMING-resume-session-stale-1216.md",
         "SCOPE-vr-file-limits-1219.md",
-        "REPORT-vr-0324-release-1220.md"
+        "REPORT-vr-0324-release-1220.md",
+        "REPORT-vr-033-zero-intercept-1221g.md"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -309,7 +312,7 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "3f3de03f410699e7c8b8bfd735b6c8970ae3a21fab1d4254f05d79b58b884c24",
+      "sha256": "423f3f3806f66caac0e1448539a72e66f1f301e1449eae16b4f294901369d1ae",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -354,7 +357,8 @@
         "SCOPE-0.31.23.md",
         "INCOMING-resume-session-stale-1216.md",
         "SCOPE-vr-file-limits-1219.md",
-        "REPORT-vr-0324-release-1220.md"
+        "REPORT-vr-0324-release-1220.md",
+        "REPORT-vr-033-zero-intercept-1221g.md"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -368,7 +372,7 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "45653e410cf73120bb23174c333081b13e063a4611a871daae49ac835d69f793",
+      "sha256": "025ae204db478443435cdb29998be967972393e4d583daa680ff9f5b8176e307",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -413,7 +417,8 @@
         "SCOPE-0.31.23.md",
         "INCOMING-resume-session-stale-1216.md",
         "SCOPE-vr-file-limits-1219.md",
-        "REPORT-vr-0324-release-1220.md"
+        "REPORT-vr-0324-release-1220.md",
+        "REPORT-vr-033-zero-intercept-1221g.md"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -427,7 +432,7 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "5807bdaebce2d3db2f72eefe39d0b885f0dcac18743be5c70cb54df1454fc286",
+      "sha256": "cca21101c7341de6f283c12b55332124aff001c9424a60397c923c25e3fdc237",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -472,7 +477,8 @@
         "SCOPE-0.31.23.md",
         "INCOMING-resume-session-stale-1216.md",
         "SCOPE-vr-file-limits-1219.md",
-        "REPORT-vr-0324-release-1220.md"
+        "REPORT-vr-0324-release-1220.md",
+        "REPORT-vr-033-zero-intercept-1221g.md"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",

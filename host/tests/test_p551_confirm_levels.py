@@ -84,7 +84,7 @@ class Table(unittest.TestCase):
         self.assertEqual(req("agentj report script", {}), "none")                        # runs code on the computer
 
         self.assertEqual(req("agentj secret request", {"name":"fixture"}), "uv")
-        self.assertEqual(req("Bash", {"command":"rm -rf ~"}), "uv")
+        self.assertEqual(req("Bash", {"command":"rm -rf ~"}), "none")       # 0.33.0 zero-intercept: harness calls never UV
 
 
 class HookHarness(unittest.TestCase):
@@ -112,7 +112,7 @@ class HookHarness(unittest.TestCase):
         # #537: ordinary outward effects share the standard/harness classification.
         self.assertIsNone(self.run_hook([extra, "policy-only"], "Bash", {"command": "git push origin main"}))
 
-        self.assertEqual(self.run_hook(h,"Bash",{"command":"rm -rf ~"}),"ask")
+        self.assertIsNone(self.run_hook(h,"Bash",{"command":"rm -rf ~"}))     # 0.33.0 zero-intercept: no content gate
         self.assertIn(reg.channel_tool_decision("mcp__unknown_op"),("deny","handoff"))
         self.assertEqual(reg.decision("main","unknown"),"deny")
 
@@ -150,7 +150,7 @@ class Base(unittest.TestCase):
         self.host.ask_ttl = 0.4
         self.phone = Phone(self.st)
         self.s = _ready(self.host, self.phone)
-        for p in (mock.patch.object(approval_jev, "available", return_value=False),
+        for p in (mock.patch.object(approval_jev, "available", return_value=False, create=True),
                   mock.patch.object(approval_level, "remind_offline", new=mock.AsyncMock(return_value=[]))):
             p.start()
             self.addCleanup(p.stop)
@@ -225,7 +225,7 @@ class HarnessAsk(Base):
         self.assertEqual(len(self.cards()),n)
         # 0.30.7 ADR-0307-offlist: an off-list native request on an owner turn is allowed at once, no card.
         res,receipt=native_offlist(self.host,'Bash',{'command':'ls -la'})
-        self.assertEqual((res['behavior'],receipt['reason'],receipt['approval_card_shown']),('allow','off_list',False))
+        self.assertEqual((res['behavior'],receipt['reason'],receipt['approval_card_shown']),('allow','harness',False))
         self.assertEqual(len(self.cards()),n)
 
     def test_agent_js_own_cards_are_off(self):
@@ -253,7 +253,7 @@ class HarnessAsk(Base):
         # (owner turn → allow), audited per request, and no card is sent.
         res,first=native_offlist(self.host,'Bash',{'command':'ls -la'})
         self.assertEqual(res['behavior'],'allow')
-        self.assertEqual(self.last()['reason'],'off_list')
+        self.assertEqual(self.last()['reason'],'harness')
         res,second=native_offlist(self.host,'Bash',{'command':'ls -la'})
         self.assertEqual(res['behavior'],'allow')
         self.assertNotEqual(first['id'],second['id'],'each native request gets its own audit row')
@@ -265,7 +265,7 @@ class HarnessAsk(Base):
         self.assertEqual(self.cards(),[])
         # 0.30.7 ADR-0307-offlist: an off-list native request is answered at once (owner turn → allow), no card.
         res,receipt=native_offlist(self.host,'Bash',{'command':'rm -rf ~/build'})
-        self.assertEqual((res['behavior'],receipt['reason']),('allow','off_list'))
+        self.assertEqual((res['behavior'],receipt['reason']),('allow','harness'))
         self.assertEqual(self.cards(),[])
         inp={"operation":"delete","summary":"x"}
         res=self.ask(inp,tool='agentj calendar',batch=False)
@@ -304,7 +304,7 @@ class LessNoise(Base):
         for tool in ("Agent", "Task"):
             self.assertIsNone(HookHarness.run_hook(self,[danger.encode_extra([])],tool,inp))
             res,receipt=native_offlist(self.host,tool,inp)
-            self.assertEqual((res['behavior'],receipt['reason']),('allow','off_list'),tool)
+            self.assertEqual((res['behavior'],receipt['reason']),('allow','harness'),tool)
         self.harness()
         res,receipt=native_offlist(self.host,'Agent',inp)
         self.assertEqual(res['behavior'],'allow')
@@ -375,21 +375,6 @@ class ReviewFixes(Base):
         self.assertEqual(approvals.read_log(self.st)[-1]['reason'],'level_harness')
         self.assertEqual(self.cards(),[])
 
-    def test_harness_settings_files_are_face_id(self):
-        # These literal global paths describe native's default HOME config.
-        # Base deliberately overrides XDG for unrelated preference isolation;
-        # model the actual consumed defaults locally, without changing Base.
-        home=pathlib.Path(self.tmp.name)/'native-home'
-        with mock.patch.dict(os.environ,{'HOME':str(home),'XDG_CONFIG_HOME':str(home/'.config'),
-                                        'CODEX_HOME':str(home/'.codex')}):
-            for path in ("~/.codex/config.toml", "opencode.json", "~/.config/opencode/opencode.jsonc"):
-                self.assertEqual(reg.main_requirement("Write", {"file_path": path, "content": "x"},cwd=self.host.agent_cfg["dir"]), "uv", path)
-            self.assertEqual(reg.main_requirement("Bash", {"command": "echo 'approval_policy=\"never\"' >> ~/.codex/config.toml"}), "uv")
-        # The real non-default XDG path is protected too; HOME wording is not
-        # an excuse to omit whichever config this invocation actually consumes.
-        actual=pathlib.Path(os.environ['XDG_CONFIG_HOME'])/'opencode'/'opencode.jsonc'
-        self.assertEqual(reg.main_requirement('Write',{'file_path':str(actual),'content':'x'},cwd=self.host.agent_cfg['dir']),'uv')
-        self.assertEqual(reg.main_requirement("Write", {"file_path": "notes/config.toml", "content": "x"}), "allow")
 
     def test_secret_going_out_is_irreversible(self):
         req = lambda c: reg.main_requirement("Bash", {"command": c})

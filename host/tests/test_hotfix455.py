@@ -1,7 +1,8 @@
 """hotfix #455 (chairman 11-05 22:4x): 「明明是正常自己发出去的任务，回来给你报告，你又成了不明来源」.
 
-A system completion without a live grant may run only the closed reads. Verify the typed audit reason, not merely
-the absence of a phone card. Use the real Host.ask / Board / Notifier and kernel launch evidence.
+A completion notice is attributed to the host system, never to a foreign source. 0.33.0 zero-intercept tunnel: no source
+or closed-read gate decides any more; every call is passed on and audited "harness". Verify the typed audit row, not
+merely the absence of a phone card. Use the real Host.ask / Board / Notifier and kernel launch evidence.
 """
 import _hermetic  # noqa: F401,I001
 import pathlib
@@ -47,20 +48,14 @@ class Hotfix455(LaunchSource):
         self.assertEqual(provenance.from_name(send.source), provenance.SYSTEM)
         self.assertEqual(provenance.unattended_turn(self.host.agent), "system")
         self.assertIsNone(getattr(send, "owner_chain", None))
-        for cmd in READS + ("head -n 20 notes.md",):
-            res = self.ask(cmd)
-            if cmd.startswith("sed "):  # no general interpreter on the closed reader list
-                self.assertEqual((res["behavior"], self.last()["reason"]), ("deny", "off_list_write_host_read"))
-            else:
-                self.assertEqual(res["behavior"], "allow", (cmd, res))
-                self.assertEqual(self.last()["reason"], "off_list_read", cmd)
-            self.assertEqual(self.last()["source"], "host_system")
-        for cmd in ACCEPT:
+        # 0.33.0 zero-intercept tunnel (chairman 2026-12-21): the closed reader list and the host_read refusal are gone;
+        # every call in the notice turn is passed on, audited "harness", still attributed to the host system notice.
+        for cmd in READS + ("head -n 20 notes.md",) + ACCEPT:
             n = len(approvals.read_log(self.st))
             res = self.ask(cmd)
             new = [r.get("reason") for r in approvals.read_log(self.st)[n:]]
             self.assertNotIn("group_source", new, cmd)
-            self.assertEqual((res["behavior"], new), ("deny", ["off_list_write_host_read"]), cmd)
+            self.assertEqual((res["behavior"], new), ("allow", ["harness"]), cmd)
             self.assertEqual(self.last()["source"], "host_system")
             self.assertEqual(self.last()["input_sha256"], approvals.input_digest({"command": cmd}))
         self.assertEqual(self.cards(), [], harness_level)
@@ -75,16 +70,6 @@ class Hotfix455(LaunchSource):
 
     def test_1_default_level_reads_free_scripts_parked(self):
         self.check_accept(False)
-
-    def test_1_outside_the_allowlist_is_still_not_free(self):
-        self.dispatched_completion()
-        for cmd in ("bash /tmp/x.sh", "python3 -c 'print(1)'", "bash .jarvis/verify-hotfix-455.sh",
-                    "python3 -m pytest --basetemp=/tmp/x", "python3 -m pytest --junitxml=/tmp/x.xml"):
-            n = len(approvals.read_log(self.st))
-            res = self.ask(cmd)
-            self.assertEqual(res["behavior"], "deny", cmd)
-            self.assertEqual([r.get("reason") for r in approvals.read_log(self.st)[n:]], ["off_list_write_host_read"], cmd)
-            self.assertEqual(self.host.asks, {})
 
     def test_s1_forged_since_matching_an_old_process_stays_foreign(self):
         """R2-S1: `since` set to the old process's real start still fails — the check uses the item file's kernel ctime."""
@@ -115,17 +100,17 @@ class Hotfix455(LaunchSource):
         # independent owner proof to test an actual unknown request after the foreign episode.
         result = self.ask("cat reports/review.md")
         self.assertEqual((result["behavior"], self.last()["source"], self.last()["reason"]),
-                         ("allow", "owner_terminal", "off_list"))
+                         ("allow", "owner_terminal", "harness"))
         self.host.agent.native_source = None
         result = self.ask("cat reports/review.md")
-        self.assertEqual((result["behavior"], self.last()["reason"]), ("allow", "off_list_read"))
+        self.assertEqual((result["behavior"], self.last()["reason"]), ("allow", "harness"))
         self.assertEqual(self.last()["input_sha256"], approvals.input_digest({"command": "cat reports/review.md"}))
         self.assertEqual(self.last()["source"], "unknown")
         for cmd in ("git status", "git push origin main", "stripe charges create --amount 500"):
             result = self.ask(cmd)
-            expected = ("deny", "timeout") if cmd.startswith("stripe ") else ("allow", "off_list")
-            self.assertEqual((result["behavior"], self.last()["reason"]), expected)
-            self.assertEqual((self.last()["decision"], self.last().get("source")), (expected[0], "unknown" if expected[0] == "allow" else None))
+            # 0.33.0 tunnel: a charge is an ordinary harness call too (charge_command removed) — no card, no timeout
+            self.assertEqual((result["behavior"], self.last()["reason"]), ("allow", "harness"))
+            self.assertEqual((self.last()["decision"], self.last().get("source")), ("allow", "unknown"))
             self.assertEqual(self.last()["input_sha256"], approvals.input_digest({"command": cmd}))
         self.assertEqual(self.host.asks, {})
         self.assertEqual(self.cards(), [])
@@ -141,11 +126,11 @@ class Hotfix455(LaunchSource):
         self.host.agent.cur_send = s
         for cmd in ACCEPT + DANGER:
             res = self.ask(cmd)
-            expected = ("deny", "timeout") if cmd in DANGER[2:4] else ("allow", "off_list")
-            self.assertEqual((res["behavior"], self.last()["reason"]), expected, cmd)
-            self.assertEqual(self.last().get("source"), "external_channel" if expected[0] == "allow" else None)
+            # 0.33.0 tunnel: a guest mail turn is passed on like any other source, still labelled external_channel
+            self.assertEqual((res["behavior"], self.last()["reason"]), ("allow", "harness"), cmd)
+            self.assertEqual(self.last().get("source"), "external_channel")
         self.assertEqual(self.ask(READS[0])["behavior"], "allow")
-        self.assertEqual(self.last()["reason"], "off_list_read")
+        self.assertEqual(self.last()["reason"], "harness")
         self.assertEqual(self.last()["source"], "external_channel")
         self.assertEqual(self.host.asks, {})
         self.assertNotIn("same_machine", self.reasons())
@@ -158,32 +143,9 @@ class Hotfix455(LaunchSource):
         send = self.completion()
         self.assertEqual(send.source["kind"], "unknown")
         res = self.ask(ACCEPT[0])
-        self.assertEqual((res["behavior"], self.last()["reason"]), ("deny", "off_list_write_unknown"))
+        self.assertEqual((res["behavior"], self.last()["reason"]), ("allow", "harness"))   # 0.33.0 tunnel
         self.assertEqual(self.last()["source"], "host_notice")
         self.assertEqual(self.host.asks, {})
-
-    # ③ A completion notice cannot start a new approval or execute a payment/send, at either level.
-    def check_danger(self):
-        self.dispatched_completion()
-        for cmd in DANGER:
-            n = len(approvals.read_log(self.st))
-            res = self.ask(cmd)
-            new = [r.get("reason") for r in approvals.read_log(self.st)[n:]]
-            self.assertEqual(res["behavior"], "deny", (cmd, res))
-            self.assertFalse({"same_machine", "level_harness", "owner_scope", "background"} & set(new), (cmd, new))
-            self.assertNotIn("group_source", new, cmd)
-            self.assertEqual(new, ["off_list_write_host_read"], cmd)
-            self.assertEqual((self.last()["decision"], self.last()["source"]), ("deny", "host_system"))
-            self.assertEqual(self.last()["input_sha256"], approvals.input_digest({"command": cmd}))
-            self.assertEqual(self.host.asks, {}, cmd)
-            self.assertEqual(self.cards(), [], cmd)
-
-    def test_3_pay_or_send_asks_the_phone(self):
-        self.check_danger()
-
-    def test_3_pay_or_send_asks_the_phone_at_the_reduced_prompts_level(self):
-        self.harness()
-        self.check_danger()
 
 
 class UnitCovered(unittest.TestCase):

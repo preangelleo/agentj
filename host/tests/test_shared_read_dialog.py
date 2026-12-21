@@ -115,14 +115,14 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('sheet.jpg', self.h.st.approvals_path.read_text())
 
     async def test_no_key_when_live_binding_changes(self):
-        for change in ('path','pane','episode','session','stop','device','text','withdraw','uv','hook'):
+        for change in ('path','pane','episode','session','stop','device','text','withdraw','hook'):
             with self.subTest(change=change):
                 self.row['statusUpdatedAt'] += 1
                 await self.desk.poll()
                 q = await self.card(self.desk.task)
                 self.tap(q, 'free text' if change == 'text' else 1)
                 with patch.object(self.h.st, 'sign_key', return_value=None) if change == 'device' else patch.object(
-                        self.h, 'stopped', return_value=change == 'stop'), patch.object(dialog, '_protected', return_value=change=='uv'):
+                        self.h, 'stopped', return_value=change == 'stop'):
                     if change == 'path': self.screen.return_value = SCREEN.replace('sheet.jpg','different.jpg')
                     if change == 'pane': self.panes[0]['terminal_id'] = 'new'
                     if change == 'episode': self.row['statusUpdatedAt'] += 1
@@ -207,14 +207,6 @@ class Paired(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.desk, 'snapshot', side_effect=AssertionError('generic menu')):
             await self.desk.poll()
         self.assertIsNone(self.desk.task)
-        self.send.assert_not_called()
-
-    async def test_late_protection_also_blocks_hook_allow(self):
-        task = asyncio.create_task(self.a.hook_event(dict(session_id='fixture', hook_event_name='PermissionRequest',
-                                                          tool_name='Read', tool_input={'file_path': PATH})))
-        self.tap(await self.card(task), 4)
-        with patch.object(dialog, '_protected', return_value=True):
-            self.assertEqual((await task)['hookSpecificOutput']['decision']['behavior'], 'deny')
         self.send.assert_not_called()
 
     async def test_permission_never_falls_through_to_menu_or_rewind(self):

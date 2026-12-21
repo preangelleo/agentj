@@ -76,7 +76,7 @@ class AuditLabels(unittest.TestCase):
 
 
 # 0313-open ruling 9. ADR-0307-offlist (b50c9a8eeb): every request off the card list is answered by
-# approval_offlist.answer — approvals.log reason `off_list` (the old route reasons dispatch / same_owner /
+# approval_offlist.answer — approvals.log reason `off_list` (`harness` since 0.33.0) (the old route reasons dispatch / same_owner /
 # level_harness belonged to the legacy engine, unreachable since the 11-08 cutover 230e3d150f and deleted in R-0049 S6
 # 23bf732d6a). The route is the turn's typed source: restored here as approvals.log `source` and as the 「记录」 `auto`
 # row (by = the source label, source = its type, fixed approval_audit labels), never a notice.
@@ -92,7 +92,7 @@ class HostAudit562(Base):
                 self.sent.clear()
                 result = self.ask({'cmd': command}, tool='exec_command')
                 self.assertEqual(result['behavior'], 'allow', result)
-                self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list', OWNER[0]))
+                self.assertEqual((self.last()['reason'], self.last()['source']), ('harness', OWNER[0]))
                 rows = activity.all_since(self.st)
                 row = [r for r in rows if r.get('k') == 'auto'][-1]
                 self.assertEqual((row['id'], row['by'], row['source']), (self.last()['id'], OWNER[1], OWNER[0]))
@@ -108,7 +108,7 @@ class HostAudit562(Base):
         with mock.patch.object(self.host, '_dispatch_check', return_value=('registered.service', 'ok')) as check:
             self.assertEqual(self.ask(DISPATCH)['behavior'], 'allow')
         check.assert_not_called()      # the registry route is not an approval input on the list path
-        self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list', OWNER[0]))
+        self.assertEqual((self.last()['reason'], self.last()['source']), ('harness', OWNER[0]))
         row = [r for r in activity.all_since(self.st) if r.get('k') == 'auto'][-1]
         self.assertEqual((row['summary'], row['by'], row['source']), ('派出后台活', OWNER[1], OWNER[0]))
         self.assertEqual(row['cats'], [])
@@ -118,7 +118,7 @@ class HostAudit562(Base):
         # Standard mode reaches the registry branch, before any Full access path.
         result = self.ask({'description': 'Check a report', 'prompt': 'Read the ordinary report'}, tool='Agent')
         self.assertEqual(result['behavior'], 'allow', result)
-        self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list', OWNER[0]))
+        self.assertEqual((self.last()['reason'], self.last()['source']), ('harness', OWNER[0]))
         rows = [r for r in activity.all_since(self.st) if r.get('k') == 'auto']
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]['summary'], rows[0]['by'], rows[0]['source'], rows[0]['cats']), ('派出后台活', OWNER[1], OWNER[0], []))
@@ -139,7 +139,7 @@ class HostAudit562(Base):
         self.assertEqual(result['behavior'], 'allow', result)
         # the legacy same-owner proof route is gone (23bf732d6a): the verifier is not consulted, no peer_proof is
         # recorded; the source is the turn's own typed source
-        self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list', OWNER[0]))
+        self.assertEqual((self.last()['reason'], self.last()['source']), ('harness', OWNER[0]))
         self.assertNotIn('peer_proof', self.last())
         authorized.assert_not_called()
         rows = [r for r in activity.all_since(self.st) if r.get('k') == 'auto']
@@ -162,9 +162,9 @@ class HostAudit562(Base):
         row = [r for r in activity.all_since(self.st) if r.get('k') == 'auto'][-1]
         self.assertEqual((row['by'], row['cats'], row['effects']), (OWNER[1], [], []))
         self.assertNotIn('summary', row)          # the display failed; the decision and its audit row did not
-        self.assertEqual(self.ask('cat ~/.ssh/id_rsa')['behavior'], 'deny')
-        # ADR-0307-offlist: a credential read is refused for every source, audited, never a card
-        self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list_credential', OWNER[0]))
+        # 0.33.0 zero-intercept: a credential read is an ordinary harness call — passed on, audited, never a card
+        self.assertEqual(self.ask('cat ~/.ssh/id_rsa')['behavior'], 'allow')
+        self.assertEqual((self.last()['reason'], self.last()['source']), ('harness', OWNER[0]))
         self.assertEqual(self.cards(), [])
 
     def test_existing_signed_root_is_not_changed_by_audit_projection(self):

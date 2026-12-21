@@ -51,8 +51,8 @@ class Text(unittest.TestCase):
 
 class Core(unittest.TestCase):
     def test_v11_and_compressed(self):
-        self.assertEqual(main_identity.VERSION, 34)                       # P244: v12; 0.31.19: v31
-        self.assertEqual(main_identity.verify_core()["version"], 34)
+        self.assertEqual(main_identity.VERSION, 35)                       # P244: v12; 0.31.19: v31; 0.33.0: v35
+        self.assertEqual(main_identity.verify_core()["version"], 35)
         # P159: v10 was zh 4359 / en 13148 characters; the same rules ~10 % shorter
         # P186 added the chairman philosophy and moved bot / auto-update / long-task detail to their skills: zh stays ~flat
         # (the phone-turn additionalContext must stay inline under HOOK_MAX), en grows a little (it goes to the file anyway)
@@ -105,7 +105,7 @@ class SharedClaude(unittest.TestCase):
 
     def test_over_the_cap_the_identity_goes_to_the_file_and_the_reminder_still_rides(self):
         a = self.agent()
-        a.HOOK_MAX = 9000          # what a long private-instructions file does to the real cap
+        a.HOOK_MAX = 6000          # what a long private-instructions file does to the real cap (v35 inline hook ≈ 8.6k)
         a.phone_turn, a.pending_text = True, "hi"
         c = self.ctx(self.hook(a, hook_event_name="UserPromptSubmit", prompt="hi"))
         self.assertIn("shared-identity.md", c)

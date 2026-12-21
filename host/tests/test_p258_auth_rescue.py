@@ -517,10 +517,10 @@ class Manager(Base, unittest.IsolatedAsyncioTestCase):
 # ------------------------------------------------------------------ ⑥ wiring
 class Wiring(unittest.TestCase):
     def test_types_and_always_ask(self):
-        from agentj import serve, approval_jev, goal
+        from agentj import serve, goal
         for t in ("auth_get", "auth_start", "auth_cancel", "auth_press"):
             self.assertIn(t, serve.P33_ONLY)
-        self.assertIn("AuthRescue", approval_jev.ALWAYS_ASK)
+        # 0.33.0: approval_jev.ALWAYS_ASK is gone with the runtime Jev judge.
         self.assertIn("AuthRescue", goal.SOFT_EXEMPT)
         self.assertTrue(hasattr(serve.Host, "on_auth") or any(hasattr(c, "on_auth") for c in vars(serve).values()
                                                                if isinstance(c, type)))

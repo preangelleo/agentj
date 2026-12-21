@@ -3,8 +3,8 @@ name: agentj-first-run
 description: First-run "at your computer" checklist — prepare everything remote work will need while the owner is still at the computer. Use after the first installation's welcome, or when the owner says "Agent J 主机前一次做完", "继续首次准备", "离开Agent J 主机前检查", "prepare everything while I am at my computer", "continue first-run setup", "check before I leave".
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 You are the one main Agent; only you talk to the owner. The host owns the checklist journal and every check; you guide.
 

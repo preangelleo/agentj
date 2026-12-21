@@ -1,4 +1,7 @@
-"""R-0113: browser read-back does not add UV to owner steps. Actual listed steps keep fresh UV.
+"""R-0113: browser read-back does not add UV to owner steps.
+
+0.33.0 zero-intercept: native harness calls never card (agentj's own commands verify inside the CLI request),
+so the native-path "listed steps keep fresh UV" checks were removed.
 
 Real Host and Claude permission connection. Synthetic state, HOME, device and hosts only.
 """
@@ -10,8 +13,6 @@ from unittest import mock
 
 from agentj import approvals, compose, provenance, trust_taint
 import test_p0325_trust_taint as tt
-
-from test_vr_safety_native import CHARGE
 
 CLOSE = {'command': 'curl -s -X PUT http://127.0.0.1:9222/json/close/SYNTHETIC1'}
 CLOSE2 = {'command': 'curl -s -X PUT http://127.0.0.1:9222/json/close/SYNTHETIC2'}
@@ -97,29 +98,11 @@ class Storm(StormBase):
         self.assertEqual(0, await self.run_steps(send, 'Bash', CLOSE, 1))
         self.assertEqual(0, await self.run_steps(send, 'Bash', CLOSE2, 1))
 
-    async def test_denied_card_leaves_no_pass(self):
-        send = self.marked_owner_turn()
-        n, ans = await self.step(send, 'Bash', {'command': CHARGE}, approve=False)
-        self.assertEqual((1, 'deny'), (n, ans['behavior']))
-        self.assertEqual(1, await self.run_steps(send, 'Bash', {'command': CHARGE}, 1))
-
     async def test_host_turn_also_adds_no_card(self):
         send = self.heartbeat()
         self.h.agent_turn_start('synthetic', send)
         trust_taint.observe_claude(self.h.agent, tt.post_tool('WebFetch', {'url': 'https://example.com/p'}, {}))
         self.assertEqual(0, await self.run_steps(send, 'Bash', CLOSE, 3))
-
-    async def test_uv_list_and_fingerprint_stay_one_card_each_time(self):
-        send = self.marked_owner_turn()
-        target = str(self.st.root / 'devices.json')
-        for tool, inp in (('Write', {'file_path': target, 'content': '{}'}),
-                          ('Bash', {'command': 'git push --force origin main'})):
-            with self.subTest(inp=inp), mock.patch.object(self.h.agent, 'submit'):
-                total = 0
-                for _ in range(2):
-                    n, _ans = await self.step(send, tool, inp)
-                    total += n
-                self.assertEqual(2, total)
 
 
 if __name__ == '__main__':

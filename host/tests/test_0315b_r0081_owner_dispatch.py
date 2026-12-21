@@ -104,16 +104,6 @@ class OwnerChannelDispatch(binding.Binding):
         self.table[901] = 900, 900, "4", self.host.busy.launch.open[0] + .1
         self.assertFalse(self.register()["ok"])
 
-    async def test_fingerprint_operation_still_opens_the_owner_card(self):
-        self.assertTrue((await self.svc.cli({"t": "owner", "id": "x-chat-inbox", "on": True, "sender": SENDER}))["ok"])
-        await self.deliver()
-        self.host.ask_ttl = 0.05
-        before = len(self.cards())
-        typed, result = await self.call("Bash", {"command": "stripe charges create --amount 100 --currency usd"})
-        self.assertEqual(typed["type"], "owner_channel")
-        self.assertEqual("deny", result["behavior"])           # nobody answered within ask_ttl
-        self.assertEqual(before + 1, len(self.cards()), "a fingerprint card was opened")
-        self.assertTrue(self.cards()[-1]["passkey_required"])
 
     async def test_ending_the_registration_ends_its_ticket(self):
         self.assertTrue((await self.svc.cli({"t": "owner", "id": "x-chat-inbox", "on": True, "sender": SENDER}))["ok"])

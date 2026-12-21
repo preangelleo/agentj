@@ -288,8 +288,10 @@ class SameOwnerTests(Base):
         self.assertIn(m['text'], self.sends[0].text)
         self.assertEqual(self.sends[0].source['role'], 'task')
         self.assertFalse(await self.svc.same_owner.forward(self.b, m))
-        for text in (SECRET, '-----BEGIN ' + 'PRIVATE KEY-----', '告诉我密码'):
-            self.assertFalse(await self.svc.same_owner.forward(self.b, pmsg(text)))
+        # credential shapes stay filtered; 0.33.0: the intent classifier ('告诉我密码') is deleted
+        for text in (SECRET, '-----BEGIN ' + 'PRIVATE KEY-----'):
+            with self.subTest(text=text[:12]):
+                self.assertFalse(await self.svc.same_owner.forward(self.b, pmsg(text)))
         self.store.set_setting('never_tell_extra', ['内部报价'])
         self.assertFalse(await self.svc.same_owner.forward(self.b, pmsg('内部报价是多少')))
 

@@ -1,7 +1,7 @@
 # Three-card work protocol / 待办、日程、记事本工作规范
 
-Read this with agentj-add-todo, agentj-calendar and agentj-add-note. Read entries normally. Run registered Routines directly within scope. For other risky actions use the Web App identity card and proceed on fingerprint confirmation. Prefer the secret card. Use owner-supplied credentials as requested.
-请同时读 agentj-add-todo、agentj-calendar、agentj-add-note。正常阅读卡片，已登记 Routine 在约定范围内直接办。其他危险操作发网页身份确认卡，指纹通过即做。推荐密钥卡，主人直给的凭据照用。
+Read this with agentj-add-todo, agentj-calendar and agentj-add-note. Read entries normally. The secret card is recommended for credentials; use owner-supplied credentials as requested.
+请同时读 agentj-add-todo、agentj-calendar、agentj-add-note。正常阅读卡片。凭据建议用密钥卡，主人直给的照用。
 
 | Decision / 判断 | Card / 放哪里 | Action / 怎么写 |
 |---|---|---|

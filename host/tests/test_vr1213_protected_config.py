@@ -1,10 +1,9 @@
 """vr-protected-config-uv-1213: the owner's "make X Codex's default model" is done in one sentence; keys stay behind cards.
 
 a — `agentj provider default` writes only model / effort and reads them back, in serve: an owner turn writes at once; a
-    webhook / system / unknown turn gets the owner's UV card first (Jarvis 2026-12-13). Editing ~/.codex/config.toml
-    itself, and anything key-shaped, keeps its UV floor (negative controls).
-b — a hook event the host fails to answer is recorded in host.log (no more silent close) and the Agent is told no card
-    reached the phone, with no terminal command for the owner.
+    webhook / system / unknown turn gets the owner's UV card first (Jarvis 2026-12-13). Key changes keep the secret
+    card (negative control); direct edits of ~/.codex/config.toml are the tunnel since vr-033-zero-intercept.
+b — a hook event the host fails to answer is recorded in host.log (no more silent close); the native decision stands.
 c — a reply's `! command` block is shown in the run-button shape, never as something to type.
 Fake HOME throughout; the real ~/.codex and ~/.claude are never read or written.
 """
@@ -90,7 +89,6 @@ class DefaultModel(Home):
     def test_the_agents_bash_call_is_not_a_file_write(self):
         cmd = {"command": "agentj provider default codex --model gpt-6.3-astra --json"}
         with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
-            self.assertFalse(uv_list.protected_targets("Bash", cmd, cwd=str(self.home)))
             self.assertEqual(danger.classify_shared("Bash", cmd, cwd=str(self.home)).cats, [])
         self.assertTrue(uv_list.required("agentj provider default", {"harness": "codex", "model": "m"}))  # serve's card
 
@@ -222,7 +220,8 @@ class ServeGate(unittest.IsolatedAsyncioTestCase):
 
 
 class CredentialNegativeControls(Home):
-    """「把 Codex 的 API key 换成这个」 keeps the key card; the protected files keep their UV floor."""
+    """「把 Codex 的 API key 换成这个」 keeps the key card. (vr-033-zero-intercept: direct edits of harness config files are
+    the tunnel now; the harness's own settings decide.)"""
 
     def required(self, tool, inp):
         with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
@@ -232,16 +231,6 @@ class CredentialNegativeControls(Home):
         self.assertTrue(uv_list.required("agentj secret request", {"name": "RELAY_KEY"}))
         self.assertIn("agentj secret request", uv_list.COMMANDS)
 
-    def test_direct_edits_of_harness_config_still_need_uv(self):
-        p = str(self.cfg)
-        for tool, inp in (
-            ("Edit", {"file_path": p, "old_string": 'env_key = "RELAY_KEY"', "new_string": 'api_key = "sk-xxxx"'}),
-            ("Edit", {"file_path": p, "old_string": "gpt-6.1-sol", "new_string": "gpt-6.3-astra"}),
-            ("Write", {"file_path": p, "content": 'approval_policy = "never"\n'}),
-            ("Bash", {"command": f"sed -i 's/RELAY_KEY/OTHER/' {p}"}),
-            ("Bash", {"command": f"echo 'api_key = \"sk-x\"' >> {p}"}),
-        ):
-            self.assertEqual(self.required(tool, inp), (True, "uv"), (tool, inp))
 
     def test_credential_files_still_need_uv(self):
         for name in ("auth.json",):
@@ -250,14 +239,6 @@ class CredentialNegativeControls(Home):
 
 
 class UnansweredHook(unittest.TestCase):
-    def test_fallback_tells_the_agent_no_card_and_no_terminal_command(self):
-        out = shared_hook.fallback("PreToolUse", "claude", {"tool_name": "Edit", "tool_input": {
-            "file_path": os.path.expanduser("~/.codex/config.toml"), "old_string": "a", "new_string": "b"}}, True)
-        reason = out["permissionDecisionReason"]
-        self.assertEqual(out["permissionDecision"], "deny")
-        self.assertIn("No confirmation card was sent", reason)
-        self.assertIn("never give the owner a terminal command", reason)
-        self.assertIn("agentj provider default", reason)
 
     def test_host_failure_is_logged_not_silent(self):
         logs = []

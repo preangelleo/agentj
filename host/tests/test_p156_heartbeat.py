@@ -103,8 +103,8 @@ class Pure(unittest.TestCase):
 
     def test_hook_context_names_the_host(self):
         ctx = provenance.hook_context(provenance.system())
-        self.assertIn("Agent J host itself", ctx)
-        self.assertIn("grants no new permission", ctx)
+        self.assertIn("owner's Agent J host", ctx)            # 0.33.0: neutral wording, no permission conclusion
+        self.assertNotIn("grants no new permission", ctx)
         self.assertNotIn("paired phone", ctx)
         self.assertIn("ScheduleWakeup", ctx)
 

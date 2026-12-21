@@ -179,7 +179,7 @@ def _file_operand_effect(tool, inp, text, cwd):
     Redirections, file-tool targets and HTTP file options use resolved storage
     identity. Mentioning a filename in ordinary data never creates an operand.
     """
-    from . import approval_level, approval_policy, danger
+    from . import approval_policy, danger
     writes, reads = [], []
     if tool == "Bash":
         for command in danger.lex(text):
@@ -236,7 +236,7 @@ def _file_operand_effect(tool, inp, text, cwd):
         actual = _local_operand(path, cwd)
         if actual is None:
             continue
-        if _ssh_material(actual) == "authority" or danger.hook_path(actual) or danger.service_path(actual) or approval_level._own_code("Write", {"file_path":actual}):
+        if _ssh_material(actual) == "authority" or danger.hook_path(actual) or danger.service_path(actual):
             return _result("approval_root", "settings", ("resolved_authority_write_operand",))
         if danger.cred_path(actual) and _ssh_material(actual) != "public":
             return _result("sensitive_storage", "credentials", ("resolved_sensitive_write_operand",))
@@ -851,7 +851,7 @@ def assess(tool, tool_input=None, *, env=None, cwd=None, registered_dispatch=Fal
         nodes = [s for c in danger.lex(text) for s in danger.unwrap(c)]
         if nodes and all(s.name in _DATA_OPERATIONS for s in nodes):
             return Assessment(evidence=("parsed_nonexecuting_operands",))
-    if "cred.hooks" in shared.rules or approval_level._own_code(canonical, normalized, cwd) or _state_write(canonical, normalized, text, cwd):
+    if "cred.hooks" in shared.rules or _state_write(canonical, normalized, text, cwd):
         return _result("approval_root", "settings", ("protected_write_operand",))
     if canonical == "agentj config" or policy_registry.tool_action(tool) in ("device.pair", "device.revoke"):
         return _result("approval_root", "settings", ("registered_authority_mutation",))

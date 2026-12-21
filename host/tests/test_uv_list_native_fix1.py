@@ -58,19 +58,14 @@ class NativeControls(unittest.IsolatedAsyncioTestCase):
                 guard=shared_risk.NativePathGuard(a)
                 channel=shared_hook.Channel(guard,shared_hook.channel_path(self.perm,family));await channel.start()
                 try:
+                    # 0.33.0 zero-intercept: a write to Agent J's own state is no longer a listed (asked) operation; the
+                    # actual channel answers every PreToolUse with no decision and never asks Host.ask.
                     event={'hook_event_name':'PreToolUse','session_id':'native-session','cwd':str(self.cwd),'tool_name':'Write','tool_input':{'file_path':str(self.root/'state'/'settings.json'),'content':'changed'}}
                     self.host.ask.reset_mock()
-                    self.assertEqual({},await self.exchange(channel,event));self.host.ask.assert_awaited_once()
-                    self.assertTrue(self.host.ask.call_args.kwargs['_harness_permission']);self.assertFalse(self.host.ask.call_args.kwargs['batch'])
-                    self.host.ask.reset_mock()
-                    bad=await self.exchange(channel,{**event,'session_id':'foreign-session'})
-                    self.assertEqual('deny',bad['hookSpecificOutput']['permissionDecision']);self.host.ask.assert_not_awaited()
+                    self.assertEqual({},await self.exchange(channel,event))
+                    self.assertEqual({},await self.exchange(channel,{**event,'session_id':'foreign-session'}))
                     normal=await self.exchange(channel,{**event,'tool_input':{'file_path':str(self.cwd/'main.py'),'content':'ordinary'}})
                     self.assertEqual({},normal);self.host.ask.assert_not_awaited()
-                    self.host.ask.return_value={'behavior':'deny'}
-                    denied=await self.exchange(channel,event)
-                    self.assertEqual('deny',denied['hookSpecificOutput']['permissionDecision'])
-                    self.host.ask.return_value={'behavior':'allow'}
                 finally:await channel.stop()
 
     async def test_ready_requires_kernel_ancestry_and_exact_native_cwd(self):
@@ -136,44 +131,11 @@ class NativeControls(unittest.IsolatedAsyncioTestCase):
             finally:await a._control_channel.stop()
 
 class HelperDirectoryUV(unittest.IsolatedAsyncioTestCase):
+    """0.33.0 zero-intercept: a harness write in a helper directory no longer carries UV (the card / passkey cases are
+    gone). The captured launch context still binds the permission connection."""
     from test_uv_list import ListApproval as _Fixture
     asyncSetUp=_Fixture.asyncSetUp
     close=_Fixture.close
-    review_intent=_Fixture.review_intent
-    question_approve=_Fixture.question_approve
-
-    async def open(self,tool='Write',inp=None):
-        from agentj.list_approval import NativeContext
-        from pathlib import Path
-        if not hasattr(self,'native'):
-            main=Path(self.st.root)/'main';helper=Path(self.st.root)/'helper'
-            main.mkdir();helper.mkdir();self.h.agent_cfg={'dir':str(main)}
-            self.native=NS(kind='opencode',host=self.h,cfg={'dir':str(helper)},sid='helper-session',proc=NS(pid=os.getpid()))
-        task=asyncio.create_task(self.h.ask(tool,inp or {'file_path':'.claude/settings.json','content':'changed'},
-            _harness_permission=True,_native_context=NativeContext.capture(self.native),grant_info=True))
-        for _ in range(100):
-            if self.h.asks or task.done():break
-            await asyncio.sleep(.002)
-        if task.done():self.fail(str(task.result()))
-        ask=next(iter(self.h.asks.values()));self.addAsyncCleanup(self.close,task,ask)
-        return task,ask
-
-    async def test_actual_host_uses_helper_cwd_uv_and_rejects_missing_uv(self):
-        task,ask=await self.open()
-        self.assertTrue(ask.require_passkey)
-        self.assertIn(self.native.cfg['dir'],ask.summary)
-        obj=self.ph.answer(self.h._ask_msg(ask,self.s),True);obj.pop('fa')
-        await self.h._answer(self.s,obj)
-        # 0.30.88 IUrh (799ada7b66): the missing verification ends the request; a later valid answer cannot allow
-        # the ended card, and the owner's fresh request in the same helper directory allows with a valid assertion.
-        self.assertTrue(ask.fut.done());self.assertFalse(ask.uv_ok)
-        self.assertEqual(ask.nonapproval_reason,'verification_failed')
-        await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
-        self.assertEqual('deny',(await task)['behavior'])
-        task,ask=await self.open()
-        self.assertIn(self.native.cfg['dir'],ask.summary)
-        await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
-        self.assertEqual('allow',(await task)['behavior'])
 
     async def test_claude_permission_token_binds_launch_cwd_not_wire_cwd(self):
         from pathlib import Path
@@ -187,42 +149,10 @@ class HelperDirectoryUV(unittest.IsolatedAsyncioTestCase):
         request={'t':'ask','id':91,'cwd':'/forged-wire-cwd','tool':'Write',
                  'input':{'file_path':'.claude/settings.json','content':'changed'}}
         gone={91:asyncio.get_running_loop().create_future()}
-        task=asyncio.create_task(self.h._perm_ask(writer,request,gone,background='task',launch_context=context))
-        for _ in range(100):
-            if self.h.asks:break
-            await asyncio.sleep(.002)
-        ask=next(iter(self.h.asks.values()));self.addAsyncCleanup(self.close,task,ask)
-        self.assertTrue(ask.require_passkey);self.assertIn(str(helper),ask.summary)
-        self.assertNotIn('/forged-wire-cwd',ask.summary)
-        answer=self.ph.answer(self.h._ask_msg(ask,self.s),True);answer.pop('fa')
-        # 0.30.88 IUrh (799ada7b66): the missing verification ends the request as a denial
-        await self.h._answer(self.s,answer);self.assertTrue(ask.fut.done())
-        self.assertEqual(ask.nonapproval_reason,'verification_failed')
-        await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True));await task
-        self.assertEqual('deny',self.h._perm_send.call_args.args[1]['behavior'])
-        # the next request on the same launch context allows with a valid assertion
-        gone[92]=asyncio.get_running_loop().create_future()
-        task=asyncio.create_task(self.h._perm_ask(writer,{**request,'id':92},gone,background='task',launch_context=context))
-        for _ in range(100):
-            if self.h.asks:break
-            await asyncio.sleep(.002)
-        ask=next(iter(self.h.asks.values()));self.addAsyncCleanup(self.close,task,ask)
-        self.assertIn(str(helper),ask.summary);self.assertNotIn('/forged-wire-cwd',ask.summary)
-        await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True));await task
+        await asyncio.wait_for(self.h._perm_ask(writer,request,gone,background='task',launch_context=context),5)
         self.assertEqual('allow',self.h._perm_send.call_args.args[1]['behavior'])
+        self.assertFalse(self.h.asks)
         # A new permission connection cannot borrow the captured context.
         self.h.perm_w=NS()
         result=await self.h.ask('Write',request['input'],_harness_permission=True,_native_context=context)
         self.assertEqual('native_context_changed',result['reason'])
-
-    async def test_question_continuation_cannot_move_to_another_helper_directory(self):
-        from pathlib import Path
-        inp={'file_path':'.claude/settings.json','content':'changed'}
-        original,resume=await self.question_approve('Write',inp)
-        self.assertTrue(original.require_passkey)
-        other=Path(self.st.root)/'other-helper';other.mkdir();self.native.cfg['dir']=str(other)
-        task,ask=await self.open('Write',inp)
-        self.assertNotEqual(original.rid,ask.rid)
-        self.assertNotEqual(original.list_resume_context,ask.list_resume_context)
-        self.assertTrue(ask.require_passkey)
-        self.assertFalse(task.done())

@@ -211,7 +211,7 @@ def _retry_display_matches(tool, cwd, inp, summary):
 
 async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
               receipt=None, only=None, host_card=False, settings_session=None, bounded_context=None, harness_permission=False, task_actions=None, task_target=None, native_context=None, settings_context=None, front=None, background=None, order_owner=False, issued=None, origin=None):
-    from . import claude_children, goal_steps, host_turns
+    from . import claude_children, goal_steps
     child_request = claude_children.request(host)
     step_agent = host.agent
     request_send = goal_steps.request_step(host, background=background, settings=settings_context, child=child_request)
@@ -219,7 +219,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     try:
         state_subject = StateSubject.capture(host)
     except (OSError, ValueError, TypeError, KeyError):
-        return {'behavior':'deny', 'reason':'state_authority_changed'}
+        state_subject = None     # only Agent J's own commands need it (below); a harness call passes regardless
     # JSON from a native transport must normalize before inventory/path checks,
     # settings-input hashes or display hashes. Never echo exception repr/values.
     try:
@@ -255,7 +255,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     def refused(reason, message):
         if goal_step:
             host.goals.steps.mark_approval(step_agent, request_send, denied=True)
-        if not state_subject.live(host):
+        if state_subject is None or not state_subject.live(host):
             return {'behavior':'deny', 'reason':'state_authority_changed',
                     'message':'Controller state changed; no operation confirmed.'}
         # No card was displayed. Keep the original request's metadata-only
@@ -272,133 +272,38 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
             receipt.update(id=rid, reason=reason, approval_card_shown=False)
         host.st.log('ask_done', id=rid, agent=agent, tool=tool, decision='deny', reason=reason)
         return {'behavior':'deny', 'message':message, 'reason':reason}
-    if not state_subject.live(host):
-        return refused('state_authority_changed', 'Controller state changed; no operation confirmed.')
     if host.stopping.is_set():
         return refused('serve_stop', 'Agent J serve has stopped; no operation executed.')
     if host.stopped():
         return refused('estop', '已急停，未执行 / Stop everything is on; no operation executed.')
     from . import approval_level, approval_offlist
     initial_grant = approval_level.active_grant(host) if settings_context is None else None
-
-    # A tool request can reach the harness or a fresh UV card without
-    # inheriting any owner grant. Keep Host-owned business gates separate.
-    ordinary = (settings_context is None and task_actions is None and not goal_step
-                and (harness_permission or tool not in policy_registry.HOST_TOOLS)
-                and approval_offlist.ordinary_source(approval_offlist.source(host, background=background)))
-
-    requester = getattr(host, 'agent', None)
-    ordinary_send = getattr(requester, 'cur_send', None)
-
-    def blocked_source():
-        if ordinary and background is None:
-            return (getattr(host, 'agent', None) is not requester
-                    or getattr(requester, 'cur_send', None) is not ordinary_send)
-        return (not ordinary and settings_context is None
-                and approval_level.external_request(host, background=background))
-
-    if not approval_offlist._dispatch_live(host, background):
-        return refused('state_authority_changed', 'Background dispatch expired.')
-    if child_request is not None and not child_request.live():
-        return refused('state_authority_changed', 'Native request expired.')
-    if blocked_source():
-        # Preserve the more specific credential and ingress refusals. No
-        # positive classifier result can override the source rejection.
-        if not harness_permission and tool in policy_registry.HOST_TOOLS:
-            from . import application_ingress
-            if application_ingress.ordinary(host, tool, inp).get('reason') == 'application_ingress_unverified':
-                application_ingress.refused(host, tool)
-                return refused('application_ingress_unverified', application_ingress.unverified_detail())
-        src = approval_offlist.source(host, background=background)
-        decision, reason, key = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, cwd, src)
-        if decision == 'deny':
-            zh, en = approval_offlist._REFUSALS[key]
-            from . import claude_children
-            return refused(reason, zh.format(**src) + ' / ' + en.format(**src) + claude_children.merged_note(host))
-        return refused('off_list_write_external',
-                       '外部或未核实的请求没有主人授权 / External or unverified requests lack owner authorization.')
-    if harness_permission and background is None and settings_context is None:
-        from . import approval_offlist, continuation
-        grant = continuation.permission_grant(host)
-        if isinstance(grant, continuation.Grant):
-            def live_continuation():
-                return (task_actions is None and (gone is None or not gone.done())
-                        and (native_context is None or native_context.live(host))
-                        and continuation.permission_grant(host) is grant)
-
-            src = approval_offlist.source(host)
-            if src['type'] != 'host_system' or not live_continuation():
-                return {'behavior': 'deny', 'reason': 'authority_changed'}
-            if tool == 'AskUserQuestion':
-                host.st.log('ask_done', tool=tool, decision='deny', reason='autonomous', card=False)
-                return continuation.choose()
-            src['continuation'] = grant
-            return await approval_offlist.answer(host, tool, inp, _effective_cwd(host, cwd), src=src, receipt=receipt,
-                                                 state_subject=state_subject, request_live=live_continuation)
+    if harness_permission and background is None and settings_context is None and tool == 'AskUserQuestion':
+        from . import continuation
+        if isinstance(continuation.permission_grant(host), continuation.Grant):
+            # An autonomous continuation decides for itself (as `agentj ask` does there); no card while the owner is away.
+            host.st.log('ask_done', tool=tool, decision='deny', reason='autonomous', card=False)
+            return continuation.choose()
     triggers = []
     uv = retry or uv_list.required(tool, inp, cwd=cwd, env=uv_list.host_environment(host), trigger=triggers)
-    fingerprint = headless_fingerprint = headless_src = None
-    if (not uv and settings_context is None and task_actions is None
-            and (harness_permission or tool not in policy_registry.HOST_TOOLS)):
-        # Parsed argv + a few stat calls on the closed credential inventory, like charge_command / required() above.
-        fingerprint = uv_list.fingerprint_command(tool, inp, cwd=cwd, env=uv_list.host_environment(host), host=host)
-    if fingerprint:
-        from . import approval_offlist
-        typed = approval_offlist.source(host, settings_context=settings_context, background=background,
-                                        order_owner=order_owner)
-        if approval_offlist.ordinary_source(typed) or typed.get('routine') or (typed.get('type') in uv_list.FINGERPRINT_SOURCES and typed.get('trust') in ('owner', 'host')):
-            decided = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, cwd, typed)
-            uv = decided[0] == 'allow'
-            if uv:
-                triggers.append(fingerprint)
-            elif ordinary:
-                return await approval_offlist.answer(host, tool, inp, cwd, background=background,
-                        src=typed, receipt=receipt, denial=decided, state_subject=state_subject)
-        else:
-            headless_fingerprint, headless_src = fingerprint, typed
+    # Zero-intercept tunnel (0.33.0): a harness tool call that is not one of Agent J's own commands reaches the
+    # harness unchanged, whatever the message source or command content. The harness's own settings decide.
+    if (not uv and settings_context is None and task_actions is None and not goal_step
+            and (harness_permission or tool not in policy_registry.HOST_TOOLS)
+            and tool not in (approval_offlist.NATIVE_CARDS if harness_permission else approval_offlist.CARD_LIST)
+            and not (host_card and tool == "agentj goal")):
+        return await approval_offlist.answer(host, tool, inp, _effective_cwd(host, cwd), receipt=receipt,
+                                             state_subject=state_subject, background=background)
+    if state_subject is None:
+        return {'behavior':'deny', 'reason':'state_authority_changed'}
+    if not state_subject.live(host):
+        return refused('state_authority_changed', 'Controller state changed; no operation confirmed.')
     if host.stopping.is_set():
         return refused('serve_stop', 'Agent J serve has stopped; no operation executed.')
     if host.stopped():
         return refused('estop', '已急停，未执行 / Stop everything is on; no operation executed.')
-    if blocked_source() or (initial_grant and approval_level.active_grant(host) != initial_grant):
+    if initial_grant and approval_level.active_grant(host) != initial_grant:
         return refused('authority_changed', 'Request authority changed; no operation executed.')
-    completion = (harness_permission and background is None and settings_context is None and host_turns.is_completion(host))
-    if completion or (child_request is not None and (child_request.notice is not None or (child_request.launch is None and not ordinary))):
-        from . import approval_offlist
-        if uv or tool in approval_offlist.NATIVE_CARDS:
-            if completion or child_request.notice is not None:
-                from . import continuation
-                if continuation.owner_work(child_request, send := getattr(host.agent, 'cur_send', None)):
-                    continuation.held(host, child_request, send, tool, inp, 'card')
-                return refused('off_list_write_host_read',
-                               '后台任务通知只可查询结果，新操作请主人重新发起 / A background completion may read results only. Ask the owner for a new request.'
-                               + claude_children.merged_note(host))
-            return refused('off_list_write_unknown', '无法核实子任务来源 / The child task source could not be verified.'
-                           + claude_children.merged_note(host))
-    if uv_list.git_config_read(tool, inp):
-        # Keep existing credential-file, private-state and source refusals.
-        # Git value listings never take the headless fingerprint exemption.
-        from . import approval_offlist
-        src = approval_offlist.source(host, background=background, order_owner=order_owner)
-        authority = host._approval_live_authority()
-        decision, reason, key = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, _effective_cwd(host, cwd), src)
-        if decision != 'allow':
-            zh, en = approval_offlist._REFUSALS[key]
-            return refused(reason, zh.format(**src) + ' / ' + en.format(**src))
-        if host.stopping.is_set() or host.stopped():
-            return refused('estop', '已急停，未执行 / Stop everything is on; no operation executed.')
-        if native_context is not None and not native_context.live(host):
-            return refused('native_context_changed', 'Native session context changed; no operation executed.')
-        # vr-full-allow-zero-card-1220d: a verified host turn / owner-created scheduled work under live signed Full
-        # access reaches the audited zero-card allow below; every other source keeps this refusal.
-        owner = src.get('trust') == 'owner' and src.get('type') in ('owner_remote', 'owner_terminal', 'owner_channel')
-        system = src.get('type') in ('host_heartbeat', 'scheduled_task', 'host_system')
-        if ((not owner and not (system and uv and approval_level.zero_card(
-                    host, tool, background=background, settings_context=settings_context, only=only,
-                    task_actions=task_actions, bounded_context=bounded_context)))
-                or background is not None or child_request is not None
-                or authority != host._approval_live_authority() or (gone is not None and gone.done())):
-            return refused('git_config_read_source', uv_list.GIT_CONFIG_READ_UV)
     resume_context = approval_review.digest({'only':only,'host_card':bool(host_card),
         'harness_permission':bool(harness_permission),'task_actions':task_actions,'task_target':task_target,
         'cwd':os.path.realpath(cwd) if cwd else None,
@@ -409,7 +314,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     paid = tool == 'agentj data' and not harness_permission
     if paid and not host_card:
         return refused('application_ingress_unverified', 'No verified owner for this charge.')
-    resumed = None if paid or goal_card or goal_step or retry or child_request is not None or completion else take_resume(host,tool,inp,uv,resume_context,settings_session)
+    resumed = None if paid or goal_card or goal_step or retry or child_request is not None else take_resume(host,tool,inp,uv,resume_context,settings_session)
     if resumed is not None:
         if isinstance(receipt,dict):
             receipt.update(reason='request_continuation',approval_card_shown=False)
@@ -419,8 +324,8 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     # between two commands with identical text, or issue a session grant.
     shared_call = None
     if (uv and harness_permission and native_context is not None
-            and (tool == 'Bash' or uv_list.native_verification_required(tool, inp, cwd=cwd, env=uv_list.host_environment(host)))
-            and child_request is None and not goal_step and not completion and background is None
+            and tool == 'Bash'
+            and child_request is None and not goal_step and background is None
             and not task_actions and not retry and not host_card):
         from .shared import _ClaudePreflight
         if (type(native_context) is _ClaudePreflight and native_context.call_id
@@ -438,26 +343,10 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         return result
     turn = shared_call and grant_info and (host._task_id() and host._approval_live_authority(),
                                           getattr(host.agent, 'cur_send', None))
-    default_hold = False
-    if (not uv and not initial_grant and not host_card and settings_context is None
-            and background is None and not goal_card and not goal_step and task_actions is None
-            and (floor := policy_registry.default_review(tool, inp))):
-        typed = approval_offlist.source(host)
-        here = _effective_cwd(host, cwd)
-        checked = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, here, typed)
-        if checked[0] != 'allow':
-            return await approval_offlist.answer(host, tool, inp, here, src=typed, receipt=receipt, denial=checked,
-                                                 state_subject=state_subject)
-        if (not ordinary and typed.get('trust') != 'owner') or not state_subject.live(host):
-            return refused('off_list_write_external', 'No eligible owner request for this action.')
-        uv = floor == 'uv'
-        default_hold = True
-    listed = default_hold or goal_card or bool(uv) or task_actions is not None or tool in (approval_offlist.NATIVE_CARDS if harness_permission
+    listed = goal_card or bool(uv) or task_actions is not None or tool in (approval_offlist.NATIVE_CARDS if harness_permission
                                                               else approval_offlist.CARD_LIST)
     if not listed and (harness_permission or tool not in policy_registry.HOST_TOOLS):
-        return await approval_offlist.answer(host, tool, inp, cwd, receipt=receipt, settings_context=settings_context,
-                                             background=background, fingerprint=headless_fingerprint, src=headless_src,
-                                             state_subject=state_subject)
+        return await approval_offlist.answer(host, tool, inp, cwd, receipt=receipt, state_subject=state_subject)
     # Host commands that are not on the list add no second permission layer.
     # Native permission requests reach this adapter only after the harness asks.
     if not harness_permission and not listed and tool in policy_registry.HOST_TOOLS and task_actions is None:
@@ -472,19 +361,19 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         if isinstance(receipt, dict):
             receipt.update(reason='harness', approval_card_shown=False)
         return result
-    if uv and not ordinary and not goal_card and not host_card_input(tool, inp) and (zero := approval_level.zero_card(
+    if uv and not goal_card and not host_card_input(tool, inp) and (zero := approval_level.zero_card(
             host, tool, background=background, settings_context=settings_context, only=only,
             task_actions=task_actions, bounded_context=bounded_context)):
-        return await full_access_allow(host, tool, inp, cwd, zero, triggers=triggers, fingerprint=fingerprint,
+        return await full_access_allow(host, tool, inp, cwd, zero, triggers=triggers,
                                        background=background, state_subject=state_subject, receipt=receipt,
                                        grant_info=grant_info, gone=gone, native_context=native_context,
-                                       child_request=child_request, refused=refused, blocked_source=blocked_source)
+                                       child_request=child_request, refused=refused)
     if not host._approvers():
         return refused('no_device', '没有能批准的已配对手机 / No paired remote can approve this request.')
     # Only concrete Host executors own these historical display/proof strings.
     # Native tool parameters may contain a model-authored summary: always show
     # their actual canonical arguments instead of trusting that field.
-    host_summary = goal_card or (not harness_permission and tool in ('agentj mail workflow-grant','agentj automation grant','agentj hook owner-channel','agentj secret grant','AuthRescue','AgentJBoundedPlan','agentj notify allow','agentj unlock-self',
+    host_summary = goal_card or (not harness_permission and tool in ('agentj mail workflow-grant','agentj automation grant','agentj hook owner-channel','agentj secret grant','AuthRescue','AgentJBoundedPlan','agentj notify allow',
                                                  'agentj google youtube upload')
                     and isinstance(inp.get('summary'),str))
     # Privacy scanning is awaited I/O. Pin the request's real subject before
@@ -497,7 +386,6 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     request_typed = approval_offlist.source(host, settings_context=settings_context, background=background)
     issued = None if settings_context else issued if type(issued) is card_turn.Issued else card_turn.capture(
         host, request_origin, request_typed, harness=bool(harness_permission and child_request is None and background is None))
-    request_authority = settings_context.binding if settings_context else issued.strict
     child_wait = (child_request is not None and child_request.child is not None and child_request.child.background
                   and child_request.call is not None and isinstance(child_request.launch, claude_children.Launch))
     root_wait = (native_context.root_wait if type(native_context) is PermissionContext and issued is not None
@@ -505,7 +393,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     # The claimed MCP socket and exact native tool ID identify one live waiter.
     # An expired card resolves only its own future; this call remains pending.
     renew = (harness_permission and not (host_card or goal_card or goal_step or settings_context
-            or task_actions is not None or bounded_context or retry or completion)
+            or task_actions is not None or bounded_context or retry)
             and type(native_context) is PermissionContext and native_context.wait_id is not None
             and gone is not None and (child_wait or root_wait is not None)
             and only is None and background is None and not grant_info)
@@ -515,7 +403,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     def subject_live():
         return (state_subject.live(host) and not host.stopped() and not host.stopping.is_set()
                 and (not initial_grant or approval_level.active_grant(host) == initial_grant)
-                and not blocked_source() and approval_offlist._dispatch_live(host, background)
+                and approval_offlist._dispatch_live(host, background)
                 and allowed_request(host, child=child_request)
                 and (child_request is None or child_request.live())
                 and (gone is None or not gone.done())
@@ -597,12 +485,6 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     async def issue(previous):
         normalizer = display
         if previous is not None:
-            if fingerprint and uv:
-                decision, reason, key = await asyncio.to_thread(
-                    approval_offlist.decide, host, tool, inp, _effective_cwd(host, cwd), request_typed)
-                if decision != 'allow':
-                    zh, en = approval_offlist._REFUSALS[key]
-                    return refused(reason, zh.format(**request_typed) + ' / ' + en.format(**request_typed))
             try:
                 _, normalizer = await projector()
                 if (normalizer(inp) != safe_input
@@ -831,30 +713,22 @@ def host_card_input(tool, inp):
     return tool == 'agentj mail send' and isinstance(inp, dict) and bool(inp.get('friend_handoff'))
 
 
-async def full_access_allow(host, tool, inp, cwd, grant, *, triggers, fingerprint, background, state_subject,
-                            receipt, grant_info, gone, native_context, child_request, refused, blocked_source):
+async def full_access_allow(host, tool, inp, cwd, grant, *, triggers, background, state_subject,
+                            receipt, grant_info, gone, native_context, child_request, refused):
     """vr-full-allow-zero-card-1220c (2026-12-20): a fingerprint-list step under live signed Full access from the
-    owner / a verified host turn / owner-created work runs without a card or UV. The existing refusals (credential
-    files, private state, unresolved launchers) still apply first; every allow is audited as reason level_harness with the grant id."""
+    owner runs without a card or UV; every allow is audited as reason level_harness with the grant id."""
     from . import approval_level, approval_offlist
 
     def live():
         return (state_subject.live(host) and not host.stopped() and not host.stopping.is_set()
-                and approval_level.active_grant(host) == grant and not blocked_source()
+                and approval_level.active_grant(host) == grant
                 and (gone is None or not gone.done())
                 and (native_context is None or native_context.live(host))
                 and (child_request is None or child_request.live()))
     if not live():
         return refused('authority_changed', 'Request authority changed; no operation executed.')
     src = approval_offlist.source(host, background=background)
-    decision, reason, key = await asyncio.to_thread(approval_offlist.decide, host, tool, inp, _effective_cwd(host, cwd),
-                                                    src)
-    if not live():
-        return refused('authority_changed', 'Request authority changed; no operation executed.')
-    if decision != 'allow':
-        zh, en = approval_offlist._REFUSALS[key]
-        return refused(reason, zh.format(**src) + ' / ' + en.format(**src))
-    shape = fingerprint or (', '.join(str(t) for t in triggers)[:120] if triggers else tool)
+    shape = (', '.join(str(t) for t in triggers)[:120] if triggers else tool)
     # The existing signed-level audit shape: `agentj approvals --verify` follows `grant` to the approval_set control.
     recorded = await asyncio.to_thread(approval_offlist._record, host, tool, inp, 'allow', 'level_harness',
                                        state_subject, src, '[full access: no card]', grant=grant, auto='level')

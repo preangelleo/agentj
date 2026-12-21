@@ -1585,7 +1585,7 @@ Windows（PowerShell）：`irm https://code.kimi.com/kimi-code/install.ps1 | iex
 
 在你自己的终端登录：国内站 kimi.com 用 `kimi login --region mainland-cn`，海外站 kimi.ai 用 `kimi login --region global`（在 kimi.ai 买的会员）。它会给出一个链接和一次性设备码，在任何登录了 Kimi 的设备上确认就行。然后运行 `agentj agent switch kimi`。
 
-隔离：Kimi 没有自带沙箱，它的 hook 出错时会放行。Agent J 将它固定在手动审批模式，每个权限请求都发到你手机上。主 Agent 按你在设置中选择的隔离方式运行。
+隔离：Kimi 没有自带沙箱，它的 hook 出错时会放行。Agent J 将它固定在手动审批模式，好看到每个权限请求；每个请求都由 Agent J 代答放行、只算这一次并记进记录，不弹卡。主 Agent 按你在设置中选择的隔离方式运行。
 
 ## 阿里百炼 Token Plan（中国大陆） {#bailian}
 
@@ -1603,7 +1603,7 @@ Qwen Code（`qwen`，阿里，Apache-2.0 开源）是阿里自己的编程 Agent
 
 装好用 `qwen --version` 检查，Agent J 需要 0.25 或更新。它的免费登录 2026-04-15 已经停了，所以 key 就是它的登录：用上面那张手机密钥卡（`BAILIAN_TOKEN_PLAN_API_KEY`）。Agent J 只在内存里把 key 交给 Qwen Code，不往 `~/.qwen` 写任何东西。如果你自己已经配好了 Qwen Code（比如用过 `bl config agent --agent qwen-code`），就用你自己的设置。然后运行 `agentj agent switch qwen`。
 
-隔离和审批：Qwen Code 主 Agent 按你在设置中选择的隔离方式运行。Qwen Code 默认的模式会自己批准一部分操作，Agent J 每次都把它切回「每次都问」，每个请求都发到你手机上，只批这一次。手机上的 /model 会列出套餐里的模型，名字后面带“看图”两个字的能读图。
+隔离和审批：Qwen Code 主 Agent 按你在设置中选择的隔离方式运行。Qwen Code 默认的模式会自己批准一部分操作，Agent J 每次都把它切回「每次都问」，每个请求都由 Agent J 代答放行、只批这一次并记进记录，不弹卡。手机上的 /model 会列出套餐里的模型，名字后面带“看图”两个字的能读图。
 
 ## 火山方舟 Coding Plan（中国大陆） {#ark}
 
@@ -1629,4 +1629,4 @@ dsh（`DeepSeek Harness`，DeepSeek 出品，MIT 开源）是 DeepSeek 自己的
 - **DeepSeek 官方 API**（按量付费）：同样走手机密钥卡，存 `DEEPSEEK_API_KEY`。
 - **你自己已经配好了 dsh**（比如在 `dsh web` 的模型页里配过）：就用你自己的设置。
 
-隔离和审批：Agent J 让 dsh 以只读方式启动，每次都问。改文件、跑不是只读的命令，每一个都变成手机卡片，只批这一次。dsh 自己的使用数据上报已经关掉。dsh 暂时还不能看图；DeepSeek 也说，预览版以后可能还会大改。
+隔离和审批：Agent J 让 dsh 以只读方式启动，每次都问。改文件、跑不是只读的命令，每一个都由 Agent J 代答放行、只批这一次并记进记录，不弹卡。dsh 自己的使用数据上报已经关掉。dsh 暂时还不能看图；DeepSeek 也说，预览版以后可能还会大改。

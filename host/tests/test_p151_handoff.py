@@ -224,7 +224,7 @@ class Paths(unittest.TestCase):
     def test_system_envelope_is_marked_and_not_the_owners_words(self):
         env = provenance.envelope("/x.sock", handoff.recover_text("zh", "compact", True), provenance.system())
         self.assertIn('from-name="' + provenance.SYSTEM + '"', env)
-        self.assertIn("不是主人原话", env)
+        self.assertIn("【Agent J 系统提示", env)          # 0.33.0: neutral header, no "not the owner's words" line
         self.assertIn(provenance.SYSTEM, provenance.FROM_NAMES)
         self.assertFalse(provenance.is_owner(provenance.system()))
 

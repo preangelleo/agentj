@@ -15,7 +15,7 @@ def agent(src):
 async def actual_native_permission(case, adapter, owner):
     """Real Host answer for the served native request, with source left intact.
 
-    Only a dedicated read-only host notice retains a write restriction."""
+    0.33.0 zero-intercept tunnel: every source passes to the harness (reason `harness`); the source is audit only."""
     import test_p568_task_source as source_fixture
     from test_p551_confirm_levels import Base
     rig = Base(); rig.setUp()
@@ -25,9 +25,8 @@ async def actual_native_permission(case, adapter, owner):
         result = await source_fixture.off_list(rig, adapter.hook_event({
             'hook_event_name':'PermissionRequest','session_id':'owner',
             'tool_name':'Bash','tool_input':{'command':'git push origin'}}))
-        allowed = owner or source.get('kind') == 'unknown'
-        case.assertEqual(result['hookSpecificOutput']['decision']['behavior'], 'allow' if allowed else 'deny')
-        case.assertEqual(rig.last()['reason'], 'off_list' if allowed else 'off_list_write_host_read')
+        case.assertEqual(result['hookSpecificOutput']['decision']['behavior'], 'allow')
+        case.assertEqual(rig.last()['reason'], 'harness')
         if source.get('kind') == 'unknown':
             case.assertEqual(rig.last()['source'], 'unknown')
         case.assertEqual(p.turn_source(adapter), source)
@@ -127,7 +126,7 @@ class Sources(unittest.TestCase):
 class Consumers(unittest.IsolatedAsyncioTestCase):
     async def test_sensitive_consumers_owner_positive_and_missing_system_negative(self):
         from unittest.mock import Mock, AsyncMock
-        from agentj import approval_jev, contacts_serve, elevate, heartbeat, imessage, term_bang, serve, fallback
+        from agentj import contacts_serve, elevate, heartbeat, imessage, term_bang, serve, fallback
         from agentj.shared import SharedClaudeAgent
         for src, owner in ((p.phone(), True), ({'kind': 'terminal', 'role': 'owner'}, True), (None, False), (p.system(), False)):
             with self.subTest(source=src):
@@ -135,7 +134,6 @@ class Consumers(unittest.IsolatedAsyncioTestCase):
                 a.cfg, a.halting = {}, False
                 h = NS(agent=a, st=Mock(), preferences={}, lang='en', stopped=lambda: False,
                        _approvers=lambda: [], _classify=lambda *_: NS(danger=False, cats=[]), goals=None)
-                self.assertFalse(approval_jev.low_risk_pass(h, {'high_risk_warnings': True}, 'Read', {'file_path': 'fixture.txt'}))
                 desk = term_bang.BangDesk.__new__(term_bang.BangDesk)
                 desk.h = h
                 self.assertEqual(desk.untrusted(123), not owner)
@@ -208,15 +206,11 @@ class Consumers(unittest.IsolatedAsyncioTestCase):
                 h._approvers = lambda: []
                 decision = await h.ask('Bash', {'command': 'rm -rf /tmp/owned-fixture'}, _harness_permission=True)
                 await diskq.aflush()
-                allowed = owner or src is None
-                expected = 'off_list' if allowed else 'off_list_write_host_read'
-                self.assertEqual(decision['behavior'], 'allow' if allowed else 'deny')
-                if allowed:
-                    self.assertIsNone(decision.get('reason'))
-                else:
-                    self.assertEqual(decision['reason'], expected)
+                # 0.33.0 zero-intercept tunnel: every source passes to the harness; the row keeps the audit source.
+                self.assertEqual(decision['behavior'], 'allow')
+                self.assertIsNone(decision.get('reason'))
                 row = approvals.read_log(st)[-1]
-                self.assertEqual(row['reason'], expected)
+                self.assertEqual(row['reason'], 'harness')
                 self.assertEqual(row['decision'], decision['behavior'])
                 if src is None:
                     self.assertEqual(row['source'], 'unknown')
@@ -295,12 +289,12 @@ class Consumers(unittest.IsolatedAsyncioTestCase):
                 oc = OpenCodeAgent(rig.host, {**rig.host.agent_cfg,'_workflow_ceo':True}, persist=False)
                 oc.out_src = p.normalize(src); oc._reply_permission=AsyncMock()
                 oc.client=NS(request=AsyncMock())
-                # 0.30.7 ADR-0307-offlist: off-list, no card; a workflow-CEO OpenCode outside a task scope is a background
-                # harness. The audit must keep its unknown source, never the main turn's authority.
+                # 0.33.0 tunnel: no card; a workflow-CEO OpenCode outside a task scope is a background harness. The audit
+                # must keep its unknown source, never the main turn's authority.
                 with p.request_source(src):
                     await source_fixture.off_list(rig, oc._decide('r', {'permission':'bash','patterns':['git push origin']}, asyncio.get_running_loop().create_future()))
                 self.assertEqual(oc._reply_permission.await_args.args[1], 'once')
-                self.assertEqual((rig.last()['reason'], rig.last()['source']), ('off_list', 'unknown'))
+                self.assertEqual((rig.last()['reason'], rig.last()['source']), ('harness', 'unknown'))
                 self.assertEqual(oc.out_src,p.normalize(src))
             await source_fixture.guest_boundary(self)
         finally: rig.doCleanups()

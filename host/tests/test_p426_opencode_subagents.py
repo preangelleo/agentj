@@ -201,12 +201,11 @@ class Adapter(unittest.TestCase):
     def test_v2_child_request_is_labelled_and_answered_on_its_own_route(self):
         async def go():
             a, asks, notices = agent(oc2.OpenCodeV2Agent)
-            with mock.patch("agentj.approval_jev.low_risk_pass", return_value=False):
-                a.on_event({"type": "session.created", "data": {"sessionID": "ses_kid", "parentID": "ses_main", "agent": "general",
-                                                                "title": "写报告", "permissions": a.rules}})
-                a.on_event({"type": "permission.asked", "data": {"id": "per_1", "sessionID": "ses_kid", "action": "shell",
-                                                                 "resources": ["rm -rf x"]}})
-                await asyncio.sleep(0.05)
+            a.on_event({"type": "session.created", "data": {"sessionID": "ses_kid", "parentID": "ses_main", "agent": "general",
+                                                            "title": "写报告", "permissions": a.rules}})
+            a.on_event({"type": "permission.asked", "data": {"id": "per_1", "sessionID": "ses_kid", "action": "shell",
+                                                             "resources": ["rm -rf x"]}})
+            await asyncio.sleep(0.05)
             self.assertEqual(asks[0][0], "Bash")
             self.assertEqual(asks[0][2], {"origin": "来自子 Agent：general · 写报告", "_harness_permission": True})
             self.assertIn(("POST", "/api/session/ses_kid/permission/per_1/reply", {"decision": "reject", "message": "no"}),
@@ -237,16 +236,15 @@ class Adapter(unittest.TestCase):
                 return {'behavior': 'deny' if gone.done() else 'allow'}
 
             a.host.ask = ask
-            with mock.patch('agentj.approval_jev.low_risk_pass', return_value=False):
-                a.on_event({'type': 'session.created', 'data': {'sessionID': child, 'parentID': a.sid,
-                                                               'agent': 'general', 'permissions': a.rules}})
-                a.on_event({'type': 'permission.asked', 'data': {**request, 'id': 'per_main', 'sessionID': a.sid}})
-                a.on_event({'type': 'permission.asked', 'data': request})
-                await asyncio.wait_for(awaiting.wait(), 2)
-                main_gone, child_gone = a.pending['per_main'], a.pending['per_child']
-                await a._resync()
-                decision.set_result(True)
-                await asyncio.gather(*a.tasks)
+            a.on_event({'type': 'session.created', 'data': {'sessionID': child, 'parentID': a.sid,
+                                                           'agent': 'general', 'permissions': a.rules}})
+            a.on_event({'type': 'permission.asked', 'data': {**request, 'id': 'per_main', 'sessionID': a.sid}})
+            a.on_event({'type': 'permission.asked', 'data': request})
+            await asyncio.wait_for(awaiting.wait(), 2)
+            main_gone, child_gone = a.pending['per_main'], a.pending['per_child']
+            await a._resync()
+            decision.set_result(True)
+            await asyncio.gather(*a.tasks)
             self.assertTrue(main_gone.done())
             self.assertFalse(child_gone.done())
             self.assertEqual([call for call in a.client.calls if call[0] == 'POST'], [
@@ -457,9 +455,8 @@ class Source(unittest.TestCase):
                 self.turn(a2, provenance.phone())
                 self.created(a2, "ses_o")
                 self.end(a2)
-                with mock.patch("agentj.approval_jev.low_risk_pass", return_value=False):
-                    self.perm(a2, "per_9", "ses_o", "rm -rf x")
-                    await asyncio.sleep(0.05)
+                self.perm(a2, "per_9", "ses_o", "rm -rf x")
+                await asyncio.sleep(0.05)
             self.assertEqual(seen2, [("Bash", "rm -rf x", False, False)], "explicit owner child keeps its source")
         asyncio.run(go())
 
@@ -469,19 +466,6 @@ class Source(unittest.TestCase):
     def test_v2_friend_child_keeps_its_source_after_the_turn(self):
         self.check_friend_child_after_turn(oc2.OpenCodeV2Agent)
 
-    def test_p198_low_risk_pass_refused_for_a_non_owner_request(self):
-        from agentj.approval_jev import low_risk_pass
-        host = SimpleNamespace(agent=SimpleNamespace(cur_send=SimpleNamespace(source=provenance.phone())), goals=None, st=SimpleNamespace(log=mock.Mock()),
-                               _classify=lambda t, i: SimpleNamespace(danger=False, cats=[]))
-        cfg = {"high_risk_warnings": True}
-        # 230e3d150f (0.30.0 UV list): "A native request for confirmation must reach the ordinary phone card. Advisory
-        # effect judgments no longer answer it automatically." — low_risk_pass never passes, not even the owner's own.
-        self.assertFalse(low_risk_pass(host, cfg, "Read", {"file_path": "fixture.txt"}))
-        for src in (FRIEND, GROUP, {"kind": "same_owner", "role": "task"}):
-            with provenance.request_source(src):
-                self.assertFalse(low_risk_pass(host, cfg, "Read", {"file_path": "fixture.txt"}), src)
-        with provenance.request_source(None):                 # missing source is never owner
-            self.assertFalse(low_risk_pass(host, cfg, "Read", {"file_path": "fixture.txt"}))
 
     def check_wake_not_goal_approved(self, cls):
         """The main session OpenCode wakes after a friend's background sub-agent finished: a real Host.ask under a live
@@ -508,8 +492,7 @@ class Source(unittest.TestCase):
         sent = []
         host = _host(st, sent)
         host.ask_ttl = 1
-        ph = Phone(st)
-        session = _ready(host, ph)
+        _ready(host, Phone(st))      # a paired phone: nothing may reach it
         gd = {"grant": {"rid": "g1"}, "grants": [], "preauth": False}
 
         def run(src):
@@ -526,26 +509,24 @@ class Source(unittest.TestCase):
                     self.perm(a, "per_w", "ses_main", "rm -rf build")
                     for _ in range(300):
                         await asyncio.sleep(0.01)
-                        if host.questions and not next(iter(host.questions.values())).fut.done():
-                            self.assertEqual(src, provenance.phone())
-                            sign_once(self, host, session, ph)
+                        self.assertFalse(host.questions, "0.33.0: never a native question, whatever the source")
                         if "per_w" in a.ours:
                             break
             asyncio.run(go())
             return [r for r in approvals.read_log(st) if r.get("tool") == "Bash"][-1]
 
-        with mock.patch.object(approval_jev, "available", return_value=False), \
+        with mock.patch.object(approval_jev, "available", return_value=False, create=True), \
                 mock.patch.object(host.goals, "current", return_value=gd), mock.patch.object(host.goals, "count"), \
                 mock.patch.object(goal, "tier", return_value=("low", None)):
             rec = run(FRIEND)
-            self.assertEqual((rec["decision"], rec["reason"], rec["source"]), ("allow", "off_list", "friend"), rec)
+            self.assertEqual((rec["decision"], rec["reason"], rec["source"]), ("allow", "harness", "friend"), rec)
             self.assertFalse([o for _, o in sent if o["t"] == "ask" and o["tool"] == "Bash"], "no card reached the phone")
             rec = run(GROUP)
-            self.assertEqual((rec["decision"], rec["reason"], rec["source"]), ("allow", "off_list", "external_channel"), rec)
+            self.assertEqual((rec["decision"], rec["reason"], rec["source"]), ("allow", "harness", "external_channel"), rec)
             rec = run(None)
-            self.assertEqual((rec["decision"], rec["reason"], rec["source"]), ("allow", "off_list", "unknown"), rec)
+            self.assertEqual((rec["decision"], rec["reason"], rec["source"]), ("allow", "harness", "unknown"), rec)
             rec = run(provenance.phone())
-            self.assertEqual((rec.get("decision"), rec.get("reason")), ("allow", "off_list"), "explicit owner wake still passes")
+            self.assertEqual((rec.get("decision"), rec.get("reason")), ("allow", "harness"), "explicit owner wake still passes")
             self.assertFalse([o for _, o in sent if o["t"] == "ask"], "no card in any wake")
 
     def test_v1_wake_turn_not_goal_approved(self):
@@ -556,16 +537,6 @@ class Source(unittest.TestCase):
 
 
 # ------------------------------------------------------------------ chains (stand-in serve inside the fence)
-def sign_once(test, host, session, phone):
-    from agentj import approvals, wire
-    q, = host.questions.values()
-    test.assertEqual([o['l'] for o in q.qs[0]['o']], ['once', 'always', 'reject'])
-    test.assertIn(q.qs[0]['q'], ('bash', 'shell'))
-    msg = approvals.question_message(host.channel, phone.did, q.qid, 'answer', q.qs, [[1]])
-    host._q_answer(session, dict(id=q.qid, sig=wire.b64u(phone.sk.sign(msg)), pick=[[1]]))
-    test.assertEqual(q.fut.result()[0], 'answer')
-
-
 class ChainBase:
     FAKE, LOGNAME = "", ""
 
@@ -658,10 +629,10 @@ class V1Chain(ChainBase, unittest.TestCase):
 
         async def script(c):
             await c.say("TASK: general :: RUN: echo kid")
-            await c.wait(lambda: c.host.questions)
-            sign_once(self, c.host, c.s, c.ph)
             await c.wait(lambda: "TASK DONE: ran: echo kid" in c.msgs())
             self.assertEqual(c.asks(), [])
+            self.assertFalse(c.host.questions)     # 0.33.0 zero-intercept: answered by the tunnel, no phone question
+            self.assertEqual([o for _, o in c.sent if o.get("t") == "question"], [])
             await c.idle()
             await c.say("TASK: plan :: RUN: ls")              # a primary agent as a sub-agent: refused by the rules
             await c.wait(lambda: "task denied: plan" in c.msgs())
@@ -674,8 +645,8 @@ class V1Chain(ChainBase, unittest.TestCase):
         starts = [json.loads(x) for x in self.st.log_path.read_text().splitlines() if '"agent_start"' in x]
         self.assertEqual(len(starts), 2, "one restart: the first start learns the agents, the second carries their rules")
         done = [json.loads(x) for x in self.st.log_path.read_text().splitlines() if '"ask_done"' in x]
-        self.assertEqual([{k: d.get(k) for k in ("tool", "decision", "reason", "card", "trust", "source_type")} for d in done],
-                         [{"tool": "Bash", "decision": "allow", "reason": "off_list", "card": False, "trust": "owner",
+        self.assertEqual([{k: d.get(k) for k in ("tool", "decision", "reason", "card", "source_type")} for d in done],
+                         [{"tool": "Bash", "decision": "allow", "reason": "harness", "card": False,
                            "source_type": "owner_remote"}])
         made = [json.loads(x) for x in self.log.read_text().splitlines()]
         sess = [r for r in made if r.get("method") in ("POST", "PATCH") and r.get("path", "").startswith("/session")
@@ -774,11 +745,11 @@ class V2Chain(ChainBase, unittest.TestCase):
         # answered at once (allowed, audited, no card) — still on the CHILD's own permission route, never the main one.
         async def script(c):
             await c.say("TASK: general :: RUN: echo kid")     # default mode: no rules of ours; the fake child still asks
-            await c.wait(lambda: c.host.questions)
-            sign_once(self, c.host, c.s, c.ph)
             await c.wait(lambda: "TASK DONE: OUT: kid" in c.msgs(), 8000)
             self.main = c.host.agent.sid
             self.assertEqual(c.asks(), [])
+            self.assertFalse(c.host.questions)     # 0.33.0 zero-intercept: answered by the tunnel, no phone question
+            self.assertEqual([o for _, o in c.sent if o.get("t") == "question"], [])
         os.environ.update(FAKE_OC2_NO_INHERIT="1", FAKE_OC2_GENERAL_RULES='[{"action":"*","resource":"*","effect":"ask"}]')
         try:
             self.run_chain(script)
@@ -789,8 +760,8 @@ class V2Chain(ChainBase, unittest.TestCase):
         self.assertEqual(len(replies), 1, "the child really asked and was answered")
         self.assertFalse([p for p in replies if p.startswith(f"/api/session/{self.main}/")], "answered on the child's route")
         done = [json.loads(x) for x in self.st.log_path.read_text().splitlines() if '"ask_done"' in x]
-        self.assertTrue(any(d.get("reason") == "off_list" and d.get("decision") == "allow" and d.get("card") is False
-                            and d.get("trust") == "owner" for d in done), done)
+        self.assertTrue(any(d.get("reason") == "harness" and d.get("decision") == "allow" and d.get("card") is False
+                            and d.get("source_type") == "owner_remote" for d in done), done)
 
 
 if __name__ == "__main__":

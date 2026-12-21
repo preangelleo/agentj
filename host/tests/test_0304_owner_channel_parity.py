@@ -1,12 +1,12 @@
 """0304 A2-③: no Jev low-risk shortcut revival. In the live list_approval path the owner's authenticated Telegram DM gets
 the same decision as the phone for the same tool input (card, UV, signed answer); a forwarded Telegram message and owner
-mail without a pinned check server (auth_servid) are guests. The dead low_risk_pass body reads owner_speaking."""
+mail without a pinned check server (auth_servid) are guests. (0.33.0: approval_jev.low_risk_pass is gone; ordinary harness
+calls are audited as "harness".)"""
 import _hermetic  # noqa: F401
-import inspect
 import unittest
 from types import SimpleNamespace
 
-from agentj import approval_jev, approvals, mail, provenance
+from agentj import approvals, mail, provenance
 from _p0304_cards import LiveCards, OWNER_TG, plain
 
 REQUESTS = (('Bash', {'command': 'echo synthetic'}), ('agentj fn run', {'name': 'synthetic'}))
@@ -26,7 +26,7 @@ class Parity(LiveCards):
                 if not provenance.owner_intent(source):
                     audit = approvals.read_log(self.h.st)[-1]
                     self.assertEqual((audit['source'], audit['tool'], audit['reason'], audit['decision']),
-                                     ('external_channel', tool, 'off_list', 'allow'))
+                                     ('external_channel', tool, 'harness', 'allow'))
                     self.assertEqual(audit['input_sha256'], approvals.input_digest(inp))
                 out.append((False, False, result.get('behavior')))
                 continue
@@ -62,17 +62,6 @@ class Parity(LiveCards):
         self.assertFalse(self.h.agent.cur_send.approval_origin['verified'])
         pinned = mail.owner_source(v, servid='mx.google.com')
         self.assertTrue(provenance.owner_intent(pinned))
-
-
-class DeadShortcut(unittest.TestCase):
-    def test_low_risk_pass_stays_off_and_reads_owner_speaking(self):
-        host = SimpleNamespace(agent=plain(provenance.telegram_owner(OWNER_TG)), stopped=lambda: False, goals=None)
-        cfg = {'high_risk_warnings': True, 'kind': 'claude'}
-        self.assertFalse(approval_jev.low_risk_pass(host, cfg, 'Read', {'file_path': '/synthetic/a.txt'}))
-        body = inspect.getsource(approval_jev.low_risk_pass)
-        self.assertIn('return False\n', body.split('try:')[0], 'the shortcut is not revived')
-        self.assertIn('not provenance.owner_speaking(actor)', body)
-        self.assertNotIn('provenance.untrusted_turn(actor)', body)
 
 
 if __name__ == '__main__':

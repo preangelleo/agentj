@@ -222,7 +222,7 @@ class OwnerChannel(Base):
         self.assertEqual((src["kind"], src["role"], src["name"]), ("hook", "owner", "x-chat-inbox"))
         self.assertEqual(provenance.owner_turn_contract(src=src), "verified_owner_channel")
         self.assertTrue(provenance.owner_intent(src))
-        self.assertIn("主人经「x-chat-inbox」发来", text)
+        self.assertIn("主人通道「x-chat-inbox」发来", text)   # 0.33.0 neutral owner-channel header
         self.assertIn("派单给衔书评估", text)
         self.assertNotIn("外部数据", text)
         self.assertEqual(self.host.agent.sent, [], "no webhook-notice Send alongside the owner turn")

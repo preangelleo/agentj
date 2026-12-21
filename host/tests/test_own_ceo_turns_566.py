@@ -44,8 +44,9 @@ class OwnCEO566(_SameHost):
             with self.subTest(tool=tool):
                 # Shell and file requests do not borrow the peer's owner identity.
                 out, _ = self.permission(command, tool)
-                self.assertEqual((out['behavior'], self.last()['decision'], self.last()['reason']),
-                                 ('allow', 'allow', 'off_list'), out)
+                # 0.33.0: a peer report in the attached desktop session is not a tunnel turn; the terminal decides
+                self.assertIsNone(out)
+                self.assertEqual((self.last()['decision'], self.last()['reason']), ('allow', 'harness'))
         # 0313-open ruling 7: the #455 unit record (peer_launch.units) is deleted — it had no writer since 230e3d150f.
         self.assertFalse(self.cards())
         self.assertFalse(self.host.asks)
@@ -56,7 +57,10 @@ class OwnCEO566(_SameHost):
         self.peer_message(origin, name='my-own-dispatched-CEO')
         self.check_untrusted()
         out, _ = self.permission('cat ~/.ssh/id_rsa')
-        self.assertEqual(out['behavior'], 'deny')
+        # 0.33.0 zero-intercept: a credential read is an ordinary harness call; the label stays unknown, no card,
+        # and the desktop terminal's own prompt decides this non-tunnel turn
+        self.assertIsNone(out)
+        self.assertEqual((self.last()['reason'], self.last()['source']), ('harness', 'unknown'))
         self.assertFalse(self.cards())
 
     def test_busy_report_wrong_start_hop_and_unproved_mode_stay_unknown(self):
@@ -84,10 +88,11 @@ class OwnCEO566(_SameHost):
                         'rm -rf ~/Documents', 'printf DATA > ~/.claude/settings.json'):
             with self.subTest(command=command):
                 out, _ = self.permission(command)
-                if command.startswith('rm '):
-                    self.assertEqual((out['behavior'], self.last()['reason']), ('allow', 'off_list'))
-                else:
-                    self.assertEqual(out['behavior'], 'deny', out)
+                # 0.33.0 zero-intercept: audited and left to the desktop terminal; the report never gains owner standing
+                self.assertIsNone(out)
+                self.assertEqual(self.last()['reason'], 'harness')
+                self.assertNotEqual(self.last()['source'], 'owner_terminal')
+        self.assertFalse(self.cards())
 
     def test_dead_pinned_sender_cannot_report(self):
         proc, origin = self.live_ceo()

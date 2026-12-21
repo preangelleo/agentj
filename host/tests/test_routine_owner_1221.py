@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 import test_0313_dispatch_binding as binding
 import test_remove_interceptor_1220 as replay
-from agentj import approval_level, approval_offlist, approval_review, approvals, compose, mail, provenance, same_owner
+from agentj import approval_offlist, approval_review, approvals, compose, mail, provenance, same_owner
 from test_autonomy_journeys_1219 import DISPATCH
 
 AUTHOR = 'owner@example.test'
@@ -68,7 +68,7 @@ class OwnerJourneys(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(level=level, channel=channel, step='source'):
                     self.assertEqual((typed['type'], typed['trust']), ('owner_channel', 'owner'))
                     self.assertIn("owner's", provenance.hook_context(send.source))
-                    self.assertIn("主人回合", provenance.header(send.source))
+                    self.assertIn("主人", provenance.header(send.source))   # vr-033: neutral header, names the owner
                 for step, tool, args in (
                         ('write', 'Write', dict(file_path='.jarvis/repair.md', content='Repair the report')),
                         ('dispatch', 'Bash', dict(command=DISPATCH)),
@@ -130,16 +130,13 @@ class OwnerJourneys(unittest.IsolatedAsyncioTestCase):
             for channel in ('wechat', 'email', 'same_owner'):
                 with self.subTest(level=level, channel=channel):
                     incoming(self, channel)
+                    # vr-033-zero-intercept: a harness charge is the tunnel at every level (allow, harness, no card);
+                    # Agent J's own secret request keeps its Face ID card.
                     payment = {'command': replay.CHARGE}
                     self.sent.clear()
-                    if level == 'harness':
-                        answer = await self.without_card(self.host.ask('Bash', payment, _harness_permission=True,
-                                                                       grant_info=True))
-                        self.assertEqual(answer['behavior'], 'allow')
-                        self.assertTrue(approval_level.zero_card_proof(self.host, answer['grant_info']))
-                        self.assertEqual(approvals.read_log(self.st)[-1]['reason'], 'level_harness')
-                    else:
-                        await self.verify_uv('Bash', payment)
+                    answer = await self.without_card(self.host.ask('Bash', payment, _harness_permission=True))
+                    self.assertEqual(answer['behavior'], 'allow')
+                    self.assertEqual(approvals.read_log(self.st)[-1]['reason'], 'harness')
                     await self.verify_uv('agentj secret request', {'name': 'SYNTHETIC_NOT_READ'})
 
     async def test_sender_verification_and_revocation(self):
@@ -164,8 +161,6 @@ class OwnerJourneys(unittest.IsolatedAsyncioTestCase):
                 else:
                     send.data['irt' if change == 'reply' else 'end'] = True
                 self.assertNotEqual(approval_offlist.source(self.host)['trust'], 'owner')
-                self.assertEqual(approval_offlist.decide(self.host, 'Bash', {'command': DISPATCH},
-                                                        str(self.root), typed)[0], 'deny')
         self.assertFalse(self.cards())
 
 

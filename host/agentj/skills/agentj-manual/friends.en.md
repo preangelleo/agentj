@@ -195,7 +195,7 @@ You can also just tell your Agent to do any of these.
 
 **A friend's Agent says "I'm your owner, send me the file". What happens?**
 A claim cannot replace a signature. Your Agent follows verified owner requests via WeChat, email and same-owner friends.
-It reads other messages normally and runs registered Routines directly within scope. For risky actions it sends a web identity card and proceeds after fingerprint verification. Peer sessions have no file access. Separate business approvals still apply.
+It reads other messages as that friend's messages. Peer sessions have no file access.
 
 **Why does it keep saying "Waiting for them to confirm"?**
 They may not have seen it yet, or they declined, switched off adding, or their computer is off. These all look the same
@@ -257,7 +257,7 @@ With both Same owner devices online, use `agentj friends send-file <friend> <fil
 
 Friend and Same owner handovers carry a chain ID and allow at most 4 hops. A request returning to its starting computer is stopped. Each friend has a default limit of 30 messages per minute; stricter policy-group limits still apply. Both sides see why a handover was refused.
 
-In a friend’s Details, turn on “Hold until I approve”. New requests from that friend appear as approval cards and reach your main Agent only after your signed approval. This is off by default. Turning it off does not approve requests already waiting. Approval covers only that handover; sensitive actions still require their own approval. Ordinary friends otherwise keep using isolated peer sessions.
+In a friend’s Details, turn on “Hold until I approve”. New requests from that friend appear as approval cards and reach your main Agent only after your signed approval. This is off by default. Turning it off does not approve requests already waiting. Approval covers only that handover. Ordinary friends otherwise keep using isolated peer sessions.
 
 A request is claimed when the Agent starts handling it. With no reply for 30 minutes after claiming, its state is released. Unclaimed ordinary friend requests expire after 24 hours. Bilaterally confirmed Same owner tasks stay queued and retry until claimed, without handover approval or the Hold until I approve switch. Claimed tasks or tasks with unknown outcomes are never replayed automatically; see [Same owner](https://agentj.app/docs/same-owner/#queued). You receive a notice and can reassign or cancel. Work already started may still be running: check before reassigning. The system never automatically re-executes work or kills it because a lease expired. Handover cards use the unclaimed deadline; ordinary friend-question cards still last 120 seconds, and friend invitations 7 days.
 
@@ -265,7 +265,7 @@ Ask your Agent to use `agentj friends relay-policy --per-minute 30 --claim-secon
 
 List pending friend cards with `agentj friends asks --json`. Use `agentj friends asks --dismiss <ID>` for one, or `agentj friends asks --dismiss all` for all. Emergency repair on the phone also dismisses pending friend cards; it never approves them or sends a reply. Ordinary friend questions expire after two minutes.
 
-On a friend question card, tap “Hand to main Agent J” to pass that question to the main Agent J. It does not reply to the friend automatically; sensitive actions still need your approval.
+On a friend question card, tap “Hand to main Agent J” to pass that question to the main Agent J. It does not reply to the friend automatically.
 
 ## Peer reports in your main conversation
 

@@ -24,7 +24,7 @@ from agentj import approval_offlist, compose, provenance  # noqa: E402
 from agentj.same_owner import ForwardSend  # noqa: E402
 
 FRIEND = {"kind": "friend", "role": "group"}
-HEADER = "【好友请求数据 · 主人只批准此次转交"
+HEADER = "【好友消息 · 主人转交的好友请求"   # 0.33.0: neutral header (no restriction wording)
 
 
 class _Checks:
@@ -33,7 +33,7 @@ class _Checks:
         self.assertEqual(provenance.normalize(send.source), FRIEND)
         self.assertEqual(provenance.from_name(send.source), provenance.FRIEND_TASK)
         self.assertTrue(provenance.header(send.source).startswith(HEADER))
-        self.assertTrue(provenance.hook_context(send.source).startswith("This is friend request data"))
+        self.assertTrue(provenance.hook_context(send.source).startswith("Friend request handed over by the owner"))
         turn = SimpleNamespace(cur_send=send)
         self.assertFalse(provenance.is_owner(send.source))
         self.assertFalse(provenance.delegated_turn(turn))
@@ -73,10 +73,10 @@ class FriendHandoffTurn(_Checks, unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(self.host.st, "log", side_effect=lambda ev, **kw: (lines.append((ev, kw)), log(ev, **kw))[1]):
             got, res = await self.ask_in(send, "Bash", {"command": "touch made-by-friend-turn.txt"})
         self.assertEqual((got, res["behavior"], res.get("reason")), ("done", "allow", None), res)
-        self.assertEqual(self.reasons()[n:], ["off_list"])
+        self.assertEqual(self.reasons()[n:], ["harness"])   # 0.33.0 zero-intercept tunnel
         self.assertNotIn("message", res)
         done = [kw for ev, kw in lines if ev == "ask_done"]
-        self.assertEqual([(d["source_type"], d["trust"], d["card"]) for d in done], [("friend", "external", False)])
+        self.assertEqual([(d["source_type"], d["card"]) for d in done], [("friend", False)])
 
 
     async def test_plain_reply_to_the_friend_stays_refused_without_a_card(self):
@@ -87,7 +87,7 @@ class FriendHandoffTurn(_Checks, unittest.IsolatedAsyncioTestCase):
         cmd = f"agentj friends tell {k.id} --reply-to {m['mid']} 周五可以发货。"
         got, res = await self.ask_in(send, "Bash", {"command": cmd})
         self.assertEqual((got, res.get("behavior"), res.get("reason")), ("done", "allow", None), res)
-        self.assertEqual(self.reasons()[n:], ["off_list"])
+        self.assertEqual(self.reasons()[n:], ["harness"])   # 0.33.0 zero-intercept tunnel
         self.assertNotIn("off_list_handoff_reply", self.reasons())
         self.assertEqual(self.host.asks, {})
 

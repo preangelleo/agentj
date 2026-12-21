@@ -83,7 +83,6 @@ class AcpCase(unittest.IsolatedAsyncioTestCase):
                         mock.patch("agentj.main_identity.prompt", lambda cfg, harness=None: "IDENTITY-TEXT"),
                         mock.patch("agentj.main_identity.turn_reminder", lambda cfg, main=True: "REMINDER"),
                         mock.patch("agentj.main_identity.audit", lambda *a, **k: None),
-                        mock.patch("agentj.approval_jev.low_risk_pass", lambda *a, **k: False),
                         mock.patch.object(acp.AcpAgent, "launch_argv", lambda self, argv: argv)]
         for p in self.patches:
             p.start()

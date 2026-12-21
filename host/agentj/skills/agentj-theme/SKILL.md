@@ -3,8 +3,8 @@ name: agentj-theme
 description: Change how the owner's phone page looks — 「换个主题」「把绿色背景换成…」「换个颜色」「重新画一个 logo」「换掉发送按钮的机器人」「重新画跳舞机器人」「我想要原来的圆点」「恢复默认外观」「换回上一个主题」, "change the theme", "new colours", "redraw the dancing robots", "new logo / send icon", "go back to the dots", "reset the look". Builds a theme folder (theme.json + PNG files) by the rules, runs `agentj theme validate` until it passes, then `agentj theme apply`; the phone repaints by itself within seconds and the old theme sleeps, so it can always come back.
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 A theme is one folder: `theme.json` + PNG files next to it. Schema: `agentj theme schema` (JSON Schema 2020-12, also
 https://agentj.app/schema/agentj-theme-2.json); full rules and examples: https://agentj.app/docs/theme/. Every section is

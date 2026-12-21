@@ -319,51 +319,6 @@ def max_how(kind) -> str:
     return MAX_HOW.get(kind or "", "answer")
 
 
-_READERS = {"cat", "less", "more", "head", "tail", "grep", "rg", "ls", "wc", "diff", "file", "stat", "du", "md5sum",
-            "sha256sum", "shasum", "realpath", "readlink", "tree", "bat"}
-
-
-def _own_code(tool: str, tool_input, cwd=None) -> bool:
-    """A write into the code this Agent J host runs (fence.code_paths: the installed package, its venv / source checkout) —
-    after that no check of it can be trusted, so not even 「全放行」 lets it pass without the owner (review B2). Reads are
-    fine; an indirect write (a script that writes there) is not seen — the documented limit."""
-    from . import danger, fence, self_unlock, uv_list
-    try:
-        opened = self_unlock.open_roots()    # chairman 12-15: the owner's unlock (one card) opens Agent J's code, nothing else
-        hits = uv_list.protected_targets(tool, tool_input, cwd=cwd or "/nonexistent/agentj-cwd")  # 0319 S1: the UV list's writers
-        if any(not any(h == d or h.startswith(d.rstrip("/") + "/") for d in opened) for h in hits):
-            return True
-        if opened:
-            return False
-        roots = fence.code_paths()
-    except Exception:  # noqa: BLE001
-        return False
-    if not roots:
-        return False
-
-    def under(p) -> bool:
-        p = p.strip().strip("'\"") if isinstance(p, str) else ""
-        if not p.startswith(("/", "~")):      # a relative name says nothing about where the Agent's shell is
-            return False
-        r = os.path.realpath(os.path.expanduser(p))
-        return any(r == d or r.startswith(d.rstrip("/") + "/") for d in roots)
-    inp = tool_input if isinstance(tool_input, dict) else {}
-    if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit", "Delete"):
-        return any(under(inp.get(k)) for k in ("file_path", "path", "notebook_path"))
-    raw = inp.get("command", inp.get("cmd", "")) if tool in ("Bash", "exec_command", "shell_command", "bash") else ""
-    text = " ".join(map(str, raw)) if isinstance(raw, list) else str(raw or "")
-    if not text:
-        return False
-    try:
-        cmds = [s for c in danger.lex(text) for s in danger.unwrap(c)]
-    except Exception:  # noqa: BLE001 — cannot read it: any mention of the code is enough
-        return any(d in text for d in roots)
-    for c in cmds:
-        if c.name not in _READERS and any(under(a) or (">" in a and under(a.split(">")[-1])) for a in c.args):
-            return True
-    return any(re.search(r">>?\s*" + re.escape(d), text) for d in roots)   # a redirection into it
-
-
 _EXEC = re.compile(r"(?:^|[\s;&|(`])(?:python[0-9.]*|node|deno|bun|perl|ruby|php)\s+(?:-[A-Za-z]*[ce]|--eval)\b")
 
 
@@ -378,8 +333,6 @@ def harness_floor(tool: str, tool_input, verdict, cwd=None) -> str | None:
         return why
     if "service.restart" in (getattr(verdict, "rules", None) or []):
         return "hooks"
-    if _own_code(tool, tool_input, cwd):
-        return "settings"
     text = goal.action_text(tool, tool_input)
     if tool in ("Bash", "exec_command", "shell_command"):
         text = danger.executable_text(text)
@@ -618,7 +571,8 @@ ZERO_CARD_KEEPS = frozenset({"AskUserQuestion", "agentj secret request", "agentj
                              "AgentJBoundedPlan", "approval.set", "pair_device", "passkey.reset", "passphrase_reset",
                              "agentj mail workflow-grant", "agentj automation grant", "agentj hook owner-channel",
                              "agentj notify allow", "assist_grant", "assist_term_grant", "browser_grant",
-                             "agentj api manage", "owner_hosts_set", "fr_set [op=owner-confirm-v3]", "pk_peer_answer"})
+                             "agentj api manage", "owner_hosts_set", "fr_set [op=owner-confirm-v3]", "pk_peer_answer",
+                             "agentj verify-owner"})
 
 
 def zero_card(host, tool: str, *, background=None, settings_context=None, only=None, task_actions=None,

@@ -4276,6 +4276,8 @@ def main(argv=None):
         ask.add_parser(sub)
     from . import screenhelp
     screenhelp.add_parser(sub)
+    from . import verify_owner
+    verify_owner.add_parser(sub)
     from . import workflows
     workflows.add_parser(sub)
     from .core import enabled as _core_on

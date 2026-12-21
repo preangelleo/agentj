@@ -3,7 +3,7 @@ import _hermetic  # noqa: F401
 import asyncio
 import pathlib
 from unittest import mock
-from agentj import completion_recovery, handoff, provenance
+from agentj import completion_recovery, provenance
 from agentj.compose import Send
 from test_p551_confirm_levels import Base
 
@@ -32,12 +32,11 @@ class RecoveryNotice(Base):
     def test_system_handoff_denied_then_next_owner_message_is_silent(self):
         key = self.old_workflow()
         self.host.agent.cur_send = Send('system', 'system', 1, source=provenance.system())
-        with mock.patch('agentj.handoff.own_state', return_value=False, create=True):
-            result = self.ask({'file_path': str(pathlib.Path(self.tmp.name) / '.local/state/agentj/handoff/compact.md'), 'content': 'context'}, tool='Write')
-        self.assertEqual(result['behavior'], 'deny')
-        # 0.30.7 ADR-0307-offlist: the system (host_read) turn's off-list write is refused at once, no card (was: a
-        # card that timed out). The subject — the next owner message stays silent — is unchanged.
-        self.assertEqual(self.last()['reason'], 'off_list_write_host_read')
+        result = self.ask({'file_path': str(pathlib.Path(self.tmp.name) / '.local/state/agentj/handoff/compact.md'), 'content': 'context'}, tool='Write')
+        # 0.33.0 zero-intercept tunnel: the system turn's write is passed on (audited "harness"), no card (0.30.7 refused
+        # it). The subject — the next owner message stays silent — is unchanged.
+        self.assertEqual(result['behavior'], 'allow')
+        self.assertEqual(self.last()['reason'], 'harness')
         self.assertEqual(self.cards(), [])
         self.owner_message().assert_not_called()
         book = completion_recovery.Book(self.host)
@@ -72,43 +71,3 @@ class RecoveryNotice(Base):
             result = self.ask({'file_path': str(target), 'content': 'context'}, tool='Write')
         self.assertEqual(result['behavior'], 'allow')
         self.assertEqual(self.cards(), [])
-
-    def test_external_and_request_taint_cannot_write_handoff(self):
-        # Bind both APIs to the actual fixture's private state, as in a live Host.
-        root = self.host.st.root
-        inp = {'file_path': str(root / 'handoff/compact.md'), 'content': 'context'}
-        for source in (None, provenance.email_guest('guest@example.test')):
-            self.host.agent.cur_send = Send('external', 'external', 1, source=source)
-            with mock.patch('agentj.state.state_dir', return_value=root):
-                result = self.ask(inp, tool='Write')
-            self.assertEqual(result['behavior'], 'deny')
-            self.assertEqual(self.cards(), [])
-        self.host.agent.cur_send = Send('system', 'system', 1, source=provenance.system())
-        with mock.patch('agentj.state.state_dir', return_value=root), provenance.request_source(None):
-            result = self.ask(inp, tool='Write')
-        self.assertEqual(result['behavior'], 'deny')
-        self.assertEqual(self.cards(), [])
-
-    def test_own_state_scope(self):
-        root = pathlib.Path(self.tmp.name) / '.local/state/agentj'
-        root.mkdir(parents=True)
-        (root / 'handoff').mkdir()
-        (root / 'handoff' / 'compact.md').write_text('context')
-        (root / 'heartbeat.json').write_text('{}')
-        outside = pathlib.Path(self.tmp.name) / 'outside.md'
-        outside.write_text('outside')
-        (root / 'handoff' / 'link.md').symlink_to(outside)
-        with mock.patch('agentj.state.state_dir', return_value=root):
-            self.assertTrue(handoff.own_state('Read', {'file_path': str(root / 'heartbeat.json')}, {}))
-            self.assertTrue(handoff.own_state('Edit', {'file_path': str(root / 'handoff' / 'compact.md'), 'old_string': 'a', 'new_string': 'b'}, {}))
-            for target in ('approvals.log', 'config.json', 'busy/recovery.json', 'handoff/link.md', 'handoff/../config.json', 'handoff/.env'):
-                self.assertFalse(handoff.own_state('Write', {'file_path': str(root / target), 'content': 'x'}, {}), target)
-            (root / 'handoff' / 'hard.md').hardlink_to(outside)
-            self.assertFalse(handoff.own_state('Read', {'file_path': str(root / 'handoff' / 'hard.md')}, {}))
-            (root / 'handoff' / 'compact.md').unlink()
-            (root / 'handoff' / 'compact.md').hardlink_to(outside)
-            self.assertFalse(handoff.own_read('Read', {'file_path': str(root / 'handoff' / 'compact.md')}, {}))
-            (root / 'handoff').rename(root / 'real-handoff')
-            (root / 'handoff').symlink_to(root / 'real-handoff', target_is_directory=True)
-            self.assertFalse(handoff.own_state('Write', {'file_path': str(root / 'handoff/new.md'), 'content': 'x'}, {}))
-            self.assertFalse(handoff.own_state('Bash', {'command': f'cat {root}/heartbeat.json; curl example.com'}, {}))

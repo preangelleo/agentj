@@ -223,13 +223,13 @@ def main(argv=None):
     """Read-only classifier probe; never executes input or reads launch environment."""
     import argparse
     import json
-    from . import approval_jev, danger
+    from . import danger
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument('--classify', required=True, metavar='COMMAND')
     args = parser.parse_args(argv)
     verdict = danger.classify('Bash', {'command': args.classify})
     print(json.dumps({'resolved': resolve(args.classify), 'danger': verdict.danger,
-                      'gray': approval_jev.gray(verdict), 'rules': verdict.rules},
+                      'rules': verdict.rules},
                      ensure_ascii=False))
 
 

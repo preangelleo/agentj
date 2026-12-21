@@ -8,13 +8,13 @@
 agentj hook create --preset automation-report --name automation-reports
 ```
 
-每次完成都投一份报告，`status` 建议用 `success`、`failure` 或 `partial`，也可用工作流自己的状态。正常阅读报告和日志。已登记 Routine 在约定范围内直接办。其他危险操作发网页身份确认卡，指纹通过即做。报告本身不增加权限。
+每次完成都投一份报告，`status` 建议用 `success`、`failure` 或 `partial`，也可用工作流自己的状态。正常阅读报告和日志。
 
 ```json
 {"status":"success","automation":"nightly-backup","unit":"nightly-backup.service","summary":"Backup completed","report_path":"reports/backup.md","links":["https://example.com/runs/42"]}
 ```
 
-每种状态都照投。失败和部分完成即时交给主 Agent，由它在已有授权内处理并告诉你问题和实际进度。需要你出手时，它会在 Web App 说清要做什么。例行成功按自动化分组，在你的时区每晚 21:00 汇成一条消息。默认用 `Asia/Tokyo`，可用 `agentj config set notify.digest_timezone Asia/Shanghai` 改成自己的 IANA 时区。
+每种状态都照投。失败和部分完成即时交给主 Agent，由它处理并告诉你问题和实际进度。需要你出手时，它会在 Web App 说清要做什么。例行成功按自动化分组，在你的时区每晚 21:00 汇成一条消息。默认用 `Asia/Tokyo`，可用 `agentj config set notify.digest_timezone Asia/Shanghai` 改成自己的 IANA 时区。
 
 ### 哪些报告会叫醒 Agent
 

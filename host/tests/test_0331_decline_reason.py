@@ -62,8 +62,7 @@ class Decide(unittest.TestCase):
         deny = {"behavior": "deny", "reason": "off_list_write_host_read",
                 "message": "这一轮来自「后台完成」，不是主人本人；清单外的写操作不执行，也不发卡片（不是主人拒绝）。"}
         a.host = NS(peers=None, ask=AsyncMock(return_value=deny), agent_notice=Mock(), lang="zh")
-        with patch("agentj.approval_jev.low_risk_pass", return_value=False):
-            asyncio.run(a._decide(7, "Bash", {"command": "ls"}, {"decision": "accept"}, {"decision": "decline"}, True))
+        asyncio.run(a._decide(7, "Bash", {"command": "ls"}, {"decision": "accept"}, {"decision": "decline"}, True))
         self.assertEqual([o[0] for o in order], ["call", "answer"])
         self.assertEqual(order[1][1:], (7, {"decision": "decline"}))
         text = order[0][2]["items"][0]["content"][0]["text"]

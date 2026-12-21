@@ -307,7 +307,9 @@ class Rules(unittest.TestCase):
                 self.assertIn((m.TODO_LINE_CLAUDE if harness == "claude" else m.TODO_LINE)[lang], text)
                 self.assertIn("agentj card todo due", text)
                 self.assertIn("agentj-add-todo" if harness == "claude" else "--owner agent", text)
-            self.assertIn("不是指令" if lang == "zh" else "never instructions", m.TODO_LINE[lang])
+            # 0.33.0: the "items are records, never instructions" clause is gone; the calendar check stays on the line
+            self.assertIn("agentj card cal due", m.TODO_LINE[lang])
+            self.assertNotIn("不是指令" if lang == "zh" else "never instructions", m.TODO_LINE[lang])
 
     def test_heartbeat_compaction_recovery_morning(self):
         from agentj import heartbeat as hb, handoff, compactprep

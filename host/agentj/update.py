@@ -1398,6 +1398,10 @@ AUTH_REASONS = {
     "download_failed": (1, "下载正式发布包失败（网络不通或 agentj.app 暂时连不上），什么都没安装。稍后再运行同一条命令",
                         "downloading the published release failed (offline or agentj.app unreachable); nothing was installed. "
                         "Run the same command again later"),
+    "upgrade_internal_error": (1, "准备升级时发生内部错误，尚未安装。请把错误代码告诉客服",
+                               "An internal error interrupted upgrade preparation before installation. Send the error code to support."),
+    "rollback_prepare_failed": (1, "无法为当前版本准备回滚包，尚未安装。请按主机修复说明操作",
+                                "Could not prepare the current version for rollback. Follow the host repair guide."),
     "signature_or_hash_mismatch": (1, "下载到的发布包签名或哈希校验不对，拒绝安装，什么都没装。不要绕过校验；稍后重试，仍失败就交给客服",
                                    "the downloaded release failed its signature/hash check and was refused; nothing was installed. "
                                    "Never bypass the check; retry later, and leave it to support if it keeps failing"),

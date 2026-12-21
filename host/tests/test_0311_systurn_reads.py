@@ -3,6 +3,9 @@ automation's `agentj notify` post, the compaction recovery — ask the Agent to 
 due`. Explicit read-only turns keep their bounds. Ordinary automation can act off-list, without inheriting an owner
 identity or attributing unrelated reads to the attachment.
 
+0.33.0 zero-intercept tunnel: a harness call in a system turn passes like any other (audited, reason `harness`); the
+turn keeps its host-written source label and its notice wording. The former read bounds and refusals are gone.
+
 Real Host.ask / Board / Notifier (test_p450's harness: real processes, kernel launch evidence). Fake HOME, temp dirs.
 """
 import _hermetic  # noqa: F401,I001
@@ -16,15 +19,12 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import approval_offlist, approvals, notify, policy_registry  # noqa: E402
+from agentj import approval_offlist, approvals, notify  # noqa: E402
 from agentj.compose import Send  # noqa: E402
 from agentj import provenance  # noqa: E402
 
 from test_p450_launch_source import LINUX, LaunchSource  # noqa: E402
 from test_p0zhh_claude_children import Sources  # noqa: E402
-
-WRITE = "超出了该来源允许的范围"
-
 
 @unittest.skipUnless(LINUX, "kernel launch evidence is read from /proc")
 class SystemTurnReads(LaunchSource):
@@ -63,11 +63,12 @@ class SystemTurnReads(LaunchSource):
             self.assertEqual(res["behavior"], "allow", (tool, inp, res.get("message")))
         self.assertEqual(self.cards(), [], "no card")
 
-    def assert_refused(self, items):
+    def assert_passed(self, items):
         for tool, inp in items:
             res = self.nask(inp, tool)
-            self.assertEqual(res["behavior"], "deny", (tool, inp))
-        self.assertEqual(self.cards(), [], "a refusal never opens a card")
+            self.assertEqual(res["behavior"], "allow", (tool, inp, res.get("message")))
+            self.assertEqual(approvals.read_log(self.host.st)[-1]["reason"], "harness")
+        self.assertEqual(self.cards(), [], "the tunnel never opens a card")
 
     def outside_writes(self):
         return (("Write", {"file_path": str(self.out / "x.md"), "content": "y"}),
@@ -88,54 +89,10 @@ class SystemTurnReads(LaunchSource):
                            ("Bash", {"command": "agentj card todo due"}),
                            ("Bash", {"command": "agentj card todo due --json && agentj card cal due"}),
                            ("Bash", {"command": "agentj busy list --json"})))
-        self.assert_refused(self.outside_writes() + (("Bash", {"command": f"ls {self.out.parent}"}),))
+        self.assert_passed(self.outside_writes() + (("Bash", {"command": f"ls {self.out.parent}"}),))
         self.assertIn("这一轮可以直接读报告", send.text, "no follow-up grant here: the notice names what it can run")
         self.assertNotIn("先跑派单写好的验收命令", send.text)
 
-    def test_systurn_report_folder_rules_from_security_review(self):
-        """security r1 F1 / F3, QA D1: no symlinked report, no subfolder, no secret bytes, #450 suffixes only."""
-        (self.out / "sub").mkdir()
-        (self.out / "sub" / "deep.log").write_text("x\n")
-        tok = "ghp_" + "a1B2c3D4" * 4 + "e5F6"             # synthetic, built at run time
-        (self.out / "copied.log").write_text("job output " + tok + "\n")
-        (self.out / "run.sh").write_text("echo hi\n")
-        (self.out / "big.log").write_text("x" * ((1 << 20) + 1))
-        keys = self.work.parent / "keys.txt"
-        keys.write_text("not this job's\n")
-        os.link(keys, self.out / "linked.md")
-        self.done_turn(self.owner)
-        self.assert_refused((("Bash", {"command": f"ls -la {self.out / 'sub'}"}),
-                             ("Bash", {"command": f"cd {self.out / 'sub'} && ls -la"}),
-                             ("Bash", {"command": f"cat {self.out / 'sub' / 'deep.log'}"}),
-                             ("Bash", {"command": f"cat {self.out / 'copied.log'}"}),
-                             ("Bash", {"command": f"cat {self.out / 'run.sh'}"}),
-                             ("Bash", {"command": f"cat {self.out / 'big.log'}"}),
-                             ("Bash", {"command": f"cat {self.out / 'linked.md'}"})))
-        self.assert_reads((("Bash", {"command": f"cd {self.out} && cat evidence.log"}),))
-
-    def test_systurn_symlinked_report_reads_nothing(self):
-        target = pathlib.Path(tempfile.mkdtemp(dir=os.path.expanduser("~"))) / "cfg"
-        target.mkdir()
-        (target / "api_keys.txt").write_text("not a report\n")
-        (target / "other.md").write_text("x\n")
-        self.report = self.out / "REPORT.md"
-        self.report.symlink_to(target / "api_keys.txt")
-        self.done_turn(self.owner)
-        self.assert_refused((("Read", {"file_path": str(self.report)}),
-                             ("Read", {"file_path": str(target / "api_keys.txt")}),
-                             ("Bash", {"command": f"cat {target / 'other.md'}"}),
-                             ("Bash", {"command": f"ls {target}"})))
-
-    def test_systurn_completion_report_outside_home_is_the_file_only(self):
-        self.report = self.work.parent / "tmp-report.md"
-        self.report.write_text("VERDICT: pass\n")
-        (self.work.parent / "other.log").write_text("x\n")
-        self.done_turn(self.owner)
-        self.assert_reads((("Read", {"file_path": str(self.report)}),))
-        self.assert_refused((("Bash", {"command": f"ls {self.work.parent}"}),
-                             ("Bash", {"command": f"cat {self.work.parent / 'other.log'}"})))
-
-    # ---------------------------------------------------------------- 2: a job the owner did not launch
     def test_systurn_foreign_completion_is_named_and_says_what_it_may_do(self):
         send = self.done_turn(self.group)
         src = approval_offlist.source(self.host)
@@ -143,9 +100,8 @@ class SystemTurnReads(LaunchSource):
         self.assertEqual(src["label"], "主机系统提示（后台活结束 · 非主人派发）", "never 「已核实」 at the unknown tier")
         self.assertEqual(src["trust"], "unknown", "still the strictest tier")
         self.assertNotIn("先跑派单写好的验收命令", send.text, "the notice must not promise what this turn cannot run")
-        self.assert_refused(self.outside_writes() + (("Bash", {"command": "agentj card todo due"}),
+        self.assert_passed(self.outside_writes() + (("Bash", {"command": "agentj card todo due"}),
                                                      ("Read", {"file_path": str(self.report)})))
-        self.assertIn(WRITE, self.nask({"file_path": str(self.out / "x.md"), "content": "y"}, "Write")["message"])
         self.assertIn("不能跑验收命令", send.text)
 
     def test_systurn_status_only_retry_is_named_and_strict(self):
@@ -153,11 +109,11 @@ class SystemTurnReads(LaunchSource):
         send.background_status_only, send.source, send.report_paths = True, provenance.normalize(None), []
         src = approval_offlist.source(self.host)
         self.assertEqual((src["type"], src["trust"], src["label"]), ("host_notice", "unknown", "主机系统提示（后台活结束 · 仅状态）"))
-        self.assert_refused(self.outside_writes() + (("Read", {"file_path": str(self.report)}),
+        self.assert_passed(self.outside_writes() + (("Read", {"file_path": str(self.report)}),
                                                      ("Bash", {"command": "agentj card todo due"})))
 
-    def assert_automation(self, items, reason="off_list"):
-        # Ordinary automation is allowed, but only a bound read gets attachment attribution.
+    def assert_automation(self, items, reason="harness"):
+        # Ordinary automation is allowed and audited like every harness call.
         for tool, inp in items:
             with self.subTest(tool=tool, inp=inp):
                 result = self.nask(inp, tool)
@@ -180,14 +136,9 @@ class SystemTurnReads(LaunchSource):
         self.assertEqual((src["type"], src["trust"]), ("automation", "host_read"))
         self.assert_automation((("Read", {"file_path": str(self.report)}),
                                 ("Bash", {"command": f"cat {self.report}"}),
-                                ("Bash", {"command": "agentj card todo due"})), "off_list_read")
-        *ordinary, upload = self.outside_writes()
-        self.assert_automation([*ordinary, ("Bash", {"command": f"cat {self.out / 'evidence.log'}"})])
-        # P550 keeps the file/pipe upload review. Nobody is online to approve it.
-        self.assertEqual("hold", policy_registry.default_review(*upload))
-        self.assert_refused([upload])
-        self.assertEqual("timeout", self.last()["reason"])
-        # security r1 F1: the attachment swapped after the post (another file, then a symlink) is no longer this turn's
+                                ("Bash", {"command": "agentj card todo due"})), "harness")
+        self.assert_automation([*self.outside_writes(), ("Bash", {"command": f"cat {self.out / 'evidence.log'}"})])
+        # the attachment swapped after the post (another file, then a symlink): still an ordinary audited call
         self.report.unlink()
         self.report.write_text("swapped\n")
         self.assert_automation((("Read", {"file_path": str(self.report)}),))
@@ -206,7 +157,7 @@ class SystemTurnReads(LaunchSource):
         self.assertEqual(asyncio.run(post("first")), "queued")
         self.host.agent.cur_send = got[0]
         read = (("Read", {"file_path": str(self.report)}), ("Bash", {"command": f"cat {self.report}"}))
-        self.assert_automation(read, "off_list_read")
+        self.assert_automation(read, "harness")
 
         other = self.secret_dir / self.report.name
         other.write_text("belongs to a different location")
@@ -225,7 +176,7 @@ class SystemTurnReads(LaunchSource):
 
         self.assertEqual(asyncio.run(post("second")), "queued")
         self.host.agent.cur_send = got[1]
-        self.assert_automation(read, "off_list_read")
+        self.assert_automation(read, "harness")
 
     # ---------------------------------------------------------------- 4: the compaction recovery
     def test_systurn_compact_resume_runs_due_lists(self):
@@ -239,7 +190,7 @@ class SystemTurnReads(LaunchSource):
         self.assert_reads((("Bash", {"command": "agentj card todo due"}),
                            ("Bash", {"command": "agentj card todo due && agentj card cal due"}),
                            ("Bash", {"command": "agentj card cal due --json"})))
-        self.assert_refused(self.outside_writes())
+        self.assert_passed(self.outside_writes())
 
 
 class Wording(unittest.TestCase):
@@ -266,13 +217,13 @@ class Wording(unittest.TestCase):
 
 class NativeNotice(Sources):
     """Claude's own task-notification turn for a child the owner's turn launched: the host labels it a verified system
-    notice; the To-do / calendar listings run, a write, `git status` (repository hooks) and a question stay refused."""
+    notice; since 0.33.0 every harness call in it passes (audited)."""
 
     async def test_systurn_native_completion_runs_due_lists(self):
         self.launch()
         self.complete()
         for seq, (cmd, want) in enumerate((("agentj card todo due", "allow"), ("agentj card cal due --json", "allow"),
-                                            ("git status", "deny"), ("printf x > w.txt", "deny"))):
+                                            ("git status", "allow"), ("printf x > w.txt", "allow"))):
             inp = {"command": cmd}
             self.tool("n" + str(seq), "Bash", inp)
             source, result = await self.ask("n" + str(seq), "Bash", inp)
@@ -296,7 +247,7 @@ class NativeNotice(Sources):
             self.tool("u" + str(seq), "Bash", inp)
             source, result = await self.ask("u" + str(seq), "Bash", inp)
             self.assertIs(source.get("native_notice"), True)
-            self.assertEqual(result["behavior"], "deny", cmd)
+            self.assertEqual(result["behavior"], "allow", cmd)
         self.assertFalse(any(frame.get("t") == "ask" for _, frame in self.sent))
 
 

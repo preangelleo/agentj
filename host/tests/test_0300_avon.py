@@ -199,36 +199,6 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
                     await busy_native.run(host,{'_native_permissions':{'approvalPolicy':policy}},'task','read-only',it)
             self.assertEqual([params['approvalPolicy'] for _,params in calls],[policy,policy])
 
-    async def test_child_relative_control_write_still_needs_valid_uv(self):
-        from test_l1 import _state, _ready
-        from _p541_device import _owner_host, Phone
-        with tempfile.TemporaryDirectory() as tmp:
-            sent=[];h=_owner_host(_state(tmp),sent);h.ask_ttl=1
-            phone=Phone(h.st,with_passkey=True);session=_ready(h,phone)
-            child=Path(tmp)/'child';child.mkdir()
-            async def write(dispatch):
-                proxy=busy_native._runner_host(h,dispatch)
-                proxy.runner=SimpleNamespace(host=proxy,kind='codex',cfg={'dir':str(child)},proc=object(),tid='synthetic')
-                return await proxy.ask('Write',{'file_path':'.codex/config.toml','content':'synthetic'},_harness_permission=True)
-            unbound=await write(None)
-            self.assertEqual((unbound['behavior'],unbound['reason']),('deny','state_authority_changed'))
-            self.assertFalse(h.asks)
-            key='run:123456abcdef'
-            dispatch=busy_native.Dispatch(h,key,None,None,{'verified':True})
-            h._busy_native={key:{'dispatch':dispatch}}
-            self.assertTrue(dispatch.live(h))
-            task=asyncio.create_task(write(dispatch))
-            for _ in range(100):
-                if h.asks:break
-                await asyncio.sleep(.002)
-            ask=next(iter(h.asks.values()));self.assertTrue(ask.require_passkey)
-            answer=phone.answer(h._ask_msg(ask,session),True);answer.pop('fa')
-            await h._answer(session,answer)
-            # 0.30.88 IUrh (799ada7b66): the missing verification ends the request; a later valid answer cannot allow it
-            self.assertTrue(ask.fut.done());self.assertEqual(ask.nonapproval_reason,'verification_failed')
-            await h._answer(session,phone.answer(h._ask_msg(ask,session),True))
-            self.assertEqual((await task)['behavior'],'deny')
-
 
 class PasskeyLifecycle(unittest.IsolatedAsyncioTestCase):
     # Reuse only the real paired Host fixture, not its test cases.

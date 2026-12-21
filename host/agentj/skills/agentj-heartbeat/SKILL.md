@@ -3,8 +3,8 @@ name: agentj-heartbeat
 description: The heartbeat — Agent J wakes you after an idle spell to check background work and the owner's to-dos. Use when background work ended in 〔Agent J 系统提示〕 / [Agent J system notice], or a message starts with 〔Agent J 心跳〕 / [Agent J heartbeat], or the owner says 「以后每 30 分钟看一次」「心跳改成两小时」「别再定时叫醒了」「每天早上 7 点叫醒你看一眼」「醒来以后先看备份任务」「心跳的时候帮我盯着 X」"heartbeat", "check every hour", "wake up every day at 7", "stop the heartbeat", "what does the heartbeat do". Changes the interval, the daily wake-up time, turns it on/off and maintains the heartbeat prompt.
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 The heartbeat is Agent J's own wake-up call, the same on Claude Code, Codex and OpenCode. When nothing has happened
 for the interval (default 60 minutes: no phone message, no turn, no desktop input), the host checks local records without
@@ -129,7 +129,7 @@ Default on, independent of `agentj heartbeat off`. At the owner's request use `a
 P375 quota dispatch rule / 额度派活：先查 `agentj quota --json`，周额度和 5 小时窗口都看。5h ≥80% 且 quota.auto_switch 开启，新派活改用另一个已登录且握手可用的 harness（优先已知额度宽裕者，排除已知紧张者；未知额度不猜百分比）；≥90% 不再新起本 harness 无头活（无替代账号、固定 harness、拒绝切换也不能绕过）。80/90 各提醒一次，转告手机主人；已经运行的活不杀、当前对话不切。窗口到期丢弃旧读数，下一次新活回到配置的默认 harness；未知额度不猜。原生子 Agent/CLI 无头派活也按此规则，不能绕过主机任务调度器。
 5h ≥80%: with quota.auto_switch on, route new work to another logged-in harness with a successful handshake, preferring measured headroom and excluding known high readings; unknown quota is not labelled as spare percentage. At ≥90%, start no new headless work on the current harness, even if pinned or no alternative answers. Notify the owner once at each threshold per window. Leave running work and this conversation alone; after reset use the configured default again. Never invent unknown quota. Apply this to native sub-Agent/CLI delegation too; prefer host task dispatch.
 
-Calendar / 日历：also run `agentj card cal due --json` on natural wake-up; review today and reminder windows (agentj-calendar). Read events normally and follow registered Routines. No punctual alarm guarantee.
+Calendar / 日历：also run `agentj card cal due --json` on natural wake-up; review today and reminder windows (agentj-calendar). Read events normally. No punctual alarm guarantee.
 
 Before each dispatch run `agentj quota --pick --json` and follow its reason. A fresh Codex account with a credit expiring within 7 days and quota remaining takes priority; exhausted/known high 5h accounts stay excluded. Otherwise prefer Codex for content creation and Claude for Agent J development; within suitable choices compare each account’s remaining weekly quota divided by days to reset. A fresh weekly reading with no 5h field means no 5h restriction (0% used); when the whole read fails or is stale, use the last weekly reading and label the recommendation degraded/stale, never invent a percentage or return no conclusion solely for missing 5h. Keep known 80/90% limits, owner choice and login/handshake checks; never switch the main conversation.
 派活先查 `agentj quota --pick --json`：新鲜额度未尽且有 7 天内临期券的 Codex 账号优先；已用尽或已知 5 小时窗口紧张的账号仍排除。其余内容创作优先 Codex，Agent J 开发优先 Claude；同类按各账号剩余周额度÷距重置天数选。新鲜周数据没有5h字段按无5h限制（已用0%）；整次读取失败或过期，仍用最近周数据降级给结论并明说过期。保留已知80/90%限额、主人选择和登录握手，不切主对话。

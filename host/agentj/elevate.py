@@ -3212,13 +3212,6 @@ class Elevator:
                 await w.drain()
                 w.close()
                 return
-            if isinstance(req, dict) and req.get("t") == "self_unlock":   # 0319: the owner's unlock of Agent J's own code
-                from . import self_unlock
-                res = await self_unlock.request(self.host, req, peer)
-                w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
-                await w.drain()
-                w.close()
-                return
             if isinstance(req, dict) and req.get("t") in ("automation_grant", "notify_request"):   # 0304 A3
                 from . import automation_grant, notify_pending
                 res = await (notify_pending.request(self.host, req, peer) if req["t"] == "notify_request" else

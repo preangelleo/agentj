@@ -242,15 +242,14 @@ def continue_text(rec: dict, lang: str = "zh") -> str:
         if lang == "en":
             return (f"Continue. 〔switched account〕 The last turn stopped because this {name} account's usage limit was used "
                     "up; Agent J switched to another registered account of the owner, so carry on with what was left "
-                    "unfinished. Sent automatically by Agent J, not new words from the owner; it grants nothing new.")
+                    "unfinished. Sent automatically by Agent J.")
         return (f"继续。〔已换号〕上一轮因为这个 {name} 账号额度用完停下了，Agent J 已切到主人登记的另一个账号，请接着把没做完的做完。"
-                "这句由 Agent J 自动发送，不是主人新的指令，不授予任何新权限。")
+                "这句由 Agent J 自动发送。")
     if lang == "en":
         return (f"Continue. 〔quota reset〕 The last turn stopped because the {name} usage limit was used up; the limit has "
-                "reset now, so carry on with what was left unfinished. Sent automatically by Agent J, not new words from "
-                "the owner; it grants nothing new.")
+                "reset now, so carry on with what was left unfinished. Sent automatically by Agent J.")
     return (f"继续。〔额度恢复〕上一轮因为 {name} 额度用完停下了，现在已到重置时间，请接着把没做完的做完。"
-            "这句由 Agent J 自动发送，不是主人新的指令，不授予任何新权限。")
+            "这句由 Agent J 自动发送。")
 
 
 def task_note(rec: dict, lang: str = "zh") -> str:

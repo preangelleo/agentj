@@ -281,16 +281,14 @@ class Envelope(LiveCards):
         """The real host.ask → list_approval → approval_review.bind path puts the front into the signed envelope; a
         non-host-summary tool cannot carry one."""
         from agentj import approval_review
-        # 0.30.7 ADR-0307-offlist: the subject is the signed envelope's front; keep the Bash vehicle a listed card.
-        from _listed_cards import listed
-        listed(self, 'Bash')
+        # 0.33.0 zero-intercept: a harness Bash call never cards; the non-host-summary vehicle is an own UV command.
         core = {'id': 'e' * 32, 'host': 'ch', 'target': {'kind': 'hook', 'id': '_hookid', 'digest': '9' * 64},
                 'name': 'orders', 'actions': ['mail'], 'to': [ALLY], 'domains': [], 'stop': 0, 'expires': None,
                 'account': {'address': 'owner@example.com', 'smtp': 'smtp.example.com:465', 'user': 'u' * 16},
                 'max_uses': None, 'created': 1, 'lang': 'zh'}
         h = self.h
         for tool, inp, front, expect in ((AG.TOOL, {'summary': AG.shown(core)}, AG.front(core), True),
-                                         ('Bash', {'command': 'echo synthetic'}, {'reason': 'forged'}, False)):
+                                         ('agentj secret send', {'name': 'SYNTHETIC_NOT_READ'}, {'reason': 'forged'}, False)):
             task = asyncio.create_task(h.ask(tool, inp, batch=False, grant_info=True, always_ask=True,
                                              require_passkey=True, _front=front))
             for _ in range(200):

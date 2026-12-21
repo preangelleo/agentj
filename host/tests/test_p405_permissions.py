@@ -6,7 +6,7 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 from test_p336_approval_level import Base
 from test_p194_owner_direct import _Svc, ALLOW_ME
-from agentj import provenance, approval_jev, goal, heartbeat, imessage
+from agentj import provenance, goal, heartbeat, imessage
 
 # Host-held provenance tokens (c2da9e292b / 294644a5e9, 2026-11-14): a same-owner task source exists only as the host's
 # own provenance.HostDelegated (minted by same_owner.ForwardSend); the wire-shaped dict is `unknown`.
@@ -51,14 +51,6 @@ class ApprovalPaths(Base):
         # This fixture explicitly lists Bash. A real card is still required under Full access.
         self.assertEqual((answer['behavior'], self.last()['reason']), ('deny', 'device'))
         tier.assert_not_called()
-        self.assertEqual(len(self.cards()), 1)
-
-    def test_jev_low_risk_never_skips_card(self):
-        self.assertFalse(approval_jev.low_risk_pass(self.host, {'high_risk_warnings':True}, 'Bash', {'command':'ls'}))
-        with patch.object(approval_jev, 'available', return_value=True), \
-             patch.object(approval_jev, 'gray', return_value=True), \
-             patch.object(approval_jev, 'judge', side_effect=AssertionError('must not auto approve')):
-            self.assertEqual(self.ask('$PY -m unittest', answer=False)['behavior'], 'deny')
         self.assertEqual(len(self.cards()), 1)
 
     def test_phone_allow_only_covers_that_action(self):

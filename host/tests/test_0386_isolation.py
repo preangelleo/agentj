@@ -239,12 +239,6 @@ class SignedSwitch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.transmit(self.assertion(pending)))['why'], 'changed')
         self.assertIs(isolation.choice(self.st)['value'], False)
 
-    async def test_uv_list_still_protects_native_writes_when_isolation_off(self):
-        self.assertIs(self.host.host_info()['isolation']['target'], False)
-        env = uv_list.host_environment(self.host)
-        control = {'file_path': str(isolation.choice_path(self.st))}
-        self.assertTrue(uv_list.required('Edit', control, env=env))
-        self.assertFalse(uv_list.required('Edit', {'file_path': str(self.st.root.parent / 'ordinary.txt')}, env=env))
 
     async def test_core_reopens_its_toolbox_and_mcp_for_the_next_choice(self):
         from agentj.core.adapter import CoreAgent

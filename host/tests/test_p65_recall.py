@@ -147,7 +147,7 @@ class Guidance(unittest.TestCase):
             for needle in ('agentj recall --days 2 --json', 'VERDICT', 'agentj-manual', '/model'):
                 self.assertIn(needle, prompt)
             self.assertIn(main_identity.OPERATIONS_LINE[lang], prompt)
-            self.assertEqual(main_identity.verify_core()['version'], 34)   # P156: v11; P244: v12; 0.31.19: v31
+            self.assertEqual(main_identity.verify_core()['version'], 35)   # P156: v11; P244: v12; 0.31.19: v31; vr-033: v35
 
 
 if __name__ == '__main__': unittest.main()

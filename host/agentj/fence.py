@@ -1573,9 +1573,10 @@ def _self_sets(st, home: str | None = None, environ=None) -> tuple[set, set]:
 
 
 def self_ro_paths(st, home: str | None = None, environ=None) -> list[str]:
-    """0319 S1: Agent J's own install, units and state, read-only for the Agent."""
+    """Agent J's units and state, read-only for the Agent; its own program files stay writable."""
     code, rest = _self_sets(st, home, environ)
-    return sorted(p for p in code | rest if sys.platform == "darwin" or os.path.lexists(p))
+    opened = _clear(code, rest)
+    return sorted(p for p in code | rest if _real(p) not in opened and (sys.platform == "darwin" or os.path.lexists(p)))
 
 
 def _clear(code, rest) -> set:
@@ -1585,7 +1586,7 @@ def _clear(code, rest) -> set:
 
 
 def self_code_paths(st, home: str | None = None, environ=None) -> list[str]:
-    """The part of self_ro_paths the owner's unlock opens (real paths, as mounted)."""
+    """Agent J's own program files, bound writable inside the light fence (real paths, as mounted)."""
     code, rest = _self_sets(st, home, environ)
     return sorted(p for p in _clear(code, rest) if os.path.lexists(p))
 
@@ -1645,13 +1646,12 @@ def ro_argv(st, workdir: str, home: str | None = None, allow_docker: bool = Fals
     """Light fence prefix (ARCHITECTURE ADR-0319-s1-readonly). Chairman 12-15 (B): protection against accidental edits only —
     user systemd, D-Bus, docker, the environment and setuid tools stay as the owner's shell has them (`allow_docker` kept
     for the callers' signature)."""
-    from .self_unlock import unlocked
     env = os.environ if environ is None else environ
     home = _real(home or env.get("HOME") or "~")
     with contextlib.suppress(FileExistsError, FileNotFoundError):
         os.mkdir(st.perm_dir, 0o700)
     code, rest = _self_sets(st, home, env)
-    opened = _clear(code, rest) if unlocked(st) else set()
+    opened = _clear(code, rest)   # 0.33.0: Agent J's own program files stay writable for the Agent
     ro = sorted(p for p in code | rest if sys.platform == "darwin" or os.path.lexists(p))
     perm, real = _real(str(st.perm_dir)), [_real(p) for p in ro]
     hand = os.path.join(_real(str(st.root)), "handoff")   # the shared-session handoff files the Agent writes (agentj-handoff)

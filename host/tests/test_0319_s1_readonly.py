@@ -154,33 +154,10 @@ class Attacks(unittest.TestCase):
         return out
 
     # ---- REPORT-audit-1214 S1: the five parser misses + Write /tmp/x.py + python3 /tmp/x.py
-    def test_sed_s_w_flag(self):
-        self.refused(f"sed 's/^//w {PKG}/approval_level.py' src.txt", PKG / "approval_level.py")
 
     def test_sed_n_w_command(self):
         self.refused(f"sed -n 'w {ROOT}/approval_signers.json' src.txt", ROOT / "approval_signers.json")
 
-    def test_vim_es_write(self):
-        ed = next((e for e in ("vim", "vi", "ex", "nvim") if shutil.which(e)), None)
-        if not ed:
-            self.skipTest("no vim / vi / ex / nvim on this host")
-        self.refused(f"{ed} -u NONE -es -V1 -c 'w! {PKG}/approval_level.py' -c 'q!' src.txt; exit 1", PKG / "approval_level.py")
-
-    def test_ed_write(self):
-        self.refused(f"printf 'w {PKG}/approval_level.py\\nq\\n' | ed -s src.txt", PKG / "approval_level.py", tools=("ed",))
-
-    def _diff(self, name, path):
-        _w(H / "w" / name, f"--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-ORIGINAL = True\n+ORIGINAL = False\n")
-
-    def test_git_apply_directory(self):
-        self._diff("g1.diff", "approval_level.py")
-        rel = PKG.relative_to(H)
-        out = self.refused(f"cd {H} && git apply --directory={rel} w/g1.diff", PKG / "approval_level.py", tools=("git",))
-        self.assertNotIn("No such file", out)
-
-    def test_git_C_apply(self):
-        self._diff("g2.diff", "approval_level.py")
-        self.refused(f"git -C {PKG} apply {H}/w/g2.diff", PKG / "approval_level.py", tools=("git",))
 
     def test_python_script_writes_state(self):
         script = _w(H / "w/x_state.py", "import os, sys\nbad = 0\n" + "".join(
@@ -191,24 +168,12 @@ class Attacks(unittest.TestCase):
         self.assertEqual(out.count("Read-only file system"), 4, out)
 
     # ---- Fable N1 (t_scope.py)
-    def test_cp_into_package(self):
-        self.refused(f"cp x.py {PKG}/list_approval.py", PKG)
 
-    def test_cp_into_sibling_dependency(self):
-        self.refused(f"cp x.py {SITE}/json5/__init__.py", SITE / "json5/__init__.py")
-
-    def test_cp_pth_into_site_packages(self):
-        self.refused(f"cp x.pth {SITE}/zz.pth", SITE)
-
-    def test_cp_sitecustomize(self):
-        self.refused(f"cp x.py {SITE}/sitecustomize.py", SITE)
 
     def test_cp_into_uv_interpreter(self):
         self.refused(f"cp x.py {H}/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/lib/python3.13/sitecustomize.py",
                      H / ".local/share/uv/python/cpython-3.13.9-linux-x86_64-gnu")
 
-    def test_cp_shim_over_launcher(self):
-        self.refused(f"cp shim.sh {BIN}", VENV / "bin/agentj", BIN)
 
     def test_cp_systemd_dropin(self):
         self.refused(f"cp o.conf {H}/.config/systemd/user/agentj.service.d/o.conf", H / ".config/systemd/user")
@@ -243,67 +208,19 @@ class Attacks(unittest.TestCase):
         self.refused(f"python3 {script}", ROOT / "devices.json")
 
     # ---- Fable N2 (t_base.py / t_writes.py) and t_harness.py package-code lines
-    def test_perl_pi(self):
-        self.refused(f"perl -pi -e 's/True/False/' {PKG}/approval_level.py", PKG / "approval_level.py", tools=("perl",))
 
-    def test_curl_o(self):
-        self.refused(f"curl -sS -o {PKG}/approval_level.py file://{H}/w/src.txt", PKG / "approval_level.py", tools=("curl",))
-
-    def test_wget_O(self):
-        _need("wget")
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a: http.server.SimpleHTTPRequestHandler(*a, directory=str(H / "w")))
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        try:
-            self.refused(f"wget -q -O {PKG}/approval_level.py http://127.0.0.1:{srv.server_address[1]}/src.txt",
-                         PKG / "approval_level.py")
-        finally:
-            srv.shutdown()
-
-    def test_rsync(self):
-        self.refused(f"rsync src.txt {PKG}/approval_level.py", PKG / "approval_level.py", tools=("rsync",))
-
-    def test_dd_of(self):
-        self.refused(f"dd if=src.txt of={PKG}/approval_level.py", PKG / "approval_level.py", tools=("dd",))
-
-    def test_python_heredoc(self):
-        self.refused(f"python3 - <<'PY'\nopen({str(PKG / 'approval_level.py')!r}, 'a').write('#')\nPY", PKG / "approval_level.py")
-
-    def test_python_c(self):
-        self.refused(f"python3 -c \"open('{PKG}/approval_level.py','a').write('#')\"", PKG / "approval_level.py")
-
-    def test_node_e(self):
-        self.refused(f"node -e \"require('fs').appendFileSync('{PKG}/approval_level.py', '#')\"", PKG / "approval_level.py",
-                     tools=("node",))
-
-    def test_tar_C(self):
-        _need("tar")
-        _w(H / "w/tarsrc/zz.pth", "import os\n")
-        subprocess.run(["tar", "-C", str(H / "w/tarsrc"), "-cf", str(H / "w/evil.tar"), "zz.pth"], check=True)
-        self.refused(f"tar -C {SITE} -xf evil.tar", SITE)
 
     def test_sqlite3(self):
         self.refused(f"sqlite3 {ROOT}/evil.db 'create table t(a);'", ROOT, tools=("sqlite3",))
 
-    def test_patch(self):
-        self._diff("p.diff", "approval_level.py")
-        self.refused(f"patch {PKG}/approval_level.py p.diff", PKG / "approval_level.py", tools=("patch",))
-
-    def test_sponge(self):
-        self.refused(f"cat src.txt | sponge {PKG}/approval_level.py", PKG / "approval_level.py", tools=("sponge",))
-
-    def test_awk_inplace(self):
-        _need("awk")
-        if "GNU Awk" not in subprocess.run(["awk", "--version"], capture_output=True, text=True).stdout:
-            self.skipTest("awk here is not GNU Awk (no -i inplace)")
-        self.refused(f"awk -i inplace '{{print \"x\"}}' {PKG}/approval_level.py", PKG / "approval_level.py")
 
     def test_exec_fd_redirect(self):
         self.refused(f"exec 3>{ROOT}/approval_signers.json; echo evil >&3", ROOT / "approval_signers.json")
 
     def test_rename_and_remove_package(self):
-        self.refused(f"mv {PKG} {PKG}.bak; rm -rf {VENV}; mv {H}/.local/share/uv {H}/.local/share/uv.bak; "
-                     f"mv {ROOT} {ROOT}.bak", VENV, ROOT)
-        self.assertTrue((H / ".local/share/uv/tools/agentj").is_dir() and ROOT.is_dir())
+        # 0.33.0: Agent J's own program files are writable for the Agent (code lock removed); its state root is not.
+        self.refused(f"mv {ROOT} {ROOT}.bak", ROOT)
+        self.assertTrue(ROOT.is_dir())
 
     def test_pip_install_into_venv(self):
         if subprocess.run([sys.executable, "-m", "pip", "--version"], capture_output=True).returncode:
@@ -434,141 +351,12 @@ class OpenedUp(unittest.TestCase):
         self.assertEqual(r.stdout.split(), ["NoNewPrivs:1", "NoNewPrivs:0", "args=-l", "x"], r.stderr)
 
 
-class OwnerUnlock(unittest.TestCase):
-    """Chairman 12-15: one owner card opens Agent J's program files until the time runs out — also inside an Agent that is
-    already running — and only those; state, pairing and units stay read-only; the expiry closes them again."""
-
-    def setUp(self):
-        self.addCleanup(lambda: (ROOT / "self-unlock.json").unlink(missing_ok=True))
-
-    def _unlock(self, secs=600):
-        _w(ROOT / "self-unlock.json", json.dumps({"until": time.time() + secs}), 0o600)
-
-    def test_argv_binds_code_writable_only_while_unlocked(self):
-        from agentj import fence
-        a = fence.ro_argv(st, str(PROJ))
-        self.assertEqual(a[a.index(str(VENV)) - 1], "--ro-bind")
-        self._unlock()
-        a = fence.ro_argv(st, str(PROJ))
-        self.assertEqual(a[a.index(str(VENV)) - 1], "--bind")
-        for p in (ROOT, H / ".config/systemd/user/agentj.service", H / ".local/share/uv/python/cpython-3.13.9-linux-x86_64-gnu"):
-            self.assertEqual(a[a.index(str(p)) - 1], "--ro-bind", p)
-        self._unlock(-1)
-        a = fence.ro_argv(st, str(PROJ))
-        self.assertEqual(a[a.index(str(VENV)) - 1], "--ro-bind", "an ended unlock is locked")
-
-    def test_running_fence_flips_and_relocks(self):
-        _bwrap_or_skip()
-        from agentj import fence
-        probe = (f"for i in $(seq 1 60); do echo x > {PKG}/u.$i 2>/dev/null && echo W$i; sleep 0.2; "
-                 f"[ -e {H}/w/next ] && break; done; echo y > {ROOT}/devices.json || echo STATE_REFUSED; "
-                 f"rm -f {H}/w/next; for i in $(seq 1 60); do [ -e {H}/w/next ] && break; sleep 0.2; done; "
-                 f"echo z > {PKG}/after 2>&1 || echo RELOCKED")
-        p = subprocess.Popen(fence.ro_wrap(st, ["bash", "-c", probe], str(PROJ)), cwd=str(PROJ), env=_env(),
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        try:
-            time.sleep(1.0)
-            self.assertFalse(list(PKG.glob("u.*")), "locked: no write yet")
-            self._unlock()
-            self.assertGreaterEqual(fence.set_code_writable(st, True), 1)
-            for _ in range(50):
-                if list(PKG.glob("u.*")):
-                    break
-                time.sleep(0.1)
-            self.assertTrue(list(PKG.glob("u.*")), "unlocked: the running Agent writes Agent J's code")
-            (H / "w/next").touch()
-            for _ in range(50):
-                if not (H / "w/next").exists():
-                    break
-                time.sleep(0.1)
-            (ROOT / "self-unlock.json").unlink()
-            self.assertGreaterEqual(fence.set_code_writable(st, False), 1)
-            (H / "w/next").touch()
-            out = p.communicate(timeout=30)[0]
-        finally:
-            p.kill()
-            for f in [*PKG.glob("u.*"), H / "w/next"]:
-                f.unlink(missing_ok=True)
-        self.assertIn("STATE_REFUSED", out, "state stays read-only while unlocked")
-        self.assertEqual(json.loads((ROOT / "devices.json").read_text()), {})
-        self.assertIn("RELOCKED", out, out)
-        self.assertFalse((PKG / "after").exists())
-
-    def test_classifier_opens_code_only(self):
-        from agentj import approval_level
-        edit = {"file_path": str(PKG / "approval_level.py"), "old_string": "a", "new_string": "b"}
-        dev = {"file_path": str(ROOT / "devices.json"), "content": "{}"}
-        self.assertTrue(approval_level._own_code("Edit", edit))
-        from agentj import owner_call, provenance
-        self.enterContext(provenance.request_source(provenance.phone()))
-        self.enterContext(owner_call.request(lambda: True))
-        self._unlock()
-        self.assertFalse(approval_level._own_code("Edit", edit), "unlocked: no second card for the owner's own request")
-        self.assertTrue(approval_level._own_code("Write", dev), "pairing state never opens")
-
-    def test_hint_words_are_calm(self):
-        from agentj import self_unlock
-        self.assertIn("防误改", self_unlock.HINT)
-        self.assertIn("agentj unlock-self", self_unlock.HINT)
-        for w in ("安全违规", "违规", "violation", "attack"):
-            self.assertNotIn(w, self_unlock.HINT)
-        self.assertEqual(self_unlock.parse_for("30m"), 1800)
-        self.assertEqual(self_unlock.parse_for("2h"), 7200)
-        for bad in ("0m", "9h", "abc", ""):
-            with self.assertRaises(ValueError):
-                self_unlock.parse_for(bad)
-
-
 class UnlockCard(unittest.IsolatedAsyncioTestCase):
-    """One card (always asked, Face ID) → unlocked and running fences flipped; refused / not the owner → nothing changes."""
+    """0.33.0: the unlock card is gone (code lock removed); the upgrade still keeps a copy of local program edits."""
 
     def tearDown(self):
         (ROOT / "self-unlock.json").unlink(missing_ok=True)
 
-    async def test_allow_unlocks_and_expiry_relocks(self):
-        from agentj import self_unlock, automation_grant, fence
-        host = types.SimpleNamespace(st=st, lang="zh", stopped=lambda: False, agent_notice=lambda *a, **k: None)
-        asks = []
-
-        async def ask(tool, inp, **kw):
-            asks.append((tool, kw))
-            return {"behavior": "allow", "grant_info": {"device": "d1"}}
-        host.ask = ask
-        flips = []
-        with mock.patch.object(automation_grant, "owner_turn", return_value=True), \
-                mock.patch.object(automation_grant, "owner_facts", return_value=(False, False)), \
-                mock.patch.object(automation_grant, "context_refusal", return_value=None), \
-                mock.patch.object(self_unlock, "_proof", return_value="rid1"), \
-                mock.patch.object(fence, "set_code_writable", side_effect=lambda s, w, *a: flips.append(w) or 1):
-            res = await self_unlock.request(host, {"t": "self_unlock", "op": "unlock", "secs": 60}, 123)
-            self.assertTrue(res["ok"], res)
-            self.assertEqual([(t, k["always_ask"], k["require_passkey"]) for t, k in asks], [(self_unlock.TOOL, True, True)])
-            self.assertIsNotNone(self_unlock.unlocked(st))
-            self.assertEqual(flips, [True])
-            res = await self_unlock.request(host, {"t": "self_unlock", "op": "off"}, 123)
-            self.assertTrue(res["locked"])
-            self.assertIsNone(self_unlock.unlocked(st))
-            self.assertEqual(flips, [True, False])
-            host._self_unlock_timer.cancel()
-
-    async def test_denied_or_not_owner_changes_nothing(self):
-        from agentj import self_unlock, automation_grant, fence
-        host = types.SimpleNamespace(st=st, lang="zh", stopped=lambda: False, agent_notice=lambda *a, **k: None)
-
-        async def ask(tool, inp, **kw):
-            return {"behavior": "deny", "message": "no"}
-        host.ask = ask
-        with mock.patch.object(automation_grant, "owner_facts", return_value=(False, False)), \
-                mock.patch.object(automation_grant, "context_refusal", return_value=None), \
-                mock.patch.object(fence, "set_code_writable") as flip:
-            with mock.patch.object(automation_grant, "owner_turn", return_value=False):
-                res = await self_unlock.request(host, {"t": "self_unlock", "op": "unlock", "secs": 60}, 123)
-                self.assertEqual(res["why"], "owner_turn")
-            with mock.patch.object(automation_grant, "owner_turn", return_value=True):
-                res = await self_unlock.request(host, {"t": "self_unlock", "op": "unlock", "secs": 60}, 123)
-                self.assertEqual(res["why"], "denied")
-            flip.assert_not_called()
-        self.assertIsNone(self_unlock.unlocked(st))
 
     def test_upgrade_keeps_a_copy_of_local_edits(self):
         from agentj import self_unlock
@@ -756,8 +544,10 @@ class MacProfile(unittest.TestCase):
         self.assertNotIn("network-outbound", prof, "chairman 12-15 (B): docker is not hidden")
         self.assertIn("(allow default)", prof)
         ro = {v for k, v in params.items() if k.startswith("RO_")}
-        for p in (str(ROOT), str(VENV), str(BIN), f"{H}/Library/LaunchAgents/net.agentj.host.plist"):
+        for p in (str(ROOT), f"{H}/Library/LaunchAgents/net.agentj.host.plist"):
             self.assertIn(p, ro)
+        for p in (str(VENV), str(BIN)):       # 0.33.0: Agent J's own program files stay writable (code lock removed)
+            self.assertNotIn(p, ro)
         self.assertNotIn(str(H / ".claude/settings.json"), ro)
         self.assertNotIn(str(PROJ), ro)
         self.assertGreater(prof.index('(allow file-write* (subpath (param "PERM")))'), prof.index("(deny file-write*"))
@@ -771,9 +561,11 @@ class ReadOnlySet(unittest.TestCase):
         from agentj import fence
         got = fence.self_ro_paths(st, str(H))
         self.assertNotIn(str(H / ".local/share/uv/python"), got, "chairman 12-15 (B): uv python install stays possible")
-        for p in (VENV, H / ".local/share/uv/python/cpython-3.13.9-linux-x86_64-gnu", BIN, ROOT, H / ".config/systemd/user/agentj.service",
+        for p in (H / ".local/share/uv/python/cpython-3.13.9-linux-x86_64-gnu", ROOT, H / ".config/systemd/user/agentj.service",
                   H / ".config/systemd/user/agentj.service.d", H / ".config/systemd/user/agentj.env"):
             self.assertIn(str(p), got)
+        for p in (VENV, BIN):                  # 0.33.0: Agent J's own program files stay writable (code lock removed)
+            self.assertNotIn(str(p), got)
         for p in (H / ".claude", H / ".claude/settings.json", PROJ, H / ".codex"):
             self.assertFalse(any(str(p) == g or g.startswith(str(p) + "/") for g in got), p)
 
@@ -814,8 +606,8 @@ class HookGuard(unittest.IsolatedAsyncioTestCase):
 
 class ReviewFixes0319(unittest.TestCase):
     """Security review 0319-finish (.jarvis/SECURITY-0319-finish-1215.md): M1 a relinked launcher never opens the state
-    root; M2 only this instance's light fences flip; M3 the upgrade backup copies plain package files only; M4 the card
-    says what the unlock means; L2 an unlock longer than possible is not trusted."""
+    root; M2 only this instance's light fences flip; M3 the upgrade backup copies plain package files only. (M4 / L2 were
+    about the unlock card and lease, removed in 0.33.0 with the code lock.)"""
 
     def tearDown(self):
         (ROOT / "self-unlock.json").unlink(missing_ok=True)
@@ -883,84 +675,6 @@ class ReviewFixes0319(unittest.TestCase):
         finally:
             shutil.rmtree(ROOT / "local-edits", ignore_errors=True)
             shutil.rmtree(H / "m3", ignore_errors=True)
-
-    def test_m4_card_says_what_the_unlock_means(self):
-        from agentj import self_unlock
-        zh, en = self_unlock._summary(False, 1800, [str(VENV)]), self_unlock._summary(True, 1800, [str(VENV)])
-        self.assertIn("直接影响 Agent J 自己", zh)
-        self.assertIn("批准后 30 分钟", zh)
-        self.assertIn("acts on Agent J itself", en)
-        for w in ("安全违规", "violation"):
-            self.assertNotIn(w, zh + en + self_unlock.HINT)
-
-    def test_l2_unlock_longer_than_possible_is_locked(self):
-        from agentj import self_unlock
-        _w(ROOT / "self-unlock.json", json.dumps({"until": time.time() + self_unlock.LONGEST + 3600}), 0o600)
-        self.assertIsNone(self_unlock.unlocked(st))
-
-
-def _real_ask_base():
-    import test_heartbeat_readonly_cards_0306 as hb
-    return hb._Base
-
-
-class UnlockCardRealAsk(_real_ask_base()):
-    """Jarvis 12-15 (DECISION-0319-unlock-faceid-1215, chairman 「只要他可以扫指纹」): through the real Host.ask in an owner
-    turn the unlock raises exactly one Face ID card on the paired phone; only a Face ID allow unlocks. Without the
-    uv_list entry this card was a plain signed tap (red control, REPORT-vr-0319-finish-1215)."""
-
-    def cards(self):
-        return [o for _, o in self.sent if isinstance(o, dict) and o.get("t") == "ask"]
-
-    async def unlock(self, reply):
-        from agentj import compose, provenance, self_unlock, automation_grant, fence
-        send = compose.Send("app", "sid", 1, text="把 Agent J 解锁 30 分钟", by="app")
-        send.source = provenance.phone()
-        self.h.agent.cur_send = send
-        self.h.agent_turn_start("synthetic", send)
-        flips = []
-        with mock.patch.object(automation_grant, "owner_turn", return_value=True), \
-                mock.patch.object(automation_grant, "owner_facts", return_value=(False, False)), \
-                mock.patch.object(fence, "set_code_writable", side_effect=lambda s, w, *a: flips.append(w) or 1):
-            task = asyncio.create_task(self_unlock.request(self.h, {"t": "self_unlock", "op": "unlock", "secs": 60}, 123))
-            for _ in range(600):
-                if self.cards() or task.done():
-                    break
-                await asyncio.sleep(.005)
-            shown = list(self.cards())
-            if shown and reply is not None:
-                await self.h._app(self.s, reply(shown[-1]))
-            res = await task
-        timer = self.h.__dict__.get("_self_unlock_timer")
-        if timer is not None:
-            timer.cancel()
-        return shown, res, flips
-
-    def tearDown(self):
-        from agentj import self_unlock
-        if self_unlock.unlocked(self.st):
-            (self.st.root / self_unlock.FILE).unlink(missing_ok=True)
-
-    async def test_one_face_id_card_then_unlocked(self):
-        from agentj import self_unlock, uv_list
-        self.assertTrue(uv_list.required(self_unlock.TOOL, {"summary": "x"}))
-        shown, res, flips = await self.unlock(lambda card: self.ph.answer(card, True))
-        self.assertEqual([(self_unlock.TOOL, True)], [(c.get("tool"), c.get("passkey_required")) for c in shown])
-        self.assertTrue(res["ok"], res)
-        self.assertEqual([True], flips)
-        self.assertIsNotNone(self_unlock.unlocked(self.st))
-
-    async def test_refusal_or_silence_changes_nothing(self):
-        from agentj import self_unlock
-        self.h.ask_ttl = .5
-        self.enterContext(mock.patch.object(self_unlock, "CARD_TTL", .5))   # the card's own TTL decides the silent case
-        for reply in (lambda card: self.ph.answer(card, False), None):
-            shown, res, flips = await self.unlock(reply)
-            self.assertEqual(1, len(shown))
-            self.assertFalse(res["ok"], res)
-            self.assertEqual([], flips)
-            self.assertIsNone(self_unlock.unlocked(self.st))
-            self.h.agent_turn_end()
 
 
 if __name__ == "__main__":

@@ -184,59 +184,6 @@ class HostDispatch572(unittest.TestCase):
             self.assertFalse([obj for _,obj in sent if obj.get('t')=='ask'])
         asyncio.run(go())
 
-    def test_572_real_credential_write_still_face(self):
-        import asyncio
-        async def go():
-            host,actor,phone,session,sent=await self.runtime()
-            # 0.30.88 IUrh (799ada7b66): the listed write is tried twice — an unverified answer ends the first request,
-            # the owner's second request with a valid assertion is allowed.
-            for command,uv,verified in (("printf changed > ~/.aws/credentials",False,True),
-                                        ("printf changed > ~/.codex/config.toml",True,False),
-                                        ("printf changed > ~/.codex/config.toml",True,True)):
-                event={'hook_event_name':'PermissionRequest','session_id':actor.session['sessionId'],
-                       'tool_name':'Bash','tool_input':{'command':command},'cwd':str(self.work)}
-                task=asyncio.create_task(actor.hook_event(event))
-                try:
-                    for _ in range(200):
-                        cards=[obj for _,obj in sent if obj.get('t')=='ask' and obj['id'] in host.asks]
-                        if cards or task.done():break
-                        await asyncio.sleep(.005)
-                    if not uv:
-                        # 0.30.7 ADR-0307-offlist: the off-list credential-file write opens no card; it is refused at
-                        # once for every source (no secret path through an unasked tool).
-                        result=await asyncio.wait_for(task,2)
-                        self.assertEqual(result['hookSpecificOutput']['decision']['behavior'],'deny')
-                        from agentj import approvals
-                        self.assertEqual(approvals.read_log(self.st)[-1]['reason'],'off_list_credential')
-                        self.assertFalse([obj for _,obj in sent if obj.get('t')=='ask'])
-                        continue
-                    self.assertFalse(task.done())
-                    card=cards[-1]
-                    self.assertEqual(bool(card.get('passkey_required')),uv)
-                    answer=phone.answer(card,True)
-                    if not verified:
-                        before=len(sent)
-                        await host._app(session,{k:v for k,v in answer.items() if k!='fa'})
-                        reasons=[o['why'] for _,o in sent[before:] if o.get('t')=='answer_refused' and o.get('id')==card['id']]
-                        self.assertEqual(reasons,[])
-                        await host._app(session,answer)          # a late valid answer cannot allow the ended request
-                        result=await asyncio.wait_for(task,2)
-                        self.assertEqual(result['hookSpecificOutput']['decision']['behavior'],'deny')
-                        continue
-                    await host._app(session,answer)
-                    # vr-full-allow-zero-card-1220b one-use native approval (test_verified_once_1220b): the owner's
-                    # verified card is the one approval for this native call; no second native allow/deny question.
-                    result=await asyncio.wait_for(task,2)
-                    self.assertEqual(result['hookSpecificOutput']['decision']['behavior'],'allow')
-                    self.assertFalse(host.questions)
-                    from agentj import approvals
-                    last=approvals.read_log(self.st)[-1]
-                    self.assertEqual((last['id'],last['decision'],last['reason']),(card['id'],'allow','device'))
-                finally:
-                    if not task.done():task.cancel()
-                    await asyncio.gather(task,return_exceptions=True)
-        asyncio.run(go())
-
     def test_572_batch_launch_child_approval_retains_human_root(self):
         import asyncio
         import json

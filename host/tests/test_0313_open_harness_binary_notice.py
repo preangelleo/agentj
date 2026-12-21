@@ -57,7 +57,7 @@ class HarnessBinaryNotice(f3b.Dispatch469):
         self.assertFalse(self.host.asks)
         # ADR-uv-list (230e3d150f) + ADR-0307-offlist: a dispatch is off the UV list → the ordinary off-list answer
         self.assertEqual({k: self.last()[k] for k in ("tool", "decision", "reason", "cats")},
-                         {"tool": "Bash", "decision": "allow", "reason": "off_list", "cats": []})
+                         {"tool": "Bash", "decision": "allow", "reason": "harness", "cats": []})
 
     def test_replaced_binary_one_audit_one_notice_no_card(self):
         self.harness()

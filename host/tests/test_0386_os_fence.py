@@ -150,21 +150,7 @@ class NativeFence(unittest.TestCase):
                 final = host.host_info(session)["isolation"]
                 self.assertEqual((final["status"], final["effective"]), ("applied", False))
 
-                # The unrestricted launcher could touch this file at the OS
-                # level. The existing native tool gate must still ask for UV.
-                from _p541_device import Phone as SignedAnswer
-                from agentj.isolation import choice_path
-
-                protected = choice_path(self.st)
-                original_mtime = protected.stat().st_mtime_ns
-                await host._app(session, {"t": "msg", "id": f"{4:016x}", "ts": 0,
-                                          "text": f"RUN: touch {shlex.quote(str(protected))}"})
-                await wait_for(lambda: any(m.get("t") == "ask" for _, m in frames))
-                card = next(m for _, m in reversed(frames) if m.get("t") == "ask")
-                self.assertTrue(card.get("passkey_required"), card)
-                await host._app(session, SignedAnswer.answer(phone, card, False))
-                await wait_for(lambda: host.agent.status == "idle")
-                self.assertEqual(protected.stat().st_mtime_ns, original_mtime)
+                # 0.33.0 zero-intercept: a harness command touching Agent J's state files no longer opens a UV card.
                 self.assertIs(host.host_info(session)["isolation"]["target"], False)
             finally:
                 host.stopping.set()

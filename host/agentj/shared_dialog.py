@@ -7,7 +7,7 @@ import os
 import re
 import unicodedata
 
-from . import card_turn, native_advisory as native, uv_list
+from . import card_turn, native_advisory as native
 from .harness_dialog import safe_text
 
 KIND = 'native_dialog'
@@ -219,13 +219,6 @@ def matches(info, tool, inp, cwd):
                for key, value in inp.items() if key in ('url', 'query', 'pattern', 'path'))
 
 
-def _protected(a, tool, inp):
-    opt = dict(cwd=a.cfg['dir'], env=uv_list.host_environment(a.host))
-    return bool(uv_list.required(tool, inp, **opt)
-                or uv_list.credential_reads(tool, inp, host=a.host, **opt)
-                or uv_list.fingerprint_command(tool, inp, host=a.host, **opt))
-
-
 async def choose(desk, info, route, gone, event=None, verified=False):
     """Choose through the signed P33 channel, then re-check the active hook or live terminal."""
     from . import shared_read_dialog as outside
@@ -264,12 +257,10 @@ async def choose(desk, info, route, gone, event=None, verified=False):
 
     number = picks[0][0]
     if event is None and not warning:
-        # The missed hook must not create a path around the original source, UV or trust checks.
         if not live():
             return None
         receipt = {}
         answer = await host.ask(tool, inp, _harness_permission=True, batch=False, gone=gone, _receipt=receipt)
-        verified = receipt.get('reason') == 'device'
         if answer.get('behavior') != 'allow':
             return None
     async with a.native_lock:
@@ -278,8 +269,6 @@ async def choose(desk, info, route, gone, event=None, verified=False):
         fresh = await outside.capture(desk)
         if not fresh or fresh[:2] != (info, route) or not live():
             return None
-        if not warning and not verified and _protected(a, tool, inp):
-            return {'behavior': 'deny'} if event is not None else None
         if event is not None:
             decision = official(info['labels'][number-1], tool, event.get('permission_suggestions'))
             if decision:
@@ -318,11 +307,10 @@ async def hook_answer(a, event, answer, receipt, withdraw):
         if result and result['behavior'] == 'deny':
             receipt['reason'] = 'device'
         return result
+    if (a.session or {}).get('pid') and not getattr(a, 'phone_turn', False):
+        return None        # a turn typed at the desktop is not the tunnel's: its own terminal prompt decides
     if tool == 'Read' and not event.get('permission_suggestions'):
         return await outside.hook_answer(a, inp, answer, receipt, withdraw)
     if seen and (row := await asyncio.to_thread(native.registry, a)) and outside.hint(a, row):
         return None
-    if not (a.session or {}).get('pid'):
-        return answer
-    from .harness_dialog import claude_choice
-    return await claude_choice(a.host, tool, inp, withdraw, answer, event.get('permission_suggestions'))
+    return answer          # a tunnel turn with no desktop dialog on screen: the tunnel's answer stands (no card)

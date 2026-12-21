@@ -309,30 +309,5 @@ class HeartbeatLines(unittest.TestCase):
                 self.assertNotIn(asked, text)
 
 
-import test_heartbeat_readonly_cards_0306 as hb  # noqa: E402
-
-
-class HeartbeatSourceCheck(hb._Base):
-    """Why the trash line says 「主线程亲自处理」: the real source typing and off-list answer (approval_offlist is not
-    patched; decide() is the off-list answer's decision) — the heartbeat's main thread is host-trust, a subagent it starts is host_read."""
-
-    async def test_main_thread_runs_trash_review_subagent_is_refused(self):
-        from agentj import approval_offlist, provenance
-        send = self.heartbeat()
-        self.h.agent.cur_send = send
-        self.h.agent_turn_start("synthetic", send)
-        for cmd in ("agentj trash review --json", "agentj trash confirm t0393synthetic"):
-            with self.subTest(cmd=cmd, who="main thread"):
-                src = approval_offlist.source(self.h)
-                self.assertEqual(src["type"], "host_heartbeat")
-                self.assertEqual(approval_offlist.decide(self.h, "Bash", {"command": cmd}, str(self.cwd), src)[0], "allow")
-            with self.subTest(cmd=cmd, who="subagent of the heartbeat"):
-                with provenance.shared_child_request(self.h.agent, provenance.system()):
-                    src = approval_offlist.source(self.h)
-                    self.assertEqual(src["trust"], "host_read")
-                decision, reason, _ = approval_offlist.decide(self.h, "Bash", {"command": cmd}, str(self.cwd), src)
-                self.assertEqual((decision, reason), ("deny", "off_list_write_host_read"))
-
-
 if __name__ == "__main__":
     unittest.main()

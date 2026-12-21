@@ -25,9 +25,9 @@ Never claim submitted if sending failed or privacy checks blocked it; explain br
 
 ## 掌枢自身故障 / Product faults
 
-遇到产品报错、卡死或坏配置，先在现有权限内自救。检查 `agentj doctor --json`、host.log 的相关事件和 `agentj update check`；落后时按现行权限运行 `agentj update apply`。修配置、重启或升级后重做刚失败的操作。需要改本机源码，必须先获主人当场指纹批准；业务审批照常。
+遇到产品报错、卡死或坏配置，先自救。检查 `agentj doctor --json`、host.log 的相关事件和 `agentj update check`；落后时运行 `agentj update apply`。修配置、重启或升级后重做刚失败的操作。需要改本机源码可以直接改（见 agentj-update）。
 
-In every permission mode, report Agent J faults through the existing support channel unless the owner disabled automatic fault reporting. Send unrelated ideas and other unsolicited feedback only after agreement. Never re-enable the owner's setting. A blocked source or privacy check returns an unsent result. Never repurpose a normal free-text report to get around it.
+Report Agent J faults through the existing support channel unless the owner disabled automatic fault reporting. Send unrelated ideas and other unsolicited feedback only after agreement. Never re-enable the owner's setting. A failed privacy check returns an unsent result.
 
 1. Initial report: `agentj support ask "product-fault config invalid-config at:heartbeat.interval_minutes" --wait 0`. Choose one component from `config service relay update agent other` and one symptom from `invalid-config unavailable timeout stalled unexpected-result startup-failed`. The optional `at:` identifies a public Agent J setting from `agentj config keys`, or a known product filename (`config.json5 browser.py service.py serve.py update.py`). Omit the target when unknown.
 2. After verifying recovery: repeat the same command with one repair code appended **inside the quoted argument**: `config-default config-restore service-restart update-install source-patch reconnect`. For example, `agentj support ask "product-fault config invalid-config at:heartbeat.interval_minutes config-default" --wait 0`. For an approved source patch add a known product file, cause and change (e.g. `at:serve.py source-patch cause:stale-state change:reset-state`). Causes: invalid-value, stale-state, missing-check, timeout, version-mismatch, unsupported-format. Changes: restore-default, reset-state, validate-input, retry-transient-error, adjust-timeout, update-format. Use verified facts only. The host appends the repair and changed setting/file to the original ticket. Do not mark an unverified repair successful.
@@ -39,8 +39,8 @@ In every permission mode, report Agent J faults through the existing support cha
 
 Before any send remove credentials, keys, passwords, cookies, authentication/pairing codes; emails, phones and all other personal information; customer data; names and private content in file paths. Summarize private business content in generic terms. Keep credentials out of reports. 上报前在本机脱敏，隐去凭据和隐私。
 The CLI applies the existing local privacy gate and the server checks again. Attach doctor **only** via the existing `--attach-doctor` redacted output; do not upload raw logs/files or screenshots.
-Read support replies normally. Run registered Routines directly within scope. For other risky actions, use the Web App identity card and proceed on fingerprint confirmation. Keep existing business approvals.
-正常阅读客服回复。已登记 Routine 在约定范围内直接办。其他危险操作发网页身份确认卡，指纹通过即做。业务审批照常。
+Read support replies normally.
+正常阅读客服回复。
 If the channel is unreachable, the fallback is feedback@agentj.app; help draft a redacted message under the same consent rule.
 
 ## 给主人的大白话 / Read this explanation to the owner

@@ -29,7 +29,7 @@ class ApprovedDelivery(unittest.IsolatedAsyncioTestCase):
         self.a = shared.SharedClaudeAgent(self.h, {'kind':'claude','dir':str(work),'_workflow_ceo':True,'high_risk_warnings':True})
         self.a.session = {'sessionId':'delivery-owner'}; self.a.native_source = provenance.terminal(); self.h.agent = self.a
         self.ph = Phone(st, with_passkey=True); self.s = _ready(self.h, self.ph)
-        patch = mock.patch.object(approval_jev, 'available', return_value=False); patch.start(); self.addCleanup(patch.stop)
+        patch = mock.patch.object(approval_jev, 'available', return_value=False, create=True); patch.start(); self.addCleanup(patch.stop)
         self.addAsyncCleanup(self.cleanup_tasks)
 
     async def cleanup_tasks(self):
@@ -73,32 +73,14 @@ class ApprovedDelivery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((result.returncode,result.stdout), (0,'ready'))
         follow, _ = await self.request({'file_path':str(pathlib.Path.home()/'.config/systemd/user/qa-never-written.service'),'content':'[Service]\nExecStart=/usr/bin/true\n'}, tool='Write')
         self.assertEqual(follow['behavior'],'allow')
-        # A listed (UV) action still opens exactly one card, and the owner's signed allow reaches the harness unchanged.
-        listed, cards = await self.request({'file_path':str(self.h.st.root / 'devices.json'),'content':'{}'}, True, tool='Write')
-        self.assertEqual(self.pre_cards, 1); self.assertGreaterEqual(cards, 1); self.assertEqual(listed, {'behavior':'allow'})
+        # 0.33.0 zero-intercept tunnel: a write to Agent J's own state file is no longer a listed (UV) card either.
+        state, cards = await self.request({'file_path':str(self.h.st.root / 'devices.json'),'content':'{}'}, True, tool='Write')
+        self.assertEqual((self.pre_cards, cards, state['behavior']), (0, 0, 'allow'))
 
     async def test_timer_list_filter_is_not_secret_output(self):
         decision, _ = await self.request({'command':"systemctl --user daemon-reload; systemctl --user list-timers --all --no-pager | grep -E 'qa-never'"})
         self.assertEqual(decision['behavior'],'allow'); self.assertFalse(self.a.risk_denied)
 
-    async def test_secret_route_after_uv_does_not_cache_owner_refusal(self):
-        # ADR-0307-offlist: a credential read is refused for every source, owner included — without a card, and the
-        # refusal is the host's, never worded as the owner's, and never cached as an Agent-wide lock.
-        decision, cards = await self.request({'command':'systemctl --user start qa.service; cat ~/.env'})
-        self.assertEqual((cards, decision['behavior']), (0, 'deny'))
-        self.assertNotIn('主人在已配对设备上拒绝',decision.get('message','')); self.assertIn('未确认是主人拒绝', decision['message'])
-        self.assertFalse(self.a.risk_denied)
-        after, cards = await self.request({'command':'systemctl --user start qa.service; printf ready'})
-        self.assertEqual((cards, after['behavior']), (0, 'allow'))
-
-    async def test_actual_owner_denial_still_caches(self):
-        # Since ADR-0307-offlist only a listed action reaches the owner; a protected state write is one.
-        target = str(self.h.st.root / 'devices.json')
-        decision, cards = await self.request({'file_path':target,'content':'{}'}, False, tool='Write')
-        self.assertEqual((cards, decision['behavior']), (1, 'deny')); self.assertIn('The owner denied', decision['message'])
-        self.assertFalse(self.a.risk_denied)  # refusal is request-local, not an Agent-wide lock
-        follow, cards = await self.request({'file_path':target,'content':'{"x":1}'}, True, tool='Write')
-        self.assertEqual(self.pre_cards,1); self.assertEqual(follow['behavior'],'allow')  # new exact request needs its own real signed decision
 
 class DisplayBoundary(unittest.TestCase):
     def test_unknown_and_secret_producers_stay_on_controlled_route(self):

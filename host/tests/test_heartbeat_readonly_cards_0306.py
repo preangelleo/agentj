@@ -4,6 +4,8 @@ Field case (Codex, 0.30.5): a heartbeat turn's `agentj card todo due` and a read
 agentj-config/SKILL.md each opened a card; the 「有疑问」 explanation turn reading agentj-config opened another (loop).
 Real Host + real list_approval; the Codex path goes through CodexAgent._dispatch_request, the Claude path through
 Host._perm_ask (the permission-prompt connection). Synthetic state, HOME and device only.
+0.33.0 zero-intercept tunnel: every harness call in these turns is passed on with no card (reason "harness"); the
+state-dir / credential refusals and the Host-UV card for Agent J's control files are gone.
 """
 import _hermetic
 from _testtmp import TEST_TMP
@@ -142,16 +144,16 @@ class ClaudePath(_Base):
                 self.assertEqual('none', kind); self.assertEqual('allow', answers[-1]['behavior'])
                 kind, _, _ = await self.ask(make(), 'Bash', {'command': 'head -n 50 ' + self.skill()})
                 self.assertEqual('none', kind)
-                # 0.30.7: a raw log in Agent J's state dir is refused (security r2 N1) — still no card.
+                # 0.33.0: a raw log in Agent J's state dir is passed on like any other read — no card.
                 kind, _, answers = await self.ask(make(), 'Bash', {'command': 'tail -n 50 ' + str(self.logs / 'job.log')})
-                self.assertEqual('none', kind); self.assertEqual('deny', answers[-1]['behavior'])
+                self.assertEqual('none', kind); self.assertEqual('allow', answers[-1]['behavior'])
 
     async def test_explain_turn_reads_agentj_config_without_card(self):
         kind, _, answers = await self.ask(self.explain(self.h.agent), 'Read', {'file_path': self.skill('.claude/skills')})
         self.assertEqual('none', kind); self.assertEqual('allow', answers[-1]['behavior'])
-        # 0.30.7: the private state dir is refused without a card.
+        # 0.33.0: the state dir is passed on too, without a card.
         kind, _, answers = await self.ask(self.explain(self.h.agent), 'Read', {'file_path': str(self.logs / 'job.log')})
-        self.assertEqual('none', kind); self.assertEqual('deny', answers[-1]['behavior'])
+        self.assertEqual('none', kind); self.assertEqual('allow', answers[-1]['behavior'])
 
     async def test_heartbeat_writes_and_uv_list_are_not_borrowed(self):
         for tool, inp in (('Bash', {'command': 'rm -rf ' + str(self.root / 'nothing')}),
@@ -166,20 +168,21 @@ class ClaudePath(_Base):
                           ('Read', {'file_path': str(self.cwd / 'notes.md')}),
                           ('Write', {'file_path': self.skill('.claude/skills'), 'content': 'x'})):
             with self.subTest(inp=inp):
-                # 0.30.7 ADR-0307-offlist: a heartbeat is 「已核实 · 主机」 — an off-list action never opens a card.
-                # Credential files are refused for every source; other off-list actions run as the harness would.
+                # 0.33.0 zero-intercept tunnel: a heartbeat's harness call never opens a card and is never refused by
+                # content (credential files included); the harness's own settings decide.
                 kind, _, answers = await self.ask(self.heartbeat(), tool, inp)
                 self.assertEqual('none', kind, answers)
-                cred = 'id_synthetic' in str(inp) or '.env' in str(inp)
-                self.assertEqual('deny' if cred else 'allow', answers[-1]['behavior'], inp)
+                self.assertEqual('allow', answers[-1]['behavior'], inp)
+        # A harness Write to Agent J's own control file is no longer a Host-UV card (write_targets removed).
         target = str(self.st.root / 'devices.json')
-        self.assertTrue(uv_list.required('Write', {'file_path': target, 'content': '{}'}, cwd=str(self.cwd),
-                                         env=uv_list.host_environment(self.h)))
-        kind, uv, _ = await self.ask(self.heartbeat(), 'Write', {'file_path': target, 'content': '{}'})
-        self.assertEqual(('card', True), (kind, uv))
+        self.assertFalse(uv_list.required('Write', {'file_path': target, 'content': '{}'}, cwd=str(self.cwd),
+                                          env=uv_list.host_environment(self.h)))
+        kind, _, answers = await self.ask(self.heartbeat(), 'Write', {'file_path': target, 'content': '{}'})
+        self.assertEqual(('none', 'allow'), (kind, answers[-1]['behavior']))
 
     async def test_security_r1_negatives_keep_card(self):
-        """Security review r1 M1–M3, F3, F4: exec / recursive / follow / foreign or linked logs / journal → card."""
+        """Security review r1 M1–M3, F3, F4: exec / recursive / follow / foreign or linked logs / journal → card.
+        0.33.0 zero-intercept tunnel: all of them are passed on with no card; nothing here is executed."""
         log = str(self.logs / 'job.log')
         os.link(self.logs / 'job.log', self.logs / 'twin.log')
         for name, command in (('sed e', "sed -n '1e touch " + str(self.root / 'pwn') + "' " + log),
@@ -203,8 +206,7 @@ class ClaudePath(_Base):
             with self.subTest(case=name):
                 kind, _, answers = await self.ask(self.heartbeat(), 'Bash', {'command': command})
                 self.assertEqual('none', kind, answers)          # 0.30.7: zero cards off the list
-                if str(self.logs) in command:
-                    self.assertEqual('deny', answers[-1]['behavior'], command)   # private state dir: refused
+                self.assertEqual('allow', answers[-1]['behavior'], command)     # 0.33.0: never refused by content
         self.assertFalse((self.root / 'pwn').exists())
         # Security r2 N1: third-party stores under the state dir (a Chromium login profile's LevelDB log).
         leveldb = self.st.root / 'browser' / 'profile' / 'Default' / 'Local Storage' / 'leveldb'
@@ -216,8 +218,7 @@ class ClaudePath(_Base):
             with self.subTest(log=inp):
                 kind, _, answers = await self.ask(self.heartbeat(), tool, inp)
                 self.assertEqual('none', kind)
-                # host.log is the one closed, host-written, redacted file (ADR-0307-offlist); the rest is refused.
-                self.assertEqual('allow' if 'host.log' in str(inp) else 'deny', answers[-1]['behavior'], inp)
+                self.assertEqual('allow', answers[-1]['behavior'], inp)     # 0.33.0: no state-dir refusal
         kind, _, answers = await self.ask(self.heartbeat(), 'Read', {'file_path': str(self.outside / 'job.log')})
         self.assertEqual(('none', 'allow'), (kind, answers[-1]['behavior']))
 
@@ -231,7 +232,7 @@ class ClaudePath(_Base):
                 kind, _, answers = await self.ask(make(), 'Bash', {'command': 'agentj card todo add --text x'})
                 self.assertEqual(('none', 'allow'), (kind, answers[-1]['behavior']))
                 row = approvals.read_log(self.st)[-1]
-                self.assertEqual((row['source'], row['reason']), (source, 'off_list'))
+                self.assertEqual((row['source'], row['reason']), (source, 'harness'))
 
     async def test_forged_attributes_do_not_make_a_heartbeat(self):
         s = compose.Send('dev', 'sid', 1, text='x', by='heartbeat')
@@ -240,14 +241,14 @@ class ClaudePath(_Base):
         self.assertIsNone(host_turns.kind(self.h))
         self.assertEqual(('host_system', 'host_read'), (approval_offlist.source(self.h)['type'], approval_offlist.source(self.h)['trust']))
         kind, _, answers = await self.ask(s, 'Bash', {'command': 'agentj card todo add --text x'})
-        self.assertEqual(('none', 'deny'), (kind, answers[-1]['behavior']))   # 0.30.7: not a heartbeat → no write; no card
+        self.assertEqual(('none', 'allow'), (kind, answers[-1]['behavior']))   # 0.33.0: labelled host_system, passed on
         # A phone turn whose Send says by='approval-review' without a host outbox record is no explanation turn.
         s = compose.Send('approval-review', 'f' * 32, 1, text='x', by='approval-review')
         s.source = provenance.system(); s.approval_review = {'id': 'x', 'event_id': 'f' * 32, 'op': 'question'}
         self.h.agent.cur_send = s
         self.assertIsNone(host_turns.kind(self.h))
         kind, _, answers = await self.ask(s, 'Write', {'file_path': str(self.cwd / 'x.md'), 'content': 'x'})
-        self.assertEqual(('none', 'deny'), (kind, answers[-1]['behavior']))
+        self.assertEqual(('none', 'allow'), (kind, answers[-1]['behavior']))   # 0.33.0: passed on, no card
 
     async def test_task_scope_inside_heartbeat_keeps_card(self):
         self.h.agent.cur_send = self.heartbeat()
@@ -306,10 +307,10 @@ class CodexPath(_Base):
 
     async def test_writes_unknown_turns_and_other_adapters_keep_card(self):
         a = self.codex(); self.h.agent = a
-        # 0.30.7 ADR-0307-offlist: zero cards; ordinary writes run, credentials are refused.
+        # 0.30.7 ADR-0307-offlist: zero cards; 0.33.0 zero-intercept: credential reads are passed on as well.
         for send, command, want in ((self.heartbeat(), 'agentj card todo add --text synthetic', 'accept'),
                                     (self.heartbeat(), 'touch ' + str(self.root / 'x'), 'accept'),
-                                    (self.heartbeat(), 'cat ' + str(self.secret), 'decline'),
+                                    (self.heartbeat(), 'cat ' + str(self.secret), 'accept'),
                                     (self.unknown(), 'agentj card todo due', 'accept'),
                                     (self.unknown(), 'touch ' + str(self.root / 'x'), 'accept'),
                                     (self.webhook(), 'agentj card todo due', 'accept'),
@@ -326,7 +327,7 @@ class CodexPath(_Base):
         kind, result = await self.request(ceo, self.h.agent.cur_send, 'touch ' + str(self.root / 'ceo'))
         self.assertEqual(('none', 'accept'), (kind, result.get('decision')))
         row = approvals.read_log(self.st)[-1]
-        self.assertEqual((row['source'], row['reason']), ('unknown', 'off_list'))
+        self.assertEqual((row['source'], row['reason']), ('unknown', 'harness'))
 
 
 class ReadShapes(unittest.TestCase):

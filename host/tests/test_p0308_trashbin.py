@@ -373,48 +373,6 @@ class ProtectedSet(Base):
             self.assertEqual(trash.put(".claude/skills")["status"], "trashed")
 
 
-class OperandAdapter(Base):
-    """`agentj delete|rm|trash <paths>` / `agentj trash restore <id>` are write operands for the danger hook, RiskGuard
-    and NativePathGuard (uv_list.protected_targets) exactly like `rm <path>`; ordinary paths add no card."""
-    def hits(self, command, cwd):
-        from agentj import uv_list
-        return uv_list.protected_targets("Bash", {"command": command}, cwd=str(cwd), env=dict(os.environ))
-
-    def test_agentj_shapes_reach_protected_targets(self):
-        project = self.work / "proj"
-        (project / ".claude").mkdir(parents=True)
-        (self.home / ".claude").mkdir()
-        home_s = os.path.realpath(self.home / ".claude/settings.json")
-        proj_s = os.path.realpath(project / ".claude/settings.json")
-        for command, want in (("rm ~/.claude/settings.json", home_s), ("agentj delete ~/.claude/settings.json", home_s),
-                              ("agentj rm .claude/settings.json", proj_s), ("agentj delete -rf -- .claude", None),
-                              ("python3 -m agentj delete ~/.claude/settings.json", home_s),
-                              ("agentj trash -- .claude/settings.json", proj_s),
-                              ("agentj trash .claude/settings.json", proj_s),
-                              ("cd /tmp && sh -c 'agentj rm ~/.claude/settings.json'", home_s)):
-            with self.subTest(command=command):
-                got = self.hits(command, project)
-                self.assertTrue(got, command)
-                if want:
-                    self.assertIn(want, got)
-        for command in ("agentj delete notes.md", "agentj trash list", "agentj trash review --json",
-                        "agentj trash confirm 20261111T000000-abcdef12", "agentj trash restore 20261111T000000-abcdef12",
-                        "echo agentj delete ~/.claude/settings.json", "agentj status"):
-            with self.subTest(command=command):
-                self.assertEqual(self.hits(command, project), [])
-
-    def test_restore_operand_is_the_recorded_path(self):
-        project = self.work / "proj"
-        (project / ".claude").mkdir(parents=True)
-        eid = trash.put(str(self.file("p.json")))["id"]
-        self.assertEqual(self.hits(f"agentj trash restore {eid}", project), [])
-        m = self.meta(eid)
-        m["path"] = str(project / ".claude/settings.local.json")
-        (self.base / trash.ENTRIES / eid / trash.META).write_text(json.dumps(m))
-        self.assertEqual(self.hits(f"agentj trash restore {eid}", project),
-                         [os.path.realpath(project / ".claude/settings.local.json")])
-
-
 class Hardening(Base):
     def test_list_escapes_newlines_and_control_chars(self):
         p = self.file("a\n20991231T000000-deadbeef  held       file  0  main_session  23h  /forged\x1b[2J")
@@ -770,90 +728,6 @@ class InventoryR2(Base):
             state_paths.trash_dir()
 
 
-class PreToolR2(Base):
-    """Security r2 H1/L2/L3: interpreter flags and --instance do not hide the verb; `agentj delete <protected>` is a
-    hook DENY (not a card); `rm`/`mv` unchanged."""
-    def refusal(self, command, cwd=None):
-        from agentj import uv_list
-        return uv_list.agentj_delete_refusal("Bash", {"command": command}, cwd=str(cwd or self.work))
-
-    def test_args_strip_instance_and_interpreter_flags(self):
-        from agentj import uv_list
-        for name, args, want in (
-                ("agentj", ["--instance", "2", "delete", "x"], ["delete", "x"]),
-                ("agentj", ["--instance=3", "rm", "x"], ["rm", "x"]),
-                ("agentj", ["delete", "--instance", "2", "x"], ["delete", "x"]),
-                ("agentj", ["delete", "--", "--instance", "x"], ["delete", "--", "--instance", "x"]),
-                ("python3", ["-I", "-m", "agentj", "delete", "x"], ["delete", "x"]),
-                ("python3", ["-I", "-B", "-E", "-s", "-S", "-u", "-O", "-OO", "-X", "utf8", "-W", "ignore", "-m",
-                             "agentj", "--instance", "2", "trash", "x"], ["trash", "x"]),
-                ("python3.13", ["-IBm", "agentj.cli", "rm", "x"], ["rm", "x"]),
-                ("python", ["-Xdev", "-magentj", "delete", "x"], ["delete", "x"]),
-                ("python3", ["-c", "print(1)", "-m", "agentj"], None),
-                ("python3", ["-m", "other", "delete", "x"], None)):
-            with self.subTest(args=args):
-                self.assertEqual(uv_list._agentj_args(name, args), want)
-
-    def test_protected_and_credential_operands_are_denied(self):
-        (self.home / ".claude").mkdir()
-        (self.home / ".claude/settings.json").write_text("{}")
-        cfg = self.home / ".config/agentj/config.json5"
-        cfg.parent.mkdir(parents=True)
-        cfg.write_text("{}")
-        cred = self.home / "coding/.env"
-        cred.parent.mkdir()
-        cred.write_text("K=v")
-        env2 = self.home / ".config/systemd/user/agentj-2.env"
-        env2.parent.mkdir(parents=True)
-        env2.write_text("K=v")
-        from agentj import uv_list
-        for command in (f"agentj --instance 2 delete {cfg}", "python3 -I -m agentj delete ~/.claude/settings.json",
-                        "python3 -X utf8 -Im agentj rm ~/.claude/settings.json",
-                        f"AGENTJ_INSTANCE=2 agentj delete {cfg}", f"env XDG_CONFIG_HOME=/x agentj delete {cfg}",
-                        "agentj delete ~/coding/.env", f"agentj trash -- {env2}", "agentj rm -rf ~/coding",
-                        f"agentj delete {os.environ['AGENTJ_STATE_DIR']}/devices.json"):
-            with self.subTest(command=command):
-                self.assertEqual(self.refusal(command), uv_list.AGENTJ_DELETE_HINT)
-        self.assertIn("Agent J will not move it; the owner removes it locally", uv_list.AGENTJ_DELETE_HINT)
-        for command in ("agentj delete notes.md", "rm ~/.claude/settings.json", "mv ~/.claude/settings.json /tmp/x",
-                        "agentj trash list", "echo agentj delete ~/coding/.env"):
-            with self.subTest(command=command):
-                self.assertIsNone(self.refusal(command))
-        # rm keeps its card (protected_targets), unchanged
-        self.assertTrue(uv_list.protected_targets("Bash", {"command": "rm ~/.claude/settings.json"}, cwd=str(self.work),
-                                                  env=dict(os.environ)))
-
-    def test_restore_to_a_forged_protected_path_is_denied(self):
-        (self.home / ".claude").mkdir()
-        eid = trash.put(str(self.file("p.json")))["id"]
-        m = self.meta(eid)
-        m["path"] = str(self.home / ".claude/settings.local.json")
-        (self.base / trash.ENTRIES / eid / trash.META).write_text(json.dumps(m))
-        from agentj import uv_list
-        self.assertEqual(self.refusal(f"agentj trash restore {eid}"), uv_list.AGENTJ_DELETE_HINT)
-
-    def test_risk_guard_denies_without_a_card(self):
-        import asyncio
-        from agentj import shared_risk, uv_list
-        (self.home / ".claude").mkdir()
-        (self.home / ".claude/settings.json").write_text("{}")
-        a = mock.Mock(kind="claude", cfg={"dir": str(self.work)})
-        a.host.stopped.return_value = False
-        a.host.ask = mock.AsyncMock(return_value={"behavior": "allow"})
-        a.host.preferences = {}
-        a.host.st.root = pathlib.Path(os.environ["AGENTJ_STATE_DIR"])
-        g = shared_risk.RiskGuard(a)
-        ok = asyncio.run(g.check("Bash", {"command": "python3 -I -m agentj delete ~/.claude/settings.json"}))
-        self.assertFalse(ok)
-        self.assertEqual(g.reason(), uv_list.AGENTJ_DELETE_HINT)
-        a.host.ask.assert_not_called()
-        n = shared_risk.NativePathGuard(a)
-        out = asyncio.run(n.hook_event({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(self.work),
-                                        "tool_input": {"command": "agentj --instance 2 rm ~/.claude/settings.json"}}))
-        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
-        a.host.ask.assert_not_called()
-
-
 class EntriesUnreadableR2(Base):
     """Security r2 H2: the payloads under entries/ are never read through a tool."""
     def test_reads_under_entries_denied(self):
@@ -886,9 +760,6 @@ class MetaAndTickR2(Base):
         self.assertEqual([m["id"] for m in trash.entries()], [sus])
         self.assertIn("agentj trash review --json", trash.heartbeat_line("en"))
         self.assertIsNone(trash.original_path(eid))
-        from agentj import uv_list
-        self.assertEqual(uv_list.protected_targets("Bash", {"command": f"agentj trash restore {eid}"},
-                                                   cwd=str(self.work), env=dict(os.environ)), [])
         r = trash.sweep(now=time.time() + 2 * DAY)
         self.assertEqual(r["errors"], 0)
         self.assertTrue(entry.is_dir() and (entry / trash.ITEM).exists())     # skipped, never permanently deleted

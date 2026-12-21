@@ -23,12 +23,12 @@ class Metadata(Base):
 
     def assert_read_only_audit(self, source):
         done = self.done()
-        self.assertEqual((done['source_type'], done['trust']), (source, 'host_read'))
+        self.assertEqual(done['source_type'], source)
         self.assertEqual((done['decision'], done['reason'], done['card']),
-                         ('allow', 'off_list_read', False))
+                         ('allow', 'harness', False))
         audit = self.last()
         self.assertEqual((audit['id'], audit['source'], audit['decision'], audit['reason']),
-                         (done['id'], source, 'allow', 'off_list_read'))
+                         (done['id'], source, 'allow', 'harness'))
         self.assertFalse(self.cards())
 
     def test_avatar_ordinary_auto_keeps_avatar_audit_source(self):

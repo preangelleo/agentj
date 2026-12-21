@@ -67,41 +67,16 @@ class RefusalIntent(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(f.a.risk_denied,set())
 
 
-class RiskCache(unittest.IsolatedAsyncioTestCase):
-    async def test_native_risk_guard_only_caches_confirmed_owner_denial(self):
-        from types import SimpleNamespace as NS
-        from unittest.mock import Mock,AsyncMock
-        from agentj.shared_risk import RiskGuard
-        # 0.30.0 (230e3d150f): RiskGuard is a pre-tool observer that answers most calls itself and sends only
-        # protected-target and fingerprint-list calls to Host.ask (agentjarvis/ARCHITECTURE.md), without a receipt and
-        # without any denial cache. A home-directory key outside the closed credential inventory is the harness's call,
-        # so the case uses a fingerprint-list (money-moving) call: every attempt reaches Host.ask, whatever the refusal.
-        from agentj.list_approval import NativeContext
-        for why in ('timeout','agent_gone','serve_stop','unknown','device'):
-            host=Mock();host.lang='en';host.stopped.return_value=False;host.st.sign_key.return_value='fixture'
-            adapter=NS(host=host,cfg={'dir':'/tmp'},kind='codex')
-            async def ask(*args,**kwargs):
-                if isinstance(kwargs.get('_receipt'),dict):kwargs['_receipt']['reason']=why
-                return {'behavior':'deny'}
-            host.ask=AsyncMock(side_effect=ask)
-            guard=RiskGuard(adapter)
-            for _ in range(2):self.assertFalse(await guard.check('Bash',{'command':'stripe charges create --amount 100'}))
-            self.assertEqual(host.ask.await_count,2,why)
-            for call in host.ask.await_args_list:
-                self.assertEqual((call.kwargs['batch'],call.kwargs['_harness_permission']),(False,True))
-                self.assertIsInstance(call.kwargs['_native_context'],NativeContext)
-            self.assertEqual(guard.denied,set())
-
 class HostReceipt(unittest.IsolatedAsyncioTestCase):
     async def test_actual_host_receipt_distinguishes_timeout_from_cancel(self):
         import json
         import test_0280_ordinary_maintenance as setup
         f=setup.Maintenance();await f.asyncSetUp();f._asyncioRunner=self._asyncioRunner;self.addCleanup(f.doCleanups)
-        # 0.30.7 ADR-0307-offlist: the subject is the card's timeout/cancel receipt; keep Bash a listed (tap) card.
-        from _listed_cards import listed;listed(self,'Bash')
+        # 0.33.0 zero-intercept: a harness Bash call never cards; the subject is the card's timeout/cancel receipt, so use
+        # one of Agent J's own fingerprint commands (uv_list.COMMANDS) as the card.
         for cancelled in (False,True):
             receipt={};gone=asyncio.get_running_loop().create_future() if cancelled else None
-            task=asyncio.create_task(f.host.ask('Bash',{'command':'stripe charges create --amount 100'},gone=gone,_receipt=receipt))
+            task=asyncio.create_task(f.host.ask('agentj secret send',{'name':'SYNTHETIC_NOT_READ'},gone=gone,_receipt=receipt))
             if cancelled:
                 for _ in range(100):
                     if f.host.asks:break

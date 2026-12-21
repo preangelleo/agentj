@@ -3,8 +3,8 @@ name: agentj-pair
 description: Guide the owner through pairing an Agent J remote (phone or browser). Mandatory after account binding during installation — two required remotes, this computer's browser and a phone remote. Triggers include 添加遥控器、配对手机、绑定成功、还差哪一步、add a remote, pair my phone, what's next.
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 # Pair a remote on the owner's computer
 

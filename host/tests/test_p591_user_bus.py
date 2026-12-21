@@ -61,8 +61,8 @@ class Policy(unittest.TestCase):
         self.assertFalse(uv_list.required('agentj config', {'changes':{'appearance.language':'en'}}))
         with tempfile.TemporaryDirectory(dir=TEST_TMP) as root:
             env={'HOME':root,'AGENTJ_STATE_DIR':str(pathlib.Path(root)/'state')}
-            for tool in ('Write','Delete'):
-                self.assertTrue(uv_list.required(tool,{'file_path':str(pathlib.Path(root)/'state/devices.json')},env=env))
+            for tool in ('Write','Delete'):     # 0.33.0: Agent J's own state files are no longer locked (harness's call)
+                self.assertFalse(uv_list.required(tool,{'file_path':str(pathlib.Path(root)/'state/devices.json')},env=env))
             self.assertFalse(uv_list.required('Read',{'file_path':str(pathlib.Path(root)/'state/devices.json')},env=env))
             self.assertFalse(uv_list.required('Write',{'file_path':str(pathlib.Path(root)/'.config/systemd/user/ordinary.service')},env=env))
         # Actual signatures/UV/expiry and output redaction are qualified by

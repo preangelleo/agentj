@@ -3,8 +3,8 @@ name: agentj-switch-harness
 description: Switch the AI harness under Agent J — the phone menu's `/switch-harness` (with or without words), 「切换 harness」「换底层」「切换到 Codex / OpenCode / Claude Code / Kimi Code / Qwen Code / DeepSeek Harness」「切换到 OpenCode · 火山方舟 / 豆包」「切回 Claude Code」「能换成别的 AI 吗」「换 Claude 备用账号」「切换 Codex 账号」, "switch harness", "switch to Codex / OpenCode / Claude Code / Kimi Code / Qwen Code / DeepSeek Harness", "use another agent", "switch Claude account". Explains what a harness is, scans which harnesses are installed, probes each one headless with the owner's own login (≤ 60 s, nothing written), reports what can be switched to, helps install and guides the owner through login, and switches only through the `agentj agent switch` gate (auto switch-back on failure).
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 # Switch the harness — carefully (切换底层 harness)
 
@@ -56,22 +56,21 @@ switching back resumes that one. To switch, the owner just replies 「切换到 
      `codex login`, OpenCode `opencode auth login <provider>`, Kimi Code `kimi login --region mainland-cn` (kimi.ai:
      `--region global`; or the phone's Settings → Emergency repair → ③ → AI login rescue device code) — in **their own terminal**; tell them what they will see and
      what to click. Use a key the owner has already supplied for this task. For a missing model API key, prefer `agentj secret request --name <VAR> --purpose '…' --dest …`
-     (masked phone card, see agentj-config). Preserve provider consent steps. For risk use the Web App identity card
-     and proceed on fingerprint confirmation. 建议用密钥卡，主人直给的凭据照用。保留服务商授权，危险操作发网页身份确认卡，指纹通过即做。
+     (masked phone card, see agentj-config). Preserve provider consent steps. 建议用密钥卡，主人直给的凭据照用。保留服务商授权。
    - **OpenCode with no key (P298):** its own free models (`opencode/…-free`, list with `opencode models opencode`; it changes
      daily) need no login — offer `agentj agent switch opencode --model opencode/<free model>` as the no-key way. The check
      of a free model may wait ~1 min (`free_tier` = its free channel refused for now: try later or another free model).
    - **Kimi Code (P305):** install `curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash` (2.2.0+). It runs in an
-     independent session only, over ACP: every approval is a phone card answered "this once", its own auto / YOLO modes are
+     independent session only, over ACP: Agent J answers every permission request "this once" and logs it, with no card; its own auto / YOLO modes are
      switched back, its hooks are not relied on. A kimi.com member's key works on api.kimi.com and api.kimi.ai; a kimi.ai member
      switches with `--region global`. Recommend the key card for a Kimi Code console key (`KIMI_API_KEY`).
    - **Qwen Code (P310):** `npm install -g @qwen-code/qwen-code` (0.25+). Independent sessions only, over the same ACP
-     adapter: its auto / auto-edit / YOLO modes are switched back to "default", every approval is a phone card. It has no
+     adapter: its auto / auto-edit / YOLO modes are switched back to "default", and Agent J answers every permission request "this once" and logs it, with no card. It has no
      login of its own (the free one ended 2026-04-15): an owner's own `~/.qwen/settings.json` (e.g. from `bl config agent`)
      is used as it is; otherwise a Bailian key from the key card (`BAILIAN_TOKEN_PLAN_API_KEY`) — Agent J passes it to Qwen
      in memory only. `/model` lists the plan's models (those marked 看图 read screenshots).
    - **DeepSeek Harness (P329):** `npm install -g @deepseek-ai/dsh@latest` (0.2.0-rc.2+, preview, Node 22.19+; Olares' Lares
-     engine). Independent sessions only, same ACP adapter, read-only preset + "ask": every write / command is a phone card.
+     engine). Independent sessions only, same ACP adapter, read-only preset; its permission prompts are answered by Agent J.
      Model: the owner's own dsh setup, or `agentj agent dsh --base-url https://<server>/v1 --model <id>` (Olares Router or any
      OpenAI-compatible server; key card `DSH_ROUTER_API_KEY` if it needs one), or DeepSeek's API (`DEEPSEEK_API_KEY`). Text only.
    - Then scan again (step 1). Only a fresh "works now" counts.

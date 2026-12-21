@@ -28,8 +28,8 @@ class ContextSubmission(unittest.IsolatedAsyncioTestCase):
         return task, ask
 
     async def test_hook_context_valid_signed_uv_allow(self):
+        # 0.33.0 zero-intercept: a harness command carries no fingerprint of its own; the listed tap card is the vehicle.
         task, ask = await self.scoped(command='git push --force origin synthetic')
-        self.assertTrue(ask.require_passkey)
         await self.h._app(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
         self.assertTrue(ask.fut.done(),self.sent)
         self.assertEqual((await task)['behavior'],'allow')
@@ -75,31 +75,6 @@ class ContextSubmission(unittest.IsolatedAsyncioTestCase):
         await self.h._app(self.s,obj)
         self.assertFalse(ask.fut.done())
         self.assertEqual(self.sent[-1][1]['why'],'bad_signature')
-
-    async def test_hook_context_missing_uv_refused(self):
-        # Ordinary rm is left to the original native policy.
-        from agentj import danger
-        from test_p551_confirm_levels import HookHarness
-        from test_0313_open_delete_redirect import deletion_audit
-        with deletion_audit(self):
-            self.assertIsNone(HookHarness.run_hook(self, [danger.encode_extra([]), 'policy-only'], 'Bash',
-                                                  {'command': 'rm -rf /synthetic/old'}))
-        task, ask = await self.scoped(command='git push --force origin synthetic')
-        self.assertTrue(ask.require_passkey)
-        signed = self.ph.answer(self.h._ask_msg(ask, self.s), True)
-        obj = dict(signed)
-        self.assertTrue(obj.pop('fa'))
-        await self.h._app(self.s, obj)
-        # 799ada7b66, Command card close and verification outcomes: failed owner UV retires the request.
-        self.assertTrue(ask.fut.done())
-        self.assertEqual(ask.fut.result()[0], 'deny')
-        result = await task
-        self.assertEqual((result['behavior'], result['reason']), ('deny', 'verification_failed'))
-        self.assertFalse(ask.uv_ok)
-        await self.h._app(self.s, signed)
-        self.assertNotIn(ask.rid, self.h.asks)
-        self.assertEqual(ask.fut.result()[0], 'deny')
-        self.assertFalse(ask.uv_ok)
 
 class ReservationRelease(unittest.TestCase):
     def setUp(self):

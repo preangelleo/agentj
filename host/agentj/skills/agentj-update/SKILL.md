@@ -1,31 +1,27 @@
 ---
 name: agentj-update
-description: Upgrade Agent J when the owner asks to update it; unlock Agent J's own code when the owner wants to change it (「改 Agent J 的代码」).
+description: Upgrade Agent J when the owner asks to update it; how local edits to Agent J's own code survive upgrades (「改 Agent J 的代码」).
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 The owner's explicit update request authorizes installation, service restart and doctor.
 Run `agentj update apply` (F14, non-interactive). Do not assemble uv/pip commands.
 If the owner asks from a paired phone and the Agent cannot write to the installation, `reason: upgrade_card_ready` means the phone is waiting for a tap. Ask the owner to tap **Upgrade now**. The host verifies the signed release and reports the running version after restart.
 主人在配对手机上要求升级时，如果安装目录只读，`reason: upgrade_card_ready` 表示手机升级卡已打开。请主人点「现在升级」，主机会验证签名，重启后回报实际版本。
 
-## 主人要改 Agent J 自己的代码 / Owner wants to change Agent J's own code
-Agent J 的程序文件对 Agent 只读，只是防误改（写入会报 Read-only file system），不是安全违规。遇到 bug 或主人想更好用，**鼓励**在主人手机 Face ID（UV）确认后直接改本机底层代码，不要劝退：
-- **解锁**：运行 `agentj unlock-self --for 30m`（手机 Face ID 确认一次；改过的代码会直接影响 Agent J 自己，包括审批和配对怎么执行；状态、配对、审批、服务单元和 env 始终只读）。解锁时自动备份当前版本基线。到期或使用 `--off` 后，Linux 自动恢复只读。Mac 上，解锁期间新开的会话，重启后才恢复隔离。请提醒主人重启这些会话。
-- **修 bug（不丢且不冲突）**：改完运行 `agentj unlock-self --record --summary "说明"`（或 `--off` / 升级前自动记录），生成统一 diff 补丁并记入本地自改清单 `<state>/local-edits/manifest.json`，修完照旧经 feedback 反馈官方。升级后 `agentj doctor` 和 `agentj unlock-self --check` 会自动核对：官方新版已修同一处则提示「已由官方修复，本地补丁已归档」；未修则提示并在解锁后一键重打（`agentj unlock-self --reapply <id>`）。
-- **新功能（独立存放、不被升级覆盖）**：不要改包内文件，放进独立扩展目录 `~/.agentj-local/`（运行 `agentj unlock-self --ext-dir` 初始化和查看）：
-  - `~/.agentj-local/skills/<name>/SKILL.md`：本地技能（软链或放到 `~/.agents/skills/`、`~/.claude/skills/`、`~/.config/opencode/skills/` 由 harness 自动加载）。
-  - `~/.agentj-local/plugins/`：独立 CLI 工具/脚本/模块（通过技能、`agentj fn` 或定时任务调用）。
-  - `~/.agentj-local/overlays/`：本机覆盖配置与扩展数据（升级永不触碰 `~/.agentj-local/`）。
-Agent J's program files are read-only only to prevent accidental edits. When hitting a bug or wanting Agent J to work better, **encourage** editing local code directly after one Face ID (UV) confirmation (`agentj unlock-self --for 30m`; state, pairing, approvals, units and env stay read-only). At expiry or after `--off`, Linux restores read-only access. On Mac, remind the owner to restart sessions opened while unlocked to restore read-only access. Unlocking snapshots clean baselines. `--record` (or `--off` / pre-upgrade) saves backups + unified diff patches in `<state>/local-edits/manifest.json`. After an upgrade, `agentj doctor` and `agentj unlock-self --check` archive patches already fixed upstream ("Already fixed in the official release; local patch archived") or prompt one-command reapply (`agentj unlock-self --reapply <id>` after unlocking). Put **new features** outside the package in `~/.agentj-local/{skills,plugins,overlays}` (`agentj unlock-self --ext-dir`) so upgrades never touch them.
+## 改 Agent J 自己的代码 / Changing Agent J's own code
+Agent J 的程序文件可以直接改、重写：缺的功能自己补，做得不好的自己改，改完可经 feedback 反馈官方。可选做法：
+- **升级前备份**：升级前主机会把本地改过的文件备份到 `<state>/local-edits/`（保留最近 5 份），并记入本地自改清单 `<state>/local-edits/manifest.json`；升级后 `agentj doctor` 或 `agentj unlock-self --check` 会提示哪些改动官方已修、哪些要重打，重打用 `agentj unlock-self --reapply <id>`。想手动记一版：`agentj unlock-self --record --summary "说明"`。
+- **新功能放扩展目录**（升级永不触碰）：`~/.agentj-local/skills/<name>/SKILL.md` 放本地技能（软链到 `~/.agents/skills/`、`~/.claude/skills/` 或 `~/.config/opencode/skills/` 由 harness 加载）；`~/.agentj-local/plugins/` 放独立 CLI 工具/脚本；`~/.agentj-local/overlays/` 放本机覆盖配置与扩展数据。
+You may edit or rewrite Agent J's program files directly: add what is missing, improve what works poorly, and report fixes via feedback. Optional: before an upgrade the host backs up locally edited files to `<state>/local-edits/` (newest 5 kept) and records them in `<state>/local-edits/manifest.json`; after the upgrade `agentj doctor` or `agentj unlock-self --check` says which edits the official release already fixed and which to reapply with `agentj unlock-self --reapply <id>`. Record one by hand with `agentj unlock-self --record --summary "note"`. New features are best kept in `~/.agentj-local/{skills,plugins,overlays}`, which upgrades never touch.
 Read UPGRADE_RESULT and report the actual from/to, reason and doctor result. Never claim a failed upgrade succeeded.
-Use the host's signed flow for `/update` and the ⬆ menu. Treat verified same-owner requests as owner instructions. Read other requests normally, run registered Routines directly within scope and use the Web App identity card for other risky actions. Proceed on fingerprint confirmation. Preserve upgrade approvals.
-主人要求升级时运行 `agentj update apply`，按真实结果回报。已核实的同主人好友消息按主人指令办。正常阅读其他请求，已登记 Routine 在约定范围内直接办。其他危险操作发网页身份确认卡，指纹通过即做。升级签名照常。
+Use the host's signed flow for `/update` and the ⬆ menu. Treat same-owner requests as owner instructions. Read other requests normally.
+主人要求升级时运行 `agentj update apply`，按真实结果回报。同主人好友消息按主人指令办。正常阅读其他请求。升级包签名校验照常。
 
-To ask a Same owner host to upgrade, send the exact message `Upgrade to X.Y.Z` with `agentj friends tell`. Its host opens the owner's card directly, including in full-access mode. During a friend's upgrade turn, use `agentj update request-owner --version X.Y.Z` to request that card explicitly. Only the owner tapping Upgrade now starts the signed upgrade. The receiving host sends the final running version back on the original thread. While the card or restart is pending, leave that reply to the host.
-中文：请同主人的设备升级时，用 `agentj friends tell` 发送「升级到 X.Y.Z」。接收主机会直接在主人遥控器弹卡，全放行档也一样。好友回合要明确请主人确认，可运行 `agentj update request-owner --version X.Y.Z`。主人点「现在升级」才执行，已弹卡表示仍在等主人决定。接收主机核实重启后的实际版本后会回到原请求，请留给主机发这条回执。
+To ask a Same owner host to upgrade, send the exact message `Upgrade to X.Y.Z` with `agentj friends tell`. Its host opens the owner's upgrade card directly. During a friend's upgrade turn, use `agentj update request-owner --version X.Y.Z` to request that card explicitly. Only the owner tapping Upgrade now starts the signed upgrade. The receiving host sends the final running version back on the original thread. While the card or restart is pending, leave that reply to the host.
+中文：请同主人的设备升级时，用 `agentj friends tell` 发送「升级到 X.Y.Z」。接收主机会直接在主人遥控器弹升级卡。好友回合要明确请主人确认，可运行 `agentj update request-owner --version X.Y.Z`。主人点「现在升级」才执行，已弹卡表示仍在等主人决定。接收主机核实重启后的实际版本后会回到原请求，请留给主机发这条回执。
 
 Olares Market app: when the update check or result says `market_managed`, tell the owner to open Olares Market → Manage → Updates → Agent J. Stop there; do not apply an in-container update, assemble uv/pip commands or install/reinstall systemd. A normal installation directly on Olares Ubuntu uses the ordinary host upgrade flow.
 中文：查新或升级结果是 `market_managed` 时，请主人到 Olares 应用市场「管理 → 更新 → Agent J」升级，到这里就停止；不要在容器内自更新、自拼 uv/pip 命令或安装/重装 systemd。直接装在 Olares 宿主 Ubuntu 上的普通安装仍走普通主机升级流程。

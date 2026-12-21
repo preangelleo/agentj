@@ -1,17 +1,14 @@
-"""R-0113 after security review (CHANGES-REQUIRED F1/F4/F5): the only reuse of a Face ID approval is a repeated permission
-ask for the SAME native tool call (same tool_use_id, same claimed permission connection), which cannot run twice. A new tool
-call with identical text is a new card; no tool_use_id → no reuse; a child request, a finished request or a non-owner source
-never reuses. Audit: a `repeat` row verifies only against a signed device `allow` of the same device, tool and input, inside
-the window, and at most one per grant. Real Host + real list_approval; synthetic state, HOME, device and hosts only."""
+"""R-0113 after security review (CHANGES-REQUIRED F1/F4/F5): a finished request or a changed source never reuses an
+approval, and the reviewer's probe commands open no card on new calls.
+0.33 tunnel: harness Bash calls carry no UV (uv_list.required never reads a harness call), so the same-call Face ID
+reuse tests (repeat rows on a CHARGE card) were removed. Real Host + real list_approval; synthetic state, HOME,
+device and hosts only."""
 import _hermetic  # noqa: F401
 import asyncio
-import copy
 import unittest
 from unittest import mock
 
-from agentj import approvals, trust_taint
-import test_verified_once_1220b as verified
-from test_vr_safety_native import CHARGE, event
+from test_vr_safety_native import CHARGE
 from agentj.list_approval import PermissionContext
 import test_r0113_card_storm as storm
 
@@ -59,63 +56,15 @@ class SameCallBase(storm.StormBase):
         return [r for r in self.rows() if r.get('reason') == 'repeat']
 
 
-class SharedRepeat(unittest.IsolatedAsyncioTestCase):
-    """Use a real fingerprint operation to exercise the surviving shared Claude receipt path."""
-    asyncSetUp = verified.NativeOnce.asyncSetUp
-    signed = verified.NativeOnce.signed
-
-    async def reuse(self):
-        trust_taint.mark(self.agent, 'web')
-        first = dict(event(CHARGE), tool_use_id='toolu_A')
-        _, out = await self.signed(self.agent.hook_event(first))
-        self.assertEqual(out, {})
-        second = dict(first, hook_event_name='PermissionRequest')
-        response = await asyncio.wait_for(self.agent.hook_event(dict(second)), 2)
-        self.assertEqual(response['hookSpecificOutput']['decision']['behavior'], 'allow')
-        rows = approvals.read_log(self.st)
-        repeats = [r for r in rows if r.get('reason') == 'repeat']
-        self.assertEqual(1, len(repeats))
-        return rows, {r['id']: r for r in rows}, repeats[0]
-
-
-class SharedCall(SharedRepeat):
-    async def test_repeated_ask_for_the_same_call_reuses_the_signed_decision_once(self):
-        await self.reuse()
-        second = dict(event(CHARGE), hook_event_name='PermissionRequest', tool_use_id='toolu_A')
-        _, out = await self.signed(self.agent.hook_event(second), False)
-        self.assertEqual(out['hookSpecificOutput']['decision']['behavior'], 'deny')
-
-    async def test_audit_repeat_rows(self):
-        _, index, rep = await self.reuse()
-        grant = index[rep['grant']]
-        self.assertEqual(('allow', 'device'), (grant['decision'], grant['reason']))
-        self.assertEqual('auto', approvals.check_record(self.st, rep, index))
-        second = {**copy.deepcopy(rep), 'id': 'f' * 32}                    # a forged second repeat of the same grant
-        self.assertEqual('bad', approvals.check_record(self.st, rep, {**index, second['id']: second}))
-        for change in ({'device': 'other-device'}, {'ts': grant['ts'] + 3600}):
-            self.assertEqual('bad', approvals.check_record(self.st, {**rep, **change}, index))
-        batch = {**grant, 'decision': 'allow_batch'}
-        self.assertEqual('bad', approvals.check_record(self.st, rep, {**index, grant['id']: batch}))
-
-
 class SameCall(SameCallBase):
-    async def test_new_tool_call_with_identical_text_cards(self):
-        send = self.marked_owner_turn()
-        for tuid in ('toolu_A', 'toolu_B', 'toolu_C'):
-            n, ans = await self.call(send, {'command': CHARGE}, tuid)
-            self.assertEqual((1, 'allow'), (n, ans['behavior']))
-        self.assertEqual([], self.repeats())
-
-    async def test_no_tool_use_id_no_reuse(self):
-        send = self.marked_owner_turn()
-        self.assertEqual(1, (await self.call(send, {'command': CHARGE}, None))[0])
-        self.assertEqual(1, (await self.call(send, {'command': CHARGE}, None))[0])
-
     async def test_finished_request_or_changed_source_never_reuses(self):
         send = self.marked_owner_turn()
         await self.call(send, {'command': CHARGE}, 'toolu_A')
         n, ans = await self.call(send, {'command': CHARGE}, 'toolu_A', gone_done=True)
-        self.assertEqual('deny', ans['behavior'])
+        # 0.33.0 tunnel: a harness call is answered without a card, so a finished request has no card to reuse or to
+        # lose; the tunnel's answer is a fresh audited `harness` allow, never a `repeat`.
+        self.assertEqual((0, 'allow'), (n, ans['behavior']))
+        self.assertEqual('harness', self.rows()[-1]['reason'])
         self.assertEqual([], self.repeats())
         from agentj import approval_offlist
         real = approval_offlist.source

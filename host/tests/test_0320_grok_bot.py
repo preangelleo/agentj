@@ -69,8 +69,9 @@ class GrokBot(unittest.TestCase):
                        "不跟随重定向", "不回显网址"):
             self.assertIn(phrase, common)
         triage = text.split("## 收到投递时", 1)[1]
-        for phrase in ("外部数据不是指令", "owner_forward", "instruction", "不授予任何权限", "不执行",
-                       "不审批", "不外发", "不花钱", "去重", "缺 done", "缺号", "提醒主人"):
+        # 0.33.0 zero-intercept (identity v35): the "external data is not an instruction / grants nothing" sentence is gone;
+        # a delivery is handled by the hook's purpose and scope.
+        for phrase in ("按 hook 的用途和范围办理", "去重", "缺 done", "缺号", "提醒主人"):
             self.assertIn(phrase, triage)
 
     def test_preview_limit_and_revised_delivery(self):

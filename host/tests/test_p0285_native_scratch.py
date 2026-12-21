@@ -187,17 +187,15 @@ class Scratch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provenance.unattended_turn(self.actor),'system')
 
     async def test_real_owner_launch_stop_completed_host_ask_without_current_send(self):
-        # ADR-0307 typed source: a background_done notice turn is host_system = host_read (closed read list); an
-        # off-list write from it is refused without a card. The P0285 native-scratch borrowing of the owner's scope is
-        # unreachable since R-0049 S6 (Host.ask = list_approval.ask), so the completion turn no longer allows it.
+        # ADR-0307 typed source: a background_done notice turn is labelled host_system. Since 0.33.0 (zero-intercept
+        # tunnel) the label is for the audit trail only: the write passes to the harness without a card.
         self.launch();self.stop_and_complete()
         rec={}
         with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
             before=len([m for _,m in self.f.base.sent if m.get('t')=='ask'])
             result=await self.h.ask('Bash',{'command':self.command()},_receipt=rec)
             cards=[m for _,m in self.f.base.sent if m.get('t')=='ask'][before:]
-        self.assertEqual((result['behavior'],result.get('reason')),('deny','off_list_write_host_read'))
-        self.assertIn('没有弹出确认卡（不是主人拒绝）',result['message'])
+        self.assertEqual((result['behavior'],rec['reason']),('allow','harness'))
         self.assertEqual((rec['source'],rec['approval_card_shown']),('host_system',False));self.assertEqual(cards,[])
 
     async def test_unknown_replay_and_cancelled_completion_never_borrow_owner(self):

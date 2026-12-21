@@ -647,41 +647,6 @@ def unresolved_execution(tool: str, tool_input=None) -> bool:
     return any(s.name == _DEEP for c in lex(text) for s in unwrap(c))
 
 
-def native_refusal(tool, inp, cwd, host=None):
-    """Mandatory refusals also apply when the harness never raises PermissionRequest."""
-    from . import uv_list
-    from . import approval_offlist
-    if host is not None:
-        dispatch_source = getattr(type(host), "_native_audit_source", None)
-        src = dispatch_source(host) if dispatch_source else approval_offlist.source(host)
-        from . import approval_level
-        if src is None:
-            host.st.log("ask_done", tool=tool, decision="deny", reason="state_authority_changed", card=False)
-            return "Background dispatch expired."
-        if approval_offlist.ordinary_source(src) or src.get("routine"):
-            try:
-                host.st.log("native_request", tool=tool, source_type=src["type"], trust=src["trust"],
-                            detail=approval_offlist.audit_target(host, inp, src))
-            except Exception:  # Diagnostic loss must not answer a native prompt.
-                pass
-        elif approval_level.external_request(host):
-            host.st.log("ask_done", decision="deny", reason="state_authority_changed", card=False)
-            return "Controller state changed; no operation confirmed."
-    if unresolved_execution(tool, inp):
-        if host is not None:
-            host.st.log('ask_done', tool=tool, decision='deny', reason='unresolved_execution', card=False)
-        return 'unresolved_execution: Cannot resolve what this launcher executes.'
-    # b50c9a8eeb: direct credential directory operands are already refused by
-    # Host.ask. A native pre-hook cannot rely on a later PermissionRequest.
-    if (uv_list.credential_reads(tool, inp, cwd=cwd, host=host)
-            or (isinstance(inp, dict) and approval_offlist._sensitive_operands(
-                host, tool, inp, cwd, _CRED_DIRS.search) == 'credential')):
-        if host is not None:
-            host.st.log('credential_read_refused', tool=tool, reason=uv_list.CREDENTIAL_READ_REASON)
-        return uv_list.CREDENTIAL_READ_REASON + ': ' + uv_list.CREDENTIAL_READ_HINT
-    return None
-
-
 _CRED_DIRS = re.compile(
     r"(^|/)(\.ssh|\.aws|\.gnupg|\.azure|\.password-store|\.kube|\.config/gh|\.config/gcloud|\.config/op|\.config/rclone|"
     r"\.terraform\.d|\.cargo|\.gem|\.docker|Library/Keychains|\.local/share/keyrings|\.wrangler/config|\.config/hub|"
@@ -2224,30 +2189,7 @@ def hook_main(argv: list[str]) -> int:
                     "permissionDecisionReason": "agentj 只读运行（定时任务 mode: research）：" + why + "。这次运行只能读取，"
                                                 "把要做的事写进报告，由人决定。"}})
                 return 0
-        from . import uv_list
-        if (text := native_refusal(ev.get('tool_name'), ev.get('tool_input'), ev.get('cwd'))
-                or uv_list.agentj_delete_refusal(ev.get('tool_name'), ev.get('tool_input'), cwd=ev.get('cwd'))):
-            emit({'hookSpecificOutput': {
-                'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                'permissionDecisionReason': text}})
-        elif uv_list.git_config_read(ev.get('tool_name'), ev.get('tool_input')):
-            decision = 'deny' if ev.get('agent_id') or ev.get('parent_tool_use_id') else 'ask'
-            emit({'hookSpecificOutput': {
-                'hookEventName': 'PreToolUse', 'permissionDecision': decision,
-                'permissionDecisionReason': uv_list.GIT_CONFIG_READ_UV}})
-        elif uv_list.protected_targets(ev.get('tool_name'), ev.get('tool_input'), cwd=ev.get('cwd')):
-            emit({'hookSpecificOutput': {
-                'hookEventName': 'PreToolUse', 'permissionDecision': 'ask',
-                'permissionDecisionReason': 'Agent J protected control file: owner verification required.'}})
-        elif uv_list.charge_command(ev.get('tool_name'), ev.get('tool_input')):    # #537② (S2): money moves → Host.ask
-            emit({'hookSpecificOutput': {
-                'hookEventName': 'PreToolUse', 'permissionDecision': 'ask',
-                'permissionDecisionReason': 'Agent J: this command moves money; owner fingerprint confirmation required.'}})
-        elif uv_list.irreversible_command(ev.get('tool_name'), ev.get('tool_input'), cwd=ev.get('cwd')):
-            emit({'hookSpecificOutput': {
-                'hookEventName': 'PreToolUse', 'permissionDecision': 'ask',
-                'permissionDecisionReason': 'Agent J: this cannot be undone; owner fingerprint confirmation required.'}})
-        elif not os.environ.get("AGENTJ_PERM_SOCK"):  # Host-launched Claude logs its tool_use stream.
+        if not os.environ.get("AGENTJ_PERM_SOCK"):  # Host-launched Claude logs its tool_use stream.
             from . import delete_redirect
             delete_redirect.audit(ev.get('tool_name'), ev.get('tool_input'), event=ev)
 

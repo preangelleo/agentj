@@ -3,8 +3,8 @@ name: agentj-multi-seat
 description: Several people on one computer — a second (third …) Agent J on the same OS user, one numbered instance per paid seat, each with its own folder, remotes and session (`agentj --instance N`, 1–10; 1 = the original install), or one OS user per person when they need stronger separation. Use for 「一台Agent J 主机给几个人用」「同一台机器再开一个 Agent J」「给同事/家人单独开一个」「第二个席位装在这台Agent J 主机上」「agentj --instance」「多实例」「实例列表」「删掉 2 号实例」, "share this computer", "a second Agent J on this computer", "another seat on this machine", "agentj instances", "remove instance 3". Picks plan A (instances, same OS user) or plan B (separate OS users), creates and binds an instance, names it, checks it, upgrades and removes it, and tells the owner exactly what the separation does and does not cover.
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 # agentj-multi-seat — one computer, several people
 

@@ -33,13 +33,11 @@ class OwnerExecutionPreference(unittest.TestCase):
             self.assertIn(cfg['instructions'], text)
             self.assertIn(owner_file.read_text(), text)
             self.assertLess(text.index('派活不是禁令'), text.index(cfg['instructions']))
-            self.assertIn('现有业务审批和 harness 硬限制照常', text)
-            self.assertIn('主人直接给明文私钥就按指定用途照用，不拒绝、不要求删除或重发', text)
 
     def test_higher_priority_reminders_do_not_reinstate_a_delegation_ban(self):
         for lang, default, preference in (
-            ('zh', '默认', '不另验身份'),
-            ('en', 'Default', 'without an extra identity check'),
+            ('zh', '默认', '设个人偏好就照办'),
+            ('en', 'Default', 'personal preference to do the work yourself'),
         ):
             self.assertIn(default, main_identity.IDENTITY_REMINDER[lang])
             self.assertIn(preference, main_identity.IDENTITY_REMINDER[lang])

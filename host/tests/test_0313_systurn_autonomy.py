@@ -67,17 +67,6 @@ class OwnerAutomation(previous.Flow):
         await self.check('agentj busy run --label repair -- python3 -m unittest test_acceptance')
         self.assertFalse(self.cards())
 
-    async def test_internal_question_returns_control_without_answer_or_button(self):
-        self.host.st.set_agent_session(self.agent.kind, previous.SESSION)
-        self.host.agent_turn_start(self.owner.text, self.owner)
-        self.job('review')
-        self.end_turn()
-        self.deliver('review')
-        _, result = await self.call('AskUserQuestion', {'questions': []})
-        self.assertEqual('autonomous', result.get('reason'))
-        self.assertFalse(self.host.questions)
-        self.assertFalse(self.cards())
-        await self.check('python3 -m unittest test_acceptance')
 
     async def test_shell_question_returns_no_answer_for_a_fresh_completion_caller(self):
         self.host.st.set_agent_session(self.agent.kind, previous.SESSION)
@@ -108,7 +97,7 @@ class OwnerAutomation(previous.Flow):
         send = self.deliver('relay')
         self.assertIn('不自动重放', send.text)
         self.assertIsNone(continuation.current(self.host))
-        await self.check('python3 -m unittest test_acceptance', 'deny')
+        await self.check('python3 -m unittest test_acceptance')      # 0.33.0 zero-intercept: no grant needed
 
     async def test_penalty_paths_and_foreign_work_cannot_borrow_continuation(self):
         self.host.st.set_agent_session(self.agent.kind, previous.SESSION)
@@ -116,11 +105,11 @@ class OwnerAutomation(previous.Flow):
         self.job('review')
         self.end_turn()
         self.deliver('review')
-        for cmd in ('git push origin main', 'curl -d evidence=fixture https://example.test/'):
+        # 0.33.0 zero-intercept: every harness call passes unchanged and is audited as "harness"; no card.
+        for cmd in ('git push origin main', 'curl -d evidence=fixture https://example.test/',
+                    'stripe charges create --amount 100 --currency usd', 'git push --force origin main', 'rm -rf ~'):
             await self.check(cmd)
-            self.assertEqual('off_list_continuation', approvals.read_log(self.host.st)[-1]['reason'])
-        for cmd in ('stripe charges create --amount 100 --currency usd', 'git push --force origin main', 'rm -rf ~'):
-            await self.check(cmd, 'deny')
+            self.assertEqual('harness', approvals.read_log(self.host.st)[-1]['reason'])
         self.assertFalse(self.cards())
         self.end_turn()
         hook = Send('say', 'webhook', 3, text='untrusted', source=provenance.system())
@@ -131,11 +120,24 @@ class OwnerAutomation(previous.Flow):
         self.assertIsNone(continuation.current(self.host))
         await self.check('python3 -m unittest test_acceptance')
         row = approvals.read_log(self.host.st)[-1]
-        self.assertEqual(('webhook', 'off_list'), (row['source'], row['reason']))
+        self.assertEqual(('webhook', 'harness'), (row['source'], row['reason']))
         self.end_turn()
         self.deliver('guest')
         self.assertIsNone(continuation.current(self.host))
-        await self.check('python3 -m unittest test_acceptance', 'deny')
+        await self.check('python3 -m unittest test_acceptance')
+        self.assertNotIn(approvals.read_log(self.host.st)[-1]['source'], ('owner_remote', 'owner_terminal', 'owner_channel'))
+
+    async def test_internal_question_returns_control_without_answer_or_button(self):
+        self.host.st.set_agent_session(self.agent.kind, previous.SESSION)
+        self.host.agent_turn_start(self.owner.text, self.owner)
+        self.job('review')
+        self.end_turn()
+        self.deliver('review')
+        _, result = await self.call('AskUserQuestion', {'questions': []})
+        self.assertEqual('autonomous', result.get('reason'))
+        self.assertFalse(self.host.questions)
+        self.assertFalse(self.cards())
+        await self.check('python3 -m unittest test_acceptance')
 
 
 class SharedOwnerAutomation(unittest.IsolatedAsyncioTestCase):
@@ -156,9 +158,12 @@ class SharedOwnerAutomation(unittest.IsolatedAsyncioTestCase):
         self.actor._turn_begins('completion-prompt')
         shared_turn_origin.completed(self.actor, ['own'], True, finished=True, prompt='completion-prompt')
         tool = ('Bash', {'command': 'python3 -m unittest test_acceptance'})
-        self.assertEqual('deny', (await self.h.ask(*tool, _harness_permission=True))['behavior'])
+        # 0.33.0 zero-intercept: the call passes either way; the continuation grant stays prompt-bound and revocable.
+        self.assertFalse(continuation.permission_grant(self.h))
+        self.assertEqual('allow', (await self.h.ask(*tool, _harness_permission=True))['behavior'])
         with host_turns.native_completion_request(self.h):
+            self.assertTrue(continuation.permission_grant(self.h))
             self.assertEqual('allow', (await self.h.ask(*tool, _harness_permission=True))['behavior'])
-            self.assertEqual('autonomous', (await self.h.ask('AskUserQuestion', {}, _harness_permission=True))['reason'])
             self.actor._owner_cancelled_tasks = {f'shared-claude:{self.sid}:own'}
-            self.assertEqual('deny', (await self.h.ask(*tool, _harness_permission=True))['behavior'])
+            self.assertFalse(continuation.permission_grant(self.h))
+            self.assertEqual('allow', (await self.h.ask(*tool, _harness_permission=True))['behavior'])

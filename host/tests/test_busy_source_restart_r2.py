@@ -135,11 +135,13 @@ class NativeHostProcessRestart(unittest.TestCase):
                               'owner_label_preserved':'owner turn' in actual['text']}),flush=True)
             self.assertEqual(restored['item']['since'],since)
             self.assertEqual(restored['item']['generation'],generation)
+            # 0.33.0: job text is no longer masked (provenance.body only escapes the tag bracket); the external launch
+            # still reads as not owner-dispatched.
+            self.assertIn('owner turn',actual['text'])
             if owner:
-                self.assertIn('owner turn',actual['text'])
-                self.assertNotIn('冒充字样',actual['text'])
+                self.assertNotIn('不是主人这边派发的',actual['text'])
             else:
-                self.assertIn('冒充字样',actual['text'])
+                self.assertIn('不是主人这边派发的',actual['text'])
             p.terminate();p.wait(timeout=10)
 
 

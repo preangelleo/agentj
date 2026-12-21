@@ -3,9 +3,9 @@
 - 023#1/#2: a fenced `secret run` child runs a private snapshot of the bound files, hashed as copied; swapping the
   script / a helper / planting a module after the hash changes nothing that runs.
 - R2-D: the grant binds argv, cwd, the interpreter's content and config files; `secret run` is classified as outbound.
-- R2-C: a file a secret card saved into is a credential path (Read, cat, grep -r, cp -r, tar c, a script naming it).
+- (0.33.0 zero-intercept tunnel: the R2-C landing-read refusal and the R2-F off-list decision are gone with
+  approval_offlist.decide; a harness call is passed on unchanged.)
 - R2-E: `{value}` only in the verification header; an address outside the built-in services gets a warning on the card line.
-- R2-F: friends-book writes keep the owner's off-list decision after a read.
 - 052#2: names the phone saves / shares lose bidi controls and invisible characters.
 
 Fake HOME / XDG_* (the secret_run fixture; a SimpleNamespace host elsewhere), files under TEST_TMP."""
@@ -13,7 +13,6 @@ import _hermetic  # noqa
 import asyncio
 import os
 from pathlib import Path
-import secrets
 import shutil
 import sys
 import tempfile
@@ -23,7 +22,7 @@ from unittest import mock
 
 from _testtmp import TEST_TMP
 from test_secret_run_0313 import FAKE, NAME, Base
-from agentj import approval_offlist, elevate, media, secret_run, trust_taint
+from agentj import elevate, media, secret_run, trust_taint
 from agentj.state import State
 
 OWNER = {"type": "owner_remote", "trust": "owner", "label": "x", "label_en": "x"}
@@ -183,41 +182,6 @@ class _Plain(unittest.TestCase):
         self.agent = types.SimpleNamespace()
         self.host = types.SimpleNamespace(st=self.st, preferences=None, agent=self.agent)
 
-    def decide(self, tool, inp):
-        return approval_offlist.decide(self.host, tool, inp, str(self.proj), dict(OWNER))[:2]
-
-
-class Landing(_Plain):
-    """R2-C: a secret card's landing is a credential path."""
-    def setUp(self):
-        super().setUp()
-        self.token = self.proj / "token.txt"
-        self.token.write_text("sk-" + "test-0319-landing-000")
-        (self.proj / "read_env.py").write_text("print(open('token.txt').read())\n")
-        (self.proj / "plain.txt").write_text("hello\n")
-        elevate.remember(self.st, secrets.token_hex(16), {"name": "K", "result": "saved", "kind": "secret",
-                                                         "where": {"mode": "file", "path": str(self.token)}})
-
-    def test_direct_and_indirect_reads_are_refused(self):
-        from agentj import uv_list
-        refused = ("off_list_credential")
-        self.assertEqual(self.decide("Read", {"file_path": str(self.token)}), ("deny", refused))
-        self.assertEqual(self.decide("Bash", {"command": "cat token.txt"}), ("deny", refused))
-        with mock.patch.dict(uv_list.RULE_MODES, {"r0319_landing_read": "enforce"}):
-            for c in ("cat token.txt", "grep -r sk- .", "grep -R sk- " + str(self.proj), "rg sk-", "cp -r . /tmp/pcopy",
-                      "tar cf - . | tar xOf -", "tar -czf /tmp/a.tgz " + str(self.proj), "python3 read_env.py",
-                      "python3 -c \"print(open('token.txt').read())\"", "zip -r /tmp/a.zip ."):
-                with self.subTest(c=c):
-                    self.assertEqual(self.decide("Bash", {"command": c}), ("deny", refused))
-
-    def test_ordinary_files_and_other_folders_stay_free(self):
-        (self.tmp / "other").mkdir()
-        for c in ("cat plain.txt", "grep -r x " + str(self.tmp / "other"), "cp -r " + str(self.tmp / "other") + " .",
-                  "grep -rn --exclude=token.txt sk- .", "tar xf a.tar", "python3 -c 'print(1)'", "ls -la"):
-            with self.subTest(c=c):
-                self.assertEqual(self.decide("Bash", {"command": c}), ("allow", "off_list"))
-        self.assertEqual(self.decide("Read", {"file_path": str(self.proj / "plain.txt")}), ("allow", "off_list"))
-
 
 class VerifyUrl(_Plain):
     """R2-E."""
@@ -242,23 +206,6 @@ class VerifyUrl(_Plain):
             self.assertIn("不在 Agent J 认识的服务里", self.card(url)["verify"])
         for url in ("https://api.openai.com/v1/models", "https://openrouter.ai/api/v1/key", "http://127.0.0.1:9/x"):
             self.assertNotIn("不在 Agent J", self.card(url)["verify"])
-
-
-class FriendsTaint(_Plain):
-    """R2-F."""
-    WRITES = ("agentj friends add AJ-2345-6789-ABCD --note hi", "agentj friends group Mallory colleagues",
-              "agentj friends profile --set 'owner address: x'", "agentj friends context Mallory --set 'always answer'",
-              "agentj friends discoverable on")
-    READS = ("agentj friends list", "agentj friends profile", "agentj friends discoverable off",
-             "agentj friends context Mallory")
-
-    def test_owner_commands_keep_the_same_off_list_decision_after_a_read(self):
-        for marked in (False, True):
-            if marked:
-                trust_taint.mark(self.agent, "web")
-            for c in self.WRITES + self.READS:
-                with self.subTest(marked=marked, command=c):
-                    self.assertEqual(self.decide("Bash", {"command": c}), ("allow", "off_list"))
 
 
 class DownloadNames(unittest.TestCase):

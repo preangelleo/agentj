@@ -6,9 +6,10 @@ P552 + P556 host:
 - the signing remote got a new key (or was unpaired) → the switch is shown as NOT in force with the reason and the owner
   is told once with the way back (「用本机重新确认」); one re-confirmation on the phone restores it.
 
-Since 0.30.7 (ADR-0307-offlist) the level no longer decides an ordinary step: off the card list the owner's Bash runs
-without a card (`off_list`) in every one of these states — the ticket's silent decline has no path left — and only a
-listed step asks (Face ID card; with no remote that can approve, refused and logged `no_device`). A background request
+Since 0.30.7 (ADR-0307-offlist) the level no longer decides an ordinary step: the owner's Bash runs without a card
+(`harness` since the 0.33.0 zero-intercept tunnel) in every one of these states — the ticket's silent decline has no
+path left — and only a listed Agent J command asks (Face ID card; with no remote that can approve, refused and logged
+`no_device`). A background request
 is trusted only inside a live host-held task scope.
 """
 import _hermetic  # noqa: F401,I001
@@ -34,12 +35,15 @@ class Support328(p552.Merged):
         d["approval.level"]["sk_sha"] = "0" * 64           # the signing remote's approval key is not the one it signed with
         approval_level._path(self.st).write_text(json.dumps(d))
 
-    # ADR-0307-offlist (documentation/ARCHITECTURE.md; b50c9a8eeb, 2026-11-11, chairman 11-08 / 11-10) replaced the level
-    # model these five vectors were written against: an ordinary (off-list) step is answered by the typed source of its
-    # turn — owner / host trust → allow `off_list`, never a card, never `level_harness` — whatever the signed level says
-    # or whether it lapsed. What still asks is the list: here the closed real-charge list (#537②, main thread → Face ID
-    # card, ADR-0308-fingerprint-scope). The fixture's turn is the owner at the local terminal (`owner_terminal`).
-    CHARGE = "stripe charges create --amount 500 --currency usd"
+    # ADR-0307-offlist / 0.33.0 zero-intercept tunnel: an ordinary harness step is passed on and audited "harness" —
+    # never a card, never `level_harness` — whatever the signed level says or whether it lapsed. What still asks is the
+    # list of Agent J's own commands: here a listed configuration key (uv_list.CONFIG_KEYS → Face ID card; under a
+    # verified Full access the zero-card level answers it). The charge that used to be the vehicle is an ordinary
+    # harness call since 0.33.0. The fixture's turn is the owner at the local terminal (`owner_terminal`).
+    LISTED = ("agentj config", {"changes": {"agent.isolation": False}})
+
+    def listed(self):
+        return self.ask(self.LISTED[1], tool=self.LISTED[0], batch=False)
 
     def ordinary(self, command, **kw):
         n = len(self.cards())
@@ -50,13 +54,13 @@ class Support328(p552.Merged):
     def test_verified_full_runs_bash_without_a_card(self):
         self.released_full()
         for c in ("ls -la", "python3 tools/report.py > reports/today.md", "git commit -am report"):
-            self.assertEqual(self.ordinary(c), ("allow", "off_list"), c)
-            self.assertNotIn("grant", self.last(), "an off-list answer is the turn's trust, not the level grant")
+            self.assertEqual(self.ordinary(c), ("allow", "harness"), c)
+            self.assertNotIn("grant", self.last(), "a tunnel answer is not the level grant")
         self.assertEqual(self.cards(), [])
         self.assertEqual(self.notices, [])
-        # vr-full-allow-zero-card-1220c (2026-12-20): the list is covered by the level now — a real charge runs
+        # vr-full-allow-zero-card-1220c (2026-12-20): the list is covered by the level now — a listed own command runs
         # with no card and no Face ID, audited against the signed level grant.
-        res = self.ask(self.CHARGE)
+        res = self.listed()
         self.assertEqual((res["behavior"], self.last()["reason"]), ("allow", "level_harness"))
         self.assertEqual(self.last()["grant"], approval_level.active_grant(self.host))
         self.assertEqual(self.cards(), [])
@@ -77,9 +81,9 @@ class Support328(p552.Merged):
         self.assertFalse(self.told_now())
         # the support ticket's symptom — an ordinary Bash step declined without a card — cannot come back: off the list
         # the owner's step runs (no card, no decline), lapsed switch or not
-        self.assertEqual(self.ordinary("python3 tools/report.py > reports/today.md"), ("allow", "off_list"))
+        self.assertEqual(self.ordinary("python3 tools/report.py > reports/today.md"), ("allow", "harness"))
         # … and a listed step is a card on the phone, never a silent decline
-        res = self.ask(self.CHARGE)
+        res = self.listed()
         self.assertEqual([bool(c.get("passkey_required")) for c in self.cards()], [True])
         self.assertEqual(res["behavior"], "deny")          # nobody tapped within the test's 0.4 s
         self.assertEqual(self.last()["reason"], "timeout")
@@ -95,13 +99,13 @@ class Support328(p552.Merged):
         self.assertEqual([i["why"] for i in approval_level.unsigned(self.host.preferences, self.st)], ["unpaired"])
         self.assertTrue(self.told.await_count)
         # a step that needs an approval and has no remote to give it: refused, logged with its reason, no card
-        res = self.ask(self.CHARGE)
+        res = self.listed()
         self.assertEqual(res["behavior"], "deny")
         self.assertIn("No paired remote can approve", res["message"])
         self.assertEqual(self.last()["reason"], "no_device")
         self.assertEqual(self.cards(), [])
         # the owner's ordinary step at the local terminal needs no approval, so there is nothing to refuse
-        self.assertEqual(self.ordinary("python3 tools/report.py > reports/today.md"), ("allow", "off_list"))
+        self.assertEqual(self.ordinary("python3 tools/report.py > reports/today.md"), ("allow", "harness"))
         self.assertEqual(self.cards(), [])
 
     def test_scheduled_workflow_steps_get_no_card_while_lapsed(self):
@@ -113,7 +117,7 @@ class Support328(p552.Merged):
         # "background" is no longer a claim the request makes about itself: without a live host-held task scope the
         # audit names an unknown source. No owner grant is used.
         for c in steps:
-            self.assertEqual(self.ordinary(c, background="task"), ("allow", "off_list"), c)
+            self.assertEqual(self.ordinary(c, background="task"), ("allow", "harness"), c)
             self.assertEqual(self.last()["source"], "unknown")
         self.host.desktop_turn = 1
         origin = approval_review.remember(self.host, {"id": 1, "ts": int(time.time() * 1000),
@@ -123,8 +127,8 @@ class Support328(p552.Merged):
         with provenance.task_run() as scope:        # the scheduler's own running task: host trust
             scope["approval_task_ref"] = "fixture-run"
             for c in steps:
-                self.assertEqual(self.ordinary(c, background="task"), ("allow", "off_list"), c)
-        self.assertEqual(self.ordinary(steps[0], background="task"), ("allow", "off_list"), "the scope ended")
+                self.assertEqual(self.ordinary(c, background="task"), ("allow", "harness"), c)
+        self.assertEqual(self.ordinary(steps[0], background="task"), ("allow", "harness"), "the scope ended")
         self.assertEqual(self.last()["source"], "unknown")
         self.assertEqual(self.cards(), [])
 
@@ -137,7 +141,7 @@ class Support328(p552.Merged):
         self.assertEqual(approval_level.unsigned(self.host.preferences, self.st), [])
         self.assertEqual(approval_level.level(self.host.preferences, self.st), "harness")
         self.assertTrue(approval_level.follow_harness(self.host.preferences, self.st))
-        self.assertEqual(self.ordinary("ls -la"), ("allow", "off_list"))
+        self.assertEqual(self.ordinary("ls -la"), ("allow", "harness"))
 
 
 if __name__ == "__main__":

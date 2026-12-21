@@ -305,7 +305,7 @@ class FullHost(unittest.IsolatedAsyncioTestCase):
         """Retained for the complete-dependency runner; no external I/O permitted."""
         import socket
         import time
-        from agentj import controls, wire, passkey, approval_jev
+        from agentj import controls, wire, passkey
         from test_l1 import _state, _ready
         from _p541_device import _owner_host, Phone
         from test_f17 import answer
@@ -346,8 +346,8 @@ class FullHost(unittest.IsolatedAsyncioTestCase):
                 calls.append(True)
                 return dict(result='done',code=0,stdout='',stderr='',prompts=1)
             with patch.object(native,'_needs_privilege',return_value=True),patch.object(native,'_root_helper_peer',return_value=True),\
-                 patch.object(helper,'trusted_interpreter',return_value='/fixture/python3'),patch.object(elevate,'run_sudo',side_effect=process),\
-                 patch.object(approval_jev,'available',return_value=False):
+                 patch.object(helper,'trusted_interpreter',return_value='/fixture/python3'),patch.object(elevate,'run_sudo',side_effect=process):
+                # 0.33.0: approval_jev.available (the Jev runtime judge) is gone; nothing to switch off.
                 task=asyncio.create_task(native.on_phone(host,session,request))
                 try:
                     for _ in range(200):

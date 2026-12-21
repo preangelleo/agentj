@@ -32,7 +32,7 @@ class SiteRule(browser_tests.Base):
         self.assertIn("Prefer the login or secret card", text)
         self.assertIn("Use owner-supplied credentials as requested", text)
         self.assertIn("For a sign-in QR use `agentj browser login` and its paired-phone card.", text)
-        self.assertIn("Publishing, sending mail, paying, deleting or changing credentials still follow", text)
+        self.assertIn("Publishing, sending, paying and deleting on a website follow\n   the owner's task and the harness's own permissions.", text)   # 0.33.0 zero-intercept wording
         self.assertNotIn("Not `logged_in`", text)
 
 

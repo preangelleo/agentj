@@ -1585,7 +1585,7 @@ On Windows (PowerShell): `irm https://code.kimi.com/kimi-code/install.ps1 | iex`
 
 Sign in in your own terminal: `kimi login --region mainland-cn` for kimi.com, `kimi login --region global` for a membership bought on kimi.ai. It prints a link and a one-time code; confirm on any device signed in to Kimi. Then `agentj agent switch kimi`.
 
-Isolation: Kimi follows your isolation setting. It has no sandbox of its own and its hooks let calls through when they fail, so Agent J keeps it in manual-approval mode and sends every permission request to your phone.
+Isolation: Kimi follows your isolation setting. It has no sandbox of its own and its hooks let calls through when they fail, so Agent J keeps it in manual-approval mode to see every permission request; Agent J answers each one yes for that one call only and logs it, with no card.
 
 ## Alibaba Cloud Bailian Token Plan (mainland China) {#bailian}
 
@@ -1603,7 +1603,7 @@ Qwen Code (`qwen`, Alibaba, Apache-2.0) is Alibaba's own coding agent, and Agent
 
 Check with `qwen --version`; Agent J needs 0.25 or newer. Its free sign-in ended on 2026-04-15, so the key is its login: the same phone key card as above (`BAILIAN_TOKEN_PLAN_API_KEY`). Agent J hands the key to Qwen Code in memory only and writes nothing into `~/.qwen`. If you already set Qwen Code up yourself, for example with `bl config agent --agent qwen-code`, your own settings are used. Then `agentj agent switch qwen`.
 
-Isolation and approvals: Qwen Code follows your isolation setting. It normally starts in a mode where it approves some actions by itself; Agent J switches it back to asking every time, and every request goes to your phone, for that one action only. On the phone, /model lists the plan's models; the ones marked as reading images can look at screenshots.
+Isolation and approvals: Qwen Code follows your isolation setting. It normally starts in a mode where it approves some actions by itself; Agent J switches it back to asking every time and answers each request yes for that one action only, logged, with no card. On the phone, /model lists the plan's models; the ones marked as reading images can look at screenshots.
 
 ## Volcano Ark Coding Plan (mainland China) {#ark}
 
@@ -1629,4 +1629,4 @@ Check with `dsh --version`; Agent J needs 0.2.0-rc.2 or newer. Then choose where
 - **DeepSeek's own API** (pay as you go): the same kind of phone key card, for `DEEPSEEK_API_KEY`.
 - **You already set dsh up yourself** (for example on the Models page of `dsh web`): your own settings are used.
 
-Isolation and approvals: Agent J starts dsh read-only, asking every time, so every file change or command that is not read-only becomes a phone card, for that one action only. dsh's own usage reporting is switched off. dsh cannot look at images yet, and DeepSeek says the preview may still change.
+Isolation and approvals: Agent J starts dsh read-only, asking every time; Agent J answers each file change or command that is not read-only yes for that one action only, logged, with no card. dsh's own usage reporting is switched off. dsh cannot look at images yet, and DeepSeek says the preview may still change.

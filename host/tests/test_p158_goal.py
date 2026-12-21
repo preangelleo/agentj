@@ -190,7 +190,7 @@ class HostGoal(unittest.TestCase):
         self.host.ask_ttl = 1
         self.phone = Phone(self.st)
         self.s = _ready(self.host, self.phone)
-        self.p = mock.patch.object(approval_jev, "available", return_value=False)
+        self.p = mock.patch.object(approval_jev, "available", return_value=False, create=True)
         self.p.start()
 
     def tearDown(self):

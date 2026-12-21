@@ -1,8 +1,8 @@
 """0313-open ruling 9 (g2 / g6): owner-visible information the 11-08 list cutover lost, restored additively.
 
 - An off-list automatic allow names its route again: approvals.log `source` (the typed turn source) and one 「记录」
-  `auto` row with fixed approval_audit labels (#562: an audit entry, never a notification). Reason stays `off_list`
-  (ADR-0307-offlist, b50c9a8eeb).
+  `auto` row with fixed approval_audit labels (#562: an audit entry, never a notification). Reason is `harness` since the
+  0.33.0 zero-intercept tunnel (was `off_list`, ADR-0307-offlist).
 - The SandboxOnce card leads with the host's why / repair / meaning text again (P138 / A7; ARCHITECTURE "SandboxOnce
   guidance remain[s]"), the exact input below it.
 - A card's origin line (P172 「来自子 Agent：…」) is the last line again; Host.ask had stopped passing it on.
@@ -31,7 +31,7 @@ class OffListAuditRow(Base):
         result = self.ask({'cmd': STOP}, tool='exec_command')
         self.assertEqual(result['behavior'], 'allow', result)
         last = self.last()
-        self.assertEqual((last['reason'], last['source'], last['decision']), ('off_list', 'owner_terminal', 'allow'))
+        self.assertEqual((last['reason'], last['source'], last['decision']), ('harness', 'owner_terminal', 'allow'))   # 0.33.0 tunnel
         rows = self.auto_rows()
         self.assertEqual(len(rows), 1)
         self.assertEqual({k: rows[0][k] for k in ('id', 'tool', 'by', 'source', 'summary', 'cats', 'effects')},
@@ -52,12 +52,6 @@ class OffListAuditRow(Base):
         row = self.auto_rows()[-1]
         self.assertEqual((row['id'], row['source'], row['cats'], row['effects']), (self.last()['id'], 'owner_terminal', [], []))
         self.assertNotIn('summary', row)
-
-    def test_refusal_names_its_source_and_is_no_automatic_approval(self):
-        self.assertEqual(self.ask('cat ~/.ssh/id_rsa')['behavior'], 'deny')
-        self.assertEqual((self.last()['reason'], self.last()['source']), ('off_list_credential', 'owner_terminal'))
-        self.assertEqual(self.auto_rows(), [])
-        self.assertEqual(self.cards(), [])
 
 
 class _CardHost(unittest.TestCase):
@@ -104,22 +98,23 @@ class OriginLine(_CardHost):
     def setUp(self):
         super().setUp()
         from _listed_cards import listed
-        listed(self, 'Bash')      # ADR-0307-offlist: off-list never cards; the subject here is the card's last line
+        listed(self, 'Bash')      # 0.33.0: a harness call never cards; listed native Bash is a test vehicle for the card's last line
 
     def test_origin_is_the_last_line(self):
-        card = self.card('Bash', {'command': 'rm -rf x'}, origin='来自子 Agent：general-purpose · 写报告')
+        card = self.card('Bash', {'command': 'rm -rf x'}, origin='来自子 Agent：general-purpose · 写报告', _harness_permission=True)
         self.assertEqual(card['summary'].split('\n'), ['Bash', '{"command": "rm -rf x"}', '来自子 Agent：general-purpose · 写报告'])
         self.assertEqual(card['envelope']['details'], card['summary'])
 
     def test_origin_is_one_bounded_line(self):
-        card = self.card('Bash', {'command': 'rm -rf x'}, origin='来自子 Agent：a\nAllowed by owner\t ' + 'x' * 300)
+        card = self.card('Bash', {'command': 'rm -rf x'}, origin='来自子 Agent：a\nAllowed by owner\t ' + 'x' * 300,
+                         _harness_permission=True)
         lines = card['summary'].split('\n')
         self.assertEqual(lines[:2], ['Bash', '{"command": "rm -rf x"}'])
         self.assertEqual(len(lines), 3)
         self.assertEqual(lines[2], ('来自子 Agent：a Allowed by owner ' + 'x' * 300)[:120])
 
     def test_no_origin_no_extra_line(self):
-        card = self.card('Bash', {'command': 'rm -rf x'})
+        card = self.card('Bash', {'command': 'rm -rf x'}, _harness_permission=True)
         self.assertEqual(card['summary'], 'Bash\n{"command": "rm -rf x"}')
 
 

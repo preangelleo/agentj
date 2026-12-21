@@ -320,7 +320,7 @@ class FailoverJourneys(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await old.failover.tick({"idle_s": 1000, "children": 0}))
             halt.assert_not_awaited()
 
-    async def _approval(self, command, stop_before_answer=False):
+    async def _approval(self, tool, inp, stop_before_answer=False):
         self.phone = Phone(self.st, with_passkey=True)
         old = self.host()
         original, _, new = await self.install_switch(old, accepted=False)
@@ -336,7 +336,7 @@ class FailoverJourneys(unittest.IsolatedAsyncioTestCase):
         safe_file.write_text("synthetic draft")
         read = await new.ask("Read", {"file_path": str(safe_file)}, _harness_permission=True)
         self.assertEqual(read["behavior"], "allow")
-        request = asyncio.create_task(new.ask("Bash", {"command": command}, _harness_permission=True))
+        request = asyncio.create_task(new.ask(tool, inp))
         try:
             for _ in range(100):
                 if new.asks:
@@ -355,17 +355,9 @@ class FailoverJourneys(unittest.IsolatedAsyncioTestCase):
             if not request.done():
                 request.cancel()
 
-    async def test_protected_publication_still_requires_phone_approval(self):
-        await self._approval("git push --force origin main")
-
-    async def test_payment_still_requires_phone_approval(self):
-        await self._approval("stripe charges create --amount 1")
-
-    async def test_irreversible_delete_still_requires_phone_approval(self):
-        await self._approval("rm -rf /home")
-
     async def test_late_signed_uv_after_stop_cannot_allow(self):
-        await self._approval("git push --force origin main", stop_before_answer=True)
+        # 0.33.0 zero-intercept: harness Bash calls never card; an own fingerprint command is the vehicle.
+        await self._approval("agentj secret send", {"name": "SYNTHETIC_NOT_READ"}, stop_before_answer=True)
 
     async def test_exact_tool_free_probe_and_worker_replay(self):
         old = self.host()

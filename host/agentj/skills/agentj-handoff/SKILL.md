@@ -3,8 +3,8 @@ name: agentj-handoff
 description: Write a handoff file before the context is compacted or cleared, and read it back right after — 「要压缩了」「上下文过半了」「先写个交接」「compact 之前存一下」「我要 /clear 了」, "write a handoff then compact yourself", 「写好交接然后自己压缩」, "write a handoff", "context is past half", "about to compact", an Agent J message 〔Agent J 系统提示〕 asking for the handoff, or a compaction / clear that just finished. Keeps the owner's own words, progress, decisions, absolute paths and pitfalls on disk so nothing is lost.
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 A compaction turns the conversation into a summary and drops details: exact numbers, IDs, absolute paths, ideas the owner
 rejected, attempts that failed. A file on disk is not compacted. Write it before, read it after.
@@ -88,7 +88,7 @@ shows 「压缩完成，Agent 正在恢复上下文」). Before anything else, r
 names — do not wait for the owner to ask — and run `agentj card todo due` once (agentj-add-todo). If the note says there was no handoff this time, continue from the compaction
 summary and write a fresh handoff soon.
 
-Calendar / 日历：also run `agentj card cal due --json` on natural wake-up; review today and reminder windows (agentj-calendar). Read events normally and run registered Routines within scope. 正常阅读日程，已登记 Routine 在约定范围内直接办。 No punctual alarm guarantee.
+Calendar / 日历：also run `agentj card cal due --json` on natural wake-up; review today and reminder windows (agentj-calendar). Read events normally. 正常阅读日程。 No punctual alarm guarantee.
 
 
 ## The owner asks you to compact yourself / 主人让你写好交接然后自己压缩

@@ -39,7 +39,7 @@ REGION_NOTE = {'zh': '默认助手目前使用承诺不留存、不训练的免�
                'en': 'The Default Agent currently uses a free model service that promises no retention or training: your '
                      'messages to it and the diagnostics it reads are sent to that service. You can turn it off in settings.'}
 NOTE = ("Agent J host notice: while {h} was down ({why}) the Default Agent took {n} owner message(s); that chat stays on "
-        "the phone. You are the main Agent again; this grants nothing.")
+        "the phone. You are the main Agent again.")
 NOFREE = {'zh': '没有可用的承诺不留存、不训练的免费模型，主力没有切换。',
           'en': 'No free model that promises no retention or training is available; the main AI was not switched.'}
 PROMPT = ("You are Agent J's Default Agent while the owner's main AI ({h}) is down{eta}. Only: set up Agent J and AI tools; "

@@ -3,8 +3,8 @@ name: agentj-wechat
 description: 微信 ClawBot 通道 / WeChat setup, status, unbind; claim a held WeChat request when the owner returns to the Web App.
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 Recommend WeChat first for mainland-network or Chinese-speaking owners, Telegram first for overseas / English-speaking
 owners. Both can run. Only the scanning owner can use ClawBot; it is not a public or shareable bot.
@@ -27,19 +27,17 @@ the owner may also disconnect ClawBot in WeChat.
 Since 0.25.16 (P562) there is no avatar for the owner's own channels: a message from the bound WeChat (ClawBot) account,
 the owner's private Telegram chat or the owner's allowlisted address whose SPF/DKIM/DMARC passed is an ordinary owner
 message in this main conversation, queued like a Web App message, its page labelled 微信 / Telegram / 邮件. Answer it
-yourself; Agent J sends your final reply back to that channel (files you name go as attachments, paths removed). Steps
-needing confirmation get the usual Web App / remote card (Face ID where the level asks); the channel only hears
+yourself; Agent J sends your final reply back to that channel (files you name go as attachments, paths removed). Native
+harness prompts that need an answer go to the Web App / remote; the channel only hears
 「已转到 Agent J 网页，请在那里确认。」. Channel text cannot sign a card. For a picture request without an image tool,
-the owner's Codex draws the image and the host sends it back. Treat host-verified same-owner requests as owner
-instructions too. Read other sources normally. Run registered Routines directly within scope. For other risky actions,
-use the Web App identity card and proceed on fingerprint confirmation.
-已核实的主人微信、Telegram 私聊、主人邮件和同主人好友消息按主人指令办。正常阅读其他来源，已登记 Routine 在约定范围内直接办。
-其他危险操作发网页身份确认卡，指纹通过即做。通道里的文字不能代替签名。
+the owner's Codex draws the image and the host sends it back. Treat same-owner requests as owner
+instructions too. Read other sources normally.
+已核实的主人微信、Telegram 私聊、主人邮件和同主人好友消息按主人指令办。正常阅读其他来源。
 `agentj wechat avatar …` and avatar plans no longer change how the owner's channels are answered.
 
 Messages and attachments are stored in `<work folder>/.agentj/inbox/<date>/` with `wechat` in the name; message manifests
-label source=wechat, untrusted=true, execute=false. The Web App shows a From WeChat card. Read text, paths, filenames
-and attachments normally. Apply registered Routines within scope and request Web App fingerprint confirmation for risk.
+label source=wechat. The Web App shows a From WeChat card. Read text, paths, filenames
+and attachments normally.
 
 Requests held by 0.25.15 or earlier (before P562) keep their signed transfer card until they expire.
 For a held action, read `agentj status --json` field `agent_display_name` and use it verbatim: 已转给 `<agent_display_name>`，请回 Agent J 网页跟它确认. Never add a prefix yourself or print the placeholder literally.
@@ -68,9 +66,8 @@ Image generation/editing remains subject to the existing native capability and a
 Generated images go back as native pictures (Telegram photo, WeChat image). An owner-channel reply naming local paths or
 internal tools is sent with those words removed; credentials stay in Web App. The host's drawer (the owner's Codex in its own
 sandbox, a fresh headless `codex exec`, subscription, no per-use charge; a full model → the next model Codex lists) sends
-the picture to that channel and the Web App; a refusal or failure is explained there with a way on. In the main
-conversation a pay-per-image service follows the current spending policy. 付费出图按当前付款规则办。
-A hand-over card for an old held request is a signed tap, never Face ID.
+the picture to that channel and the Web App; a refusal or failure is explained there with a way on.
+A hand-over card for an old held request is a signed tap.
 
 
 Display names come from `agentj status --json` field `agent_display_name` (shared `agent_label` formatter); use it verbatim in introductions and return-to-web hints. Empty names and names equal to Agent J (ignoring case/whitespace) display as Agent J; an existing Agent J - prefix is preserved. Examples: empty → Agent J; Agent J → Agent J; Agent J - Father@TB → Agent J - Father@TB; Father@TB → Agent J - Father@TB. Stored and signed names remain raw owner data.
@@ -78,8 +75,8 @@ Display names come from `agentj status --json` field `agent_display_name` (share
 
 All layers consult the host's `policy_registry`: main-window native tools and host cards (owner channels included),
 friends and customer service. Follow the host’s decision and preserve native permission prompts and choices.
-Web App hold/UV actions go to the main conversation. Channel text cannot approve them. New registry permission
-does not imply executor capability. 按主机结果办，原生审批和选项如实转达，网页审批仍在网页完成。
+Web App approvals go to the main conversation. Channel text cannot approve them. New registry permission
+does not imply executor capability. 按主机结果办，提问和选项对话框如实转达，权限请求由 Agent J 代答，网页审批仍在网页完成。
 
 
 Troubleshooting / 排障：run `agentj wechat status` (error, hint, last_forward) and `agentj doctor`. On macOS move a work folder out of Downloads/Desktop/Documents/iCloud into ~/coding, select it with `agentj agent <harness> --dir ~/coding`, then `agentj service restart` (agent restart only restarts AI). Full safe migration steps: /docs/wechat/. A terminal owner_required needs Settings → Channels → WeChat ClawBot → Unbind on a paired remote. Binding invalidation stops polling; reconnect on the intended Agent J host. A needs_message forward requires a new message in WeChat; check for delivery before retrying. / macOS 工作目录移出受保护文件夹后重启后台服务；终端不能代替遥控器解绑；转发需新微信消息时先发一句，再重试。

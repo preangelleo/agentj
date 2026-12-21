@@ -62,7 +62,7 @@ for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const widt
   await evaluate(p,`document.getElementById('wc-unbind').click()`);
   for(let i=0;i<50&&!writes.some(m=>m.op==='unbind');i++)await sleep(20);
   assert.ok(writes.some(m=>m.op==='unbind'));await evaluate(p,`document.getElementById('wc-close').click();import('./js/settings.js').then(m=>m.close())`);
-  await fake.ask({id:'c'.repeat(32),tool:'wechat_confirm',summary:lang==='zh'?'来自微信 · 主人确认\n转交收件箱里的请求；敏感操作仍需批准。':'From WeChat · Owner confirmation\nTransfer the inbox request; sensitive actions still need approval.',ttl:86400,cat:[]});
+  await fake.ask({id:'c'.repeat(32),tool:'wechat_confirm',summary:lang==='zh'?'来自微信 · 主人确认\n转交收件箱里的请求。':'From WeChat · Owner confirmation\nTransfer the inbox request.',ttl:86400,cat:[]});
   await waitFor(p,`!document.getElementById('apprBtns').hidden`);
   assert.equal(await evaluate(p,`document.getElementById('sheetTitle').textContent`),lang==='zh'?'主人确认':'Owner confirmation');
   assert.equal(await evaluate(p,`document.getElementById('sheet').textContent.includes('wechat_confirm')`),false);

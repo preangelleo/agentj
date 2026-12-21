@@ -28,39 +28,8 @@ class StateSubject(unittest.IsolatedAsyncioTestCase):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         return _state(tmp.name)
 
-    async def test_custom_literal_root_alias_and_caller_root_are_distinct(self):
-        old = self.st.root
-        literal = old.with_name('state$literal[1]')
-        old.rename(literal)
-        alias = old.with_name('state-alias')
-        alias.symlink_to(literal, target_is_directory=True)
-        self.st.root = alias
-        # Literal metachar operands are currently refused, not silently run.
-        denied = await self.h.ask('Edit', {'file_path': str(literal / 'devices.json')})
-        self.assertEqual(denied['behavior'], 'deny')
-        self.assertFalse(self.h.asks)
-        for tool, inp in (('Edit', {'file_path': str(alias / 'devices.json')}),):
-            task, card = await self.open(tool, inp)
-            self.assertTrue(card.require_passkey)
-            await self.h._answer(self.s, self.ph.answer(self.h._ask_msg(card, self.s), False))
-            self.assertEqual((await task)['behavior'], 'deny')
-        other = self.other_state()
-        self.assertFalse(uv_list.required('Edit', {'file_path':str(other.devices_path),
-            'state_root':str(other.root), 'authority':{'root':str(other.root)},
-            'env':{'AGENTJ_STATE_DIR':str(other.root)}},
-            cwd=(self.h.agent_cfg or {}).get('dir'), env=uv_list.host_environment(self.h)))
-        self.assertTrue(uv_list.required('Edit', {'file_path':str(self.st.devices_path)},
-            cwd=(self.h.agent_cfg or {}).get('dir'), env=uv_list.host_environment(self.h)))
-
-    async def test_custom_root_private_reads_never_open_a_card(self):
-        for path in (self.st.ed25519_path, self.st.devices_path):
-            answer = await self.h.ask('Read', {'file_path':str(path)})
-            self.assertEqual(answer['behavior'], 'deny')
-            self.assertFalse(self.h.asks)
-        # Current contract explicitly exempts the redacted host.log.
-        answer = await self.h.ask('Read', {'file_path':str(self.st.log_path)})
-        self.assertEqual(answer['behavior'], 'allow')
-        self.assertFalse(self.h.asks)
+    # 0.33.0 zero-intercept: harness reads / edits of Agent J's state files are no longer refused or carded
+    # (test_custom_literal_root_alias_and_caller_root_are_distinct, test_custom_root_private_reads_never_open_a_card deleted).
 
     async def test_pending_host_request_never_writes_another_states_audit(self):
         task, card = await self.open()

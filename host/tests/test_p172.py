@@ -267,7 +267,8 @@ class HostCardOrigin(unittest.TestCase):
             _ready(host, Phone(st))
 
             async def go():
-                return await host.ask("Bash", {"command": "rm -rf x"}, origin="来自子 Agent：general-purpose · 写报告")
+                return await host.ask("Bash", {"command": "rm -rf x"}, origin="来自子 Agent：general-purpose · 写报告",
+                                      _harness_permission=True)
             asyncio.run(go())
             card = [o for _, o in sent if o["t"] == "ask"][-1]
             lines = card["summary"].split("\n")

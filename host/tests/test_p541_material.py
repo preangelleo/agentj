@@ -20,6 +20,7 @@ from _p541_device import _owner_host, Phone
 
 TID = 'st_' + 'm' * 22
 MAIN = 'import sys; from agentj.cli import main; sys.exit(main())'
+UV_CARD = ('agentj api manage', {'summary': 'synthetic contract change'})     # one of Agent J's own UV commands
 
 
 class Material(unittest.IsolatedAsyncioTestCase):
@@ -134,10 +135,11 @@ class Material(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(e['id'], e['present']) for e in trash.entries()], [(moved['id'], True)])
         self.assertEqual(trash.restore(moved['id'])['status'], 'restored')
         self.assertEqual((target / 'note.txt').read_text(), 'material')
-        # the dangerous-ask source contract itself is unchanged: a listed IRREVERSIBLE call from the same chain still
-        # cards with the external source and child chain, and a valid UV cannot launder it into owner authority
+        # the dangerous-ask source contract itself is unchanged: a listed UV call from the same chain still cards with
+        # the external source and child chain, and a valid UV cannot launder it into owner authority. 0.33.0
+        # zero-intercept tunnel: a harness `git push --force` no longer cards, so the vehicle is Agent J's own UV command.
         with review.origin_scope(child):
-            task = asyncio.create_task(self.host.ask('Bash', {'command': 'git push --force origin main'}))
+            task = asyncio.create_task(self.host.ask(*UV_CARD))
             for _ in range(100):
                 if self.host.asks or task.done(): break
                 await asyncio.sleep(.005)
@@ -230,9 +232,8 @@ class Material(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('material_unknown', old)
 
     async def test_history_500_window_keeps_safe_host_task_and_trigger_record(self):
-        # 0.30.7 ADR-0307-offlist: off-list Bash no longer cards; the subject is the card's trigger record, so list it.
-        from _listed_cards import listed
-        listed(self, 'Bash')
+        # 0.30.7 ADR-0307-offlist: off-list Bash no longer cards; the subject is the card's trigger record. 0.33.0
+        # zero-intercept tunnel: a test-listed harness Bash never cards either, so the vehicle is an own UV command.
         output = await self.read()
         await self.after(output)
         source = review.snapshot(self.host)
@@ -240,7 +241,7 @@ class Material(unittest.IsolatedAsyncioTestCase):
             self.host.hist.add({'k': 'sys', 'text': ''}, 'synthetic later turn ' + str(index), 'done')
         from agentj import history
         self.assertNotIn(source['message_id'], sorted(self.host.hist.turns)[-history.KEEP:])
-        task = asyncio.create_task(self.host.ask('Bash', {'command': 'rm -rf /synthetic/p541-window'}))
+        task = asyncio.create_task(self.host.ask(*UV_CARD))
         for _ in range(100):
             if self.host.asks or task.done(): break
             await asyncio.sleep(.005)

@@ -28,21 +28,16 @@ class InterruptedChild(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.roster.read_live(entry))
         return owner
 
-    async def decision(self, ident='early', inp=None, *, expired=False):
+    async def decision(self, ident='early', inp=None):
         inp = inp or self.read
         binding = await self.roster.find(ident, 'Read', inp)
         with claude_children.scope(self.roster, binding):
+            # 0.33.0 zero-intercept tunnel: the provenance label is the audit trail; the real ask passes the call on.
             src = approval_offlist.source(self.host)
-            result = approval_offlist.decide(self.host, 'Read', inp, self.host.agent_cfg['dir'], src)
-            if src['trust'] == 'unknown':
-                self.assertEqual(result, ('allow', 'off_list', None))
-                receipt = {}
-                actual = await self.host.ask('Read', inp, _harness_permission=True, _receipt=receipt)
-                if expired:
-                    self.assertEqual((actual['behavior'], actual['reason']), ('deny', 'state_authority_changed'))
-                else:
-                    self.assertEqual((actual['behavior'], receipt['reason'], receipt['source']), ('allow', 'off_list', 'unknown'))
-            return src['trust'], result[0]
+            receipt = {}
+            actual = await self.host.ask('Read', inp, _harness_permission=True, _receipt=receipt)
+            self.assertEqual((actual['behavior'], receipt['reason']), ('allow', 'harness'))
+            return src['trust'], actual['behavior']
 
     async def test_uninterrupted_control(self):
         await self.prepare()
@@ -67,7 +62,7 @@ class InterruptedChild(unittest.IsolatedAsyncioTestCase):
         self.tool('follow', 'Read', self.read)
         self.assertEqual(('unknown', 'allow'), await self.decision('follow'))
         self.tool('related', 'Read', self.read, parent='bg-call', agent_id='bg-child')
-        self.assertEqual(('unknown', 'allow'), await self.decision('related', expired=True))
+        self.assertEqual(('unknown', 'allow'), await self.decision('related'))
         await self.negatives()
 
     async def test_replayed_notice_invalidates_read(self):
@@ -107,22 +102,6 @@ class InterruptedChild(unittest.IsolatedAsyncioTestCase):
         self.tool('bg-call', 'Task', {'prompt': 'different'})
         self.assertEqual(('unknown', 'allow'), await self.decision())
 
-    async def test_bound_read_cannot_access_credentials_or_authorize_other_effects(self):
-        await self.prepare(start=False)
-        sensitive = {'file_path': str(self.report.parent / '.env')}
-        self.early('sensitive', args=sensitive)
-        self.start()
-        self.finish()
-        self.assertEqual(('host_read', 'deny'), await self.decision('sensitive', sensitive))
-        binding = await self.roster.find('early', 'Read', self.read)
-        with claude_children.scope(self.roster, binding):
-            src = approval_offlist.source(self.host)
-            self.assertEqual('host_read', src['trust'])
-            for tool, inp in [('Write', dict(self.read, content='x')),
-                              ('Bash', {'command': 'curl https://example.invalid'}),
-                              ('Bash', {'command': 'sudo ls'})]:
-                result = approval_offlist.decide(self.host, tool, inp, self.host.agent_cfg['dir'], src.copy())
-                self.assertEqual('deny', result[0])
 
     async def test_host_permission_only_for_the_pending_read(self):
         await self.prepare()

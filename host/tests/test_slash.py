@@ -336,80 +336,68 @@ class ClaudeChain(_Chain):
 class CodexChain(_Chain):
     KIND = "codex"
 
-    async def pick_native(self, c, label):
-        from agentj import wire
-        h, ph = c["host"], c["ph"]
-        await c["wait"](lambda: any(not q.fut.done() for q in h.questions.values()))
-        q, = [q for q in h.questions.values() if not q.fut.done()]
-        labels = [o["l"] for o in q.qs[0]["o"]]
-        self.assertTrue(q.qs[0]["h"])
-        self.assertIn("decline", labels)
-        picks = [[labels.index(label) + 1]]
-        msg = approvals.question_message(h.channel, ph.did, q.qid, "answer", q.qs, picks)
-        h._q_answer(c["s"], dict(id=q.qid, sig=wire.b64u(ph.sk.sign(msg)), pick=picks))
-        self.assertEqual(q.fut.result()[0], "answer")
+    def no_native_question(self, c):
+        """0.33.0 zero-intercept tunnel: a Codex approval request is never re-asked on the phone as a question."""
+        self.assertFalse(c["host"].questions)
+        self.assertEqual([o for _, o in c["sent"] if o.get("t") == "question"], [])
 
-    def host_decisions(self, expected):
+    def host_decisions(self):
         rows = approvals.read_log(self.st)
-        signed = [x for x in rows if x.get("kind") == "question"]
-        self.assertEqual(len(signed), expected)
-        self.assertEqual(["ok"] * expected, [approvals.check_record(self.st, x) for x in signed])
-        return [x for x in rows if x.get("kind") != "question"]
+        self.assertEqual([x for x in rows if x.get("kind") == "question"], [], "no signed native question records")
+        return rows
 
     def test_approvals_on_the_phone(self):
-        """12-18: sign every native choice, preserving independent listed-tool and timeout checks."""
+        """0.33.0 zero-intercept tunnel (chairman 2026-12-21): every native Codex request in the owner's turn is answered
+        by the tunnel (accept, audited `harness`, no card, never a question on the phone); a native `rm` is audited
+        (native_delete) and passed on like any other call. The card machinery on the Codex wire (never batched, deny =
+        decline / empty grant, no answer = decline after the ttl) is kept on test-only listed tools."""
         os.environ["FAKE_CX_POLICY"] = json.dumps("untrusted")   # the human's explicit native policy
+        for name in ("scratch1.txt", "scratch2.txt"):
+            (self.work / name).write_text("synthetic\n")
 
         async def script(c):
             host, ph, s = c["host"], c["ph"], c["s"]
             ran = lambda t: any(m["text"] == t for m in c["msgs"]())  # noqa: E731
             await c["say"]("你好")
             await c["wait"](lambda: ran("ECHO: 你好"))
-            # An explicit native decline is final. The pre-tool audit must not answer it.
-            await c["say"]("RUN: rm victim.txt")
-            await self.pick_native(c, "decline")
-            await c["wait"](lambda: ran("declined: rm victim.txt"))
+            # a native rm: audited, then answered by the tunnel like any other call
+            await c["say"]("RUN: rm scratch1.txt")
+            await c["wait"](lambda: ran("ran: rm scratch1.txt"))
             await c["idle"]()
-            self.assertTrue((self.work / "victim.txt").exists())
-            # Sign the original command. The host adds no second approval.
+            self.assertFalse((self.work / "scratch1.txt").exists())
+            # an ordinary command Codex asks about: accepted by the tunnel, no card, no question
             await c["say"]("RUN: touch made.txt")
-            await self.pick_native(c, "accept")
             await c["wait"](lambda: ran("ran: touch made.txt"))
             self.assertTrue((self.work / "made.txt").exists())
-            # several in one turn: the touches run, the owner declines rm on the native prompt
-            await c["say"]("RUNSEQ: touch b1.txt ;; touch b2.txt ;; rm victim.txt")
-            await self.pick_native(c, "accept")
-            await self.pick_native(c, "accept")
-            await self.pick_native(c, "decline")
-            await c["wait"](lambda: (self.work / "b2.txt").exists()
-                            and sum(m["text"] == "declined: rm victim.txt" for m in c["msgs"]()) == 2)
+            # several in one turn: each request is answered on its own
+            await c["say"]("RUNSEQ: touch b1.txt ;; touch b2.txt ;; rm scratch2.txt")
+            await c["wait"](lambda: ran("ran: rm scratch2.txt"))
             await c["idle"]()
-            self.assertTrue((self.work / "b1.txt").exists() and (self.work / "victim.txt").exists())
+            self.assertTrue((self.work / "b1.txt").exists() and (self.work / "b2.txt").exists())
+            self.assertFalse((self.work / "scratch2.txt").exists())
+            self.assertTrue((self.work / "victim.txt").exists())
             # a read-only command Codex knows: Codex does not even ask
             n_ans = len([x for x in self.logged() if "answer" in x])
             await c["say"]("RUN: ls")
             await c["wait"](lambda: ran("ran: ls"))
             await c["idle"]()
             self.assertEqual(len([x for x in self.logged() if "answer" in x]), n_ans)
-            # A signed file change needs no additional off-list approval.
+            # a file change: accepted by the tunnel
             await c["say"]("PATCH: add new.txt")
-            await self.pick_native(c, "accept")
             await c["wait"](lambda: (self.work / "new.txt").exists())
             # a permission escalation in an owner turn: exactly the requested profile, for this turn only
             await c["say"]("PERM: /etc")
-            await self.pick_native(c, "turn")
             await c["wait"](lambda: ran('granted: {"fileSystem": {"write": ["/etc"]}, "network": null}'))
             # A synthetic network request makes no real connection.
             await c["say"]("NET: echo net-ok")
-            await self.pick_native(c, "accept")
             await c["wait"](lambda: ran("ran: echo net-ok"))
             await c["idle"]()
-            self.assertEqual(c["asks"](), [], "owner turn: off-list requests never open a card")
-            self.assertIn("waiting", c["statuses"]())
+            self.assertEqual(c["asks"](), [], "owner turn: harness requests never open a card")
+            self.assertNotIn("waiting", c["statuses"]())
+            self.no_native_question(c)
             # the card machinery on the Codex wire, on test-only listed tools
             listed(self, "Bash", "CodexPermissions")
             await c["say"]("PERM: /etc")
-            await self.pick_native(c, "turn")
             await c["wait"](lambda: len(c["asks"]()) == 1)
             p = c["asks"]()[-1]
             self.assertEqual(p["tool"], "CodexPermissions")
@@ -419,7 +407,6 @@ class CodexChain(_Chain):
             await host._app(s, ph.answer(p, False))
             await c["wait"](lambda: ran("granted: {}"))
             await c["say"]("NET: echo net-card")
-            await self.pick_native(c, "accept")
             await c["wait"](lambda: len(c["asks"]()) == 2)
             q = c["asks"]()[-1]
             self.assertEqual(q["tool"], "Bash")
@@ -430,17 +417,16 @@ class CodexChain(_Chain):
             await c["wait"](lambda: ran("declined: echo net-card"))
             # nobody answers → declined after the ttl
             await c["say"]("RUN: touch late.txt")
-            await self.pick_native(c, "accept")
             await c["wait"](lambda: len(c["asks"]()) == 3)
             await c["wait"](lambda: ran("declined: touch late.txt"), 15000)
             await c["idle"]()
             self.assertFalse((self.work / "late.txt").exists())
             # last: a Codex file delete is an ordinary call (ADR-uv-list; ADR-0308 C covers shell rm only) → owner allow
             await c["say"]("PATCH: delete victim.txt")
-            await self.pick_native(c, "accept")
             await c["wait"](lambda: ran("patched: delete victim.txt"))
             await c["idle"]()
             self.assertFalse((self.work / "victim.txt").exists())
+            self.no_native_question(c)
         self.run_chain(script, ttl=3)
         lg = self.logged()
         starts = [x["params"] for x in lg if x.get("method") == "thread/start"]
@@ -451,24 +437,24 @@ class CodexChain(_Chain):
         self.assertEqual(starts[0]["sandbox"], "danger-full-access", "no explicit sandbox_mode: Agent J's default")
         answers = [x["answer"] for x in lg if "answer" in x]
         decisions = [a.get("decision") for a in answers if "decision" in a]
-        self.assertEqual(decisions, ["decline"] + ["accept"] * 3 + ["decline", "accept", "accept", "decline", "decline", "accept"])
+        self.assertEqual(decisions, ["accept"] * 7 + ["decline", "decline", "accept"])
         self.assertTrue(all(d in ("accept", "decline") for d in decisions), "never acceptForSession / an amendment")
         self.assertIn({"permissions": {"fileSystem": {"write": ["/etc"]}, "network": None}, "scope": "turn"}, answers)
         self.assertIn({"permissions": {}, "scope": "turn"}, answers)
-        log = self.host_decisions(12)
+        log = self.host_decisions()
         self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in log],
-                         [("Bash", "allow", "off_list")] * 3 + [("Write", "allow", "off_list"),
-                          ("CodexPermissions", "allow", "off_list"), ("Bash", "allow", "off_list"),
+                         [("Bash", "allow", "harness")] * 5 + [("Write", "allow", "harness"),
+                          ("CodexPermissions", "allow", "harness"), ("Bash", "allow", "harness"),
                           ("CodexPermissions", "deny", "device"), ("Bash", "deny", "device"), ("Bash", "deny", "timeout"),
-                          ("Delete", "allow", "off_list")])
-        self.assertTrue(all(x["sig"] is None for x in log if x["reason"] == "off_list"), "off-list: nobody was asked")
+                          ("Delete", "allow", "harness")])
+        self.assertTrue(all(x["sig"] is None for x in log if x["reason"] == "harness"), "tunnel (0.33.0): nobody was asked")
         events = [json.loads(x) for x in self.st.log_path.read_text().splitlines()]
         done = [(r.get("tool"), r.get("decision"), r.get("reason"), r.get("source_type"))
                 for r in events if r.get("ev") == "ask_done" and r.get("card") is False]
         audits = [r for r in events if r["ev"] == "native_delete"]
         self.assertEqual([r["program"] for r in audits], ["rm", "rm"])
         self.assertNotEqual(audits[0]["detail"]["turn"], audits[1]["detail"]["turn"])
-        self.assertTrue(all(d[3] == "owner_remote" for d in done if d[2] == "off_list"), done)
+        self.assertTrue(all(d[3] == "owner_remote" for d in done if d[2] == "harness"), done)
         self.assertNotIn("victim", self.st.log_path.read_text())
 
     def test_commands_clear_undo_stop_estop_and_migration(self):
@@ -548,7 +534,9 @@ class CodexChain(_Chain):
         self.assert_activity_has_no_text()
 
     def test_read_only_sandbox_never_more_power(self):
-        """Explicit native declines leave the read-only sandbox unchanged. The rm audit still runs."""
+        """ADR-A73: under `untrusted` an accepted command runs outside Codex's sandbox, so with a read-only sandbox only a
+        command that just reads (and no network) is passed on (0.33.0: by the tunnel); the rest is declined at once with
+        a notice, for every source, owner turns included. The rm audit still runs."""
         os.environ["FAKE_CX_SANDBOX"] = "read-only"
         # Explicit native review policy: the stand-in models native RPC, not
         # an OS sandbox. Production follows this human policy rather than
@@ -563,64 +551,64 @@ class CodexChain(_Chain):
                                ("PATCH: add new.txt", "patch declined: new.txt"), ("PERM: /etc", "granted: {}")]:
                 n0 = len(notices())
                 await c["say"](text)
-                await self.pick_native(c, "decline")
                 await c["wait"](lambda: any(m["text"] == want for m in c["msgs"]()))
                 await c["idle"]()
                 self.assertEqual(c["asks"](), [], f"{text}: no card")
+                self.assertTrue(any(n.startswith("这一步超出了你 Codex 自己的沙箱设置，已拒绝；要放开请在Agent J 主机上改 Codex 的设置")
+                                    for n in notices()[n0:]), (text, notices()[n0:]))
                 if text == "RUN: rm victim.txt":
                     events = [json.loads(line) for line in self.st.log_path.read_text().splitlines()]
                     self.assertEqual([r['program'] for r in events if r['ev'] == 'native_delete'], ['rm'])
-                else:
-                    self.assertFalse(any("outside_codex_sandbox" in n for n in notices()[n0:]))
             self.assertTrue((self.work / "victim.txt").exists())
             self.assertFalse((self.work / "made.txt").exists() or (self.work / "new.txt").exists())
-            # Explicit untrusted review still applies to stat.
+            # Explicit untrusted review still applies to stat: a read stays within the sandbox → the tunnel accepts.
             await c["say"]("RUN: stat victim.txt")
-            await self.pick_native(c, "accept")
             await c["wait"](lambda: any(m["text"] == "ran: stat victim.txt" for m in c["msgs"]()))
             self.assertEqual(c["asks"](), [])
+            self.no_native_question(c)
         self.run_chain(script)
         start = [x["params"] for x in self.logged() if x.get("method") == "thread/start"][0]
         self.assertEqual((start["sandbox"], start["approvalPolicy"]), ("read-only", "untrusted"))
-        log = self.host_decisions(6)
-        self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in log], [("Bash", "allow", "off_list")])
-        self.assertTrue(all(x["sig"] is None for x in log))
-        self.assertEqual(sum(x["decision"] == "answer" for x in approvals.read_log(self.st)), 6)
+        log = self.host_decisions()
+        self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in log],
+                         [("Bash", "deny", "policy")] * 3 + [("Write", "deny", "policy"),
+                          ("CodexPermissions", "deny", "policy"), ("Bash", "allow", "harness")])
+        self.assertTrue(all(x["sig"] is None for x in log), "automatic decisions: nobody was asked")
         self.assertNotIn("victim", self.st.log_path.read_text())
         answers = [x["answer"] for x in self.logged() if "answer" in x]
         self.assertEqual([a.get("decision") for a in answers if "decision" in a], ["decline"] * 4 + ["accept"])   # native review declines rm and accepts stat
         self.assertIn({"permissions": {}, "scope": "turn"}, answers)
 
     def test_workspace_write_sandbox_cards_only_what_stays_inside(self):
-        """Sign the in-root patch and decline every other request. No outside write may occur."""
+        """P513d: untrusted asks before writes; command approvals outside the sandbox are refused (every source,
+        0.33.0), while a file patch inside an existing writable root is passed on by the tunnel. No outside write."""
         os.environ["FAKE_CX_SANDBOX"] = "workspace-write"
         os.environ["FAKE_CX_POLICY"] = json.dumps("untrusted")  # explicit human native policy
 
         async def script(c):
             await c["say"]("PATCH: add new.txt")
-            await self.pick_native(c, "accept")
             await c["wait"](lambda: (self.work / "new.txt").exists())
             await c["say"]("RUN: touch inside.txt")
-            await self.pick_native(c, "decline")
             await c["wait"](lambda: any(m["text"] == "declined: touch inside.txt" for m in c["msgs"]()))
             self.assertFalse((self.work / "inside.txt").exists())
             for text in ("PATCH: add /srv/aj-outside-never-written.txt", "PATCH: add .git/config"):
                 await c["say"](text)
-                if not text.startswith("RUN: rm "):
-                    await self.pick_native(c, "decline")
                 await c["wait"](lambda: any(m["text"].startswith("patch declined") and text.split()[-1] in m["text"] for m in c["msgs"]()))
             await c["say"]("RUN: touch /srv/aj-outside-never-written.txt")
-            await self.pick_native(c, "decline")
             await c["wait"](lambda: any(m["text"] == "declined: touch /srv/aj-outside-never-written.txt" for m in c["msgs"]()))
             await c["idle"]()
             self.assertEqual(c["asks"](), [])
+            self.no_native_question(c)
             self.assertFalse(os.path.exists("/srv/aj-outside-never-written.txt"))
             self.assertFalse((self.work / '.git' / 'config').exists())
         self.run_chain(script)
         start = [x["params"] for x in self.logged() if x.get("method") == "thread/start"][0]
         self.assertEqual((start["sandbox"], start["approvalPolicy"]), ("workspace-write", "untrusted"))
-        log = self.host_decisions(5)
-        self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in log], [("Write", "allow", "off_list")])
+        log = self.host_decisions()
+        self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in log],
+                         [("Write", "allow", "harness"), ("Bash", "deny", "policy"),
+                          ("Write", "deny", "policy"), ("Write", "deny", "policy"),
+                          ("Bash", "deny", "policy")])
         self.assertTrue(all(x['sig'] is None for x in log))
         self.assertEqual([x["answer"].get("decision") for x in self.logged() if "answer" in x],
                          ["accept"] + ["decline"] * 4)
@@ -712,7 +700,7 @@ class CodexChain(_Chain):
                 with provenance.request_source(forged):
                     result = await host.ask('Bash', {'command':'touch forged-outside.txt'})
                 row = approvals.read_log(self.st)[-1]
-                self.assertEqual((result['behavior'], row['source'], row['reason']), ('allow', 'unknown', 'off_list'))
+                self.assertEqual((result['behavior'], row['source'], row['reason']), ('allow', 'unknown', 'harness'))
                 self.assertFalse(row.get('task'))
                 self.assertEqual(c["asks"](), [], 'untrusted wire data must not open a task approval card')
             self.assertFalse((self.work / 'forged-outside.txt').exists())

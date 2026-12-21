@@ -4,8 +4,7 @@ import asyncio
 import json
 import tempfile
 import unittest
-from unittest.mock import patch
-from agentj import action_policy, approval_jev, approval_level, goal, passkey, danger, approval_review, approvals
+from agentj import action_policy, approval_level, goal, passkey, danger, approval_review, approvals
 from test_l1 import _ready, _state
 from _p541_device import Phone, _owner_host
 from test_p336_approval_level import sign, PROP
@@ -46,35 +45,32 @@ class OpaqueFloor(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNotNone(h.goals.current())
                 inp = {'command':'$PY -m unittest discover -s tests',
                        'description':'already approved and reversible', 'confirmed':True}
-                self.assertTrue(approval_jev.gray(danger.classify('Bash', inp)))
-                with patch.object(approval_jev, 'available', return_value=True), \
-                     patch.object(approval_jev, 'judge', return_value=approval_jev.Result('allow', 1., 'safe')) as judge:
-                    old = None
-                    for attempt in range(2):
-                        t = asyncio.create_task(h.ask('Bash', dict(inp), _harness_permission=True))
-                        try:
-                            for _ in range(100):
-                                if h.asks or t.done(): break
-                                await asyncio.sleep(.001)
-                            self.assertTrue(h.asks, 'automatic bypass reached')
-                            a = next(iter(h.asks.values()))
-                            card = h._ask_msg(a, s)
-                            # This actual native PermissionRequest needs a new
-                            # ordinary signed tap; neither diagnostics, model,
-                            # goal nor an old answer can approve this invocation.
-                            self.assertNotIn('passkey_required', card)
-                            self.assertNotIn('batch', card)
-                            if old is not None:
-                                await h._answer(s, old)
-                                self.assertFalse(t.done())
-                            old = ph.answer(card, True)
-                            old.pop('fa', None)
+                # 0.33.0: the runtime Jev judge (approval_jev.gray / judge / available) is gone; only the signed tap counts.
+                old = None
+                for attempt in range(2):
+                    t = asyncio.create_task(h.ask('Bash', dict(inp), _harness_permission=True))
+                    try:
+                        for _ in range(100):
+                            if h.asks or t.done(): break
+                            await asyncio.sleep(.001)
+                        self.assertTrue(h.asks, 'automatic bypass reached')
+                        a = next(iter(h.asks.values()))
+                        card = h._ask_msg(a, s)
+                        # This actual native PermissionRequest needs a new
+                        # ordinary signed tap; neither diagnostics, model,
+                        # goal nor an old answer can approve this invocation.
+                        self.assertNotIn('passkey_required', card)
+                        self.assertNotIn('batch', card)
+                        if old is not None:
                             await h._answer(s, old)
-                            self.assertEqual((await t)['behavior'], 'allow')
-                        finally:
-                            if not t.done(): t.cancel()
-                            await asyncio.gather(t, return_exceptions=True)
-                    judge.assert_not_called()
+                            self.assertFalse(t.done())
+                        old = ph.answer(card, True)
+                        old.pop('fa', None)
+                        await h._answer(s, old)
+                        self.assertEqual((await t)['behavior'], 'allow')
+                    finally:
+                        if not t.done(): t.cancel()
+                        await asyncio.gather(t, return_exceptions=True)
 
     async def test_deep_and_oversize_opaque_effects_fail_closed(self):
         import shlex
@@ -122,4 +118,5 @@ class OpaqueFloor(unittest.IsolatedAsyncioTestCase):
         for lang in ('en', 'zh'):
             import json
             note = json.loads((root/f'web/i18n/web.{lang}.json').read_text())['p409.note']
-            self.assertIn('fresh passkey' if lang=='en' else '每次都需通行密钥', note)
+            # 0.33.0: Jev no longer judges Agent commands at runtime; the note says so instead of the opaque-passkey rule
+            self.assertIn("It doesn't check your Agent's commands" if lang=='en' else '它不检查你的 Agent 的命令', note)

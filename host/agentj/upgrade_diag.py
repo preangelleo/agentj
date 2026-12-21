@@ -462,29 +462,41 @@ def exception_evidence(exc, stage):
                              "failure_at": int(time.time()), "missing_program": getattr(exc, "program", None)})
 
 
+ROLLBACK_CODES = frozenset(('rollback_version_mismatch', 'installed_record_mismatch', 'installed_record_missing'))
+
+
 def plan_reason(e: BaseException) -> str:
-    """verified_plan's exception → the result reason. Getting the bytes (network, HTTP, timeouts, a redirect refused, too
-    large) is download_failed; the installation kind auto-update cannot handle is unsupported_install; every other refusal
-    of the bytes (hash, minisign, wheel identity, a broken archive) is signature_or_hash_mismatch."""
+    """The worker also prepares its local rollback in the download phase, before any target GET."""
     import http.client
+    import zipfile
+    from .minisign import MinisignError
     if isinstance(e, FileNotFoundError) and getattr(e, "program", None) in MISSING_PROGRAMS:
         return "installer_missing"      # vr-update-air-fnf-1209: a missing uv is not a failed download
     if isinstance(e, (OSError, http.client.IncompleteRead)) or (isinstance(e, ValueError) and str(e) in ("artifact_too_large", "insecure_update_redirect")):
         return "download_failed"
     if isinstance(e, ValueError) and str(e) == "unsupported_install":
         return "unsupported_install"
-    return "signature_or_hash_mismatch"
+    if isinstance(e, ValueError) and str(e) in ROLLBACK_CODES:
+        return "rollback_prepare_failed"
+    # The verifier sets tentative subreasons *before* parsing. They alone prove no failure.
+    stage = artifact_exception_fields(e).get('artifact_stage')
+    if (isinstance(e, (MinisignError, zipfile.BadZipFile))
+            or isinstance(e, ValueError) and str(e) in HASHY | {"artifact_refused", "wrong signature"}
+            or isinstance(e, KeyError) and (e.args == ("METADATA",) or stage == "identity")
+            or isinstance(e, UnicodeDecodeError) and stage in ("sha256", "signature", "identity")):
+        return "signature_or_hash_mismatch"
+    return "upgrade_internal_error"
 
 
 SUBREASONS = frozenset(('truncated', 'hash_mismatch', 'signature_invalid', 'untrusted_key', 'comment_mismatch',
                        'identity_mismatch', 'bad_zip', 'cache_receipt_invalid', 'internal_error',
                        'unsafe_store', 'cache_entry_invalid', 'cache_entry_missing', 'size_mismatch',
-                       'invalid_manifest', 'selection_mismatch'))
+                       'invalid_manifest', 'selection_mismatch', 'http_error', 'timeout', *ROLLBACK_CODES))
 ARTIFACT_STAGES = frozenset(('wheel', 'sha256', 'signature', 'identity', 'cache', 'install_store',
                             'dependency_cache', 'dependency_lock', 'dependency_wheel', 'dependency_resolver'))
 PLAN_CODES = frozenset(('artifact_hash_mismatch', 'artifact_signature_mismatch', 'artifact_identity_mismatch',
                         'artifact_too_large', 'insecure_update_redirect', 'unsupported_install',
-                        'upgrade_cache_unreadable', 'bad_version'))
+                        'upgrade_cache_unreadable', 'bad_version', *ROLLBACK_CODES))
 PLAN_EXCEPTIONS = frozenset(('ValueError', 'MinisignError', 'BadZipFile', 'KeyError', 'TypeError', 'AttributeError',
                             'UnicodeDecodeError', 'URLError', 'HTTPError', 'TimeoutError', 'OSError',
                             'ConnectionError', 'ConnectionResetError', 'FileNotFoundError', 'PermissionError'))
@@ -537,6 +549,7 @@ def owner_paths(kinds=None):
 
 
 def plan_fields(e):
+    import urllib.error
     evidence = getattr(e, 'artifact_diagnostic', {})
     evidence = dict(evidence) if isinstance(evidence, dict) else {}
     evidence.setdefault('download_attempts', getattr(e, 'download_attempts', None))     # #475
@@ -544,7 +557,17 @@ def plan_fields(e):
     import http.client
     if isinstance(e, http.client.IncompleteRead):
         out['subreason'] = 'truncated'
-    if plan_reason(e) == 'installer_missing':     # vr-update-air-fnf-1209: the program is named; no artifact was refused
+    elif isinstance(e, urllib.error.HTTPError):
+        out['subreason'] = 'http_error'
+    elif isinstance(e, TimeoutError) or isinstance(e, urllib.error.URLError) and isinstance(e.reason, TimeoutError):
+        out['subreason'] = 'timeout'
+    elif isinstance(e, ValueError) and str(e) in ROLLBACK_CODES:
+        out['subreason'] = str(e)
+    reason = plan_reason(e)
+    if reason == 'upgrade_internal_error' and out.get('subreason') in (
+            'bad_zip', 'identity_mismatch', 'untrusted_key', 'signature_invalid'):
+        out['subreason'] = 'internal_error'
+    if reason == 'installer_missing':     # vr-update-air-fnf-1209: the program is named; no artifact was refused
         return out
     if 'subreason' not in out:
         codes = {'artifact_hash_mismatch': 'hash_mismatch', 'artifact_signature_mismatch': 'comment_mismatch',
@@ -843,7 +866,7 @@ def _known_reason(v):
 KNOWN_REASONS = frozenset({*CATEGORY.values(), *(r for r, _ in UV_STDERR), "uv_failed", "read_only_filesystem",
                            "permission_denied", "rollback_failed", "unknown", "install_artifact_changed",
                            "install_artifact_unavailable", "installer_incompatible", "dependency_preparation_failed",
-                           "not_owner"})
+                           "not_owner", "upgrade_internal_error", "rollback_prepare_failed"})
 
 
 def _metadata_check_ids(value: str) -> bool:
@@ -968,6 +991,9 @@ def report(st, res: dict, *, send=None, now: float | None = None, kind: str | No
 
 REASON_WORDS = {
     "download_failed": ("下载安装包失败，网络或 agentj.app 暂时连不上", "the release download failed: no network or agentj.app unreachable"),
+    "upgrade_internal_error": ("准备升级时发生内部错误", "an internal error interrupted upgrade preparation"),
+    "rollback_prepare_failed": ("无法为当前版本准备回滚包，请按主机修复说明操作",
+                                "could not prepare a rollback package for the current version. Follow the host repair guide"),
     "signature_or_hash_mismatch": ("安装包的签名或校验值对不上，已拒绝安装", "the package's signature or checksum did not match, so it was refused"),
     "installer_incompatible": ("现有的 uv 版本太旧", "the installed uv version does not support the command needed for this update"),
     "installer_missing": ("找不到安装工具，请先恢复 uv / pipx", "the installer is missing; restore uv / pipx first"),
@@ -1100,7 +1126,7 @@ def download_failure_words(res, lang):
     if exc == "FileNotFoundError":
         return ("a file or tool needed to prepare the upgrade was missing" if en else
                 "找不到准备升级所需的文件或工具")
-    if exc in ("TimeoutError", "TimeoutExpired"):
+    if exc in ("TimeoutError", "TimeoutExpired") or res.get("subreason") == "timeout":
         return "the release download timed out" if en else "下载安装包超时"
     if exc in ("ConnectionError", "ConnectionResetError", "URLError", "HTTPError") or res.get("detail") == "URLError":
         return REASON_WORDS["download_failed"][en]
@@ -1184,7 +1210,8 @@ def install_unchanged(res: dict) -> bool:
     """Journal phase wins; recognise pre-P487 download records without trusting their spurious recover line."""
     if "phase" in res:
         return res["phase"] in (None, "prepared")
-    return category(res.get("reason")) in ("download_failed", "signature_or_hash_mismatch", "unsupported_install")
+    return category(res.get("reason")) in ("download_failed", "signature_or_hash_mismatch", "unsupported_install",
+                                           "upgrade_internal_error", "rollback_prepare_failed")
 
 
 def resolution_failed(res):

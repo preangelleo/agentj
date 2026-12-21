@@ -119,7 +119,7 @@ class Gate(unittest.IsolatedAsyncioTestCase):
             self.sent.append(obj)
             return True
         self.host.send_app = send_app
-        for p in (mock.patch.object(approval_jev, "available", return_value=False),
+        for p in (mock.patch.object(approval_jev, "available", return_value=False, create=True),
                   mock.patch.object(approval_level, "remind_offline", new=mock.AsyncMock(return_value=[]))):
             p.start()
             self.addCleanup(p.stop)
@@ -803,14 +803,15 @@ class RestartBySource(offlist._Matrix):
                 for command in self.COMMANDS:
                     with self.subTest(source=name, entry=entry, command=command):
                         kind, behavior = await self.run_one(entry, send, extra, "Bash", {"command": command})
-                        allowed = trust != "host_read" or name == "automation"
-                        self.assertEqual((kind, behavior), ("none", "allow" if allowed else "deny"))
-                        if allowed and trust != "owner":
+                        # 0.33.0 zero-intercept tunnel: no source tier refuses an ordinary harness call any more
+                        # (read-only host turns included); every source is passed on, audited "harness".
+                        self.assertEqual((kind, behavior), ("none", "allow"))
+                        if trust != "owner":
                             src = approval_offlist.source(self.h)
                             self.assertNotIn(src["trust"], ("owner", "host"))
                             row = approvals.read_log(self.st)[-1]
                             self.assertEqual((row["source"], row["tool"], row["decision"], row["reason"]),
-                                             (src["type"], "Bash", "allow", "off_list"))
+                                             (src["type"], "Bash", "allow", "harness"))
                             self.assertEqual(row["input_sha256"], approvals.input_digest({"command": command}))
         self.assertEqual(seen, {"owner", "host_read", "external", "unknown"})
 

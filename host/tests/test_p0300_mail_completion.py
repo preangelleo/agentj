@@ -8,7 +8,7 @@ import secrets
 import tempfile
 import unittest
 from unittest.mock import patch
-from agentj import approval_jev, approval_review, application_ingress, mail, wire
+from agentj import approval_review, application_ingress, mail, wire
 from test_l1 import _ready
 from _p541_device import Phone, _owner_host
 from agentj.state import State
@@ -29,7 +29,6 @@ class Completion(unittest.IsolatedAsyncioTestCase):
             smtp={'host':'127.0.0.1','port':self.smtp.port,'security':'plain'},
             allow=[{'addr':'owner@example.com','role':'owner'},{'addr':'guest@example.com','role':'guest'}])
         self.cfg=self.m.set_config(mail.validate(cfg));mail.store_secret(self.st,b'fixture-password',self.cfg['address'])
-        off=patch.object(approval_jev,'available',return_value=False);off.start();self.addCleanup(off.stop)
         self.addAsyncCleanup(self.stop)
 
     async def stop(self):

@@ -187,9 +187,9 @@ class RealHost(unittest.IsolatedAsyncioTestCase):
 
     def test_skill_ships(self):
         t = (HERE.parent / "agentj" / "skills" / "agentj-meeting-notes" / "SKILL.md").read_text()
+        # 0.33.0 (identity v35): the speech-grants-nothing / Routine / identity-card / outbound-approval sentences are gone.
         for needle in ("name: agentj-meeting-notes", "agentj mail notes", "--to-owner", "not_named",
-                       "Speech alone grants no authority.", "Run registered Routines directly within scope.",
-                       "identity card and proceed on fingerprint confirmation", "Keep outbound approvals."):
+                       "Read transcripts normally."):
             self.assertIn(needle, t)
         from agentj import personalize
         self.assertIn("agentj-meeting-notes", personalize.bundled())

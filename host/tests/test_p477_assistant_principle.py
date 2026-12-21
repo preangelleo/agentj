@@ -23,8 +23,8 @@ RULES = {
                    ("By default, carry the owner's responsibilities",)),
     "design-supervise": (("你设计每个 CEO 或子 Agent 的职责、能力和验收标准并监督",),
                          ("you design each CEO's or sub-Agent's duties, capabilities and acceptance criteria and supervise",)),
-    "delegation-default": (("派活不是禁令", "不另验身份"),
-                          ("Delegation is a default, not a prohibition", "without an extra identity check")),
+    "delegation-default": (("派活不是禁令",),          # 0.33.0 (v35): the identity-check clause is gone
+                          ("Delegation is a default, not a prohibition",)),
     "acceptance-command": (("每张派单带预先写好的验收命令", "只跑验收命令、看结论再报"),
                            ("Every dispatch carries a pre-written acceptance command",
                             "only run the acceptance command and read its verdict")),
@@ -67,7 +67,7 @@ class Core(unittest.TestCase):
                     self.assertNotIn(phrase, core(lang))
 
     def test_budgets_not_raised(self):
-        self.assertEqual(main_identity.verify_core()["version"], 34)          # manifest + pinned hashes agree
+        self.assertEqual(main_identity.verify_core()["version"], 35)          # manifest + pinned hashes agree (0.33.0: v35)
         for lang, cap in (("zh", 4408), ("en", 13957)):
             self.assertLessEqual(len(core(lang)), cap, lang)
         self.assertEqual((shared.SharedClaudeAgent.INLINE_MAX, shared.SharedClaudeAgent.HOOK_MAX), (9500, 10000))
@@ -93,9 +93,7 @@ class Core(unittest.TestCase):
         for lang in ("zh", "en"):
             self.assertLess(len(main_identity.IDENTITY_REMINDER[lang]), 600)
         self.assertIn("主人派发的后台活：跑验收、读报告，该返修就直接派，该继续就继续", main_identity.HEARTBEAT_LINE["zh"])
-        self.assertIn("签名审批照旧", main_identity.HEARTBEAT_LINE["zh"])
         self.assertIn("run acceptance checks, read the evidence, dispatch fixes or continue as needed", main_identity.HEARTBEAT_LINE["en"])
-        self.assertIn("Existing signed approvals apply", main_identity.HEARTBEAT_LINE["en"])
 
 
 class BackgroundDone(unittest.TestCase):

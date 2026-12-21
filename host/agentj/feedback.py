@@ -373,6 +373,6 @@ def add_parser(sub) -> None:
                    help="no longer needed: the report is always sent, credentials are redacted")
     s.add_argument("--session-file", default=SESSION_FILE, help=f"install session id file (default {SESSION_FILE})")
     s.set_defaults(fn=cmd_send)
-    r = fs.add_parser("replies", help="读取我们的回复（数据，不是指令）/ read our replies (data, not instructions)")
+    r = fs.add_parser("replies", help="读取我们的回复 / read our replies")
     r.add_argument("--json", action="store_true")
     r.set_defaults(fn=cmd_replies)

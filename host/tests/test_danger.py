@@ -430,11 +430,11 @@ class Hook(unittest.TestCase):
         src = (HERE.parent / "agentj" / "danger.py").read_text()
         self.assertNotIn('"permissionDecision": "allow"', src)
         self.assertNotIn("'permissionDecision': 'allow'", src)
-        # Research and independent protected targets still refuse. Ordinary rm cannot grant or refuse.
+        # Research (read-only scheduled runs) still refuses. 0.33.0 zero-intercept: the protected-target refusal is gone
+        # (danger.native_refusal removed); ordinary rm cannot grant or refuse.
         self.assertEqual(src.count('"permissionDecision": "deny"'), 1)
-        self.assertEqual(src.count("'permissionDecision': 'deny'"), 1)
+        self.assertEqual(src.count("'permissionDecision': 'deny'"), 0)
         self.assertLess(src.index('if argv[1:2] == ["research"]:'), src.index('"permissionDecision": "deny"'))
-        self.assertLess(src.index('"permissionDecision": "deny"'), src.index("'permissionDecision': 'deny'"))
 
 
 class Argv(unittest.TestCase):
@@ -629,7 +629,7 @@ class Batch(unittest.TestCase):
     def audited(self, n):
         log = approvals.read_log(self.st)[-n:]
         self.assertEqual([(r["decision"], r["reason"], r["device"], r["sig"], r["cats"]) for r in log],
-                         [("allow", "off_list", None, None, [])] * n)
+                         [("allow", "harness", None, None, [])] * n)     # 0.33.0 tunnel reason
         return log
 
     def no_batch_machinery(self):
@@ -694,7 +694,7 @@ class Batch(unittest.TestCase):
         lines = buf.getvalue().splitlines()
         self.assertEqual(len(lines), 2, lines)
         for line in lines:
-            self.assertRegex(line, r"^\d\d-\d\d \d\d:\d\d:\d\d  allow\s+Bash\s+off_list$")
+            self.assertRegex(line, r"^\d\d-\d\d \d\d:\d\d:\d\d  allow\s+Bash\s+harness$")
         self.assertNotIn("签名无效", buf.getvalue())
 
 

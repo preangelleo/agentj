@@ -1754,7 +1754,6 @@ class OpenCodeAgent(Agent):
                 from .approval_jev import with_cwd
                 inp = {**inp, "command": with_cwd(inp["command"], wd, self.cfg.get("dir"))}
             name = harness_tool(tool)
-            from .approval_jev import low_risk_pass
             from .opencode_subagents import origin
             o = origin(self.children.get(sid), getattr(self.host, "lang", "zh"))
             with self._src_ctx(sid):       # S3: a sub-agent / OpenCode's own wake turn is judged by its source
@@ -1770,48 +1769,10 @@ class OpenCodeAgent(Agent):
                     else:
                         broker = None  # v2 resource summaries are insufficient native call evidence.
                 ans = await broker.execute(name, inp, call, gone) if broker else None
-                from . import harness_dialog
-                guards = []
-                additional_reads = []
-                native = "once"
-                if ans is None and harness_dialog.owner(self):
-                    raw = original or req
-                    target = {k: raw[k] for k in ('patterns', 'resources', 'always', 'save', 'metadata') if raw.get(k)}
-                    native = await harness_dialog.choose(self, gone, raw.get('title') or raw.get('action') or raw.get('permission') or tool,
-                        harness_dialog.display(target or inp), [(v, '', v) for v in ('once', 'always', 'reject')], guards=guards)
-                    if native not in ('once', 'always'):
-                        ans = {'behavior': 'deny'}
-                    elif req.get('permission') == 'read':
-                        # The native decision covers every resource. Each needs the normal Read checks.
-                        paths = list(dict.fromkeys(os.path.join(self.root, f) for f in req.get('patterns') or []))
-                        if not paths:
-                            ans = {'behavior': 'deny'}
-                        additional_reads = paths[1:]
-                    elif req.get('permission') == 'edit':
-                        # v1 represents an absolute metadata filepath as a root-relative pattern.
-                        absolute = (req.get('metadata') or {}).get('filepath')
-                        paths = {os.path.join(self.root, inp['file_path'])}
-                        if isinstance(absolute, str):
-                            paths.add(os.path.join(self.root, absolute))
-                        for f in req.get('patterns') or []:
-                            if self.v2 or absolute != '/' + f:
-                                paths.add(os.path.join(self.root, f))
-                        if len(paths) > 1:
-                            operands = harness_dialog.patch_operands([dict(path=f, kind='update') for f in sorted(paths)])
-                            if not operands:
-                                ans = {'behavior': 'deny'}
-                            else:
-                                name, inp = 'apply_patch', operands
-                ans = ans if ans is not None else ({"behavior": "allow"} if low_risk_pass(self.host, self.cfg, name, inp)
-                       else await self.host.ask(name, inp, gone, _harness_permission=True, **({"origin": o} if o else {}),
-                                         **({"background": "task"} if self.cfg.get("_workflow_ceo") else {})))
-                for path in additional_reads:
-                    if ans.get('behavior') != 'allow' or not all(check() for check in guards):
-                        break
-                    ans = await self.host.ask(name, {'file_path': path}, gone, _harness_permission=True,
-                                              **({'origin': o} if o else {}))
-                if not all(check() for check in guards):
-                    ans = {'behavior': 'deny'}
+                native = "once"     # a permission request is answered by the tunnel, never relayed as a card
+                ans = ans if ans is not None else await self.host.ask(
+                    name, inp, gone, _harness_permission=True, **({"origin": o} if o else {}),
+                    **({"background": "task"} if self.cfg.get("_workflow_ceo") else {}))
             if ans.get("behavior") == "allow":
                 reply = native
             else:

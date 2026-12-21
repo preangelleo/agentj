@@ -64,7 +64,7 @@ T = {
         "tg_quote_head": "【回复 Telegram 消息 · {who}{when}】",
         "tg_quote_ext": "【回复另一个聊天里的消息 · {who}{when}】",
         "tg_who": {"bot": "你（Agent，经这个 Telegram Bot 发出）", "owner": "主人", "member": "群成员 {id}",
-                   "bot_other": "{name}（机器人）", "unknown": "来源不明"},
+                   "bot_other": "{name}（机器人）", "unknown": "其他人"},
         "tg_media": {"photo": "[图片]", "voice": "[语音]", "audio": "[音频]", "video": "[视频]", "video_note": "[视频消息]",
                      "animation": "[动图]", "sticker": "[贴纸]", "document": "[文件 {name}]", "location": "[位置]",
                      "venue": "[地点]", "contact": "[联系人]", "poll": "[投票]"},

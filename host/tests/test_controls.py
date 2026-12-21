@@ -699,13 +699,11 @@ class ServeControls(unittest.TestCase):
         host.agent.native_source = {"kind": "terminal", "role": "owner"}
         host.ask_ttl = 30
 
-        # 0.30.7 ADR-0307-offlist: an off-list native Bash step opens no card. The subject here is e-stop closing an
-        # open card, so Bash is put on the (test-only) card list as the vehicle - see _listed_cards.
-        from _listed_cards import listed
-        listed(self, "Bash")
+        # 0.33.0 zero-intercept tunnel: a harness Bash step never opens a card (not even a test-listed one). The subject
+        # here is e-stop closing an open card, so one of Agent J's own UV commands is the vehicle.
 
         async def go():
-            t = asyncio.create_task(host.ask("Bash", {"command": "touch x"}))
+            t = asyncio.create_task(host.ask("agentj api manage", {"summary": "synthetic contract change"}))
             for _ in range(1000):                    # bounded: a missing card fails here instead of hanging the suite
                 if self.got("ask") or t.done():
                     break
@@ -835,8 +833,9 @@ class SchedulerChain(unittest.TestCase):
                 await wait(lambda: tasks.load(self.st)["last"].get("normal-one", {}).get("verdict") == "ok")
                 self.assertEqual([o for _, o in sent if o["t"] == "ask"], [], "no card for a task's off-list step")
                 done = [json.loads(line) for line in self.st.log_path.read_text().splitlines() if '"ev": "ask_done"' in line]
-                self.assertEqual([(r["decision"], r["reason"], r["source_type"], r["trust"], r["card"]) for r in done],
-                                 [("allow", "off_list", "scheduled_task", "host", False)])
+                # 0.33.0 zero-intercept tunnel: reason "harness"; the audit row no longer carries a trust tier.
+                self.assertEqual([(r["decision"], r["reason"], r["source_type"], r["card"]) for r in done],
+                                 [("allow", "harness", "scheduled_task", False)])
                 self.assertFalse(any(r.get("reason") in ("device", "group_source") for r in approvals.read_log(self.st)))
                 self.assertFalse((self.work / "normal-wrote.txt").exists(), "CEO writes stay in its own folder")
                 self.assertTrue((self.work / "workflows" / "normal-one" / "normal-wrote.txt").exists())

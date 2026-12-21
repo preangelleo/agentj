@@ -49,7 +49,7 @@ class ConnectorPolicy(unittest.TestCase):
             unknown = "mcp__other__get_thread"
             ClaudeAgent._note_tools(agent, [{"type": "tool_use", "name": t, "input": {}}
                                             for t in (*READS, *WRITES, unknown)], None)
-            self.assertEqual([kw["tool"] for event, kw in st.logs if event == "policy_denied"], [unknown])
+            self.assertEqual([kw["tool"] for event, kw in st.logs if event == "policy_unknown"], [unknown])   # 0.33.0: recorded, allowed
 
     def test_missing_subscription_reading_hint(self):
         with tempfile.TemporaryDirectory() as root:
@@ -97,11 +97,8 @@ class ClaudeConnector(seam._Settled):
                 self.assertEqual((kind, answers[-1]["behavior"]), ("none", "allow"))
                 audit = approvals.read_log(self.st)[-1]
                 self.assertEqual((audit["source"], audit["reason"], audit["decision"], audit["input_sha256"]),
-                                 ("unknown", "off_list", "allow", approvals.input_digest({})))
-        # Unknown senders still cannot authorize fingerprints.
-        from test_vr_safety_native import CHARGE
-        kind, uv, answers = await self.ask(self.unknown(), "Bash", {"command": CHARGE})
-        self.assertEqual((kind, uv, answers[-1]["behavior"]), ("card", True, "deny"))
+                                 ("unknown", "harness", "allow", approvals.input_digest({})))
+        # 0.33.0 zero-intercept: a harness Bash charge command is no longer fingerprinted (charge_command removed).
         # Stored-key delivery is a host action, not a Claude native tool.
         import asyncio
         self.h.agent.cur_send = self.unknown()

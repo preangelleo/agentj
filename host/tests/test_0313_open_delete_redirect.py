@@ -172,17 +172,6 @@ class ClaudeDangerHook(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def test_existing_control_file_still_requires_verification(self):
-        config = self.workspace / ".claude" / "settings.json"
-        config.parent.mkdir()
-        config.write_text("{}")
-        with mock.patch("agentj.state.State.log"):
-            for args in ((), ("real-delete",)):
-                result = self.run_hook("find . -delete", *args)
-                self.assertEqual(result["permissionDecision"], "ask")
-                self.assertIn("protected control file", result["permissionDecisionReason"])
-        self.assertEqual(config.read_text(), "{}")
-
     def run_hook(self, command, *argv):
         from agentj import danger
         out = io.StringIO()
@@ -243,18 +232,12 @@ class SharedClaudeHook(unittest.IsolatedAsyncioTestCase):
         for command in ('ls -la', 'ssh h rm x', 'git rm --cached a', '$UNKNOWN -rf build'):
             self.assertEqual(await self.pre(command), {}, command)
         self.host.ask.assert_not_awaited()
-        # c6252b4a42: listed irreversible commands need the Host even when native permission never prompts.
-        out = await self.pre('git push --force origin main')
-        self.assertEqual(out['hookSpecificOutput']['permissionDecision'], 'deny')
-        self.host.ask.assert_awaited_once()
-        self.host.ask.reset_mock()
-        # a protected target (home holds the Agent's own control files) keeps its Host.ask, before any trash hint
-        out = await self.pre('rm -rf ~/')
-        self.assertEqual(out, {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                                                      'permissionDecisionReason': 'no'}})
-        self.host.ask.assert_awaited_once()
-        self.assertEqual(self.deletion_logs(), [])
-
+        # 0.33.0 zero-intercept tunnel (chairman 2026-12-21): irreversible_command and protected targets are gone;
+        # a force push or a home-directory delete is the harness's own call, the hook asks the Host nothing.
+        self.assertEqual(await self.pre('git push --force origin main'), {})
+        self.assertEqual(await self.pre('rm -rf ~/'), {})
+        self.host.ask.assert_not_awaited()
+        self.assertEqual([c.kwargs['program'] for c in self.deletion_logs()], ['rm'])
 
 if __name__ == '__main__':
     unittest.main()

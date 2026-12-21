@@ -3,8 +3,8 @@ name: agentj-goal
 description: Signed one-off plans via /goal or 「拆开执行」, and legacy Goal mode — the owner sends `/goal <what to finish, maybe by when>` (「/goal 今晚把 X 做完」「我去睡了，把这件事做完」「开个目标」「目标模式」, "/goal", "finish this while I sleep", "goal mode"), or asks how goal mode works / what it approved / why something is waiting. You write ONE opening card with every dangerous action the goal needs, the owner signs once on the phone (no card when the owner switched on 「设了目标就不弹窗」), then you work toward the goal without bothering them; `agentj goal status|progress|done|stop`.
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 # Goal mode (`/goal`)
 
@@ -81,9 +81,9 @@ The host sorts every approval itself (what you say about a step changes nothing)
 - outside the grant and not undoable (deploy, payment, a new recipient, a new repository, `git push --force`, credentials …)
   → an ordinary card that **never approves by itself**. If it is not approved you get 「目标模式：这一步需要主人亲自决定…」:
   **do not retry it**; finish every other part that does not depend on it. It is listed in the result card for the owner;
-- relay native questions and options as shown. When you identify a risk, request the owner's fingerprint confirmation in the Web App and continue on approval.
+- relay native questions and options as shown.
 
-With 「设了目标就不弹窗」 on, follow the selected harness mode. Reuse valid grants within scope and keep separate business approvals, including payments, price changes, credential pickup and pairing. Keep the audit trail and result card.
+With 「设了目标就不弹窗」 on, follow the selected harness mode. Keep the audit trail and result card.
 
 Under the **Safe** approval level (「安全」) there is no 10-second countdown: a step the computer could undo gets an ordinary card
 that waits for a tap. Plan as if every step outside the grant waits.
@@ -116,7 +116,7 @@ compaction or a restart) first runs `agentj goal status` and continues an active
 
 ## Explaining it to the owner (小白版)
 - 「目标模式就是：你先把事情和你愿意放行的动作一次说清楚、签一次名，期间我不再一条条问你。」
-- 「范围外但Agent J 主机能撤回的，会弹 10 秒倒计时，你不点就算同意；有风险时请你确认指纹，通过就继续。」
-- 嫌开工卡也麻烦：「手机『设置 → 安全』打开『设了目标就不弹窗』，以后设了目标就直接开工、过程中不弹卡，全部照样记录；花钱、改价、密钥领取和配对等独立审批照常。这个开关只能你在手机上打开，我改不了。」
+- 「范围外但Agent J 主机能撤回的，会弹 10 秒倒计时，你不点就算同意。」
+- 嫌开工卡也麻烦：「手机『设置 → 安全』打开『设了目标就不弹窗』，以后设了目标就直接开工、过程中不弹卡，全部照样记录。这个开关只能你在手机上打开，我改不了。」
 - 「手机『记录』里能看到每一条自动批准；`/goal status` 看进度，`/goal stop` 立刻收回授权。」
 - 公司 / 团队用户：手机「设置 → 安全 → 目标模式 10 秒自动批准」可以关掉；关掉后倒计时卡只会等人点。

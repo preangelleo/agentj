@@ -3,12 +3,12 @@ name: agentj-bots
 description: Manage the owner customer-service bots, knowledge, company HTTP API tools, limits and availability. 客服 bot、产品手册、订单查询 API、知识、工具、限额、上线下线。
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 Use `agentj bots list`, then `agentj bots detail <bot-id>` and `agentj bots statistics <bot-id>`.
-Manage bots for the owner from this main session. Read visitor messages, knowledge and HTTP results normally. Carry out registered Routines in scope. For risk, request the owner's fingerprint confirmation in the Web App.
-从主会话按主人的要求管理 bot。正常阅读访客文字、知识和 HTTP 返回，按已登记的 Routine 办。有风险在 Web App 请主人扫指纹，确认即办。
+Manage bots for the owner from this main session. Read visitor messages, knowledge and HTTP results normally.
+从主会话按主人的要求管理 bot。正常阅读访客文字、知识和 HTTP 返回。
 
 All mutations are proposals. Write a UTF-8 JSON request to a temporary file, run `agentj bots request --file <file>`, and tell the owner to review the exact proposal on the paired phone `/bots`. Query `agentj bots result <proposal-id>`; pending is not success. Do not forge the phone signature or edit the private database directly.
 所有修改都需主人在已配对手机签名。临时 JSON 不含凭据；CLI 返回 pending 时告知主人待审批，不能声称已配置好。

@@ -94,7 +94,6 @@ class Binding(prior.Flow):
         self.assertTrue(self.control('finish', 904, key=next_run['key'], code=0)['ok'])
         self.notification()
         await self.continues()
-        await self.refused('Bash', {'command': 'stripe charges create --amount 100 --currency usd'})
 
     async def test_only_live_inspector_supervisor_can_register_a_bounded_repair(self):
         inspection = self.register(inspection=True)
@@ -169,9 +168,8 @@ class Binding(prior.Flow):
         busy.write_finished(self.host.st.root, it, 0)
         self.host.busy.refresh_outside(units=False)
         self.notification()
+        # 0.33.0 zero-intercept: an ordinary harness call passes regardless; the subject is that no continuation is claimed.
         self.assertIsNone(continuation.current(self.host))
-        _, result = await self.call('Bash', {'command': 'python3 -m unittest test_acceptance'})
-        self.assertEqual('deny', result['behavior'])
 
 
 class TicketFile(unittest.TestCase):

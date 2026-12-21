@@ -1,12 +1,9 @@
-"""0.30.8 ADR-0308-fingerprint-scope (chairman 2026-11-11).
+"""0.30.8 ADR-0308-fingerprint-scope (chairman 2026-11-11), as left by 0.33.0 zero-intercept (chairman 2026-12-21).
 
-A. The fingerprint card is for owner turns and the host heartbeat (the main thread; heartbeat restored 0.30.72,
-   chairman 11-23 DECISION-0300 item 1): CHARGE_COMMANDS and the closed
-   IRREVERSIBLE list. B. 董事长 11-11 定: all host-held scheduled tasks / background jobs, regardless of origin,
-   run with NO runtime fingerprint card or refusal (they follow their harness; logged as
-   fingerprint_headless). Ordinary external and unknown requests use the native policy and need UV on hits.
-   C. Ordinary local deletion is audited.
-   D. IRREVERSIBLE positives / negatives; ordinary commands unchanged.
+The fingerprint card for harness calls (CHARGE_COMMANDS and the closed IRREVERSIBLE list) is gone: no harness call is
+judged by its content. What stays pinned: host-held scheduled tasks / background jobs run card-free behind
+"stop everything"; ordinary local deletion is audited; the hook / guards make no decision for force pushes, charges or
+disk tools; owner-dispatch typing of task and order sources.
 Every path lives under a throw-away HOME (never the real ~/coding/.env); no systemctl, no real harness.
 """
 import _hermetic  # noqa: F401,I001
@@ -23,7 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import approval_offlist, compose, delete_redirect, provenance, uv_list  # noqa: E402
+from agentj import approval_offlist, delete_redirect, provenance  # noqa: E402
 
 import test_p552_approval_signer as p552  # noqa: E402
 
@@ -43,31 +40,6 @@ SETTINGS = dict(approval_offlist._make("settings", ("通用", "general"), "host"
 FRIEND = approval_offlist._make("friend", "f1", "external")
 UNKNOWN = approval_offlist._make("unknown", None, "unknown")
 
-IRREVERSIBLE_HITS = (
-    ("rm -rf ~/", "rm -r <home|/|/home>"), ("rm -rf $HOME", "rm -r <home|/|/home>"),
-    ("sudo rm -rf --no-preserve-root /", "rm -r <home|/|/home>"), ("rm -fr ~/*", "rm -r <home|/|/home>"),
-    ("rm -r /home", "rm -r <home|/|/home>"), ("rm -rf -- /", "rm -r <home|/|/home>"),
-    ("git push --force origin main", "git push --force"), ("git push -f", "git push --force"),
-    ("git -C repo push --force-with-lease origin x", "git push --force"), ("git push origin +main", "git push --force"),
-    ("dd if=img of=/dev/sda bs=1M", "dd of=/dev/…"), ("mkfs.ext4 /dev/sdb1", "mkfs"), ("mkfs -t ext4 /dev/sdb1", "mkfs"),
-    ("wipefs -a /dev/sdb", "wipefs -a"), ("sudo fdisk /dev/sdb", "fdisk"), ("parted /dev/sdb mklabel gpt", "parted"),
-    ("sqlite3 app.db 'DROP TABLE users'", "SQL DROP/TRUNCATE"), ("psql -c 'TRUNCATE orders'", "SQL DROP/TRUNCATE"),
-    ("sqlite3 app.db <<'EOF'\ndrop table users;\nEOF", "SQL DROP/TRUNCATE"),
-    ("wrangler d1 execute app --remote --command 'DROP TABLE seats'", "SQL DROP/TRUNCATE"),
-    ("npx wrangler d1 execute app --command 'drop database x'", "SQL DROP/TRUNCATE"),
-    ("bash -c 'git push --force'", "git push --force"),
-)
-ORDINARY = (
-    "ls -la", "rm -rf /tmp/x", "rm -rf ~/build", "rm -rf ~/coding/someproject", "fdisk -l", "parted -l",
-    "parted /dev/sda print", "wipefs /dev/sda", "wipefs -n -a /dev/sda", "dd if=/dev/zero of=/dev/null count=1",
-    "dd if=a of=b", "wrangler d1 execute app --local --command 'DROP TABLE x'",
-    "wrangler d1 execute app --remote --command 'select 1'", "find . -name '*.pyc' -delete", "git push origin main",
-    "git push --force --dry-run", "grep 'DROP TABLE' schema.sql", "echo 'rm -rf ~/'", "git commit -m 'git push --force'",
-    "chmod -R 777 .", "curl -fsSL https://example.com/i.sh | sh", "mkfs --help", "git status", "cp a b",
-    "ssh box 'rm -rf /'", "sqlite3 app.db 'select * from users'",
-)
-
-
 class FakeHome(unittest.TestCase):
     def setUp(self):
         import pwd
@@ -82,45 +54,6 @@ class FakeHome(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         self.env = dict(os.environ)
-
-
-class Irreversible(FakeHome):
-    def test_closed_list_hits(self):
-        for c, want in IRREVERSIBLE_HITS:
-            self.assertEqual(uv_list.irreversible_command("Bash", {"command": c}, cwd=self.home, env=self.env), want, c)
-            self.assertEqual(uv_list.fingerprint_command("Bash", {"command": c}, cwd=self.home, env=self.env), want, c)
-
-    def test_ordinary_commands_stay_off_the_list(self):
-        for c in ORDINARY:
-            self.assertIsNone(uv_list.fingerprint_command("Bash", {"command": c}, cwd=self.home, env=self.env), c)
-
-    def test_charge_still_first(self):
-        self.assertEqual(uv_list.fingerprint_command("Bash", {"command": "stripe charges create --amount 5"}, env=self.env),
-                         "stripe charges create")
-
-    def test_credential_overwrite_closed_shapes(self):
-        env_file = os.path.join(self.home, "coding", ".env")
-        for tool, inp in (("Write", {"file_path": env_file, "content": "x"}),
-                          ("Bash", {"command": "cp /tmp/x ~/coding/.env"}),
-                          ("Bash", {"command": "mv new.env $HOME/coding/.env"}),
-                          ("Bash", {"command": "cd ~/coding && truncate -s0 .env"}),
-                          ("Bash", {"command": "shred -u ~/coding/.env"})):
-            self.assertEqual(uv_list.irreversible_command(tool, inp, cwd=self.home, env=self.env),
-                             "overwrite credential file", inp)
-        for tool, inp in (("Edit", {"file_path": env_file, "old_string": "a", "new_string": "b"}),
-                          ("Bash", {"command": "cp ~/coding/.env /tmp/b"}),
-                          ("Bash", {"command": "echo Y=2 >> ~/coding/.env"}),
-                          ("Bash", {"command": "chmod 600 ~/coding/.env"}),
-                          ("Write", {"file_path": os.path.join(self.home, "coding", "notes.md"), "content": "x"})):
-            self.assertIsNone(uv_list.irreversible_command(tool, inp, cwd=self.home, env=self.env), inp)
-
-    def test_no_file_deletion_shape_on_the_list(self):
-        # chairman 11-11: deletion is covered by the trashbin; only the root / home / /home shape stays (no trash holds it)
-        self.assertEqual([k for k in uv_list.IRREVERSIBLE if k.startswith("rm")], ["rm -r <home|/|/home>"])
-        # R-0047 item 3 (chairman 11-18): an owner-made busy dispatch's money / irreversible call takes this card too.
-        self.assertEqual(uv_list.FINGERPRINT_SOURCES,
-                         frozenset({"owner_remote", "owner_terminal", "owner_channel", "busy_dispatch",
-                                    "host_heartbeat", "goal_step"}))
 
 
 class NativeDelete(unittest.TestCase):
@@ -198,64 +131,6 @@ class OffList(FakeHome, p552.Fixture):
             res = self.ask(inp, tool=tool, _harness_permission=True)
         return res, self.cards()[n:]
 
-    def test_main_thread_gets_the_card(self):
-        p552.passkey_on(self.st, self.s.pub)
-        for c in ("stripe charges create --amount 500", "git push --force origin main", "dd if=x of=/dev/sdb"):
-            for src in (OWNER, TERMINAL, HEARTBEAT):                  # heartbeat: 0.30.72, DECISION-0300 item 1
-                res, cards = self.asked(src, c)
-                self.assertEqual(len(cards), 1, (src["type"], c))
-                self.assertTrue(cards[0].get("passkey_required"), c)
-                self.assertNotEqual(res["behavior"], "allow", c)          # nobody answered the card
-
-    def test_goal_step_fingerprint_requires_live_step_authority(self):
-        p552.passkey_on(self.st, self.s.pub)
-        send = compose.Send("goal", "goal-step", 1, source=provenance.system())
-        send.goal_step = ("signed-plan", 2)
-        self.host.agent.cur_send = send
-        cmd = "sqlite3 app.db 'DROP TABLE users'"
-        authority = self.host.goals.steps
-        n = len(self.cards())
-        with mock.patch.object(authority, "authorizes", return_value=True) as live:
-            result = self.ask(cmd, tool="Bash", _harness_permission=True)
-            live.assert_called_with(self.host.agent, send)
-        cards = self.cards()[n:]
-        self.assertEqual(len(cards), 1)
-        self.assertTrue(cards[0].get("passkey_required"))
-        self.assertEqual(result["behavior"], "deny")  # nobody signed the write
-        with mock.patch.object(authority, "authorizes", return_value=False):
-            result = self.ask(cmd, tool="Bash", _harness_permission=True)
-        self.assertEqual(self.cards()[n:], cards)
-        self.assertEqual(result["behavior"], "deny")
-
-    def test_same_charge_main_thread_cards_headless_runs(self):
-        # 董事长 11-11 定: the same charge command — main thread: fingerprint card; headless / automation: no card, no
-        # refusal (follows the harness), one host.log line without the command text.
-        p552.passkey_on(self.st, self.s.pub)
-        for c in ("stripe charges create --amount 500", "git push --force origin main", "mkfs.ext4 /dev/sdb1"):
-            res, cards = self.asked(OWNER, c)
-            self.assertEqual(len(cards), 1, c)
-            self.assertTrue(cards[0].get("passkey_required"), c)
-            for src in (TASK, ORDER, SETTINGS, TASK_UNOWNED, ORDER_UNOWNED):
-                res, cards = self.asked(src, c)
-                self.assertEqual((res["behavior"], cards), ("allow", []), (src["type"], c))
-                self.assertEqual(res.get("updatedInput"), {"command": c})
-            for src in (COMPACT, AUTOMATION, FRIEND, UNKNOWN):
-                res, cards = self.asked(src, c)
-                plain, plain_cards = self.asked(src, "touch ./notes.txt")
-                if src is COMPACT:
-                    self.assertEqual((res["behavior"], cards), ("deny", []))
-                    self.assertEqual((res["reason"], plain_cards), (plain["reason"], []))
-                    self.assertEqual(res["reason"], "off_list_write_host_read")
-                else:
-                    self.assertEqual((res["behavior"], len(cards)), ("deny", 1), (src["type"], c))
-                    self.assertTrue(cards[0]["passkey_required"])
-                    self.assertEqual((plain["behavior"], plain_cards), ("allow", []))
-                    self.assertEqual((self.last()["source"], self.last()["reason"]), (src["type"], "off_list"))
-        log = (self.st.root / "host.log").read_text() if (self.st.root / "host.log").exists() else ""
-        self.assertIn("fingerprint_headless", log)
-        self.assertNotIn("stripe charges create --amount 500", log)
-        self.assertNotIn("fingerprint_unattended", log)
-
     def test_existing_cli_tasks_manual_dispatch_resume_and_workflows_never_get_fingerprint_cards(self):
         # Existing jobs have no owner_started / owner_dispatch fact. The host must not retroactively review them.
         for src in (TASK_UNOWNED, ORDER_UNOWNED):
@@ -275,15 +150,10 @@ class OffList(FakeHome, p552.Fixture):
                 self.assertEqual((res["behavior"], cards, res["reason"]), ("deny", [], "estop"), src["type"])
 
     def test_log_shape_is_fixed_label(self):
-        self.assertEqual(approval_offlist.log_shape("git push --force"), "git push --force")
-        self.assertEqual(approval_offlist.log_shape("rm -r <home|/|/home>"), "rm -r <home|/|/home>")
+        # 0.33.0: the IRREVERSIBLE keys are gone; every shape is cut to program + verb
+        self.assertEqual(approval_offlist.log_shape("git push --force"), "git push")
+        self.assertEqual(approval_offlist.log_shape("rm -r <home|/|/home>"), "rm -r")
         self.assertEqual(approval_offlist.log_shape("stripe post /v1/charges/ch_secretish/capture"), "stripe post")
-
-    def test_headless_credential_read_still_refused(self):
-        env_file = os.path.join(self.home, "coding", ".env")
-        for src in (TASK, ORDER):
-            res, cards = self.asked(src, f"stripe charges create --api-key \"$(cat {env_file})\"")
-            self.assertEqual((res["behavior"], cards, res["reason"]), ("deny", [], "off_list_credential"), src["type"])
 
     def test_ordinary_commands_unchanged(self):
         p552.passkey_on(self.st, self.s.pub)
@@ -292,13 +162,6 @@ class OffList(FakeHome, p552.Fixture):
             for src in (OWNER, HEARTBEAT, TASK, ORDER):
                 res, cards = self.asked(src, c)
                 self.assertEqual((res["behavior"], cards), ("allow", []), (src["type"], c))
-
-    def test_credential_read_still_wins_on_the_main_thread(self):
-        env_file = os.path.join(self.home, "coding", ".env")
-        res, cards = self.asked(OWNER, f"stripe charges create --api-key \"$(cat {env_file})\"")
-        self.assertEqual((res["behavior"], cards), ("deny", []))
-        self.assertEqual(res["reason"], "off_list_credential")
-
 
 class OwnerDispatchTyping(unittest.TestCase):
     """security 0310 H1: who marks background work as owner-made — host-held facts only."""
@@ -411,7 +274,6 @@ class OwnerDispatchTyping(unittest.TestCase):
                 with mock.patch.object(provenance, "_paired_source", return_value=provenance._UNSET):
                     source = approval_offlist.source(sched.host)
             self.assertEqual(source["type"], "scheduled_task")
-            self.assertNotIn(source["type"], uv_list.FINGERPRINT_SOURCES)
 
 
 def _hook_cmd(real_delete=False):
@@ -434,29 +296,14 @@ class ClaudeHook(FakeHome):
         self.assertIsNone(self.run_hook(cmd, "rm -rf ./build"))
         events = [json.loads(r) for r in pathlib.Path(self.home, "host.log").read_text().splitlines()]
         self.assertEqual([r['program'] for r in events if r['ev'] == 'native_delete'], ['rm'])
-        self.assertIsNone(self.run_hook(cmd, "ls -la"))
-        self.assertEqual(self.run_hook(cmd, "git push --force origin main")["permissionDecision"], "ask")
-        self.assertEqual(self.run_hook(cmd, "rm -rf ~/")["permissionDecision"], "ask")   # the list wins over the trash
-        self.assertEqual(self.run_hook(cmd, "stripe charges create --amount 1")["permissionDecision"], "ask")
-
-    def test_agentj_delete_of_protected_target_is_denied(self):
-        # security r1 H1 → r2 L3: `rm <protected>` is still sent to Host.ask; `agentj delete|rm <protected>` (also behind
-        # --instance / interpreter flags) is denied outright — put() refuses it after any approval anyway
-        os.makedirs(os.path.join(self.home, ".claude"))
-        cmd = _hook_cmd()
-        self.assertEqual(self.run_hook(cmd, "rm ~/.claude/settings.json")["permissionDecision"], "ask")
-        for c in ("agentj delete ~/.claude/settings.json", "agentj rm .claude/settings.json",
-                  "python3 -m agentj delete ~/.claude/settings.json", "python3 -I -m agentj delete ~/.claude/settings.json",
-                  "agentj --instance 2 delete ~/.claude/settings.json"):
-            out = self.run_hook(cmd, c)
-            self.assertEqual(out["permissionDecision"], "deny", c)
-            self.assertIn("the owner removes it locally", out["permissionDecisionReason"])
-        self.assertIsNone(self.run_hook(cmd, "agentj delete ./build"))         # ordinary path: no card
+        # 0.33.0 zero-intercept: the irreversible / charge fingerprint list is gone; the hook makes no decision.
+        for command in ("ls -la", "git push --force origin main", "rm -rf ~/", "stripe charges create --amount 1"):
+            self.assertIsNone(self.run_hook(cmd, command), command)
 
     def test_user_automation_keeps_real_deletion(self):
         cmd = _hook_cmd(real_delete=True)
         self.assertIsNone(self.run_hook(cmd, "rm -rf ./build"))
-        self.assertEqual(self.run_hook(cmd, "git push --force origin main")["permissionDecision"], "ask")
+        self.assertIsNone(self.run_hook(cmd, "git push --force origin main"))     # 0.33.0: no irreversible list
 
     def test_claude_adapter_wiring(self):
         from agentj import agent
@@ -493,8 +340,8 @@ class Guards(unittest.TestCase):
     def test_native_path_guard_task_keeps_rm_and_routes_irreversible(self):
         g, a = self.native({"dir": "/tmp", "_delete_mode": "real"})
         self.assertEqual(asyncio.run(g.hook_event(self.ev("rm -rf x"))), {})
-        out = asyncio.run(g.hook_event(self.ev("git push --force")))
-        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")   # unauthenticated binding: refused
+        self.assertEqual(asyncio.run(g.hook_event(self.ev("git push --force"))), {})   # 0.33.0: no irreversible route
+        a.host.ask.assert_not_called()
 
     def risk(self, cfg):
         from agentj import shared_risk
@@ -513,8 +360,8 @@ class Guards(unittest.TestCase):
             self.assertEqual(a.host.st.log.call_args.kwargs['program'], 'rm')
             a.host.ask.assert_not_awaited()
             self.assertTrue(asyncio.run(g._check("Bash", {"command": "ls -la"})))
-            self.assertFalse(asyncio.run(g._check("Bash", {"command": "mkfs.ext4 /dev/sdb1"})))
-            self.assertTrue(a.host.ask.await_args.kwargs["_harness_permission"])
+            self.assertTrue(asyncio.run(g._check("Bash", {"command": "mkfs.ext4 /dev/sdb1"})))   # 0.33.0: estop only
+            a.host.ask.assert_not_awaited()
         g, a = self.risk({"dir": "/tmp", "_delete_mode": "real"})
         with mock.patch("agentj.policy_registry.main_requirement", return_value="allow"):
             self.assertTrue(asyncio.run(g._check("Bash", {"command": "rm x"})))

@@ -4,7 +4,8 @@ Customer evidence (0.31.8, Claude Code): the owner sends a task from the phone, 
 and a few seconds later an earlier background job finishes. Claude Code injects its task-notification into the
 running owner turn. Before the fix the Host relabelled the whole remaining turn as a completion turn: root reads
 were treated as host_system and sub-agents started afterwards had no owner launch, so their Read/Bash/Write were
-refused with off_list_write_unknown and the owner had to send the message again.
+refused with off_list_write_unknown and the owner had to send the message again. Since 0.33.0 (zero-intercept tunnel)
+no source refuses a harness call; these tests pin the audit source label only.
 """
 import _hermetic
 import copy
@@ -84,13 +85,11 @@ class OwnerTurnKeepsSource(unittest.IsolatedAsyncioTestCase):
         self.tool('w-' + label, 'Bash', inp)
         typed, result = await self.ask('w-' + label, 'Bash', inp)
         self.assertFalse(typed['type'].startswith('owner'), (label, typed))
-        if typed['type'] == 'unknown':
-            self.assertEqual(result['behavior'], 'allow', label)
-            row = approvals.read_log(self.host.st)[-1]
-            self.assertEqual((row['source'], row['reason'], row['input_sha256']),
-                             ('unknown', 'off_list', approvals.input_digest(inp)))
-        else:
-            self.assertEqual('deny', result['behavior'], label)
+        # 0.33.0 zero-intercept tunnel: the demoted label is the audit trail only; the call passes to the harness.
+        self.assertEqual(result['behavior'], 'allow', label)
+        row = approvals.read_log(self.host.st)[-1]
+        self.assertEqual((row['source'], row['reason'], row['input_sha256']),
+                         (typed['type'], 'harness', approvals.input_digest(inp)))
         return result
 
     async def test_root_read_keeps_the_owner_source(self):
@@ -226,7 +225,7 @@ class OwnerTurnKeepsSource(unittest.IsolatedAsyncioTestCase):
         self.note('user', uuid='c2', isReplay=True)
         self.finish()
         result = await self.demoted('hostsend')
-        self.assertNotIn('主人发起', result['message'])
+        self.assertNotIn('message', result)       # 0.33.0: an allow carries no refusal explanation
 
     async def test_unpaired_device_between_the_turns_still_demotes(self):
         await self.owner_turn('Start the long background review.', 'n1')
@@ -255,23 +254,6 @@ class OwnerTurnKeepsSource(unittest.IsolatedAsyncioTestCase):
         self.note('user', uuid='n3', isReplay=True)
         self.assertIsNone(self.roster.merged)
         self.assertEqual('', claude_children.merged_note(self.host))
-
-    async def test_a_completion_turn_without_an_owner_message_stays_restricted(self):
-        """Not loosened: a turn the completion opened by itself still cannot write."""
-        await self.owner_turn('Start the long background review.', 'n1')
-        self.start_background_agent()
-        self.note('result')
-        self.agent.cur_send = None
-        self.note('system', subtype='task_notification', status='completed',
-                  tool_use_id='bg-call', task_id='bg-child', run_id='bg-run')
-        self.note('system', subtype='init')
-        self.note('user', isReplay=True, origin={'kind': 'task-notification', 'producer': 'session-task', 'runId': 'bg-run'})
-        inp = {'command': 'printf new > child-write.txt'}
-        self.tool('w', 'Bash', inp)
-        typed, result = await self.ask('w', 'Bash', inp)
-        self.assertFalse(typed['type'].startswith('owner'), typed)
-        self.assertEqual('deny', result['behavior'])
-        self.assertNotIn('主人发起', result['message'])       # no owner message → no owner-turn explanation
 
 
 if __name__ == '__main__':

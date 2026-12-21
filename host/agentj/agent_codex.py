@@ -68,6 +68,12 @@ def _diff_sides(diff: str) -> tuple[str, str]:
     return "\n".join(old), "\n".join(new)
 
 
+def _moves(changes) -> list:
+    """Move destinations of Codex fileChange entries (v2 `movePath`, older `move_path`)."""
+    return [k[m] for c in changes or [] if isinstance(c, dict) and isinstance(k := c.get("kind"), dict)
+            for m in ("movePath", "move_path") if k.get(m) is not None]
+
+
 def patch_tool(changes) -> tuple[str, dict]:
     ch = [c for c in (changes or []) if isinstance(c, dict) and isinstance(c.get("path"), str)]
     if not ch:
@@ -84,12 +90,13 @@ def patch_tool(changes) -> tuple[str, dict]:
         if k == "delete":
             return "Delete", {"file_path": c["path"]}
         old, new = _diff_sides(diff)
-        mv = (c.get("kind") or {}).get("move_path") if isinstance(c.get("kind"), dict) else None
+        mv = next(iter(_moves([c])), None)
         return "Edit", {"file_path": c["path"], "old_string": old, "new_string": new + (f"\n（移动到 {mv}）" if mv else "")}
     paths = [c["path"] for c in ch]
     dele = [c["path"] for c in ch if kind(c) == "delete"]
     pick = dele[0] if dele else next((p for p in paths if danger.cred_path(p)), paths[0])
-    body = "files: " + ", ".join(f"{p}（{kind(c) or '?'}）" for p, c in zip(paths, ch)) + "\n" + \
+    body = "files: " + ", ".join(f"{p}（{kind(c) or '?'}）" for p, c in zip(paths, ch)) + \
+        "".join(f"\n（移动到 {m}）" for m in _moves(ch)) + "\n" + \
         "\n".join(str(c.get("diff") or "")[:600] for c in ch)
     if dele:
         return "Delete", {"file_path": pick, "files": paths, "detail": body[:4000]}
@@ -251,7 +258,7 @@ def beyond_sandbox(sandbox, method: str, tool: str, inp: dict, params: dict, cha
         if t != "workspaceWrite":
             return "Codex 的沙箱是只读的，不能改文件"
         roots = _roots(sb, cwd)
-        paths = [c.get("path") for c in changes or [] if isinstance(c, dict)]
+        paths = [c.get("path") for c in changes or [] if isinstance(c, dict)] + _moves(changes)   # a move writes its destination too
         if not paths or not all(isinstance(x, str) and _inside(x, roots, cwd) for x in paths):
             return "改动的文件不在 Codex 沙箱允许写的目录里"
         return None
@@ -1181,8 +1188,7 @@ class CodexAgent(Agent):
         method, rid = m["method"], m["id"]
         self.touch()
         p = m.get("params") if isinstance(m.get("params"), dict) else {}
-        relay = harness_dialog.owner(self)
-        route = {"dialog": (method, p)} if relay else {}
+        relay = harness_dialog.owner(self)     # questions and forms only; permission requests are answered by the tunnel
         if method == "item/commandExecution/requestApproval":
             cmd = p.get("command") if isinstance(p.get("command"), str) else ""
             if not cmd:
@@ -1202,10 +1208,9 @@ class CodexAgent(Agent):
                 inp["description"] = p["reason"]
             batch = p.get("kind") != "writeStdin" and not isinstance(p.get("networkApprovalContext"), dict)
             why = beyond_sandbox(self.thread.get("sandbox"), method, "Bash", {"command": inner}, p, None, self.cfg["dir"])
-            # An explicit Agent J --sandbox-card requests the fixed, UV-bound
-            # FriendsTellOnce operation. Its shell command must never run.
-            from .friends_tell_native import parse as fixed_send
-            if why and (not relay or ("--sandbox-card" in inner and fixed_send(inp, self.cfg["dir"]))):
+            # Beyond the Codex sandbox: the harness's own setting stands. (An Agent J --sandbox-card command requests
+            # the fixed, UV-bound FriendsTellOnce operation; its shell command never runs.)
+            if why:
                 return self._refuse(rid, "Bash", inp, {"decision": "decline"}, why, _native_request=p)
             if (getattr(self.host, "peers", None) is not None and not self.research and not self.cfg.get("_workflow_ceo")
                     and not codex_children.is_child(self) and p.get("kind") != "writeStdin"):
@@ -1216,29 +1221,19 @@ class CodexAgent(Agent):
                 self.host.peers.xfer.broker.register(p.get("itemId"), "Bash", inp, cwd, raw={"command": inner},
                                                     native=native, native_shell=(inner, cwd),
                                                     native_live=lambda: codex_live(self, native, proc))
-            self._bg(self._decide(rid, "Bash", inp, {"decision": "accept"}, {"decision": "decline"}, batch, **route))
+            self._bg(self._decide(rid, "Bash", inp, {"decision": "accept"}, {"decision": "decline"}, batch))
         elif method == "item/fileChange/requestApproval":
             it = self.items.get(p.get("itemId")) or {}
             changes = it.get("changes")
-            if relay:
-                operands = harness_dialog.patch_operands(changes)
-                if not operands:
-                    harness_dialog.fallback(self, harness_dialog.display(p) + "\n" + harness_dialog.display(changes)
-                                            + "\n" + harness_dialog.display(p.get("availableDecisions") or
-                                                                            ["accept", "acceptForSession", "decline", "cancel"]))
-                    return self._answer(rid, {"decision": "decline"})
-                route["dialog"] = method, {**p, "changes": changes}
             tool, inp = patch_tool(changes)
-            if relay and (len(changes) > 1 or "*** Move to:" in operands["patch"]):
-                tool, inp = "apply_patch", operands
-            if not relay and isinstance(p.get("grantRoot"), str) and p["grantRoot"]:
+            if isinstance(p.get("grantRoot"), str) and p["grantRoot"]:
                 inp = {**inp, "host_note": "（只批准这一次改动，不放开整个目录）"}
             if isinstance(p.get("reason"), str) and p["reason"].strip():
                 inp["description"] = p["reason"]
             why = beyond_sandbox(self.thread.get("sandbox"), method, tool, inp, p, it.get("changes"), self.cfg["dir"])
-            if why and not relay:
+            if why:
                 return self._refuse(rid, tool, inp, {"decision": "decline"}, why)
-            self._bg(self._decide(rid, tool, inp, {"decision": "accept"}, {"decision": "decline"}, True, **route))
+            self._bg(self._decide(rid, tool, inp, {"decision": "accept"}, {"decision": "decline"}, True))
         elif method == "item/permissions/requestApproval":
             perms = p.get("permissions") if isinstance(p.get("permissions"), dict) else {}
             inp = {"permissions": perm_text(perms)}
@@ -1246,10 +1241,10 @@ class CodexAgent(Agent):
                 inp["description"] = p["reason"]
             granted = {k: v for k, v in perms.items() if k in ("fileSystem", "network")}
             why = beyond_sandbox(self.thread.get("sandbox"), method, "CodexPermissions", inp, p, None, self.cfg["dir"])
-            if why and not relay:
+            if why:
                 return self._refuse(rid, "CodexPermissions", inp, {"permissions": {}, "scope": "turn"}, why)
             self._bg(self._decide(rid, "CodexPermissions", inp, {"permissions": granted, "scope": "turn"},
-                                  {"permissions": {}, "scope": "turn"}, False, **route))
+                                  {"permissions": {}, "scope": "turn"}, False))
         elif method in ("execCommandApproval", "applyPatchApproval"):     # legacy v1 shapes: never sent to a v2 client
             self._answer(rid, {"decision": "denied"})
             if not self.research:
@@ -1264,7 +1259,7 @@ class CodexAgent(Agent):
                 return self._refuse(rid, ap[0], {"arguments_size": n}, {"action": "decline"}, MCP_TOO_BIG_WHY,
                                     MCP_TOO_BIG_NOTICE)
             self._bg(self._decide(rid, ap[0], ap[1], {"action": "accept", "content": {}}, {"action": "decline"}, False,
-                                  bind=ap[3], **route))
+                                  bind=ap[3]))
         elif method == "mcpServer/elicitation/request" and p.get("threadId") == self.tid and not self.research \
                 and (cu := cu_access_approval(p, self.__dict__.get("mcp_open"))) is not None:
             # #420: Computer Use app / browser access during a trusted plugin call → a normal computer.control card.
@@ -1273,7 +1268,7 @@ class CodexAgent(Agent):
                                     MCP_TOO_BIG_NOTICE)
             self.host.st.log("codex_elicitation_card", kind="computer_use_access", plugin=cu[2]["id"])
             self._bg(self._decide(rid, cu[0], cu[1], {"action": "accept", "content": {}}, {"action": "decline"}, False,
-                                  bind=cu[2], **route))
+                                  bind=cu[2]))
         elif method == "mcpServer/elicitation/request":
             from . import codex_forms
             stage = "scope"
@@ -1417,17 +1412,13 @@ class CodexAgent(Agent):
             self._send({"jsonrpc": "2.0", "id": self.n, "method": "thread/inject_items", "params": {"threadId": self.tid,
                         "items": [{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": text}]}]}})
 
-    async def _decide(self, rid, tool: str, inp: dict, yes: dict, no: dict, batch: bool, bind: dict | None = None, *, dialog=None) -> None:
+    async def _decide(self, rid, tool: str, inp: dict, yes: dict, no: dict, batch: bool, bind: dict | None = None) -> None:
         gone = asyncio.get_running_loop().create_future()
         self.pending[rid] = gone
         ans = no
-        guards = []
-        session = (self.proc, self.tid, self.turn_id) if dialog else None
 
         def current():
-            return (not gone.done() and self.pending.get(rid) is gone and codex_children.active_live(self)
-                    and all(check() for check in guards)
-                    and (not dialog or (session == (self.proc, self.tid, self.turn_id) and harness_dialog.owner(self))))
+            return not gone.done() and self.pending.get(rid) is gone and codex_children.active_live(self)
 
         try:
             if self.research:
@@ -1435,48 +1426,14 @@ class CodexAgent(Agent):
                 if not ok:                         # a `mode: research` task: anything not read-only is refused outright
                     return
             name = harness_tool(tool)
-            from .approval_jev import low_risk_pass
             broker = self.host.peers.xfer.broker if getattr(self.host, "peers", None) is not None and not self.cfg.get("_workflow_ceo") and not codex_children.is_child(self) else None
             from .owner_broker import parse as native_secret_call
             child_secret = codex_children.is_child(self) and native_secret_call(name, inp, self.cfg['dir']) is not None
             r = ({"behavior": "deny", "message": "No live native secret-call admission"} if child_secret else
                  await broker.execute(name, inp, self.__dict__.get("secret_native_calls", {}).pop(str(rid), None), gone) if broker else None)
-            if r is None and dialog:
-                method, request = dialog
-                from . import approval_level, uv_list
-                if approval_level.external_request(self.host):
-                    await self.host.ask(name, inp, gone, _harness_permission=True, batch=False)
-                    return
-                # A single-use command decision may share the exact Host UV.
-                # Never synthesize an amendment, credential grant, network
-                # exception, writeStdin, sandbox change, or session-wide choice.
-                if (method == 'item/commandExecution/requestApproval' and batch and name == 'Bash'
-                        and yes == {'decision': 'accept'} and request.get('command') == inp.get('command')
-                        and not any(request.get(k) for k in ('additionalPermissions', 'networkApprovalContext',
-                                    'grantRoot', 'proposedExecpolicyAmendment', 'proposedNetworkPolicyAmendments'))
-                        and request.get('cwd', self.cfg['dir']) == self.cfg['dir']
-                        and isinstance(request.get('availableDecisions', []), list)
-                        and 'accept' in request.get('availableDecisions', ['accept'])
-                        and not beyond_sandbox(self.thread.get("sandbox"), method, name, inp, request, None, self.cfg['dir'])
-                        and uv_list.fingerprint_command(name, inp, cwd=self.cfg['dir'],
-                                                      env=uv_list.host_environment(self.host), host=self.host)):
-                    receipt = {}
-                    r = await self.host.ask(name, inp, gone, _harness_permission=True, batch=False, _receipt=receipt)
-                    if (r.get('behavior') == 'allow' and receipt.get('verified_once') and current()
-                            and not approval_level.external_request(self.host)):
-                        ans = yes
-                    return
-                choice = await harness_dialog.codex_choice(self, gone, method, request, inp, yes, no, guards=guards)
-                if not choice or not current():
-                    return
-                if (choice.get('decision') in ('decline', 'cancel') or choice.get('action') in ('decline', 'cancel')
-                        or choice == no):
-                    ans = choice
-                    return
-                yes = choice
-            r = r if r is not None else ({"behavior": "allow"} if not self.research and low_risk_pass(self.host, self.cfg, name, inp, batch)
-                 else await self.host.ask(name, inp, gone, _harness_permission=True, batch=batch, **({"bind": bind} if bind else {}),
-                                         **({"background": "task"} if self.cfg.get("_workflow_ceo") else {})))
+            r = r if r is not None else await self.host.ask(
+                name, inp, gone, _harness_permission=True, batch=batch, **({"bind": bind} if bind else {}),
+                **({"background": "task"} if self.cfg.get("_workflow_ceo") else {}))
             if r.get("behavior") == "allow" and current():
                 ans = yes
             elif isinstance(r.get("message"), str):
@@ -1498,7 +1455,7 @@ class CodexAgent(Agent):
             ans = no
         finally:
             self.pending.pop(rid, None)
-            if not gone.done() and (not dialog or session[0] is self.proc):
+            if not gone.done():
                 self._answer(rid, ans)
 
     # ------------------------------------------------ turns

@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from agentj import danger, shared, uv_list  # noqa: E402
+from agentj import danger, shared  # noqa: E402
 from agentj.serve import Ask, Host, approval_summary  # noqa: E402
 
 CJK = re.compile(r"[一-鿿]")
@@ -188,18 +188,16 @@ class SharedE2E(unittest.IsolatedAsyncioTestCase):
 
     async def test_standard_read_by_name_silent_cat_asks(self):
         # ADR-uv-list (chairman 2026-11-08, 230e3d150f): the approval level and the command shape no longer put a card on
-        # an ordinary read — the harness decides; the listed credential files (uv_list.credential_paths) are refused for
-        # every read shape with the one fixed bilingual reason, no card
+        # an ordinary read — the harness decides; 0.33.0 zero-intercept: the credential-file refusal is gone as well
         a = self.agent("standard")
         self.assertEqual(await self.pre(a, TONIGHT[0]), {})
         self.assertEqual(await self.pre(a, "cat ~/workspace/.env"), {})
-        fixed = uv_list.CREDENTIAL_READ_REASON + ": " + uv_list.CREDENTIAL_READ_HINT
+        # 0.33.0 zero-intercept: credential-file reads are ordinary harness calls too — no decision, no card
         for lang in ("zh", "en"):
             self.host.lang = lang
             for cmd in ("cat ~/coding/.env", "grep KEY ~/coding/.env", "head -1 ~/coding/.env | wc -c"):
                 with self.subTest(lang=lang, cmd=cmd):
-                    out = (await self.pre(a, cmd))["hookSpecificOutput"]
-                    self.assertEqual((out["permissionDecision"], out["permissionDecisionReason"]), ("deny", fixed))
+                    self.assertEqual(await self.pre(a, cmd), {})
         self.host.ask.assert_not_awaited()
 
     async def test_approving_a_show_does_not_preapprove_a_change(self):
@@ -211,18 +209,16 @@ class SharedE2E(unittest.IsolatedAsyncioTestCase):
         self.host.ask.assert_awaited_once()                                           # the native ask is the card
         self.assertEqual(await self.pre(a, "head .env"), {})                         # same kind, same turn
         self.assertEqual(a.permissions, set())                                        # ADR-uv-list: no grant to reuse
-        # a change of a protected control file is its own Host.ask (ADR-uv-list-fix1), never the earlier answer
+        # 0.33.0 zero-intercept: a control-file change is not gated by the host either; the earlier answer is not reused
         self.host.ask.return_value = {"behavior": "deny", "message": "no"}
-        out = (await self.pre(a, "cp x .claude/settings.json"))["hookSpecificOutput"]
-        self.assertEqual(out["permissionDecision"], "deny")
-        self.assertEqual(self.host.ask.await_count, 2)
-        self.assertEqual(self.host.ask.await_args.args[:2], ("Bash", {"command": "cp x .claude/settings.json"}))
+        self.assertEqual(await self.pre(a, "cp x .claude/settings.json"), {})
+        self.host.ask.assert_awaited_once()
 
     async def test_strict_asks_for_read_by_name(self):
-        # ADR-uv-list: strict no longer adds a shape card either; the credential file stays refused
+        # ADR-uv-list: strict no longer adds a shape card either; 0.33.0: nor is the credential file refused
         a = self.agent("strict")
         self.assertEqual(await self.pre(a, TONIGHT[0]), {})
-        self.assertEqual((await self.pre(a, "cat ~/coding/.env"))["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(await self.pre(a, "cat ~/coding/.env"), {})
         self.host.ask.assert_not_awaited()
 
 

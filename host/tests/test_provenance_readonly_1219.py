@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 from agentj import approvals, background_done, claude_children, compactprep, compose, handoff, provenance
 from agentj.browser_login import RequestPhone
-import test_0318_owner_side_holes as shared
 import test_ebcn_owner_turn_source as events
 import test_p477_assistant_principle as wording
 import test_p551_confirm_levels as levels
@@ -29,7 +28,7 @@ class Turns(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(row['tool'], tool)
             self.assertEqual(row['input_sha256'], approvals.input_digest(inp))
             self.assertEqual(row['decision'], 'allow')
-            self.assertIn(row['reason'], ('off_list', 'off_list_read'))
+            self.assertEqual(row['reason'], 'harness')     # 0.33.0 zero-intercept tunnel
             self.assertNotIn('message', result)
         return typed, result
 
@@ -111,13 +110,6 @@ class Turns(unittest.IsolatedAsyncioTestCase):
         self.echo('unmatched')
         await self.check('blocked', 'Bash', due, 'unknown', 'allow')
 
-    async def test_shared_recovery_cannot_read_private_handoff(self):
-        rig = shared.Rig(Path.cwd())
-        self.addCleanup(rig.close)
-        agent = rig.agent('shared')
-        shared.native_host_turn(agent, 'turn()')
-        self.assertEqual(await rig.aact('read compact.md'), 'deny/off_list_private_state')
-
     async def test_live_system_child_does_not_gain_an_owner_launch(self):
         self.system_turn()
         self.start_background_agent()
@@ -136,20 +128,10 @@ class Turns(unittest.IsolatedAsyncioTestCase):
         self.note('result')
         await self.owner_turn('Continue review', 'resume')
         self.tool('resume-call', 'SendMessage', {'to': 'bg-child', 'message': 'Check report'})
-        old = await self.check('old-read', 'Read', self.read, 'unknown', 'deny',
-                               parent='bg-call', agent_id='bg-child')
-        self.assertEqual(old['reason'], 'state_authority_changed')
+        # 0.33.0 zero-intercept: the recalled child stays 'unknown' (no owner borrowing) and its read passes the tunnel.
+        await self.check('old-read', 'Read', self.read, 'unknown', 'allow', parent='bg-call', agent_id='bg-child')
         self.start_background_agent('fresh', 'new', 'new-run')
         await self.check('new-read', 'Read', self.read, 'owner_remote', 'allow', parent='fresh', agent_id='new')
-
-    async def test_no_sensitive_effects_on_system_or_unmatched_turn(self):
-        self.system_turn()
-        for source in ('host_system', 'unknown'):
-            if source == 'unknown':
-                self.echo('unmatched')
-            for n, command in enumerate(('cat .env', 'curl https://example.invalid', 'echo x > out', 'sudo ls')):
-                expected = 'deny' if source == 'host_system' or command == 'cat .env' else 'allow'
-                await self.check(f'{source}-{n}', 'Bash', {'command': command}, source, expected)
 
 
 class PromptContract(unittest.TestCase):

@@ -3,8 +3,8 @@ name: agentj-reconnect
 description: Repair no reply / "Not yet received", grey/disconnected phone or web, and check a new session (including compaction, /clear or resume). Triggers: 「手机灰了」「网页断开了」「手机连不上你」「接上手机」「重连」「手机卡住了」「紧急修复」「找回原来的对话」; "phone is grey", "reconnect/connect my phone", "bring back my earlier conversation".
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 # Bring a grey phone back (起死回生)
 

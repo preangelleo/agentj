@@ -31,8 +31,9 @@ class AssistantBoundary(unittest.TestCase):
                 text = file.read_text()
                 # Skills carry the short bilingual default plus the explicit owner exception;
                 # the former absolute wording contradicted the updated constitutional core.
+                # 0.33.0 (identity v35): the "Keep UV and credential boundaries." boilerplate is gone from every skill.
                 for phrase in ('默认派 CEO/子 Agent', '主人明确要求亲做', 'Delegate by default',
-                               'follow explicit owner requests', 'Verify and report', 'UV'):
+                               'follow explicit owner requests', 'Verify and report'):
                     self.assertIn(phrase, text)
 
     def test_role_templates_keep_rule_inside_upgradeable_core(self):
@@ -44,8 +45,9 @@ class AssistantBoundary(unittest.TestCase):
                     self.assertIn(needle,text[a:b])
 
     def test_turn_reminder_does_not_drift_on_any_harness(self):
-        for lang, needles in [('zh', ('主人明确让你亲做', '安全与 UV 不变', '小事亲做')),
-                              ('en', ('Follow an owner request', 'safety and UV remain', 'do instant small jobs yourself'))]:
+        # 0.33.0 (identity v35): the trailing "safety and UV remain" clause is gone from the turn reminder.
+        for lang, needles in [('zh', ('主人明确让你亲做', '小事亲做')),
+                              ('en', ('Follow an owner request', 'do instant small jobs yourself'))]:
             text = identity.turn_reminder({'language':lang})
             for needle in needles:
                 self.assertIn(needle,text)

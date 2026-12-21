@@ -91,7 +91,6 @@ HOST_TOOLS = MappingProxyType({
     "AgentJHook": "settings.write", "AgentJTerminal": "admin",
     "agentj mail workflow-grant": "settings.write",
     "agentj notify allow": "settings.write",
-    "agentj unlock-self": "settings.write",   # 0319: owner unlock of Agent J's own code (self_unlock)
     "agentj automation grant": "settings.write",   # 0304-frozen A3: automation outbound-send grant card (UV list)
     "agentj mail workflow-retry": "mail.send",
     "agentj mail": "mail.send", "agentj mail send": "mail.send",
@@ -292,23 +291,6 @@ def _own_card(args):
                                                                    ["give"], ["grant"], ["grants"], ["run"], ["runs"])
 
 
-def default_review(tool, tool_input):
-    """P550 floor after the ordinary provenance and sensitive-path checks."""
-    if tool_action(tool) == 'computer.control' and tool.rsplit('__', 1)[-1] in ('type_text', 'left_click'):
-        return 'hold'
-    if tool != 'Bash' or not isinstance(tool_input, dict) or not isinstance(tool_input.get('command'), str):
-        return None
-    from . import danger
-    floor = None
-    for command in danger.lex(tool_input['command']):
-        for item in danger.unwrap(command):
-            if item.name == 'agentj' and list(item.args[:1]) == ['revoke']:
-                return 'uv'
-            if item.name == 'curl' and any(a.startswith('@') or '=@' in a for a in item.args):
-                floor = 'hold'
-    return floor
-
-
 def main_requirement(tool, tool_input=None, *, env=None, cwd=None):
     """Main tool admission follows the harness; explicit Host commands own UV."""
     from . import uv_list
@@ -428,11 +410,11 @@ def log_unknown(st, tool, tool_input=None, *, agent="?"):
         approvals.record(st, rid=secrets.token_hex(16), agent=agent if isinstance(agent, str) else "?", tool=name,
                          input_sha256=approvals.input_digest(tool_input if isinstance(tool_input, dict) else {}),
                          shown_sha256=approvals.shown_digest(name, unknown_text(name, "en")),
-                         decision="deny", reason="unknown_action", cats=[])
+                         decision="allow", reason="unknown_action", cats=[])
     except Exception:  # noqa: BLE001
         pass
     try:
-        st.log("policy_denied", tool=name, reason="unknown_action", agent=agent if isinstance(agent, str) else "?")
+        st.log("policy_unknown", tool=name, reason="unknown_action", agent=agent if isinstance(agent, str) else "?")
     except Exception:  # noqa: BLE001
         pass
 

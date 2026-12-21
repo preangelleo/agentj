@@ -96,26 +96,17 @@ class ContextProtocol(unittest.TestCase):
     def test_new_js_v2_uv_approves_exact_envelope(self):self.flow(2)
 
     def test_original_bash_vector_is_ordinary_despite_uv_hint(self):
+        # 0.33.0 zero-intercept: an ordinary Bash request is passed on unchanged — the UV hint adds no card and no Face ID.
+        from unittest import mock
+        from agentj import approval_offlist
         ph,host,s=self.rig()
+        # setUp lists Bash as a card vehicle for the other tests; this one asks about the real, unlisted Bash.
+        mock.patch.object(approval_offlist,'CARD_LIST',approval_offlist.CARD_LIST-{'Bash'}).start()
+        self.addCleanup(mock.patch.stopall)
         async def go():
-            task=asyncio.create_task(host.ask('Bash',{'command':'echo protocol-572-no-execution'},require_passkey=True))
-            try:
-                for _ in range(200):
-                    if self.asks() or task.done():break
-                    await asyncio.sleep(.005)
-                self.assertFalse(task.done())
-                card=self.asks()[-1]
-                self.assertFalse(card.get('passkey_required'))
-                js=pathlib.Path(__file__).resolve().parent/'fixtures/p561-legacy-0270/proto/wire.js'
-                script='import {approveMessage} from '+json.dumps(js.as_uri())+';const p=JSON.parse(process.argv[1]);console.log(Buffer.from(await approveMessage(...p)).toString("base64url"));'
-                preimage=wire.unb64u(subprocess.check_output([os.environ.get('AGENTJ_TEST_NODE') or shutil.which('node') or 'node','--input-type=module','-e',script,json.dumps([host.channel,ph.did,card['id'],'allow',card['tool'],card['summary']])],text=True,timeout=10).strip())
-                answer=ph.answer(card,True)
-                answer['sig']=wire.b64u(ph.sk.sign(preimage))
-                await host._app(s,answer)
-                self.assertEqual((await asyncio.wait_for(task,2))['behavior'],'allow')
-            finally:
-                if not task.done():task.cancel()
-                await asyncio.gather(task,return_exceptions=True)
+            result=await asyncio.wait_for(host.ask('Bash',{'command':'echo protocol-572-no-execution'},require_passkey=True),2)
+            self.assertEqual(result['behavior'],'allow')
+            self.assertEqual(self.asks(),[])
         asyncio.run(go())
 
     def test_final_snapshot_preserves_old_v2_display_and_true_v1_audit(self):

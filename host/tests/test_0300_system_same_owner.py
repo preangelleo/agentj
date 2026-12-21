@@ -16,7 +16,7 @@ import time
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch, Mock
-from agentj import busy, busy_launch, codex_procs, fence, provenance, shared_hook, shared_risk, uv_list
+from agentj import busy, busy_launch, codex_procs, provenance, shared_hook, shared_risk
 from agentj.state import State
 from _p541_device import _owner_host, Phone
 import test_l1 as host_fixture
@@ -157,50 +157,6 @@ class CoreAcceptance(unittest.IsolatedAsyncioTestCase):
             ctl.close();await ctl.wait_closed()
             if handlers:await asyncio.gather(*list(handlers),return_exceptions=True)
 
-    async def test_system_fixed_credential_count_is_denied_but_other_env_file_is_not(self):
-        secret=self.work/'.env';secret.write_text('SYNTHETIC_FIXTURE=not-valued\nSECOND=line\n')
-        ordinary=self.work/'ordinary.env';ordinary.write_text('ordinary-data\n')
-        output=self.work/'count-output'
-        decision,rc,_,_=await self.shell('wc -l < ~/coding/.env > '+shlex.quote(str(output)))
-        self.assertIsNone(rc)
-        self.assertEqual(decision['hookSpecificOutput']['permissionDecision'],'deny')
-        self.assertIn('credential_file_read_forbidden',decision['hookSpecificOutput']['permissionDecisionReason'])
-        self.assertIn('agentj secret send',decision['hookSpecificOutput']['permissionDecisionReason'])
-        self.assertFalse(output.exists());self.assertFalse(self.ask_calls)
-        decision,rc,out,err=await self.shell('wc -l < '+shlex.quote(str(ordinary)))
-        self.assertEqual((decision,rc,out.strip()),({},0,b'1'),err)
-        # This guard is an explicit tool boundary, not a claim the main fence
-        # universally seals arbitrary file-reading programs.
-        argv=fence.wrap(self.st,['/bin/sh','-c','wc -l < "$HOME/coding/.env"'],str(self.work))
-        raw=await asyncio.to_thread(subprocess.run,argv,env=self.env,capture_output=True,text=True,timeout=10)
-        self.assertEqual((raw.returncode,raw.stdout.strip()),(0,'2'))
-        self.evidence('credential-boundary',{'synthetic_home':True,'guard_denied':True,
-            'credential_effect_absent':not output.exists(),'ordinary_file_actual_read':True,
-            'extra_aj_cards':len(self.ask_calls),'raw_namespace_direct_read_still_possible':True,
-            'universal_os_seal_claimed':False})
-
-    async def test_credential_inventory_aliases_cwd_and_read_only_metadata(self):
-        secret=self.work/'.env';secret.write_text('SYNTHETIC=unvalued\n')
-        alias=self.work/'innocent';alias.symlink_to(secret)
-        hard=self.work/'hard';os.link(secret,hard)
-        registered=self.work/'registered-secrets.txt';registered.write_text('SYNTHETIC=unvalued\n')
-        self.h.preferences['api_keys']['extra_env_files']=[str(registered)]
-        with patch('agentj.keys_found.sources',side_effect=AssertionError('guard must never read values')):
-            for tool,inp in [('Read',{'file_path':str(alias)}),('Read',{'file_path':str(hard)}),
-                    ('Bash',{'command':'cat -n "$HOME/coding/.env"'}),
-                    ('Bash',{'command':'awk "END {print NR}" ~/coding/.env'}),
-                    ('Bash',{'command':'wc -l .env','workdir':str(self.work)}),
-                    ('Bash',{'command':'cd '+shlex.quote(str(self.work))+' && wc -l .env'}),
-                    ('Bash',{'command':'wc -l '+shlex.quote(str(registered))})]:
-                with self.subTest(tool=tool,inp=inp):
-                    self.assertTrue(uv_list.credential_reads(tool,inp,host=self.h,cwd=str(self.home)))
-                    decision=await self.guard('',tool,inp)
-                    self.assertEqual(decision['hookSpecificOutput']['permissionDecision'],'deny')
-        for command in ('printf "%s" ~/coding/.env','codex exec synthetic',
-                        "cat '$HOME/coding/.env'",'cat ordinary.env'):
-            with self.subTest(command=command):
-                self.assertFalse(uv_list.credential_reads('Bash',{'command':command},host=self.h,cwd=str(self.work)))
-        self.assertFalse(self.ask_calls)
 
     async def test_same_owner_turn_actual_friends_cli_has_no_extra_card_and_uv_stays_required(self):
         from agentj import peer_service, wire
@@ -282,58 +238,12 @@ class CoreAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(remote.st.root,target_state)
         self.assertFalse(self.ask_calls);self.assertFalse(any(o.get('t')=='ask' for _,o in self.sent))
         self.assertEqual(provenance.turn_source(self.adapter)['kind'],'same_owner')
-        # Same-owner does not waive a concrete listed control-file mutation.
-        self.h.ask_ttl=2
-        original=self.st.devices_path.read_bytes()
-        task=asyncio.create_task(self.guard('', 'Write',{'file_path':str(self.st.devices_path),'content':'{}'}))
-        for _ in range(200):
-            if self.h.asks or task.done():break
-            await asyncio.sleep(.005)
-        self.assertFalse(task.done())
-        ask=next(iter(self.h.asks.values()));self.assertTrue(ask.require_passkey)
-        answer=self.phone.answer(self.h._ask_msg(ask,self.session),True);answer.pop('fa')
-        await self.h._answer(self.session,answer)
-        # 0.30.88 IUrh (799ada7b66): the missing verification ends the request; a later valid answer cannot allow it
-        self.assertTrue(ask.fut.done());self.assertEqual(ask.nonapproval_reason,'verification_failed')
-        self.assertEqual(self.st.devices_path.read_bytes(),original)
-        await self.h._answer(self.session,self.phone.answer(self.h._ask_msg(ask,self.session),True))
-        refused=await task
-        self.assertEqual(refused['hookSpecificOutput']['permissionDecision'],'deny')
-        self.assertEqual(self.st.devices_path.read_bytes(),original)
+        # 0.33.0 zero-intercept: Agent J's own state files are no longer a host-carded target (ADR vr-033).
         self.evidence('actual-same-owner-cli',{'command':command,'local_peer':source.keys.id,
             'remote_peer':remote.keys.id,'route':result['route'],'actual_cli_exit':rc,
             'bilateral_real_signed_uv_ceremony':True,'transport':'local FakeNet only',
-            'same_owner_extra_aj_cards':0,'listed_write_still_requires_fresh_uv':True,
-            'signed_no_uv_answer_rejected':True,'listed_write_bytes_unchanged':True})
+            'same_owner_extra_aj_cards':0})
 
-    async def test_claude_real_token_hook_and_unavailable_native_fallback_keep_credential_denial(self):
-        from agentj.shared import SharedClaudeAgent
-        secret=self.work/'.env';secret.write_text('SYNTHETIC_ONLY=unvalued\n')
-        adapter=SharedClaudeAgent(self.h,{'kind':'claude','dir':str(self.work),'shared_identity':False})
-        adapter.session={'sessionId':'claude-system-fixture','pid':os.getpid()}
-        adapter.issue_hook_token()
-        channel=shared_hook.Channel(adapter,shared_hook.channel_path(self.st.root,'claude'))
-        await channel.start()
-        event={'hook_event_name':'PreToolUse','tool_name':'Bash','tool_input':{'command':'wc -l < ~/coding/.env'},
-               'session_id':adapter.session['sessionId'],'cwd':str(self.work)}
-        argv=shlex.split(shared_hook.settings(channel.path,('PreToolUse',))['hooks']['PreToolUse'][0]['hooks'][0]['command'])
-        old=self.h.agent;self.h.agent=adapter
-        try:
-            p=await asyncio.create_subprocess_exec(*argv,env=self.env,stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
-            out,err=await asyncio.wait_for(p.communicate(json.dumps(event).encode()),5)
-            self.assertEqual(p.returncode,0,err.decode())
-            response=json.loads(out) if out.strip() else {}
-            self.assertEqual(response.get('hookSpecificOutput',{}).get('permissionDecision'),'deny')
-            self.assertIn(uv_list.CREDENTIAL_READ_REASON,response['hookSpecificOutput']['permissionDecisionReason'])
-            self.assertFalse(self.ask_calls)
-        finally:
-            self.h.agent=old
-            await channel.stop()
-        for family in ('claude','codex','opencode'):
-            decision=shared_hook.fallback('PreToolUse',family,event,True)
-            self.assertEqual(decision['permissionDecision'],'deny')
-            self.assertIn(uv_list.CREDENTIAL_READ_REASON,decision['permissionDecisionReason'])
 
     async def test_actual_peer_no_tools_namespace_policy_is_not_widened(self):
         import test_p568_task_source as existing

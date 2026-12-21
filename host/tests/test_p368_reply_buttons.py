@@ -24,9 +24,10 @@ class Identity(unittest.TestCase):
 
     def test_when_to_use_which(self):
         zh, en = main_identity.REPLY_LINE["zh"], main_identity.REPLY_LINE["en"]
-        for s in ("(reply:", "2–4", "不阻塞", "提问卡", "审批卡", "必须带按钮", "12 字", "60 字"):
+        # 0.33.0: the approval-card sentence is gone with the content gate
+        for s in ("(reply:", "2–4", "不阻塞", "提问卡", "必须带按钮", "12 字", "60 字"):
             self.assertIn(s, zh)
-        for s in ("(reply:", "2–4", "without blocking", "question card", "approval card", "must carry the buttons"):
+        for s in ("(reply:", "2–4", "without blocking", "question card", "must carry the buttons"):
             self.assertIn(s, en)
         self.assertEqual(len(re.findall(r"\[[^\]]+\]\(reply:[^)]+\)", zh)), 7, "the template + three examples, two buttons each")
         self.assertEqual(len(re.findall(r"\[[^\]]+\]\(reply:[^)]+\)", en)), 7)
@@ -77,7 +78,7 @@ class AskLimits(unittest.TestCase):
         parser = argparse.ArgumentParser()
         ask.add_parser(parser.add_subparsers())
         a = parser.parse_args(["ask", "Q?", "-o", "一" * 13, "-o", "B", "--wait-s", "1", "--compact"])
-        self.assertIsNone(a.routine)
+        self.assertFalse(hasattr(a, "routine"))     # 0.33.0: the Routine card (--routine) is deleted
         out = io.StringIO()
         with patch("agentj.names.ctl_call", side_effect=lambda st, req, **k: {"ok": True, "questions": ask.build(req["questions"])}), \
              patch("agentj.state.State"), redirect_stdout(out), self.assertRaises(SystemExit) as ex:

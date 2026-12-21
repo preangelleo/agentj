@@ -40,7 +40,6 @@ from . import diskq
 from . import approval_policy, budget as budget_mod, interrupts as interrupts_mod, privacy   # 0269-w3-policy E1 / E3 / E4
 from .background_done import chain_turn as _chain_turn   # E2
 from . import approval_review
-from . import approval_jev  # opaque verdict metadata; model opinions never authorize effects
 from . import owner_grant
 from . import goal as goal_mod
 from . import approval_level
@@ -3223,20 +3222,15 @@ class Host:
                     await self._ctl_send(w, res)
                 elif cmd == "ask_open":
                     from . import continuation
-                    if "routine" in req:
-                        from . import routine
-                        if puid != os.getuid() or not routine.caller(self, pid):
-                            await self._ctl_send(w, self.cli_asks.view(None, "bad", detail="current Agent required"))
-                            continue
-                        with approval_review.origin_scope(None):
-                            await self._ctl_send(w, await self.cli_asks.open(req))
-                        continue
                     with approval_review.origin_scope(None):
                         autonomous = continuation.cli_question(self, pid, puid)
                     await self._ctl_send(w, await self.cli_asks.open(req, autonomous=True) if autonomous
                                          else await self.cli_asks.open(req))
                 elif cmd == "ask_wait":
                     await self._ctl_send(w, await self.cli_asks.wait(req))
+                elif cmd == "verify_owner":
+                    from . import verify_owner
+                    await self._ctl_send(w, await verify_owner.run(self, req))
                 elif cmd == "status_push":
                     self.push_status()
                     await self._ctl_send(w, {"ok": True, "agent_status": self.eff_status()})
@@ -5336,7 +5330,6 @@ class Host:
         text = rewrite(text, getattr(self, "lang", "zh"))  # vr-1213 (c): a `! cmd` block becomes the run-button shape
         _hb_touch(self)
         self.turn_shown = True
-        self.jev_plan = (getattr(self, "jev_plan", "") + "\n" + text)[-approval_jev.MAX_TEXT:]
         from . import silent
         page = self.hist.get(self.cur_turn) if self.cur_turn is not None else None
         marker = silent.is_silent(text)
@@ -5935,16 +5928,12 @@ class Host:
         self.turn_t0 = time.monotonic()
         self.turn_shown, self.turn_at = False, (time.time(), 0.0, False)
         _hb_touch(self)
-        self.jev_owner, self.jev_plan = text or "", ""
         by = send.by if send is not None and send.by else self.turn_by
         self.activity("turn_start", by=by, text=text[:120])
         self.turn_by = None
         from . import usage as usage_mod
         self.turn_acc = usage_mod.Turn(self.agent.kind if self.agent else None, self._quota_pct())
         self.cur_turn, self.cur_failed = (send.turn if send is not None else None), False
-        if getattr(send, 'routine', None):
-            from . import routine
-            routine.begin(self, send)
         self._reply_send, self._pending_silent_reply = send, None
         if (desk := getattr(self, "failover", None)) is not None:
             desk.start(send)
@@ -6576,13 +6565,8 @@ class Host:
                                 if launch_context is not None and isinstance(m.get("tool_use_id"), str) and len(m["tool_use_id"]) <= 128:
                                     launch_context = dc_replace(launch_context, tool_use_id=m["tool_use_id"])
                                 with wait:
-                                    receipt = {}
-                                    ans = await self.ask(clean_line_tool(tool), tool_input, gone.get(rid), _harness_permission=True, _native_context=launch_context, _receipt=receipt,
+                                    ans = await self.ask(clean_line_tool(tool), tool_input, gone.get(rid), _harness_permission=True, _native_context=launch_context, _receipt={},
                                                          **({"background": background} if background else {"background": "detached"} if stale else {}))
-                                    if (not receipt.get("verified_once") and not stale and not background and task_scope is None and tool != "AskUserQuestion"
-                                            and self.agent is not None and self.agent.kind == "claude"):
-                                        from .harness_dialog import claude_choice
-                                        ans = await claude_choice(self, tool, tool_input, gone.get(rid), ans)
 
         finally:
             gone.pop(rid, None)
@@ -6620,13 +6604,6 @@ class Host:
         native = claude_children.request(self)
         completion = (_harness_permission and background is None and avatar is None and _settings_context is None
                       and host_turns.is_completion(self))
-        if tool == "AskUserQuestion" and approval_level.external_request(self, background=background, ask=True):
-            self.st.log("ask_done", decision="deny", reason="off_list_write_external", card=False)
-            return {"behavior": "deny", "reason": "off_list_write_external"}
-        if (tool == "AskUserQuestion" and _harness_permission
-                and provenance._shared_child(self.agent) is not provenance._UNSET
-                and provenance._shared_child(self.agent).get("kind") == "system"):
-            return {"behavior": "deny", "reason": "off_list_write_unknown"}
         if (tool == "AskUserQuestion" and self.agent and self.agent.kind == "claude"
                 and not completion and not (native and (native.notice is not None or native.launch is None))):
             return await self._ask_user_question(tool_input, gone, harness=_harness_permission)
@@ -6790,9 +6767,7 @@ class Host:
         send.approval_origin = approval_context.remember(self, turn, source)
         send.approval_origin = approval_review.remember(self, turn, source)     # verified False, suspicious True
         from . import friend_handoff
-        if nonce := friend_handoff.mint(self, send, agent_text):
-            from . import routine
-            routine.attach(self, send, "friend", self._friend_handoffs[nonce]["fid"])
+        friend_handoff.mint(self, send, agent_text)
         try:
             self.agent.submit(send)
         except Exception:  # noqa: BLE001 — an adapter that raised on submit cannot deliver this instance
@@ -9497,9 +9472,6 @@ class Host:
             from . import upgrade_messages
             _rcpt(self, s.device, sid, "recv", send.turn,
                   reply_page=upgrade_messages.reply_page_coordinates(self, send))
-        if origin["kind"] == "email" and origin["role"] == "group" and getattr(s, "routine_sender", False):
-            from . import routine
-            routine.attach(self, send, "email", origin["sender"])
         send.stage_watch = True
         self.agent.submit(send)
         from . import switch_report
@@ -10800,8 +10772,6 @@ class Host:
         jobs.append(asyncio.create_task(support_outbox.loop(self)))
         from . import notify_pending
         jobs.append(asyncio.create_task(notify_pending.resume(self, 20)))
-        from . import self_unlock    # 0319: an owner unlock re-locks on time, across restarts too
-        jobs.append(asyncio.create_task(self_unlock.resume(self)))
         jobs.append(asyncio.create_task(self._approval_watch()))
         jobs.append(asyncio.create_task(self.scheduler.loop()))
         with contextlib.suppress(Exception):

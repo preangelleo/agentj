@@ -1,11 +1,11 @@
-"""Security follow-up: channel binding and off-list awaited audit boundaries."""
+"""Security follow-up: channel binding and off-list awaited audit boundaries.
+0.33.0 zero-intercept tunnel: a harness call is no longer decided, so the off-list decide / audit-thread / own-handoff
+state-retarget refusals are gone; the card / question / host-command state-subject checks stay."""
 import _hermetic
-import asyncio
 import json
-import threading
 import unittest
 from unittest import mock
-from agentj import application_ingress, approval_offlist, approvals, handoff, list_approval, provenance
+from agentj import application_ingress, approvals, list_approval, provenance
 import test_p0271_state_subject_current as fixture
 
 
@@ -47,73 +47,6 @@ class StateSubjectEdges(unittest.IsolatedAsyncioTestCase):
                                                    card.list_resume_context, None))
         self.assertFalse(self.h.__dict__.get('_uv_list_resumes'))
 
-    async def offlist_race(self, target, replace):
-        entered, release = threading.Event(), threading.Event()
-        real = getattr(approval_offlist, target)
-        def blocked(*args, **kwargs):
-            entered.set()
-            if not release.wait(5):
-                raise OSError('synthetic off-list barrier')
-            return real(*args, **kwargs)
-        task = None
-        original = self.h.st
-        try:
-            with mock.patch.object(handoff, 'owner_side', return_value=False), \
-                    mock.patch.object(approval_offlist, target, side_effect=blocked):
-                task = asyncio.create_task(self.h.ask('Bash', {'command':'pwd'}))
-                self.assertTrue(await asyncio.to_thread(entered.wait, 2))
-                replace()
-                replacement = self.h.st
-                before = self.audit(replacement)
-                release.set()
-                result = await task
-                self.assertEqual((result['behavior'], self.audit(replacement)), ('deny', before))
-                self.assertEqual(result.get('reason'), 'state_authority_changed')
-                self.assertFalse(self.h.asks)
-        finally:
-            release.set()
-            if task is not None and not task.done():
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-            self.h.st = original
-
-    async def test_offlist_decide_await_cannot_retarget_to_another_state(self):
-        other = self.other_state()
-        await self.offlist_race('decide', lambda: setattr(self.h, 'st', other))
-
-    async def test_offlist_record_thread_cannot_retarget_to_another_state(self):
-        other = self.other_state()
-        await self.offlist_race('_record', lambda: setattr(self.h, 'st', other))
-
-    async def test_own_handoff_read_await_cannot_inherit_replaced_root(self):
-        cfg = {'dir': str(self.st.root.parent / 'synthetic-work'), 'session_mode':'own'}
-        path = handoff.switch_path(cfg)
-        path.parent.mkdir(parents=True)
-        path.write_text('synthetic handoff')
-        entered, release = threading.Event(), threading.Event()
-        real = handoff.own_read
-        def blocked(*args, **kwargs):
-            entered.set()
-            if not release.wait(5):
-                raise OSError('synthetic own-read barrier')
-            return real(*args, **kwargs)
-        task = None
-        try:
-            with mock.patch.object(handoff, 'owner_side', return_value=True), \
-                    mock.patch.object(self.h, '_switch_cfg', return_value=cfg), \
-                    mock.patch.object(handoff, 'own_read', side_effect=blocked):
-                task = asyncio.create_task(self.h.ask('Read', {'file_path':str(path)}))
-                self.assertTrue(await asyncio.to_thread(entered.wait, 2))
-                self.replace_root()
-                before = self.audit(self.st)
-                release.set()
-                result = await task
-                self.assertEqual((result['behavior'], self.audit(self.st)), ('deny', before))
-        finally:
-            release.set()
-            if task is not None and not task.done():
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
 
     async def test_ordinary_host_allow_rechecks_after_admission(self):
         real = application_ingress.ordinary

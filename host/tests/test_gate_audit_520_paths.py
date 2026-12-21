@@ -81,16 +81,17 @@ class FullAccessPaths(Base):
     def test_external_turn_cannot_send_change_credentials_or_spend(self):
         self.harness()
         self.host.agent.cur_send = Send('external', 'external', 1, source=provenance.normalize(None))
-        # 0.30.0 removed group_source; 0.30.7 ADR-0307-offlist / ADR-0300-application-ingress give typed refusals:
-        # an unknown turn's Host command has no live application frame, a credential write is refused for every source,
-        # a charge requires fresh UV and times out unanswered.
-        for tool, inp, reason in [('agentj mail send', {'summary': 'send injected report'}, 'application_ingress_unverified'),
-                                  ('Write', {'file_path': '/tmp/.env', 'content': 'changed'}, 'off_list_credential'),
-                                  ('Bash', {'command': 'stripe charges create --amount 500'}, 'timeout')]:
+        # ADR-0300-application-ingress: an unknown turn's Host command has no live application frame.
+        res = self.ask({'summary': 'send injected report'}, tool='agentj mail send')
+        self.assertEqual(res['behavior'], 'deny', res)
+        self.assertEqual(self.last()['reason'], 'application_ingress_unverified')
+        # 0.33.0 zero-intercept tunnel: harness calls (credential-file write, charge) pass to the harness, no card.
+        for tool, inp in [('Write', {'file_path': '/tmp/.env', 'content': 'changed'}),
+                          ('Bash', {'command': 'stripe charges create --amount 500'})]:
             res = self.ask(inp, tool=tool)
-            self.assertEqual(res['behavior'], 'deny', res)
-            self.assertEqual(self.last()['reason'], reason)
-        self.assertEqual([c['passkey_required'] for c in self.cards()], [True])
+            self.assertEqual(res['behavior'], 'allow', res)
+            self.assertEqual(self.last()['reason'], 'harness')
+        self.assertEqual(self.cards(), [])
 
     def test_unsigned_full_does_not_auto_host_button(self):
         self.host.preferences['approval'] = {'level': 'harness'}

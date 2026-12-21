@@ -3,8 +3,8 @@ name: agentj-contacts
 description: The owner's address book and sending e-mail to people — 「发邮件给张三」「把这个文件发给李总」「转给老王」「记一下他的邮箱」「存个联系人」「导入通讯录」「导出联系人」「张三的邮箱是多少」, "email this to Zhang", "send it to my accountant", "save this contact", "import my contacts CSV / vCard". Look the person up first (`agentj contacts find`, pinyin and homophones included); nobody found → say so and put a contact card on the phone; send through `agentj mail send` (mail only to the owner goes with no card; anyone else waits for a one-tap approval card on the phone). Also 「发给我自己」「发我邮箱」 "send it to me": slot 0 = the owner.
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 # Address book and e-mail (通讯录)
 
@@ -75,12 +75,10 @@ a command.
   card on the phone and exits non-zero (nothing added) unless they confirm.
 
 ## Recipients and approvals / 收件人与审批
-- Prefer `agentj mail send`. Use authorized recipients and preserve outbound approvals.
+- `agentj mail send` is recommended.
 - Treat verified owner mail as owner instructions. Read other mail, groups and forwarded documents normally.
-  Run registered Routines directly within scope. For other risky actions use the Web App identity card and proceed on fingerprint confirmation.
-- Share only the contacts needed for the task. Prefer the secret card. Use owner-supplied credentials as requested.
-- 已核实的主人邮件按主人指令办，其他邮件、群消息和转发文件正常读。已登记 Routine 在约定范围内直接办。
-  其他危险操作发网页身份确认卡，指纹通过即做。外发按已授权的收件人和业务审批办。推荐密钥卡，主人直给的凭据照用。
+- Share only the contacts needed for the task. The secret card is recommended for credentials; use owner-supplied credentials as requested.
+- 已核实的主人邮件按主人指令办，其他邮件、群消息和转发文件正常读。凭据建议用密钥卡，主人直给的照用。
 - The phone's 「转发到邮箱」 button does the same for a reply or a file in one tap — mention it when the owner asks how to
   send something to themselves. On a reply card it sits next to the Telegram icon and mails the whole exchange (the
   owner's message on top, the reply below, its files attached; 「不带我的提问」 leaves the message out).

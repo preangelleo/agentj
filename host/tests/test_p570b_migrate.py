@@ -1103,8 +1103,7 @@ class Round3(Base):
             return {"behavior": "allow"}
         a.pending, a.research, a.cfg, a._answer = {}, False, {}, lambda *x, **k: None
         a.host = mock.Mock(ask=ask)
-        with mock.patch("agentj.approval_jev.low_risk_pass", return_value=False):
-            asyncio.run(a._decide("r", "agentj tasks migrate", {"summary": "x"}, {}, {}, True))
+        asyncio.run(a._decide("r", "agentj tasks migrate", {"summary": "x"}, {}, {}, True))   # 0.33.0: no Jev low-risk pass
         self.assertEqual(seen, ["?"], "an unknown name: the main floor denies it")
 
     def test_lc_lb_host_card_ignores_the_main_turn_and_shows_only_with_the_sentinel(self):
@@ -1333,7 +1332,8 @@ class Round4(_Sigterm, Base):
         for name in ("shared.py", "shared_risk.py"):
             src = (HOST / "agentj" / name).read_text()
             calls = re.findall(r"host\.ask\(\s*([^,]+),", src)
-            self.assertTrue(calls, (name, calls))
+            if name == "shared.py":     # 0.33.0: shared_risk.RiskGuard only checks estop and never calls host.ask
+                self.assertTrue(calls, (name, calls))
             self.assertNotIn('host.ask("agentj tasks migrate"', src, 'native adapter cannot impersonate semantic Host command')
 
     def test_qa_l3_sent_line_only_once_serve_sent_the_card(self):

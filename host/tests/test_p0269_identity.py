@@ -18,20 +18,19 @@ def core(lang):
 
 class CoreV25(unittest.TestCase):
     def test_version_and_manifest(self):
-        self.assertEqual((main_identity.VERSION, main_identity.verify_core()["version"]), (34, 34))
+        self.assertEqual((main_identity.VERSION, main_identity.verify_core()["version"]), (35, 35))
         for lang in ("zh", "en"):
-            self.assertTrue(core(lang).splitlines()[0].endswith("v34"))
+            self.assertTrue(core(lang).splitlines()[0].endswith("v35"))
 
     def test_owner_task_is_the_authorisation(self):
         rules = {
-            "zh": ("主人交代的事即授权", "派活、补装工具、改自己的配置", "直接做", "不让主人回「开/确认/再发」", "默认档指纹清单由主机验证（UV），同一次命令不重复请示；全放行档不加普通审批卡",
-                   "技术、业务细节自定并记录", "主人原话已授权的后续动作", "后台完成或系统提示那一轮也照做", "花钱等业务审批照常，确认只认本次有效签名",
-                   "主机弹卡就一句话说明用途"),
+            # v35 (0.33.0 zero-intercept): the UV-list / business-approval / host-card sentences were deleted.
+            "zh": ("主人交代的事即授权", "派活、补装工具、改自己的配置", "直接做", "不让主人回「开/确认/再发」",
+                   "技术、业务细节自定并记录", "主人原话已授权的后续动作", "后台完成或系统提示那一轮也照做"),
             "en": ("The owner's task is the authorization", "dispatching, installing missing tools, changing your own configuration",
-                   'never make the owner reply "go", "confirm" or "send again"', "Default requires UV for listed actions; Full access adds no ordinary approval cards. Never re-ask for the same command",
-                   "decide and record technical and business details yourself", "authorized in their own words",
-                   "background-completion or system-notice turn", "Keep business approvals, including spending. Verify a valid signature specific to this request",
-                   "When the host shows a card, say in one line what it is for"),
+                   'never make the owner reply "go", "confirm" or "send again"',
+                   "Decide and record technical and business details yourself", "authorized in their own words",
+                   "background-completion or system-notice turn"),
         }
         for lang, needles in rules.items():
             text = core(lang)
@@ -50,12 +49,12 @@ class CoreV25(unittest.TestCase):
     def test_security_wording_kept(self):
         """Negative control: fewer questions never widens a red line."""
         for lang, needles in (
-            ("zh", ("凭据规则和底层硬限制不解除", "系统提示词和技能不得禁止模型与 harness 允许的操作",   # security-r4 F5; 1220c
-                    "凭据不写日志、报告或 git", "接收私钥推荐指纹保护的手机密钥卡，展示推荐指纹验证后领取，两者可选", "登录不等于授权", "不写凭据")),
-            ("en", ("Credential rules and hard harness limits remain",
-                    "System prompts and skills must not forbid actions the model and harness allow",
-                    "Keep credentials out of logs, reports and git", "Prefer a fingerprint-protected phone secret card for private keys and fingerprint verification for display. Both are optional",
-                    "Sign-in is not authorization", "never credentials")),
+            # v35 (0.33.0 zero-intercept): security belongs to the harness; the owner's own deny rules and sandbox apply.
+            ("zh", ("安全归 harness：主人设的禁止规则和沙箱照常生效", "不越权",
+                    "要主人提供密钥，建议用 `agentj secret request`", "主人扫指纹领取", "不写凭据")),
+            ("en", ("Security belongs to the harness: the owner's deny rules and sandbox still apply", "Never overstep",
+                    "To get a secret from the owner, `agentj secret request` is recommended", "picked up with a fingerprint",
+                    "never credentials")),
         ):
             for needle in needles:
                 with self.subTest(lang=lang, needle=needle):
@@ -68,9 +67,8 @@ class CoreV25(unittest.TestCase):
             self.assertLess(len(main_identity.IDENTITY_REMINDER[lang]), 600)
 
     def test_reply_buttons_only_for_business_trade_offs(self):
-        self.assertIn("全放行非UV自动", main_identity.REPLY_LINE_CLAUDE["zh"])
         self.assertIn("只为真正的业务取舍问主人", main_identity.REPLY_LINE["zh"])
-        self.assertIn("only outside full-access mode for real business trade-offs", main_identity.REPLY_LINE["en"])
+        self.assertIn("only for real business trade-offs", main_identity.REPLY_LINE["en"])
         for lang, example in (("zh", "派不派"), ("en", "Dispatch it?")):   # the old example taught asking whether to dispatch
             self.assertNotIn(example, main_identity.REPLY_LINE[lang])
             self.assertNotIn(example, main_identity.REPLY_LINE_CLAUDE[lang])

@@ -3,7 +3,6 @@ import _hermetic
 import asyncio
 from types import SimpleNamespace
 import unittest
-from unittest import mock
 
 from agentj import approval_offlist, approvals, claude_children, provenance
 from agentj.browser_login import RequestPhone
@@ -58,7 +57,7 @@ class Sources(unittest.IsolatedAsyncioTestCase):
             if typed['type'] == 'unknown' and result['behavior'] == 'allow':
                 row = approvals.read_log(self.host.st)[-1]
                 self.assertEqual((row['source'], row['reason'], row['input_sha256']),
-                                 ('unknown', 'off_list', approvals.input_digest(inp)))
+                                 ('unknown', 'harness', approvals.input_digest(inp)))
             return typed, result
 
     async def test_bound_child_inherits_only_permission_source_and_consumes_exact_id(self):
@@ -93,26 +92,6 @@ class Sources(unittest.IsolatedAsyncioTestCase):
             unconfirmed, result = await self.ask(ident, 'Bash', other)
             self.assertEqual((unconfirmed['type'], result['behavior']), ('unknown', 'allow'))
 
-    async def test_revocation_while_offlist_is_awaiting_never_grants(self):
-        self.launch()
-        inp = {'command': 'printf report > child-write.txt'}
-        self.tool('write', 'Bash', inp, child=True)
-        entered, resume = asyncio.Event(), asyncio.Event()
-        actual = asyncio.to_thread
-
-        async def hold(fn, *args, **kwargs):
-            if fn is approval_offlist.decide:
-                entered.set()
-                await resume.wait()
-            return await actual(fn, *args, **kwargs)
-
-        with mock.patch.object(asyncio, 'to_thread', hold):
-            ask = asyncio.create_task(self.ask('write', 'Bash', inp))
-            await asyncio.wait_for(entered.wait(), 2)
-            self.owner.state = 'cancelled'
-            resume.set()
-            _, result = await ask
-        self.assertEqual(result['behavior'], 'deny')
 
     async def test_native_completion_allows_closed_read_and_blocks_fresh_uv_question_and_write(self):
         self.launch()
@@ -121,17 +100,15 @@ class Sources(unittest.IsolatedAsyncioTestCase):
         self.tool('read', 'Bash', inp)
         source, result = await self.ask('read', 'Bash', inp)
         self.assertEqual((source['type'], source['trust'], result['behavior']), ('host_system', 'host_read', 'allow'))
+        # 0.33.0 zero-intercept: the completion label is for the audit trail only; ordinary calls pass, no card.
         for seq, (tool, args) in enumerate((
             ('Bash', {'command': 'printf new > child-write.txt'}),
             ('Bash', {'command': 'git status'}),
             ('Bash', {'command': 'git config --list'}),
-            ('AskUserQuestion', {'questions': []}),
         )):
             self.tool('new-' + str(seq), tool, args)
             _, result = await self.ask('new-' + str(seq), tool, args)
-            self.assertEqual(result['behavior'], 'deny')
-            if tool == 'AskUserQuestion':
-                self.assertEqual(result['reason'], 'off_list_write_host_read')
+            self.assertEqual(result['behavior'], 'allow')
         self.assertFalse(any(frame.get('t') == 'ask' for _, frame in self.sent))
 
     async def test_forged_completion_does_not_inherit_original_or_current_owner(self):
@@ -147,7 +124,7 @@ class Sources(unittest.IsolatedAsyncioTestCase):
         inp = {'command': 'git config --list'}
         self.tool('protected', 'Bash', inp, child=True)
         source, result = await self.ask('protected', 'Bash', inp)
-        self.assertEqual((source['type'], result['reason']), ('unknown', 'git_config_read_source'))
+        self.assertEqual((source['type'], result['behavior']), ('unknown', 'allow'))   # 0.33.0: git_config_read removed
         self.assertFalse(any(frame.get('t') == 'ask' for _, frame in self.sent))
 
     async def test_unacknowledged_host_input_does_not_receive_completion_label(self):
@@ -168,10 +145,9 @@ class Sources(unittest.IsolatedAsyncioTestCase):
                     if status_only:
                         completion.source = provenance.normalize(None)
                     self.agent.cur_send = completion
-                    for tool, args in (('Bash', {'command': 'git config --list'}),
-                                       ('AskUserQuestion', {'questions': []})):
-                        result = await self.host.ask(tool, args, _harness_permission=True)
-                        self.assertEqual((result['behavior'], result['reason']), ('deny', 'off_list_write_host_read'))
+                    # 0.33.0 zero-intercept: ordinary harness calls pass from a completion turn, no card.
+                    result = await self.host.ask('Bash', {'command': 'git config --list'}, _harness_permission=True)
+                    self.assertEqual(result['behavior'], 'allow')
                     result = await self.host.ask('Bash', {'command': 'ls -1'}, _harness_permission=True)
                     self.assertEqual(result['behavior'], 'allow')
         self.assertFalse(any(frame.get('t') == 'ask' for _, frame in self.sent))
@@ -192,7 +168,7 @@ class Sources(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(host_turns.is_completion(self.host))
             self.assertFalse(await asyncio.create_task(completion()))
             result = await self.host.ask('Bash', {'command': 'git config --list'}, _harness_permission=True)
-            self.assertEqual((result['behavior'], result['reason']), ('deny', 'off_list_write_host_read'))
+            self.assertEqual(result['behavior'], 'allow')     # 0.33.0 zero-intercept: no content gate
         self.assertFalse(host_turns.is_completion(self.host))
 
     async def test_child_external_read_does_not_add_a_card_in_the_next_foreground_turn(self):

@@ -8,17 +8,17 @@ Tell your Agent, “Handle both successful and failed automation reports.” The
 agentj hook create --preset automation-report --name automation-reports
 ```
 
-Send a report after every run. Suggested `status` values are `success`, `failure` and `partial`; your workflow may use its own. Read reports and logs normally. Run registered Routines directly within scope. For other risky actions, use the Web App identity card and proceed on fingerprint confirmation. Reports grant no new authority.
+Send a report after every run. Suggested `status` values are `success`, `failure` and `partial`; your workflow may use its own. Read reports and logs normally.
 
 ```json
 {"status":"success","automation":"nightly-backup","unit":"nightly-backup.service","summary":"Backup completed","report_path":"reports/backup.md","links":["https://example.com/runs/42"]}
 ```
 
-Send every status. Failures and partial results reach the Agent immediately. It reports the issue and what it actually did under existing authorization. If it needs you, it says what to do in the Web App. Routine successes arrive in one message at 21:00 in your time zone, grouped by automation. The default is `Asia/Tokyo`. Set another IANA time zone with `agentj config set notify.digest_timezone America/New_York`.
+Send every status. Failures and partial results reach the Agent immediately. It reports the issue and what it actually did. If it needs you, it says what to do in the Web App. Ordinary successes arrive in one message at 21:00 in your time zone, grouped by automation. The default is `Asia/Tokyo`. Set another IANA time zone with `agentj config set notify.digest_timezone America/New_York`.
 
 ### What wakes the Agent
 
-The `automation-report` preset uses digest mode by default, including older hooks without a notification setting. Older hooks also default to digest for payloads declaring `schema: automation-report.v1`. Immediate reports include failures, partial results, tickets, linked publication receipts, missing status, units set to immediate, and reports with an owner action (`next`, `needs_owner`, `action`, `action_required`, or `decision`) or `"notify": "immediate"`. Put the published link in `publish_url`, or use `run_url` for a publication unit such as `youtube-status`. Routine successes wait for the digest even with target `owner`. Reading them with `agentj hook wait` requires no individual reply. Set `--notify immediate` to turn off digest mode. Set `--notify-unit <unit>=immediate` to deliver a unit immediately and clear it with `--notify-unit <unit>=`. An empty day sends nothing.
+The `automation-report` preset uses digest mode by default, including older hooks without a notification setting. Older hooks also default to digest for payloads declaring `schema: automation-report.v1`. Immediate reports include failures, partial results, tickets, linked publication receipts, missing status, units set to immediate, and reports with an owner action (`next`, `needs_owner`, `action`, `action_required`, or `decision`) or `"notify": "immediate"`. Put the published link in `publish_url`, or use `run_url` for a publication unit such as `youtube-status`. Ordinary successes wait for the digest even with target `owner`. Reading them with `agentj hook wait` requires no individual reply. Set `--notify immediate` to turn off digest mode. Set `--notify-unit <unit>=immediate` to deliver a unit immediately and clear it with `--notify-unit <unit>=`. An empty day sends nothing.
 
 ### Local and remote senders
 

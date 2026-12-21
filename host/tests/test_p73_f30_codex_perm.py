@@ -1,7 +1,8 @@
 """P73 F30 (ADR-A175): the main Agent's Codex runs directly on the system unless the owner explicitly restricted it.
 
 - unset `sandbox_mode` → thread/start|resume `sandbox: danger-full-access`, ADR-A73 no longer refuses `curl`;
-- explicit `sandbox_mode = "workspace-write"` → the signed native decline keeps the network command blocked;
+- explicit `sandbox_mode = "workspace-write"` → ADR-A73 still refuses network commands (with the config.toml way out);
+- 0.33.0 zero-intercept: a native approval request is answered by the tunnel, never re-asked on the phone;
 - research tasks stay read-only; friends' peer sessions stay read-only / tool-less whatever config.toml says;
 - thread/resume carries the current sandbox: change config → restart → the same thread follows at once;
 - a `sandbox_mode` appended inside the last [table] → doctor and /status say "written but not in effect"; writes go top level;
@@ -272,20 +273,10 @@ class Chain(_Chain):
         p.start()
         self.addCleanup(p.stop)
 
-    async def native_pick(self, c, refused):
-        from agentj import approvals, wire
-        host, ph = c['host'], c['ph']
-        await c["wait"](lambda: host.questions)
-        question, = host.questions.values()
-        q = {"qs": question.qs}
-        self.assertEqual([o["l"] for o in q["qs"][0]["o"]],
-                         ["accept", "acceptForSession", "acceptWithExecpolicyAmendment", "decline", "cancel"])
-        self.assertIn("curl", q["qs"][0]["h"])
-        self.assertFalse(any(m["text"].startswith(("ran: curl", "declined: curl")) for m in c["msgs"]()))
-        picks = [[4 if refused else 1]]
-        signed = approvals.question_message(host.channel, ph.did, question.qid, 'answer', question.qs, picks)
-        host._q_answer(c["s"], dict(id=question.qid, sig=wire.b64u(ph.sk.sign(signed)), pick=picks))
-        self.assertEqual(question.fut.result()[0], "answer")
+    def no_native_question(self, c):
+        """0.33.0 zero-intercept: Codex's accept / acceptForSession / … / cancel choice never reaches the phone."""
+        self.assertFalse(c["host"].questions)
+        self.assertEqual([o for _, o in c["sent"] if o.get("t") == "question"], [])
 
     def curl(self, refused):
         # Sandbox and approval are independent: request native untrusted review explicitly
@@ -294,30 +285,31 @@ class Chain(_Chain):
         async def script(c):
             notices = lambda: [m["text"] for m in c["msgs"](("notice",))]  # noqa: E731
             await c["say"]("RUN: curl -s -d x=1 https://awscli.amazonaws.com")   # P198: a send (a plain GET is low risk: no card)
-            await self.native_pick(c, refused)
-            if refused:
+            if refused:     # beyond the owner's own Codex sandbox: refused for every source, owner turns included
                 await c["wait"](lambda: any(m["text"].startswith("declined: curl") for m in c["msgs"]()))
                 await c["idle"]()
-                self.assertEqual(c["asks"](), [], "signed decline needs no second approval")
-                self.assertEqual([n for n in notices() if "agentj codex-sandbox default" in n], [])
-            else:
+                self.assertEqual(c["asks"](), [], "explicitly restricted: refused without a card (ADR-A73)")
+                self.assertTrue(any("agentj codex-sandbox default" in n for n in notices()), notices())
+            else:           # the tunnel answers accept: no card, no sandbox refusal
                 await c["wait"](lambda: any(m["text"].startswith("ran: curl") for m in c["msgs"]()))
                 await c["idle"]()
                 self.assertEqual(c["asks"](), [])
                 self.assertFalse(any("沙箱" in n for n in notices()))
+            self.no_native_question(c)
         self.run_chain(script)
 
     def reviewed_curl(self):
         async def script(c):
             await c["say"]("RUN: curl -s -d x=1 https://example.invalid")
-            await self.native_pick(c, False)
             await c["wait"](lambda: any(m["text"].startswith("ran: curl") for m in c["msgs"]()))
             await c["idle"]()
             self.assertEqual(c["asks"](), [])
+            self.no_native_question(c)
         self.run_chain(script)
         done = [json.loads(x) for x in self.st.log_path.read_text().splitlines() if '"ask_done"' in x]
-        self.assertTrue(any(d.get("reason") == "off_list" and d.get("decision") == "allow" and d.get("card") is False
-                            and d.get("trust") == "owner" for d in done), done)
+        # 0.33.0 zero-intercept: the native review is answered by the tunnel (reason `harness`, no card, owner source).
+        self.assertTrue(any(d.get("reason") == "harness" and d.get("decision") == "allow" and d.get("card") is False
+                            and d.get("source_type") == "owner_remote" for d in done), done)
 
     def test_fresh_default_with_native_untrusted_review(self):
         os.environ["FAKE_CX_POLICY"] = json.dumps("untrusted")

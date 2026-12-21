@@ -129,7 +129,7 @@ class HostClosure(unittest.IsolatedAsyncioTestCase):
         # ("owner / host trust → allow") and audited with approval_card_shown=False.
         receipt = {}
         self.assertEqual(await self.h.ask('unknown-fixture', {}, _receipt=receipt), {'behavior': 'allow', 'updatedInput': {}})
-        self.assertEqual((receipt['reason'], receipt['approval_card_shown'], receipt['source']), ('off_list', False, 'owner_terminal'))
+        self.assertEqual((receipt['reason'], receipt['approval_card_shown'], receipt['source']), ('harness', False, 'owner_terminal'))
         self.assertFalse(any(o['t'] == 'ask' for _, o in self.sent))
 
 

@@ -9,7 +9,6 @@ import _hermetic  # noqa: F401
 import json
 import pathlib
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -22,20 +21,20 @@ HOST = pathlib.Path(__file__).resolve().parents[1]
 
 class CoreV31Encouraging(unittest.TestCase):
     def test_version_and_bilingual_encouraging_wording(self):
-        self.assertEqual(mi.VERSION, 34)
-        self.assertEqual(mi.verify_core()["version"], 34)
+        # 0.33.0 zero-intercept (core v35): the code lock and its `agentj unlock-self` UV step are gone; the core keeps
+        # only the plain self-fix sentence.
+        self.assertEqual(mi.VERSION, 35)
+        self.assertEqual(mi.verify_core()["version"], 35)
         zh = (mi.DATA / "core.zh.md").read_text(encoding="utf-8")
         en = (mi.DATA / "core.en.md").read_text(encoding="utf-8")
-        self.assertTrue(zh.splitlines()[0].endswith("v34"))
-        self.assertTrue(en.splitlines()[0].endswith("v34"))
-        for needle in ("鼓励", "指纹", "直接改本机底层代码", "不劝退", "反馈官方", "改审批先讲风险"):
-            self.assertIn(needle, zh)
-        for needle in ("UV confirmation", "agentj unlock-self", "edit local code directly",
-                       "do not discourage", "report via feedback", "Explain risks before changing approvals"):
-            self.assertIn(needle, en)
+        self.assertTrue(zh.splitlines()[0].endswith("v35"))
+        self.assertTrue(en.splitlines()[0].endswith("v35"))
+        self.assertIn("遇到 bug 能自修就自修，复验再上报。", zh)
+        self.assertIn("Fix bugs you can, verify and report afterward.", en)
+        for text in (zh, en):
+            self.assertNotIn("unlock-self", text)
         self.assertLessEqual(len(zh), 4408)
         self.assertLessEqual(len(en), 13957)
-
 
 class SelfModBugfixAndUpgrade(unittest.TestCase):
     def setUp(self):
@@ -97,15 +96,7 @@ class SelfModBugfixAndUpgrade(unittest.TestCase):
         notice = self_unlock.edits_notice(self.st, "0.31.20", pkg_dir=self.pkg)
         self.assertIn(f"agentj unlock-self --reapply {entry['id']}", notice)
 
-        # UV gate: locked -> refused, file untouched
-        denied = self_unlock.reapply_patch(self.st, entry["id"], "0.31.20", pkg_dir=self.pkg)
-        self.assertFalse(denied["ok"])
-        self.assertEqual(denied["why"], "locked")
-        self.assertIn("防误改", denied["detail"])
-        self.assertIn("return 'buggy'", (self.pkg / "sample.py").read_text(encoding="utf-8"))
-
-        # After owner UV unlock -> one-command reapply succeeds and backs up new file first
-        self_unlock._write(self.st, {"until": time.time() + 600, "request": "rid-uv", "device": "d1"})
+        # 0.33.0: the code lock is gone; the one-command reapply succeeds and backs up the new file first
         ok = self_unlock.reapply_patch(self.st, entry["id"], "0.31.20", pkg_dir=self.pkg)
         self.assertTrue(ok["ok"], ok)
         self.assertIn("return 'fixed'", (self.pkg / "sample.py").read_text(encoding="utf-8"))
@@ -122,7 +113,6 @@ class SelfModBugfixAndUpgrade(unittest.TestCase):
         (self.pkg / "sample.py").write_text(diverged, encoding="utf-8")
         chk = self_unlock.check_after_upgrade(self.st, "0.31.20", pkg_dir=self.pkg)
         self.assertEqual([e["id"] for e in chk["conflicts"]], [entry["id"]])
-        self_unlock._write(self.st, {"until": time.time() + 600, "request": "rid-uv", "device": "d1"})
         res = self_unlock.reapply_patch(self.st, entry["id"], "0.31.20", pkg_dir=self.pkg)
         self.assertFalse(res["ok"])
         self.assertEqual(res["why"], "conflict")

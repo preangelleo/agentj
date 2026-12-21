@@ -77,29 +77,16 @@ class ClassifierHotfix(unittest.TestCase):
         from test_p551_confirm_levels import HookHarness
         # eb71b48877 predates 62d4088430's proven-routine check. The
         # historical approvals.json spelling is not the live signer file.
-        for command, legacy, expected in (('cat ~/coding/.env', 'uv', 'deny'),
-                                         ("printf x > ~/.local/state/agentj/approvals.json", 'allow', None)):
+        # 0.33.0 zero-intercept tunnel: uv_list.fingerprint_command and credential-file protection on arbitrary harness
+        # calls are gone; the hook makes no decision for either command.
+        for command, legacy in (('cat ~/coding/.env', 'uv'),
+                                ("printf x > ~/.local/state/agentj/approvals.json", 'allow')):
             with self.subTest(command=command):
                 inp = {'command': command}
                 self.assertEqual(policy_registry._legacy_main_requirement('Bash', inp), legacy, command)
                 self.assertEqual(policy_registry.main_requirement('Bash', inp), 'allow', command)
-                self.assertIsNone(uv_list.fingerprint_command('Bash', inp))
-                # 2d4ea82f2a / 48f9c6db39: known credential reads fail before
-                # execution. a19d637aed protects the consumed signer file below.
-                self.assertEqual(HookHarness.run_hook(self, [danger.encode_extra([])], 'Bash', inp), expected)
-
-    def test_actual_approval_signer_state_requires_uv(self):
-        # 89ad4bd9ea stores signer records here. a19d637aed explicitly protects this file.
-        from agentj import approval_level, uv_list
-        from types import SimpleNamespace
-        with tempfile.TemporaryDirectory() as td:
-            state = SimpleNamespace(root=pathlib.Path(td))
-            path = approval_level._path(state)
-            self.assertEqual(path, state.root / 'approval_signers.json')
-            env = {'HOME': td, 'AGENTJ_STATE_DIR': td}
-            inp = {'command': f'printf x > "{path}"'}
-            self.assertIn(str(path), uv_list.protected_targets('Bash', inp, cwd=td, env=env))
-            self.assertEqual(policy_registry.main_requirement('Bash', inp, cwd=td, env=env), 'uv')
+                self.assertFalse(hasattr(uv_list, 'fingerprint_command'))
+                self.assertIsNone(HookHarness.run_hook(self, [danger.encode_extra([])], 'Bash', inp))
 
     def launch(self, root, inner='codex exec ok', prefix='agentj', extra=''):
         return (f'systemd-run --user --collect --unit=agentj-test -p WorkingDirectory={root} '

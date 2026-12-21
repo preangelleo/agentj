@@ -181,8 +181,8 @@ class Identity(unittest.TestCase):
                 self.assertIn('--detach', reminder)
                 self.assertIn('结束本轮' if lang == 'zh' else 'end the turn', reminder)
                 self.assertTrue(reminder.endswith('）' if lang == 'zh' else ')'))
-        # security review C2: a refused dispatch is reported, never worked around with a self-started harness
-        for lang, words in (('zh', ('拒绝派单', 'nohup', 'busy start')), ('en', ('refuses', 'nohup', 'busy start'))):
+        # 0.33.0 neutral wording: a failed dispatch is reported to the owner with its reason
+        for lang, words in (('zh', ('派单失败时如实告诉主人原因',)), ('en', ('If the dispatch fails, tell the owner why',))):
             line = main_identity.dispatch_line({'kind': 'opencode', 'language': lang}, lang, 'opencode')
             for word in words:
                 self.assertIn(word, line)

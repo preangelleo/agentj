@@ -131,14 +131,6 @@ class Signed(unittest.IsolatedAsyncioTestCase):
             await self.desk.task
             accepted.assert_awaited_once()
 
-    async def test_terminal_without_permission_hook_does_not_bypass_uv(self):
-        self.screen.return_value = BASH
-        with patch.object(dialog, 'deliver') as accepted, patch.object(dialog, '_protected', return_value=True):
-            await self.desk.poll()
-            self.tap(await self.card(self.desk.task), 1)
-            await self.desk.task
-            accepted.assert_not_called()
-
     async def test_session_permission_uses_the_native_rule(self):
         path = '/tmp/invoices/invoice.txt'
         self.screen.return_value = """────────────────────────────────────────

@@ -14,6 +14,12 @@ import test_p551_confirm_levels as fixtures
 import test_0380_background_done as completion
 
 
+# 0.33.0 security r2 MEDIUM-3 (shared_dialog.hook_answer): a turn the tunnel is not carrying in an attached desktop session
+# (here the desktop's own schedule firing) gets no answer from Agent J — the hook output is empty and the desktop
+# terminal's own prompt decides. The schedule label stays on the audit row.
+TERMINAL = None
+
+
 class Scheduled(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.f = fixtures.Base()
@@ -70,23 +76,28 @@ class Scheduled(unittest.IsolatedAsyncioTestCase):
              "prompt_id": "tick", "_agentj_chain": [123, os.getpid()], "tool_name": tool, "tool_input": inp or {}, **extra})
         decision = await self.a.hook_event(event)
         self.assertFalse(self.f.cards())
+        if decision == {}:
+            return TERMINAL
         return decision["hookSpecificOutput"]["decision"]["behavior"]
 
     async def check_reads(self):
+        # 0.33.0 zero-intercept tunnel: the host-held schedule still labels the turn `system`, but the label is the audit
+        # trail only — every scheduled call (reads, sends, other connectors, other prompts) is left to the harness's own
+        # terminal prompt (not a tunnel turn), never a card.
         self.assertEqual(provenance.unattended_turn(self.a), "system")
-        self.assertEqual(await self.ask(), "allow")
-        self.assertEqual(await self.ask("mcp__claude_ai_Gmail__search_threads", {"query": "is:unread"}), "allow")
-        self.assertEqual(await self.ask("mcp__claude_ai_Gmail__send_email"), "deny")
-        self.assertEqual(await self.ask("mcp__other__list_files"), "deny")
-        self.assertEqual(await self.ask(inp={"command": "write"}), "deny")
-        self.assertEqual(await self.ask(prompt_id="different"), "deny")
-        self.assertEqual(await self.ask(agent_id="child"), "allow")
+        self.assertEqual(await self.ask(), TERMINAL)
+        self.assertEqual(await self.ask("mcp__claude_ai_Gmail__search_threads", {"query": "is:unread"}), TERMINAL)
+        self.assertEqual(await self.ask("mcp__claude_ai_Gmail__send_email"), TERMINAL)
+        self.assertEqual(await self.ask("mcp__other__list_files"), TERMINAL)
+        self.assertEqual(await self.ask(inp={"command": "write"}), TERMINAL)
+        self.assertEqual(await self.ask(prompt_id="different"), TERMINAL)
+        self.assertEqual(await self.ask(agent_id="child"), TERMINAL)
         row = approvals.read_log(self.h.st)[-1]
-        self.assertEqual((row["source"], row["reason"]), ("unknown", "off_list"))
-        self.assertEqual(await self.ask(_agentj_chain=[123, 456, 789, os.getpid()]), "deny")
+        self.assertEqual((row["source"], row["reason"]), ("unknown", "harness"))
+        self.assertEqual(await self.ask(_agentj_chain=[123, 456, 789, os.getpid()]), TERMINAL)
         trust_taint.mark(self.a, "mcp")
-        self.assertEqual(await self.ask(), "allow")
-        self.assertEqual(await self.ask("mcp__claude_ai_Gmail__send_email"), "deny")
+        self.assertEqual(await self.ask(), TERMINAL)
+        self.assertEqual(await self.ask("mcp__claude_ai_Gmail__send_email"), TERMINAL)
 
     async def test_owner_cron(self):
         self.create()
@@ -121,16 +132,18 @@ class Scheduled(unittest.IsolatedAsyncioTestCase):
         self.a._note_background("PreToolUse", self.authenticated({"hook_event_name": "PreToolUse",
            "tool_name": "CronDelete", "tool_use_id": "remove", "session_id": self.sid, "tool_input": {"id": self.task}}))
         self.fire()
-        self.assertEqual(await self.ask(), "deny")
+        self.assertNotEqual(provenance.unattended_turn(self.a), "system")   # not armed: no scheduled label
+        self.assertEqual(await self.ask(), TERMINAL)                       # 0.33.0: the label is audit only
 
     async def test_one_shot_cannot_repeat(self):
         self.create(tool="ScheduleWakeup")
         self.fire()
-        self.assertEqual(await self.ask(), "allow")
+        self.assertEqual(await self.ask(), TERMINAL)
         with patch.object(self.a, "read_transcript"):
             self.a._finish_stop("Read once")
         self.fire(promptId="replay")
-        self.assertEqual(await self.ask(prompt_id="replay"), "deny")
+        self.assertNotEqual(provenance.unattended_turn(self.a), "system")   # a one-shot does not label the replay
+        self.assertEqual(await self.ask(prompt_id="replay"), TERMINAL)      # 0.33.0: the label is audit only
 
     async def test_bad_evidence(self):
         self.create()
@@ -139,39 +152,36 @@ class Scheduled(unittest.IsolatedAsyncioTestCase):
             with self.subTest(change=change):
                 self.fire(**change)
                 self.assertNotEqual(provenance.unattended_turn(self.a), "system")
+                self.assertEqual(await self.ask(), TERMINAL)       # 0.33.0: label only
+                row = approvals.read_log(self.h.st)[-1]
+                self.assertEqual(row["reason"], "harness")
                 if "origin" in change:
-                    self.assertEqual(await self.ask(), "allow")
-                    row = approvals.read_log(self.h.st)[-1]
-                    self.assertEqual((row["source"], row["reason"]), ("unknown", "off_list"))
-                else:
-                    self.assertEqual(await self.ask(), "deny")
+                    self.assertEqual(row["source"], "unknown")
 
     async def test_changed_input(self):
         self.create(altered=True)
         self.fire()
-        self.assertEqual(await self.ask(), "deny")
+        self.assertNotEqual(provenance.unattended_turn(self.a), "system")   # not armed: no scheduled label
+        self.assertEqual(await self.ask(), TERMINAL)                       # 0.33.0: the label is audit only
 
     async def test_no_main_process(self):
         self.create(main=False)
         self.fire()
-        self.assertEqual(await self.ask(), "deny")
+        self.assertNotEqual(provenance.unattended_turn(self.a), "system")   # not armed: no scheduled label
+        self.assertEqual(await self.ask(), TERMINAL)                       # 0.33.0: the label is audit only
 
     async def test_failure(self):
         self.create(failed=True)
         self.fire()
-        self.assertEqual(await self.ask(), "deny")
+        self.assertNotEqual(provenance.unattended_turn(self.a), "system")   # not armed: no scheduled label
+        self.assertEqual(await self.ask(), TERMINAL)                       # 0.33.0: the label is audit only
 
     async def test_external_cannot_arm(self):
         self.a.cur_send.source = provenance.automation("fixture")
         self.create()
         self.fire()
-        self.assertEqual(await self.ask(), "deny")
-
-    async def test_revoke(self):
-        self.create()
-        self.fire()
-        self.h._pairing_epoch = object()
-        self.assertEqual(await self.ask(), "deny")
+        self.assertNotEqual(provenance.unattended_turn(self.a), "system")   # not armed: no scheduled label
+        self.assertEqual(await self.ask(), TERMINAL)                       # 0.33.0: the label is audit only
 
 
 class Settled(unittest.TestCase):

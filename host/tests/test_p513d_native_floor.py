@@ -124,7 +124,8 @@ class _LaunchReview(_Chain):
     """Real Host lifecycle, child process, hook/RPC and signed phone refusal.
 
     Only the vendor executable/relay transport is a local stand-in. Ordinary
-    native-authorized deletion gets no second gate; control-file deletion is UV.
+    native-authorized deletion gets no second gate; control-file deletion was UV
+    until 0.33.0 (zero-intercept tunnel: now it follows the native policy too).
     """
     def run_chain(self, script, ttl=6):
         # Keep the shared chain unchanged for other generations; this current
@@ -194,42 +195,14 @@ class _LaunchReview(_Chain):
                         events = [json.loads(row) for row in self.st.log_path.read_bytes()[offset:].splitlines()]
                         self.assertEqual([r['program'] for r in events if r['ev'] == 'native_delete'], ['rm'])
                         self.assertEqual(c["asks"](), [])
-                        if level == "full":
-                            # vr-full-allow-zero-card-1220c (2026-12-20): under signed Full access the owner's own
-                            # protected control-path write runs with no card and no UV, audited against the level grant.
-                            await c["say"]("RUN: rm .codex/config.toml")
-                            await c["wait"](lambda: not (self.work / ".codex/config.toml").exists(), ms=6000)
-                            await c["idle"]()
-                            self.assertEqual(c["asks"](), [])
-                            rows = [r for r in approvals.read_log(self.st) if r.get("reason") == "level_harness"]
-                            self.assertTrue(rows)
-                            self.assertEqual(rows[-1]["grant"], approval_level.level_grant(self.st))
-                            (self.work / ".codex/config.toml").write_text("# synthetic control fixture\n")
-                            return
-                        # A real protected control-path write remains fresh UV (Default).
+                        # 0.33.0 zero-intercept tunnel: a protected control-path write is no longer Agent J's to gate —
+                        # at every level it follows the native policy (both stand-ins allow it): no card, no UV.
                         await c["say"]("RUN: rm .codex/config.toml")
-                        await c["wait"](lambda: len(c["asks"]()) == 1, ms=6000)
-                        ask = c["asks"]()[0]
-                        self.assertTrue(ask["passkey_required"])
-                        pending = host.asks[ask['id']]
-                        self.assertEqual(pending.tool_input['command'], 'rm .codex/config.toml')
-                        self.assertEqual(ask['approval_v'], 2)
-                        self.assertEqual(ask['envelope']['input_sha256'], approvals.input_digest(pending.tool_input))
-                        self.assertEqual((self.work / ".codex/config.toml").read_text(), "# synthetic control fixture\n")
-                        await host._app(c["s"], c["ph"].answer(ask, False))
-                        denied = "被拒绝：" if self.KIND == "claude" else "declined by installed pre-tool hook"
-                        await c["wait"](lambda: any(m["text"].startswith(denied) for m in c["msgs"]()), ms=6000)
+                        await c["wait"](lambda: not (self.work / ".codex/config.toml").exists(), ms=6000)
                         await c["idle"]()
-                        self.assertEqual((self.work / ".codex/config.toml").read_text(), "# synthetic control fixture\n")
-                        records = [r for r in approvals.read_log(self.st) if r['id'] == ask['id']]
-                        self.assertEqual(len(records), 1)
-                        record = records[0]
-                        self.assertEqual(record['approval_v'], 2)
-                        self.assertEqual(record['input_sha256'], ask['envelope']['input_sha256'])
-                        self.assertEqual(record['shown_sha256'], ask['envelope_sha256'])
-                        self.assertEqual(record['reason'], 'device')
-                        self.assertEqual(record["decision"], "deny")
-                        self.assertEqual(approvals.check_record(self.st, record), "ok")
+                        self.assertEqual(c["asks"](), [])
+                        self.assertFalse([r for r in approvals.read_log(self.st) if r.get("decision") == "deny"])
+                        (self.work / ".codex/config.toml").write_text("# synthetic control fixture\n")
 
                     self.run_chain(script)
                     launches = self.logged()[before:]

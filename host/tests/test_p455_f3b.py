@@ -432,7 +432,7 @@ class Dispatch469(sh.SameHost):
         self.assertEqual(self.last()["cats"], [], "not 「改凭据」")
         # 0313-open ruling 7: the #455 unit record (busy/peer_launch.json) has no writer since the 2026-11-08 explicit-list
         # cutover (ADR-uv-list 230e3d150f; Host._peer_launch_note deleted); the live answer is the off-list allow.
-        self.assertEqual((self.last()["decision"], self.last()["reason"]), ("allow", "off_list"))
+        self.assertEqual((self.last()["decision"], self.last()["reason"]), ("allow", "harness"))   # 0.33.0 tunnel reason
 
     def test_unproven_dispatch_card_names_class_and_why(self):
         self.harness()
@@ -445,7 +445,7 @@ class Dispatch469(sh.SameHost):
         # UV list and not a fingerprint_command (ADR-0308-fingerprint-scope), so it runs without any card.
         self.assertEqual((res["behavior"], card), ("allow", None))
         self.assertEqual({k: self.last()[k] for k in ("tool", "decision", "reason", "cats")},
-                         {"tool": "Bash", "decision": "allow", "reason": "off_list", "cats": []})
+                         {"tool": "Bash", "decision": "allow", "reason": "harness", "cats": []})
         self.assertNotIn("credentials", approvals.read_log(self.st)[-1]["cats"])
         # 0313-open ruling 6 (was: "an unproven launch is not recorded" — the unit record is gone, ruling 7): no card is
         # correct; the host writes exactly one audit line and tells the owner once (test_0313_open_harness_binary_notice).

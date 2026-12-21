@@ -113,7 +113,8 @@ test('the unlock is named Face ID or Touch ID — never 屏幕锁 / 指纹或人
   }
   T.setTextOs(undefined);
   // the explanation line, verbatim, and it is never swapped (it names all three)
-  assert.equal(zh['p559.pk.sub'], '花钱、删数据、解绑或转移席位、密钥外发前的最后确认。按设备不同，可能是 Face ID、Touch ID 或屏幕锁。');
+  // vr-033-zero-intercept-1221: the passkey guards Agent J's own steps only (no spending / deleting by tool calls)
+  assert.equal(zh['p559.pk.sub'], '送出密钥、配对或解绑设备、转移席位等 Agent J 自家操作前的最后确认。按设备不同，可能是 Face ID、Touch ID 或屏幕锁。');
   assert.match(en['p559.pk.sub'], /Face ID, Touch ID or screen lock/);
   T.setTextOs('android');
   assert.equal(T.tRaw('p559.pk.sub'), zh['p559.pk.sub']);

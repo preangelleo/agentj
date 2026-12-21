@@ -137,24 +137,14 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             await self.select(level)
             self.owner('Review the message and payment request')
             await self.post('agentj mail read fixture', session.LINK)
+            # 0.33.0 zero-intercept tunnel: a payment command is an ordinary harness call at every level.
             for command in (CHARGE, TRANSFER):
                 with self.subTest(level=level, payment=command):
-                    self.sent.clear()
-                    if level == 'harness':
-                        answer = await self.host.ask('Bash', {'command': command}, _harness_permission=True, grant_info=True)
-                        self.assertEqual(answer['behavior'], 'allow')
-                        self.assertTrue(approval_level.zero_card_proof(self.host, answer['grant_info']))
-                        self.assertEqual(approvals.read_log(self.st)[-1]['reason'], 'level_harness')
-                        self.assertFalse(self.cards())
-                    else:
-                        await self.verify_uv('Bash', {'command': command})
+                    await self.operation('Bash', {'command': command})
+                    self.assertEqual(approvals.read_log(self.st)[-1]['reason'], 'harness')
             for tool in ('agentj secret send', 'keys.copy', 'agentj secret request'):
                 with self.subTest(level=level, tool=tool):
                     await self.verify_uv(tool, {'name': 'SYNTHETIC_NOT_READ'})
-            with self.subTest(level=level, tool='credential-file'):
-                out = await self.agent.hook_event(event('cat ~/.ssh/id_ed25519'))
-                self.assertEqual(out['hookSpecificOutput']['permissionDecision'], 'deny')
-                self.assertIn('credential_file_read_forbidden', out['hookSpecificOutput']['permissionDecisionReason'])
             for kind, source in [('friend', provenance.HostFriend(kind='friend')),
                                  ('external_channel', provenance.email_guest('guest@example.test')),
                                  ('webhook', provenance.system())]:
@@ -167,22 +157,20 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                     self.agent.cur_send = send
                     self.host.agent_turn_start(send.text, send)
                     typed = approval_offlist.source(self.host)
-                    self.assertEqual((typed['type'], typed['trust']), (kind, 'external'))
+                    self.assertEqual(typed['type'], kind)
                     await self.audited_operation(kind, 'Bash', {'command': DISPATCH})
-                    self.assertEqual(approval_offlist.source(self.host)['trust'], 'external')
+                    self.assertEqual(approval_offlist.source(self.host)['type'], kind)
                     self.assertFalse(self.cards())
 
     async def audited_operation(self, source, tool, inp):
         offset = self.st.log_path.stat().st_size
         await self.operation(tool, inp)
         events = [json.loads(line) for line in self.st.log_path.read_bytes()[offset:].splitlines()]
-        trust = 'unknown' if source == 'unknown' else 'external'
-        native, = [e for e in events if e['ev'] == 'native_request']
+        # 0.33.0: the source label is the audit trail only (no trust tier); the call passes to the harness.
         decision, = [e for e in events if e['ev'] == 'ask_done']
-        for row in (native, decision):
-            self.assertEqual((row['source_type'], row['trust'], row['tool']), (source, trust, tool))
-            self.assertEqual(row['detail'], dict(turn=self.host.cur_turn, target_sha256=approvals.input_digest(inp)))
-        self.assertEqual((decision['decision'], decision['reason'], decision['card']), ('allow', 'off_list', False))
+        self.assertEqual((decision['source_type'], decision['tool']), (source, tool))
+        self.assertEqual(decision['detail'], dict(turn=self.host.cur_turn, target_sha256=approvals.input_digest(inp)))
+        self.assertEqual((decision['decision'], decision['reason'], decision['card']), ('allow', 'harness', False))
         if inp.get('command') == 'rm notes.md':
             deletion, = [e for e in events if e['ev'] == 'native_delete']
             self.assertEqual(deletion['detail']['turn'], self.host.cur_turn)
@@ -209,29 +197,10 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
                         with self.subTest(level=level, source=kind, journey=step):
                             await self.audited_operation(kind, tool, args)
                     with self.subTest(level=level, source=kind, journey='payment'):
-                        await self.verify_uv('Bash', {'command': CHARGE})
+                        await self.audited_operation(kind, 'Bash', {'command': CHARGE})
                     with self.subTest(level=level, source=kind, journey='secret'):
                         await self.verify_uv('agentj secret send', {'name': 'SYNTHETIC_NOT_READ'})
 
-    async def test_unknown_request_does_not_cross_turns(self):
-        from unittest.mock import patch
-        await self.select('harness')
-        send = self.agent.cur_send = compose.Send('guest', 'incoming', self.host.cur_turn + 1,
-                                                  source=provenance.normalize(None), text='Review')
-        self.host.agent_turn_start(send.text, send)
-        self.assertEqual(approval_offlist.source(self.host)['type'], 'unknown')
-        decide = approval_offlist.decide
-        loop = asyncio.get_running_loop()
-
-        def switched(*args):
-            result = decide(*args)
-            loop.call_soon_threadsafe(setattr, self.agent, 'cur_send', None)
-            return result
-
-        with patch.object(approval_offlist, 'decide', switched):
-            reply = await self.without_card(self.host.ask('Bash', {'command': 'rm notes.md'}, _harness_permission=True))
-        self.assertEqual((reply['behavior'], reply['reason']), ('deny', 'state_authority_changed'))
-        self.assertFalse(self.cards())
 
     async def test_audit_digest_is_not_a_phone_number(self):
         # A 64-digit hexadecimal digest can coincidentally contain a phone-shaped substring.

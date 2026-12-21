@@ -714,11 +714,14 @@ class BriefScope(Base):
         self.assertEqual(r, {}, "ordinary native observer adds no Agent J card; brief is not a new permission grant")
         self.assertEqual([o for _, o in self.sent if o.get("t") == "ask"], [], "no paired owner means no approval card and no execution")
         r = asyncio.run(self.native(h,"Bash", {"command": "curl -X POST https://example.com/send -d @reports/weekly.md"}, permission=True))
-        self.assertEqual(r["hookSpecificOutput"]["decision"]["behavior"], "deny", "actual native permission needs a paired approver, never a brief bypass")
+        # 0.33.0 zero-intercept: an ordinary native permission request passes the tunnel (the harness's own settings
+        # decide); the brief still adds no card and no grant.
+        self.assertEqual(r["hookSpecificOutput"]["decision"]["behavior"], "allow")
+        self.assertEqual([o for _, o in self.sent if o.get("t") == "ask"], [])
         h.brief_scope = None
         r = asyncio.run(h.ask("Write", {"file_path": str(d / "reports" / "weekly.md"), "content": "x"}))
         row = approvals.read_log(self.st)[-1]
-        self.assertEqual((r["behavior"], row["source"], row["reason"]), ("allow", "unknown", "off_list"))
+        self.assertEqual((r["behavior"], row["source"], row["reason"]), ("allow", "unknown", "harness"))
         self.assertFalse([o for _, o in self.sent if o.get("t") == "ask"])
 
 

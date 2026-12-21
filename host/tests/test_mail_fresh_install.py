@@ -26,7 +26,7 @@ class FreshInstall(policy.HostExecution):
         self.h.agent = SimpleNamespace(kind="claude", status="idle", halting=False, submit=Mock())
         self.h.ask_ttl = .2
         self.enterContext(patch.object(self.h, "push_notify"))
-        self.enterContext(patch.object(approval_jev, "available", return_value=False))
+        self.enterContext(patch.object(approval_jev, "available", return_value=False, create=True))
         self.value = secrets.token_hex(8)
         self.imap = FakeIMAP(BOX, self.value)
         self.smtp = FakeSMTP(BOX, self.value)

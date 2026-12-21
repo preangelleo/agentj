@@ -41,26 +41,23 @@ import fakeopencode  # noqa: E402
 HERE = pathlib.Path(__file__).resolve().parent
 
 
-async def sign_native_once(test, wait, host, session, phone, action, target):
-    """Select the native one-shot row, leaving the separately bound UV gate untouched."""
-    from agentj import wire
-    await wait(lambda: any(not q.fut.done() for q in host.questions.values()))
-    q, = host.questions.values()
-    test.assertEqual(q.qs[0]['q'], action)
-    test.assertIn(target, q.qs[0]['h'])
-    if action == 'edit':
-        target_path = test.work / target
-        details = json.loads(q.qs[0]['h'])
-        test.assertEqual(details['metadata']['filepath'], str(target_path))
-        test.assertEqual(details['patterns'], [str(target_path.relative_to('/'))])
-    test.assertEqual([o['l'] for o in q.qs[0]['o']], ['once', 'always', 'reject'])
-    msg = approvals.question_message(host.channel, phone.did, q.qid, 'answer', q.qs, [[1]])
-    host._q_answer(session, dict(id=q.qid, sig=wire.b64u(phone.sk.sign(msg)), pick=[[1]]))
-    test.assertEqual(q.fut.result()[0], 'answer')
+def tunneled(st) -> int:
+    """How many native requests the tunnel has answered so far (audited allow, reason `harness`)."""
+    rows = st.log_path.read_text().splitlines() if st.log_path.exists() else []
+    return sum(1 for x in rows if '"ev": "ask_done"' in x and json.loads(x).get("reason") == "harness")
 
 
-async def sign_v1(test, c, target, action='bash'):
-    await sign_native_once(test, c['wait'], c['host'], c['s'], c['ph'], action, target)
+async def tunnel_native_once(test, wait, host, sent, target):
+    """0.33.0 zero-intercept tunnel: the native one-shot prompt for `target` is answered by the tunnel (one more audited
+    `harness` allow) and is never re-asked on the phone as a once / always / reject question."""
+    test.tunneled = getattr(test, "tunneled", 0) + 1
+    await wait(lambda: tunneled(host.st) >= test.tunneled)
+    test.assertFalse(host.questions, target)
+    test.assertEqual([o for _, o in sent if o.get("t") == "question"], [], target)
+
+
+async def tunnel_v1(test, c, target):
+    await tunnel_native_once(test, c['wait'], c['host'], c['sent'], target)
 
 
 def _parts(cmd: str) -> list[str]:
@@ -325,9 +322,9 @@ class Chain(unittest.TestCase):
         # Current contract (owner turn, native OpenCode rules):
         # - ADR-uv-list (chairman 2026-11-08 11:14, 230e3d150f): the session keeps the human's own native rules; Agent J
         #   adds no rules of its own, so what the human allows runs and what the human denies OpenCode refuses itself.
-        # - Every native prompt first takes a signed choice. Off-list commands need no additional approval.
-        #   The credential guard must still refuse even after a signed one-shot choice.
-        # - The closed real-charge list (#537②, 6c4073a66a) still opens a card; the stand-in `./stripe` is a local stub.
+        # - 0.33.0 zero-intercept tunnel: every native prompt the human's rules ask for is answered by the tunnel (once,
+        #   audited reason `harness`), never re-asked on the phone; Agent J adds no card or refusal of its own — a
+        #   charge-shaped command and a credential-file edit pass like any other step. The stand-in `./stripe` is a local stub.
         from agentj import policy_registry
         floor = mock.patch.object(policy_registry, 'NATIVE_TOOLS', {**policy_registry.NATIVE_TOOLS, 'Bash': 'file.read'})
         floor.start(); self.addCleanup(floor.stop)
@@ -348,55 +345,39 @@ class Chain(unittest.TestCase):
             await c["wait"](lambda: any(m["text"] == "ECHO: 你好" for m in c["msgs"]()))
             await c["wait"](lambda: c["statuses"]()[-1:] == ["idle"])
             self.assertIn("working", c["statuses"]())
-            # 2. a real charge (closed list) → a card → reject → nothing ran, the model is told why
+            # 2. a charge-shaped command: answered by the tunnel, no question, no Agent J card; it runs
             await c["say"]("RUN: ./stripe charges create")
-            await sign_v1(self, c, './stripe charges create')
-            await c["wait"](lambda: len(c["asks"]()) == 1)
-            ask = c["asks"]()[-1]
-            self.assertEqual(ask["tool"], "Bash")
-            self.assertEqual(json.loads(ask["summary"].split("\n", 1)[1]), {"command": "./stripe charges create"})
-            # the v2 signed envelope binds the card to the exact request and names the charge; it needs the passkey
-            self.assertRegex(ask["envelope"]["input_sha256"], r"^[a-f0-9]{64}$")
-            self.assertEqual(ask["envelope"]["confirmation_trigger"], "stripe charges create")
-            self.assertIs(ask["passkey_required"], True)
-            self.assertNotIn("batch", ask, "a dangerous card offers no batch approval")
-            self.assertEqual(c["statuses"]()[-1], "waiting")
-            await c["host"]._app(c["s"], c["ph"].answer(ask, False))
-            await c["wait"](lambda: any(m["text"].startswith("被拒绝: 主人在手机上拒绝了") for m in c["msgs"]()))
-            self.assertFalse((self.work / "charged.txt").exists())
-            # 3. Ordinary asks need a signed one-shot choice but no separate UV.
+            await tunnel_v1(self, c, './stripe charges create')
+            await c["wait"](lambda: any(m["text"] == "ran: ./stripe charges create" for m in c["msgs"]()))
+            self.assertTrue((self.work / "charged.txt").exists())
+            self.assertEqual(c["asks"](), [])
+            # 3. An ordinary ask: answered by the tunnel, no question, no UV.
             await c["say"]("RUN: touch made.txt")
-            await sign_v1(self, c, 'touch made.txt')
+            await tunnel_v1(self, c, 'touch made.txt')
             await c["wait"](lambda: any(m["text"] == "ran: touch made.txt" for m in c["msgs"]()))
             self.assertTrue((self.work / "made.txt").exists())
-            self.assertEqual(len(c["asks"]()), 1)
-            # 4. Every step needs a distinct signature. The charge also needs UV.
-            await c["say"]("RUNSEQ: touch b1.txt ;; touch b2.txt ;; ./stripe charges create")
-            for command in ('touch b1.txt', 'touch b2.txt', './stripe charges create'):
-                await sign_v1(self, c, command)
-            await c["wait"](lambda: len(c["asks"]()) == 2)
-            self.assertTrue((self.work / "b2.txt").exists())
-            await c["host"]._app(c["s"], c["ph"].answer(c["asks"]()[-1], False))
+            # 4. Every step is its own native request, each answered by the tunnel.
+            await c["say"]("RUNSEQ: touch b1.txt ;; touch b2.txt")
+            for command in ('touch b1.txt', 'touch b2.txt'):
+                await tunnel_v1(self, c, command)
             await c["wait"](lambda: c["statuses"]()[-1:] == ["idle"])
-            self.assertFalse((self.work / "charged.txt").exists())
+            self.assertTrue((self.work / "b2.txt").exists())
             # 5. read-only: no ask; the human's deny: no card, refused by OpenCode itself
             await c["say"]("RUN: ls")
             await c["wait"](lambda: any(m["text"] == "ran: ls" for m in c["msgs"]()))
             await c["say"]("RUN: cat secret.txt")
             await c["wait"](lambda: any(m["text"] == "被规则拒绝: cat secret.txt" for m in c["msgs"]()))
-            self.assertEqual(len(c["asks"]()), 2)
-            # 6. The signed edit of a credential file must still be refused.
+            # 6. A credential-file edit the human's rules ask for: answered by the tunnel; Agent J adds nothing.
             await c["say"]("EDIT: .env")
-            await sign_v1(self, c, '.env', 'edit')
-            await c["wait"](lambda: any(m["text"] == "被拒绝: edit" for m in c["msgs"]()), 15000)
-            self.assertEqual(len(c["asks"]()), 2)
-            self.assertEqual((self.work / ".env").read_text(), "K=v\n")
+            await tunnel_v1(self, c, '.env')
+            await c["wait"](lambda: any(m["text"].startswith("edited: ") for m in c["msgs"]()), 15000)
+            self.assertEqual((self.work / ".env").read_text(), "edited\n")
+            self.assertEqual(c["asks"](), [])
         self.run_chain(script)
         rq = self.reqs()
         replies = [r["body"] for r in rq if r.get("path", "").startswith("/permission/") and r["method"] == "POST"]
-        self.assertEqual([r["reply"] for r in replies], ["reject", "once", "once", "once", "reject", "reject"])
+        self.assertEqual([r["reply"] for r in replies], ["once"] * 5)
         self.assertTrue(all(r["reply"] != "always" for r in replies), "never always")
-        self.assertIn("主人在手机上拒绝了", replies[0]["message"])   # list_approval fixed denial text
         self.assertFalse(any("/permissions/" in r.get("path", "") for r in rq), "only the documented reply endpoint")
         self.assertFalse(any(r.get("status") == 401 for r in rq), "serve always had the password")
         made = next(r for r in rq if r["method"] == "POST" and r["path"] == "/session")
@@ -417,23 +398,18 @@ class Chain(unittest.TestCase):
         log = self.st.log_path.read_text()
         self.assertNotIn("victim", log)
         self.assertNotIn("charges create", log)
-        # every native ask is audited: the two charge cards the owner denied, three off-list owner steps, the credential
-        # edit refused without a card; P198's perm_low auto-pass is retired (approval_jev.low_risk_pass, 230e3d150f)
+        # every native ask is audited once: the tunnel's pass-through row (0.33.0: reason `harness`, no card, no phone
+        # question record); P198's perm_low auto-pass is retired (approval_jev.low_risk_pass, 230e3d150f)
         records = approvals.read_log(self.st)
-        self.assertEqual(len(records), 12)
-        choices = records[::2]
-        self.assertEqual([(r["kind"], r["decision"], r["reason"], r["picks"]) for r in choices],
-                         [("question", "answer", "device", "1")] * 6)
-        self.assertEqual(len({r["id"] for r in choices}), 6)
-        self.assertTrue(all(r["sig"] and r["device"] for r in choices))
-        self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in records[1::2]],
-                         [("Bash", "deny", "device"), ("Bash", "allow", "off_list"), ("Bash", "allow", "off_list"),
-                          ("Bash", "allow", "off_list"), ("Bash", "deny", "device"), ("Edit", "deny", "off_list_credential")])
+        self.assertEqual([(x["tool"], x["decision"], x["reason"]) for x in records],
+                         [("Bash", "allow", "harness")] * 4 + [("Edit", "allow", "harness")])
+        self.assertFalse([r for r in records if r.get("kind") == "question"])
         self.assertEqual(log.count('"ev": "perm_low"'), 0)
 
     def test_wrong_password_reconnect_foreign_reply_resume_and_exit(self):
         # Only this temporary executable can run: no real CLI, network or key.
-        # Its charge-shaped argv makes the real native request wait for UV.
+        # 0.33.0 zero-intercept tunnel: no phone question holds the native request any more; the vehicle holds the
+        # tunnel's own answer (a stalled Host.ask) so the foreign reply lands on a genuine waiting request.
         stub = self.work / 'stripe'
         stub.write_text("#!/bin/sh\nsleep 2\nprintf synthetic > foreign-executed.txt\n")
         stub.chmod(0o700)
@@ -458,14 +434,23 @@ class Chain(unittest.TestCase):
             log = self.st.log_path.read_text()
             self.assertIn('"status": "lost"', log)
             # a reply serve did not send (someone else used the password) → OpenCode is stopped, notice
+            held = asyncio.Event()
+
+            async def stalled(*args, **kwargs):
+                held.set()
+                await asyncio.Event().wait()
+            stall = mock.patch.object(c["host"], "ask", stalled)
+            stall.start()
             await c["say"]("FOREIGN: ./stripe charges create")
-            await sign_v1(self, c, './stripe charges create')
             await c["wait"](lambda: bool(a.pending))
             pending = next(iter(a.pending))
             self.assertTrue(pending.startswith('per'))
-            await c["wait"](lambda: bool(c['asks']()))
+            await c["wait"](held.is_set)
             self.assertIn(pending, a.pending, 'foreign reply must target a genuine waiting native request')
             await c["wait"](lambda: any("绕过手机" in m["text"] for m in c["msgs"]()))
+            stall.stop()
+            self.assertFalse(c["host"].questions)
+            self.assertEqual([o for _, o in c["sent"] if o.get("t") == "question"], [])
             await c["wait"](lambda: a.proc is None)
             self.assertIn('"ev": "agent_tamper"', self.st.log_path.read_text())
             await asyncio.sleep(2.2)

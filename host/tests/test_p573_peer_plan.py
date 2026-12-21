@@ -5,17 +5,14 @@ import copy
 import json
 import time
 import unittest
-from agentj import approvals, approval_jev, approval_review, wire
+from agentj import approvals, approval_review, wire
 from test_p405_same_owner import SameOwnerTests as _SameOwnerTests
 from test_p71_peer_service import pmsg, settle_pending
 from _p541_device import _owner_host, Phone
 from unittest.mock import patch
 
 class PeerPlan(_SameOwnerTests):
-    async def asyncSetUp(self):
-        offline=patch.object(approval_jev,'available',return_value=False)
-        offline.start();self.addCleanup(offline.stop)
-        await super().asyncSetUp()
+    # 0.33.0: the Jev runtime judge is deleted, so no "offline" patch is needed (was approval_jev.available=False).
 
     async def wait_card(self, host, task):
         for _ in range(100):
@@ -33,13 +30,7 @@ class PeerPlan(_SameOwnerTests):
     async def native_tap(self, host, phone, session, command):
         before = set(host.asks)
         task = asyncio.create_task(host.ask('Bash', {'command': command}, _harness_permission=True))
-        if command.startswith('stripe'):
-            card = await self.wait_card(host, task)
-            self.assertTrue(card.require_passkey)
-            await host._answer(session, phone.answer(host._ask_msg(card, session), False))
-            expected = ('deny', 'device')
-        else:
-            expected = ('allow', 'off_list')
+        expected = ('allow', 'harness')     # 0.33.0 zero-intercept tunnel: every harness command passes, no card
         result = await asyncio.wait_for(task, 5)
         self.assertEqual(set(host.asks), before)
         self.assertEqual((result['behavior'], approvals.read_log(host.st)[-1]['reason']), expected)
@@ -82,9 +73,8 @@ class PeerPlan(_SameOwnerTests):
         self.assertIn(commands[0],card.summary)
         self.assertIs(json.loads(card.task_scope)["uv"],False)
         answer=Phone.answer(ph,origin._ask_msg(card,session),True)
-        with patch.object(approval_jev,'available',return_value=False):
-            await origin._answer(session,answer)
-            self.assertTrue((await job)['ok'])
+        await origin._answer(session,answer)
+        self.assertTrue((await job)['ok'])
         other_phone = Phone(origin.st, with_passkey=True)
         other_session = _ready(origin, other_phone, cid=12)
         before = sum(obj['t']=='pmsg' for _,obj in self.remote.net.sent)
@@ -118,13 +108,10 @@ class PeerPlan(_SameOwnerTests):
         for command in commands:
             self.assertIsNone(self.svc.same_owner.authorized(send,'Bash',{'command':command},json.loads(scope)['actions'][0]['class']))
             await self.native_tap(h,receiver_phone,receiver_session,command)
-        await self.native_tap(h,receiver_phone,receiver_session,'stripe charges create --amount 501')
         rows=approvals.read_log(h.st)
-        # The last decision is a separately signed refusal. The plan did not cover a payment.
-        self.assertEqual((rows[-1]['decision'], rows[-1]['reason']), ('deny', 'device'))
-        self.assertEqual(approvals.check_record(h.st, rows[-1]), 'ok')
+        # 0.33.0 zero-intercept tunnel: a payment outside the plan is the harness's call too (no separate signed refusal).
         self.assertNotIn('task_grant', [r['reason'] for r in rows])
-        ordinary = next(row for row in rows if row['reason'] == 'off_list')
+        ordinary = next(row for row in rows if row['reason'] == 'harness')
         self.assertEqual(approvals.check_record(h.st, ordinary), 'unsigned')
         self.assertEqual(approvals.check_record(h.st, {**ordinary, 'task_id': 'different-turn'}), 'unsigned')
         # Signed refusals can enqueue review notices. No new peer task may be

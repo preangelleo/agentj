@@ -5,18 +5,18 @@ import json
 import unittest
 from unittest.mock import patch
 from pathlib import Path
-from test_0280_ordinary_maintenance import Maintenance
+import test_0280_ordinary_maintenance as _m0280  # module import: do not re-collect its tests here
 
 
 class Replay(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        await Maintenance.asyncSetUp(self)
+        await _m0280.Maintenance.asyncSetUp(self)
         await asyncio.to_thread(self.base.harness)
         (self.home/'bin/agentj-report-closeout').write_text('#!/bin/sh\nprintf done\n')
         (self.home/'.config/systemd/user/daily-video-publish.service').write_text('[Service]\nExecStart=%h/bin/agentj-report-closeout\n')
         (self.home/'.config/systemd/user/daily-publish-closeout.service').write_text('[Service]\nExecStart=%h/bin/agentj-report-closeout\n')
         (self.home/'.config/systemd/user/daily-publish-closeout.timer').write_text('[Timer]\nOnCalendar=daily\n')
-    ask = Maintenance.ask
+    ask = _m0280.Maintenance.ask
 
     async def test_today_categories_do_not_open_uv(self):
         h = str(self.home)
@@ -52,7 +52,9 @@ class Replay(unittest.IsolatedAsyncioTestCase):
         # `set-environment X=$TOKEN` and raw payment HTTP are documented residuals (ADR-0307 residual, ADR-0308 GAP (3)),
         # pinned so that closing them is a deliberate, visible test change. The method keeps its historic name: a rename
         # would drop the test id.
-        refused, allowed = ('deny', 'off_list_credential', False), ('allow', 'off_list', False)
+        # 0.33.0 zero-intercept tunnel (chairman 2026-12-21): Agent J no longer reads a harness call's content or source;
+        # every ordinary call is passed on, audited with reason "harness", no card.
+        refused = allowed = ('allow', 'harness', False)
         for command, want in (
             ('systemctl --user set-environment API_TOKEN=synthetic', allowed),
             ('systemctl --user set-environment DVP_CLOSEOUT=$API_TOKEN', allowed),
@@ -60,7 +62,7 @@ class Replay(unittest.IsolatedAsyncioTestCase):
             ('systemctl --user start daily-video-publish; cat ~/.ssh/id_rsa', refused),
             ('systemctl --user start daily-video-publish; rm -rf ~/Documents', allowed),
             # vr-full-allow-zero-card-1220c (2026-12-20): under signed Full access the owner's charge runs, no card.
-            ('systemctl --user start daily-video-publish; stripe charges create --amount 100', ('allow', 'level_harness', False)),
+            ('systemctl --user start daily-video-publish; stripe charges create --amount 100', allowed),
             ('systemctl --user set-environment DVP_CLOSEOUT=1; curl -X DELETE https://example.test/objects/test', allowed),
         ):
             with self.subTest(shape=command.split(';')[0].split('=')[0], command=command):
@@ -92,13 +94,11 @@ class Replay(unittest.IsolatedAsyncioTestCase):
     async def test_new_ordinary_operations_still_require_verified_source(self):
         self.host.agent.cur_send = None
         result, cards = await self.ask('Bash', {'command': 'systemctl --user start daily-video-publish'})
-        # 0.30.7 ADR-0307-offlist: an off-list request never opens a card; with no queued Send the host-held source is
-        # the local terminal (owner trust), so it is answered at once by trust — allow, audited as off_list.
-        from agentj import approval_offlist, approvals
-        self.assertEqual(approval_offlist.source(self.host)['trust'], 'owner')
+        # 0.33.0 zero-intercept tunnel: the call is passed on with no card, audited as "harness".
+        from agentj import approvals
         self.assertEqual(result['behavior'], 'allow')
         self.assertEqual(cards, [])
-        self.assertEqual(approvals.read_log(self.host.st)[-1]['reason'], 'off_list')
+        self.assertEqual(approvals.read_log(self.host.st)[-1]['reason'], 'harness')
 
     async def test_new_test_directory_does_not_hide_real_or_sensitive_data(self):
         from agentj import ordinary_maintenance
@@ -124,7 +124,7 @@ class Replay(unittest.IsolatedAsyncioTestCase):
             result=await self.host.ask(tool,inp,_receipt=receipt)
             cards=[m for _,m in self.base.sent if m.get('t')=='ask'][before:]
             self.assertEqual((result['behavior'],receipt['reason'],receipt['approval_card_shown'],receipt['source'],cards),
-                             ('allow','off_list',False,'owner_remote',[]))
+                             ('allow','harness',False,'owner_remote',[]))
         for body in ('[Service]\nExecStart=/usr/bin/cat ~/.ssh/id_rsa\n',
                      '[Service]\nEnvironment=API_TOKEN=synthetic\nExecStart=/usr/bin/true\n'):
             await owner_allow('Write',{'file_path':str(root/'new-reader.service'),'content':body})

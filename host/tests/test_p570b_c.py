@@ -320,39 +320,6 @@ class LoopTick(unittest.IsolatedAsyncioTestCase):
                                 "tool_name": "Bash", "tool_input": {"command": "git push origin"}})
         return d["hookSpecificOutput"]["decision"]
 
-    async def test_loop_refusal_points_at_scheduled_tasks(self):
-        with tempfile.TemporaryDirectory(dir=m.TEST_TMP) as td:
-            h, a = self.agent(td)
-            a.native_source = provenance.terminal()
-            with a.transcript.open("a") as f:
-                f.write(json.dumps({"type": "user", "turnOrigin": "scheduled", "scheduledTaskId": "205c5723", "isMeta": True,
-                                    "message": {"content": "# Autonomous loop tick (dynamic pacing)"}}) + "\n")
-            a.read_transcript()
-            a.session = {"sessionId": "owner"}
-            # ADR-P570b + ADR-0307-offlist: a loop tick is a host system notice (host_read), not the owner. An off-list
-            # write is refused at once, without a card and not as the owner's refusal; the Agent is pointed at a
-            # scheduled task and the owner is told once (LOOP_OWNER, at most every 6 h).
-            from test_p551_confirm_levels import Base
-            import test_p568_task_source as source_fixture
-            rig = Base()
-            rig.setUp()
-            try:
-                a.host = rig.host
-                rig.host.agent = a
-                rig.host.proactive_via = "loop"
-                told = []
-                rig.host.task_notice = lambda text, guide=None: told.append(guide)
-                for _ in range(2):
-                    decision = await source_fixture.off_list(rig, self.perm(a))
-                    self.assertEqual(decision['behavior'], 'deny')
-                    self.assertIn('不是主人', decision['message'])
-                    self.assertIn('定时任务', decision['message'])
-                    self.assertIn('scheduled task', decision['message'])
-                    self.assertFalse(provenance.is_owner(provenance.turn_source(a)))
-                self.assertEqual(told, ['loop'], 'the owner is told once, not on every refused step')
-                await source_fixture.guest_boundary(self)
-            finally:
-                rig.doCleanups()
 
     def test_other_refusals_unchanged(self):
         from types import SimpleNamespace

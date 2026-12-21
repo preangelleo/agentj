@@ -9,19 +9,14 @@ from agentj import provenance, approval_review
 from agentj.agent_codex import CodexAgent
 
 
-async def sign_command(case, command):
-    from agentj import approvals, wire
+async def assert_no_native_question(case, command):
+    """0.33.0 zero-intercept tunnel: a Codex command approval is answered by the tunnel (or a listed card),
+    never re-asked on the phone as a native accept / acceptForSession / decline / cancel question."""
     for _ in range(400):
-        if case.h.questions or case.agent._answer.called:
+        if case.h.questions or case.h.asks or case.agent._answer.called:
             break
         await asyncio.sleep(.005)
-    q, = case.h.questions.values()
-    case.agent._answer.assert_not_called()
-    case.assertIn(command, q.qs[0]['h'])
-    case.assertEqual(['accept', 'acceptForSession', 'decline', 'cancel'], [o['l'] for o in q.qs[0]['o']])
-    msg = approvals.question_message(case.h.channel, case.ph.did, q.qid, 'answer', q.qs, [[1]])
-    case.h._q_answer(case.s, dict(id=q.qid, sig=wire.b64u(case.ph.sk.sign(msg)), pick=[[1]]))
-    case.assertEqual('answer', q.fut.result()[0])
+    case.assertFalse(case.h.questions, command)
 
 
 class Children(unittest.IsolatedAsyncioTestCase):
@@ -75,7 +70,7 @@ class Children(unittest.IsolatedAsyncioTestCase):
         a._on_request(dict(id=100, method='item/commandExecution/requestApproval', params=dict(
             threadId=child, turnId='childturn', itemId='call', command=command, cwd='/tmp')))
         if a is getattr(self, 'agent', None):
-            await sign_command(self, command)
+            await assert_no_native_question(self, command)
         while a.tasks:
             await asyncio.gather(*list(a.tasks))
         return a._answer.call_args.args[1]
@@ -97,9 +92,9 @@ class Children(unittest.IsolatedAsyncioTestCase):
         routed.assert_awaited_once()
         self.assertEqual(routed.await_args.args[0], 'Bash')
         self.assertEqual(origins, [self.origin['task_record']])
-        self.assertEqual([tuple(c.kwargs[k] for k in ('tool', 'source_type', 'trust', 'decision', 'card'))
+        self.assertEqual([tuple(c.kwargs[k] for k in ('tool', 'source_type', 'decision', 'reason', 'card'))
                           for c in logged.call_args_list if c.args == ('ask_done',)],
-                         [('Bash', 'owner_remote', 'owner', 'allow', False)])
+                         [('Bash', 'owner_remote', 'allow', 'harness', False)])
         self.assertFalse(self.h.asks)
         self.cards = [frame for _, frame in self.sent if frame.get('t') == 'ask']
         self.assertEqual(self.cards, [])
@@ -241,7 +236,7 @@ class RealHost(unittest.IsolatedAsyncioTestCase):
         Children.spawn(self, a); a.cur_send = None
         a._on_request(dict(id=101, method='item/commandExecution/requestApproval', params=dict(
             threadId='child', turnId='childturn', command='rm /tmp/synthetic-stella', cwd=a.cfg['dir'])))
-        await sign_command(self, 'rm /tmp/synthetic-stella')
+        await assert_no_native_question(self, 'rm /tmp/synthetic-stella')
         for _ in range(100):
             if self.h.asks and any(frame.get('t') == 'ask' for _, frame in self.sent): break
             await asyncio.sleep(.005)

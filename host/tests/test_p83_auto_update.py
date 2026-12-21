@@ -431,7 +431,7 @@ class SignedAutoInstallConfig(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         from _p541_device import Phone, _owner_host
         from test_l1 import _state, _ready
-        from agentj import approval_review, approval_jev, provenance
+        from agentj import approval_review, provenance
         from types import SimpleNamespace
         tmp=tempfile.TemporaryDirectory(prefix='p83-uv-');self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
@@ -444,7 +444,6 @@ class SignedAutoInstallConfig(unittest.IsolatedAsyncioTestCase):
         page=self.host.hist_add({'k':'phone','name':'你','text':'Synthetic auto-update setting request.'},'','done')
         origin=approval_review.remember(self.host,page,provenance.phone())
         self.host.agent.cur_send=SimpleNamespace(approval_origin=origin,source=provenance.phone())
-        no_jev=patch.object(approval_jev,'available',return_value=False);no_jev.start();self.addCleanup(no_jev.stop)
         self.server=await asyncio.start_unix_server(self.host.on_ctl,str(self.st.sock_path))
         self.addAsyncCleanup(self.cleanup_server)
 

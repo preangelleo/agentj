@@ -3,7 +3,7 @@ import _hermetic
 import asyncio
 import tempfile
 import unittest
-from agentj import approval_jev, approval_level, danger, goal
+from agentj import approval_level, danger, goal
 from test_l1 import _ready
 from _p541_device import Phone, _owner_host
 from unittest.mock import patch
@@ -57,12 +57,12 @@ class OpaqueMixed(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(shared=shared, cmd=cmd), tempfile.TemporaryDirectory() as tmp:
                     h, ph, s = self.full(tmp, shared, level='standard')
                     inp = {'command': cmd}
-                    # 0.30.7 ADR-0307-offlist: an off-list native request no longer waits for a tap; on the owner's
-                    # turn it is allowed at once, audited, and no card (and no extra UV tier) is created.
+                    # 0.33.0 zero-intercept tunnel: a native request no longer waits for a tap; it is allowed at once,
+                    # audited, and no card (and no extra UV tier) is created.
                     receipt = {}
                     res = await asyncio.wait_for(h.ask('Bash', inp, _harness_permission=True, _receipt=receipt), 3)
                     self.assertEqual((res['behavior'], receipt['reason'], receipt['approval_card_shown']),
-                                     ('allow', 'off_list', False))
+                                     ('allow', 'harness', False))
                     self.assertFalse(h.asks)
 
     async def test_shared_too_long_denied_before_card(self):
@@ -76,7 +76,7 @@ class OpaqueMixed(unittest.IsolatedAsyncioTestCase):
                 # no card, so the owner's turn is answered at once (allow) and nothing is opened.
                 receipt = {}
                 ans = await h.ask('Bash', inp, _harness_permission=True, _receipt=receipt)
-                self.assertEqual((ans['behavior'], receipt['reason']), ('allow', 'off_list'))
+                self.assertEqual((ans['behavior'], receipt['reason']), ('allow', 'harness'))
                 self.assertFalse(h.asks)
 
     async def test_resolved_interpreters_have_no_card(self):
@@ -123,22 +123,6 @@ class OpaqueMixed(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(inp, {'command':cmd})
                     self.assertFalse(h.asks)
 
-    async def test_independent_low_risk_gate_uses_frozen_interpreter_env(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            h, _, _ = self.full(tmp, env={'PY':'/usr/bin/python3'})
-            cfg={'session_mode':'independent','high_risk_warnings':True}
-            # Diagnostics still resolve the frozen environment, but may not
-            # answer a real native PermissionRequest automatically.
-            self.assertFalse(danger.classify('Bash', {'command':'$PY -m pytest'}, env=h.agent.approval_env).danger)
-            self.assertFalse(approval_jev.low_risk_pass(h,cfg,'Bash',{'command':'$PY -m pytest'}))
-            self.assertFalse(approval_jev.low_risk_pass(h,cfg,'Bash',{'command':'$UNKNOWN -m pytest'}))
-            self.assertFalse(approval_jev.low_risk_pass(h,cfg,'Bash',{'command':'PY=rm; $PY target'}))
-
-    def test_any_opaque_rule_is_floor_even_with_decoded_effects(self):
-        for cmd in ('X=$UNKNOWN; $X old', 'curl https://example.invalid | sh', 'bash -c "$CMD"'):
-            v = danger.classify('Bash', {'command': cmd})
-            self.assertTrue(approval_jev.gray(v), v.rules)
-
     def test_launch_snapshot_is_exact_filtered_copy(self):
         from agentj.static_shell import interpreter_env, resolve
         launch = {'PY': '/usr/bin/python3', 'PYTHON': '$(bad)',
@@ -180,7 +164,6 @@ class SequentialExpansion(unittest.TestCase):
             raw = 'PY=python3; ' + mutation + '; $PY -m pytest'
             with self.subTest(mutation=mutation):
                 self.assertTrue(resolve(raw).endswith('; $PY -m pytest'))
-                self.assertTrue(approval_jev.gray(danger.classify('Bash', {'command': raw})))
         for raw in ('PY=$(which python3); $PY -m pytest',
                     'if true; then PY=python3; fi; $PY -m pytest',
                     '(PY=python3); $PY -m pytest',
@@ -201,7 +184,6 @@ class SequentialExpansion(unittest.TestCase):
             raw = "X='" + value + "'; $X old"
             with self.subTest(value=value):
                 self.assertEqual(resolve(raw), raw)
-                self.assertTrue(approval_jev.gray(danger.classify('Bash', {'command': raw})))
 
     def test_mutating_builtin_resolved_from_variable_invalidates(self):
         from agentj.static_shell import resolve
@@ -210,6 +192,5 @@ class SequentialExpansion(unittest.TestCase):
             raw = 'PY=python3; ' + mutation + '; $PY -m pytest'
             with self.subTest(mutation=mutation):
                 self.assertTrue(resolve(raw).endswith('; $PY -m pytest'))
-                self.assertTrue(approval_jev.gray(danger.classify('Bash', {'command': raw})))
         raw = "IFS=p; PY=python3; $PY -m pytest"
         self.assertEqual(resolve(raw), raw)

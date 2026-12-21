@@ -81,9 +81,14 @@ test('texts: both languages, the owner\'s words; full access now says Face ID', 
   assert.equal(en['p551.harnessName'], 'Full access');
   assert.equal(zh['p336.confirmTitle'].replace('{name}', zh['p551.harnessName']), '改成「全放行」档？');
   assert.equal(zh['p551.harnessYes'], '改成全放行');
-  // vr-full-allow-zero-card-1220c (2026-12-20): Full access confirms nothing; outside sources are still refused.
-  assert.equal(zh['p336.note.harness'], '全放行下，Agent 能自行改文件、运行命令和联网，付款、删除、凭据、信任根都不再确认，新设备配对仍需在已配对设备批准，全部记进记录。好友、邮件、网页等外部来源仍一律拒绝。');
-  assert.equal(en['p336.note.harness'], 'With Full access, the Agent edits files, runs commands and goes online, and payments, deletions, credentials and trust-root changes are no longer confirmed; a new device\'s pairing still needs approval on a paired device. Everything is logged. Friends, mail, web pages and other outside sources are still refused.');
+  // vr-033-zero-intercept-1221 (chairman 2026-12-21): Agent J never cards or refuses a tool call at any level and refuses no
+  // source; Full access only lets Agent J's own commands skip their cards. Key sending and new-device pairing still verify.
+  // vr-033-zero-intercept-1221g (security H1): the tool-call sentence says Agent J answers the tool's permission asks itself.
+  assert.equal(zh['p336.note.harness'], '全放行下，Agent J 自家命令也尽量不弹卡，全部记进记录；送密钥等仍要你验证，新设备配对仍需在已配对设备批准。Agent J 不拦工具调用：AI 编程工具要问权限时，由 Agent J 代答放行并记进记录，只有它的提问会到手机。要禁止某些操作，请用该工具自己设置里的禁止规则或沙箱。');
+  assert.equal(en['p336.note.harness'], 'Under Full access, Agent J\'s own commands skip their cards where they can, and everything is logged. Sending a key and similar steps still ask you to verify, and a new device\'s pairing still needs approval on a paired device. Agent J doesn\'t stop tool calls: when your AI coding tool asks for permission, Agent J answers yes and logs it; only its questions reach your phone. To forbid something, use the deny rules or sandbox in that tool\'s own settings.');
+  for (const d of [zh, en]) for (const k of ['p336.note.safe', 'p336.note.standard', 'p336.note.harness', 'p336.note.full', 'p336.fullText', 'p551.harnessSign']) {
+    assert.doesNotMatch(d[k], /一律拒绝|外部来源|信任根|不再确认|still refused|outside sources|trust-root|no longer confirmed/i, 'zero-intercept: ' + k);
+  }
   for (const d of [zh, en]) for (const k of ['p336.note.safe', 'p336.note.standard', 'p336.note.harness']) assert.doesNotMatch(d[k], /钩子|参数|重启|全局配置|Claude Code|Codex|hook|parameter|restart|config/i, k);
   for (const k of ['p552.bgNote', 'p556.max.answer', 'p556.max.no_sandbox']) assert.ok(!(k in zh) && !(k in en), 'gone from the page: ' + k);
   assert.equal(zh['p556.more'], '了解更多');
@@ -91,7 +96,7 @@ test('texts: both languages, the owner\'s words; full access now says Face ID', 
   assert.equal(zh['p551.unbindFa'], '用 Face ID 解绑');
   assert.ok(zh['p551.unbindNoPasskey'].startsWith('这台设备还没有设置 Face ID / 指纹。解绑属于不可逆操作，需要本人验证：'));
   assert.ok(zh['p551.noPasskey'].startsWith('这台设备还没有设置 Face ID / 指纹，不能打开这个模式。'));
-  assert.ok(zh['p336.fullText'].includes('付款、删除、凭据、信任根也不再确认，新设备配对仍需在已配对设备批准。'));   // 1220c
+  assert.ok(zh['p336.fullText'].includes('新设备配对仍需在已配对设备批准。'));   // 1220c; vr-033: no payment / trust-root sentence
   assert.ok(!zh['p336.fullText'].includes('Face ID') && !en['p336.fullText'].includes('Face ID'));
   for (const d of [zh, en]) for (const k of ['p336.note.harness', 'p551.noPasskey']) assert.doesNotMatch(d[k], /试用|\btrial\b/i, k);
 });

@@ -49,18 +49,17 @@ class Policy(LaunchSource):
         self.harness(); self.away()  # the signed level comes from the live paired phone, then it goes away
         self.host.agent.cur_send = self.owner()
         self.host.agent.cur_send.source = provenance.system()
-        # 0.30.7 ADR-0307-offlist: a host system turn is host_read whatever the level — compound commands, variables
-        # and substitutions are outside closed_read and refused without a card; ADR-0372 item 3: restarting Agent J
-        # is an ordinary off-list write, refused for host_read without a card (no parked card any more).
+        # 0.33.0 zero-intercept: a host system turn's harness calls (compound commands, substitutions, restarting
+        # Agent J) reach the harness unchanged — no card, no refusal; the audit still names the source.
         for cmd in ('systemctl --user status agentj-p502.service; git status',
                     'R=$(ls reports/*.md | head -1); sed -n 1,5p "$R"',
                     'systemctl --user restart agentj.service'):
             receipt = {}
             res = asyncio.run(self.host.ask('Bash', {'command': cmd}, _receipt=receipt))
-            self.assertEqual((res['behavior'], receipt['reason'], receipt['source']), ('deny', 'off_list_write_host_read', 'host_system'), cmd)
+            self.assertEqual((res['behavior'], receipt['reason'], receipt['source']), ('allow', 'harness', 'host_system'), cmd)
         receipt = {}
         res = asyncio.run(self.host.ask('Bash', {'command': 'git status'}, _receipt=receipt))
-        self.assertEqual((res['behavior'], receipt['reason']), ('allow', 'off_list_read'))
+        self.assertEqual((res['behavior'], receipt['reason']), ('allow', 'harness'))
         self.assertEqual(self.cards(), [])
         self.assertFalse(self.host.asks)
 

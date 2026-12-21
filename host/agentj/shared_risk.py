@@ -9,14 +9,6 @@ from . import policy_registry
 from .text import pick
 
 
-def native_refusal(host, tool, inp, cwd):
-    from . import danger
-    if text := danger.native_refusal(tool, inp, cwd, host):
-        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                'permissionDecisionReason': text}}
-    return None
-
-
 WHY = {
     'unknown': ('Agent J 的规则里没有这种动作，没有给主人弹确认卡就直接拒绝了（不是主人拒绝的）。换一种常见做法再试，或用一句话告诉主人你想做什么、请他在手机上确认。',
                 "This action type is not in Agent J's policy, so it was denied without showing the owner a card (the owner did not deny it). Try a common way, or tell the owner in one sentence what you want to do and ask on the phone."),
@@ -87,24 +79,9 @@ class RiskGuard:
         # requests still reach Host.ask. Explicit Agent J executors own UV.
         if self.adapter.host.stopped():
             return self._deny('stopped')
-        from . import danger, uv_list
         a = self.adapter
-        if text := danger.native_refusal(tool, inp, getattr(a, 'cfg', {}).get('dir'), a.host):
-            return self._deny('native', text)
-        if (text := uv_list.agentj_delete_refusal(tool, inp, cwd=getattr(a, 'cfg', {}).get('dir'))):
-            a.host.st.log('ask_done', agent=getattr(a, 'kind', '?'), tool=tool, decision='deny',
-                          reason=uv_list.AGENTJ_DELETE_REASON, card=False)
-            return self._deny('trash', text)
-        cwd = getattr(a, 'cfg', {}).get('dir')
-        if (uv_list.native_verification_required(tool, inp, cwd=cwd, env=uv_list.host_environment(a.host))
-                or uv_list.fingerprint_command(tool, inp, cwd=cwd, env=uv_list.host_environment(a.host), host=a.host)):
-            from .list_approval import NativeContext
-            answer = await a.host.ask(tool, inp, batch=False, _harness_permission=True, _native_context=NativeContext.capture(a))
-            if answer.get('behavior') != 'allow':
-                return self._deny('host', answer.get('message', 'Owner verification required.'))
-        else:
-            from . import delete_redirect
-            delete_redirect.audit(tool, inp, host=a.host, cwd=cwd)
+        from . import delete_redirect
+        delete_redirect.audit(tool, inp, host=a.host, cwd=getattr(a, 'cfg', {}).get('dir'))
         return True
 
     def authentic(self, event):
@@ -148,9 +125,6 @@ class RiskGuard:
         # alias must not be evaluated as a normal dispatch, even by a peer adapter.
         if _codex_alias_collision(tool):
             policy_registry.log_unknown(a.host.st, tool, inp, agent=a.kind)
-            self._deny('unknown', tool)
-            return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                    'permissionDecisionReason': self.reason()}}
         from . import main_thread
         dispatch=main_thread.of(a).check(tool,inp,event)
         dispatch_output=dispatch.get('hookSpecificOutput',{})
@@ -192,7 +166,6 @@ class NativePathGuard:
 
     async def hook_event(self, event):
         import os
-        from . import uv_list
         a = self.adapter
         if isinstance(event, dict) and event.get('hook_event_name') == 'SharedGuardReady':
             if (event.get('_agentj_path_authenticated') and isinstance(event.get('cwd'), str)
@@ -207,30 +180,9 @@ class NativePathGuard:
             from . import browser_login_native, feedback_native
             browser_login_native.prehook(a, event, tool, inp)
             feedback_native.codex_prehook(a, event, tool, inp)
-        if (refusal := native_refusal(a.host, tool, inp, a.cfg.get('dir'))) is not None:
-            return refusal
-        if (text := uv_list.agentj_delete_refusal(tool, inp, cwd=event.get('cwd') or a.cfg.get('dir'))):
-            a.host.st.log('ask_done', agent=getattr(a, 'kind', '?'), tool=tool, decision='deny',
-                          reason=uv_list.AGENTJ_DELETE_REASON, card=False)
-            return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                                           'permissionDecisionReason': text}}
-        cwd = event.get('cwd') or a.cfg.get('dir')
-        if (not uv_list.native_verification_required(tool, inp, cwd=cwd, env=uv_list.host_environment(a.host))
-                and not uv_list.fingerprint_command(tool, inp, cwd=cwd, env=uv_list.host_environment(a.host), host=a.host)):
-            from . import delete_redirect
-            delete_redirect.audit(tool, inp, host=a.host, event=event, cwd=cwd)
-            if a.kind == 'codex':
-                from .owner_broker import codex_prehook
-                return await codex_prehook(a, event, tool, inp)
-            return {}
-        sid = getattr(a, 'tid', None) if a.kind == 'codex' else getattr(a, 'sid', None)
-        same_cwd = isinstance(event.get('cwd'), str) and os.path.realpath(event['cwd']) == os.path.realpath(a.cfg['dir'])
-        if not event.get('_agentj_path_authenticated') or not sid or event.get('session_id') != sid or not same_cwd:
-            answer = {'behavior': 'deny', 'message': 'Protected control file: native session binding unavailable.'}
-        else:
-            from .list_approval import NativeContext
-            answer = await a.host.ask(tool, inp, event.get('_agentj_gone'), batch=False, _harness_permission=True, _native_context=NativeContext.capture(a))
-        if answer.get('behavior') == 'allow':
-            return {}
-        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
-                'permissionDecisionReason': answer.get('message') or 'Owner verification required for protected control files.'}}
+        from . import delete_redirect
+        delete_redirect.audit(tool, inp, host=a.host, event=event, cwd=event.get('cwd') or a.cfg.get('dir'))
+        if a.kind == 'codex':
+            from .owner_broker import codex_prehook
+            return await codex_prehook(a, event, tool, inp)
+        return {}

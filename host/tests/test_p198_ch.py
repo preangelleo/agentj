@@ -28,7 +28,6 @@ from agentj.state import State
 from _testtmp import TEST_TMP  # noqa: E402  P202: fixtures on tmpfs, not the system disk
 
 PUSH = {"command": "git push origin HEAD:main"}
-CONTROL = {"file_path": "/tmp/.claude/settings.local.json", "content": "{}"}
 
 
 class _Tmp(unittest.TestCase):
@@ -110,9 +109,10 @@ class OpenCodeGuardChannel(_Tmp):
                     decision = await asyncio.to_thread(shared_hook._exchange, str(channel.path),
                         {"hook_event_name": "PreToolUse", "session_id": "owner-fixture", "tool_name": "Write",
                          "tool_input": {"file_path": str(control), "content": "{}"}}, 5)
-                    self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
-                    a.host.ask.assert_awaited_once()
-                    self.assertFalse(control.exists(), "the fixture only asks; it never executes the control write")
+                    # 0.33.0 zero-intercept: the guard channel no longer refuses or asks for a harness control-file write.
+                    self.assertNotEqual((decision.get("hookSpecificOutput") or {}).get("permissionDecision"), "deny")
+                    a.host.ask.assert_not_awaited()
+                    self.assertFalse(control.exists(), "the fixture never executes the control write")
                 finally:
                     await a.risk_channel.stop()
         asyncio.run(go())
@@ -209,39 +209,11 @@ class DefaultGuard(unittest.TestCase):
         h.ask = AsyncMock(return_value={"behavior": "deny"})
         return RiskGuard(Mock(cfg={"dir": "/tmp", **cfg}, host=h, kind=kind)), h
 
-    def test_codex_and_opencode_fixed_controls_ask_and_deny_blocks(self):
-        for kind in ("codex", "opencode"):
-            g, h = self.guard(kind=kind)
-            self.assertFalse(asyncio.run(g.check("Write", dict(CONTROL))))
-            h.ask.assert_awaited_once()
-
     def test_ordinary_push_keeps_native_permission_without_an_extra_card(self):
         for kind in ("codex", "opencode"):
             g, h = self.guard(kind=kind)
             self.assertTrue(asyncio.run(g.check("Bash", PUSH)))
             h.ask.assert_not_awaited()
-
-    def test_hook_event_denies_for_the_served_session(self):
-        g, h = self.guard(shared_session_id="s1")
-        out = asyncio.run(g.hook_event({"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Write",
-                                        "tool_input": dict(CONTROL)}))
-        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
-
-    def test_native_cannot_bypass_registry_floor(self):
-        g, h = self.guard(approvals="native")
-        self.assertFalse(asyncio.run(g.check("Write", dict(CONTROL))))
-        h.ask.assert_awaited_once()
-
-    def test_shared_claude_registry_floor_also_applies_under_native(self):
-        h = Mock()
-        h.stopped.return_value = False
-        h.ask = AsyncMock(return_value={"behavior": "deny"})
-        for cfg, want in (({}, "deny"), ({"approvals": "native"}, "deny")):
-            a = shared.SharedClaudeAgent(h, {"kind": "claude", "dir": "/tmp", "_workflow_ceo": True, **cfg})
-            a.session = {"sessionId": "owner"}
-            out = asyncio.run(a.hook_event({"session_id": "owner", "hook_event_name": "PreToolUse", "tool_name": "Write",
-                                            "tool_input": dict(CONTROL)}))
-            self.assertEqual((out.get("hookSpecificOutput") or {}).get("permissionDecision"), want, cfg)
 
 
 if __name__ == "__main__":

@@ -174,8 +174,8 @@ class OpenCodeAdmission(unittest.IsolatedAsyncioTestCase):
                 else:
                     req = {"permission": "bash", "metadata": {"command": SUDO},
                            "tool": {"callID": "call", "messageID": "message"}}
-                with patch("agentj.approval_jev.low_risk_pass", return_value=False):
-                    await self.decision(a, req)
+                # 0.33.0: approval_jev.low_risk_pass (the Jev low-risk pass) is gone; nothing to switch off.
+                await self.decision(a, req)
                 self.host.ask.assert_awaited_once()
                 self.assertEqual(self.host.ask.await_args.args[:2], ("Bash", {"command": SUDO}))
                 self.assertFalse(self.broker.calls)

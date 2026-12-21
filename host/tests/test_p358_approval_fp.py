@@ -216,10 +216,9 @@ class Dumps(unittest.TestCase):
         serve = (src / "serve.py").read_text()
         self.assertIn("    def _classify(self, tool, tool_input):", serve)
         self.assertIn("        return danger.Verdict()", serve.split("    def _classify(self, tool, tool_input):", 1)[1][:400])
-        self.assertIn("uv_list.protected_targets(tool, inp, cwd=self.cfg.get('dir'), env=uv_list.host_environment(self.host), host=self.host)",
-                      (src / "shared.py").read_text())
+        # 0.33.0 zero-intercept tunnel: uv_list.protected_targets (the shared hook's protected-path check) and the shared
+        # hook's offline classifier (child_fallback / _risk) are gone, so shared.py / shared_hook.py pin nothing here.
         self.assertIn("a.cfg.get('dir')", (src / "shared_risk.py").read_text())
-        self.assertIn("cwd=event.get('cwd')", (src / "shared_hook.py").read_text())
         no_folder = []
         for path in sorted(src.rglob("*.py")):
             if path.name == "danger.py":

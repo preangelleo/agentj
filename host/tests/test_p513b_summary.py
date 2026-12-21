@@ -329,14 +329,8 @@ class HostCards(unittest.IsolatedAsyncioTestCase):
                     for _ in range(200):
                         if host.asks or task.done(): break
                         await asyncio.sleep(.005)
-                    if '@/fixture/.env' in str(inp.get('command', '')):
-                        # 0.31.24 ruling A (Jarvis 12-20, 1220b c4a54a1df1): a tool never reads a credential file, so
-                        # the upload is refused at once, with no card and no execution (use agentj secret run).
-                        res = await asyncio.wait_for(task, 2)
-                        self.assertEqual((res['behavior'], res.get('reason')), ('deny', 'off_list_credential'))
-                        self.assertFalse(host.asks)
-                        self.assertFalse([o for _, o in sent if o.get('t') == 'ask'])
-                        continue
+                    # 0.33.0 zero-intercept: a credential-file upload is no longer refused by name (off_list_credential
+                    # removed); on the listed vehicle it gets the same card with the effect kept and values hidden.
                     self.assertTrue(host.asks)
                     card = await outbound_card(self, host, sent, task)
                     for value in hidden:

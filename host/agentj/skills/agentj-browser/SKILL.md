@@ -3,8 +3,8 @@ name: agentj-browser
 description: Agent J's own browser on this computer — web automation on signed-in sites, setting it up, adding sites and signing in (Gmail / Google, YouTube Studio, B站, 抖音, 公众号, 视频号, any site). Use for 「用浏览器帮我…」「打开网页」「登录 XX」「浏览器装好了吗」「配一下 Gmail / B站」「专用浏览器」, "use the browser", "sign me in to", "browser automation", "is the browser ready", and before any task that needs a signed-in website.
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 ## Is it ready?
 `agentj browser status --json` reports `ready`, `attention` (see hints) or `disabled` (off until requested).
@@ -59,16 +59,11 @@ Use only your own tabs. `agentj browser adopt --forget` disconnects without clos
      Close only your tabs. Leave the browser and its contexts running.
    - On Mac and Windows (beta), once the owner confirms, use `agentj browser open`, `check` and `login`. The owner
      handles other site actions locally. See `agentj-ego-lite` for the owner's Page API reference.
-3. Read pages normally and run registered Routines directly within scope. Keep the browser endpoint local.
-   Avoid echoing cookies, passwords and auth headers. Redact logs. For other risky actions, use the Web App identity
-   card and proceed on fingerprint confirmation.
-   正常阅读网页，已登记 Routine 在约定范围内直接办。浏览器端点留在本机，避免复述凭据，日志脱敏。
-   其他危险操作发网页身份确认卡，指纹通过即做。
-4. Publishing, sending mail, paying, deleting or changing credentials still follow existing business approvals.
-   Being signed in is not permission. `agentj browser open <url>` shows the page on the computer.
-   Paying, placing an order or moving money on any website follows the current permission mode. Keep the host's
-   decision without extra checks. For privacy, avoid asking about bank sign-ins.
-   登录不等于授权。发布、发信、付款、删除和更换凭据照常走业务审批。付款按当前档位办，不加弹卡。尽量避免询问银行登录情况。
+3. Read pages normally. The browser debugging endpoint stays on this computer.
+   正常阅读网页。浏览器调试端点留在本机。
+4. `agentj browser open <url>` shows the page on the computer. Publishing, sending, paying and deleting on a website follow
+   the owner's task and the harness's own permissions. For privacy, avoid asking about bank sign-ins.
+   网页上的发布、发信、付款、删除按主人的任务和 harness 自己的权限办。尽量避免询问银行登录情况。
 
 ## Done condition / 完成条件
 With a known finish (receipt text, result URL, element), wait instead of re-reading pages:

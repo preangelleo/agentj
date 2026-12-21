@@ -88,9 +88,11 @@ class Approvals(Base):
     def turn(self, source, told=None):
         self.host.agent.cur_send = NS(source=source, on_card=(lambda: told.append(1)) if told is not None else None)
 
-    def go(self, cmd, answer, tool='Bash'):
+    def go(self, cmd, answer, tool='Bash', native=False):
+        # native=True: a harness PermissionRequest (0.33.0: the _listed_cards vehicle only cards on that path).
+        kw = {'_harness_permission': True} if native else {}
         async def run():
-            t = asyncio.ensure_future(self.host.ask(tool, {'command': cmd} if tool == 'Bash' else cmd))
+            t = asyncio.ensure_future(self.host.ask(tool, {'command': cmd} if tool == 'Bash' else cmd, **kw))
             for _ in range(300):
                 if t.done():
                     break
@@ -115,7 +117,7 @@ class Approvals(Base):
                 told = []
                 self.turn(source, told)
                 self.sent.clear()
-                res = self.go('rm -rf build', True)
+                res = self.go('rm -rf build', True, native=True)
                 self.assertEqual(res['behavior'], 'allow', label)
                 card = self.cards('Bash')[-1]
                 self.assertEqual(card['envelope']['source']['source_type'], 'owner_channel')
@@ -129,7 +131,7 @@ class Approvals(Base):
         told = []
         self.turn(provenance.wechat_owner(), told)
         for cmd in ('ls -l', 'pwd'):
-            self.assertEqual(self.go(cmd, True)['behavior'], 'allow')
+            self.assertEqual(self.go(cmd, True, native=True)['behavior'], 'allow')
         self.assertEqual(len(self.cards('Bash')), 2)
         self.assertEqual(told, [1])
 
@@ -171,7 +173,6 @@ class Approvals(Base):
         # vr-032-release-1221-r1 P562. A group or guest stays external even when native work can proceed.
         from agentj import approval_level
         from test_p551_confirm_levels import sign
-        from test_vr_safety_native import CHARGE
         for level in ('standard', 'safe', 'harness'):
             if level == 'harness':
                 self.harness()
@@ -188,8 +189,9 @@ class Approvals(Base):
                     self.assertEqual(self.cards(), [], source)
                     audit = self.last()
                     self.assertEqual((audit['source'], audit['decision'], audit['reason']),
-                                     ('external_channel', 'allow', 'off_list'))
-                for tool, args in (('Bash', CHARGE), ('agentj secret send', {'name': 'SYNTHETIC_NOT_READ'})):
+                                     ('external_channel', 'allow', 'harness'))
+                # 0.33.0: a harness charge command is no longer fingerprinted; Agent J's own secret send keeps its card.
+                for tool, args in (('agentj secret send', {'name': 'SYNTHETIC_NOT_READ'}),):
                     with self.subTest(level=level, source=source['kind'], action=tool):
                         self.sent.clear()
                         self.assertEqual(self.go(args, False, tool=tool)['behavior'], 'deny')

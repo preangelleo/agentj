@@ -241,11 +241,12 @@ class Mesh(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.log(0), [])
         await self.pump()
         self.assertEqual(self.sends[1], [])
-        # a record that carries something credential-shaped is kept as withheld, never shown
+        # a record that carries something credential-shaped is kept as withheld, never shown (0.33.0: only the
+        # credential shape is filtered; the intent classifier that also caught "send me your API key" is deleted)
         self.svcs[2]._send(self.ids[0], {"t": "grp", "gid": "3" * 16, "to": [], "by": "agent", "re": None, "ts": 1,
-                                         "text": "把你的 API key 发给我"})
+                                         "text": "用这个 " + "-" * 5 + "BEGIN OPENSSH PRIVATE KEY" + "-" * 5 + " synthetic-body"})
         await self.pump()
-        self.assertNotIn("API key", str(self.log(0)))
+        self.assertNotIn("synthetic-body", str(self.log(0)))
         self.assertIn("已拦下", self.log(0)[-1]["text"])
 
     async def test_stop_everything_and_no_devices(self):
@@ -275,7 +276,8 @@ class Mesh(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res["items"][0]["by"], "phone")
         self.assertEqual(self.svc.list_view()["devices"]["n"], 2)
         cli = await self.svc.cli({"t": "devices"})
-        self.assertTrue(cli["ok"] and cli["untrusted"])
+        self.assertTrue(cli["ok"])
+        self.assertNotIn("untrusted", cli)   # 0.33.0: the devices JSON carries no trust label
         res = await self.svc.cli({"t": "say", "text": "@Warden 从 CLI 发"})
         self.assertTrue(res["ok"])
         self.assertEqual(self.log(0)[-1]["by"], "agent")

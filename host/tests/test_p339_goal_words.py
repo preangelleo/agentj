@@ -331,7 +331,7 @@ class HostGoal(unittest.TestCase):
         self.phone = Phone(self.st,with_passkey=True)
         self.s = _ready(self.host, self.phone)
         self.probe = Probe()
-        self.ps = [mock.patch.object(approval_jev, "available", return_value=False),
+        self.ps = [mock.patch.object(approval_jev, "available", return_value=False, create=True),
                    mock.patch.object(goal, "PROBE", self.probe), mock.patch.object(goal, "ALIASES", lambda: {"lab-a"})]
         for p in self.ps:
             p.start()

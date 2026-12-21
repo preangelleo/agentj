@@ -237,7 +237,7 @@ class RF6Pinned(TwoHosts):
         roster the same proof is refused — the frozen ceremony row (which still lists pixel) is never consulted."""
         from agentj import approval_jev
         from _p541_device import Phone as V2
-        offline = patch.object(approval_jev, 'available', return_value=False)
+        offline = patch.object(approval_jev, 'available', return_value=False, create=True)
         offline.start()
         self.addCleanup(offline.stop)
         await self.activate()

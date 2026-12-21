@@ -76,7 +76,7 @@ class Autonomy(Native):
         self.assertFalse(self.cards())
         self.echo('bg-run')
         await self.check('replayed', 'Bash', {'command': DISPATCH}, 'unknown', 'allow')
-        self.assertEqual(approvals.read_log(self.host.st)[-1]['reason'], 'off_list')
+        self.assertEqual(approvals.read_log(self.host.st)[-1]['reason'], 'harness')
 
     def caller(self):
         # Fresh process in the current launch window. No fabricated Grant or source.
@@ -166,25 +166,15 @@ class Autonomy(Native):
             run.assert_awaited_once()
         self.assertFalse(self.cards())
 
-    async def test_report_only_reads_and_no_ambient_dispatch(self):
-        self.system_turn()
-        await self.check('report', 'Read', self.read, 'host_system', 'allow')
-        for n, cmd in enumerate([f'cat {self.report} | head -n 10', f'tail -n 5 {self.report}']):
-            await self.check(f'read{n}', 'Bash', {'command': cmd}, 'host_system', 'allow')
-        for n, cmd in enumerate([DISPATCH, DETACH.format(self.report), f'cat {self.report} > copy',
-                                 f'cat {self.report} | head && touch copy', 'cat $(pwd)/report.md',
-                                 f"cat {self.report} | sed -n '1w copy'", f'cat {self.report} | grep review > copy']):
-            await self.check(f'blocked{n}', 'Bash', {'command': cmd}, 'host_system', 'deny')
-        self.assertFalse(self.cards())
-
     async def test_first_sendmessage_requires_a_fresh_run(self):
         await self.begin()
         await self.recall('resume')
         self.tool('fresh', 'Read', self.read, parent='resume', agent_id='bg-child')
         await self.allowed('fresh')
         self.tool('stale', 'Read', self.read, parent='bg-call', agent_id='bg-child')
-        _, result = await self.ask('stale', 'Read', self.read)
-        self.assertEqual(result['behavior'], 'deny')
+        typed, result = await self.ask('stale', 'Read', self.read)
+        # 0.33.0 zero-intercept: the stale run borrows no owner source; its read passes the tunnel.
+        self.assertEqual((typed['type'], result['behavior']), ('unknown', 'allow'))
         self.assertFalse(self.cards())
 
     async def test_untrusted_turn_cannot_dispatch_or_write(self):
@@ -201,7 +191,7 @@ class Autonomy(Native):
                 typed, result = await self.ask(ident, 'Bash', {'command': cmd})
                 self.assertEqual(result['behavior'], 'allow', (i,n,typed['type'],result.get('reason')))
                 row = approvals.read_log(self.host.st)[-1]
-                self.assertEqual((row['source'], row['reason']), (typed['type'], 'off_list'))
+                self.assertEqual((row['source'], row['reason']), (typed['type'], 'harness'))
                 self.assertNotIn(typed['trust'], ('owner', 'host'))
             self.note('result')
         self.assertFalse(self.cards())
@@ -212,18 +202,8 @@ class Autonomy(Native):
         await self.check('write', 'Write', {'file_path': 'draft.md', 'content': 'draft'}, 'owner_remote', 'allow')
         await self.check('verify', 'Bash', {'command': 'python3 -m unittest test_review'}, 'owner_remote', 'allow')
         self.assertFalse(self.cards())
-        # vr-full-allow-zero-card-1220c (2026-12-20): Full access shows no card here either. Trust-root changes made
-        # through Agent J's own commands run card-free (test_p550_harness_four); a raw write into Agent J's private state
-        # directory stays a hard refusal (no card, not executed) so the audit log cannot be rewritten. Name kept for the
-        # test id.
-        inp = {'file_path': str(self.host.st.root / 'devices.json'), 'content': '{}'}
-        result = await self.check('protected', 'Write', inp, 'owner_remote', 'deny')
-        self.assertEqual(result.get('reason'), 'off_list_private_state')
-        self.assertFalse(self.cards())
-        log = self.host.st.approvals_path
-        result = await self.check('audit', 'Bash', {'command': 'rm -f ' + shlex.quote(str(log))}, 'owner_remote', 'deny')
-        self.assertEqual(result.get('reason'), 'off_list_private_state')
-        self.assertFalse(self.cards())
+        # 0.33.0 zero-intercept: a raw harness write into Agent J's state directory is no longer refused (removed
+        # off_list_private_state); trust-root changes through Agent J's own commands stay covered by test_p550_harness_four.
 
 
 # vr-provenance-owner-turn-1219c. unittest treats errors in asyncSetUp as hard failures.

@@ -339,7 +339,7 @@ It may need you here:
 The AI installs `agentj`, the program on the Agent J host, at one fixed version:
 
 ```bash
-uv tool install "git+https://github.com/preangelleo/agentj@v0.32.0#subdirectory=host"
+uv tool install "git+https://github.com/preangelleo/agentj@v0.33.0#subdirectory=host"
 agentj doctor
 ```
 
@@ -522,9 +522,9 @@ A managed OpenCode request still waiting after 30 seconds shows a one-time expla
 
 Choose a review route during setup. If you have neither a key nor a choice, `agentj onboarding` prompts you to finish this step. Recommended: register with [TypeSafe](https://typesafe.ai), create a key and add a small balance, then enter `TYPESAFE_API_KEY` using the secret card in the Jev section near the top of Models & API keys. An existing [OpenRouter](https://openrouter.ai) account also works: enter `OPENROUTER_API_KEY`. Existing keys are selected automatically (OpenRouter when both exist); change the route in Settings → Safety.
 
-Jev adds model review to bot and friend messages, rechecks redacted content and helps approvals assess unclear commands. Necessary redacted text goes directly to the selected provider, charged to your account under its data policy. TypeSafe uses its official API; OpenRouter routes to Jev. Review can misjudge and adds delay. An unavailable selected provider retains the channel's existing failure handling; it never silently turns review off.
+Jev adds model review to bot and friend messages, and rechecks redacted content. Necessary redacted text goes directly to the selected provider, charged to your account under its data policy. TypeSafe uses its official API; OpenRouter routes to Jev. Review can misjudge and adds delay. An unavailable selected provider retains the channel's existing failure handling; it never silently turns review off.
 
-You can turn the master switch off in Settings → Safety and explicitly confirm “Skip — I understand safety is weaker”. The host records `jev.mode=off`, the signing device and confirmation time. All Jev model review is then bypassed and bot/friend flows continue; local patterns, credential filters, permission approvals and tool authorization remain. Off avoids model delay and false positives while removing this protection, even when a key is present. The Agent cannot sign for you or disable review by editing configuration. Only your paired phone's signed choice counts; unpairing that signing device invalidates the off authorization.
+You can turn the master switch off in Settings → Safety and explicitly confirm “Skip — I understand safety is weaker”. The host records `jev.mode=off`, the signing device and confirmation time. All Jev model review is then bypassed and bot/friend flows continue; local patterns and credential filters remain. Off avoids model delay and false positives while removing this protection, even when a key is present. Only your paired phone's signed choice counts; unpairing that signing device invalidates the off authorization.
 
 Agent J uses a named, Developer ID-signed app with its own icon in macOS Login Items & Extensions. Host keeps the phone connected; Rescue watchdog helps when the host is stuck. Keep both enabled. Weekly tasks run on their schedules; disable tasks you no longer need. Upgrades rewrite Host and Rescue entries and migrate old weekly notification jobs. If the signed app download fails, go online and retry `agentj service install`.
 

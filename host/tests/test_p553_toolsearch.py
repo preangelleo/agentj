@@ -85,20 +85,15 @@ class Registry(unittest.TestCase):
             with self.subTest(tool=tool, inp=inp):
                 self.assertEqual(p.main_requirement(tool, inp), "allow")
         self.assertEqual(confirm_tier.harness_keeps("ExitWorktree", {"action": "remove", "discard_changes": True}), "delete")
-        # the key read the old P573 row carded is still refused downstream: off-list credential, no card, from any source
-        key = {"notebook_path": str(Path.home() / ".aws" / "credentials")}
-        for trust in ("owner", "host", "external", "unknown"):
-            with self.subTest(credential_read=trust):
-                self.assertEqual(approval_offlist.decide(None, "NotebookRead", dict(key), str(Path.home()), {"trust": trust}),
-                                 ("deny", "off_list_credential", "credential"))
-        # a loaded tool on the explicit list keeps its own UV: ToolSearch only fetches a schema
+        # a loaded tool on the explicit list keeps its own UV: ToolSearch only fetches a schema. (0.33.0: only Agent J's
+        # own commands are on the list; harness writes to control files are the harness's call.)
         self.assertEqual(p.main_requirement("Write", {"file_path": str(Path.home() / ".claude" / "settings.json"),
-                                                      "content": "{}"}), "uv")
+                                                      "content": "{}"}), "allow")
         self.assertEqual(p.main_requirement("agentj fn run", {}), "uv")
 
     def test_registered_rows_unchanged(self):
         # ADR-uv-list: an ordinary fixture file is on no list for any tool name (unknown names included) — allow, i.e.
-        # the harness decides; the same tools on a protected control file are UV
+        # the harness decides; since 0.33.0 the same holds for a control file (Agent J's own files are not locked)
         protected = {"file_path": str(Path.home() / ".claude" / "settings.json")}
         for tool, want in (("Read", "allow"), ("Write", "allow"), ("Delete", "allow"), ("WebSearch", "allow"),
                            ("WebFetch", "allow"), ("Agent", "allow"), ("AskUserQuestion", "allow"),
@@ -107,7 +102,7 @@ class Registry(unittest.TestCase):
                 self.assertEqual(p.main_requirement(tool, {"file_path": "fixture.txt"}), want)
         for tool in ("Write", "Edit"):
             with self.subTest(tool=tool, target="protected"):
-                self.assertEqual(p.main_requirement(tool, protected), "uv")
+                self.assertEqual(p.main_requirement(tool, protected), "allow")
 
     def test_unknown_text(self):
         zh, en = p.unknown_text("Foo\nBar", "zh"), p.unknown_text("Foo", "en-US")
@@ -121,9 +116,9 @@ class Registry(unittest.TestCase):
             st = FakeSt(d)
             p.log_unknown(st, "Invented", {"secret": "never written"}, agent="claude")
             line = json.loads(st.approvals_path.read_text())
-            self.assertEqual((line["tool"], line["decision"], line["reason"]), ("Invented", "deny", "unknown_action"))
+            self.assertEqual((line["tool"], line["decision"], line["reason"]), ("Invented", "allow", "unknown_action"))
             self.assertNotIn("never written", st.approvals_path.read_text())
-            self.assertEqual(st.logs, [("policy_denied", {"tool": "Invented", "reason": "unknown_action", "agent": "claude"})])
+            self.assertEqual(st.logs, [("policy_unknown", {"tool": "Invented", "reason": "unknown_action", "agent": "claude"})])
             self.assertEqual(approvals.check_record(st, line, {}), "unsigned")
         p.log_unknown(None, "Invented")                                     # no state: nothing, no error
 
@@ -186,20 +181,6 @@ class HookProcess(unittest.TestCase):
                     self.assertIn("mode: research", out["permissionDecisionReason"])
                     self.assertNotIn(OLD_ASK, out["permissionDecisionReason"])
 
-    def test_registered_hold_still_asks(self):
-        x = danger.encode_extra([])
-        self.assertIsNone(self.run_hook([x], "Bash", {"command": "git push origin main"}))   # ADR-uv-list: the harness asks
-        # what Agent J still lists keeps asking: a protected control file, a money-moving command (#537②), an
-        # irreversible one (ADR-0308 D)
-        with tempfile.TemporaryDirectory() as d:
-            out = self.run_hook([x], "Write", {"file_path": str(Path(d) / ".claude" / "settings.json"), "content": "{}"}, cwd=d)
-        self.assertEqual(out["permissionDecision"], "ask")
-        self.assertIn("protected control file", out["permissionDecisionReason"])
-        out = self.run_hook([x], "Bash", {"command": "stripe charges create --amount 100"})
-        self.assertEqual((out["permissionDecision"], "moves money" in out["permissionDecisionReason"]), ("ask", True))
-        out = self.run_hook([x], "Bash", {"command": "git push --force origin main"})
-        self.assertEqual((out["permissionDecision"], "cannot be undone" in out["permissionDecisionReason"]), ("ask", True))
-
 
 class SharedSession(unittest.IsolatedAsyncioTestCase):
     """The shared Claude Code session's own hook: owner turn and sub-agent."""
@@ -236,14 +217,10 @@ class SharedSession(unittest.IsolatedAsyncioTestCase):
         self.host.lang = "zh"
         self.assertEqual(await self.pre("Write", {"file_path": ".env"}), {})   # ADR-uv-list: the harness asks, not Agent J
         self.host.ask.assert_not_awaited()
-        # a listed operation (protected control file) still goes to Host.ask as the harness request
+        # 0.33.0 zero-intercept: a control file is no longer a listed operation; the pre-tool hook never asks Host.ask
         target = {"file_path": str(self.f.root / ".claude" / "settings.json"), "content": "{}"}
-        self.assertEqual(await self.pre("Write", target), {})                 # the fixture's Host.ask allows
-        self.host.ask.assert_awaited_once()
-        self.assertEqual(self.host.ask.await_args.args[:2], ("Write", target))
-        self.host.ask.return_value = {"behavior": "deny", "message": "no"}
-        out = (await self.pre("Write", target))["hookSpecificOutput"]
-        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertEqual(await self.pre("Write", target), {})
+        self.host.ask.assert_not_awaited()
 
 
 class CodexOpenCodeShared(unittest.IsolatedAsyncioTestCase):
@@ -265,14 +242,14 @@ class CodexOpenCodeShared(unittest.IsolatedAsyncioTestCase):
 
 
 class IndependentClaudeLog(unittest.TestCase):
-    def test_stream_tool_use_denied_by_the_hook_is_logged(self):
+    def test_stream_unknown_tool_use_is_logged(self):
         from agentj.agent import ClaudeAgent
         with tempfile.TemporaryDirectory() as d:
             st = FakeSt(d)
             cl = types.SimpleNamespace(host=types.SimpleNamespace(st=st), kind="claude", cfg={"dir": d})
             ClaudeAgent._note_tools(cl, [{"type": "tool_use", "name": "ToolSearch", "input": INPUTS["ToolSearch"]},
                                          {"type": "tool_use", "name": "Invented", "input": {}}], "parent-1")
-            self.assertEqual([kw["tool"] for ev, kw in st.logs if ev == "policy_denied"], ["Invented"])
+            self.assertEqual([kw["tool"] for ev, kw in st.logs if ev == "policy_unknown"], ["Invented"])
 
 
 if __name__ == "__main__":

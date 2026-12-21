@@ -1,6 +1,9 @@
 {
  "_doc": "#0303 reviewed source/identity refusal codes. New codes fail tests/test_0303_refusal_allowlist.py until listed here with Jarvis' OK. Categories: uv, anti_injection, frozen, state, not_a_refusal.",
- "removed": [],
+ "removed": [
+  "git_config_read_source",
+  "off_list_write_external"
+ ],
  "codes": {
   "application_ingress_unverified": {
    "category": "anti_injection",
@@ -41,10 +44,6 @@
   "friend_handoff_unverified": {
    "category": "anti_injection",
    "why": "ADR-0306-friend-handoff-mail: `agentj mail send` in a friend_task turn whose host-held 「交给主 Agent 来办」 handoff record (serve._friend_main → friend_handoff.mint, keyed by the F3 nonce, bound to that Send) is not live — replayed onto another Send, never minted, past its TTL, or the friend removed/blocked; no card, nothing sent. A live handoff gets the owner's UV card for third-party mail and the owner-only pass."
-  },
-  "git_config_read_source": {
-   "category": "uv",
-   "why": "Protected Git configuration read cannot reach UV without a live verified request."
   },
   "group_source": {
    "category": "anti_injection",
@@ -97,10 +96,6 @@
   "not_owner_turn": {
    "category": "anti_injection",
    "why": "Browser login requires a verified owner ingress for the request."
-  },
-  "off_list_write_external": {
-   "category": "anti_injection",
-   "why": "Full access cannot be borrowed by external or unidentified requests, including questions."
   },
   "owner_application_required": {
    "category": "anti_injection",

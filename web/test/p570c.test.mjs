@@ -75,7 +75,9 @@ test('wording (TERMS P555): 「Agent J 主机」, never a bare 电脑; no Face I
   }
   assert.match(zh['p570c.migText'], /Agent J 主机自己的系统定时/);
   assert.match(zh['p570c.migText'], /不经手机审批/);
-  assert.match(zh['p570c.migText'], /花钱、删数据等步骤也不再问/);
+  // vr-033-zero-intercept-1221g: Agent J asks about spending or deleting nowhere, so the sheet no longer contrasts against it.
+  assert.match(zh['p570c.migText'], /非只读任务以完全权限运行/);
+  assert.doesNotMatch(zh['p570c.migText'] + en['p570c.migText'], /花钱|删数据|spending|deleting/i);
   assert.match(zh['p570c.migText'], /马上试跑一次，失败自动退回/);
   assert.match(zh['p570c.backText'], /保持停用/);
   assert.match(zh['p570c.backText'], /「启用」/);

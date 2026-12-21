@@ -121,15 +121,15 @@ class DeadCards(Base):
         self.assertEqual(self.cards(), [])
         self.assertFalse(receipt['approval_card_shown'])
         self.assertEqual(receipt['source'], 'owner_terminal')
-        self.assertEqual(receipt['reason'], 'off_list')
-        self.assertEqual(self.last()['reason'], 'off_list')
+        self.assertEqual(receipt['reason'], 'harness')
+        self.assertEqual(self.last()['reason'], 'harness')
         self.assertEqual(self.last()['decision'], 'allow')
         # The audit still identifies the external caller independently of the display snapshot.
         with mock.patch.object(self.host.agent, 'native_source', provenance.email_guest('guest@example.test')):
             guest = self.ask('rm -rf /home/owner/data', batch=False, always_ask=True)
         self.assertEqual(guest['behavior'], 'allow')
         self.assertEqual(self.last()['source'], 'external_channel')
-        self.assertEqual(self.last()['reason'], 'off_list')
+        self.assertEqual(self.last()['reason'], 'harness')
         self.assertEqual(self.last()['decision'], 'allow')
         self.assertEqual(self.cards(), [])
 
@@ -148,6 +148,6 @@ class DeadCards(Base):
         self.assertEqual(self.cards(), [])
         self.assertFalse(receipt['approval_card_shown'])
         self.assertEqual(receipt['source'], 'owner_terminal')
-        self.assertEqual(receipt['reason'], 'off_list')
-        self.assertEqual(self.last()['reason'], 'off_list')
+        self.assertEqual(receipt['reason'], 'harness')
+        self.assertEqual(self.last()['reason'], 'harness')
         self.assertEqual(self.last()['decision'], 'allow')

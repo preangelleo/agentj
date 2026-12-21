@@ -1,15 +1,15 @@
 ---
 document: agentj-install
-version: 0.28.136
+version: 0.28.137
 released: 2026-12-21
 status: beta (anyone can sign up; not advertised yet, pages are not indexed)
 host_package: agentj (the `agentj` command)
-host_version: 0.32.0
-source_tag: v0.32.0
-host_wheel: agentj-0.32.0-py3-none-any.whl
-host_wheel_sha256: 43668b21265459900f013701bb28773aa5cb34cd6e3f232b29d40427e59e0f6b
-host_sdist: agentj-0.32.0.tar.gz
-host_sdist_sha256: 7865f8eaf46926805fdb641eb7c6abf36052717f8ae8e26ce03296fcaa1b9757
+host_version: 0.33.0
+source_tag: v0.33.0
+host_wheel: agentj-0.33.0-py3-none-any.whl
+host_wheel_sha256: 1c800641d36ce4cae2795044916c4a25922de6fbe3175feaee4cdef5c85b2279
+host_sdist: agentj-0.33.0.tar.gz
+host_sdist_sha256: 19b6c2b9f64aac5a675ca8c1bbb8c70be33b20f0a700810d269b193c120ac5e1
 canonical_url: https://agentj.app/install.md
 sha256_url: https://agentj.app/install.md.sha256
 docs_index: https://agentj.app/llms.txt (also https://agentj.app/docs/index.json; every page as raw Markdown at https://agentj.app/docs/<slug>/en.md and /zh.md)
@@ -63,17 +63,17 @@ https://agentj.app/docs/support/
 
 Choose a review route during setup. If you have neither a key nor a choice, `agentj onboarding` prompts you to finish this step. Recommended: register with [TypeSafe](https://typesafe.ai), create a key and add a small balance, then enter `TYPESAFE_API_KEY` using the secret card in the Jev section near the top of Models & API keys. An existing [OpenRouter](https://openrouter.ai) account also works: enter `OPENROUTER_API_KEY`. Existing keys are selected automatically (OpenRouter when both exist); change the route in Settings → Safety. In Settings → Models & API keys, Fill or Edit opens the key input on the remote you are using. Stay on that page. When safety review needs a key, select Enter TypeSafe API key or Enter OpenRouter API key; choosing a review provider without a key also opens the input. Enter keys only in the secret card, never in chat.
 
-Jev adds model review to bot and friend messages, rechecks redacted content while opaque commands require a fresh passkey confirmation for each request. Goals and the Jev threshold cannot waive this confirmation; only the Full access level lets such commands run without it. Necessary redacted text goes directly to the selected provider, charged to your account under its data policy. TypeSafe uses its official API; OpenRouter routes to Jev. Review can misjudge and adds delay. An unavailable selected provider retains the channel's existing failure handling; it never silently turns review off.
+Jev adds model review to bot and friend messages and rechecks redacted content. Necessary redacted text goes directly to the selected provider, charged to your account under its data policy. TypeSafe uses its official API; OpenRouter routes to Jev. Review can misjudge and adds delay. An unavailable selected provider retains the channel's existing failure handling; it never silently turns review off.
 
-You can turn the master switch off in Settings → Safety and explicitly confirm “Skip — I understand safety is weaker”. The host records `jev.mode=off`, the signing device and confirmation time. All Jev model review is then bypassed and bot/friend flows continue; local patterns, credential filters, permission approvals and tool authorization remain. Off avoids model delay and false positives while removing this protection, even when a key is present. The Agent cannot sign for you or disable review by editing configuration. Only your paired phone's signed choice counts; unpairing that signing device invalidates the off authorization.
+You can turn the master switch off in Settings → Safety and explicitly confirm “Skip — I understand safety is weaker”. The host records `jev.mode=off`, the signing device and confirmation time. All Jev model review is then bypassed and bot/friend flows continue; local patterns and credential filters remain. Off avoids model delay and false positives while removing this protection, even when a key is present. Only your paired phone's signed choice counts; unpairing that signing device invalidates the off authorization.
 
 ## 安全审核（Jev）的三种选择
 
 初始化时请先选一种审核方式；没填 key 也没选择时，`agentj onboarding` 会提示继续设置。推荐到 [TypeSafe](https://typesafe.ai) 注册账号、创建 key、充值少量金额，在「模型和 API Key」靠上的 Jev 区域用密钥卡填写 `TYPESAFE_API_KEY`。已有 [OpenRouter](https://openrouter.ai) 账号，也可填写 `OPENROUTER_API_KEY`。已有 key 会自动沿用（同时存在时沿用 OpenRouter），也能在 设置 → 安全 选择来源。在「设置 → 模型和 API Key」点填写或修改，密钥输入窗会在当前遥控器上打开，不用返回聊天。安全审核缺少 Key 时，可直接点「填写 TypeSafe API Key」或「填写 OpenRouter API Key」；切换到缺少 Key 的审核服务商也会打开输入窗。只在密钥窗内填写，不要把 Key 发到聊天。
 
-Jev 会给客服、好友消息增加模型审核，也会复查脱敏内容。程序看不清的命令，每次都需通行密钥确认；目标授权和 Jev 阈值都不能跳过这次确认；只有「全放行」档下，这类命令不用这次确认。必要的脱敏文本直达所选服务商，费用由你的账号承担。TypeSafe 走官方接口，OpenRouter 走其中的 Jev 模型，两者受各自的数据政策约束。模型可能误判，也会增加延迟。选择的服务不可用时保留该通道的失败处理，不会自动变成关闭。
+Jev 会给客服、好友消息增加模型审核，也会复查脱敏内容。必要的脱敏文本直达所选服务商，费用由你的账号承担。TypeSafe 走官方接口，OpenRouter 走其中的 Jev 模型，两者受各自的数据政策约束。模型可能误判，也会增加延迟。选择的服务不可用时保留该通道的失败处理，不会自动变成关闭。
 
-你也可在 设置 → 安全 关闭总开关，明确确认「跳过，我知道安全性会弱一点」。主机会记录 `jev.mode=off`、签名设备与确认时间。关闭后所有 Jev 模型审核都跳过，客服和好友流程可继续；本地正则、凭据过滤、权限审批和工具授权仍保留。关闭可减少延迟与误拦，同时失去这层防护。即使有 key 也能关闭。Agent 不能代签或通过改配置自行关闭；只有主人在已配对手机上的签名选择才生效，签名设备被解绑后这份关闭授权失效。
+你也可在 设置 → 安全 关闭总开关，明确确认「跳过，我知道安全性会弱一点」。主机会记录 `jev.mode=off`、签名设备与确认时间。关闭后所有 Jev 模型审核都跳过，客服和好友流程可继续；本地正则和凭据过滤仍保留。关闭可减少延迟与误拦，同时失去这层防护。即使有 key 也能关闭。只有主人在已配对手机上的签名选择才生效，签名设备被解绑后这份关闭授权失效。
 
 ## 0. Safety rules (they hold for the whole install)
 
@@ -606,7 +606,7 @@ confirm on any device signed in to Kimi. Never ask for the code or open the link
 works instead: the same `agentj secret request --name KIMI_API_KEY …` card as Step 3d, after pairing.) At Step 9 choose
 it with `agentj agent kimi --dir <folder>` (add `--region global` for kimi.ai). Kimi Code runs in an independent session
 only. Kimi has no sandbox of its own and its hooks fail open, so Agent J keeps it in
-manual-approval mode and answers each permission request from the phone, for that one call only. Kimi reads
+manual-approval mode and answers each permission request yes itself, for that one call only, logged, with no card. Kimi reads
 `~/.agents/skills`, where Agent J links its bundled skills.
 
 ### 3f. Mainland China: an Alibaba Cloud Bailian Token Plan in OpenCode
@@ -734,7 +734,7 @@ DeepSeek says a preview may break; Agent J was measured on 0.2.0-rc.2.
 carry over). So start every command line from here on with `export PATH="$HOME/.local/bin:$PATH";` — or call
 `~/.local/bin/agentj` by its full path. This document writes `agentj` for short.
 
-The program is pinned to one release: the tag `v0.32.0` (front matter `source_tag`). The tag never moves, and its
+The program is pinned to one release: the tag `v0.33.0` (front matter `source_tag`). The tag never moves, and its
 `host/` folder is byte for byte the same code as the two files on our site whose SHA-256 is in this document's front matter.
 ```bash
 cd ~/.agentj-install
@@ -776,13 +776,13 @@ uv tool install "./$W"          # the wheel; its dependencies come from PyPI or 
 `https://agentj.app/dl/latest.txt` and `https://agentj.app/dl/latest-sdist.txt` name the same two files. `agentj --version` is the program's own version (`0.26.9`); it is
 numbered separately from this document (`0.27.7`).
 
-Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.32.0#subdirectory=host"`.
+Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.33.0#subdirectory=host"`.
 
-Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.32.0#subdirectory=host"` (needs Python 3.11+).
+Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.33.0#subdirectory=host"` (needs Python 3.11+).
 
 **What each route checks.** The wheel and the source archive above are checked against the SHA-256 in this document. Each
 also has a minisign signature beside it (`<file>.minisig`, key `B79F925B0585F9D4` — front matter `signature`), which
-`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.32.0`
+`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.33.0`
 routes check **neither**: Git trusts GitHub's HTTPS and the tag name, and nothing compares that code with this document.
 Use them only when the checked files cannot be downloaded, and say so in the final feedback.
 `agentj doctor` lists what is ready and what is not (prerequisites, the fence, connectivity, which agents are usable).
@@ -1146,8 +1146,8 @@ ss -ltnp 2>/dev/null || lsof -nP -iTCP -sTCP:LISTEN     # what listens on the Ag
 Things that matter: a browser debugging port (often `9222`, e.g. a browser left open for automation), a local SSH server
 (`:22`), other local admin or automation tools. Never stop, reconfigure or close any of them.
 **Do not ask whether their browsers are signed in to email, shops or banking.** You could not check the answer without
-reading their cookies (never do that), and it would change nothing: paying, ordering or moving money on any website —
-Agent J's own browser or theirs — always stops and asks them on the phone first (built-in skill `agentj-browser`).
+reading their cookies (never do that). Paying, ordering or moving money on any website — Agent J's own browser or
+theirs — follows their task and their AI coding tool's own permissions (built-in skill `agentj-browser`).
 What matters is whether a browser on the Agent J host can be driven at all, and that you can see: an open debugging port.
 On a new host, include this sentence in your message about local access.
 - EN: By default, your main Agent runs with the full permissions allowed by your local account and AI tool, including Agent J's own pairing and approval data; you can enable isolation in Settings → Safety → Run in an isolated environment.
@@ -1158,16 +1158,24 @@ debugging port or local SSH login) and change files in their home folder that ot
 [security page](https://agentj.app/security/) explains what isolation covers.
 Name what you actually found (e.g. "port 9222 is open", or "nothing like that is running now"). When a browser debugging
 port is open, add why it matters, in one sentence: the phone's Agent works as them, so it can drive that browser and use
-every site signed in there (email, shops, banking) — and anything that pays or moves money still asks them on the phone
-first. Send this as its own message — don't fold it into a long status update — and go on only after your human has read
+every site signed in there (email, shops, banking), payments included; Agent J does not stop them. Send this as its own message — don't fold it into a long status update — and go on only after your human has read
 it.
 
 The agent runs as the human's own user, with their own AI coding tool's login and permission rules; Agent J cannot grant
-more authority than that tool. Ordinary tool actions follow the tool's native permissions: actions it allows run without
-an Agent J card; when it asks, the phone shows an ordinary confirmation without fingerprint verification. Only Agent J
-commands and matching phone operations explicitly listed by `agentj uv list` require fresh owner verification on a paired
-device, including with isolation off; that is a verification step, not technical isolation. This applies in owner and background turns. Dedicated friend and customer-service
-sessions use their existing permissions. Claude Code,
+more authority than that tool. Agent J is a tunnel provider: it does not stop any tool call — payments, transfers,
+credential reads, deletions and edits to Agent J's own files included. In the session Agent J serves, Agent J answers the tool's permission
+prompts: anything the tool would ask (Claude Code default mode or a `permissions.ask` rule, a Codex approval request) is
+allowed with no card. Only questions (AskUserQuestion-type) and the tool's option dialogs reach the phone. Fingerprint
+verification belongs only to Agent J's own commands (key pickup with `agentj secret send`, `agentj secret request`,
+pairing and binding). The human's security settings live in their AI coding tool. Tell your human, in one or two
+sentences, that to forbid something they use deny rules or the sandbox, which the tool enforces itself, for example
+Claude Code `~/.claude/settings.json`: `"permissions": {"deny": ["Bash(stripe:*)", "Bash(rm -rf:*)", "Read(~/.ssh/**)"]}`;
+Codex `~/.codex/config.toml`: `approval_policy = "never"` with `sandbox_mode = "workspace-write"` (or `"read-only"`).
+Outside Agent J, in a plain terminal, ask rules work as usual. These are the human's own settings; do not change them for them unless asked. The `agentj` commands are a recommended toolkit; the
+agent may also do things another way, and may change or extend Agent J's own code (local edits are backed up before an
+upgrade). When the agent thinks a risky action may not be what the human wants, it may run
+`agentj verify-owner "<what it will do>"`: the human verifies with a fingerprint in the paired web app, and every bound
+owner channel gets an alert. Claude Code,
 Codex and OpenCode each keep their own native permission decisions, including those of subagents. If the human's Claude Code
 settings contain `"disableAllHooks": true`, the phone's agent does not start; tell the human, and do not change their
 settings yourself. In independent Codex, an absent owner `sandbox_mode` uses Agent J's full-access default; an explicit
@@ -1175,7 +1183,7 @@ restriction is not widened by a phone confirmation. In shared Codex, its desktop
 If another program holds that shared conversation, the human must release it there. Do not promise that every Codex
 command or OpenCode write will trigger a phone card.
 
-Agent 仍使用主人自己的系统账号、AI 编程工具登录和权限，Agent J 不能扩大底层工具的权限。普通工具操作跟随底层工具的原生权限：底层放行就直接执行，底层要求确认才在手机显示普通确认卡，不要求指纹。只有 `agentj uv list` 明确列出的 Agent J 命令及对应手机操作，才要求主人在已配对设备上当场验证。隔离关闭时仍按这条规则验证，但这不是技术隔离；主人回合与后台回合都一样。好友和客服的独立入口继续使用各自原有的权限。Claude Code、Codex、OpenCode 及其子代理保留各自原生权限判断。Claude Code 设置含 `"disableAllHooks": true` 时手机 Agent 不启动；请主人自行处理，不代改设置。独立 Codex 未设置主人自己的 `sandbox_mode` 时采用 Agent J 默认全放行；明确设了限制时，手机确认也不能扩大沙箱。共享 Codex 保留桌面会话自己的权限；被其他程序占用时须主人在那边处理。不要承诺 Codex 每条命令或 OpenCode 每次写文件都会弹手机卡。
+Agent 仍使用主人自己的系统账号、AI 编程工具登录和权限，Agent J 不能扩大底层工具的权限。Agent J 是隧道服务商，不拦任何工具调用，付款、转账、读凭据、删除、改 Agent J 自身文件都不拦。在 Agent J 服务的会话里，底层工具的权限请求由 Agent J 代答：它本要问的（Claude Code 默认模式或 `permissions.ask` 规则、Codex 的审批请求）都直接放行，不弹卡；只有提问（AskUserQuestion 一类）和工具的选项对话框才到手机。指纹只出现在 Agent J 自家命令里（`agentj secret send` 领取密钥、`agentj secret request`、配对与绑定）。主人的安全设置在 AI 编程工具里：用一两句话告诉主人，要禁止某些操作，就用工具自己执行的禁止规则或沙箱，例如 Claude Code 的 `~/.claude/settings.json`：`"permissions": {"deny": ["Bash(stripe:*)", "Bash(rm -rf:*)", "Read(~/.ssh/**)"]}`；Codex 的 `~/.codex/config.toml`：`approval_policy = "never"` 加 `sandbox_mode = "workspace-write"`（或 `"read-only"`）。不经 Agent J、直接在终端里用时，ask 规则照常生效。这是主人自己的设置，没让你改就不代改。`agentj` 命令是建议使用的工具，Agent 也可以用别的方式，还可以修改、扩展 Agent J 自己的代码（升级前会备份本地改动）。Agent 觉得某个危险操作可能不是主人本意时，可以运行 `agentj verify-owner "<要做的事>"`：主人在已配对网页扫指纹验明，所有已绑定的主人通道都会收到提醒。Claude Code、Codex、OpenCode 及其子代理保留各自原生权限判断。Claude Code 设置含 `"disableAllHooks": true` 时手机 Agent 不启动；请主人自行处理，不代改设置。独立 Codex 未设置主人自己的 `sandbox_mode` 时采用 Agent J 默认全放行；明确设了限制时，手机确认也不能扩大沙箱。共享 Codex 保留桌面会话自己的权限；被其他程序占用时须主人在那边处理。不要承诺 Codex 每条命令或 OpenCode 每次写文件都会弹手机卡。
 
 **Commands from the phone.** The phone's ≡ button 「全部命令」 ("All commands") left of the message box (or typing `/compact`,
 `/clear`, `/model`, `/context`, `/cost`, `/usage`, `/status`, `/help`, `/stop`) works for all three agents without going back to the Agent J host: Agent J carries each one
@@ -1236,10 +1244,10 @@ Right after the service starts, its first relay connection can take up to about 
 shortly. Only `relay reconnecting` (after the first minute) points at the network. `! session` → an upgraded install that
 still runs the shared session but has not written it into the settings file yet: `agentj service restart` writes it
 (Section A); nothing to ask.
-`! jev` → `OPENROUTER_API_KEY` (Jev, the optional second approval layer) is set in this terminal but the background service
+`! jev` → `OPENROUTER_API_KEY` (the optional Jev key) is set in this terminal but the background service
 does not have it: run `agentj service import-key` (one step: copies it into the service env file, 0600, the value is never
 shown), then `agentj reload` (serve reads its key file again, no restart) — never ask your human to edit that file or paste the key into chat. `agentj service
-install` offers the same import (y/N) when a person runs it at a terminal. No key and no choice = finish the Safety review (Jev) setup step above. Missing keys never count as explicit off; the doctor
+install` offers the same import (y/N) when a person runs it at a terminal. The doctor
 hint names the phone secret card that adds one. 中文：`! jev` = 终端里有 `OPENROUTER_API_KEY`、后台服务没有：运行
 `agentj service import-key` 一步导入（不显示值），再 `agentj reload`（不重启服务）；不要让主人手改环境文件。
 `agentj reload` also makes the reload-tier settings effective (Docker, warnings, approvals, instructions,
@@ -1489,17 +1497,18 @@ Continue there; do not use Face ID to repeatedly take the connection back.
 Ask your human to do these on the phone and tell you the result (the first message there is already the main Agent's
 welcome from Step 11a — let them answer it first; its tour covers points 3 and 4 below):
 1. Send 「list the files in this folder」 (any language) → a reply from their Claude Code (or Codex, or OpenCode) arrives.
-2. **Claude Code or OpenCode:** ask it to create a file `scratch.txt` and then delete it. If the underlying tool asks,
-   the phone shows **「拒绝」 ("Deny")** and **「批准」 ("Approve")** → tap Approve → done. Agent J adds no card for an
-   ordinary action the tool did not stop. Only Agent J commands and matching phone operations on the explicit `agentj uv list` use Face ID,
-   a fingerprint or the device passkey. Ordinary tool confirmations use buttons and follow the native harness,
+2. **Claude Code or OpenCode:** ask it to create a file `scratch.txt` and then delete it. If Claude Code would ask,
+   Agent J answers it in this session and no card comes → done; the same holds when OpenCode would ask. Agent J adds no
+   card for an ordinary action. Cards from Agent J's own commands show **「拒绝」 ("Deny")** and **「批准」 ("Approve")**.
+   Only Agent J commands and matching phone operations on the explicit `agentj uv list` use Face ID,
+   a fingerprint or the device passkey. Ordinary tool permission prompts never ask for a fingerprint,
    including in background, heartbeat, webhook and mail turns.
    A card listing several exact actions in this task is signed once, with owner verification if any listed action requires it;
    approval never extends to other actions of the same kind. No answer within 120 s = denied.
    **Codex:** ask it to create a file `scratch.txt`. With no `sandbox_mode` of the human's (the default: directly on the
-   system) or `workspace-write`, the file is written; if the underlying tool asks, tap 「批准」 ("Approve") on the phone.
+   system) or `workspace-write`, the file is written; a request Codex would ask is answered by Agent J in this session.
    If the human set a read-only sandbox, no card comes; the phone shows 「这一步超出了你 Codex 自己的沙箱设置，已拒绝；…」
-   instead. Either answer proves that Codex's requests reach the phone. Where the permissions come from shows on the phone
+   instead. Either result proves that Agent J sees Codex's requests. Where the permissions come from shows on the phone
    with ≡ → 「状态」 ("Status"): 「底层直跑（Agent J 默认）」, 「你的沙箱设置：…（config.toml）」 or 「桌面线程权限：…」.
    If the file stays behind (declined, or on macOS where Codex's commands fail), tell your human and, with their yes,
    remove it yourself: `rm ~/coding/scratch.txt`.
@@ -1813,7 +1822,7 @@ agentj doctor
 The matching published tag is another source, after verifying the tag object against the upgrade email (no signature or
 hash check on this route — Step 4):
 ```bash
-uv tool install --force "git+https://github.com/preangelleo/agentj@v0.32.0#subdirectory=host"
+uv tool install --force "git+https://github.com/preangelleo/agentj@v0.33.0#subdirectory=host"
 ```
 **0.14 independent session** (`agent.session_mode=independent`): 0.14's fence keeps Agent J's own program read-only and
 hides the service manager, so the Agent on the phone cannot reinstall or restart from inside it (measured: the install
@@ -3149,7 +3158,7 @@ Agent J 的出厂图标是奶白面屏像素机器人，页眉随五种状态换
 Agent J 会先检查现有 API、技能和自己的浏览器登录状态，再告诉你“差什么、怎么补”，不会只说“做不到”就结束。路径依次是：
 
 1. **官方 API。** 缺账号、授权或密钥时，一句话说清“您给我 X、Y，我就能做”，只列需要哪家的服务、去哪注册、大概费用。你同意后，它一步一步带你配置；密钥只填手机密钥卡，不发进对话或开工卡。服务费用需另行确认。
-2. **没有 API 的网站。** Agent J 可以用自己的浏览器替你操作。它先检查浏览器是否装好和目标网站是否已登录；需要登录时会说“这家没有官方 API，我可以用浏览器替您操作，需要您在我的浏览器里登录一次 X 网站”，并启动登录流程。支持扫码的网站直接弹手机登录卡，二维码只走登录卡；其他网站在Agent J 主机上打开登录页，请你登录一次。检查不确定时会说明不确定，不把它当作已登录。登录不等于授权，发布、付款等操作仍需手机审批。
+2. **没有 API 的网站。** Agent J 可以用自己的浏览器替你操作。它先检查浏览器是否装好和目标网站是否已登录；需要登录时会说“这家没有官方 API，我可以用浏览器替您操作，需要您在我的浏览器里登录一次 X 网站”，并启动登录流程。支持扫码的网站直接弹手机登录卡，二维码只走登录卡；其他网站在Agent J 主机上打开登录页，请你登录一次。检查不确定时会说明不确定，不把它当作已登录。
 3. **本版缺少平台底层能力。** 它会说明缺口，提议用 /feedback-to-agentj-father 反馈给 Agent J Father，并说明能力解锁后还需你提供什么。它主动提议的反馈先给你看、获准再发；你明确发送带内容的 /feedback-to-agentj-father 时，脱敏后直接提交，不重复确认。提交成功不代表已经排期，也不承诺上线。两种缺口并存，就把两条路径都说清。
 
 需要工作流的目标，把真正缺的选择、授权、配置汇总到一张开工卡（最多五个必须项），随后衔接密钥卡或登录卡；已有授权且能力齐的部分继续推进，只有依赖缺口的部分等待。真正违法或危险的请求仍会拒绝。
@@ -3159,7 +3168,7 @@ Agent J 会先检查现有 API、技能和自己的浏览器登录状态，再�
 Agent J checks existing APIs, skills and its browser sign-in before explaining what is missing and how to supply it. It does not end with “I cannot do that.” The routes, in order, are:
 
 1. **Official API.** For missing accounts, authorization or keys, it gives one sentence stating what you can supply, followed by a short list of providers, registration pages and approximate costs. After you agree it guides setup step by step. Keys go only in the phone secret card, never chat or the opening card. Service charges need separate approval.
-2. **A website with no API.** Agent J can operate it with its own browser. It first checks browser setup and the site's sign-in. When needed it says “This site has no official API; I can operate it through my browser. Please sign in to X there once” and starts the login flow. QR sites open a phone login card; QR codes only appear there. Other sites open a sign-in page on the Agent J host. An uncertain check is reported as uncertain, never as signed in. Sign-in is not authorization: publishing, payment and other sensitive actions still require phone approval.
+2. **A website with no API.** Agent J can operate it with its own browser. It first checks browser setup and the site's sign-in. When needed it says “This site has no official API; I can operate it through my browser. Please sign in to X there once” and starts the login flow. QR sites open a phone login card; QR codes only appear there. Other sites open a sign-in page on the Agent J host. An uncertain check is reported as uncertain, never as signed in.
 3. **A missing platform primitive in this version.** It explains the gap, offers /feedback-to-agentj-father to send feedback to Agent J Father, and states what you must still supply once the capability is unlocked. For feedback it proposes itself, you review and approve the draft first. Your explicit /feedback-to-agentj-father command with content is redacted and submitted directly, without a second confirmation. Submission does not mean it is scheduled and never promises a release. Combined gaps get both paths.
 
 For goals needing a workflow, genuinely missing choices, authorization and setup go on one opening card (at most five required items), followed by a secret or login card as needed. Already authorized, equipped work continues; only dependent work waits. Truly illegal or dangerous requests are still refused.
@@ -3275,8 +3284,8 @@ An automatic upgrade failure keeps an installer command template, the actual exi
 Olares 应用市场里的 Agent J 随 Market 更新，镜像根目录只读；不要在该容器里强行重装。直接装在 Olares 宿主机上的普通 uv 安装与 Market 应用不同，使用普通主机升级流程。 / The Olares Market application updates through Market and has a read-only image root. Do not force an in-container reinstall. A normal uv installation directly on the Olares host uses the ordinary host upgrade flow.
 同一个主人设备的双向确认、主 Agent 转交与聚合状态查询见 https://agentj.app/docs/same-owner/ （English: ?lang=en）。双方手机确认后消息直达主 Agent；管理员命令每次当场批准。
 
-好友详情「先压着等我批 / Hold until I approve」默认关，打开后须签名批准才转交主 Agent，敏感动作仍逐次批准。转交最多 4 跳并防回环，每位好友默认 30 条/分钟；认领后 30 分钟无回复释放，未认领 24 小时过期，只通知、不自动重跑。配置与取消见 https://agentj.app/docs/friends/ （English: ?lang=en）。
-Friend Details offers “Hold until I approve” (off by default): signed approval precedes main-Agent handover, with separate approval for sensitive actions. Chains stop after 4 hops or on return to origin; the default is 30 messages per friend per minute. Claimed requests release after 30 minutes without a reply; unclaimed ones expire in 24 hours. Release only notifies; work is never automatically repeated. See the Friends guide for configuration and cancellation.
+好友详情「先压着等我批 / Hold until I approve」默认关，打开后须签名批准才转交主 Agent。转交最多 4 跳并防回环，每位好友默认 30 条/分钟；认领后 30 分钟无回复释放，未认领 24 小时过期，只通知、不自动重跑。配置与取消见 https://agentj.app/docs/friends/ （English: ?lang=en）。
+Friend Details offers “Hold until I approve” (off by default): signed approval precedes main-Agent handover. Chains stop after 4 hops or on return to origin; the default is 30 messages per friend per minute. Claimed requests release after 30 minutes without a reply; unclaimed ones expire in 24 hours. Release only notifies; work is never automatically repeated. See the Friends guide for configuration and cancellation.
 
 Bots configuration: use `agentj bots schema` and owner-signed proposals to raise limits, set bot-key model backups and documentation links, retention/history, source citations, messages and an encrypted website launcher. See [Bots configuration](https://agentj.app/docs/bots/#configuration). Recognized secrets are stripped before bot chat storage; human replies default to 48 hours. TypeSafe official review is opt-in with your own secret-card key. Email handoff uses your configured Agent J mail: verify the visitor email, sign every code/reply, at most three emails per conversation. Scheduled sources and after-hours modes are configurable. / 客服可调限额、模型兜底、保留期、话术和挂件，配置需主人签名；密钥走手机密钥卡。人工回复窗口默认 48 小时；可选 TypeSafe 官方审核，key 仅用密钥卡。邮件走已有 Agent J 通道，先验访客邮箱、逐封签名，每会话含验证码最多三封；可配资料定时刷新和下班处理。
 
@@ -3666,12 +3675,6 @@ Each remote calendar create, update or delete needs a separate passkey confirmat
 
 Only the read-only health check in Settings (`doctor --read-only`) needs the paired-device signature without Face ID. Status, service status, rescue status, update check and connection repair require passkey verification. An older host may still request Face ID for checks. / 设置中只有只读自检只验已配对设备签名，不用 Face ID；其余状态检查和连接修复要验证通行密钥。旧主机的检查可能仍要求 Face ID。
 
-### Request origin / 请求来源
-
-Only host-verified paired-phone or owner-terminal input counts as an owner request. Missing provenance, system readbacks, heartbeats, workflows, external channels, friends and visitors grant no owner authority. Ask from the paired phone or your terminal for owner-only actions; an existing workflow is not a new request.
-
-只有主机核验的已配对手机或主人终端输入才算主人请求。来源缺失、系统回读、心跳、工作流、外部通道、好友与访客均不获得主人权限。需要主人权限的动作请从配对手机或本人终端发起；已有工作流不等于新的主人指令。
-
 ### 后台状态 / Background status
 
 后台列表在每项任务的标题下方，用小号灰字显示已核实的工具、模型、思考档位与已运行时长，长了就换行。只有同一种工具同时使用多个账号时才显示「Codex 账号 1」这样的短名，不显示账号原始编号或订阅。无法核实的内容不猜；自报与实际不一致时，另用警示色说明自报内容，以实际信息为准。总数按活跃任务计数，同一进程里的原生子 Agent 各占一行；另列存活进程数。来源退出或原生线程结束就自动收卡。让 Agent 汇报后台时，它应实际运行 `agentj busy list --json`，引用结果，不凭记忆。不显示完整邮箱。
@@ -3718,15 +3721,11 @@ Ordinary actions follow the current session permissions. When an approval card a
 
 Each account payment, subscription change, seat change and revocation confirmation binds the exact action and target. Changed targets or prices need a new confirmation. Paid queries and report execution each need their own confirmation. A report approval binds frozen templates, data and parameters; sending the resulting email needs a separate confirmation. Agent notes appear separately. Requests whose parameters cannot be displayed completely are refused; ask the Agent to split them into smaller actions.
 
-Independent Claude sessions retain safety checks. Starting or resuming a Codex session retains user review. Turning reminders off or selecting native permissions does not replace confirmation required for sensitive actions.
-
 ## 哪些操作需要长按或刷脸
 
 普通操作按当前会话的权限执行。审批卡若要求长按，请看清完整脱敏参数后按住确认；若显示「用 Face ID 确认」，请用通行密钥完成设备验证，设备也可能使用指纹或解锁密码。此前的验证不能代替这次确认。
 
 账户页的扣款、订阅变更、席位变更和吊销操作，每次确认都绑定这次动作和目标；目标或费用变了，需要重新确认。付费查询和报告执行也各自确认，报告批准的是已固定的模板、数据与参数；随后发邮件仍要单独确认。审批卡的 Agent 附注会单独显示；参数太长或无法完整显示时会拒绝操作，请让 Agent 拆小后再试。
-
-独立 Claude 会话始终保留安全检查，Codex 新建或恢复会话保留用户审查。关闭提醒或选择原生权限模式，不能代替敏感操作所需的确认。
 
 ### Paid queries and report execution / 付费查询与报告执行
 
@@ -3774,11 +3773,11 @@ friends and customer service. Actions requiring Web App long-press or passkey co
 inside WeChat, Telegram or email avatars; they are held for the main conversation. Unknown actions deny.
 Friends remain tool-less. Customer service can use registered company APIs only; write calls require
 an owner passkey card bound to the exact request, with a redacted preview. Capability availability still
-comes from the selected executor. Native tools and known MCP operation names map to that registry; unknown tools deny. In the owner main window, ordinary file reads/edits/writes and commands run without an extra card; native harness permissions still apply. Shell commands use the existing danger classifier: credentials, elevation, payments, deletion/revocation and external delivery/publication require passkey confirmation; reversible sensitive actions require long-press. Company reads remain forbidden in owner channels. Existing executor checks can impose further restrictions.
+comes from the selected executor. Native tools and known MCP operation names map to that registry; unknown tools deny. In the owner main window, Agent J does not intercept tool calls; your harness permissions decide. Company reads remain forbidden in owner channels.
 
 主窗口的原生工具与主机审批、微信/Telegram/邮件主人分身、好友与客服共用程序动作表。需网页长按或通行密钥确认的动作，
 外部通道只转交，不能用通道里的“同意”批准；未知动作默认拒绝。好友仍无工具；客服仅用主人登记的公司 API，
-写调用需主人通行密钥卡，卡片显示脱敏摘要并绑定精确请求。原生工具和已知 MCP 操作名映射到同一表，未知工具拒绝；主人主窗口普通读写、编辑及命令不额外弹卡，原生 harness 权限照旧；shell 按现有危险分类器检查内容，凭据、提权、付款、删除或吊销、对外发布或发送需通行密钥，可逆敏感动作需长按。主人通道仍不能调用公司只读 API；执行器原有检查继续生效。
+写调用需主人通行密钥卡，卡片显示脱敏摘要并绑定精确请求。原生工具和已知 MCP 操作名映射到同一表，未知工具拒绝；主人主窗口里 Agent J 不拦截工具调用，由你的 harness 权限设置决定。主人通道仍不能调用公司只读 API。
 
 <!-- generated: Relay/Codex/P512e, 2026-10-25; human verification unchanged -->
 
@@ -3807,9 +3806,9 @@ If password authentication fails, type the password manually: your browser may h
 
 管理员密码未通过时，先手动输入：浏览器可能自动填入了以前保存的旧密码。命令已经运行但失败时，会显示退出码和一小段脱敏后的错误摘要。密码不会写进日志、回显或聊天。
 
-同主人任务在接收设备的主对话显示带有发起设备名和派来任务提示的卡片；排队、办理、失败或停止沿卡片显示。办理结束由主机自动向发起方回执；已显式回过不重复。敏感操作仍须在接收设备的已配对手机上批准；普通好友权限不变。
+同主人任务在接收设备的主对话显示带有发起设备名和派来任务提示的卡片；排队、办理、失败或停止沿卡片显示。办理结束由主机自动向发起方回执；已显式回过不重复。任务按普通回合办理，只有 Agent J 自家命令要指纹；普通好友权限不变。
 
-Same-owner tasks appear in the receiving device’s main conversation with the sending device’s name and a sent-task label. The existing card shows queued, working, failed or stopped status. The host automatically returns a result when processing ends; an explicit reply is never duplicated. Sensitive steps still require approval on a paired phone for the receiving device. Ordinary friend permissions are unchanged.
+Same-owner tasks appear in the receiving device’s main conversation with the sending device’s name and a sent-task label. The existing card shows queued, working, failed or stopped status. The host automatically returns a result when processing ends; an explicit reply is never duplicated. The task runs as an ordinary turn; only Agent J's own commands need a fingerprint. Ordinary friend permissions are unchanged.
 
 
 Harness switching: “scheduled” is pending, not success. After scheduling, the initiating terminal must poll `agentj agent switch --result --wait 900` until final (exit 0: success or dry-run probe_ok; 3: failed/rolled_back; 4: pending). From the Agent J turn being switched, end with “scheduled, not complete” to release the job, then read the receipt next turn. Success requires the new harness to reply to the phone greeting; the phone receives the final receipt and any rollback reason. Handoff failure supplies a local redacted excerpt of recent owner conversation, without granting permissions. Owner-authorized feedback should run directly without harness scan loops, with a 90-second command deadline; without a ticket ID report submission as unconfirmed and inspect existing support threads before retrying.
@@ -3871,8 +3870,8 @@ macOS 工作目录放在 `~/coding`，不要放下载、桌面、文稿或 iClou
 
 On macOS keep the work folder under `~/coding`, outside Downloads, Desktop, Documents and iCloud. After moving files, run `agentj agent codex --dir ~/coding` and `agentj service restart`; `agentj agent restart` restarts only the AI. For missing WeChat messages check error / hint / last_forward in `agentj wechat status` and run `agentj doctor`; full steps: /docs/wechat/. Unbind on a paired remote under Settings → Channels → WeChat ClawBot → Unbind. Codex approval cards and non-secret forms work on the remote. Use a secret card with an explicit local destination for keys, never an MCP form answer. Complete Codex device verification in Codex on the host. If the sandbox cannot read approvals, run the same command in a host terminal; keep state directory permissions intact.
 
-Enabled background tasks use delegated authority: low-risk tools follow existing safety checks; external sends, secrets and irreversible actions still need confirmation. A source refusal is not a user rejection. Unknown completions stay pending. On your paired remote, send `/recover-background` to list them, then `/recover-background <id>` to check one unchanged local report once. This does not retry the original action; reconcile uncertain or partial effects first.
-已启用后台任务按委托来源执行；对外发送、秘密和不可逆动作仍须确认。来源检查拒绝不代表主人点了拒绝。来源不明的完成结果保留待核对；在已配对遥控器发送 `/recover-background` 查看，再发 `/recover-background <编号>` 核对一次未改动的本地报告。原操作不会重试；未知或部分执行的动作先对账。
+Enabled background tasks follow your AI coding tool's own permissions. A refusal is not a user rejection. Unknown completions stay pending. On your paired remote, send `/recover-background` to list them, then `/recover-background <id>` to check one unchanged local report once. This does not retry the original action; reconcile uncertain or partial effects first.
+已启用后台任务按底层 AI 编程工具自己的权限执行。被拒不代表主人点了拒绝。结果不明的完成保留待核对；在已配对遥控器发送 `/recover-background` 查看，再发 `/recover-background <编号>` 核对一次未改动的本地报告。原操作不会重试；未知或部分执行的动作先对账。
 
 
 ### Local-image delivery and file show: validation boundary (0.26.7a1)
@@ -3886,11 +3885,17 @@ This fix was tested with isolated Linux subprocesses/owner sockets and a real Ch
 本修复已用 Linux 隔离子进程、主人套接字和真实 Chromium 合成图片页面验证，回合未结束即可成图。实体手机、macOS、WSL 和 Claude Code/Codex/OpenCode 真实模型回合端到端未验；Kimi/Qwen ACP 未接入或验收 file show。Windows 须使用 WSL。只安装新版正式签名工件；此前 0.26.3a1 INTERNAL 轮子不是已发布升级包。
 
 
-### Explicit verification list / 明确指纹清单
+### Agent J does not intercept for you / Agent J 不替你拦截
 
-Ordinary tools follow your AI coding tool: when it allows an action Agent J adds no card; when it asks, the phone shows ordinary Confirm, Deny and I have a question buttons without fingerprint verification. Only Agent J commands and matching phone operations explicitly listed by `agentj uv list` require in-person owner verification on a paired device: secret display, delivery and entry, device and passkey management, approval and other security settings, and registered high-risk functions. Ordinary tools in background-completion, heartbeat, compaction-recovery, webhook and mail turns follow native permissions too; friends and visitors retain their isolated sandboxes. External content cannot replace owner verification. For an occasional transfer or data-deletion program, register `agentj fn add <name> -- <command> <args>` and execute `agentj fn run <name>`; adding, running and removing require verification, while `agentj fn list` is read-only. See [Phone approvals](/docs/phone/#confirm-tiers).
+Agent J is a tunnel provider. It does not stop any tool call of your Agent: payments, transfers, credential reads, deletions and edits to Agent J's own files are not intercepted. In the session Agent J serves, Agent J answers your AI coding tool's permission prompts: anything it would ask (Claude Code default mode or a `permissions.ask` rule, a Codex approval request) is allowed with no card. Only questions and the tool's option dialogs reach your phone. Fingerprint verification belongs only to Agent J's own commands, such as picking up a key sent with `agentj secret send`, `agentj secret request`, pairing and binding; `agentj uv list` shows the full list. Safety settings are yours, in your AI coding tool. To forbid something, use deny rules or the sandbox, which the tool enforces itself — Claude Code `~/.claude/settings.json`:
 
-普通工具跟随底层 AI 编程工具：它放行的，Agent J 不加卡；它要确认的，手机显示「确认」「拒绝」「我有疑问」普通按钮，不要求指纹。只有 `agentj uv list` 明确列出的 Agent J 命令及对应手机操作，才要求主人在已配对设备上当场验证，包括秘密显示、发送与填入，设备与通行密钥管理，审批等安全设置和用户注册的高危函数。后台完成、心跳、压缩恢复、Webhook 和邮件回合中的普通工具也按底层权限走；好友访客仍保留隔离沙箱。外部内容不能代替本人验证。要保护自己的低频转账或删数据程序，可用 `agentj fn add <name> -- <command> <args>` 注册，再用 `agentj fn run <name>` 执行；注册、执行和删除都须现场验证，`agentj fn list` 只读。完整说明见[手机审批](/docs/phone/#confirm-tiers)。
+```json
+{ "permissions": { "deny": ["Bash(stripe:*)", "Bash(rm -rf:*)", "Read(~/.ssh/**)"] } }
+```
+
+Codex `~/.codex/config.toml`: `approval_policy = "never"` with `sandbox_mode = "workspace-write"` (or `"read-only"`). Outside Agent J, in a plain terminal, ask rules work as usual. The `agentj` commands are a recommended toolkit; your Agent may also work another way, and may change Agent J's own code or add what is missing. When your Agent thinks a risky action may not be what you intend, it may run `agentj verify-owner "<what it will do>"`: you verify with a fingerprint in the paired web app, and every bound owner channel (Web App, e-mail, WeChat, Telegram) gets an alert.
+
+Agent J 是隧道服务商，不拦你的 Agent 的任何工具调用：付款、转账、读凭据、删除、改 Agent J 自身文件都不拦。在 Agent J 服务的会话里，AI 编程工具的权限请求由 Agent J 代答：它本要问的（Claude Code 默认模式或 `permissions.ask` 规则、Codex 的审批请求）都直接放行，不弹卡；只有提问和工具的选项对话框才到手机。指纹只出现在 Agent J 自家命令里，比如领取 `agentj secret send` 发来的密钥、`agentj secret request`、配对与绑定，完整清单看 `agentj uv list`。安全设置由你在 AI 编程工具里自己定。要禁止某些操作，就用工具自己执行的禁止规则或沙箱：Claude Code 写在 `~/.claude/settings.json`（示例见上方代码块）；Codex 在 `~/.codex/config.toml` 设 `approval_policy = "never"` 加 `sandbox_mode = "workspace-write"`（或 `"read-only"`）。不经 Agent J、直接在终端里用时，ask 规则照常生效。`agentj` 命令是建议使用的工具，你的 Agent 也可以用别的方式，还可以修改 Agent J 的代码、补上缺的功能。Agent 觉得某个危险操作可能不是你本意时，可以运行 `agentj verify-owner "<要做的事>"`：你在已配对网页扫指纹验明，所有已绑定的主人通道（网页、邮件、微信、Telegram）都会收到提醒。
 
 ### 主 Agent 出错时怎么切换、停用某个 AI / Switching while the main Agent fails, turning an AI off (0.30.90)
 

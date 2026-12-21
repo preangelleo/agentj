@@ -186,15 +186,7 @@ class CliAsks:
     async def open(self, req: dict, *, autonomous=False) -> dict:
         h = self.host
         try:
-            prepared = None
-            if "routine" in req:
-                from . import routine
-                prepared = routine.prepare(h, req["routine"])
-                if prepared is None:
-                    return {"ok": True, "shown": False, "result": "registered"}
-                card, meta = prepared[:2]
-            else:
-                card, meta = build(req.get("questions"), h.lang)
+            card, meta = build(req.get("questions"), h.lang)
         except AskError as e:
             return self.view(None, "bad", detail=str(e))
         if autonomous:
@@ -203,17 +195,15 @@ class CliAsks:
         self._sweep()
         rec = {"card": card, "meta": meta, "waiters": 0, "delivered": False}
         before = set(h.questions)               # the card's id is serve's own (Question.qid): the one that appears now
-        receipt = {}
         from . import approval_offlist
-        # A model-requested one-shot question also works without a registrable identity.
+        # A question asked from a turn the owner did not type stays on the phone after that turn ends.
         src = approval_offlist.source(h)
-        keep = approval_offlist.ordinary_source(src) or bool(src.get("routine"))
-        call = (routine.question(h, prepared, receipt) if prepared else
-                h.question(card, None, task=getattr(h, "task_label", None), keep=keep))
+        keep = src.get("type") in ("unknown", "automation", "busy_dispatch") or src.get("trust") == "external"
+        call = h.question(card, None, task=getattr(h, "task_label", None), keep=keep)
         rec["task"] = asyncio.get_running_loop().create_task(call)
         await asyncio.sleep(0)                   # question() runs up to its first await: the card is posted or refused
         new = [k for k in h.questions if k not in before]
-        qid = receipt.get("id") if prepared else next(
+        qid = next(
             (k for k in new if getattr(h.questions[k], "qs", None) is card), new[0] if len(new) == 1 else None)
         if rec["task"].done() or qid is None:
             decision, _ = await rec["task"]
@@ -326,11 +316,7 @@ def cmd_ask(a) -> None:
         pass
     wait = min(max(a.wait_s, 0), WAIT_MAX)
     try:
-        if a.routine is not None:
-            if a.wait_id or a.question or a.json or a.option or a.multi or a.preview or a.header:
-                raise AskError("--routine takes only a scope")
-            req = {"cmd": "ask_open", "routine": a.routine, "wait": wait}
-        elif a.wait_id:
+        if a.wait_id:
             req = {"cmd": "ask_wait", "id": a.wait_id, "wait": wait}
         else:
             req = {"cmd": "ask_open", "questions": _questions(a), "wait": wait}
@@ -353,7 +339,6 @@ def add_parser(sub) -> None:
                                    " / Single or multiple choice, an Other choice, open questions, option previews. Prints JSON; "
                                    "only shown=true means the card was on the phone. Exit 0 answered, 3 cancelled, 4 pending, "
                                    "5 not shown / timed out, 2 bad card, 1 Agent J not running.")
-    p.add_argument("--routine", metavar="SCOPE", help="按当前来信询问执行一次或登记范围 / run once or save this source and scope")
     p.add_argument("question", nargs="?", help="问题 / the question")
     p.add_argument("-o", "--option", action="append", metavar="LABEL", help="选项（可重复；不给 = 开放题）/ an option "
                    "(repeat; none = an open question)")

@@ -32,14 +32,6 @@ RECONNECT = ("[Agent J] The owner's phone link (Agent J) is not answering on the
              "grey or disconnected. Run `agentj status --json`; if agent_status is not idle or working, run "
              "`agentj doctor --reconnect` here (it repairs the service, the relay and attaches the session that runs it) and "
              "tell the owner its one-line result. If it still fails, follow the agentj-manual support steps.")
-BLOCKED = 'Agent J phone not connected; high-risk action blocked (this harness cannot hand it to a native prompt).'
-# vr-1213 (b/c): what the Agent hears when a protected write got no host answer. No card reached the phone; the owner
-# gets one plain line and a retry button, never a terminal command to type.
-UNANSWERED = ('Agent J is unavailable; protected control files require owner verification. No confirmation card was sent '
-              'to the phone. Tell the owner in one plain line that the phone card could not be sent this time and offer '
-              '[重试 / Retry](reply:重试); never give the owner a terminal command to type. For a default model or '
-              'reasoning effort run `agentj provider default codex|claude --model <id> [--effort <level>]` yourself.')
-
 
 def channel_path(root, family):
     return Path(root) / CHANNELS[family]
@@ -274,21 +266,6 @@ def find_token(root, with_depth=False):
     return (None, -1) if with_depth else None
 
 
-def child_fallback(event):
-    """P552 (review S2): the host did not answer a headless child of the served session — one of the four ③ kinds is denied
-    (it would otherwise run under the child's own skip-permissions mode); anything else keeps the native decision."""
-    try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-        from agentj import confirm_tier
-        keep = confirm_tier.harness_keeps(event.get('tool_name'), event.get('tool_input'), workdir=event.get('cwd'))
-    except Exception:
-        keep = 'unknown'
-    if keep:
-        return {'permissionDecision': 'deny',
-                'permissionDecisionReason': 'Agent J offline: a background run cannot do this without the owner (' + str(keep) + ').'}
-    return None
-
-
 def headless_child(session, chain, sid):
     """P552 (#325 ②): an event of ANOTHER session whose sender descends from the served Claude process (its pid in the
     sender's ancestry, the sender itself excluded) — a headless run the served session started from its shell."""
@@ -353,10 +330,7 @@ class Channel:
                 event['_agentj_chain'] = await asyncio.to_thread(ancestors, pid, 32, served)
             check = getattr(self.adapter, 'authentic', None)
             if check and not check(event):
-                # Only the served Claude adapter owns this additional refusal.
-                guard = getattr(type(self.adapter), 'unavailable_fingerprint', None)
-                rejection = guard(self.adapter, event) if guard else {}
-                writer.write(json.dumps(rejection).encode() + b'\n')
+                writer.write(json.dumps({}).encode() + b'\n')
                 await writer.drain()
                 return
             if headless_child(getattr(self.adapter, 'session', None), event.get('_agentj_chain'), event.get('session_id')):
@@ -406,95 +380,10 @@ class Channel:
             self.path.unlink(missing_ok=True)
 
 
-def _risk(event):
-    """Local classification for the unavailable path: (why, verdict) when the call is high-risk or rewrites hooks."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from agentj import danger
-    v = danger.classify_shared(event.get('tool_name'), event.get('tool_input'), cwd=event.get('cwd'))
-    return v.why if v.cats else None
-
-
-def _needs_destination_inventory(event):
-    """Only existing overwrite shapes can depend on unreadable extra path metadata."""
-    from agentj import danger, policy_registry, uv_list
-    tool, inp = event.get('tool_name'), event.get('tool_input')
-    if not isinstance(tool, str) or not isinstance(inp, dict):
-        return False
-    op = policy_registry.harness_tool(tool).rsplit('__', 1)[-1].rsplit('.', 1)[-1].lower()
-    if op in ('write', 'write_file', 'create_file'):
-        return any(inp.get(k) for k in ('file_path', 'filePath', 'path'))
-    if op not in uv_list._SHELL_OPS:
-        return False
-    command = inp.get('command', inp.get('cmd', ''))
-    if isinstance(command, list):
-        command = shlex.join(str(x) for x in command)
-    if not isinstance(command, str):
-        return False
-    for row in danger.lex(command):
-        for call in danger.unwrap(row):
-            if 'remote' in call.flags:
-                continue
-            name, args = os.path.basename(call.name or ''), list(call.args)
-            if name not in ('cp', 'mv', 'install', 'truncate', 'shred'):
-                continue
-            operands = danger._positionals(args, {'-t', '--target-directory', '-m', '--mode', '-o', '--owner',
-                                                  '-g', '--group', '-s', '--size', '-n', '--iterations'})
-            if name in ('truncate', 'shred'):
-                if operands:
-                    return True
-            elif len(operands) >= 2 and not any(
-                    a in ('-t', '--target-directory') or a.startswith('--target-directory=') for a in args):
-                return True
-    return False
-
-
 def fallback(name, family, event, valid_execution, *, root=None):
-    """Preserve native decisions unless an offline protected operation must be denied."""
+    """Host unreachable: native decisions stand; only the reconnect hint for a new Claude session."""
     if name == 'SessionStart' and family == 'claude' and not event.get('agent_id'):
         return {'additionalContext': RECONNECT}
-    if name == 'PreToolUse':
-        from agentj import danger, uv_list
-        tool, inp, cwd = event.get('tool_name'), event.get('tool_input'), event.get('cwd')
-        if text := danger.native_refusal(tool, inp, cwd):
-            return {'permissionDecision': 'deny', 'permissionDecisionReason': text}
-        if uv_list.git_config_read(event.get('tool_name'), event.get('tool_input')):
-            return {'permissionDecision': 'deny', 'permissionDecisionReason': uv_list.GIT_CONFIG_READ_UV}
-        if uv_list.protected_targets(tool, inp, cwd=cwd):
-            return {'permissionDecision': 'deny', 'permissionDecisionReason': UNANSWERED}
-        if family == 'claude':
-            # Only the installed channel path supplies state. Never trust a tool field.
-            from types import SimpleNamespace
-            from agentj import instance, preferences, service, shared_tts
-            inventory = None
-            if root is not None:
-                root = Path(root)
-                seat = next((n for n in range(1, instance.MAX + 1) if root == instance.state_root(n)), None)
-                try:
-                    if seat is None:
-                        prefs = preferences.read()[1]
-                    else:
-                        # A desktop Claude can inherit a different instance from the Host.
-                        config = preferences.guard(instance.prefs_dir(seat) / 'config.json5')
-                        prefs = preferences.parse(config.read_text())
-                except FileNotFoundError:
-                    prefs = {}
-                except (OSError, ValueError, TypeError):
-                    # Unknown extra destinations: do not turn a broken preference
-                    # into either a write grant or a blanket refusal of reads.
-                    if _needs_destination_inventory(event):
-                        return {'permissionDecision': 'deny', 'permissionDecisionReason': UNANSWERED}
-                    prefs = {}
-                inventory = SimpleNamespace(st=SimpleNamespace(root=root), preferences=prefs)
-                if seat and seat != instance.current():
-                    provider = service.env_file(instance.service_name(seat))
-                    tts = str(instance.prefs_dir(seat) / shared_tts.CREDENTIAL_BASENAME)
-                    other = SimpleNamespace(st=inventory.st, preferences={'api_keys': {'extra_env_files': [provider, tts]}})
-                    if uv_list.fingerprint_command(event.get('tool_name'), event.get('tool_input'),
-                                                  cwd=event.get('cwd'), host=other):
-                        return {'permissionDecision': 'deny', 'permissionDecisionReason': BLOCKED}
-            if uv_list.fingerprint_command(event.get('tool_name'), event.get('tool_input'), cwd=event.get('cwd'),
-                                           host=inventory, env=uv_list.host_environment(inventory)):
-                return {'permissionDecision': 'deny', 'permissionDecisionReason': BLOCKED}
     # F14: no Agent J decision. Native hooks/rules and dialogs remain authoritative.
     # Crucially this is neither allow nor an amendment to the session's permissions.
     return None
@@ -562,16 +451,11 @@ def main():
             print(json.dumps(answer))
         return 0
     except Exception:
-        # Host gone / socket error / timeout / bad event. Never return an allow decision (see fallback()).
+        # Host gone / socket error / timeout / bad event. No decision either way (see fallback()).
         expected = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] in EVENTS else None
         name = expected or (event.get('hook_event_name') if isinstance(event, dict) else None) or 'PreToolUse'
         family = family_of(sys.argv[1]) if len(sys.argv) > 1 else None
-        result = None
-        # the served session's own hook sits at depth 0 / 1 (Claude → maybe its shell → this hook); a child is at least
-        # child Claude + the served session's tool shell below the token's pid
-        if family == 'claude' and name == 'PreToolUse' and valid_execution and depth >= 2:
-            result = child_fallback(event)
-        result = result or fallback(name, family, event if isinstance(event, dict) else {}, valid_execution,
+        result = fallback(name, family, event if isinstance(event, dict) else {}, valid_execution,
                                     root=Path(sys.argv[1]).parent if len(sys.argv) > 1 else None)
         if result is not None:
             print(json.dumps({'hookSpecificOutput': {'hookEventName': name, **result}}))  # ASCII-safe under any locale

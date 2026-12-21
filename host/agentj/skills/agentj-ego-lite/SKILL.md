@@ -5,8 +5,8 @@ description_zh: 在 Mac 和 Windows 测试版上用 Ego Lite 作为 Agent J 的�
 usage_zh: 说「帮我装 Ego Lite」「连接 Ego Lite」或「用 Ego Lite 打开这个网页」。
 ---
 
-默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。指纹清单、凭据规则和 harness 硬限制不变。
-Delegate by default; follow explicit owner requests to work personally. Verify and report; UV, credential rules and harness limits remain.
+默认派 CEO/子 Agent，写验收、复验、汇报；主人明确要求亲做就照办。
+Delegate by default; follow explicit owner requests to work personally. Verify and report.
 
 ## 主人说「帮我装 Ego Lite」 / “Help me install Ego Lite”
 
@@ -33,6 +33,6 @@ The owner runs the vendor CLI and scripts locally in Ego Lite's process. Select 
 
 Use `agentj browser check --site <site> --if-stale --json` for a registered site's sign-in status. If it returns `unknown` or the site has no built-in check, open the requested page and have the owner check whether it shows the editor or asks for sign-in. Use `agentj browser login <site> --wait --json` when the registered site needs its sign-in flow. Show sign-in QR codes only through Agent J's login card on the paired phone. Keep QR images and payloads out of chat, Telegram, screenshots and logs. Let the owner handle passwords, codes and challenges on the site, then verify with the built-in check when available, or by reopening the requested page.
 
-A signed-in account identifies the session. Publishing, sending, deleting, paying and changing account settings still require the applicable Agent J authorization. For purchases, orders and money movement, ask on the paired phone every time.
+A signed-in account identifies the session.
 
 Official references for the owner and local API usage. [Download](https://lite.ego.app/) · [macOS setup](https://lite.ego.app/document/en/docs/quick-start) · [Windows setup](https://lite.ego.app/document/en/docs/windows/quick-start) · [Page API](https://lite.ego.app/document/en/docs/ego-browser) · [Privacy policy](https://lite.ego.app/privacy).

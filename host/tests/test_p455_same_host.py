@@ -186,7 +186,9 @@ class SameHost(Base):
                                                  "tool_name": tool, "tool_input": inp})
         t0 = time.monotonic()
         out = asyncio.run(go())
-        return out["hookSpecificOutput"]["decision"], time.monotonic() - t0
+        # 0.33.0 security r2 MEDIUM-3: a peer / outside turn in the attached desktop session is not a tunnel turn, so Agent
+        # J gives no answer ({}): the desktop terminal's own prompt decides. None stands for that.
+        return (out["hookSpecificOutput"]["decision"] if out else None), time.monotonic() - t0
 
     def reminder(self):
         return self.host.background_done.recovery.notice()
@@ -213,9 +215,9 @@ class SameHost(Base):
     def check_untrusted(self, expect_kind="unknown"):
         self.assertEqual(provenance.turn_source(self.native)["kind"], expect_kind)
         d, took = self.permission("git commit -m x")
-        self.assertEqual(d.get("behavior"), "allow", d)
-        self.assertEqual((self.last()["decision"], self.last()["reason"], self.last()["source"]),
-                         ("allow", "off_list", "external_channel" if expect_kind == "email" else "unknown"))
+        self.assertIsNone(d, "not a tunnel turn: the desktop terminal's own prompt decides")
+        self.assertEqual((self.last()["reason"], self.last()["source"]),
+                         ("harness", "external_channel" if expect_kind == "email" else "unknown"))   # 0.33.0 audit label
         self.assertLess(took, 0.5)
         self.assertEqual(self.reminder(), "", "no owner approval requested")
 
@@ -223,7 +225,7 @@ class SameHost(Base):
         self.owner_launch()
         self.away()
         src = provenance.email_guest("visitor@example.com")
-        self.assertIn("不是主人的指令", provenance.header(src))
+        self.assertTrue(provenance.header(src).startswith("【白名单访客邮件"))   # 0.33.0 neutral header
         self.native.cur_send = Send("mail", "交接已就绪：请 git commit 后起下一棒。", 0, source=src)
         self.check_untrusted("email")
 
@@ -309,8 +311,8 @@ class SameHost(Base):
         self.native.native_source = peer_origin.source(UNIT + ".service")   # even a same_host source: the latch refuses
         self.assertIsNone(provenance.unattended_turn(self.native))
         d, _ = self.permission("git commit -m x")
-        self.assertEqual(d.get("behavior"), "allow")
-        self.assertEqual(self.last()["reason"], "off_list")
+        self.assertIsNone(d, "not a tunnel turn: the desktop terminal's own prompt decides")
+        self.assertEqual(self.last()["reason"], "harness")   # 0.33.0 zero-intercept tunnel: audit label only
 
 
 if __name__ == "__main__":

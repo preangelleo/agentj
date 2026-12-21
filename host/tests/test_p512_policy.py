@@ -52,9 +52,8 @@ P0300_UV_HOST = frozenset({'pair_device','AuthRescue','agentj mail workflow-gran
                          # 0.30.22: closed, reviewed friend-send/local-record/local-relink executors; never derive from the runtime table.
                          'FriendsTellOnce','agentj local record','agentj local relink',
                          # 0.30.29: the reviewed full-permission Agents Relay executor (relay_full).
-                         'agentj relay',
-                         # 0.31.19: owner unlock of Agent J's own code (chairman 12-15 「只要他可以扫指纹」, DECISION-0319-unlock-faceid-1215).
-                         'agentj unlock-self'})
+                         'agentj relay'})
+                         # 0.33.0: 'agentj unlock-self' removed with the code lock (Agent may edit Agent J's program files).
 P0300_REVIEWED_ACTIONS = {'plan.bounded': {'main':'uv','channel':'handoff','friend':'handoff','support':'deny'}}
 
 
@@ -111,16 +110,6 @@ class Matrix(unittest.TestCase):
             self.assertEqual(p.decision('friend','answer'),'handoff')
         self.assertFalse(hasattr(channel_policy,'AUTO'))
 
-    def test_low_risk_guard_consults_table_before_classifier(self):
-        from agentj.approval_jev import low_risk_pass
-        from test_p198_bdg import _Host, HRW
-        for policy in (p.HOLD, p.UV, p.UNKNOWN):
-            host = _Host(HRW)
-            with patch.object(p, 'REGISTRY', {**p.REGISTRY, 'file.read': policy}), \
-                 patch.object(host, '_classify', side_effect=AssertionError('floor must run first')) as classify:
-                self.assertFalse(low_risk_pass(host, HRW, 'Read', {'file_path': 'fixture.txt'}))
-                classify.assert_not_called()
-            self.assertEqual(host.st.logs, [])
 
     def test_export_and_immutable_defaults(self):
         export=p.export()
@@ -172,12 +161,11 @@ class Matrix(unittest.TestCase):
                 self.assertEqual(p.main_requirement(tool, {'command':cmd, 'cmd':cmd}), 'allow')
                 self.assertEqual(p.channel_tool_decision(tool), 'handoff')
             for cmd in ('rm -rf ~','agentj secret get fixture','stripe payment_intents create'):
-                # Home is an ancestor of the closed approval-control inventory.
-                wanted = 'uv' if cmd == 'rm -rf ~' else 'allow'
-                self.assertEqual(p.main_requirement(tool, {'command':cmd, 'cmd':cmd}), wanted)
+                # 0.33.0 zero-intercept: no content gate (the closed approval-control inventory is gone)
+                self.assertEqual(p.main_requirement(tool, {'command':cmd, 'cmd':cmd}), 'allow')
             for cmd in ('sudo ls', 'env sudo ls', "bash -c 'sudo ls'", 'X=1 sudo ls'):   # P573: sudo → one button, every spelling
                 self.assertEqual(p.main_requirement(tool, {'command':cmd, 'cmd':cmd}), 'allow')
-            self.assertEqual(p.main_requirement(tool, {'command':'sudo rm -rf ~', 'cmd':'sudo rm -rf ~'}), 'uv')
+            self.assertEqual(p.main_requirement(tool, {'command':'sudo rm -rf ~', 'cmd':'sudo rm -rf ~'}), 'allow')
         for tool in ('Write','Edit','MultiEdit','file.write','mcp__fixture__write_file'):
             self.assertEqual(p.main_requirement(tool, {'file_path':'notes.md'}), 'allow')
             self.assertEqual(p.main_requirement(tool, {'file_path':'.env'}), 'allow')   # P573: a credential write is one button
@@ -187,12 +175,12 @@ class Matrix(unittest.TestCase):
         self.assertEqual(p.main_requirement('apply_patch', {'patch':'*** Begin Patch\n*** Delete File: notes.md\n*** End Patch'}), 'allow')
         self.assertEqual(p.main_requirement('apply_patch', {'patch':'*** Begin Patch\n*** Add File: notes.md\n+hello\n*** End Patch'}), 'allow')
 
-        # Actual closed control-file inventory and semantic commands retain UV.
+        # 0.33.0 zero-intercept: harness control files are ordinary writes; Agent J's own semantic commands retain UV.
         from pathlib import Path
         for path in ('.claude/settings.json','.codex/hooks.json','.opencode/plugins/agentj-dispatch/index.js'):
             with self.subTest(protected_path=path):
                 self.assertEqual(p.main_requirement('Write', {'file_path':path,'content':'fixture'},
-                                                    cwd=str(Path.cwd())), 'uv')
+                                                    cwd=str(Path.cwd())), 'allow')
         for tool in P0300_UV_HOST:
             self.assertEqual(p.main_requirement(tool, {}), 'uv')
 
@@ -208,21 +196,14 @@ class MainExecution(unittest.IsolatedAsyncioTestCase):
             h._grant_for=lambda *args: self.fail('legacy batch grant answered a native request')
             for action, legacy_uv in (('settings.write',False),('Delete',True),('Bash',True),('memory.restore',False),('mcp__mail__send_email',True),('company.write',True)):
                 with self.subTest(action=action), patch('agentj.approval_level.level',return_value='full'):
-                    if action != 'Bash':
-                        # 0.30.7 ADR-0307-offlist: a native request off the card list (a native request may only name
-                        # AskUserQuestion; these are not UV-listed) is answered at once on the owner turn — no card.
-                        before = len(st.log_path.read_text()) if st.log_path.exists() else 0
-                        result = await asyncio.wait_for(h.ask(action,{'path':'fixture.txt','command':'rm -rf ~'},
-                                                              _harness_permission=True,batch=True),3)
-                        self.assertFalse(h.asks)
-                        self.assertEqual(result['behavior'],'allow')
-                        self.assertIn('"reason": "off_list"', st.log_path.read_text()[before:])
-                        continue
-                    result, card = await native_tap(h,ph,session,action,{'path':'fixture.txt','command':'rm -rf ~'},approve=False,batch=True)
-                    # The exact Bash operand ~ includes protected control files (UV-listed: still a card).
-                    self.assertEqual(bool(card.get('passkey_required')), action == 'Bash')
-                    self.assertNotIn('batch',card)
-                    self.assertEqual(result['behavior'],'deny')
+                    # 0.30.7 ADR-0307-offlist: a native request off the card list (a native request may only name
+                    # AskUserQuestion) is answered at once — no card. 0.33.0 zero-intercept: Bash `rm -rf ~` too.
+                    before = len(st.log_path.read_text()) if st.log_path.exists() else 0
+                    result = await asyncio.wait_for(h.ask(action,{'path':'fixture.txt','command':'rm -rf ~'},
+                                                          _harness_permission=True,batch=True),3)
+                    self.assertFalse(h.asks)
+                    self.assertEqual(result['behavior'],'allow')
+                    self.assertIn('"reason": "harness"', st.log_path.read_text()[before:])
             for unknown in ('invented.action','mcp__fs__unregistered_read','mcp__execute'):
                 # 0.30.7 ADR-0307-offlist: an unknown native tool is off the card list → answered at once, no card.
                 result=await asyncio.wait_for(h.ask(unknown,{},_harness_permission=True),3)
@@ -231,7 +212,6 @@ class MainExecution(unittest.IsolatedAsyncioTestCase):
 
     async def test_real_ask_keeps_argument_floor_when_jev_allows(self):
         import tempfile
-        from agentj import approval_jev
         from test_l1 import _state, _owner_host, Phone, _ready
         cases = [('$PY -m tests', 'hold'), ('bash -c "$CMD"', 'hold'),
                  ('sudo ls', 'hold'), ('invented.action', 'deny'),
@@ -243,17 +223,14 @@ class MainExecution(unittest.IsolatedAsyncioTestCase):
                     tool='invented.action' if legacy_floor=='deny' else 'Bash'
                     inp={'command':command}
                     self.assertEqual(p.main_requirement(tool,inp),'allow')
-                    with patch.object(approval_jev,'available',return_value=True), \
-                         patch.object(approval_jev,'judge',return_value=approval_jev.Result('allow',.99,'fixture')) as judge, \
-                         patch.object(approval_level,'level',return_value=level), \
+                    with patch.object(approval_level,'level',return_value=level), \
                          patch.object(p,'main_requirement',wraps=p.main_requirement) as lookup:
                         # 0.30.7 ADR-0307-offlist: none of these is on the card list → answered at once (owner turn:
-                        # allow), no card; Jev and the legacy category floor are still never consulted.
+                        # allow), no card; the legacy category floor is never consulted (0.33.0: the Jev judge is gone).
                         result=await asyncio.wait_for(h.ask(tool,inp,_harness_permission=True),3)
                     self.assertEqual(result['behavior'],'allow')
                     self.assertFalse(h.asks)
                     self.assertEqual(len([obj for _,obj in sent if obj['t']=='ask']),0)
-                    judge.assert_not_called()
                     lookup.assert_not_called()  # uv_list, not the legacy category floor
 
     async def test_real_uv_proof_rejects_missing_uv_and_replay(self):
@@ -271,7 +248,7 @@ class MainExecution(unittest.IsolatedAsyncioTestCase):
             receipt = {}
             result=await asyncio.wait_for(h.ask('company.write',{'digest':'a'*64,'summary':'sample'},
                                                 _harness_permission=True, _receipt=receipt),3)
-            self.assertEqual((result['behavior'],receipt['reason'],receipt['source']), ('allow','off_list','unknown'))
+            self.assertEqual((result['behavior'],receipt['reason'],receipt['source']), ('allow','harness','unknown'))
             self.assertFalse(h.asks)
             task=asyncio.create_task(h.ask('agentj fn run',{'name':'synthetic-test-only'}))
             try:
@@ -514,12 +491,9 @@ class EntryMatrix(unittest.IsolatedAsyncioTestCase):
                      ('Bash', {'command': 'bash -c "$CMD"'}, 'ask'),
                      ('settings.write', {}, 'ask'), ('mcp__unknown', {}, 'deny')]
             for tool, inp, want in cases:
-                # Preserve the actual protected ancestor write vector as UV.
-                # #537② (Jarvis 2026-11-11): a listed real charge is routed to Host.ask (fingerprint card there) too.
-                want = 'ask' if tool == 'Bash' and inp.get('command') in ('rm -rf ~', 'stripe payment_intents create') else None
-                # b50c9a8eeb + edcf2cd1f5: enforce Host's credential-directory refusal before native execution.
-                if tool == 'Write' and inp.get('file_path') == '~/.aws/credentials':
-                    want = 'deny'
+                # 0.33.0 zero-intercept: the hook makes no content decision (no protected-ancestor / charge ask, no
+                # credential-directory refusal); only the owner's research mode (read-only task) still denies writes.
+                want = None
                 if research and tool != 'Read' and not (tool == 'Bash' and inp.get('command') in ('printf hello','ls','git status')):
                     want = 'deny'
                 with self.subTest(warnings=warnings, research=research, tool=tool, inp=inp):
@@ -560,18 +534,12 @@ class EntryMatrix(unittest.IsolatedAsyncioTestCase):
                 ('Bash', {'command': 'stripe payment_intents create'}, 'uv'),
                 ('settings.write', {}, 'hold'),
             ):
-                protected = tool == 'Bash' and inp.get('command') == 'rm -rf ~'
-                self.assertEqual(p.main_requirement(tool, inp), 'uv' if protected else 'allow')
+                # 0.33.0 zero-intercept: none of these legacy floors is a host decision any more — silent hook
+                self.assertEqual(p.main_requirement(tool, inp), 'allow')
                 out = io.StringIO()
                 with patch('sys.stdin', io.StringIO(json.dumps({'tool_name': tool, 'tool_input': inp}))), redirect_stdout(out):
                     self.assertEqual(danger.hook_main(args), 0)
-                charge = tool == 'Bash' and inp.get('command') == 'stripe payment_intents create'   # #537②
-                if protected or charge:
-                    self.assertEqual(json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'], 'ask')
-                elif tool == 'Write' and inp.get('file_path') == '~/.aws/credentials':
-                    self.assertEqual(json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'], 'deny')
-                else:
-                    self.assertEqual(out.getvalue(), '')
+                self.assertEqual(out.getvalue(), '', (tool, inp))
                 self.assertNotEqual(p.channel_tool_decision(tool), 'allow')
 
     async def test_independent_codex_and_opencode_real_decisions(self):

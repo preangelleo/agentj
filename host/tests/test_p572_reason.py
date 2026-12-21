@@ -128,6 +128,7 @@ class OnTheCard(Base):
     def setUp(self):
         super().setUp()
         # 0.30.7 ADR-0307-offlist: the subject is the reason on the card; keep the Bash vehicle a listed card.
+        # 0.33.0: the listed vehicle cards only on a harness PermissionRequest (_harness_permission=True below).
         from _listed_cards import listed
         listed(self, 'Bash')
         p = mock.patch.object(approval_level, "PARK_GRACE", 0.15)
@@ -136,7 +137,7 @@ class OnTheCard(Base):
         self.host.ask_ttl = 2.0
 
     def test_ask_message_carries_the_reason(self):
-        self.ask({"command": "rm -rf build", "description": "清掉旧的构建产物"})   # nobody answers: timeout, the card was sent
+        self.ask({"command": "rm -rf build", "description": "清掉旧的构建产物"}, _harness_permission=True)   # nobody answers: timeout, the card was sent
         msgs = self.cards()
         self.assertTrue(msgs, self.sent)
         self.assertEqual(msgs[-1].get("reason"), "Bash")
@@ -144,7 +145,7 @@ class OnTheCard(Base):
         self.assertIn("清掉旧的构建产物", msgs[-1]["summary"])
 
     def test_no_description_sends_empty_reason(self):
-        self.ask({"command": "rm -rf build"})
+        self.ask({"command": "rm -rf build"}, _harness_permission=True)
         self.assertEqual(self.cards()[-1].get("reason"), "Bash")
         self.assertNotIn("Agent note:", self.cards()[-1]["summary"])
 
@@ -152,12 +153,12 @@ class OnTheCard(Base):
         from agentj.heartbeat import HeartbeatSend
         self.host.sessions.clear()                    # paired, nobody online: the card parks, pushed again on connect
         self.host.agent.cur_send = HeartbeatSend(0, "〔Agent J 系统提示〕heartbeat", "k", "d")   # as test_p570 parks one
-        res = self.ask({"command": "git push origin main", "description": "清掉旧的构建产物"})
+        res = self.ask({"command": "git push origin main", "description": "清掉旧的构建产物"}, _harness_permission=True)
         self.assertEqual((res["behavior"], res["reason"]), ("deny", "timeout"), res)
         self.assertFalse(self.host.asks, "retired parked cards cannot retain a reusable answer")
         self.assertFalse([a for a in self.host.asks.values() if a.parked])
         self.host.st.remove_device(self.phone.did)
-        again = self.ask({"command": "git push origin main", "description": "清掉旧的构建产物"})
+        again = self.ask({"command": "git push origin main", "description": "清掉旧的构建产物"}, _harness_permission=True)
         self.assertEqual(again["reason"], "no_device")
 
     def test_codex_host_context_and_real_reason_are_separate(self):

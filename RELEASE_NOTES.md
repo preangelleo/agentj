@@ -1,5 +1,5 @@
-# Agent J v0.32.0
+# Agent J v0.33.0
 
-Reading mail or SSH output no longer blocks your routine work. Save a Routine to remember your choice for a specific source and action.
+Agent J is now a pure tunnel: no cards or blocks for ordinary tool calls. Forbid actions in your AI coding tool's own settings. New: agentj verify-owner.
 
-修复读邮件或 SSH 输出后误拦主人操作的问题。新增 Routine，可按来源和动作范围记住你的选择。
+Agent J 改为纯隧道：不再为普通工具调用弹卡或拦截。要禁止的操作请在 AI 编程工具自己的设置里配置。新增可选的 agentj verify-owner。

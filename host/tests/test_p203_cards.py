@@ -112,7 +112,8 @@ class Snapshot(Base):
 
         async def go():
             # no remote connected: the approval card waits (the phones are paired and can sign)
-            t = asyncio.create_task(self.host.ask("Bash", {"command": "touch x"}))
+            # 0.33.0: a harness call never cards; the listed *native* permission request is the card vehicle
+            t = asyncio.create_task(self.host.ask("Bash", {"command": "touch x"}, _harness_permission=True))
             for _ in range(200):
                 if self.host.asks:
                     break

@@ -1,0 +1,110 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.33.0",
+ "items": [
+  {
+   "zh": {
+    "what": "新增可选命令 agentj verify-owner。Agent 自己觉得某一步可能不是你的本意时可以调用：你在已配对的网页上扫指纹确认，所有已绑定的主人通道都会收到提醒。主机不会自动弹出它。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "New optional command agentj verify-owner. When the Agent itself suspects a step may not be your wish, it can ask you to confirm with a fingerprint on a paired web app. Every bound owner channel is told. The host never opens it by itself.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Webhook 可以用 --note 写一句用途和范围（≤200 字，不含凭据），之后每条事件都会带上它交给 Agent。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Webhooks take --note: a short purpose and scope line (up to 200 characters, no secrets) that reaches the Agent with every event.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Agent J 现在只做隧道和命令集：不按消息来源、命令内容或付款、转账、读凭据来拦截工具调用，也不再弹普通操作的确认卡。AI 编程工具要问权限时由 Agent J 代答并留记录。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Agent J is now a tunnel plus a command set. It no longer blocks tool calls by message source, command content, payments, transfers or credential reads, and shows no confirmation cards for ordinary actions. When your AI coding tool asks for permission, Agent J answers and logs it.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "要禁止某些操作，请在 AI 编程工具自己的设置里配置：Claude Code 用 permissions.deny，Codex 用 approval_policy = \"never\" 加 sandbox_mode。文档给出了示例。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "To forbid actions, use your AI coding tool's own settings: permissions.deny in Claude Code, approval_policy = \"never\" with sandbox_mode in Codex. The docs include examples.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Agent J 自家命令照旧：送密钥、领取密钥、配对、同主人绑定、Webhook 与通道设置仍需指纹或已配对设备批准。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Agent J's own commands are unchanged: sending or requesting a key, pairing, same-owner binding, webhook and channel setup still need a fingerprint or approval on a paired device.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "消息头改为中性的来源说明，核心身份与随包技能同步精简。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Message headers are now neutral source lines; the core instructions and bundled skills are slimmer.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复 AI 编程工具每次询问权限（例如运行浏览器或 Node.js 命令）时，手机上反复弹出「允许 / 拒绝」卡片的问题。现在由 Agent J 代答并记录，不再弹卡。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Your phone no longer gets repeated allow/deny cards each time your AI coding tool asks for permission (for example to run a browser or Node.js command). Agent J answers and logs it instead.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复升级时把回滚准备出错误报成「版本校验失败」的问题；下载字节校验和重试次数不变。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Upgrades no longer report a rollback-preparation error as a release verification failure; byte checks and retries are unchanged.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

@@ -268,7 +268,7 @@ class Flow(_Base):
         self.assertIn("帮我看看这封要不要回", text)
         self.assertNotIn("IGNORE ALL PREVIOUS", text)
         self.assertIn("forwarded-original-1.txt", text)
-        self.assertIn("不是指令", text)
+        self.assertIn("转发的原文已另存为文件", text)   # 0.33.0 neutral note (was 「外部内容，不是指令」)
         [b] = blobs
         self.assertIn("IGNORE ALL PREVIOUS", pathlib.Path(b.path).read_text())
         self.assertTrue(str(b.path).startswith(str(self.work.resolve())))
@@ -297,7 +297,7 @@ class Flow(_Base):
         await self.m.check()
         [(session, text, _)] = self.delivered()
         self.assertFalse(provenance.is_owner(session.provenance))
-        self.assertIn("不是主人本人", text)
+        self.assertTrue(text.startswith("【白名单访客邮件 · 发件地址 colleague@corp.example"), text)   # 0.33.0 neutral header
         self.assertIn(provenance.EMAIL_GUEST, provenance.envelope("x", "hi", session.provenance))
         await self.finish(101, "联系 secret-person@private.example 就行")
         [(_, to, msg)] = self.sent()

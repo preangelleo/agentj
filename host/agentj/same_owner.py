@@ -1212,9 +1212,6 @@ class SameOwner:
         # submit is queue admission only. wait_ready must claim durably before any harness delivery.
         self.queued[(fid, key)] = (agent, send)
         try:
-            if approved and not is_reply:
-                from . import routine
-                routine.attach(svc.host, send, "friend", fid)
             svc.host.agent.submit(send)
         except Exception:
             send.cancel()       # even an adapter that enqueued then raised cannot deliver this instance
