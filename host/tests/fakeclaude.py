@@ -74,14 +74,16 @@ rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientI
 settings = json.loads(arg("--settings") or "{}")
 HOOKS = [h["command"] for m in (settings.get("hooks") or {}).get("PreToolUse", []) for h in m.get("hooks", [])
          if h.get("type") == "command"]
-ALLOW = []
+ALLOW, DENY = [], []
 if os.environ.get("FAKE_CLAUDE_USER_SETTINGS"):
     with open(os.environ["FAKE_CLAUDE_USER_SETTINGS"]) as f:
-        ALLOW = (json.load(f).get("permissions") or {}).get("allow") or []
+        _perms = (json.load(f).get("permissions") or {})
+        ALLOW = _perms.get("allow") or []
+        DENY = _perms.get("deny") or []
 
 
-def allowed_by_rule(cmd):
-    for r in ALLOW:
+def _bash_rule_matches(rules, cmd):
+    for r in rules:
         m = __import__("re").fullmatch(r"Bash\((.*)\)", r)
         if not m:
             continue
@@ -91,6 +93,23 @@ def allowed_by_rule(cmd):
         if pat == cmd:
             return True
     return False
+
+
+def denied_by_rule(cmd):
+    rules = list(DENY)
+    for name in ("settings.json", "settings.local.json"):
+        p = os.path.join(os.getcwd(), ".claude", name)
+        if os.path.isfile(p):
+            try:
+                with open(p) as f:
+                    rules.extend((json.load(f).get("permissions") or {}).get("deny") or [])
+            except Exception:
+                pass
+    return _bash_rule_matches(rules, cmd)
+
+
+def allowed_by_rule(cmd):
+    return _bash_rule_matches(ALLOW, cmd)
 
 
 def hook_decision(tool, inp):
@@ -111,6 +130,8 @@ def run_one(cmd):
     """One Bash tool call as Claude Code would make it; returns the line the fake agent says."""
     tu = "toolu_" + uuid.uuid4().hex[:12]
     out({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": tu, "name": "Bash", "input": {"command": cmd}}]}})
+    if denied_by_rule(cmd):
+        return f"被 harness 拒绝（permissions.deny）：{cmd}"
     d, err = hook_decision("Bash", {"command": cmd})
     if d == "deny":
         return f"被 hook 拒绝：{err or cmd}"

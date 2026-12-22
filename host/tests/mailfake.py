@@ -100,7 +100,16 @@ class FakeIMAP:
                         sub, _, a2 = args.partition(" ")
                         sub = sub.upper()
                         if sub == "SEARCH":
-                            w(("* SEARCH " + " ".join(str(u) for u, _ in fake.mails)).rstrip().encode() + b"\r\n"
+                            criterion = a2.upper().split()
+                            matches = sorted(u for u, _ in fake.mails)
+                            if criterion != ["ALL"]:
+                                bounds = criterion[-1].split(":")
+                                lo, hi = int(bounds[0]), int(bounds[-1])
+                                if criterion[0] == "UID":
+                                    matches = [u for u in matches if lo <= u <= hi]
+                                else:
+                                    matches = matches[lo - 1:hi]
+                            w(("* SEARCH " + " ".join(map(str, matches))).rstrip().encode() + b"\r\n"
                               + tag.encode() + b" OK done\r\n")
                         elif sub in ("MOVE", "COPY") and (sub == "COPY" or "MOVE" in fake.caps.split()):
                             u, _, box = a2.partition(" ")

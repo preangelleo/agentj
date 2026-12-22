@@ -4,13 +4,25 @@ import asyncio
 import unittest
 from types import SimpleNamespace as NS
 from test_stella_codex_children import Children
-from agentj import provenance
+from agentj import approval_review, provenance
 
 
 class NativeTurn(unittest.IsolatedAsyncioTestCase):
     def make(self):
         fixture = Children('test_parent_done_child_read_passes')
-        return fixture.make()
+        a, send = fixture.make()
+        a.host.task_epoch = 'test-revocation-epoch'
+        a.host.expected_input_record = 'message:epoch:1'
+
+        async def ask(*args, **kwargs):
+            if provenance.untrusted_turn(a):
+                return {'behavior': 'deny', 'message': 'Unverified source'}
+            self.assertEqual(approval_review.snapshot(a.host)['task_record'],
+                             a.host.expected_input_record)
+            return {'behavior': 'allow'}
+
+        a.host.ask.side_effect = ask
+        return a, send
 
     def input(self, a, kind='started', ident='spawn', turn=None):
         a._on_note('item/started', {'threadId': a.tid, 'turnId': turn or a.turn_id, 'item': {
@@ -23,6 +35,7 @@ class NativeTurn(unittest.IsolatedAsyncioTestCase):
     def next_owner(self, a):
         previous = a.cur_send or a._child_sources['child']['send']
         a.turn_id = 'owner-2'
+        a.host.expected_input_record = 'message:epoch:2'
         a.cur_send = NS(source=provenance.phone(), device='phone', state='delivered',
             approval_origin=dict(previous.approval_origin, message_id=2, root_message_id=2, task_record='message:epoch:2'))
 

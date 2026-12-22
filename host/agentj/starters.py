@@ -38,8 +38,10 @@ def wdb_folders(root: Path) -> list[str]:
         entries = sorted(os.scandir(root), key=lambda e: e.name)
     except OSError:
         return out
+    from . import mac_folders
+    skip = mac_folders.excluded(root)
     for e in entries:
-        if e.name.startswith(".") or e.name in SKIP_DIRS or not e.is_dir(follow_symlinks=False):
+        if e.name.casefold() in skip or e.name.startswith(".") or e.name in SKIP_DIRS or not e.is_dir(follow_symlinks=False):
             continue
         if is_wdb(Path(e.path)):
             out.append(e.name)

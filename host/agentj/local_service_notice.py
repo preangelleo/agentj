@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-SUPPORT_SHA256 = '15475a888a1459492a808bdb285b791e5e05ddf7d2da87ce063c41ecfbc87cce'
+SUPPORT_SHA256 = 'ccd91162b87844c8341b4f5893a897c2f189a60320093a76e7d113fa923c4bae'
 UNIT = 'support-desk.service'
 MAIL_SHA256 = '84e1aa0e253915fe490b47626f58540fc7a32b4e33636e8fdb4f7a764cb9488e'
 PROFILES = {UNIT: ('support_desk.py', ('active',)),
@@ -72,6 +72,9 @@ def verified(pid, uid, *, proc=Path('/proc'), home=None, run=subprocess.run, sta
         uptime = float((proc / 'uptime').read_text().split()[0])
         began = time.time() - uptime + int(before[2]) / HZ
         if max(mtimes) > began + 1:
+            if stale is not None:  # real unit process, installed script modified after process start
+                stale.append({'unit': unit, 'file': filename, 'reason': 'script_newer_than_process',
+                              'pinned': files[filename][:12], 'actual': files[filename][:12]})
             return False
         result = run(['/usr/bin/systemctl', '--user', 'show', unit, '--property=MainPID', '--property=ActiveState',
                       '--property=LoadState'], capture_output=True, text=True, timeout=2)
@@ -100,8 +103,12 @@ def pin_alarm(host, info, *, day=None, now=time.monotonic):
         _TRIED[key] = float('inf')
         return False
     _TRIED[key], f, a, told = now(), info['file'], info['actual'], 'none'
-    text = (f"Agent J host alarm: {unit} runs {f} (sha256 {a}…), not the bundled pin ({info['pinned']}…); its notifications "
-            'are refused until it is reinstalled from the same release or Agent J is upgraded. Once a day; state: local-service-pin.json.')
+    if info.get('reason') == 'script_newer_than_process':
+        text = (f"Agent J host alarm: {unit} started before {f} was updated on disk (sha256 {a}…); its notifications "
+                f"are refused until you run `systemctl --user restart {unit}`. Once a day; state: local-service-pin.json.")
+    else:
+        text = (f"Agent J host alarm: {unit} runs {f} (sha256 {a}…), not the bundled pin ({info['pinned']}…); its notifications "
+                'are refused until it is reinstalled from the same release or Agent J is upgraded. Once a day; state: local-service-pin.json.')
     try:
         if host.agent is not None and not host.stopped():
             _submit(host, _reserve(host, {'k': 'agent', 'via': 'auto', 'name': 'agentj', 'text': text}), text)

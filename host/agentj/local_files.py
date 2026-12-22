@@ -18,7 +18,7 @@ import tempfile
 import time
 import threading
 
-from . import jcards_files as J, media
+from . import jcards_files as J, media, mac_folders
 
 MAX_BYTES = 8 * 1024**3
 TTL_MAX = 86400
@@ -67,7 +67,8 @@ def allowed_path(st, raw, folder=False):
     stamps = []
     for i, part in enumerate(parts):
         cur /= part
-        s = cur.lstat()
+        with mac_folders.access(cur):
+            s = cur.lstat()
         if stat.S_ISLNK(s.st_mode):
             raise Refused("symlink")
         if i < len(parts) - 1 or folder:
@@ -89,7 +90,10 @@ def grants(st):
 
 def grant(st, folder, expires):
     checked, _ = allowed_path(st, folder, folder=True)
-    folder = str(checked)
+    _save_grant(st, str(checked), expires)
+
+
+def _save_grant(st, folder, expires):
     if type(expires) is not int or expires != 0 and not time.time() < expires <= time.time() + TTL_MAX:
         raise Refused("expiry")
     with _STATE_LOCK:
@@ -136,7 +140,8 @@ def prepare(st):
     result = {"at": int(time.time()), "folders": {}, "automation": "unknown", "fda": "optional_unknown"}
     for name in ("Downloads", "Desktop", "Documents"):
         try:
-            with os.scandir(pathlib.Path.home() / name) as entries:
+            folder = pathlib.Path.home() / name
+            with mac_folders.access(folder), os.scandir(folder) as entries:
                 next(entries, None)
             result["folders"][name] = "readable"
         except FileNotFoundError:
@@ -177,7 +182,8 @@ def copy_file(st, raw, stopped=lambda: False, authorized=lambda: True):
     with tempfile.TemporaryDirectory(prefix="fetch-", dir=st.root) as stage:
         staged = pathlib.Path(stage) / source.name
         try:
-            fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with mac_folders.access(source):
+                fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except PermissionError as e:
             if sys.platform != "darwin" or e.errno not in (errno.EACCES, errno.EPERM):
                 raise Refused("os_permission") from None
@@ -209,7 +215,8 @@ def copy_file(st, raw, stopped=lambda: False, authorized=lambda: True):
                 raise Refused("key_content")
             src.seek(0)
             # Anchor the output directory by fd; no symlink destination or overwrite.
-            wd = os.open(work, J._DIRFLAGS)
+            with mac_folders.access(work):
+                wd = os.open(work, J._DIRFLAGS)
             try:
                 if not J._same(wd, str(work)) or stopped() or not authorized():
                     raise Refused("changed_or_stopped")
@@ -244,6 +251,16 @@ class Files:
         self.host, self.st = host, host.st
         self.lock = asyncio.Lock()
 
+    async def _grant(self, folder, expires, live):
+        if sys.platform != "darwin":
+            return grant(self.st, folder, expires)
+        checked, _ = await mac_folders.io(self.host, allowed_path, self.st, folder, folder=True)
+        # The worker can outlive a cancelled request. Only the original caller
+        # can commit the grant, with its authority rechecked after the wait.
+        if self.host.stopped() or not live():
+            raise Refused("changed_or_stopped")
+        _save_grant(self.st, str(checked), expires)
+
     async def fetch(self, req, owner_live=None):
         if self.lock.locked():
             return {"ok": False, "why": "busy"}
@@ -257,7 +274,7 @@ class Files:
                 permitted = owner_live or (internal if automatic else lambda: not provenance.untrusted_turn(self.host.agent))
                 if not permitted():
                     raise Refused("owner_turn_required")
-                source, stamp = await asyncio.to_thread(allowed_path, self.st, req.get("path"))
+                source, stamp = await mac_folders.io(self.host, allowed_path, self.st, req.get("path"))
                 if self.host.stopped():
                     raise Refused("stopped")
                 if not permitted():
@@ -280,15 +297,16 @@ class Files:
                         raise Refused("denied")
                     if not permitted():
                         raise Refused("source_changed")
-                    if (await asyncio.to_thread(allowed_path, self.st, str(source)))[1] != stamp or self.host.stopped() or not permitted():
+                    if (await mac_folders.io(self.host, allowed_path, self.st, str(source)))[1] != stamp or self.host.stopped() or not permitted():
                         raise Refused("changed_or_stopped")
                     if decision == "answer" and picks == [[2]]:
-                        grant(self.st, str(source.parent), 0)
+                        await self._grant(str(source.parent), 0, permitted)
                         persistent = True
                 if not permitted():
                     raise Refused("source_changed")
-                res = await asyncio.to_thread(copy_file, self.st, str(source), lambda: cancelled.is_set() or self.host.stopped() or not permitted(),
-                                              lambda: not persistent or has_grant(self.st, source))
+                res = await mac_folders.io(self.host, copy_file, self.st, str(source),
+                                           lambda: cancelled.is_set() or self.host.stopped() or not permitted(),
+                                           lambda: not persistent or has_grant(self.st, source))
             except asyncio.CancelledError:
                 # to_thread cannot stop the worker: withdraw its authority to publish.
                 cancelled.set()
@@ -299,7 +317,7 @@ class Files:
             self.st.log("files_fetch", result="ok" if res["ok"] else res["why"], input_sha256=input_digest(req.get("path")))
             return res
 
-    async def on_phone(self, s, obj):
+    async def on_phone(self, s, obj, *, live=None):
         from . import controls
         action = obj.get("t")
         if action == "files_get":
@@ -310,7 +328,9 @@ class Files:
         if not why:
             try:
                 if target["op"] == "add" and not self.host.stopped():
-                    grant(self.st, target["path"], target["expires"])
+                    # Standalone signed commands have a device identity. Serve
+                    # additionally binds the wait to the original connection.
+                    await self._grant(target["path"], target["expires"], live or (lambda: self.st.sign_key(s.device)))
                 elif target["op"] == "remove":
                     revoke(self.st, target["path"])
                 else:

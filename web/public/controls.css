@@ -193,3 +193,5 @@
 .remote-name-row label{flex:1 1 9em;min-width:0}
 .remote-name-row input{display:block;width:100%;box-sizing:border-box}
 .remote-names>summary{min-height:44px;cursor:pointer;align-content:center}
+/* P554/P369: horizontal flex row .forward-why must not inherit .setpage .setnote + .aj-action vertical stacking margin. */
+.setpage .forward-why .aj-action{margin-top:0}

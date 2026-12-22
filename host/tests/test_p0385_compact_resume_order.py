@@ -57,9 +57,7 @@ class _Order(_Prep):
                                      if p.get("type") == "text"))
             elif x.get("method") == "POST" and str(x.get("path", "")).endswith("/prompt_async"):  # fakeopencode
                 out.append("\n".join(p.get("text", "") for p in (x.get("body") or {}).get("parts") or []
-                                     if p.get("type") == "text"))
-        # OpenCode: the adapter's per-turn identity reminder rides at the end of every prompt (not part of the message)
-        out = [t.split("\n（Agent J 提醒，", 1)[0] for t in out]
+                                     if p.get("type") == "text" and not p.get("synthetic")))
         return [t for t in out if not t.startswith(compactprep.MARK) and t != "/compact"]
 
     def prep_running(self):
@@ -68,7 +66,8 @@ class _Order(_Prep):
                                                         for p in (x.get("params") or {}).get("input") or [])
                 for x in self.logged()) or \
             any(x.get("method") == "POST" and str(x.get("path", "")).endswith("/prompt_async")
-                and any(str(p.get("text", "")).startswith(compactprep.MARK) for p in (x.get("body") or {}).get("parts") or [])
+                and any(str(p.get("text", "")).startswith(compactprep.MARK)
+                        for p in (x.get("body") or {}).get("parts") or [] if not p.get("synthetic"))
                 for x in self.logged())
 
     def _raw(self):
@@ -210,7 +209,7 @@ class CodexAutoSteerOrder(_Order):
             await c["idle"]()
             note = compactprep.NOTE["zh"].format(path=ho)
             self.assertEqual(self.by("turn/steer"), [note + "\n" + A], "the recovery line in front of the steered message")
-            starts = [t.split("\n（Agent J 提醒，", 1)[0] for t in self.by("turn/start")]
+            starts = self.by("turn/start")  # Developer reminders arrive via thread/inject_items.
             self.assertEqual(starts[starts.index("AUTOCOMPACT SLEEP: 3") + 1:], [B], "the next message is not decorated again")
         self.run_chain(script)
 

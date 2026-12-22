@@ -114,22 +114,48 @@ try {
       await fake.approve();
       await waitState(p, 'ready');
       await sleep(300);
-      // fill the socket's pacing budget (≤ 22 frames / s) so the next sends wait in the pacer …
-      await evaluate(p, `import('./js/session.js').then((s) => { for (let i = 0; i < 60; i++) s.sendApp({ t: 'vis', fg: true }).catch(() => {}); return true; })`);
+      // Separate a raw Noise send pinned to the old generation from a user submission
+      // deliberately re-offered by the outbox. The historic no-stale-frame checks still apply.
       const secret = '只给这一次会话的话';
-      await typeAndEnter(p, secret);                       // … and the say waits behind them
-      await sleep(100);
-      fake.setUp(false);                                   // the relay says the host went away, then lets a fresh RESUME through
-      fake.setUp(true);
+      await evaluate(p, `document.getElementById('input').focus()`);
+      await p.send('Input.insertText', { text: secret });
+      await evaluate(p, `Promise.all([import('./js/session.js'), import('./js/api.js')]).then(([session, api]) => {
+        const g = session.gen();
+        for (let i = 0; i < 60; i++) session.sendApp({ t: 'vis', fg: true }, g).catch(() => {});
+        window.__x01Stale = 'pending';
+        session.sendApp({ t: 'say', sid: api.newSid(), text: ${JSON.stringify(secret)}, ts: Date.now() }, g)
+          .then(() => window.__x01Stale = 'sent', () => window.__x01Stale = 'rejected');
+        return true;
+      })`);
+      fake.kick(); // close the old socket without clearing its cipher mid-frame
+      await waitFor(p, `window.__x01Stale !== 'pending'`);
+      check(await until(() => fake.st.firsts.length >= 2), 'X01: the host observed a new handshake after the disconnect');
       await waitState(p, 'ready');
-      await sleep(4500);                                   // every stale send has woken from the pacer by now
+      check((await evaluate(p, 'window.__x01Stale')) === 'rejected', 'X01: the old generation rejected its pending frame');
       check(fake.st.errors.length === 0, `X01: no frame the host could not decrypt after the reset${fake.st.errors.length ? ' — ' + fake.st.errors.join(' | ') : ''}`);
       check(fake.st.firsts.length >= 2 && fake.st.firsts.every((t) => t === 'hello'), `X01: hello is the first app message of every handshake (${fake.st.firsts.join(',')})`);
       check((await evaluate(p, 'window.__ajState')) === 'ready', 'X01: the session survived the reset');
       check(!fake.st.says.some((m) => m.text === secret), 'X01: the send queued before the reset never reached the host on its own');
       check((await evaluate(p, `document.getElementById('input').value`)) === secret, 'X01: its words are back in the composer');
       await evaluate(p, `document.getElementById('send').click()`);
-      check(await until(() => fake.st.says.some((m) => m.text === secret)), 'X01: one tap on Send delivers it on the new session');
+      check(await until(() => fake.st.turns.filter((t) => t.src.text === secret).length === 1), 'X01: one tap on Send delivers it on the new session');
+      await waitFor(p, `document.getElementById('input').value === ''`);
+
+      const replay = '已接收但回执丢失';
+      fake.dropNextSayAck();
+      await typeAndEnter(p, replay);
+      await waitFor(p, `window.__ajState !== 'ready' && document.querySelector('#outbox .obi')?.textContent.includes(${JSON.stringify(replay)})`);
+      const attempts = () => fake.st.says.filter((m) => m.text === replay);
+      const sid = attempts()[0]?.sid;
+      check(Boolean(sid) && (await evaluate(p, `document.querySelector('#outbox .obi').dataset.sid`)) === sid,
+        'X01: outbox retains the exact sid already received by the host');
+      fake.setUp(true);
+      await waitState(p, 'ready');
+      check(await until(() => attempts().length >= 2), 'X01: reconnect automatically re-offers the outbox entry');
+      await waitFor(p, `!document.querySelector('#outbox .obi')`);
+      check(attempts().length === 2 && attempts().every((m) => m.sid === sid), 'X01: exactly two wire attempts, both with the same sid');
+      check(fake.st.turns.filter((t) => t.src.text === replay).length === 1, 'X01: duplicate ack drains the outbox without a second delivered turn');
+      check(fake.st.errors.length === 0 && fake.st.firsts.every((t) => t === 'hello'), 'X01: replay uses a fresh hello-first Noise session');
       noProblems(p, 'X01');
       await p.dispose();
     }
@@ -450,6 +476,7 @@ try {
       await sleep(400);
       await evaluate(p, `document.getElementById('slashBtn').click()`);
       await waitFor(p, `!document.getElementById('menu').hidden`);
+      await sleep(300);
       await shot('13-command-menu');
       await evaluate(p, `document.body.click()`);
       const { root } = await p.send('DOM.getDocument', { depth: -1 });
@@ -528,6 +555,7 @@ try {
       await waitState(p, 'idle');
       check((await text(p, '#pair-view h1')) === ZH['pair.title'], 'lang: 中文 by default');
       await evaluate(p, `document.querySelector('#pair-view [data-aj-lang="en"]').click()`);
+      await waitFor(p, `document.documentElement.lang === 'en'`, 4000);
       check((await evaluate(p, `document.documentElement.lang + '|' + document.title`)) === `en|${EN['meta.title']}`, 'lang: the switch on the pairing screen sets <html lang=en> and the title');
       check((await text(p, '#pair-view h1')) === EN['pair.title'] && (await text(p, '#status')) === EN['st.idle'], 'lang: visible text switches at once (static + status)');
       check((await evaluate(p, `document.getElementById('pair-link').placeholder`)) === EN['pair.placeholder'], 'lang: attributes switch too (placeholder)');
@@ -535,6 +563,7 @@ try {
       await waitState(p, 'idle');
       check((await evaluate(p, `document.documentElement.lang + '|' + localStorage.getItem('aj.lang')`)) === 'en|en', 'lang: English survives a reload (localStorage aj.lang)');
       await evaluate(p, `(document.getElementById('settings').hidden && document.getElementById('setBtn').click()); document.querySelector('[data-set-lang="zh"]').click()`);
+      await waitFor(p, `document.documentElement.lang === 'zh-CN'`, 4000);
       check((await evaluate(p, `document.documentElement.lang + '|' + localStorage.getItem('aj.lang')`)) === 'zh-CN|zh', 'lang: the switch in the menu goes back to 中文 and saves it');
       await navigate(p, BASE + '?lang=en');
       await waitState(p, 'idle');
@@ -603,7 +632,7 @@ try {
       await fake.approve();
       await waitState(p, 'ready');
       await fake.send({ t: 'status', s: 'idle', agent: 'claude', name: 'Wren' });
-      await fake.addTurn({ k: 'telegram', dev: 'telegram:1:1', name: 'Telegram owner', text: 'Telegram owner private chat.\n帮我看看明天的会' }, '', 'open');
+      await fake.addTurn({ k: 'telegram', dev: 'telegram:1:1', name: 'Telegram owner', source_kind: 'telegram', source_role: 'owner', text: 'Telegram owner private chat.\n帮我看看明天的会' }, '', 'open');
       try { await waitFor(p, `document.getElementById('om').dataset.src === 'tg'`, 6000); } catch {}
       const om = await evaluate(p, `(() => { const o = document.getElementById('om'), s = getComputedStyle(o); return { src: o.dataset.src, bg: s.backgroundColor,
         text: document.getElementById('omText').textContent, label: document.getElementById('omLabel').textContent, icon: !!document.querySelector('#omIcon svg') }; })()`);

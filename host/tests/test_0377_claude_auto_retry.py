@@ -9,7 +9,8 @@ import unittest
 from unittest import mock
 
 from agentj import approval_review, approvals, claude_auto_retry, provenance, shared, shared_hook
-from _p541_device import Phone, _owner_host
+from _p541_device import Phone, _owner_host, finish_phone_touch
+import _fixture_disk
 from test_l1 import _ready, _state
 
 
@@ -17,7 +18,9 @@ class ClaudeAutoRetry(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.addAsyncCleanup(_fixture_disk.drain_async_disk, self)
         self.host = _owner_host(_state(tmp.name), [])
+        self.addAsyncCleanup(finish_phone_touch, self.host)
         self.phone = Phone(self.host.st, with_passkey=True)
         self.device = _ready(self.host, self.phone)
         self.cwd = str(Path(tmp.name).resolve())

@@ -1,5 +1,6 @@
 """Isolated Host with genuine device signing and WebAuthn verification."""
 import _hermetic  # noqa: F401,I001
+import _fixture_disk
 import asyncio
 from copy import deepcopy
 from dataclasses import replace
@@ -24,6 +25,7 @@ CHANNEL = "UC" + "x" * 22
 class CreatorGrantsTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         root = self.enterContext(tmpdir())
+        self.addAsyncCleanup(_fixture_disk.drain_async_disk, self)
         self.st = _state(root)
         self.sent = []
         self.host = _host(self.st, self.sent)
@@ -63,6 +65,8 @@ class CreatorGrantsTest(unittest.IsolatedAsyncioTestCase):
 
     async def request(self, obj, session=None):
         start = len(self.sent)
+        self._request_seq = getattr(self, '_request_seq', 0) + 1
+        rid = f'{self._request_seq:08x}'
         session = self.s if session is None else session
         active = []
         track = self.host._bg
@@ -74,13 +78,13 @@ class CreatorGrantsTest(unittest.IsolatedAsyncioTestCase):
             return task
 
         with patch.object(self.host, "_bg", side_effect=spawn):
-            await self.host._app(session, {"r": "deadbeef", **obj})
+            await self.host._app(session, {**obj, "r": rid})
         if active:
             await asyncio.wait_for(active[0], 2)
         # Host/Elevator deliberately handles the control next to the receive loop.
         for _ in range(50):
             for _, response in self.sent[start:]:
-                if response.get("r") == "deadbeef":
+                if (response.get("t"), response.get("r"), response.get("action")) == ('ctl_res', rid, obj['t']):
                     return deepcopy(response)
             await asyncio.sleep(0.01)
         return None
@@ -188,11 +192,16 @@ class CreatorGrantsTest(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(self.desk, "_read", side_effect=read):
             task = asyncio.create_task(self.desk.from_agent(BILI, 111))
-            await asyncio.wait_for(entered.wait(), 1)
-            rv = {"id": target["id"]}
-            await self.request(sign(self.phone, "browser_grant_revoke", rv, {"t": "browser_grant_revoke", **rv}))
-            finish.set()
-            self.assertFalse((await task)["ok"])
+            try:
+                await asyncio.wait_for(entered.wait(), 1)
+                rv = {"id": target["id"]}
+                revoked = await self.request(sign(self.phone, "browser_grant_revoke", rv,
+                                                  {"t": "browser_grant_revoke", **rv}))
+                self.assertTrue(revoked["ok"], revoked)
+            finally:
+                finish.set()
+                result = await task
+            self.assertFalse(result["ok"])
 
     def test_host_rejects_credential_and_provider_strings_in_projected_result(self):
         good = {"account": "1234", "archives": [{"id": "BV1234567890", "state": 0}]}

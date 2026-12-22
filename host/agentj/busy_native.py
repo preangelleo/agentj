@@ -1,4 +1,4 @@
-"""Host-owned native busy dispatch; control-socket kernel identity is the authority.
+"""Host-owned native busy dispatch; local socket kernel identity is the authority.
 
 Run the existing Codex app-server adapter, or for an OpenCode main session
 that harness's own adapter with the main cfg (R-0104), including Host approvals; never
@@ -34,6 +34,33 @@ class Refusal(ValueError):
 
 def refusal_answer(exc):
     return {'ok': False, 'state': 'not_accepted', 'category': getattr(exc, 'category', 'refused'), 'error': str(exc)}
+
+
+async def fenced_request(host, req, pid, uid):
+    """Only the two busy operations. No ctl proxy or caller-supplied peer."""
+    from . import host_diagnostics, instance
+    selected = req.get('selected_instance')
+    if type(selected) is not int or selected != (host_diagnostics.host_instance(host.st) or instance.current()):
+        return refusal_answer(Refusal('instance_mismatch', '请使用当前隔离会话的实例 / Use the current session instance'))
+    op = req.get('t')
+    fields = {k: v for k, v in req.items() if k not in ('t', 'selected_instance')}
+    if not sys.platform.startswith('linux') or uid != os.getuid() or type(pid) is not int or pid <= 1:
+        return refusal_answer(Refusal('caller_unverified', 'unverified caller'))
+    if op == 'busy_list' and not fields:
+        # friend sandboxes mount the same socket: the owner's task names are for the main session only
+        if not _session_peer(host, pid, await asyncio.to_thread(caller_table, pid)):
+            return refusal_answer(Refusal('caller_unverified', 'busy list belongs to the main session'))
+        await asyncio.to_thread(host.busy.refresh_sources)
+        return {'ok': True, 'busy': host.busy_msg()}
+    if op != 'busy_native' or fields.keys() - {'key', 'argv', 'cwd', 'who', 'label', 'report'}:
+        return refusal_answer(Refusal('bad_request', 'invalid busy request'))
+    try:
+        return await start(host, {'cmd': 'busy_native', **fields}, pid, uid)
+    except ValueError as exc:
+        key = fields.get('key')
+        host.st.log('busy_native_refused', busy_refusal=getattr(exc, 'category', 'refused'),
+                    **({'busy_key': key} if isinstance(key, str) and re.fullmatch(r'run:[a-f0-9]{12}', key) else {}))
+        return refusal_answer(exc)
 
 
 def caller_table(pid, platform=None):

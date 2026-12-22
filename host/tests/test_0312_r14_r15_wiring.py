@@ -108,6 +108,7 @@ class Wiring(unittest.IsolatedAsyncioTestCase):
         for p in (mock.patch.dict(os.environ, env, clear=True), mock.patch.dict(dai.OPS, ops),
                   mock.patch.object(sw, 'receipt_path', side_effect=lambda name=sw.RECEIPT: self.tmp / 'u' / name),
                   mock.patch.object(da, 'free_model', lambda host: FREE), mock.patch.object(da, 'adapter_class', lambda: FakeOC),
+                  mock.patch.object(da, '_gate', return_value=None),
                   mock.patch.object(fallback, 'zero_retention_today', lambda: {FREE}), mock.patch.object(da, 'TICK', 0.01)):
             p.start()
             self.addCleanup(p.stop)
@@ -131,7 +132,9 @@ class Wiring(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         d = getattr(getattr(self, 'h', None), '_da', None)
         if d is not None:
+            tasks = tuple(t for t in (d.watch, d.job, d.hbt) if t is not None)
             await d.end()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def test_s0_zero_to_codex_main_then_step_down_once(self):
         self.h = h = Host(self.st)
@@ -296,10 +299,12 @@ class Wiring(unittest.IsolatedAsyncioTestCase):
             async def turn(self, text):
                 if fail:
                     host.cur_failed = True
+        ended = asyncio.Event()
         host = SimpleNamespace(cur_failed=False, _fallback_used=False, lang='zh', st=self.st, agent_notice=mock.Mock(),
                                agent_status=mock.Mock(), agent_text=mock.Mock(), stopped=lambda: False,
-                               agent_turn_start=lambda *a: setattr(host, 'cur_failed', False), agent_turn_end=mock.Mock())
-        a = Runner(host, {})
+                               agent_turn_start=lambda *a: setattr(host, 'cur_failed', False), agent_turn_end=mock.Mock(side_effect=ended.set))
+        a = Runner(host, {'dir': str(self.tmp)})
+        host.agent = a
         for source, fail, want in ((provenance.phone(), False, 1), (provenance.system(), False, 0), (provenance.phone(), True, 0)):
             with self.subTest(source=source, fail=fail):
                 self.stale(pick='codex', done=True)
@@ -309,17 +314,24 @@ class Wiring(unittest.IsolatedAsyncioTestCase):
                 async def ready():
                     return True
                 send.wait_ready = ready
+                ended.clear()
                 a.q.put_nowait(send)
                 with mock.patch('agentj.agent.compactprep.decorate', return_value='hello'), \
+                        mock.patch.object(fallback, 'after_failure', new=mock.AsyncMock()), \
                         mock.patch.object(dai, 'resume', res):
                     task = asyncio.create_task(a.run())
-                    for _ in range(50):
-                        await asyncio.sleep(0.01)
-                        if a.q.empty() and a.status != 'working':
-                            break
-                    task.cancel()
-                    with __import__('contextlib').suppress(asyncio.CancelledError):
-                        await task
+                    try:
+                        for _ in range(50):
+                            await asyncio.sleep(0.01)
+                            if task.done():
+                                task.result()
+                            if ended.is_set() and a.q.empty() and a.status != 'working':
+                                break
+                    finally:
+                        task.cancel()
+                        with __import__('contextlib').suppress(asyncio.CancelledError):
+                            await task
+                self.assertTrue(ended.is_set(), 'the fixture turn did not reach agent_turn_end')
                 self.assertEqual(res.await_count, want)
 
 

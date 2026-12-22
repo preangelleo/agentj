@@ -8,7 +8,7 @@ import { useShort, phaseText } from './use.js';
 import { renderPage as renderForm, configure as configureForms, forgetAll as forgetForms } from './forms.js';
 import { refreshSpecialVisibility } from './approval-special541.js';
 import * as approval541 from './approval541.js';
-import { approvalById, acceptHistoryHead, cardExpired } from './snap.js';
+import { approvalById, acceptHistoryHead, cardExpired, plainQuestionText } from './snap.js';
 import { paint as paintApprovalSource572 } from './approval-source572.js';
 import {paint as terminalCommands, configure as configureRun, fixedLine} from './termcommands.js';
 import { paintReportActions } from './report-actions.js';
@@ -20,7 +20,7 @@ import { isAssistSrc } from './assistsrc.js';   // 0.26.9 #468 (§B3): 「官方
 import { paintOwnerQueue, initOwnerQueue, stopQueuedTurn } from './owner-queue.js';
 import { QueueWatch } from './queue-watch.js';
 import { paintIOSChrome } from './ios-chrome.js';
-import { createMicrophone, hiddenTooLong, microphoneErrorKey } from './microphone.js';
+import { createMicrophone, hiddenTooLong, microphoneErrorKey, MIC_BLUR_RELEASE_MS, micBlurRelease, PROMPT_HIDE_MAX_MS } from './microphone.js';
 import { copyButton } from './copycode.js';
 import { shortFields } from './shortfields.js';
 import {phoneConfirmation, isTV} from './tvremote.js';
@@ -357,7 +357,7 @@ function askState(a){
 }
 function askLabels(a){
   return (a.choices || []).map((pick, i) => typeof pick === "string" ? pick : pick.map(n => {
-    const o = ((a.questions[i] || {}).options || [])[n - 1]; return o ? o.label : String(n);
+    const o = ((a.questions[i] || {}).options || [])[n - 1]; return o ? plainQuestionText(o.label, a.displayOrigin?.role) : String(n);
   }).join(t('r.list.sep'))).join(t('r.list.sep2'));
 }
 function askText(a){
@@ -392,21 +392,44 @@ function renderQuestion(card, a){
   const st = askState(a);
   const open = st === "open";
   const live = open && !askBusy && C.canSign();
-  el("sheetTitle").textContent = qs.length > 1 ? t('r.q.titleN', {n: qs.length}) : ((qs[0] && qs[0].question) || t('r.q.title1'));
+  // Free text never becomes sheet chrome. The host's separate enum is display-only.
+  el("sheetTitle").textContent = qs.length > 1 ? t('r.q.titleN', {n: qs.length}) : t('r.q.title1');
   const key = (a ? a.id : cardKey(card)) + "|" + st + "|" + askBusy + "|" + lang();
   const box = el("qs");
   if (key !== qsKey){
     qsKey = key;
     box.replaceChildren();
+    if (a) {
+      const origin = a.displayOrigin || {};
+      const channels = {
+        remote: 'rm.list', terminal: 'pty.aria', channel: 'set.gChannels', webhook: 'p366.src',
+        friend: 'p541.channel.friend', device: 'r.src.otherDevice', connector: 'lt.caps.kind.mcp',
+        task: 'p0331.background', host: 'p541.channel.host', telegram: 'p541.channel.telegram',
+        wechat: 'p541.channel.wechat', mail: 'p541.channel.email', assistance: 'p541.channel.support',
+      };
+      const roles = {owner: 'p0331.owner', non_owner: 'p541.external', host: 'p0331.system'};
+      const channel = t(channels[origin.channel] || 'p541.channel.unknown');
+      const role = t(roles[origin.role] || 'bots.unverified');
+      const note = document.createElement('p'); note.setAttribute('data-aj-owner','aj-choice');
+      const source = document.createElement('strong');
+      source.textContent = t('p362.from', {src: channel + ' · ' + role});
+      note.appendChild(source);
+      box.appendChild(note);
+    }
     qs.forEach((item, qi) => {
+      if (qs.length === 1) {
+        const question = document.createElement('p'); question.setAttribute('data-aj-owner','aj-choice');
+        question.textContent = plainQuestionText(item.question, a?.displayOrigin?.role);
+        box.appendChild(question);
+      }
       if (qs.length === 1 && item.header.includes("\n")){
         // P538 (#303): a terminal screen the host could not read as a menu — shown as it stands, keys below it
-        const pre = document.createElement("pre"); pre.setAttribute('data-aj-owner','aj-choice'); pre.className = "qscreen"; pre.textContent = item.header.replace(/\n+$/, "");
+        const pre = document.createElement("pre"); pre.setAttribute('data-aj-owner','aj-choice'); pre.className = "qscreen"; pre.textContent = plainQuestionText(item.header, a?.displayOrigin?.role).replace(/\n+$/, "");
         pre.setAttribute("aria-label", t('p538.screen')); box.appendChild(copyable(pre, {click: false}));
       } else if (qs.length > 1 || item.header){
         const h = document.createElement("h3"); h.setAttribute('data-aj-owner','aj-choice');
-        h.textContent = qs.length > 1 ? item.question : item.header;
-        if (qs.length > 1 && item.header){ const s = document.createElement("span"); s.className = "qhdr"; s.textContent = item.header; h.prepend(s); }
+        h.textContent = plainQuestionText(qs.length > 1 ? item.question : item.header, a?.displayOrigin?.role);
+        if (qs.length > 1 && item.header){ const s = document.createElement("span"); s.className = "qhdr"; s.textContent = plainQuestionText(item.header, a?.displayOrigin?.role); h.prepend(s); }
         box.appendChild(h);
       }
       const ol = document.createElement("ol");
@@ -418,9 +441,9 @@ function renderQuestion(card, a){
         b.dataset.q = String(qi); b.dataset.n = String(k + 1);
         const n = document.createElement("span"); n.className = "n"; n.textContent = item.multi ? "" : String(k + 1);
         const tt = document.createElement("span"); tt.className = "t";
-        const l = document.createElement("span"); l.textContent = o.label; tt.appendChild(l);
+        const l = document.createElement("span"); l.textContent = plainQuestionText(o.label, a.displayOrigin?.role); tt.appendChild(l);
         let d = null;
-        if (o.description){ d = document.createElement("span"); d.className = "d"; d.textContent = o.description; tt.appendChild(d); }
+        if (o.description){ d = document.createElement("span"); d.className = "d"; d.textContent = plainQuestionText(o.description, a.displayOrigin?.role); tt.appendChild(d); }
         b.append(n, tt); b.disabled = !live;
         li.appendChild(b);
         if (d) li.appendChild(qMore(d));   // P368 (#79): 2 lines, then 「…展开」
@@ -4546,6 +4569,7 @@ function pttTap(p){
   pttUI(p);
 }
 function pttLock(p){
+  clearTimeout(p.blurTimer); p.blurAt = null;
   clearTimeout(p.pend); clearTimeout(p.cancelWait); p.pend = 0; p.tUp = 0; lastTapUp = -1e9; lockCount++;
   p.locked = true; p.id = null; p.cancel = false; p.lockT0 = performance.now();
   if (p.rec) wakeOn(p);
@@ -4715,8 +4739,14 @@ const PROMPT_WAIT_MS = 160;
 const micOpening = p => !!p && p.touch && !p.cancel && !p.rec && !p.stream && !p.over && typeof p.id !== "string";
 function microphoneAway(gone){
   if (gone !== true && micOpening(ptt)){   // hidden by the permission dialog: wait (bounded, see microphoneBack)
-    if (!ptt.openHidAt) ptt.openHidAt = Date.now();
-    if (!ptt.locked) pttLock(ptt);
+    const p = ptt;
+    if (!p.openHidAt) {
+      p.openHidAt = Date.now();
+      p.promptTimer = setTimeout(() => {
+        if (ptt === p && !p.over && p.openHidAt) pttEnd(p, "cancel", true);
+      }, PROMPT_HIDE_MAX_MS);
+    }
+    if (!p.locked) pttLock(p);
     return;
   }
   if (ptt){
@@ -4732,6 +4762,7 @@ function microphoneBack(){
   const p = ptt;
   if (!p || !p.openHidAt) return;
   const long = hiddenTooLong(p.openHidAt);
+  clearTimeout(p.promptTimer);
   p.openHidAt = 0;
   if (long && micOpening(p)) pttEnd(p, "cancel", true);   // quiet: no 「no microphone」; pttEnd drops the pending request
 }
@@ -4825,8 +4856,10 @@ function intNote(p, where){
 }
 function pttEnd(p, reason, quiet){
   if (!p || p.over) return;
+  if (reason === "release" && p.cancel) reason = "cancel";
   p.over = true;
   clearInterval(p.timer); clearTimeout(p.pend); clearTimeout(p.cap); clearTimeout(p.openTimer); clearTimeout(p.cancelWait);
+  clearTimeout(p.blurTimer); clearTimeout(p.promptTimer);
   wakeOff(p);
   for (const off of p.trackOff || []) off();
   p.trackOff = [];
@@ -4836,7 +4869,8 @@ function pttEnd(p, reason, quiet){
   if (p.silT0){ gapAdd(p, p.silT0, tEnd, true); p.silT0 = 0; }
   meterOff(p);
   if (ptt === p) ptt = null;
-  if (p.locked) lockEndAt = performance.now();
+  if (p.locked && reason !== "cancel") lockEndAt = performance.now();
+  if (reason === "cancel" && !ptt) { lastTapUp = -1e9; lockEndAt = -1e9; }
   const held = (p.tUp || performance.now()) - p.t0;
   p.recT1 = p.tUp || p.cutAt || performance.now();
   p.send = reason === "release" && !p.cancel && !!p.rec && (p.locked || p.interrupted || p.seg > 0 || held >= PTT_MIN_MS);
@@ -6064,22 +6098,28 @@ export function init(ctx){
   const pressEnd = (how, e) => {
     if (!ptt) return;
     if (how === "touchend" ? typeof ptt.id !== "number" || e.touches.length : e.pointerId !== ptt.id) return;
-    if (shortTap(ptt) && (how === "pointerup" || how === "touchend")){ pttLock(ptt); lastTapUp = performance.now(); return; }
-    // 0.30.8: the press was taken away while the microphone is still opening. A permission prompt takes the window's focus
-    // right after (blur / hidden → locked by those handlers, the #508 rule); a plain touch cancel does not, and still
-    // cancels (P272: cancellation never locks) once PROMPT_WAIT_MS pass without one.
+    const released = how === "pointerup" || how === "touchend";
+    if (ptt.blurAt != null) {
+      if (released) {
+        if (!ptt.cancel && micBlurRelease(ptt.blurAt, performance.now())) pttLock(ptt);
+        else pttEnd(ptt, "cancel");
+      }
+      return;
+    }
+    if (shortTap(ptt) && released){ pttLock(ptt); lastTapUp = performance.now(); return; }
+    // Give a visible permission transition time to arrive without losing the pointer identity.
     if ((how === "pointercancel" || how === "lostpointercapture") && !ptt.locked && micOpening(ptt) && document.visibilityState === "visible"){
-      const p = ptt; p.id = null; p.cancelWait = setTimeout(() => { if (ptt === p && !p.locked) pttEnd(p, "cancel"); }, PROMPT_WAIT_MS); return;
+      const p = ptt; clearTimeout(p.cancelWait); p.cancelWait = setTimeout(() => { if (ptt === p && !p.locked) pttEnd(p, "cancel"); }, PROMPT_WAIT_MS); return;
     }
     if (ptt.locked){
       if (how === "pointerup" || how === "touchend") pttEnd(ptt, "release");
       else { ptt.id = null; ptt.cancel = false; pttUI(ptt); }
       return;
     }
-    const released = how === "pointerup" || how === "touchend";
     ptt.autoSend = released && !ptt.cancel && !ptt.interrupted;
     pttEnd(ptt, released ? "release" : "cancel");
   };
+  window.addEventListener("pointerup", e => { if (ptt?.blurAt != null) pressEnd("pointerup", e); }, true);
   mic.addEventListener("pointerup", e => pressEnd("pointerup", e));
   mic.addEventListener("pointercancel", e => pressEnd("pointercancel", e));
   // a capture lost before its pointerup (WebKit may order them so): give the pointerup 80 ms to arrive before ending the take
@@ -6115,12 +6155,15 @@ export function init(ctx){
     else microphoneBack();
   });
   window.addEventListener("blur", () => {
-    // #508: a native microphone permission sheet can blur a visible iOS page
-    // before the first tap's pointerup, and can swallow that release. Lock the
-    // pending take so cancel/end stay accessible even without pointerup. Actual
-    // page departure, explicit cancel and timeout still revoke capture.
-    if (ptt?.touch && !ptt.cancel && !ptt.rec && document.visibilityState === "visible") {
-      if (!ptt.locked) pttLock(ptt);
+    const p = ptt;
+    if (p && !p.locked && !p.pend && !p.seg && !p.cancel && typeof p.id === "number" && document.visibilityState === "visible") {
+      if (p.blurAt == null) {
+        clearTimeout(p.cancelWait);
+        p.blurAt = performance.now();
+        p.blurTimer = setTimeout(() => {
+          if (ptt === p && !p.over && !p.locked && p.blurAt != null) pttEnd(p, "cancel");
+        }, MIC_BLUR_RELEASE_MS);
+      }
       return;
     }
     if (ptt && !ptt.locked && !ptt.pend && !ptt.seg) pttEnd(ptt, "cancel");

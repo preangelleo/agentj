@@ -553,6 +553,9 @@ class Notifier:
         page = self.host.hist_add({"k": "agent", "via": "background_done", "text": privacy.owner_text("\n".join(lines))}, "", "open",
                                   **({"card": {"activity_failure": True}} if attention else {}))
         send = CompletionSend(page["id"], "\n".join(lines), [k for k, _ in batch])
+        # The host composed this notice. The task source below still controls
+        # escaping and authority, even for an unverified batch.
+        send.host_notification = True
         send.background_status_only = minimal
         send.tasks = rows
         send.report_paths = [] if minimal else [v["report_path"] for _, v in batch if v.get("report_path")]   # #450: own_report scope

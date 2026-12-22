@@ -1,4 +1,4 @@
-# Agent J v0.33.0
+# Agent J v0.33.1
 
 Agent J is now a pure tunnel: no cards or blocks for ordinary tool calls. Forbid actions in your AI coding tool's own settings. New: agentj verify-owner.
 

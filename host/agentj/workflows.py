@@ -21,6 +21,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import mac_folders
+
 CRED = re.compile(r"(credential|secret|token|password|passwd|private|\.env|\.pem|\.key|id_rsa|id_ed25519)", re.I)
 SKIP = frozenset((".worktrees", "node_modules", "credentials", "__pycache__", "venv", "site-packages"))
 SCAN_BUDGET = 5.0
@@ -420,19 +422,25 @@ def common_skills(kind: str | None) -> tuple[list, int, list]:
 def _folder_entries(root: str, protected: list[str]) -> list[str]:
     out = []
     try:
-        it = sorted(os.scandir(root), key=lambda e: e.name)
+        with mac_folders.access(root):
+            it = sorted(os.scandir(root), key=lambda e: e.name)
     except OSError:
         return out
+    skip = mac_folders.excluded(root)
     seen_real = set()
     # Prefer a real folder to its compatibility aliases, regardless of lexical order.
     it.sort(key=lambda e: (e.is_symlink(), e.name))
     for e in it:
         n = e.name
-        if n.startswith(".") or n in SKIP or CRED.search(n):
+        if n.startswith(".") or n in SKIP or n.casefold() in skip or CRED.search(n):
             continue
         try:
             if e.is_symlink():
+                if skip and mac_folders.label(os.path.abspath(os.path.join(root, os.readlink(e.path)))):
+                    continue
                 real = os.path.realpath(e.path)
+                if skip and os.path.relpath(real, root).split(os.sep)[0].casefold() in skip:
+                    continue
                 if not _inside(real, root) or real == root or not os.path.isdir(real):
                     continue
             elif not e.is_dir():
@@ -442,7 +450,7 @@ def _folder_entries(root: str, protected: list[str]) -> list[str]:
                 continue
             if any(_inside(real, p) or _inside(p, real) for p in protected):
                 continue
-            with os.scandir(e.path) as it2:
+            with mac_folders.access(real), os.scandir(e.path) as it2:
                 kids = [k.name for _, k in zip(range(PEEK + 1), it2)]
         except OSError:
             continue

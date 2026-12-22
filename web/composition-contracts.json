@@ -1289,7 +1289,7 @@
     "styles/20-composition-rhythm.css": "eef8954791dbdfd0a29e02de76a7ff35c08f091f3d45b208496f52c1558eb56d",
     "public/index.html": "5f880853a1f3ea7444f989294eae3173e98e4f6ead787888e8078d90f1740bb9",
     "public/js/elevate.js": "2a12303d999e2cff1b1ad7c8ad47b7e535c305389c58c89b1342d1344588f8de",
-    "public/js/relay.js": "b9930dad52269b66d3432b3ae6d33030d316e81b6939ef76e3c1e5b36b590a90",
+    "public/js/relay.js": "833038a551af79df030b2bf4c4b0baf973de99ce8ea9baa673cf71a131695f5c",
     "public/js/bots.js": "29752fd99e8be638ae0827a93a63bb8e35d9121223a65922cb9eb41edbe9b11a",
     "public/js/controls.js": "7e71852e9c89823f151914c620b794f65a8ad39c6448f973953edfcc8f046193",
     "public/js/friends.js": "1d9e9a5786f7767a2146df381bd6bf675af25d14e28cfcaaf6fc9e8cc205de72",
@@ -1297,7 +1297,7 @@
     "public/js/ui.js": "7fc9cb3e74bd513c6b95d6fb7f6f13047140f48555b1aff7a3fcf1e7797ad919",
     "public/js/copycode.js": "532771d02b97e947c3f464b597c0ea4f0b67abf225fef246390bc24fa38695c5",
     "public/js/bang.js": "7d6af4c80e22f5d3957a97baddd5a20b0f3d677e56be57313d742c6351d39d6a",
-    "public/js/md.js": "aa28f0f700037bcbf11965390fcff15cfffe64ba2190e577644e88c469ed94a7",
+    "public/js/md.js": "9900d45c340d89268c298df28f37c4b331dc5047512e815b9dddb50daaa3607e",
     "public/js/cardplace.js": "10daba47eeb5a09bd66f6db2280488760407c9da79e197c5b80889504fcc762a",
     "public/app.css": "dbc744a3ab6d20346192037e90b621c18dd9795a89904aeb6f8ad3f1e68a82e4"
   }

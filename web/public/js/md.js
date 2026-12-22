@@ -234,9 +234,15 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
       if (ch === "[") depth++;
       else if (ch === "]" && --depth === 0) break;
     }
-    if (s[k] !== "]" || s[k + 1] !== "(") return null;
+    if (s[k] !== "]") return null;
     const label = s.slice(i + 1, k);
-    let p = k + 2;
+    let open = k + 1;
+    if (s[open] !== "(") {
+      // Tolerate spacing for reply options only, never rewrite normal links.
+      while (/[ \t]/.test(s.charAt(open))) open++;
+      if (s[open] !== "(" || !/^\([ \t]*reply:/i.test(s.slice(open, open + 64))) return null;
+    }
+    let p = open + 1;
     while (s[p] === " ") p++;
     let dest = "";
     if (s[p] === "<") {
@@ -337,7 +343,7 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
     // Once a closer search for (char, len) fails, every later one would scan the
     // same suffix and fail too: remembering that keeps "*a *b *c …" linear.
     const noClose = {};
-    const linkPossible = s.includes("](");
+    const linkPossible = s.includes("](") || /\][ \t]+\([ \t]*reply:/i.test(s);
     let i = 0;
     while (i < s.length) {
       const ch = s[i];

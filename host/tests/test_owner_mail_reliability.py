@@ -4,6 +4,7 @@ import json
 import pathlib
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 from _testtmp import TEST_TMP
 from agentj import report_host, report_local
@@ -12,7 +13,11 @@ import pwd
 
 # Gates replace HOME/state. The optional reviewed package is a read-only test
 # fixture selected from the OS account home, never discovered through real state.
-SOURCE = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir) / '.claude/skills/web-page-report'
+DEFAULT_SOURCE = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir) / '.claude/skills/web-page-report'
+EXPLICIT_SOURCE = os.environ.get('AGENTJ_TEST_REVIEWED_REPORT_PACKAGE')
+SOURCE = pathlib.Path(EXPLICIT_SOURCE) if EXPLICIT_SOURCE else DEFAULT_SOURCE
+if EXPLICIT_SOURCE and not (SOURCE / 'scripts/web_report.py').is_file():
+    raise RuntimeError('AGENTJ_TEST_REVIEWED_REPORT_PACKAGE must point to the unpacked reviewed report package')
 HAS_ENGINE = (SOURCE / 'scripts/web_report.py').is_file()
 requires_engine = unittest.skipUnless(HAS_ENGINE, 'reviewed report package fixture is not installed')
 
@@ -27,8 +32,24 @@ class HostReports(unittest.TestCase):
     def setUp(self):
         fixture(self)
 
+    def fixed_report_fixture(self):
+        # Tests of helper and timeout behavior need a deterministic snapshot, not
+        # whatever edition of the reviewed package happens to be in the user's home.
+        temp = tempfile.TemporaryDirectory(dir=TEST_TMP)
+        self.addCleanup(temp.cleanup)
+        source = pathlib.Path(temp.name)
+        entry = source / 'scripts/web_report.py'
+        entry.parent.mkdir()
+        entry.write_bytes(b'pass\n')
+        self.enterContext(patch('agentj.report.find_engine', return_value=source))
+        fixture_pin = 'd972fe820635893369e027901b84af70806016314e39c45ea6d40d10e2e8361d'
+        self.assertEqual(report_local.digest(source), fixture_pin)
+        self.enterContext(patch.object(report_local, 'TRUSTED_SHA256', fixture_pin))
+
     @requires_engine
     def test_host_helpers_execute_real_pinned_package(self):
+        self.assertEqual(report_local.digest(SOURCE), report_local.TRUSTED_SHA256,
+                         'Use the exact reviewed package via AGENTJ_TEST_REVIEWED_REPORT_PACKAGE')
         r = report_host.execute({'t':'report_local','args':['templates','--json'],'files':{}})
         self.assertTrue(r['ok'], r)
         self.assertEqual(r['returncode'], 0, r)
@@ -108,16 +129,16 @@ class HostReports(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(report_host.execute({'t':'report_local','args':args,'files':{}})['code'],'shape')
 
-    @requires_engine
     def test_actual_timeout_from_local_run_has_specific_receipt(self):
+        self.fixed_report_fixture()
         import subprocess
         # Exercise the real local wrapper's TimeoutExpired conversion, not just execute's catch.
         with patch('agentj.report_host.bounded_run', side_effect=subprocess.TimeoutExpired('fixed', 30)):
             r = report_host.execute({'t':'report_local','args':['templates'],'files':{}})
             self.assertEqual(r['code'], 'sandbox_timeout')
 
-    @requires_engine
     def test_helper_missing_and_integrity_are_distinct(self):
+        self.fixed_report_fixture()
         actual = pathlib.Path.is_file
         def missing(path):
             return False if path.name == 'bwrap' else actual(path)
@@ -246,6 +267,12 @@ class NativeSocket(unittest.IsolatedAsyncioTestCase):
         self.root=pathlib.Path(self.tmp.name)
         self.sock=self.root/'report.sock'
         self.elevator=elevate.Elevator.__new__(elevate.Elevator)
+        # on_client builds a real ingress frame even for this report-only harness.
+        self.elevator.host = SimpleNamespace(
+            agent=None, _agent_pids=lambda: set(), st=SimpleNamespace(root=self.root),
+            kp=SimpleNamespace(pub=b'fixture-host'), channel='report-fixture',
+            hist=SimpleNamespace(epoch=0), stopped=lambda: False, stopping=asyncio.Event(),
+        )
         self.server=await asyncio.start_unix_server(self.elevator.on_client,path=str(self.sock),limit=elevate.MAX_FRAME)
         self.addAsyncCleanup(self.close_server)
 

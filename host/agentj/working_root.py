@@ -9,7 +9,8 @@ def protected_macos(root, *, platform=None, home=None):
     if (platform or sys.platform) != "darwin":
         return False
     h = Path(home or Path.home()).expanduser()
-    paths = (h / n for n in ("Downloads", "Desktop", "Documents", "Library/Mobile Documents", "Library/CloudStorage"))
+    from .mac_folders import FOLDERS
+    paths = (h / n for n in FOLDERS)
     target = Path(root).expanduser().absolute()
     return any(target == p or p in target.parents or target.resolve() == p.resolve() or p.resolve() in target.resolve().parents for p in paths)
 

@@ -548,9 +548,11 @@ def refresh_root(root: Path, harnesses: list[str] | None = None, lang: str | Non
     the owner deleted one). Never raises on an unusable root (returns []); never creates missing boot documents (that is
     bootstrap_root's job)."""
     root = Path(root)
-    if not root.is_dir() or root.is_symlink():
-        return []
-    rows = ensure_wizard_skill(root, harnesses or list(HARNESSES)) + upgrade_root_docs(root)
+    from .. import mac_folders
+    with mac_folders.access(root):
+        if not root.is_dir() or root.is_symlink():
+            return []
+        rows = ensure_wizard_skill(root, harnesses or list(HARNESSES)) + upgrade_root_docs(root)
     from .. import starters
     try:
         rows += starters.ensure(root, harnesses, lang, st=st)
@@ -860,7 +862,10 @@ def no_staff(root: Path) -> list[str] | None:
 
 
 def _workflow_dirs(root: Path) -> list[Path]:
-    out = [p for p in root.iterdir() if p.is_dir() and not p.is_symlink() and (p / "task.json").is_file()]
+    from .. import mac_folders
+    skip = mac_folders.excluded(root)
+    out = [p for p in root.iterdir() if p.name.casefold() not in skip and not p.is_symlink()
+           and p.is_dir() and (p / "task.json").is_file()]
     w = root / "workflows"
     if w.is_dir() and not w.is_symlink():
         out += [p for p in w.iterdir() if p.is_dir() and not p.is_symlink()]

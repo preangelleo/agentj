@@ -859,11 +859,15 @@ def write_marker(st, frm: str | None, to: str, now: float | None = None, *, uv_r
 PENDING = "upgrade-pending.json"
 
 
-def write_pending(st, frm: str, to: str, info: dict | None, old_wheel) -> None:
+def write_pending(st, frm: str, to: str, info: dict | None, old_wheel) -> int:
     """The recovery worker writes the phones' marker from this right before the restart (the marker is the last claim
-    made), and rolls back to `old` when the new service does not come up. Paths and versions only."""
-    st.write_private(st.root / PENDING, json.dumps({"from": frm, "to": to, "at": int(time.time()), "install": info,
-                                                    "old": str(old_wheel) if old_wheel else None}).encode())
+    made), and rolls back to `old` when the new service does not come up. Return the local attempt timestamp."""
+    with st.file_lock("upgrade-pending"):
+        now = time.time_ns()
+        rec = {"from": frm, "to": to, "at": now // 10**9, "attempt_ns": now, "install": info,
+               "old": str(old_wheel) if old_wheel else None}
+        st.write_private(st.root / PENDING, json.dumps(rec).encode())
+        return now
 
 
 def read_pending(st, target: str) -> dict | None:
@@ -871,7 +875,8 @@ def read_pending(st, target: str) -> dict | None:
         rec = json.loads((st.root / PENDING).read_text())
     except (OSError, ValueError):
         return None
-    if not isinstance(rec, dict) or rec.get("to") != target or time.time() - rec.get("at", 0) > DAY:
+    if (not isinstance(rec, dict) or rec.get("to") != target or type(rec.get("at")) is not int
+            or not 0 <= time.time() - rec["at"] <= DAY):
         return None
     return rec
 
@@ -1654,7 +1659,7 @@ def apply(st, target=None, *, fenced=None, **kw):
             and kw.get("plan_fn") is None):
         from .auto_update import prune_upgrade_downloads
         prune_upgrade_downloads(st, res["to"], res["from"])
-    upgrade_diag.remember(st, res, fenced=fenced)
+    upgrade_diag.remember(st, res, fenced=fenced, attempt_ns=res.pop("_attempt_ns", None))
     return res
 
 
@@ -1753,7 +1758,7 @@ def _apply(st, target=None, *, prefix=None, check_fn=None, run=None, say=None, s
                 out["handoff"] = "not_recorded"
         elif st.exists():
             if kind == "pending":
-                write_pending(st, __version__, target, info, old)
+                out["_attempt_ns"] = write_pending(st, __version__, target, info, old)
             else:
                 write_marker(st, __version__, target, uv_repaired=out.get("uv_repaired", False))
     try:

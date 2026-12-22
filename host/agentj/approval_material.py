@@ -849,6 +849,21 @@ def verified_phone_chat(host, peer):
     return _verified_phone_chat(host, peer, feedback_pairing_live)
 
 
+def sudo_display_origin(host, peer, send):
+    """Bind the CLI to its host-recorded message, even if Codex has concurrent threads.
+
+    A thread sharing the same process is not proof of the individual caller.
+    This is display context only, never a secret receipt or grant.
+    """
+    scope = _direct_scope(host, peer, secret_input=True)
+    if not scope or scope['kind'] != 'agent' or scope['send'] is not send or not _scope_live(host, scope, peer):
+        return None
+    origin = scope['origin']
+    if origin != host.__dict__.get('_approval_origins', {}).get(getattr(send, 'turn', None)):
+        return None
+    return origin
+
+
 def verified_secret_chat(host, peer):
     proof = verified_phone_chat(host, peer)
     if proof is not None and _secret_turn(proof[0], getattr(proof[0], 'cur_send', None)):

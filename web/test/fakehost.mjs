@@ -101,6 +101,8 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
   const conns = new Set();
   const log = [];                   // app messages received from devices
   let up = true;
+  const acceptedSays = new Set();  // host idempotency keys are scoped to the paired device, not the Noise socket
+  let dropNextSayAck = false;
   let lastSas = null, lastLabel = null;
   const fixtures = {};              // fixtures[t] = (req) => answer | [answers] (memory / activity / tasks / estop)
   const st = {
@@ -593,6 +595,8 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
   async function onSay(c, m) {
     st.says.push(m);
     if (typeof m.sid !== 'string' || typeof m.text !== 'string') return sendApp(c, { t: 'say_res', sid: m.sid, ok: false, why: 'shape' });
+    const key = JSON.stringify([c.devId, m.sid]);
+    if (acceptedSays.has(key)) return sendApp(c, { t: 'say_res', sid: m.sid, ok: false, why: 'dup' });
     if (st.estop) return sendApp(c, { t: 'say_res', sid: m.sid, ok: false, why: 'stopped' });
     if (st.sayWhy) { const why = st.sayWhy; st.sayWhy = null; return sendApp(c, { t: 'say_res', sid: m.sid, ok: false, why }); }   // one-shot refusal (e.g. too_many)
     const att = Array.isArray(m.att) ? m.att : [];
@@ -614,6 +618,7 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
         src.quote.more = more;
       }
     }
+    acceptedSays.add(key);
     if (st.sayMode === 'queued') {
       // like serve.on_say: the page first (open, no reply), then say_res queued naming it
       const turn = await addTurn(src, '', 'open');
@@ -624,8 +629,15 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
     return deliver(c, m, src);
   }
   async function deliver(c, m, src) {
+    const lostAck = dropNextSayAck;
+    if (lostAck) {
+      dropNextSayAck = false;
+      up = false;
+      c.isReady = false;  // retain the turn, but withhold both its original push and ack to this socket
+      c.close(1001);
+    }
     const turn = await addTurn(src, '', 'open');
-    await sendApp(c, { t: 'say_res', sid: m.sid, ok: true, state: 'delivered', turn: turn.id });
+    if (!lostAck) await sendApp(c, { t: 'say_res', sid: m.sid, ok: true, state: 'delivered', turn: turn.id });
     if (st.autoReply) setTimeout(() => updateTurn(turn.id, { reply: { text: st.replyFor ? st.replyFor(m) : 'echo: ' + m.text }, end: 'done' }), 60);
   }
 
@@ -791,6 +803,7 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
     forget(id) { st.asksOpen.delete(id); },
     async upgCard(u) { st.upgOpen = { t: 'upg_card', ...u }; await broadcast(st.upgOpen); },
     async upgDone(id, result) { if (st.upgOpen && st.upgOpen.id === id) st.upgOpen = null; await broadcast({ t: 'upg_card_done', id, result }); },
+    dropNextSayAck() { dropNextSayAck = true; },
     setUp(v) {
       up = v;
       for (const c of conns) { if (!v) { c.hs = c.send = c.recv = null; c.mode = null; c.awaiting = false; c.isReady = false; } c.sendText(JSON.stringify({ t: 'host', up: v })); }
@@ -815,6 +828,8 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
     swapHost() { for (const c of conns) { c.hs = c.send = c.recv = null; c.mode = null; c.awaiting = false; c.isReady = false; c.sendText(JSON.stringify({ t: 'host', up: true })); } },
     /** back to an empty host between test blocks (pairings and allowlist stay) */
     reset() {
+      acceptedSays.clear();
+      dropNextSayAck = false;
       Object.assign(st, { historySnapshotDelay:0, ownerRead:false, ownerReadMute:false, ownerReadLose:0, ownerReadLost:0, ownerReadDropTo:null, ownerReadHeadDelay:0, read:0, kind: null, extraCaps: [], p33: true, asr: 'ready', asrText: '这是转写出来的文字', asrWhy: null, asrTexts: [], asrDelays: [], sayMode: 'delivered', sayDelay: 0,
         autoReply: true, replyFor: null, epoch: st.epoch + 1, turns: [], blobs: new Map(), staged: new Set(), queued: new Map(), opens: [], cancels: [],
         answers: [], qAnswers: [], chunks: 0, wavs: [], menu: null, models: null, meter: null, sigOk: [], says: [], modelSets: [], slashes: [],

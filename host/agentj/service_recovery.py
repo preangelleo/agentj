@@ -616,7 +616,7 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
     try:
         if __version__ != target:
             raise service.ServiceError('recovery_version_mismatch')
-        from . import update, auto_update
+        from . import update, auto_update, upgrade_diag
         auto_job = auto_update.read(st, auto_update.JOB)
         auto_active = auto_job.get('phase') in ('installing', 'installed', 'rollback') or (
             # vr-upgrade-svc-restart-1210: the restart a busy rollback left to this worker is not an upgrade to announce
@@ -667,10 +667,19 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
                         service.install(st, allow_legacy_cutover=False)
                     stays_up(status or service.status, timeout)
                     record(st, 'rolled_back', target, 'rolled_back')
+                    if not os.environ.get(SIBLING_ENV):
+                        reason = error.reason if isinstance(error, service.ServiceError) else type(error).__name__
+                        upgrade_diag.remember_recovery(st, pending, target, 'rolled_back', reason)
                     return 1
             raise
-        (st.root / update.PENDING).unlink(missing_ok=True)
         verified = live == target and not os.environ.get(SIBLING_ENV)
+        # A delayed worker must not consume another hand-off made while it waited.
+        if pending:
+            with st.file_lock('upgrade-pending'):
+                if update.read_pending(st, target) == pending:
+                    if verified:
+                        upgrade_diag.remember_recovery(st, pending, target, 'ok', 'upgraded')
+                    (st.root / update.PENDING).unlink(missing_ok=True)
         record(st, 'ok', target, verified_upgrade=verified)
         if verified and pending:
             auto_update.prune_upgrade_downloads(st, target, pending.get('from'))
@@ -679,7 +688,10 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
         recovered = True
         return 0
     except Exception as e:
-        record(st, 'failed', target, e.reason if isinstance(e, service.ServiceError) else type(e).__name__,
+        reason = e.reason if isinstance(e, service.ServiceError) else type(e).__name__
+        if pending and reason != 'maintenance_busy' and not os.environ.get(SIBLING_ENV):
+            upgrade_diag.remember_recovery(st, pending, target, 'failed', reason)
+        record(st, 'failed', target, reason,
                gate=getattr(e, 'gate', None), where=getattr(e, 'where', None))
         return 1
     finally:

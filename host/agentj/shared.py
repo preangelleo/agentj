@@ -1566,7 +1566,7 @@ class SharedClaudeAgent(Agent):
                         readback(self.cur_send)
                 self.phone_seen = True
                 self.input_seen.set()
-                prov = provenance.hook_context(self.pending_source)
+                prov = provenance.hook_context(provenance.delivery_source(self.cur_send, self.pending_source))
                 tail = "\n\n" + reminder if reminder else ""
                 ctx = prov + self.identity_context(sid, "phone", reserve=len(prov) + len(tail)) + tail
                 return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": ctx}}
@@ -1574,7 +1574,7 @@ class SharedClaudeAgent(Agent):
                     and str(event.get("prompt", "")) == self._pending_envelope):
                 # 0313-open: Claude's prompt for the host's own cross-session envelope (exact string). Context only — the
                 # transcript record stays the delivery proof (db0c4e9556): no input_seen / phone_seen / last_phone_prompt.
-                prov = provenance.hook_context(self.pending_source)
+                prov = provenance.hook_context(provenance.delivery_source(self.cur_send, self.pending_source))
                 tail = "\n\n" + reminder if reminder else ""
                 ctx = prov + self.identity_context(sid, "phone", reserve=len(prov) + len(tail)) + tail
                 return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": ctx}}
@@ -3996,7 +3996,10 @@ class SharedClaudeAgent(Agent):
         self.pending_text = provenance.body(text, source)   # what the transcript / prompt will show
         # 0313-open: the exact envelope claude_send writes — the prompt hook may add its context for it (never a latch)
         addr = self.session.get("messagingSocketPath") if isinstance(self.session, dict) else None
-        self._pending_envelope = provenance.envelope(addr, text, source) if isinstance(addr, str) else None
+        sender = provenance.delivery_source(self.cur_send, source)
+        # Keep the job's original escaping and authority even when the sender is Host.
+        wire_text = self.pending_text if sender != source else text
+        self._pending_envelope = provenance.envelope(addr, wire_text, sender) if isinstance(addr, str) else None
         self.native_request = shared_turn_origin.mint(self, self.cur_send, self.pending_text)
         if getattr(self.cur_send, "background_done_ids", None):
             self.cur_send.await_background_readback = True
@@ -4010,7 +4013,7 @@ class SharedClaudeAgent(Agent):
             if isinstance(self.session, dict):
                 self.session["_agentj_transcript_attestation"] = self.native_request
             try:
-                await self.deliver(lambda: asyncio.to_thread(claude_send, self.session, text, source))
+                await self.deliver(lambda: asyncio.to_thread(claude_send, self.session, wire_text, sender))
             finally:
                 if isinstance(self.session, dict):
                     self.session.pop("_agentj_transcript_attestation", None)

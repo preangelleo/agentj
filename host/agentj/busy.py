@@ -2392,9 +2392,9 @@ def _dur(sec):
 def cmd_busy(a) -> int:
     root = _root(a)
     if a.busy_cmd == "list":
-        from .cli import _ctl_quiet
+        from . import busy_dispatch
         from .state import State
-        native = _ctl_quiet(State(), {"cmd": "busy_list"})
+        native = busy_dispatch.list_tasks(State(root))
         if native and native.get("ok"):
             snapshot = native["busy"]
         else:
@@ -2411,11 +2411,8 @@ def cmd_busy(a) -> int:
         snapshot = {**snapshot, "tasks": tasks, **totals}
         partial = None
         if not snapshot["complete"]:
-            # 0393 (ticket RGnP): inside the Agent's fence serve's control socket is out of reach; this view is only the
-            # command-line registrations, never the phone's list — say so instead of a bare "0 tasks".
-            partial = ("没连上 Agent J 服务（Agent 沙箱里常见）：这里只列出命令行登记的后台活，不含子 Agent；手机上的「后台」列表以服务为准 / "
-                       "Agent J serve not reachable (normal inside the Agent's fence): only command-line registrations are "
-                       "listed, not sub-agents; the phone's list is serve's")
+            partial = busy_dispatch.UNREACHABLE + " 列表不完整，请查看手机「后台」。 / Partial list. Check Background on the phone."
+            snapshot["detail"] = partial
             snapshot["partial"] = "serve_unreachable"
         if a.json:
             print(json.dumps(snapshot, ensure_ascii=False))
@@ -2450,9 +2447,9 @@ def cmd_busy(a) -> int:
         d = b.detail(a.id)
         if d is None:
             # Native jobs without a pid need serve evidence.
-            from .cli import _ctl_quiet
+            from . import busy_dispatch
             from .state import State
-            result = _ctl_quiet(State(), {"cmd": "busy_list"})
+            result = busy_dispatch.list_tasks(State(root))
             if result and result.get("ok"):
                 d = next((t for t in result["busy"]["tasks"]
                           if t["id"] == a.id and t.get("status") == "queued"), None)

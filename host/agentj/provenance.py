@@ -539,6 +539,35 @@ def names_untrusted(text: str, foreign: bool = False) -> bool:
 _BRACKETS = str.maketrans({"【": "〔", "】": "〕", "［": "〔", "］": "〕", "〖": "〔", "〗": "〕", "<": "‹", ">": "›"})
 
 
+# Display only. Keep in sync with plainQuestionText in web/public/js/snap.js.
+_NOTICE = re.compile(r"^(?:agentj)?(?:host|主机|主機)?(?:系[统統]提示|system(?:notice|note|message|prompt))|^agentjhostsystem")
+_BODY_LINE = re.compile(r"[^\r\n\v\f\x1c-\x1e\x85\u2028\u2029]+")
+_NOTICE_OPEN = re.compile(r"^[^\w]*")
+_NOTICE_CLOSE = re.compile(r"[〕\])]+")
+_NOTICE_LEFT = str.maketrans("〔[(", "‹‹‹")
+
+
+def _quote_notice(match: re.Match) -> str:
+    line = match.group()
+    content = line.lstrip()
+    # Compare a presentation key only. Keep the actual words, including any
+    # instructions following the label, and leave already quoted lines stable.
+    key = "".join(c for c in content.casefold() if c.isalnum())
+    if not _NOTICE.match(key):
+        return line
+    indent = line[:len(line) - len(content)]
+    if content.startswith("“") and content.endswith("”"):
+        content = content[1:-1]
+    prefix = _NOTICE_OPEN.match(content).group()
+    left = prefix.translate(_NOTICE_LEFT)
+    if left != prefix:
+        content = left + content[len(prefix):]
+        closing = _NOTICE_CLOSE.search(content, len(prefix))
+        if closing:
+            content = content[:closing.start()] + "›" * len(closing.group()) + content[closing.end():]
+    return indent + "“" + content + "”"
+
+
 def body(text: str, src=None) -> str:
     """The message text as sent. A literal envelope tag is escaped; in a non-owner message the source-label brackets
     become 〔〕 so its text cannot draw a host source line. The words are never judged."""
@@ -547,11 +576,20 @@ def body(text: str, src=None) -> str:
     if is_owner(s) or s["kind"] == "system":
         return _TAG.sub("‹", text)
     text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
-    return text.translate(_BRACKETS)
+    return _BODY_LINE.sub(_quote_notice, text.translate(_BRACKETS))
 
 
 _NAMES = {"external_mcp": EXTERNAL_MCP, "official_assist": OFFICIAL_ASSIST, "wechat_task": WECHAT_TASK, "friend_task": FRIEND_TASK, "friend": FRIEND_TASK, "same_owner": SAME_OWNER, "wechat": WECHAT_OWNER, "phone": PHONE,
           "terminal": "owner-terminal-via-agentj(本机终端)", "system": SYSTEM, "automation": AUTOMATION, "hook": HOOK_OWNER}
+
+
+def delivery_source(send, source, *, queued=False):
+    """The queue describes the item. Only a host-issued batch speaks for the host."""
+    from .background_done import CompletionSend
+    if type(send) is CompletionSend and getattr(send, "background_done_ids", None):
+        if queued or getattr(send, "host_notification", False):
+            return system()
+    return source
 
 
 def from_name(src=None) -> str:

@@ -21,7 +21,13 @@ const ADDR = /^[A-Za-z0-9._%+'=-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0
 
 // 0.30.7 (chairman 11-11): the panel line is the one place the sentence stays; a notice that only repeated it goes
 function say(s) { el('mail-msg').textContent = s || ''; settingsSaid(s); }
-const why = (w) => { const p = String(w || '').split(':'); const k = 'mail.why.' + (p[1] === 'self' ? 'self' : p[0]); const s = t(k); return s === k ? String(w || '?').slice(0, 60) : s; };
+const why = (w, reasons) => {
+  const p = String(w || '').split(':');
+  if (p[0] === 'auth' && p[1] === 'self') return reasons?.['auth:self']?.[lang()] || t('mail.why.self');
+  const k = 'mail.why.' + p[0];
+  const s = t(k);
+  return s === k ? String(w || '?').slice(0, 60) : s;
+};
 
 async function call(obj, ms = 20000) {
   if (!isReady()) { say(t('set.offline')); return null; }
@@ -191,7 +197,7 @@ function render(form = true) {
   el('mail-blocked').replaceChildren(...bl.map((b) => {
     const li = document.createElement('li');
     const a = document.createElement('span'); a.textContent = String(b.addr || '').slice(0, 120);
-    const w = document.createElement('small'); w.setAttribute('data-aj-owner','aj-channel'); w.textContent = why(b.why);
+    const w = document.createElement('small'); w.setAttribute('data-aj-owner','aj-channel'); w.textContent = why(b.why, view.blocked_reasons);
     li.append(a, w);
     if (String(b.why).startsWith('not_allowed') && !(cfg().allow || []).some((x) => x.addr.toLowerCase() === String(b.addr).toLowerCase())) {
       const add = document.createElement('button'); add.setAttribute('data-aj-owner', 'aj-channel'); add.type = 'button'; add.className = 'setlink'; add.textContent = t('mail.addThis');

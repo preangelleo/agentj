@@ -31,7 +31,7 @@ export function activityKind(p){
   if (!s || s.input_channel || p.card?.channel || s.k==='friend_report' || s.k==='support') return null;
   // Requests and recovery controls remain on their existing actionable surface.
   const keys=Object.keys(p.card || {});
-  if (p.login || p.form || p.media?.length || s.repair || s.guide || keys.some(k=>!['merged','queued','wait','busy_stalled','notice','activity_failure'].includes(k))) return null;
+  if (p.login || p.form || p.media?.length || s.local || s.repair || s.guide || keys.some(k=>!['merged','queued','wait','busy_stalled','notice','activity_failure'].includes(k))) return null;
   if (s.k==='sys') return 'system';
   if (s.k==='auto' || s.k==='task' || s.k==='agent' && BACKGROUND.has(s.via)) return 'background';
   return null;

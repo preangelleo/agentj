@@ -1382,7 +1382,7 @@ class Elevator:
                 m["helper"] = list(c["helper"])
             if c.get("grant"):
                 m["grant"] = dict(c["grant"])
-            v = self._vault_view(c, s.device if s is not None else None)
+            v = None if c.get("_single_use") else self._vault_view(c, s.device if s is not None else None)
             if v is not None:
                 m["v"] = v
             if c.get("stale"):
@@ -1723,7 +1723,9 @@ class Elevator:
             audit(self.st, None, kind=card.get("kind"), result="no_device", reason="no_device")
             return {"result": "no_device"}
         same_owner_task = provenance.same_owner_source(getattr(self.host, "agent", None)) or bool(unattended)
-        if card["kind"] == "sudo" and native_authority is None and not same_owner_task and (auto := await self.grants.auto(card, gone)) is not None:
+        single_use = bool(card.get("_single_use"))
+        if (card["kind"] == "sudo" and not single_use and native_authority is None
+                and not same_owner_task and (auto := await self.grants.auto(card, gone)) is not None):
             return auto
         if _creator_live is not None and not _creator_live():
             return {'result': 'refused', 'why': 'authority_changed'}
@@ -1770,9 +1772,13 @@ class Elevator:
             from .native_scheduler_control import digest as native_digest
             native_authority.card_binding = native_digest({k:c.get(k) for k in ('id','argv','cmd','why','effect','only','_native_scheduler_nonce','_native_scheduler_plan_digest','_native_scheduler_bootstrap_digest')})
         if c["kind"] == "sudo":
-            c["helper"] = [] if native_authority is not None or not helper_runnable(c["argv"]) else self.helper_devices()
             from .elevate_grant import scope_of
-            c["scope"], c["grant"] = scope_of(self.host), None if same_owner_task or native_authority is not None else self.grants.offer(c)
+            c["scope"] = scope_of(self.host)
+            if single_use:
+                c["helper"], c["grant"] = [], None
+            else:
+                c["helper"] = [] if native_authority is not None or not helper_runnable(c["argv"]) else self.helper_devices()
+                c["grant"] = None if same_owner_task or native_authority is not None else self.grants.offer(c)
         c["digest"] = shown_digest(c["kind"], shown_fields(c))
         self._arm(c)
         if c['kind'] in ('sudo', 'secret', 'login', 'vshare'):
@@ -2364,6 +2370,8 @@ class Elevator:
         if "grant" in obj and not (ok and "ct" in obj and c.get("grant") and obj["grant"] == c["grant"]["h"]):
             return "shape"
         pk = self.st.passkey_of_device(s.device)
+        if c.get("_single_use") and any(key in obj for key in ("vault", "pct", "pepk")):
+            return "shape"
         if "vault" in obj and not (obj["vault"] == 1 and ok and c["kind"] == "sudo" and "ct" in obj and "pct" not in obj
                                    and pk and "fa" in obj and self._vault_has(c, s.device)):
             return "shape"
@@ -2770,6 +2778,30 @@ class Elevator:
                 agent.offer_turn_repair()
         return res
 
+    def _single_use_sudo(self, agent, send, card):
+        """A live application connection can ask for one signed decision, never reuse one."""
+        from . import application_ingress, approval_material, card_turn
+        frame = application_ingress.current(self.host)
+        if frame is None or send is None or self.host.agent is not agent or getattr(agent, 'cur_send', None) is not send:
+            raise Refused("application_ingress_unverified", application_ingress.unverified_detail())
+
+        revoked = card_turn.revocations(self.host)
+        binding = application_ingress._session_binding(self.host, agent)
+        epoch = self.host.hist.epoch
+
+        def live():
+            return (self.host.agent is agent and getattr(agent, 'cur_send', None) is send
+                    and self.host.hist.epoch == epoch
+                    and application_ingress._session_binding(self.host, agent) == binding
+                    and getattr(send, 'state', None) not in ('cancelled', 'failed')
+                    and card_turn.revocations(self.host) == revoked
+                    and approval_material.feedback_pairing_live(self.host, send))
+
+        if not live():
+            raise Refused("authority_changed", MSG["authority_changed"])
+        card['_single_use'] = True
+        return live
+
     async def on_client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
         gone = asyncio.get_running_loop().create_future()
         watch = None
@@ -2823,6 +2855,8 @@ class Elevator:
                     chat_source, chat_proof = await asyncio.to_thread(
                         approval_material.probe_secret_source, approval_material.verified_secret_chat, self.host, peer)
                 if owner_card and uid != os.getuid():
+                    if op == "sudo":
+                        raise Refused("application_ingress_unverified", application_ingress.unverified_detail())
                     raise Refused("group_source")
                 if owner_card and send is not None:
                     if provenance.turn_source(agent) == provenance.phone():
@@ -2840,7 +2874,8 @@ class Elevator:
                 else:
                     incoming_origin = await asyncio.to_thread(bounded_plan.caller_origin, self.host, peer)
                 from . import card_turn
-                verified_token = None if req['t'] == 'secret_out' else card_turn.verified(self.host, incoming_origin)
+                if op not in ('secret_out', 'sudo'):
+                    verified_token = card_turn.verified(self.host, incoming_origin)
                 agent_pids = self.host._agent_pids()
                 caller = ctl_auth.refusal(peer, os.getpid(), agent_pids) if incoming_origin is None else None
                 if incoming_origin is None and caller is None and ctl_auth.has_tty(peer) and not (owner_card and send is not None):
@@ -2858,13 +2893,28 @@ class Elevator:
                              and card_turn.owner_source(incoming_origin) and application_ingress.allowed(self.host)
                              and provenance.owner_speaking(agent) and not getattr(agent, 'peer_low', False)
                              and (not roster or roster.live() and roster.send is send and not roster.notice))
-                    if not valid and send and provenance.owner_intent(getattr(send, 'source', None), send) and application_ingress.tainted(self.host):
-                        self.host._renew_own_claude = getattr(agent, 'proc', None)
-                    sudo_card = norm_sudo(req) if op == 'sudo' else None
-                    if not valid and not payment and not (op == 'sudo' and peer == os.getpid() and send is None
-                            and provenance.turn_source(agent) == provenance.terminal() and not provenance.untrusted_turn(agent)):
-                        raise Refused("group_source")
+                    if op == 'sudo':
+                        sudo_card = norm_sudo(req)
+                        # Owner proof controls existing grant eligibility, not permission to ask.
+                        if valid:
+                            verified_token = card_turn.verified(self.host, incoming_origin)
+                        elif not (peer == os.getpid() and send is None and provenance.turn_source(agent) == provenance.terminal()
+                                  and not provenance.untrusted_turn(agent)):
+                            owner_live = self._single_use_sudo(agent, send, sudo_card)
+                            incoming_origin = await asyncio.to_thread(approval_material.sudo_display_origin, self.host, peer, send)
+                    elif not valid:
+                        if send and provenance.owner_intent(getattr(send, 'source', None), send) and application_ingress.tainted(self.host):
+                            self.host._renew_own_claude = getattr(agent, 'proc', None)
+                        if not payment:
+                            raise Refused("group_source")
                 origin_token = approval_review.ORIGIN.set(incoming_origin or {})
+            if op in ("busy_native", "busy_list"):
+                from . import busy_native
+                res = await busy_native.fenced_request(self.host, req, peer, uid)
+                w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
+                await w.drain()
+                w.close()
+                return
             if isinstance(req, dict) and req.get("t") == "fn":
                 from . import functions
                 res = await functions.handle(self.host, req, peer=peer)
@@ -3479,6 +3529,7 @@ MSG = {
     "bad_password": "主机未接受管理员验证，命令未执行。请勿自行重发同一项确认。主人重新发起时，可手动输入主机密码，避免浏览器自动填入旧密码。/ The host did not accept administrator authentication. The command did not run. Do not send the same confirmation again. On a fresh owner request, type the host password manually if browser autofill may use an older one.",
     "no_device": "没有能批准的已配对手机。/ No paired phone that can approve.",
     "busy": "已经有太多张卡在等手机处理。/ Too many cards are already waiting on the phone.",
+    "authority_changed": "请求已取消、会话已切换或配对已失效。请在已配对的遥控器上核对。/ Request cancelled, session changed or pairing expired. Check your paired remote.",
     "group_source": "这一轮没有核验过的主人或委托来源，不能请求批准，没有发卡片；不是主人手动拒绝。/ This turn has no verified owner or delegated source; no approval card was sent. The owner did not reject it.",
     "unavailable": "Agent J 没在运行（agentj service status）。/ Agent J is not running.",
     "local_auth_required": LOCAL_AUTH_HINT,
@@ -3544,6 +3595,8 @@ def _say(res: dict, kind: str = "") -> str:
         return "主人在手机上点了拒绝。/ The owner tapped Decline."
     table = {**MSG, **SECRET_MSG} if kind in ("secret", "secret_out") else MSG
     key = "remote_gone" if res.get("result") == "timeout" and res.get("offline") and table is MSG else res.get("result")
+    if key == "refused" and not res.get("detail") and res.get("why") in ("group_source", "authority_changed"):
+        key = res["why"]
     return table.get(key, str(res.get("result"))).format(
         secs=res.get("secs", ""), why=res.get("why", ""), detail=res.get("detail") or res.get("why") or "", id=res.get("id", ""),
         name=res.get("name") or "<NAME>", dest=res.get("dest", ""))

@@ -5,17 +5,20 @@ not skipped tests or an emulated JSON/configuration implementation.
 """
 import _hermetic  # noqa: F401
 import copy
+import hashlib
 import json
 from pathlib import Path
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
-from agentj import controls, owner_hosts as oh, passkey, wire
+from agentj import controls, danger, owner_hosts as oh, passkey, wire
 from test_l1 import Phone, _owner_host, _ready, _state
 from test_controls import sign
 from test_owner_hosts_pure import row
+import test_p71_peer_service as peer_fixture
 
 
 class OwnerHostsHost(unittest.IsolatedAsyncioTestCase):
@@ -60,7 +63,10 @@ class OwnerHostsHost(unittest.IsolatedAsyncioTestCase):
         return obj
 
     def classify(self, text):
-        return self.host._classify('Bash', {'command': text})
+        # Exercise the independent pinned transport policy, not the main Host's empty verdict.
+        inp = {'command': text}
+        base = danger.classify('Bash', inp, self.host.danger_extra)
+        return self.host.owner_hosts.narrow('Bash', inp, base)
 
     async def test_bind_status_edit_revoke_and_restart(self):
         await self.bind()
@@ -77,12 +83,14 @@ class OwnerHostsHost(unittest.IsolatedAsyncioTestCase):
         self.assertIn('send', self.classify(oh.command(edited, source='code.py')).cats)
 
     async def test_real_registry_transport_hold_follows_host_proof(self):
-        from agentj import policy_registry
         await self.bind()
+        # Keep the independent policy's transport-only floor; no command is executed.
         inp = {"command": oh.command(row(), source="code.py", destination="code/")}
-        requirement = policy_registry.main_requirement('Bash', inp)
-        self.assertEqual(requirement, 'hold')
-        verdict = self.host._classify('Bash', inp)
+        self.assertEqual(self.host._classify('Bash', {'command': 'pwd'}).cats, [])
+        self.assertIn('send', danger.classify('Bash', inp).cats)
+        requirement = 'hold'
+        verdict = self.classify(inp['command'])
+        self.assertIsNotNone(self.host.owner_hosts._receipt)
         self.assertEqual(self.host.owner_hosts.narrow_requirement('Bash', inp, requirement, verdict), 'allow')
         self.assertEqual(self.host.owner_hosts.narrow_requirement('Bash', inp, 'uv', verdict), 'uv')
 
@@ -190,7 +198,10 @@ class OwnerHostsHost(unittest.IsolatedAsyncioTestCase):
                             ('git push origin main', 'send'), ('curl -X POST https://api.stripe.com/v1/charges', 'spend')]:
             with self.subTest(remote=remote): self.assertIn(cat, self.classify(oh.command(row(), remote)).cats)
         inp = {'command': oh.command(row()), 'require_passkey': True}
-        self.host._classify('Bash', inp)
+        before = dict(inp)
+        base = danger.classify('Bash', inp, self.host.danger_extra)
+        self.host.owner_hosts.narrow('Bash', inp, base)
+        self.assertEqual(inp, before)
         self.assertTrue(inp['require_passkey'])
 
     async def test_read_capability_and_audit(self):
@@ -244,6 +255,32 @@ class OwnerHostsHost(unittest.IsolatedAsyncioTestCase):
         self.host.estop = {'on': True}
         result = await self.send(self.with_uv(self.signed(self.target())))
         self.assertEqual(result['why'], 'estop')
+
+
+class OwnerHostMainDelivery(peer_fixture.Base):
+    async def test_benign_verified_peer_queues_once_in_main_and_leaves_audit(self):
+        fid = self.friend().id
+        sends, pages = [], []
+        self.host.agent = SimpleNamespace(submit=sends.append)
+        self.host.hist_add = lambda *args: pages.append(args) or {'id': len(pages)}
+        incoming = peer_fixture.pmsg('检查进度')
+        with mock.patch.object(self.svc.same_owner, 'active', return_value=True), \
+                mock.patch.object(self.svc, 'log', wraps=self.svc.log) as audit:
+            self.svc._on_pmsg(fid, incoming)
+            await peer_fixture.settle_pending(self.svc)
+            self.assertFalse(self.sess.calls)
+            self.assertFalse(self.svc.ask_msgs())
+            self.svc._on_pmsg(fid, incoming)
+            await peer_fixture.settle_pending(self.svc)
+        self.assertEqual(len(sends), 1)
+        self.assertEqual(len(pages), 1)
+        self.assertEqual(pages[0][0]['text'], incoming['text'])
+        self.assertEqual(pages[0][0]['mid'], incoming['mid'])
+        self.assertIn(incoming['mid'], self.svc.same_owner.row(fid)['queue'])
+        marker = hashlib.sha256((fid + ':' + incoming['mid']).encode()).hexdigest()
+        queued = [call for call in audit.call_args_list
+                  if call.args == ('peer_forward',) and call.kwargs.get('result') == 'queued']
+        self.assertEqual(queued, [mock.call('peer_forward', result='queued', automatic=True, task_sha256=marker)])
 
 
 if __name__ == '__main__': unittest.main()

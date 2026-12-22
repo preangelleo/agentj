@@ -13,6 +13,42 @@ import threading
 import time
 
 STALL_AFTER = 600
+UNREACHABLE = ('没连上 Agent J 服务，隔离会话只能用本实例的后台任务通道。请在主机终端检查同一实例的 '
+               'agentj service status，确认服务和 CLI 都已更新。 / Host not reachable (service offline or control socket '
+               'hidden inside the Agent sandbox). Check agentj service status for the same instance on the host '
+               'and make sure both service and CLI are up to date.')
+
+
+def _fenced_call(st, op, **fields):
+    # One connection only. Preserve ctl_call's distinction between a missing
+    # listener and an ambiguous outcome after sending. Never proxy a ctl frame.
+    from types import SimpleNamespace
+    from . import host_diagnostics, instance, names
+    from .state import State
+    path = names.elevate_sock(st)
+    # Reject an explicit --instance that disagrees with a mounted seat
+    # before sending the brief. Custom state roots are checked by the Host.
+    selected = instance.current()
+    if host_diagnostics.host_instance(State(path.parent.parent)) not in (None, selected):
+        return {'ok': False, 'category': 'instance_mismatch',
+                'error': '请使用当前隔离会话的实例 / Use the current session instance'}
+    return names.ctl_call(SimpleNamespace(sock_path=path),
+                          {'t': op, 'selected_instance': selected, **fields}, timeout=10)
+
+
+def list_tasks(st):
+    from . import fence, names
+    from .cli import _ctl_quiet
+    if not (sys.platform.startswith('linux') and fence.inside()):
+        return _ctl_quiet(st, {'cmd': 'busy_list'})
+    try:
+        reply = _fenced_call(st, 'busy_list')
+        if (reply and reply.get('ok') is True and isinstance(reply.get('busy'), dict)
+                and isinstance(reply['busy'].get('tasks'), list)):
+            return reply
+        return None
+    except names.ServeBusy:
+        return None
 
 
 class NotAccepted(RuntimeError):
@@ -30,7 +66,7 @@ class OutcomeUnknown(RuntimeError):
 
     def __init__(self, key):
         super().__init__(f'结果不明 / outcome_unknown: Host launch outcome unknown; inspect {key} with '
-                         '`agentj busy list`; never replay')
+                         '`agentj busy list --json`; never replay. 主机未返回有效回执，请按任务编号核对，切勿重派。')
 
 
 class Progress:
@@ -160,19 +196,27 @@ def detach(root, a, cmd, key):
     # Native work stays owned by the authenticated Host adapter, including its
     # existing approval broker. A user manager must never run a naked native CLI.
     if cmd and Path(cmd[0]).name in {'codex', 'claude', 'opencode'}:
-        from . import names
+        from . import fence, names
         from .state import State
         reject_bypass(cmd)
         write_probe(os.getcwd())
-        request = {'cmd': 'busy_native', 'key': key, 'argv': cmd, 'cwd': os.getcwd()}
+        request = {'key': key, 'argv': cmd, 'cwd': os.getcwd()}
         request.update({name: getattr(a, name, None) for name in ('who', 'label', 'report')})
         try:
-            answer = names.ctl_call(State(root), request, timeout=10)
+            st = State(root)
+            if sys.platform.startswith('linux') and fence.inside():
+                answer = _fenced_call(st, 'busy_native', **request)
+                if answer and answer.get('result') == 'refused' and answer.get('why') == 'shape':
+                    raise NotAccepted('host_unreachable', UNREACHABLE)
+                if answer is not None and answer.get('ok') is not False:
+                    if not (answer.get('ok') is True and answer.get('state') == 'queued' and answer.get('key') == key):
+                        raise OutcomeUnknown(key)
+            else:
+                answer = names.ctl_call(st, {'cmd': 'busy_native', **request}, timeout=10)
         except names.ServeBusy:
             raise OutcomeUnknown(key) from None
         if answer is None:
-            raise NotAccepted('host_unreachable', 'Agent J control socket not reachable (service not running, or hidden '
-                                                  'inside the Agent sandbox); run this from the paired Host session')
+            raise NotAccepted('host_unreachable', UNREACHABLE)
         if not answer.get('ok'):
             raise NotAccepted(str(answer.get('category') or 'refused')[:40], str(answer.get('error') or 'refused by the Host')[:400])
         print(json.dumps(answer, ensure_ascii=False))

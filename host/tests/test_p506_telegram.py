@@ -1,5 +1,6 @@
 """P506 #275: real pairing/bind/retry seams; no production bot or key."""
 import _hermetic  # noqa: F401
+import _fixture_disk
 import asyncio
 import os
 import json
@@ -19,6 +20,7 @@ class Avatar(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=TEST_TMP)
         self.addCleanup(self.tmp.cleanup)
+        self.addAsyncCleanup(_fixture_disk.drain_async_disk, self)
         env = patch.dict(os.environ, {'AGENTJ_STATE_DIR':str(Path(self.tmp.name)/'st'), KEY:'synthetic-old'})
         env.start(); self.addCleanup(env.stop)
         self.st = State(); self.st.init()
@@ -26,6 +28,11 @@ class Avatar(unittest.IsolatedAsyncioTestCase):
         self.calls = []; self.bot = 11; self.fail_photo = False
         self.p = patch.object(tg, 'api', self.api); self.p.start(); self.addCleanup(self.p.stop)
         self.u = patch.object(tg, 'upload', return_value=True); self.u.start(); self.addCleanup(self.u.stop)
+
+    async def asyncTearDown(self):
+        task = getattr(self.t, 'avatar_task', None)
+        if task is not None and not task.done():
+            await asyncio.wait_for(task, 2)
 
     def api(self, cfg, method, values, *args):
         self.calls.append((self.bot, method))
@@ -38,7 +45,7 @@ class Avatar(unittest.IsolatedAsyncioTestCase):
     async def settled(self):
         task = getattr(self.t, 'avatar_task', None)
         self.assertIsNotNone(task, 'bound bot must schedule an avatar check')
-        await asyncio.wait_for(task, 2)
+        await asyncio.wait_for(asyncio.shield(task), 2)
 
     async def pair_new(self):
         await self.t.start_pairing(KEY)
@@ -64,6 +71,7 @@ class Avatar(unittest.IsolatedAsyncioTestCase):
     async def test_poll_retry_without_rebind_after_photo_failure(self):
         cfg = await self.pair_new(); self.fail_photo = True
         await self.t.bind(cfg); await self.settled()
+        await _fixture_disk.drain_async_disk(self)
         self.assertIsNone(tg_avatar.recorded(self.st.root, self.bot))
         self.assertTrue(any(r.get('ev')=='telegram_avatar' and r.get('result')=='failed' for r in map(json.loads, self.st.log_path.read_text().splitlines())))
         self.fail_photo = False

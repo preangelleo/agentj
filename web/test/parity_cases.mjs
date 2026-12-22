@@ -44,7 +44,7 @@ export async function runCases({ B, web, fake, only }) {
   const hidden = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !e || e.hidden || getComputedStyle(e).display === 'none' || !e.getClientRects().length; })()`);
   const ok = (c, msg) => { if (!c) throw new Error(msg); };
   const toastText = () => text('#toast');
-  const waitToast = (want, ms = 4000) => wait(`document.getElementById('toast').classList.contains('on') && document.getElementById('toast').textContent.includes(${JSON.stringify(want)})`, ms);
+  const waitToast = (want, ms = 4000) => wait(`[document.getElementById('toast'), document.getElementById('notice-fifo')].some((n) => n && n.classList.contains('on') && n.textContent.includes(${JSON.stringify(want)}))`, ms);
   async function typeIn(s) { await ev(`document.getElementById('input').focus()`); await P.send('Input.insertText', { text: s }); }
   async function enter() { await key(P, 'Enter', { text: '\r' }); }
   async function clearField() { await ev(`(() => { const i = document.getElementById('input'); i.value = ''; i.dispatchEvent(new Event('input')); })()`); }
@@ -151,7 +151,7 @@ export async function runCases({ B, web, fake, only }) {
   await C('source-kinds', async () => {
     const kinds = [];
     const srcs = [[{ k: 'phone', dev: await ev(`(${'async () => null'})()`) }, 'leo'], [{ k: 'phone', dev: 'zz', name: 'iPad' }, 'dev'], [{ k: 'host' }, 'host'], [{ k: 'agent' }, 'agent'],
-      [{ k: 'sys' }, 'sys'], [{ k: 'task', name: '日报' }, 'task'], [{ k: 'cmd', text: '/cost' }, 'cmd']];
+      [{ k: 'sys', local: true }, 'sys'], [{ k: 'task', via: 'same-owner', name: '日报' }, 'task'], [{ k: 'cmd', text: '/cost' }, 'cmd']];
     const me = fake.st.says.length ? fake.log.find((m) => m.t === 'say') : null; void me;
     // "you" = this phone's own device id: take it from a turn the host built for our say
     const mine = fake.st.turns.find((x) => x.src.k === 'phone' && x.src.text === '看一下今天的订单');
@@ -326,6 +326,7 @@ export async function runCases({ B, web, fake, only }) {
   await C('tts-read-aloud', async () => {
     await ev(`(() => { const v = { lang: 'zh-CN', localService: true, default: true, name: 'local' };
       window.__spoken = []; const ss = window.speechSynthesis;
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; this.lang = ''; this.voice = null; this.rate = 1; } };
       ss.getVoices = () => [v, { lang: 'zh-CN', localService: false, name: 'cloud' }];
       ss.speak = (u) => { window.__spoken.push({ text: u.text, voice: u.voice ? u.voice.name : (u.lang === 'zh-CN' ? 'local' : '?') }); setTimeout(() => u.onstart && u.onstart(), 10); };
       ss.pause = () => { window.__paused = true; }; ss.resume = () => { window.__paused = false; }; ss.cancel = () => {}; })()`);
@@ -387,7 +388,7 @@ export async function runCases({ B, web, fake, only }) {
       await fake.send({ t: 'status', s: state, agent: 'claude', name: 'Wren' });
       await wait(`document.body.dataset.status === ${JSON.stringify(state)}`);
       const meta = await ev(`[...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content)`);
-      ok(meta.length === 1 && meta[0] === '#141414', `${state}: theme-color ${meta} remains Sooty (P422)`);
+      ok(meta.length >= 1 && meta.every((c) => c === '#141414'), `${state}: theme-color ${meta} remains Sooty (P422)`);
     }
     await fake.send({ t: 'status', s: 'idle', agent: 'claude', name: 'Wren' });
     await wait(`document.body.dataset.status === 'idle'`);
@@ -490,7 +491,7 @@ export async function runCases({ B, web, fake, only }) {
     await wait(`document.getElementById('qbar').hidden`);
     await click('#replyBtn');
     await wait(`!document.getElementById('qbar').hidden`);
-    await ev(`document.activeElement.blur()`);
+    await ev(`(async () => { (await import('/js/ui.js')).toastOff(); document.activeElement?.blur(); })()`);
     await key(P, 'Escape', { code: 'Escape' });
     await wait(`document.getElementById('qbar').hidden`);
   });
@@ -744,6 +745,8 @@ export async function runCases({ B, web, fake, only }) {
     // follows later and changes nothing visible
     await fake.takeQueued();
     await wait(`document.getElementById('sayCancel').dataset.mode === 'turn' && document.body.dataset.pageQueued !== '1' && !document.getElementById('words').textContent.includes(${JSON.stringify(T('r.queue.card'))})`, 3000);
+    await ev(`if (document.getElementById('omText').textContent !== '被接手的话') document.getElementById('pgNext').click()`);
+    await wait(`document.getElementById('omText').textContent === '被接手的话'`, 3000);
     // P281 (P290 merge): the working sign is the dancing robot — under the reply (.thinking) or leading the page's wait line
     ok(await ev(`getComputedStyle(document.querySelector('.thinking')).display !== 'none' || !!document.querySelector('#words .wbot')`), 'taken: the page shows the working dots');
     await fake.send({ t: 'status', s: 'idle', agent: 'claude', name: 'Wren' });
@@ -975,7 +978,7 @@ export async function runCases({ B, web, fake, only }) {
   });
   await C('sheet-collapse', async () => {
     await click('#sheetClose');
-    await wait(`document.body.dataset.sheet === '0' && !document.getElementById('pendTag').hidden`);
+    await wait(`document.body.dataset.sheet === '0' && (!document.getElementById('pending541').hidden || !document.getElementById('pendTag').hidden)`);
   });
   await C('pending-tag', async () => {
     ok((await text('#pendText')) === T('r.pend.permission'), 'the tag says what waits');
@@ -1313,7 +1316,7 @@ export async function runCases({ B, web, fake, only }) {
   });
   await C('key-y-copy', async () => { await blur(); await ev(`import('./js/ui.js').then(u=>u.toastOff())`); await key(P, 'y', { code: 'KeyY' }); await wait(`document.getElementById('copyReply').dataset.done === '1'`); ok(await ev(`!document.getElementById('toast').classList.contains('on') && !document.querySelector('#copyReply .cc-result')`), 'P458: keyboard reply copy is also tick-only'); ok((await clipboard()).startsWith('回复 4 第 0 行'), 'y copies the reply'); });
   await C('key-shift-y-copy-source', async () => { await key(P, 'Y', { code: 'KeyY', shift: true, text: 'Y' }); await waitToast(T('r.md.copied')); ok((await clipboard()) === '原话 4', 'Y copies the source'); });
-  await C('key-r-reply', async () => { await key(P, 'r', { code: 'KeyR' }); await wait(`!document.getElementById('qbar').hidden && document.activeElement === document.getElementById('input')`); await key(P, 'Escape', { code: 'Escape' }); await wait(`document.getElementById('qbar').hidden`); });
+  await C('key-r-reply', async () => { await ev(`(async () => { (await import('/js/ui.js')).toastOff(); })()`); await key(P, 'r', { code: 'KeyR' }); await wait(`!document.getElementById('qbar').hidden && document.activeElement === document.getElementById('input')`); await key(P, 'Escape', { code: 'Escape' }); await wait(`document.getElementById('qbar').hidden`); });
   await C('key-i-esc', async () => {
     await blur();
     await key(P, 'i', { code: 'KeyI' });

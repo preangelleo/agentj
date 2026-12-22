@@ -14,14 +14,15 @@ test('0.30.8: a touch take whose microphone is still opening waits for the promp
   // the prompt's blur / hide locks (window blur #508 rule, microphoneAway); a plain cancel still cancels after the short wait (P272)
   assert.match(end, /p\.cancelWait = setTimeout\(\(\) => \{ if \(ptt === p && !p\.locked\) pttEnd\(p, "cancel"\); \}, PROMPT_WAIT_MS\); return;/);
   assert.match(relay, /const PROMPT_WAIT_MS = 160;/);
-  assert.match(relay, /function pttLock\(p\)\{\n  clearTimeout\(p\.pend\); clearTimeout\(p\.cancelWait\);/);
+  assert.match(relay, /function pttLock\(p\)\{[\s\S]*?clearTimeout\(p\.pend\); clearTimeout\(p\.cancelWait\);/);
   assert.match(relay, /clearTimeout\(p\.openTimer\); clearTimeout\(p\.cancelWait\);/, 'pttEnd clears the wait');
-  assert.match(relay, /if \(ptt\?\.touch && !ptt\.cancel && !ptt\.rec && document\.visibilityState === "visible"\) \{\n      if \(!ptt\.locked\) pttLock\(ptt\);/, 'the #508 blur rule that does the locking');
+  assert.match(relay, /p\.blurTimer = setTimeout\([\s\S]*?\}, MIC_BLUR_RELEASE_MS\);/);
+  assert.match(end, /micBlurRelease\(ptt\.blurAt, performance\.now\(\)\)\) pttLock\(ptt\)/);
   assert.ok(end.indexOf('micOpening(ptt)') < end.indexOf('pttEnd(ptt, released ? "release" : "cancel")'), 'checked before the cancel path');
 });
 
 test('0.30.8: a page hidden by a permission dialog keeps an opening take; pagehide and audio already flowing still end it (P496)', () => {
-  assert.match(relay, /function microphoneAway\(gone\)\{\n  if \(gone !== true && micOpening\(ptt\)\)\{[^\n]*\n    if \(!ptt\.openHidAt\) ptt\.openHidAt = Date\.now\(\);\n    if \(!ptt\.locked\) pttLock\(ptt\);\n    return;\n  \}/);
+  assert.match(relay, /if \(gone !== true && micOpening\(ptt\)\)\{[\s\S]*?p\.promptTimer = setTimeout\([\s\S]*?\}, PROMPT_HIDE_MAX_MS\);/);
   assert.match(relay, /document\.visibilityState !== "visible"\) microphoneAway\(\)/, 'visibilitychange still routes through microphoneAway');
   assert.match(relay, /window\.addEventListener\("pagehide", \(\) => microphoneAway\(true\)\);/, 'pagehide always ends the take');
   assert.doesNotMatch(relay, /window\.addEventListener\("pagehide", microphoneAway\)/, 'the event object must not be read as `gone`');
@@ -49,10 +50,29 @@ test('0.30.8 security r1 L3: the wait behind a hiding permission dialog is bound
   assert.equal(hiddenTooLong(1000, 1000 + 3000), false, 'the bound itself keeps it');
   assert.equal(hiddenTooLong(1000, 1000 + 5000), true, '5 s: closed on return');
   // microphone: the return closes a take still opening after a long hide, and a grant that beat the event is dropped
-  assert.match(relay, /function microphoneBack\(\)\{\n  const p = ptt;\n  if \(!p \|\| !p\.openHidAt\) return;\n  const long = hiddenTooLong\(p\.openHidAt\);\n  p\.openHidAt = 0;\n  if \(long && micOpening\(p\)\) pttEnd\(p, "cancel", true\);/);
+  assert.match(relay, /function microphoneBack\(\)\{\n  const p = ptt;\n  if \(!p \|\| !p\.openHidAt\) return;\n  const long = hiddenTooLong\(p\.openHidAt\);\n  clearTimeout\(p\.promptTimer\);\n  p\.openHidAt = 0;\n  if \(long && micOpening\(p\)\) pttEnd\(p, "cancel", true\);/);
   assert.match(relay, /if \(document\.visibilityState !== "visible"\) microphoneAway\(\);\n    else microphoneBack\(\);/);
   assert.match(relay, /if \(!p\.over && hiddenTooLong\(p\.openHidAt\)\) pttEnd\(p, "cancel", true\);/);
   // QR scan + camera sheet: the same rule on return
   assert.match(app, /const long = hiddenTooLong\(scanHidAt\); scanHidAt = 0;\n  if \(long && asking\) stopScan\(\);/);
   assert.match(relay, /const long = hiddenTooLong\(camHidAt\); camHidAt = 0;\n    if \(long && asking\) closeCam\(\);/);
+});
+
+
+test('locked second press: slide out and release is cancelled and can rearm immediately', () => {
+  const body = relay.slice(relay.indexOf('function pttEnd('), relay.indexOf('// A take longer than'));
+  const reduce = new Function('p', 'reason', 'ptt', 'lockEndAt', 'lastTapUp',
+    'clearInterval', 'clearTimeout', 'wakeOff', 'meterOff', 'pttUI', 'performance', 'PTT_MIN_MS', 'microphone',
+    body + '\npttEnd(p, reason, true); return {ptt, lockEndAt, lastTapUp};');
+  for (const cancelled of [true, false]) {
+    const p = {locked: true, cancel: cancelled, stream: {}, t0: 1000};
+    const noop = () => {};
+    const state = reduce(p, 'release', p, -1e9, 1000, noop, noop, noop, noop, noop, {now: () => 2000}, 200, {});
+    assert.equal(state.ptt, null);
+    assert.equal(state.lockEndAt, cancelled ? -1e9 : 2000);
+    assert.equal(state.lastTapUp, cancelled ? -1e9 : 1000);
+  }
+});
+test('a hidden permission transition locks and returns before the ordinary interruption path', () => {
+  assert.match(relay, /function microphoneAway\(gone\)\{\s*if \(gone !== true && micOpening\(ptt\)\)\{[\s\S]*?if \(!p\.locked\) pttLock\(p\);\s*return;\s*\}\s*if \(ptt\)/);
 });

@@ -494,9 +494,11 @@ class RealHost(unittest.IsolatedAsyncioTestCase):
             fut = asyncio.ensure_future(asyncio.to_thread(elevate.client_request, st, {"t": "contacts", "op": "card",
                                         "contact": {"name": "李四", "phones": ["13900001111"]}}, 20, early.append))
             for _ in range(200):
-                if cards:
+                if cards and early:
                     break
                 await asyncio.sleep(0.02)
+            self.assertTrue(cards, 'contact card was not published')
+            self.assertTrue(early, 'socket did not deliver the early card receipt')
             m = cards[-1]
             self.assertEqual((m["t"], early[0]["id"]), ("ct_card", m["id"]), "the CLI learns the card id first")
             device = "dev-p184"
@@ -512,12 +514,16 @@ class RealHost(unittest.IsolatedAsyncioTestCase):
             res = await asyncio.wait_for(fut, 10)
             self.assertEqual(res["result"], "saved")
             await host.elevate.on_phone(sess, {"t": "ct_list", "r": "q" * 16, "sort": "name"})
+            def listed():
+                return [row for row in got if row.get('t') == 'ct_res' and row.get('r') == 'q' * 16]
+
             for _ in range(100):
-                if got:
+                if listed():
                     break
                 await asyncio.sleep(0.02)
-            self.assertEqual([c["name"] for c in got[-1]["contacts"]], ["李四", "张三"])
-            self.assertEqual(got[-1]["mail"]["why"], "mail_not_configured")
+            self.assertTrue(listed(), 'missing response to ct_list')
+            self.assertEqual([c["name"] for c in listed()[-1]["contacts"]], ["李四", "张三"])
+            self.assertEqual(listed()[-1]["mail"]["why"], "mail_not_configured")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ test('owner text and Agent JSON never control classification',()=>{
  assert.equal(activityKind({source:{k:'sys'},reply:'ready'}),'system');
 });
 test('actions, QR/media, login and owner channels stay actionable',()=>{
- for (const p of [{card:{approval_review:'x'}},{card:{recovery:'restart_session'}},{login:{agent:'claude'}},{media:[{kind:'image'}]},{form:{id:'f1'}},{source:{k:'sys',repair:'reconnect'}},{card:{channel:{text:'owner'}}}]) assert.equal(activityKind({source:{k:'sys'},...p}),null);
+ for (const p of [{card:{approval_review:'x'}},{card:{recovery:'restart_session'}},{login:{agent:'claude'}},{media:[{kind:'image'}]},{form:{id:'f1'}},{source:{k:'sys',local:true}},{source:{k:'sys',repair:'reconnect'}},{card:{channel:{text:'owner'}}}]) assert.equal(activityKind({source:{k:'sys'},...p}),null);
 });
 test('merge metadata and exact legacy marker preserve all original owner words',()=>{
  const first=owner('first','',{merged:true}),next={...owner('second','final'),id:2};

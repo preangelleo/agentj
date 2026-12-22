@@ -1,7 +1,7 @@
 """0.26.9 selfheal x hotfix-0268a2 merge rulings (ADR-0269-merge-rulings).
 
-Ruling 1: the owner's Codex daemon reporting a desktop turn `active` wins over the 0.26.9 file-age guess for plain /clear,
-/stop and the automatic watchdog heal (it is another app's turn); the owner's signed 「接管卡住的会话」 (takeover) and
+Ruling 1: below DEAD_IDLE, an owner's active Codex daemon wins over the file-age guess for plain /clear,
+/stop and automatic watchdog healing (it is another app's turn); the owner's signed 「接管卡住的会话」 (takeover) and
 「强制结束这一轮」 (end_turn) still act, and the queued notice keeps counting the wait.
 Ruling 2: a Claude config dir other than serve's is accepted only when it is provably the main session's own (its
 registered / observed process); otherwise reason `context`.
@@ -29,7 +29,7 @@ import test_p461f_codex_daemon as d461  # noqa: E402  (the fake daemon script on
 
 LINUX = sys.platform.startswith('linux')
 SID = '02690269-3333-4269-8269-0269026903e3'
-OLD = time.time() - 3 * 3600
+LIVE_IDLE = (turn_heal.STUCK_IDLE + turn_heal.DEAD_IDLE) // 2
 RECOVERED = humane.say('selfheal.recovered', 'zh')
 
 
@@ -64,7 +64,8 @@ class DaemonActiveDesktopTurn(unittest.IsolatedAsyncioTestCase):
                   'approvals_reviewer': 'user', 'sandbox_policy': {'type': 'danger-full-access'}}},
                  {'type': 'event_msg', 'payload': {'type': 'task_started'}}]
         path.write_text(''.join(json.dumps(i) + '\n' for i in items))
-        os.utime(path, (OLD, OLD))           # silent for 3 h: the 0.26.9 rule alone would call it stuck
+        stamp = time.time() - LIVE_IDLE
+        os.utime(path, (stamp, stamp))  # older than STUCK_IDLE, but below the dead-idle ceiling
         return path
 
     def daemon(self, path, status):
@@ -123,11 +124,14 @@ class DaemonActiveDesktopTurn(unittest.IsolatedAsyncioTestCase):
     def test_rule(self):
         path = self.rollout()
         self.daemon(path, 'active')
-        self.assertFalse(turn_heal.desktop_stuck(path, (), SID), 'daemon active wins over 3 h of silence')
+        self.assertFalse(turn_heal.desktop_stuck(path, (), SID), 'daemon active protects a quiet turn below DEAD_IDLE')
         self.assertFalse(turn_heal.desktop_stuck(path), 'thread id read from the rollout name')
         f = turn_heal.desktop_facts(path, (), SID)
         self.assertTrue(f['live'])
         self.assertEqual(f['children'], [])
+        with patch.object(turn_heal.time, 'time', return_value=path.stat().st_mtime + turn_heal.DEAD_IDLE):
+            self.assertTrue(turn_heal.desktop_stuck(path, (), SID),
+                            'daemon liveness does not override the dead-idle ceiling')
 
     def test_unreachable_daemon_keeps_the_stuck_rule(self):
         path = self.rollout()
@@ -139,11 +143,13 @@ class DaemonActiveDesktopTurn(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(turn_heal.desktop_stuck(path, (), SID))
 
     async def test_watchdog_does_not_auto_recover_a_daemon_active_turn_and_keeps_counting(self):
-        self.host.agent_notice.return_value = 9
+        self.host.cur_turn = 9
         page = {'id': 9, 'card': {'queued': True, 'waited_s': 0}}
         self.host.hist.get.side_effect = lambda tid: page if tid == 9 else None
         self.host.hist_update.side_effect = lambda tid, card: page.update(card=card)
         path, desk, a, _ = await self.waiting()
+        await self.wait_for(lambda: self.host.turn_queued_note.called)
+        self.host.turn_queued_note.assert_called_once_with(True)
         await self.heal.tick()
         self.assertTrue(self.heal.state['busy'])
         self.assertFalse(self.heal.state['stuck'], self.heal.state)

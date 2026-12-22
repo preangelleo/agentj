@@ -4,7 +4,7 @@ Developer reference: documentation/notes/P0263-HOST-REFERENCE.md#tasks.
 """
 from __future__ import annotations
 
-from . import resource_policy
+from . import mac_folders, resource_policy
 
 import asyncio
 import contextlib
@@ -104,7 +104,10 @@ def _discover_layout(root: str, direct: bool):
         names = sorted(os.listdir(root))
     except OSError:
         return
+    skip = mac_folders.excluded(root)
     for name in names:
+        if name.casefold() in skip:
+            continue
         d = os.path.join(root, name)
         ent = {"relative_dir": name if direct else "workflows/" + name, "id": name, "dir": d, "task": None, "problems": [], "tsha": None}
         errors = []
@@ -185,9 +188,12 @@ def discover(workdir: str | None) -> list[dict]:
     for root, other, direct in ((workdir, legacy, True), (legacy, workdir, False)):
         valid = diagnostics = 0
         other_exists = _directory(other)
+        excluded = mac_folders.excluded(other)
         for row in _discover_layout(root, direct):
             # The other copy can lie beyond its own cap and can itself be invalid.
             try:
+                if row["id"].casefold() in excluded:
+                    raise PermissionError(errno.EACCES, "private folder")
                 duplicate = (other_exists and taskspec.ID_RE.fullmatch(row["id"])
                              and _task_dir(os.path.join(other, row["id"]), not direct))
             except OSError as exc:

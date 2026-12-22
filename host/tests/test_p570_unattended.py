@@ -159,6 +159,39 @@ class Unattended(Base):
             self.off_list("rm -rf ~/Documents/owner-notes", 'allow', 'harness', background="task")
         self.assertEqual(self.no_device_deny(), [])
 
+    def signed_tap(self, tool, inp, approve=True, harness_permission=True):
+        from _p541_device import Phone as SigningPhone, finish_phone_touch
+
+        async def go():
+            # React to the real card frame instead of polling the Host's pending map
+            # inside the original 60 ms window. Keep signature checks and the real timer.
+            card_sent = asyncio.get_running_loop().create_future()
+            send = self.host.send_app
+
+            async def deliver(session, frame):
+                sent = await send(session, frame)
+                if sent and session is self.s and frame.get('t') == 'ask' and not card_sent.done():
+                    card_sent.set_result(frame)
+                return sent
+
+            with mock.patch.object(self.host, 'send_app', side_effect=deliver):
+                request = asyncio.create_task(self.host.ask(
+                    tool, inp, _harness_permission=harness_permission))
+                try:
+                    await asyncio.wait({request, card_sent}, return_when=asyncio.FIRST_COMPLETED)
+                    self.assertFalse(request.done(), 'request completed before the owner received its card')
+                    self.assertTrue(card_sent.done(), 'paired session did not receive the card')
+                    frame = card_sent.result()
+                    await self.host._answer(self.s, SigningPhone.answer(self.phone, frame, approve))
+                    return await request, frame
+                finally:
+                    if not request.done():
+                        request.cancel()
+                    await asyncio.gather(request, return_exceptions=True)
+                    await finish_phone_touch(self.host)
+
+        return asyncio.run(go())
+
     def test_parked_face_id_allow_needs_its_face_id(self):
         key = self.host._park_key("Bash", "x")
         self.host.__dict__["_parked_ok"] = {key: {"rid": "r", "device": self.phone.did, "sk": self.st.sign_key(self.phone.did),
@@ -167,10 +200,8 @@ class Unattended(Base):
         self.host.__dict__["_parked_ok"] = {key: {"rid": "r", "device": self.phone.did, "sk": self.st.sign_key(self.phone.did),
                                                   "until": time.monotonic() + 60, "uv": True}}
         self.assertIsNotNone(self.host._parked_take(key, uv=True))
-        from test_p512_policy import native_tap
         # vr-033-zero-intercept: rm -rf ~ is the tunnel now; an own UV command still waits for its Face ID tap.
-        result, card = asyncio.run(native_tap(self.host, self.phone, self.s, "agentj api manage",
-                                              {"summary": "synthetic contract change"}, approve=False))
+        result, card = self.signed_tap("agentj api manage", {"summary": "synthetic contract change"}, approve=False)
         self.assertTrue(card["passkey_required"])
         self.assertEqual(result["behavior"], "deny")
         self.assertEqual(self.last()["reason"], "device")
@@ -340,7 +371,6 @@ class Unattended(Base):
         import io, os
         from agentj import cli
         from test_l1 import _ready
-        from test_p512_policy import native_tap
         # 0.30.7 ADR-0307-offlist: the subject is park rows / verify / retry of a card, so Bash is a listed card here.
         from _listed_cards import listed
         listed(self, 'Bash')
@@ -348,7 +378,7 @@ class Unattended(Base):
         self.native_timeout("git push origin main")
         old = self.last()['id']
         self.s = _ready(self.host, self.phone, cid=12)
-        res, card = asyncio.run(native_tap(self.host, self.phone, self.s, 'Bash', {'command':'git push origin main'}))
+        res, card = self.signed_tap('Bash', {'command': 'git push origin main'}, approve=True)
         self.assertEqual(res['behavior'], 'allow')
         self.assertNotEqual(card['id'], old, 'expired request cannot become a durable parked grant')
         self.harness()

@@ -24,7 +24,7 @@ import { t } from './t.js';
 import { isAssistSrc } from './assistsrc.js';
 import { RelayMD } from './md.js';
 
-export const GROUP_MAX = 8;                         // more than this in one reply: the rest stay words
+export const GROUP_MAX = 8;                         // primary buttons per reply; normal replies can show secondary controls
 export const LABEL_MAX = 40;                        // official assist: a longer label (2× for the words line) stays words
 const len = (s) => Array.from(s).length;
 const fold = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
@@ -107,16 +107,21 @@ function skipped(n, root) {
 function upgrade(root, ownerRoot = root, cut = false) {
   const spans = [...root.querySelectorAll('span.rlink[data-say]')].filter((s) => !skipped(s, root));
   const out = [], groups = new Map();
-  for (const s of spans.slice(0, GROUP_MAX)) {
+  const already = [...ownerRoot.querySelectorAll('button.rbtn')];
+  let nextGroup = already.reduce((n, b) => Math.max(n, Number(b.dataset.group) + 1), 0);
+  for (const s of spans) {
+    const overflow = already.length + out.length >= GROUP_MAX;
+    if (cut && overflow) break;   // the official-assist surface keeps its existing cap
     const say = s.dataset.say, shown = fold(s.textContent);
     if (!whole(s.textContent, say, cut)) continue;    // stays the label as words: nothing off screen is ever sent
     const b = document.createElement('button'); b.setAttribute('data-aj-owner', 'aj-reply-action');
     const item = s.closest('li'), block = item || s.closest('p') || root;
     const line = item ? 0 : [...block.querySelectorAll('br')].filter(br => br.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING).length;
     let lines = groups.get(block); if (!lines) { lines = new Map(); groups.set(block, lines); }
-    if (!lines.has(line)) lines.set(line, [...groups.values()].reduce((n, x) => n + x.size, 0));
+    if (!lines.has(line)) lines.set(line, nextGroup++);
     b.dataset.group = String(lines.get(line));
     b.type = 'button'; b.className = 'rbtn'; b.dataset.say = say;
+    if (overflow) b.dataset.replyOverflow = 'true';
     b.textContent = shown;                           // the label as plain words, spaces folded (no link / chip nested)
     if (shown !== say) { const x = document.createElement('small'); x.setAttribute('data-aj-owner','aj-reply-action'); x.className = 'rbtn-say'; x.textContent = say; b.append(x); }   // the words that go, whole, when the label differs
     b.addEventListener('click', (e) => { e.stopPropagation(); tap(ownerRoot, b); });
@@ -125,7 +130,7 @@ function upgrade(root, ownerRoot = root, cut = false) {
   // The shared reply/reader renderer keeps prose intact; a bare separator between two controls is layout, not prose.
   for (const b of out) {
     const gap = b.nextSibling;
-    if (gap?.nodeType === Node.TEXT_NODE && /^\s*·\s*$/.test(gap.data) && gap.nextSibling?.matches?.('button.rbtn')) gap.remove();
+    if (gap && gap.nodeType === Node.TEXT_NODE && /^\s*·\s*$/.test(gap.data) && gap.nextSibling?.matches?.('button.rbtn')) gap.remove();
   }
   return out;
 }
@@ -198,10 +203,12 @@ export function paint(root, page, ctx) {
   if (!root) return;
   const c = { ...ctx, page };
   ctxOf.set(root, c);
-  if (root.firstChild !== root._rb) {                 // fill() rebuilt the words: upgrade them once
+  // The streaming parser retains the first block while appending the final choices.
+  // Do not use the first child as the only signal to promote those new spans.
+  if (page.end !== "open" && agentWords(page)) upgrade(root, root, clipped(page));
+  if (root.firstChild !== root._rb) {                 // other decorators still run once per rebuild
     root._rb = root.firstChild;
-    if (agentWords(page)) upgrade(root, root, clipped(page));
-    else if (page.source?.k === 'sys' && page.end !== 'open') {
+    if (page.source?.k === 'sys' && page.end !== 'open') {
       if (page.refreshTurn || ['wsl', 'loop'].includes(page.source.guide)) {
         const block = document.createElement('p'), span = document.createElement('span');
         span.className = 'rlink';

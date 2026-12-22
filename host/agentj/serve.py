@@ -1,7 +1,7 @@
 
 from __future__ import annotations
 
-from . import resource_policy, restart_guard, secret_display_route
+from . import mac_folders, resource_policy, restart_guard, secret_display_route
 
 import asyncio
 import contextlib
@@ -300,6 +300,7 @@ class Question:
     reminder_live: Callable[[], bool] | None = None
     request_gone: asyncio.Future | None = None
     choices_only: bool = False
+    display_origin: dict | None = None
 
 
 def _cfg_patch(old: dict, new: dict) -> tuple[dict, dict]:
@@ -1817,7 +1818,7 @@ class Host:
             if s.p33:
                 await self.on_upg_phone(s, t, obj)
         elif t in ("files_get", "files_write") and s.p33:
-            await self.local_files.on_phone(s, obj)
+            await self.local_files.on_phone(s, obj, live=lambda: self._paired_live(s))
         elif t == "native_scheduler_control" and s.p33:
             from .native_scheduler_control import freeze_phone_boundary, on_phone
             boundary = freeze_phone_boundary(self, s)
@@ -1838,13 +1839,19 @@ class Host:
             await self.on_control(s, t, obj)
         elif t in WF_READS:
             if s.p33:
-                await self.on_wf(s, t, obj)
+                if sys.platform == "darwin":
+                    self._queue_folder_read(self.on_wf, s, t, obj)
+                else:
+                    await self.on_wf(s, t, obj)
         elif t in SKILL_ACTS:
             if s.p33:
                 await self.on_skill_act(s, t, obj)
         elif t in jcards.PHONE_TYPES:
             if s.p33:
-                await self.on_jcard(s, t, obj)
+                if sys.platform == "darwin" and t in ("jcard_files", "jcard_file"):
+                    self._queue_folder_read(self.on_jcard, s, t, obj)
+                else:
+                    await self.on_jcard(s, t, obj)
         elif t in ("security_status","security_begin","security_verify","security_retire"):
             await self.security_rotation.on_phone(s,obj)
         elif t in REMOTES_TYPES:
@@ -3052,7 +3059,7 @@ class Host:
                     await self._ctl_send(w, {'ok': True, 'model': selected, 'assistant_model': actual if split_model(actual) else None, 'metadata_present': found, 'context_limit': limit, 'context_used': used})
                 elif cmd == "files_prepare":
                     from . import local_files
-                    await self._ctl_send(w, await asyncio.to_thread(local_files.prepare, self.st))
+                    await self._ctl_send(w, await mac_folders.io(self, local_files.prepare, self.st))
                 elif cmd == "env_present":
                     name = req.get("name")
                     if isinstance(name, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", name):
@@ -5433,7 +5440,8 @@ class Host:
         if not page or page.get("end") != "open":
             return
         source = provenance.normalize(getattr(send, "source", None))
-        page["src"].update(source_kind=source["kind"], source_role=source["role"])
+        sender = provenance.delivery_source(send, source, queued=True)
+        page["src"].update(source_kind=sender["kind"], source_role=sender["role"])
         if getattr(send, "hook_notice", None):
             page["src"]["via"] = "hook"
         self.hist_update(send.turn, card={**(page.get("card") or {}), "queued": True})
@@ -7626,18 +7634,38 @@ class Host:
         if snap:
             self.push_setup(snap, show=True)
 
+    def _queue_folder_read(self, handler, s, t, obj):
+        # Every ready phone requests wf_list. Keep catalogue reads ordered off
+        # the phone's ordinary lane and never fill the executor with lock waiters.
+        if not wire.is_rid(obj.get("r")):
+            return
+        pending = self.__dict__.setdefault("_folder_pending", {})
+        if len(pending) >= PHONE_FRAME_BACKLOG or sum(dev == s.device for dev in pending.values()) >= 16:
+            return
+        key = "_wf_lock" if t in WF_READS else "_browse_lock"
+        lock = self.__dict__.setdefault(key, asyncio.Lock())
+
+        async def read():
+            async with lock:
+                if self._paired_live(s):
+                    await handler(s, t, obj)
+
+        job = self._bg(read(), "folder_read")
+        pending[job] = s.device
+        job.add_done_callback(pending.pop)
+
     async def on_wf(self, s: Session, t: str, obj: dict) -> None:
 
         r = obj.get("r")
         if not isinstance(r, str) or not _RID.fullmatch(r):
             return
         if t == "wf_list" or self.wf.last is None:
-            from . import main_identity
             c = self.agent_cfg or {}
-            root = main_identity.working_root(c)
             items = list(self.busy.mem.values()) + list(self.busy.outside)
             scan = self.wf.sweep if t == "wf_list" else self.wf.scan
-            pic = await asyncio.to_thread(scan, root, c.get("kind"), self.lang, items)
+            pic = await mac_folders.root_io(self, c, scan, c.get("kind"), self.lang, items)
+            if sys.platform == "darwin" and not self._paired_live(s):
+                return
             if t == "wf_list":
                 if obj.get("etag") == pic["tail"]["etag"]:
                     return await self.send_app(s, {"t": "wf_same", "r": r})
@@ -7759,9 +7787,9 @@ class Host:
                 elif not c or not c["official"] or cid != "files" or not c["on"]:
                     res = {"t": t, "ok": False, "why": "off" if c else "not_found"}
                 elif t == "jcard_files":
-                    res = {"t": t, **await asyncio.to_thread(jcards_files.listing, self.st.root, self.agent_cfg, obj.get("root"), obj.get("path"))}
+                    res = {"t": t, **await mac_folders.io(self, jcards_files.listing, self.st.root, self.agent_cfg, obj.get("root"), obj.get("path"))}
                 else:
-                    res = {"t": t, **await asyncio.to_thread(jcards_files.fetch, self.st.root, self.agent_cfg, self.media, obj.get("root"), obj.get("path"))}
+                    res = {"t": t, **await mac_folders.io(self, jcards_files.fetch, self.st.root, self.agent_cfg, self.media, obj.get("root"), obj.get("path"))}
                     self.st.log("jcard_file", device=s.device, status="ok" if res.get("ok") else str(res.get("why"))[:16])
             elif t == "jcard_call":
                 from . import jcards_server
@@ -7798,9 +7826,8 @@ class Host:
     async def _wf_first_sweep(self) -> None:
 
         try:
-            from . import main_identity
             c = self.agent_cfg or {}
-            await asyncio.to_thread(self.wf.sweep, main_identity.working_root(c), c.get("kind"), self.lang, ())
+            await mac_folders.root_io(self, c, self.wf.sweep, c.get("kind"), self.lang, ())
         except Exception as e:  # noqa: BLE001
             self.st.log("wf_sweep_failed", reason=type(e).__name__)
 
@@ -10232,6 +10259,8 @@ class Host:
         m = {"t": "question", "id": q.qid, "qs": q.qs, "text_max": 0 if q.choices_only else 2000, "ttl": max(0, int(q.deadline - time.monotonic()))}
         if q.task:
             m["task"] = q.task[:80]
+        if getattr(q, "display_origin", None) is not None:
+            m["display_origin"] = q.display_origin
         return m
 
     def _question_device_revision(self, s: Session) -> str | None:
@@ -10346,6 +10375,12 @@ class Host:
         q = Question(qid, qs, digest, time.monotonic() + Q_TTL, asyncio.get_running_loop().create_future(), task,
                      self.hist.epoch if observe else None, reminder_live if observe else None, request_gone=gone,
                      choices_only=choices_only or (native_menu and meta is not None))
+        # Resolve provenance on the host. Presentation only; not part of the answer or its authorization.
+        try:
+            from . import approval_offlist
+            q.display_origin = approval_offlist.question_origin(approval_offlist.source(self))
+        except Exception:  # noqa: BLE001 — labels never affect whether the question is delivered
+            q.display_origin = None
         if choices_only and meta is not None:
             meta.update(id=qid)
         self.questions[qid] = q
@@ -10598,6 +10633,26 @@ class Host:
             if loop.get_exception_handler() == self.loop_exception_handler:
                 loop.set_exception_handler(self._previous_exception_handler)
 
+    async def _refresh_root(self):
+        try:
+            from . import wizard as _wiz
+            kind = self.agent_cfg.get("kind")
+            rows = await mac_folders.root_io(self, self.agent_cfg, _wiz.refresh_root,
+                                           [kind] if kind in _wiz.HARNESSES else None,
+                                           preferences.get(self.preferences, "appearance.language", None), st=self.st)
+            changed = [r["status"] for r in rows if r.get("status") not in ("unchanged",)]
+            if changed:
+                self.st.log("root_docs_refreshed", n=len(changed), kinds=",".join(sorted(set(changed))))
+        except Exception:  # noqa: BLE001 — the documents never stop the Agent from starting
+            self.st.log("root_docs_refresh_failed")
+
+    async def _prepare_defaults(self):
+        from . import directory_defaults
+        root = (self.agent_cfg or {}).get("dir") or preferences.get(self.preferences, "agent.working_root")
+        self._directory_defaults = await mac_folders.io(self, directory_defaults.prepare, self.st, root)
+        if sys.platform == "darwin" and self._directory_defaults:
+            await self._send_p33(self.preferences_msg)
+
     async def _run(self) -> None:
         fence.no_dump()   # same-user processes cannot read this process's memory, environment or sockets
         sys.setswitchinterval(SWITCH_INTERVAL)
@@ -10629,10 +10684,9 @@ class Host:
         self.post_q = asyncio.Queue()
         self.configure_claude_inbound(await asyncio.to_thread(self._claude_inbound_files))
         # First start after an upgrade. Only use the host's existing approved root.
-        if not (self.agent_cfg or {}).get("_workflow_ceo"):
-            from . import directory_defaults
-            root = (self.agent_cfg or {}).get("dir") or preferences.get(self.preferences, "agent.working_root")
-            self._directory_defaults = await asyncio.to_thread(directory_defaults.prepare, self.st, root)
+        defaults = not (self.agent_cfg or {}).get("_workflow_ceo")
+        if defaults and sys.platform != "darwin":
+            await self._prepare_defaults()
         jobs = [asyncio.create_task(self.control.run()), asyncio.create_task(self.relay_loop()), asyncio.create_task(self.loop_watch()), asyncio.create_task(self.reporter.run()),
                  asyncio.create_task(self.sync_loop()), asyncio.create_task(self.credential_revocations.run()), asyncio.create_task(self.remote_pair.run()), asyncio.create_task(self.post_loop()),
                  asyncio.create_task(self.update_loop()), asyncio.create_task(self.preferences_loop()),
@@ -10670,17 +10724,7 @@ class Host:
             os.chmod(psock, 0o600)
             from . import personalize                # P57: bundled skills linked where free, before the harness starts
             self.st.log("skills_linked", **personalize.ensure())
-            try:
-                from . import main_identity as _mi, wizard as _wiz
-                kind = self.agent_cfg.get("kind")
-                rows = await asyncio.to_thread(_wiz.refresh_root, _mi.working_root(self.agent_cfg),
-                                               [kind] if kind in _wiz.HARNESSES else None,
-                                               preferences.get(self.preferences, "appearance.language", None), st=self.st)
-                changed = [r["status"] for r in rows if r.get("status") not in ("unchanged",)]
-                if changed:
-                    self.st.log("root_docs_refreshed", n=len(changed), kinds=",".join(sorted(set(changed))))
-            except Exception:  # noqa: BLE001 — the documents never stop the Agent from starting
-                self.st.log("root_docs_refresh_failed")
+            await mac_folders.startup(self, jobs, self._refresh_root())
             if not self.agent_cfg.get("_workflow_ceo"):
                 jobs.append(asyncio.create_task(self._wf_first_sweep()))
                 from . import jcards_cal_remote
@@ -10699,6 +10743,11 @@ class Host:
                     r = await asyncio.to_thread(harness_setup.prepare, self.agent_cfg["kind"], self.agent_cfg["dir"])
                     self.st.log("harness_prepared", agent=self.agent_cfg["kind"], result=",".join(r["done"]) or None,
                                 reason=",".join(r["skipped"]) or None)
+        if defaults and sys.platform == "darwin":
+            # Run after harness_setup (same settings files), with relay already
+            # serving. A pending Downloads check cannot gate agent startup.
+            await mac_folders.startup(self, jobs, self._prepare_defaults())
+        if self.agent_cfg:
             self.agent = agents.make(self, self.agent_cfg)
             self.agent.start()
             self.tell_model_moved()

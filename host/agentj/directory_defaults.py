@@ -10,7 +10,7 @@ import subprocess
 from sys import platform
 import tempfile
 
-from . import __version__, codex_perm, harness_setup, instance
+from . import mac_folders, __version__, codex_perm, harness_setup, instance
 
 
 def _downloads(home):
@@ -40,9 +40,10 @@ def _roots(work):
     for source in (lambda: Path(work).expanduser(), lambda: _downloads(home), _temp):
         try:
             path = source()
-            real = path.resolve()
-            if not path.is_absolute() or path.is_symlink() or ".." in path.parts:
-                raise ValueError
+            with mac_folders.access(path):
+                real = path.resolve()
+                if not path.is_absolute() or path.is_symlink() or ".." in path.parts:
+                    raise ValueError
             # macOS /tmp and /var are aliases under /private.
             if path != real and platform == "darwin" and path.parts[1:2] in (("tmp",), ("var",)):
                 if real != Path("/private", *path.parts[1:]):
@@ -62,8 +63,9 @@ def _roots(work):
             if real.is_relative_to(home) and real.relative_to(home).parts[0] in (
                     ".ssh", ".gnupg", ".config", ".claude", ".codex", ".local", "Library"):
                 raise ValueError
-            if path.exists() and not path.is_dir():
-                raise ValueError
+            with mac_folders.access(path):
+                if path.exists() and not path.is_dir():
+                    raise ValueError
             if str(path) not in paths:
                 paths.append(str(path))
         except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):

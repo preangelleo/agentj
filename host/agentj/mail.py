@@ -28,7 +28,7 @@ import uuid
 from email.message import EmailMessage
 from types import SimpleNamespace
 
-from . import mail_recovery
+from . import mail_read, mail_recovery
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -38,29 +38,28 @@ DIR = "mail"
 CONFIG = "config.json"
 SECRET = "secret.bin"
 STATE = "state.json"
-SECURITY = ("ssl", "starttls", "plain")          # plain: loopback only (a local bridge, tests)
+SECURITY = ("ssl", "starttls", "plain")
 AUTH_LEVELS = ("strict", "standard", "off")
 VERIFIED = ("dmarc", "dkim", "spf")
 ROLES = ("owner", "guest")
-POLL_DEFAULT, POLL_MIN, POLL_MAX = 5, 1, 60       # minutes
+POLL_DEFAULT, POLL_MIN, POLL_MAX = 5, 1, 60
 ALLOW_MAX = 50
-FETCH_MAX = 10                                    # per poll
-MSG_MAX = 40 * 1024 * 1024                        # count larger mail as too_big, never fetch
+FETCH_MAX = 10
+MSG_MAX = 40 * 1024 * 1024
 ATT_MAX, ATT_EACH, ATT_TOTAL = 10, 25 * 1024 * 1024, 50 * 1024 * 1024
 TEXT_MAX = 20000
-IN_PER_HOUR = 30                                  # defer excess tasks to next hour
-REPLY_PER_HOUR = 20                               # shared by all senders
+IN_PER_HOUR = 30
+REPLY_PER_HOUR = 20
 REPLY_FILES_MAX = 20 * 1024 * 1024
 KEEP_IDS = 500
 KEEP_BLOCKED = 20
 TIMEOUT = 180
-EHLO = "[127.0.0.1]"        # avoid reverse DNS and hostname disclosure
-MARK = "X-AgentJ"                                 # on every mail we send (mark())
+EHLO = "[127.0.0.1]"
+MARK = "X-AgentJ"
 ADDR = re.compile(r"[A-Za-z0-9._%+'=-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+")
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 SERVID = re.compile(r"[A-Za-z0-9._-]{0,120}")
 
-# Presets: zh/en, IMAP and SMTP host/port/security, domains, app password help (docs/30-email).
 PRESETS = {
     "qq": ("QQ 邮箱", "QQ Mail", "imap.qq.com", 993, "ssl", "smtp.qq.com", 465, "ssl", ("qq.com", "foxmail.com", "vip.qq.com"), "qq"),
     "163": ("网易 163 邮箱", "NetEase 163", "imap.163.com", 993, "ssl", "smtp.163.com", 465, "ssl", ("163.com",), "netease"),
@@ -76,8 +75,6 @@ PRESETS = {
     "yahoo": ("Yahoo 邮箱", "Yahoo Mail", "imap.mail.yahoo.com", 993, "ssl", "smtp.mail.yahoo.com", 465, "ssl", ("yahoo.com", "ymail.com", "rocketmail.com"), "yahoo"),
     "custom": ("其他邮箱（手动填写）", "Other (enter servers)", "", 993, "ssl", "", 465, "ssl", (), "custom"),
 }
-# A4: pin auth_servid by exact normalized IMAP host using provider header samples, never incoming mail.
-# Outlook lacks authserv-id (parse_ar).
 KNOWN_SERVID = {
     "imap.gmail.com": "mx.google.com",
 }
@@ -199,7 +196,6 @@ def password_provider(cfg: dict) -> str:
     for key, p in PRESETS.items():
         if domain in p[8]:
             return p[9]
-    # Workspace: recognise explicitly configured Google servers, without DNS lookups.
     if any(cfg.get(k, {}).get("host", "").lower() in ("imap.gmail.com", "smtp.gmail.com", "imap.googlemail.com", "smtp.googlemail.com") for k in ("imap", "smtp")):
         return "gmail"
     key = cfg.get("preset")
@@ -262,7 +258,6 @@ class MailError(ValueError):
         self.why = why
 
 
-# ------------------------------------------------------------------ storage
 def root(st) -> pathlib.Path:
     p = st.root / DIR
     p.mkdir(mode=0o700, exist_ok=True)
@@ -400,7 +395,6 @@ def forget_secret(st) -> None:
         (st.root / DIR / SECRET).unlink()
 
 
-# ------------------------------------------------------------------ configuration
 def norm_addr(a) -> str:
     if not isinstance(a, str):
         raise MailError("address")
@@ -485,7 +479,7 @@ def validate(cfg) -> dict:
     if not isinstance(out["auth_servid"], str) or not SERVID.fullmatch(out["auth_servid"]):
         raise MailError("auth_servid")
     out["auth_servid"] = out["auth_servid"].lower()
-    opt = out["servid_optout"]          # 0304 A4 L1: IMAP hosts where the owner cleared the known-provider pin
+    opt = out["servid_optout"]
     if not isinstance(opt, list) or len(opt) > 16 or any(not isinstance(h, str) or not HOST.fullmatch(h.rstrip(".")) for h in opt):
         raise MailError("servid_optout")
     out["servid_optout"] = list(dict.fromkeys(h.lower().rstrip(".") for h in opt))
@@ -564,7 +558,7 @@ def widening(old: dict, new: dict) -> list[str]:
     if (new.get("auth_servid") or "") != (old.get("auth_servid") or ""):
         out.append("auth_servid")
     if set(old.get("servid_optout") or []) - set(new.get("servid_optout") or []):
-        out.append("servid_optout")          # 0304 A4: dropping an opt-out lets a later save pin (= owner recognition)
+        out.append("servid_optout")
     if new.get("enabled") and not old.get("enabled"):
         out.append("enabled")
     for side in ("imap", "smtp"):
@@ -582,7 +576,6 @@ def allow_diff(old: dict, new: dict) -> str:
     return "，".join(parts)
 
 
-# ------------------------------------------------------------------ sender authentication (Authentication-Results)
 _ORG2 = {"com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn", "com.hk", "com.tw", "co.uk", "org.uk", "ac.uk", "co.jp",
          "ne.jp", "or.jp", "ac.jp", "com.au", "net.au", "org.au", "co.nz", "com.sg", "com.br", "co.kr", "co.in", "com.mx"}
 
@@ -607,7 +600,7 @@ def parse_ar(value: str) -> dict:
     v = re.sub(r"\([^()]*\)", " ", value.replace("\r", " ").replace("\n", " "))
     head, _, rest = v.partition(";")
     servid = head.strip().split()[0].lower() if head.strip() else ""
-    if _RES.match(head.strip()):            # Outlook writes no authserv-id: the first clause is already a result
+    if _RES.match(head.strip()):
         servid, rest = "", v
     out = []
     for clause in rest.split(";"):
@@ -656,7 +649,6 @@ def authenticate(msg, from_addr: str, level: str, servid: str = "") -> tuple[boo
     return False, "fail"
 
 
-# ------------------------------------------------------------------ the gate
 def mark(cfg: dict, kind: str) -> str:
     """See ARCHITECTURE."""
     return f"{kind}; o=" + hashlib.sha256(b"aj:" + str(cfg.get("address", "")).lower().encode()).hexdigest()[:12]
@@ -742,7 +734,56 @@ class Verdict(SimpleNamespace):
     """See ARCHITECTURE."""
 
 
+_GMAIL_SENT = object()  # internal IMAP evidence; never parsed from message headers or transport JSON
+_GMAIL_IMAP = frozenset(("imap.gmail.com", "imap.googlemail.com"))
+_GM_LABEL_TOKEN = rb'"(?:[^"\\\r\n]|\\["\\])*"|[^\s(){}"]+'
+_GM_LABEL_LIST = rb' *(?:(?:' + _GM_LABEL_TOKEN + rb')(?: +(?:' + _GM_LABEL_TOKEN + rb'))*)? *'
+_GM_LABELS = rb'X-GM-LABELS \((?P<labels>' + _GM_LABEL_LIST + rb')\)'
+_GM_UID = rb'UID (?P<uid>[0-9]{1,10})'
+_GM_MATCH = tuple(re.compile(rb'^[0-9]{1,10} \(' + fields + rb'\)$')
+                  for fields in (_GM_UID + b' ' + _GM_LABELS, _GM_LABELS + b' ' + _GM_UID))
+
+
+def _gmail_self_account(cfg: dict) -> bool:
+    server = cfg.get("imap") or {}
+    address = cfg.get("address") or ""
+    login = cfg.get("username") or address
+    return bool(address and _same(login, address) and server.get("host") in _GMAIL_IMAP
+                and server.get("security") == "ssl" and server.get("port") == 993)
+
+
+def _self_candidate(msg, cfg, addr, row, automatic) -> bool:
+    return bool(not automatic and row and row["role"] == "owner"
+                and _gmail_self_account(cfg) and _same(addr or "", cfg["address"])
+                and _same(row["addr"], cfg["address"])
+                and not any("authentication-results" in k.lower() or "received-spf" in k.lower()
+                            for k in msg.keys())
+                # a contact form may send through the owner's account for a visitor
+                and all(_same(a, cfg["address"]) for _, a in email.utils.getaddresses(
+                    [str(v) for v in msg.get_all("Reply-To", [])])))
+
+
+def _gmail_sent(c, uid: int) -> bool:
+    """Read the server's system label for this UID in the same selected mailbox as BODY.PEEK."""
+    try:
+        typ, data = c.uid("FETCH", str(uid), "(UID X-GM-LABELS)")
+        if typ != "OK" or not data or len(data) != 1 or not isinstance(data[0], bytes):
+            return False
+        for pattern in _GM_MATCH:
+            found = pattern.fullmatch(data[0])
+            if found and int(found["uid"]) == uid:
+                return not {rb"\Sent", rb'"\\Sent"'}.isdisjoint(re.findall(_GM_LABEL_TOKEN, found["labels"]))
+    except (imaplib.IMAP4.error, OSError):
+        return False
+    return False
+
+
 def judge(msg, cfg: dict, seen: list[str], raw: bytes = b"") -> Verdict:
+    """Ordinary callers have no evidence from a selected mailbox."""
+    return _judge(msg, cfg, seen, raw, _sent_evidence=None)
+
+
+def _judge(msg, cfg: dict, seen: list[str], raw: bytes, *, _sent_evidence) -> Verdict:
     why = is_automatic(msg, cfg)
     addr = sender(msg)
     row = allow_row(cfg["allow"], addr) if addr else None
@@ -754,23 +795,34 @@ def judge(msg, cfg: dict, seen: list[str], raw: bytes = b"") -> Verdict:
         return Verdict(ok=False, reason="not_allowed", detail="", addr=addr, role=None, auth=None)
     passed, how = authenticate(msg, addr, "strict" if why == "signed_service_reply" or row["addr"].startswith("@") else cfg["auth"], cfg.get("auth_servid") or "")
     if not passed and how == "no_results" and cfg.get("address") and _same(addr, cfg["address"]):
-        how = "self"        # the mailbox wrote to itself: providers add no check results to internal mail (Gmail, real test)
+        if _sent_evidence is _GMAIL_SENT and _self_candidate(msg, cfg, addr, row, why):
+            passed, how = True, "self_sent"
+        else:
+            how = "self"  # same From address without independent sent evidence is not identity
     if not passed:
         return Verdict(ok=False, reason="auth", detail=how, addr=addr, role=row["role"], auth=how)
     if id_hash(msg_id(msg), raw[:2048]) in seen:
         return Verdict(ok=False, reason="duplicate", detail="", addr=addr, role=row["role"], auth=how)
-    return Verdict(ok=True, reason="ok", detail="", addr=addr, role=row["role"], auth=how, name=row.get("name", ""), notice=why)
+    return Verdict(ok=True, reason="ok", detail="", addr=addr, role=row["role"], auth=how, name=row.get("name", ""), notice=why,
+                   _sent_evidence=_GMAIL_SENT if how == "self_sent" else None)
+
+
+def _verified_gmail_self(v) -> bool:
+    return (getattr(v, "auth", None) == "self_sent" and
+            getattr(v, "_sent_evidence", None) is _GMAIL_SENT)
 
 
 def owner_source(v, notice=False, servid="") -> dict:
     """#0303: the only place an owner mail source is built. Owner = allowlist role owner AND judge()'s authenticate()
     passed with an aligned DMARC / DKIM (SPF at level standard) result — VERIFIED; a From header alone, auth "off" or the
-    mailbox-to-itself "self" stay the guest envelope. provenance.owner_intent trusts email role owner because of this.
-    #0302 security r5 M1: only with a pinned trusted mail server (auth_servid). Without it authenticate() trusts the first
+    mailbox-to-itself "self" stay the guest envelope. self_sent is separate: it requires Gmail evidence for
+    the exact current mailbox UID, not an Authentication-Results header or a same-address claim.
+    #0302 security r5 M1: header verification requires a pinned server (auth_servid). Without it authenticate() trusts the first
     Authentication-Results header, which a sender can write himself when the provider adds none — such mail stays guest
     until the owner pins it (Settings → Mail 「只认这台服务器写的校验结果」, from the sampled server)."""
     from . import provenance
-    if getattr(v, "ok", True) and v.role == "owner" and v.auth in VERIFIED and not notice and servid:
+    if getattr(v, "ok", True) and v.role == "owner" and not notice and (
+            (v.auth in VERIFIED and servid) or _verified_gmail_self(v)):
         return provenance.email_owner(v.addr)
     return provenance.email_guest(v.addr)
 
@@ -807,7 +859,6 @@ def owner_request(msg, cfg: dict, state: dict, addr: str) -> str | None:
             if not ids or re.sub(r"<[^<>\s]{1,250}>", "", text).strip():
                 return "thread"
             refs.extend(ids)
-    # Thread IDs correlate authenticated owner mail. Quoted material stays data.
     if not refs and re.match(r"(?i)^\s*(re|回复|答复)\s*[:：]", decode_subject(msg)):
         return "thread"
     return None
@@ -820,7 +871,6 @@ def remember_owner_thread(state: dict, mid: str, addr: str, cfg: dict) -> None:
         state["owner_threads"] = (rows + [row])[-KEEP_IDS:]
 
 
-# ------------------------------------------------------------------ reading a mail
 class _Text(html.parser.HTMLParser):
     BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "table"}
 
@@ -873,7 +923,6 @@ def body_text(msg) -> str:
     return _part_text(rich) if rich is not None else ""
 
 
-# Inline forward / reply markers of the common clients (Gmail, QQ, NetEase, Outlook, Apple Mail, Foxmail).
 FWD = re.compile(r"(?im)^[ \t>]*(?:-{2,}\s*(?:Forwarded message|Original Message|原始邮件|转发邮件信息|转发的邮件|Forwarded Message)\s*-{2,}"
                  r"|Begin forwarded message:|-{5,}\s*Original Message\s*-{5,}|-{5,}\s*原始邮件\s*-{5,})[ \t]*$")
 QUOTE = re.compile(r"(?im)^(?:On .{4,200} wrote:|在 .{2,200}写道[：:]|.{2,80}于\s*\d{4}年.{2,40}写道[：:])\s*$")
@@ -932,7 +981,6 @@ def decode_subject(msg) -> str:
     return re.sub(r"[\x00-\x1f]+", " ", s).strip()[:300]
 
 
-# ------------------------------------------------------------------ servers
 def _ctx() -> ssl.SSLContext:
     return ssl.create_default_context()
 
@@ -986,24 +1034,40 @@ def _fail(e: Exception, side: str) -> MailError:
     return MailError(side + "_error")
 
 
+def _auth_rejected(message):
+    if isinstance(message, bytes):
+        message = message.decode("ascii", "replace")
+    return isinstance(message, str) and message.lstrip().upper().startswith("[AUTHENTICATIONFAILED]")
+
+
 def imap_login(cfg: dict, password: str):
     c = None
+    stage = "connect"
     try:
         c = _imap(cfg)
+        stage = "login"
         _imap_id(c)
-        typ, _ = c.login(cfg["username"] or cfg["address"], password)
+        try:
+            typ, data = c.login(cfg["username"] or cfg["address"], password)
+        except imaplib.IMAP4.error as e:
+            if type(e) is imaplib.IMAP4.error and e.args and _auth_rejected(e.args[0]):
+                raise MailError("imap_login") from None
+            raise
         if typ != "OK":
-            raise MailError("imap_login")
+            if typ == "NO" and data and _auth_rejected(data[0]):
+                raise MailError("imap_login")
+            raise MailError("imap_login_failed")
         _imap_id(c, cfg, after_login=True)
         return c
     except Exception as e:   # noqa: BLE001 — a fixed word only (never the server text: it may echo the user name)
         if c is not None:
             with contextlib.suppress(Exception):
                 c.logout()
-        error = MailError("imap_login") if isinstance(e, imaplib.IMAP4.error) else _fail(e, "imap")
-        fresh = mail_recovery.reconnect(error.why, cfg, password)
-        if fresh is not None:
-            return fresh
+        error = mail_read.imap_stage_error(e, stage)
+        if error.why == "imap_login":
+            fresh = mail_recovery.reconnect(error.why, cfg, password)
+            if fresh is not None:
+                return fresh
         raise error from None
 
 
@@ -1011,36 +1075,48 @@ def fetch_new(cfg: dict, password: str, uidvalidity, last_uid, limit: int = FETC
     """See ARCHITECTURE."""
     c = imap_login(cfg, password)
     try:
-        typ, _ = c.select("INBOX", readonly=True)
-        if typ != "OK":
-            raise MailError("imap_select")
-        uv = c.untagged_responses.get("UIDVALIDITY", [b"0"])[-1]
-        uv = int(uv) if str(uv, "ascii", "replace").isdigit() else 0
-        typ, data = c.uid("SEARCH", None, "ALL")
-        # Only a successful empty SEARCH means an empty inbox. A bogus zero
-        # cursor would turn the entire archive into new mail on the next poll.
-        if not uv or typ != "OK" or not data or not isinstance(data[0], bytes):
-            raise MailError("imap_select")
-        tokens = data[0].split()
-        if any(not x.isdigit() or not 0 < int(x) < 2**32 for x in tokens):
-            raise MailError("imap_select")
-        uids = sorted(map(int, tokens))
-        top = uids[-1] if uids else 0
+        count = mail_read.inbox(c)
+        uv = mail_read.response_uint(c, "UIDVALIDITY")
+        top = mail_read.uid_top(c, count)
         if uidvalidity != uv or last_uid is None:
             return {"uidvalidity": uv, "baseline": True, "max_uid": top, "mails": []}
-        new = [u for u in uids if u > last_uid][:limit]
+        new = []
+        for lo in range(last_uid + 1, top + 1, mail_read.UID_WINDOW):
+            if not count or len(new) >= limit:
+                break
+            hi = min(lo + mail_read.UID_WINDOW - 1, top)
+            window = mail_read.uid_search(c, f"{lo}:{hi}", by_uid=True)
+            if any(not lo <= u <= hi for u in window):
+                raise MailError("imap_search")
+            new.extend(window)
+            if not len(new) <= count <= last_uid + len(new) + (top - hi):
+                raise MailError("imap_search")
+        new = new[:limit]
+        sent_uids = set()
         out = []
         for u in new:
-            typ, d = c.uid("FETCH", str(u), "(RFC822.SIZE)")
-            m = re.search(rb"RFC822\.SIZE (\d+)", d[0] if d and isinstance(d[0], bytes) else b"") if typ == "OK" else None
-            size = int(m.group(1)) if m else 0
+            d = mail_read.imap_call("fetch", c.uid, "FETCH", str(u), "(RFC822.SIZE)")
+            size = mail_read.size_response(d, u)
             if size > MSG_MAX:
                 out.append((u, size, None))
                 continue
-            typ, d = c.uid("FETCH", str(u), "(BODY.PEEK[])")
-            raw = next((x[1] for x in d or [] if isinstance(x, tuple) and len(x) > 1), None) if typ == "OK" else None
-            out.append((u, size, raw if isinstance(raw, bytes) else None))
-        return {"uidvalidity": uv, "baseline": False, "max_uid": top, "mails": out}
+            d = mail_read.imap_call("fetch", c.uid, "FETCH", str(u), "(BODY.PEEK[])")
+            # RFC822.SIZE is an estimate on some servers; the literal length is the wire truth. Self evidence needs both.
+            raw = mail_read.body_response(d, u, None)
+            out.append((u, size, raw))
+            if size == len(raw) and _gmail_self_account(cfg) and cfg.get("auth") != "off":
+                msg = email.message_from_bytes(raw, policy=email.policy.default)
+                addr = sender(msg)
+                row = allow_row(cfg["allow"], addr) if addr else None
+                if _self_candidate(msg, cfg, addr, row, is_automatic(msg, cfg)) and _gmail_sent(c, u):
+                    # No new selection between the two FETCHes. Fail closed on a UID epoch change.
+                    epochs = c.untagged_responses.get("UIDVALIDITY", ())
+                    if epochs and all(epoch == str(uv).encode("ascii") for epoch in epochs):
+                        sent_uids.add(u)
+        result = {"uidvalidity": uv, "baseline": False, "max_uid": top, "mails": out}
+        if sent_uids:
+            result["_gmail_sent_uids"] = frozenset(sent_uids)
+        return result
     except MailError:
         raise
     except Exception as e:   # noqa: BLE001
@@ -1092,15 +1168,14 @@ def mark_read(cfg: dict, password: str, uidvalidity, uid: int, want: str) -> boo
 
 def sample_auth(cfg: dict, password: str, n: int = 5) -> dict:
     """See ARCHITECTURE."""
-    c = imap_login(cfg, password)
+    c = None
     try:
-        c.select("INBOX", readonly=True)
-        typ, data = c.uid("SEARCH", None, "ALL")
-        uids = (data[0] or b"").split()[-n:] if typ == "OK" and data else []
+        c = imap_login(cfg, password)
+        uids = mail_read.latest_uids(c, mail_read.inbox(c), n)
         ids, total = {}, 0
         for u in uids:
-            typ, d = c.uid("FETCH", u.decode(), "(BODY.PEEK[HEADER.FIELDS (AUTHENTICATION-RESULTS)])")
-            raw = next((x[1] for x in d or [] if isinstance(x, tuple) and len(x) > 1), b"") if typ == "OK" else b""
+            d = mail_read.imap_call("fetch", c.uid, "FETCH", str(u), "(BODY.PEEK[HEADER.FIELDS (AUTHENTICATION-RESULTS)])")
+            raw = next(x[1] for x in d if isinstance(x, tuple) and len(x) == 2 and isinstance(x[1], bytes))
             m = email.message_from_bytes(raw or b"", policy=email.policy.default)
             hs = m.get_all("Authentication-Results") or []
             total += 1
@@ -1112,8 +1187,9 @@ def sample_auth(cfg: dict, password: str, n: int = 5) -> dict:
     except Exception:   # noqa: BLE001 — the sample is advice only
         return {"checked": 0, "with_results": 0, "servid": None}
     finally:
-        with contextlib.suppress(Exception):
-            c.logout()
+        if c is not None:
+            with contextlib.suppress(Exception):
+                c.logout()
 
 
 def smtp_open(cfg: dict, password: str):
@@ -1147,8 +1223,7 @@ def test_connection(cfg: dict, password: str) -> dict:
     try:
         c = imap_login(cfg, password)
         try:
-            if c.select("INBOX", readonly=True)[0] != "OK":
-                out["imap"] = "imap_select"
+            mail_read.inbox(c)
         finally:
             with contextlib.suppress(Exception):
                 c.logout()
@@ -1179,7 +1254,7 @@ def build_reply(cfg: dict, route: dict, text: str, agent_name: str, lang: str, f
         m["References"] = " ".join(dict.fromkeys(refs))
     m["Date"] = email.utils.formatdate(localtime=True)
     m["Message-ID"] = email.utils.make_msgid(domain=cfg["address"].rpartition("@")[2])
-    m["Auto-Submitted"] = "auto-replied"          # RFC 3834: the other side's auto-responders do not answer us
+    m["Auto-Submitted"] = "auto-replied"
     m["X-Auto-Response-Suppress"] = "All"
     m[MARK] = mark(cfg, "reply")
     m.set_content(text)
@@ -1195,7 +1270,7 @@ def send(cfg: dict, password: str, msg: EmailMessage, *, _reply_job=None) -> Non
     c = smtp_open(cfg, password)
     try:
         if _reply_job is not None:
-            _reply_job.claim(cfg, msg)  # after login/recovery waits, immediately before SMTP DATA
+            _reply_job.claim(cfg, msg)
         c.send_message(msg, from_addr=cfg["address"], to_addrs=[msg["To"]])
     except MailError:
         raise
@@ -1261,15 +1336,14 @@ def send_many(cfg: dict, password: str, msg: EmailMessage, to: list[str]) -> Non
 EXPECT_MAX_MAILS = 3
 EXPECT_WITHIN_DEFAULT, EXPECT_WITHIN_MIN, EXPECT_WITHIN_MAX = 15 * 60, 30, 60 * 60
 EXPECT_LOOKBACK_DEFAULT, EXPECT_LOOKBACK_MAX = 120, 600
-EXPECT_WAIT_MAX = 540                   # one CLI call blocks ≤ 9 min (an Agent's shell call is usually cut at 10)
+EXPECT_WAIT_MAX = 540
 EXPECT_ACTIVE_MAX = 3
 EXPECT_PER_DAY = 60
-EXPECT_EVERY = (10, 30, 180)           # seconds between looks: every 10 s for the first 3 minutes, then every 30 s
-EXPECT_SCAN = 30                        # newest UIDs whose headers are read per look
+EXPECT_EVERY = (10, 30, 180)
+EXPECT_SCAN = 30
 EXPECT_BODY_MAX = 4000
-EXPECT_KEEP = 600                       # an unread result is kept this long after its window ends (memory only)
+EXPECT_KEEP = 600
 EXPECT_NOTE = "收到的邮件 / mail received"
-# Public mailbox domains: a domain pattern here would match every stranger on it — a full address is required instead.
 PUBLIC_DOMAINS = frozenset(d for p in PRESETS.values() for d in p[8]) | {"googlemail.com", "live.com", "yahoo.com", "proton.me", "protonmail.com", "gmx.com",
                                                                          "yandex.com", "sina.com", "sohu.com", "yeah.net", "139.com"}
 _DUR = re.compile(r"(\d{1,5})\s*(s|sec|m|min|h)?", re.I)
@@ -1369,29 +1443,17 @@ def _internaldate(blob: bytes) -> int | None:
     return int(time.mktime(t)) if t else None
 
 
-def expect_look(cfg: dict, password: str, examined: set, since: int) -> list[tuple[int, int, bytes | None]]:
+def expect_look(cfg: dict, password: str, examined: set, since: int) -> list[tuple[int, int, bytes, int]]:
     """See ARCHITECTURE."""
     c = imap_login(cfg, password)
     try:
-        typ, _ = c.select("INBOX", readonly=True)
-        if typ != "OK":
-            raise MailError("imap_select")
-        typ, data = c.uid("SEARCH", None, "ALL")
-        uids = sorted(int(x) for x in (data[0] or b"").split() if x.isdigit()) if typ == "OK" and data else []
+        uids = mail_read.latest_uids(c, mail_read.inbox(c), EXPECT_SCAN)
         todo = [u for u in uids[-EXPECT_SCAN:] if u not in examined]
         if not todo:
             return []
-        typ, d = c.uid("FETCH", ",".join(map(str, todo)), "(UID INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER])")   # one round trip
+        out = mail_read.expect_headers(c, todo, since)
         examined.update(todo)
-        out = []
-        for meta in (x for x in (d or []) if typ == "OK" and isinstance(x, tuple) and len(x) > 1):
-            u = re.search(rb"UID (\d+)", meta[0])
-            at = _internaldate(meta[0])
-            m = re.search(rb"RFC822\.SIZE (\d+)", meta[0])
-            if not u or int(u.group(1)) not in todo or at is None or at < since or (m and int(m.group(1)) > MSG_MAX):
-                continue
-            out.append((int(u.group(1)), at, meta[1]))
-        return sorted(out)
+        return out
     except MailError:
         raise
     except Exception as e:   # noqa: BLE001
@@ -1401,14 +1463,12 @@ def expect_look(cfg: dict, password: str, examined: set, since: int) -> list[tup
             c.logout()
 
 
-def fetch_one(cfg: dict, password: str, uid: int) -> bytes | None:
+def fetch_one(cfg: dict, password: str, uid: int, size: int | None) -> bytes:
     c = imap_login(cfg, password)
     try:
-        if c.select("INBOX", readonly=True)[0] != "OK":
-            raise MailError("imap_select")
-        typ, d = c.uid("FETCH", str(uid), "(BODY.PEEK[])")
-        raw = next((x[1] for x in d or [] if isinstance(x, tuple) and len(x) > 1), None) if typ == "OK" else None
-        return raw if isinstance(raw, bytes) else None
+        mail_read.inbox(c)
+        d = mail_read.imap_call("fetch", c.uid, "FETCH", str(uid), "(BODY.PEEK[])")
+        return mail_read.body_response(d, uid, size)
     except MailError:
         raise
     except Exception as e:   # noqa: BLE001
@@ -1495,7 +1555,6 @@ class Expect(SimpleNamespace):
                 "until": self.until, "status": self.status, "found": self.found, "rejected": self.rejected}
 
 
-# ------------------------------------------------------------------ the channel inside serve
 def _hour() -> int:
     return int(time.time()) // 3600
 
@@ -1571,7 +1630,7 @@ class Mail:
         self.wake = asyncio.Event()
         self.busy = asyncio.Lock()
         self.read_busy = asyncio.Lock()
-        self._config_lock = threading.RLock() # serve writes vs. secret-card sink worker; no network under this lock
+        self._config_lock = threading.RLock()
         self.sending: set = set()
         self._reply_jobs = {}
         self._reply_completed = set()
@@ -1582,7 +1641,6 @@ class Mail:
         self.triage = Triage(self)
         self.delivered: dict[str, tuple] = {}
 
-    # ---------------- helpers
     def lang(self) -> str:
         return "en" if getattr(self.host, "lang", "zh") == "en" else "zh"
 
@@ -1623,7 +1681,7 @@ class Mail:
         with contextlib.suppress(Exception):
             if migrate_legacy_secret(self.st) == "migrated":
                 self.log("password", result="migrated")
-        with contextlib.suppress(Exception), self._config_lock:      # 0304 A4: ONCE per install (the upgrade), empty pin only
+        with contextlib.suppress(Exception), self._config_lock:
             if read_state(self.st).get("servid_migrated"):
                 return
             cfg = read_config(self.st)
@@ -1681,6 +1739,7 @@ class Mail:
                 "password_state": secret_status(self.st, cfg["address"]) if cfg["address"] else "absent", "has_password": bool(cfg["address"]) and has_secret(self.st, cfg["address"]),
                 "last_check": s["last_check"], "last_ok": s["last_ok"], "error": s["last_error"],
                 "today": {k: v for k, v in c.items() if k != "day"}, "blocked": s["blocked"][-KEEP_BLOCKED:],
+                "blocked_reasons": {"auth:self": {lang: why_text("auth:self", lang) for lang in ("en", "zh")}},
                 "auth_sample": s.get("auth_seen"), "presets": preset_list(self.lang()), "triage": self.triage.view() if include_external else self.triage.status_view(),
                 "expects": [e.public() for e in sorted(self.expects.values(), key=lambda e: e.started)][-10:]}
 
@@ -1691,7 +1750,6 @@ class Mail:
                 "last_check_age_s": None if not s["last_check"] else int(time.time() - s["last_check"]),
                 "triage": self.triage.status_view(), "allow": len(cfg["allow"]), "expect_active": sum(e.status == "waiting" for e in self.expects.values())}
 
-    # ---------------- the loop
     async def run(self) -> None:
         self._migrate()
         while not self.host.stopping.is_set():
@@ -1749,7 +1807,6 @@ class Mail:
                     await self.reconcile_read(cfg, pw)
             try:
                 if initial is not None:
-                    # Login tests must never resume replies, mark mail read or try alternate credentials.
                     got = await asyncio.to_thread(fetch_new, cfg, pw, None, None)
                 else:
                     got = await asyncio.to_thread(mail_recovery.run, self.host, fetch_new, cfg, pw, s["uidvalidity"], s["last_uid"])
@@ -1775,15 +1832,18 @@ class Mail:
             save_state(self.st, s)
             summary = {"ok": True, "new": len(got["mails"]), "delivered": 0, "skipped": 0, "deferred": 0}
             for uid, size, raw in got["mails"]:
-                res = await self.one(cfg, uid, size, raw)
+                if uid in got.get("_gmail_sent_uids", ()):
+                    res = await self.one(cfg, uid, size, raw, _sent_evidence=_GMAIL_SENT)
+                else:
+                    res = await self.one(cfg, uid, size, raw)
                 if res == "deferred":
                     summary["deferred"] += 1
-                    break                       # the hourly cap: this and every later mail wait for the next check
+                    break
                 summary["delivered" if res == "delivered" else "skipped"] += 1
             self.log("check", result="ok", new=summary["new"], delivered=summary["delivered"])
             return summary
 
-    async def one(self, cfg: dict, uid: int, size: int, raw: bytes | None) -> str:
+    async def one(self, cfg: dict, uid: int, size: int, raw: bytes | None, *, _sent_evidence=None) -> str:
         s = read_state(self.st)
 
         def done(reason: str, addr: str | None = None, detail: str = "") -> str:
@@ -1805,17 +1865,18 @@ class Mail:
             if consent:
                 result = await asyncio.to_thread(consent.cache_receipt, self.host, msg)
                 return done("fault_receipt" if result else "fault_receipt_refused")
-        v = judge(msg, cfg, s["seen"], raw)
+        v = _judge(msg, cfg, s["seen"], raw, _sent_evidence=_sent_evidence)
         if not v.ok:
             if v.reason == "auto" and v.detail == "own" and msg.get(MARK):
                 self.log("service_hold", detail="系统回执、自己的副本或旧版未知格式：已保留邮件，不自动执行或回复 / Receipt, own copy or unknown legacy format retained; no automatic action or reply")
-            # Automatic notices still require an authenticated allowlist match.
             row = allow_row(cfg["allow"], v.addr) if v.addr else None
             if v.reason == "auto" and row and authenticate(msg, v.addr, "strict" if row["addr"].startswith("@") else cfg["auth"], cfg.get("auth_servid") or "")[0]:
                 await self._mark_processed(cfg, s["uidvalidity"], uid, id_hash(msg_id(msg), raw[:2048]))
             return done(v.reason, v.addr, v.detail)
         if v.role == "owner" and v.notice != "signed_service_reply" and (why := owner_request(msg, cfg, s, v.addr)):
-            # Record the decision before marking the source read.
+            if _verified_gmail_self(v):
+                # This evidence authorizes conversation provenance only, not an owner receipt.
+                return done("archive", detail=why)
             s["seen"] = (s["seen"] + [id_hash(msg_id(msg), raw[:2048])])[-KEEP_IDS:]
             save_state(self.st, s)
             await self._mark_processed(cfg, s["uidvalidity"], uid, id_hash(msg_id(msg), raw[:2048]))
@@ -1851,12 +1912,10 @@ class Mail:
         return done("delivered" if delivered else "not_delivered")
 
     async def _mark_processed(self, cfg, epoch, uid, mid):
-        from . import mail_read
         async with self.read_busy:
             await mail_read.completed(self, cfg, epoch, uid, mid)
 
     async def reconcile_read(self, cfg, password):
-        from . import mail_read
         async with self.read_busy:
             await mail_read.reconcile(self, cfg, password)
 
@@ -1870,7 +1929,7 @@ class Mail:
         subject = decode_subject(msg)
         words, fwd = split_forward(body_text(msg))
         words = strip_quote(words)
-        if v.role == "owner" and v.auth in VERIFIED and not getattr(v, "notice", None):   # R-0105: a bare number answers the list
+        if v.role == "owner" and v.auth in VERIFIED and not getattr(v, "notice", None):
             from .reply_choices import take
             words = take(self.host, "mail:" + v.addr.lower(), words) or words
         fwds = ([fwd] if fwd else []) + forwarded_parts(msg)
@@ -1919,14 +1978,22 @@ class Mail:
         if not text and not blobs:
             return False
         who = f"{v.addr}" + (f"（{v.name}）" if getattr(v, "name", "") else "")
-        check = ("NOT verified — the owner turned the sender check off; allowlist only" if v.auth == "off"
-                 else "verified by the provider's SPF/DKIM/DMARC results: " + v.auth)
+        self_sent = _verified_gmail_self(v)
+        if self_sent:
+            check = "verified by Gmail's Sent label for this Inbox message (Gmail IMAP, not SPF/DKIM/DMARC)"
+        elif v.auth == "off":
+            check = "NOT verified — the owner turned the sender check off; allowlist only"
+        else:
+            check = "verified by the provider's SPF/DKIM/DMARC results: " + v.auth
         line = NOTICE_LINE.format(who=who, auth=check, id=getattr(v, "id", "")) if notice else EMAIL_LINE.format(who=who, auth=check)
         head = provenance.header(source) + "\n" + line
         text = head + "\n" + provenance.body(text, source)
         # The configuration may have changed while the attachments were written: re-check before the Agent sees anything.
         now = read_config(self.st)
-        if (getattr(v, "notice", None) == "signed_service_reply" and not authenticate(msg, v.addr, "strict", now.get("auth_servid") or "")[0]) or (v.role == "owner" and getattr(v, "notice", None) != "signed_service_reply" and owner_request(msg, now, read_state(self.st), v.addr)) or not now["enabled"] or not ((current := allow_row(now["allow"], v.addr)) and current["role"] == v.role) or (
+        stale_self = self_sent and (now["generation"] != cfg["generation"] or now["auth"] == "off"
+                                   or now["imap"] != cfg["imap"]
+                                   or not _self_candidate(msg, now, v.addr, allow_row(now["allow"], v.addr), v.notice))
+        if stale_self or (getattr(v, "notice", None) == "signed_service_reply" and not authenticate(msg, v.addr, "strict", now.get("auth_servid") or "")[0]) or (v.role == "owner" and getattr(v, "notice", None) != "signed_service_reply" and owner_request(msg, now, read_state(self.st), v.addr)) or not now["enabled"] or not ((current := allow_row(now["allow"], v.addr)) and current["role"] == v.role) or (
                 current["addr"].startswith("@") and (v.auth not in ("dmarc", "dkim") or
                 not authenticate(msg, v.addr, "strict", now.get("auth_servid") or "")[0])):
             for p in paths:
@@ -1941,7 +2008,7 @@ class Mail:
         subscribed = [r["scope"]["thread"] for r in events.view()["routes"].values()
                       if r["scope"]["source"] == "mail" and r["scope"]["sender"] == v.addr
                       and r["scope"]["thread"] in refs + [msg_id(msg)]] if not notice else []
-        if subscribed and not notice:  # Existing authenticated operational/security notices keep their direct lane.
+        if subscribed and not notice:
             try:
                 event_result = await events.ingest({"source": "mail", "kind": "mail.thread", "thread": subscribed[0],
                                      "sender": v.addr, "id": msg_id(msg), "text": text},
@@ -1985,7 +2052,6 @@ class Mail:
                 await task
         return True
 
-    # ---------------- replies
     def completed(self, turn) -> None:
         if not turn or getattr(self.host, 'cur_turn', None) != turn.get('id') or (turn.get('card') or {}).get('held') == 'pending':
             return
@@ -2047,7 +2113,7 @@ class Mail:
         text = strip_markers(text)
         row = allow_row(cfg["allow"], route["to"])
         if not cfg["enabled"] or row is None or route.get("gen") != cfg["generation"]:
-            return await drop("not_allowed")             # only allowlisted addresses, and only the account that received it
+            return await drop("not_allowed")
         if row["role"] == "owner" and route.get("explicit_owner") is not True:
             return await drop("archive")
         if not (row["role"] == "owner" and route.get("role") == "owner" and route.get("verified") is True):
@@ -2065,7 +2131,7 @@ class Mail:
             from . import owner_route
             from .reply_choices import choices, listing
             body, pending = owner_route.prepare(self.host, text, "mail", lang)
-            body, says = choices(body)                  # R-0105: one-tap answers → a numbered list
+            body, says = choices(body)
             body += listing(says, lang)
         else:
             from .telegram import group_filter
@@ -2079,7 +2145,7 @@ class Mail:
                 from . import owner_route
                 owner_route.expect_files(self.host, keys)
             held = [k for k in note.get("skips") or [] if k["why"] in ("key_card", "key_file", "key_content")]
-            if held:                   # …and never silently: one line each at the end of the mail
+            if held:
                 from . import tg_media
                 body = body.rstrip() + "\n\n" + tg_media.skip_lines(held, lang)
         if row["role"] == "owner":
@@ -2353,7 +2419,7 @@ class Mail:
     def _expect_answer(self, e: Expect) -> dict:
         base = {"id": e.id, "from": e.pattern, "rejected": e.rejected}
         if e.status == "found":
-            mails, e.mails, e.status = e.mails, [], "delivered"      # handed out once; nothing stays in memory
+            mails, e.mails, e.status = e.mails, [], "delivered"
             return {"ok": True, "status": "found", **base, "mails": mails, "note": EXPECT_NOTE}
         if e.status == "waiting":
             return {"ok": True, "status": "waiting", **base, "until": e.until, "next": f"agentj mail expect --id {e.id}"}
@@ -2365,6 +2431,7 @@ class Mail:
         cfg = read_config(self.st)
         pw = self.password(cfg)
         examined: set = set()
+        retried: set = set()
         errors = 0
         try:
             while time.time() < e.until and not self.host.stopping.is_set():
@@ -2380,7 +2447,7 @@ class Mail:
                         e.status, e.error = "error", x.why
                         break
                     heads = []
-                for uid, at, head in heads:
+                for uid, at, head, size in heads:
                     if len(e.mails) >= EXPECT_MAX_MAILS:
                         break
                     h = email.message_from_bytes(head or b"", policy=email.policy.default)
@@ -2395,15 +2462,14 @@ class Mail:
                         self.log("expect", result="rejected", id=e.id, reason=how)
                         continue
                     try:
-                        raw = await asyncio.to_thread(mail_recovery.run, self.host, fetch_one, cfg, pw or "", uid)
+                        raw = await asyncio.to_thread(mail_recovery.run, self.host, fetch_one, cfg, pw or "", uid, None if uid in retried else size)
                     except MailError:
-                        examined.discard(uid)          # looked at again next time
-                        continue
-                    if raw is None:
+                        retried.add(uid)
+                        examined.discard(uid)
                         continue
                     msg = email.message_from_bytes(raw, policy=email.policy.default)
                     if sender(msg) != addr or not authenticate(msg, addr, cfg["auth"], cfg.get("auth_servid") or "")[0]:
-                        continue                # the mailbox changed under us: the full mail must say the same
+                        continue
                     e.mails.append(expect_card(msg, addr, at, how, cfg.get("auth_servid") or ""))
                 if e.mails:
                     e.status, e.found = "found", len(e.mails)
@@ -2426,7 +2492,6 @@ class Mail:
                 save_state(self.st, s)
             self.log("expect", result=e.status, id=e.id, count=e.found, reason=e.error)
 
-    # ---------------- changes from the phone / CLI
     def set_config(self, new: dict) -> dict:
         with self._config_lock:
             return self._set_config(new)
@@ -2436,16 +2501,16 @@ class Mail:
         new = dict(new)
         if credential_destination(old) != credential_destination(new):
             new["generation"] = uuid.uuid4().hex
-            st2 = read_state(self.st)       # another account / server: a fresh baseline, never old mail
+            st2 = read_state(self.st)
             st2.update(uidvalidity=None, last_uid=None, last_error=None, last_ok=None, last_check=None)
             save_state(self.st, st2)
         else:
             new.setdefault("generation", old.get("generation") or uuid.uuid4().hex)
-        cfg = save_config(self.st, new)      # 0304 A4 M1: no pin is added here — the previewed merge (servid_merge) did it
+        cfg = save_config(self.st, new)
         if cfg["auth_servid"] and cfg["auth_servid"] != (old.get("auth_servid") or "") and \
                 servid_autopin({**cfg, "auth_servid": ""}, old) == cfg["auth_servid"]:
             self._autopinned(cfg, cfg["auth_servid"], "save")
-        elif cfg["auth_servid"] != (old.get("auth_servid") or ""):   # 0304 A4: the owner's own pin / clear (opt-out: servid_optout)
+        elif cfg["auth_servid"] != (old.get("auth_servid") or ""):
             s4 = read_state(self.st)
             s4["servid_pin"] = {"host": _imap_host(cfg), "value": cfg["auth_servid"], "source": "manual"}
             save_state(self.st, s4)
@@ -2469,8 +2534,6 @@ class Mail:
         reused = await asyncio.to_thread(mail_recovery.recover, self.host, cfg, self.password(cfg)) if recover else None
 
         async def verified(res):
-            # The owner can enable before entering the code. Only an enabled,
-            # verified account may open its first polling window.
             if self.needs_baseline(cfg):
                 await self.check(initial=cfg)
             return res if read_config(self.st) == cfg else {"result": "failed", "why": "stale"}
@@ -2489,14 +2552,13 @@ class Mail:
                 return {"result": "failed", "why": "value"}
             if not pw or any(ord(c) < 32 for c in pw) or len(pw) > 512:
                 return {"result": "failed", "why": "value"}
-            # Gmail display spaces are not password bytes.
             if password_provider(cfg) == "gmail":
                 pw = "".join(pw.split())
             if not pw:
                 return {"result": "failed", "why": "value"}
             if read_config(self.st) != cfg:
                 return {"result": "failed", "why": "stale"}
-            res = test_connection(cfg, pw)  # read-only: no SMTP DATA / sendmail
+            res = test_connection(cfg, pw)
             from . import elevate
             with self._config_lock:
                 if read_config(self.st) != cfg:
@@ -2547,7 +2609,6 @@ def preset_list(lang: str = "zh") -> list[dict]:
             for k, p in PRESETS.items()]
 
 
-# ------------------------------------------------------------------ first-run checklist row
 def first_run_probe(st, ctx=None) -> tuple[str, str | None]:
     cfg, s = read_config(st), read_state(st)
     if not cfg["address"]:
@@ -2563,9 +2624,13 @@ def first_run_probe(st, ctx=None) -> tuple[str, str | None]:
     return "verified", None
 
 
-# ------------------------------------------------------------------ `agentj mail`
 WHY = {
-    "zh": {"imap_login": "IMAP 登录失败：授权码不对，或邮箱没开 IMAP 服务", "smtp_login": "SMTP 登录失败：授权码不对，或没开 SMTP 服务",
+    "zh": {"imap_connect": "连接失败", "imap_search": "搜索失败", "imap_fetch": "读取失败",
+           **dict.fromkeys(("imap_connect_line_too_long", "imap_login_line_too_long", "imap_select_line_too_long",
+                            "imap_search_line_too_long", "imap_fetch_line_too_long"), "IMAP 响应单行过长（错误码含失败阶段）"),
+           "imap_login_failed": "IMAP 登录阶段失败，未确认服务器拒绝认证",
+           "imap_login": "IMAP 登录失败：授权码不对，或邮箱没开 IMAP 服务", "smtp_login": "SMTP 登录失败：授权码不对，或没开 SMTP 服务",
+           "auth:self": "未验明自发邮件。请换个邮箱发信，或用已连接的 Gmail 账号给自己发。这个地址须是白名单主人，且 Gmail 须将同一封信标为「已发送」。",
            "imap_network": "连不上 IMAP 服务器", "smtp_network": "连不上 SMTP 服务器", "imap_tls": "IMAP 加密连接失败",
            "smtp_too_big": "邮件太大，发信服务器拒收", "smtp_tls": "SMTP 加密连接失败", "imap_timeout": "IMAP 超时", "smtp_timeout": "SMTP 超时", "imap_select": "打不开收件箱",
            "no_password": "还没设置授权码", "incomplete": "邮箱地址或服务器没填完",
@@ -2596,7 +2661,12 @@ WHY = {
            **dict.fromkeys(("artifact_type", "archive_type", "archive_image"), "附件类型不允许，或图片内容与扩展名不符"),
            **dict.fromkeys(("archive", "archive_size", "archive_path"), "压缩包损坏、过大或路径不允许"),
            "request_invalid": "请求不完整", "file_unreadable": "读不了附件或状态文件"},
-    "en": {"imap_login": "IMAP sign-in failed: wrong app password, or IMAP is not enabled", "smtp_login": "SMTP sign-in failed",
+    "en": {"imap_connect": "IMAP connection failed", "imap_search": "IMAP search failed", "imap_fetch": "IMAP fetch failed",
+           **dict.fromkeys(("imap_connect_line_too_long", "imap_login_line_too_long", "imap_select_line_too_long",
+                            "imap_search_line_too_long", "imap_fetch_line_too_long"), "IMAP response line too long (code includes stage)"),
+           "imap_login_failed": "IMAP failed during sign-in without a confirmed authentication rejection",
+           "imap_login": "IMAP sign-in failed: wrong app password, or IMAP is not enabled", "smtp_login": "SMTP sign-in failed",
+           "auth:self": "Self-mail not verified. Send from another address, or use the connected Gmail address as an allowlisted owner. Gmail must mark this same message as Sent.",
            "imap_network": "cannot reach the IMAP server", "smtp_network": "cannot reach the SMTP server", "imap_tls": "IMAP TLS failed",
            "smtp_too_big": "the mail server refused the size", "smtp_tls": "SMTP TLS failed", "imap_timeout": "IMAP timed out", "smtp_timeout": "SMTP timed out",
            "imap_select": "cannot open the inbox", "no_password": "no app password yet", "incomplete": "address or servers missing",
@@ -2732,7 +2802,7 @@ def cmd(a) -> int:
             res = {"ok": True, **Mail(SimpleNamespace(st=st)).view(), "serve": "not_running"}
         res.pop("presets", None)
         ss = res.get("servid_status") or {}
-        if ss:                               # 0304 A4: the pinned check server and who set it, one line beside the JSON
+        if ss:
             human(("校验服务器 / check server: " + ss["value"] + (" (自动 / auto)" if ss.get("source") == "auto" else " (手动 / manual)"))
                   if ss.get("pinned") else "校验服务器 / check server: 未固定 / not pinned")
         return out(res)
@@ -2791,7 +2861,7 @@ def cmd(a) -> int:
     if a.action == "password":
         res = call({"cmd": "mail_key"}, 700)
         res = res if res is not None else {"ok": False, "why": "not_running", "detail": why_text("not_running", lang)}
-        if res.get("result") not in ("saved", None) and not res.get("detail"):   # st_8GQGfE: never a bare refusal
+        if res.get("result") not in ("saved", None) and not res.get("detail"):
             from . import fence
             res["detail"] = why_text(res.get("why") or res["result"], lang) + (
                 ("：" if lang == "zh" else ": ") + phone_setup(lang, fence.inside()) if res.get("why") == "incomplete" else "")

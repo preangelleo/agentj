@@ -23,7 +23,7 @@ import unittest
 import urllib.error
 from unittest import mock
 
-from agentj import __version__, auto_update, cli, cloud, minisign, update, upgrade_diag
+from agentj import __version__, auto_update, cli, cloud, minisign, service, service_recovery, update, upgrade_diag
 from agentj.state import State
 
 
@@ -79,6 +79,131 @@ class _Env(unittest.TestCase):
             return update.apply(self.st, NEW, plan_fn=plan_fn or (lambda st, info, target: update.commands(info, target)),
                                 check_fn=lambda: {"status": "newer", "latest": NEW}, run=run, svc_on=svc_on,
                                 rollback_fn=lambda st: None, fenced=False)
+
+
+def recover(st, install):
+    # Run the target worker against the apply fixture's state, without a service manager.
+    with mock.patch("agentj.__version__", NEW), mock.patch.object(service_recovery, "stays_up"), \
+            mock.patch.object(service_recovery, "process_version", return_value=NEW), \
+            mock.patch.object(service_recovery, "restart_siblings"), mock.patch.object(service_recovery, "cleanup_job"):
+        return service_recovery.run(st, NEW, ready=lambda st: "idle", install=install)
+
+
+class DeferredReceipt(_Env):
+    def test_no_service_uses_immediate_success(self):
+        self.assertEqual(self.apply(Runner(), svc_on=False)["service"], "not_installed")
+        self.assertEqual(upgrade_diag.read(self.st)["result"], "ok")
+        self.assertIsNone(update.read_pending(self.st, NEW))
+
+    def test_failed_worker_and_rollback_keep_restart_cause(self):
+        for rollback in (False, True):
+            with self.subTest(rollback=rollback):
+                (self.st.root / upgrade_diag.LAST).unlink(missing_ok=True)
+                self.apply(Runner())
+                if rollback:
+                    update.write_pending(self.st, __version__, NEW, INFO, "old.whl")
+                pending = update.read_pending(self.st, NEW)
+                install = mock.Mock(side_effect=[service.ServiceError("recovery_inactive"), None])
+                with mock.patch.object(update, "roll_back", return_value=rollback) as revert:
+                    self.assertEqual(recover(self.st, install), 1)
+                self.assertEqual(revert.called, rollback)
+                self.assertEqual(cloud._upgrade_field(self.st)["last_upgrade"], {
+                    "from": __version__, "to": NEW, "at": pending["at"], "reason": "recovery_inactive",
+                    "result": "rolled_back" if rollback else "failed",
+                })
+
+    def test_relay_pending_and_late_rollback_use_same_attempt_time(self):
+        started = int(time.time()) - 10
+        with mock.patch.object(time, "time_ns", return_value=started * 10**9):
+            update.write_pending(self.st, __version__, NEW, INFO, None)
+        pending = update.read_pending(self.st, NEW)
+        health = {"from": __version__, "to": NEW, "result": "ok", "reason": "upgraded_relay_pending",
+                  "service": "restart_scheduled", "step": "health"}
+        upgrade_diag.remember(self.st, health, attempt_ns=pending["attempt_ns"])
+        self.assertEqual(upgrade_diag.read(self.st)["at"], started)
+        self.assertTrue(upgrade_diag.remember_recovery(self.st, pending, NEW, "rolled_back", "recovery_inactive"))
+        upgrade_diag.remember(self.st, health, attempt_ns=pending["attempt_ns"])
+        self.assertEqual(upgrade_diag.read(self.st)["result"], "rolled_back")
+
+    def test_late_service_success_does_not_erase_failed_health_checks(self):
+        now = int(time.time()) - 1
+        with mock.patch.object(time, "time_ns", return_value=now * 10**9 + 1):
+            update.write_pending(self.st, __version__, NEW, INFO, None)
+        pending = update.read_pending(self.st, NEW)
+        with mock.patch.object(time, "time", return_value=now + 0.5):
+            upgrade_diag.remember(self.st, {"from": __version__, "to": NEW, "result": "failed",
+                                           "reason": "doctor_failed", "failed_checks": ["state"],
+                                           "step": "health", "service": "restart_scheduled"},
+                                  attempt_ns=pending["attempt_ns"])
+        self.assertFalse(upgrade_diag.remember_recovery(self.st, pending, NEW, "ok", "upgraded"))
+        self.assertEqual(upgrade_diag.read(self.st)["failed_checks"], ["state"])
+        self.assertTrue(upgrade_diag.remember_recovery(self.st, pending, NEW, "rolled_back", "recovery_inactive"))
+
+    def test_slow_doctor_cannot_replace_rollback_or_borrow_a_newer_handoff(self):
+        for newer in (False, True):
+            with self.subTest(newer=newer):
+                def run(argv, **kw):
+                    if argv[-2:] != ["doctor", "--json"]:
+                        return Runner()(argv, **kw)
+                    pending = update.read_pending(self.st, NEW)
+                    (self.st.root / update.PENDING).unlink()
+                    self.assertTrue(upgrade_diag.remember_recovery(
+                        self.st, pending, NEW, "rolled_back", "recovery_inactive"))
+                    if newer:
+                        update.write_pending(self.st, __version__, NEW, INFO, None)
+                    rows = {"checks": [{"id": "state", "status": "fail"}]}
+                    return subprocess.CompletedProcess(argv, 1, json.dumps(rows), "")
+                res = self.apply(run)
+                self.assertEqual(res["reason"], "doctor_failed")
+                self.assertNotIn("attempt_ns", res)
+                self.assertNotIn("_attempt_ns", res)
+                rec = upgrade_diag.read(self.st)
+                self.assertEqual((rec["result"], rec["reason"]), ("rolled_back", "recovery_inactive"))
+
+    def test_same_second_retries_keep_the_newer_receipt(self):
+        now = (int(time.time()) - 1) * 10**9
+        with mock.patch.object(time, "time_ns", side_effect=[now, now + 1]):
+            update.write_pending(self.st, __version__, NEW, INFO, None)
+            old = update.read_pending(self.st, NEW)
+            update.write_pending(self.st, __version__, NEW, INFO, None)
+        new = update.read_pending(self.st, NEW)
+        self.assertTrue(upgrade_diag.remember_recovery(self.st, new, NEW, "ok", "upgraded"))
+        self.assertFalse(upgrade_diag.remember_recovery(self.st, old, NEW, "failed", "recovery_inactive"))
+        self.assertEqual(upgrade_diag.heartbeat_field(self.st), {
+            "from": __version__, "to": NEW, "result": "ok", "reason": "upgraded", "at": now // 10**9})
+
+    def test_old_worker_does_not_clear_replacement_pending(self):
+        self.apply(Runner())
+        def install(st):
+            update.write_pending(st, NEW, "10.0.0", INFO, None)
+        self.assertEqual(recover(self.st, install), 0)
+        self.assertIsNotNone(update.read_pending(self.st, "10.0.0"))
+        self.assertIsNone(upgrade_diag.read(self.st))
+
+
+class RecoveryReceipt(_Env):
+    def test_only_completed_attempt_replaces_legacy_failure(self):
+        started = int(time.time())
+        old = {"from": "0.30.0", "to": "0.31.0", "at": started - 5,
+               "result": "failed", "reason": "uv_failed"}
+        (self.st.root / upgrade_diag.LAST).write_text(json.dumps(old))
+        pending = {"from": "0.31.0", "to": "0.32.0", "at": started}
+        plan = {**pending, "result": "ok", "reason": "upgraded", "step": "service", "service": "restart_scheduled"}
+        self.assertIsNone(upgrade_diag.remember(self.st, plan))
+        self.assertFalse(upgrade_diag.remember_recovery(self.st, None, "0.32.0", "ok", "upgraded"))
+        self.assertEqual(cloud._upgrade_field(self.st), {"last_upgrade": old})
+        self.assertTrue(upgrade_diag.remember_recovery(self.st, pending, "0.32.0", "failed", "service_restart_failed"))
+        self.assertEqual(cloud._upgrade_field(self.st)["last_upgrade"],
+                         {**pending, "result": "failed", "reason": "service_restart_failed"})
+        record = (self.st.root / upgrade_diag.LAST).read_bytes()
+        with mock.patch.object(upgrade_diag, "write", side_effect=AssertionError("duplicate record write")):
+            self.assertTrue(upgrade_diag.remember_recovery(self.st, pending, "0.32.0", "failed", "service_restart_failed"))
+            self.assertFalse(upgrade_diag.remember_recovery(self.st, pending, "0.32.0", "ok", "upgraded"))
+            self.assertFalse(upgrade_diag.remember_recovery(
+                self.st, {**pending, "at": started - 1}, "0.32.0", "failed", "service_restart_failed"))
+        self.assertEqual((self.st.root / upgrade_diag.LAST).read_bytes(), record)
+        self.assertEqual(cloud._upgrade_field(self.st)["last_upgrade"],
+                         {**pending, "result": "failed", "reason": "service_restart_failed"})
 
 
 class Redaction(unittest.TestCase):
@@ -203,7 +328,11 @@ class ApplyResult(_Env):
         block = update.result_block(res)
         self.assertNotIn("step:", block)
         self.assertNotIn("stderr:", block)
+        self.assertIsNone(upgrade_diag.read(self.st))
+        pending = update.read_pending(self.st, NEW)
+        self.assertEqual(recover(self.st, lambda st: None), 0)
         rec = upgrade_diag.read(self.st)
+        self.assertEqual((rec["from"], rec["to"], rec["at"]), (__version__, NEW, pending["at"]))
         self.assertEqual((rec["result"], rec["reason"]), ("ok", "upgraded"))
         self.assertNotIn("step", rec)
         (self.st.root / upgrade_diag.LAST).unlink()
@@ -451,6 +580,31 @@ class Worker(_Env):
         for raw, cat in (("install_failed", "uv_failed"), ("restart_failed", "service_restart_failed"), ("URLError", "download_failed"),
                          ("artifact_signature_mismatch", "signature_or_hash_mismatch"), ("Weird Thing", "unknown"), (None, "unknown")):
             self.assertEqual(upgrade_diag.category(raw), cat)
+
+
+class ApplyRecoveryRecord(_Env):
+    def test_ordinary_apply_defers_success_to_recovery(self):
+        res = self.apply(Runner(), svc_on=True)
+        self.assertEqual((res["result"], res["step"], res["service"]), ("ok", "health", "restart_scheduled"))
+        self.assertIsNone(upgrade_diag.read(self.st))
+
+    def test_health_handoff_and_late_failure_then_rollback(self):
+        started = int(time.time()) - 10
+        pending = {"from": __version__, "to": NEW, "at": started}
+        health = {"from": __version__, "to": NEW, "result": "ok", "reason": "upgraded",
+                  "service": "restart_scheduled", "step": "health"}
+        self.assertIsNone(upgrade_diag.remember(self.st, health))
+        self.assertIsNone(upgrade_diag.read(self.st))
+        self.assertTrue(upgrade_diag.remember_recovery(self.st, pending, NEW, "ok", "upgraded"))
+        self.assertTrue(upgrade_diag.remember_recovery(self.st, pending, NEW, "failed", "service_restart_failed"))
+        self.assertEqual(upgrade_diag.read(self.st)["reason"], "service_restart_failed")
+        self.assertTrue(upgrade_diag.remember_recovery(self.st, pending, NEW, "rolled_back", "service_restart_failed"))
+        self.assertFalse(upgrade_diag.remember_recovery(self.st, pending, NEW, "ok", "upgraded"))
+        self.assertEqual(upgrade_diag.heartbeat_field(self.st), {**pending, "result": "rolled_back", "reason": "service_restart_failed"})
+        newer = {**pending, "at": started + 5}
+        self.assertTrue(upgrade_diag.remember_recovery(self.st, newer, NEW, "ok", "upgraded"))
+        self.assertFalse(upgrade_diag.remember_recovery(self.st, pending, NEW, "failed", "service_restart_failed"))
+        self.assertEqual(upgrade_diag.read(self.st)["at"], newer["at"])
 
 
 class Config(unittest.TestCase):

@@ -11,6 +11,8 @@ from unittest.mock import patch
 from agentj import approval_material, elevate
 import test_0335_secret_validation as previous
 from test_f17 import answer
+from _p541_device import finish_phone_touch
+import _fixture_disk
 
 FIRST = 'synthetic first'
 SECOND = 'synthetic second "with quotes"'
@@ -19,8 +21,14 @@ NAMES = ['TEST_CLIENT_ID', 'TEST_CLIENT_SECRET']
 
 class SecretCards(unittest.IsolatedAsyncioTestCase):
     setUp = previous.SecretValidation.setUp
-    asyncSetUp = previous.SecretValidation.asyncSetUp
     asyncTearDown = previous.SecretValidation.asyncTearDown
+
+    async def asyncSetUp(self):
+        # Drain phone-touch and deferred log writes before the temporary state is removed.
+        self.addAsyncCleanup(_fixture_disk.drain_async_disk, self)
+        self.addAsyncCleanup(finish_phone_touch, self.host)
+        await previous.SecretValidation.asyncSetUp(self)
+
     of = previous.SecretValidation.of
     wait_for = previous.SecretValidation.wait_for
     _turn = previous.SecretValidation._turn

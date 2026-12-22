@@ -22,7 +22,7 @@ import os
 import pathlib
 import stat
 
-from . import jcards, media as media_mod
+from . import mac_folders, jcards, media as media_mod
 
 LIST_MAX = 500
 ROOTS_MAX = 8
@@ -104,9 +104,10 @@ def roots(state_root, cfg) -> list:
     cand = ([cfg["dir"]] if cfg and isinstance(cfg.get("dir"), str) else []) + extra_roots(state_root)
     for p in cand:
         p = os.path.expanduser(p)
-        if _root_problem(state_root, p):
-            continue
-        real = os.path.realpath(p)
+        with mac_folders.access(p):
+            if _root_problem(state_root, p):
+                continue
+            real = os.path.realpath(p)
         if real in seen:
             continue
         seen.add(real)
@@ -214,7 +215,8 @@ def listing(state_root, cfg, rid=None, rel=None) -> dict:
     if here == state or here.startswith(state + os.sep):
         return {"ok": False, "why": "refused", "roots": view}
     try:
-        fd = _open_dir(r["path"], parts, state_root)
+        with mac_folders.access(here):
+            fd = _open_dir(r["path"], parts, state_root)
     except LookupError:
         return {"ok": False, "why": "refused", "roots": view}
     except OSError as e:                      # a link on the way (ELOOP / ENOTDIR) is refused, a missing folder is gone
@@ -222,7 +224,9 @@ def listing(state_root, cfg, rid=None, rel=None) -> dict:
     rows, hide = [], set(hidden(state_root))
     real_here = fd_path(fd) or here
     try:
-        for name in os.listdir(fd):
+        with mac_folders.access(here):
+            names = os.listdir(fd)
+        for name in names:
             try:
                 s = os.lstat(name, dir_fd=fd)
             except OSError:
@@ -253,7 +257,8 @@ def fetch(state_root, cfg, med, rid, rel) -> dict:
     if any(_hidden(s, i < len(parts) - 1) for i, s in enumerate(parts)):
         return {"ok": False, "why": "refused"}
     try:                                                  # every folder on the way and the file: no link, nothing hidden
-        d = _open_dir(r["path"], parts[:-1], state_root)
+        with mac_folders.access(os.path.join(r["path"], *parts)):
+            d = _open_dir(r["path"], parts[:-1], state_root)
         try:
             walked = os.lstat(parts[-1], dir_fd=d)
             if not stat.S_ISREG(walked.st_mode):

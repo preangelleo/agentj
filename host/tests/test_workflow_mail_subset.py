@@ -2,9 +2,19 @@
 import _hermetic
 import copy
 import os
+from types import SimpleNamespace
 from unittest.mock import patch
-from agentj import contacts, mail, workflow_mail as wm
+from agentj import application_ingress, contacts, mail, workflow_mail as wm
 from test_workflow_fixed_mail import FixedDelivery
+
+
+async def retry_in_frame(fixture, request, peer):
+    # Exercise the real task-bound frame and its worker-time liveness checks.
+    # The synthetic writer stands in for the already-admitted local transport.
+    writer = SimpleNamespace(is_closing=lambda: False)
+    with application_ingress._enter(fixture.host, writer, b'{}', lambda: not writer.is_closing(),
+                                    'native', pid=peer):
+        return await fixture.service.control(request, peer)
 
 
 class SubsetDelivery(FixedDelivery):
@@ -90,11 +100,14 @@ class SubsetDelivery(FixedDelivery):
         self.assertTrue(duplicate['retryable'])
         self.assertEqual(self.smtp.sent, [])
         # Only the existing explicit owner retry operation unlocks the same manifest once.
-        from types import SimpleNamespace
         self.host.agent = SimpleNamespace(cur_send=SimpleNamespace(source={'kind': 'phone', 'role': 'owner'}))
         self.ask.side_effect = None
         self.ask.return_value = {'behavior': 'allow'}
-        retry = await self.service.control({'op': 'retry', 'workflow_id': 'story', 'delivery': res['delivery']}, os.getpid())
+        request = {'op': 'retry', 'workflow_id': 'story', 'delivery': res['delivery']}
+        no_frame = await self.service.control(request, os.getpid())
+        self.assertEqual(no_frame['why'], 'application_ingress_unverified')
+        self.assertEqual(self.smtp.sent, [])
+        retry = await retry_in_frame(self, request, os.getpid())
         self.assertTrue(retry['retry_once'], retry)
         self.assertTrue(self.ask.await_args.kwargs['require_passkey'])
         self.assertTrue((await self.service.send(req, os.getpid()))['ok'])

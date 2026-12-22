@@ -150,6 +150,14 @@ def blob(rows) -> str:
     return json.dumps(rows, ensure_ascii=False)
 
 
+def empty_cron_root(test):
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    for name in ("cron.d", "cron.hourly", "cron.daily", "cron.weekly", "cron.monthly"):
+        pathlib.Path(tmp.name, name).mkdir()
+    return tmp.name
+
+
 class Systemd(unittest.TestCase):
     def test_json_timers_with_descriptions_schedule_and_states(self):
         run = fake_run({"systemctl --user list-timers": TIMERS_JSON, "systemctl --user show": SHOW})
@@ -188,7 +196,10 @@ class Systemd(unittest.TestCase):
 
     def test_missing_systemctl_is_empty(self):
         self.assertEqual(systasks.scan_systemd(lambda argv: None), [])
-        self.assertEqual(systasks.scan("linux", run=lambda argv: None), [])
+        rows = systasks.scan("linux", run=lambda argv: None, system_directory=empty_cron_root(self))
+        self.assertEqual([(r["id"], r["scope"], r["visibility"]) for r in rows],
+                         [("system-timers", "system", "unavailable")])
+        self.assertEqual(rows[0]["control"], {"supported": False, "reason": "not_visible"})
 
     def test_span_parser(self):
         self.assertEqual(systasks._span_secs("1h 30min"), 5400)
@@ -287,7 +298,10 @@ class Launchd(unittest.TestCase):
         self.assertNotIn("/bin/backup", blob(list(rows.values())))
 
     def test_darwin_scan_adds_crontab_and_survives_missing_tools(self):
-        rows = systasks.scan("darwin", run=fake_run({"launchctl list": None, "crontab -l": "0 1 * * * /x/nightly"}), home=self.home)
+        daemons = pathlib.Path(self.home, "Library", "LaunchDaemons")
+        daemons.mkdir()
+        rows = systasks.scan("darwin", run=fake_run({"launchctl list": None, "crontab -l": "0 1 * * * /x/nightly"}),
+                            home=self.home, daemon_directory=str(daemons))
         self.assertEqual(sorted({r["src"] for r in rows}), ["cron", "launchd"])
         self.assertTrue(all(r["state"] == "disabled" for r in rows if r["src"] == "launchd"), "launchctl missing → not loaded")
         self.assertEqual(systasks.scan_launchd(lambda a: None, self.home + "/nowhere"), [])
@@ -320,7 +334,10 @@ class Windows(unittest.TestCase):
         rows = systasks.scan("win32", run=fake_run({"schtasks /query": SCHTASKS_EN}))
         self.assertTrue(rows and all(r["src"] == "schtasks" for r in rows))
         self.assertEqual(systasks.parse_schtasks("garbage,\n\"a\",\"b\""), [])
-        self.assertEqual(systasks.scan("win32", run=lambda a: None), [])
+        rows = systasks.scan("win32", run=lambda a: None)
+        self.assertEqual([(r["id"], r["scope"], r["visibility"]) for r in rows],
+                         [("all-users-tasks", "all-users", "unavailable")])
+        self.assertEqual(rows[0]["control"], {"supported": False, "reason": "not_visible"})
 
 
 class Bounds(unittest.TestCase):
@@ -329,14 +346,16 @@ class Bounds(unittest.TestCase):
             if argv[0] == "systemctl":
                 raise RuntimeError("surprise")
             return "0 9 * * * /bin/daily"
-        rows = systasks.scan("linux", run=run)
+        rows = systasks.scan("linux", run=run, system_directory=empty_cron_root(self))
         self.assertEqual([r["id"] for r in rows], ["daily"])
 
     def test_total_bound_and_string_bounds(self):
         many = "\n".join(f"* * * * * /bin/j{i}" for i in range(300))
         big = json.dumps([{"unit": f"t{i}.timer", "activates": f"t{i}.service", "next": 1, "last": 1} for i in range(300)])
         rows = systasks.scan("linux", run=fake_run({"systemctl --user list-timers": big, "systemctl --user show":
-                                                    "Id=t0.service\nDescription=" + "长" * 500 + "\n", "crontab -l": many}))
+                                                    "Id=t0.service\nDescription=" + "长" * 500 + "\n", "crontab -l": many,
+                                                    "systemctl list-timers": "[]"}),
+                            system_directory=empty_cron_root(self))
         self.assertEqual(len(rows), systasks.MAX)
         self.assertLessEqual(max(len(r["name"]) for r in rows), 120)
 

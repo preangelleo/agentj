@@ -610,7 +610,13 @@ class Fixture:
                 self._send(404)
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.origin = f"http://127.0.0.1:{self.srv.server_address[1]}"
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.thread.join()
 
     def template(self):
         o = self.origin.replace(".", "\\.")
@@ -633,7 +639,7 @@ class RealBrowser(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.st = State(pathlib.Path(self.tmp.name) / "state"); self.st.root.mkdir(mode=0o700)
-        self.fx = Fixture(); self.addCleanup(self.fx.srv.shutdown)
+        self.fx = Fixture(); self.addCleanup(self.fx.close)
         tpl = dict(bs.templates()); tpl["fixture"] = self.fx.template()
         for target, value in ((bs, "templates"), ):
             p = patch.object(target, value, return_value=tpl); p.start(); self.addCleanup(p.stop)
@@ -647,34 +653,56 @@ class RealBrowser(unittest.IsolatedAsyncioTestCase):
         runtime = browser.runtime(self.st)
         with browser_cdp.CDP(runtime["ws"]) as cdp:
             target = cdp.new_tab(self.fx.origin + "/login", background=True)
-            session = cdp.attach(target)
-            self.addCleanup(cdp.close_tab, target)
-            end = time.monotonic() + 5
-            while cdp.location(session)[1] != "complete" and time.monotonic() < end:
-                await asyncio.sleep(0.05)
-            call = cdp.call
+            try:
+                session = cdp.attach(target)
+                end = time.monotonic() + 5
+                while cdp.location(session)[1] != "complete" and time.monotonic() < end:
+                    await asyncio.sleep(0.05)
+                call = cdp.call
 
-            def without_painting(method, *args, **kwargs):
-                self.assertNotIn(method, ("Page.bringToFront", "Page.captureScreenshot"))
-                return call(method, *args, **kwargs)
+                def without_painting(method, *args, **kwargs):
+                    self.assertNotIn(method, ("Page.bringToFront", "Page.captureScreenshot"))
+                    return call(method, *args, **kwargs)
 
-            with patch.object(cdp, "call", side_effect=without_painting):
-                allowed = (self.fx.origin,)
-                code = browser_cdp.capture_qr(cdp, session, ["canvas.qrcode"], origins=allowed, root_origins=allowed)
-                self.assertIsNotNone(code)
-                self.assertTrue(browser_cdp.painted(code))
-                self.assertLess(len(code), 60000)
-                self.assertEqual(code, browser_cdp.capture_qr(cdp, session, ["canvas.qrcode"], origins=allowed, root_origins=allowed))
-                self.assertIsNone(browser_cdp.capture_qr(cdp, session, ["canvas.qrcode"], origins=allowed,
-                                                        root_origins=("https://wrong.invalid",)))
-            cdp.close_tab(target)
+                with patch.object(cdp, "call", side_effect=without_painting):
+                    allowed = (self.fx.origin,)
+                    code = browser_cdp.capture_qr(cdp, session, ["canvas.qrcode"], origins=allowed, root_origins=allowed)
+                    self.assertIsNotNone(code)
+                    self.assertTrue(browser_cdp.painted(code))
+                    self.assertLess(len(code), 60000)
+                    self.assertEqual(code, browser_cdp.capture_qr(cdp, session, ["canvas.qrcode"], origins=allowed, root_origins=allowed))
+                    self.assertIsNone(browser_cdp.capture_qr(cdp, session, ["canvas.qrcode"], origins=allowed,
+                                                            root_origins=("https://wrong.invalid",)))
+            finally:
+                cdp.close_tab(target)
+
+    def _login_cards(self, host):
+        lc = bl.LoginCards(FakeElev(host))
+        jobs = {}
+        spawn = bl.bg.spawn
+
+        def track(coro, what, log=None):
+            task = spawn(coro, what, log)
+            if what in ('login_cdp_close', 'login_qr_done'):
+                jobs.setdefault(what, []).append(task)
+            return task
+
+        self.enterContext(patch.object(bl.bg, 'spawn', side_effect=track))
+
+        async def close():
+            lc.end_all('stopped')
+            pending = [job for tasks in jobs.values() for job in tasks]
+            if pending:
+                await asyncio.gather(*pending)
+        self.addAsyncCleanup(close)
+        return lc, jobs
 
     async def test_qr_card_scan_confirmed_by_the_browser_then_check(self):
         bs.add(self.st, "fixture")
         r = await asyncio.to_thread(bs.check, self.st, ["fixture"])
         self.assertEqual(r["sites"][0]["status"], "auth_required")
         host = FakeHost(self.st)
-        lc = bl.LoginCards(FakeElev(host))
+        lc, _ = self._login_cards(host)
         res = await lc.request({"site": "fixture"})
         self.assertEqual(res["result"], "sent", res)
         card = next(m for m in host.sent if m.get("t") == "login_qr")
@@ -710,7 +738,7 @@ class RealBrowser(unittest.IsolatedAsyncioTestCase):
     async def test_unpaired_or_unapproved_devices_cannot_touch_cards(self):
         bs.add(self.st, "fixture")
         host = FakeHost(self.st)
-        lc = bl.LoginCards(FakeElev(host))
+        lc, jobs = self._login_cards(host)
         res = await lc.request({"site": "fixture"})
         with patch.object(State, "sign_key", return_value=None):
             await lc.on_phone(Sess("devX"), {"t": "login_qr_cancel", "id": res["id"], "n": "0" * 32})
@@ -721,7 +749,8 @@ class RealBrowser(unittest.IsolatedAsyncioTestCase):
             card = next(m for m in host.sent if m.get("t") == "login_qr")
             await lc.on_phone(Sess("dev1"), {"t": "login_qr_cancel", "id": res["id"], "n": card["n"]})
         self.assertNotIn(res["id"], lc.cards)
-        await asyncio.sleep(0)
+        self.assertEqual(len(jobs.get('login_qr_done', [])), 1)
+        await jobs['login_qr_done'][0]
         self.assertEqual([m["result"] for m in host.sent if m.get("t") == "login_qr_done"], ["cancelled"])
 
     async def test_telegram_gets_only_text_even_with_legacy_qr_consent(self):
@@ -742,8 +771,7 @@ class RealBrowser(unittest.IsolatedAsyncioTestCase):
               patch.object(telegram, "api", side_effect=lambda c, m, v, **k: calls.append((m, v))),
               patch.object(telegram, "upload") as upload,
               patch.object(State, "sign_key", return_value=b"k" * 32)):
-            lc = bl.LoginCards(FakeElev(host))
-            self.addCleanup(lc.end_all, "stopped")
+            lc, _ = self._login_cards(host)
             res = await lc.request({"site": "fixture"})
             self.assertEqual(res["telegram"], "text")
             self.assertEqual([c[0] for c in calls], ["sendMessage"])

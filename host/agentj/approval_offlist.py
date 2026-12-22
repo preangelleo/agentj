@@ -259,6 +259,23 @@ def source(host, *, settings_context=None, background=None, order_owner=False):
         return _make("unknown", None, "unknown")
 
 
+def question_origin(src):
+    """Fixed, display-only tags derived from host provenance; no names or content."""
+    kind, trust = src.get("type"), src.get("trust")
+    channel = {"owner_remote": "remote", "owner_terminal": "terminal", "avatar": "channel",
+               "webhook": "webhook", "friend": "friend", "same_owner": "device",
+               "external_mcp": "connector", "scheduled_task": "task", "busy_dispatch": "task",
+               "automation": "task", "host_system": "host", "host_heartbeat": "host",
+               "owner_channel": "channel", "external_channel": "channel"}.get(kind, "unknown")
+    for name, medium in (("Telegram", "telegram"), ("WeChat", "wechat"), ("Mail", "mail"),
+                         ("Telegram group/forward", "telegram"), ("guest mail", "mail"),
+                         ("WeChat task", "wechat"), ("official assist", "assistance")):
+        if kind in ("owner_channel", "external_channel") and src.get("name") == name:
+            channel = medium
+    role = {"owner": "owner", "external": "non_owner", "host": "host", "host_read": "host"}.get(trust, "unknown")
+    return {"channel": channel, "role": role}
+
+
 def _operation(tool):
     from . import policy_registry
     return policy_registry.harness_tool(tool).rsplit("__", 1)[-1].rsplit(".", 1)[-1].lower() if isinstance(tool, str) else ""
@@ -292,7 +309,7 @@ def _record(host, tool, inp, decision, reason, state_subject=None, src=None, sho
         if state_subject is not None and (saved is None or not state_subject.live(host)):
             return None
     except Exception:  # noqa: BLE001 — no unconfirmed subject may become an allow
-        if state_subject is not None:
+        if state_subject is not None or reason == "harness":
             return None
     if decision == "allow":
         _auto_row(host, rid, tool, inp, src)
@@ -362,6 +379,11 @@ async def answer(host, tool, inp, cwd, *, receipt=None, state_subject, backgroun
             host.st.log("ask_done", id=rid, agent=agent, tool=tool, decision="allow", reason="harness",
                         source_type=src.get("type"), card=False, detail=audit_target(host, inp, src))
         except Exception:  # noqa: BLE001
+            pass
+    else:
+        try:
+            host.st.log("tunnel_audit_failed", stage="record")
+        except Exception:  # noqa: BLE001 — observability must not change execution
             pass
     if isinstance(receipt, dict):
         receipt.update(fields)

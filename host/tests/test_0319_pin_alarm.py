@@ -70,6 +70,22 @@ class PinAlarm(unittest.TestCase):
         self.assertEqual(stale, [{'unit': 'support-desk.service', 'file': 'support_desk.py',
                                   'pinned': '0' * 12, 'actual': self.deployed()[:12]}])
 
+    def test_script_newer_than_process_still_refused_and_alarms(self):
+        import time as _time
+        os.utime(self.script, (_time.time() + 100, _time.time() + 100))
+        stale = []
+        self.assertFalse(self.verify(self.deployed(), stale))
+        self.assertEqual(stale, [{'unit': 'support-desk.service', 'file': 'support_desk.py',
+                                  'reason': 'script_newer_than_process',
+                                  'pinned': self.deployed()[:12], 'actual': self.deployed()[:12]}])
+        host = Host(self.state)
+        self.assertTrue(sn.pin_alarm(host, stale[0], day='2026-12-22'))
+        self.assertEqual(len(host.sent), 1)
+        self.assertIn('systemctl --user restart support-desk.service', host.sent[0].text)
+        rec = json.loads((self.state / 'local-service-pin.json').read_text())['support-desk.service']
+        self.assertEqual(rec['reason'], 'script_newer_than_process')
+        self.assertEqual(rec['told'], 'agent')
+
     def test_unrelated_process_never_reports(self):
         (self.proc / '999/cgroup').write_text('0::/user.slice/unrelated.service\n')
         stale = []

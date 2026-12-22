@@ -135,7 +135,7 @@ class FreshInstall(policy.HostExecution):
         await self.wizard()
         with patch.object(imaplib.IMAP4, "uid", return_value=("OK", [b"1 junk"])):
             result = await self.request("mail_set", {"allow": ALLOW, "enabled": True})
-            self.assertEqual(result["view"]["error"], "imap_select")
+            self.assertEqual(result["view"]["error"], "imap_search")
             self.assertIsNone(result["view"]["last_ok"])
             self.assertIsNone(mail.read_state(self.st)["last_uid"])
         retry = await self.request("mail_test")

@@ -155,19 +155,22 @@ DETACH_NATIVE = {"codex": ("多 Agent 工具（spawn_agent/wait）", "multi-agen
                  "opencode": ("task 子 Agent", "the task sub-agent")}
 DISPATCH_LINE = {
     "zh": "派活不占主回合：约 1 分钟以上的独立活建议用 `agentj busy run --detach --who <谁> --label <干啥> --report <报告绝对路径> -- {cmd} "
-          "\"<任务书：目标、验收命令、报告路径>\"`（在本会话工作目录运行，立即返回；Agent J 用同一 harness 在后台跑）。派出后只回一句"
+          "\"<任务书：目标、验收命令、报告路径>\"`（在本会话工作目录运行，立即返回；Agent J 用同一 harness 在后台跑）。收到 `queued` 后才回"
           "「已交代给 X，有结论再报」并结束本轮：不要 sleep、轮询、wait，也不在前台跑长命令等它；{native}只用于一两分钟内回来的小活。"
-          "它结束时主机发后台完成提示叫醒你，再读报告、跑验收。派单失败时如实告诉主人原因。\n",
+          "它结束时主机发后台完成提示叫醒你，再读报告、跑验收。派单失败时如实告诉主人原因。"
+          "Linux 隔离主会话也用这条命令。结果不明时用 `agentj busy list --json` 按 key 核对，勿重派。`complete=false` 不能判空。\n",
     "en": "Dispatch never holds the main turn: for any independent job over about a minute, `agentj busy run --detach "
           "--who <who> --label <what> --report <absolute report path> -- {cmd} \"<brief: goal, acceptance command, report path>\"` "
           "is recommended (run it in this session's working folder; it returns at once and Agent J runs the same harness in the "
-          "background). Then reply one line (\"Handed to X; I will report when there is a result\") and END THE TURN: no sleep, "
+          "background). Only on a `queued` receipt, reply (\"Handed to X; I will report when there is a result\") and END THE TURN: no sleep, "
           "polling or wait, no long foreground command; keep {native} for jobs back within a minute or two. Agent J wakes you "
           "with a completion note; then read the report and run the acceptance check. If the dispatch fails, tell the owner "
-          "why.\n",
+          "why. Use the same command in isolated main sessions on Linux. For an unknown outcome, "
+          "check the key with `agentj busy list --json`. "
+          "Do not retry. A list marked `complete=false` cannot confirm an empty queue.\n",
 }
-REMINDER_DETACH = {"zh": "超过约 1 分钟的独立活可用 `agentj busy run --detach … -- {cmd} \"<任务书>\"` 派出，回一句即结束本轮，不 sleep、不轮询；完成时主机叫醒你。",
-                   "en": " Independent work over about a minute can go out with `agentj busy run --detach … -- {cmd} \"<brief>\"`; reply one line "
+REMINDER_DETACH = {"zh": "超过约 1 分钟的独立活可用 `agentj busy run --detach … -- {cmd} \"<任务书>\"` 派出，收到 `queued` 再回一句并结束本轮，不 sleep、不轮询；完成时主机叫醒你。",
+                   "en": " Independent work over about a minute can go out with `agentj busy run --detach … -- {cmd} \"<brief>\"`. On a `queued` receipt, reply one line "
                          "and end the turn at once, no sleeping or polling; Agent J wakes you when it finishes."}
 
 

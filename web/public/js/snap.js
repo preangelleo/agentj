@@ -66,7 +66,7 @@ export function addAsk(m) {
   const cats = Array.isArray(m.cat) ? m.cat.filter((c) => CATS.includes(c)) : [];
   const scope = !cats.length && typeof m.batch === 'string' && m.batch.length > 0 && m.batch.length <= 400 ? m.batch : null;
   S.asks.set(m.id, { id: m.id, kind: 'permission', tool: m.tool.slice(0, 64), summary: m.summary, cats, why: typeof m.why === 'string' ? m.why.slice(0, 200) : '',
-    why_en: typeof m.why_en === 'string' ? m.why_en.slice(0, 200) : '', cred: m.cred === 'read' ? 'read' : '',   // P128: one language; 查看 vs 改
+    why_en: typeof m.why_en === 'string' ? m.why_en.slice(0, 200) : '', cred: m.cred === 'read' ? 'read' : '',   // P128: one language; \u67e5\u770b vs \u6539
     passkey_required: m.passkey_required === true, fa: typeof m.fa === 'string' ? m.fa : '', fa_ch: typeof m.fa_ch === 'string' ? m.fa_ch : '',
     pk_kind:typeof m.pk_kind==='string'?m.pk_kind:'',
     scope, batch_max: Number.isInteger(m.batch_max) ? m.batch_max : 20, batch_secs: Number.isInteger(m.batch_secs) ? m.batch_secs : 600,
@@ -79,7 +79,7 @@ export function addAsk(m) {
     task_scope: typeof m.task_scope === 'string' ? m.task_scope : undefined,
     task_grant: typeof m.task_grant === 'string' ? m.task_grant.slice(0, 200) : '', task_grant_en: typeof m.task_grant_en === 'string' ? m.task_grant_en.slice(0, 200) : '',
     allow_offer: m.tool === 'agentj mail send' ? (Array.isArray(m.allow_offer) ? m.allow_offer.filter((a) => typeof a === 'string' && a.length <= 254).slice(0, 10) : [])   // P296
-      : preauthOffer(m.allow_offer),   // P539: any other tool may offer ≤ 3 `preauth:<action>` lines (「以后这台遥控器批准的 … 不再问」)
+      : preauthOffer(m.allow_offer),   // P539: any other tool may offer ≤ 3 `preauth:<action>` lines (「\u4ee5\u540e\u8fd9\u53f0\u9065\u63a7\u5668\u6279\u51c6\u7684 … \u4e0d\u518d\u95ee」)
     fa_s: faState(m.fa_s),             // P539: local | borrowed | unknown — does this remote hold the passkey itself
     goal: ['auto', 'hold', 'attack', 'grant'].includes(m.goal) ? m.goal : '', goal_why: typeof m.goal_why === 'string' ? m.goal_why.slice(0, 120) : '',   // P158
     ...goalWords(m),                                                                                                       // P339
@@ -196,6 +196,36 @@ export function askDone(m, fromHost = false) {
   S.lastAsk = a;
   onChange();
 }
+const QUESTION_CHANNELS = new Set(['remote','terminal','channel','webhook','friend','device','connector','task','host','telegram','wechat','mail','assistance']);
+const QUESTION_ROLES = new Set(['owner','non_owner','host']);
+// Text-only presentation; the stored message, option targets and source stay untouched.
+export function plainQuestionText(value, role) {
+  if (typeof value !== 'string' || role === 'owner' || role === 'host') return value;
+  // Match the same heading forms as provenance.body, without normalizing the
+  // original question, option labels or answer values.
+  return value.replace(/[^\r\n\v\f\x1c-\x1e\x85\u2028\u2029]+/gu, line => {
+    let content = line.trimStart();
+    const key = content.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    if (!/^(?:agentj)?(?:host|\u4e3b\u673a|\u4e3b\u6a5f)?(?:\u7cfb[\u7edf\u7d71]\u63d0\u793a|system(?:notice|note|message|prompt))|^agentjhostsystem/u.test(key)) return line;
+    const indent = line.slice(0, line.length - content.length);
+    if (content.startsWith('“') && content.endsWith('”')) content = content.slice(1, -1);
+    // Replace only the heading delimiters. A following command can contain
+    // parentheses, Markdown links or array indexes that must remain literal.
+    const prefix = content.match(/^[^\p{L}\p{N}]*/u)[0];
+    const left = prefix.replace(/[\p{Ps}<＜]/gu, '‹');
+    if (left !== prefix) {
+      content = left + content.slice(prefix.length).replace(/[\p{Pe}>＞]+/u, s => '›'.repeat([...s].length));
+    }
+    return indent + '“' + content + '”';
+  });
+}
+
+export function questionOrigin(value) {
+  return {
+    channel: QUESTION_CHANNELS.has(value?.channel) ? value.channel : 'unknown',
+    role: QUESTION_ROLES.has(value?.role) ? value.role : 'unknown',
+  };
+}
 export function addQuestion(m) {
   if (typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id) || !Array.isArray(m.qs) || m.qs.length < 1 || m.qs.length > 8) return;
   if (S.qs.has(m.id)) return;
@@ -208,7 +238,7 @@ export function addQuestion(m) {
     qs.push({ q: x.q, h: typeof x.h === 'string' ? x.h : '', m: x.m === true, o });
   }
   const ttl = Number.isInteger(m.ttl) && m.ttl >= 0 && m.ttl <= 3600 ? m.ttl : 180;
-  S.qs.set(m.id, { id: m.id, kind: 'question', raw: qs, textMax: m.text_max === 2000 ? 2000 : 0, task: typeof m.task === 'string' ? m.task.slice(0, 80) : '',
+  S.qs.set(m.id, { id: m.id, kind: 'question', raw: qs, displayOrigin: questionOrigin(m.display_origin), textMax: m.text_max === 2000 ? 2000 : 0, task: typeof m.task === 'string' ? m.task.slice(0, 80) : '',
     questions: qs.map((x) => ({ question: x.q, header: x.h, multi: x.m, options: x.o.map((y) => ({ label: y.l, description: y.d || '' })) })),
     at: nowS(), deadline: Date.now() + ttl * 1000, state: 'open', choices: null, final_at: null });
   S.order.push(m.id);
@@ -225,7 +255,7 @@ export function questionDone(m) {
 }
 /** P203 (§29.1): the approval / question cards this page shows (the snapshot's `have`). */
 export const cardIds = () => [...S.asks.keys(), ...S.qs.keys()];
-/** P203: cards the computer no longer lists: expired here (past their deadline) → 「已过期」, else answered elsewhere / ended. */
+/** P203: cards the computer no longer lists: expired here (past their deadline) → 「\u5df2\u8fc7\u671f」, else answered elsewhere / ended. */
 export function prune(gone) {
   const now = Date.now();
   for (const a of [...S.asks.values()]) if (gone(a.id)) askDone({ id: a.id, result: a.deadline <= now ? 'expired' : 'gone' });
@@ -271,7 +301,7 @@ export function setStatus(m) {
   S.agent = ['claude', 'codex', 'opencode'].includes(m.agent) ? m.agent : null;
   S.kind = m.kind === 'question' ? 'question' : null;
   S.tg = m.tg === 'down';                 // P129: the host's Telegram channel is down (status area line, app.js renderTg)
-  // P204 (§29): while working, a tool at work (「执行工具中 · Bash」) or the model writing (「生成中」)
+  // P204 (§29): while working, a tool at work (「\u6267\u884c\u5de5\u5177\u4e2d · Bash」) or the model writing (「\u751f\u6210\u4e2d」)
   S.ph = S.status === 'working' && ['tool', 'gen'].includes(m.ph) ? m.ph : null;
   S.tool = S.ph === 'tool' && typeof m.tool === 'string' ? m.tool.replace(/[\u0000-\u001f]/g, ' ').slice(0, 40) : null;
   if (!peer.p33 && S.status === 'idle') endSynth();
@@ -294,7 +324,7 @@ function usage() {
     // P433 (#196): when each reading was measured (the host stamps `at`; a status-line reading has source_at) and whether a
     // confirmed limit made it stale — never the moment this phone happened to receive it
     h5_at: measured(m.h5, m.source_at), week_at: measured(m.week, m.source_at), h5_stale: !!(m.h5 && m.h5.stale), week_stale: !!(m.week && m.week.stale),
-    h5_expired: !!(m.h5 && m.h5.expired), week_expired: !!(m.week && m.week.expired),   // P565 追加 B: the status line stopped reporting
+    h5_expired: !!(m.h5 && m.h5.expired), week_expired: !!(m.week && m.week.expired),   // P565 \u8ffd\u52a0 B: the status line stopped reporting
     age_s: oldest(m) != null ? Math.max(0, Date.now() / 1000 - oldest(m)) : (Date.now() - S.meterAt) / 1000 };
 }
 const measured = (w, src) => (w && Number.isFinite(w.at) && w.at > 0 ? w.at : w && Number.isFinite(src) && src > 0 ? src : null);

@@ -356,19 +356,30 @@ class HostGoal(unittest.TestCase):
 
     def card_then(self, coro_fn, tool, answer):
         async def go():
+            from _fixture_disk import drain_async_disk
+            before = {o["id"] for o in self.asks(tool)}
             t = asyncio.ensure_future(coro_fn())
-            card = None
-            for _ in range(200):
-                await asyncio.sleep(0.01)
-                open_ = [o for o in self.asks(tool) if o["id"] in self.host.asks]
-                if open_:
-                    card = open_[-1]
-                    break
-            if card is not None and answer is not None:
-                await self.host._answer(self.s, answer(card))
-            res = await t
-            await asyncio.sleep(0.05)
-            return res, card
+            try:
+                card = None
+                for _ in range(200):
+                    await asyncio.sleep(0.01)
+                    open_ = [o for o in self.asks(tool)
+                             if o["id"] not in before and o["id"] in self.host.asks]
+                    if open_:
+                        card = open_[-1]
+                        break
+                    if t.done():
+                        break
+                if card is not None and answer is not None:
+                    await self.host._answer(self.s, answer(card))
+                res = await t
+                await asyncio.sleep(0.05)
+                await drain_async_disk(self)
+                return res, card
+            finally:
+                if not t.done():
+                    t.cancel()
+                    await asyncio.gather(t, return_exceptions=True)
         return asyncio.run(go())
 
     def start_goal(self):

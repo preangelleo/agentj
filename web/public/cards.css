@@ -399,8 +399,9 @@ body[data-kb="1"] .jc-dialog[data-note-sheet]>textarea{resize:none}
   margin-block: 0;
 }
 
-/* Main Settings sections use the page inset as their minimum vertical separation. */
+/* Main Settings sections and scheduled-tasks lists keep their section gap under the shared stack contract. */
 .setcards.aj-card-stack-list[data-aj-card-stack] { gap: var(--settings-section-gap); }
+.ajpages .tasks-list.aj-card-stack-list[data-aj-card-stack] { gap: var(--space-section); }
 @media (min-width: 60rem) {
   .setcards.aj-card-stack-list[data-aj-card-stack] {
     display: block;

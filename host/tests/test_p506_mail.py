@@ -94,7 +94,7 @@ class Recovery(_Base):
         self.registered()
         with patch.object(M, '_imap', side_effect=OSError('synthetic network')), \
              patch('agentj.mail_recovery.recover', side_effect=AssertionError('not an auth failure')):
-            self.assertEqual((await self.m.check())['why'], 'imap_network')
+            self.assertEqual((await self.m.check())['why'], 'imap_connect')
 
     async def test_explicit_app_password_is_verified_even_without_a_mail_name(self):
         self.registered()

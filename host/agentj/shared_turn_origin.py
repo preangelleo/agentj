@@ -99,7 +99,7 @@ def received(agent, item, text):
     addr = session.get("messagingSocketPath")
     if isinstance(text, str) and text.startswith(NATIVE_PEER_PREFIX) and text.endswith(NATIVE_PEER_SUFFIX):
         text = text[len(NATIVE_PEER_PREFIX):-len(NATIVE_PEER_SUFFIX)]
-    if not isinstance(addr, str) or not addr or text != provenance.envelope(addr, att.body, att.source):
+    if not isinstance(addr, str) or not addr or text != provenance.envelope(addr, att.body, provenance.delivery_source(att.send, att.source)):
         return False
     att.received = True
     agent.host.st.log("shared_input_consumed", agent="claude", matched_id="msg_id" in origin)
@@ -175,10 +175,11 @@ def delivered(agent, item, text):
             or origin.get("msg_id") != att.record_id
             or any(item.get(k) for k in ("synthetic", "ignored", "isCompactSummary", "isSidechain"))):
         return
+    sender = provenance.delivery_source(att.send, att.source)
     expected = re.compile(
         r'<cross-session-message from="uds:[^"\n]*" from-name="'
-        + re.escape(provenance.from_name(att.source) + '" ' + provenance.attributes(att.source) + '>\n'
-                    + provenance.header(att.source) + '\n')
+        + re.escape(provenance.from_name(sender) + '" ' + provenance.attributes(sender) + '>\n'
+                    + provenance.header(sender) + '\n')
         + re.escape(att.body)
         + re.escape('\n</cross-session-message>')
     )

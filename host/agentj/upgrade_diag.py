@@ -732,26 +732,62 @@ def read(st) -> dict | None:
     return rec if valid(rec) else None
 
 
-def write(st, rec: dict) -> bool:
+def _attempt(rec):
+    # Older receipts only have whole seconds. Never export the tie-breaker.
+    ns = rec.get("attempt_ns")
+    return ns if type(ns) is int and ns // 10**9 == rec["at"] else rec["at"] * 10**9
+
+
+def _settled(old, rec):
+    """True if already recorded, False if stale, None if we should write."""
+    if old:
+        if _attempt(old) > _attempt(rec):
+            return False
+        if _attempt(old) == _attempt(rec):
+            if old.get("from") != rec["from"] or old["to"] != rec["to"]:
+                return False
+            # A queued or repeated success cannot undo a later failure or rollback.
+            if RESULTS.index(rec["result"]) <= RESULTS.index(old["result"]):
+                return rec["result"] == old["result"]
+    return None
+
+
+def write(st, rec: dict, *, recovery=False) -> bool:
     if not valid(rec):
         return False
     try:
         if not st.exists():
             return False
-        old = read(st) or {}
-        if old.get("reported") and same_failure(old, rec):
-            rec = {**rec, "reported": old["reported"], "reported_at": old.get("reported_at")}
-        st.write_private(st.root / LAST, json.dumps(rec, ensure_ascii=False).encode())
-        return True
+        with st.file_lock("last-upgrade"):
+            old = read(st) or {}
+            if recovery:
+                decision = _settled(old, rec)
+                if decision is not None:
+                    return decision
+            if old.get("reported") and same_failure(old, rec):
+                rec = {**rec, "reported": old["reported"], "reported_at": old.get("reported_at")}
+            st.write_private(st.root / LAST, json.dumps(rec, ensure_ascii=False).encode())
+            return True
     except Exception:  # noqa: BLE001 — remembering never breaks an upgrade
         return False
 
 
-def remember(st, res: dict, *, fenced: bool = False) -> dict | None:
+def remember(st, res: dict, *, fenced: bool = False, attempt_ns=None) -> dict | None:
     """Write the attempt's record (inside the fence: by the host, over elevate.sock `upgrade` op `record`)."""
     rec = entry(res)
     if rec is None:
         return None
+    if res.get("service") == "restart_scheduled":
+        # Scheduling alone does not establish success. The 0373 doctor result
+        # separately confirms an active service with only the relay offline.
+        if rec["result"] == "ok" and rec["reason"] != "upgraded_relay_pending":
+            return None
+        if type(attempt_ns) is int:
+            # Use the original hand-off, never a pending file which a faster worker
+            # may already have cleared or a later retry may have replaced.
+            rec.update(at=attempt_ns // 10**9, attempt_ns=attempt_ns)
+            write(st, rec, recovery=True)
+            return rec
     if fenced:
         try:
             from .update import _host
@@ -761,6 +797,26 @@ def remember(st, res: dict, *, fenced: bool = False) -> dict | None:
         return rec
     write(st, rec)
     return rec
+
+
+def remember_recovery(st, pending, target, result, reason):
+    """Record the result of a known upgrade, not a normal service restart."""
+    if not isinstance(pending, dict) or pending.get("to") != target:
+        return False
+    started, previous = pending.get("at"), _clean_version(pending.get("from"))
+    if type(started) is not int or not 0 <= started <= time.time() or previous is None or previous == target:
+        return False
+    rec = {"v": 1, "from": previous, "to": target, "result": result,
+           "reason": category(reason), "at": started}
+    if "attempt_ns" in pending:
+        rec["attempt_ns"] = _attempt(pending)
+    if result != "ok":
+        rec["step"] = "service"
+    if not valid(rec):
+        return False
+    # Avoid taking the write lock for duplicates, recheck before replacing.
+    decision = _settled(read(st), rec)
+    return decision if decision is not None else write(st, rec, recovery=True)
 
 
 def heartbeat_field(st) -> dict | None:
