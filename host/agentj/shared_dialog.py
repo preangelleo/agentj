@@ -245,7 +245,9 @@ async def choose(desk, info, route, gone, event=None, verified=False):
     if (choice != 'answer' or not signers.get(device) or not isinstance(picks, list) or len(picks) != 1
             or not isinstance(picks[0], list) or len(picks[0]) != 1 or type(picks[0][0]) is not int
             or not 1 <= picks[0][0] <= len(info['labels'])):
-        return {'behavior': 'deny'} if event is not None else None
+        if event is None:
+            return None
+        return {'behavior': 'deny', 'unanswered': True}      # nobody signed anything: never the owner's refusal
 
     def live():
         return (not gone.done() and not desk.blocked() and not a.halting and host.agent is a
@@ -277,6 +279,60 @@ async def choose(desk, info, route, gone, event=None, verified=False):
         return None
 
 
+PLAN_WAITS = (.5, 1, 1.5, 2)      # s: a plan is only decided on its card, so give its screen time to be readable
+SELF_WAIT = 3.0      # s: a hook that is still being answered closes its dialog well within this
+# Plain permission prompts whose screen names the action (title → tool). Any other title is told to the phone in words.
+SELF_TITLES = {'Bash command': 'Bash', 'Read file': 'Read', 'Edit file': 'Edit', 'Create file': 'Write', 'Overwrite file': 'Write',
+               'Edit notebook': 'NotebookEdit', 'Fetch': 'WebFetch'}
+
+
+def hookless(a, info):
+    """A plain permission prompt in Agent J's own background terminal that no hook of ours is answering (its hook was lost,
+    or the service restarted under it). Questions, plans and model warnings are the owner's and never match."""
+    return bool(native.owned(a) and info.get('stamp') and info['stamp'][0] == 'permission prompt' and not model_warning(info)
+                and (subject(info) or info['title'] in SELF_TITLES) and info['labels'][0] == 'Yes' and info['labels'][-1].startswith('No'))
+
+
+async def self_answer(desk, info, route, gone):
+    """Founder Protocol 2: nobody sits at that terminal, so Agent J answers its harness itself, through the same audited
+    host.ask as a hook (a protected action still raises its own card there), and types the plain one-time "Yes", or "No" when
+    that was refused (once: an open prompt would only be asked again)."""
+    from . import shared_read_dialog as outside
+    a = desk.agent
+    host, session = a.host, a.session
+
+    def live():
+        return (not gone.done() and not desk.blocked() and not a.halting and host.agent is a and session is a.session
+                and not host.stopping.is_set() and native.owned(a) and native.session_identity(session) == info['identity']
+                and not a.open_cards)
+    await asyncio.sleep(SELF_WAIT)
+    fresh = await outside.capture(desk)
+    if not live() or not fresh or fresh[:2] != (info, route):
+        return False
+    tool = SELF_TITLES.get(info['title'])        # incomplete operands: the audit names the screen text it saw
+    tool, inp = subject(info) or (tool, {'command' if tool == 'Bash' else 'prompt': info['body']})
+    receipt = {}
+    answer = await host.ask(tool, inp, _harness_permission=True, batch=False, gone=gone, _receipt=receipt)
+    if {receipt.get('reason'), answer.get('reason')} & {'serve_stop', 'estop', 'authority_changed', 'state_authority_changed'}:
+        return False                 # nobody refused it: the prompt stays for whoever serves this session next
+    number = 1 if answer.get('behavior') == 'allow' else len(info['labels'])
+    async with a.native_lock:
+        fresh = await outside.capture(desk)
+        if not live() or not fresh or fresh[:2] != (info, route):
+            return False
+        sent = await deliver(desk, info, route, number, fresh[2], live, {'id': receipt.get('id'), 'device': None})
+    host.st.log('shared_dialog_self_answered', tool=tool, rid=receipt.get('id'), allow=number == 1, result='sent' if sent else 'unconfirmed')
+    return sent
+
+
+def tunnel_turn(a):
+    """The turn running now is the phone's. `phone_turn` alone also covers a message still waiting behind a desktop turn."""
+    from . import shared_turn_origin
+    # `_pending_envelope` is set together with phone_turn, before the write: until it is taken, another turn is running.
+    return bool(getattr(a, 'phone_turn', False) and (getattr(a, '_pending_envelope', None) is None or a.input_seen.is_set()
+                                                     or shared_turn_origin.display_received(a)))
+
+
 async def hook_answer(a, event, answer, receipt, withdraw):
     from . import shared_read_dialog as outside
     tool, inp = event['tool_name'], event['tool_input']
@@ -284,8 +340,13 @@ async def hook_answer(a, event, answer, receipt, withdraw):
     if (tool == 'AskUserQuestion' or answer.get('behavior') != 'allow'
             or not (verified or receipt.get('approval_card_shown') is False) or withdraw.done()):
         return answer
+    # vr-restart-attach-1222: a phone turn, and Agent J's own background terminal, are answered here (Founder Protocol 2).
+    # Nobody sits at that terminal: handing the decision back to it stops the session for good.
+    owned = native.owned(a)
+    if tool != 'ExitPlanMode' and (owned or tunnel_turn(a)):
+        return answer
     desk = a.menu_desk
-    for pause in (0, .12, .25):
+    for pause in (0, .12, .25, *(PLAN_WAITS if tool == 'ExitPlanMode' else ())):
         await asyncio.sleep(pause)
         if withdraw.done():
             return None
@@ -305,9 +366,11 @@ async def hook_answer(a, event, answer, receipt, withdraw):
         desk.withdraw()
         result = await choose(desk, info, route, withdraw, event, verified)
         if result and result['behavior'] == 'deny':
-            receipt['reason'] = 'device'
+            receipt['reason'] = 'unanswered' if result.pop('unanswered', False) else 'device'
         return result
-    if (a.session or {}).get('pid') and not getattr(a, 'phone_turn', False):
+    if tool == 'ExitPlanMode':
+        return None        # its screen could not be read: never approved unseen (the phone is told in words)
+    if (a.session or {}).get('pid') and not owned and not tunnel_turn(a):
         return None        # a turn typed at the desktop is not the tunnel's: its own terminal prompt decides
     if tool == 'Read' and not event.get('permission_suggestions'):
         return await outside.hook_answer(a, inp, answer, receipt, withdraw)

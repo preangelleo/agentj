@@ -2,7 +2,7 @@
 // P59 (ADR-A164) · F21 finishing in the real page against the fake host, in an independent headless Chromium (never :9222),
 // with the Worker's real CSP (serve.mjs). One finished page whose reply holds: a local picture `![](out/chart.png)`, a local
 // link `[季度报告](out/report.pdf)`, a refused local picture `![](out/huge.png)` (too_big), a remote picture
-// `![](https://example.com/r.png)`, and an item the reply only names in passing (voice.wav → the strip).
+// `![](https://acme-studio.cn/r.png)`, and an item the reply only names in passing (voice.wav → the strip).
 // Checks: the PDF card sits at the link (not again in the strip), the skip note sits where the picture was written (not again
 // in the strip), the remote picture stays a link and nothing leaves the phone; the full-screen reader shows the same picture
 // from the same Blob (no second media_get), the skip note and the PDF card in place of the Markdown; tap → the viewer, Esc
@@ -54,7 +54,7 @@ const ITEMS = [
 const SKIP = [{ name: 'huge.png', why: 'too_big', bytes: 12 * 1024 * 1024 }, { name: '.env', why: 'secret' }];
 const REPLY = [
   '季度报告做好了。', '', '![季度图表](out/chart.png)', '', '完整版见 [季度报告](out/report.pdf)，录音在 out/voice.wav。', '',
-  '![原图](out/huge.png)', '', '参考图：![远程](https://example.com/r.png)', '',
+  '![原图](out/huge.png)', '', '参考图：![远程](https://acme-studio.cn/r.png)', '',
   '这是一段足够长的正文，'.repeat(40),
 ].join('\n');
 
@@ -140,7 +140,7 @@ try {
       assert.deepEqual(words.link, { ref: 'out/report.pdf', label: '季度报告', kind: 'pdf', mid: id('D') }, 'the PDF card sits at the link, its words kept');
       assert.deepEqual(words.skip, ['huge.png 太大（12.0 MB），没有发到手机。'], 'the refused picture: its note where it was written');
       assert.equal(words.raw, false, 'no raw Markdown of a local file left in the words');
-      assert.deepEqual(words.remote, ['https://example.com/r.png'], 'the remote picture stays a link');
+      assert.deepEqual(words.remote, ['https://acme-studio.cn/r.png'], 'the remote picture stays a link');
       assert.deepEqual(words.imgs, ['blob:'], 'one picture, from a Blob URL');
       const strip = await ev(p, `({ cards: [...document.querySelectorAll('#mstrip .mcard')].map((c) => c.dataset.kind + ':' + c.querySelector('.mname').textContent),
         skips: [...document.querySelectorAll('#mstrip .mskip')].map((x) => x.textContent) })`);
@@ -172,7 +172,7 @@ try {
           pdf: ws.querySelector('.mslot[data-link] .mcard')?.dataset.kind, label: ws.querySelector('.mslot[data-link] .mlabel')?.textContent,
           remote: [...ws.querySelectorAll('a')].filter((a) => !a.closest('.mcard')).map((a) => a.getAttribute('href')), strip: !!document.querySelector('#rd #mstrip') }; })()`);
       assert.deepEqual(rd, { raw: false, img: 480, src: 'blob:', skip: ['huge.png 太大（12.0 MB），没有发到手机。'], pdf: 'pdf', label: '季度报告',
-        remote: ['https://example.com/r.png'], strip: false });
+        remote: ['https://acme-studio.cn/r.png'], strip: false });
       assert.equal(gets.filter((g) => g.mid === id('A')).length, before, 'the reader used the cached Blob: no second media_get');
       writeFileSync(join(OUT, 'p59-reader-phone.png'), await shoot(p));
       // the inline PDF card in the reader works too (the bytes come from the LRU after the first fetch)

@@ -157,11 +157,11 @@ def _scratch(scanner):
         os.close(store)
 
 
-def _snapshot(scanner, ref, folder, name, limit):
+def _snapshot(scanner, ref, name, limit, write):
     store = str(scanner.store)
     with _scratch(scanner) as (directory, tmp, f):
         with zipfile.ZipFile(f, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
-            _write(z, folder, limit)
+            write(z, f)
             if not z.namelist():
                 return None, 'type'
         size = f.tell()
@@ -190,7 +190,6 @@ def _snapshot(scanner, ref, folder, name, limit):
 
 def pack(scanner, ref, *, limit=private_cipher.MAX_BYTES):
     """Blocking. Only a verified owner reply may call this. Never widen the configured workspace."""
-    limit = min(limit, private_cipher.MAX_BYTES)
     if not ref.explicit or not scanner.workdir:
         return None, None
     if not ref.path or '..' in ref.path.split('/') or '\x00' in ref.path:
@@ -218,7 +217,7 @@ def pack(scanner, ref, *, limit=private_cipher.MAX_BYTES):
             s = os.fstat(folder)
             if not stat.S_ISDIR(s.st_mode) or s.st_uid != os.getuid():
                 return None, 'outside'
-            return _snapshot(scanner, ref, folder, name, limit)
+            return _snapshot(scanner, ref, name, limit, lambda z, _stream: _write(z, folder, limit))
         finally:
             os.close(folder)
     except _Overflow as e:
@@ -228,3 +227,29 @@ def pack(scanner, ref, *, limit=private_cipher.MAX_BYTES):
         return {'name': name, 'bytes': size, 'max_bytes': limit}, 'too_big'
     except (media.Gone, OSError, ValueError):
         return None, 'gone'
+
+
+def pack_file(scanner, rec, ref, *, limit=private_cipher.MAX_BYTES):
+    """Blocking. One file that media.check already accepted → a stored ZIP record, or None once the output passes limit."""
+    def write(z, stream):
+        fd = media.open_rel(rec['root'], list(rec['parts']))
+        try:
+            info = os.fstat(fd)
+            if _version(info) != (rec['dev'], rec['ino'], rec['bytes'], rec['mtime'], rec['ctime']):
+                raise media.Gone('changed')
+            digest = hashlib.sha256()
+            with z.open(rec['name'], 'w', force_zip64=True) as member:
+                for data in _blocks(fd, info.st_size):
+                    digest.update(data)
+                    member.write(data)
+                    if stream.tell() > limit:
+                        raise _Overflow(stream.tell())
+            if digest.hexdigest() != rec['sha256'] or _version(os.fstat(fd)) != _version(info):
+                raise media.Gone('changed')
+        finally:
+            os.close(fd)
+
+    try:
+        return _snapshot(scanner, ref, media.bounded_name(rec['name'] + '.zip'), limit, write)[0]
+    except _Overflow:
+        return None

@@ -140,7 +140,9 @@ class Running(unittest.TestCase):
             self.assertNotIn("tail", host.elevate.completed[card["id"]], "the replayed receipt stays output-free")
         self.run_case(script, steps, secret_output=True)
 
-    def test_wrong_password_never_reopens_the_card_or_starts_the_command(self):
+    def test_wrong_password_keeps_the_card(self):
+        # Name kept for the parity test id (p406-sudo-running). PROTOCOL "Command approval completion": a failed sudo
+        # verification ends that card instead of re-arming it; the command never starts.
         async def steps(host, session, ph, card, sent, task, root):
             await host._app(session, answer(ph, card, True, "not-the-password"))
             result = await asyncio.wait_for(task, 5)

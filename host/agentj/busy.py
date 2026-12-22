@@ -2318,10 +2318,10 @@ def notify_queue(host, now=None):
                and (since := _verified_since(host, v)) is not None and now - since >= WARN_AFTER}
     if not overdue:
         return
-    from . import provenance
+    from . import local_service_notice, provenance
     from .compose import Send
     text = WARNING[host.lang == "en"]
-    page = host.hist_add({"k": "agent", "via": "auto", "name": "agentj", "text": text}, "", "open")
+    page = local_service_notice.open_page(host, "busy_wait", text)
     send = Send("busy_wait", uuid.uuid4().hex, page["id"], text=text, by="busy_wait", source=provenance.system())
     host.agent.submit(send)
     told.update(overdue)
@@ -2629,11 +2629,13 @@ def cmd_busy(a) -> int:
         review_channel = None
         try:
             waiting = False
+            # A sealed order also pins this very serve process, so it cannot wait for the next one.
+            hold = {} if sealed else {"stop": stop, "path": path}
 
             def checkpoint():
                 nonlocal waiting
                 if dispatch:
-                    busy_registration.check_queue(root, key, poll=waiting)
+                    busy_registration.check_queue(root, key, poll=waiting, **hold)
                 waiting = True
 
             try:
@@ -2661,7 +2663,7 @@ def cmd_busy(a) -> int:
                         code = 130 if not terminated else 143
                         return code
                 if dispatch:
-                    decision = busy_registration.check_queue(root, key) or {}
+                    decision = busy_registration.check_queue(root, key, **hold) or {}
                     if (decision.get("controlled", False) is not bool(sealed)
                             or decision.get("sealed", False) is not bool(sealed)
                             or sealed and dispatch.get("server") != decision.get("server")):

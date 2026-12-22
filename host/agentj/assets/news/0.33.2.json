@@ -1,0 +1,240 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.33.2",
+ "items": [
+  {
+   "zh": {
+    "what": "回复里现在可以带一键按钮，如修复、刷新、朗读、更新、换主题，直接在对话里点。进度和选择也能做成卡片，微信、邮件、Telegram 和朗读里自动换成文字说明。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Replies can now carry one-tap buttons, such as fix, refresh, read aloud, update or change theme. Progress and choices can also appear as cards. WeChat, e-mail, Telegram and read-aloud get plain words instead.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "手机的模型列表里可以选 Claude Opus 5.6 和 Sonnet 5.6，5.5 仍然可以选。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Claude Opus 5.6 and Sonnet 5.6 are in the model list on your phone. The 5.5 models are still there.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "没有安装 Herdr 的 Agent J 主机，也能在手机上切换模型和思考强度。切换不了时会说明原因和下一步。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Hosts without Herdr can switch the model and thinking level from the phone too. If a switch is not possible, you see why and what to do next.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Webhook 可以只在选定的动作发生时叫醒 Agent，其他投递只记日志。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "A webhook can wake the Agent only for the actions you choose. Other deliveries are just logged.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "附件太大时，会自动压缩或分段发送。仍然发不出去时，会说明是哪个文件、为什么、怎么办。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Attachments that are too large are zipped or split automatically. If one still cannot be sent, you see which file, why, and what to do.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "已绑定的 Agent J 主机要增加席位时，安装说明现在要求 AI 先问主人是新增实例还是更换绑定，不能自行解绑或重装。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "When a linked host needs another seat, the install guide now tells the AI to ask you first whether to add an instance or change the link, and not to unlink or reinstall on its own.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "官网首页换成带中文配音的新宣传片，英文页面默认显示英文字幕。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "The home page has a new promo film with Chinese narration. The English page shows English subtitles by default.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "在 Linux 的 Agent J 主机上，主人自己直接派的、还在排队的后台任务，在 Agent、会话或服务重启后会继续启动，只启动一次，排队最长 72 小时。好友或其他机器派来的不会，整台机器重启后也不恢复。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "On Linux hosts, queued background tasks that you started yourself now survive a restart of the Agent, the session or the Agent J service. Each starts once and can wait up to 72 hours. Tasks from friends or other hosts do not, and nothing is restored after the whole machine restarts.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了手机上重新登录 Claude Code 时可能一直转圈的问题，登录可以取消和重试。修复了删除 Codex 账号时误报保存失败的问题。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed signing in to Claude Code again from the phone, which could spin forever. You can cancel or retry it. Also fixed a false save failure when removing a Codex account.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "历史记录很长时，新消息造成的停顿变少，因为查找历史的一处变快了。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "With a very long history, new messages cause fewer pauses, because one history lookup is much faster.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复重启 Agent 后停在看不见的权限确认上的问题。在 Agent J 主机终端重新打开同一对话时手机自动接回；从手机重启沿用启动时的限制，读不到限制就不重启并说明原因。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed restarting the Agent and landing on a permission prompt nobody could see. Reopening the same conversation in the host's terminal reconnects the phone. A restart from the phone keeps the limits you set at launch; if they cannot be read, it does not restart and says why.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了 Mac 上从手机发 /clear、/compact、/model 和停止时可能找不到 Herdr 的问题，现在会查找常见的安装位置。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed /clear, /compact, /model and stop from the phone failing to find Herdr on a Mac. Agent J now looks in the common install locations.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复同一位主人的两台 Agent J 主机之间，由任务发起的传文件被拒绝的问题。被拒绝时会说明原因和办法，其他好友仍然不能这样传。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed file transfers between two hosts of the same owner being refused when a task asked for them. A refusal now says why and what to do. Other friends still cannot do this.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复 Agent J 主机很忙时，重新连接、卸载广场插件、给好友发消息和登记本机改动会误报失败的问题。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed false failures on a very busy host when reconnecting, uninstalling Plaza plugins, messaging friends or recording local changes.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复终端暂时没有输出后，手机上画面停住不动的问题。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed the phone's view of the terminal freezing after a moment without output.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Webhook 设置保存失败时会恢复原样，不会只改一半。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "If webhook settings cannot be saved, they stay exactly as they were instead of being half changed.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复 Linux 主目录里文件很多或装了 Nix 时，隔离模式启动失败的问题。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Fixed isolation failing to start on Linux when the home folder holds many files or Nix is installed.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "后台通知复制时保留换行；系统通知在后台动态里展开后就算已读；填写自定义心跳时间时不再被刷新打断。",
+    "action": "本条未提供操作步骤，请核实是否需要设置。"
+   },
+   "en": {
+    "what": "Copied background notices keep their line breaks, opening a system notice under background activity marks it as read, and typing a custom heartbeat interval is no longer interrupted by a refresh.",
+    "action": "No action steps were supplied for this change; check whether setup is needed."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

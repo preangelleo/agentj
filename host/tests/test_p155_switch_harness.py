@@ -102,6 +102,7 @@ class FakeHarnesses(unittest.TestCase):
         env["CLAUDE_CONFIG_DIR"] = str(self.bin / "claude-home")
         (self.bin / "claude-home").mkdir()
         (self.bin / "claude-home" / ".credentials.json").write_text("{}")
+        env["DSH_HOME"] = str(self.bin / "dsh-home")            # the probe rewrites agentj-deepseek.yml there: never ~/.dsh
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)

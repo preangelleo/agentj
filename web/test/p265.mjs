@@ -28,7 +28,8 @@ try{
 
    await fake.addTurn({k:'phone',text:'Hello'},'A reply for the shortcuts test.');
    await waitFor(p,`document.getElementById('words').textContent.includes('shortcuts test')`);
-   await evaluate(p,`document.getElementById('set-hostupg').replaceWith(document.getElementById('set-hostupg').cloneNode(true));import('./js/settings.js').then(m=>{window.p265={shot:0,upgrade:0,refresh:0};m.configure({screenshot:()=>window.p265.shot++,upgradeHost:()=>window.p265.upgrade++,reload:()=>window.p265.refresh++});});const field=document.createElement('input');field.id='p265-field';document.body.append(field);const edit=document.createElement('div');edit.id='p265-edit';edit.contentEditable='true';document.body.append(edit);Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{}}});true`);
+   // Every reload now leaves through settings.setReloadGuard (app.js installs the real one): count there, or Alt+Shift+R really reloads.
+   await evaluate(p,`document.getElementById('set-hostupg').replaceWith(document.getElementById('set-hostupg').cloneNode(true));import('./js/settings.js').then(m=>{window.p265={shot:0,upgrade:0,refresh:0};m.configure({screenshot:()=>window.p265.shot++,upgradeHost:()=>window.p265.upgrade++,reload:()=>window.p265.refresh++});m.setReloadGuard(()=>{window.p265.refresh++;return true;});});const field=document.createElement('input');field.id='p265-field';document.body.append(field);const edit=document.createElement('div');edit.id='p265-edit';edit.contentEditable='true';document.body.append(edit);Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{}}});true`);
    for(const [match,[id]] of Object.entries(KEYMAP).filter(([k])=>k.startsWith('alt+shift:'))) for(const focus of ['body','textarea','input','contenteditable']){
     await evaluate(p,`Promise.all([import('./js/five-pages.js').then(m=>m.go('chat')),import('./js/settings.js').then(m=>m.close())])`);
     for(let i=0;i<5;i++)await key(p,'Escape');
@@ -86,7 +87,7 @@ try{
    // A real image preview owns all document-capture keys. App functions must win at window capture.
    const image=readFileSync(new URL('../public/apple-touch-icon.png',import.meta.url)),mid='v'.repeat(22);
    fake.st.onApp=async(c,m,send)=>{if(m.t!=='media_get'||m.mid!==mid)return false;await send({t:'media_chunk',mid,o:m.o,d:image.subarray(m.o).toString('base64url'),last:true});return true;};
-   const turn=await fake.addTurn({k:'phone',text:'Preview fixture'},'![Preview](out/preview.png)');
+   const turn=await fake.addTurn({k:'phone',text:'Preview the picture'},'![Preview](out/preview.png)');
    await fake.updateTurn(turn.id,{media:[{mid,name:'preview.png',mime:'image/png',kind:'image',bytes:image.length,sha256:createHash('sha256').update(image).digest('hex'),ref:'out/preview.png'}],media_skip:[]});
    await waitFor(p,`document.querySelector('.mcard[data-mid="${mid}"]')?.dataset.state==='ready'`);
    for(const letter of ['H','O','F']){

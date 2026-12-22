@@ -5,7 +5,7 @@
 //   changed    sys "changed"  → tag 「任务改了，没有运行」, 「重新迁移」 (primary) + 「退回」
 //   old-host   rows without `sys` (an old host) → today's card: 已启用 tag + 停用 / 启用, nothing new
 //   back       退回 → confirm sheet (stays off, 「启用」 to run it again) → signed task_set on:false (task_off) → toast → reload
-//   remigrate  重新迁移 → confirm sheet (no phone approvals, spending / deleting not asked, test run, rolls back) → signed
+//   remigrate  重新迁移 → confirm sheet (no phone approvals, full permission, test run, rolls back) → signed
 //              task_migrate {id, tsha} → the host's text in the toast (moved or rolled back; its ctl_pending lets the page wait
 //              past 20 s for the test run); a refusal → 「没有改：…」
 //   cancel     a cancelled sheet sends nothing
@@ -145,7 +145,9 @@ await C('重新迁移 → signed task_migrate, host text in the toast; refusal s
     await waitFor(p, `!document.getElementById('confirm').hidden`);
     const s = await evaluate(p, SHEET);
     assert.equal(s.title, '重新迁到系统定时？');
-    for (const re of [/「周报」改用 Agent J 主机自己的系统定时/, /不经手机审批/, /花钱、删数据等步骤也不再问/, /「紧急停止所有 Agent」能停下它/, /马上试跑一次，失败自动退回/]) assert.match(s.text, re);
+    // 「花钱、删数据等步骤也不再问」 left the sheet with the current principle (an action the owner authorised is not held back, so
+    // there is no such list to waive). What it stood for — full permission, no phone approval — is what the sheet says now.
+    for (const re of [/「周报」改用 Agent J 主机自己的系统定时/, /不经手机审批/, /非只读任务以完全权限运行/, /「紧急停止所有 Agent」能停下它/, /马上试跑一次，失败自动退回/]) assert.match(s.text, re);
     assert.doesNotMatch(s.text, /电脑|Face ID/);
     assert.equal(s.yes, '重新迁移');
     await evaluate(p, `document.getElementById('confirm-yes').click()`);

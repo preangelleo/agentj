@@ -161,7 +161,8 @@ def run(st, lang="zh", session=None, ask=None, out=None, ctl=None, service=None,
             current_zh = f"手机当前连的是 Claude 会话 {sid}。" if sid else "尚未确认手机当前接到哪个会话。"
             current_en = f"Your phone is currently on Claude session {sid}." if sid else "The phone's current session could not be verified."
             if why == "busy":
-                fix_zh, fix_en = "等当前手机消息处理完再重试。", "Retry after the current phone turn finishes."
+                fix_zh, fix_en = "等当前手机消息处理完再重试；不想等，就在手机上点「停止」，停下后再运行一次。", (
+                    "Retry after the current phone turn finishes, or tap Stop on the phone and run this again.")
             else:
                 fix_zh = "请在所需 Claude 会话的工作目录里重试，或指定 agentj doctor --reconnect --session <会话 ID>。"
                 fix_en = "Retry in the intended Claude session's working folder or run agentj doctor --reconnect --session <session ID>."
@@ -175,6 +176,9 @@ def run(st, lang="zh", session=None, ask=None, out=None, ctl=None, service=None,
                           "the agentj-manual support steps.", broken="agent", why=r.get("why"))
         if shared and r.get("session"):
             sid = r["session"]
+            if r.get("ended_stuck"):
+                steps.append(_say(lang, "原来那个会话卡住了，已放下它的那一轮" + (f"（{r['left']}）" if r.get("left") else ""),
+                                  "the previous session was stuck; its turn was left" + (f" ({r['left']})" if r.get("left") else "")))
             if r.get("current_terminal"):
                 return finish(True, f"手机已接到这个终端里的 Claude 会话 {sid}。", f"Your phone is attached to Claude session {sid} in this terminal.", session=sid)
             if session:

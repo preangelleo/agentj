@@ -289,7 +289,7 @@ class Login:
             self.active = None
             h.st.log("auth_login", device=s.device, agent=agent, result="refused", reason="passkey")
             return await self._done(s.device, r, False, "passkey")
-        rescue.cancel.clear()
+        rescue.cancel = threading.Event()
         rescue.flow = {"kind": agent, "route": "chat_login", "stage": "starting"}       # no link / code: other phones see a busy row
         rescue.broadcast()
         h.st.log("auth_login", device=s.device, agent=agent, result="start")
@@ -367,12 +367,12 @@ class Login:
             return {"ok": False, **plan, "text": claude_live.text(self.r.lang(), "refused")}
         if plan.get("why"):
             return {"ok": False, **plan}
-        flow = ar.ClaudeFlow(plan["route"], cwd=self.r.workdir(), ctx=plan["ctx"])
+        flow = ar.ClaudeFlow(plan["route"], ctx=plan["ctx"])      # its own empty folder: a work folder may be /tmp
         try:
             try:
                 url = await asyncio.to_thread(flow.start)
-            except ar.RescueError as e:
-                return {"ok": False, "why": e.args[0]}
+            except (ar.RescueError, OSError) as e:
+                return {"ok": False, "why": e.args[0] if isinstance(e, ar.RescueError) else "start_failed"}
             a["shown"] = {"agent": "claude", "url": url, "route": plan["route"], "expires_at": int(time.time() + a["deadline"] - time.monotonic()),
                           **({"masked": plan["masked"], "note": self._say("login.masked")} if plan.get("masked") else {})}
             self.r.flow.update(stage="url")
@@ -392,8 +392,22 @@ class Login:
         finally:
             await asyncio.to_thread(flow.close)
         if plan["route"] == "setup_token":
+            if self._stop_now():                              # cancelled while the code was checked: nothing is stored
+                tok[:] = bytes(len(tok))
+                return {"ok": False, "why": self._stop_why()}
             outcome: dict = {}
-            got = await asyncio.to_thread(self.r._store_token, tok, outcome)
+
+            def gate(_validated=True):                        # and again after the live check, right before the write
+                if self._stop_now():
+                    raise ar.RescueError(self._stop_why())
+            from . import elevate
+            held = elevate._SINK_WRITE_GATE.set(gate)
+            try:
+                got = await asyncio.to_thread(self.r._store_token, tok, outcome)
+            except ar.RescueError as e:
+                return {"ok": False, "why": e.args[0]}
+            finally:
+                elevate._SINK_WRITE_GATE.reset(held)
             if got.get("result") != "saved":
                 return {"ok": False, "why": outcome.get("why") or "verify"}
         if self._stop_now():
@@ -426,39 +440,47 @@ class Login:
         if a.get("bound_live") is not None:
             return await self.r._codex(bound_live=a["bound_live"])
         flow = ar.CodexFlow()
-        try:
-            url, code, ttl = await asyncio.to_thread(flow.start)
-        except ar.RescueError as e:
-            return {"ok": False, "why": "device_disabled" if e.args[0] == "device_disabled" else e.args[0]}
-        left = max(1, int(a["deadline"] - time.monotonic()))
-        flow.expires = max(1, min(flow.expires, left - 30))                    # the 10-minute cap includes the poll
-        a["shown"] = {"agent": "codex", "url": url, "code": code, "expires_at": int(time.time()) + min(ttl, left)}
-        self.r.flow.update(stage="device")
-        self.r.broadcast()
-        await self._send(a["device"], a["r"], {"step": "url", **a["shown"]})
-        stop = threading.Event()
+        flow.cancel = a["cancel"]
+        while self.r._codex_lock.locked():                                     # cancel and the 10 minutes count here too
+            if self._stop_now():
+                return {"ok": False, "why": self._stop_why()}
+            await asyncio.sleep(.2)
+        async with self.r._codex_lock:                                         # as Rescue._codex: one owner of auth.json at a time
+            self.r._codex_run = mine = object()
+            try:
+                url, code, ttl = await asyncio.to_thread(flow.start)
+            except (ar.RescueError, OSError) as e:
+                return {"ok": False, "why": e.args[0] if isinstance(e, ar.RescueError) else "start_failed"}
+            left = max(1, int(a["deadline"] - time.monotonic()))
+            flow.expires = max(1, min(flow.expires, left - 30))                    # the 10-minute cap includes the poll
+            a["shown"] = {"agent": "codex", "url": url, "code": code, "expires_at": int(time.time()) + min(ttl, left)}
+            self.r.flow.update(stage="device")
+            self.r.broadcast()
+            await self._send(a["device"], a["r"], {"step": "url", **a["shown"]})
+            stop = threading.Event()
 
-        async def watch():
-            while not stop.is_set():
-                if self._stop_now():
-                    stop.set()
-                await asyncio.sleep(.5)
-        w = asyncio.ensure_future(watch())
-        try:
-            res = await asyncio.to_thread(flow.wait, stop)
-        finally:
-            stop.set()
-            w.cancel()
-        if res == "cancelled":
-            return {"ok": False, "why": self._stop_why()}
-        if res != "ok":
-            return {"ok": False, "why": res}
+            async def watch():
+                while not stop.is_set():
+                    if self._stop_now():
+                        stop.set()
+                    await asyncio.sleep(.5)
+            w = asyncio.ensure_future(watch())
+            try:
+                res = await asyncio.to_thread(flow.wait, stop)
+            finally:
+                stop.set()
+                w.cancel()
+            if res == "cancelled":
+                return {"ok": False, "why": self._stop_why()}
+            if res != "ok":
+                return {"ok": False, "why": res}
         self.r.flow.update(stage="verifying")
         self.r.broadcast()
         await self._send(a["device"], a["r"], {"step": "verifying"})
         hc = await asyncio.to_thread(ar.health_check, "codex")
         if not hc["ok"]:
-            await asyncio.to_thread(flow.restore)
+            if self.r._codex_run is mine:
+                await asyncio.to_thread(flow.restore)
             return {"ok": False, "why": "quota" if hc.get("cls") in ("balance", "rate_limit") else "verify_codex"}
         flow.backup = None
         bad = await codex_main(self.h)

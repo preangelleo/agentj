@@ -47,7 +47,9 @@ class Nightly(unittest.TestCase):
         self.assertEqual(au.read(self.st)['second'],10923)
         self.assertTrue(au.due(self.st,now=self.now+123,rand=Mock(side_effect=AssertionError)))
         self.assertFalse(self.due(self.now+124))
-    def test_busy_waits_for_idle_within_the_same_night(self):
+    def test_busy_skip_reschedules_next_local_date(self):
+        # Name kept for the parity test id (agentj-nightly-auto-update). ARCHITECTURE auto_update: busy defers inside the
+        # 03:00-05:00 window first; the next local date is used once the window or the attempt is spent.
         self.assertFalse(self.due(blocked=True))
         self.assertEqual(au.read(self.st)['decision'],'busy')
         self.assertFalse(au.read(self.st)['attempted'])

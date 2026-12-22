@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -168,7 +167,8 @@ def local_assess(doc):
         if fact is True or name in os.environ: present.add(name)
         elif fact is None: unknown=True
     clis={v['name'] for c in doc['x-capabilities'] for p in c['providers'] for v in p.get('cli',[])}
-    have={name for name in clis if shutil.which(name)}
+    from . import owner_tool
+    have={name for name in clis if owner_tool.installed(name)}
     fonts=None
     # One fixed inventory query; no package-supplied arguments or shell.
     fc='/usr/bin/fc-list'

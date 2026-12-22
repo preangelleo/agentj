@@ -694,6 +694,15 @@ def _claude_mac_dual_install(env: dict) -> bool:
     return False
 
 
+def _claude_alias_hint(ver) -> str:
+    """Claude Code's `opus` / `sonnet` aliases mean 5.6 from 2.1.354 on. A hint only: the phone switches an older one by full id."""
+    m = re.match(r"\s*v?(\d+)\.(\d+)\.(\d+)", str(ver or ""))
+    if not m or tuple(map(int, m.groups())) >= (2, 1, 354):
+        return ""
+    return (" · 升级到 2.1.354 以上后，opus 别名就是 5.6；现在用完整 ID 也能切到 5.6 / From 2.1.354 on the opus alias means 5.6; "
+            "until then the full id switches to 5.6")
+
+
 def check_agent_cli(st: State, svc: dict) -> dict:
     c = st.agent_config() if st.exists() else None
     kinds = [c["kind"]] if c else ["claude", "codex", "opencode"]
@@ -731,6 +740,8 @@ def check_agent_cli(st: State, svc: dict) -> dict:
     k, exe, ver, login, where = found[0]
     s = f"{AGENT_LABEL[k]} {ver} · {tilde(os.path.abspath(exe))} · {where}"
     s += " · selection: " + resolve(k, binary_env)["reason"]
+    if k == "claude":
+        s += _claude_alias_hint(ver)
     if k == "claude" and c and c.get("session_mode") == "shared":
         s += " · 共享模式沿用Agent J 主机活会话的登录；服务无需另登录 / Shared mode uses the desktop session login; no separate service login needed"
         if service.platform() == "macos" and _claude_mac_dual_install(binary_env):
@@ -1529,7 +1540,7 @@ def check_claude_api_auth(st, svc, runtime=None, environ=None):
               "sign in to Claude Code with your subscription, and restart the Agent J service or shared session. Never share credential values.")
 
 
-def check_shared_controls(st: State) -> dict | None:
+def check_shared_controls(st: State, offline: bool = False) -> dict | None:
     c = st.agent_config() if st.exists() else None
     if not c or c.get("kind") != "claude" or c.get("session_mode", "independent") != "shared":
         return None
@@ -1537,7 +1548,13 @@ def check_shared_controls(st: State) -> dict | None:
     rows = shared.claude_sessions(c["dir"])
     pin = c.get("shared_session_id")
     rows = [r for r in rows if r.get("sessionId") == pin] if pin else rows
-    binary = shared_interrupt.herdr_bin()
+    from . import owner_tool, shared_controls
+    binary = shared_interrupt.herdr_bin(not offline)
+    why = None if _fenced() else owner_tool.find("herdr", serve=True, ask=not offline)[1]      # this terminal finds what the service may not
+    if why and binary:
+        zh, en = shared_controls.WHY["herdr_" + why if why != "missing" else "no_herdr"]
+        return _c("shared-controls", WARN, "Agent J 服务用不了 Herdr / the Agent J service cannot use Herdr",
+                  zh.format(name="model") + " / " + en.format(name="model"))
     pane = shared_interrupt.locate(rows[0], binary)[0] if binary and len(rows) == 1 else None
     return _c("shared-controls", OK if pane else WARN,
               "桌面对话可精确定位 / exact desktop conversation found" if pane else
@@ -1773,7 +1790,7 @@ def run(st: State | None = None, offline: bool = False, diag: bool = False) -> l
     out += [check_google(st), check_first_run(st)]
     runtime = _serve_status(st, claude_api_auth=True)
     out += list(filter(None, [check_launchd_environment(svc), check_service_environment(svc, runtime=runtime),
-                              check_claude_api_auth(st, svc, runtime), check_shared_controls(st)]))
+                              check_claude_api_auth(st, svc, runtime), check_shared_controls(st, offline)]))
     login = check_login_session(svc)
     if login:
         out.append(login)

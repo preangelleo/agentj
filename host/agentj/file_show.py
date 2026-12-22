@@ -82,6 +82,9 @@ def add_parser(sub):
 HINT = '请在当前主人回合让 Agent 单独运行 `agentj file show PATH --json`，不要加 cd、&&、管道或重定向。'
 
 OWNER_HINT = '请用已配对的遥控器在这个会话重新发消息，让 Agent 附上文件。'
+OWED_HINT = ('文件太大，这条命令没有执行。回复结束后，主机会自己尝试把它送到主人的手机，并告诉主人结果。不用重试。 '
+             'The file is too large, so this command did not run. After your reply the host tries to send it to the '
+             'owner’s phone itself and tells the owner the result. No retry needed.')
 
 FAILURE_HINTS = {
     'native_admission_missing': HINT + ' 要附到网页，请从已配对的遥控器提出请求。微信来的文件请求只能发回同一个绑定微信。'

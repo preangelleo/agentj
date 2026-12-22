@@ -7,9 +7,9 @@
 // zh × light / dark × 390 / 1440 (+ en 390 dark). Shots → reports/qa/p0306-offline/{before,after}/ (no token / link / address bar).
 // P0306_BEFORE=<old public dir> = the before shots of the old top row (down state only).
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, cpSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, cpSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { startWebServer, PUBLIC_DIR } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
 import { launch, newPage, navigate, waitState, waitFor, evaluate, shoot, sleep } from './browser.mjs';
@@ -18,9 +18,9 @@ const BEFORE = process.env.P0306_BEFORE || '';
 const OUT = join(process.env.P0306_OUT || 'reports/qa/p0306-offline', BEFORE ? 'before' : 'after');
 mkdirSync(OUT, { recursive: true });
 // the needs-update page: this page with an older version.js; version.json (the newer one) unchanged
-const OLD = join(homedir(), '.cache/0306-ui/old-page');
+const OLD = BEFORE ? null : mkdtempSync(join(tmpdir(), 'aj-0306-old-page-'));   // this run's own copy, removed on exit
 if (!BEFORE) {
-  if (existsSync(OLD)) rmSync(OLD, { recursive: true });
+  process.on('exit', () => rmSync(OLD, { recursive: true, force: true }));
   cpSync(PUBLIC_DIR, OLD, { recursive: true });
   const vjs = join(OLD, 'version.js');
   writeFileSync(vjs, readFileSync(vjs, 'utf8').replace(/"version": "[^"]+"/, '"version": "0.0.1"'));

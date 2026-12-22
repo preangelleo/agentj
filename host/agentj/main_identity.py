@@ -12,7 +12,7 @@ from pathlib import Path
 
 DATA = Path(__file__).with_name("identity")
 VERSION = 35  # Tunnel provider, zero interception (2026-12-21)
-HASHES = {'zh': '38983448d96813db36d648649efdc0180ca4092ef4d1e709def2b3dd58876469', 'en': '3620bdb2c24340089f3359ba183300ad891dff75644270dacc3ecafca0dddebe'}
+HASHES = {'zh': '56cf62d16b6dccc4d3602c11d8178782d35fdc2b4558eb18587e1a6644be6384', 'en': '7002df7980fe84caf44d919c5e8e4fa3856adc1011b2081d44f392cc6ed75a5b'}
 MECHANISMS = {"claude": "append-system-prompt", "codex": "developerInstructions", "opencode": "prompt_async.system",
               "kimi": "acp.resource", "qwen": "acp.resource", "dsh": "acp.text"}
 

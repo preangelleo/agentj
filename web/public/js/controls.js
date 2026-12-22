@@ -19,6 +19,7 @@ export let panel = 'chat';
 export const estop = { on: false, by: '' };
 
 const GEN = Symbol('gen');                            // the session a signed write was made for (never serialized)
+const SENT = Symbol('sent');                          // called once a copy of the write has reached the socket (never serialized)
 export async function signed(action, target, extra) {   // P203: cardsync signs its read the same way
   const sk = await signKey();
   const g = gen(), ch = channel();
@@ -73,12 +74,15 @@ export async function signedWrite(action, target, extra) {
 }
 /** P336: like signedWrite, but a `passkey_required` answer asks `faceId(res)` for the Face ID `fa` object and resends the SAME
  *  signed object (same n / ts / sig) with it; null from faceId = the owner cancelled → {ok:false, why:'cancel'}. */
+/** `faceId.sent` (a reply button reads it, actbtn.js) = a copy the host may act on reached the socket; `passkey_required` ran nothing. */
 export async function signedWriteFa(action, target, extra, faceId) {
+  faceId.sent = false;
   let obj;
   const ch = channel();
   try { obj = await signed(action, target, extra); } catch (e) { return { ok: false, why: e.message }; }
-  const res = await command(obj);
+  const res = await command(obj, obj[SENT] = () => { faceId.sent = true; });
   if (res.ok || res.why !== 'passkey_required') return res;
+  faceId.sent = false;
   let fa;
   // P539: a WebAuthn rejection keeps its name (never its message) and the host's `fa_s`, so the card can say why
   try { fa = await faceId(res); } catch (e) { return { ok: false, why: 'passkey_failed', err: webauthnErr(e), fa_s: faState(res.fa_s) }; }
@@ -96,6 +100,7 @@ export async function commandFa(obj, ch, until = Date.now() + FA_HANDIN_MS) {
     if (!g || (ch && channel() !== ch)) return { ok: false, why: 'offline' };
     let sent = false;
     const res = await command({ ...obj, [GEN]: g }, () => { sent = true; });
+    if (sent) obj[SENT]?.();
     if (res.why !== 'offline' || sent || Date.now() >= until) return res;
   }
 }
@@ -145,6 +150,20 @@ export async function onEstop() {
   if (!await confirmSheet(t('estop.confirmTitle'), t('estop.confirmText'), t('estop.confirmYes'))) return;
   const res = await command(await signed('estop', {}, { t: 'estop' }).catch(() => ({ t: 'estop' })));
   if (!res.ok) toast(t('estop.fail', { why: why(res.why) }), 4000);
+}
+/** A reply button's 「解除停止」 / 「暂停 · 恢复 Agent」 (actbtn.js): the same signed object as below, no sheet.
+ *  Already in the wanted state → nothing is sent. */
+export async function resumeDirect(_value, ui) {
+  if (!isReady()) return { state: 'offline' };
+  if (!estop.on) return { state: 'success' };
+  return ui.settle(() => signedWriteFa('resume', {}, { t: 'resume' }, ui.faceId));
+}
+export async function holdDirect(value, ui) {
+  const on = value === 'on';
+  if (!isReady()) return { state: 'offline' };
+  if (!hold.seen) return { state: 'unsupported' };
+  if (hold.on === on) return { state: 'success' };
+  return ui.settle(() => signedWriteFa('hold', { on }, { t: 'hold', on }, ui.faceId));
 }
 export async function onResume() {
   if (!await confirmSheet(t('estop.resumeTitle'), t('estop.resumeText'), t('estop.resumeYes'))) return;

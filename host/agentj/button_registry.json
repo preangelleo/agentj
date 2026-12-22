@@ -1,0 +1,415 @@
+[
+  {
+    "id": "restart-agent",
+    "name": {
+      "zh": "重启 Agent",
+      "en": "Restart Agent"
+    },
+    "handler": "rescue.reopenDirect",
+    "values": [],
+    "faces": {
+      "": {
+        "label": {
+          "zh": "重启 Agent",
+          "en": "Restart Agent"
+        },
+        "busy": {
+          "zh": "正在接回对话…",
+          "en": "Reopening the chat…"
+        },
+        "done": {
+          "zh": "已重启",
+          "en": "Restarted"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": true,
+    "confirm": "direct",
+    "capability": "rescue:restart_session",
+    "enabled": false
+  },
+  {
+    "id": "repair",
+    "name": {
+      "zh": "一键修复",
+      "en": "One-tap repair"
+    },
+    "handler": "rescue.repairDirect",
+    "values": [],
+    "faces": {
+      "": {
+        "label": {
+          "zh": "一键修复",
+          "en": "One-tap repair"
+        },
+        "busy": {
+          "zh": "正在修复…",
+          "en": "Repairing…"
+        },
+        "done": {
+          "zh": "已修好",
+          "en": "Repaired"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": true,
+    "confirm": "direct",
+    "capability": "rescue:repair",
+    "enabled": true
+  },
+  {
+    "id": "reset-link",
+    "name": {
+      "zh": "重置连接",
+      "en": "Reset connection"
+    },
+    "handler": "rescue.resetDirect",
+    "values": [],
+    "faces": {
+      "": {
+        "label": {
+          "zh": "重置连接",
+          "en": "Reset connection"
+        },
+        "busy": {
+          "zh": "正在重置连接…",
+          "en": "Resetting…"
+        },
+        "done": {
+          "zh": "已重置",
+          "en": "Reset"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": false,
+    "confirm": "direct",
+    "capability": "rescue:reset",
+    "enabled": true
+  },
+  {
+    "id": "fix-link",
+    "name": {
+      "zh": "修复连接",
+      "en": "Fix the connection"
+    },
+    "handler": "cmdrun.reconnectDirect",
+    "values": [],
+    "faces": {
+      "": {
+        "label": {
+          "zh": "修复连接",
+          "en": "Fix the connection"
+        },
+        "busy": {
+          "zh": "正在修复连接…",
+          "en": "Fixing…"
+        },
+        "done": {
+          "zh": "已连上",
+          "en": "Connected"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": true,
+    "confirm": "direct",
+    "capability": "cmd_run:reconnect",
+    "enabled": true
+  },
+  {
+    "id": "resume",
+    "name": {
+      "zh": "停止后恢复",
+      "en": "Resume after a stop"
+    },
+    "handler": "controls.resumeDirect",
+    "values": [],
+    "faces": {
+      "": {
+        "label": {
+          "zh": "恢复运行",
+          "en": "Resume"
+        },
+        "busy": {
+          "zh": "正在恢复…",
+          "en": "Resuming…"
+        },
+        "done": {
+          "zh": "已恢复",
+          "en": "Running again"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": true,
+    "confirm": "direct",
+    "capability": "control:resume",
+    "enabled": true
+  },
+  {
+    "id": "hold",
+    "name": {
+      "zh": "暂停 / 恢复 Agent",
+      "en": "Pause / resume Agent"
+    },
+    "handler": "controls.holdDirect",
+    "values": [
+      "on",
+      "off"
+    ],
+    "faces": {
+      "on": {
+        "label": {
+          "zh": "暂停 Agent",
+          "en": "Pause Agent"
+        },
+        "busy": {
+          "zh": "正在暂停…",
+          "en": "Pausing…"
+        },
+        "done": {
+          "zh": "已暂停",
+          "en": "Paused"
+        }
+      },
+      "off": {
+        "label": {
+          "zh": "恢复 Agent",
+          "en": "Resume Agent"
+        },
+        "busy": {
+          "zh": "正在恢复…",
+          "en": "Resuming…"
+        },
+        "done": {
+          "zh": "已恢复",
+          "en": "Resumed"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": true,
+    "confirm": "direct",
+    "capability": "control:hold",
+    "enabled": true
+  },
+  {
+    "id": "hostupg",
+    "name": {
+      "zh": "检查并升级",
+      "en": "Check and upgrade"
+    },
+    "handler": "settings.upgradeDirect",
+    "values": [],
+    "faces": {
+      "": {
+        "label": {
+          "zh": "检查并升级",
+          "en": "Check and upgrade"
+        },
+        "busy": {
+          "zh": "正在发给 Agent J 主机…",
+          "en": "Sending…"
+        },
+        "done": {
+          "zh": "已交给 Agent J 主机升级",
+          "en": "Sent to the computer"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": false,
+    "confirm": "direct",
+    "capability": "slash:update",
+    "enabled": true
+  },
+  {
+    "id": "refresh",
+    "name": {
+      "zh": "更新并刷新网页",
+      "en": "Update and reload"
+    },
+    "handler": "settings.refreshDirect",
+    "values": [],
+    "faces": {
+      "": {
+        "label": {
+          "zh": "更新并刷新网页",
+          "en": "Update and reload"
+        },
+        "busy": {
+          "zh": "正在刷新…",
+          "en": "Reloading…"
+        },
+        "done": {
+          "zh": "已刷新",
+          "en": "Reloaded"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": false,
+    "confirm": "direct",
+    "capability": "web",
+    "enabled": true
+  },
+  {
+    "id": "theme",
+    "name": {
+      "zh": "外观",
+      "en": "Appearance"
+    },
+    "handler": "settings.themeDirect",
+    "values": [
+      "system",
+      "light",
+      "dark"
+    ],
+    "faces": {
+      "system": {
+        "label": {
+          "zh": "外观跟随系统",
+          "en": "Match the system"
+        },
+        "busy": {
+          "zh": "正在保存…",
+          "en": "Saving…"
+        },
+        "done": {
+          "zh": "外观已跟随系统",
+          "en": "Matches the system"
+        }
+      },
+      "light": {
+        "label": {
+          "zh": "换成浅色",
+          "en": "Use light"
+        },
+        "busy": {
+          "zh": "正在保存…",
+          "en": "Saving…"
+        },
+        "done": {
+          "zh": "已换成浅色",
+          "en": "Light is on"
+        }
+      },
+      "dark": {
+        "label": {
+          "zh": "换成深色",
+          "en": "Use dark"
+        },
+        "busy": {
+          "zh": "正在保存…",
+          "en": "Saving…"
+        },
+        "done": {
+          "zh": "已换成深色",
+          "en": "Dark is on"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": false,
+    "confirm": "direct",
+    "capability": "pref:appearance.theme",
+    "enabled": true
+  },
+  {
+    "id": "speak",
+    "name": {
+      "zh": "自动朗读",
+      "en": "Read replies aloud"
+    },
+    "handler": "settings.speakDirect",
+    "values": [
+      "on",
+      "off"
+    ],
+    "faces": {
+      "on": {
+        "label": {
+          "zh": "打开自动朗读",
+          "en": "Read replies aloud"
+        },
+        "busy": {
+          "zh": "正在保存…",
+          "en": "Saving…"
+        },
+        "done": {
+          "zh": "自动朗读已打开",
+          "en": "Reading aloud is on"
+        }
+      },
+      "off": {
+        "label": {
+          "zh": "关闭自动朗读",
+          "en": "Stop reading aloud"
+        },
+        "busy": {
+          "zh": "正在保存…",
+          "en": "Saving…"
+        },
+        "done": {
+          "zh": "自动朗读已关闭",
+          "en": "Reading aloud is off"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": false,
+    "confirm": "direct",
+    "capability": "pref:voice.speak_replies",
+    "enabled": true
+  },
+  {
+    "id": "updates",
+    "name": {
+      "zh": "升级方式",
+      "en": "Upgrade method"
+    },
+    "handler": "settings.updatesDirect",
+    "values": [
+      "auto",
+      "ask"
+    ],
+    "faces": {
+      "auto": {
+        "label": {
+          "zh": "空闲时自动升级",
+          "en": "Upgrade when idle"
+        },
+        "busy": {
+          "zh": "正在保存…",
+          "en": "Saving…"
+        },
+        "done": {
+          "zh": "已设为自动升级",
+          "en": "Upgrades when idle"
+        }
+      },
+      "ask": {
+        "label": {
+          "zh": "升级前先问我",
+          "en": "Ask before upgrading"
+        },
+        "busy": {
+          "zh": "正在保存…",
+          "en": "Saving…"
+        },
+        "done": {
+          "zh": "升级前会先问你",
+          "en": "Asks first"
+        }
+      }
+    },
+    "fingerprint": false,
+    "existingConfirm": false,
+    "confirm": "direct",
+    "capability": "pref:updates.auto_install+updates.mode",
+    "enabled": true
+  }
+]

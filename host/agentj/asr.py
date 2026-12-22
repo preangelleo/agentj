@@ -38,7 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import asr_worker
+from . import asr_worker, owner_tool
 from .asr_worker import BadAudio
 
 # ------------------------------------------------------------------ pins
@@ -281,7 +281,7 @@ def ready_state(state_dir=None, engine_override=None) -> str:
     if s["engine"] == "off":
         return "off"
     if s["engine"] == "voxtype":
-        return "ready" if shutil.which("voxtype") else "not_installed"
+        return "ready" if owner_tool.which("voxtype") else "not_installed"
     installed, problem = _installed_ok(asr_dir(state_dir))
     if not installed and _shared_usable(state_dir):
         return "ready"
@@ -308,7 +308,7 @@ def status(state_dir=None, engine_override=None) -> dict:
         s["engine"]="sherpa" if engine_override=="sensevoice" else engine_override
     installed, problem = _installed_ok(d)
     rec = _read_json(d / "installed.json")
-    vox = shutil.which("voxtype")
+    vox = owner_tool.which("voxtype")
     eng = s["engine"]
     if eng == "off":
         state, active = "off", None
@@ -515,7 +515,7 @@ def _voxtype(exe: str, wav: str, deadline: float) -> dict:
     t0 = time.monotonic()
     try:
         p = subprocess.Popen([exe, "transcribe", wav], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                             start_new_session=True, stdin=subprocess.DEVNULL)
+                             start_new_session=True, stdin=subprocess.DEVNULL, env=owner_tool.env(exe))
     except OSError as e:
         return _fail("engine_failed", f"voxtype: {e.strerror or e}")
     try:
@@ -611,7 +611,7 @@ def _transcribe_once(wav_path: str, *, timeout_s: float, state_dir=None, engine_
     if s["engine"] == "off":
         return _fail("off", "speech-to-text is switched off (agentj asr engine auto)")
     d = asr_dir(state_dir)
-    vox = shutil.which("voxtype") if s["engine"] == "voxtype" else None
+    vox = owner_tool.which("voxtype") if s["engine"] == "voxtype" else None
     if s["engine"] == "voxtype" and not vox:
         return _fail("not_installed", "engine voxtype, but voxtype is not on PATH")
     if not vox:

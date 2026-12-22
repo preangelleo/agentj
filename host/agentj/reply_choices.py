@@ -12,13 +12,15 @@ import re
 import secrets
 import time
 import unicodedata
+from pathlib import Path
 from urllib.parse import unquote
 
 MAX, WORDS_MAX, BUTTON_MAX = 8, 200, 64        # replybtn.GROUP_MAX, md.REPLY_MAX, a Telegram button shown whole
 TTL, LIST_TTL, KEEP = 24 * 3600, 24 * 3600, 256
 _ID = re.compile(r'aj1:[A-Za-z0-9_-]{16}')
 _FENCE, _QUOTE = re.compile(r'^\s{0,3}(`{3,}|~{3,})'), re.compile(r'^\s{0,3}>')
-_CODE = re.compile(r'(`+).+?\1')
+_CODE = re.compile(r'(`{1,32}).+?\1')      # bounded: a long run of ticks may not cost cubic time
+_PAREN = re.compile(r'\\.|[()]', re.S)
 _HIDDEN = re.compile('[\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f'
                      '\u205f-\u206f\u2800\u3164\ufe00-\ufe0d\ufeff\uffa0\ufff0-\ufffb\ue000-\uf8ff\U0001bca0-\U0001bca3'
                      '\U0001d159\U0001d173-\U0001d17a\U000e0000-\U000e0fff\U000f0000-\U0010ffff]')
@@ -61,34 +63,46 @@ def words(dest, label=''):
     return v
 
 
-def _links(line, base):
-    """(start, end, label, dest) of each [label](reply:…) in one line; code spans are masked."""
-    s, out, i = _CODE.sub(lambda m: '\0' * len(m.group(0)), line), [], 0
+def _links(line, base, scheme='reply:'):
+    """(start, end, label, dest) of each [label](reply:… | scheme…) in one line; code spans are masked."""
+    s = _CODE.sub(lambda m: '\0' * len(m.group(0)), line)
+    close, opened, out, i, k = {}, [], [], 0, -1
+    for m in _PAREN.finditer(s):                       # each ( → its ), once per line: a line of unclosed links stays cheap
+        if m.group(0) == '(':
+            opened.append(m.start())
+        elif m.group(0) == ')' and opened:
+            close[opened.pop()] = m.start()
     while (i := s.find('[', i)) >= 0:
-        k = s.find('](', i)
+        k = k if k > i else s.find('](', i)
         if k < 0:
             break
-        label, p = s[i + 1:k], k + 2
-        if (i and s[i - 1] in '!\\') or re.search(r'[\[\]\0]', label):
+        i, p = s.rfind('[', i, k), k + 2               # a label holds no bracket: only the last [ can open this link
+        label = s[i + 1:k]
+        if (i and s[i - 1] in '!\\') or re.search(r'[\]\0]', label):
             i += 1
             continue
         while p < len(s) and s[p] == ' ':
             p += 1
         if s[p:p + 1] == '<':
-            e = s.find('>', p)
-            dest, p = (s[p + 1:e], e + 1) if e > 0 else ('', len(s))
+            st, e = p + 1, s.find('>', p)
+            end, p = e, e + 1 if e > 0 else len(s)
         else:
-            st, par = p, 0
-            while p < len(s) and not (s[p] == ')' and par == 0):
-                par += (s[p] == '(') - (s[p] == ')')
-                p += 2 if s[p] == '\\' else 1
-            dest = s[st:p].rstrip()
-        if p < len(s) and s[p] == ')' and dest[:6].lower() == 'reply:':
+            st, p = p, close.get(k + 1, len(s))
+            end = p
+        if s[p:p + 1] == ')' and s[st:min(end, st + len(scheme))].lower() == scheme:
+            dest = s[st:end] if s[st - 1] == '<' else s[st:end].rstrip()
             out.append((base + i, base + p + 1, label, re.sub(r'\\([!-/:-@\[-`{-~])', r'\1', dest)))
             i = p + 1
         else:
             i += 1
     return out
+
+
+def _open(w):
+    """The words carry no credential: percent-encoding hid them from the masking the reply went through before this."""
+    from .privacy import owner_text
+    w = w.replace(str(Path.home()), '~')
+    return owner_text(w) == w
 
 
 def choices(text, cap=WORDS_MAX, keep=None):
@@ -106,7 +120,7 @@ def choices(text, cap=WORDS_MAX, keep=None):
     says, chosen = [], set()
     for n, (_a, _b, label, dest) in enumerate(spans):
         w = words(dest, label)
-        if w and len(w) <= cap and (keep is None or keep(w)) and len(says) < MAX:
+        if w and len(w) <= cap and len(says) < MAX and _open(w) and (keep is None or keep(w)):
             chosen.add(n)
             says += [w] if w not in says else []
     cut, end = set(), len(text.rstrip())

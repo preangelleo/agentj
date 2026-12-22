@@ -8,7 +8,7 @@ import {phoneConfirmation} from './tvremote.js';
 import { signedWriteFa, whyText } from './controls.js';
 import { approve as faApprove, canAssert } from './faceid.js';
 import { unb64u } from '../proto/wire.js';
-import { isReady } from './session.js';
+import { isReady, whenReady } from './session.js';
 import { glyph } from './icons.js';
 import { longPress } from './longpress.js';
 import { copyable } from './copycode.js';
@@ -181,6 +181,18 @@ export async function ownerFix(name) {
   if (!OWNER_ONLY.has(name) || (name !== 'work_root_default' && !names.includes(name))) return { ok: false, why: 'unsupported' };
   return execNamed(name);
 }
+/** A reply button's 「修复连接」 (actbtn.js): the same signed cmd_run as `exec('reconnect')`, no sheet of our own. The run may
+ *  drop this very link; the link coming back afterwards is the result it was asked for. */
+export async function reconnectDirect(_value, ui) {
+  if (!isReady()) return { state: 'offline' };
+  if (!names.includes('reconnect')) return { state: 'unsupported' };
+  if (phoneConfirmation()) return { state: 'cancel' };
+  return ui.settle(async () => {
+    const m = await send('reconnect', ui.faceId);
+    return m.why === 'offline' && ui.faceId.sent && await whenReady(RECONNECT_BACK_MS) ? { ok: true } : m;
+  });
+}
+const RECONNECT_BACK_MS = 120000;
 async function execNamed(name) {
   if (!READ_CMDS.has(name) && phoneConfirmation()) return { ok: false, why: 'cancel' };
   if (!isReady()) return { ok: false, why: 'offline' };

@@ -1,4 +1,4 @@
-// P581: host-filtered official notes, delivered over Noise to the existing phone history renderer.
+// P581: host-filtered official notes, delivered over Noise and read in 「后台动态」 (ADR-P0331: an official notice is a system record).
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync,writeFileSync,rmSync} from 'node:fs';
@@ -23,6 +23,21 @@ const formatted=JSON.parse(execFileSync(process.env.P581_PYTHON||'python3',['-c'
  'import json,sys; sys.path.insert(0,"agentjarvis/host"); from agentj import notices; n=json.load(sys.stdin); print(json.dumps({lang:{h:notices.body(n,lang,h) for h in ("claude","codex","opencode")} for lang in ("zh","en")}))'],
  {cwd:resolve('.'),input:JSON.stringify(notice),encoding:'utf8'}));
 
+// ADR-P0331 / P0335 (0.30.21+): system and automation records left the main timeline for 「后台动态」 (command menu →
+// /background). Opens that page, expands one record and copies its reply the way an owner does (select + Ctrl+C).
+async function backgroundRecord(p,id,shot){
+ await evaluate(p,`document.getElementById('slashBtn').click()`);await waitFor(p,`!!document.getElementById('backgroundCommandEntry')`);
+ await evaluate(p,`document.getElementById('backgroundCommandEntry').click()`);
+ await waitFor(p,`!document.getElementById('silent').hidden && !!document.querySelector('#silentList details[data-id="${id}"]')`);
+ const r=await evaluate(p,`(()=>{const d=document.querySelector('#silentList details[data-id="${id}"]');if(!d.open)d.querySelector('summary').click();d.scrollIntoView({block:'nearest'});
+  const said=d.querySelector('.rep:not(.pre)')||d.querySelector('.l'),g=document.createRange(),s=getSelection();g.selectNodeContents(said);s.removeAllRanges();s.addRange(g);
+  return {title:document.getElementById('silentTitle').textContent,source:d.querySelector('.s').textContent,line:d.querySelector('.l').textContent,input:d.querySelector('.full')?.textContent??'',pre:d.querySelector('.rep.pre')?.textContent??'',reply:said.textContent}})()`);
+ for(const type of ['keyDown','keyUp'])await p.send('Input.dispatchKeyEvent',{type,key:'c',code:'KeyC',windowsVirtualKeyCode:67,modifiers:2,...(type==='keyDown'?{commands:['copy']}:{})});
+ r.copied=(await evaluate(p,`navigator.clipboard.readText()`)).replace(/\r\n/g,'\n');
+ if(shot)writeFileSync(shot,await shoot(p,''));
+ await evaluate(p,`document.getElementById('silentClose').click()`);await waitFor(p,`document.getElementById('silent').hidden`);
+ return r;
+}
 const web=await startWebServer({port:0}),fake=await startFakeHost(),B=await launch(),evidence=[];
 try{
  for(const width of [390,1440])for(const scheme of ['light','dark'])for(const lang of ['zh','en']){
@@ -31,21 +46,21 @@ try{
   try{
    await navigate(p,fake.newPairing(web.url));await waitState(p,'awaiting-approval');await fake.approve();await waitState(p,'ready');
    const s=prose[lang],prefix=lang==='zh'?'Agent J 官方':'Agent J official';
-   const present=async(text)=>{
-    await fake.addTurn({k:'sys',text:''},prefix+' · '+s.title+'\n'+text);
-    await waitFor(p,`document.getElementById('words').textContent.includes(${JSON.stringify(text.split('\n').at(-1))})`);
-    return evaluate(p,`document.getElementById('words').textContent`);
+   const present=async(text,shot)=>{
+    const whole=prefix+' · '+s.title+'\n'+text,r=await backgroundRecord(p,(await fake.addTurn({k:'sys',text:''},whole)).id,shot);
+    assert.ok(r.reply.endsWith(whole),'the whole notice is in the record');
+    assert.ok(r.copied.endsWith(whole),'copied line for line '+JSON.stringify(r.copied));
+    assert.equal(await evaluate(p,`document.getElementById('pg').textContent`),'0 / 0','no main page for it');
+    return r.reply;
    };
    // Before image is a faithful raw-notice input, not an assertion of a second UI implementation.
-   await present(notice['body_'+lang]);
-   writeFileSync(join(out,`${width}-${scheme}-${lang}-before.png`),await shoot(p));
+   await present(notice['body_'+lang],join(out,`${width}-${scheme}-${lang}-before.png`));
    for(const harness of ['claude','codex','opencode']){
     await fake.send({t:'status',s:'idle',agent:harness,name:'Agent J'});
-    const text=await present(formatted[lang][harness]);
+    const text=await present(formatted[lang][harness],join(out,`${width}-${scheme}-${lang}-${harness}-after.png`));
     assert.ok(text.includes(s.common));assert.ok(text.includes(s.legacy));assert.ok(text.includes(s[harness]));
     for(const other of ['claude','codex','opencode'].filter(h=>h!==harness))assert.ok(!text.includes(s[other]),`${harness} excludes ${other}`);
     assert.ok(!/\[(?:all|claude|codex|opencode)\]/.test(text),'harness labels are not user prose');
-    writeFileSync(join(out,`${width}-${scheme}-${lang}-${harness}-after.png`),await shoot(p));
     evidence.push({width,scheme,lang,harness,text});
    }
    assert.deepEqual(p.problems,[]);

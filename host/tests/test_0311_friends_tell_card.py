@@ -16,12 +16,21 @@ from test_plaza_install_card import CardFixture
 from test_p71_peer_service import FakeNet,FakeSessions
 
 
+HANG=120   # only stops a hung test; nothing below depends on how fast the computer is
+
+
+def close_card(host,rid):
+    """The answer was refused and nobody will answer again: end the wait now instead of racing a short expiry."""
+    ask=host.asks.get(rid)
+    if ask is not None and not ask.fut.done():ask.fut.set_result(('deny',None,None,None))
+
+
 class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         scope=patch.dict(os.environ,{peer_service.TEST_CERT_ENV:wire.b64u(os.urandom(32))})
         scope.start();self.addCleanup(scope.stop)
         self.phone=Phone(self.st,with_passkey=True);self.s=_ready(self.host,self.phone)
-        self.host.ask_ttl=.5
+        self.host.ask_ttl=60   # far longer than any answer takes: a slow computer must not expire the card first
         cfg={'kind':'codex','dir':str(self.work),'fence':True}
         self.actor=NS(host=self.host,kind='codex',cfg=cfg,cur_send=None,native_source=provenance.terminal(),
             session={'sessionId':'friends-card-native','pid':os.getpid(),'procStart':codex_procs.start_token(os.getpid())},
@@ -48,7 +57,8 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
         proc=await asyncio.create_subprocess_exec(*argv,env=self.env,stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
         answered=False
-        for _ in range(600):
+        exited=asyncio.create_task(proc.communicate());until=asyncio.get_running_loop().time()+HANG
+        while asyncio.get_running_loop().time()<until:
             cards=self.cards()[start:]
             if cards and not answered:
                 answered=True
@@ -65,9 +75,10 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
                     if outcome=='unsigned':answer.pop('sig')
                     if outcome=='no_uv':answer.pop('fa')
                     await self.host._app(self.s,answer)
-            if proc.returncode is not None:break
+                    close_card(self.host,cards[-1]['id'])
+            if exited.done():break
             await asyncio.sleep(.01)
-        out,err=await asyncio.wait_for(proc.communicate(),5)
+        out,err=await asyncio.wait_for(exited,HANG)
         return proc.returncode,out.decode(),err.decode(),self.cards()[start:]
 
     async def test_one_fixed_uv_card_sends_only_to_exact_friend_without_native_policy_change(self):
@@ -89,6 +100,14 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.service.net.of('pmsg'))
 
 
+    async def reached(self,entered,task):
+        """Wait for the step itself. If the request ends without reaching it, say so at once with its real result."""
+        step=asyncio.create_task(entered.wait())
+        try:
+            await asyncio.wait({step,task},timeout=HANG,return_when=asyncio.FIRST_COMPLETED)
+            if not step.done():self.fail(f'the step was not reached: {task.result()[:3] if task.done() else "still waiting"}')
+        finally:step.cancel()
+
     async def waiting_change(self,change):
         entered,release=asyncio.Event(),asyncio.Event()
         original=self.service._outbound
@@ -98,11 +117,11 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
             return verdict
         with patch.object(self.service,'_outbound',delayed):
             task=asyncio.create_task(self.request())
-            await asyncio.wait_for(entered.wait(),4)
+            await self.reached(entered,task)
             value=change()
             if hasattr(value,'__await__'):await value
             release.set()
-            rc,out,err,cards=await asyncio.wait_for(task,5)
+            rc,out,err,cards=await asyncio.wait_for(task,HANG)
         self.assertNotEqual(rc,0,out+err);self.assertEqual(len(cards),1)
         self.assertFalse(self.service.net.of('pmsg'))
 
@@ -202,9 +221,8 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
             self.assertTrue((await service.write('fr_set',target,device=phone.did,proof=proof))[0]);await pump()
         self.assertTrue(source.same_owner.active(self.fid));self.assertTrue(remote.same_owner.active(source.keys.id))
         self.assertTrue((await remote.tell(source.keys.id,'Please return one fixed result'))['ok']);await pump()
-        for _ in range(100):
-            if self.sends:break
-            await asyncio.sleep(.005)
+        until=asyncio.get_running_loop().time()+HANG
+        while not self.sends and asyncio.get_running_loop().time()<until:await asyncio.sleep(.005)
         self.assertTrue(self.sends)
         return self.sends[-1].data['mid']
 
@@ -215,9 +233,9 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
             result=await original(text);entered.set();await release.wait();return result
         with patch.object(self.service,'_outbound',delayed):
             task=asyncio.create_task(self.request(reply_to=mid))
-            await asyncio.wait_for(entered.wait(),4)
+            await self.reached(entered,task)
             self.assertIsNone(self.service.store.set_setting('never_tell_extra',['fixed message']))
-            release.set();rc,out,err,cards=await asyncio.wait_for(task,5)
+            release.set();rc,out,err,cards=await asyncio.wait_for(task,HANG)
         self.assertNotEqual(rc,0,out+err);self.assertEqual(len(cards),1)
         self.assertFalse(self.service.net.of('pmsg'))
         # Clearing the new restriction and explicitly approving a fresh card must
@@ -241,7 +259,7 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
         script="import json,sys;from agentj.peer_service import ask;print(json.dumps(ask(json.loads(sys.argv[1]))))"
         process=await asyncio.create_subprocess_exec(os.sys.executable,'-c',script,json.dumps(req),env=self.env,
             stdin=asyncio.subprocess.DEVNULL,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
-        out,err=await asyncio.wait_for(process.communicate(),5)
+        out,err=await asyncio.wait_for(process.communicate(),HANG)
         self.assertEqual(process.returncode,0,err.decode())
         result=json.loads(out);self.assertFalse(result['ok']);self.assertEqual(result['why'],'shape')
         self.assertFalse(self.cards());self.assertFalse(self.service.net.of('pmsg'))
@@ -258,7 +276,7 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
             return result
         with patch.object(friends_tell_action,'_clean',delayed):
             task=asyncio.create_task(self.request(reply_to=mid))
-            await asyncio.wait_for(entered.wait(),4)
+            await self.reached(entered,task)
             if change=='revoke':self.service.same_owner.consent(self.fid,False)
             elif change=='rotate':
                 with self.service.store._edit('same-owner.json',{}) as rows:rows[self.fid]['token']='a'*32
@@ -267,7 +285,7 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
                     row=rows[self.service.guards.key(self.fid,mid)]
                     if change=='final':row['state']='cancelled'
                     else:row['reply_claim']='replacement-claim'
-            release.set();rc,out,err,cards=await asyncio.wait_for(task,5)
+            release.set();rc,out,err,cards=await asyncio.wait_for(task,HANG)
         self.assertNotEqual(rc,0,out+err);self.assertEqual(len(cards),1)
         self.assertFalse(self.service.net.of('pmsg'))
         row=self.service.guards.row(self.fid,mid)
@@ -287,3 +305,42 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
 
     async def test_final_fresh_scan_finalized_latch_sends_no_reply_and_preserves_final_row(self):
         await self.final_reply_change('final')
+
+    async def slow_request(self,owner,name,nth=1,then=None):
+        """A busy computer, without sleeping or luck: the module's clocks jump an hour right after one exact step."""
+        import inspect,time
+        from agentj import friends_tell_action
+        late=[0.0];calls=[];original=getattr(owner,name)
+        def step():
+            calls.append(name)
+            if len(calls)==nth:
+                late[0]+=3600
+                if then:then()
+        async def slowed(*a,**k):
+            result=await original(*a,**k);step();return result
+        def slowed_sync(*a,**k):
+            result=original(*a,**k);step();return result
+        clock=NS(monotonic=lambda:time.monotonic()+late[0],time=lambda:time.time()+late[0])
+        with patch.object(friends_tell_action,'time',clock),patch.object(owner,name,slowed if inspect.iscoroutinefunction(original) else slowed_sync):
+            rc,out,err,cards=await self.request()
+        self.assertGreaterEqual(len(calls),nth,'the slowed step was not reached');self.assertEqual(len(cards),1)
+        return rc,out+err
+
+    async def test_busy_computer_that_outlasts_the_approval_window_still_sends_once(self):
+        # Secret scans are the slow part. Calls of _clean: 1 before the card, 2 at the start, 3 at the transport boundary.
+        from agentj import friends_tell_action
+        for owner,name,nth in ((friends_tell_action,'_clean',2),(self.service,'_outbound',1),(friends_tell_action,'_clean',3)):
+            with self.subTest(step=name,nth=nth):
+                self.sent.clear();before=len(self.service.net.of('pmsg'))
+                rc,out=await self.slow_request(owner,name,nth)
+                self.assertEqual(rc,0,out);self.assertEqual(len(self.service.net.of('pmsg')),before+1)
+
+    async def test_approval_that_waited_too_long_before_work_starts_sends_nothing(self):
+        from agentj import approvals
+        rc,out=await self.slow_request(approvals,'read_log')
+        self.assertNotEqual(rc,0);self.assertIn('authority_changed',out);self.assertFalse(self.service.net.of('pmsg'))
+
+    async def test_device_revoked_during_a_slow_final_scan_never_sends(self):
+        from agentj import friends_tell_action
+        rc,out=await self.slow_request(friends_tell_action,'_clean',3,lambda:self.st.remove_device(self.phone.did))
+        self.assertNotEqual(rc,0,out);self.assertFalse(self.service.net.of('pmsg'))

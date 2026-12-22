@@ -32,6 +32,8 @@ const ev = (p, s) => evaluate(p, s);
 const click = (p, sel) => ev(p, `document.querySelector(${JSON.stringify(sel)}).click()`);
 const esc = (p) => p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 const ok = (v, label) => { assert.ok(v, label); checks++; };
+// A result that arrives by itself (a save going to the host, a page repaint): wait until it is there, never for a fixed nap.
+const soon = async (fn, label) => { for (const end = Date.now() + 20000; !(await fn()); await sleep(50)) if (Date.now() > end) assert.fail(label); checks++; };
 const SLOT0 = 'c000000000000';
 const BOOK = () => [
   { id: SLOT0, slot: 0, name: '王董', nicks: [], emails: [{ v: 'boss@acme-studio.cn', label: '' }], phones: [], letter: 'W' },
@@ -136,7 +138,9 @@ try {
           if (scheme === 'dark') {
             await fake.send({ t: 'theme', v: 1, id: 'p207-test', colors: { dialog: { background: '#141414' } } }); await sleep(300);
             await click(p, '#mWeek'); await sleep(400);
-            ok(await bg(p, '#usageDlg .sq') === 'rgb(20, 20, 20)', 'a theme overrides the one token');
+            // ADR-0285-rework-A: the central popup system is always Noir + Lotion; a theme's dialog colour reaches the reader only
+            ok(await bg(p, '#usageDlg .sq') === NOIR, 'a theme does not recolour the central popup: ' + await bg(p, '#usageDlg .sq'));
+            ok(await bg(p, '#rd') === 'rgb(20, 20, 20)', 'the theme still overrides the token itself (reader): ' + await bg(p, '#rd'));
             await save(p, 'zh-phone-theme-dialog'); await esc(p);
           }
         } finally { await p.dispose(); }
@@ -151,8 +155,11 @@ try {
         ok(!(await ev(p, `document.getElementById('toast').classList.contains('on')`)), 'no top pill toast');
         const txt = await ev(p, `document.getElementById('usageDlg').textContent`);
         ok(/47%/.test(txt) && /29%/.test(txt), 'shows the numbers: ' + txt);
-        const c = await ev(p, `(() => { const r = document.querySelector('#usageDlg .sq').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-        ok(Math.abs(c.x - 195) < 3 && Math.abs(c.y - 422) < 40, 'centred ' + JSON.stringify(c));
+        // 0284 shared popup geometry: centred in the reading area (stage top → composer top), the composer stays uncovered
+        const c = await ev(p, `(() => { const r = document.querySelector('#usageDlg .sq').getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect(), f = document.querySelector('footer.composer').getBoundingClientRect();
+          const end = Math.min(s.bottom, f.top); return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom, stage: s.top, end, mid: (s.top + end) / 2 }; })()`);
+        ok(Math.abs(c.x - 195) < 3 && Math.abs(c.y - c.mid) < 12, 'centred in the reading area ' + JSON.stringify(c));
+        ok(c.top >= c.stage && c.bottom <= c.end, 'inside the reading area, composer uncovered ' + JSON.stringify(c));
         await esc(p); await sleep(200);
         ok(await ev(p, `document.getElementById('usageDlg').hidden`), 'Esc closes');
         await click(p, '#mWeek'); await sleep(300);
@@ -240,24 +247,28 @@ try {
         await openSettings(p); await scrollTo(p, '#set-hb-row');
         const opts = await ev(p, `[...document.querySelectorAll('#set-hb-every option')].map((o) => o.value)`);
         ok(JSON.stringify(opts) === JSON.stringify(['30', '60', '120', '180', '240', '360', '480', '720', '1440', 'custom']), 'interval choices ' + opts);
-        await ev(p, `(() => { const s = document.getElementById('set-hb-every'); s.value = '120'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(400);
-        ok(fake.st.prefSets.some((m) => m.key === 'heartbeat.interval_minutes' && m.value === 120), 'dropdown → pref_set 120');
+        await ev(p, `(() => { const s = document.getElementById('set-hb-every'); s.value = '120'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await soon(() => fake.st.prefSets.some((m) => m.key === 'heartbeat.interval_minutes' && m.value === 120), 'dropdown → pref_set 120');
         await ev(p, `(() => { const s = document.getElementById('set-hb-every'); s.value = 'custom'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(150);
         ok(await ev(p, `!document.getElementById('set-hb-custom').hidden`), 'custom input shown');
-        await ev(p, `(() => { const i = document.getElementById('set-hb-custom-n'); i.value = '45'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(400);
-        ok(fake.st.prefSets.some((m) => m.key === 'heartbeat.interval_minutes' && m.value === 45), 'custom → pref_set 45');
+        // the page repaints whenever the host sends its settings; the field the owner is typing in must stay (stored value: a preset)
+        ok(await ev(p, `import('./js/settings.js').then((m) => { const i = document.getElementById('set-hb-custom-n'); i.value = '45'; m.render(); return !document.getElementById('set-hb-custom').hidden && document.activeElement === i && i.value === '45'; })`), 'a repaint keeps the custom field being typed in');
+        await ev(p, `(() => { const i = document.getElementById('set-hb-custom-n'); i.value = '45'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await soon(() => fake.st.prefSets.some((m) => m.key === 'heartbeat.interval_minutes' && m.value === 45), 'custom → pref_set 45');
         await click(p, '#set-hb-daily'); await sleep(150);
-        await ev(p, `(() => { const i = document.getElementById('set-hb-time'); i.value = '07:30'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(400);
-        ok(fake.st.prefSets.some((m) => m.key === 'heartbeat.daily_at' && m.value === '07:30'), 'daily → pref_set 07:30');
+        await ev(p, `(() => { const i = document.getElementById('set-hb-time'); i.value = '07:30'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await soon(() => fake.st.prefSets.some((m) => m.key === 'heartbeat.daily_at' && m.value === '07:30'), 'daily → pref_set 07:30');
         await save(p, 'zh-phone-heartbeat-daily');
         // a refused save: the notice is the Noir Notification (warn), fades by itself; P340 #22: no bar under the header
         fake.st.prefRefuse = 'bad_value';
         await ev(p, `(() => { const s = document.getElementById('set-hb-every'); s.value = '240'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(400);
-        ok(/bad_value|没保存成功/.test(await ev(p, `(document.getElementById('toast').classList.contains('on') ? document.getElementById('toast').textContent : '')`)), 'error shown');
+        await soon(async () => /bad_value|没保存成功/.test(await ev(p, `(document.getElementById('toast').classList.contains('on') ? document.getElementById('toast').textContent : '')`)), 'error shown');
         ok(await ev(p, `document.getElementById('toast').dataset.kind === 'warn' && !document.getElementById('set-status-bar')`), 'warn notice, no old bar');
         await save(p, 'zh-phone-heartbeat-error');
-        await ev(p, `(() => { const s = document.getElementById('set-hb-every'); s.value = '480'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(4600);
-        ok(await ev(p, `!document.getElementById('toast').classList.contains('on')`), 'gone by itself after ~4 s');
+        await ev(p, `(() => { const s = document.getElementById('set-hb-every'); s.value = '480'; s.dispatchEvent(new Event('change', { bubbles: true })); const n = document.getElementById('toast'), T = window.__p207 = { last: performance.now(), gone: 0 };
+          new MutationObserver(() => { if (n.classList.contains('on')) { T.last = performance.now(); T.gone = 0; } else T.gone ||= performance.now(); }).observe(n, { attributes: true, attributeFilter: ['class'], childList: true }); })()`);
+        await soon(() => ev(p, `window.__p207.gone > 0 && performance.now() - window.__p207.gone > 500`), 'the notice goes by itself');
+        { const shown = await ev(p, `window.__p207.gone - window.__p207.last`); ok(shown < 6000, 'gone by itself after ~4 s ' + shown); }
         fake.st.prefRefuse = null;
       } finally { await p.dispose(); }
     });

@@ -473,6 +473,14 @@ class TurnHeal:
         p = getattr(a, "proc", None)
         alive = p is not None and getattr(p, "returncode", 0) is None
         if not alive:
+            from . import native_advisory
+            if action == "takeover" and a.kind == "claude" and native_advisory.owned(a):
+                # vr-restart-attach-1222: the shared Claude has no `proc`; its own background process is ended and the same
+                # conversation reopened. An owner terminal is not owned and stays untouched.
+                from . import phone_restart
+                res = await phone_restart.run(self.h)
+                phone_restart.explain(self.h, res)
+                return "restart", None if res.get("ok") else "failed"
             return "stop", None
         rows = await asyncio.to_thread(proc_rows)
         if action == "end_turn":                        # only that turn's tool children (ours by the parent chain)

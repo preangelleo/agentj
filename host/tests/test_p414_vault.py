@@ -320,7 +320,9 @@ class SudoCards(CardRig):
         self.assertNotIn(PW, blob)
         self.assertEqual(elevate.read_ledger(self.st)["fails"], 0)
 
-    def test_stale_cached_password_closes_without_counting(self):
+    def test_stale_cached_password_rearms_without_counting(self):
+        # Name kept for the parity test id (p414-bang-terminal). PROTOCOL "Command approval completion": the rejected
+        # saved password ends the card; a new request asks again. Still not counted as a wrong password.
         self.store(pw=OTHER)
 
         async def go():

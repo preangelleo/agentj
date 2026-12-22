@@ -44,7 +44,10 @@ class Pick(unittest.TestCase):
         self.rep["harnesses"] = [row("codex"), row("claude")]
         self.assertEqual(quota.pick(self.rep, NOW)["harness"], "claude")
 
-    def test_partial_or_stale_pair_still_uses_available_weekly_data(self):
+    def test_incomplete_pair_never_guesses(self):
+        # Name kept for the parity test id (p497-quota-pick). #457 (ARCHITECTURE ADR-batch-02610-host): a missing 5h or a
+        # stale weekly reading no longer blocks the pick; it uses the last weekly reading and says so (degraded), it never
+        # invents one.
         for value in (None, {}, {"used_pct": 10, "source_at": NOW-999}):
             self.rep["harnesses"][0]["h5"] = value
             self.assertEqual(quota.pick(self.rep, NOW)["harness"], "claude")

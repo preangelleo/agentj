@@ -26,19 +26,18 @@ class Journey(CardFixture):
                   'target':str(self.target),'sha256':bundle.sha256(data),'installed_at':'2026-11-14T01:00:00Z',
                   'certified':False,'verify':{'paths':sorted(rendered),'files':plaza_deps.tree_sha(rendered)}}
         market._record_install(self.st,self.row)
-        self.host.ask_ttl=1
         self.sent.clear()
 
     def run_uninstall(self, outcome='allow', during=None, **kw):
+        # Only a card nobody answers is meant to expire; every other one must outlast a slow computer.
+        self.host.ask_ttl=1 if outcome=='timeout' else 60
         async def go():
             async def call():
                 writer=mock.Mock();writer.is_closing.return_value=False
                 with application_ingress._enter(self.host,writer,{},lambda:True,'terminal'):
                     return await u.handle(self.host,{'name':'demo-flow','harness':'codex',**kw})
             task=asyncio.create_task(call())
-            for _ in range(500):
-                await asyncio.sleep(.005)
-                if self.cards() or task.done(): break
+            while not (self.cards() or task.done()): await asyncio.sleep(.005)
             if self.cards():
                 card=self.cards()[-1]
                 if os.environ.get('AJ_UNINSTALL_CARD_OUT'):
@@ -49,8 +48,10 @@ class Journey(CardFixture):
                     if outcome=='allow': self.last_answer=answer
                     if outcome=='unsigned': answer.pop('sig')
                     await self.host._app(self.s,answer)
-            return await asyncio.wait_for(task,4)
-        return asyncio.run(go())
+                    ask=self.host.asks.get(card['id'])      # refused answer: end the wait now, do not race an expiry
+                    if ask is not None and not ask.fut.done(): ask.fut.set_result(('deny',None,None,None))
+            return await task
+        return asyncio.run(asyncio.wait_for(go(),120))      # only stops a hung test
 
     def test_signed_allow_moves_original_tree_and_tombstones_once(self):
         before={str(p.relative_to(self.target)):p.read_bytes() for p in self.target.rglob('*') if p.is_file()}
@@ -257,3 +258,59 @@ class Journey(CardFixture):
         self.assertTrue((self.st.root/'plaza/uninstall-journal.json').is_file())
         with self.assertRaisesRegex(u.Refused,'recovery_required'):u.prepare(self.st,'demo-flow','codex')
         self.assertEqual((self.target/'conflict.txt').read_text(),'do not overwrite this new directory')
+
+    def slow(self, owner, name, when=lambda *a:True, then=None):
+        """A busy computer, without sleeping or luck: the module's clocks jump an hour right after one exact step."""
+        import time
+        from types import SimpleNamespace
+        late=[0.0];reached=[];original=getattr(owner,name)
+        def slowed(*a,**k):
+            result=original(*a,**k)
+            if when(*a):
+                late[0]+=3600;reached.append(name)
+                if then:then()
+            return result
+        clock=SimpleNamespace(monotonic=lambda:time.monotonic()+late[0],time=lambda:time.time()+late[0])
+        for scope in (mock.patch.object(u,'time',clock),mock.patch.object(owner,name,slowed)):
+            scope.start();self.addCleanup(scope.stop)
+        return reached
+
+    def test_busy_computer_that_outlasts_the_approval_window_still_uninstalls_after_the_journal(self):
+        reached=self.slow(u,'_write_journal')
+        result=self.run_uninstall()
+        self.assertEqual(reached,['_write_journal']);self.assertTrue(result['ok'],result)
+        self.assertFalse(self.target.exists());self.assertEqual(market.read_installed(self.st),[])
+
+    def test_busy_computer_that_outlasts_the_approval_window_still_uninstalls_after_the_move(self):
+        reached=self.slow(u.os,'rename',lambda src,dst,*a:'-uninstall-' in str(dst))
+        result=self.run_uninstall()
+        self.assertEqual(reached,['rename']);self.assertTrue(result['ok'],result)
+        self.assertFalse(self.target.exists());self.assertEqual(market.read_installed(self.st),[])
+        self.assertFalse((self.st.root/'plaza/uninstall-journal.json').exists())
+
+    def test_approval_that_waited_too_long_before_work_starts_writes_nothing(self):
+        import contextlib
+        lock=self.st.file_lock;armed=[];state=self.st.root/'plaza'
+        def tree():return {str(p.relative_to(state)):p.read_bytes() if p.is_file() else None for p in state.rglob('*')}
+        reached=self.slow(self,'waited')
+        @contextlib.contextmanager
+        def slow_lock(name):
+            with lock(name):
+                if armed and name=='plaza-installed':self.waited()
+                yield
+        before=tree()
+        with mock.patch.object(self.st,'file_lock',slow_lock):
+            result=self.run_uninstall(during=lambda:armed.append(1))
+        self.assertEqual(reached,['waited']);self.assertFalse(result['ok']);self.assertEqual(result['why'],'authority_changed')
+        self.assertEqual(tree(),before);self.assertTrue(self.target.is_dir())
+
+    def waited(self):
+        """Stands for waiting on another process's lock."""
+
+    def test_device_revoked_halfway_on_a_busy_computer_still_refuses_and_restores(self):
+        before=(self.st.root/'plaza/installed.json').read_bytes()
+        reached=self.slow(u.os,'rename',lambda src,dst,*a:'-uninstall-' in str(dst),lambda:self.st.remove_device(self.phone.did))
+        result=self.run_uninstall()
+        self.assertEqual(reached,['rename']);self.assertEqual(result['why'],'authority_changed')
+        self.assertTrue((self.target/'AGENTS.md').is_file());self.assertEqual((self.st.root/'plaza/installed.json').read_bytes(),before)
+        self.assertFalse((self.st.root/'plaza/uninstall-journal.json').exists())

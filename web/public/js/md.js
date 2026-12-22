@@ -7,7 +7,7 @@
 // http: or mailto: only, open with rel="noopener noreferrer", and a link whose words are not its address shows the real
 // host after them (small, .lhost): a link whose words say bank.com but which goes to evil.example reads "bank.com (evil.example)".
 import { SVG } from './icons.js';   // 0.26.9 #432: the code block's copy glyph
-const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", image: "image", tapCopy: "Click to copy", details: "Details" } };
+const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", image: "image", tapCopy: "Click to copy", details: "Details", choosePreparing: "Preparing options…" } };
 // md.js — a small, safe Markdown subset for the agent's words (M1.5-pwa-md-ptt).
 //
 // The agent's text is untrusted input: it quotes web pages, files and tool
@@ -502,7 +502,31 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
     return node([rest, ...lines.slice(i + 1, k), last.slice(0, -close.length)].join("\n"), k + 1);
   }
 
-  function parseBlocks(lines, depth, ranges) {
+  // While the object streams, hide it until its top-level component can be identified.
+  // Track quoted strings and nesting so an option labelled "component" cannot select a renderer.
+  function mayBePendingChoose(code) {
+    if (!/^\s*(?:\{|$)/.test(code)) return false;
+    let level = 0, key = false, colon = false;
+    for (const token of code.matchAll(/"(?:[^"\\]|\\[\s\S])*"|[{}\[\]:,]/g)) {
+      const value = token[0];
+      if (level === 1) {
+        if (colon) {
+          if (value[0] !== '"') return false;
+          try { return JSON.parse(value) === "choose"; } catch { return false; }
+        }
+        if (value === ":" && key) { colon = true; continue; }
+        // A string is a key only if the next non-space byte is a colon.
+        if (value[0] === '"' && /^\s*:/.test(code.slice(token.index + value.length))) {
+          try { key = JSON.parse(value) === "component"; } catch { key = false; }
+        } else { key = false; }
+      }
+      if (value === "{" || value === "[") level++;
+      if (value === "}" || value === "]") level--;
+    }
+    return true;
+  }
+
+  function parseBlocks(lines, depth, ranges, streaming = false) {
     const out = [];
     const mc = {};                                   // P57: mathBlock's scan caches for these lines
     let i = 0;
@@ -521,14 +545,17 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
       if (m) {
         const ind = m[1].length, fch = m[2][0], flen = m[2].length, lang = m[3] || "";
         const body = [];
+        let closed = false;
         i++;
         while (i < lines.length) {
           const cm = /^( {0,3})(`{3,}|~{3,})\s*$/.exec(lines[i]);
-          if (cm && cm[2][0] === fch && cm[2].length >= flen) { i++; break; }
+          if (cm && cm[2][0] === fch && cm[2].length >= flen) { i++; closed = true; break; }
           body.push(lines[i].replace(new RegExp("^ {0," + ind + "}"), ""));
           i++;
         }
-        out.push({ tag: "pre", lang, code: body.join("\n") });
+        const code = body.join("\n");
+        if (streaming && !closed && lang.toLowerCase() === "agentj" && mayBePendingChoose(code)) out.push({ tag: "choosePending" });
+        else out.push({ tag: "pre", lang, code });
         continue;
       }
 
@@ -550,13 +577,13 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
         }
         out.push({ tag: "blockquote",
                    children: depth >= MAX_DEPTH ? [{ tag: "p", children: [text(inner.join("\n"))] }]
-                                                : parseBlocks(inner, depth + 1) });
+                                                : parseBlocks(inner, depth + 1, undefined, streaming) });
         continue;
       }
 
       m = RE.item.exec(line);
       if (m && !RE.blank.test(m[4])) {
-        const res = parseList(lines, i, depth);
+        const res = parseList(lines, i, depth, streaming);
         out.push(res.node); i = res.next; continue;
       }
 
@@ -609,7 +636,7 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
     return out;
   }
 
-  function parseList(lines, i, depth) {
+  function parseList(lines, i, depth, streaming) {
     const first = RE.item.exec(lines[i]);
     const baseIndent = first[1].length;
     const ordered = /\d/.test(first[2]);
@@ -645,7 +672,7 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
       // trailing blank before the next sibling makes the list loose
       if (i < lines.length && RE.blank.test(lines[i - 1] || "x")) loose = loose || !!RE.item.exec(lines[i]);
       const kids = depth >= MAX_DEPTH ? [{ tag: "p", children: [text(body.join("\n"))] }]
-                                      : parseBlocks(body, depth + 1);
+                                      : parseBlocks(body, depth + 1, undefined, streaming);
       list.children.push({ tag: "li", children: kids });
       // skip blank lines between siblings
       let k = i;
@@ -659,14 +686,14 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
     return { node: list, next: i };
   }
 
-  function parse(src, opts) {
+  function parse(src, opts, streaming = false) {
     if (src == null) return [];
     noMath = !!opts && opts.math === false;
     let s = String(src).replace(/\r\n?/g, "\n").replace(/\u0000/g, "�");
     let tail = "";
     if (s.length > MAX_INPUT) { tail = s.slice(MAX_INPUT); s = s.slice(0, MAX_INPUT); }
     cellBudget = MAX_CELLS; linkWork = 0; clearCodeCache();
-    const out = parseBlocks(s.split("\n").map(detab), 0);
+    const out = parseBlocks(s.split("\n").map(detab), 0, undefined, streaming);
     if (tail) out.push({ tag: "p", children: [text(tail)] });
     clearCodeCache(); noMath = false;
     return out;
@@ -691,11 +718,11 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
       const base = full ? 0 : offset, tail = next.slice(base);
       metrics.parsedUnits += tail.length;
       let parsed, ranges = [], lines = tail.split("\n").map(detab);
-      if (full) parsed = parse(next, opts);
+      if (full) parsed = parse(next, opts, !finish);
       else {
         noMath = !!opts && opts.math === false;
         cellBudget = prefixCells; linkWork = prefixWork; clearCodeCache();
-        try { parsed = parseBlocks(lines, 0, ranges); }
+        try { parsed = parseBlocks(lines, 0, ranges, true); }
         finally { clearCodeCache(); noMath = false; }
       }
       const all = full ? parsed : fixed.concat(parsed);
@@ -869,6 +896,15 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
       budget.left--;
       if (n.tag === "pre") { parent.appendChild(n.lang === "details" ? detailsBlock(n, doc) : codeBlock(n, doc)); continue; }
       if (n.tag === "math") { parent.appendChild(mathEl(n, doc)); continue; }
+      if (n.tag === "choosePending") {
+        const p = doc.createElement("p");
+        p.className = "rc-choose-preparing";
+        p.setAttribute("data-aj-owner", "aj-prose");
+        p.setAttribute("role", "status");
+        p.textContent = LABELS.choosePreparing;
+        parent.appendChild(p);
+        continue;
+      }
       if (n.tag === "rlink") {                       // P368: <span class="rlink" data-say="…"> + the label
         const sp = doc.createElement("span");
         sp.className = "rlink";

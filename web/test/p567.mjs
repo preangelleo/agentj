@@ -21,7 +21,8 @@ try{
     // WebKit's Linux audio backend is absent in this fixture; no gesture needs to initialize audio.
     await page.addInitScript(()=>{window.Audio=undefined;window.AudioContext=undefined;window.webkitAudioContext=undefined;});
     await page.goto(fake.newPairing(web.url+'?lang='+lang));
-    await page.waitForFunction(()=>document.body.dataset.conn==='approval'||document.body.dataset.phase==='awaiting-approval'||document.getElementById('pair-code')?.textContent, null,{timeout:1000}).catch(()=>{});
+    // approve() only reaches a device that has said hello: wait for the page's own pairing state, not for a fixed second
+    await page.waitForFunction(()=>window.__ajState==='awaiting-approval',null,{timeout:30000});
     await fake.approve();
     // waitForFunction polls synchronously in this runtime: a Promise itself is truthy.
     const loadWaitModules=()=>page.evaluate(async()=>{window.__p567Session=await import('./js/session.js');window.__p567Forward=await import('./js/forward-choice.js');});
@@ -49,6 +50,8 @@ try{
      assert.ok((await page.locator('#toast').textContent()).length>10);
      // Long hold is a hint, and must not execute a command.
      const go=page.locator('#rs-cmd-doctor');await go.scrollIntoViewIfNeeded();const gr=await go.boundingBox();
+     // On a wide screen the previous notice floats over this row until it times out; press the button only once it is on top.
+     await page.waitForFunction(([x,y])=>!!document.elementFromPoint(x,y)?.closest('#rs-cmd-doctor'),[gr.x+gr.width/2,gr.y+gr.height/2],{timeout:15000});
      await page.mouse.move(gr.x+gr.width/2,gr.y+gr.height/2);await page.mouse.down();await page.waitForTimeout(650);await page.mouse.up();
      assert.ok((await page.locator('#toast').textContent()).includes('agentj doctor'));
      assert.equal(await page.locator('#rs-cmd-head').count(),0);

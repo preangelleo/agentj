@@ -34,7 +34,8 @@ try {
     await waitFor(p, `!!document.getElementById('fr-open-devices')`);
     check(await evaluate(p, `document.getElementById('fr-list').textContent.includes(${JSON.stringify(lang === 'zh' ? '我的设备' : 'My devices')})`), `${tag}: My devices heading`);
     check(await evaluate(p, `!!document.querySelector('#fr-open-devices .fr-dot')`), `${tag}: unread dot on the group row`);
-    check(await evaluate(p, `document.querySelector('#fr-open-devices').closest('li').previousElementSibling.textContent`) === (lang === 'zh' ? '我的设备' : 'My devices'), `${tag}: group row first under My devices`);
+    // P0284 (p0284.so.devicesHeading): the heading now says whose devices these are, 「我的设备（同主人）」
+    check(await evaluate(p, `document.querySelector('#fr-open-devices').closest('li').previousElementSibling.textContent`) === (lang === 'zh' ? '我的设备（同主人）' : 'My devices (same owner)'), `${tag}: group row first under My devices`);
     await shot(p, `${tag}-list`);
     await evaluate(p, `document.getElementById('fr-open-devices').click()`);
     await waitFor(p, `!!document.getElementById('fr-gsay') && document.querySelectorAll('#fr-gmsgs li').length===3`);

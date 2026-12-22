@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // P559 追加 (chairman 17:13 / 17:16): Settings → the device-unlock row, the real web client against fakehost.mjs, own headless
-// Chromium (never :9222). iPhone = 「本机 Face ID」 with a face icon; Mac and Android / HarmonyOS (a Huawei Pad in desktop
-// mode included) = 「本机 Touch ID」 with a fingerprint icon; every one carries the same small explanation line as the rows
+// Chromium (never :9222). iPhone = 「本机 Face ID」 with a face icon; Mac = 「本机 Touch ID」 and Android / HarmonyOS (a Huawei
+// Pad in desktop mode included) = 「本机指纹或面容」 (P0284), both with a fingerprint icon; every one carries the same small explanation line as the rows
 // above and below it (遥控器管理 · 转移席位), never 「屏幕锁」 as its title.
 // Shots: 390 × 844 (Mac 1440 × 900) zh dark + en light, states local / none →
 //   reports/qa/p559/row/<phase>/<os>-<state>-<scheme>-<lang>.png   (P559_PHASE=before for the pre-change tree)
@@ -21,7 +21,8 @@ const UA = {
   huawei: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36',
   mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36',
 };
-const WANT = { ios: ['Face ID', 'face'], huawei: ['Touch ID', 'finger'], mac: ['Touch ID', 'finger'] };
+// P0284 (phone-env.js bioLabel): Android / HarmonyOS says its own name, 「指纹或面容」, never Apple's Touch ID or Face ID.
+const WANT = { ios: ['Face ID', 'face'], huawei: [{ zh: '指纹或面容', en: 'fingerprint or face' }, 'finger'], mac: ['Touch ID', 'finger'] };
 const web = await startWebServer({ port: 0, relayCsp: 'ws://127.0.0.1:*' });
 const fake = await startFakeHost();
 const B = await launch();
@@ -51,8 +52,8 @@ try {
           sub: sub && sub.getClientRects().length ? sub.textContent : '', subSize: sub ? getComputedStyle(sub).fontSize : '',
           navSize: nav ? getComputedStyle(nav).fontSize : '', btn: !document.getElementById('set-pk-setup').hidden }; })()`);
       const tag = `${os} ${s} ${lang} ${JSON.stringify(r)}`;
-      const [name, icon] = WANT[os];
-      check(r.title.includes(name) && !/屏幕锁|screen lock|指纹或人脸|fingerprint or face/i.test(r.title), tag + ': title names ' + name);
+      const [want, icon] = WANT[os], name = want[lang] || want, android = os === 'huawei';
+      check(r.title.includes(name) && !(android ? /屏幕锁|screen lock|指纹或人脸|Touch ID|Face ID/i : /屏幕锁|screen lock|指纹或人脸|指纹或面容|fingerprint or face/i).test(r.title), tag + ': title names ' + name);
       check(r.icon === icon, tag + ': ' + icon + ' icon');
       check(r.sub.includes('Face ID') && r.sub.includes('Touch ID') && /屏幕锁|screen lock/.test(r.sub), tag + ': the explanation line names all three');
       check(r.subSize === r.navSize, tag + ': explanation in the same small type as 遥控器管理');

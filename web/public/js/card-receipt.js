@@ -61,13 +61,12 @@ function live(probe) {
     Date.now() < probe.card.deadline && performance.now() < probe.expires;
 }
 
-export function visible(element, rounded = false) {
+export function visible(element, rounded = false, bounds = element?.getBoundingClientRect()) {
   if (!element || element.closest('[hidden],[inert],[aria-hidden="true"]')) return false;
   for (let current = element; current; current = current.parentElement) {
     const style = getComputedStyle(current);
     if (style.visibility !== 'visible' || Number(style.opacity) <= 0) return false;
   }
-  const bounds = element.getBoundingClientRect();
   const view = window.visualViewport;
   const left = view?.offsetLeft ?? 0, top = view?.offsetTop ?? 0;
   if (bounds.width < 2 || bounds.height < 2 || bounds.left < left || bounds.top < top ||
@@ -85,6 +84,19 @@ export function visible(element, rounded = false) {
     : [[.03, .03], [.97, .03], [.5, .5], [.03, .97], [.97, .97]];
   return samples.every(([x, y]) =>
     element.contains(document.elementFromPoint(bounds.left + x * bounds.width, bounds.top + y * bounds.height)));
+}
+
+/** Every drawn line of `element`'s text is visible. A heading's block box spans the card, so a corner button may
+ * overlap its empty right end without covering a word. */
+export function visibleText(element) {
+  if (!element) return false;
+  const range = document.createRange(), box = element.getBoundingClientRect();
+  range.selectNodeContents(element);
+  const lines = [...range.getClientRects()].map(line => {
+    const top = Math.max(line.top, box.top), bottom = Math.min(line.bottom, box.bottom);
+    return { left: line.left, right: line.right, top, bottom, width: line.width, height: bottom - top };
+  });
+  return lines.length > 0 && lines.every(line => visible(element, false, line));
 }
 
 function displayed(probe) {

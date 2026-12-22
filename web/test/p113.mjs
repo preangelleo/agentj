@@ -100,8 +100,10 @@ try {
           await waitFor(p, `!!document.getElementById('lt') && !document.getElementById('lt').hidden`);
           assert.equal(await ev(p, `document.getElementById('lt-title').textContent`), lang === 'zh' ? '每周竞品简报' : 'Weekly competitor brief');
           const text = await ev(p, `document.getElementById('lt-box').textContent`);
-          for (const s of lang === 'zh' ? ['要关注哪三家竞品', '还要配置的', '可选项（1）', '启用定时：每周一 09:00（Asia/Tokyo）', '这不是付款'] :
-            ['Which three competitors', 'Still to set up', 'Optional (1)', 'Turn on the schedule: Mondays 09:00 (Asia/Tokyo)', 'does not approve paying'])
+          // 0.33.0 zero-intercept (PRODUCT_SPEC 「隧道服务提供商与安全设置」): lt.clause.safe states that Agent J does not stop tool
+          // calls (payments included) and where the owner forbids one; the former 「这不是付款…」 promise is gone.
+          for (const s of lang === 'zh' ? ['要关注哪三家竞品', '还要配置的', '可选项（1）', '启用定时：每周一 09:00（Asia/Tokyo）', 'Agent J 不拦工具调用'] :
+            ['Which three competitors', 'Still to set up', 'Optional (1)', 'Turn on the schedule: Mondays 09:00 (Asia/Tokyo)', "Agent J doesn't stop tool calls"])
             assert.ok(text.includes(s), s);
           let L = await layout(p);
           assert.equal(L.pw, 0, 'no secret field on the card');

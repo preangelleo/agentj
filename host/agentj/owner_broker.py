@@ -304,6 +304,8 @@ class Broker:
             if provenance.owner_channel(row['source']) == 'wechat':
                 origin_binding = getattr(execution.send, 'wechat_file_binding', None)
             if why := file_show.source_refusal(host, req, row['source'], execution.send, origin_binding):
+                if 'delivery' not in req and await self._owed(row, req):
+                    return {'behavior': 'deny', 'message': file_show.OWED_HINT}
                 fallback = file_show.OWNER_HINT if 'delivery' not in req else file_show.SEND_FAILURE_HINTS['no_owner_session']
                 return {'behavior': 'deny', 'message': file_show.WECHAT_FILE_HINTS.get(why) or file_show.SEND_FAILURE_HINTS.get(why, fallback)}
             path = os.path.abspath(os.path.join(req['cwd'], os.path.expanduser(req['path'])))
@@ -357,6 +359,18 @@ class Broker:
                 return {'behavior':'deny', 'message':'Cannot read grant plan inside session folder'}
         row.update(request=req, admitted=True, ticket=secrets.token_hex(16), check=live)
         return {'behavior':'allow', 'updatedInput':inp}
+
+    async def _owed(self, row, req):
+        """The command stays refused. An oversized file the owner asked for from their own verified channel is still
+        noted, so the host sends it after the reply, exactly as it does for a file link in that same reply."""
+        from . import file_show
+        from .attachment_delivery import remember
+        host, execution = self.xfer.svc.host, row['execution']
+        if not provenance.owner_intent(row['source'], execution.send):
+            return False
+        result = await asyncio.to_thread(file_show.page_preflight, host, req, row['project_root'])
+        return bool(result and execution.live and execution.send is getattr(host.agent, 'cur_send', None)
+                    and remember(host, result, req))
 
     async def _approve_feedback(self, row, tool, inp, gone):
         from . import approval_review, feedback_native, policy_registry
@@ -566,7 +580,7 @@ class Broker:
             self._publish(row['ticket'], stored, final=not waiting)
         if notice and not wechat and result.get('why') == 'too_big':
             from .attachment_delivery import remember
-            notice = not remember(self.xfer.svc.host, result)
+            notice = not remember(self.xfer.svc.host, result, row['request'])
         if notice:
             self._notify(row, result)
         if waiting and row.get('ticket') in self.file_results:
@@ -716,7 +730,7 @@ class Broker:
                 return denied or file_show.failure('native_admission_expired')
             if result:
                 from .attachment_delivery import remember
-                remember(self.xfer.svc.host, result)
+                remember(self.xfer.svc.host, result, req)
                 # Consumed: a corrected retry gets its own admission instead of an ambiguous pair.
                 self.calls.pop(next((c for c, r in self.calls.items() if r is row), None), None)
                 return result

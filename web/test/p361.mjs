@@ -93,11 +93,14 @@ export async function runP361({ B, web, fake, out = OUT }) {
       await evaluate(p, `import('./js/settings.js').then(m=>{m.openRescue();return true})`);
       await waitFor(p, `!${$('settings')}.hidden && !${$('rs-cmds')}.hidden`);
 
-      // P438: the phone-only sequence comes before the command rows, and both useful actions are recommended.
+      // P438 as it reads today (p438.order; #585 made 「一键修复」 the page's first and primary action): the note above the rows sends
+      // the owner to that button and says no terminal command is needed. The old text (Stop → doctor --reconnect → 0.25.1a1) and the
+      // 「推荐」 on 重启服务 are gone from the product; 「推荐」 stays on the reconnect row only.
       await evaluate(p, `document.getElementById('rs-cmds').open=true`);
-      const guidance = await evaluate(p, `({text:document.getElementById('rs-repair-order').textContent, top:document.getElementById('rs-repair-order').getBoundingClientRect().top, rows:document.getElementById('rs-cmd-list').getBoundingClientRect().top, reconnect:document.querySelector('[data-cmd="reconnect"]').textContent, restart:document.getElementById('rs-restart').textContent})`);
-      check(guidance.text.includes('Stop') && guidance.text.includes('agentj doctor --reconnect') && guidance.text.includes('0.25.1a1') && guidance.top < guidance.rows, 'phone-only order above commands ' + tag);
-      check(guidance.reconnect.includes(lang === 'zh' ? '推荐' : 'Recommended') && guidance.restart.includes(lang === 'zh' ? '推荐' : 'Recommended'), 'reconnect and restart recommended ' + tag);
+      const guidance = await evaluate(p, `({text:document.getElementById('rs-repair-order').textContent, top:document.getElementById('rs-repair-order').getBoundingClientRect().top, rows:document.getElementById('rs-cmd-list').getBoundingClientRect().top, reconnect:document.querySelector('[data-cmd="reconnect"]').textContent, recommended:[...document.querySelectorAll('#rs-cmd-list .rscmd')].filter(n=>/推荐|Recommended/.test(n.textContent)).map(n=>n.dataset.cmd).join(), repair:document.getElementById('rs-repair-go').textContent.trim(), repairTop:document.getElementById('rs-repair-go').getBoundingClientRect().top})`);
+      check(guidance.text === (lang === 'zh' ? '没回应时，先点上面的「一键修复」，不需要到终端执行命令。下面这些终端指令留给熟悉终端的人。' : 'No answer? Tap One-tap repair above first; no terminal command needed. The terminal commands below are for people who know the terminal.') && guidance.repairTop < guidance.top && guidance.top < guidance.rows, 'repair guidance: below the button it names, above the commands ' + tag + ' ' + JSON.stringify(guidance));
+      check(guidance.text.includes(guidance.repair), 'the guidance names the button as it is labelled ' + tag + ' ' + guidance.repair);
+      check(guidance.reconnect.includes(lang === 'zh' ? '推荐' : 'Recommended') && guidance.recommended === 'reconnect', 'reconnect is the one recommended command ' + tag);
 
       // ---- the rows: the host's whitelist only, each copyable + 「执行」
       const rows = await evaluate(p, `[...document.querySelectorAll('#rs-cmd-list .rscmd')].map(li=>({n:li.dataset.cmd,code:li.querySelector('code').textContent,cc:li.querySelector('code').hasAttribute('data-cc'),note:li.querySelector('small').textContent,b:li.querySelector('.rscmdgo').textContent,aria:li.querySelector('.rscmdgo').getAttribute('aria-label')}))`);
@@ -148,7 +151,14 @@ export async function runP361({ B, web, fake, out = OUT }) {
         const n='switch_'+h, count=H.ran.length;
         await click('rs-cmd-'+n);await waitFor(p, `!${$('confirm')}.hidden`);
         check(await evaluate(p, `${$('confirm')}.textContent.includes('agentj agent switch ${h} --force')`), 'forced switch sheet '+h+' '+tag);
-        await click('confirm-yes');await waitFor(p, `!!${$('rs-cmd-out-text')}`);
+        await click('confirm-yes');
+        // P555: a switch leaves Settings at once so the chat's progress and rollback page show; the result waits in 紧急修复.
+        await waitFor(p, `${$('settings')}.hidden`);
+        for(let i=0;i<200&&H.ran.length===count;i++)await sleep(50);
+        await waitFor(p, `import('./js/cmdrun.js').then(m=>m._debug().R?.st==='done')`);
+        await evaluate(p, `import('./js/settings.js').then(m=>{m.openRescue();return true})`);
+        await waitFor(p, `!${$('settings')}.hidden && !!${$('rs-cmd-out-text')}`);
+        await evaluate(p, `${$('rs-cmds')}.open=true`);
         check(H.ran.length===count+1&&H.ran.at(-1)===n&&H.calls.at(-1).sigOk&&H.calls.at(-1).fa,'signed forced switch '+h+' '+tag);
         await click('rs-cmd-close');
       }

@@ -39,6 +39,10 @@ class Recovery(unittest.TestCase):
         self.st = State(Path(self.tmp.name)/'st'); self.st.init()
         env=patch.dict(os.environ, {'HOME':self.tmp.name,'AGENTJ_STATE_DIR':str(self.st.root),'AGENTJ_SERVICE_NAME':'aj.p76.test'})
         env.start();self.addCleanup(env.stop)
+        # The old service is stopped. Without a systemd user manager `status` says "unknown", which wait_ready rightly
+        # treats as maybe-running and waits READY_LIMIT (600 s) for; the tests must not depend on the machine's manager.
+        old=patch.object(service,'status',return_value={'installed':False,'active':'inactive'})
+        old.start();self.addCleanup(old.stop)
     def test_manager_jobs_have_no_secrets_and_no_parent_process(self):
         with patch.dict(os.environ, {'CLAUDE_CODE_OAUTH_TOKEN':'fixture-secret'}):
             with patch.object(service,'platform',return_value='linux'),patch.object(service_recovery.subprocess,'run',return_value=Mock(returncode=0)) as run:
@@ -91,7 +95,7 @@ class Recovery(unittest.TestCase):
                 script=Path(self.tmp.name)/('caller-'+mode+'.py')
                 worker=Path(self.tmp.name)/('worker-'+mode+'.py')
                 active=Path(self.tmp.name)/('active-'+mode)
-                worker.write_text("import os,sys,signal\nfrom pathlib import Path\nsys.path.insert(0,"+repr(host)+")\nfrom agentj import service_recovery,__version__\nfrom agentj.state import State\nparent=int(sys.argv[1])\nst=State(Path("+repr(str(self.st.root))+"))\ndef install(st):\n    os.killpg(parent,signal.SIGTERM)\n    Path("+repr(str(active))+").write_text(__version__)\nraise SystemExit(service_recovery.run(st,__version__,install=install,status=lambda:{'active':'active'}))\n")
+                worker.write_text("import os,sys,signal\nfrom pathlib import Path\nsys.path.insert(0,"+repr(host)+")\nfrom agentj import service,service_recovery,__version__\nfrom agentj.state import State\nservice.status=lambda:{'installed':False,'active':'inactive'}\nparent=int(sys.argv[1])\nst=State(Path("+repr(str(self.st.root))+"))\ndef install(st):\n    os.killpg(parent,signal.SIGTERM)\n    Path("+repr(str(active))+").write_text(__version__)\nraise SystemExit(service_recovery.run(st,__version__,install=install,status=lambda:{'active':'active'}))\n")
                 script.write_text("import subprocess,sys,os,time\np=subprocess.Popen([sys.executable,"+repr(str(worker))+",str(os.getpid())],start_new_session=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\ntime.sleep(30)\n")
                 caller=subprocess.Popen([sys.executable,str(script)],start_new_session=True)
                 try:

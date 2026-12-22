@@ -32,6 +32,7 @@ LOCK = "accounts.lock"
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 TOKEN_RE = re.compile(rb"sk-ant-oat0[12]-[A-Za-z0-9_\-]{40,400}")
 ID_RE = re.compile(r"[0-9a-f]{8}")
+RM_SECS = 30.0                   # one slot's removal; what is left then stays as `leftover`
 MAIN = {"zh": "主号", "en": "Main"}         # the account that was in use before the first new one was added
 FILE_MAX = 64 * 1024
 SLOT_MAX = 256 * 1024
@@ -432,29 +433,99 @@ def discard_slot(root, h: str, iid: str) -> None:
         os.close(fd)
 
 
-def _rmtree_at(dfd: int, name: str, depth: int = 0) -> None:
-    """Never follows a symlink."""
+def _is_cred(name: str) -> bool:
+    """Codex's login, its MCP logins, copies and temp files of them (auth_rescue.CodexFlow, _write_at) in a slot's top folder."""
+    return name.lower().lstrip(".").startswith(("auth", "credential", "secret", "agentj-p258-"))
+
+
+def _rmtree_at(dfd: int, name: str) -> None:
+    """The login first, then the rest at any depth. Never follows a symlink. What cannot be removed stays (no error)."""
     try:
-        sfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | _NOFOLLOW, dir_fd=dfd)
+        top = os.open(name, os.O_RDONLY | os.O_DIRECTORY | _NOFOLLOW, dir_fd=dfd)
     except FileNotFoundError:
         return
     except OSError:
         _unlink_at(dfd, name)
         return
     try:
-        for e in os.listdir(sfd):
-            try:
-                is_dir = stat.S_ISDIR(os.stat(e, dir_fd=sfd, follow_symlinks=False).st_mode)
-            except FileNotFoundError:
-                continue
-            if is_dir and depth < 8:
-                _rmtree_at(sfd, e, depth + 1)
-            else:
-                _unlink_at(sfd, e)
+        with contextlib.suppress(OSError):
+            os.fchmod(top, 0o700)
+        for e in filter(_is_cred, os.listdir(top)):
+            with contextlib.suppress(OSError):
+                _unlink_at(top, e)
+        end, moved = time.monotonic() + RM_SECS, True
+        while moved and time.monotonic() < end:
+            moved = False
+            for e in os.listdir(top):
+                moved = _drop_at(top, e) or moved
+                if time.monotonic() > end:
+                    break
     finally:
-        os.close(sfd)
+        os.close(top)
     with contextlib.suppress(OSError):
         os.rmdir(name, dir_fd=dfd)
+
+
+def _drop_at(top: int, name: str) -> bool:
+    """Remove one entry of `top`; a folder's own sub-folders move up into `top` (a later pass takes them), so neither the
+    depth of the tree nor the number of open folders grows (12-22: Codex plugin caches are deeper than 8). → anything changed."""
+    done = False
+    try:
+        if not stat.S_ISDIR(os.stat(name, dir_fd=top, follow_symlinks=False).st_mode):
+            os.unlink(name, dir_fd=top)
+            return True
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | _NOFOLLOW, dir_fd=top)
+    except OSError:
+        return False
+    try:
+        with contextlib.suppress(OSError):
+            os.fchmod(fd, 0o700)               # read-only cache folders
+        for e in os.listdir(fd):
+            with contextlib.suppress(OSError):
+                if stat.S_ISDIR(os.stat(e, dir_fd=fd, follow_symlinks=False).st_mode):
+                    sub = os.open(e, os.O_RDONLY | os.O_DIRECTORY | _NOFOLLOW, dir_fd=fd)
+                    try:
+                        os.fchmod(sub, 0o700)
+                    finally:
+                        os.close(sub)
+                    os.rename(e, ".rm-" + secrets.token_hex(8), src_dir_fd=fd, dst_dir_fd=top)
+                else:
+                    os.unlink(e, dir_fd=fd)
+                done = True
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+    with contextlib.suppress(OSError):
+        os.rmdir(name, dir_fd=top)
+        done = True
+    return done
+
+
+def _slot_left(root, h: str, iid: str) -> str | None:
+    """After discard_slot: None = nothing left · "files" = only leftovers without a login · "login" = a credential (or unknown)."""
+    try:
+        fd = _open_dir(root, (DIR, h), create=False)
+    except FileNotFoundError:
+        return None
+    except (OSError, AccountError):
+        return "login"
+    try:
+        try:
+            info = os.stat(iid + ".token" if h == "claude" else iid, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        if h == "claude" or not stat.S_ISDIR(info.st_mode):
+            return "login"
+        sfd = os.open(iid, os.O_RDONLY | os.O_DIRECTORY | _NOFOLLOW, dir_fd=fd)
+        try:
+            return "login" if any(map(_is_cred, os.listdir(sfd))) else "files"
+        finally:
+            os.close(sfd)
+    except OSError:
+        return "login"
+    finally:
+        os.close(fd)
 
 
 def commit_codex(root, iid: str, name, lang: str = "zh", *, bound_live=None) -> dict:
@@ -486,7 +557,13 @@ def commit_codex(root, iid: str, name, lang: str = "zh", *, bound_live=None) -> 
         d["harness"]["codex"]["items"].append(item)
         if bound_live is not None and not bound_live():
             raise AccountError("cancelled")
-        _save(root, d)
+        try:
+            _save(root, d)
+        except BaseException:             # not registered: no login may stay behind without a row
+            with contextlib.suppress(OSError, AccountError):
+                if not any(i.get("id") == iid for i in load(root)["harness"]["codex"]["items"]):
+                    discard_slot(root, "codex", iid)
+            raise
     return public(item)
 
 
@@ -855,7 +932,7 @@ def rename_sync(root, h: str, ref, new) -> dict:
 
 
 def remove_sync(root, h: str, ref) -> dict:
-    """Never the account in use; slot first, then the row."""
+    """Never the account in use; slot first, then the row. Leftover cache files never keep the row (`leftover`)."""
     with _locked(root):
         d = load(root)
         it = find(d, h, ref)
@@ -866,15 +943,12 @@ def remove_sync(root, h: str, ref) -> dict:
             return {"ok": False, "why": "active"}
         with contextlib.suppress(OSError):
             discard_slot(root, h, it["id"])
-        slot = Path(root) / DIR / h / (it["id"] + ".token" if h == "claude" else it["id"])
-        try:
-            os.lstat(slot)
+        left = _slot_left(root, h, it["id"])
+        if left == "login":
             return {"ok": False, "why": "io"}      # F4: keep the row while its credential exists
-        except FileNotFoundError:
-            pass
         hd["items"] = [i for i in hd["items"] if i["id"] != it["id"]]
         _save(root, d)
-    return {"ok": True, "id": it["id"], "name": it["name"]}
+    return {"ok": True, "id": it["id"], "name": it["name"], **({"leftover": True} if left else {})}
 
 
 # ------------------------------------------------------------------ serve side (phone wire + heartbeat.sock)
@@ -1207,6 +1281,8 @@ async def phone(host, s, t: str, obj: dict) -> dict:
     out = {"ok": bool(res.get("ok")), "view": view}
     if res.get("why"):
         out["why"] = res["why"]
+    if res.get("leftover"):
+        out["leftover"] = True
     if res.get("conflict"):
         out["conflict"] = res["conflict"]
         out["conflict_sources"] = res.get("conflict_sources", {})
@@ -1424,7 +1500,9 @@ def cmd_account(a) -> None:
         req["name"] = a.name
     res = _call(req)
     if not res.get("ok"):
-        sys.exit(("failed: " if lang == "en" else "没成功：") + why_text(res, lang))
+        why = (("its stored login could not be deleted, so the account stays listed; try again" if lang == "en" else
+                "登录凭据没删掉，账号先留在列表里，请再试一次") if c == "remove" and res.get("why") == "io" else why_text(res, lang))
+        sys.exit(("failed: " if lang == "en" else "没成功：") + why)
     if c == "use":
         if res.get("same"):
             print(f"{LABEL[a.harness]}: " + ("already in use" if lang == "en" else "已经是这个账号"))
@@ -1440,4 +1518,6 @@ def cmd_account(a) -> None:
         print((f"{LABEL[a.harness]} → 「{res.get('name')}」" + (f" · {tail.get(res.get('restart'), '')}" if tail.get(res.get("restart")) else "")
                + (" · running background tasks finish on the old account" if lang == "en" else " · 正在跑的后台任务用完旧账号为止")))
         return
-    print(("done" if lang == "en" else "好了") + (f" · {res.get('name')}" if res.get("name") else ""))
+    print(("done" if lang == "en" else "好了") + (f" · {res.get('name')}" if res.get("name") else "")
+          + ((" · its login files are gone; some cache files are still on disk" if lang == "en" else " · 登录文件已删，还有些缓存文件没删干净")
+             if res.get("leftover") else ""))

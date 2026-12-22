@@ -143,6 +143,25 @@ function seal(pubB64u, hookId, plaintext) {
 config[url]=<URL> -f config[content_type]=json -f config[secret]="$(cat <secret_file>)" -f 'events[]=push'` (or the owner
 pastes URL + secret in Settings → Webhooks).
 
+**Only some actions / 只要指定动作.** Subscribing to `pull_request` also sends edits and labels. Add
+`--actions opened,ready_for_review,closed` to `create` or `update` and only those wake the main Agent. For another sender use
+`--wake-on <field>=<value>,<value>`, e.g. Stripe `--wake-on type=charge.refunded,checkout.session.completed`: one top-level field
+of the JSON body, exact match (case matters). `agentj hook update <id> --wake-all` removes the rule. A change applies to the
+next delivery and needs no card.
+- The rule is read only after the signature, replay and duplicate checks. It filters noise and never admits a request; a bad
+  signature is still refused.
+- A delivery outside the rule answers 200, counts toward the limits and is logged as skipped (`agentj hook logs <id>`, `show <id>`;
+  `logs <id> --show <delivery>` has the body). No wake, no phone push, no digest row, nothing for `wait`; a `once` hook stays open.
+- When unsure it wakes: no such field (GitHub `push` and `ping` have no `action`), or a body that is not a JSON object. So set the
+  GitHub content type to `application/json`; a form-encoded body always wakes.
+- Resending a skipped delivery after a rule change is still a duplicate; read it with `logs --show`.
+
+中文：GitHub 订阅 `pull_request` 时，改说明、加标签也会投递。`create` 或 `update` 加 `--actions opened,ready_for_review,closed`，
+就只有这些动作叫醒主 Agent；其他服务用 `--wake-on 字段=值1,值2`，按正文 JSON 的一个顶层字段比对，区分大小写。`update <id> --wake-all`
+取消规则。改完对下一条投递生效，不弹卡。规则在验签、防重放、去重之后才看，只减少打扰，不放行任何请求。不符合的照常回 200、计入额度和日志，
+标明「已按规则跳过」，不叫醒、不推手机、不进摘要，也不会用掉一次性 hook。字段缺失（如 `push`、`ping` 没有 `action`）或正文不是 JSON 对象时照常叫醒，
+所以 GitHub 的 content type 要选 `application/json`。改规则后重发一条已跳过的投递仍算重复，用 `logs <id> --show <投递号>` 看原文。
+
 ### A dispatched CEO waiting for something
 The parent writes `grants: {"hooks": {"max": 1, "life": ["once"], "ttl_max": 3600}}` into the order. Inside the order:
 `agentj hook create --preset callback --order <order id>` (or with `AGENTJ_ORDER_ID` set), give the URL to the outside
@@ -172,7 +191,7 @@ Give a plain-language receipt for immediate deliveries. Ordinary successes wait 
 ## Look, change, stop / 查看与撤销
 
 `agentj hook list [--all]` · `show <id>` (definition + last 10) · `logs <id> [--show <delivery>]` · `update <id> --name …
---target … --ttl 48h --ip … / --no-ip --enable/--disable --encrypt/--no-encrypt --notify … --notify-unit …` (opening up a resident hook again → the owner's card) ·
+--target … --ttl 48h --ip … / --no-ip --enable/--disable --encrypt/--no-encrypt --notify … --notify-unit … --actions … / --wake-on … / --wake-all` (opening up a resident hook again → the owner's card) ·
 `rotate <id> [--grace 24h]` (old secret still valid during the grace; a resident hook's rotate waits ≤ 2 min for the owner's card —
 run it with a Bash timeout of 180 s and tell the owner to confirm now; `not_approved` = nothing changed, run it again) · `revoke <id>` (at once; 410 afterwards) ·
 `test <id>` (signs one delivery like the real sender; no quota). The owner sees every live hook, recent deliveries and a

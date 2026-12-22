@@ -34,6 +34,10 @@
     "note": {"type": "string", "maxLength": 200, "description": "one line for the main Agent: what this hook is for"},
     "notify": {"enum": ["immediate", "digest"], "description": "immediate: every delivery wakes the main Agent; digest: routine status-ok reports wait for the 21:00 digest (failure, partial, asks for an action stay immediate)"},
     "notify_units": {"type": "object", "maxProperties": 64, "additionalProperties": {"enum": ["immediate", "digest"]}, "description": "per automation-report unit, when notify is digest"},
+    "wake": {"type": ["object", "null"], "additionalProperties": false, "required": ["field", "values"], "description": "wake rule, read after the signature check: only deliveries whose top-level JSON body field equals one of the values wake anyone; the rest are logged as skipped. A missing field or unreadable body wakes as usual. GitHub: field \"action\". Absent or null = every delivery wakes", "properties": {
+      "field": {"type": "string", "minLength": 1, "maxLength": 64},
+      "values": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"type": ["string", "number", "boolean"], "maxLength": 100}}
+    }},
     "created": {"type": "object", "readOnly": true},
     "approved": {"type": ["object", "null"], "readOnly": true},
     "state": {"enum": ["active", "pending", "used", "revoked", "expired"], "readOnly": true}

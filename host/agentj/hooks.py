@@ -6,6 +6,8 @@ Developer reference: documentation/notes/P0263-HOST-REFERENCE.md#hooks.
 from __future__ import annotations
 
 import base64
+import contextlib
+import copy
 import hashlib
 import hmac
 import ipaddress
@@ -49,6 +51,8 @@ SEAL_HEADER, SEAL_V = "X-AgentJ-Seal", "v1"
 SEAL_SUITE = "HPKE base · DHKEM(X25519, HKDF-SHA256) · HKDF-SHA256 · ChaCha20-Poly1305"
 SEAL_INFO = b"agentj-hook-seal-v1\n"
 KID_RE = re.compile(r"[A-Za-z0-9_-]{8}")
+WAKE_FIELD_MAX, WAKE_VALUE_MAX, WAKE_VALUES_MAX = 64, 100, 32
+SKIPPED = "skipped"                         # a delivery's result: checked and logged, but the hook's wake rule left everyone asleep
 ID_HEADERS = ("webhook-id", "idempotency-key", "x-request-id", "x-event-id", "svix-id")
 def owner_secret_paths(root, home: str) -> list[str]:
     """R-0081 r1: the default secret file of every hook registered as an owner channel (credential list, fence hides them)."""
@@ -199,6 +203,43 @@ def e2e_ok(auth: dict) -> None:
         raise HookError("e2e_needs_hmac", auth.get("kind", "") + ("" if auth.get("kind") != "hmac" else " --signed body"))
 
 
+def wake_text(v) -> str | None:
+    """A body / rule value as the text the wake rule compares; None = nothing comparable (null, empty, a list, an object)."""
+    if isinstance(v, str):
+        return v.strip() or None
+    return json.dumps(v) if isinstance(v, (bool, int, float)) else None
+
+
+def check_wake(w) -> dict:
+    """The wake rule {"field": <top-level body field>, "values": [allowed, …]}: only deliveries whose field holds one of the
+    values wake anyone. It narrows noise and is no access check, so it never needs a card."""
+    field, values = (w.get("field"), w.get("values")) if isinstance(w, dict) else (None, None)
+    if (not isinstance(field, str) or not field.strip() or len(field.strip()) > WAKE_FIELD_MAX
+            or any(ord(c) < 32 for c in field.strip()) or not isinstance(values, list)):
+        raise HookError("bad_wake")
+    out = list(dict.fromkeys(wake_text(v) for v in values))
+    if not out or len(out) > WAKE_VALUES_MAX or any(v is None or len(v) > WAKE_VALUE_MAX or any(ord(c) < 32 for c in v) for v in out):
+        raise HookError("bad_wake", f"1–{WAKE_VALUES_MAX}")
+    return {"field": field.strip(), "values": out}
+
+
+def wake_skip(h: dict, body: bytes) -> dict | None:
+    """{"field", "value"} when the hook's wake rule says to leave this (already verified) delivery in the log only, else None.
+    Anything unclear wakes as usual: no rule, a body that is not a JSON object, the field missing or not comparable."""
+    w = h.get("wake")
+    if not isinstance(w, dict) or not isinstance(w.get("values"), list):
+        return None
+    try:
+        v = json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+    got = wake_text(v.get(w.get("field"))) if isinstance(v, dict) else None
+    if got is None or got in w["values"]:
+        return None
+    shown = "".join(c if c.isprintable() else " " for c in inert(privacy.owner_text(got[:40])))
+    return {"field": w["field"], "value": shown}
+
+
 def target_ok(t) -> bool:
     return isinstance(t, str) and bool(TARGET_RE.fullmatch(t))
 
@@ -231,7 +272,8 @@ def build(spec: dict, by: str, now: float | None = None) -> dict:
     e2e = spec.get("e2e") is True
     if e2e:
         e2e_ok(auth)
-    return {"e2e": e2e, "seal": None, "id": new_id(), "name": _clean_name(spec.get("name")) or preset, "preset": preset, "life": life,
+    wake = {"wake": check_wake(spec["wake"])} if spec.get("wake") is not None else {}
+    return {**wake, "e2e": e2e, "seal": None, "id": new_id(), "name": _clean_name(spec.get("name")) or preset, "preset": preset, "life": life,
             "expires": round(expires) if expires else None, "target": target, "auth": auth,
             "ip_allow": check_ips(spec.get("ip_allow")), "enabled": spec.get("enabled") is not False, "note": note,
             "created": {"by": by, "at": round(now)}, "approved": None,
@@ -248,15 +290,19 @@ def card_text(h: dict, url: str, lang: str = "zh", plain_again: bool = False) ->
     a = h["auth"]
     how = a["kind"] + (f" ({a.get('header')})" if a.get("header") else "")
     ips = ", ".join(h["ip_allow"]) if h["ip_allow"] else ("不限" if lang != "en" else "any")
+    w = h.get("wake")
     if lang == "en":
         mode = ("end-to-end encrypted (our relay forwards ciphertext only)" if h.get("e2e") else
                 "plain through our relay (in memory only, never stored or read)")
         return (f"Open a resident webhook 「{h['name']}」 ({h['preset']}) — a public entry that stays until you revoke it.\n"
                 f"URL: {url}\nSignature: {how} · deliver to: {h['target']} · source IPs: {ips} · {mode}\n"
-                "Every delivery goes to your Agent.")
+                + (f"Only deliveries whose {w['field']} is {' / '.join(w['values'])} (or cannot be read) go to your Agent; "
+                   "the rest are only logged." if w else "Every delivery goes to your Agent."))
     mode = "端到端加密（中继只转发密文）" if h.get("e2e") else "明文经过中继（只在内存，不存不看）"
     return (f"开一个常驻 Webhook「{h['name']}」（{h['preset']}）——长期公开入口，直到你撤销。\n"
-            f"URL：{url}\n验签：{how} · 送到：{h['target']} · 来源 IP：{ips} · {mode}\n收到的投递都会转给 Agent。")
+            f"URL：{url}\n验签：{how} · 送到：{h['target']} · 来源 IP：{ips} · {mode}\n"
+            + (f"只有 {w['field']} 为 {' / '.join(w['values'])}（或读不出这个字段）的投递会转给 Agent，其余只记日志。" if w else
+               "收到的投递都会转给 Agent。"))
 
 
 # ------------------------------------------------------------------ signature checks
@@ -493,12 +539,46 @@ class Store:
         return p
 
     def _write(self, p: pathlib.Path, obj) -> None:
+        self._put(p, json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+    def _put(self, p: pathlib.Path, raw: bytes) -> None:
         self._mk(p.parent)
         tmp = p.with_name(f".{p.name}.{os.getpid()}.{secrets.token_hex(3)}")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
-        os.replace(tmp, p)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(raw)
+            os.replace(tmp, p)
+        except BaseException:
+            with_suppress_unlink(tmp)
+            raise
+
+    @contextlib.contextmanager
+    def whole(self, h: dict):
+        """One change to `h`, saved completely or not at all: when a write inside fails, the record, its key files and its
+        owner-channel registration are put back as they were and the error goes on. No `await` inside."""
+        off = self.dir / "owner-off.log"
+        before, files = copy.deepcopy(h), {p: _bytes(p) for p in (self._key_path(h["id"]), self._seal_path(h["id"]), off)}
+        try:
+            yield
+        except BaseException:
+            h.clear()
+            h.update(before)
+            proof = (before.get("owner") or {}).get("proof") if isinstance(before.get("owner"), dict) else None
+            line = (json.dumps(proof.get("rid")) + "\n").encode() if isinstance(proof, dict) else None
+            if line and line not in (files[off] or b""):      # only the line this change wrote: other revocations stay
+                files[off] = (_bytes(off) or b"").replace(line, b"")
+            else:
+                del files[off]
+            for p, raw in files.items():
+                if raw is False or _bytes(p) == raw:
+                    continue
+                with contextlib.suppress(OSError):
+                    if raw:
+                        self._put(p, raw)
+                    else:
+                        p.unlink()
+            raise
 
     def _read(self, p: pathlib.Path, default):
         try:
@@ -580,15 +660,26 @@ class Store:
         hit = [h for h in self.live() if h["id"].startswith(ref) or h["name"] == ref]
         return hit[0] if len(hit) == 1 else None
 
-    def add(self, h: dict, key: bytes) -> None:
+    def room(self, h: dict) -> None:
         live = self.live()
         if len(live) >= HOOKS_MAX:
             raise HookError("quota_hooks", str(HOOKS_MAX))
         if h["life"] == "resident" and sum(1 for x in live if x["life"] == "resident") >= RESIDENT_MAX:
             raise HookError("quota_resident", str(RESIDENT_MAX))
-        self.set_key(h["id"], key)
-        self.doc["hooks"][h["id"]] = h
-        self.save()
+
+    def add(self, h: dict, key: bytes) -> None:
+        self.room(h)
+        try:
+            self.set_key(h["id"], key)
+            if h.get("e2e"):
+                self.new_seal(h)
+            self.doc["hooks"][h["id"]] = h
+            self.save()
+        except BaseException:
+            self.doc["hooks"].pop(h["id"], None)
+            with contextlib.suppress(OSError):
+                self.drop_key(h["id"])
+            raise
 
     def end(self, h: dict, state: str) -> None:
         h["state"], h["ended"] = state, round(self.clock())
@@ -719,7 +810,8 @@ class Store:
             u["per"][hid] -= 1
 
     # deliveries -----------------------------------------------------------
-    def put_delivery(self, hid: str, meta: dict, body: bytes, result: str, h: dict | None = None) -> dict:
+    def put_delivery(self, hid: str, meta: dict, body: bytes, result: str, h: dict | None = None,
+                     skip: dict | None = None) -> dict:
         did = "d" + secrets.token_hex(6)
         try:
             text, enc = body.decode("utf-8"), "utf8"
@@ -731,7 +823,7 @@ class Store:
         heads = {k: v for k, v in (meta.get("hd") or {}).items() if k not in drop}
         rec = {"id": did, "hook": hid, "at": round(self.clock(), 3), "method": meta.get("m"), "headers": heads,
                "query": str(meta.get("q") or "")[:2048], "enc": enc, "body": text, "bytes": len(body), "result": result,
-               "sealed": bool(meta.get("sealed"))}
+               "sealed": bool(meta.get("sealed")), **({"skip": skip} if skip else {})}
         self._write(self.dir / "deliveries" / hid / f"{did}.json", rec)
         return rec
 
@@ -756,7 +848,7 @@ class Store:
             r = self._read(p, {})
             if r:
                 out.append({k: r.get(k) for k in ("id", "hook", "at", "method", "bytes", "result")}
-                           | {"triage": self.doc["triage"].get(r.get("id"))})
+                           | {"triage": self.doc["triage"].get(r.get("id"))} | ({"skip": r["skip"]} if r.get("skip") else {}))
         return out
 
     def put_refusal(self, hid: str | None, method: str, status: int, why: str, at: float | None = None) -> None:
@@ -800,6 +892,16 @@ class Store:
         live_ids = {r for r in self.doc["triage"] if (self.delivery(r) is not None)}
         self.doc["triage"] = {k: v for k, v in self.doc["triage"].items() if k in live_ids}
         self.save()
+
+
+def _bytes(p: pathlib.Path) -> bytes | bool | None:
+    """None = no such file, False = there but unreadable."""
+    try:
+        return p.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return False
 
 
 def with_suppress_unlink(p: pathlib.Path) -> None:

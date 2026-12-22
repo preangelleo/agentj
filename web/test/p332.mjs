@@ -256,12 +256,16 @@ export async function runP332({ B, web, fake, out = OUT }) {
         // ---- offline: the card's 「紧急修复」 + the helper line; it opens the block; ① says what to do
         fake.setUp(false);
         await waitState(p, 'waiting-host');
-        await waitFor(p, `!${$('offDlg')}.hidden`, 12000);
-        check(await evaluate(p, `!${$('offRescue')}.hidden && ${$('offRescue')}.getBoundingClientRect().height>=44`), 'offline card: 紧急修复 button ' + tag);
-        check(await evaluate(p, `!${$('offDlg')}.textContent.includes('curl ') && ${$('offTip2')}.textContent===${JSON.stringify(lang === 'zh' ? '检查遥控器网络，或点「立即重试」。' : 'Check this remote’s network, or tap Try now.')}`), 'offline card: network/retry guidance before technical help ' + tag);
+        // 0.30.6 (README 「Offline notice」): the P168 card #offDlg and its 紧急修复 button are gone. The centred #connDlg shows after
+        // 10 s of a down link with 立即重试 + 稍后, and its words name the way to Settings → 紧急修复.
+        await waitFor(p, `!${$('connDlg')}.hidden && ${$('connDlg')}.dataset.state==='down'`, 20000);
+        check(await evaluate(p, `['connRetry','connLater'].every(i=>{const b=document.getElementById(i);return !b.hidden&&b.getBoundingClientRect().height>=44})`), 'offline dialog: 立即重试 and 稍后 ≥ 44 px ' + tag);
+        check(await evaluate(p, `!${$('connDlg')}.textContent.includes('curl ') && ${$('connText')}.textContent.includes(${JSON.stringify(lang === 'zh' ? '请打开「设置 → 紧急修复 → 请客服帮忙」' : 'open Settings → Emergency repair')})`), 'offline dialog: plain words that point at 紧急修复, no shell command ' + tag);
         await save('9-offline-card');
-        await evaluate(p, `${$('offRescue')}.click()`);
-        await waitFor(p, `${$('offDlg')}.hidden && !${$('settings')}.hidden`);
+        await evaluate(p, `${$('connLater')}.click()`);
+        await waitFor(p, `${$('connDlg')}.hidden`);
+        await evaluate(p, `import('./js/settings.js').then(m=>{m.openRescue();return true})`);
+        await waitFor(p, `!${$('settings')}.hidden`);
         check(await evaluate(p, `(()=>{const r=document.getElementById('set-s-rescue').getBoundingClientRect();return r.top>=0&&r.top<260})()`), 'offline → Settings at the block ' + tag);
         await evaluate(p, `${$('rs-reset-go')}.click()`);
         await waitFor(p, `${$('rs-reset')}.dataset.state==='fail'`);

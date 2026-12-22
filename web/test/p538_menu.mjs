@@ -37,10 +37,11 @@ try{
     await fake.send({t:'question',id,qs,text_max:2000,ttl:180});
     await waitFor(p,`document.body.dataset.sheet==='1' && document.querySelectorAll('#qs .opt').length===${qs[0].o.length}`);
     const view=await ev(p,`(()=>{const pre=document.querySelector('#qs pre.qscreen'),h=document.querySelector('#qs h3');
-      return {title:document.getElementById('sheetTitle').textContent,labels:[...document.querySelectorAll('#qs .opt .t > span:first-child')].map(x=>x.textContent),
+      return {title:document.getElementById('sheetTitle').textContent,asked:[...document.querySelectorAll('#qs p')].filter(n=>n.getClientRects().length).map(n=>n.textContent),labels:[...document.querySelectorAll('#qs .opt .t > span:first-child')].map(x=>x.textContent),
        h:h?h.textContent:null,pre:pre?pre.textContent:null,ws:pre?getComputedStyle(pre).whiteSpace:null,font:pre?getComputedStyle(pre).fontFamily:null,
        preW:pre?pre.getBoundingClientRect().width:0,copy:!!(pre&&pre.closest('.cc')),sheetW:document.getElementById('sheet').getBoundingClientRect().width}})()`);
-    assert.equal(view.title,qs[0].q);assert.deepEqual(view.labels,qs[0].o.map(o=>o.l));
+    // vr-0331-takeover-1221: free text never becomes sheet chrome. The title is the fixed one; the question itself is in the body, whole.
+    assert.equal(view.title,language==='zh'?'回答一个问题':'Answer a question');assert.equal(view.asked.filter(x=>x===qs[0].q).length,1,'the question is shown once, whole '+JSON.stringify(view.asked));assert.deepEqual(view.labels,qs[0].o.map(o=>o.l));
     if(name==='screen'){
      assert.equal(view.pre,qs[0].h.replace(/\n+$/,''));assert.equal(view.h,null);assert.equal(view.ws,'pre');assert.match(view.font,/mono/i);
      assert.ok(view.preW>100 && view.preW<=view.sheetW,'the screen block stays inside the sheet');assert.ok(view.copy,'the screen text can be copied');

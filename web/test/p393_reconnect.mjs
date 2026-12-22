@@ -10,10 +10,10 @@
 //       for real), the × (P380 close) clears it, reopening Settings shows ended results as one line with the log under 详情.
 // zh / en × light / dark × 390 / 1440. Shots → reports/qa/p393/ (no token, pairing link, address bar or account name in them).
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { startWebServer } from './serve.mjs';
 import { parityRecorder } from '../../parity/lib.mjs';
 import { startFakeHost } from './fakehost.mjs';
@@ -24,9 +24,8 @@ const OUT = 'reports/qa/p393';
 mkdirSync(OUT, { recursive: true });
 let publicDir;
 if (BEFORE) {
-  const dir = join(homedir(), '.cache/p393/reconnect/before');
-  if (existsSync(dir)) rmSync(dir, { recursive: true });
-  mkdirSync(dir, { recursive: true });
+  const dir = mkdtempSync(join(tmpdir(), 'aj-p393-before-'));      // this run's own copy, removed on exit
+  process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
   const tar = execFileSync('git', ['archive', '8b9a9ed252^', 'web/public'], { maxBuffer: 1 << 30 });
   execFileSync('tar', ['-x', '-C', dir], { input: tar });
   publicDir = join(dir, 'web/public/');

@@ -44,6 +44,19 @@ def socket_owner(path):
     return None
 
 
+def present(root):
+    """A helper may be there: False only when nothing listens (no socket, or one left by a helper that is gone)."""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+            peer.settimeout(.2)
+            peer.connect(str(address(root)))
+    except (FileNotFoundError, ConnectionRefusedError):
+        return False
+    except (OSError, TypeError):
+        pass
+    return True
+
+
 def helper_pid(root):
     with contextlib.suppress(OSError, TypeError):
         return socket_owner(address(root))
@@ -51,8 +64,9 @@ def helper_pid(root):
 
 
 class Terminal:
-    def __init__(self, pid, connection):
+    def __init__(self, pid, connection, helper=None):
         self.pid = pid
+        self.helper = helper
         self.connection = connection
 
     @property
@@ -77,6 +91,31 @@ class Terminal:
         while self.returncode is None:
             await asyncio.sleep(.05)
         return self.returncode
+
+
+def process_argv(pid):
+    """The exact argument list of a process of this user. ValueError when the system does not give it."""
+    if sys.platform == "darwin":
+        from agentj import term_mac
+        got = term_mac.LIB.args(pid)     # (argv, environment): the environment is dropped here
+        argv = got[0] if got else []
+        if any("\ufffd" in v for v in argv):
+            argv = []
+    else:
+        argv = [os.fsdecode(v) for v in Path(f"/proc/{int(pid)}/cmdline").read_bytes().removesuffix(b"\0").split(b"\0")]
+    if not argv or not argv[0]:
+        raise ValueError("process arguments unavailable")
+    return argv
+
+
+def launch_argv(terminal):
+    """What the managed Claude was started with, from the helper that started it: a program can rewrite its own argument
+    list (Node's process.title does), our helper never does. The open connection proves the helper is still that process."""
+    argv = process_argv(terminal.helper)
+    at = argv.index("--")                # ValueError when absent
+    if Path(argv[at - 1]).name != SOCKET or not argv[at + 1:] or terminal.returncode is not None:
+        raise ValueError("managed terminal arguments unavailable")
+    return argv[at + 1:]
 
 
 def connect(root, expected_pid=None, *, expected_helper=None):
@@ -108,7 +147,7 @@ def connect(root, expected_pid=None, *, expected_helper=None):
                 raise ValueError("shared PTY process changed")
             os.set_inheritable(fds[0], False)
             conn.setblocking(False)
-            return Terminal(pid, conn), fds.pop()
+            return Terminal(pid, conn, helper), fds.pop()
         finally:
             for fd in fds:
                 os.close(fd)

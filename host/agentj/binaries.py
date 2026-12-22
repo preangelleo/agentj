@@ -1,13 +1,15 @@
 """Resolve harness executables without ever executing a mise/asdf shim.
 
 Only known version-manager wrappers are bypassed. Explicit executable overrides
-remain authoritative. Claude manager installs default to the highest executable version;
+remain authoritative, except one naming an older version in the same version-manager tree (`pin_stale`). Claude manager installs default to the highest executable version;
 explicit manager selections remain authoritative. No subprocess is used during resolution.
 """
 from pathlib import Path
+import json
 import os
 import re
 import shutil
+import stat
 import tomllib
 from . import fence
 
@@ -102,8 +104,7 @@ def resolve(name, environ=None):
         if r["reason"] in ("explicit", "missing"):
             fresh = _resolve(name, {k: v for k, v in e.items() if k not in (ENV[name], ENV[name].replace("AGENTJ_", "AGENTJARVIS_"))})
             pin = r["path"] or (str(Path(r["requested"]).absolute()) if r["requested"] else None)
-            manager_pin = name == "claude" and fresh["wrapper"] and r["path"] is not None
-            if not manager_pin and fresh["reason"] != "ambiguous_install" and fresh["path"] and pin and pin != fresh["path"]:
+            if fresh["reason"] != "ambiguous_install" and fresh["path"] and pin and pin != fresh["path"]:
                 sibling = version_sibling(pin, fresh["path"])
                 if not sibling and name == "opencode" and r["path"]:
                     # The 1.x installer/manager and 2.x native/npm installer have
@@ -214,3 +215,44 @@ def pinned(name, environ=None):
     e["PATH"] = os.pathsep.join(dict.fromkeys(head + (e["PATH"].split(os.pathsep) if e.get("PATH") else [])))
     return {k: v for k, v in e.items() if k not in ("BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS")
             and not k.startswith(("LD_", "PYTHON", "BASH_FUNC_"))}
+
+
+def claude_version(path):
+    """(2, 1, 354) of an installed Claude Code from its own folder — package.json (npm) or the version folder — never run."""
+    real = Path(os.path.realpath(path))
+    for d in list(real.parents)[:4]:
+        try:
+            fd = os.open(d / "package.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)      # an Agent may have put a FIFO there
+            try:
+                data = os.read(fd, 65536) if stat.S_ISREG(os.fstat(fd).st_mode) else b""
+            finally:
+                os.close(fd)
+            got = json.loads(data)
+            text = got["version"] if got.get("name") == "@anthropic-ai/claude-code" else ""
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+        if m := re.match(r"(\d+)\.(\d+)\.(\d+)", str(text)):
+            return tuple(map(int, m.groups()))
+    for before, part in zip(real.parts, real.parts[1:]):
+        if before in ("claude", "claude-code", "versions") and (m := re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", part)):
+            return tuple(map(int, m.groups()))
+    return None
+
+
+def claude_for(version, path, environ=None):
+    """The Claude Code to continue a conversation of `version` ("2.1.330") with: `path`, unless that one is known to be older
+    (Homebrew's 2.1.97 next to an npm one under nvm) and a newer is installed. The owner's explicit pin always wins. With
+    isolation on a root-owned `path` is only replaced by another root-owned one: the rest a fenced Agent could have planted."""
+    e = os.environ if environ is None else environ
+    want = re.match(r"(\d+)\.(\d+)\.(\d+)", str(version))
+    have = path and claude_version(path)
+    if not want or not have or have >= (want := tuple(map(int, want.groups()))) or any(
+            e.get(k) for k in (ENV["claude"], ENV["claude"].replace("AGENTJ_", "AGENTJARVIS_"))):
+        return path
+    strict = fence.trusted(path) and not fence.isolation_off()
+    home = Path(e.get("HOME", str(Path.home())))
+    dirs = [d for d in owner_path(e).split(os.pathsep) if os.path.isabs(d)] + [str(home / ".local/bin")]
+    dirs += sorted(map(str, (home / ".nvm/versions/node").glob("*/bin")))
+    seen = {os.path.join(d, "claude") for d in dirs}
+    found = [(v, _real(p)) for p in seen if os.path.isfile(p) and os.access(p, os.X_OK) and not (strict and not fence.trusted(p)) and not wrapper(p) and (v := claude_version(p)) and v >= want]
+    return max(found)[1] if found else path

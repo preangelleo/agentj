@@ -55,7 +55,7 @@ from . import pair_card
 from . import passkey  # F20: the same phone without a second pairing (PROTOCOL §12)
 from . import renewal
 from . import onboarding  # F28: seat → two required remotes → one welcome (P72)
-from . import isolation
+from . import isolation, owner_tool
 TG_PAIR_CMDS = ("telegram-pair", "telegram_pair", "rebind-telegram")
 RELOAD_CMDS = ("reload",)
 RELOAD_KEYS = ("agent.instructions", "agent.isolation", "agent.allow_docker", "agent.high_risk_warnings", "agent.approvals",
@@ -656,17 +656,19 @@ def _desktop_push_log(host, **kw) -> None:
         st.log("desktop_reply_push", **kw)
 
 class _StopEvent(asyncio.Event):
-    """A transient shutdown still retires every pending dispatch."""
+    """A shutdown ends this process's authority; the owner's queued orders wait on disk for the next serve."""
     def __init__(self, host):
         super().__init__()
         self.host = host
 
     def set(self):
         super().set()
+        if (book := getattr(self.host, "dispatch_registrations", None)) is not None:
+            book.suspend()
         agent = getattr(self.host, "agent", None)
         if agent is not None:
             from . import continuation
-            continuation.invalidate(agent)
+            continuation.process_gone(agent)
 
 
 class Host:
@@ -3164,6 +3166,8 @@ class Host:
                                              "agent": self.agent.kind if self.agent else None, "agent_status": self.eff_status(),
                                              "claude_shared": isinstance(self.agent, SharedClaudeAgent),
                                              "agent_model": self.agent.cur_model() if self.agent else None,
+                                             "agent_session_version": (getattr(self.agent, "session", None) or {}).get("version")
+                                             if isinstance(self.agent, SharedClaudeAgent) else None,
                                              "agent_binary": getattr(self.agent,"_live_binary",None) if getattr(getattr(self.agent,"proc",None),"returncode",-1) is None else None,
                                              "agent_hello_deferred": isinstance(self.agent, SharedClaudeAgent) and self.agent.hello_deferred(),
                                              "agent_hello_at": getattr(self.agent, "_hello_at", 0),
@@ -4285,12 +4289,32 @@ class Host:
             res = await asyncio.wait_for(fn(sid, **args), 40)
         except asyncio.TimeoutError:
             res = {"ok": False, "why": "timeout", **(a._reconnect_binding() if shared else {})}
+        target = res.pop("_target", None)
+        if target is not None and self.agent is a and not self.stopped():
+            res = await self._reconnect_move(a, target, res["why"], current=match_caller and not sid)
+            a = self.agent
         if self.agent is not a or self.stopped():
             res = {"ok": False, "why": "estop" if self.stopped() else "target_unavailable"}
         res.update(agent=a.kind, agent_status=self.eff_status())
         self.push_status()
         self.st.log("agent_reconnect", result="ok" if res.get("ok") else str(res.get("why"))[:16])
         return res
+
+    async def _reconnect_move(self, a, target, why, current=False) -> dict:
+        """vr-restart-attach-1222: follow the owner's terminal, ending only Agent J's own background copy (phone_restart.run)."""
+        from . import native_advisory, phone_restart
+        left = a.session or {}
+        def still():        # the turn that was judged over or stuck has not come alive meanwhile
+            return (self.agent is a
+                    and ((native_advisory.registry(a) or {}).get("status") not in ("busy", "shell") if why == "stuck" else not a._reconnect_busy()))
+        res = await phone_restart.run(self, target=target, still=still)
+        now = getattr(self.agent, "session", None) or {}
+        self.st.log("agent_reconnect_move", why=why, result="ok" if res.get("ok") else str(res.get("why"))[:16])
+        if not res.get("ok") or now.get("pid") != target.get("pid"):
+            return {"ok": False, "why": "busy" if res.get("why") == "superseded" else "target_unavailable"}
+        return {"ok": True, "changed": True, "session": now["sessionId"][:8], **({"ended_stuck": True} if why == "stuck" else {}),
+                **({"left": str(left["sessionId"])[:8]} if left.get("sessionId") not in (None, now["sessionId"]) else {}),
+                **({"current_terminal": True} if current else {})}
 
     def restart_harness(self, why: str, human: bool = False) -> dict:
 
@@ -5585,21 +5609,25 @@ class Host:
         from .system_text import remote
         from .background_done import RETRY
         result_retry = result_retry and text in RETRY
-        go, self.notice_continue = getattr(self, "notice_continue", False), False
+        apart, self.notice_apart = getattr(self, "notice_apart", False), False
+        go = False
+        if not apart:
+            go, self.notice_continue = getattr(self, "notice_continue", False), False
         tail = humane.continue_tail(text) if go else ""
         if tail and "](reply:" in text[:len(text) - len(tail)]:
             tail = ""
         text = remote(one(self.lang, text[:len(text) - len(tail)])) + tail
         local, self.notice_local = getattr(self, "notice_local", False), False
-        self.turn_shown = True
-        self.emit("agent_notice", text=text)
+        if not apart:
+            self.turn_shown = True
+            self.emit("agent_notice", text=text)
         e = self._remember("notice", text)
         self._post(self._send_legacy, lambda s, e=e: self._render(e, s))
         t = self.hist_add({"k": "agent", "text": ""} if tail or result_retry else {"k": "sys", "text": "", **({"local": True} if local else {}),
                            **({"repair": repair} if repair in ("reconnect", "upgrade_guide") else {})}, text, "done",
                           card={"recovery": "restart_session"} if recovery else card,
                           **({"login": login} if login else {}))
-        if login is None:
+        if login is None and not apart:
             login_flow.mark(self, t["id"], login_flow.take_pending(self))  # an adapter's login failure notice
         return t["id"]
 
@@ -5637,13 +5665,17 @@ class Host:
             attach().close()
 
     def local_notice(self, text: str, card: dict | None = None) -> None:
+        self.system_notice(text, card, local=True)
 
-        self.notice_local = True
+    def system_notice(self, text: str, card: dict | None = None, *, local=False, apart=False) -> int | None:
+        """Only local_notice and local_service_notice.host_notice call this (test_p0312_direct_writes). apart: the line is
+        independent of the running turn, so it leaves that turn's reply state and a pending login offer alone."""
+        self.notice_local, self.notice_apart = local, apart
         try:
             # a card-less notice keeps the one-argument call (stand-ins and older overrides of agent_notice)
-            self.agent_notice(text, card=card) if card else self.agent_notice(text)
+            return self.agent_notice(text, card=card) if card else self.agent_notice(text)
         finally:
-            self.notice_local = False
+            self.notice_local = self.notice_apart = False
 
     def turn_failed(self) -> None:
         self.cur_failed = True
@@ -9742,7 +9774,7 @@ class Host:
             r = await self._transcribe(path, min(ASR_TAKE, budget), local_only=local_only)
             return self._asr_result(r, f.get("secs"))
         demux = FF_DEMUX.get(f["mime"])
-        ff = shutil.which("ffmpeg")
+        ff = owner_tool.which("ffmpeg")          # file checks only; a thread here would let a later clip go first
         if not ff or not demux:
             return {"ok": False, "why": "format", "secs": f.get("secs")}
         deadline = time.monotonic() + budget
@@ -9854,7 +9886,11 @@ class Host:
             with contextlib.suppress(Exception):
                 resource.setrlimit(resource.RLIMIT_CPU, (int(FF_CPU_SECS), int(FF_CPU_SECS)))
         async with self.ff_lock:
-            p = await asyncio.create_subprocess_exec(*argv, stdin=asyncio.subprocess.DEVNULL,
+            try:
+                env = owner_tool.env(ff)
+            except OSError:
+                return "failed"
+            p = await asyncio.create_subprocess_exec(*argv, env=env, stdin=asyncio.subprocess.DEVNULL,
                                                      stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
                                                      preexec_fn=limits, start_new_session=True)
             try:
@@ -10250,7 +10286,9 @@ class Host:
         s = self.sessions.get(d.get("cid"))
         self.activity("slash", cmd="model", result="ok" if why in (None, "queued") else "error", by=cmd.by)
         if s is not None and s.state == "ready":
-            m = {"t": "model_res", "r": d.get("r"), "ok": why in (None, "queued"), **({"why": why} if why else {})}
+            from .shared_modelswitch import WHY, why_text
+            m = {"t": "model_res", "r": d.get("r"), "ok": why in (None, "queued"), **({"why": why} if why else {}),
+                 **({"say": why_text(getattr(self, "lang", "zh"), why)} if why in WHY else {})}
             self._post(self.send_app, s, m)
         self.models_changed()
 
@@ -10658,6 +10696,7 @@ class Host:
         sys.setswitchinterval(SWITCH_INTERVAL)
         sock = self.st.sock_path
         await claim_control_sock(sock, self.st.log)
+        self.dispatch_registrations.restore()
         old = os.umask(0o077)
         try:
             server = await asyncio.start_unix_server(self.on_ctl, path=str(sock))
@@ -10748,6 +10787,8 @@ class Host:
             # serving. A pending Downloads check cannot gate agent startup.
             await mac_folders.startup(self, jobs, self._prepare_defaults())
         if self.agent_cfg:
+            from .shared_modelswitch import DefaultGuard
+            await asyncio.to_thread(DefaultGuard(self.st).restore)   # a switch the last serve did not finish, whatever runs now
             self.agent = agents.make(self, self.agent_cfg)
             self.agent.start()
             self.tell_model_moved()

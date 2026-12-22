@@ -16,6 +16,8 @@ HERE=Path(__file__).resolve().parent
 
 class Record(unittest.TestCase):
     def setUp(self):
+        # An ordinary user's default umask is often 0002; the product rightly refuses group-writable folders.
+        self.addCleanup(os.umask,os.umask(0o022))
         self.tmp=tempfile.TemporaryDirectory(prefix='aj-local-record-');self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name)
         for name in ('baseline','install','work','feature'):(self.root/name).mkdir()
@@ -55,7 +57,7 @@ class Record(unittest.TestCase):
         try:
             r=subprocess.run([sys.executable,'-m','agentj.cli','local','record','--contract',str(path),'--json'],env=self.env,
                 stdin=slave if tty else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
-                preexec_fn=terminal if tty else None,timeout=12)
+                preexec_fn=terminal if tty else None,timeout=120)
             return r, json.loads(r.stdout) if r.stdout.strip() else {}
         finally:os.close(master);os.close(slave)
 

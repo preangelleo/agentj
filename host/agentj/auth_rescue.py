@@ -33,6 +33,7 @@ from pathlib import Path
 from . import fence
 
 _LOGIN_START = contextvars.ContextVar('auth_rescue_login_start', default=None)
+_RUN = contextvars.ContextVar('auth_rescue_run', default=None)       # the cancel event of the run this code belongs to
 
 
 @dataclass
@@ -87,8 +88,15 @@ ALERT_GAP = 600                      # one phone alert per harness per 10 minute
 CODE_WAIT = 600                      # the Claude flow keeps its PTY (and PKCE verifier) for 10 minutes
 URL_WAIT = 45
 SCREEN_SECS = 25.0
+RESUME_SWITCH_S = 2 * 3600           # a switch that stopped at the sign-in is offered again this long
 TOKEN_RE = re.compile(r"sk-ant-oat0[12]-[A-Za-z0-9_\-]{40,}")
-CLAUDE_URL_RE = re.compile(r"https://(?:claude\.(?:com|ai)|console\.anthropic\.com|platform\.claude\.com)/\S*oauth/authorize\?\S+")
+STAGE_LIMIT = {"starting": URL_WAIT + 30, "verifying": 480}   # s a page may show one spinner before the flow ends as failed
+BAD_LINK_WAIT = 5                    # a complete link we do not recognise: this long for a good one, then `bad_link`
+CLAUDE_URL_RE = re.compile(r"https://(?:claude\.(?:com|ai)|console\.anthropic\.com|platform\.claude\.com)/(?:[\w.-]+/)*oauth/authorize\?\S+")
+# Measured 2026-12-22 on 16 versions. ≤ 2.1.330: named parameters, 346–465 characters. ≥ 2.1.336: `?` + one opaque base64url
+# value, 78 (setup-token) / 79 (auth login) characters in all, the same in the OSC-8 target at 80 and 1000 columns = a complete link.
+CLAUDE_SHORT_RE = re.compile(r"[A-Za-z0-9_-]{43,128}")
+CLAUDE_PARAMS = ("client_id", "response_type", "redirect_uri", "code_challenge", "state")
 CODEX_URL_RE = re.compile(r"https://auth\.openai\.com/\S+")
 CODEX_CODE_RE = re.compile(r"\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b")
 KIMI_URL_RE = re.compile(r"https://(?:[a-z0-9-]+\.)*kimi\.(?:com|ai)/\S+")
@@ -107,6 +115,8 @@ MCP_HOURLY = 10
 MCP_USER_CWD = "/"
 MCP_SERVER_RE = re.compile(r"https?://((?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+)(:\d{1,5})?(?:[/?#][^\s\\]*)?")
 OSC8_RE = re.compile(r"\x1b\]8;[^;\x07\x1b]*;(https://[^\x07\x1b]*)(?:\x07|\x1b\\)")
+# a link in the text is whole only when, colours and link marks aside, a blank or a cursor move follows it
+LINK_END_RE = re.compile(r"(?:\x1b\[[0-9;:]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\))*(?:\s|\x1b\[[0-9;?]*[A-Za-ln-z])")
 MCP_URL_RE = re.compile(r"https://[^\s\x00-\x1f\x7f]+(?=[\s\x00-\x1f\x7f])")      # complete: something follows it
 MCP_REDIRECT_RE = re.compile(r"http://(?:localhost|127\.0\.0\.1)(?::\d{1,5})?/callback\?(?:\S*&)?code=\S+")
 
@@ -325,6 +335,48 @@ def conflicts(environ=None) -> list[str]:
 
 
 # ------------------------------------------------------------------ PTY driver (blocking; runs in a worker thread)
+def claude_url_ok(url) -> bool:
+    """A whole official authorize link, in the old (named parameters) or the new (one opaque value) form; a cut one never."""
+    from urllib.parse import parse_qs, urlsplit
+    if not isinstance(url, str) or len(url) > 4096 or "#" in url or not CLAUDE_URL_RE.fullmatch(url):
+        return False
+    query = urlsplit(url).query
+    if "=" not in query:
+        return bool(CLAUDE_SHORT_RE.fullmatch(query))
+    q = parse_qs(query)
+    return all(len(q.get(k, ())) == 1 for k in CLAUDE_PARAMS) and len(q["code_challenge"][0]) == 43     # S256: always 43 (RFC 7636)
+
+
+class _Link:
+    """What Pty.wait_for returns for a link: group(0) = the link, "" = the CLI printed one, but not one we can hand over."""
+    def __init__(self, url: str):
+        self.url = url
+
+    def group(self, _n=0):
+        return self.url
+
+
+class ClaudeLink:
+    """Pty.wait_for pattern over the RAW output. An OSC-8 target is taken before the text (the text wraps at the screen's
+    width, the target never does); text counts only once something follows it (a read may end inside a link) and when it is
+    shorter than the screen is wide."""
+
+    def __init__(self, cols: int = 1000):
+        self.cols, self.bad = cols, None
+
+    def search(self, raw: str):
+        targets = [m.group(1) for m in OSC8_RE.finditer(raw) if CLAUDE_URL_RE.match(m.group(1))]
+        text = [(m.group(0), m.end()) for m in MCP_URL_RE.finditer(raw) if CLAUDE_URL_RE.match(m.group(0))]
+        for url in targets or [u for u, end in text if len(u) < self.cols and LINK_END_RE.match(raw, end)]:
+            if claude_url_ok(url):
+                return _Link(url)
+        if targets or text:
+            self.bad = self.bad or time.monotonic()
+            if time.monotonic() - self.bad >= BAD_LINK_WAIT:
+                return _Link("")
+        return None
+
+
 class Pty:
     """One child in a private PTY. Output is kept only in memory (bounded) for pattern scans."""
 
@@ -335,6 +387,9 @@ class Pty:
         try:
             self.proc = subprocess.Popen(fence.unfenced(argv, cwd, config=config), cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave,
                                          start_new_session=True, close_fds=True)
+        except BaseException:
+            os.close(self.master)
+            raise
         finally:
             os.close(slave)
         self.buf = ""
@@ -407,7 +462,8 @@ class ClaudeFlow:
     def __init__(self, route: str, cwd: str | None = None, ctx: dict | None = None):
         self.route = route
         self.ctx = ctx          # 0269-login: the main session's own HOME / CLAUDE_CONFIG_DIR (the login lands where it reads)
-        self.cwd = cwd or tempfile.gettempdir()
+        self.cwd = cwd             # None: an own empty folder for this run. Never the temp folder itself: the fence hides it
+        self.scratch: str | None = None                                 # and refuses to show it whole ("fence mount order")
         self.pty: Pty | None = None
         self.url: str | None = None
         self.started = time.time()
@@ -424,12 +480,21 @@ class ClaudeFlow:
         if self.ctx is not None:
             env.pop("CLAUDE_CONFIG_DIR", None)
             env.update({k: v for k, v in self.ctx.items() if k in ("HOME", "CLAUDE_CONFIG_DIR")})
-        _consume_login_start()
-        self.pty = Pty(argv, self.cwd, env)
-        m = self.pty.wait_for(CLAUDE_URL_RE, URL_WAIT)
-        if not m:
+        try:
+            if self.cwd is None:
+                from . import scratch
+                self.cwd = self.scratch = scratch.make("agentj-login-")
+            _consume_login_start()
+            self.pty = Pty(argv, self.cwd, env)
+            m = self.pty.wait_for(ClaudeLink(), URL_WAIT, text_fn=str)
+            if not m or not m.group(0):
+                raise RescueError("bad_link" if m else "no_url")
+        except OSError as e:
             self.close()
-            raise RescueError("no_url")
+            raise RescueError("start_failed") from e
+        except BaseException:
+            self.close()
+            raise
         self.url = m.group(0)
         return self.url
 
@@ -472,6 +537,10 @@ class ClaudeFlow:
         if self.pty:
             self.pty.close()
             self.pty = None
+        if self.scratch:
+            from . import scratch
+            scratch.remove(self.scratch)
+            self.cwd = self.scratch = None
 
 
 # ------------------------------------------------------------------ 0312: remote MCP OAuth in the hosted session's context
@@ -653,6 +722,7 @@ class CodexFlow:
         self.out = ""
         self.slot = Path(home) if home is not None else None
         self.bound_live = bound_live
+        self.cancel: threading.Event | None = None      # the run's own: start() stops waiting as soon as it is set
         self.auth = (self.slot or Path(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"))) / "auth.json"
 
     def start(self) -> tuple[str, str, int]:
@@ -675,12 +745,11 @@ class CodexFlow:
         if self.bound_live is not None and not self.bound_live():
             raise RescueError("cancelled")
         _consume_login_start()
-        self.proc = subprocess.Popen(fence.unfenced([exe, "login", "--device-auth"], slot=self.slot), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, env=env, start_new_session=True, cwd=tempfile.gettempdir())
+        self._spawn(fence.unfenced([exe, "login", "--device-auth"], slot=self.slot), env)
         os.set_blocking(self.proc.stdout.fileno(), False)
         end = time.monotonic() + URL_WAIT
         while time.monotonic() < end:
-            if self.bound_live is not None and not self.bound_live():
+            if self.bound_live is not None and not self.bound_live() or self.cancel is not None and self.cancel.is_set():
                 self.close(restore=True)
                 raise RescueError("cancelled")
             self._read(.3)
@@ -698,6 +767,11 @@ class CodexFlow:
         why = "device_disabled" if re.search(r"device[^\n]{0,60}(not enabled|disabled|enable)", plain(self.out), re.I) else "no_code"
         self.close(restore=True)
         raise RescueError(why)
+
+    def _spawn(self, argv, env) -> None:
+        # no workdir for the fence: it runs in HOME; the temp folder is only where bwrap itself starts
+        self.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, env=env, start_new_session=True, cwd=tempfile.gettempdir())
 
     def restore(self) -> None:
         """P288: put the previous auth.json back after a login whose live check failed (no previous one → remove)."""
@@ -829,15 +903,13 @@ class KimiFlow(CodexFlow):
             env.pop(k, None)
         env["BROWSER"] = "true"
         _consume_login_start()
-        self.proc = subprocess.Popen(fence.unfenced([exe, "login", "--region", self.region]), stdin=subprocess.DEVNULL,
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, start_new_session=True,
-                                     cwd=tempfile.gettempdir())
+        self._spawn(fence.unfenced([exe, "login", "--region", self.region]), env)
         os.set_blocking(self.proc.stdout.fileno(), False)
         end = time.monotonic() + URL_WAIT
-        while time.monotonic() < end:
+        while time.monotonic() < end and not (self.cancel is not None and self.cancel.is_set()):
             self._read(.3)
             txt = plain(self.out)
-            url, code = kimi_authorization(txt)
+            url, code = kimi_authorization(txt if self.proc.poll() is not None else re.sub(r"\S+\Z", "", txt))   # a read may end inside it
             if url:
                 self.url, self.code = url, code
                 stop = time.monotonic() + 2                # the expiry is the next line: give it a moment
@@ -1205,6 +1277,7 @@ TEXT = {
         "health_login": "每日体检：{h} 的登录已失效。点「重新登录」，也可打开 设置 → 紧急修复 → AI 登录救援 处理。",
         "recovered": "{h} 已重新登录并恢复：重启后没有待确认的界面，测试消息已拿到回复。",
         "partial": "{h} 新登录已写入，但自检没有通过：{why}",
+        "resume_switch": "之前要切换到 {h}，因为没登录停住了，现在还没切。要接着切，发「切换到 {h}」，或在 AI 登录救援 里点「继续切换」。",
         "confirm_title": "AI 登录救援：重新登录 {h}",
         "account_added": "已登记 {h} 账号「{n}」：正在用的账号没变。要换过去：设置 → AI 里点它，或说「换 {h} {n}」。",
         "mcp_need": "Claude Code 的远程 MCP「{n}」（服务器 {h}）在 Agent J 的会话里还没授权，它的工具现在用不了。点下面「授权「{n}」」，在手机上打开它的授权页登录；"
@@ -1235,6 +1308,7 @@ TEXT = {
         "health_login": "Daily check: {h}'s login no longer works. Tap Sign in again, or open Settings → Emergency repair → AI login rescue.",
         "recovered": "{h} is signed in again: no prompt waiting after the restart, and a test message got a reply.",
         "partial": "{h}'s new login is written, but the self-check failed: {why}",
+        "resume_switch": "Your earlier switch to {h} stopped at the sign-in and has not happened yet. To go on, send “switch to {h}”, or tap Continue switching in AI login rescue.",
         "confirm_title": "AI login rescue: sign in to {h} again",
         "account_added": "Added the {h} account 「{n}」; the account in use did not change. To switch: tap it in Settings → AI, or say "
                          "\"switch {h} to {n}\".",
@@ -1267,6 +1341,11 @@ LABEL = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "kim
 WHY = {
     "zh": {"no_binary": "这台Agent J 主机上找不到这个程序", "no_url": "官方登录命令没有给出授权链接", "no_code": "Codex 没有给出设备码",
            "device_disabled": "Codex 设备码登录未开启：先在 ChatGPT 设置 → 安全 里打开「设备码登录」（官方要求），再点一次",
+           "start_failed": "官方登录命令没能启动（这台Agent J 主机的隔离环境或程序出错），还没开始登录",
+           "start_timeout": "官方登录命令太久没有反应，已停止这次登录",
+           "bad_link": "官方登录命令给出的授权链接不完整或格式不认识，没有交给你；请重试，仍不行就把 Agent J 升到最新版",
+           "verify_timeout": "新登录已保存，但检查太久没有结果：请点「现在检查」，不行再重新登录",
+           "internal": "登录过程中出错，已停止这次登录",
            "expired": "这次登录已超时，请重新开始", "bad_code": "授权码格式不对（只粘贴浏览器给出的那一串）",
            "rejected": "官方拒绝了这个授权码（过期或已用过），请重新开始", "timeout": "等待超时，请重新开始",
            "bad_token": "这不是 Claude 长期 token（应以 sk-ant-oat 开头）", "verify": "用这个 token 发测试消息没有拿到回复（token 无效或已撤销）",
@@ -1284,6 +1363,11 @@ WHY = {
     "en": {"no_binary": "this program is not installed here", "no_url": "the official login did not print an authorize link",
            "no_code": "Codex did not print a device code",
            "device_disabled": "Codex device-code login is off: turn on 'device code login' in ChatGPT → Settings → Security (official requirement), then retry",
+           "start_failed": "the official login command could not be started (the isolation or the program on the Agent J host failed); no sign-in began",
+           "start_timeout": "the official login command did not respond for too long; this sign-in was stopped",
+           "bad_link": "the official login printed an incomplete or unknown authorize link, so it was not handed to you; try again, and if it stays so update Agent J",
+           "verify_timeout": "the new login is saved, but the check took too long: tap Check now, and sign in again only if that fails",
+           "internal": "something went wrong during the sign-in; it was stopped",
            "expired": "this sign-in timed out, start again", "bad_code": "that is not an authorization code (paste only the code the browser shows)",
            "rejected": "the official service refused the code (expired or used), start again", "timeout": "timed out, start again",
            "bad_token": "not a long-lived Claude token (starts with sk-ant-oat)", "verify": "a test message with this token got no reply (invalid or revoked)",
@@ -1326,6 +1410,7 @@ for _language, _messages in {
 
 class Rescue:
     """serve's one instance: status for the phone, alerts, the flows, recovery and self-check."""
+    _card_task: asyncio.Task | None = None    # the key card a login is waiting on
 
     def __init__(self, host):
         self.host = host
@@ -1352,6 +1437,7 @@ class Rescue:
         self.mcp_over = -1e18
         from .login_flow import Login
         self.login = Login(self)
+        self._codex_lock, self._codex_run = asyncio.Lock(), None
 
     # ---- helpers
     def lang(self) -> str:
@@ -1532,6 +1618,9 @@ class Rescue:
                     if f.get(k) is not None}
         dot = any(r["state"] == "login" or r.get("warn") for r in rows)
         out = {"harnesses": rows, "flow": flow, "dot": dot}
+        again = self._resume_switch() if any(x.get("result") == "recovered" for x in self.last.values()) else None
+        if again:
+            out["resume_switch"] = again
         due = rows[0].get("token")
         if due and 0 <= due["days_left"] <= WARN_DAYS and rows[0]["installed"]:
             rem = meta["claude"].get("reminded") if isinstance(meta["claude"].get("reminded"), dict) else {}
@@ -1622,7 +1711,7 @@ class Rescue:
             work = self._confirmed_start(provider_runtime.request_key(self.host, provider, session=remote, origin='auth'), context, kind)
             (bg(work, "auth_rescue") if bg else asyncio.ensure_future(work))
             return {"ok": True, "provider": provider}
-        self.cancel.clear()
+        self.cancel = threading.Event()        # one per run: a cancelled run stays cancelled after the owner's next start
         self.flow = {"kind": kind, "route": route, "stage": "starting", "_remote": remote, **({"account": name} if name else {}),
                      **({"mcp": ent["name"], "_mcp": ent} if ent else {})}
         self.broadcast()
@@ -1647,11 +1736,68 @@ class Rescue:
                 return None
         token = _LOGIN_START.set(_LoginStart(self, context) if context else None)
         try:
-            return await work
+            return await (work if kind == "opencode" else self._guarded(work, kind))
         finally:
             if context is not None:
                 context.discard()
             _LOGIN_START.reset(token)
+
+    async def _guarded(self, work, kind):
+        """Every run ends on the page: an exception or a stage that outlives STAGE_LIMIT becomes `failed` with a reason
+        (12-22: an OSError in the start left 「正在运行官方登录命令…」 turning for ever)."""
+        cancel = self.cancel
+        watch = asyncio.ensure_future(self._watch_stage(cancel, kind))
+        run = _RUN.set(cancel)
+        try:
+            return await work
+        except Exception as e:  # noqa: BLE001 — the type only: the text could quote the CLI
+            with contextlib.suppress(Exception):
+                self.host.st.log("auth_rescue_error", agent=kind, error=type(e).__name__)
+            stage = (self.flow or {}).get("stage")
+            if stage is None:
+                raise                  # no run on the page to end
+            if not cancel.is_set() and stage not in (None, "done", "failed"):
+                self._end(kind, "failed", (e.args[0] if isinstance(e, RescueError) else
+                                           "start_failed" if stage == "starting" else "internal"))
+        finally:
+            _RUN.reset(run)
+            watch.cancel()
+
+    async def _watch_stage(self, cancel, kind):
+        seen, since = None, time.monotonic()
+        while not cancel.is_set():
+            f = self.flow or {}
+            now = (f.get("stage"), f.get("round"))
+            if now != seen:
+                seen, since = now, time.monotonic()
+            if time.monotonic() - since > STAGE_LIMIT.get(now[0], 1e9):
+                self._drop_run(cancel)
+                saved = bool(f.get("saved"))
+                return self._end(kind, "partial" if saved else "failed",
+                                 "start_timeout" if now[0] == "starting" else "verify_timeout" if saved else "timeout")
+            await asyncio.sleep(min(1.0, STAGE_LIMIT["starting"] / 4))
+
+    @staticmethod
+    def _stale() -> bool:
+        """This code belongs to a run that was already ended (cancelled / timed out): it changes nothing any more."""
+        run = _RUN.get()
+        return run is not None and run.is_set()
+
+    def _run_cancel(self) -> threading.Event:
+        return _RUN.get() or self.cancel
+
+    def _drop_run(self, run: threading.Event) -> None:
+        run.set()
+        if self._card_task is not None:
+            self._card_task.cancel()   # at once: a code sent to the old card is refused, a check still running writes nothing
+
+    def _step(self, **kw) -> bool:
+        """The running flow moved on. False = this run was already ended: the page shows another state, nothing changes."""
+        if self._stale():
+            return False
+        self.flow.update(**kw)
+        self.broadcast()
+        return True
 
     async def _start_command(self, start):
         scope = _LOGIN_START.get()
@@ -1725,6 +1871,8 @@ class Rescue:
                 "新凭据只存在这台Agent J 主机上（0600）。需主人在已配对的遥控器上确认。")
 
     def _end(self, kind, result, why=None, **extra):
+        if self._stale():
+            return
         self.credential_stamp = None  # recheck after any active flow that a foreground poll had to skip
         acct, mcp = (self.flow or {}).get("account"), (self.flow or {}).get("mcp")
         self.flow = {"kind": kind, "route": (self.flow or {}).get("route"),
@@ -1732,7 +1880,9 @@ class Rescue:
                      **({"account": acct} if acct else {}), **({"mcp": mcp} if mcp else {}),
                      **({"why": self.why(why, **extra.pop("fmt", {}))} if why else {})}
         if not (acct or mcp):  # #568: adding an account owns flow.account, never the login-rescue history (0312: nor an MCP flow)
-            self.last[kind] = {"result": result, "at": int(time.time()), **({"why": why} if why else {}), **extra}
+            route = self.flow["route"] if self.flow["route"] in ROUTES.get(kind, ()) else None       # 「重试」 starts the same way
+            self.last[kind] = {"result": result, "at": int(time.time()), **({"why": why} if why else {}),
+                               **({"route": route} if route else {}), **extra}
         try:
             self.host.st.log("auth_rescue_end", agent=kind, status=result, reason=why)
         except Exception:  # noqa: BLE001
@@ -1749,19 +1899,27 @@ class Rescue:
             return await self.login._codex_slot()
         if self.flow.get("account"):
             return await self._codex_account(self.flow["account"])
+        run = self._run_cancel()
         flow = CodexFlow()
-        try:
-            url, code, ttl = await self._start_command(flow.start)
-        except RescueError as e:
-            return self._end("codex", "failed", e.args[0])
-        self.flow.update(stage="device", url=url, code=code, expires_at=int(time.time()) + ttl, round=1, rounds=1)
-        self.broadcast()
-        res = await asyncio.to_thread(flow.wait, self.cancel)
-        if res != "ok":
-            return self._end("codex", "failed", res)
-        self.flow.update(stage="verifying", saved=True)
-        self.broadcast()
+        flow.cancel = run
+        async with self._codex_lock:              # a cancelled run puts its backup back before the next one looks at auth.json
+            if self._stale():
+                return None
+            self._codex_run = run
+            try:
+                url, code, ttl = await self._start_command(flow.start)
+            except RescueError as e:
+                return self._end("codex", "failed", e.args[0])
+            if not self._step(stage="device", url=url, code=code, expires_at=int(time.time()) + ttl, round=1, rounds=1):
+                return await asyncio.to_thread(flow.close, True)
+            res = await asyncio.to_thread(flow.wait, run)
+            if res != "ok":
+                return self._end("codex", "failed", res)
+            if not self._step(stage="verifying", saved=True):
+                return await asyncio.to_thread(flow.restore)
         hc = await asyncio.to_thread(health_check, "codex")
+        if self._codex_run is not run:
+            return None                           # a newer sign-in owns auth.json now
         if not hc["ok"]:
             await asyncio.to_thread(flow.restore)
             return self._end("codex", "failed", "quota" if hc.get("cls") in ("balance", "rate_limit") else "verify_codex")
@@ -1785,29 +1943,33 @@ class Rescue:
         except (OSError, accounts.AccountError):
             return self._end("codex", "failed", "io")
         flow = CodexFlow(home=slot)
+        flow.cancel = self._run_cancel()
         try:
             url, code, ttl = await self._start_command(flow.start)
         except (RescueError, OSError, asyncio.CancelledError) as e:
             await asyncio.to_thread(accounts.discard_slot, root, "codex", iid)
             if isinstance(e, asyncio.CancelledError):
                 raise
-            return self._end("codex", "failed", e.args[0] if isinstance(e, RescueError) else 'io')
-        self.flow.update(stage="device", url=url, code=code, expires_at=int(time.time()) + ttl, round=1, rounds=1)
-        self.broadcast()
-        res = await asyncio.to_thread(flow.wait, self.cancel)
+            return self._end("codex", "failed", e.args[0] if isinstance(e, RescueError) else "start_failed")
+        if not self._step(stage="device", url=url, code=code, expires_at=int(time.time()) + ttl, round=1, rounds=1):
+            await asyncio.to_thread(flow.close, True)
+            return await asyncio.to_thread(accounts.discard_slot, root, "codex", iid)
+        res = await asyncio.to_thread(flow.wait, self._run_cancel())
         if res != "ok":
             await asyncio.to_thread(accounts.discard_slot, root, "codex", iid)
             return self._end("codex", "failed", res)
-        self.flow.update(stage="verifying")
-        self.broadcast()
+        if not self._step(stage="verifying"):
+            return await asyncio.to_thread(accounts.discard_slot, root, "codex", iid)
         hc = await asyncio.to_thread(health_check, "codex", HEALTH_TIMEOUT, {"CODEX_HOME": str(slot)})
         if not hc["ok"]:
             await asyncio.to_thread(accounts.discard_slot, root, "codex", iid)
             return self._end("codex", "failed", "quota" if hc.get("cls") in ("balance", "rate_limit") else "verify_codex")
+        if self._stale():
+            return await asyncio.to_thread(accounts.discard_slot, root, "codex", iid)
         try:
             item = await asyncio.to_thread(accounts.commit_codex, root, iid, name, self.lang())
-        except accounts.AccountError as e:
-            return self._end("codex", "failed", e.args[0])
+        except (accounts.AccountError, OSError) as e:
+            return self._end("codex", "failed", e.args[0] if isinstance(e, accounts.AccountError) else "io")
         self.flow["saved"] = True
         self._account_added("codex", item)
 
@@ -1824,17 +1986,18 @@ class Rescue:
     async def _kimi(self):
         """`kimi login --region <configured site>`; native Kimi owns any accepted login even when a test fails."""
         flow = KimiFlow((getattr(self.host, "agent_cfg", None) or {}).get("region"))
+        flow.cancel = self._run_cancel()
         try:
             url, code, ttl = await self._start_command(flow.start)
         except RescueError as e:
             return self._end("kimi", "failed", e.args[0])
-        self.flow.update(stage="device", url=url, code=code, expires_at=int(time.time()) + ttl, region=flow.region)
-        self.broadcast()
-        res = await asyncio.to_thread(flow.wait, self.cancel)
+        if not self._step(stage="device", url=url, code=code, expires_at=int(time.time()) + ttl, region=flow.region):
+            return await asyncio.to_thread(flow.close, True)
+        res = await asyncio.to_thread(flow.wait, self._run_cancel())
         if res != "ok":
             return self._end("kimi", "failed", res if res != "device_disabled" else "failed")
-        self.flow.update(stage="verifying", saved=True)
-        self.broadcast()
+        if not self._step(stage="verifying", saved=True):
+            return None                           # native Kimi owns the login it accepted
         hc = await asyncio.to_thread(health_check, "kimi")
         if not hc["ok"]:
             await asyncio.to_thread(flow.restore)
@@ -1852,7 +2015,7 @@ class Rescue:
                 url = await self._start_command(flow.start)
             except RescueError as e:
                 return self._end("claude", "failed", e.args[0])
-            if self.cancel.is_set():
+            if self._run_cancel().is_set():
                 await asyncio.to_thread(flow.close)
                 return None
             self.flow.update(stage="url", url=url, expires_at=int(time.time()) + CODE_WAIT, round=rnd,
@@ -1860,6 +2023,8 @@ class Rescue:
             self.broadcast()
             outcome: dict = {}
             res = await self._claude_round(flow, route, outcome)
+            if self._stale():
+                return None                       # cancel_flow / the stage limit already ended it
             if res.get("result") == "saved":
                 self.flow["saved"] = True
                 if outcome.get("item"):
@@ -1871,8 +2036,6 @@ class Rescue:
                     except OSError:
                         return self._end("claude", "failed", "io")
                 return await self.recover("claude", route=route)
-            if self.cancel.is_set():
-                return None                       # cancel_flow already ended it
             why = outcome.get("why") or (res.get("why") if res.get("why") == "no_card_source" else
                                          "expired" if res.get("result") in ("expired", "gone") else
                                          "cancelled" if res.get("result") in ("denied", "cancelled") else "failed")
@@ -1948,7 +2111,7 @@ class Rescue:
             url = await self._start_command(flow.start)
         except RescueError as e:
             return self._end("claude", "failed", e.args[0])
-        if self.cancel.is_set():
+        if self._run_cancel().is_set():
             await asyncio.to_thread(flow.close)
             return None
         exp = int(time.time()) + CODE_WAIT
@@ -1979,7 +2142,7 @@ class Rescue:
         finally:
             await asyncio.to_thread(flow.close)
         if res.get("result") != "saved" or not outcome.get("ok"):
-            if self.cancel.is_set():
+            if self._run_cancel().is_set():
                 return None                       # cancel_flow already ended it
             return self._end("claude", "failed", outcome.get("why") or ("expired" if res.get("result") in ("expired", "gone") else
                                                                         "cancelled" if res.get("result") in ("denied", "cancelled") else "failed"))
@@ -2000,8 +2163,20 @@ class Rescue:
         from . import provenance
         card['only'] = remote.device
         card['settings_origin'] = 'auth'
-        with provenance.paired_request(lambda: self.host._paired_live(remote)):
-            return await self.host.elevate.request(card)
+        run = self._run_cancel()       # and to this run: _drop_run takes the card back, then its write gate refuses
+
+        async def ask():
+            with provenance.paired_request(lambda: not run.is_set() and self.host._paired_live(remote)):
+                return await self.host.elevate.request(card)
+        task = self._card_task = asyncio.ensure_future(ask())
+        try:
+            while not (await asyncio.wait({task}, timeout=.3))[0]:
+                if run.is_set():
+                    task.cancel()      # the card leaves the phone
+                    await asyncio.wait({task})
+            return {"result": "cancelled"} if task.cancelled() else task.result()
+        finally:
+            task.cancel()
 
     def _log_no_card_source(self, kind) -> None:
         try:
@@ -2034,6 +2209,8 @@ class Rescue:
                           "The long-lived token from `claude setup-token` on any computer with Claude Code (starts with sk-ant-oat); "
                           "live-checked, then stored in the Agent J host's service env file (0600)", sink)
         res = await self._request_secret(card)
+        if self._stale():
+            return None
         if res.get("result") != "saved":
             return self._end("claude", "failed", outcome.get("why") or
                              (res.get("why") if res.get("why") == "no_card_source" else "cancelled"))
@@ -2120,7 +2297,9 @@ class Rescue:
         from . import auth_settings_uv
         auth_settings_uv.clear(self.host)
         self._claude_screen = None
-        self.cancel.set()
+        self._drop_run(self.cancel)
+        if self._card_task is not None and not self._card_task.done():
+            await asyncio.wait({self._card_task}, timeout=2)       # the card is gone before the page says so
         if self.flow and self.flow.get("stage") not in ("done", "failed"):
             self._end(self.flow["kind"], "failed", "cancelled")
         return {"ok": True}
@@ -2132,6 +2311,8 @@ class Rescue:
         record, claim = retry if retry else (None, None)
         if retry and (record is not self._claude_screen or record.flow is not self.flow or record.claim is not claim):
             return {"ok": False, "why": "session_changed"}
+        if self._stale():
+            return {"ok": False, "why": "session_changed"}
         self.flow = verification = {**(self.flow or {}), "kind": kind, "stage": "verifying"}
 
         if retry:
@@ -2140,7 +2321,7 @@ class Rescue:
         task = asyncio.current_task()
 
         def replaced():
-            if kind == "claude" and self.flow is not verification:
+            if self._stale() or kind == "claude" and self.flow is not verification:
                 return True
             return bool(retry and (self._claude_screen is not record or record.claim is not claim or task.cancelling()
                                    or record.context is not None and not record.context.live(self.host)))
@@ -2258,8 +2439,28 @@ class Rescue:
         if live is not None and live["verified"]:
             from . import claude_live
             msg += "\n" + claude_live.text(self.lang(), "ok")
+        if await asyncio.to_thread(self._resume_switch) == kind:
+            msg += "\n" + self.t("resume_switch", h=LABEL[kind])
         self.host.agent_notice(msg)
         return {"ok": True}
+
+    def _resume_switch(self) -> str | None:
+        """The harness the owner's last switch wanted and did not get because it was signed out, once this rescue has signed
+        it in. Only an offer: going on is the owner's own message (「切换到 …」), with every check of a normal switch."""
+        try:
+            from . import switch_harness
+            rec = switch_harness.read_receipt(self.host.st) or {}
+            kind, now = rec.get("target"), time.time()
+            last = self.last.get(kind) or {}
+            if (kind in KINDS and self.current() not in (None, kind) and rec.get("status") in ("failed", "rolled_back")
+                    and (rec.get("reason") in ("auth", "not_logged_in") or rec.get("err") == "auth")
+                    and 0 <= now - rec["at"] <= RESUME_SWITCH_S and last.get("result") == "recovered"
+                    and last["at"] >= int(rec["at"])
+                    and kind not in switch_harness.disabled(getattr(self.host, "preferences", None), self.host.st)):
+                return kind
+        except Exception:  # noqa: BLE001 — an offer only
+            pass
+        return None
 
     def _restart(self, kind: str) -> str | None:
         """Owned harness → restart before its next turn (new env, conversation kept). Shared: a terminal Agent J started is
@@ -2295,8 +2496,11 @@ class Rescue:
         failure = {}
         if not await self._confirm(kind, failure=failure):
             return {"ok": False, "why": failure.get('why', 'approval_unavailable')}
+        if self._busy():
+            return {"ok": False, "why": "busy"}   # a sign-in started while the card was open keeps its own cancel
         bg = getattr(self.host, "_bg", None)
-        coro = self.recover(kind, press=(bid,))
+        self.cancel = threading.Event()
+        coro = self._guarded(self.recover(kind, press=(bid,)), kind)
         (bg(coro, "auth_rescue") if bg else asyncio.ensure_future(coro))
         return {"ok": True}
 

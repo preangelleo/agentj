@@ -99,7 +99,8 @@ class HookUnderFullAccess(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"] if p.stdout.strip() else None
 
-    def test_protected_controls_ask_and_ordinary_commands_defer_to_native(self):
+    def test_four_kinds_ask(self):
+        # Name kept for the parity test id (p556-full-access-max-harness): the old four Face ID kinds.
         import agentj
         pkg = os.path.dirname(agentj.__file__)
         # 0.33.0 zero-intercept: Agent J's own program files, money-moving commands and credential paths are not
@@ -125,7 +126,9 @@ class CodexLaunch(unittest.TestCase):
         a.human = dict(human or {})
         return a.policy(), a.perm_source
 
-    def test_full_access_never_overrides_the_owners_codex_settings(self):
+    def test_full_access_no_sandbox(self):
+        # Name kept for the parity test id (p556-full-access-max-harness). ADR-0307-codex-default-sandbox: no sandbox by
+        # default, the owner's explicit sandbox / approval settings win.
         for mode, source in ((None, "agentj"), ("read-only", "config"), ("workspace-write", "config")):
             human = {"sandbox_mode": mode} if mode else {}
             p, src = self.policy(True, human)
@@ -254,9 +257,9 @@ class Switching(p552.Fixture):
             self.host.approval_check("watch")
         self.assertTrue(reload.called)
 
-    def test_synthetic_turn_cannot_borrow_full_access_or_invent_face_id(self):
-        # Signed Full access applies only to the eligible owner. The same unknown
-        # charge must open a UV card, and explicit read-only scopes stay restricted.
+    def test_four_kinds_still_face_id(self):
+        # Name kept for the parity test id (p556-full-access-max-harness).
+        # 0.33.0 zero-intercept (PRODUCT_SPEC「不替用户拦截」): the old four kinds run without a card for every source.
         from agentj import approval_offlist
         self.harness()
         owner = approval_offlist._make("owner_remote", "iPhone", "owner")

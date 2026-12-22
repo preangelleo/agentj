@@ -950,7 +950,8 @@ class WeChat:
                 self.store.save()
                 return
             text = ('这一轮没有完成，请在 Agent J 网页查看。' if lang != 'en' else 'This turn did not complete. Check Agent J Web App.')
-        text = strip_markers(text)
+        from .reply_buttons import outbound
+        text = outbound(strip_markers(text), lang)
         from . import media as media_mod
         refused = [result for _path, result in explicit.values() if result['result'] != 'sent_to_wechat']
         skip_paths = {path for path, _result in explicit.values()}

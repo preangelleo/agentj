@@ -126,6 +126,23 @@ class Downloads:
                 return self.card(fid, row)
         if not self.origin_live(origin) or len(self.offers) >= MAX_OFFERS:
             return None
+        return self._issue(rec, origin, root, direct)
+
+    def pieces(self, scanner, recs, turn, current):
+        """attachment_rescue only: records it just checked with the inline owner policy. All get an offer, or none does."""
+        from .private_direct import source
+        for rec in recs:
+            source(rec)
+        with self.lock:
+            self.prune()
+            origin = self.origin(turn)
+            root = scanner.current() or scanner.workdir
+            if (not origin or not root or not current() or len(self.offers) + len(recs) > MAX_OFFERS
+                    or any(not 0 < rec['bytes'] <= private_cipher.MAX_BYTES for rec in recs)):
+                return None
+            return [self._issue(rec, origin, root, True) for rec in recs]
+
+    def _issue(self, rec, origin, root, direct):
         fid = secrets.token_hex(16)
         ttl = 86400 if direct else TTL
         row = {'rec': rec, 'direct': direct, 'until': self.clock() + ttl, 'expires': int(time.time()) + ttl,
@@ -160,10 +177,10 @@ class Downloads:
                 s = os.fstat(fd)
                 return (stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid()
                         and (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
-                        == (rec['dev'], rec['ino'], rec['bytes'], rec['mtime'], rec['ctime']))
+                        == (rec['dev'], rec['ino'], rec.get('source_bytes', rec['bytes']), rec['mtime'], rec['ctime']))
             if not unchanged():
                 raise media.Gone('changed')
-            data = os.pread(fd, min(media.CHUNK, rec['bytes'] - offset), offset)
+            data = os.pread(fd, min(media.CHUNK, rec['bytes'] - offset), rec.get('offset', 0) + offset)
             if len(data) != min(media.CHUNK, rec['bytes'] - offset) or not unchanged():
                 raise media.Gone('changed')
             return data

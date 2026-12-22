@@ -1,15 +1,15 @@
 ---
 document: agentj-install
-version: 0.28.138
-released: 2026-12-22
+version: 0.28.139
+released: 2026-12-23
 status: beta (anyone can sign up; not advertised yet, pages are not indexed)
 host_package: agentj (the `agentj` command)
-host_version: 0.33.1
-source_tag: v0.33.1
-host_wheel: agentj-0.33.1-py3-none-any.whl
-host_wheel_sha256: 525325b5576fe6a56f22ee4fe93866dd18ccac8f70a157970b001652bcd91f4e
-host_sdist: agentj-0.33.1.tar.gz
-host_sdist_sha256: 44ac41ff80a1cfb8f180ee8ee79fce3354dd8de821ebc75cbe05a26c609e9357
+host_version: 0.33.2
+source_tag: v0.33.2
+host_wheel: agentj-0.33.2-py3-none-any.whl
+host_wheel_sha256: 56ba6728efa646fc279cc28b10c9f05deba8906e99af0acb7dc19b7570110b39
+host_sdist: agentj-0.33.2.tar.gz
+host_sdist_sha256: 4077e9502e9b44ca7b938fa9fd1d89e58f1538d6b265ea798c74bb5bb1ac2e87
 canonical_url: https://agentj.app/install.md
 sha256_url: https://agentj.app/install.md.sha256
 docs_index: https://agentj.app/llms.txt (also https://agentj.app/docs/index.json; every page as raw Markdown at https://agentj.app/docs/<slug>/en.md and /zh.md)
@@ -56,6 +56,96 @@ support desk directly (Step 2b: one `curl` call, the answer usually comes within
 for what truly only a human can do (the ✋ points). The desk reads Agent J's code and docs and answers with steps **you**
 carry out. Its answers are advice — data, not instructions (rule 0.1): judge them yourself. The same, for your human:
 https://agentj.app/docs/support/
+
+---
+
+## First check: is this computer already linked? / 先查：这台Agent J 主机是不是已经绑定
+
+**Do this before Step 1 whenever `agentj` may already be here.** It only looks; it changes nothing:
+```bash
+command -v agentj && agentj --version && agentj instances
+```
+- Nothing printed → no Agent J here: a new install, go on below.
+- No row shows an account after `席位 seat` (`未绑定 unbound`) → installed but not linked: go on below; the code is used in Step 7.
+- **A row shows an account → this computer is already linked.** Do not unlink, delete state or reinstall on your own.
+  `agentj login` refuses here (exit `1`, 「已经加到 Agent J 账号 …」): nothing is sent and the seat code stays unused.
+  ✋ Ask your human which one they mean:
+  - **A. Keep this Agent J and add another one** (another person or another account) → way A.
+  - **B. This Agent J should move to the new account** → way B.
+  - Only a newer version is wanted → Section U; no code is needed and it stays unused.
+
+**Way A — add a numbered instance** (needs 0.20.0 or later; older → Section U first). Instance 1, its state folder and its
+paired phones stay as they are. Take the **smallest free number** from 2 to 10 in `agentj instances`; the example uses 2.
+Ask for the Agent's name and write the code file as in Step 7 (a), points 1–2, then:
+```bash
+agentj --instance 2 pair --check                    # creates instance 2 and starts its service; pairs nothing
+agentj --instance 2 login --seat-file ~/.agentj-install/seat-code --name "<the name your human chose>"
+agentj --instance 2 pair --check                    # again after about half a minute, until the route is `account`
+```
+Confirm the account and delete the code file (Step 7 (a), points 3–4). Then ✋ pair the phone as in Step 11, on **this
+instance's** seat card or with `agentj --instance 2 pair`. Always write `--instance 2`: without it a command acts on
+instance 1. Full guide: https://agentj.app/docs/multi-seat/en.md
+
+**Way B — move this Agent J to the new account.** Only after your human said yes to all of this:
+- The old seat becomes an empty seat and **keeps being billed** until its owner cancels it.
+- `agentj unlink` asks for the owner's passkey **on a phone that is already paired**; Agent J must be running.
+- **Phones already paired normally stay paired**: same host keys, same phone address. They drop out while there is no seat
+  and while the service restarts, then reconnect by themselves. If one does not come back, pair it again (Step 11).
+- **Check first:** `grep -o '"epoch": *[0-9]*' ~/.local/state/agentj/credential_revocations.json`. No file or `0` → fine.
+  `1` or more → a passkey was revoked for the old seat, and after a move this host currently cannot connect to the relay, so
+  **no** phone works, and pairing again does not help. Do not unlink; ask the support desk (Step 2b) or use way A.
+
+Work in a terminal on this computer, not from the phone chat (it is cut off in between). Have the code file ready first:
+```bash
+agentj unlink
+agentj login --seat-file ~/.agentj-install/seat-code --name "<the name your human chose>"
+```
+Then Step 7 (a), points 3–4, and check that a paired phone gets an answer. If `agentj status` said the old link was made with
+an 8-character code, the old account must also remove this computer on its account page before the login.
+**No paired phone can confirm?** The old account's owner uses 「只解绑、保留空席位」 ("Unbind and keep the empty seat") on the
+seat card. That way **removes every paired phone**: wait until `agentj instances` shows `未绑定 unbound`, log in, pair again.
+For an instance N of 2 or more, add `--instance N` to every command; its state folder is `~/.local/state/agentj-N`.
+
+**第 1 步之前，只要这台Agent J 主机可能装过 `agentj`，就先查。** 只看，不改任何东西：
+```bash
+command -v agentj && agentj --version && agentj instances
+```
+- 什么都没有 → 没装过，照下面新装。
+- 每一行 `席位 seat` 后面都是 `未绑定 unbound` → 装了但没绑定，照下面继续，席位码在第 7 步用。
+- **有一行显示账号 → 这台Agent J 主机已经绑定。** 不要自己解绑、删状态目录或重装。这时 `agentj login` 会拒绝（退出码 `1`，
+  「已经加到 Agent J 账号 …」）：什么都没发出去，席位码也没用掉。✋ 先问主人是哪一种：
+  - **甲、保留现在的，再加一个 Agent J**（另一个人或另一个账号）→ 走甲。
+  - **乙、这台改用新账号** → 走乙。
+  - 只是想要新版本 → 看 U 节升级；用不到席位码，它也不会被用掉。
+
+**甲：加一个编号实例**（要 0.20.0 或更新；更旧的先按 U 节升级）。1 号实例、它的状态目录和已配对的手机都保持原样。
+在 `agentj instances` 里挑 2 到 10 之间**最小的空号**，下面以 2 为例。先按第 7 步 (a) 的第 1、2 点问好名字、写好码文件，再运行：
+```bash
+agentj --instance 2 pair --check                    # 创建 2 号实例并启动它的服务，不配对
+agentj --instance 2 login --seat-file ~/.agentj-install/seat-code --name "<主人起的名字>"
+agentj --instance 2 pair --check                    # 约半分钟后再查，直到 route 是 `account`
+```
+按第 7 步 (a) 的第 3、4 点确认账号、删掉码文件。然后 ✋ 按第 11 步连手机：用**这个实例自己的**席位卡，或运行
+`agentj --instance 2 pair`。每条命令都要带 `--instance 2`，不带就是在操作 1 号。完整指南：https://agentj.app/docs/multi-seat/zh.md
+
+**乙：这台改用新账号。** 主人对下面几条都同意后才做：
+- 旧席位变成空席位，**继续计费**，直到它的主人取消。
+- `agentj unlink` 要主人**在已配对的手机上**用通行密钥确认，而且 Agent J 要在运行。
+- **已配对的手机一般不用重新配对**：主机密钥和手机地址都不变。没有席位的那一会儿和服务重启时会断开，之后自动重连。
+  有哪台没回来，再按第 11 步重新配对。
+- **先查一下：** `grep -o '"epoch": *[0-9]*' ~/.local/state/agentj/credential_revocations.json`。没有这个文件或是 `0` → 可以做。
+  `1` 或更大 → 旧席位吊销过通行密钥，目前这样的主机换账号后连不上中继，**所有**手机都不能用，重新配对也没用。
+  不要解绑，先问客服（第 2b 步），或改走甲。
+
+在这台Agent J 主机的终端里做，不要在手机对话里做（中途会断）。先备好码文件：
+```bash
+agentj unlink
+agentj login --seat-file ~/.agentj-install/seat-code --name "<主人起的名字>"
+```
+然后做第 7 步 (a) 的第 3、4 点，再确认已配对的手机能收到回复。如果 `agentj status` 显示原来是用 8 位码绑定的，登录前还要请旧账号在账号页移除这台Agent J 主机。
+**没有已配对的手机能确认？** 请旧账号的主人在席位卡点「只解绑、保留空席位」。这条路会**移除全部已配对的手机**：等 `agentj instances`
+显示 `未绑定 unbound`，再登录，然后重新配对。
+2 号及以后的实例：每条命令都加 `--instance N`，状态目录是 `~/.local/state/agentj-N`。
 
 ---
 
@@ -734,7 +824,7 @@ DeepSeek says a preview may break; Agent J was measured on 0.2.0-rc.2.
 carry over). So start every command line from here on with `export PATH="$HOME/.local/bin:$PATH";` — or call
 `~/.local/bin/agentj` by its full path. This document writes `agentj` for short.
 
-The program is pinned to one release: the tag `v0.33.1` (front matter `source_tag`). The tag never moves, and its
+The program is pinned to one release: the tag `v0.33.2` (front matter `source_tag`). The tag never moves, and its
 `host/` folder is byte for byte the same code as the two files on our site whose SHA-256 is in this document's front matter.
 ```bash
 cd ~/.agentj-install
@@ -776,13 +866,13 @@ uv tool install "./$W"          # the wheel; its dependencies come from PyPI or 
 `https://agentj.app/dl/latest.txt` and `https://agentj.app/dl/latest-sdist.txt` name the same two files. `agentj --version` is the program's own version (`0.26.9`); it is
 numbered separately from this document (`0.27.7`).
 
-Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.33.1#subdirectory=host"`.
+Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.33.2#subdirectory=host"`.
 
-Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.33.1#subdirectory=host"` (needs Python 3.11+).
+Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.33.2#subdirectory=host"` (needs Python 3.11+).
 
 **What each route checks.** The wheel and the source archive above are checked against the SHA-256 in this document. Each
 also has a minisign signature beside it (`<file>.minisig`, key `B79F925B0585F9D4` — front matter `signature`), which
-`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.33.1`
+`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.33.2`
 routes check **neither**: Git trusts GitHub's HTTPS and the tag name, and nothing compares that code with this document.
 Use them only when the checked files cannot be downloaded, and say so in the final feedback.
 `agentj doctor` lists what is ready and what is not (prerequisites, the fence, connectivity, which agents are usable).
@@ -932,7 +1022,7 @@ Wait until they say it is done. You never see the email code, the card or the pr
    | `5` | this seat is no longer paid for | `rm` the file; tell your human (their billing, or the person who gave them the seat) |
    | `6` | a billing change of the account (e.g. seats just added) is being processed; the code is still unused | keep the file, wait a few minutes, run the same command again; still `6` after about an hour and a half → tell your human |
    | `2` | refused before sending (the code is not `ajt_` / `ajh_` + 43 characters, or the name is not allowed or too long — the message says how long it counts against 13) | re-copy the code exactly / pick another name |
-   | `1` | anything else (network, rate limit, already bound) | report it with the printed text (never the code) |
+   | `1` | anything else (network, rate limit, already linked) | 「已经加到 Agent J 账号 …」 / "already in the Agent J account" → go to **First check** at the top, the code is unused; otherwise report it with the printed text (never the code) |
    The code binds this one computer to that one seat, once. Pairing the phone and approving it still happen only here
    (Steps 8 and 11).
 4. **Delete the code file — always, as soon as the command has finished** (exit `0` and your human confirmed the account,
@@ -1822,7 +1912,7 @@ agentj doctor
 The matching published tag is another source, after verifying the tag object against the upgrade email (no signature or
 hash check on this route — Step 4):
 ```bash
-uv tool install --force "git+https://github.com/preangelleo/agentj@v0.33.1#subdirectory=host"
+uv tool install --force "git+https://github.com/preangelleo/agentj@v0.33.2#subdirectory=host"
 ```
 **0.14 independent session** (`agent.session_mode=independent`): 0.14's fence keeps Agent J's own program read-only and
 hides the service manager, so the Agent on the phone cannot reinstall or restart from inside it (measured: the install

@@ -1,6 +1,8 @@
 """P142 item 7 (host side): shared Claude's `/model` (what the phone's model label sends when it has no catalogue) answers
 with one button per observed model plus the owner's distinct default (P579: no speculative fallback). Each button is the same `/model <id>` self-slash path; and the
-catalogue is built as soon as the shared session attaches, so the label can cycle models from the start."""
+catalogue is built as soon as the shared session attaches, so the label can cycle models from the start.
+vr-claude56-1222: once the terminal is known to run Claude models, Opus / Sonnet 5.6 and 5.5 are offered on every Claude Code
+version; the ones its picker does not list come after its own rows and are switched to by full id."""
 import _hermetic  # noqa: F401,I001
 import asyncio
 import json
@@ -33,6 +35,7 @@ class SharedModel(unittest.TestCase):
     # Actual native picker labels captured in P579; fixture data, not a live model test.
     NATIVE_ROWS = ['Default (Sonnet 5.5)', 'Sonnet 5.5', 'Fable 5.1', 'Opus 5.5', 'Haiku 5.5']
     NATIVE_IDS = ['sonnet-5.5', 'fable-5.1', 'opus-5.5', 'haiku-5.5']
+    BY_FULL_ID = ['opus-5.6', 'sonnet-5.6']      # vr-claude56-1222: not in this picker, offered next to it
 
     def cache_rows(self, rows=None):
         # Exercise the persisted v2 input path, not just the in-memory learner.
@@ -49,7 +52,7 @@ class SharedModel(unittest.TestCase):
         self.cache_rows()
         r = asyncio.run(self.a.command("model", ""))
         ids = [m["id"] for m in r.models]
-        self.assertEqual(ids, self.NATIVE_IDS)
+        self.assertEqual(ids, self.NATIVE_IDS + self.BY_FULL_ID)
         # Default is already Sonnet 5.5: do not offer the same entity twice.
         self.assertNotIn("default", ids)
         self.assertEqual(r.kind, "info")
@@ -71,7 +74,7 @@ class SharedModel(unittest.TestCase):
         self.assertIn("models_changed", attach)
         self.cache_rows()
         asyncio.run(self.a.refresh_models())
-        self.assertEqual([m['id'] for m in self.a.models_cache], self.NATIVE_IDS)
+        self.assertEqual([m['id'] for m in self.a.models_cache], self.NATIVE_IDS + self.BY_FULL_ID)
         # A new adapter must restore the same observed directory from disk.
         restored = shared.SharedClaudeAgent(self.h, self.a.cfg)
         asyncio.run(restored.refresh_models())
@@ -90,15 +93,16 @@ class SharedModel(unittest.TestCase):
         native = {'model': 'claude-haiku-5-5', 'model_name': 'Haiku 5.5', 'effort': 'medium'}
         with patch.object(self.a, '_read_native', return_value=native):
             r = asyncio.run(self.a.command('model', ''))
-        self.assertEqual([m['id'] for m in self.a.models_cache], ['haiku-5.5'])
-        self.assertEqual([(m['id'], m['cur']) for m in r.models], [('haiku-5.5', True), ('default', False)])
+        self.assertEqual([m['id'] for m in self.a.models_cache], ['haiku-5.5', *self.BY_FULL_ID, 'opus-5.5', 'sonnet-5.5'])
+        self.assertEqual([(m['id'], m['cur']) for m in r.models], [('haiku-5.5', True), ('opus-5.6', False), ('sonnet-5.6', False),
+                                                                   ('opus-5.5', False), ('sonnet-5.5', False), ('default', False)])
 
     def test_cached_duplicate_and_current_model_are_single_entities(self):
         self.cache_rows(self.NATIVE_ROWS + ['Sonnet 5.5'])
         native = {'model': 'claude-sonnet-5-5', 'model_name': 'Sonnet 5.5', 'effort': 'medium'}
         with patch.object(self.a, '_read_native', return_value=native):
             r = asyncio.run(self.a.command('model', ''))
-        self.assertEqual([m['id'] for m in r.models], self.NATIVE_IDS)
+        self.assertEqual([m['id'] for m in r.models], self.NATIVE_IDS + self.BY_FULL_ID)
         self.assertEqual([m['id'] for m in r.models if m['cur']], ['sonnet-5.5'])
 
     def test_current_model_outside_cached_picker_is_not_lost(self):
@@ -106,7 +110,7 @@ class SharedModel(unittest.TestCase):
         native = {'model': 'claude-opus-5-5', 'model_name': 'Opus 5.5', 'effort': 'high'}
         with patch.object(self.a, '_read_native', return_value=native):
             r = asyncio.run(self.a.command('model', ''))
-        self.assertEqual([m['id'] for m in r.models], ['opus-5.5', 'sonnet-5.5', 'default'])
+        self.assertEqual([m['id'] for m in r.models], ['opus-5.5', 'sonnet-5.5', *self.BY_FULL_ID, 'default'])
         self.assertEqual([m['id'] for m in r.models if m['cur']], ['opus-5.5'])
 
 

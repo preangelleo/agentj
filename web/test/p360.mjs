@@ -14,12 +14,12 @@
 //                     longer draw the host's 「记一条 / 帮我整理」 actions): add (data-act=add) → the direct-save editor, nothing goes
 //                     to the Agent, Esc closes it; collaborate (data-act=collaborate) → `/agentj-add-note ` in the message box,
 //                     nothing sent
-//   cards-todo        待办 page: 4 rows, done ones struck through; tap a row → confirm shows the whole message → 取消 sends nothing;
+//   cards-todo        待办 page: 2 open rows, 4 with done ones shown (P0287), those struck through; tap a row → confirm shows the whole message → 取消 sends nothing;
 //                     again → 发送 → exactly that text is the say (moved here from 「帮我整理」, P415); add / collaborate as on notes
-//   (P413: the official 「日历」 card is on by default, so the deck is 5 system + 5 owner cards = 10, Settings lists 5 rows)
+//   (P413: the official 「日历」 card is on by default, so the deck is 5 system + 5 owner cards + friends + bots (P0280) = 12, Settings lists 5 rows)
 //   cards-settings    Settings → Cards: official + mine with their switches; off → jcard_set {id, on:false}, the deck loses it
-//   cards-many        35 cards: the same 44 px peek, the deck scrolls to the last card
-//   cards-old-host    a computer without jcards1: five cards, no Settings row
+//   cards-many        37 cards: the same 44 px peek, the deck scrolls to the last card
+//   cards-old-host    a computer without jcards1: the seven system cards only, no Settings row
 // Shots: zh/en × light/dark × 390×844 (iPhone) / 412×915 (Android) → reports/qa/p360/.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -29,6 +29,8 @@ import { parityRecorder } from '../../parity/lib.mjs';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
 import { launch, newPage, navigate, waitFor, waitState, evaluate, shoot, sleep, key } from './browser.mjs';
+import { DEFAULT_CARD_PALETTE } from '../public/js/jcard-default-palette.js';
+import { distance, MIN_ADJ } from '../public/js/jcard-default-colors.js';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const OUT = join(ROOT, 'reports/qa/p360');
@@ -36,7 +38,7 @@ const FX = JSON.parse(readFileSync(join(ROOT, 'host/tests/fixtures/p360_cards.js
 const WF = JSON.parse(readFileSync(join(ROOT, 'host/tests/fixtures/p244_wf.json'), 'utf8'));
 export const CASES = { deck: 'cards-deck', notes: 'cards-notes', todo: 'cards-todo', settings: 'cards-settings', many: 'cards-many', old: 'cards-old-host',
   plus: 'cards-plus', links: 'cards-links', open: 'cards-open', mention: 'cards-mention' };
-const DECK = 10;   // P413: 5 system cards + notes, todo, automation, calendar (official, default on), reading-list
+const DECK = 12;   // 5 system cards + 5 owner cards (P413: notes, todo, automation, calendar, reading-list) + P0280: 好友, 机器人
 const PEEK = 44, CARD_H = 220, CARD_W = 360;
 const S = { zh: { notes: '记事本', todo: '待办', tidy: '帮我整理', label: '〔来自卡片：记事本〕', send: '发送', nav: 'Cards 卡片', official: '官方', mine: '我的',
                    reply: '加好了：card/todo#t3 ，也可以看 `card/notes` 或者 @待办。', dup: '记在 @记事本 里了。' },
@@ -99,14 +101,20 @@ export async function runP360() {
         const g = await deckGeom(p);
         const steps = g.tops.slice(1).map((t, i) => Math.round(t - g.tops[i]));
         check(steps.every((s) => Math.abs(s - PEEK) <= 1), `deck: one fixed ${PEEK} px peek ${steps.join(',')} ${name}`);
-        const box = await ev(p, `(()=>{const o=document.getElementById('orb').getBoundingClientRect(),c=[...document.querySelectorAll('#five-menu .fp-menu-card')].map(b=>b.getBoundingClientRect());return {orb:o.left,lefts:c.map(r=>Math.round(r.left)),ws:c.map(r=>Math.round(r.width)),hs:c.map(r=>Math.round(r.height)),bottom:c.at(-1).bottom,vw:innerWidth,vh:innerHeight};})()`);
+        const box = await ev(p, `(()=>{const o=document.getElementById('orb').getBoundingClientRect(),c=[...document.querySelectorAll('#five-menu .fp-menu-card')].map(b=>b.getBoundingClientRect());return {orb:o.left,lefts:c.map(r=>Math.round(r.left)),ws:c.map(r=>Math.round(r.width)),hs:c.map(r=>Math.round(r.height)),bottom:c.at(-1).bottom,tenth:c[9].bottom,vw:innerWidth,vh:innerHeight};})()`);
         check(box.lefts.every((l) => Math.abs(l - box.orb) <= 1), `deck: left edge = the logo's left edge ${box.orb}/${box.lefts[0]} ${name}`);
         check(box.ws.every((x) => Math.abs(x - Math.min(box.vw - 2 * box.orb, CARD_W)) <= 1) && box.hs.every((x) => x === CARD_H), `deck: fixed card ${box.ws[0]}×${box.hs[0]} ${name}`);
-        check(box.bottom < box.vh - 100, `deck: ten cards (P413 calendar) do not fill the screen ${Math.round(box.bottom)}/${box.vh} ${name}`);
+        // P0280 put 好友 and 机器人 (2 × 44 px) at the end. The first ten still leave 100 px free, and the whole deck of twelve is on
+        // the screen without scrolling — the 100 px under the last card belonged to a deck of ten.
+        check(box.tenth < box.vh - 100 && Math.abs(box.bottom - box.tenth - 2 * PEEK) <= 1 && box.bottom <= box.vh && g.sh <= g.ch + 1, `deck: ten cards do not fill the screen, twelve fit without scrolling ${Math.round(box.tenth)}/${Math.round(box.bottom)}/${box.vh} ${g.sh}/${g.ch} ${name}`);
         check(g.sw <= g.cw, `deck: no sideways overflow ${name}`);
         check(await ev(p, `[...document.querySelectorAll('.jc-card')].map(b=>b.dataset.card).join()==='notes,todo,automation,calendar,reading-list'`), `deck: owner cards after the five, in order (P413 calendar) ${name}`);
         check(await ev(p, `document.querySelector('.jc-card[data-card="notes"] .jc-name').textContent===${q(T.notes)}`), `deck: card name in the title strip ${name}`);
-        check(await ev(p, `(()=>{const b=document.querySelector('.jc-card[data-card="todo"]');const s=getComputedStyle(b);return s.backgroundColor==='rgb(106, 155, 204)'&&s.color==='rgb(250, 249, 245)';})()`), `deck: accent fill + Lotion ink from cards.css (P393 #132) ${name}`);
+        // 0.30.87 (jcard-default-palette.js): a card without a colour of the owner's choice no longer wears its accent from
+        // cards.css. Each card takes its own fill from the approved palette, clearly apart from its neighbours, with Lotion ink. Agent J's own card stays Noir.
+        const fills = await ev(p, `[...document.querySelectorAll('#five-menu .fp-menu-card')].map(b=>{const s=getComputedStyle(b);return {id:b.dataset.card||b.dataset.page,fill:'#'+s.backgroundColor.match(/\\d+/g).slice(0,3).map(v=>(+v).toString(16).padStart(2,'0')).join(''),ink:s.color};})`);
+        check(fills.every((f) => (f.id === 'agentj' ? f.fill === '#2c2b26' : DEFAULT_CARD_PALETTE.includes(f.fill)) && f.ink === 'rgb(250, 249, 245)') && new Set(fills.map((f) => f.fill)).size === DECK
+          && fills.slice(1).every((f, i) => distance(f.fill, fills[i].fill) >= MIN_ADJ), `deck: palette fills, all different, neighbours apart, Lotion ink ${name} ${JSON.stringify(fills)}`);
         writeFileSync(join(OUT, `deck-${name}.png`), await shoot(p, ''));
       });
 
@@ -135,6 +143,10 @@ export async function runP360() {
 
       await step('todo', async () => {
         await openMenu(p, DECK); await click(p, '.jc-card[data-card="todo"]');
+        // P0287 (todo-view.js, p0287.hideDone): done rows are folded away until the owner unticks 「隐藏已完成」; then all four show
+        await waitFor(p, `document.querySelectorAll('.jc-item').length===2`);
+        check(await ev(p, `document.querySelector('[data-todo-hide-done]').checked&&[...document.querySelectorAll('.jc-item')].map(n=>n.dataset.item).join()==='t3,t4'`), `todo: only the open rows at first ${name}`);
+        await click(p, '[data-todo-hide-done]');
         await waitFor(p, `document.querySelectorAll('.jc-item').length===4`);
         check(await ev(p, `[...document.querySelectorAll('.jc-item[data-done="1"] .jc-text')].every(e=>getComputedStyle(e).textDecorationLine.includes('line-through'))&&document.querySelectorAll('.jc-item[data-done="1"]').length===2`), `todo: done rows struck through ${name}`);
         check(await ev(p, `[...document.querySelectorAll('.jc-row')].every(b=>b.getBoundingClientRect().height>=44)`), `todo: rows ≥ 44 px ${name}`);
@@ -317,15 +329,15 @@ export async function runP360() {
 
     for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) await step('many', async () => {
       host();
-      // P413: the fixture already has 5 owner cards (calendar joined), so 25 more → 35 in all
+      // P413: the fixture already has 5 owner cards (calendar joined), so 25 more + P0280's friends and bots → 37 in all
       for (let i = 0; i < 25; i++) cards.push({ ...cards.find(c=>c.id==='reading-list'), id: `c${i}`, name: { zh: `卡片 ${i + 4}`, en: `Card ${i + 4}` }, accent: ['emerald-oasis', 'windstorm', 'magic-carpet', 'peachy-feeling', 'noir'][i % 5] });
       const p = await newPage(B, w, h, 'dark', { allow: [web.url, fake.relay + '/'], touch: true });
       await pair(p, 'zh');
-      await openMenu(p, 35);
+      await openMenu(p, 37);
       const g = await deckGeom(p);
       const steps = g.tops.slice(1).map((t, i) => Math.round(t - g.tops[i]));
       check(steps.every((s) => Math.abs(s - PEEK) <= 1), `many: the same ${PEEK} px peek ${w}`);
-      check(g.sh > g.ch + 600 && Math.abs(g.sh - (32 + PEEK * 34 + CARD_H)) <= 2, `many: the deck is as tall as its cards and scrolls ${g.sh}/${g.ch} ${w}`);
+      check(g.sh > g.ch + 600 && Math.abs(g.sh - (32 + PEEK * 36 + CARD_H)) <= 2, `many: the deck is as tall as its cards and scrolls ${g.sh}/${g.ch} ${w}`);
       check(g.sw <= g.cw, `many: no sideways overflow ${w}`);
       writeFileSync(join(OUT, `many-top-${w}.png`), await shoot(p, ''));
       await ev(p, `document.getElementById('five-menu').scrollTop=1e6`); await sleep(200);
@@ -338,8 +350,8 @@ export async function runP360() {
       host(['wf1']);
       const p = await newPage(B, 390, 844, 'light', { allow: [web.url, fake.relay + '/'], touch: true });
       await pair(p, 'zh');
-      await openMenu(p, 5);
-      check(await ev(p, `!document.querySelector('.jc-card')`), 'old host: five cards only');
+      await openMenu(p, 7);
+      check(await ev(p, `!document.querySelector('.jc-card')`), 'old host: system cards only');
       await click(p, '#orb'); await sleep(150);
       await ev(p, `document.getElementById('setBtn').click()`); await waitFor(p, `!document.getElementById('settings').hidden`);
       check(await ev(p, `document.getElementById('set-cards-nav').hidden`), 'old host: no Settings row');

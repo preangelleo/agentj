@@ -166,8 +166,10 @@ def journal(st,document):
     return path.name
 
 
-def commit(st,rid,work,expected,live):
+def commit(st,rid,work,expected,live,fresh):
+    """fresh() is checked once, before any disk effect (see local_record.commit); live() keeps being rechecked."""
     with st.file_lock('local-patches'),st.file_lock('plaza-installed'):
+        if not fresh():raise core.Refused('relink_context_changed')
         current=snapshot(st,rid,work)
         if current!=expected or not live():raise core.Refused('relink_context_changed')
         root=Path(current['mapping']['entry']).parent;parent=core.directory(root)
@@ -216,8 +218,9 @@ async def handle(host,request):
         from . import approval_level
         if (input_sha!=core.sha(core.encode(inp)) or answer.get('behavior')!='allow' or not (grant.get('uv') is True or approval_level.zero_card_proof(host,grant))
                 or not grant.get('device') or not grant.get('sign_pub') or not grant.get('rid') or host.st.sign_key(grant['device'])!=grant['sign_pub']):raise core.Refused('fresh_owner_uv_required')
-        def live():return context_live() and time.monotonic()<=until and host.st.sign_key(grant['device'])==grant['sign_pub']
-        result=await asyncio.to_thread(commit,host.st,request['id'],work,prepared,live)
+        def live():return context_live() and host.st.sign_key(grant['device'])==grant['sign_pub']
+        def fresh():return time.monotonic()<=until
+        result=await asyncio.to_thread(commit,host.st,request['id'],work,prepared,live,fresh)
         host.st.log('local_skill_relinked',id=request['id'],rid=grant['rid'],functional_verified=False)
         return result
     except core.Refused as exc:return {'ok':False,'error':str(exc)}

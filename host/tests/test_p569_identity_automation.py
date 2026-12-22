@@ -32,7 +32,8 @@ class IdentityV23(unittest.TestCase):   # 0.30.0: core v30; the v23 rules below 
             self.assertEqual(main_identity.HASHES[lang], digest)
             self.assertTrue(core(lang).splitlines()[0].endswith("v35"))
 
-    def test_self_repair_and_reporting_in_every_mode(self):
+    def test_update_check_comes_before_support_and_father(self):
+        # Name kept for the parity test id (p253-feedback-father).
         for lang, policy in (("zh", "设置里可关"), ("en", "unless disabled in settings")):   # v35: no approval levels
             body = core(lang)
             for cmd in ("agentj update check", "agentj update apply", "agentj support ask", "host.log", policy):
@@ -56,11 +57,15 @@ class IdentityV23(unittest.TestCase):   # 0.30.0: core v30; the v23 rules below 
 
 
 class FeedbackSkill(unittest.TestCase):
-    def test_product_faults_use_the_bounded_support_path(self):
+    def test_version_first_then_evidence_then_ask(self):
+        # Name kept for the parity test id (p253-feedback-father).
         text = (SKILLS / "feedback-to-agentj-father" / "SKILL.md").read_text()
         for needle in ("agentj update check", "agentj update apply", "agentj doctor --json", "host.log",
                        "product-fault config invalid-config", "config-default", "24 小时", "--wait 0", "--attach-doctor"):
             self.assertIn(needle, text)
+        order = [text.index(s) for s in ("agentj doctor --json", "agentj update check", "agentj update apply",
+                                         'agentj support ask "product-fault')]
+        self.assertEqual(order, sorted(order), "evidence and version before the report")
 
 
 class AutomationSkill(unittest.TestCase):

@@ -30,7 +30,7 @@ TEXT = {"zh": {"ok": "已在主对话自己的环境里核对：Claude Code 用�
                                    "如果仍提示登录过期，请输入 `/login`。",
                "bad": "主对话没有用上新登录（{why}）：请在 设置 → 紧急修复 → AI 登录救援 里重新检查。",
                "stale": "主对话进程里的登录不是新的", "outranked": "主对话里有优先级更高的凭据", "not_logged_in": "主对话里未登录",
-               "unreadable": "读不到主对话进程的环境", "status": "claude auth status 没有结果",
+               "limits_unknown": "没有重启它", "unreadable": "读不到主对话进程的环境", "status": "claude auth status 没有结果",
                "context": "主对话用的不是 Agent J 的 Claude 配置目录",
                "refused": "主对话用的 Claude 配置目录无法确认是它自己的，为了安全没有在那里登录。请在 Agent J 主机上主对话的终端里输入 /login 登录。"},
         "en": {"ok": "Checked in the main conversation's own environment: Claude Code uses the new login.",
@@ -44,7 +44,7 @@ TEXT = {"zh": {"ok": "已在主对话自己的环境里核对：Claude Code 用�
                                     "and select this conversation (for example, `claude --resume`). If sign-in still shows as expired, type `/login`.",
                "bad": "The main conversation is not on the new login ({why}): check again in Settings → Emergency repair → AI login rescue.",
                "stale": "its process holds another login", "outranked": "a higher-priority credential is set there",
-               "not_logged_in": "it is not logged in", "unreadable": "its process environment is unreadable",
+               "not_logged_in": "it is not logged in", "unreadable": "its process environment is unreadable", "limits_unknown": "it was not restarted",
                "status": "claude auth status gave no answer", "context": "it uses another Claude config directory than Agent J",
                "refused": "The main conversation's Claude config directory cannot be confirmed as its own, so no login was written "
                           "there. Type /login in the main conversation's terminal on the Agent J host."}}
@@ -242,7 +242,8 @@ async def reopen(host) -> str | None:
     from . import phone_restart
     res = await phone_restart.run(host)
     if not res.get("ok"):
-        return "unreadable"
+        phone_restart.explain(host, res)
+        return "limits_unknown" if res.get("why") == "limits_unknown" else "unreadable"
     return await verify(host, "native")
 
 

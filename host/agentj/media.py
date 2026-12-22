@@ -531,11 +531,12 @@ class Media:
             return None
 
     def check(self, ref: Ref, owner: bool = False, root: str | None = None, mask: bool = False,
-              large: bool = False, *, max_bytes: int | None = None, preflight: bool = False,
+              large: bool | int = False, *, max_bytes: int | None = None, preflight: bool = False,
               skip_paths=()) -> tuple[dict | None, str | None]:
         """Reference → (record, why), or (None, None) when implicit/nonfile.
     Owner roots include validated current; others use configured root. Credential files keep pickup cards.
     mask=True emits only a private masked copy; transient values leave via last_values, never the record.
+    large=True checks up to the private download limit; a number is the host rescue's own source limit.
     preflight=True returns type and size only. A later full check is required before delivery."""
         self._tl.where = None
         self._tl.values = None
@@ -623,7 +624,7 @@ class Media:
             cap = min(CAPS[kind], max_bytes) if max_bytes is not None else CAPS[kind]
             if large and max_bytes is None:
                 from .private_cipher import MAX_BYTES
-                cap = MAX_BYTES
+                cap = MAX_BYTES if large is True else large
             if s.st_size > cap:
                 return {"name": parts[-1], "bytes": s.st_size, "max_bytes": cap}, "too_big"
             if s.st_size == 0:

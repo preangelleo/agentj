@@ -16,7 +16,8 @@ try{
   fake.reset();fake.st.caps=['wf1'];fake.st.prefs={appearance:{language:'zh',theme:scheme},voice:{speak_replies:false,wake_enabled:false},agent:{session_mode:'shared'}};
   fake.st.onApp=async(c,m,send)=>{if(m.t==='wf_list'){if(m.etag){await send({t:'wf_same',r:m.r});return true;}for(const x of fx.wf_list)await send({...x,r:m.r});return true;}if(m.t==='wf_doc'){await send({...fx.wf_doc,r:m.r,folder:m.folder,name:m.name});return true;}if(m.t==='skill_get'){await send({...fx.skill_get,r:m.r});return true;}return false;};
   const p=await newPage(B,w,852,scheme,{allow:[web.url,fake.relay+'/'],touch:w<500});await navigate(p,fake.newPairing(web.url));await waitState(p,'awaiting-approval');await fake.approve();await waitState(p,'ready');await fake.send({t:'status',s:'idle',agent:'claude',name:'Agent J'});await ev(p,`document.getElementById('phone-env-dismiss')?.click()`);await sleep(200);
-  await click(p,'#orb');await waitFor(p,`!document.getElementById('five-menu').hidden`);check(await ev(p,`document.querySelectorAll('.fp-menu-card').length===5`),'five menu cards '+scheme+w);
+  await click(p,'#orb');await waitFor(p,`!document.getElementById('five-menu').hidden`);// P0280 added 「好友」 and 「机器人」 after the five knowledge pages (five-pages.js names()); the terminal card needs a terminal.
+  {const cards=await ev(p,`[...document.querySelectorAll('.fp-menu-card')].map(n=>n.dataset.page).join()`);check(cards==='chat,workflows,skills,memory,agentj,friends,bots','seven menu cards in order '+cards+' '+scheme+w);}
   writeFileSync(out+`menu-${w}-${scheme}.png`,await shoot(p,''));
   for(const page of ['workflows','skills','memory','agentj','chat']){
    if(await ev(p,`document.getElementById('five-menu').hidden`))await click(p,'#orb');await click(p,`.fp-menu-card[data-page="${page}"]`);await sleep(250);
@@ -61,7 +62,7 @@ try{
   await click(p,'.fp-mention');check(await ev(p,`document.getElementById('input').value.startsWith('老板@')`),'caret replacement '+scheme+w);
   await ev(p,`(()=>{const i=document.getElementById('input');i.value='a@example.com';i.setSelectionRange(i.value.length,i.value.length);i.dispatchEvent(new Event('input'));})()`);
   check(await ev(p,`document.getElementById('five-mentions').hidden`),'email negative '+scheme+w);
-  await click(p,'#orb');await click(p,'.fp-menu-card[data-page="agentj"]');await click(p,'#five-body .fp-card-head');await waitFor(p,`!document.getElementById('five-detail').hidden && document.querySelector('.fp-prose').textContent.includes('导演')`);
+  await click(p,'#orb');await click(p,'.fp-menu-card[data-page="agentj"]');await click(p,'#five-body .fp-card-head');await waitFor(p,`!document.getElementById('five-detail').hidden && !!document.querySelector('#five-detail .fp-prose')?.textContent.includes('导演')`);
   check(await ev(p,`[...document.querySelectorAll('#five-detail button')].every(b=>!b.textContent.includes('讨论'))`),'core has no discuss '+scheme+w);
   await p.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});check(await ev(p,`document.getElementById('five-detail').hidden`),'Esc closes top layer '+scheme+w);
   check(await ev(p,`!document.body.dataset.uiError`),'no UI error '+scheme+w);

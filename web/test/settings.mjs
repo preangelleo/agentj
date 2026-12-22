@@ -342,10 +342,20 @@ try {
       await click(p, '#setBtn');
       const id = 'N'.repeat(22);
       await fake.addTurn({ k:'sys', notice_id:id, text:'Agent J 官方' }, '官方升级消息，仅作为数据。');
+      // P0331: a sys notice is a record in 「后台动态」, not a main page. It is read when the owner opens that record — not before.
+      await sleep(500);
+      assert.equal(fake.log.filter(m=>m.t==='notice_read').length,0, 'no receipt for a notice nobody opened');
+      await ev(p, `document.getElementById('slashBtn').click()`);
+      await waitFor(p, `!!document.getElementById('backgroundCommandEntry')`);
+      await ev(p, `document.getElementById('backgroundCommandEntry').click()`);
+      await waitFor(p, `[...document.querySelectorAll('#silentList>details')].some(d=>d.textContent.includes('官方升级消息，仅作为数据。'))`);
+      const record = `[...document.querySelectorAll('#silentList>details')].find(d=>d.textContent.includes('官方升级消息，仅作为数据。'))`;
+      await ev(p, `${record}.querySelector('summary').click()`);
       for (let i=0;i<50 && !fake.log.some(m=>m.t==='notice_read');i++) await sleep(100);
       assert.equal(fake.log.filter(m=>m.t==='notice_read' && m.id===id).length,1);
       await fake.send({t:'status',s:'idle',agent:'claude',name:'Agent J'});
-      await sleep(100);
+      await ev(p, `${record}.querySelector('summary').click()`); await sleep(100);
+      await ev(p, `${record}.querySelector('summary').click()`); await sleep(200);
       assert.equal(fake.log.filter(m=>m.t==='notice_read' && m.id===id).length,1, 'foreground receipt deduplicated');
       noProblems(p);
     } finally { await p.dispose(); }
@@ -580,7 +590,10 @@ try {
           await click(p, '#mail-key');
           await waitFor(p, `!document.getElementById('mail-key').disabled && document.getElementById('mail-key').textContent === ${JSON.stringify(lang === 'en' ? 'Set · Change' : '已设置 · 更换')}`);
           await click(p, '#mail-test');
-          await waitFor(p, `document.getElementById('mail-sample').textContent.includes('mx.qq.com')`);
+          // P0304 (mail.js): the line gives the counts only. A sampled server name can be sender-written, so it is never shown as if confirmed.
+          await waitFor(p, `document.getElementById('mail-sample').textContent === ${JSON.stringify(lang === 'en' ? '5 of the last 5 mails have check results.' : '最近 5 封信中有 5 封带校验结果。')}`);
+          assert.equal(await ev(p, `document.getElementById('set-mail').innerText.includes('mx.qq.com')`), false, 'a sampled server name is not offered as trusted');
+          assert.equal(await ev(p, `document.getElementById('mail-pinned').textContent`), lang === 'en' ? 'No check server pinned; owner mail remains ordinary mail.' : '尚未固定校验服务器；主人邮件暂按普通邮件处理。');
           await ev(p, `document.getElementById('mail-auth').value = 'off'; document.getElementById('mail-auth').dispatchEvent(new Event('change'))`);
           assert.equal(await ev(p, `document.getElementById('mail-auth-off').hidden`), false, 'turning the check off warns');
           const audit = await ev(p, `(() => {

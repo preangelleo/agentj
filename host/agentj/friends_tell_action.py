@@ -103,6 +103,7 @@ async def handle(svc,req,*,_native=None):
     answer=await host.ask(TOOL,payload,batch=False,grant_info=True,require_passkey=True,always_ask=True,
                           ttl=min(120,host.ask_ttl),gone=native.gone if native else None,
                           _native_context=native.context if native else None,_issued=authority)
+    until=time.monotonic()+min(30,host.ask_ttl)
     proof=answer.get('grant_info') or {};did=proof.get('device');pub=proof.get('sign_pub')
     if answer.get('behavior')!='allow' or not proof.get('rid') or not did or not pub or proof.get('uv') is not True or proof.get('approval_v')!=2:
         return refused('no_signed_uv')
@@ -112,15 +113,17 @@ async def handle(svc,req,*,_native=None):
            and records[0].get('decision')=='allow' and records[0].get('reason')=='device'
            and records[0].get('input_sha256')==approvals.input_digest(payload)
            and approvals.check_record(host.st,records[0])=='ok')
-    until=time.monotonic()+min(30,host.ask_ttl)
     envelope=proof.get('envelope') or {}
     def live():
         return (valid and signer is not None and signer[0]==pub and host.st.sign_key(did)==pub
-                and _passkey_binding(host,did)==signer[1] and time.monotonic()<=until
-                and envelope.get('expires_at',0)>=time.time() and intent())
+                and _passkey_binding(host,did)==signer[1] and intent())
+    def fresh():
+        # How long an approval may wait before work starts: checked once. The secret scans that follow may be slow
+        # on a busy computer; that is not a changed authority. live() is still rechecked up to the transport boundary.
+        return time.monotonic()<=until and envelope.get('expires_at',0)>=time.time()
     async def authorized():
         return live() and await _clean(svc,fid+'\n'+name,text) and live()
-    if not await authorized():return refused('authority_changed')
+    if not fresh() or not await authorized():return refused('authority_changed')
     try:
         # Host-only callback; never accepted from the CLI/wire. Existing peer
         # routing/outbound/reply-latch rules still decide the actual effect.

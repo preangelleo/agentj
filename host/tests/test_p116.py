@@ -17,7 +17,7 @@ from agentj import (claude_inbound, claude_statusline, main_identity, preference
 from agentj.agent import Agent
 
 FAKE = r'''#!/usr/bin/env python3
-import json, os, sys
+import json, os, re, sys
 st_path = os.environ["FAKE_TUI"]
 st = json.load(open(st_path))
 argv = sys.argv[1:]
@@ -64,6 +64,8 @@ def commit():
         st["model"] = name
     st["effort"] = RING[st["ring"]].lower()
     st["mode"] = "prompt"
+    receipt()
+def receipt():
     if not st.get("no_statusline"):
         d = os.path.join(os.environ["FAKE_STATE"], "claude-statusline"); os.makedirs(d, exist_ok=True)
         json.dump({"session_id": "sess-jarvis", "model": None, "model_name": st["model"], "effort": st["effort"],
@@ -92,12 +94,20 @@ elif cmd == ["agent", "prompt"]:
     if st["status"] == "blocked":
         save(); sys.exit(1)
     text = argv[3]
-    if text != "/model":
+    full = re.fullmatch(r"/model claude-(opus|sonnet)-(\d)-(\d)", text)
+    if full and st["mode"] == "prompt":     # vr-claude56-1222: a full id switches and is saved as the default (measured on 2.1.337 / 2.1.354)
+        st["session_null"], st["model"] = False, f"{full[1].capitalize()} {full[2]}.{full[3]}"
+        p = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "settings.json"); os.makedirs(os.path.dirname(p), exist_ok=True)
+        d = json.load(open(p)) if os.path.exists(p) else {}
+        json.dump({**d, "model": text.split()[1]}, open(p, "w"))
+        st["above"] = f"❯ {text}\n  ⎿ Set model to {st['model']} and saved as your default for new sessions\n"
+        receipt()
+    elif text != "/model":
         st["bad_text"] = text
     elif st["mode"] == "prompt":
         st["mode"] = "picker"
         rs = rows()
-        st["cursor"] = 0 if st.get("session_null") else next(i for i, r in enumerate(rs) if r[2] == st["model"])
+        st["cursor"] = 0 if st.get("session_null") else next((i for i, r in enumerate(rs) if r[2] == st["model"]), 0)
         st["ring"] = RING.index({"xhigh": "xHigh"}.get(st["effort"], st["effort"].capitalize()))
     print(json.dumps({"result": {"ok": True}}))
 elif cmd == ["agent", "send-keys"]:
@@ -308,7 +318,8 @@ class Picker(Tmp):
         self.tui = self.root / "tui.json"
         self.state = self.root / "st"; self.state.mkdir()
         self.set(mode="prompt", status="idle", model="Opus 5.5 (1M context)", effort="medium", input="", session_null=True)
-        env = patch.dict(os.environ, {"AGENTJ_HERDR": str(self.herdr), "FAKE_TUI": str(self.tui), "FAKE_STATE": str(self.state)})
+        env = patch.dict(os.environ, {"AGENTJ_HERDR": str(self.herdr), "FAKE_TUI": str(self.tui), "FAKE_STATE": str(self.state),
+                                      "CLAUDE_CONFIG_DIR": str(self.root / "claude")})
         env.start(); self.addCleanup(env.stop)
         sp = patch.object(ms, "STEP_S", 0); sp.start(); self.addCleanup(sp.stop)
         self.sess = {"pid": 4242, "sessionId": "sess-jarvis"}

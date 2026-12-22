@@ -26,6 +26,7 @@ import sys
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -33,7 +34,7 @@ HOST = HERE.parent
 sys.path.insert(0, str(HOST))
 sys.path.insert(0, str(HERE))
 import agentj  # noqa: E402
-from agentj import agent, cloud, doctor, fence, names, serve, service, update  # noqa: E402
+from agentj import agent, cloud, doctor, fence, main_identity, names, serve, service, update  # noqa: E402
 from agentj.state import State  # noqa: E402
 
 SECRET = "sk-" + "ant-oat01-" + "AJL3MARKER" + "x" * 20   # fake token shape, assembled so scanners do not flag the source
@@ -313,8 +314,12 @@ class Doctor(unittest.TestCase):
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="aj-doc-", dir="/tmp")
+        self.home = pathlib.Path(self.dir, "home")          # doctor reports the home's own folders: never the developer's
+        self.home.mkdir()
         self.env = {"AGENTJ_STATE_DIR": self.dir + "/s", "CLAUDE_CODE_OAUTH_TOKEN": SECRET,
-                    "AGENTJ_SERVICE_NAME": f"agentjarvis-test-{secrets.token_hex(4)}"}
+                    "AGENTJ_SERVICE_NAME": f"agentjarvis-test-{secrets.token_hex(4)}",
+                    "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home / ".config"),
+                    "XDG_DATA_HOME": str(self.home / ".local" / "share")}
 
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
@@ -324,7 +329,7 @@ class Doctor(unittest.TestCase):
         self.assertEqual(r.returncode, 1, "not initialised = ✗")
         d = json.loads(r.stdout)
         ids = [c["id"] for c in d["checks"]]
-        self.assertEqual([i for i in ids if i != "linger"], self.IDS + ["asr", "config", "hardware", "main-core", "work-root", "skills", "google", "first-run", *(["service-environment"] if sys.platform in ("linux", "darwin") else []), "auto-update", "update"], "linger only where systemd reports it")
+        self.assertEqual([i for i in ids if i != "linger"], self.IDS + ["asr", "config", "hardware", "main-core", "work-root", "skills", "local-patches", "google", "first-run", *(["service-environment"] if sys.platform in ("linux", "darwin") else []), "auto-update", "update"], "linger only where systemd reports it")
         self.assertEqual(d["version"], agentj.__version__)
         by = {c["id"]: c for c in d["checks"]}
         self.assertEqual((by["state"]["status"], by["state"]["hint"]), ("fail", "agentj init"))
@@ -335,8 +340,10 @@ class Doctor(unittest.TestCase):
         self.assertTrue(all(c["status"] in ("ok", "warn", "fail") for c in d["checks"]))
         text = r.stdout + _cli("doctor", "--offline", env=self.env).stdout
         self.assertNotIn(SECRET, text)
-        home = os.path.expanduser("~")
-        self.assertNotIn(home + "/", text, "paths under HOME are shown with ~")
+        self.assertNotIn(str(self.home) + "/", text, "paths under HOME are shown with ~")
+        self.assertIn("~/.config/agentj/", text, "a path under HOME really is shown")
+        home = os.path.expanduser("~")                      # the interpreter alone may live in the developer's real home
+        self.assertNotIn(home + "/", text.replace(sys.prefix, "<venv>"), "nothing else from the real HOME")
         plain = _cli("doctor", "--offline", env=self.env).stdout
         self.assertRegex(plain, r"(?m)^[✓!✗] version")
 
@@ -383,8 +390,10 @@ class Doctor(unittest.TestCase):
 class InstallAware(unittest.TestCase):
     def test_permission_tool_uses_this_interpreter_and_no_cwd_path(self):
         a = agent.ClaudeAgent.__new__(agent.ClaudeAgent)
-        a.cfg = {"model": None}
-        argv = a.argv(None)
+        a.host = SimpleNamespace(agent=None)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"HOME": d, "CLAUDE_CONFIG_DIR": d}):
+            a.cfg = {"model": None, "dir": d}
+            argv = a.argv(None)
         mcp = json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"]["agentj"]
         self.assertEqual(mcp["command"], sys.executable)
         self.assertEqual(mcp["args"], ["-P", "-m", "agentj.permtool"])
@@ -433,6 +442,11 @@ class WheelInstall(unittest.TestCase):
         assert r.returncode == 0, r.stderr
         cls.venv = venv
         cls.env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV")}
+        home = pathlib.Path(cls.tmp, "home")
+        home.mkdir()
+        cls.env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+                       XDG_DATA_HOME=str(home / ".local" / "share"),
+                       CLAUDE_CONFIG_DIR=str(home / ".claude"), CODEX_HOME=str(home / ".codex"))
 
     @classmethod
     def tearDownClass(cls):
@@ -789,8 +803,10 @@ class WheelInstall(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), f"agentj {agentj.__version__}", r.stderr)
         probe = (
             "import json, os, sys, agentj\n"
+            "from types import SimpleNamespace\n"
             "from agentj import admin, agent, fence, service\n"
-            "a = agent.ClaudeAgent.__new__(agent.ClaudeAgent); a.cfg = {'model': None}\n"
+            "a = agent.ClaudeAgent.__new__(agent.ClaudeAgent); a.host = SimpleNamespace(agent=None)\n"
+            "a.cfg = {'model': None, 'dir': os.environ['HOME']}\n"
             "argv = a.argv(None); mcp = json.loads(argv[argv.index('--mcp-config') + 1])['mcpServers']['agentj']\n"
             "print(json.dumps({'pkg': agentj.__file__, 'prefix': os.path.realpath(sys.prefix), 'code': fence.code_paths(),"
             " 'src': agent.source_root(), 'assets': sorted(os.listdir(admin.ASSET_DIR)), 'exec': service.agentj_argv(),"
@@ -800,7 +816,7 @@ class WheelInstall(unittest.TestCase):
         p = json.loads(r.stdout)
         self.assertTrue(p["pkg"].startswith(p["prefix"] + "/lib/"), p["pkg"])
         self.assertNotIn(str(HOST), r.stdout, "nothing points back into the checkout")
-        self.assertIn(p["prefix"], p["code"], "the installed venv is what the fence keeps read-only")
+        self.assertIn(p["prefix"], p["code"], "the installed venv is discovered by the fence")
         self.assertIsNone(p["src"], "installed: no PYTHONPATH for the agent")
         for f in ("app.css", "app.js", "index.html", "favicon.ico", "apple-touch-icon.png", "brand", "i18n"):
             self.assertIn(f, p["assets"])
@@ -864,11 +880,11 @@ print(json.dumps(result))
             self.assertEqual(subprocess.run([self.venv + "/bin/agentj", "init"], env=env, capture_output=True, cwd="/").returncode, 0)
             r = subprocess.run([self.venv + "/bin/agentj", "doctor", "--json", "--offline"], env=env, capture_output=True, text=True, cwd="/")
             d_ = json.loads(r.stdout)
-            self.assertEqual([c["id"] for c in d_["checks"] if c["id"] != "linger"], Doctor.IDS + ["asr", "config", "hardware", "main-core", "work-root", "skills", "google", "first-run", *(["service-environment"] if sys.platform in ("linux", "darwin") else []), "auto-update", "update"])
+            self.assertEqual([c["id"] for c in d_["checks"] if c["id"] != "linger"], Doctor.IDS + ["asr", "config", "hardware", "main-core", "work-root", "skills", "local-patches", "google", "first-run", *(["service-environment"] if sys.platform in ("linux", "darwin") else []), "auto-update", "update"])
             self.assertEqual({c["id"]: c["status"] for c in d_["checks"]}["state"], "ok")
             core = next(c for c in d_["checks"] if c["id"] == "main-core")
             self.assertEqual(core["status"], "ok")
-            self.assertIn("core v29:", core["summary"])
+            self.assertIn(f"core v{main_identity.VERSION}:", core["summary"])
 
     def test_fenced_chain_against_the_installed_package(self):
         # Installed wheel identity is checked before the V2 contract; no checkout fallback.

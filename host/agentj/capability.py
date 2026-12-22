@@ -24,7 +24,7 @@ import subprocess
 import sys
 import time
 
-from . import ltschema
+from . import ltschema, owner_tool
 
 SOCK_NAME = "capability.sock"
 ENV = "AGENTJ_CAPABILITY_SOCK"
@@ -180,7 +180,7 @@ def discover(st, cfg: dict | None) -> list[dict]:
         out.append(_cand(f"harness-{kind}", "cli", f"主 Agent（{HARNESS_TITLE[kind]}）", f"Main Agent ({HARNESS_TITLE[kind]})",
                          f"harness/{kind}", ["agent.run"], "harness-bin", {"exe": exe}, _exe_digest(exe)))
     for name, provides in CLI_ALLOW.items():
-        exe = shutil.which(name)
+        exe = owner_tool.which(name)
         if exe:
             out.append(_cand(f"cli-{name}", "cli", f"命令行工具 {name}", f"Command-line tool {name}", f"cli/{name}", provides,
                              "cli-version", {"exe": exe}, _exe_digest(exe)))
@@ -273,7 +273,7 @@ def _probe_cli(args, ctx) -> str:
         return "not_found"
     try:
         p = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=8, env={k: v for k, v in os.environ.items() if not k.endswith(("_KEY", "_TOKEN", "_SECRET"))})
+                           timeout=8, env=owner_tool.env(exe) or {k: v for k, v in os.environ.items() if not k.endswith(("_KEY", "_TOKEN", "_SECRET"))})
     except subprocess.TimeoutExpired:
         return "timeout"
     except PermissionError:

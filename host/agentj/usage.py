@@ -38,12 +38,15 @@ PRICES = {
     "claude-mythos-5-2-fast": {"in": 16.0, "out": 80.0, "cr": 0.4, "cw": 20.0},
     "claude-fable-5-1": {"in": 10.0, "out": 50.0, "cr": 0.25, "cw": 12.5},
     "claude-fable-5": {"in": 10.0, "out": 50.0, "cr": 1.0, "cw": 12.5},
+    # 5.6 and 5.5: https://platform.claude.com/docs/en/about-claude/pricing, verified 2026-12-22.
+    "claude-opus-5-6": {"in": 4.0, "out": 20.0, "cr": 0.2, "cw": 5.0},
+    "claude-sonnet-5-6": {"in": 2.0, "out": 10.0, "cr": 0.1, "cw": 2.5},
     "claude-opus-5-5": {"in": 4.0, "out": 20.0, "cr": 0.2, "cw": 5.0},
     "claude-opus-5": {"in": 5.0, "out": 25.0, "cr": 0.5, "cw": 6.25},
     "claude-opus-4-8": {"in": 5.0, "out": 25.0, "cr": 0.5, "cw": 6.25},
     "claude-opus-4-7": {"in": 5.0, "out": 25.0, "cr": 0.5, "cw": 6.25},
     "claude-opus-4-6": {"in": 5.0, "out": 25.0, "cr": 0.5, "cw": 6.25},
-    "claude-sonnet-5-5": {"in": 2.0, "out": 10.0, "cr": 0.2, "cw": 2.5},
+    "claude-sonnet-5-5": {"in": 2.0, "out": 10.0, "cr": 0.1, "cw": 2.5},
     "claude-sonnet-5": {"in": 2.0, "out": 10.0, "cr": 0.2, "cw": 2.5},
     "claude-sonnet-4-6": {"in": 3.0, "out": 15.0, "cr": 0.3, "cw": 3.75},
     "claude-haiku-5-5": {"in": 0.1, "out": 0.5, "cr": 0.01, "cw": 0.125},
@@ -184,6 +187,15 @@ def usd_of(x) -> float | None:
     return round(float(x), 6) if isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < 1e6 else None
 
 
+def unknown_cost(ev: dict, model) -> bool:
+    """Claude Code marks a model newer than itself `costBasis: "unknown"` and bills it at another model's price (2.1.337
+    charges claude-sonnet-5-6 as $4 / $20). That figure is a guess, not a reading: the turn keeps its tokens, and API billing
+    gets our own table's `usd_est`."""
+    mu = ev.get("modelUsage") if isinstance(ev.get("modelUsage"), dict) else {}
+    m = norm_model(model)
+    return any(isinstance(v, dict) and v.get("costBasis") == "unknown" for k, v in mu.items() if m and norm_model(k) == m)
+
+
 class Turn:
     """Collects one turn: parts by key (each part replaces its previous value, so a harness may report cumulative
     numbers), the time spent with a tool running, the first-output moment."""
@@ -253,7 +265,7 @@ def from_claude_result(ev: dict, harness: str = "claude") -> dict:
     mu = ev.get("modelUsage") if isinstance(ev.get("modelUsage"), dict) else {}
     if mu:
         model = max(mu, key=lambda k: _n((mu[k] or {}).get("outputTokens")) if isinstance(mu[k], dict) else 0)
-    t.put("result", tokens_claude(ev.get("usage")), ev.get("total_cost_usd"), model)
+    t.put("result", tokens_claude(ev.get("usage")), None if unknown_cost(ev, model) else ev.get("total_cost_usd"), model)
     use = t.finish()
     d = ev.get("duration_ms")
     if type(d) is int and d >= 0:

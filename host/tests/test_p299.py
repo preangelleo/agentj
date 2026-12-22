@@ -16,7 +16,8 @@ class ZhLines(unittest.TestCase):
         self.assertEqual(wf.zh_lines({'description': 'English only. Still English.'}, 'English only.'), {})
         self.assertEqual(wf.zh_lines({'description': 'Use for 「换个主题」「换个颜色」, "change the theme".'}, 'Use for …'), {})
 
-    def test_bundled_skills_have_localized_preview_copy(self):
+    def test_bundled_skills_have_a_shipped_line_in_the_web_dictionary(self):
+        # Name kept for the parity test id (p373-report-skill).
         root = pathlib.Path(__file__).resolve().parents[2] / 'web/i18n'
         zh, en = (json.loads((root / f).read_text(encoding='utf-8')) for f in ('web.zh.json', 'web.en.json'))
         for s in wf.skill_dir(str(wf.SKILLS), 'bundled', None, None)[0]:

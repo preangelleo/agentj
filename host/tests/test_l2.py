@@ -429,14 +429,23 @@ class FenceConfig(unittest.TestCase):
         with mock.patch.object(fence, "problem", return_value=None), \
                 mock.patch.object(fence, "wrap", side_effect=lambda st, argv, *a, **k: ["<fence>", *argv]):
             self.assertEqual(ag.launch_argv(["/usr/bin/true", "x"]), ["<fence>", "/usr/bin/true", "x"])
-        isolation_on(self.st, False)                        # off → the same launch runs as given, no fence asked
+        isolation_on(self.st, False)                        # off → light fence, not the full-fence availability gate
         off = agents.make(host, {**self.st.agent_config(), "session_mode": "independent"})
-        with mock.patch.object(fence, "problem", return_value="no_bwrap"), mock.patch.object(fence, "wrap") as wrap:
-            self.assertEqual(off.launch_argv(["/usr/bin/true", "x"]), ["/usr/bin/true", "x"])
+        command = ["/usr/bin/true", "x"]
+        light = ["<light-fence>", *command]
+        with mock.patch.object(fence, "problem", return_value="no_bwrap") as full_problem, \
+             mock.patch.object(fence, "wrap") as wrap, \
+             mock.patch.object(fence, "ro_wrap", return_value=light) as ro_wrap:
+            self.assertEqual(off.launch_argv(command), light)
+            ro_wrap.assert_called_once_with(self.st, command, str(work), allow_docker=False)
+        full_problem.assert_not_called()
         wrap.assert_not_called()
 
     def test_bwrap_argv_hides_state_and_puts_back_only_the_permission_folder(self):
-        a = fence.bwrap_argv(self.st, "/srv/work", home="/home/u", runtime="")
+        home = pathlib.Path(self.tmp.name, "home")
+        work = home / "work"
+        work.mkdir(parents=True)
+        a = fence.bwrap_argv(self.st, str(work), home=str(home), runtime="", environ={"HOME": str(home)})
         self.assertEqual(a[-1], "--")
         self.assertIn("--unshare-pid", a)
         self.assertIn("--die-with-parent", a)

@@ -191,7 +191,8 @@
             "to": "b"
           }
         ]
-      }
+      },
+      "skillParameters": "title ≤200; 1–24 nodes (id ≤24, label ≤120, ids unique); 1–40 edges (from, to: existing ids). / title；1–24 个 nodes（id 不重复）；1–40 条 edges（from、to 用已有 id）。"
     },
     {
       "name": "chart",
@@ -269,7 +270,7 @@
       "name": "steps",
       "syntax": "agentj",
       "renderer": "steps",
-      "description": "Read-only progress / 只读步骤条",
+      "description": "Show progress without asking for input. / 只读进度，不收集回复。",
       "schema": {
         "type": "object",
         "properties": {
@@ -295,8 +296,14 @@
                   "enum": [
                     "pending",
                     "active",
-                    "done"
+                    "done",
+                    "waiting",
+                    "failed"
                   ]
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 120
                 }
               },
               "required": [
@@ -322,14 +329,16 @@
         "items": [
           {
             "label": "Review",
-            "status": "active"
+            "status": "active",
+            "note": "Checking the draft"
           },
           {
             "label": "Deliver",
-            "status": "pending"
+            "status": "waiting"
           }
         ]
-      }
+      },
+      "skillParameters": "title; 1–12 items (label ≤120, status: pending/active/done/waiting/failed, optional note ≤120). / title；1–12 步（label 不超过 120 字，status 为以上五种之一，note 可选，不超过 120 字）。"
     },
     {
       "name": "confirm",
@@ -377,6 +386,90 @@
         "choices": [
           "Prepare order",
           "Keep draft"
+        ]
+      }
+    },
+    {
+      "name": "choose",
+      "syntax": "agentj",
+      "renderer": "choose",
+      "description": "Use for two or more questions or for multiple selections. For one single-choice question use reply: buttons. Sends one ordinary reply, never a tool approval. / 两题以上或多选用此卡；一题单选用 reply: 按钮。只发一条普通回复，不用于批准工具权限。",
+      "skillParameters": "title ≤200; 1–5 questions (label ≤200, type: single/multi, 2–12 options of ≤100 characters). No duplicate questions or options within a question. / title 不超过 200 字；1–5 题（label 不超过 200 字，type 为 single 或 multi，2–12 个不超过 100 字的选项）。题目不可重复，每题选项不可重复。",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "component": {
+            "enum": [
+              "choose"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "type": {
+                  "enum": [
+                    "single",
+                    "multi"
+                  ]
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "maxItems": 12,
+                  "minItems": 2
+                }
+              },
+              "required": [
+                "label",
+                "type",
+                "options"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 5,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "component",
+          "title",
+          "questions"
+        ],
+        "additionalProperties": false
+      },
+      "example": {
+        "component": "choose",
+        "title": "Review plan",
+        "questions": [
+          {
+            "label": "Priority",
+            "type": "single",
+            "options": [
+              "Speed",
+              "Detail"
+            ]
+          },
+          {
+            "label": "Include",
+            "type": "multi",
+            "options": [
+              "Summary",
+              "Examples"
+            ]
+          }
         ]
       }
     },
@@ -456,7 +549,8 @@
             "type": "text"
           }
         ]
-      }
+      },
+      "skillParameters": "title ≤200; 1–8 fields (id: lowercase, ≤24, unique; label ≤100; type: text/select/checkbox/date; options: 1–12 of ≤100, select only). / title；1–8 个 fields（id 小写不重复；type 为以上四种；options 只给 select，1–12 个）。"
     }
   ]
 }

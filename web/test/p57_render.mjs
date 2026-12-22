@@ -129,7 +129,8 @@ try {
     await evaluate(p, `document.querySelectorAll('#words .mermaid-src')[0].scrollIntoView({ block: 'center' })`);
     await waitFor(p, `(() => { const i = document.querySelector('#words .mermaid-src.drawn .diagram img'); return i && i.complete && i.naturalWidth > 0; })()`, 20000);
     const dg = await evaluate(p, `(() => { const i = document.querySelector('#words .mermaid-src .diagram img'); const col = document.getElementById('words').clientWidth;
-      return { src: i.src.slice(0, 5), w: i.getBoundingClientRect().width, col, svgInDom: document.querySelectorAll('#words .codeblock svg').length,
+      return { src: i.src.slice(0, 5), w: i.getBoundingClientRect().width, col, svgInDom: [...document.querySelectorAll('#words .codeblock svg')].filter((s) => !s.closest('button.copy')).length,   // the copy button's own icon is an inline <svg>; a drawn diagram never is
+
         pre: getComputedStyle(i.closest('.codeblock').querySelector('pre')).display }; })()`);
     check(dg.src === 'blob:' && dg.svgInDom === 0 && dg.w <= dg.col + 1 && dg.pre === 'none', `${scheme}: mermaid became an <img> of a blob: SVG, fits the column (${Math.round(dg.w)} ≤ ${dg.col}), no inline <svg>`);
     await shoot(p, '').then((b) => writeFileSync(join(SHOTS, `${scheme}-diagram.png`), b));

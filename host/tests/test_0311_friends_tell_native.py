@@ -43,7 +43,8 @@ class NativeJourney(app_fixture.Journey):
         # The original CLI/shell/browser command must never be launched.
         with patch('asyncio.create_subprocess_exec',side_effect=AssertionError('No shell/native child may be started by this action')):
             reader=asyncio.create_task(actor._read(proc))
-            for _ in range(500):
+            until=asyncio.get_running_loop().time()+app_fixture.HANG
+            while asyncio.get_running_loop().time()<until:
                 cards=self.cards()[start:]
                 if cards and not answered:
                     answered=True
@@ -54,9 +55,10 @@ class NativeJourney(app_fixture.Journey):
                         answer=self.phone.answer(cards[-1],outcome!='deny')
                         if outcome=='no_uv':answer.pop('fa')
                         await self.host._app(self.s,answer)
+                        app_fixture.close_card(self.host,cards[-1]['id'])
                 if receipt.exists():break
                 await asyncio.sleep(.01)
-            await asyncio.wait_for(reader,5)
+            await asyncio.wait_for(reader,app_fixture.HANG)
             if actor.tasks:await asyncio.gather(*tuple(actor.tasks))
         self.assertTrue(receipt.exists(),'native server must receive a final decline')
         response=json.loads(receipt.read_text());self.assertEqual(response['result'],{'decision':'decline'})

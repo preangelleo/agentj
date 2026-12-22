@@ -107,7 +107,7 @@ function skipped(n, root) {
 function upgrade(root, ownerRoot = root, cut = false) {
   const spans = [...root.querySelectorAll('span.rlink[data-say]')].filter((s) => !skipped(s, root));
   const out = [], groups = new Map();
-  const already = [...ownerRoot.querySelectorAll('button.rbtn')];
+  const already = [...ownerRoot.querySelectorAll('button.rbtn')].filter(b => typeof b.dataset.say === 'string');
   let nextGroup = already.reduce((n, b) => Math.max(n, Number(b.dataset.group) + 1), 0);
   for (const s of spans) {
     const overflow = already.length + out.length >= GROUP_MAX;
@@ -148,9 +148,9 @@ async function tap(root, b) {
   try { ok = await c.say(say, !p.refreshTurn && older(p, c.pages()) ? p : null); } catch (_) { ok = false; }
   if (!ok && picked.get(key) === say) { picked.delete(key); paintGroup(root, c); }
 }
-const says = (root, group) => [...root.querySelectorAll('button.rbtn')].filter(b => b.dataset.group === group).map(b => b.dataset.say);
+const says = (root, group) => [...root.querySelectorAll('button.rbtn')].filter(b => typeof b.dataset.say === 'string').filter(b => b.dataset.group === group).map(b => b.dataset.say);
 function paintGroup(root, c) {
-  const bs = [...root.querySelectorAll('button.rbtn')];
+  const bs = [...root.querySelectorAll('button.rbtn')].filter(b => typeof b.dataset.say === 'string');
   if (!bs.length) return;
   for (const group of new Set(bs.map(b => b.dataset.group))) {
   const buttons = bs.filter(b => b.dataset.group === group);

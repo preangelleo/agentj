@@ -2,6 +2,8 @@
 // The paired Host handles opted-in external synthesis, cached audio, and optional reply shortening.
 import { RelayMD } from './md.js';
 import { speechAudio, speechScript } from './api.js';
+import { speakComponent } from './components.js';
+import { actionFor } from './actbtn.js';
 let prefs = {};
 let sharedPrefs = null;
 export function configureSharedSpeech(value) {
@@ -53,7 +55,9 @@ export function speakText(md) {
     for (const n of nodes || []) {
       if (!n || typeof n !== 'object') continue;
       if (typeof n.text === 'string') { out.push(n.text); continue; }
-      if (n.tag === 'pre') continue;
+      if (n.tag === 'pre') { if (n.lang === 'agentj') out.push('\n' + speakComponent(n.code) + '\n'); continue; }
+      const face = n.tag === 'rset' && actionFor(n.loc)?.face;   // a settings button is read by its own name
+      if (face) { out.push(face.label[globalThis.AJLang?.get?.() === 'en' ? 'en' : 'zh']); continue; }
       if (n.tag === 'br') { out.push('\n'); continue; }
       walk(n.children);
       if (/^(p|h\d|li|blockquote|tr|hr)$/.test(n.tag)) out.push('\n');

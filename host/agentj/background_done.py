@@ -617,7 +617,9 @@ def status_line(value, zh):
     elif value.get("delivery_reason") == "predecessor_query":
         status = "无法确认前序任务状态，命令未启动。" if zh else "Predecessor status unavailable, command not started."
     elif value.get("delivery_reason") == "dispatch_ticket":
-        status = "派单票据核验失败，命令未启动。" if zh else "Dispatch ticket verification failed, command not started."
+        status = ("派单票据核验失败，命令未启动。排队期间重启 Agent 或换会话会让票据失效，仍需要的话请重新派单。" if zh else
+                  "Dispatch ticket verification failed, command not started. Restarting the Agent or changing session while it "
+                  "was queued ends its ticket; dispatch it again if it is still needed.")
     elif type(code) is int:
         code = code_text(value, zh)
         status = f"后台活已结束（用时 {seconds} 秒，退出码 {code}）。" if zh else f"Background job ended ({seconds}s, exit code {code})."

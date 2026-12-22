@@ -532,9 +532,11 @@ class Telegram:
         """One owed reply → the send queue (owner: text + the files it shows; group: filtered text only). False = nothing owed."""
         from .silent import is_silent, strip_markers
         if not text or is_silent(text):return False
-        text = strip_markers(text)
         from .privacy import redact
+        from .reply_buttons import outbound
+        from .reply_choices import BUTTON_MAX
         owner = chat_id == enrolled['owner_id']
+        text = outbound(strip_markers(text), getattr(self.host,'lang','zh'), owner=owner, cap=BUTTON_MAX)
         raw, text = text, redact(text)
         if owner:
             from . import owner_route

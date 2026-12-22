@@ -49,6 +49,31 @@ class Fence(unittest.TestCase):
                       "P591: user manager configuration cannot delegate execution outside the fence")
         self.assertIn(os.path.realpath(self.home / ".ssh/authorized_keys"), ro, "who may log in: read-only")
 
+    def test_absolute_symlink_in_data_dirs_still_starts(self):
+        """vr-cloud-red-h14-1222: Nix puts ~/.nix-profile/share into XDG_DATA_DIRS and ~/.nix-profile is an absolute link.
+        bwrap cannot mount on such a link, so the fence never started; the unit folders behind it stay read-only."""
+        profile = self.home / ".local/state/nix/profiles/profile"
+        (profile / "share/systemd/user").mkdir(parents=True)
+        alias = pathlib.Path(os.path.realpath(self.home)) / ".nix-profile"
+        alias.symlink_to(os.path.realpath(profile))
+        env = {"XDG_RUNTIME_DIR": str(self.rt)}
+
+        def argv(**extra):
+            return fence.bwrap_argv(self.st, str(self.home), home=str(self.home), runtime=str(self.rt), environ={**env, **extra})
+
+        def run(a, script):
+            return subprocess.run([*a, "/bin/sh", "-c", script], capture_output=True, text=True, timeout=30)
+        a = argv(XDG_DATA_DIRS=f"{alias}/share")
+        self.assertNotIn(["--bind", str(alias), str(alias)], [a[i:i + 3] for i in range(len(a))])
+        if not fence.bwrap_exe() or run(argv(), "exit 0").returncode:
+            return                                            # no working bubblewrap here: the argument check above stands
+        r = run(a, "exit 0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for d in (alias / "share/systemd/user", profile / "share/systemd/user"):
+            self.assertNotEqual(run(a, f"echo x > '{d}/x.service'").returncode, 0, d)
+        self.assertNotEqual(run(a, f"mv '{alias}' '{alias}2'").returncode, 0, "the link cannot be swapped")
+        self.assertEqual(list((profile / "share/systemd/user").iterdir()), [])
+
     def test_service_manager_and_bus_come_back_keyring_stays_hidden(self):
         a = self.argv()
         rt = os.path.realpath(self.rt)
@@ -253,7 +278,9 @@ class Telegram(unittest.TestCase):
 
 
 class Phone(unittest.TestCase):
-    def test_phone_isolation_requires_dedicated_signed_control(self):
+    def test_phone_may_switch_isolation_and_docker(self):
+        # Name kept for the parity test id (f14-isolation-docker-switch). PROTOCOL §0.31.1: isolation goes through the
+        # signed isolation_set control; Docker stays an ordinary phone setting.
         self.assertNotIn("agent.isolation", serve.PREF_SET_KEYS)
         self.assertIn("isolation_set", controls.ACTIONS)
         self.assertEqual(preferences.SCHEMA["agent.isolation"]["tier"], "user")

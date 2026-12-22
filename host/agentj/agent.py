@@ -406,6 +406,45 @@ def codex_failure(raw, model: str | None, lang: str = "zh", provider: dict | Non
 
 HARNESS_CMD = {"claude": "claude", "codex": "codex", "opencode": "opencode", "kimi": "kimi", "qwen": "qwen", "dsh": "dsh"}
 _CLAUDE_ID = re.compile(r"claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?", re.I)
+# Offered by full id next to Claude Code's own list. Its `opus` / `sonnet` aliases name one version only: 5.5 before 2.1.354,
+# 5.6 from there on. The full ids start on both sides (measured on 2.1.337 and 2.1.354).
+CLAUDE_FULL_IDS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5")
+
+
+def claude_id(mid) -> str | None:
+    """The Claude model an id names, whoever spells it: `claude-opus-5-5-20260501`, `us.anthropic.claude-opus-5-5-v1:0` →
+    `claude-opus-5-5`; `[1m]` stays, it is another choice. For comparing and naming only, never an id to send."""
+    from .usage import norm_model
+    n = norm_model(mid)
+    if n is None:
+        return None
+    n = re.sub(r"-v\d+(?::\d+)?$", "", re.sub(r"^[a-z-]+\.anthropic\.", "", n)) + ("[1m]" if mid.strip().lower().endswith("[1m]") else "")
+    return n if _CLAUDE_ID.fullmatch(n) else None
+
+
+def claude_channel(mid) -> bool:
+    """A Claude model in a cloud's or gateway's own spelling (Bedrock, Vertex, `anthropic/…`): official ids may not work there."""
+    return claude_id(mid) is not None and not _CLAUDE_ID.fullmatch(mid.strip())
+
+
+def claude_row_name(m: dict) -> str:
+    """A `list_models` row's name with its version ("Opus" → "Opus 5.5"), so it is not mistaken for another version of it."""
+    name = str(m.get("displayName") or m["value"])
+    if m["value"] != "default" and not re.search(r"\d", name):
+        name = pretty_model(claude_id(m.get("resolvedModel"))) or name
+    return name
+
+
+def claude_missing(rows: list[dict]) -> list[str]:
+    """CLAUDE_FULL_IDS that Claude Code's list (`id`, `resolved`) does not already reach. A family is only completed when the
+    list serves it as a Claude model: a provider profile that maps `opus` to another vendor's model gets nothing added. Nor does
+    a list with any row in a cloud channel's spelling: which versions it serves, and under what id, is not known here."""
+    if any(claude_channel(x) for r in rows for x in (r["id"], r.get("resolved"))):
+        return []
+    named = [r for r in rows if r["id"] != "default"]
+    have = {claude_id(x) or x for r in named for x in (r["id"], r.get("resolved")) if x}
+    families = {m.group(1).lower() for x in have if (m := _CLAUDE_ID.fullmatch(x))}
+    return [x for x in CLAUDE_FULL_IDS if x not in have and x.split("-")[1] in families]
 
 
 def claude_output(ev: dict) -> bool:
@@ -1823,6 +1862,8 @@ class ClaudeAgent(Agent):
                 prev = getattr(self, "cost_seen", 0.0)
                 usd = round(total - prev, 6) if total >= prev else total
                 self.cost_seen = total
+            if use_mod.unknown_cost(ev, getattr(self, "turn_model", None) or self.cur_model()):
+                usd = None
             if self.capture is None:
                 self.results_seen = getattr(self, "results_seen", 0) + 1
                 self.use_put(f"result:{self.results_seen}", use_mod.tokens_claude(ev.get("usage")), usd,
@@ -2120,12 +2161,11 @@ class ClaudeAgent(Agent):
         out = []
         for m in r.get("models") or []:
             if isinstance(m, dict) and isinstance(m.get("value"), str) and slash.MODEL_RE.match(m["value"]):
-                name = str(m.get("displayName") or m["value"])
-                if m["value"] != "default" and not re.search(r"\d", name):
-                    name = pretty_model(m.get("resolvedModel")) or name
+                name = claude_row_name(m)
                 out.append({"id": clean_line(m["value"], 100), "name": clean_line(name, 60),
                             "efforts": list(CLAUDE_EFFORTS),
                             "resolved": clean_line(str(m.get("resolvedModel") or ""), 100)})
+        out += [{"id": x, "name": pretty_model(x), "efforts": list(CLAUDE_EFFORTS), "resolved": x} for x in claude_missing(out)]
         self.models_cache = out[:40]
         fn = getattr(self.host, "models_changed", None)
         if fn:
@@ -2262,13 +2302,16 @@ class ClaudeAgent(Agent):
             except (RuntimeError, ConnectionError, OSError, asyncio.TimeoutError) as e:
                 return Result(f"没拿到模型列表（{clean(str(e), 120) or type(e).__name__}）。", "error")
             cur = self.cfg.get("model") or self.init.get("model") or ""
-            models = []
+            models, listed = [], []
             for m in r.get("models") or []:
                 if isinstance(m, dict) and isinstance(m.get("value"), str):
                     v = clean_line(m["value"], 100)
-                    models.append({"id": v, "name": clean_line(str(m.get("displayName") or v), 60),
+                    models.append({"id": v, "name": clean_line(claude_row_name(m), 60),
                                    "desc": clean_line(str(m.get("description") or ""), 120),
-                                   "cur": v == cur or m.get("resolvedModel") == cur})
+                                   "cur": v == cur or m.get("resolvedModel") == cur
+                                   or claude_id(cur) is not None and claude_id(m.get("resolvedModel")) == claude_id(cur)})
+                    listed.append({"id": v, "resolved": m.get("resolvedModel") if isinstance(m.get("resolvedModel"), str) else None})
+            models += [{"id": x, "name": pretty_model(x), "desc": "", "cur": x == cur} for x in claude_missing(listed)]
             return Result(f"Claude Code · 当前模型：{cur or '默认'}。点一个切换（之后的对话都用它）：", models=models[:40])
         if not slash.MODEL_RE.match(arg):
             return Result(f"模型名不对：{clean_line(arg, 100)}", "error")

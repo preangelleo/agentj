@@ -7,6 +7,9 @@ Pipeline for one public request (fixed order; the first failure answers the send
   (200 duplicate) → per-hook minute (429) → seat day quota (429) → written to disk → `once` used up → delivered to its target
   (main · owner · wait · order:<id> · bot:<id>) AND the main Agent's triage notice (ordinary notices: ≤ 3 a minute per hook, then one
   merged notice) → 200.
+A hook's wake rule (`hooks.wake_skip`) is read only after the signature, replay and duplicate checks: it can never let an
+unverified request in, and an unverified body never decides anything. A delivery it skips takes the same limits and is written
+to disk as `skipped`, but does not use up a `once` hook, start the main Agent, or reach any target, the digest or the phone.
 The relay socket is opened only while at least one hook is live (no extra relay connection for hosts that never use hooks).
 It authenticates with the friends seat certificate (§17.3; `PeerService._cert`) under its own signature prefix.
 """
@@ -354,8 +357,9 @@ class HookService:
         if len(q) >= hooks.PER_MIN:
             self.store.put_refusal(hid, meta.get("m"), 429, "rate")
             return 429, {"error": "rate", "retry": 60}
-        routine = owner is None and not test and h["target"] in ("main", "owner", "wait") and self._routine(h, body)
-        if h["target"] == "main" and not test and not routine:
+        skip = hooks.wake_skip(h, body)
+        routine = skip is None and owner is None and not test and h["target"] in ("main", "owner", "wait") and self._routine(h, body)
+        if h["target"] == "main" and not test and not routine and skip is None:
             if meta.get("local"):
                 if not await self.main_up():
                     self.log("hook_main_down", hook=hid[:8])
@@ -372,12 +376,13 @@ class HookService:
             self.digest_pending.update(delivery_keys)
         else:
             self.store.remember(hid, keys)
-        once = h["life"] == "once" and not test
+        once = h["life"] == "once" and not test and skip is None      # a skipped progress event must not end the hook
         if once:
             h["state"] = "used"
         delivery_hook = h.copy()       # Keep the routing decision consistent across the disk write.
         try:
-            rec = await asyncio.to_thread(self.store.put_delivery, hid, meta, body, "ok", delivery_hook)
+            rec = await asyncio.to_thread(self.store.put_delivery, hid, meta, body, hooks.SKIPPED if skip else "ok",
+                                          delivery_hook, **({"skip": skip} if skip else {}))
             if routine:
                 # Publish neither dedupe key until the quiet delivery has a queue row.
                 await self.deliver(delivery_hook, rec, test)
@@ -394,14 +399,17 @@ class HookService:
         finally:
             if routine:
                 self.digest_pending.difference_update(delivery_keys)
-        h["last"] = {"at": round(now), "result": "ok"}
+        h["last"] = {"at": round(now), "result": hooks.SKIPPED if skip else "ok"}
         h["count"] = int(h.get("count") or 0) + 1
         if once:
             self.store.end(h, "used")
             self.ensure_net()
         else:
             self.store.save()
-        self.log("hook_in", hook=hid[:8], bytes=len(body), target=h["target"].split(":")[0])
+        self.log("hook_skipped" if skip else "hook_in", hook=hid[:8], bytes=len(body), target=h["target"].split(":")[0])
+        if skip:
+            self.changed()
+            return 200, {"ok": True, "skipped": True}
         if not routine:
             await self.deliver(delivery_hook, rec, test, owner)
         self.changed()
@@ -734,6 +742,8 @@ class HookService:
         v = {k: h.get(k) for k in ("id", "name", "preset", "life", "expires", "target", "auth", "ip_allow", "enabled", "note",
                                    "created", "approved", "state", "ended", "last", "count", "seal",
                                    "notify", "notify_units")}
+        if h.get("wake"):
+            v["wake"] = h["wake"]
         v["e2e"] = bool(h.get("e2e"))      # false = the body crosses our relay in the clear (said on the CLI and the phone)
         v["owner_channel"] = self.owner_name(h)
         v["url"] = self.url(h)
@@ -770,7 +780,8 @@ class HookService:
                         return {"ok": False, "why": "no_delivery"}
                     if str(rec.get("result", "")).startswith("refused "):
                         return {"ok": True, "text": f"{rec['result']} {rec['method']} HTTP {rec['status']}", "delivery": rec["id"]}
-                    return {"ok": True, "text": hooks.envelope(self.lang, h, rec, "（记录 / record）"), "delivery": rec["id"]}
+                    where = "（记录 / record）" + (_skip_text({}) if rec.get("skip") else "")   # the value is outside text: body only
+                    return {"ok": True, "text": hooks.envelope(self.lang, h, rec, where), "delivery": rec["id"]}
                 return {"ok": True, "deliveries": self.store.deliveries(h["id"], max(1, min(200, int(req.get("limit") or 20))))}
             if t == "wait":
                 return await self._wait(h, req)
@@ -842,130 +853,139 @@ class HookService:
         elif h["auth"]["kind"] == "stripe":
             src = "stripe_later"           # Stripe makes the signing secret: until `rotate --secret-file`, nothing verifies
         h["secret_set"] = src != "stripe_later"
+        self.store.room(h)
+        resident = h["life"] == "resident"
+        if resident:                      # decided before the first write: a refused resident hook leaves nothing behind
+            if not self._admitted(h):
+                return {"ok": False, "why": "application_ingress_unverified"}
+            h.update(self._approval())
         self.store.add(h, key)
-        if h.get("e2e"):
-            self.store.new_seal(h)
-            self.store.save()
         self.log("hook_created", hook=h["id"][:8], life=h["life"], kind=h["auth"]["kind"], by=by.split(":")[0])
         out = {"ok": True, "hook": self.view(h), "secret_source": src}
         if src == "generated":
             out["secret"] = key.decode()          # → the CLI's --secret-out file, never printed
             if h["auth"]["kind"] == "token":
                 out["url_secret"] = self.url(h, key.decode())
-        if h["life"] == "resident":
-            if not self._card(h):
-                self.store.end(h, "revoked")
-                return {"ok": False, "why": "application_ingress_unverified"}
-            out["hook"] = self.view(h)
-        else:
-            self.ensure_net()
+        if resident:
+            self.log("hook_approved", hook=h["id"][:8], actor=h["approved"]["actor"])
+        self.ensure_net()
         self.changed()
         return out
 
-    def _card(self, h: dict) -> bool:
+    def _admitted(self, h: dict) -> bool:
+        """A resident hook as `h` describes it, asked for from the owner's own live frame. Reads only."""
         from . import application_ingress
         text = hooks.card_text(h, self.url(h), self.lang)
-        answer = application_ingress.ordinary(self.host, TOOL, {"card": text, "hook": h['id']})
-        cur = self.store.get(h['id'])
-        if answer['behavior'] != 'allow' or cur is None or cur['state'] != 'pending':
-            return False
-        cur['state'] = 'active'
-        cur['approved'] = {'actor': application_ingress.actor(self.host), 'at': round(self.clock())}
-        self.store.save()
-        self.ensure_net()
-        self.log('hook_approved', hook=h['id'][:8], actor=application_ingress.actor(self.host))
-        self.changed()
-        return True
+        return application_ingress.ordinary(self.host, TOOL, {"card": text, "hook": h["id"]})["behavior"] == "allow"
 
-    async def _update(self, h: dict, req: dict) -> dict:
-        u = req.get("set") if isinstance(req.get("set"), dict) else {}
-        if h["state"] == "pending":
-            return {"ok": False, "why": "pending"}
-        if u.get("e2e") is True and not h.get("e2e"):      # tightening: at once, no card
+    def _approval(self) -> dict:
+        from . import application_ingress
+        return {"state": "active", "approved": {"actor": application_ingress.actor(self.host), "at": round(self.clock())}}
+
+    def _edit(self, h: dict, u: dict, req: dict) -> tuple[dict, bool]:
+        """→ (every field `hook update` changes with its new value, does it widen). Reads only; a bad field raises."""
+        widen, edit = False, {}
+        if "wake" in u:                                    # which deliveries wake anyone, not who may post: no card
+            edit["wake"] = hooks.check_wake(u["wake"]) if u["wake"] is not None else None
+        if u.get("e2e") is True and not h.get("e2e"):      # tightening: no card
             hooks.e2e_ok(h["auth"])
-            self.store.new_seal(h)
-            h["e2e"] = True
-            self.store.save()
-            self.log("hook_e2e", hook=h["id"][:8], on=True)
-        if event_inbox.set_mode(h, u):                     # quieter ok reports only: at once, no card
-            self.store.save()
-            self.log("hook_notify", hook=h["id"][:8], mode=h["notify"] if "notify" in u else None)
-        widen = False
-        new = dict(h)
+            edit["e2e"] = True
+        quiet = dict(h)
+        if event_inbox.set_mode(quiet, u):                 # quieter ok reports only: no card
+            edit.update({k: quiet[k] for k in ("notify", "notify_units") if k in u})
         if u.get("e2e") is False and h.get("e2e"):         # back to plain through the relay: a widening (resident → card)
-            new.update(e2e=False, seal=None)
+            edit.update(e2e=False, seal=None)
             widen = True
         if "name" in u:
-            new["name"] = hooks._clean_name(u["name"]) or h["name"]
+            edit["name"] = hooks._clean_name(u["name"]) or h["name"]
         if "note" in u:
             note = str(u["note"] or "").strip()
             if len(note) > hooks.NOTE_MAX:
                 raise hooks.HookError("too_long", "note")
-            new["note"] = note
+            edit["note"] = note
         if "enabled" in u:
-            new["enabled"] = u["enabled"] is not False
-            widen = widen or (new["enabled"] and not h.get("enabled", True))
+            edit["enabled"] = u["enabled"] is not False
+            widen = widen or (edit["enabled"] and not h.get("enabled", True))
         if "ip_allow" in u:
-            new["ip_allow"] = hooks.check_ips(u["ip_allow"])
-            widen = widen or (bool(h["ip_allow"]) and (not new["ip_allow"] or not set(new["ip_allow"]) <= set(h["ip_allow"])))
+            edit["ip_allow"] = hooks.check_ips(u["ip_allow"])
+            widen = widen or (bool(h["ip_allow"]) and (not edit["ip_allow"] or not set(edit["ip_allow"]) <= set(h["ip_allow"])))
         if "target" in u:
             if not hooks.target_ok(u["target"]):
                 raise hooks.HookError("bad_target", str(u["target"])[:60])
             if req.get("order") and u["target"] not in ("order:" + req["order"], "wait"):
                 raise hooks.HookError("bad_target", "an order delivers to itself or to wait")
-            new["target"] = u["target"]
+            edit["target"] = u["target"]
             widen = widen or u["target"] != h["target"]
         if "ttl" in u:
             if h["life"] == "resident":
                 raise hooks.HookError("bad_life", "resident hooks do not expire")
             cap = hooks.ONCE_MAX if h["life"] == "once" else hooks.TTL_MAX
-            new["expires"] = round(self.clock() + hooks.parse_duration(u["ttl"], hooks.TTL_DEF, cap))
+            edit["expires"] = round(self.clock() + hooks.parse_duration(u["ttl"], hooks.TTL_DEF, cap))
+        return edit, widen
+
+    def _commit(self, h: dict, edit: dict) -> None:
+        """The one place `hook update` writes: every decided field in one save, or none."""
+        was = bool(h.get("e2e"))
+        with self.store.whole(h):
+            if edit.get("e2e") and not was:
+                self.store.new_seal(h)
+            h.update(edit)
+            if not h.get("wake"):
+                h.pop("wake", None)
+            if not h.get("e2e"):
+                h["seal"] = None
+            self.store.save()
+        if not h.get("e2e"):
+            self.store.drop_seal(h)          # the private key goes only after the record that needed it
+        if bool(h.get("e2e")) != was:
+            self.log("hook_e2e", hook=h["id"][:8], on=not was)
+        if "notify" in edit or "notify_units" in edit:
+            self.log("hook_notify", hook=h["id"][:8], mode=h["notify"] if "notify" in edit else None)
+        if "wake" in edit:
+            self.log("hook_wake", hook=h["id"][:8], on=bool(h.get("wake")))
+        self.changed()
+
+    async def _update(self, h: dict, req: dict) -> dict:
+        """Check everything, get the owner's answer where one is needed, then save once: until then the hook runs on its old
+        rules, and any refusal, timeout or restart leaves it exactly as it was."""
+        if h["state"] == "pending":
+            return {"ok": False, "why": "pending"}
+        u = req.get("set") if isinstance(req.get("set"), dict) else {}
+        edit, widen = self._edit(h, u, req)
         if u.get("life") == "resident" and h["life"] != "resident":
             if req.get("order"):
                 return {"ok": False, "why": "resident_needs_owner"}
-            new.update(life="resident", expires=None, state="pending")
-            h.update(new)
-            self.store.save()
-            if not self._card(h):
-                self.store.end(h, "revoked")
+            edit.update(life="resident", expires=None)
+            if not self._admitted({**h, **edit}):          # refused: the temporary hook stays until its own expiry
                 return {"ok": False, "why": "application_ingress_unverified"}
+            self._commit(h, {**edit, **self._approval()})
+            self.ensure_net()
+            self.log("hook_approved", hook=h["id"][:8], actor=h["approved"]["actor"])
             return {"ok": True, "hook": self.view(h)}
         if widen and h["life"] == "resident":
-            # a resident hook widened (back on, IPs opened, re-routed): the owner's card; on allow only the fields it showed
-            # are applied, and only when none of them changed meanwhile (a pause from the phone is never undone silently)
-            fields = [k for k in ("name", "note", "enabled", "ip_allow", "target", "e2e", "seal") if new.get(k) != h.get(k)]
-            base = {k: h.get(k) for k in fields}
-            pend = dict(new)
+            # a resident hook widened (back on, IPs opened, re-routed): the owner's card; on allow every changed field of this
+            # command is applied, and only when none of them changed meanwhile (a pause from the phone is never undone silently)
+            edit = {k: v for k, v in edit.items() if h.get(k) != v}
+            base = {k: h.get(k) for k in edit}
             if h["id"] in self.widening:
                 return {"ok": False, "why": "pending"}
             from . import application_ingress
             if not application_ingress.allowed(self.host):
                 return {"ok": False, "why": "application_ingress_unverified"}
             self.widening.add(h["id"])
-
             try:
+                pend = {**h, **edit}
                 text = hooks.card_text(pend, self.url(pend), self.lang, plain_again=bool(h.get("e2e")) and not pend.get("e2e"))
                 answer = await self.host.ask(TOOL, {"card": text, "hook": h['id'], "update": True}, batch=False)
                 cur = self.store.get(h['id'])
                 if (answer.get('behavior') != 'allow' or not application_ingress.allowed(self.host)
                         or cur is None or cur['state'] != 'active' or not all(cur.get(k) == v for k, v in base.items())):
                     return {'ok': False, 'why': 'application_ingress_unverified'}
-                cur.update({k: pend[k] for k in fields})
-                if not cur.get('e2e'):
-                    self.store.drop_seal(cur)
-                self.store.save()
-                self.changed()
+                self._commit(cur, edit)
                 return {'ok': True, 'hook': self.view(cur)}
             finally:
                 self.widening.discard(h['id'])
-        was = bool(h.get("e2e"))
-        h.update(new)
-        if not h.get("e2e"):
-            self.store.drop_seal(h)
-            if was:
-                self.log("hook_e2e", hook=h["id"][:8], on=False)
-        self.store.save()
-        self.changed()
+        self._commit(h, edit)
         return {"ok": True, "hook": self.view(h)}
 
     async def _rotate(self, h: dict, req: dict) -> dict:
@@ -980,8 +1000,9 @@ class HookService:
             # never widens anything — no card, even for a resident hook; the old private key opens bodies through the grace
             if not h.get("e2e"):
                 return {"ok": False, "why": "not_e2e"}
-            self.store.new_seal(h, grace)
-            self.store.save()
+            with self.store.whole(h):
+                self.store.new_seal(h, grace)
+                self.store.save()
             self.changed()
             self.log("hook_rotated", hook=h["id"][:8], src="enc_key")
             return {"ok": True, "hook": self.view(h), "enc_key": True}
@@ -989,13 +1010,15 @@ class HookService:
             return await self._rotate_card(h, req["secret"].encode() if given else None, grace, req.get("secret_out"))
         if given:
             key = req["secret"].encode()
-            self.store.set_key(h["id"], key, grace)
-            h["secret_set"] = True
-            self.store.save()
+            with self.store.whole(h):
+                self.store.set_key(h["id"], key, grace)
+                h["secret_set"] = True
+                self.store.save()
             self.log("hook_rotated", hook=h["id"][:8], src="file")
             return {"ok": True, "hook": self.view(h), "secret_source": "file"}
         key = hooks.new_secret()
-        self.store.set_key(h["id"], key, grace)
+        with self.store.whole(h):
+            self.store.set_key(h["id"], key, grace)
         self.log("hook_rotated", hook=h["id"][:8], src="generated")
         out = {"ok": True, "hook": self.view(h), "secret_source": "generated", "secret": key.decode()}
         if h["auth"]["kind"] == "token":
@@ -1084,9 +1107,10 @@ class HookService:
                 if h["auth"]["kind"] == "token":
                     with contextlib.suppress(SystemExit):
                         _write_secret(f"file:{os.path.dirname(where.split('#')[0])}/{h['id']}.url", self.url(h, new.decode()), h["id"])
-            self.store.set_key(h["id"], new, grace)
-            h["secret_set"] = True
-            self.store.save()
+            with self.store.whole(h):
+                self.store.set_key(h["id"], new, grace)
+                h["secret_set"] = True
+                self.store.save()
             self.log("hook_rotated", hook=h["id"][:8], src="card")
             self.changed()
             return {"ok": True, "hook": self.view(cur), "secret_source": "file" if key else "generated",
@@ -1205,18 +1229,19 @@ class HookService:
                 return await self.host.send_app(s, {"t": "hook_list_res", "r": r, "ok": False, "why": "shape"})
             if op == "revoke":
                 await self.cli({"t": "revoke", "id": h["id"]})
-            elif op == "pause":
-                h["enabled"] = False
-                self.store.save()
-            else:                       # the owner on a paired phone turns back on what they approved before
-                h["enabled"] = True
-                self.store.save()
+            else:                       # resume: the owner on a paired phone turns back on what they approved before
+                with self.store.whole(h):
+                    h["enabled"] = op == "resume"
+                    self.store.save()
             self.log("hook_phone", device=s.device, op=op)
         rows = self.store.all()
-        body = {"hooks": [{**self.view(h), "auth": h["auth"]["kind"], "seal": None} for h in rows if not self.mcp.get(h["id"]) and (h["state"] in ("active", "pending")
+
+        def shown(d):          # the Web App calls a result it does not know 「已拒绝」; a skipped delivery was received, not refused
+            return {**d, "result": "ok"} if d and d.get("result") == hooks.SKIPPED else d
+        body = {"hooks": [{**self.view(h), "auth": h["auth"]["kind"], "seal": None, "last": shown(h.get("last"))} for h in rows if not self.mcp.get(h["id"]) and (h["state"] in ("active", "pending")
                           or (h.get("ended") and self.clock() - h["ended"] < 86400))][:40],
                 "connectors": self.mcp.views(),
-                "recent": self.store.deliveries(None, 50), "up": self.up,
+                "recent": [shown(d) for d in self.store.deliveries(None, 50)], "up": self.up,
                 "quota": {"used": self.store.used_today(), "day_max": hooks.DAY_MAX, "hooks_max": hooks.HOOKS_MAX}}
         await self.host.send_app(s, {"t": "hook_list_res", "r": r, "ok": True, **body})
 
@@ -1463,6 +1488,7 @@ WHY = {
     "bad_secret": "密钥文件内容不对（8–512 个字符；URL 令牌方式不收外来密钥）/ bad secret file",
     "bad_order": "单号格式不对 / bad order id", "not_yours": "这个 hook 不是这张派单建的 / not this order's hook",
     "bad_notify": "通知方式只能是 immediate · digest，单元写成 单元=immediate|digest / notify is immediate or digest",
+    "bad_wake": "叫醒规则写成 字段=值1,值2（GitHub 用 --actions opened,closed），最多 32 个值 / a wake rule is field=value1,value2 (GitHub: --actions opened,closed), up to 32 values",
     "too_long": "说明太长（≤ 200 字）/ note too long", "no_delivery": "找不到这条投递 / no such delivery",
     "bad_triage": "分诊：<投递号> continue|ask|spam / triage: <delivery> continue|ask|spam",
     "no_secret": "这个 hook 还没有密钥（Stripe：先 agentj hook rotate <id> --secret-file <whsec 文件>）/ no secret yet",
@@ -1559,10 +1585,24 @@ def _call(req: dict, timeout: float = 30) -> dict:
     return res
 
 
+def _skip_text(d: dict) -> str:
+    s = d.get("skip") or {}
+    return "已按规则跳过 / skipped by rule" + (f"（{s.get('field')}={s.get('value')}）" if s else "")
+
+
+def _wake_arg(a) -> dict | None:
+    """--actions a,b · --wake-on field=a,b → the wake rule (the host checks it); None = not given."""
+    if a.actions is None and a.wake_on is None:
+        return None
+    field, _, values = ("action", "", a.actions) if a.actions is not None else a.wake_on.partition("=")
+    return {"field": field, "values": [v for v in values.replace("，", ",").split(",") if v.strip()]}
+
+
 def _fmt_hook(h: dict) -> str:
     exp = "" if not h.get("expires") else time.strftime(" · 到期 %m-%d %H:%M", time.localtime(h["expires"]))
     last = h.get("last") or {}
-    lt = time.strftime("%m-%d %H:%M", time.localtime(last["at"])) + " " + str(last.get("result")) if last.get("at") else "—"
+    lt = time.strftime("%m-%d %H:%M", time.localtime(last["at"])) + " " + (
+        _skip_text({}) if last.get("result") == hooks.SKIPPED else str(last.get("result"))) if last.get("at") else "—"
     state = {"active": "✓", "pending": "… 等主人批准", "used": "· 已用", "revoked": "· 已撤销", "expired": "· 已过期"}.get(
         h["state"], h["state"])
     if h["state"] == "active" and not h.get("enabled", True):
@@ -1574,6 +1614,8 @@ def _fmt_hook(h: dict) -> str:
             f"    {h['url']}\n    {mode}\n    最近：{lt} · 共 {h.get('count') or 0} 条"
             + (f"\n    通知：digest（例行成功进 21:00 摘要）{' · ' + ' '.join(f'{k}={v}' for k, v in (h.get('notify_units') or {}).items()) if h.get('notify_units') else ''}"
                if event_inbox.mode(h) == "digest" else "")
+            + (f"\n    只叫醒 / wakes only on：{h['wake']['field']} = {', '.join(h['wake']['values'])}（其余记日志不叫醒 / the rest are only logged）"
+               if h.get("wake") else "")
             + (f"\n    主人通道 / owner channel：「{h['owner_channel']}」" if h.get("owner_channel") else ""))
 
 
@@ -1619,6 +1661,8 @@ def cmd_hook(a) -> None:
             spec["ip_allow"] = a.ip
         if a.encrypt:
             spec["e2e"] = True
+        if _wake_arg(a):
+            spec["wake"] = _wake_arg(a)
         req = {"t": "create", "hook": spec, **({"order": order} if order else {})}
         if a.secret_file:
             req["secret"] = _read_secret(a.secret_file)
@@ -1705,7 +1749,9 @@ def cmd_hook(a) -> None:
             u["ip_allow"] = [] if a.no_ip else a.ip
         if a.encrypt or a.no_encrypt:
             u["e2e"] = bool(a.encrypt)
-        res = _call({"t": "update", **base, "set": u})
+        if a.wake_all or _wake_arg(a):
+            u["wake"] = _wake_arg(a)
+        res = _call({"t": "update", **base, "set": u}, timeout=300)     # the owner's card stays open ≤ 2 min, as for rotate
     elif sub == "rotate":
         req = {"t": "rotate", **base, "grace": a.grace, **({"enc_key": True} if a.enc_key else {})}
         if a.secret_file:
@@ -1760,9 +1806,19 @@ def cmd_hook(a) -> None:
         for d in res["deliveries"]:
             tri = (d.get("triage") or {}).get("v") or ""
             print(f"  {d['id']}  {time.strftime('%m-%d %H:%M:%S', time.localtime(d['at']))}  {d['method']}  {d['bytes']} B  "
-                  f"{d['result']}  {tri}")
+                  f"{_skip_text(d) if d['result'] == hooks.SKIPPED else d['result']}  {tri}")
     if "status" in res:
         print(f"✓ HTTP {res['status']} {json.dumps(res.get('answer'), ensure_ascii=False)}")
+
+
+def _wake_flags(p, update: bool = False) -> None:
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--actions", metavar="A,B", help="GitHub 用：只有这些动作叫醒，如 opened,ready_for_review,closed；其余验签后只记日志。没有 action 的事件（如 push）照常叫醒"
+                   " / GitHub: wake only on these actions; other deliveries are verified and logged only. Events without an action (push) still wake")
+    g.add_argument("--wake-on", dest="wake_on", metavar="FIELD=A,B", help="通用：只有正文 JSON 顶层字段 FIELD 等于其中一个值才叫醒；字段缺失或正文解析不了照常叫醒"
+                   " / wake only when this top-level JSON body field equals one of the values; a missing field or unreadable body still wakes")
+    if update:
+        g.add_argument("--wake-all", dest="wake_all", action="store_true", help="去掉叫醒规则，恢复每条都叫醒 / remove the wake rule")
 
 
 def add_parser(sub) -> None:
@@ -1787,6 +1843,7 @@ def add_parser(sub) -> None:
     note_help = "给 Agent 的用途和范围提示（≤ 200 字，不含凭据） / purpose and scope for the Agent (up to 200 characters, no secrets)"
     c.add_argument("--note", help=note_help)
     c.add_argument("--notify", choices=("immediate", "digest"), help="immediate：每条都交主 Agent；digest：成功的例行报告进每晚 21:00 摘要，失败、部分完成、要动作的仍即时 / digest: routine successes wait for 21:00")
+    _wake_flags(c)
     c.add_argument("--secret-file", dest="secret_file", help="用别人生成的密钥（如 Stripe 的 whsec_…），从这个文件读")
     c.add_argument("--secret-out", dest="secret_out", help=f"生成的密钥写到 file:<路径> 或 env:<文件>#KEY（默认 {SECRET_DIR}/<id>.secret）")
     c.add_argument("--order", help="派单 CEO / sub-agent：给自己的单建（默认读 AGENTJ_ORDER_ID）")
@@ -1799,7 +1856,7 @@ def add_parser(sub) -> None:
     li.add_argument("--json", action="store_true")
     for name, hlp in (("show", "一个 hook 的定义 + 最近 10 条投递"), ("revoke", "立刻作废"),
                       ("test", "按这个 hook 的方式自签一条走一遍（不占额度）"), ("logs", "投递记录"),
-                      ("update", "改名字 / 目标 / 有效期 / IP / 开关；放宽常驻要主人批准"), ("rotate", "换密钥（旧的宽限期内仍有效）"),
+                      ("update", "改名字 / 目标 / 有效期 / IP / 开关 / 叫醒规则；放宽常驻要主人批准"), ("rotate", "换密钥（旧的宽限期内仍有效）"),
                       ("forward", "自建入口验签后把事件转进来（本机）")):
         p = hs.add_parser(name, help=hlp)
         p.add_argument("id", help="hook id（前 8 位或名字也行）")
@@ -1823,6 +1880,7 @@ def add_parser(sub) -> None:
             p.add_argument("--notify", choices=("immediate", "digest"), help="immediate：每条都交主 Agent；digest：成功的例行报告进每晚 21:00 摘要，失败、部分完成、要动作的仍即时 / digest: routine successes wait for 21:00")
             p.add_argument("--notify-unit", dest="notify_unit", action="append",
                            help="单元=immediate|digest，可重复，单元= 删掉单独设置 / per-unit override")
+            _wake_flags(p, update=True)
             p.add_argument("--life", choices=("resident",), help="改成常驻（要主人手机批准）")
             p.add_argument("--ip", action="append")
             p.add_argument("--no-ip", dest="no_ip", action="store_true", help="去掉 IP 白名单（常驻要批准）")

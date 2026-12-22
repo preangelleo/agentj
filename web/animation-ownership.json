@@ -386,6 +386,13 @@
       "previousName": "queue-pulse",
       "originalBodySha256": "fcf29417d5923f51aca313f019666e1e034fcdc9bf5bb87158cdcb839d2b6cd2",
       "evidence": "0319 approved ECG translates one waveform period within the owner queue action."
+    },
+    "aj-reply-action-sweep": {
+      "owner": "aj-reply-action",
+      "file": "public/app.css",
+      "previousName": "sweep",
+      "originalBodySha256": "4a0bfc46e1f74c67a7b2bdc24b9f9895c1c04be8dd52a0eb28ccf23a9110d298",
+      "evidence": "Chairman-approved 12-22 mock (v2, state 3): a light band sweeps inside the reply settings button while progress is unknown."
     }
   },
   "consumers": [
@@ -1153,6 +1160,16 @@
       "previousName": "queue-pulse",
       "property": "animation",
       "originalValue": "queue-pulse 1.7s linear infinite",
+      "context": []
+    },
+    {
+      "file": "public/app.css",
+      "selector": ".words .setting-action[data-action-state=\"busy\"]:not([data-known]) .setting-action-fill",
+      "owner": "aj-reply-action",
+      "name": "aj-reply-action-sweep",
+      "previousName": "sweep",
+      "property": "animation",
+      "originalValue": "sweep 1.5s ease-in-out infinite alternate",
       "context": []
     }
   ],

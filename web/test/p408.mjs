@@ -8,6 +8,8 @@
 //   · open → intro (最多 N 分钟) → Face ID (assertion over the host's challenge; PRF sealed iff the authenticator gave one) →
 //     ctl_pending → the login card INSIDE the page (host-origin line, masked field, never the chat's sudo card) → sealed +
 //     signed elev_answer → term_ready; a second open → no login card
+//   · since 0.26.9 #463 the row opens the full terminal (PTY); a host without it is asked to update first (terminal.upgradePty).
+//     The line mode below is what a 「!」 line from the message box opens (its result card needs term_line), so it is walked from there.
 //   · lines: harmless → output as text (\r handled, HTML inert) · control characters / TAB → nothing sent · Ctrl+C / Ctrl+\ →
 //     term_keys int / quit · ↑ = this session's history · dangerous → confirm sheet: 取消 sends nothing, 运行 sends a signed +
 //     asserted line · sudo sheet (argv, `differs` warning) → term_sudo_ok signed (+PRF) / term_sudo_no · the 「运行中的程序」 hint
@@ -35,24 +37,26 @@ const sha = async (s) => Buffer.from(await subtle.digest('SHA-256', typeof s ===
 const $ = (id) => `document.getElementById('${id}')`;
 // P559 naming: headless Chromium is Linux → Touch ID; Face ID only on iPhone / iPad (the P417 iPhone pass checks only s.phone)
 const L = {
-  zh: { off: '网页终端没有开启。要用的话，在 Agent J 主机上运行下面这行：', os: '这台 Agent J 主机的系统暂不支持网页终端，下一版支持。', setup: '先在上面设置 Touch ID', nopkRow: '先在上面设置 Touch ID',
+  zh: { off: '网页终端没有开启。请打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行下面这行命令。', os: '这台 Agent J 主机的系统暂不支持网页终端，下一版支持。', setup: '先在上面设置 Touch ID', nopkRow: '先在上面设置 Touch ID',
     phone: '因为安全性和便捷性的原因，网页终端只能在电脑浏览器里操控。', enable: '开启并打开网页终端', offDesk: '网页终端还没开启。可以直接在这里开启', notMeDesk: '这个浏览器还不能用网页终端。', repair: '重新配对这台遥控器，就能直接在这里开启。',
-    orCli: '也可以在 Agent J 主机上运行下面这行：', introEnable: '再输入一次 Agent J 主机的登录密码', notMe: '这台设备不在允许名单里，在 Agent J 主机上运行下面这行：', open: '打开网页终端',
+    orCli: '也可以在 Agent J 主机上运行下面这行：', introEnable: '再输入一次 Agent J 主机的登录密码', notMe: '这台设备不在允许名单里，请打开 Agent J 主机的终端（Windows 上先打开 Ubuntu，或在 PowerShell 输入 wsl），再运行下面这行。', open: '打开网页终端',
     none: '第一次打开时要输入一次 Agent J 主机登录密码。', prf: 'Agent J 主机登录密码已加密保存，只有你扫脸才能解开。', intro: '最多 15 分钟', fa: '用 Touch ID 确认',
+    introBang: (l) => `要运行「${l}」`, upgrade: '请先更新 Agent J 主机，再打开完整终端。',
     closed: (w) => `终端已关闭（${w}）`, why: { timeout: '时间到了', idle: '太久没有输入', estop: '已全部停下', relay_lost: '连接断了', owner: '你结束了它' },
     dropped: '连接断了，终端已关闭。', nopk: '打开网页终端前要先用 Touch ID 确认，这台设备还没设置 Touch ID。', inTerm: '在网页终端里打开 agentj doctor，按回车才运行', differs: '注意：' },
-  en: { off: 'The web terminal is off. To use it, run this line on the Agent J host:', os: "This Agent J host's system does not support the web terminal yet; the next version will.", setup: 'Set up Touch ID above first', nopkRow: 'Set up Touch ID above first',
+  en: { off: 'The web terminal is off. Open a terminal on the host (on Windows, open Ubuntu or type wsl in PowerShell), then run the command below.', os: "This Agent J host's system does not support the web terminal yet; the next version will.", setup: 'Set up Touch ID above first', nopkRow: 'Set up Touch ID above first',
     phone: 'For safety and convenience, the web terminal can only be used from a computer browser.', enable: 'Switch on and open', offDesk: 'The web terminal is off. You can switch it on right here', notMeDesk: 'This browser cannot use the web terminal yet.', repair: 'Pair this remote again to switch it on right here.',
-    orCli: 'Or run this line on the Agent J host:', introEnable: "type the Agent J host's login password once", notMe: 'This device is not on the allowed list. Run this line on the Agent J host:',
+    orCli: 'Or run this line on the Agent J host:', introEnable: "type the Agent J host's login password once", notMe: 'This device is not on the allowed list. Open a terminal on the host (on Windows, open Ubuntu or type wsl in PowerShell), then run the line below.',
     open: 'Open web terminal', none: 'The first time you open it, you type your Agent J host login password once.',
     prf: 'Your Agent J host login password is stored encrypted; only your Touch ID can unlock it.', intro: 'At most 15 minutes', fa: 'Confirm with Touch ID',
+    introBang: (l) => `To run “${l}”`, upgrade: "Update your Agent J host to use the full terminal.",
     closed: (w) => `Terminal closed (${w})`, why: { timeout: 'time is up', idle: 'no input for too long', estop: 'everything was stopped', relay_lost: 'the connection dropped', owner: 'you ended it' },
     dropped: 'The connection dropped; the terminal is closed.', nopk: 'Opening the web terminal needs Touch ID first, and this device has not set it up yet.', inTerm: 'Open agentj doctor in the web terminal; it runs only when you press Enter', differs: 'Careful:' },
 };
 const PASSWORD = 'correct horse 7!';
 const OUTPUT = 'a.txt  b.txt\n<b id="inj">x</b>\nprogress 10%\rprogress 100%\n';
 const PROMPT = 'owner@box:~/work$ ';
-const BLOCK = (x = {}) => ({ on: true, os: true, me: true, web_ok: true, sudo: null, minutes: 15, idle_s: 300, open: false, ...x });
+const BLOCK = (x = {}) => ({ on: true, os: true, me: true, web_ok: true, sudo: null, minutes: 15, idle_s: 300, open: false, modes: ['line', 'pty'], prefill: true, ...x });   // #463: the row opens a PTY only
 
 /** The host's side of §11's seal: X25519 + HKDF + AES-GCM with the AAD the phone used. */
 async function unseal(priv, hostEpk, peEpkB64, ctB64, aadParts) {
@@ -75,20 +79,20 @@ export async function runP408({ B, web, fake, out = OUT }) {
   const PAGE = web.url.replace('127.0.0.1', 'localhost');   // WebAuthn wants a domain rp id
 
   // ---- the host side of §38 (what terminal.py + serve do, minus the shell)
-  const H = { fa: null, passkey: true, prf: false, cached: false, calls: [], lines: [], keys: [], closes: [], sudoOk: [], sudoNo: [], forgets: [],
+  const H = { fa: null, passkey: true, prf: false, cached: false, calls: [], lines: [], keys: [], closes: [], sudoOk: [], sudoNo: [], forgets: [], ins: [], prefills: [],
     login: null, open: null, ch: new Map(), id: null, conn: null, errors: [] };
   const dev = () => fake.devs[0];
   const faOk = (fa, ch) => { try { const cd = JSON.parse(Buffer.from(fa.cd, 'base64url').toString()); return cd.type === 'webauthn.get' && cd.challenge === ch && fa.id === H.fa; } catch { return false; } };
-  const ready = async (send, r) => {
+  const ready = async (send, r, mode) => {
     H.id = hex(8);
     await send({ t: 'term_ready', r, id: H.id, expires_at: Math.floor(Date.now() / 1000) + 15 * 60, idle_s: 300, sudo: H.prf ? 'prf' : 'local', cwd: '~/work' });
-    await send({ t: 'term_out', id: H.id, seq: 1, data: PROMPT, prompt: true });
+    await send({ t: 'term_out', id: H.id, seq: 1, ...(mode === 'line' ? { data: PROMPT } : { d: PROMPT }), prompt: true });   // a PTY gets the raw stream
   };
   fake.st.onApp = async (c, m, send) => {
     try {
       if (m.t === 'term_open' && !m.sig) {                         // step 1: the host's nonce, challenge, salt, one-time key
-        const mode = m.mode === 'enable' ? 'enable' : 'line';      // P417 #185: a computer browser switching it on
-        H.calls.push({ step: 1, mode });
+        const mode = ['enable', 'pty'].includes(m.mode) ? m.mode : 'line';   // P417 #185: a computer browser switching it on · #463: the full terminal
+        H.calls.push({ step: 1, mode, cols: m.cols, rows: m.rows });
         if (!H.passkey) return send({ t: 'ctl_res', r: m.r, action: 'term_open', ok: false, why: 'no_passkey' }), true;
         const n = hex(16), k = await oneTimeKey(), salt = randomBytes(32), digest = await sha(controlObject('term_open', { mode }));
         const ch = b64u(Buffer.from(await subtle.digest('SHA-256', enc.encode(['p408', n, digest].join('\n')))));
@@ -105,9 +109,9 @@ export async function runP408({ B, web, fake, out = OUT }) {
         if (!x || x.used || !sigOk || !fa) return send({ t: 'ctl_res', r: m.r, action: 'term_open', ok: false, why: !x || x.used ? 'replay' : !sigOk ? 'bad_signature' : 'passkey_failed' }), true;
         x.used = true;
         await send({ t: 'ctl_pending', r: m.r, action: 'term_open', timeout_ms: 180000 });
-        if (H.cached) { await ready(send, m.r); return true; }
+        if (H.cached) { await ready(send, m.r, mode); return true; }
         const k = await oneTimeKey();
-        H.login = { m: { t: 'elev', id: hex(16), kind: 'login', n: hex(16), epk: b64u(k.pub), ttl: 120, tries: 3, term: m.r, fa: H.fa }, k, r: m.r, send };
+        H.login = { m: { t: 'elev', id: hex(16), kind: 'login', n: hex(16), epk: b64u(k.pub), ttl: 120, tries: 3, term: m.r, fa: H.fa }, k, r: m.r, mode, send };
         await send(H.login.m);
         return true;
       }
@@ -124,7 +128,7 @@ export async function runP408({ B, web, fake, out = OUT }) {
         await send({ t: 'elev_done', id: m.id, result: m.ok ? 'done' : 'denied' });
         if (!m.ok) { await send({ t: 'ctl_res', r: L_.r, action: 'term_open', ok: false, why: 'cancelled' }); return true; }
         H.cached = true;
-        await ready(send, L_.r);
+        await ready(send, L_.r, L_.mode);
         return true;
       }
       if (m.t === 'term_line') {
@@ -138,6 +142,12 @@ export async function runP408({ B, web, fake, out = OUT }) {
         }
         H.lines.push(rec);
         if (m.id !== H.id) return true;
+        if (m.bang) {                                              // §37.12: the 「!」 line that opened line mode
+          rec.bang = m.bang;
+          await send({ t: 'term_out', id: m.id, seq: 2, data: '/home/owner/work\n' + PROMPT, prompt: true });
+          await send({ t: 'term_bang', id: m.id, sid: m.bang, ok: true, state: 'done' });
+          return true;
+        }
         if (!signed && /^rm -rf /.test(m.line)) {
           H.confirm = { n: hex(16) }; H.confirm.fa_ch = b64u(Buffer.from(await subtle.digest('SHA-256', enc.encode('confirm-' + H.confirm.n))));
           await send({ t: 'term_confirm', id: m.id, seq: m.seq, line: m.line, why: '删除文件', why_en: 'deletes files', n: H.confirm.n, fa_ch: H.confirm.fa_ch });
@@ -148,6 +158,9 @@ export async function runP408({ B, web, fake, out = OUT }) {
         else if (signed) await send({ t: 'term_out', id: m.id, seq: 4, data: 'removed build/\n' + PROMPT, prompt: true });
         return true;
       }
+      if (m.t === 'term_in') { H.ins.push(m.d); return true; }
+      if (m.t === 'term_prefill') { H.prefills.push(m.cmd); await send({ t: 'term_prefill_res', id: H.id, seq: m.seq, ok: true }); return true; }
+      if (m.t === 'term_resize') return true;
       if (m.t === 'term_keys') { H.keys.push(m.key); return true; }
       if (m.t === 'term_close') { H.closes.push(m.id); return true; }
       if (m.t === 'term_sudo_ok') {
@@ -181,7 +194,7 @@ export async function runP408({ B, web, fake, out = OUT }) {
     const s = L[lang], tag = `${lang}-${theme}-${w}`, full = w === 390 && lang === 'zh' && theme === 'light';
     const withPrf = theme === 'light';
     fake.reset(); fake.setUp(true); fake.st.prefs = { appearance: { language: lang, theme } }; fake.st.terminal = null; fake.st.runCmds = ['doctor', 'status'];
-    Object.assign(H, { passkey: true, prf: withPrf, cached: false, calls: [], lines: [], keys: [], closes: [], sudoOk: [], sudoNo: [], forgets: [], login: null, id: null, errors: [], loginAnswer: null });
+    Object.assign(H, { passkey: true, prf: withPrf, cached: false, calls: [], lines: [], keys: [], closes: [], sudoOk: [], sudoNo: [], forgets: [], ins: [], prefills: [], login: null, id: null, errors: [], loginAnswer: null });
     const p = await newPage(B, w, w === 390 ? 844 : 900, theme, { touch: false, allow: [web.url, PAGE, fake.relay + '/'] });
     // count every storage write the page makes (the terminal must make none)
     await p.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const W = window.__p408w = { ls: [], idb: 0 };
@@ -211,15 +224,21 @@ export async function runP408({ B, web, fake, out = OUT }) {
       const a = await evaluate(p, `(()=>{const small=[...document.querySelectorAll(${JSON.stringify(sel)})].filter(e=>e.getClientRects().length&&!e.closest('[hidden]')).map(e=>{const r=e.getBoundingClientRect();return {id:e.id||e.className,w:Math.round(Math.max(r.width,parseFloat(getComputedStyle(e,'::after').width)||0)),h:Math.round(r.height)}}).filter(x=>x.h<44||x.w<44);return {small,over:document.documentElement.scrollWidth>innerWidth+1}})()`);
       check(!a.small.length && !a.over, `${label}: taps ≥ 44 px, no overflow ${tag} ${JSON.stringify(a)}`);
     };
-    /** open → intro → Face ID → (login card) → ready */
+    /** open → intro → Face ID → (login card) → ready. `via` = a button (the full terminal) or a 「!」 line (line mode). */
     const openTerminal = async (via = 'set-term-open', { expectLogin, shots = false } = {}) => {
-      const before = H.calls.length;
-      await click(via);
+      const before = H.calls.length, bang = via.startsWith('!'), mode = bang ? 'line' : 'pty', nIns = H.ins.length;
+      if (bang) {
+        await evaluate(p, `import('./js/settings.js').then(m=>{m.close();return true})`);
+        await evaluate(p, `(${$('input')}.value = '', ${$('input')}.focus(), true)`);
+        await p.send('Input.insertText', { text: via });
+        await click('send');
+      } else await click(via);
       await waitFor(p, `${$('term-sheetwrap')}?.dataset.kind === 'intro' && !${$('term-sheetwrap')}.hidden && !${$('term-sh-yes')}.disabled`, 10000)
         .catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify({ problems: p.problems, calls: H.calls, errors: H.errors, dbg: await evaluate(p, `import('./js/termhook.js').then(m=>JSON.stringify(m._debug()))`), html: await evaluate(p, `document.getElementById('term')?.outerHTML.slice(0,600) || 'no #term'`) })); });
-      check(H.calls.length === before + 1 && H.calls.at(-1).step === 1, 'step 1 only: nothing signed before the tap ' + tag);
+      check(H.calls.length === before + 1 && H.calls.at(-1).step === 1 && H.calls.at(-1).mode === mode, `step 1 only (${mode}): nothing signed before the tap ` + tag + JSON.stringify(H.calls.at(-1)));
+      if (!bang) check(H.calls.at(-1).cols >= 20 && H.calls.at(-1).rows >= 5, 'the full terminal says its size ' + tag + JSON.stringify(H.calls.at(-1)));
       if (shots) {
-        check((await evaluate(p, `${$('term-sh-text')}.textContent`)).includes(s.intro) && await evaluate(p, `${$('term-sh-yes')}.textContent`) === s.fa, 'intro names the limit; 用 Face ID 确认 ' + tag);
+        check((await evaluate(p, `${$('term-sh-text')}.textContent`)).includes(bang ? s.introBang(via) : s.intro) && await evaluate(p, `${$('term-sh-yes')}.textContent`) === s.fa, 'intro names the limit; 用 Face ID 确认 ' + tag);
         await save('4-intro');
       }
       await click('term-sh-yes');
@@ -241,15 +260,36 @@ export async function runP408({ B, web, fake, out = OUT }) {
         check(!(await evaluate(p, `document.documentElement.outerHTML.includes(${JSON.stringify(PASSWORD)}) || ${$('term-sh-pw')}.value !== ''`)), 'password gone from the page ' + tag);
       } else {
         await waitFor(p, `${$('term')}.dataset.phase === 'ready'`, 10000);
-        check(H.calls.at(-1).sigOk && H.calls.at(-1).fa, 'second open: signed + asserted ' + tag);
+        check(H.calls.at(-1).sigOk && H.calls.at(-1).fa && H.calls.at(-1).mode === mode, 'second open: signed + asserted ' + tag);
       }
-      await waitFor(p, `${$('term-out')}.textContent.includes(${JSON.stringify(PROMPT.trim())})`);
+      if (!bang) {
+        await waitFor(p, `document.querySelector('#term-xt .xterm-rows')?.textContent.includes(${JSON.stringify(PROMPT.trim())})`, 20000);
+        check(await evaluate(p, `${$('term')}.dataset.mode === 'pty' && ${$('term-form')}.hidden && ${$('term-lineonly')}.hidden`) && H.ins.length === nIns, 'the full terminal: no line input, nothing typed by itself ' + tag);
+        return;
+      }
+      // P414 §37.12: the 「!」 line ran behind the chip; 打开 on the chip shows the line-mode page
+      await waitFor(p, `${$('term')}.hidden && !!${$('term-chip')} && !${$('term-chip')}.hidden`, 20000);
+      check(H.lines.length === 1 && H.lines[0].line === via.slice(1) && !!H.lines[0].bang && !H.lines[0].signed, 'only the 「!」 line went out ' + tag + JSON.stringify(H.lines));
+      await click('term-chip-open');
+      await waitFor(p, `!${$('term')}.hidden && ${$('term-chip')}.hidden && ${$('term-out')}.textContent.includes('/home/owner/work')`, 20000);
+      check(await evaluate(p, `${$('term')}.dataset.mode === 'line' && !${$('term-form')}.hidden && !${$('term-lineonly')}.hidden`), 'line mode, and the page says so ' + tag);
     };
-    const hostClose = async (why) => {
+    /** The host closed it. Line mode (opened from the chat): the closed line, then the chat again. The full terminal: the reason
+     *  stays on the page with what to do next (terminal recovery), 「返回」 → Settings. */
+    const hostClose = async (why, mode = 'pty') => {
       await fake.send({ t: 'term_close', id: H.id, why, minutes: 3 });
-      await waitFor(p, `${$('term-status')}.textContent === ${JSON.stringify(s.closed(s.why[why]))}`, 5000);
-      await waitFor(p, `${$('term')}.hidden && !${$('settings')}.hidden`, 5000);
-      check(await evaluate(p, `${$('set-term-last')}.textContent`) === s.closed(s.why[why]), `host close ${why} → closed line, back to Settings ` + tag);
+      if (mode === 'line') {
+        await waitFor(p, `${$('term-status')}.textContent === ${JSON.stringify(s.closed(s.why[why]))}`, 20000);
+        await waitFor(p, `${$('term')}.hidden`, 20000);
+        check(await evaluate(p, `${$('set-term-last')}.textContent`) === s.closed(s.why[why]) && await evaluate(p, `${$('settings')}.hidden`), `host close ${why} → closed line under the row, back to the chat ` + tag);
+        await evaluate(p, `import('./js/settings.js').then(m=>{m.open();return true})`);
+        await waitFor(p, `!${$('settings')}.hidden`);
+      } else {
+        await waitFor(p, `${$('term')}.dataset.phase === 'closed' && ${$('term-status')}.textContent.startsWith(${JSON.stringify(s.why[why])})`, 20000);
+        check(await shown('term-back') && await shown('term-resume') === (why !== 'estop') && !(await evaluate(p, `!!document.querySelector('#term-xt .xterm')`)), `host close ${why} → the reason stays, 返回${why === 'estop' ? '' : ' + 重新申请'}, the screen is gone ` + tag);
+        await click('term-back');
+        await waitFor(p, `${$('term')}.hidden && !${$('settings')}.hidden`, 20000);
+      }
       check(await evaluate(p, `${$('term-out')}.textContent === '' && ${$('term-input')}.value === ''`), 'output and input wiped from memory ' + tag);
     };
     try {
@@ -300,9 +340,16 @@ export async function runP408({ B, web, fake, out = OUT }) {
       await evaluate(p, `${$('set-term-row')}.scrollIntoView({block:'center'})`); await save('3-allowed');
       check(!(await evaluate(p, `!!document.querySelector('script[src*="terminal.js"]')`)), 'the terminal module is not loaded before the first open ' + tag);
 
-      // ---- open (first time: the login card) — storage writes counted from here
+      // #463: a host without a PTY is asked to update; the row never opens the old line page
+      await setBlock(BLOCK({ modes: ['line'] }));
+      await click('set-term-open');
+      await waitFor(p, `${$('toast')}.textContent.includes(${JSON.stringify(s.upgrade)})`, 20000);
+      check(!H.calls.length && !(await pageOpen()), 'host without a PTY → update it first, nothing asked ' + tag);
+      await setBlock(BLOCK());
+
+      // ---- line mode, opened by a 「!」 line (first time: the login card) — storage writes counted once its page is up
+      await openTerminal('!pwd', { expectLogin: true, shots: true });
       await evaluate(p, `window.__p408w.ls.length = 0; window.__p408w.idb = 0; true`);
-      await openTerminal('set-term-open', { expectLogin: true, shots: true });
       const chrome = await evaluate(p, `({rec:!${$('term-rec')}.hidden&&${$('term-rec')}.textContent.length>0,left:${$('term-left')}.textContent,end:!${$('term-end')}.hidden,ac:${$('term-input')}.getAttribute('autocapitalize'),acr:${$('term-input')}.getAttribute('autocorrect'),sp:${$('term-input')}.spellcheck,nopw:${$('term-nopw')}.textContent,bg:getComputedStyle(${$('term')}).backgroundColor,mono:getComputedStyle(${$('term-out')}).fontFamily})`);
       check(chrome.rec && /1[45]:\d\d/.test(chrome.left) && chrome.end && chrome.ac === 'off' && chrome.acr === 'off' && chrome.sp === false && chrome.nopw.length > 4, 'ready: 录像中, time left, 结束, input attrs, password warning ' + tag + JSON.stringify(chrome));
       check(chrome.bg === 'rgb(44, 43, 38)' && /mono/i.test(chrome.mono), 'dark page (Noir), monospace output ' + tag);
@@ -313,7 +360,7 @@ export async function runP408({ B, web, fake, out = OUT }) {
       await waitFor(p, `${$('term-out')}.textContent.includes('progress 100%')`)
         .catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify({ problems: p.problems, lines: H.lines, errors: H.errors, out: await evaluate(p, `${$('term-out')}.textContent`), dbg: await evaluate(p, `JSON.stringify([...document.scripts].map(s=>s.src))`) })); });
       const o = await evaluate(p, `({t:${$('term-out')}.textContent,inj:!!document.getElementById('inj')})`);
-      check(H.lines.at(-1).line === 'ls' && H.lines.at(-1).seq === 1 && !H.lines.at(-1).signed, 'term_line {id, seq, line} ' + tag);
+      check(H.lines.at(-1).line === 'ls' && H.lines.at(-1).seq === 2 && !H.lines.at(-1).signed, 'term_line {id, seq, line} ' + tag);
       check(o.t.includes('<b id="inj">x</b>') && !o.inj && !o.t.includes('progress 10%\n') && o.t.includes('a.txt  b.txt'), 'output is text, \\r overwrites, HTML inert ' + tag);
       await save('6-output');
       // control characters / TAB: nothing sent
@@ -378,7 +425,7 @@ export async function runP408({ B, web, fake, out = OUT }) {
       check(!(await evaluate(p, `JSON.stringify(Object.assign({}, localStorage)).includes('progress 100%')`)), 'output not in localStorage ' + tag);
 
       // host closes: timeout → closed line → Settings
-      await hostClose('timeout');
+      await hostClose('timeout', 'line');
       await save('10-closed-settings');
 
       // second open via 「在终端里打开」: no login card; the command prefilled, nothing sent
@@ -392,7 +439,9 @@ export async function runP408({ B, web, fake, out = OUT }) {
       if (full) { await evaluate(p, `${$('rs-cmds')}.scrollIntoView({block:'start'})`); await save('11-in-terminal-button'); }
       const nl3 = H.lines.length;
       await openTerminal('rs-cmd-term-doctor', { expectLogin: false });
-      check(await evaluate(p, `${$('term-input')}.value`) === 'agentj doctor' && H.lines.length === nl3, 'prefilled, not sent ' + tag);
+      // #463: in the full terminal the host puts the command at its prompt (term_prefill); Enter stays the owner's
+      await waitFor(p, `!${$('term-gonote')}.hidden`, 20000);
+      check(H.prefills.join('|') === 'agentj doctor' && H.lines.length === nl3 && !H.ins.length, 'prefilled, not sent ' + tag + JSON.stringify([H.prefills, H.ins]));
       if (full) await save('12-prefilled');
       if (full) {
         await hostClose('idle');
@@ -403,7 +452,7 @@ export async function runP408({ B, web, fake, out = OUT }) {
       // the page back; 「结束」 ends it
       await openTerminal('set-term-open', { expectLogin: false });
       const nClose0 = H.closes.length;
-      await key(p, 'Escape');
+      await click('term-title'); await key(p, 'Escape');   // inside the full terminal Esc belongs to the program; outside it collapses
       await waitFor(p, `${$('term')}.hidden && !!${$('term-chip')} && !${$('term-chip')}.hidden`, 5000);
       check(H.closes.length === nClose0 && await sheetKind() === '', 'P414: Esc collapses — nothing closed, the chip shows ' + tag);
       if (full) await save('13-collapsed-chip');
@@ -440,8 +489,10 @@ export async function runP408({ B, web, fake, out = OUT }) {
       await evaluate(p, `${$('set-term-row')}.scrollIntoView({block:'center'})`);
       check(await shown('set-term-forget') && await evaluate(p, `${$('set-term-state')}.textContent`) === (withPrf ? s.prf : (lang === 'zh' ? 'Agent J 主机登录密码已加密保存在 Agent J 主机本地，你扫脸后才会使用。' : 'Your Agent J host login password is stored encrypted on the Agent J host itself; it is used only after your Touch ID.')), 'cached mode in plain words + clear button ' + tag);
       if (full) await save('16-cached-mode');
+      // the notice above floats over Settings for a few seconds: tap once the button itself is what a tap reaches
+      await waitFor(p, `(()=>{const b=${$('set-term-forget')},r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()`, 20000);
       await click('set-term-forget');
-      for (let i = 0; i < 100 && !H.forgets.length; i++) await sleep(50);
+      for (const end = Date.now() + 15000; !H.forgets.length && Date.now() < end;) await sleep(50);
       check(H.forgets.length === 1 && H.forgets[0], 'term_forget signed (object {}) ' + tag);
 
       check(!H.errors.length, 'fake host saw no malformed message ' + tag + ' ' + H.errors.join(' | '));
@@ -456,7 +507,7 @@ export async function runP408({ B, web, fake, out = OUT }) {
   for (const [lang, w] of [['zh', 1440], ['en', 1440], ['zh', 390], ['en', 390]]) {
     const s = L[lang], phone = w === 390, tag = `p417-${lang}-${phone ? 'phone' : 'desktop'}`;
     fake.reset(); fake.setUp(true); fake.st.prefs = { appearance: { language: lang, theme: 'light' } }; fake.st.terminal = null; fake.st.runCmds = ['doctor', 'status'];
-    Object.assign(H, { passkey: true, prf: false, cached: false, calls: [], lines: [], keys: [], closes: [], sudoOk: [], sudoNo: [], forgets: [], login: null, id: null, errors: [], loginAnswer: null });
+    Object.assign(H, { passkey: true, prf: false, cached: false, calls: [], lines: [], keys: [], closes: [], sudoOk: [], sudoNo: [], forgets: [], ins: [], prefills: [], login: null, id: null, errors: [], loginAnswer: null });
     const p = await newPage(B, w, phone ? 844 : 900, 'light', phone ? { ua: IPHONE, touch: true, allow: [web.url, PAGE, fake.relay + '/'] } : { touch: false, allow: [web.url, PAGE, fake.relay + '/'] });
     await p.send('WebAuthn.enable', { enableUI: false });
     const { authenticatorId } = await p.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal',
@@ -489,6 +540,11 @@ export async function runP408({ B, web, fake, out = OUT }) {
           check(r.st === s.phone && !r.btn.length && r.cmd, 'phone → one sentence, no button, no command ' + tag + JSON.stringify(r));
         }
         await evaluate(p, `${$('set-term-row')}.scrollIntoView({block:'center'})`); await save('row');
+        // ADR-full-web-terminal-20261106: a host that says `mobile` lets a phone in like a computer browser
+        await setBlock(BLOCK({ on: false, me: false, kind: 'phone', mobile: true }));
+        check((await evaluate(p, `${$('set-term-state')}.textContent`)).startsWith(s.offDesk) && await vis('set-term-en'), 'phone, mobile host → switch it on here ' + tag);
+        await setBlock(BLOCK({ kind: 'phone', mobile: true }));
+        check(await vis('set-term-open'), 'phone, mobile host, allowed → open it here ' + tag);
       } else {
         await setBlock(BLOCK({ on: false, me: false, kind: 'desktop', pk: false }));
         await waitFor(p, `!${$('set-term-row')}.hidden`);
@@ -516,7 +572,7 @@ export async function runP408({ B, web, fake, out = OUT }) {
         await click('term-sh-yes');
         await waitFor(p, `${$('term')}.dataset.phase === 'ready'`, 10000);
         check(H.loginAnswer && H.loginAnswer.sigOk && H.loginAnswer.fa && H.loginAnswer.pw === PASSWORD, 'the login card: sealed + signed + Face ID ' + tag);
-        await waitFor(p, `${$('term-out')}.textContent.includes(${JSON.stringify(PROMPT.trim())})`);
+        await waitFor(p, `document.querySelector('#term-xt .xterm-rows')?.textContent.includes(${JSON.stringify(PROMPT.trim())})`, 20000);
         check(await evaluate(p, `!${$('term')}.hidden`), 'switched on → the terminal is open in this window ' + tag);
         await save('4-open');
       }

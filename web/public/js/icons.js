@@ -2,6 +2,7 @@
 // caps), built with createElementNS from the constants below (never markup).
 export const SVG = 'http://www.w3.org/2000/svg';   // P318: js/ui.js's notice icons use it too
 export const GLYPH = {
+  finger: [['path', { d: 'M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4M14 13.12c0 2.38 0 6.38-1 8.88M17.29 21.02c.12-.6.43-2.3.5-3.02M2 12a10 10 0 0 1 18-6M2 16h.01M21.8 16c.2-2 .131-5.354 0-6M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2M8.65 22c.21-.66.45-1.32.57-2M9 6.8a6 6 0 0 1 9 5.2v2' }]],   // Settings' own fingerprint mark
   run: [['path', { d: 'm8 5 11 7-11 7Z' }]],
   terminal: [['rect', { x: 3, y: 4.5, width: 18, height: 15, rx: 2 }], ['path', { d: 'm6.5 9 3 3-3 3M12 15h5' }]],
   wechat: [["path", {"d": "M8 14.8c-.7 0-1.4-.1-2-.3L3.5 16l.7-3A5.1 5.1 0 0 1 2.5 9.3C2.5 6.1 5.7 3.8 9.6 3.8c3.4 0 6.2 1.8 6.8 4.3"}], ["path", {"d": "M21.5 14.5c0-2.8-2.7-5-6-5s-6 2.2-6 5 2.7 5 6 5c.8 0 1.6-.1 2.3-.4l2.7 1.1-.6-2.5a4.6 4.6 0 0 0 1.6-3.2Z"}], ["path", {"d": "M7 8.5h.01M11.5 8.5h.01M13.5 14h.01M17.5 14h.01"}]],

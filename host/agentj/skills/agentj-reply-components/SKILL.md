@@ -5,13 +5,23 @@ description: Stable inline reply components, diagrams and draft-only forms. 回�
 
 # Reply components / 回复内嵌组件
 
-Generated from web/reply-components.json. Use ordinary Markdown first. Do not use HTML, JavaScript, external scripts or tool callbacks. A malformed or incomplete component stays source text; never rely on it for approvals.
+Generated from web/reply-components.json. Use ordinary Markdown first. Do not use HTML, JavaScript, external scripts or tool callbacks. A malformed component stays source text. While an unfinished choose block streams, a placeholder may be shown. Never use reply components for tool approvals.
 
-优先用普通 Markdown。不要输出 HTML、JS、外部脚本或工具回调。组件写错或未写完只显示原文，不能拿它代替权限审批。
+优先用普通 Markdown。不要输出 HTML、JS、外部脚本或工具回调。写错的组件显示原文；choose 还没输出完时可能显示占位提示。不能拿组件代替工具权限审批。
 
 For structured components use one complete JSON object per fenced `agentj` block. No secrets in forms. Form buttons only append a draft; confirm choices and existing reply: links send ordinary owner replies on one tap. In the owner's Telegram private chat, reply: links also arrive as buttons under the reply; WeChat and email show them as a numbered list, and the owner's next bare number sends that choice. Hold a confirm choice to put it into the draft for editing. Confirm never grants tool permission. Persistent to-dos remain the owner's official card, not a form.
 
 结构化组件每个 `agentj` 围栏只放一个完整 JSON 对象。表单不收密码、密钥或其他秘密。表单按钮只填草稿；确认卡选项和 reply: 选项单击发送普通回复（主人的 Telegram 私聊里 reply: 选项也显示为回复下方的按钮；微信和邮件显示为编号列表，主人回数字即发送对应选项），长按确认卡选项则填草稿编辑。确认卡不能批准工具权限。持久待办继续用官方待办卡。
+
+### Reply shape / 回复的写法
+
+1. Conclusion first, summary only. / 先说结论，只写概要。
+2. If one tap can do it, give the button. / 能点就给按钮。
+3. If it is a choice, give options (reply: links, or choose). Typing and voice are only the fallback. / 能选就给选项；打字和语音只兜底。
+
+A button is `[name](settings:do/ID)`; the phone shows its registered name and one tap runs it there. IDs: restart-agent · repair · reset-link · fix-link · resume · hold=on|off · hostupg · refresh · theme=system|light|dark · speak=on|off · updates=auto|ask. `agentj button list` shows the ones that are on; `agentj button show ID` prints the line to paste. The rest stay words. Never in quotes or code. Name the action in the sentence, never its place on the page: an older page shows words only. Other channels and voice get words.
+
+写成 `[名称](settings:do/编号)`，手机显示登记名，点一下就在手机上执行。编号见上，已启用的用 `agentj button list` 查，`agentj button show 编号` 打印可粘贴的那一行。别放进引用或代码。正文说清要做什么，不提按钮在哪：旧网页只显示文字。其他通道自动改文字。
 
 Local files / 本地文件：Mention Agent J’s internal skills by name in plain text. Refer to internal program or state files by filename only, without the path. Use complete Markdown links or image references only for files you intend to share. Absolute paths and ~/ both work. For a deterministic current-page attachment, run `agentj file show PATH --label LABEL --json` as a standalone Bash command in the admitted owner phone turn. It reuses host path/type/secret checks and cannot select a device, group or friend. No live owner turn returns failure (including standalone desktop turns). `queued` is pending: next run the receipt's `next` command, `agentj file status TICKET --json`, on its own. It waits up to 30 s and returns `attached_to_page` or `failure` with a plain `hint`. Follow the size recovery steps below for `too_big`. For other failures, tell the owner the hint. `attached_to_page` with `download:"waiting"` means the phone has not fetched it yet: run its `next` command once more. Only client_downloaded:true means the phone fetched the file; a `not_downloaded` failure means it did not. Never claim the owner saw it otherwise. Do not use owner-only notify/send as a fallback. `PATH` accepts absolute paths and `~/`; it still must stay within the admitted working root. Failure reasons: `broker_unavailable` means the local attachment service cannot be reached; `no_owner_session` means the current owner turn or its context could not be confirmed; `native_admission_missing` means this exact request has not been admitted by the AI tool; `native_admission_expired` means its admission is no longer valid; `native_admission_ambiguous` means more than one valid admission matches. These failures do not attach a file. If the current turn is still active, run the attachment command on its own. If the turn has expired or cannot be verified, ask the owner to send a fresh message in the same session from their paired remote.
 
@@ -19,21 +29,21 @@ Local files / 本地文件：Mention Agent J’s internal skills by name in plai
 
 ### Attachment size recovery / 附件超限的自处理顺序
 
-1. On `why=too_big`, check `name`, `bytes`, `max_bytes` and `options`. For `scope=file`, check the file limit. For `scope=page`, count `used_bytes` toward the 100 MiB inline total. A page holds up to 24 inline files. HTML allows 4 MiB.
-2. If the file fits `private_max_bytes` (100 MB, 100,000,000 bytes), use an explicit Markdown link in the same reply for private download when inline delivery is full or too small. Only link a project subfolder intended for delivery. When you finish replying to the owner's phone request, the host creates a filtered ZIP. Do not promise a full backup.
-3. For larger files, keep the original. Compress a copy, lower the video bitrate or split it into numbered parts with ffmpeg. For projects, package only safe deliverables. Exclude credentials, keys, environment files and links. Check each output's size and integrity before resending. Respect all approvals. Never use a public upload or bypass a file refusal.
-4. Act without waiting for another message. If recovery fails, tell the owner in one sentence. The host handles automatic reporting with redacted metadata when `support.auto_report` is enabled. Never forward paths, contents or logs, or send a duplicate report.
+1. On `why=too_big`, read `name`, `bytes`, `max_bytes`, `options`. `scope=file`: one file is over its limit (HTML 4 MiB). `scope=page`: the page is full (24 inline files, 100 MiB, `used_bytes` taken).
+2. Up to `private_max_bytes` (100,000,000 bytes): an explicit Markdown link in the same reply gives a private download. Only link a project subfolder meant for delivery; the host sends a filtered ZIP, not a full backup.
+3. Larger: keep the original; compress a copy, lower the video bitrate or split it into numbered parts (ffmpeg). Package only safe deliverables: no credentials, keys, environment files or links. Check size and integrity before resending. Respect approvals; never use a public upload or bypass a file refusal.
+4. Do it without waiting for another message. If it still fails, say why in one sentence. With `support.auto_report` on, the host reports redacted metadata itself; never forward paths, contents or logs, or report twice.
 
-1. 收到 `why=too_big`，先看 `name`、`bytes`、`max_bytes` 和 `options`。`scope=file` 表示单个文件超限。`scope=page` 表示本页累计超限，已用 `used_bytes`。每页最多内联 24 件、合计 100 MiB，单个 HTML 上限 4 MiB。
-2. 单件超过内联限制或本页放不下，但未超过 `private_max_bytes`（100 MB，即 100,000,000 字节）时，在同一条回复里用明确的 Markdown 文件链接，改走私有下载。只链接确实要交付的工作区子目录。回复主人手机上的请求后，主机会过滤敏感文件并打成 ZIP。不要把它说成完整备份。
-3. 文件更大时保留原件，压缩副本。视频可用 ffmpeg 降码率或按顺序切段编号。工程只打包可安全交付的文件，排除凭据、密钥、环境文件和链接。核验每份的大小和完整性后再发。照常走审批，不上传公网，不绕过文件安全检查。
-4. 自己处理，不等主人再开口。仍发不出时，用一句话说明原因。开启 `support.auto_report` 时，主机自动向客服上报脱敏元数据。不发路径、正文或日志，不重复报障。
+1. 收到 `why=too_big`，先看 `name`、`bytes`、`max_bytes`、`options`。`scope=file` 是单件超限（HTML 上限 4 MiB），`scope=page` 是本页已满（内联 24 件、合计 100 MiB，已用 `used_bytes`）。
+2. 不超过 `private_max_bytes`（100,000,000 字节）：同一条回复里写明确的 Markdown 文件链接，改走私有下载。只链接要交付的工作区子目录；主机过滤敏感文件后打成 ZIP，不是完整备份。
+3. 更大的保留原件，压缩副本、降码率或用 ffmpeg 切段编号。只打包可安全交付的文件，排除凭据、密钥、环境文件和链接，核验大小和完整性再发。照常走审批，不上传公网，不绕过文件安全检查。
+4. 自己处理，不等主人再开口。仍发不出就用一句话说明原因。开启 `support.auto_report` 时主机自动上报脱敏元数据；不发路径、正文或日志，不重复报障。
 
 ### Terminal commands / 终端命令
 
-Run what you can yourself. Give the owner a command only when you are disconnected, it needs the owner in person (for example, a sudo password, interactive login or QR scan), or it must run on another computer. For another computer, name it and use a single-line `text` fence for copying. Use a `text` fence if the destination is unknown.
+Run what you can yourself. Give the owner a command only when you are disconnected, it needs the owner in person (a sudo password, interactive login or QR scan), or it must run on another computer: name that computer and use a single-line `text` fence, for copying only. Unknown destination: also `text`.
 
-For the paired Agent J host, write `On the Agent J host:` as a standalone paragraph immediately before the fence. `Run in the Agent J host's web terminal:` also works. Put one nonempty command line in a closed `sh`, `bash`, `shell` or `zsh` fence. Use at most 4,096 characters, without a leading `!` or control characters such as tabs. A line may use `cd ABSOLUTE_PATH && command` or `cd ~/path && command`.
+For the paired Agent J host, write `On the Agent J host:` (or `Run in the Agent J host's web terminal:`) as its own paragraph right before the fence: a closed `sh`, `bash`, `shell` or `zsh` fence with one command line, at most 4,096 characters, no leading `!`, no tabs or control characters. `cd ABSOLUTE_PATH && command` and `cd ~/path && command` work.
 
 On the Agent J host:
 
@@ -41,11 +51,11 @@ On the Agent J host:
 cd /tmp && pwd
 ```
 
-Only the main Agent's finished reply to a direct owner message from a paired remote or the host can show the button. Shell fences without the host label stay copy-only. The same applies to replies to quoted messages, commands inside blockquotes or details, forwarded, external or background turns, and multiline blocks. An interactive command can open in the terminal when available. If this remote cannot use the web terminal, the button can ask the Agent to run the command. Host approvals still apply.
+The button shows only on the main Agent's finished reply to a direct owner message from a paired remote or the host. It is copy-only without the host label, in replies to quoted messages, inside blockquotes or details, in forwarded, external or background turns, and for multiline blocks. Interactive commands can open in the terminal; without a web terminal the button can ask the Agent to run it. Host approvals still apply.
 
-能自己跑的命令自己跑。只有在你断线、需要主人本人操作（例如输入 sudo 密码、交互式登录或扫码），或必须在另一台电脑上运行时，才把命令交给主人。要在另一台电脑上运行，就写明是哪台，把单行命令放进 `text` 代码块供复制。目标不明确时也用 `text`。
+能自己跑的命令自己跑。只有你断线、需要主人本人操作（sudo 密码、交互式登录、扫码）或必须在另一台电脑运行时，才把命令交给主人；另一台电脑写明是哪台，单行放进 `text` 代码块供复制，目标不明也用 `text`。
 
-要在已配对的 Agent J 主机上运行，就把「在 Agent J 主机上运行：」单独写成一段，紧接代码块。也可以写「请在 Agent J 主机的网页终端运行：」。用 `sh`、`bash`、`shell` 或 `zsh` 代码块，补全结束围栏，里面只放一行非空命令，最多 4,096 个字符。行首不加 `!`，行内不含制表符等控制字符。被保护规则拦下、需要主人亲手在这台主机执行时，一律用这个按钮格式，不让主人去终端或对话框里敲命令；回复里的 `! 命令` 单行代码块会被主机自动改写成这个格式。支持 `cd 绝对路径 && 命令` 和 `cd ~/目录 && 命令`。
+在已配对的 Agent J 主机上运行：把「在 Agent J 主机上运行：」（或「请在 Agent J 主机的网页终端运行：」）单独写成一段，紧接上面那种代码块。被保护规则拦下、需要主人亲手执行时一律用这个格式，不让主人去终端或对话框里敲命令；单行的 `! 命令` 代码块会被主机自动改写成它。
 
 在 Agent J 主机上运行：
 
@@ -53,7 +63,7 @@ Only the main Agent's finished reply to a direct owner message from a paired rem
 cd /tmp && pwd
 ```
 
-只有主人从已配对的遥控器或主机直接发消息，主 Agent 完成回复后才会显示按钮。没有主机提示的 shell 代码块只供复制。回复引用消息时、命令在块引用或折叠详情里、回合来自转发或外部来源或后台、代码块有多行时，也只供复制。交互式命令可以在可用的终端里打开。遥控器用不了网页终端时，按钮可改为请 Agent 执行。主机照常审批。
+按钮的显示条件、长度和字符限制同上。主机照常审批。
 
 Limits: 16000 characters per block, 20 components per reply. Unknown properties/types, oversized data, dangling flowchart edges and duplicate IDs fall back to text. Numbers must be finite. Links keep the existing URL filter and host-authorized local media path.
 
@@ -194,9 +204,7 @@ Named nodes and directed edges / 节点与有向连线
 
 Renderer: flowchart.
 
-Parameters / 参数：
-
-{"type":"object","properties":{"component":{"enum":["flowchart"]},"title":{"type":"string","maxLength":200},"nodes":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","maxLength":24},"label":{"type":"string","maxLength":120}},"required":["id","label"],"additionalProperties":false},"maxItems":24,"minItems":1},"edges":{"type":"array","items":{"type":"object","properties":{"from":{"type":"string","maxLength":24},"to":{"type":"string","maxLength":24}},"required":["from","to"],"additionalProperties":false},"maxItems":40,"minItems":1}},"required":["component","title","nodes","edges"],"additionalProperties":false}
+Parameters / 参数： title ≤200; 1–24 nodes (id ≤24, label ≤120, ids unique); 1–40 edges (from, to: existing ids). / title；1–24 个 nodes（id 不重复）；1–40 条 edges（from、to 用已有 id）。
 
 Example / 示例：
 
@@ -222,18 +230,16 @@ Example / 示例：
 
 ## steps
 
-Read-only progress / 只读步骤条
+Show progress without asking for input. / 只读进度，不收集回复。
 
 Renderer: steps.
 
-Parameters / 参数：
-
-{"type":"object","properties":{"component":{"enum":["steps"]},"title":{"type":"string","maxLength":200},"items":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string","maxLength":120},"status":{"enum":["pending","active","done"]}},"required":["label","status"],"additionalProperties":false},"maxItems":12,"minItems":1}},"required":["component","title","items"],"additionalProperties":false}
+Parameters / 参数： title; 1–12 items (label ≤120, status: pending/active/done/waiting/failed, optional note ≤120). / title；1–12 步（label 不超过 120 字，status 为以上五种之一，note 可选，不超过 120 字）。
 
 Example / 示例：
 
 ```agentj
-{"component":"steps","title":"Steps","items":[{"label":"Review","status":"active"},{"label":"Deliver","status":"pending"}]}
+{"component":"steps","title":"Steps","items":[{"label":"Review","status":"active","note":"Checking the draft"},{"label":"Deliver","status":"waiting"}]}
 ```
 
 ## confirm
@@ -252,15 +258,27 @@ Example / 示例：
 {"component":"confirm","title":"Confirm","message":"Review the proposed restock order.","choices":["Prepare order","Keep draft"]}
 ```
 
+## choose
+
+Use for two or more questions or for multiple selections. For one single-choice question use reply: buttons. Sends one ordinary reply, never a tool approval. / 两题以上或多选用此卡；一题单选用 reply: 按钮。只发一条普通回复，不用于批准工具权限。
+
+Renderer: choose.
+
+Parameters / 参数： title ≤200; 1–5 questions (label ≤200, type: single/multi, 2–12 options of ≤100 characters). No duplicate questions or options within a question. / title 不超过 200 字；1–5 题（label 不超过 200 字，type 为 single 或 multi，2–12 个不超过 100 字的选项）。题目不可重复，每题选项不可重复。
+
+Example / 示例：
+
+```agentj
+{"component":"choose","title":"Review plan","questions":[{"label":"Priority","type":"single","options":["Speed","Detail"]},{"label":"Include","type":"multi","options":["Summary","Examples"]}]}
+```
+
 ## form
 
 Non-secret inputs → draft / 非秘密表单只生成草稿
 
 Renderer: form.
 
-Parameters / 参数：
-
-{"type":"object","properties":{"component":{"enum":["form"]},"title":{"type":"string","maxLength":200},"fields":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","maxLength":24},"label":{"type":"string","maxLength":100},"type":{"enum":["text","select","checkbox","date"]},"options":{"type":"array","items":{"type":"string","maxLength":100},"maxItems":12,"minItems":1}},"required":["id","label","type"],"additionalProperties":false},"maxItems":8,"minItems":1}},"required":["component","title","fields"],"additionalProperties":false}
+Parameters / 参数： title ≤200; 1–8 fields (id: lowercase, ≤24, unique; label ≤100; type: text/select/checkbox/date; options: 1–12 of ≤100, select only). / title；1–8 个 fields（id 小写不重复；type 为以上四种；options 只给 select，1–12 个）。
 
 Example / 示例：
 

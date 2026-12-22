@@ -6,9 +6,13 @@ import {launch,newPage,navigate,waitFor,waitState,evaluate,shoot,sleep} from './
 const out='reports/qa/p392';mkdirSync(out,{recursive:true});
 const fake=await startFakeHost(), web=await startWebServer(), B=await launch();
 let count=0;
-async function visibleToast(p){
- await waitFor(p,`(()=>{const n=document.getElementById('toast');return n.classList.contains('on') && +getComputedStyle(n).opacity>0.9})()`);
- assert.ok(await evaluate(p,`(()=>{const n=document.getElementById('toast'),r=n.getBoundingClientRect();n.style.pointerEvents='auto';const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);n.style.pointerEvents='';return n.contains(hit)})()`),'toast paints above the full-screen Settings page');
+// 1450 G (settings.js connectionChanged): a connection change only updates the quiet status line on the open Settings page; it
+// no longer raises a notice. The old toast assertions are therefore made on that line — same words, really painted on top —
+// and a notice with those words is now a failure.
+async function visibleStatus(p){
+ await waitFor(p,`+getComputedStyle(document.getElementById('set-connection')).opacity>0.9`);
+ assert.ok(!/连接已断开|已恢复连接|Connection lost|Connection restored/.test(await evaluate(p,`(()=>{const n=document.getElementById('toast');return n.classList.contains('on')?n.textContent:''})()`)),'no notice for a connection change');
+ assert.ok(await evaluate(p,`(()=>{const n=document.getElementById('set-connection'),r=n.getBoundingClientRect();const old=n.style.pointerEvents;n.style.pointerEvents='auto';const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);n.style.pointerEvents=old;return r.width>0&&r.top>=0&&r.bottom<100&&n.contains(hit)})()`),'the status line is painted on the full-screen Settings page');
 }
 
 try{
@@ -27,18 +31,17 @@ for(const lang of ['zh','en']) for(const theme of ['light','dark']) for(const wi
  await evaluate(p,`document.getElementById('rs-reset-go').click()`);
  await waitFor(p,`document.getElementById('rs-reset').dataset.state==='fail'`);
  assert.equal(await evaluate(p,`document.getElementById('rs-reset-msg').classList.contains('rsfail')`),true);
- assert.match(await evaluate(p,`document.getElementById('toast').textContent`),lang==='zh'?/连接已断开/:/Connection lost/);
+ assert.match(await evaluate(p,`document.getElementById('set-connection').textContent`),lang==='zh'?/连接已断开/:/Connection lost/);
  assert.equal(await evaluate(p,`document.getElementById('set-connection').dataset.online`),'false');
- await visibleToast(p);writeFileSync(`${out}/web-${lang}-${theme}-${width}-offline.png`,await shoot(p,''));
+ await visibleStatus(p);writeFileSync(`${out}/web-${lang}-${theme}-${width}-offline.png`,await shoot(p,''));
  fake.setUp(true); await waitState(p,'ready');
  await waitFor(p,`document.getElementById('rs-reset').dataset.state==='ok'`);
  assert.match(await evaluate(p,`document.getElementById('rs-reset-body').textContent`),lang==='zh'?/已恢复连接/:/Connection restored/);
- assert.match(await evaluate(p,`document.getElementById('toast').textContent`),lang==='zh'?/已恢复连接/:/Connection restored/);
  const rect=await evaluate(p,`(()=>{const r=document.getElementById('set-connection').getBoundingClientRect();return {top:r.top,bottom:r.bottom}})()`);
  assert.ok(rect.top>=0 && rect.bottom<100);
  assert.equal(await evaluate(p,`document.documentElement.dataset.theme`),theme);
  assert.equal(await evaluate(p,`document.getElementById('set-connection').textContent`),lang==='zh'?'已恢复连接':'Connection restored');
- await visibleToast(p);writeFileSync(`${out}/web-${lang}-${theme}-${width}-restored.png`,await shoot(p,''));
+ await visibleStatus(p);writeFileSync(`${out}/web-${lang}-${theme}-${width}-restored.png`,await shoot(p,''));
  await evaluate(p,`import('./js/settings.js').then(s=>s.close())`);
  // Real owner tap signs and sends through the active Noise session, without a password fixture.
  const tapId='d'.repeat(32);

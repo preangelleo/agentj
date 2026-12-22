@@ -573,9 +573,10 @@ class Pipeline(unittest.TestCase):
         # 0.30.0 (ADR-0300-application-ingress): without the owner's live frame the resident hook is dropped at once
         self.assertEqual(r, {"ok": False, "why": "application_ingress_unverified"})
         self.assertNotIn("secret", r)
-        (hid,) = [h["id"] for h in s.store.all()]
-        self.assertEqual(s.store.get(hid)["state"], "revoked")
-        self.assertEqual(run(s.handle({"h": hid, "m": "POST"}, b"{}"))[0], 410)
+        # vr-cloud-hook-update-atomic-1222: decided before the first write — no record, no key file, no live address
+        self.assertEqual(s.store.all(), [])
+        self.assertEqual([p for p in (Path(self.tmp) / "hooks").rglob("*") if p.is_file()], [])
+        self.assertEqual(run(s.handle({"h": "A" * 22, "m": "POST"}, b"{}"))[0], 404)
         host.ask.assert_not_called()
 
     def test_resident_card_is_a_host_card(self):

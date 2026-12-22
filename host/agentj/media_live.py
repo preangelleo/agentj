@@ -26,7 +26,7 @@ def schedule(host, tid):
         frozen.current = lambda: cwd
         row = pages[tid] = {'generation': 0, 'scanner': frozen, 'job': None, 'keys': set()}
     if (host.hist.get(tid) or {}).get('end') != 'open':
-        delivery.capture(host, row)
+        delivery.capture(host, row, tid)
     row['generation'] += 1
     if row['job'] is not None and not row['job'].done():
         return
@@ -117,8 +117,9 @@ async def scan(host, tid, row):
             continue
         if not current():
             return
+        items, skips = delivery.merged(row, text, items, skips)     # a rescan keeps what the rescue already added
         if items or skips or page.get('media') or page.get('media_skip'):
             host.hist_update(tid, media=(items, skips))
             host.st.log('media_page', turn=tid, status=f'{len(items)}/{len(skips)}')
-        await delivery.finish(host, row, ids, page, items, skips)
+        await delivery.finish(host, row, ids, page, items, skips, text)
         return

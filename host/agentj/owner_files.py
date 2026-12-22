@@ -48,21 +48,40 @@ def transferable(host, rec):
     return True
 
 
+def _private(host, path, below):
+    return (any(p.startswith('.') for p in below) or media._denied(below)
+            or media._inside(path, os.path.realpath(host.st.root)) or media._inside(path, media.PACKAGE))
+
+
+def _below(path, root):
+    return [p for p in os.path.relpath(path, root).split(os.sep) if p != os.pardir]
+
+
 def inspect(host, path):
     root = workspace(host)
     if not isinstance(path, str) or not os.path.isabs(path) or path != os.path.normpath(path):
         raise ValueError('path')
     parts = os.path.relpath(path, root).split(os.sep)
-    if (any(p.startswith('.') for p in parts) or media._denied(parts)
-            or media._inside(path, os.path.realpath(host.st.root)) or media._inside(path, media.PACKAGE)):
+    below = _below(path, root)
+    if _private(host, path, below):
         raise ValueError('private')
+    if below != parts:
+        raise ValueError('outside')      # after 'private': never advise copying a protected file into the workspace
     name = filename(parts[-1])
-    fd = media.open_rel(root, parts)
+    try:
+        fd = media.open_rel(root, parts)
+    except media.Gone:                   # a link is never followed; only say why when its file is outside, by the same rules
+        real = os.path.realpath(path)
+        if media._inside(real, root) or not os.path.isfile(real):
+            raise
+        raise ValueError('private' if _private(host, real, _below(real, root)) else 'link_outside') from None
     try:
         s = os.fstat(fd)
         if (not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_uid != os.getuid()
-                or not 0 < s.st_size <= cipher.MAX_BYTES):
+                or s.st_size <= 0):
             raise ValueError('size_or_type')
+        if s.st_size > cipher.MAX_BYTES:
+            raise ValueError('too_large')
         rec = dict(root=root, parts=parts, name=name, dev=s.st_dev, ino=s.st_ino, mtime=s.st_mtime_ns,
                    ctime=s.st_ctime_ns, bytes=s.st_size)
         from .private_direct import unchanged

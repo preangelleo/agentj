@@ -748,6 +748,8 @@ class _Rescue585:
                 pres = {"ok": False, "why": type(e).__name__}
             if pres.get("why") == "terminal_restart":
                 await emit(2, "skip", _t(lang, OWN_WINDOW))
+            elif pres.get("why") == "limits_unknown":
+                await emit(2, "fail", pick(lang, *phone_restart.LIMITS_UNKNOWN), pres["why"])
             else:
                 await emit(2, "ok" if pres.get("ok") else "fail",
                            pick(lang, "AI 程序已重新拉起。", "The AI program was started again.") if pres.get("ok") else
@@ -798,7 +800,8 @@ class _Rescue585:
         res = await phone_restart.run(self.h)
         if not res.get("ok"):
             await finish({"ok": False, "step": 3, "why": "session_failed",
-                          "text": pick(lang, "AI 会话尚未恢复。", "The AI session has not recovered."),
+                          "text": pick(lang, *phone_restart.LIMITS_UNKNOWN) if res.get("why") == "limits_unknown" else
+                          pick(lang, "AI 会话尚未恢复。", "The AI session has not recovered."),
                           "rollback": bool(previous_wheel(self.h.st))})
             return False
         await emit(3, "ok", pick(lang, "AI 会话已重启。", "The AI session restarted."))
@@ -1034,6 +1037,11 @@ class Desk(_Rescue585):
                     un = {"ran": True, "ok": True, "how": "stopped"}      # the reopen ends that process: a /stop and more
                 await emit(1, "run", pick(lang, "正在重启 Agent…", "Reopening the AI session…"))
                 res = await phone_restart.run(h, release=release)
+                if res.get("why") == "limits_unknown":
+                    text = pick(lang, *phone_restart.LIMITS_UNKNOWN)
+                    await emit(1, "fail", text, res["why"])
+                    await finish({**res, "step": 1, "text": text})
+                    return
                 if res.get("why") == "terminal_restart":
                     from . import claude_live
                     text = claude_live.terminal_step(lang, relogin=bool(h.__dict__.get("_claude_live_pending")))

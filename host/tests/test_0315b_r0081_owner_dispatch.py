@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from agentj import approvals, automation_grant, hook_service, hooks, provenance
 import test_0313_dispatch_binding as binding
-from test_0315b_r0081_owner_channel import MAIN, SENDER, cgroup, default_secret, sign_card, unit_file, unit_props
+from test_0315b_r0081_owner_channel import MAIN, SENDER, cgroup, default_secret, sign_card, temp_home, unit_file, unit_props
 from _testtmp import TEST_TMP
 from test_p57_passkey import Authenticator, pk_record
 
@@ -40,6 +40,7 @@ class OwnerChannelDispatch(binding.Binding):
         tmp = tempfile.TemporaryDirectory(dir=TEST_TMP)
         self.addCleanup(tmp.cleanup)
         self.proc = Path(tmp.name) / "proc"
+        temp_home(self)
         unit_file()
         cgroup(self.proc, MAIN, SENDER, ppid=1)
         cgroup(self.proc, 5151, SENDER)

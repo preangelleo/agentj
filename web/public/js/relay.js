@@ -41,6 +41,8 @@ import { applyViewport, watchViewport } from './viewport.js';
 import { historyDoubleTap, longPress as cornerLongPress } from './history-corners.js';   // P179 (P165: renamed — P181's longpress.js owns longPress)
 import { open as openRename } from './dev-rename.js';
 import { deviceInfo, refreshApp, upgradeFromKey } from './settings.js';
+import { paint as paintActions, forgetActions } from './actbtn.js';   // [x](settings:do/<id>): a Settings button inside the Agent's own reply
+import { HANDLERS, passkey } from './actions.js';
 import { SharedNotice } from './shared-notice.js';
 import { quotaWindows } from './dashboard.js';
 import { openUsage, initUsage } from './usagedlg.js';   // P207 §1: Weekly / 5H → the centred dark dialog
@@ -83,7 +85,7 @@ import { lookup as ixLookup, ROWS as IX_ROWS, GROUPS as IX_GROUPS, dispatchFunct
 import { createUnread } from './unread.js';   // P207 (追加 2): this device's unread mark
 import { open as openAgentName } from './agentname.js';
 import { askKind as friendAsk, renderAsk as renderFriendAsk, addFriendCmd, openFromCmd } from './friends.js';   // §17.7: friend request / friend's question cards
-import { wireComponents } from './components.js';
+import { wireComponents, chooseStore } from './components.js';
 import { linkSlash, rescueCard } from './slashlink.js';
 import { linkSettings } from './setloc.js';   // 0389: Settings locators — the Agent's links and 「去设置」 buttons   // 0.26.9 #433 #447: /commands in replies, system pages, command results = internal links
 import * as replyBtn from './replybtn.js';   // P368 (#78): [派](reply:派) one-tap answers + #tags in the reply
@@ -192,15 +194,27 @@ function renderWords(text, pending = false, label = "", waitLine = false, sys = 
 // Shared post-Markdown rendering for the reply card and its full-screen reader.
 const externalEcho=p=>p?.source?.k!=='phone' && !!p?.source?.text?.trim() && p.source.text.trim()===p.reply?.trim();
 const replyDataOnly=p=>externalEcho(p)||p?.source?.k==='friend_report'||(p?.source?.k==='host'&&!!p.source.text?.trim()&&p.end==='done'&&!p.reply?.trim()&&!p.card&&!p.source.att?.length);
+// The main Agent's own finished reply on this host may carry a chooser or a settings button (docs: actbtn.js). An automation's
+// text, a friend's report, an official-assist page, host-written pages, half replies and the full-screen reader stay words.
+function ownReplyScope(p,reader){
+ if(reader || !p || p.end!=='done' || !Number.isSafeInteger(p.id) || p.source?.k==='auto' || isAssistSrc(p.source) || replyDataOnly(p) ||
+    !replyBtn.agentWords(p) || !hostId() || !hist.epoch) return null;
+ return hostId()+':history:'+hist.epoch;
+}
 function enhanceReplySurface(root,p,reader=false){
  if(!root||!p)return;
  // 0.31.1 (chairman 12-04 23:1x): an official assist page offers reply: words only — no [x](reply:/command), no component taps
  const assistPage=isAssistSrc(p.source);
  if(!replyDataOnly(p)&&!assistPage)linkSlash(root,{run:phoneCmd,fill:text=>appendText(text)},t);
+ const scope=ownReplyScope(p,reader);
+ const own=()=>{const q=currentPage();return !!scope&&ownReplyScope(q,reader)===scope&&q.id===p.id&&q.reply===p.reply;};
+ paintActions(root,p,{scope:()=>ownReplyScope(currentPage(),reader),allowed:own,visible:replyBtn.onScreen,lang:globalThis.AJLang?.get?.()||'zh',
+  handlers:HANDLERS,passkey,reply:words=>sayReply(words,replyBtn.older(p,pages())?p:null)});
  if(!replyDataOnly(p))linkSettings(root,loc=>C.goSetting?.(loc),t);   // 0389: the Agent's [label](settings:loc)
  (reader?renderReaderMedia:renderMedia)(root,p);
  renderForm(root,p);
- wireComponents(root,replyBtn.agentWords(p)&&!assistPage&&p.end!=='open'&&!reader,text=>{appendText('\n'+text+'\n');if(reader)closeReader();},words=>sayReply(words,replyBtn.older(p,pages())?p:null));
+ const tryChoose=words=>own()&&!historySync&&isReady()&&typeof words==='string'&&!/^[\/／!！]/.test(words.trim())&&sayReply(words,replyBtn.older(p,pages())?p:null);
+ wireComponents(root,replyBtn.agentWords(p)&&!assistPage&&p.end!=='open'&&!reader,text=>{appendText('\n'+text+'\n');if(reader)closeReader();},words=>sayReply(words,replyBtn.older(p,pages())?p:null),scope&&scope+':turn:'+p.id,tryChoose);
  replyBtn.paint(root,p,{pages,say:reader?async(words,parent)=>{const ok=await sayReply(words,parent);if(ok)closeReader();return ok;}:sayReply,find:search.find});
  terminalCommands(root,p);
  if(p.end!=='open')approval541.reopenButton(root,p,approvalById,approvalOptions());
@@ -1236,7 +1250,10 @@ function paintPill(u){
     if (pill.want && pill.sentAt && Date.now() - pill.sentAt > PILL_SETTLE_MS){ pill.want = null; pill.sent = null; pill.sentAt = 0; }
   }
   if (pill.sent && sameRun(pill.sent, real)) pill.sent = null;
-  const show = pill.want || null;
+  // Queued on the host (behind a turn, or an unsent line at the computer): messages still run on the old model, so the label
+  // names that one; the dashed border says that a switch is coming.
+  const held = !!pill.want && pill.queued === pill.want && !pillWaiting();
+  const show = held ? null : pill.want || null;
   const name = show ? ((c && c.models.find(x => x.id === show.model)) || {}).name || (show.isDefault ? u.model : "") || "—" : (u.model || "—");
   const noEffort = !!(c && real.model && !effortsOf(c, real.model).length);   // P239: e.g. Haiku — the meter's effort means nothing
   const effort = show ? show.effort : (u.model && !noEffort ? u.effort : null);
@@ -1245,7 +1262,8 @@ function paintPill(u){
   el("metaEffort").textContent = effort || "";
   el("metaStale").textContent = "";
   const m = el("meta");
-  if (show) m.dataset.sw = pillWaiting() ? "wait" : pill.sentAt && cur && cur.status !== "idle" ? "queued" : "pending";
+  if (held) m.dataset.sw = "queued";
+  else if (show) m.dataset.sw = pillWaiting() ? "wait" : pill.sentAt && cur && cur.status !== "idle" ? "queued" : "pending";
   else delete m.dataset.sw;
   for (const h of ["model", "effort"]){
     const k = h === "model" ? "swModel" : "swEffort";
@@ -1325,12 +1343,14 @@ async function pillSend(pick){
   if (r.ok && r.superseded){ if (pill.want === want && !pillWaiting()) pillDrop(); return; }   // another remote's later pick won
   if (!r.ok){
     const why = t('r.pill.why.' + (["unknown_model", "unknown_effort", "busy", "unsupported", "stopped", "offline", "timeout", "unconfirmed", "blocked", "failed"].includes(r.why) ? r.why : "other"), {model: cur?.usage?.model || '—'});
-    toastAction(t('r.pill.fail', {why}), t('p579.retryModel'), () => { pill.want = pick; pillSend(pick); }, 10000);
+    // The host's own sentence (why no terminal can take the switch, and the next step) when it sent one.
+    if (r.say) toastAction(r.say, t('p579.retryModel'), () => { pill.want = pick; pillSend(pick); }, 10000);
+    else toastAction(t('r.pill.fail', {why}), t('p579.retryModel'), () => { pill.want = pick; pillSend(pick); }, 10000);
     pillDrop(); return;                                            // the label goes back to what the Agent runs
   }
   if (pick.model) pill.sent = {model: pick.model, effort: pick.effort || null};   // the default too, when the catalogue names it
   if (pill.want !== want) return;
-  pill.sentAt = Date.now();
+  pill.sentAt = Date.now(); pill.queued = r.queued ? want : null;
   if (r.queued || (cur && cur.status !== "idle")) toast(t('r.pill.queued'), 2000);
   paintPill();
 }
@@ -1407,6 +1427,14 @@ const queued = [];        // {sid, text, atts, rt, turn, at} accepted with state
 let histSettled = () => false;   // P398: settleQueued (the queue section sets it) — a page the host updated may end a queued send
 let pageAt = -1, follow = true, tailWait = false, pagesCache = null, shownKey = null, unreadReply = false;
 const noticeReads = new Set();
+/** An official notice the owner has in front of them → one receipt per host: its main page, or its open record in 「后台动态」. */
+function noticeSeen(src){
+  if (!src?.notice_id || document.hidden || !isReady()) return;
+  const receiptKey = hostId() + ':' + src.notice_id;
+  if (noticeReads.has(receiptKey)) return;
+  noticeReads.add(receiptKey);
+  sendApp({t:'notice_read', id:src.notice_id}).catch(() => noticeReads.delete(receiptKey));
+}
 // Compatibility recognition stays at the display boundary for older hosts.
 const SILENT_MARKERS = ["〔静默消息〕", "[silent]", "\u3014\u4e0d\u56de\u7fa4\u3015"];
 const cleanSilentMarkers = text => typeof text === "string" ? SILENT_MARKERS.reduce((s,m) => s.split(m).join(""), text).trim() : "";
@@ -1486,7 +1514,10 @@ function pages(){
   for (const p of mergeOwnerInputs(candidates)){
     if (!visiblePage(p)) continue;
     const report = backgroundReport(p);
-    if (!report && echoPage(p, out[out.length - 1])) continue;
+    // P424's echo is an input-less `agent · via task` page, so a background report folds too — but only right after the page
+    // it repeats: a daily task that says the same words tomorrow is a new report.
+    const prev = out[out.length - 1];
+    if (echoPage(p, prev) && (!report || p.ts - prev.ts < 600)) continue;
     // The event envelope stays available in Background activity. The main page shows the Agent's reply.
     out.push(report ? {...p, source: {...p.source, text: ''}} : p);
   }
@@ -1868,13 +1899,7 @@ function showPage(){
   // answer is coming — never an empty screen under the input card (P574 hid the card).
   const noticeOnly = src?.k === "host" && !!src.text?.trim() && p.end === "done" && !p.reply?.trim() && !p.card && !src.att?.length;
   el("rm").classList.toggle("host-notice", noticeOnly);
-  if (src?.notice_id && !document.hidden && isReady()) {
-    const receiptKey = hostId() + ':' + src.notice_id;
-    if (!noticeReads.has(receiptKey)) {
-      noticeReads.add(receiptKey);
-      sendApp({t:'notice_read', id:src.notice_id}).catch(() => noticeReads.delete(receiptKey));
-    }
-  }
+  noticeSeen(src);
   const blank = p.id === null && !p.reply;
   om.hidden = blank;
   const who = sourceOf(src);
@@ -3906,6 +3931,8 @@ const saySwitch = () => sayWords(SWITCH_CMD, t('p238.sent'));
 // P368: a one-tap answer in the reply = the owner typing those words and tapping Send (same signed say)
 // P398 (#154): a tap on an older page = a reply to it (the same reply_to / excerpt as 回复), 「回复 #N」 on both sides
 const sayReply = (words, p = null) => sayWords(words, t('p368.sent', {say: words}), p && Number.isInteger(p.id) ? p.id : null);
+/** 「继续切换」 after a sign-in (authrescue.js): the same words the owner would type, so the same checks (12-22). */
+export const saySwitchTo = (label) => sayReply(t('ar.resumeSay', {h: label}));
 export const sayReviewedLearning = text => sayWords(text, t('learning.asked'));
 // #584: a code block's 「执行」 on a phone (and 「问 Agent」 under its result) — an owner message quoting that reply
 configureRun({say: (text, id) => sayWords(text, t('p584.sent'), Number.isInteger(id) ? id : null), agent: () => (C && C.agentName ? C.agentName() : 'Agent')});
@@ -5160,6 +5187,7 @@ function renderSilent(focusId){
     const src = turn.source && typeof turn.source === "object" ? turn.source : null;
     const text = src && typeof src.text === "string" ? src.text.trim() : "";
     const d = document.createElement("details"); d.dataset.id = String(turn.id); d.open = open.has(turn.id);
+    if (src?.notice_id) d.addEventListener("toggle", () => { if (d.open) noticeSeen(src); });   // sys notices are read here, not on a main page (P0331)
     const sm = document.createElement("summary"); sm.setAttribute('data-aj-owner', 'aj-history');
     const tm = document.createElement("span"); tm.className = "t"; tm.textContent = silentWhen(turn.ts) || "—";
     const act = activityMode ? activityLine(turn, src) : null;
@@ -5168,7 +5196,9 @@ function renderSilent(focusId){
     sm.append(tm, sc, ln);
     const full = document.createElement("div"); full.className = "full"; full.textContent = text;
     const said = cleanSilentMarkers(turn.silent_reply || turn.reply), one = said.trim();
-    const rp = document.createElement("div"); rp.className = "rep"; rp.textContent = t('r.silent.reply') + said;
+    // The record is the only place a system notice is read now: its lines stay lines, so a command copies on its own.
+    const lined = node => { node.style.whiteSpace = "pre-wrap"; node.style.overflowWrap = "anywhere"; return node; };
+    const rp = lined(document.createElement("div")); rp.className = "rep"; rp.textContent = t('r.silent.reply') + said;
     d.append(sm);
     if (activityMode) {
       const reason = notificationTrigger(turn.trigger, trigger => { closeSilent(); C.openNotificationTrigger(trigger); }, 'aj-history');
@@ -5176,7 +5206,7 @@ function renderSilent(focusId){
     }
     if (text) d.append(full);         // 0.31.1: no original words → no box saying so; the one-line reply below is not the summary again
     if (typeof turn.pre === "string" && turn.pre.trim()){       // P351: the turn's process notes, folded with it
-      const pr = document.createElement("div"); pr.className = "rep pre"; pr.textContent = t('r.silent.pre') + turn.pre.trim();
+      const pr = lined(document.createElement("div")); pr.className = "rep pre"; pr.textContent = t('r.silent.pre') + turn.pre.trim();
       d.append(pr);
     }
     if (!(act && one && !one.includes("\n") && act.l === activitySummary({reply: one}) && !act.l.endsWith('…'))) d.append(rp);   // a cut summary keeps the full reply
@@ -5496,7 +5526,7 @@ export function forgetLocal(){
   speaker?.stop();
   configureSharedSpeech(null);
   speakSt.clear();
-  forgetRefusals();
+  forgetRefusals(); forgetActions(); chooseStore.forget();
   localEpoch++;
   resetAsrFallback();
   histMem = []; histAt = -1;
@@ -5528,7 +5558,7 @@ const swallow = e => { e.preventDefault(); e.stopImmediatePropagation(); };
 
 // ---- language switch: everything this module wrote --------------------------------------------------
 function relang(){
-  RelayMD.LABELS.copy = t('r.md.copy'); RelayMD.LABELS.copyAria = t('r.md.copyAria'); RelayMD.LABELS.copied = t('r.md.copied'); RelayMD.LABELS.image = t('r.md.image'); RelayMD.LABELS.tapCopy = t('r.md.tapCopy'); RelayMD.LABELS.details = t('p339.details');
+  RelayMD.LABELS.copy = t('r.md.copy'); RelayMD.LABELS.copyAria = t('r.md.copyAria'); RelayMD.LABELS.copied = t('r.md.copied'); RelayMD.LABELS.image = t('r.md.image'); RelayMD.LABELS.tapCopy = t('r.md.tapCopy'); RelayMD.LABELS.details = t('p339.details'); RelayMD.LABELS.choosePreparing = t('components.choosePreparing');
   wordsSrc = null; qsKey = null;
   renderMenu();
   pttUI(ptt); paintTray(); for (const a of atts) paintChip(a);
@@ -5571,7 +5601,7 @@ export function init(ctx){
   });
   registerLayer({element:()=>el('full541'),open:()=>el('full541').open,close:()=>el('full541').close(),fallback:()=>el('detailsFull541'),rank:TOP_RANK+1});
   registerLayer({element:()=>el('sheet'),open:()=>document.body.dataset.sheet==='1',close:foldApprovalSheet,fallback:()=>el('pendTag'),rank:TOP_RANK});   // P551: the card is on top of everything
-  RelayMD.LABELS.copy = t('r.md.copy'); RelayMD.LABELS.copyAria = t('r.md.copyAria'); RelayMD.LABELS.copied = t('r.md.copied'); RelayMD.LABELS.image = t('r.md.image'); RelayMD.LABELS.tapCopy = t('r.md.tapCopy'); RelayMD.LABELS.details = t('p339.details');
+  RelayMD.LABELS.copy = t('r.md.copy'); RelayMD.LABELS.copyAria = t('r.md.copyAria'); RelayMD.LABELS.copied = t('r.md.copied'); RelayMD.LABELS.image = t('r.md.image'); RelayMD.LABELS.tapCopy = t('r.md.tapCopy'); RelayMD.LABELS.details = t('p339.details'); RelayMD.LABELS.choosePreparing = t('components.choosePreparing');
   // 0389: 「打开设置 → 朗读」 is a button that shows the key row in place
   const speakFailed = (key) => key === 'tts.missingKey' ? toastAction(t(key), t('loc.go'), () => C.goSetting?.('tts-keys'), 8000) : toast(t(key), 2600);
   speaker = new Speaker((id, st, why) => {

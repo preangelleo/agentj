@@ -48,9 +48,12 @@ export async function runP424Dup({ B, web, fake, out = 'reports/qa/p424/dup', re
       // the same words on a page WITH the owner's input stay a page (only input-less echoes fold)
       await fake.addTurn({ k: 'phone', dev, text: s.ask }, s.next);
       await waitFor(p, `${$('pg')}.textContent==='3 / 3'`);
+      // vr-0332-integ3-1223: a daily task that reports the same words the next day is a new report, not an echo
+      await fake.addTurn({ k: 'agent', text: '', via: 'task' }, s.next, 'done', null, { ts: Date.now() + 864e5 });
+      await waitFor(p, `${$('pg')}.textContent==='4 / 4'`);
       // a reload (head fetch) folds the stored echo the same way
       await navigate(p, web.url + '?lang=' + lang); await waitState(p, 'ready');
-      await waitFor(p, `${$('pg')}.textContent==='3 / 3'`);
+      await waitFor(p, `${$('pg')}.textContent==='4 / 4'`);
       assert.deepEqual(p.problems, []); assert.deepEqual(p.offsite, []);
       results[lang + '-' + theme] = 'pass'; console.log('PASS P424 #87 ' + lang + '-' + theme);
     } finally { await p.dispose(); }

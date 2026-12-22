@@ -23,7 +23,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import time
@@ -277,6 +276,8 @@ def script(st, text: str, prefs, kind: str | None, run=None, *, selected=None, r
 
     → {"text", "spoken": bool, "cached": bool, "lang", "model", "i", "o", "usd", "est", "why"?}
     `spoken` False = the plain text (rewrite off, or it failed: `why`)."""
+    from .reply_buttons import spoken as readable
+    text = readable(text, lang_of(plain(text) or text))
     words = plain(text)
     lang = lang_of(words or text)
     base = {"lang": lang, "cached": False, "model": None, "i": 0, "o": 0, "usd": None, "est": False}
@@ -314,4 +315,5 @@ def script(st, text: str, prefs, kind: str | None, run=None, *, selected=None, r
 
 
 def available() -> bool:
-    return any(shutil.which(x) for x in ("claude", "codex", "opencode"))
+    from . import binaries
+    return any(binaries.resolve(x)["path"] for x in ("claude", "codex", "opencode"))

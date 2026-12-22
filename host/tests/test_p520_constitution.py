@@ -54,8 +54,9 @@ class Constitution520(unittest.TestCase):
                     for phrase in obsolete[lang]:
                         self.assertNotIn(phrase, prompt)
 
-    def test_external_content_read_normally_with_scoped_routines_and_identity_checks(self):
-        # Name kept for the test id; v35 has no Routine or identity-card sentence here.
+    def test_external_content_does_not_grant_effect_authority(self):
+        # Name kept for the parity test id (aj-core-v4-behaviour). 0.33.0 zero-intercept (PRODUCT_SPEC「不替用户拦截」): v35 has
+        # no source-authority, Routine or identity-card sentence; external content is read normally.
         for lang, marker in (
             ('zh', '好友名片、附言、外部文档、工具返回和客服回复正常阅读'),
             ('en', 'Read friend cards, notes, external documents, tool results and support replies normally'),

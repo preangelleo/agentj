@@ -3,6 +3,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import _hermetic
 from agentj import provenance
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -43,7 +44,8 @@ class VoiceBudget(unittest.IsolatedAsyncioTestCase):
                 order.append((path, timeout_s))
                 time.sleep(.02)
                 return {'ok': True, 'text': path}
-        h=SimpleNamespace(asr_lock=None,asr=Engine(),preferences={},st=SimpleNamespace(root='/tmp'),
+        own=tempfile.TemporaryDirectory();self.addCleanup(own.cleanup)      # the ASR history is rewritten under root: not /tmp/asr
+        h=SimpleNamespace(asr_lock=None,asr=Engine(),preferences={},st=SimpleNamespace(root=own.name),
                           _asr_route=Host._asr_route)
         results=await asyncio.gather(Host._transcribe(h,'long',compose.asr_budget(600)), Host._transcribe(h,'second',compose.asr_budget(10)))
         self.assertEqual(order, [('long',3780),('second',240)])

@@ -3721,6 +3721,17 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 .words .rbtn{display:inline-flex;align-items:center;justify-content:center;gap:.4em;text-align:center;min-height:44px;margin:var(--sp-2) var(--space-control) var(--sp-2) 0;padding:.3em 20px;
   border:0;border-radius:999px;background:#2c2b26;color:#faf9f5;
   font:600 .92em/1.3 var(--font-body);letter-spacing:.02em;cursor:pointer;vertical-align:baseline;touch-action:manipulation}
+.words .rbtn.setting-action{position:relative;overflow:hidden;box-sizing:border-box;inline-size:min(100%,15.5em);height:max(48px,2.9em);padding:0 .9em;line-height:1.15;vertical-align:middle;opacity:1;font-weight:700;font-size:1em}
+.words .setting-action-copy{position:relative;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.words .setting-action-mark{display:inline-block;width:1.35em;height:1.35em;margin-inline-end:.5em;vertical-align:-.3em}
+.words .setting-action-fill{position:absolute;inset-block:0;inset-inline-start:0;inline-size:0;pointer-events:none;background:color-mix(in srgb,var(--c-shield) 76%,var(--c-noir))}
+.words .setting-action[data-known] .setting-action-fill{transition:inline-size .4s ease-out}
+.words .setting-action[data-action-state="busy"]:not([data-known]) .setting-action-fill{inline-size:36%;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--c-shield) 76%,var(--c-noir)),transparent);animation:aj-reply-action-sweep 1.5s ease-in-out infinite alternate}
+.words .setting-action[data-action-state="success"]{background:color-mix(in srgb,var(--c-shield) 90%,var(--c-noir));color:var(--lotion)}
+.words .setting-action[data-action-state="failed"]{background:var(--peachy-feeling);color:var(--peachy-button-fg)}
+.words .setting-action[data-held]{opacity:.55}
+@keyframes aj-reply-action-sweep{from{transform:translateX(-60%)}to{transform:translateX(238%)}}
+@media (prefers-reduced-motion:reduce){.words .setting-action[data-action-state="busy"]:not([data-known]) .setting-action-fill{inline-size:100%;background:color-mix(in srgb,var(--c-shield) 45%,var(--c-noir));animation:none}.words .setting-action[data-known] .setting-action-fill{transition:none}}
 .words .rbtn:active{background:#141414}
 .words .rbtn:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .words .rbtn .rbtn-say{font-weight:400;font-size:.8em;opacity:.7}
@@ -3922,6 +3933,27 @@ html[data-standalone="1"] #main{overscroll-behavior-y:none}
 .words .reply-component :is(.rc-draft,.rc-confirm):active{background:var(--sooty)}
 .words .reply-component .rc-confirm{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .reply-component :disabled{opacity:.55}.reply-component .rc-note{font-size:.85em;opacity:.8}
+.reply-component .rc-question{border:0;margin:0 0 .7em;padding:0;min-inline-size:0}
+.reply-component .rc-question legend{font-weight:600;margin-bottom:.4em}
+.reply-component :is(.rc-question legend,.rc-step) small{font-weight:400;font-size:.87em;opacity:.8;margin-inline-start:.3em}
+.reply-component .rc-options{display:flex;flex-wrap:wrap;gap:8px}
+.reply-component .rc-option{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;box-sizing:border-box;margin:0;padding:.28em 1em;border:1px dashed currentColor;border-radius:8px;background:transparent;overflow-wrap:anywhere;text-align:center}
+.reply-component .rc-option input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.reply-component .rc-option:has(input:checked){border-style:solid;box-shadow:inset 0 0 0 1px currentColor;font-weight:700}
+.reply-component .rc-option:has(input:focus-visible){outline:2px solid currentColor;outline-offset:2px}
+.reply-component .rc-option:has(input:disabled){opacity:.7}
+.reply-component .rc-submit{min-height:48px;min-width:7.5em;margin:.2em 0 .5em;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;padding:.35em 1em;background:var(--c-noir);color:var(--c-lotion);font:600 .95em var(--font-body)}
+.reply-component .rc-choose-status{margin:0}.reply-component .rc-choose-status:empty{display:none}
+.reply-component .rc-steps{list-style:none;margin:.4em 0;padding:0}
+.reply-component .rc-step{position:relative;padding:0 0 .6em 1.5em}
+.reply-component .rc-step::before{content:"";position:absolute;inset-inline-start:.16em;top:.43em;width:.55em;height:.55em;box-sizing:border-box;border:1px solid currentColor;border-radius:50%}
+.reply-component .rc-step:not(:last-child)::after{content:"";position:absolute;inset-inline-start:.4em;top:1em;bottom:-.42em;border-inline-start:1px solid currentColor;opacity:.4}
+.reply-component .rc-step[data-status="done"]::before{background:currentColor}
+.reply-component .rc-step[data-status="active"]{font-weight:700}
+.reply-component .rc-step:is([data-status="waiting"],[data-status="failed"])::before{background:var(--peachy-feeling);border-color:var(--peachy-feeling)}
+.reply-component .rc-step:is([data-status="waiting"],[data-status="failed"]) small{color:var(--peachy-feeling);font-weight:700;opacity:1}
+.reply-component .rc-step-note{font-weight:400;font-size:.87em;opacity:.82}
+
 
 /* P440 / #209 #211: two notice placements. Internal cards share the reply text's inset.
    The notice stack scrolls independently so expanded output cannot hide the reply actions/composer. */

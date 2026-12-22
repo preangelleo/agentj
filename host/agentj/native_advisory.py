@@ -44,11 +44,30 @@ def registry(a):
     s = a.session
     if not s:
         return None
-    rows = shared.claude_sessions(a.cfg["dir"], s.get("sessionId") or "")
-    return rows[0] if rows and rows[0].get("pid") == s.get("pid") else None
+    # the same conversation may be open twice (our background copy + the owner's resumed terminal): never judge by the other
+    return next((d for d in shared.claude_sessions(a.cfg["dir"], s.get("sessionId") or "") if d.get("pid") == s.get("pid")), None)
 
 
-WAITING_FOR = ("dialog open", "input needed", "sandbox request", "goal proposal")
+def carded(a) -> bool:
+    """Something on the phone answers what the native waits for. `waiting` alone is Claude's notification, not a card."""
+    desk = getattr(a, "menu_desk", None)
+    task = getattr(desk, "task", None)
+    return bool(getattr(a.state, "card", None) or a._asks_open() or getattr(a, "open_cards", None)
+                or (getattr(desk, "current", None) and task is not None and not task.done()))
+
+
+def blocked(a, row, seconds=5.0) -> bool:
+    """vr-restart-attach-1222: this session cannot finish its turn by itself — its process is gone, or it has sat `waiting`
+    for `seconds` with nothing on the phone to answer. A turn that is running, or a card the owner can answer, is not blocked."""
+    if row is None:                      # unreadable registry is not proof; the process identity is
+        return process_ended(a)
+    if row.get("status") != "waiting" or carded(a):
+        return False
+    since = getattr(a, "_reg_since", None) if getattr(a, "_reg_status", None) == "waiting" else None
+    return since is not None and time.monotonic() - since >= seconds
+
+
+WAITING_FOR = ("permission prompt", "dialog open", "input needed", "sandbox request", "goal proposal")
 
 
 def waiting_for(row):
@@ -125,7 +144,7 @@ def single_chunk(session) -> bool:
 
 def unknown_wait(a, reg) -> bool:
     """The registry says `waiting` and neither the hooks, the menu desk nor a phone card knows what for."""
-    return (reg == "waiting" and a.state.status != "waiting" and not getattr(a.menu_desk, "current", None)
+    return (reg == "waiting" and not (a.state.status == "waiting" and getattr(a.state, "card", True)) and not getattr(a.menu_desk, "current", None)
             and not a._asks_open() and not getattr(a, "open_cards", None))
 
 
@@ -256,7 +275,7 @@ def recovered(a) -> None:
 def watch(a, row) -> None:
     """observe(): the registry says `waiting` while hooks, menu desk and the phone's cards know of nothing to wait for."""
     waiting = bool(row) and row.get("status") == "waiting"
-    known = (a.state.status == "waiting" or bool(getattr(a.menu_desk, "current", None)) or a._asks_open()
+    known = ((a.state.status == "waiting" and bool(getattr(a.state, "card", True))) or bool(getattr(a.menu_desk, "current", None)) or a._asks_open()
              or bool(getattr(a, "open_cards", None)))
     if not waiting or known:
         a._waiting_since = None
@@ -442,6 +461,7 @@ def cli_restart(host, a, human=False) -> dict:
                 return
             from . import phone_restart
             res = await phone_restart.run(host)
+            phone_restart.explain(host, res)
             host.st.log("agent_restart", by="cli", caller=caller, result="ok" if res.get("ok") else str(res.get("why"))[:24])
         finally:
             host.__dict__.pop("_cli_restart", None)

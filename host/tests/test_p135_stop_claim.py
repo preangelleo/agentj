@@ -118,7 +118,8 @@ class StopClaim(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(h.notices, [])
             self.assertFalse(a.native_turn, "the Stop ends the native turn")
 
-    async def test_idle_session_allowed_input_stays_queued(self):
+    async def test_idle_session_not_taken_still_names_the_reason(self):
+        # Name kept for the parity test id (shared-desktop-session). P424 #75: the reason is held on the message's own page.
         with tempfile.TemporaryDirectory() as root:
             h = Host135(root)
             a = self.agent(h, status="idle")

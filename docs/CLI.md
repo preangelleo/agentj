@@ -147,7 +147,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,queue,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,verify-owner,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,queue,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,verify-owner,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,button,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -1841,6 +1841,27 @@ usage: agentj busy stop [-h] key
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `key` | `null` | true | — | `` |
+
+### agentj button
+
+```text
+buttons a reply can carry, print only
+```
+
+```bash
+agentj button --help
+```
+
+```text
+usage: agentj button [-h] [--json] {list,show} [ref ...]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `action` | `null` | true | `list`, `show` | `list them, or print the line to paste into a reply` |
+| `ref` | `null` | false | — | `id[=value], one or more` |
+| `--json` | `false` | false | — | `` |
 
 ### agentj capability
 
@@ -5054,8 +5075,8 @@ usage: agentj hook create [-h]
                           [--encoding {hex,base64}] [--prefix PREFIX]
                           [--signed {body,ts.body}] [--ts-header TS_HEADER]
                           [--id-header ID_HEADER] [--ip IP] [--note NOTE]
-                          [--notify {immediate,digest}]
-                          [--secret-file SECRET_FILE]
+                          [--notify {immediate,digest}] [--actions A,B |
+                          --wake-on FIELD=A,B] [--secret-file SECRET_FILE]
                           [--secret-out SECRET_OUT] [--order ORDER]
                           [--encrypt] [--file FILE] [--json]
 ```
@@ -5079,6 +5100,8 @@ usage: agentj hook create [-h]
 | `--ip` | `null` | false | — | `CIDR 白名单（可重复）` |
 | `--note` | `null` | false | — | `purpose and scope for the Agent (up to 200 characters, no secrets)` |
 | `--notify` | `null` | false | `immediate`, `digest` | `digest: routine successes wait for 21:00` |
+| `--actions` | `null` | false | — | `GitHub: wake only on these actions; other deliveries are verified and logged only. Events without an action (push) still wake` |
+| `--wake-on` | `null` | false | — | `wake only when this top-level JSON body field equals one of the values; a missing field or unreadable body still wakes` |
 | `--secret-file` | `null` | false | — | `用别人生成的密钥（如 Stripe 的 whsec_…），从这个文件读` |
 | `--secret-out` | `null` | false | — | `生成的密钥写到 file:<路径> 或 env:<文件>#KEY（默认 ~/.local/share/agentj-hooks/<id>.secret）` |
 | `--order` | `null` | false | — | `sub-agent：给自己的单建（默认读 AGENTJ_ORDER_ID）` |
@@ -5317,7 +5340,7 @@ usage: agentj hook triage [-h] [--why WHY] delivery {continue,ask,spam}
 ### agentj hook update
 
 ```text
-IP / 开关；放宽常驻要主人批准
+IP / 开关 / 叫醒规则；放宽常驻要主人批准
 ```
 
 ```bash
@@ -5328,9 +5351,10 @@ agentj hook update --help
 usage: agentj hook update [-h] [--order ORDER] [--json] [--name NAME]
                           [--target TARGET] [--ttl TTL] [--note NOTE]
                           [--notify {immediate,digest}]
-                          [--notify-unit NOTIFY_UNIT] [--life {resident}]
-                          [--ip IP] [--no-ip] [--enable | --disable]
-                          [--encrypt | --no-encrypt]
+                          [--notify-unit NOTIFY_UNIT] [--actions A,B |
+                          --wake-on FIELD=A,B | --wake-all]
+                          [--life {resident}] [--ip IP] [--no-ip] [--enable |
+                          --disable] [--encrypt | --no-encrypt]
                           id
 ```
 
@@ -5346,6 +5370,9 @@ usage: agentj hook update [-h] [--order ORDER] [--json] [--name NAME]
 | `--note` | `null` | false | — | `purpose and scope for the Agent (up to 200 characters, no secrets)` |
 | `--notify` | `null` | false | `immediate`, `digest` | `digest: routine successes wait for 21:00` |
 | `--notify-unit` | `null` | false | — | `per-unit override` |
+| `--actions` | `null` | false | — | `GitHub: wake only on these actions; other deliveries are verified and logged only. Events without an action (push) still wake` |
+| `--wake-on` | `null` | false | — | `wake only when this top-level JSON body field equals one of the values; a missing field or unreadable body still wakes` |
+| `--wake-all` | `false` | false | — | `remove the wake rule` |
 | `--life` | `null` | false | `resident` | `改成常驻（要主人手机批准）` |
 | `--ip` | `null` | false | — | `` |
 | `--no-ip` | `false` | false | — | `去掉 IP 白名单（常驻要批准）` |
@@ -9295,7 +9322,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,queue,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,verify-owner,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,queue,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,verify-owner,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,button,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -10989,6 +11016,27 @@ usage: agentj busy stop [-h] key
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `key` | `null` | true | — | `` |
+
+### agentj button
+
+```text
+回复里能放的按钮，只打印：list 列出 · show 编号[=值] 打印那一行
+```
+
+```bash
+agentj button --help
+```
+
+```text
+usage: agentj button [-h] [--json] {list,show} [ref ...]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `action` | `null` | true | `list`, `show` | `list 列出 · show 打印能贴进回复的那一行` |
+| `ref` | `null` | false | — | `show：编号[=值]，可写多个` |
+| `--json` | `false` | false | — | `` |
 
 ### agentj capability
 
@@ -14202,8 +14250,8 @@ usage: agentj hook create [-h]
                           [--encoding {hex,base64}] [--prefix PREFIX]
                           [--signed {body,ts.body}] [--ts-header TS_HEADER]
                           [--id-header ID_HEADER] [--ip IP] [--note NOTE]
-                          [--notify {immediate,digest}]
-                          [--secret-file SECRET_FILE]
+                          [--notify {immediate,digest}] [--actions A,B |
+                          --wake-on FIELD=A,B] [--secret-file SECRET_FILE]
                           [--secret-out SECRET_OUT] [--order ORDER]
                           [--encrypt] [--file FILE] [--json]
 ```
@@ -14227,6 +14275,8 @@ usage: agentj hook create [-h]
 | `--ip` | `null` | false | — | `来源 IP` |
 | `--note` | `null` | false | — | `给 Agent 的用途和范围提示（≤ 200 字，不含凭据）` |
 | `--notify` | `null` | false | `immediate`, `digest` | `immediate：每条都交主 Agent；digest：成功的例行报告进每晚 21:00 摘要，失败、部分完成、要动作的仍即时` |
+| `--actions` | `null` | false | — | `GitHub 用：只有这些动作叫醒，如 opened,ready_for_review,closed；其余验签后只记日志。没有 action 的事件（如 push）照常叫醒` |
+| `--wake-on` | `null` | false | — | `通用：只有正文 JSON 顶层字段 FIELD 等于其中一个值才叫醒；字段缺失或正文解析不了照常叫醒` |
 | `--secret-file` | `null` | false | — | `用别人生成的密钥（如 Stripe 的 whsec_…），从这个文件读` |
 | `--secret-out` | `null` | false | — | `生成的密钥写到 file:<路径> 或 env:<文件>#KEY（默认 ~/.local/share/agentj-hooks/<id>.secret）` |
 | `--order` | `null` | false | — | `派单 CEO` |
@@ -14476,9 +14526,10 @@ agentj hook update --help
 usage: agentj hook update [-h] [--order ORDER] [--json] [--name NAME]
                           [--target TARGET] [--ttl TTL] [--note NOTE]
                           [--notify {immediate,digest}]
-                          [--notify-unit NOTIFY_UNIT] [--life {resident}]
-                          [--ip IP] [--no-ip] [--enable | --disable]
-                          [--encrypt | --no-encrypt]
+                          [--notify-unit NOTIFY_UNIT] [--actions A,B |
+                          --wake-on FIELD=A,B | --wake-all]
+                          [--life {resident}] [--ip IP] [--no-ip] [--enable |
+                          --disable] [--encrypt | --no-encrypt]
                           id
 ```
 
@@ -14494,6 +14545,9 @@ usage: agentj hook update [-h] [--order ORDER] [--json] [--name NAME]
 | `--note` | `null` | false | — | `给 Agent 的用途和范围提示（≤ 200 字，不含凭据）` |
 | `--notify` | `null` | false | `immediate`, `digest` | `immediate：每条都交主 Agent；digest：成功的例行报告进每晚 21:00 摘要，失败、部分完成、要动作的仍即时` |
 | `--notify-unit` | `null` | false | — | `单元=immediate\|digest，可重复，单元= 删掉单独设置` |
+| `--actions` | `null` | false | — | `GitHub 用：只有这些动作叫醒，如 opened,ready_for_review,closed；其余验签后只记日志。没有 action 的事件（如 push）照常叫醒` |
+| `--wake-on` | `null` | false | — | `通用：只有正文 JSON 顶层字段 FIELD 等于其中一个值才叫醒；字段缺失或正文解析不了照常叫醒` |
+| `--wake-all` | `false` | false | — | `去掉叫醒规则，恢复每条都叫醒` |
 | `--life` | `null` | false | `resident` | `改成常驻（要主人手机批准）` |
 | `--ip` | `null` | false | — | `` |
 | `--no-ip` | `false` | false | — | `去掉 IP 白名单（常驻要批准）` |

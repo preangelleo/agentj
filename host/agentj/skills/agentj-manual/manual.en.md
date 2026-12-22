@@ -338,6 +338,8 @@ Buttons or a card:
 - **Question card (purple)**: the Agent must have your answer before it can go on, or it needs several choices, previews or your own words.
 - **Approval card (orange)**: check its task source, then confirm, question or deny; complete owner verification when required.
 
+**Buttons that do the job**: a reply can also carry a button with an action on it, such as "One-tap repair", "Fix the connection" or "Use dark". One tap runs it from your phone, with no trip to Settings and no extra confirmation; if the computer asks for verification, the fingerprint prompt opens right away. Progress and the result show on the button itself: how far it got, done, or why it failed (tap again to retry). The result stays for a day. In WeChat, email and Telegram it is shown as words: tap it in the phone web app, or reply as the text says.
+
 Buttons appear only in the Agent's own words: anything that looks like one inside a quote block, in code, or in a system notice or scheduled-task result from the computer stays plain text and sends nothing.
 
 A `#tag` in a reply (such as #release) opens Search chat history with every message that carries that tag.

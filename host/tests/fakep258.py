@@ -163,7 +163,7 @@ def claude():
             time.sleep(60)
             return
         out("Browser didn't open? Use the url below to sign in (c to copy)\r\n")
-        out("https://claude.com/cai/oauth/authorize?code=true&client_id=x&response_type=code&scope=user%3Ainference&state=s1\r\n")
+        out("https://claude.com/cai/oauth/authorize?code=true&client_id=x&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Ainference&code_challenge=" + "c" * 43 + "&code_challenge_method=S256&state=s1\r\n")
         out("Paste code here if prompted > ")
         code = read_until_cr(60)
         log("code_len %d" % len(code))

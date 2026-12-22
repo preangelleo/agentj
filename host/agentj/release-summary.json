@@ -1,5 +1,5 @@
 {
-  "version": "0.33.1",
-  "zh": "Agent J 改为纯隧道：不再为普通工具调用弹卡或拦截。要禁止的操作请在 AI 编程工具自己的设置里配置。新增可选的 agentj verify-owner。",
-  "en": "Agent J is now a pure tunnel: no cards or blocks for ordinary tool calls. Forbid actions in your AI coding tool's own settings. New: agentj verify-owner."
+  "version": "0.33.2",
+  "zh": "回复里可以直接点按钮，手机上可以选择 Opus 5.6 和 Sonnet 5.6。修复了手机重新登录可能一直转圈的问题，历史记录很长时停顿也减少了。大附件会自动压缩或分段发送。",
+  "en": "One-tap buttons in replies, Opus 5.6 and Sonnet 5.6 on the phone, a fix for sign-in spinning, fewer pauses with long history, large files split."
 }

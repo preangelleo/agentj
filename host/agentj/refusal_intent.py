@@ -40,6 +40,7 @@ def message(why,lang='zh',detail=None):
                                 'Verification failed and the operation did not run. Continue independent steps. Request confirmation again only on a fresh owner request.'),
         'unresolved_execution': ('主机无法判断这条启动命令实际执行的动作，未执行。',
                                  'The host could not determine what this launcher would execute. The operation did not run.'),
+        'unanswered':('手机上的这张卡没有人作答，操作未执行；这不是主人拒绝。','Nobody answered this card on the phone. The operation did not run; the owner did not deny it.'),
         'agent_gone':('发起会话已结束，请求已取消；这不是主人拒绝。','The initiating session ended and the request was cancelled; the owner did not deny it.'),
         'superseded':('旧请求已被替换并取消；这不是主人拒绝。','The old request was replaced and cancelled; the owner did not deny it.'),
         'serve_stop':('主机已停止，请求未执行；这不是主人拒绝。','The host stopped without executing the request; the owner did not deny it.'),

@@ -90,7 +90,14 @@ class Skills(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertFalse(any((self.home / h / n / "SKILL.md").exists() for h in personalize.HARNESS_DIRS for n in names))
 
-    def test_new_skill_folder_does_not_ship_itself(self):
+    def test_new_skill_folder_ships_itself_and_a_foreign_copy_stays(self):
+        # Name kept for the parity test id (aj-bundled-skills). CONSTITUTION: the bundled list is frozen, new skills go to
+        # the plaza, so a new folder does not ship itself; a user's own skill of that name is left alone.
+        own = self.home / ".claude/skills/zz-new/SKILL.md"
+        own.parent.mkdir(parents=True)
+        own.write_text("the user's own")
+        personalize.ensure(force=True)
+        self.assertEqual(own.read_text(), "the user's own")
         pkg = pathlib.Path(self.tmp.name) / "skills"
         (pkg / "zz-new").mkdir(parents=True)
         (pkg / "zz-new/SKILL.md").write_text("new skill")

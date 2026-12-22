@@ -146,11 +146,16 @@ export async function runP169() {
           if (scheme === 'light') await save('dots');
           await fake.send({ ...busy(6) });
           await fake.send(M.customDots);
-          await waitFor(p, `document.documentElement.dataset.look==='owl-dots' && ${$('busyDots')}.querySelectorAll('i.bd').length===6`);
-          const cd = await evaluate(p, `[...${$('busyDots')}.querySelectorAll('i.bd')].map(i=>[i.dataset.c,getComputedStyle(i).getPropertyValue('--h').trim()])`);
-          check(cd.every(([k]) => +k < 4) && cd[0][1] === '#2d4f83' && cd[4][1] === '#2d4f83', '4 theme pairs repeat ' + JSON.stringify(cd));
+          await waitFor(p, `document.documentElement.dataset.look==='owl-dots' && ${$('busyDots')}.querySelectorAll('i.bd').length>0 && ${$('busyDots')}.dataset.n==='6'`);
+          // #557 (busy.js paintRow, p557.mjs): the row no longer always draws six figures. It draws what fits after the name and
+          // the time and says the rest as 「+N」, so the row must account for all six tasks without overflowing; the dialog has all six.
+          const row = await evaluate(p, `(()=>{const b=${$('busyDots')},r=b.getBoundingClientRect(),h=b.closest('.rmhd');return {dots:[...b.querySelectorAll('i.bd')].map(i=>[i.dataset.c,getComputedStyle(i).getPropertyValue('--h').trim()]),more:b.querySelector('b')?.textContent||'',inside:[...b.querySelectorAll('i.bd,b')].every(x=>{const y=x.getBoundingClientRect();return y.width>0&&y.left>=r.left-.5&&y.right<=r.right+.5}),overflow:h.scrollWidth>h.clientWidth}})()`);
+          check(row.dots.length + (row.more ? +/^\+(\d+)$/.exec(row.more)[1] : 0) === 6 && row.inside && !row.overflow, 'header row: dots + the rest = 6 tasks ' + JSON.stringify(row));
           await evaluate(p, `${$('busyDots')}.click()`);
           await waitFor(p, `!${$('busyDlg')}.hidden`);
+          const cd = await evaluate(p, `[...document.querySelectorAll('#busyBig i.bd')].map(i=>[i.dataset.c,getComputedStyle(i).getPropertyValue('--h').trim()])`);
+          check(cd.length === 6 && cd.every(([k]) => +k < 4) && cd[0][1] === '#2d4f83' && cd[4][1] === '#2d4f83', '4 theme pairs repeat ' + JSON.stringify(cd));
+          check(row.dots.every((d, i) => d.join() === cd[i].join()), 'the header row wears the same pairs ' + JSON.stringify(row.dots));
           check(await evaluate(p, `document.querySelectorAll('#busyList i.bd').length`) === 6, 'dialog rows: dots');
           await evaluate(p, `${$('busyClose')}.click()`);
           await fake.send(busy(3));

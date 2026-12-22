@@ -31,8 +31,8 @@ def _shared(a) -> bool:
 def owner_pending(a) -> bool:
     """Owner input the native has not taken yet: a phone turn whose words were not seen, a held message, a queued item, or
     a /compact · /clear not typed yet."""
-    if getattr(a, "phone_turn", False) and not a.input_seen.is_set():
-        return True
+    if getattr(a, "phone_turn", False) and (not a.input_seen.is_set() or (a.__dict__.get("_stuck_ep") or ("",))[0] == "dialog"):
+        return True                 # the second: the running phone turn itself stopped at a dialog nobody holds a card for
     if getattr(a, "held", None) and not _policy_hold(a):
         return True
     q = getattr(a, "q", None)
@@ -72,7 +72,7 @@ def judge(a, now=None) -> str | None:
         return None
     if getattr(a, "_stuck_pending_since", None) is None:
         a._stuck_pending_since = now
-    if a.state.status == "waiting" or a._asks_open() or getattr(a, "open_cards", None):
+    if (a.state.status == "waiting" and getattr(a.state, "card", True)) or a._asks_open() or getattr(a, "open_cards", None):
         return None                                     # an approval / ask card is in front of the owner: not stuck
     ep = a.__dict__.get("_stuck_ep")
     if ep and ep[0] in ("dialog", "no_dequeue"):

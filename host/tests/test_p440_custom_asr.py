@@ -1,4 +1,5 @@
 """#440: owner-selected OpenAI ASR routing, credential boundary and demand-only local fallback."""
+import _hermetic  # noqa: F401,I001  a throw-away AGENTJ_STATE_DIR: transcribe() rewrites asr/history.jsonl there
 import asyncio
 import io
 import json

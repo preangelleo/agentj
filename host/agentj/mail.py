@@ -2127,15 +2127,16 @@ class Mail:
             self.note(T[lang]["limited"].format(to=route["to"]))
             return await drop("limited")
         pending, keys, says = [], [], []
+        from .reply_buttons import outbound
         if row["role"] == "owner":
             from . import owner_route
             from .reply_choices import choices, listing
-            body, pending = owner_route.prepare(self.host, text, "mail", lang)
+            body, pending = owner_route.prepare(self.host, outbound(text, lang), "mail", lang)
             body, says = choices(body)
             body += listing(says, lang)
         else:
             from .telegram import group_filter
-            body = group_filter(redact(text), "proxy", ())
+            body = group_filter(redact(outbound(text, lang, owner=False)), "proxy", ())
         files = []
         avatar_images = getattr(text, 'images', ())
         if row["role"] == "owner":

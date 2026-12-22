@@ -293,8 +293,8 @@ async def enqueue(host, req, pid):
     nr = getattr(agent, 'no_route', None)
     if nr and nr == (agent.session or {}).get('sessionId'):
         from . import native_advisory as na, shared_controls as sc
-        if na.pty_identity(agent) is None and not sc.herdr_bin():      # 0317: no input route, it cannot run
-            return refused('control', sc.failed(getattr(host, 'lang', 'zh'), 'compact', 'no_herdr'))
+        if na.pty_identity(agent) is None and not await asyncio.to_thread(sc.herdr_bin):      # 0317: no input route, it cannot run
+            return refused('control', sc.failed(getattr(host, 'lang', 'zh'), 'compact', await asyncio.to_thread(sc.no_herdr)))
     problem = handoff_problem(agent)
     if problem:
         return refused('handoff', handoff_detail(host, agent, problem), reason=problem)

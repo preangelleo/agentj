@@ -720,7 +720,7 @@ def request(st, target: str | None, model: str | None = None, dry_run: bool = Fa
     from . import ark_connect
     same_plan = target == "opencode" and ark_connect.chosen(model)
     if cur == target and not same_plan and not undo:
-        return {"ok": False, "reason": "same", "target": target, "from": cur}
+        return {"ok": False, "reason": "same", "target": target, "from": cur, **({"model": model} if model else {})}
     if target in disabled(prefs, st):    # 0390
         return {"ok": False, "reason": "disabled", "target": target, "from": cur}
 
@@ -1553,6 +1553,9 @@ def _say_message(r: dict, lang: str) -> str:
     if r.get('reason') == 'not_installed' and r.get('target') == 'opencode':
         return ("OpenCode is not installed. Open the Agent J setup checklist on your phone and choose Install OpenCode."
                 if lang == "en" else "主机还没有安装 OpenCode。请在手机上打开掌枢安装清单，选择安装 OpenCode。")
+    if r.get("reason") == "same" and r.get("target") == "claude" and r.get("model"):
+        return (f"Claude Code is already the one in use. To change its model, send this from the phone: /model {r['model']}" if lang == "en" else
+                f"现在用的就是 Claude Code。要换型号，请在手机上发送：/model {r['model']}")
     T, F = LABEL.get(r.get("target"), r.get("target")), LABEL.get(r.get("from") or "", r.get("from") or "")
     if r.get("ok") and r.get("privacy"):
         return _say_message({k: v for k, v in r.items() if k != "privacy"}, lang) + "\n" + r["privacy"]

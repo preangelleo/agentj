@@ -156,19 +156,20 @@ class NoInputRoute(SharedDesk):
                     patch.object(shared_controls, 'locate', return_value=('pane', 'working')):
                 return await a.command('compact', '')
 
-    async def test_phone_failure_names_why_and_two_ways_without_the_computer(self):
+    async def test_phone_failure_names_why_and_the_one_way_out(self):
         for lang in ('zh', 'en'):
             self.host.lang = lang
             res = await self.phone_compact()
             self.assertEqual(res.kind, 'error')
             t = res.text
             if lang == 'zh':
-                for need in ('Agent J 无法安全地把命令送进这个窗口', '从手机再发一次 /compact', '只算文字', '不回主机', 'Claude Code 通常自己压缩', '会话模式', '独立会话', '重启服务', '工作文件夹'):
+                for need in ('主机上没装 Herdr', '送不进你自己打开的 Claude Code 窗口', 'https://herdr.dev/install.sh', '`claude --continue`', '从手机再发一次 /compact'):
                     self.assertIn(need, t)
                 self.assertNotIn('终端运行 /compact', t)
+                self.assertNotIn('独立会话', t, 'vr-mac-herdr-lookup-1222: one way out, not a list')
             else:
-                for need in ('cannot safely deliver commands into this window', 'send /compact from the phone again', 'only text', 'Without the computer', 'compacts itself',
-                             'Use a separate session', 'Restart service', 'work folder'):
+                for need in ('Herdr is not installed', 'cannot get into the Claude Code window you opened', 'https://herdr.dev/install.sh', '`claude --continue`',
+                             'send /compact from the phone again'):
                     self.assertIn(need, t)
             self.assertNotIn('no_herdr', t)
             self.assertNotIn('许愿', t)
@@ -189,8 +190,8 @@ class NoInputRoute(SharedDesk):
         self.handoff()
         res = await self.queue()
         self.assertEqual((res['result'], res['why']), ('refused', 'control'), res)
-        self.assertIn('独立会话', res['detail'])
-        self.assertIn('自己压缩', res['detail'])
+        self.assertIn('没装 Herdr', res['detail'])
+        self.assertIn('`claude --continue`', res['detail'])
         self.assertTrue(self.agent.q.empty())
         await self.beat()                                   # the heartbeat invite gets the same honest answer
         self.assertEqual((await self.queue())['why'], 'control')

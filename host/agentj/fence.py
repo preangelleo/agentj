@@ -496,13 +496,13 @@ def env_dirs(home, env) -> list[str]:
     return [os.path.join(h, "environment.d") for h in (home + "/.config", env.get("XDG_CONFIG_HOME") or "") if h[:1] == "/"]
 
 
-def service_paths(home: str, environ=None) -> list[str]:
+def service_paths(home: str, environ=None, lists=True) -> list[str]:
     """Developer reference: documentation/notes/P591-FENCE-REFERENCE.md."""
     env = os.environ if environ is None else environ
     roots = [os.path.join(home, ".config/systemd"), os.path.join(home, ".local/share/systemd")] + env_dirs(home, env)
     roots += [os.path.join(env[k], "systemd") for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME")
               if env.get(k, "").startswith("/")]
-    for key, default in (("XDG_CONFIG_DIRS", "/etc/xdg"), ("XDG_DATA_DIRS", "/usr/local/share:/usr/share")):
+    for key, default in (("XDG_CONFIG_DIRS", "/etc/xdg"), ("XDG_DATA_DIRS", "/usr/local/share:/usr/share")) if lists else ():
         roots += [os.path.join(p, "systemd/user") for p in (env.get(key) or default).split(":") if p.startswith("/")]
     # Empty override entries retain defaults; retaining them even without an empty
     # entry narrows authority and also covers a live manager with an older env.
@@ -536,6 +536,9 @@ def service_roots(home: str, environ=None, visible=lambda p: True) -> list[str]:
     return roots + sorted(p for p in targets if visible(p) and p not in roots)
 
 
+VIEW_MAX = 1024     # entries one directory view mounts one by one (bwrap takes 9000 arguments; its time grows with the square)
+
+
 def service_mounts(home: str, environ=None, visible=lambda p: True) -> list[str]:
     """Developer reference: documentation/notes/P591-FENCE-REFERENCE.md."""
     roots, views, a = service_roots(home, environ, visible), set(), []
@@ -553,6 +556,27 @@ def service_mounts(home: str, environ=None, visible=lambda p: True) -> list[str]
     if "/" in views:
         raise OSError("unit path needs unsupported root directory view")
     views = sorted(p for p in views if not any(q != p and _under(p, q) for q in views))
+    holds = lambda p: any(_under(q, p) for q in roots)  # noqa: E731
+    def dangles(link):
+        # The target sits in a folder the fence hides (/tmp), and only the search lists lead there: the link simply stays.
+        # The user's own unit folders and those the live manager reads may never lead there (review F2): they still refuse.
+        return not visible(_real(link)) and not any(_under(q, link) for q in service_paths(home, environ, lists=False))
+    def in_place(p, children):
+        # Too many entries to rebuild: the real directory stays, itself read-only. No entry can be added, removed or swapped,
+        # so a link or an absent unit folder needs no mount. Folders and dotfiles stay writable inside, other files while they fit.
+        first, rest = [], []
+        for child in (os.path.join(p, name) for name in sorted(children)):
+            if os.path.islink(child):
+                if holds(child) and not visible(_real(child)) and not dangles(child):
+                    raise OSError("unit path links into a hidden directory")
+            elif os.path.lexists(child):
+                (first if os.path.isdir(child) or os.path.basename(child)[0] == "." else rest).append(child)
+        if len(first) > 2 * VIEW_MAX:
+            raise ValueError("user service directory view too large")
+        a.extend(["--bind", p, p])
+        for child in first + rest[:max(0, VIEW_MAX - len(first))]:
+            mount(child) if holds(child) else a.extend(["--bind", child, child])
+        a.extend(["--remount-ro", p])
     def mount(p):
         if p in roots:
             if os.path.exists(p):
@@ -560,16 +584,17 @@ def service_mounts(home: str, environ=None, visible=lambda p: True) -> list[str]
             else:
                 a.extend(["--tmpfs", p, "--remount-ro", p])
             return
-        a.extend(["--tmpfs", p])
         children = set(os.listdir(p)) if os.path.isdir(p) else set()
+        if len(children) > VIEW_MAX:
+            return in_place(p, children)
+        a.extend(["--tmpfs", p])
         children |= {q[len(p.rstrip("/")) + 1:].split("/", 1)[0] for q in roots if _under(q, p) and q != p}
-        if len(children) > 1024:
-            raise ValueError("user service directory view too large")
         for name in sorted(children):
             child = os.path.join(p, name)
-            if any(_under(q, child) for q in roots):
+            link = os.path.islink(child)
+            if holds(child) and not (link and dangles(child)):
                 mount(child)
-            elif os.path.islink(child):
+            elif link:
                 a.extend(["--symlink", os.readlink(child), child])
             else:
                 a.extend(["--bind", child, child])
@@ -579,7 +604,9 @@ def service_mounts(home: str, environ=None, visible=lambda p: True) -> list[str]
     for root in roots:
         p = os.path.dirname(root)
         while p != os.path.dirname(p):
-            if os.path.isdir(p) and visible(p):
+            # bwrap cannot mount on an absolute symlink (~/.nix-profile). The view below holds an alias read-only; its
+            # resolved folders are pinned through the resolved root (service_paths lists both).
+            if os.path.isdir(p) and visible(p) and _real(p) == p:
                 pins.add(p)
             p = os.path.dirname(p)
     for p in sorted(pins, key=lambda p: (p.count(os.sep), p)):

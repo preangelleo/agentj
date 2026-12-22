@@ -6237,6 +6237,18 @@
     ],
     "jc-english-error": [
       "aj-wallet"
+    ],
+    "setting-action": [
+      "aj-reply-action"
+    ],
+    "setting-action-copy": [
+      "aj-reply-action"
+    ],
+    "setting-action-fill": [
+      "aj-reply-action"
+    ],
+    "setting-action-mark": [
+      "aj-reply-action"
     ]
   },
   "classOwnerRules": {

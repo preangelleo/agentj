@@ -19,7 +19,13 @@ function valid(v,s,depth=0,strict=false){
 export function parseComponent(src){
  if(typeof src!=='string'||src.length>contract.maxChars)return null;
  try{
-  const v=JSON.parse(src), spec=specs.get(v?.component);if(!spec||!valid(v,spec,0,v.component==='confirm'||v.component==='form'))return null;
+  const v=JSON.parse(src), spec=specs.get(v?.component);if(!spec||!valid(v,spec,0,v.component==='confirm'||v.component==='form'||v.component==='choose'))return null;
+  if(v.component==='choose'){
+   const key=s=>s.trim().normalize('NFC');
+   const oneLine=s=>!!key(s)&&!/[\r\n\t\u2028\u2029]/.test(s);
+   const distinct=xs=>xs.every(oneLine)&&new Set(xs.map(key)).size===xs.length;
+   if(!oneLine(v.title)||/^[\/／!！]/.test(v.title.trim())||!distinct(v.questions.map(q=>q.label))||!v.questions.every(q=>distinct(q.options)))return null;
+  }
   if(v.component==='flowchart'){
    const ids=new Set(v.nodes.map(n=>n.id));
    if(ids.size!==v.nodes.length||!v.edges.every(e=>ids.has(e.from)&&ids.has(e.to)))return null;
@@ -30,6 +36,13 @@ export function parseComponent(src){
   }
   return v;
  }catch{return null;}
+}
+/** What a voice reads of a chooser (questions, options) or a step card (steps, states); '' for anything else. */
+export function speakComponent(src){
+ const v=parseComponent(src), zh=globalThis.AJLang?.get?.()!=='en', colon=zh?'：':': ', end=zh?'。':'. ';
+ if(v?.component==='choose')return [v.title,...v.questions.map(q=>q.label+' '+t(q.type==='single'?'components.single':'components.multi')+colon+q.options.join(zh?'、':', ')+end)].join('\n');
+ if(v?.component==='steps')return [v.title,...v.items.map(x=>x.label+colon+t('components.'+x.status)+(x.note?(zh?'，':', ')+x.note:'')+end)].join('\n');
+ return '';
 }
 const ctx=new WeakMap();
 function el(doc,tag,text,cls){const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;n.setAttribute('data-aj-owner','aj-inline-component');return n;}
@@ -54,6 +67,125 @@ function graph(v,doc){
  }
  return g;
 }
+// What a chooser remembers on this phone: hashes, never a word of the reply (localStorage holds no chat text), for 30 days and
+// 200 cards; `forget` (relay.forgetLocal) drops it when the phone is unpaired. A send cut off by a reload may be tried again after a minute.
+const chooseInflight=new Map();
+const CHOOSE_KEY='aj.choose.v2',CHOOSE_DAYS=30*86400000,CHOOSE_STALE=60000;
+const tag=s=>{let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}
+ a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return (b>>>0).toString(36)+(a>>>0).toString(36);};
+export const chooseStore={
+ forget(store=globalThis.localStorage){chooseInflight.clear();try{store.removeItem(CHOOSE_KEY);}catch{/* blocked storage */}},
+ all(store){
+  try{return Object.entries(JSON.parse(store.getItem(CHOOSE_KEY))||{}).filter(([,r])=>r&&Number.isSafeInteger(r.time)&&r.time<=Date.now()&&Date.now()-r.time<CHOOSE_DAYS&&r.picks&&typeof r.picks==='object');}catch{return [];}
+ },
+ read(store,key,questions){
+  const r=this.all(store).find(([k])=>k===tag(key))?.[1];if(!r)return {};
+  const status=r.status==='sent'||(r.status==='pending'&&Date.now()-r.time<CHOOSE_STALE)?{status:r.status}:{};
+  return {...status,answers:questions.map(q=>{const had=r.picks[tag(q.label)];return [q.label,Array.isArray(had)?q.options.filter(o=>had.includes(tag(o))):[]];})};
+ },
+ write(store,key,state){
+  const row={time:Date.now(),...(state.status?{status:state.status}:{}),picks:Object.fromEntries((state.answers||[]).map(([q,options])=>[tag(q),options.map(tag)]))};
+  try{store.setItem(CHOOSE_KEY,JSON.stringify(Object.fromEntries([...this.all(store).filter(([k])=>k!==tag(key)),[tag(key),row]].sort(([,a],[,b])=>a.time-b.time).slice(-200))));}catch{/* private-mode storage may be unavailable */}
+ },
+};
+const chooseUI=new WeakMap();
+let chooseGroup=0;
+function chooseCard(v,doc,box){
+ box.classList.add('rc-choose');
+ const fields=[], submit=el(doc,'button',t('components.submit'),'rc-submit');
+ const status=el(doc,'p',undefined,'rc-note rc-choose-status');
+ status.setAttribute('role','status');
+ submit.type='button';
+ let scope=null, on=false, state={}, problem=false, watched=null;
+ const window=doc.defaultView;
+ const store=()=>{try{return window.localStorage;}catch{return null;}};
+ const read=key=>chooseStore.read(store(),key,v.questions);
+ const write=()=>{if(scope)chooseStore.write(store(),scope,state);};
+ const compose=picked=>v.title+'：'+picked.map(([label,options])=>label+' '+options.join('、')).join('；');
+ function apply(){
+  for(const {q,inputs} of fields){
+   const saved=(Array.isArray(state.answers)?state.answers:[]).find(a=>Array.isArray(a)&&a[0]===q.label)?.[1];
+   const values=Array.isArray(saved)?q.options.filter(value=>saved.includes(value)):[];
+   const selected=q.type==='single'?values.slice(0,1):values;
+   for(const [value,input] of inputs)input.checked=selected.includes(value);
+  }
+ }
+ function paint(){
+  const locked=state.status==='pending'||state.status==='sent';
+  const complete=fields.every(({inputs})=>inputs.some(([,input])=>input.checked));
+  for(const {inputs} of fields)for(const [,input] of inputs)input.disabled=!on||locked;
+  submit.disabled=!on||locked||!complete;
+  if(on&&state.status==='sent')status.textContent=t('components.submitted',{message:compose(state.answers)});
+  else if(on&&state.status==='pending')status.textContent=t('components.sending');
+  else if(on&&problem)status.textContent=t('components.sendFailed');
+  else status.textContent=on?t('components.chooseHint'):'';
+ }
+ function answers(){return fields.map(({q,inputs})=>[q.label,inputs.filter(([,input])=>input.checked).map(([value])=>value)]);}
+ for(const q of v.questions){
+  const question=el(doc,'fieldset',undefined,'rc-question');
+  const legend=el(doc,'legend',q.label);legend.append(' ',el(doc,'small',t(q.type==='single'?'components.single':'components.multi')));question.append(legend);
+  const options=el(doc,'div',undefined,'rc-options');
+  const inputs=[],group='rc-choice-'+(++chooseGroup);
+  for(const value of q.options){
+   const label=el(doc,'label',undefined,'rc-option'),input=el(doc,'input');
+   input.type=q.type==='single'?'radio':'checkbox';input.name=group;
+   input.addEventListener('change',()=>{
+    if(!on||state.status==='pending'||state.status==='sent'){apply();return;}
+    state={answers:answers()};problem=false;write();paint();
+   });
+   label.append(input,el(doc,'span',value));options.append(label);inputs.push([value,input]);
+  }
+  fields.push({q,inputs});question.append(options);box.append(question);
+ }
+ box.append(submit,status);
+ function watch(key,promise){
+  if(watched===promise)return;
+  watched=promise;
+  promise.then(result=>{
+   if(scope!==key)return;
+   problem=result!==true;state=key?read(key):state;apply();paint();
+  });
+ }
+ submit.addEventListener('click',async e=>{
+  e.stopPropagation();
+  const c=ctx.get(box);if(!e.isTrusted||!c?.on||!on||submit.disabled||state.status==='pending'||state.status==='sent')return;
+  const selected=answers();if(selected.some(([,options])=>options.length===0))return;
+  const message=compose(selected);
+  const key=scope;
+  if(key){
+   const stored=read(key);
+   if(stored.status==='pending'||stored.status==='sent'||chooseInflight.has(key)){state=stored;apply();paint();return;}
+  }
+  const pending={status:'pending',answers:selected};state=pending;problem=false;write();paint();
+  // Register the in-flight send before transport can synchronously cause a repaint.
+  const finish=Promise.resolve().then(()=>c.say(message)).then(Boolean,()=>false).then(ok=>{
+   const result=ok?{status:'sent',answers:selected}:{answers:selected};
+   if(key&&chooseInflight.get(key)===finish){            // not after an unpair
+    chooseStore.write(store(),key,result);
+    chooseInflight.delete(key);
+   }
+   if(scope===key){state=result;problem=!ok;apply();paint();}
+   return ok;
+  });
+  if(key)chooseInflight.set(key,finish);
+  await finish;
+ });
+ chooseUI.set(box,{title:v.title,bind(enabled,key){
+  if(scope!==key){
+   scope=key;state=key?read(key):{};problem=false;apply();
+   // A removed question or option stays removed even if a later revision reintroduces it.
+   if(key&&state.status!=='sent'&&state.status!=='pending'&&Array.isArray(state.answers)){
+    state={answers:answers()};write();
+   }
+   if(state.status==='pending'&&!chooseInflight.has(key))setTimeout(()=>{if(scope===key&&!chooseInflight.has(key)){state=read(key);apply();paint();}},CHOOSE_STALE);
+  }
+  on=enabled;
+  if(key&&chooseInflight.has(key)){state.status='pending';watch(key,chooseInflight.get(key));}
+  paint();
+ }});
+ paint();
+}
+
 export function renderComponent(v,doc){
  if(RENDERERS[v.component]!==v.component)throw new Error('unregistered renderer');
  const box=el(doc,'section',undefined,'reply-component');box.dataset.component=v.component;box.append(el(doc,'h3',v.title));
@@ -72,7 +204,14 @@ export function renderComponent(v,doc){
   const list=el(doc,'ul');
   for(const x of v.component==='chart'?v.items:v.edges){const a=v.component==='chart'?`${x.label}: ${x.value}`:`${v.nodes.find(n=>n.id===x.from).label} → ${v.nodes.find(n=>n.id===x.to).label}`;list.append(el(doc,'li',a));}box.append(list);
  }else if(v.component==='steps'){
-  const list=el(doc,'ol');for(const x of v.items){const li=el(doc,'li',`${t('components.'+x.status)} · ${x.label}`);if(x.status==='active')li.setAttribute('aria-current','step');list.append(li);}box.append(list);
+  const list=el(doc,'ol',undefined,'rc-steps');for(const x of v.items){
+   const li=el(doc,'li',undefined,'rc-step');li.dataset.status=x.status;li.append(el(doc,'span',x.label),' ',el(doc,'small',t('components.'+x.status)));
+   if(x.status==='active')li.setAttribute('aria-current','step');
+   if(x.note)li.append(el(doc,'div',x.note,'rc-step-note'));
+   list.append(li);
+  }box.append(list);
+ }else if(v.component==='choose'){
+  chooseCard(v,doc,box);
  }else if(v.component==='confirm'){
   box.append(el(doc,'p',v.message));for(const choice of v.choices)box.append(action(choice,()=>`${v.title}: ${choice}`,true));
  }else if(v.component==='form'){
@@ -94,11 +233,19 @@ export function upgradeComponents(root){
   try{wrap.replaceWith(renderComponent(v,root.ownerDocument));count++;}catch{/* A failed block keeps its source; the next block still renders. */}
  }
 }
-export function wireComponents(root,on,draft,say){
+export function wireComponents(root,on,draft,say,scope,chooseSay=say){
+ const occurrences=new Map();
  for(const box of root.querySelectorAll('.reply-component')){
   const inQuote=box.parentElement?.closest('blockquote');
   const enabled=!!on&&(!inQuote||inQuote===root);
   ctx.set(box,{on:enabled,draft,say});
+  const choose=chooseUI.get(box);
+  if(choose){
+   const seen=occurrences.get(choose.title)||0;occurrences.set(choose.title,seen+1);
+   const key=enabled&&typeof scope==='string'&&scope?JSON.stringify([scope,choose.title,seen]):null;
+   ctx.set(box,{on:!!key,draft,say:chooseSay});
+   choose.bind(!!key,key);continue;
+  }
   for(const b of box.querySelectorAll('button,input,select'))b.disabled=!enabled||(b.classList.contains('rc-confirm')&&box.dataset.sent==='1');
  }
 }

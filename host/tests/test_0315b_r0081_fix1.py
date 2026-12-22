@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from agentj import approval_offlist, automation_grant, ctl_auth, fence, hook_service, provenance, uv_list
 from _testtmp import TEST_TMP
-from test_0315b_r0081_owner_channel import MAIN, SENDER, Base, cgroup, unit_file, unit_props
+from test_0315b_r0081_owner_channel import MAIN, SENDER, Base, cgroup, temp_home, unit_file, unit_props
 
 
 class SenderBinding(Base):
@@ -153,6 +153,7 @@ class RealCaller(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(dir=TEST_TMP)
         self.addCleanup(tmp.cleanup)
         proc = Path(tmp.name) / "proc"
+        temp_home(self)
         unit_file()
         env = {k: v for k, v in os.environ.items() if k not in ctl_auth.AGENT_ENV}
         out = subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True, text=True, env=env, check=True)

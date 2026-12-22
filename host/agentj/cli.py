@@ -1719,14 +1719,36 @@ def _account_arg(a) -> str | None:
     return acct
 
 
+def _already_linked(link: dict) -> str:
+    """`agentj login` on a linked host: refused before a code is read. Both ways on — add an instance / change the account —
+    so the Agent asks its owner instead of unlinking or reinstalling (install.md "First check")."""
+    from . import instance
+    slug, n = link["tenant"]["slug"], instance.current()
+    unlink = "agentj unlink" if n == 1 else f"agentj --instance {n} unlink"
+    code_zh = "" if link["via"] == "seat" else "（再到账号后台把这台Agent J 主机移除）"
+    code_en = "" if link["via"] == "seat" else " (then remove the Agent J host in the account dashboard too)"
+    return (f"✗ 这台Agent J 主机已经加到 Agent J 账号 {slug} 里了，这次什么都没改，席位码也没有用掉。先问主人要哪一种，不要自己解绑、删状态目录或重装：\n"
+            "  甲、保留现在的，再加一个 Agent J：`agentj instances` 看已有编号，挑最小的空号 N（2–10），"
+            "`agentj --instance N pair --check` 创建，再 `agentj --instance N login --seat-file <文件>`。"
+            "步骤：https://agentj.app/docs/multi-seat/zh.md\n"
+            f"  乙、这台改用新账号：主人同意后运行 `{unlink}`{code_zh}，再运行一次刚才的 login。"
+            "已配对的手机一般不用重新配对；先看 https://agentj.app/install.md 最前面的「先查」。\n"
+            f"✗ the Agent J host is already in the Agent J account {slug}: nothing was changed and the seat code is still unused. "
+            "Ask your human which one they want; do not unlink, delete state or reinstall on your own:\n"
+            "  A. Keep it and add another Agent J: `agentj instances` lists the numbers, take the smallest free N (2–10), "
+            "`agentj --instance N pair --check` creates it, then `agentj --instance N login --seat-file <file>`. "
+            "Steps: https://agentj.app/docs/multi-seat/en.md\n"
+            f"  B. Move this one to the new account: once your human agrees, run `{unlink}`{code_en}, then the same login again. "
+            "Paired phones normally stay paired; first read \"First check\" at the top of https://agentj.app/install.md.")
+
+
 def cmd_login(a) -> None:
     st = State()
     _need_init(st)
     acct = _account_arg(a)
     link = cloud.read_cloud(st)
     if link:
-        sys.exit(f"这台Agent J 主机已经加到 Agent J 账号 {link['tenant']['slug']} 里了。要换账号，先运行 `agentj unlink`（再到账号后台把这台Agent J 主机移除）。"
-                 f" / the Agent J host is already in the Agent J account {link['tenant']['slug']}: run `agentj unlink` first.")
+        sys.exit(_already_linked(link))
     if a.seat is not None or a.seat_file or getattr(a, "install_code_file", None):
         _seat_login(st, a)
         return
@@ -4332,6 +4354,8 @@ def main(argv=None):
     busy.add_parser(sub)
     from . import decisions as decisions_mod
     decisions_mod.add_parser(sub)
+    from . import reply_buttons
+    reply_buttons.add_parser(sub)
     from . import local_model
     local_model.add_parser(sub)
     recall.add_parser(sub)    # F22 (P57): agentj recall <keywords> [--days N] [--date D] — the main Agent finds an earlier conversation

@@ -127,7 +127,8 @@ class SharedSwitch(Picker):
         rows = json.loads((self.state / "claude-picker-rows.json").read_text())
         self.assertEqual(rows, {"v": 2, "rows": ["Default (Opus 5.5)", "Opus 5.5", "Fable 5.1", "Sonnet 5.5", "Haiku 5.5", "Opus 4.8"]})
         asyncio.run(a.refresh_models())
-        self.assertEqual([m["name"] for m in a.models_cache], ["Opus 5.5", "Fable 5.1", "Sonnet 5.5", "Haiku 5.5", "Opus 4.8"])
+        # vr-claude56-1222: 5.6 follows this older picker's own rows, switched to by full id
+        self.assertEqual([m["name"] for m in a.models_cache], ["Opus 5.5", "Fable 5.1", "Sonnet 5.5", "Haiku 5.5", "Opus 4.8", "Opus 5.6", "Sonnet 5.6"])
         # and back: the versioned id lands exactly, a receipt for a different Opus is not accepted
         self.assertIsNone(asyncio.run(a.model_set({"model": "opus-4.8", "effort": None})))
         self.assertEqual(self.tui_()["model"], "Opus 4.8")

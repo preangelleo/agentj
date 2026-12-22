@@ -46,7 +46,8 @@ test('a paired phone persists and reopens the nightly memory window, time zone a
     await waitFor(p,"!document.querySelector('#set-tidy-row').hidden");
     await waitFor(p,"!document.querySelector('#set-fault-row').hidden");
     assert.equal(await evaluate(p,"document.querySelector('#set-tidy-timezone').value"),'');
-    assert.equal(await evaluate(p,"document.querySelector('#set-tidy-timezone').placeholder"),'跟随主机');
+    // The host is always called 「Agent J 主机」, never a bare 「主机」 (P555 / P561, memory.hostZone)
+    assert.equal(await evaluate(p,"document.querySelector('#set-tidy-timezone').placeholder"),'跟随 Agent J 主机');
     assert.equal(await evaluate(p,"document.querySelector('#set-fault-label').textContent"),'自动向客服上报 Agent J 故障');
     const initial=prefs().value.heartbeat;
     for(const [key,value] of [['start','02:00'],['end','04:00'],['timezone','Asia/Tokyo']]) {

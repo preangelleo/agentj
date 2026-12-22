@@ -15,12 +15,27 @@ def enabled(agent):
 def invalidate(agent):
     """Owner or safety withdrawal: also withdraws owner orders already waiting in a queue."""
     agent._dispatch_epoch = object()
+    if book := _book(agent):
+        book.withdraw()
     other_input(agent)
 
 
 def other_input(agent):
     """Input the owner did not send ends this session's continuation and any queue proof. An order
     the owner already gave keeps its pins (vr-dispatch-after-ticket-1220)."""
+    if book := _book(agent):
+        book.other_input()
+    process_gone(agent)
+
+
+def _book(agent):
+    host = getattr(agent, 'host', None)
+    return getattr(host, 'dispatch_registrations', None) if getattr(host, 'agent', None) is agent else None
+
+
+def process_gone(agent):
+    """The session process ended or was replaced (Agent restart, terminal resume, serve stop). Its continuation and any
+    queue proof end with it; nobody withdrew the owner's queued orders (vr-queued-ticket-1222)."""
     agent._queue_epoch = object()
     host = getattr(agent, 'host', None)
     if host is not None and getattr(host, 'agent', None) is agent:

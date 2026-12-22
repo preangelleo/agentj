@@ -33,6 +33,11 @@ function checkDeadline() {
   const left = [...checkingSince.values()].map(at => CHECK_MS - (now - at)).filter(ms => ms > 0);
   if (left.length) checkTimer = setTimeout(() => { checkTimer = null; render(); checkDeadline(); }, Math.min(...left));
 }
+// 12-22: a spinner has an end on the page too — an older host, or one that is gone, never sends the failure (the host's own
+// limits, auth_rescue.STAGE_LIMIT, are shorter). Counted from the first view of that stage.
+export const STALL_MS = { starting: 100000, verifying: 540000 };
+let stageAt = 0;
+const stalled = (f) => !!f && !!STALL_MS[f.stage] && Date.now() - stageAt >= STALL_MS[f.stage];
 // #568: account flows belong to AI accounts; rescue flows belong to AI login rescue.
 const FLOW_BOXES = ['ar-flow', 'acct-flow'];
 const stopTimers = () => { for (const x of timers) clearInterval(x); timers = []; };
@@ -68,13 +73,19 @@ export async function load() {
   poll = setInterval(() => { if (!document.hidden) call({ t:'auth_get', check:false }); }, 5000);
 }
 
+/** app.js, connected again: a run this page still shows may have ended while it was away (a restarted service forgets it). */
+export function onReady() { if (view?.flow && !ended(view.flow)) call({ t: 'auth_get', check: false }); }
+
 const watchers = [];      // P332: Settings → 紧急修复 card ③ shows this flow's state (rescue.js)
 function setView(v) {
   const before = view?.flow, flow = v.flow;
   const moved = flow && (!before || ['kind','stage','round','route'].some(k => before[k] !== flow[k]));
+  if (moved || !flow) stageAt = Date.now();
   view = v; checkDeadline(); dot(); render(); banner();
   if ((flow?.stage === 'verifying' || ended(flow)) && el('ar-msg')?.textContent === t('ar.started')) say('');
   endNotice(before, flow);
+  if (before && !ended(before) && !flow && !before.account) say(t('ar.interrupted'), true);   // the service restarted: that run is gone
+  else if (flow && el('ar-msg')?.textContent === t('ar.interrupted')) say('');                    // a newer run (this or another phone)
   // Long multi-harness pages preserve their scroll anchor. Bring a new device/code card into view once; health polling
   // never pulls the owner away from what they are reading, and a hidden Settings page is never opened here.
   if (moved && el('set-auth')?.getClientRects().length) el('ar-flow')?.scrollIntoView({ block:'start' });
@@ -124,6 +135,7 @@ function dot() {
   for (const id of ['ar-dot', 'ar-dot-top']) { const d = el(id); if (d) d.hidden = !on; }
 }
 
+const ROUTES = ['setup_token', 'paste', 'login', 'device'];   // what 「重试」 may start again (the host names the route)
 const STATE = { ok: 'ar.stOk', login: 'ar.stLogin', balance: 'ar.stBalance', rate_limit: 'ar.stRate', checking: 'ar.checking', unknown: 'ar.unknown' };
 function btn(label, cls, fn) {
   const b = document.createElement('button'); b.setAttribute('data-aj-owner', 'aj-action'); b.setAttribute('data-aj-action-context','dialog');
@@ -197,6 +209,16 @@ function harnessCard(h) {
         box.append(p);
       }
     } else if (last.why && last.why !== 'same_account') box.append(line(t('ar.lastFail').replace('{w}', tw('ar.why.' + last.why, last.why)), 'ardanger'));
+    if (last.result !== 'recovered' && !last.screen && last.why && h.installed && ROUTES.includes(last.route)) {   // the same way in again
+      const p = document.createElement('p'); p.className = 'mailbtns';
+      p.append(btn(t('ar.retry'), 'aj-action--primary arretry', () => start(h.kind, last.route)));
+      box.append(p);
+    }
+  }
+  if (view?.resume_switch === h.kind) {   // the switch this sign-in was for: the button sends the owner's own 「切换到 …」
+    const p = document.createElement('p'); p.className = 'mailbtns';
+    p.append(btn(t('ar.resumeGo', { h: h.label }), 'aj-action--primary arresume', () => hooks.resumeSwitch?.(h.label)));
+    box.append(line(t('ar.resumeNote', { h: h.label })), p);
   }
   if (!h.installed) { box.append(line(t('ar.notInstalled'))); return box; }
   const p = document.createElement('p'); p.className = 'mailbtns';
@@ -262,6 +284,16 @@ function flowInto(box, f) {
   // 0.31.2: the one exception is route "mcp" (any https host, the button names it).
   const link = (ok) => { const a = document.createElement('a'); a.setAttribute('data-aj-owner', 'aj-account'); a.href = ok.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'arlink'; a.textContent = ok.kind === 'mcp' ? t('p0312.mcp.open', { host: ok.host }) : t('ar.openLink'); return a; };
   if (!here && ['url','device'].includes(f.stage)) box.append(line(t('p332.auth.wait')));   // #427: on AI 账号 the steps are right here
+  const stall = stalled(f);
+  if (stall) {
+    box.append(line(t('ar.stalled'), 'ardanger arstalled'));
+    const p = document.createElement('p'); p.className = 'mailbtns';
+    if (!here && ROUTES.includes(f.route)) p.append(btn(t('ar.retry'), 'aj-action--primary arretry', async () => { if (await call({ t: 'auth_cancel' })) start(f.kind, f.route); }));
+    p.append(btn(t('ar.cancel'), '', () => call({ t: 'auth_cancel' })));
+    box.append(p);
+    return;
+  }
+  if (STALL_MS[f.stage]) timers.push(setInterval(() => { if (stalled(f)) render(); }, 1000));
   if (f.stage === 'starting') box.append(line(t('ar.stStarting')));
   const dev = f.stage === 'device' && f.route !== 'mcp' && authOf({...f,round:f.round||1,rounds:f.rounds||1});
   if (dev && (f.code || f.kind === 'kimi')) {

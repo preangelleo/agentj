@@ -3,7 +3,7 @@ registered with a named fingerprint card on a paired phone is an owner channel. 
 from the bound sender unit (outside every Agent process) is the owner's message; relay deliveries (sealed or not), bodies,
 headers, test deliveries, replays and changed / revoked / expired hooks stay external data. Real Ed25519 + WebAuthn proofs.
 """
-import _hermetic  # noqa: F401,I001
+import _hermetic  # noqa: I001
 import argparse
 import asyncio
 import json
@@ -28,8 +28,25 @@ CHANNEL = "fixture-channel"
 SENDER = "x-chat-bot.service"
 
 
+def temp_home(case):
+    """HOME of this test alone: the fixtures below write a unit file and hook secrets at their real default places, and
+    x-chat-bot.service may be the developer's own running service."""
+    tmp = tempfile.TemporaryDirectory(dir=TEST_TMP)
+    case.addCleanup(tmp.cleanup)
+    p = patch.dict(os.environ, {"HOME": tmp.name})
+    p.start()
+    case.addCleanup(p.stop)
+
+
+def _under_home(rel):
+    home = os.path.realpath(os.path.expanduser("~"))
+    if home == _hermetic._REAL_HOME:
+        raise AssertionError("fixture would write into the real HOME: call temp_home(self) first")
+    return Path(home) / rel
+
+
 def unit_file(name=SENDER):
-    d = Path(os.path.expanduser("~/.config/systemd/user"))
+    d = _under_home(".config/systemd/user")
     d.mkdir(parents=True, exist_ok=True)
     (d / name).write_text("[Service]\nExecStart=/bin/true\n")
 
@@ -55,7 +72,7 @@ def unit_props(**over):
 
 
 def default_secret(h, key):
-    p = Path(os.path.expanduser("~/.local/share/agentj-hooks")) / (h["id"] + ".secret")
+    p = _under_home(".local/share/agentj-hooks") / (h["id"] + ".secret")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(key.decode() + "\n")
     return p
@@ -128,6 +145,7 @@ class FakeHost:
 
 class Base(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        temp_home(self)
         tmp = tempfile.TemporaryDirectory(dir=TEST_TMP)
         self.addCleanup(tmp.cleanup)
         self.auth, self.ed, self.mode = Authenticator(), ed25519.Ed25519PrivateKey.generate(), "ok"

@@ -184,7 +184,9 @@ class HostLevel(unittest.TestCase):
 class _Real(_Chain):
     """A paired owner never loses visible prose when the real adapter ends on a marker."""
 
-    def test_owner_note_then_marker_end_to_end(self):
+    def test_note_then_marker_end_to_end(self):
+        # Name kept for the parity test id (p351-silent-final-reply). CHANGELOG: an authenticated owner turn is shown
+        # normally; the marker folds background turns only (HostLevel covers those).
         async def script(c):
             host = c["host"]
             pushes = []

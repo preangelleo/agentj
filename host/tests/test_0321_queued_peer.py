@@ -226,8 +226,13 @@ class QueuedPeer(binding.Binding):
 
     async def test_session_process_reused(self):
         self.queue()
+        # Until vr-queued-ticket-1222 this refused: the order was pinned to the session process. An Agent restart or a
+        # terminal resume replaces that process and withdraws nothing (PRODUCT_SPEC 「不替用户拦截」). The order is bound
+        # to its command, folder, owner and host instead, and still starts only once.
         self.agent.session['procStart'] = '2'
-        self.reject()
+        self.assertTrue(self.checkpoint()['ok'])
+        self.assertEqual({'ok': True}, self.control('ready', 902, key=self.key))
+        self.assertFalse(self.control('ready', 902, key=self.key)['ok'])
 
     async def test_wall_limit(self):
         self.queue()

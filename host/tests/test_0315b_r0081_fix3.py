@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from agentj import ctl_auth, hook_service
 from _testtmp import TEST_TMP
-from test_0315b_r0081_owner_channel import MAIN, SENDER, Base, cgroup, unit_file, unit_props
+from test_0315b_r0081_owner_channel import MAIN, SENDER, Base, cgroup, temp_home, unit_file, unit_props
 
 DOCS = Path(__file__).resolve().parents[2] / "site/content/docs/46-webhooks"
 JARVIS = Path(__file__).resolve().parents[3] / ".jarvis"
@@ -26,6 +26,7 @@ class PidReuse(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(dir=TEST_TMP)
         self.addCleanup(tmp.cleanup)
         self.proc = Path(tmp.name) / "proc"
+        temp_home(self)
         unit_file()
         env = {k: v for k, v in os.environ.items() if k not in ctl_auth.AGENT_ENV}
         self.child = subprocess.Popen(["sleep", "60"], env=env)

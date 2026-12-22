@@ -143,7 +143,7 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
   const meta = () => ({ ...(st.ownerRead ? {read: st.read || 0} : {}), t: 'hist_meta', epoch: st.epoch, first: st.turns.length ? st.turns[0].id : 0, last: st.turns.length ? st.turns[st.turns.length - 1].id : 0, count: st.turns.length });
   async function pushTurn(turn) { for (const c of ready()) if (c.p33) await sendApp(c, { t: 'hist_turn', epoch: st.epoch, turn }); }
   async function addTurn(src, reply = '', end = 'done', card = null, extra = {}) {
-    const turn = { id: st.nextId++, ts: Date.now(), src, reply: { text: reply, ...(extra.part ? { part: extra.part } : {}) }, end, ...(card ? { card } : {}) };
+    const turn = { id: st.nextId++, ts: extra.ts || Date.now(), src, reply: { text: reply, ...(extra.part ? { part: extra.part } : {}) }, end, ...(card ? { card } : {}) };
     if (typeof extra.silentReply === 'string') {
       turn.silent = true;
       turn.reply = { text: '〔不回群〕', pre: extra.silentReply };
@@ -285,7 +285,8 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
     if (m.t === 'menu_get') return sendApp(c, { t: 'menu', r: m.r, ...(st.menu || { source: 'default', items: [], skills: [], cmds: ['clear', 'compact', 'model', 'context', 'cost', 'usage', 'status', 'help', 'stop'] }) });
     if (m.t === 'model_set') {
       st.modelSets.push(m);
-      if (st.modelWhy) { const why = st.modelWhy; st.modelWhy = null; return sendApp(c, { t: 'model_res', r: m.r, ok: false, why }); }   // P239: a one-shot refusal
+      if (st.modelWhy) { const why = st.modelWhy; st.modelWhy = null; return sendApp(c, { t: 'model_res', r: m.r, ok: false, why, ...(st.modelSay ? { say: st.modelSay } : {}) }); }   // P239: a one-shot refusal
+      if (st.modelQueued) return sendApp(c, { t: 'model_res', r: m.r, ok: true, why: 'queued' });   // behind a turn: the meter stays
       await sendApp(c, { t: 'model_res', r: m.r, ok: true });
       const mod = st.models?.models.find((x) => x.id === (m.default ? st.models.default.model : m.model));
       if (st.meter && mod) { st.meter = { ...st.meter, model: mod.id, model_name: mod.name, effort: m.default ? st.models.default.effort : (m.effort ?? st.meter.effort), at: Math.floor(Date.now() / 1000) }; await broadcast({ t: 'meter', ...st.meter }); }

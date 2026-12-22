@@ -5,6 +5,7 @@ from . import resource_policy, shared_turn_origin, native_owner_launch, claude_a
 
 import asyncio
 import contextlib
+import errno
 import hashlib
 import hmac
 import inspect
@@ -23,10 +24,11 @@ import uuid
 from .text import drop_replacement, pick, strip_reasoning
 from .agent import Agent
 from .agent_opencode import OpenCodeAgent, Client, HTTPError, CONNECT_WAIT, to_tool, split_model
-from . import privacy, shared_hook, danger, provenance, handoff, approval_jev, humane, native_advisory, session_stuck
+from . import privacy, shared_hook, danger, provenance, handoff, approval_jev, humane, native_advisory, session_stuck, unanswered
 from .shared_state import AgentState
-from .agent import hooks_blocked, _bin, CLAUDE_EFFORTS
+from .agent import hooks_blocked, _bin, CLAUDE_EFFORTS, claude_channel
 from .shared_risk import RiskGuard
+from .shared_modelswitch import DefaultGuard, session_config
 from .list_approval import NativeContext
 from . import shared_opencode_hook
 
@@ -42,6 +44,8 @@ def busy_wait_text(lang, name) -> str:
     return pick(lang, {"compact": "等这一轮做完就压缩", "clear": "等这一轮做完就清空"}[name],
                 {"compact": "Compacting as soon as this turn is done", "clear": "Clearing as soon as this turn is done"}[name])
 OBSERVE_RETRIES = 5
+TERMINAL_PAUSE, TERMINAL_PAUSE_MAX = .05, 1.0   # a managed terminal with nothing to read: look again after this long
+TERMINAL_WAIT_LOG_S = 5.0                       # a hung-up terminal of a live process: recorded once after this long
 FRESH_MS = 30 * 60 * 1000
 CLAUDE_INPUT_WAIT = 10  # acceptance, not completion; never retry an uncertain socket write
 NATIVE_FLUSH_WAIT = 2.0
@@ -93,11 +97,11 @@ def public_text(text: str) -> str:
 def versioned(m: dict) -> dict:
 
     name = m.get("model_name") if isinstance(m, dict) else None
-    if isinstance(name, str) and name and not re.search(r"\d", name):
-        from .agent import pretty_model
-        full = pretty_model(m.get("model"))
+    if isinstance(name, str) and name:
+        from .shared_modelswitch import id_name
+        full = id_name(name) or (None if re.search(r"\d", name) else id_name(m.get("model")))
         if full:
-            m = {**m, "model_name": full[:-len(" (1M)")] + " (1M context)" if full.endswith(" (1M)") else full}
+            m = {**m, "model_name": full}
     return m
 
 
@@ -394,6 +398,9 @@ class _ClaudePreflight(NativeContext):
 
 class SharedClaudeAgent(Agent):
     kind = "claude"
+    _drain_timer = _hangup_at = _hangup_last = _readopt_at = None    # the managed terminal's reader (_drain_terminal)
+    _hangups = 0
+    _terminal_done = _terminal_waiting = False
 
     def __init__(self, host, cfg):
         super().__init__(host, cfg)
@@ -466,6 +473,8 @@ class SharedClaudeAgent(Agent):
         self.identity_marker = None     # marker of the last injection; seen in the transcript = actually read
         self.native_lock = asyncio.Lock()
         self.model_pending = None
+        self.model_ask = False          # the last switch opened Claude Code's own "Switch model?"
+        self.model_guard = DefaultGuard(host.st, lambda: session_config(self.session))
         self.model_last = None
         self.picker_rows = None
         self._pending_task = None
@@ -1439,6 +1448,9 @@ class SharedClaudeAgent(Agent):
             elif name == "UserPromptSubmit":
                 self.stop_since_end = False
                 self._turn_begins(event.get("prompt_id"))
+                if not self.phone_turn and not str(event.get("prompt") or "").lstrip().startswith("<"):   # not a harness notice
+                    # sent at the computer: it cannot be held back for the queued switch
+                    self._model_old()
                 recover_prompt = getattr(self, "_compact_recover_prompt", None)
                 if recover_prompt and event.get("prompt") == recover_prompt and handoff.fresh(None):
                     self._compact_read_wait = self.turn_gen
@@ -1938,6 +1950,9 @@ class SharedClaudeAgent(Agent):
         exe = _bin("AGENTJ_CLAUDE_BIN", "claude")
         if not exe:
             raise ValueError("Claude binary unavailable")
+        if resume:                       # several installed: never continue a conversation with an older one than it ran on
+            from . import binaries, phone_restart
+            exe = await asyncio.to_thread(lambda: binaries.claude_for(phone_restart.last_version(self, resume), exe))
         # Restore folder trust only for the session Agent J owns.
         from . import harness_setup
         if harness_setup.enabled() and not self.cfg.get("_workflow_ceo"):
@@ -1956,7 +1971,19 @@ class SharedClaudeAgent(Agent):
         from .proxy import environment
         env = environment(env, self.host.preferences)
         env["TERM"] = "xterm-256color"
-        argv = [exe, *(getattr(self, "_phone_restart_flags", ()) if extra_flags is None else extra_flags)]
+        from . import phone_restart
+        unread = False
+        if extra_flags is None:
+            extra_flags = phone_restart.known(self, resume)
+            if extra_flags is None:
+                if getattr(self, "_resume_requested", False) or not getattr(self, "_limits_told", False):
+                    self._limits_told = True
+                    phone_restart.explain(self.host, {"why": "limits_unknown"})
+                raise ValueError("native restriction profile unavailable")
+            if resume:                   # brought back after a reboot / upgrade: in the mode it was running in
+                mode = await asyncio.to_thread(phone_restart.observed_mode, self, resume)
+                extra_flags, unread = phone_restart.with_mode(extra_flags, mode), mode == ""
+        argv = [exe, *extra_flags]
         if self.cfg.get("model"):
             argv += ["--model", self.cfg["model"]]
         if resume:
@@ -1976,10 +2003,13 @@ class SharedClaudeAgent(Agent):
                 raise
             finally:
                 os.close(slave)
+        phone_restart.launched(self, resume, extra_flags)
         self._watch_terminal(master)
         for _ in range(120):
             sessions = claude_sessions(self.cfg["dir"])
             if any(d["pid"] == self.native.pid for d in sessions):
+                if unread:
+                    self.host.agent_notice(phone_restart.say(self.host, phone_restart.MODE_UNREAD))
                 return
             if self.native.returncode is not None:
                 break
@@ -1989,6 +2019,8 @@ class SharedClaudeAgent(Agent):
     def _watch_terminal(self, master):
         from .shared_menu import Screen
         self.master = master
+        self._terminal_reset()
+        self._readopt_at = None
         self.menu_desk.surface = Screen()
         os.set_blocking(master, False)
         self.loop.add_reader(master, self._drain_terminal)
@@ -1996,6 +2028,9 @@ class SharedClaudeAgent(Agent):
     def _close_terminal(self):
         from . import shared_pty
         if self.master is not None:
+            if self._hung_up() and not self._terminal_done:
+                self._log_terminal_closed("closed_by_host")
+            self._terminal_reset()
             if self.loop:
                 self.loop.remove_reader(self.master)
             os.close(self.master)
@@ -2007,10 +2042,104 @@ class SharedClaudeAgent(Agent):
     def _drain_terminal(self):
         # Keep only the bounded visible surface for native-modal detection; hooks own turns.
         try:
-            self.menu_desk.surface.feed(os.read(self.master, 65536))
-        except (OSError, BlockingIOError):
-            if self.loop and self.master is not None:
+            data = os.read(self.master, 65536)
+        except (BlockingIOError, InterruptedError):
+            self._pause_terminal(TERMINAL_PAUSE)       # readable a moment ago, nothing now: not an end
+            return
+        except OSError as e:
+            if e.errno != errno.EIO:
+                self._terminal_unusable(e)
+                return
+            data = b""
+        if not data:                                   # EIO (Linux) / empty (macOS): nobody holds the other end now
+            self._terminal_hangup()
+            return
+        if getattr(self, "_hangup_at", None) is not None:
+            self._terminal_reset()
+        self.menu_desk.surface.feed(data)
+
+    # vr-cloud-drain-terminal-1222: one read without data used to end the screen for good, with no record.
+    def _terminal_reset(self):
+        if self._drain_timer is not None:
+            self._drain_timer.cancel()
+        self._drain_timer = self._hangup_at = self._hangup_last = None
+        self._hangups = 0
+        self._terminal_done = self._terminal_waiting = False
+
+    def _pause_terminal(self, delay):
+        """Stop watching for `delay`, then watch again: a level-triggered fd with nothing to read must not spin the loop."""
+        if self.loop is None or self.master is None:
+            return
+        self.loop.remove_reader(self.master)
+        if self._drain_timer is not None:
+            self._drain_timer.cancel()
+        self._drain_timer = self.loop.call_later(delay, self._resume_terminal)
+
+    def _resume_terminal(self):
+        self._drain_timer = None
+        if self.master is not None:
+            try:
+                self.loop.add_reader(self.master, self._drain_terminal)
+            except (OSError, ValueError) as e:
+                self._terminal_unusable(e)
+
+    def _hung_up(self):
+        # Opened again without a word: no read tells us, the next look just finds nothing — so an old hangup expires.
+        return self._hangup_last is not None and time.monotonic() - self._hangup_last < 3 * TERMINAL_PAUSE_MAX
+
+    def _terminal_hangup(self):
+        """No process holds the terminal. While ours is alive it may open it again; once it has exited this is the end and
+        `observe` → `attach` reconnects."""
+        now = time.monotonic()
+        if not self._hung_up():
+            self._terminal_reset()
+            self._hangup_at = now
+        self._hangup_last = now
+        if self.native is None or self.native.returncode is not None:
+            self._terminal_done = True
+            if self.loop:
                 self.loop.remove_reader(self.master)
+            self._log_terminal_closed("process_exited")
+            return
+        if not self._terminal_waiting and now - self._hangup_at >= TERMINAL_WAIT_LOG_S:
+            self._terminal_waiting = True
+            self.host.st.log("shared_terminal_waiting", agent=self.kind, reason="hangup", waited_s=round(now - self._hangup_at, 1))
+        self._pause_terminal(min(TERMINAL_PAUSE_MAX, TERMINAL_PAUSE * 2 ** min(self._hangups, 8)))
+        self._hangups += 1
+
+    def _terminal_unusable(self, error):
+        """This descriptor is dead for good. When the managed terminal's helper still owns the live process it can hand out
+        another one: `observe` asks for it."""
+        from . import shared_pty
+        self._log_terminal_closed("descriptor_unusable", error)
+        master, self.master = self.master, None
+        self._terminal_reset()
+        if self.loop:
+            with contextlib.suppress(OSError, ValueError):
+                self.loop.remove_reader(master)
+        with contextlib.suppress(OSError):
+            os.close(master)
+        if isinstance(self.native, shared_pty.Terminal) and self.native.returncode is None:
+            self.native.close()
+            self.native = None
+            self._readopt_at = time.monotonic()
+
+    def _log_terminal_closed(self, reason, error=None):
+        code = getattr(error, "errno", None)
+        self.host.st.log("shared_terminal_closed", agent=self.kind, reason=reason,
+                         errno=errno.errorcode.get(code, code) if code else type(error).__name__ if error else None,
+                         waited_s=round(time.monotonic() - self._hangup_at, 1) if self._hung_up() else 0)
+
+    async def _readopt_terminal(self):
+        if self._readopt_at is None or time.monotonic() < self._readopt_at:
+            return
+        async with self.attach_lock:
+            if self.session is not None and self.native is None:
+                await self._adopt_terminal(self.session)
+                if self.native is None:
+                    self._readopt_at = time.monotonic() + 5
+                    return
+            self._readopt_at = None
 
     def is_down(self):
         return self.failed_start
@@ -2153,7 +2282,7 @@ class SharedClaudeAgent(Agent):
             sent_at = time.monotonic()
             why = await typed()
             from . import shared_controls
-            self.no_route = why == 'no_herdr' and (self.session or {}).get('sessionId')
+            self.no_route = why in shared_controls.NO_BINARY and (self.session or {}).get('sessionId')
             if why != 'sent':
                 self.host.st.log("shared_control_failed", command=name, reason=why)
                 return Result(shared_controls.failed(lang, name, why), "error")
@@ -2263,6 +2392,7 @@ class SharedClaudeAgent(Agent):
             return True
 
     EFFORTS = CLAUDE_EFFORTS
+    MODEL_FIRST = 8.0           # seconds a phone message waits for a queued switch that is not under way yet
     MODEL_WATCH = 20.0          # seconds to wait for the status line to report the switched model / effort
     MODEL_TTL = 15 * 60         # a switch the desktop never became idle for is dropped (Relay's PENDING_TTL)
 
@@ -2291,7 +2421,10 @@ class SharedClaudeAgent(Agent):
         return dict(m)
 
     async def _fresh_native(self):
+        of = self.session
         m = await asyncio.to_thread(self._read_native)
+        if of is not self.session:
+            return {}                    # read for the session the phone has just left: never shown as this one's
         self._native_last = m
         return dict(m)
 
@@ -2339,9 +2472,27 @@ class SharedClaudeAgent(Agent):
         cache = list({ms.slug(r): {"id": ms.slug(r), "name": r, "efforts": list(ms.EFFORTS)} for r in learned}.values())
         if cur and cur not in {m["id"] for m in cache}:
             cache.insert(0, {"id": cur, "name": native, "efforts": list(ms.EFFORTS)})
+        # The picker lists one version per family; the others are switched to by their full id. Only on a Claude service: what
+        # runs now says so, or (nothing measured yet) the picker did. A cloud channel spells ids its own way: nothing is guessed.
+        if not claude_channel(self._native().get("model")) and any(ms._VERSIONED.match(r) for r in ([native] if native else learned)):
+            have = {m["id"] for m in cache}
+            cache += [{"id": k, "name": ms.id_name(v), "efforts": list(ms.EFFORTS)} for k, v in ms.full_ids().items() if k not in have]
         self.models_cache = [{**m, "name": native} if m["id"] == cur and native else m for m in cache][:40]
 
     async def model_set(self, d):
+        from . import shared_modelswitch as ms
+        self.model_ask = False
+        why = await self._model_label_set(d)
+        if why == "blocked" and self.model_ask:           # its card is on the phone: the label's fixed words do not say so
+            self.host.agent_notice(self._blocked_text(self.model_ask))
+        now, last = time.monotonic(), getattr(self, "_model_refused", None)
+        if why in ms.WHY and not (last and last[0] == why and now - last[1] < 60):
+            # The label's toast has only fixed words: the reason and the next step are said in the conversation, once, not per tap.
+            self._model_refused = (why, now)
+            self.host.agent_notice(ms.why_text(getattr(self.host, "lang", "zh"), why))
+        return why
+
+    async def _model_label_set(self, d):
         # Old phones may submit a family alias removed from the deduplicated current catalogue.
         from . import shared_modelswitch as ms
         model = d.get("model")
@@ -2358,11 +2509,40 @@ class SharedClaudeAgent(Agent):
                     return await self.apply_model(model, effort)
         return await super().model_set(d)
 
-    async def apply_model(self, model, effort, default=False):
+    def _blocked_text(self, ask):
+        """Claude Code has a question open. `ask`: this very switch opened it ("Switch model?"); "effort" = the effort waits for it."""
+        lang = getattr(self.host, "lang", "zh")
+        if not ask:
+            return pick(lang, "没切换：Claude Code 正开着一个对话框。请先处理那个对话框，再从手机发一次 /model。",
+                        "Not switched: Claude Code has a dialog open. Answer it first, then send /model again.")
+        return pick(lang, "还差一步：Claude Code 要你确认换型号，请在弹出的卡片上点「Yes, switch to …」。",
+                    "One more step: Claude Code asks you to confirm the model. Tap “Yes, switch to …” on the card.") + (
+                        pick(lang, "换好后请再发一次 /model 设思考强度。", " Then send /model again to set the effort.") if ask == "effort" else "")
+
+    async def _offer_update(self):
+        """The conversation still runs an older Claude Code than the one installed: say so, with a button where one can do it."""
+        from . import binaries, phone_restart
+        row = await asyncio.to_thread(native_advisory.registry, self) or {}
+        exe = await asyncio.to_thread(binaries.claude_for, row.get("version"), _bin("AGENTJ_CLAUDE_BIN", "claude"))
+        new, old = exe and binaries.claude_version(exe), re.match(r"(\d+)\.(\d+)\.(\d+)$", str(row.get("version")))
+        if not new or not old or new <= tuple(map(int, old.groups())):
+            return False
+        lang, new = getattr(self.host, "lang", "zh"), ".".join(map(str, new))
+        said = pick(lang, f"先更新会话：这段对话还在用 Claude Code {old[0]}，Agent J 主机上已有 {new}。",
+                    f"Update the conversation first: it still runs Claude Code {old[0]}, and {new} is installed.")
+        if phone_restart.terminal_restart_required(self):
+            self.host.agent_notice(said + pick(lang, "请在 Agent J 主机上退出这个 Claude Code 窗口，再运行 `claude --continue`，然后从手机再发一次 /model。",
+                                               "On the computer exit this Claude Code window, run `claude --continue`, then send /model again."))
+        else:
+            self.host.agent_recovery_notice(said + pick(lang, "点下方按钮重启，对话会保留，然后再发一次 /model。",
+                                                        "Tap the button below to restart it; the conversation is kept. Then send /model again."))
+        return True
+
+    async def apply_model(self, model, effort, default=False, alias=None):
 
         from . import shared_modelswitch as ms
         if self.session is None and not await self.attach():
-            return "unsupported"
+            return "no_session"
         if default:
             # Long press: the picker's Default row (the owner's own default model), session-only; plus the configured effort.
             m, e = "default", self.cfg.get("effort") if self.cfg.get("effort") in ms.EFFORTS else None
@@ -2370,36 +2550,117 @@ class SharedClaudeAgent(Agent):
             await self._fresh_native()
             m, e = model or self.cur_model(), effort
             if m is None or not ms.valid_id(m):
-                return "unsupported"        # current model unknown (no status line): an effort-only change has no row
+                return "no_reading"   # current model unknown (no status line): an effort-only change has no row
             # Versioned IDs compare exactly. Bare names follow the picker alias.
-            if m == self.cur_model() and (e is None or e == self.cur_effort()):
+            # So a typed "opus" always asks the picker: after a Claude Code update it may mean a newer version than the running one.
+            if m == self.cur_model() and (e is None or e == self.cur_effort()) and not alias:
                 self.model_pending = None
                 self.read_statusline()
                 return None
-        return await self._model_apply(m, e)
+        return await self._model_apply(m, e, alias)
 
-    async def _model_apply(self, model, effort):
+    async def _model_way(self):
+        """The terminal this session really runs in → (Own | None, the reason when neither it nor Herdr can be used). Agent J's
+        own terminal is asked first: with Herdr installed too, a pane id inherited from it would name somebody else's window."""
+        from . import shared_modelswitch as ms
+        if not native_advisory.owned(self):
+            with contextlib.suppress(OSError, ValueError):
+                await self._adopt_terminal(self.session)     # ours, but not taken over again (yet) after a serve restart
+        if native_advisory.owned(self):
+            return ms.Own(self, asyncio.get_running_loop()), None
+        saved = self.host.st.agent_session(self.kind + OWN_NATIVE)
+        return None, "detached" if isinstance(saved, str) and saved == self.session.get("sessionId") else None
+
+    async def _model_settle(self, own):
+        """The turn is over and the session about to say so (CONTROL_SETTLE_S, a registry written late): wait for that instead
+        of queueing a switch in a session that is idle. Never for a turn or background work."""
+        end = time.monotonic() + native_advisory.CONTROL_SETTLE_S + 1.5
+        while (own._status() == "working" and self.state.status == "idle" and not self.native_turn and not self.phone_turn
+               and not self.bg_live and not self.halting and time.monotonic() < end):
+            await asyncio.sleep(.1)
+
+    def _model_retry(self):
+        """Try the queued switch now, if it is due and the session looks idle."""
+        if self.model_pending and time.time() >= self.model_pending.get("next", 0) \
+                and self.state.status == "idle" and not self.phone_turn and not self.native_lock.locked() \
+                and (self._pending_task is None or self._pending_task.done()):
+            self._pending_task = asyncio.create_task(self._apply_pending())
+
+    async def _model_first(self):
+        """A message sent after a switch is meant for the new model: a switch under way or due is let through first. Not for
+        ever: behind a running desktop turn or a half-written line there it goes on, and _model_old says so."""
+        end, limit, asked = time.monotonic() + self.MODEL_FIRST, time.monotonic() + 90, self.model_pending
+        if asked:
+            asked["next"] = 0                   # look again now, not at the next tick
+        while (self.model_pending or self.native_lock.locked()) and not self.halting and self.host.stopped() is not True:
+            now = time.monotonic()
+            if now >= limit or not self.native_lock.locked() and (now >= end or self.state.status != "idle" or self.native_turn):
+                return
+            if self.model_pending is not asked and not self.native_lock.locked() and (self.model_pending or {}).get("why") == "input_not_empty":
+                return                          # looked again just now: the words at the computer are still there
+            self._model_retry()
+            await asyncio.sleep(.05)
+
+    def _model_old(self):
+        """This message runs before the queued switch: say which model answers it."""
+        p = self.model_pending
+        if not p:
+            return
+        lang = getattr(self.host, "lang", "zh")
+        names = {"default": pick(lang, "默认模型", "the default model"), **{m["id"]: m["name"] for m in self.models_cache}}
+        cur, new = self.cur_model(), p["model"]
+        want = " · ".join(x for x in (names.get(new) or new, p["effort"]) if x)
+        now = " · ".join(x for x in (names.get(cur) or cur, self.cur_effort() if p["effort"] else None) if x) or pick(lang, "原来的模型", "the previous model")
+        draft = p.get("why") == "input_not_empty"
+        self.host.st.log("shared_model", result="message_first", model=new, effort=p["effort"])
+        self.host.agent_notice(pick(lang, f"这条消息仍由 {now} 回答：切到 {want} 还在排队，"
+                                    + ("Agent J 主机上那个输入框里有没发出的字，清掉或发出后就切。" if draft else "空下来就切。"),
+                                    f"This message is still answered by {now}: the switch to {want} is waiting "
+                                    + ("until the unsent text in the input box on the computer is sent or cleared." if draft
+                                       else "until the session is free.")))
+
+    async def _model_stop(self):
+        """A switch cut off by a stop: no half-open model picker stays in a terminal that outlives us, no new default either."""
+        from . import shared_modelswitch as ms
+        if self.native_lock.locked() and native_advisory.owned(self) and ms.picker_open(self.menu_desk.surface.text()):
+            with contextlib.suppress(OSError):
+                os.write(self.master, b"\x1b")
+        if not self.model_guard.clear:
+            await asyncio.to_thread(self.model_guard.restore)
+
+    async def _model_apply(self, model, effort, alias=None):
         from . import shared_modelswitch as ms
         import time
         if self.native_lock.locked() or self.state.status != "idle" or self.phone_turn:
-            self.model_pending = {"model": model, "effort": effort, "at": time.time()}
+            self.model_pending = {"model": model, "effort": effort, "at": time.time(), "alias": alias}
             self.host.st.log("shared_model", result="queued", model=model, effort=effort)
             return "queued"
         async with self.native_lock:
-            started = time.time()
-            res = await asyncio.to_thread(ms.apply, self.session, model, effort)
+            started, mine = time.time(), self.model_pending     # one asked for while this one runs is newer: it stays queued
+            own, detached = await self._model_way()
+            if own is not None:
+                await self._model_settle(own)
+            guard = None if claude_channel((await self._fresh_native()).get("model")) else self.model_guard     # None: the picker only, no id is typed
+            res = await asyncio.to_thread(ms.apply, self.session, model, effort, guard=guard, alias=alias, own=own)
             self.host.st.log("shared_model", result=res["result"], reason=res.get("why"), model=model, effort=effort,
-                             identity_session=(self.session or {}).get("sessionId"))
+                             transport="pty" if own is not None else "herdr", identity_session=(self.session or {}).get("sessionId"))
             if res.get("rows"):
                 self.learn_picker_rows(res["rows"])
             if res["result"] == ms.BUSY:
-                self.model_pending = {"model": model, "effort": effort, "at": started}
+                if self.model_pending is not mine:
+                    return "queued"
+                self.model_pending = {"model": model, "effort": effort, "at": started, "alias": alias, "next": time.time() + 2,
+                                      "why": res.get("why")}
                 return "queued"
-            self.model_pending = None
+            if self.model_pending is mine:
+                self.model_pending = None
+            self.model_ask = res.get("why") == "model_confirmation" and ("effort" if res.get("direct") and effort else "model")
             if res["result"] == ms.BLOCKED:
                 return "blocked"
+            if res["result"] == ms.GONE:
+                return "own_gone" if own is not None else "herdr_gone"
             if res["result"] in (ms.NO_PANE, ms.UNAVAILABLE):
-                return "unsupported"
+                return detached or (res["why"] if res.get("why") in ms.WHY else "no_pane")
             if res["result"] != ms.SENT:
                 return "row_missing" if res.get("why") == "row_missing" else "failed"
             ok = await self._model_confirm(res.get("picked") or model, effort, started)
@@ -2424,6 +2685,7 @@ class SharedClaudeAgent(Agent):
             await asyncio.sleep(.5)
 
     async def _apply_pending(self):
+        from . import shared_modelswitch as ms
         import time
         p = self.model_pending
         if not p:
@@ -2431,16 +2693,20 @@ class SharedClaudeAgent(Agent):
         if time.time() - p["at"] > self.MODEL_TTL:
             self.model_pending = None
             self.host.st.log("shared_model", result="expired", model=p["model"], effort=p["effort"])
+            self.host.agent_notice(pick(getattr(self.host, "lang", "zh"), "没切成：等了 15 分钟都没轮到，这次切换已取消，仍用原来的模型。需要的话请再切一次。",
+                                        "Not switched: it waited 15 minutes without a free moment and was cancelled; the model is unchanged. Switch again if you still want it."))
             return
-        why = await self._model_apply(p["model"], p["effort"])
+        why = await self._model_apply(p["model"], p["effort"], p.get("alias"))
         if why == "queued":
-            self.model_pending = {**self.model_pending, "at": p["at"]} if self.model_pending else None
+            if self.model_pending and (self.model_pending["model"], self.model_pending["effort"]) == (p["model"], p["effort"]):
+                self.model_pending = {**self.model_pending, "at": p["at"]}
             return
         changed = getattr(self.host, "models_changed", None)
         if changed:
             changed()
         if why is not None:
-            self.host.agent_notice(humane.of(self, "shared.model_unconfirmed", why=why))
+            self.host.agent_notice(ms.why_text(getattr(self.host, "lang", "zh"), why) if why in ms.WHY
+                                   else self._blocked_text(self.model_ask) if why == "blocked" else humane.of(self, "shared.model_unconfirmed", why=why))
 
     async def _model_command(self, arg):
 
@@ -2450,29 +2716,37 @@ class SharedClaudeAgent(Agent):
             return Result("没执行：参数无效。 / Not executed: invalid argument.", "refused")
         words = arg.split()
         rows = self._picker_rows()
-        model = effort = None
+        model = effort = alias = None
         if len(words) == 1 and words[0].lower() in ms.EFFORTS:
             effort = words[0].lower()
         else:
             if words and words[-1].lower() in ms.EFFORTS + ("ultracode",):
                 effort = words.pop().lower()
             model = ms.resolve(" ".join(words), rows) if words else None
+            alias = words[0].lower() if len(words) == 1 and words[0].lower() in ms.FAMILIES else None
             if effort == "ultracode":
                 return Result("没执行：ultracode 不是思考强度。 / ultracode is not an effort level.", "refused")
             if model is None:
                 known = " ".join(dict.fromkeys(ms.slug(r) for r in (rows or ms.LEGACY) if not r.startswith("Default")))
                 return Result("没执行：不认识的模型。可用：" + known + " default（也可写 opus / sonnet / fable / haiku）。 / Unknown model.", "refused")
-        why = await (self.apply_model(None, None, default=True) if model == "default" and effort is None else self.apply_model(model, effort))
+        self.model_ask = False
+        why = await (self.apply_model(None, None, default=True) if model == "default" and effort is None else self.apply_model(model, effort, alias=alias))
         n = await self._fresh_native()
         now = str(n.get("model_name") or "—") + " · " + str(n.get("effort") or "—")
         if why is None:
             return Result(humane.of(self, "shared.model_ok", reading=now), "ok")
+        if why == "blocked":
+            return Result(self._blocked_text(self.model_ask), "info" if self.model_ask else "error")
+        if why in ("row_missing", "unconfirmed", "failed"):
+            await self._offer_update()
         if why == "queued":
             return Result(humane.of(self, "shared.model_queued"), "info")
         if why == "row_missing":
             return Result(pick(getattr(self.host, "lang", "zh"), "没切成：Claude Code 的模型列表里没有这个选项，当前显示 " + now + "。请重新打开模型列表后重试。", "Not switched: Claude Code does not list this option. Currently displayed: " + now + ". Reopen the model list and retry."), "error")
         if why == "unconfirmed":
             return Result(pick(getattr(self.host, "lang", "zh"), "没切成：Claude Code 还没确认这个选项，当前显示 " + now + "。请重试；若仍失败，打开网页终端核对模型列表。", "Switch not confirmed by Claude Code. Currently displayed: " + now + ". Retry; if it fails again, open the web terminal to check available models."), "error")
+        if why in ms.WHY:
+            return Result(ms.why_text(getattr(self.host, "lang", "zh"), why), "error")
         return Result("没切换（" + why + "）：当前实际 " + now + "。 / Not switched.", "error")
 
     async def attach(self, allow_start=True):
@@ -2484,7 +2758,7 @@ class SharedClaudeAgent(Agent):
 
     def _lost(self):
         from . import continuation
-        continuation.invalidate(self)
+        continuation.process_gone(self)
 
         if self.session is not None:
             self.lost_started = int(self.session.get("startedAt") or 0)
@@ -2515,6 +2789,9 @@ class SharedClaudeAgent(Agent):
         with contextlib.suppress(OSError, TypeError, ValueError):
             if own or self.host.st.agent_session(self.kind + OWN_NATIVE):
                 self.host.st.set_agent_session(self.kind + OWN_NATIVE, own)
+        last = getattr(self, "_launch_flags", None)
+        if own and last and last[0] == pid:
+            self._launch_flags = (*last[:2], own)      # /clear: another conversation in the same process
 
     def _may_bring_back(self, pinned) -> bool:
         if not pinned or pinned in OWNER_ENDED:
@@ -2710,7 +2987,13 @@ class SharedClaudeAgent(Agent):
         if same and self._reconnect_binding():
             return {"ok": True, "changed": False, "session": sid[:8]}
         if not same and self._reconnect_busy():
+            row = await asyncio.to_thread(native_advisory.registry, self)
+            if native_advisory.blocked(self, row) or (session_stuck.current(self.host) and (row or {}).get("status") not in ("busy", "shell")):
+                # vr-restart-attach-1222: that turn can never end; serve moves the phone over without waiting for it
+                return {"ok": False, "why": "stuck", "_target": target}
             return {"ok": False, "why": "busy", **self._reconnect_binding()}
+        if not same and native_advisory.owned(self) and not self._background_active():
+            return {"ok": False, "why": "own_copy", "_target": target}    # idle: our background process ends with the move
         if not await self._bind_session(target, exact=True, caller_identity=caller_identity):
             return {"ok": False, "why": "target_unavailable", **self._reconnect_binding()}
         return {"ok": True, "changed": not same, "session": sid[:8]}
@@ -2851,7 +3134,22 @@ class SharedClaudeAgent(Agent):
         except (OSError, ValueError):
             return   # external terminal or legacy managed session; the native IPC is independent of the PTY
         self._watch_terminal(master)
+        self._repaint(39)                # this Screen starts blank: a dialog already open would stay unreadable
+        self.loop.call_later(.3, self._repaint, 40)
+        from . import phone_restart
+        await asyncio.to_thread(phone_restart.launched, self, sid)     # its limits, while it is alive to be asked
         self.host.st.log("shared_pty_reattached", agent=self.kind, session=sid[:8])
+
+    def _repaint(self, rows):
+        import fcntl, signal, struct, termios
+        from . import shared_pty
+        if self.master is not None:
+            with contextlib.suppress(OSError):
+                fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 120, 0, 0))
+                # This PTY is nobody's controlling terminal, so the kernel tells no one about the new size: tell the child our
+                # own helper vouched for (SIGWINCH does nothing to a program that does not ask for it).
+                if isinstance(self.native, shared_pty.Terminal) and self.native.returncode is None:
+                    os.kill(self.native.pid, signal.SIGWINCH)
 
     async def _attach_selected(self, allow_start=True):
         ok = await self._attach_once(allow_start)
@@ -3005,8 +3303,12 @@ class SharedClaudeAgent(Agent):
             native_advisory.clear_held(self.host, self)   # 0378: another process now — unconfirmed, never held for good
         if self.session is not None:
             from . import continuation
-            continuation.invalidate(self)
+            continuation.process_gone(self)
+        if (self.session or {}).get("sessionId") != sid:
+            self._native_last = None     # model / effort / usage of another conversation
         self.session = selected
+        if getattr(self, "_launch_flags", (pid,))[0] != pid:
+            del self._launch_flags       # following a process we did not start: our old copy no longer speaks for it
         generation = self._generation()
         if getattr(self, "bg_live_gen", None) != generation:
             self.bg_live.clear()
@@ -3042,6 +3344,7 @@ class SharedClaudeAgent(Agent):
         if self.healed and self.healed[1] == sid:
             self.healed = None
             self.host.agent_notice(humane.of(self, "shared.reattached", sid=sid[:8]))
+        unanswered.moved(self.host, sid)
         # Refresh the catalogue at attach.
         with contextlib.suppress(Exception):
             await self.refresh_models()
@@ -3080,25 +3383,29 @@ class SharedClaudeAgent(Agent):
     async def observe(self):
         while True:
             try:
+                # First, and with no session attached too: a switch cut off by a restart must not leave its model as the default.
+                if not self.model_guard.clear and not self.native_lock.locked():
+                    await asyncio.to_thread(self.model_guard.restore)
                 if self.session is None:
                     await self.attach()
                 if self.session is not None and self.transcript is not None and self.transcript.is_file():
                     self.read_transcript()
                 if self.session is not None:
-                    live = claude_sessions(self.cfg["dir"], self.session["sessionId"])
-                    exact = live and live[0].get("pid") == self.session.get("pid")
-                    reg = live[0].get("status") if exact else None
+                    row = native_advisory.registry(self)
+                    reg = row.get("status") if row else None
                     if reg != getattr(self, "_reg_status", None):       # 0311: how long the registry has said this
                         self._reg_status, self._reg_since = reg, time.monotonic()
+                    if row and row.get("version"):
+                        self.session["version"] = row["version"]        # `/restart` renews the same process
                     self.validate_session(reg)
-                    native_advisory.watch(self, live[0] if exact else None)
+                    native_advisory.watch(self, row)
+                    self._follow_terminal(row)
+                    await self._readopt_terminal()
                 await self.menu_desk.poll(force=False)
                 session_stuck.tick(self)        # 0311: Stop / the reply card disc become 「恢复会话连接」 while stuck
                 self.read_statusline()
                 self.sync_compacting()
-                if self.model_pending and self.state.status == "idle" and not self.phone_turn and not self.native_lock.locked() \
-                        and (self._pending_task is None or self._pending_task.done()):
-                    self._pending_task = asyncio.create_task(self._apply_pending())
+                self._model_retry()
                 if self._observe_errors:
                     self._observe_errors = 0
                     if self._observe_down and self.status == "down":
@@ -3122,6 +3429,37 @@ class SharedClaudeAgent(Agent):
             if self._startup_reconnect_until and not self.startup_reconnecting():
                 self._finish_startup_reconnect()
             await asyncio.sleep(5 if self.session is None else 0.25 if not self._observe_errors else min(5, 0.25 * 2 ** self._observe_errors))
+
+    def _follow_terminal(self, row):
+        """vr-restart-attach-1222: the owner resumed this very conversation in a terminal while the phone was still on Agent
+        J's background copy of it. The terminal is the one in use: move there and end the copy — at once when the copy
+        cannot go on, else when its turn is over."""
+        now = time.monotonic()
+        if (now - getattr(self, "_follow_at", float("-inf")) < 2 or not native_advisory.owned(self)
+                or getattr(self.host, "agent", None) is not self or self.host.stopped()):
+            return
+        self._follow_at = now
+        sid, pid = self.session["sessionId"], self.session["pid"]
+        if not any(d["pid"] != pid for d in claude_sessions(self.cfg["dir"], sid, True)):
+            return
+        def free(row):
+            return not (self._reconnect_busy() or self._background_active()) or native_advisory.blocked(self, row)
+        if not free(row):
+            return
+        from . import phone_restart
+
+        async def go():
+            found = [d for d in await asyncio.to_thread(phone_restart.terminals, self.host, self.cfg["dir"], sid) if d["pid"] != pid]
+            if not found:
+                return
+            self._follow_at = float("inf")
+            try:
+                res = await phone_restart.run(self.host, target=found[0], still=lambda: self.host.agent is self
+                                              and free(native_advisory.registry(self)))
+            finally:
+                self._follow_at = time.monotonic() + 30
+            self.host.st.log("shared_follow_terminal", session=sid[:8], result="ok" if res.get("ok") else str(res.get("why"))[:24])
+        self.host._bg(go(), "follow_terminal")
 
     def validate_session(self, status):
         if getattr(self, "_retained_turn", False) and status == "idle":
@@ -3976,12 +4314,15 @@ class SharedClaudeAgent(Agent):
         if self.session is None and not await self.attach():
             self._hello_dropped()
             return
+        await self._model_first()
         if not await self.menu_desk.wait_clear():
             self._hello_dropped()
             return
         if not await self._switch_idle():
             self._hello_dropped()
             return
+        while self.native_lock.locked() and not self.halting and self.host.stopped() is not True:
+            await asyncio.sleep(.05)            # keys are going into the terminal's menu right now: no message beside them
         # Cross-session messages need not emit UserPromptSubmit in every native
         # version; the phone turn boundary must also revoke prior risk grants.
         self._risk_reset()
@@ -3991,6 +4332,8 @@ class SharedClaudeAgent(Agent):
         self.phone_seen = self.phone_reply_seen = self.phone_claim = False
         self.phone_anchored, self.streamed, self.flushed = False, [], len(self.turn_texts)
         source = provenance.normalize(getattr(getattr(self, "cur_send", None), "source", None))
+        if provenance.is_owner(source):
+            self._model_old()                   # nothing else ran since the lock was free: still the model that answers
         shared_turn_origin.prepare(self, source)
         self.pending_source = self.native_source = source
         self.pending_text = provenance.body(text, source)   # what the transcript / prompt will show
@@ -4038,6 +4381,7 @@ class SharedClaudeAgent(Agent):
                     native_advisory.unaccepted(self, tid, self.native_busy() or claude_inbound.hold_reason(self.cfg.get("dir")))
                     return
             native_advisory.recovered(self)
+            unanswered.note(self.host, self.cur_send, (self.session or {}).get("sessionId"))
             await self._await_turn_end()
         except asyncio.TimeoutError:
             if await self._idle_reply():
@@ -4059,6 +4403,8 @@ class SharedClaudeAgent(Agent):
             else:
                 self.fail_notice(text)
         finally:
+            if self.phone_reply_seen:
+                unanswered.clear(self.host)
             self.phone_turn = self.phone_claim = False
             self._pending_envelope = None
             native_advisory.turn_ended(self)
@@ -4242,8 +4588,11 @@ class SharedClaudeAgent(Agent):
                 item = self.q.get_nowait()
                 if getattr(self.host, "queue_dropped", None):
                     self.host.queue_dropped(item)
-        # Esc must never answer a native approval dialog.
-        if self.state.status == "waiting":
+        # Esc must never answer a native approval dialog — while one of ours is open for it. With none, in Agent J's own
+        # background terminal, nobody else can: Stop is the owner's word, and Esc there cancels the tool and ends the turn.
+        orphan = (self.state.status == "waiting" and native_advisory.owned(self)
+                  and native_advisory.blocked(self, {"status": getattr(self, "_reg_status", None)}))
+        if self.state.status == "waiting" and not orphan:
             self.cannot_halt(pick(getattr(self.host, "lang", "zh"), "请先处理审批卡片。", "Resolve the approval card first."))
             return False
         if getattr(getattr(self, "menu_desk", None), "current", None):
@@ -4256,12 +4605,15 @@ class SharedClaudeAgent(Agent):
             else:
                 self.cannot_halt(pick(getattr(self.host, "lang", "zh"), "Claude Code 正停在菜单，请在菜单卡片里选择退出。", "Claude Code is in a menu; choose Exit on its card."))
             return False
-        if not busy or not self.session:
+        if not (busy or orphan) or not self.session:
             return busy
         if getattr(self, "_stop_esc_pending", False) or time.monotonic() - getattr(self, "_stop_esc_at", float("-inf")) < 2.0:
             return busy
         if self.native and self.native.pid == self.session["pid"] and self.master is not None:
             os.write(self.master, b"\x1b")
+            if orphan:
+                self.state.end_without_stop()      # a cancelled dialog sends no Stop hook
+                self.native_turn = False
             self._stop_esc_at = time.monotonic()
             self.done.set()
             return True
@@ -4284,13 +4636,14 @@ class SharedClaudeAgent(Agent):
 
     async def stop(self):
         from . import continuation
-        continuation.invalidate(self)
+        continuation.process_gone(self)
         self._clear_texts()
         if self._ready_watch is not None:
             self._ready_watch.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._ready_watch
         await self.menu_desk.stop()
+        await self._model_stop()
         self.meter(model=None, model_name=None, effort=None, ctx=None, h5=None, week=None, source_at=None)
         # Dispose only the actor we launched. Never call Agent.halt on an owner TUI.
         if self.task:

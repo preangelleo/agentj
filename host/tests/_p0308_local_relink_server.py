@@ -19,7 +19,7 @@ async def main():
     if importlib.util.find_spec('agentj.local_record'):
         from agentj import local_record
         local_record.INSTALL_ROOT=root/'install'
-        if mode in ('manifest_swap','manifest_same_bytes_swap'):
+        if mode in ('manifest_swap','manifest_same_bytes_swap','slow_manifest_swap'):
             original_read=local_record.read
             def raced_read(fd,path):
                 raw=original_read(fd,path)
@@ -49,6 +49,55 @@ async def main():
                 finally:os.close(at)
             else:rename(srcfd,src,dstfd,dst)
         bounded_plan._rename_exclusive=altered
+    # A busy computer, without sleeping or luck: the modules' clock jumps an hour at one exact step of the work.
+    late=[0.0]
+    if mode.startswith(('slow_','stale_')):
+        import contextlib,time
+        from agentj import bounded_plan,local_record,local_relink
+        clock=SimpleNamespace(monotonic=lambda:time.monotonic()+late[0]);local_record.time=local_relink.time=clock
+        def after(owner,name,when=lambda *a:True):
+            original=getattr(owner,name)
+            def slowed(*a,**k):
+                result=original(*a,**k)
+                if when(*a):late[0]+=3600;(root/'slow-proof').touch()
+                return result
+            setattr(owner,name,slowed)
+        if mode=='slow_record_stage':after(local_record,'write')
+        if mode in ('slow_record_publish','slow_revoke'):after(bounded_plan,'_rename_exclusive',lambda a,b,c,name:name!='MANIFEST.json')
+        if mode=='slow_manifest_swap':after(local_record,'exchange')
+        if mode=='slow_relink_check':after(local_relink,'journal')
+        if mode=='slow_relink_link':after(os,'symlink')
+        if mode=='slow_revoke':
+            renamed=bounded_plan._rename_exclusive
+            def revoked(*a):renamed(*a);st.remove_device(phone.did)
+            bounded_plan._rename_exclusive=revoked
+        if mode=='stale_approval':
+            lock=st.file_lock
+            @contextlib.contextmanager
+            def waited(name):
+                with lock(name):
+                    if name=='local-patches':late[0]+=3600;(root/'slow-proof').touch()
+                    yield
+            st.file_lock=waited
+    if mode=='power_cut':                    # the host dies right after the record folder is published, before the manifest
+        from agentj import bounded_plan
+        publish=bounded_plan._rename_exclusive
+        def cut(*a):
+            publish(*a)
+            if a[3]!='MANIFEST.json':os._exit(9)
+        bounded_plan._rename_exclusive=cut
+    if mode=='leftover_swap':                # someone replaces the leftover after it was compared
+        from agentj import local_record
+        plain=local_record.write
+        def swapped(fd,path,raw):
+            if path.startswith('.manifest-'):
+                private=root/'.agentj-local';(private/'features/f1').rename(private/'moved-original')
+                (private/'features/f1').mkdir(mode=0o700);(private/'features/f1/unknown.marker').write_text('keep unknown data')
+            return plain(fd,path,raw)
+        local_record.write=swapped
+    if mode=='newer_version':
+        import agentj
+        agentj.__version__='999.0.0'
     if mode=='link_swap':
         original_link=os.symlink
         def replaced_link(src,dst,**kw):
@@ -57,7 +106,7 @@ async def main():
                 fd=kw['dir_fd'];os.rename(dst,'retained-approved-link',src_dir_fd=fd,dst_dir_fd=fd)
                 leaf=os.open(dst,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600,dir_fd=fd);os.write(leaf,b'unknown slot marker');os.close(leaf)
         os.symlink=replaced_link
-    sent=[];host=_owner_host(st,sent);host.ask_ttl=1.5
+    sent=[];host=_owner_host(st,sent);host.ask_ttl=1.5 if mode=='timeout' else 60   # only the unanswered card may expire
     host.agent.proc=SimpleNamespace(pid=os.getpid(),returncode=None);host.agent.tid='fixture-native-thread'
     host.agent.thread={'id':'fixture-native-thread','cwd':str(root/'work'),'sandbox':{'type':'dangerFullAccess'}}
     if mode in ('workspace','read_only'):host.agent.thread['sandbox']={'type':'workspaceWrite' if mode=='workspace' else 'readOnly'}
@@ -106,6 +155,8 @@ async def main():
                 if mode=='revoke':st.remove_device(phone.did)
                 if mode=='wrong_hash':answer=phone.answer(card,True,summary=card['summary']+'changed')
                 await host._app(session,answer)
+                ask=host.asks.get(card['id'])         # refused answer: end the wait now, do not race an expiry
+                if ask is not None and not ask.fut.done():ask.fut.set_result(('deny',None,None,None))
     server=await asyncio.start_unix_server(host.on_ctl,path=str(st.sock_path));watcher=asyncio.create_task(answers())
     print('READY',flush=True)
     try:await server.serve_forever()

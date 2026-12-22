@@ -22,7 +22,7 @@ const METHOD = { token: 'acct.mToken', login: 'acct.mLogin', device: 'acct.mDevi
 let view = null;          // the host's last acct view
 let open = false;         // true while Settings → 备用 AI 账号 is open
 let form = null;          // {harness, id?} — the name field open for a new account (no id) or a rename
-let adding = null;        // {harness, name, seen} — a login flow for a new account is running
+let adding = null;        // {harness, name, route, seen} — a login flow for a new account is running
 let poll = null, loadId = 0, watching = false;
 let addGeneration = 0;   // monotonic even after an attempt ends (adding returns to null)
 let repairing = null;     // the current page's passkey request
@@ -33,7 +33,7 @@ let renaming = null;      // {harness, id} — an acct_rename is in flight
 let deleting = '';        // the id whose removal waits for the owner's answer on the host's confirmation card
 
 const tw = (k, fb) => { const s = t(k); return s === k ? (fb || '') : s; };
-function say(s, danger = false, why = '') {
+function say(s, danger = false, why = '', again = null) {
   const m = el('acct-msg'); if (!m) return;
   m.textContent = s || ''; m.classList.toggle('ardanger', !!danger);
   if (why === 'passkey') {
@@ -41,6 +41,7 @@ function say(s, danger = false, why = '') {
     actions.append(btn(t('p0300.pk.setup'), 'acct-pk-setup', () => scrollToPkRow()));
     m.append(actions);
   }
+  if (again) { const p = mk('span', 'mailbtns'); p.append(btn(t('ar.retry'), 'aj-action--primary acctretry', again)); m.append(p); }
 }
 function whyText(why) { if (why === 'same_account') return t('acct.sameAccountHelp'); if (why === 'unregistered_login') return t('acct.loginMismatchHelp'); return tw('ar.why.' + why, tw('acct.why.' + why, t('acct.failed'))); }
 
@@ -178,11 +179,13 @@ function watchFlow() {
     const account = typeof f?.account === 'string' ? f.account : f?.account?.name;
     const own = f?.kind === adding.harness && account === adding.name;
     if (own) adding.seen = true;
+    const lost = v && !f && adding.seen;      // the service restarted: that run is gone
     const ended = own && adding.seen && (f.stage === 'done' || f.stage === 'failed');
-    if (!ended) return;
-    const ok = f.stage === 'done', name = adding.name;
+    if (!ended && !lost) return;
+    const ok = !lost && f.stage === 'done', { name, harness, route } = adding, why = lost ? t('ar.interrupted') : f.why || t('ar.failed');
     adding = null; stop(); render();
-    notify({kind: ok ? 'success' : 'warn', shape:'rect', text: ok ? t('acct.added', {name}) : (f.why || t('ar.failed')), ms: authrescue.END_MS});
+    say(ok ? '' : why, !ok, '', ok ? null : () => startAdd(harness, route, name));   // stays until the next step, with the way to try again
+    notify({kind: ok ? 'success' : 'warn', shape:'rect', text: ok ? t('acct.added', {name}) : why, ms: authrescue.END_MS});
     if (ok) call({ t: 'acct_get' });   // Only this accepted account flow owns its one timed result notice.
   });
 }
@@ -192,7 +195,7 @@ async function startAdd(harness, route, name) {
   form = null;
   if (!isReady()) { render(); say(t('set.offline'), true); return; }
   ++addGeneration;
-  const attempt = adding = { harness, name, seen: false, accepted: false }; render();   // 添加账号 stays off while this login runs
+  const attempt = adding = { harness, name, route, seen: false, accepted: false }; render();   // 添加账号 stays off while this login runs
   say(t('ar.confirm'));
   clearInterval(poll);
   poll = setInterval(() => {
@@ -280,7 +283,8 @@ async function remove(harness, it) {
   deleting = it.id; render(); say(t('acct.delWait', { name: it.name }));
   try {
     const m = await call({ t: 'acct_del', harness, id: it.id }, LONG);
-    if (owner === loadId && m && m.ok) { say(''); toast(t('acct.deleted', { name: it.name })); }
+    if (owner === loadId && m && m.ok) { say(''); toast(t(m.leftover ? 'acct.deletedLeft' : 'acct.deleted', { name: it.name }), m.leftover ? 6000 : undefined); }
+    else if (owner === loadId && m && m.why === 'io') say(t('acct.delKept', { name: it.name }), true);
   } finally {
     if (owner === loadId) { deleting = ''; render(); }
   }

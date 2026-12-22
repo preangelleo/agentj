@@ -3,6 +3,7 @@ import _hermetic  # noqa: F401,I001
 
 import asyncio
 from contextlib import ExitStack
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -18,9 +19,19 @@ from unittest.mock import AsyncMock, patch
 from agentj import __version__, names, restart_gate, service, service_recovery, shared, shared_pty
 from agentj.serve import Host
 from agentj.state import State
+from _pty_host import as_host
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'release'))
-import local_install
+
+
+def load_local_install():
+    try:
+        return import_module('local_install')
+    except ModuleNotFoundError as exc:
+        if exc.name != 'local_install':
+            raise
+        raise RuntimeError('gray cutover requires release/local_install.py from the matching full checkout') from exc
+
 
 SID = '11111111-1111-4111-8111-111111111111'
 UNIT = 'agentj-fixture.service'
@@ -52,37 +63,44 @@ def setUpModule():     # 0.31.7 (co-086342): these cases pin the single-sample l
 
 @unittest.skipUnless(sys.platform == 'linux', 'Linux systemd cutover')
 class LegacyResume(unittest.IsolatedAsyncioTestCase):
+    @as_host
     async def test_old_pty_cutover_at_deadline_automatically_resumes(self):
         for entry in ('package', 'gray'):
             with self.subTest(entry=entry):
                 await self.cutover(entry, 'owned_pty')
 
+    @as_host
     async def test_work_after_final_idle_sample_automatically_resumes(self):
         for entry in ('package', 'gray'):
             with self.subTest(entry=entry):
                 await self.cutover(entry, 'after_idle')
 
+    @as_host
     async def test_slow_final_probe_cannot_extend_the_legacy_deadline(self):
         for scenario in ('slow_probe', 'slow_manager'):
             for entry in ('package', 'gray'):
                 with self.subTest(entry=entry, scenario=scenario):
                     await self.cutover(entry, scenario)
 
+    @as_host
     async def test_fragmented_control_reply_uses_one_timeout(self):
         for entry in ('package', 'gray'):
             with self.subTest(entry=entry):
                 await self.cutover(entry, 'fragmented_reply')
 
+    @as_host
     async def test_scope_query_failure_does_not_defer_the_legacy_cutover_forever(self):
         for entry in ('package', 'gray'):
             with self.subTest(entry=entry):
                 await self.cutover(entry, 'scope_query_failed')
 
+    @as_host
     async def test_legacy_wait_ends_early_on_idle(self):
         for entry in ('package', 'gray'):
             with self.subTest(entry=entry):
                 await self.cutover(entry, 'becomes_idle')
 
+    @as_host
     async def test_modern_and_replaced_generations_never_force_restart(self):
         for scenario in ('modern_busy', 'replaced'):
             for entry in ('package', 'gray'):
@@ -120,6 +138,7 @@ class LegacyResume(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(phases, ['running', 'waiting', 'ok'])
 
     async def cutover(self, entry, scenario):
+        local_install = load_local_install() if entry == 'gray' else None
         with TemporaryDirectory(prefix='f3-', dir='/tmp') as directory:
             root = Path(directory)
             executable = root / 'claude-stub'
@@ -130,7 +149,8 @@ class LegacyResume(unittest.IsolatedAsyncioTestCase):
             st.set_agent_session('claude', SID)
             master, slave = os.openpty()
             with patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': str(root / 'claude'),
-                                         'AGENTJ_CLAUDE_BIN': str(executable)}):
+                                         'AGENTJ_CLAUDE_BIN': str(executable), 'HOME': str(root),
+                                         'AGENTJ_STATE_DIR': str(root)}):
                 transcript = shared.claude_transcript(str(root), SID)
                 transcript.parent.mkdir(parents=True)
                 transcript.touch()
@@ -143,7 +163,7 @@ class LegacyResume(unittest.IsolatedAsyncioTestCase):
                             break
                         await asyncio.sleep(.02)
                     self.assertEqual([r['pid'] for r in shared.claude_sessions(str(root), SID, True)], [old.pid])
-                    await self.install_and_attach(entry, scenario, st, old)
+                    await self.install_and_attach(entry, scenario, st, old, local_install)
                 finally:
                     if old.poll() is None:
                         old.kill()
@@ -152,10 +172,10 @@ class LegacyResume(unittest.IsolatedAsyncioTestCase):
                     shared_pty.shutdown(root)
                     shared.REBOOT_TRIED.discard(SID)
 
-    async def install_and_attach(self, entry, scenario, st, old):
+    async def install_and_attach(self, entry, scenario, st, old, local_install):
         root = st.root
-        backend = local_install.Backend(state=root, service=UNIT)
-        gate = restart_gate if entry == 'package' else local_install.restart_gate()
+        backend = local_install.Backend(state=root, service=UNIT) if local_install else None
+        gate = local_install.restart_gate() if local_install else restart_gate
         previous = str(os.getpid())
         proc = root / 'proc' / previous
         proc.mkdir(parents=True)
@@ -265,17 +285,20 @@ class LegacyResume(unittest.IsolatedAsyncioTestCase):
             with ExitStack() as stack, \
                     patch.object(gate, 'PROC_ROOT', root / 'proc'), \
                     patch.object(gate, 'time', SimpleNamespace(monotonic=lambda: now, sleep=tick, time=time.time)), \
-                    patch.object(service, '_systemctl', side_effect=manager), \
-                    patch.object(local_install, 'run', side_effect=lambda argv, **kw: manager(*argv[2:], **kw).stdout), \
-                    patch.object(backend, 'properties', side_effect=lambda **_: {
-                        'ActiveState': 'active', 'MainPID': pid(), 'NRestarts': '0'}):
+                    patch.object(service, '_systemctl', side_effect=manager):
+                if backend is not None:
+                    stack.enter_context(patch.object(local_install, 'run',
+                                                    side_effect=lambda argv, **kw: manager(*argv[2:], **kw).stdout))
+                    stack.enter_context(patch.object(backend, 'properties', side_effect=lambda **_: {
+                        'ActiveState': 'active', 'MainPID': pid(), 'NRestarts': '0'}))
                 if scenario == 'fragmented_reply':
                     stack.enter_context(patch.object(socket, 'socket', side_effect=lambda *_: FragmentedSocket()))
                 else:
                     stack.enter_context(patch.object(names, 'ctl_call',
                                                     side_effect=lambda _st, request, _timeout, **_: ctl(request)))
-                    stack.enter_context(patch.object(local_install, 'ctl',
-                                                    side_effect=lambda _path, request, **_: ctl(request)))
+                    if backend is not None:
+                        stack.enter_context(patch.object(local_install, 'ctl',
+                                                        side_effect=lambda _path, request, **_: ctl(request)))
                 if entry == 'package':
                     return service_recovery.restart_systemd(st, UNIT)
                 return backend.restart()
@@ -306,27 +329,29 @@ class LegacyResume(unittest.IsolatedAsyncioTestCase):
             'session_mode': 'shared', 'shared_session_id': SID, 'high_risk_warnings': False})
         agent.loop = asyncio.get_running_loop()
         server = await asyncio.start_unix_server(host.on_ctl, path=str(st.sock_path))
-        async with server:
-            with patch.object(agent, 'prepare_channel', new=AsyncMock()), \
-                    patch.object(agent, 'refresh_models', new=AsyncMock()), \
-                    patch.object(st, 'log', wraps=st.log) as audit:
-                before = host._status_msg()
-                self.assertIs(before['session_help'], False)
-                self.assertTrue(await agent.attach(), (restarts, audit.call_args_list))
-                frame = host._status_msg()
-                self.assertIs(frame['session_help'], False)
-                self.assertEqual(agent.session['sessionId'], SID)
-                self.assertNotEqual(agent.session['pid'], old.pid)
-                self.assertEqual(frame['s'], 'idle')
-                self.assertIsNone(restart_gate.cutover_session(root))
-                audit.assert_any_call('shared_reboot_resume', agent='claude', how='resume_after_upgrade',
-                                      result='same', session=SID[:8])
-                audit.assert_any_call('agent_reconnect', result='ok')
-                print(json.dumps({'entry': entry, 'scenario': scenario, 'old_pid': old.pid,
-                                  'new_pid': agent.session['pid'], 'session': SID,
-                                  'frames': [{'s': before['s'], 'session_help': before['session_help']},
-                                             {'s': frame['s'], 'session_help': frame['session_help']}]}), flush=True)
-        agent._close_terminal()
+        try:
+            async with server:
+                with patch.object(agent, 'prepare_channel', new=AsyncMock()), \
+                        patch.object(agent, 'refresh_models', new=AsyncMock()), \
+                        patch.object(st, 'log', wraps=st.log) as audit:
+                    before = host._status_msg()
+                    self.assertIs(before['session_help'], False)
+                    self.assertTrue(await agent.attach(), (restarts, audit.call_args_list))
+                    frame = host._status_msg()
+                    self.assertIs(frame['session_help'], False)
+                    self.assertEqual(agent.session['sessionId'], SID)
+                    self.assertNotEqual(agent.session['pid'], old.pid)
+                    self.assertEqual(frame['s'], 'idle')
+                    self.assertIsNone(restart_gate.cutover_session(root))
+                    audit.assert_any_call('shared_reboot_resume', agent='claude', how='resume_after_upgrade',
+                                          result='same', session=SID[:8])
+                    audit.assert_any_call('agent_reconnect', result='ok')
+                    print(json.dumps({'entry': entry, 'scenario': scenario, 'old_pid': old.pid,
+                                      'new_pid': agent.session['pid'], 'session': SID,
+                                      'frames': [{'s': before['s'], 'session_help': before['session_help']},
+                                                 {'s': frame['s'], 'session_help': frame['session_help']}]}), flush=True)
+        finally:
+            await agent._drop_native()
 
 
 if __name__ == '__main__':

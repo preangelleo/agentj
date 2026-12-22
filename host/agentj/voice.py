@@ -29,7 +29,7 @@ import urllib.error
 from websockets.exceptions import InvalidStatus, ConnectionClosed
 import uuid
 import sys
-from . import preference_values as p
+from . import owner_tool, preference_values as p
 try:
     from .preference_checks import asr_endpoint, tts_options
 except ImportError:
@@ -146,7 +146,7 @@ def _command_audio(text,cfg,timeout,card_kind=None,trigger=None):
     with tempfile.TemporaryDirectory(prefix='agentj-speech-') as tmp:
         output=pathlib.Path(tmp)/'speech.wav'
         args=[a.replace('{output}',str(output)) for a in p.get(cfg,'voice.tts.command')]
-        args[0]=os.path.expanduser(args[0])
+        args[0]=owner_tool.command(args[0]) or args[0]
         from .custom_tts import header_names
         env = _command_env()
         for name in header_names(p.get(cfg, "voice.tts.custom", {})):
@@ -226,7 +226,7 @@ def validate_runtime(cfg, *, telegram_enrolled=None, environment="CLI", tts_key=
     if command_selected:
         args=p.get(cfg,'voice.tts.command',[])
         if not args or not any('{output}' in a for a in args[1:]):raise p.ConfigError('voice.tts.command','configure argv with {output}; UTF-8 text arrives on stdin')
-        if not shutil.which(os.path.expanduser(args[0])):raise p.ConfigError('voice.tts.command','local speech executable is missing or not executable')
+        if not owner_tool.command(args[0]):raise p.ConfigError('voice.tts.command','local speech executable is missing or not executable')
     for kind in ('asr','tts'):
         if p.get(cfg, f'voice.{kind}.mode') != 'cloud':
             continue
@@ -237,7 +237,7 @@ def validate_runtime(cfg, *, telegram_enrolled=None, environment="CLI", tts_key=
         if not has:
             from .service import missing_key_message
             raise p.ConfigError(f'voice.{kind}.key_env',missing_key_message(name,environment))
-    if p.get(cfg,'voice.tts.mode')=='host' and not command_selected and not (shutil.which('say') or shutil.which('espeak-ng')):
+    if p.get(cfg,'voice.tts.mode')=='host' and not command_selected and not (shutil.which('say') or owner_tool.which('espeak-ng')):
         raise p.ConfigError('voice.tts.mode','host speech engine not installed; choose phone or install OS speech')
 
 def hardware():
@@ -624,12 +624,12 @@ def synthesize(text,cfg,timeout=60, *, source=None, provider_key=None, card_kind
     import tempfile
     with tempfile.TemporaryDirectory(prefix='agentj-speech-') as tmp:
         output=pathlib.Path(tmp)/'speech.wav'
-        exe=shutil.which('espeak-ng')
+        exe=owner_tool.which('espeak-ng')
         if exe:
             args=[exe,'-w',str(output),'-s',str(int(175*p.get(cfg,'voice.tts.rate')))]
             if voice:args+=['-v',voice]
             args+=['--stdin']
-            res=subprocess.run(args,input=text.encode(),capture_output=True,timeout=timeout)
+            res=subprocess.run(args,input=text.encode(),capture_output=True,timeout=timeout,env=owner_tool.env(exe))
         else:
             exe=shutil.which('say')
             if not exe:raise p.ConfigError('voice.tts.mode','no host speech engine')

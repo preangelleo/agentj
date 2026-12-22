@@ -59,7 +59,7 @@ async def io(host, fn, *args, **kw):
             return
         (name, _), turn = notice
         notice = None
-        if host.hist.get(turn["id"]) is turn:
+        if turn and host.hist.get(turn["id"]) is turn:      # no page: nothing to put away, never fail the caller's work
             # Return the same page to activity. An ended wait does not imply consent.
             text = (f"Agent J is no longer waiting to access the {name} folder."
                     if host.lang == "en" else f"Agent J 不再等待访问「{FOLDERS[name]}」文件夹。")
@@ -85,10 +85,9 @@ async def io(host, fn, *args, **kw):
             f'如果 Mac 弹出权限提示，请在电脑上确认允许 Agent J 访问「{FOLDERS[name]}」文件夹。')
 
         # An independent system notice must not consume a pending agent reply or login.
-        entry = host._remember("notice", text)
-        host._post(host._send_legacy, lambda s: host._render(entry, s))
-        # A plain sys turn belongs to background activity. Use the existing inline info card.
-        turn = host.hist_add({"k": "sys", "local": True, "text": ""}, text, "done", card={"kind": "info"})
+        # A plain sys turn belongs to background activity. The folder_wait kind uses the existing inline info card.
+        from . import local_service_notice
+        turn = host.hist.get(local_service_notice.host_notice(host, "folder_wait", text))
         notice = (current, turn)
 
     timer = loop.call_later(_WAIT, check)

@@ -252,8 +252,10 @@ class Chain(unittest.TestCase):
         self.env = {"AGENTJ_OPENCODE_BIN": str(wrapper), "FAKE_OC_LOG": str(self.log), "FAKE_OC_ENV_LOG": str(self.envlog),
                     "FAKE_OC_STORE": str(self.work / ".oc-store.jsonl"), "AGENTJ_TEST_OC_WATCH": "1",
                     "XDG_DATA_HOME": str(self.data), "XDG_CONFIG_HOME": str(root / "cfg")}
-        self.saved = {k: os.environ.get(k) for k in self.env}
+        self.saved = {k: os.environ.get(k) for k in (*self.env, "NO_PROXY", "no_proxy")}
         os.environ.update(self.env)
+        for k in ("NO_PROXY", "no_proxy"):      # the machine's own bypass list is merged into the serve's (proxy.py)
+            os.environ.pop(k, None)
         fenced = fence.problem(self.st, str(self.work)) is None
         self.st.set_agent_config("opencode", str(self.work), fence=fenced)
         prefs.ensure()

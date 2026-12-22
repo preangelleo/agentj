@@ -1,4 +1,4 @@
-import { observeSpecial, visible } from './card-receipt.js';
+import { observeSpecial, visible, visibleText } from './card-receipt.js';
 import { sudoRows, verificationRows, attachSpecial, canSpecialApprove, decorateSpecial, forgetSpecial, refreshSpecialVisibility } from './approval-special541.js';
 import { authOf, paintAuth } from './authcard.js';
 import {phoneConfirmation} from './tvremote.js';
@@ -237,7 +237,7 @@ export function add(m, hostSignsCwd = false) {
     }, () => {
       const active = cards.get(m.id);
       const action = root.querySelector(active?.approval_v === 2 ? '.auth-action541' : '#elev-rows .purpose');
-      return shownId === m.id && canSpecialApprove(active) && visible($('elev-title')) && visible(action);
+      return shownId === m.id && canSpecialApprove(active) && visibleText($('elev-title')) && visible(action);
     });
   }
 }

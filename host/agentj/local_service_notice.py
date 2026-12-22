@@ -6,6 +6,7 @@ remain data; the host's system wrapper grants no owner authority.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-SUPPORT_SHA256 = 'ccd91162b87844c8341b4f5893a897c2f189a60320093a76e7d113fa923c4bae'
+SUPPORT_SHA256 = '8566b3681e24bb2e62ecafbe19407578bc92d782726528383db3ef723e426a03'
 UNIT = 'support-desk.service'
 MAIL_SHA256 = '84e1aa0e253915fe490b47626f58540fc7a32b4e33636e8fdb4f7a764cb9488e'
 PROFILES = {UNIT: ('support_desk.py', ('active',)),
@@ -125,8 +126,28 @@ def pin_alarm(host, info, *, day=None, now=time.monotonic):
     return told == 'agent'
 
 
+# Host-composed writes to the main conversation. The kind fixes how the write looks; a caller chooses only the words.
+# No kind has a card with buttons, an owner source or a permission. A Send keeps its caller's own source.
+PAGES = {'attachment_retry': {}, 'busy_wait': {'via': 'auto', 'name': 'agentj'}, 'owner_file': {'via': 'auto', 'name': 'Agent J'}}
+NOTICES = {'attachment_failed': {}, 'folder_wait': {'local': True, 'apart': True, 'card': {'kind': 'info'}}}
+
+
+def _write(host, src):
+    return host.hist_add(src, '', 'open')
+
+
 def _reserve(host, src):
-    return host.hist_add(src, '', 'open')['id']
+    return _write(host, src)['id']
+
+
+def open_page(host, kind, text=''):
+    """The open page a host-composed Send answers on. An unknown kind raises KeyError before anything is written."""
+    return _write(host, {'k': 'agent', **PAGES[kind], 'text': text})
+
+
+def host_notice(host, kind, text):
+    """One finished system line through Host.agent_notice. Returns its page id."""
+    return host.system_notice(text, **copy.deepcopy(NOTICES[kind]))   # the page keeps its card: never share the table's
 
 
 def _submit(host, page, body):

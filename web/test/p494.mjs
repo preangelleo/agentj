@@ -6,6 +6,21 @@ import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
 import {launch,newPage,navigate,waitFor,waitState,evaluate,shoot} from './browser.mjs';
 const out=process.env.P494_OUT?new URL(process.env.P494_OUT.replace(/\/$/,'')+'/',new URL('file://'+process.cwd()+'/')):new URL('../../../reports/qa/p494/',import.meta.url);mkdirSync(out,{recursive:true});
+// ADR-P0331 / P0335 (0.30.21+): system and automation records left the main timeline for 「后台动态」 (command menu →
+// /background). Opens that page, expands one record and copies its reply the way an owner does (select + Ctrl+C).
+async function backgroundRecord(p,id,shot){
+ await evaluate(p,`document.getElementById('slashBtn').click()`);await waitFor(p,`!!document.getElementById('backgroundCommandEntry')`);
+ await evaluate(p,`document.getElementById('backgroundCommandEntry').click()`);
+ await waitFor(p,`!document.getElementById('silent').hidden && !!document.querySelector('#silentList details[data-id="${id}"]')`);
+ const r=await evaluate(p,`(()=>{const d=document.querySelector('#silentList details[data-id="${id}"]');if(!d.open)d.querySelector('summary').click();d.scrollIntoView({block:'nearest'});
+  const said=d.querySelector('.rep:not(.pre)')||d.querySelector('.l'),g=document.createRange(),s=getSelection();g.selectNodeContents(said);s.removeAllRanges();s.addRange(g);
+  return {title:document.getElementById('silentTitle').textContent,source:d.querySelector('.s').textContent,line:d.querySelector('.l').textContent,input:d.querySelector('.full')?.textContent??'',pre:d.querySelector('.rep.pre')?.textContent??'',reply:said.textContent}})()`);
+ for(const type of ['keyDown','keyUp'])await p.send('Input.dispatchKeyEvent',{type,key:'c',code:'KeyC',windowsVirtualKeyCode:67,modifiers:2,...(type==='keyDown'?{commands:['copy']}:{})});
+ r.copied=(await evaluate(p,`navigator.clipboard.readText()`)).replace(/\r\n/g,'\n');
+ if(shot)writeFileSync(shot,await shoot(p,''));
+ await evaluate(p,`document.getElementById('silentClose').click()`);await waitFor(p,`document.getElementById('silent').hidden`);
+ return r;
+}
 const web=await startWebServer(),fake=await startFakeHost(),B=await launch();const checks=[];
 try {
  for (const lang of ['zh','en']) {
@@ -14,9 +29,11 @@ try {
   for (const stage of ['before','after']) {
    const text=stage==='before' ? (lang==='zh'?'没清成：桌面终端未提供安全输入通道（no_exact_pane）':'No change: the desktop terminal has no safe input channel (no_exact_pane)') :
     (lang==='zh'?'没清成：无法安全控制这段桌面对话。请在 Agent J 主机上当前的 Claude Code 终端运行 /compact；以后可在手机设置中把「会话模式」改为「独立会话」，由 Agent J 管理新会话。':'No change: this desktop conversation cannot be controlled safely. Run /compact in its Claude Code terminal on the computer; for future phone controls, choose Use a separate session in Settings so Agent J manages the new session.');
-   await fake.addTurn({k:'sys',text:''},text,'done');await waitFor(p,`document.getElementById('words').textContent.includes(${JSON.stringify(stage==='before'?'no_exact_pane':'Claude Code')})`,5000);
-   if(stage==='after') assert.equal(await evaluate(p,`document.getElementById('words').textContent.includes('no_exact_pane')`),false);
-   writeFileSync(new URL(`${stage}-compact-${lang}.png`,out),await shoot(p,''));
+   // A plain system notice is read in 「后台动态」; only the notices with a recovery button below stay on the main page.
+   const t=await fake.addTurn({k:'sys',text:''},text,'done'),r=await backgroundRecord(p,t.id,new URL(`${stage}-compact-${lang}.png`,out));
+   assert.ok(r.reply.endsWith(text)&&r.copied.endsWith(text),'the whole notice, readable and copyable '+JSON.stringify(r));
+   assert.equal(r.reply.includes('no_exact_pane'),stage==='before');
+   assert.equal(await evaluate(p,`document.getElementById('pg').textContent`),'0 / 0','no main page for it');
   }
   for (const stage of ['before','after']) {
    const note=stage==='before'?(lang==='zh'?'OpenCode 还没准备好，这条消息没有交给它。':'OpenCode is not ready. Your message was not delivered.'):
@@ -29,7 +46,8 @@ try {
 
    if(stage==='after'){
     for(const wanted of ['PATH','HOME','AJ_START_OPENCODE_LISTEN','unknown']) assert.equal(await evaluate(p,`document.getElementById('words').textContent.includes(${JSON.stringify(wanted)})`),true,'unknown guidance retains '+wanted);
-    for(const unwanted of ['agentj provider ark','agentj provider bailian','Kimi']) assert.equal(await evaluate(p,`document.getElementById('words').textContent.includes(${JSON.stringify(unwanted)})`),false,'unknown cause never infers provider trouble: '+unwanted);
+    // The Ark path is the registry's current one (ai_route.domestic_routes); `agentj provider ark` is no longer offered.
+    for(const unwanted of ['agentj agent switch opencode --preset ark --plan agent','agentj provider bailian','Kimi']) assert.equal(await evaluate(p,`document.getElementById('words').textContent.includes(${JSON.stringify(unwanted)})`),false,'unknown cause never infers provider trouble: '+unwanted);
    }
    writeFileSync(new URL(`${stage}-startup-${lang}.png`,out),await shoot(p,''));
   }
@@ -39,7 +57,7 @@ try {
    await waitFor(p,`document.getElementById('words').textContent.includes(${JSON.stringify(note.split('\n')[0])})`,5000);
    assert.equal(await evaluate(p,`!!document.querySelector('#cmdx [data-recovery="restart_session"]')`),true);
    for(const wanted of ['PATH','HOME'])assert.equal(await evaluate(p,`document.getElementById('words').textContent.includes(${JSON.stringify(wanted)})`),true);
-   for(const provider of ['agentj provider ark','agentj provider bailian','Kimi'])assert.equal(await evaluate(p,`document.getElementById('words').textContent.includes(${JSON.stringify(provider)})`),reason!=='auth','actual structured reason controls provider guidance: '+reason+'/'+provider);
+   for(const provider of ['agentj agent switch opencode --preset ark --plan agent','agentj provider bailian','Kimi'])assert.equal(await evaluate(p,`document.getElementById('words').textContent.includes(${JSON.stringify(provider)})`),reason!=='auth','actual structured reason controls provider guidance: '+reason+'/'+provider);
    writeFileSync(new URL(`structured-${reason}-startup-${lang}.png`,out),await shoot(p,''));
   }
   checks.push(lang+': compact recovery, original unknown startup guidance, actual network/region provider guidance and auth negative visible');

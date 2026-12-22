@@ -23,6 +23,7 @@ import argparse
 import asyncio
 import contextlib
 import datetime as dt
+import functools
 import json
 import os
 import pathlib
@@ -65,11 +66,17 @@ def _cut(s, n=EXCERPT) -> str:
     return s if len(s) <= n else s[:n] + "…"
 
 
+@functools.lru_cache(maxsize=512)
+def _excerpt(text: str) -> str:
+    """Redact the whole text, then cut. Cached: refresh_index runs on the event loop at every history change."""
+    from .privacy import redact
+    return _cut(redact(text))
+
+
 def search(turns, query: str = "", days: float | None = None, date: str | None = None, limit: int = LIMIT,
            now: float | None = None) -> list[dict]:
     """turns: iterable of (turn, archived). Every word of the query (case-insensitive) must appear in the page (the user's
     words, the reply, the sender's name). Newest first. Excerpts are redacted."""
-    from .privacy import redact
     words = [w.casefold() for w in (query or "").split() if w][:20]
     now = time.time() if now is None else now
     since = now - days * 86400 if isinstance(days, (int, float)) and days > 0 else None
@@ -84,15 +91,19 @@ def search(turns, query: str = "", days: float | None = None, date: str | None =
             continue
         if date and _day(ts) != date:
             continue
-        hay = " ".join(str(x) for x in (src.get("text"), reply.get("text"), src.get("name")) if isinstance(x, str)).casefold()
-        if not all(w in hay for w in words):
-            continue
+        if words:
+            hay = " ".join(str(x) for x in (src.get("text"), reply.get("text"), src.get("name")) if isinstance(x, str)).casefold()
+            if not all(w in hay for w in words):
+                continue
         seen.add(t["id"])
         out.append({"id": t["id"], "ts": int(ts), "time": dt.datetime.fromtimestamp(ts / 1000).strftime("%Y-%m-%d %H:%M")
-                    if ts else "", "who": _who(src), "said": _cut(redact(src.get("text") if isinstance(src.get("text"), str) else "")),
-                    "reply": _cut(redact(reply.get("text") if isinstance(reply.get("text"), str) else "")), "archived": archived})
+                    if ts else "", "who": _who(src), "said": src.get("text") if isinstance(src.get("text"), str) else "",
+                    "reply": reply.get("text") if isinstance(reply.get("text"), str) else "", "archived": archived})
     out.sort(key=lambda h: (h["ts"], h["id"]), reverse=True)
-    return out[:max(1, min(int(limit or LIMIT), LIMIT_MAX))]
+    out = out[:max(1, min(int(limit or LIMIT), LIMIT_MAX))]
+    for h in out:                       # only what is returned is redacted, never the whole history
+        h["said"], h["reply"] = _excerpt(h["said"]), _excerpt(h["reply"])
+    return out
 
 
 def _read(path) -> list[dict]:

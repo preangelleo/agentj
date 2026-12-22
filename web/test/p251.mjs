@@ -40,7 +40,7 @@ async function geom(p){return p.evaluate(()=>{
 try{
  for(const [engine,type]of [['Chromium',chromium],['WebKit',webkit]].filter(([e])=>!process.env.P251_ENGINE||e===process.env.P251_ENGINE)){
   console.log('START',engine);
-  const browser=await type.launch(engine==='Chromium'?{executablePath:'/usr/bin/chromium',args:['--no-sandbox','--disable-background-networking','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']}:{ });
+  const browser=await type.launch(engine==='Chromium'?{executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox','--disable-background-networking','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']}:{ });
   try{
    for(const w of [280,320,360,393,768,1440])for(const scheme of ['light','dark']){
     console.log(engine,w,scheme);
@@ -88,7 +88,7 @@ try{
      // P422: the system bars are Sooty #141414 on every page (settings included); the settings page itself stays #2c2b26
      const c=await chrome();assert.equal(c.meta,'#141414');assert.equal(c.bg,'rgb(44, 43, 38)');
      await p.locator('#keysBtn').click();await p.waitForTimeout(150);assert.equal((await chrome()).meta,'#141414');
-     assert.ok(await p.locator('#keysCols').textContent().then(t=>t.includes('Alt')&&t.includes('升级主机')));
+     assert.ok(await p.locator('#keysCols').textContent().then(t=>t.includes('Alt')&&t.includes('升级 Agent J 主机')));
      await p.screenshot({path:`${OUT}/settings-${engine}-${w}-${scheme}.png`});
      await p.keyboard.press('Escape');await p.keyboard.press('Escape');await p.waitForTimeout(150);
      assert.equal(await p.evaluate(()=>document.getElementById('settings').hidden),true);

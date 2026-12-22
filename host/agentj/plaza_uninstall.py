@@ -287,9 +287,12 @@ def prepare(st, name, harness=None, *, recover=True):
 
 
 @_fixed_boundary
-def commit(st, snapshot, live):
+def commit(st, snapshot, live, fresh=None):
+    """fresh() limits how long an approval may wait before work starts; it is checked once, before any disk effect
+    (recovery of an earlier uninstall included). After that only live() counts: a slow computer is not a changed authority."""
     from . import market_guard
     with st.file_lock('plaza-installed'):
+        if fresh is not None and not fresh(): raise Refused('authority_changed')
         try: fd = _state(st)
         except FileNotFoundError: raise Refused('not_installed') from None
         try:
@@ -376,15 +379,15 @@ async def handle(host, req, emit=None):
         until = time.monotonic()+min(30,host.ask_ttl)
         envelope = proof.get('envelope') or {}
         def live():
-            return (proof_ok and time.monotonic()<=until
-                    and (not envelope or envelope.get('expires_at',0)>=time.time())
-                    and request is not None and request.worker_live() and host.agent is agent and str(host.hist.epoch)==epoch
+            return (proof_ok and request is not None and request.worker_live() and host.agent is agent and str(host.hist.epoch)==epoch
                     and card_turn.live(host,authority) and not host.stopped() and not host.stopping.is_set()
                     and answer.get('ok') is True and proof.get('device') and proof.get('sign_pub')
                     and host.st.sign_key(proof['device'])==proof['sign_pub'])
+        def fresh():
+            return time.monotonic()<=until and (not envelope or envelope.get('expires_at',0)>=time.time())
         if not answer.get('ok') or not proof.get('device'):
             raise Refused(answer.get('why') or 'no_signature')
-        return await asyncio.to_thread(commit,host.st,snapshot,live)
+        return await asyncio.to_thread(commit,host.st,snapshot,live,fresh)
     except Refused as exc:
         reason = str(exc)
     except (PlazaError, OSError, ValueError, TypeError):

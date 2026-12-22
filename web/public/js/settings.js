@@ -18,7 +18,7 @@ import VERSION from '../version.js';
 import { RelayMD } from './md.js';
 import { t, fillText, onLang } from './t.js';
 import { el, noticeSheet, notify, confirmSheet, toast, toastAction } from './ui.js';
-import { ask1, channel, isReady, peer, randHex, sendApp } from './session.js';
+import { ask1, channel, done, gen, isReady, peer, randHex, request, sendApp } from './session.js';
 import * as push from './push.js';
 import * as sfx from './sfx.js';
 import * as cues from './cues.js';   // P575: one switch per state / all-done sound (phone-local)
@@ -249,6 +249,48 @@ export async function setPref(key, value) {
   else { say(t('set.offline'), false, 'set.offline'); prefFail = { kind: 'offline' }; }
   render();
   return false;
+}
+// Reply buttons (actbtn.js) and Settings share these writes. A button's write opens no sheet and prints no command, and an
+// uncertain send is never repeated: sent without an answer → `unknown`.
+function prefDirect(key, value, g = gen()) {
+  if (!g || gen() !== g) return Promise.resolve({ state: 'offline' });
+  if (!prefSettable(key)) return Promise.resolve({ state: 'unsupported' });
+  return new Promise((resolve) => {
+    let sent = false, timer;
+    const finish = (state, detail = '') => { clearTimeout(timer); if (r) done(r); resolve({ state, detail }); };
+    const r = request({ t: 'pref_set', key, value }, (m) => {
+      if (m.t === 'pref_res') finish(m.ok === true ? 'success' : 'failed', m.ok === true ? '' : problemText(m.problem));
+      else if (m.t === 'offline') finish(sent ? 'unknown' : 'offline');
+    }, g, () => { sent = true; });
+    if (!r) finish('offline');
+    else timer = setTimeout(() => finish('unknown'), 8000);
+  });
+}
+const pickTheme = (value) => { applyThemeLocal(value); render(); return setPref('appearance.theme', value); };
+export async function themeDirect(value) {
+  const res = await prefDirect('appearance.theme', value);
+  if (res.state === 'success') { applyThemeLocal(value); render(); }
+  return res;
+}
+export const speakDirect = (value) => prefDirect('voice.speak_replies', value === 'on');
+const pickUpdates = async (value) => { if (await setPref('updates.auto_install', value === 'auto')) await setPref('updates.mode', value); };
+export async function updatesDirect(value) {
+  const g = gen();
+  if (g && !prefSettable('updates.mode')) return { state: 'unsupported' };
+  const first = await prefDirect('updates.auto_install', value === 'auto', g);
+  if (first.state !== 'success') return first;
+  const last = await prefDirect('updates.mode', value, g);
+  return last.state === 'success' ? last : { ...last, state: 'unknown' };   // the first key is saved: never 「没有执行」
+}
+/** 「检查并升级」 from a reply: this phone's own signed /update at once; the host's own page says how it went. */
+export async function upgradeDirect() {
+  if (!isReady() || !H.upgradeDirect) return { state: 'offline' };
+  try { return { state: await H.upgradeDirect() ? 'success' : 'offline' }; } catch { return { state: 'offline' }; }   // it throws only before the socket
+}
+/** 「更新并刷新网页」 from a reply: the result is noted before the page goes away. */
+export async function refreshDirect(_value, ui) {
+  const ok = await refreshApp({ beforeReload: () => { ui.keep('success'); return true; } });
+  return ok ? { state: 'success' } : { state: 'failed' };
 }
 /** P320: saved, but it takes effect after a reload (isolation, Docker, warnings …): one Noir notice — title on top, the
  *  words below, 「Reload」 on the right. Reload = the host's /reload (no serve restart); 「稍后」 leaves it for ≡ /reload. */
@@ -511,7 +553,9 @@ function renderHb(on, n) {
   const sel = el('set-hb-every');
   for (const o of sel.options) if (o.value !== 'custom') o.textContent = hbText(Number(o.value));
   const preset = HB_STEPS.includes(n);
-  if (document.activeElement !== sel && !(sel.value === 'custom' && !el('set-hb-custom').hidden && !preset)) sel.value = preset ? String(n) : 'custom';
+  // A repaint (the host's settings arriving) must not take the custom field away while the owner is typing in it.
+  const custom = sel.value === 'custom' && !el('set-hb-custom').hidden && (!preset || document.activeElement === el('set-hb-custom-n'));
+  if (document.activeElement !== sel && !custom) sel.value = preset ? String(n) : 'custom';
   el('set-hb-custom').hidden = sel.value !== 'custom';
   if (document.activeElement !== el('set-hb-custom-n')) el('set-hb-custom-n').value = String(n);
   sel.disabled = !on; el('set-hb-custom-n').disabled = !on;
@@ -1027,11 +1071,7 @@ export function configure(hooks) {
   el('settings').addEventListener('click', (e) => { if (e.target === el('settings')) close(); });
   // keysBtn: relay.js opens the shortcut page ABOVE Settings (P187: its back / Esc returns here)
   for (const b of document.querySelectorAll('[data-set-lang]')) b.addEventListener('click', () => pickLang(b.dataset.setLang));
-  for (const b of document.querySelectorAll('[data-set-theme]')) b.addEventListener('click', () => {
-    applyThemeLocal(b.dataset.setTheme);
-    render();
-    setPref('appearance.theme', b.dataset.setTheme);
-  });
+  for (const b of document.querySelectorAll('[data-set-theme]')) b.addEventListener('click', () => pickTheme(b.dataset.setTheme));
   for(const [id,key,min,max] of [['set-main-thread-calls','agent.main_thread_work_calls',2,1000],['set-main-thread-seconds','agent.main_thread_seconds',30,3600]])el(id).addEventListener('change',()=>{const input=el(id),v=Number(input.value);if(Number.isInteger(v)&&v>=min&&v<=max)setPref(key,v).then(ok=>{if(!ok)explainPrefFail();});else{input.reportValidity();render();}});
   bindAsr({ set: setPref, failed: explainPrefFail, keysSet, t, notify });
   el('set-tts-nav').addEventListener('click', () => showSub('tts'));
@@ -1052,7 +1092,7 @@ export function configure(hooks) {
   const TW = {
     'set-lang': [() => (window.AJLang ? window.AJLang.get() : 'zh') === 'en', (right) => pickLang(right ? 'en' : 'zh')],
     // P203 + P207: 自动 (left) = updates.auto_install true + mode auto (install when idle); 先问我 (right) = both off
-    'set-updates': [() => !autoUpdates(), async (right) => { if (await setPref('updates.auto_install', !right)) await setPref('updates.mode', right ? 'ask' : 'auto'); }],
+    'set-updates': [() => !autoUpdates(), (right) => pickUpdates(right ? 'ask' : 'auto')],
     'set-mode': [() => pget('agent.session_mode', 'independent') === 'shared', (right) => setPref('agent.session_mode', right ? 'shared' : 'independent')],
   };
   for (const [id, [isRight, pick]] of Object.entries(TW)) {

@@ -22,6 +22,14 @@ from .text import pick
 from . import shared_read_dialog as outside, shared_dialog
 
 
+class _Dim(str):
+    """A cell drawn grey (inverse too or not): a hint, or the suggestion Claude Code shows in its empty prompt."""
+
+
+class _Inverse(str):
+    """A cell drawn inverse and not grey: the cursor standing on it, or a selection in the owner's own words."""
+
+
 class Screen:
     """Bounded visible PTY surface, not scrollback. Incremental UTF-8/CSI/OSC. 0378: a harmless or unknown well-formed
     sequence (charset designators, keypad modes, private-prefix CSI such as `ESC [ > 0 q`) is skipped — it used to leave
@@ -40,6 +48,7 @@ class Screen:
         self.pending = ''
         self.decoder = codecs.getincrementaldecoder('utf-8')('replace')
         self.valid = True
+        self.dim = self.inverse = False
         self.skip = False             # inside an over-long OSC/DCS string: dropped up to its terminator
 
     def _line(self): return [' '] * self.cols
@@ -102,7 +111,7 @@ class Screen:
             elif c >= ' ' and c != '\x7f' and not unicodedata.combining(c):
                 if self.x >= self.cols:
                     self.x = 0; self.y = min(self.rows - 1, self.y + 1)
-                self.grid[self.y][self.x] = c
+                self.grid[self.y][self.x] = _Dim(c) if self.dim else _Inverse(c) if self.inverse else c
                 w = 2 if unicodedata.east_asian_width(c) in ('W', 'F') else 1
                 if w == 2 and self.x+1 < self.cols: self.grid[self.y][self.x+1] = ''
                 self.x += w
@@ -147,10 +156,37 @@ class Screen:
         elif cmd == 'r':
             # a partial scroll region moves lines in ways this surface does not model: withhold the text until a full clear
             if not (a[0] in (0, 1) and (len(a) < 2 or a[1] in (0, self.rows))): self.valid=False
-        # everything else (SGR `m`, modes `h`/`l`, reports `n`/`c`/`t`, …) changes nothing that is read here
+        elif cmd == 'm' and not prefix: self._sgr(a)
+        # everything else (colours, modes `h`/`l`, reports `n`/`c`/`t`, …) changes nothing that is read here
 
-    def text(self):
-        return '\n'.join(''.join(row).rstrip() for row in self.grid) if self.valid and not self.pending and not self.skip else ''
+    def _sgr(self, a):
+        """Only dim and inverse are kept (text(ghost=False)); a colour's own numbers are stepped over."""
+        i = 0
+        while i < len(a):
+            n = a[i]
+            if n in (38, 48, 58): i += {5: 2, 2: 4}.get(a[i + 1] if i + 1 < len(a) else 0, 0)
+            elif n == 0: self.dim = self.inverse = False
+            elif n == 2: self.dim = True
+            elif n == 7: self.inverse = True
+            elif n == 22: self.dim = False
+            elif n == 27: self.inverse = False
+            i += 1
+
+    def text(self, ghost=True):
+        """ghost=False: a grey suggestion in the prompt line reads as blank."""
+        return '\n'.join(''.join(self._typed(row) if not ghost else row).rstrip() for row in self.grid) if self.valid and not self.pending and not self.skip else ''
+
+
+    @staticmethod
+    def _typed(row):
+        at = next((i for i, c in enumerate(row) if c.strip()), None)
+        rest = [c for c in row[at + 1:] if c.strip()] if at is not None and row[at] == '❯' else []
+        # a suggestion is grey all through; only its first cell may be plain inverse, the cursor standing in front of it.
+        # Inverse alone is never a suggestion: that is the cursor on, or a selection of, what the owner typed.
+        if isinstance(rest[-1] if rest else None, _Dim) and all(isinstance(c, _Dim) for c in rest[1:]) \
+                and isinstance(rest[0], (_Dim, _Inverse)):
+            return row[:at + 1]
+        return row
 
 
 def detect(text):
@@ -801,7 +837,7 @@ class Desk:
         read = await outside.capture(self) if getattr(a, '_reg_status', None) == 'waiting' else None
         if read:
             info, route = read[:2]
-            if info and info['kind'] == shared_dialog.KIND and (
+            if info and info['kind'] == shared_dialog.KIND and not shared_dialog.hookless(a, info) and (
                     (not shared_dialog.subject(info) and not shared_dialog.model_warning(info))
                     or (info['identity'], info['stamp']) == getattr(self, 'mismatched_dialog', None)):
                 # No hook with concrete arguments. Send the visible question, never infer a UV decision.
@@ -864,6 +900,11 @@ class Desk:
     async def _act(self, info, route, identity, gone):
         a=self.agent;lang=getattr(a.host,'lang','zh')
         if info['kind'] == shared_dialog.KIND:
+            if shared_dialog.hookless(a, info):
+                if not await shared_dialog.self_answer(self, info, route, gone) and self.gone is gone:
+                    self.attempted = False
+                    self.retry_at = time.monotonic() + 10
+                return
             await shared_dialog.choose(self, info, route, gone)
             return
         if info['kind'] == outside.KIND:

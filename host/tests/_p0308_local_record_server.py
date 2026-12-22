@@ -47,7 +47,7 @@ async def main():
                 finally:os.close(at)
             else:rename(srcfd,src,dstfd,dst)
         bounded_plan._rename_exclusive=altered
-    sent=[];host=_owner_host(st,sent);host.ask_ttl=1.5
+    sent=[];host=_owner_host(st,sent);host.ask_ttl=1.5 if mode=='timeout' else 60   # only the unanswered card may expire
     host.agent.proc=SimpleNamespace(pid=os.getpid(),returncode=None);host.agent.tid='fixture-native-thread'
     host.agent.thread={'id':'fixture-native-thread','cwd':str(root/'work'),'sandbox':{'type':'dangerFullAccess'}}
     if mode in ('workspace','read_only'):host.agent.thread['sandbox']={'type':'workspaceWrite' if mode=='workspace' else 'readOnly'}
@@ -82,6 +82,8 @@ async def main():
                 if mode=='revoke':st.remove_device(phone.did)
                 if mode=='wrong_hash':answer=phone.answer(card,True,summary=card['summary']+'changed')
                 await host._app(session,answer)
+                ask=host.asks.get(card['id'])         # refused answer: end the wait now, do not race an expiry
+                if ask is not None and not ask.fut.done():ask.fut.set_result(('deny',None,None,None))
     server=await asyncio.start_unix_server(host.on_ctl,path=str(st.sock_path));watcher=asyncio.create_task(answers())
     print('READY',flush=True)
     try:await server.serve_forever()

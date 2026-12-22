@@ -611,6 +611,35 @@ export async function reopenSession() { go('restart_session'); }
  *  the tap is the owner's own act (chairman 12-04 「点一下帮主人重启会话」), same signed `rescue_do` as the card.
  *  'started' · 'running' (this repair already runs) · 'busy' (another 紧急修复 run: one at a time). */
 export function repairNow() { if (S.repair.st === 'run') return 'running'; if (anyRun()) return 'busy'; start('repair', 'repair'); return 'started'; }
+// Reply buttons (actbtn.js): a flow without its sheet — the same start() as the card, its host steps shown on the button.
+const watchers = new Set();
+const NO_REPLY = ['no_reply', 'timeout'];
+function directEnd(F) {
+  if (F.st === 'ok') return { state: 'success' };
+  if (F.why === 'offline') return { state: 'offline' };          // start(): nothing reached the socket
+  if (F.why === 'shape') return { state: 'unsupported' };
+  const n = NO_REPLY.includes(F.why) ? /(\d{1,4})\s*(?:秒|s\b|sec)/.exec(F.text)?.[1] : '';
+  return { state: 'failed', detail: F.text || whyText(F.why),
+    short: n ? tx('actbtn.noReplyN', { n }) : NO_REPLY.includes(F.why) ? tx('actbtn.noReply') : F.why === 'busy' ? tx('actbtn.otherRun') : '' };
+}
+function runDirect(flow, ui) {
+  if (S[flow].st !== 'run') {
+    if (anyRun()) return Promise.resolve({ state: 'failed', short: tx('actbtn.otherRun'), detail: tx('p332.why.busy') });
+    if (!isReady()) return Promise.resolve({ state: 'offline' });
+    start(flow, flow === 'reset' ? '' : flow);
+  }
+  return new Promise((resolve) => {
+    const look = () => {
+      const F = S[flow];
+      if (F.st !== 'run') { watchers.delete(look); resolve(directEnd(F)); return; }
+      ui.busy(F.heard ? F.text : '', F.heard && F.step ? Math.round(((F.step - 0.5) / STEPS[flow]) * 100) : null);
+    };
+    watchers.add(look); look();
+  });
+}
+export const repairDirect = (_value, ui) => runDirect('repair', ui);
+export const resetDirect = (_value, ui) => runDirect('reset', ui);
+export const reopenDirect = (_value, ui) => runDirect('restart_session', ui);
 export const repairRun = () => ({ st: S.repair.st, text: S.repair.text, why: S.repair.why });
 export function paint() {
   paintReset(); paintHelp(); assist.paintCard(el('rs-help-body')); assistTerminal.paintCard(el('rs-help-body')); paintAuth(); paintMode();
@@ -621,7 +650,7 @@ export function paint() {
   if (block && !el('rs-detail-help')) block.append(helperLine('rs-detail-help'));
   const sup = el('rs-support-box');   // P400: 在线客服 (index.html) stays the block's last line, under the cards painted here
   if (block && sup && block.lastElementChild !== sup) block.append(sup);
-  for (const f of changed) { try { f(); } catch { /* one painter never stops the rest */ } }
+  for (const f of [...changed, ...watchers]) { try { f(); } catch { /* one painter never stops the rest */ } }
 }
 
 // ---------------------------------------------------------------- entry points (app.js / relay.js / settings.js)

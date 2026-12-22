@@ -1,11 +1,16 @@
 import _hermetic
 import json
+import os
+import tempfile
 import unittest
 from unittest.mock import patch
 from agentj import harness, agent
 from agentj.bots.store import BotError
 
 class ProbeTests(unittest.TestCase):
+ def setUp(self):                       # the probe rewrites agentj-deepseek.yml in DSH_HOME: never the real ~/.dsh
+  own=tempfile.TemporaryDirectory();self.addCleanup(own.cleanup)
+  env=patch.dict(os.environ,{'DSH_HOME':own.name});env.start();self.addCleanup(env.stop)
  def rows(self):
   return {'harnesses':[{'name':k,'installed':True,'supported':True,'executable':'/fixture/'+k,'logged_in':True} for k in harness.NAMES]}
  def test_real_call_required_not_file_hint_and_no_raw_return(self):

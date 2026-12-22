@@ -386,7 +386,9 @@ class Flows(unittest.TestCase):
         self.assertEqual(res["result"], "no_device")
         self.assertEqual(elevate.client_request(self.st, self.REQ, 2)["result"], "unavailable")
 
-    def test_wrong_password_closes_each_card_and_still_locks(self):
+    def test_wrong_password_rearms_then_locks(self):
+        # Name kept for the parity test id (f17-sudo-card). PROTOCOL "Command approval completion": a failed sudo
+        # verification ends that card, so the next try is a new request with a new card; three failures still lock.
         ids = set()
         for i in range(1, 4):
             self.sent.clear()

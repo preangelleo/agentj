@@ -1,10 +1,10 @@
 """Relay exact-session Esc route; no permission or text injection."""
 import json
 import os
-import shutil
 import subprocess
 import sys
 
+from .owner_tool import run
 
 HERDR_ENV = "AGENTJ_HERDR"
 TIMEOUT_S = 4.0
@@ -15,21 +15,48 @@ _QUIET = {"idle", "done"}
 _BLOCKED = {"blocked"}
 
 
-def herdr_bin() -> str | None:
+def herdr_find(ask=True) -> tuple[str | None, str | None]:
+    """(program, None) or (None, missing | refused | unofficial | unchecked); see owner_tool."""
+    from . import owner_tool
     from .fence import exe, serving
     override = os.environ.get(HERDR_ENV)
     if override and serving():      # SECURITY-1205: in serve the override passes the same check as sudo; the owner's CLI keeps it
         try:
-            return exe("herdr", HERDR_ENV)
+            return exe("herdr", HERDR_ENV), None
         except OSError:
-            return None
-    return override or shutil.which("herdr")
+            return None, "refused"
+    return (override, None) if override else owner_tool.find("herdr", ask=ask)
+
+
+def herdr_bin(ask=True) -> str | None:
+    return herdr_find(ask)[0]
+
+
+def no_herdr() -> str:
+    """Why there is no Herdr to use: no_herdr (not installed) · herdr_refused · herdr_unofficial · herdr_unchecked."""
+    why = herdr_find()[1]
+    return "herdr_" + why if why in ("refused", "unofficial", "unchecked") else "no_herdr"
+
+
+def no_pane(binary) -> str:
+    """Why Herdr shows no pane for the session: its running server is another version, or the window is not in Herdr."""
+    try:
+        p = run([binary, "agent", "list"], TIMEOUT_S)
+    except (OSError, subprocess.TimeoutExpired):
+        return "no_exact_pane"
+    for text in (p.stdout, p.stderr) if p.returncode else ():
+        try:
+            err = json.loads(text)["error"]
+            if err["code"] == "protocol_mismatch":
+                return "herdr_old_client" if "is older than server" in str(err.get("message")) else "herdr_old_server"
+        except (ValueError, KeyError, TypeError):
+            continue
+    return "no_exact_pane"
 
 
 def _run(binary: str, *args: str) -> dict | None:
     try:
-        p = subprocess.run([binary, *args], capture_output=True, text=True,
-                           timeout=TIMEOUT_S, stdin=subprocess.DEVNULL)
+        p = run([binary, *args], TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if p.returncode != 0:

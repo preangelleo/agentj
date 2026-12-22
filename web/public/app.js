@@ -462,6 +462,7 @@ session.configure({
       fivePages.refresh();
       setupcard.onReady();
       accounts.onReady();
+      authrescue.onReady();                           // a sign-in run that a restarted service no longer knows
       setTimeout(() => cardsync.sync(true), 1200);    // P203: after the host's own replay — fills gaps, drops cards that ended
     }
     // P189: the file cards' 「转发到邮箱」 icon (P183, mailfwd.js) opens P184's dialog — only on a host with `contacts`
@@ -502,7 +503,7 @@ elevate.configure({ onSecretSaved: (name, verified) => {
 }, recover: () => cardsync.sync() });
 contacts.configure({ openSettingsMail: () => settings.openMail() });   // P184: no mailbox yet → Settings → 邮件通道
 upgcard.configure({ upgrade: () => api.upgradeNow() });   // P203: 「现在升级」 = this phone's signed /update
-authrescue.configure({ openAuth: () => settings.openAuth() });   // P288: the chat's 「现在续期」 banner → Settings → AI 登录救援
+authrescue.configure({ openAuth: () => settings.openAuth(), resumeSwitch: (label) => { settings.close(); if (controls.panel !== 'chat') controls.openPanel('chat'); relay.saySwitchTo(label); } });   // P288: the chat's 「现在续期」 banner → Settings → AI 登录救援
 loginsheet.configure({ openAuth: () => settings.openAuth() });   // 0.26.9 (#464): the chat's login sheet → 其他登录方式
 qresume.configure();                                           // P314: ✕ on the quota banner = qr_cancel
 assist.configure({ turns: () => relay.loadedTurns(), reply: () => relay.replyCtx() });          // 0.26.9 #468 (§B3): the feed reads a task's reply from the loaded history
@@ -1801,6 +1802,7 @@ function wire() {
       if (!session.isReady()) { toast(t('set.offline'), 2400); return; }
       if (await api.slash('update')) { settings.close(); executionToast(t('upg.started'), 2600); }
     },
+    upgradeDirect: () => api.upgradeNow(),            // a reply's 「检查并升级」: the tap is the go-ahead
   });
   $('scan-repair').addEventListener('click', async () => {
     closeMenu();

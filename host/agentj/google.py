@@ -364,16 +364,17 @@ def _config_roots() -> list[pathlib.Path]:
 def detect_existing() -> dict:
     """What the owner already has — presence only (PATH entries and whether a config file exists). Never runs those tools,
     never opens a keyring, never reads a file's contents, so no token / e-mail / client id is read."""
+    from . import owner_tool
     roots = _config_roots()
 
     def any_file(*rel):
         return any((r / x).is_file() for r in roots for x in rel)
     return {
-        "gog": {"on_path": shutil.which("gog") is not None,
+        "gog": {"on_path": owner_tool.installed("gog"),
                 "config": any_file("gogcli/config.json", "gogcli/credentials.json")},
-        "gcloud": {"on_path": shutil.which("gcloud") is not None,
+        "gcloud": {"on_path": owner_tool.installed("gcloud"),
                    "config": any_file("gcloud/credentials.db", "gcloud/application_default_credentials.json")},
-        "gws": {"on_path": shutil.which("gws") is not None, "config": any_file("gws/config.json", "gws/credentials.json")},
+        "gws": {"on_path": owner_tool.installed("gws"), "config": any_file("gws/config.json", "gws/credentials.json")},
     }
 
 

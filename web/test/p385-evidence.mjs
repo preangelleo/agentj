@@ -18,6 +18,21 @@ async function audit(p,lang,theme){
 async function setTheme(p,theme){await ev(p,`localStorage.setItem('aj.theme',${JSON.stringify(theme)});document.documentElement.dataset.theme=${JSON.stringify(theme)};true`);}
 async function shot(p,name){writeFileSync(`${out}/${name}.png`,await shoot(p,''));}
 async function copy(p,selector,want){await click(p,selector);await waitFor(p,`navigator.clipboard.readText().then(x=>x===${JSON.stringify(want)})`);}
+// ADR-P0331 / P0335 (0.30.21+): system and automation records left the main timeline for 「后台动态」 (command menu →
+// /background). Opens that page, expands one record and copies its reply the way an owner does (select + Ctrl+C).
+async function backgroundRecord(p,id,shot){
+ await evaluate(p,`document.getElementById('slashBtn').click()`);await waitFor(p,`!!document.getElementById('backgroundCommandEntry')`);
+ await evaluate(p,`document.getElementById('backgroundCommandEntry').click()`);
+ await waitFor(p,`!document.getElementById('silent').hidden && !!document.querySelector('#silentList details[data-id="${id}"]')`);
+ const r=await evaluate(p,`(()=>{const d=document.querySelector('#silentList details[data-id="${id}"]');if(!d.open)d.querySelector('summary').click();d.scrollIntoView({block:'nearest'});
+  const said=d.querySelector('.rep:not(.pre)')||d.querySelector('.l'),g=document.createRange(),s=getSelection();g.selectNodeContents(said);s.removeAllRanges();s.addRange(g);
+  return {title:document.getElementById('silentTitle').textContent,source:d.querySelector('.s').textContent,line:d.querySelector('.l').textContent,input:d.querySelector('.full')?.textContent??'',pre:d.querySelector('.rep.pre')?.textContent??'',reply:said.textContent}})()`);
+ for(const type of ['keyDown','keyUp'])await p.send('Input.dispatchKeyEvent',{type,key:'c',code:'KeyC',windowsVirtualKeyCode:67,modifiers:2,...(type==='keyDown'?{commands:['copy']}:{})});
+ r.copied=(await evaluate(p,`navigator.clipboard.readText()`)).replace(/\r\n/g,'\n');
+ if(shot)writeFileSync(shot,await shoot(p,''));
+ await evaluate(p,`document.getElementById('silentClose').click()`);await waitFor(p,`document.getElementById('silent').hidden`);
+ return r;
+}
 try{
  // Set up a genuine local account through email + virtual passkey; no production requests.
  const p=await newPage(B,390,844,'light',{allow:[dash.appOrigin]});
@@ -75,14 +90,20 @@ try{
    await fake.send({t:'status',s:'idle',agent:'claude',name:'Acme Studio'});
    await ev(q,`document.getElementById('a2hs-ok')?.click();document.getElementById('phone-env-dismiss')?.click();true`);
    const msg=(lang==='zh'?'Telegram 配对码（示例）':'Telegram pairing code (sample)')+'\n\n```text\nK7P2-9QXM\n```\n\n```text\n/start K7P2-9QXM\n```\n\nhttps://t.me/acme_studio_bot?start=K7P2-9QXM\n\n```sh\nagentj reload\n```\n\n```sh\nagentj session resume K7P2-9QXM\n```';
-   await fake.addTurn({k:'sys',text:''},msg);await waitFor(q,`document.querySelectorAll('pre').length>=4`);
+   // A plain system message is a 「后台动态」 record: the original text, line for line, never a main page.
+   const sys=await fake.addTurn({k:'sys',text:''},msg),rec=await backgroundRecord(q,sys.id,`${out}/system-${lang}-${theme}-${w}.png`);
+   assert.ok(rec.reply.endsWith(msg),'the record keeps the original text '+JSON.stringify(rec));
+   for(const line of ['K7P2-9QXM','/start K7P2-9QXM','agentj reload','agentj session resume K7P2-9QXM','https://t.me/acme_studio_bot?start=K7P2-9QXM'])assert.ok(rec.copied.split('\n').includes(line),'copied on its own line: '+line+' '+JSON.stringify(rec.copied));
+   assert.equal(await ev(q,`document.getElementById('pg').textContent`),'0 / 0');
+   results.push({surface:'background',lang,theme,w,...await audit(q,lang,theme)});
+   // The command the owner typed answers on the main page: one-tap copy on every block and a safe link (ADR-P385).
+   await fake.addTurn({k:'cmd',text:'/recovery'},msg);await waitFor(q,`document.getElementById('omText').textContent==='/recovery' && document.querySelectorAll('#words pre').length>=4`);
    const pres=await ev(q,`[...document.querySelectorAll('#words pre')].map(x=>x.textContent)`);
    assert.deepEqual(pres.map(x=>x.trim()),['K7P2-9QXM','/start K7P2-9QXM','agentj reload','agentj session resume K7P2-9QXM']);
    for(let i=0;i<4;i++){await ev(q,`document.querySelectorAll('#words .copy')[${i}].click();true`);await waitFor(q,`navigator.clipboard.readText().then(x=>x.trim()===${JSON.stringify(pres[i].trim())})`);}
    const a=await ev(q,`(()=>{let a=document.querySelector('a[href^="https://t.me/"]');return a&&{target:a.target,rel:a.rel,href:a.href}})()`);assert.ok(a);assert.equal(a.target,'_blank');assert.match(a.rel,/noopener/);
-   results.push({surface:'system',lang,theme,w,copy:4,cmdCopies:1,...await audit(q,lang,theme),link:a});await shot(q,`system-${lang}-${theme}-${w}`);
-   await ev(q,`document.getElementById('main').scrollTo({top:document.getElementById('main').scrollHeight,behavior:'instant'});true`);await shot(q,`system-recovery-${lang}-${theme}-${w}`);
-   await fake.addTurn({k:'cmd',text:'/recovery'},msg);await waitFor(q,`document.getElementById('omText').textContent==='/recovery'`);await copy(q,'#words .copy','K7P2-9QXM');await shot(q,`command-${lang}-${theme}-${w}`);
+   results.push({surface:'command',lang,theme,w,copy:4,...await audit(q,lang,theme),link:a});await shot(q,`command-${lang}-${theme}-${w}`);
+   await ev(q,`document.getElementById('main').scrollTo({top:document.getElementById('main').scrollHeight,behavior:'instant'});true`);await shot(q,`command-recovery-${lang}-${theme}-${w}`);
    await click(q,'#setBtn');await waitFor(q,`!!document.getElementById('rs-restart-go')`);assert.equal(await ev(q,`document.getElementById('rs-restart-go').textContent`),lang==='zh'?'重启服务':'Restart service');await key(q,'Escape');
   }finally{await q.dispose();}
  }

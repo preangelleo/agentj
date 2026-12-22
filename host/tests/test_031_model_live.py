@@ -21,7 +21,8 @@ from agentj.core import llm, presets
 
 SENTINEL = "model-live-" + "synthetic-value-" * 3
 USER = [{"role": "system", "content": "rules"}, {"role": "user", "content": "hi"}]
-CLAUDE_CURRENT = {"claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
+CLAUDE_CURRENT = {"claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5",
+                  "claude-sonnet-5-5", "claude-haiku-5-5"}
 REPLY = {
     "openai-chat": {"choices": [{"message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": 3, "completion_tokens": 1}},

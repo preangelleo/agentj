@@ -23,7 +23,11 @@ DIR=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
 HEX=re.compile(r'[0-9a-f]{64}\Z')
 
 class Refused(ValueError):
-    pass
+    """str() is the stable code; message, when present, is one plain sentence for the owner."""
+    def __init__(self,code,message=None):super().__init__(code);self.message=message
+
+DAMAGED=('没有登记，也没有改动任何东西：清单 ~/.agentj-local/MANIFEST.json 读不出来或格式不对；请先把它备份到别处，修好或换回完好的一份，再重新登记。 / '
+         'Nothing was recorded or changed: ~/.agentj-local/MANIFEST.json is unreadable or malformed; back it up elsewhere, repair it or put back a good copy, then record again.')
 
 def encode(value):
     return json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()
@@ -181,18 +185,50 @@ def prepare(value,work):
         return record,payload
     finally:os.close(installed)
 
+def manifest_fault(fd,code):
+    """Only explains a refusal read() already made: which file, why, and what the owner can do next."""
+    def text(zh,zh_next,en,en_next):
+        return (f'没有登记，也没有改动任何东西：清单 ~/.agentj-local/MANIFEST.json {zh}；请{zh_next}，再重新登记。 / '
+                f'Nothing was recorded or changed: ~/.agentj-local/MANIFEST.json {en}; {en_next}, then record again.')
+    if code=='binary_refused':
+        return text('里面有空字节，可能已经损坏','先把它备份到别处，修好或换回完好的一份','contains null bytes and may be damaged','back it up elsewhere, repair it or put back a good copy')
+    try:row=os.stat('MANIFEST.json',dir_fd=fd,follow_symlinks=False)
+    except OSError:return DAMAGED
+    if not stat.S_ISREG(row.st_mode):
+        return text('不是普通文件（例如是软链）','先把它备份到别处，看看它指向哪里，再换成一份独立的普通文件','is not a regular file (for example a link)','back it up elsewhere, see where it points and replace it with a separate regular file')
+    if row.st_uid!=os.getuid():
+        return text('不属于当前用户','先弄清是谁写的，确认内容后换成当前用户自己的一份','does not belong to the current user','find out who wrote it, check its content and replace it with your own copy')
+    if row.st_nlink!=1:
+        return text(f'有 {row.st_nlink} 个硬链接，别处改动会直接改到它','先弄清另一个名字是谁建的，确认内容后换成一份独立的副本',f'has {row.st_nlink} hard links, so a change elsewhere changes it too','find out who made the other name, check the content and replace it with a separate copy')
+    if row.st_mode&0o022:
+        return text(f'的权限是 {row.st_mode&0o7777:04o}，其他用户也能改它','先确认内容没被别人改过，再运行 chmod 600 ~/.agentj-local/MANIFEST.json',f'has mode {row.st_mode&0o7777:04o}, so other users can change it','check that nobody changed its content and run chmod 600 ~/.agentj-local/MANIFEST.json')
+    if row.st_size>LIMIT:
+        return text(f'超过 {LIMIT//1024} KB 上限','先把它备份到别处，看看里面多了什么，修好或换回完好的一份',f'is over the {LIMIT//1024} KB limit','back it up elsewhere, see what was added, repair it or put back a good copy')
+    return DAMAGED
+
 def manifest(fd):
     try:raw=read(fd,'MANIFEST.json')
     except FileNotFoundError:return None,{'schema':1,'patches':[],'features':[]}
-    value=json.loads(raw)
+    except Refused as exc:
+        if str(exc) not in ('unsafe_file','binary_refused'):raise
+        raise Refused(str(exc),manifest_fault(fd,str(exc))) from None
+    except (OSError,UnicodeError):raise Refused('invalid_manifest',manifest_fault(fd,'invalid_manifest')) from None
+    try:value=json.loads(raw)
+    except (ValueError,RecursionError):raise Refused('invalid_manifest',DAMAGED) from None
     if (not isinstance(value,dict) or set(value)!={'schema','patches','features'} or value.get('schema')!=1
-            or any(not isinstance(value.get(k),list) or len(value[k])>=100 for k in ('patches','features'))):raise Refused('invalid_manifest')
+            or any(not isinstance(value.get(k),list) for k in ('patches','features'))):raise Refused('invalid_manifest',DAMAGED)
     for kind in ('patches','features'):
         ids=set()
         for row in value[kind]:
             if (not isinstance(row,dict) or not local_patches.IDENT.fullmatch(str(row.get('id','')))
-                    or not row['id'].startswith('p' if kind=='patches' else 'f') or row['id'] in ids):raise Refused('invalid_manifest')
+                    or not row['id'].startswith('p' if kind=='patches' else 'f') or row['id'] in ids):raise Refused('invalid_manifest',DAMAGED)
             ids.add(row['id'])
+    for kind in ('patches','features'):
+        if len(value[kind])>=100:
+            raise Refused('manifest_full',f'没有登记，也没有改动任何东西：清单 ~/.agentj-local/MANIFEST.json 没有损坏，但 {kind} 里已有 {len(value[kind])} 条，到了 100 条上限；'
+                f'请先备份清单，从里面去掉不再需要的条目，并把 ~/.agentj-local/{kind} 下对应编号的目录移到 ~/.agentj-local 以外的地方保存，再重新登记。 / '
+                f'Nothing was recorded or changed: ~/.agentj-local/MANIFEST.json is not damaged, but {kind} already holds {len(value[kind])} entries and the limit is 100; '
+                f'back up the manifest, take out entries you no longer need, move their numbered folders under ~/.agentj-local/{kind} to a place outside ~/.agentj-local, then record again.')
     return raw,value
 
 def workspace_snapshot():
@@ -227,16 +263,72 @@ def named_identity(fd,name):
     row=os.stat(name,dir_fd=fd,follow_symlinks=False)
     return [row.st_dev,row.st_ino]
 
+def folders(fd,prefix=''):
+    """Every private subfolder; inventory() lists files only, and an extra empty folder is unknown data too."""
+    info=os.fstat(fd)
+    if info.st_uid!=os.getuid() or info.st_mode&0o077:raise Refused('unsafe_feature')
+    out={prefix}
+    for name in os.listdir(fd):
+        if stat.S_ISDIR(os.stat(name,dir_fd=fd,follow_symlinks=False).st_mode):
+            child=os.open(name,DIR,dir_fd=fd)
+            try:out|=folders(child,prefix+name+'/')
+            finally:os.close(child)
+    return out
+
+def published(root,kind,name,held,content):
+    """The record folder under its public name is still the held object with exactly these bytes."""
+    parent=os.open(kind,DIR,dir_fd=root)
+    try:
+        verify=os.open(name,DIR,dir_fd=parent)
+        try:return ident(verify)==ident(held) and inventory(verify,max_files=MAX_FILES+3)==content
+        finally:os.close(verify)
+    finally:os.close(parent)
+
+def leftover(root,kind,name,content):
+    """An interrupted record occupies this number without a manifest row. Return it held open when it is byte for byte
+    what this approval records, None when the number is free; refuse and touch nothing in every other case."""
+    where='~/.agentj-local/'+kind;held=None
+    def refuse(zh,en):
+        return Refused('record_leftover_conflict',f'没有登记，也没有改动任何东西：{where} 被占用但不在清单里，{zh}；请先打开看看，确认后把它整个移到 ~/.agentj-local 以外的地方保存，再重新登记。 / '
+            f'Nothing was recorded or changed: {where} is occupied but not in the manifest, and {en}; inspect it, move it whole to a place outside ~/.agentj-local, then record again.')
+    try:
+        try:parent=os.open(kind,DIR,dir_fd=root)
+        except FileNotFoundError:return None
+        where+='/'+name
+        try:
+            try:held=os.open(name,DIR,dir_fd=parent)
+            except FileNotFoundError:return None
+        finally:os.close(parent)
+        found=inventory(held,max_files=MAX_FILES+3)
+        wanted={''}|{str(p)+'/' for path in content for p in PurePosixPath(path).parents if str(p)!='.'}
+        same_folders=folders(held)==wanted
+        if found==content and same_folders:
+            keep,held=held,None;return keep
+    except (OSError,ValueError):raise refuse('而且它不是一个可以安全核对的普通目录（例如是软链、文件，或里面有链接）','it is not a plain folder that can be checked safely (for example a link, a file, or links inside)') from None
+    finally:
+        if held is not None:os.close(held)
+    if same_folders and older(found,content):raise refuse('登记的内容相同，但它是在另一个 Agent J 版本或安装目录下写的','it holds the same item but was written by another Agent J version or installation folder')
+    raise refuse('内容和这次要登记的不一样','its content differs from what you are recording now')
+
+def older(found,content):
+    """Only explains a refusal: the same item, recorded by another Agent J version or installation folder."""
+    rest=lambda files:{p:raw for p,raw in files.items() if p!='record.json'}
+    item=lambda raw:{k:v for k,v in json.loads(raw).items() if k not in ('runtime_version','install_root','install_identity')}
+    try:return rest(found)==rest(content) and item(found['record.json'])==item(content['record.json'])
+    except (KeyError,ValueError,AttributeError,RecursionError):return False
+
 def exchange(fd,a,b):
     import ctypes
     fn=ctypes.CDLL(None,use_errno=True).renameat2
     fn.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint];fn.restype=ctypes.c_int
     if fn(fd,os.fsencode(a),fd,os.fsencode(b),2)!=0:raise Refused('manifest_exchange_unavailable')
 
-def commit(st,value,work,expected,expected_workspace,live):
+def commit(st,value,work,expected,expected_workspace,live,fresh):
+    """fresh() limits how long an approval may wait before work starts; it is checked once, before any
+    disk effect. After that only live() counts: a slow computer is neither a changed context nor a damaged record."""
     from . import bounded_plan
     with st.file_lock('local-patches'):
-        if not live():raise Refused('context_changed')
+        if not fresh() or not live():raise Refused('context_changed')
         actual,payload=prepare(value,work)
         if actual!=expected or workspace_snapshot()!=expected_workspace:raise Refused('source_changed')
         home=Path.home();hfd=directory(home)
@@ -256,10 +348,12 @@ def commit(st,value,work,expected,expected_workspace,live):
                 else:record['kind']='symlink'
                 row={k:v for k,v in record.items() if k not in ('payload_sha256','install_identity','baseline_identity')}
                 data[kind].append(row)
-                stage='.record-'+secrets.token_hex(12);os.mkdir(stage,0o700,dir_fd=root);held=os.open(stage,DIR,dir_fd=root)
+                content={**payload,'record.json':encode(record)+b'\n'}
+                held=leftover(root,kind,name,content);resumed=held is not None
+                if not resumed:stage='.record-'+secrets.token_hex(12);os.mkdir(stage,0o700,dir_fd=root);held=os.open(stage,DIR,dir_fd=root)
                 try:
-                    content={**payload,'record.json':encode(record)+b'\n'}
-                    for path,body in content.items():write(held,path,body)
+                    if not resumed:
+                        for path,body in content.items():write(held,path,body)
                     if inventory(held,max_files=MAX_FILES+3)!=content or not live():raise Refused('context_changed')
                     scan(work,[*content.keys(),*content.values(),*strings(row)])
                     if prepare(value,work)[0]!=expected:raise Refused('source_changed')
@@ -268,18 +362,16 @@ def commit(st,value,work,expected,expected_workspace,live):
                     except FileExistsError:pass
                     target=os.open(kind,DIR,dir_fd=root)
                     try:
-                        bounded_plan._rename_exclusive(root,stage,target,name)
-                        verify=os.open(name,DIR,dir_fd=target)
-                        try:
-                            if ident(verify)!=ident(held) or inventory(verify,max_files=MAX_FILES+3)!=content:raise Refused('record_recovery_required')
-                        finally:os.close(verify)
+                        if not resumed:bounded_plan._rename_exclusive(root,stage,target,name)
+                        if not published(root,kind,name,held,content):raise Refused('record_recovery_required')
                         os.fsync(target)
                     finally:os.close(target)
                     candidate='.manifest-'+secrets.token_hex(12);newraw=encode(data)+b'\n'
                     scan(work,[newraw,*strings(data)])
                     new_identity=write(root,candidate,newraw)
                     if (not live() or not current(home/'.agentj-local',root)
-                            or named_identity(root,candidate)!=new_identity):raise Refused('record_recovery_required')
+                            or named_identity(root,candidate)!=new_identity
+                            or resumed and not published(root,kind,name,held,content)):raise Refused('record_recovery_required')
                     # Keep the displaced manifest as a private recovery receipt. Never unlink
                     # a mutable name or perform a byte-only rollback that may move an unknown object.
                     if raw is None:bounded_plan._rename_exclusive(root,candidate,root,'MANIFEST.json')
@@ -293,13 +385,7 @@ def commit(st,value,work,expected,expected_workspace,live):
                         finally:os.close(old_fd)
                     if (read(root,'MANIFEST.json')!=newraw or named_identity(root,'MANIFEST.json')!=new_identity
                             or not current(home/'.agentj-local',root)):raise Refused('record_recovery_required')
-                    verify_parent=os.open(kind,DIR,dir_fd=root)
-                    try:
-                        verify=os.open(name,DIR,dir_fd=verify_parent)
-                        try:
-                            if ident(verify)!=ident(held) or inventory(verify,max_files=MAX_FILES+3)!=content:raise Refused('record_recovery_required')
-                        finally:os.close(verify)
-                    finally:os.close(verify_parent)
+                    if not published(root,kind,name,held,content):raise Refused('record_recovery_required')
                     os.fsync(root)
                     return {'ok':True,'id':name,'kind':actual['kind'],'applied':False,'official_fix_verified':False}
                 finally:os.close(held)
@@ -336,11 +422,12 @@ async def handle(host,request):
         grant=answer.get('grant_info') or {};until=time.monotonic()+min(30,host.ask_ttl)
         from . import approval_level
         if (sha(encode(inp))!=input_sha or answer.get('behavior')!='allow' or not (grant.get('uv') is True or approval_level.zero_card_proof(host,grant)) or not grant.get('device') or not grant.get('rid') or not grant.get('sign_pub') or host.st.sign_key(grant['device'])!=grant['sign_pub']):raise Refused('fresh_owner_uv_required')
-        def live():return context_live() and time.monotonic()<=until and host.st.sign_key(grant['device'])==grant['sign_pub']
-        result=await asyncio.to_thread(commit,host.st,value,work,prepared,old_workspace,live)
+        def live():return context_live() and host.st.sign_key(grant['device'])==grant['sign_pub']
+        def fresh():return time.monotonic()<=until
+        result=await asyncio.to_thread(commit,host.st,value,work,prepared,old_workspace,live,fresh)
         host.st.log('local_record_created',id=result['id'],kind=result['kind'],rid=grant['rid'])
         return result
-    except Refused as exc:return {'ok':False,'error':str(exc)}
+    except Refused as exc:return {'ok':False,'error':str(exc),**({'message':exc.message} if exc.message else {})}
     except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError):return {'ok':False,'error':'local_record_unavailable'}
 
 def command(args):

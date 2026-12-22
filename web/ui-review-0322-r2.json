@@ -25,7 +25,7 @@
   "retained_manifest": "deferred/0.30.22/manifest.json",
   "active": {
     "web/public/app.css": {
-      "sha256": "dbc744a3ab6d20346192037e90b621c18dd9795a89904aeb6f8ad3f1e68a82e4",
+      "sha256": "3b0d4843c9c3ed1201f921e9742981d77328ad664240d484da773ddb971a4470",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -56,6 +56,7 @@
         "SCOPE-0.31.23.md",
         "INCOMING-resume-session-stale-1216.md",
         "DECISION-shared-dialog-other-card-1218.md",
+        "OWNER-button-display-1222.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -70,7 +71,7 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "49b0e3648f97d1cb8b6b7d25bde7c4955354ee955031cd42ef9e461256d612a8",
+      "sha256": "6df889ec2b6694daa602a5ea0a726ae5264d6f0bc69db5d7f6e1728f554d2f1c",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -116,7 +117,10 @@
         "INCOMING-resume-session-stale-1216.md",
         "SCOPE-vr-file-limits-1219.md",
         "REPORT-vr-0324-release-1220.md",
-        "REPORT-vr-033-zero-intercept-1221g.md"
+        "REPORT-vr-033-zero-intercept-1221g.md",
+        "SCOPE-vr-auth-rescue-hang-1222.md",
+        "OWNER-button-display-1222.md",
+        "SCOPE-vr-0332-integ3-1223.md"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -130,7 +134,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "5f880853a1f3ea7444f989294eae3173e98e4f6ead787888e8078d90f1740bb9",
+      "sha256": "0517fd28c2a2fad320f4804f049038da128f41bcf4505ed7caa8039d20eee1e8",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "APPROVAL-0387-peachy-lotion-text-1202.md",
@@ -167,6 +171,7 @@
         "INCOMING-resume-session-stale-1216.md",
         "REPORT-vr-0324-release-1220.md",
         "REPORT-vr-033-zero-intercept-1221g.md",
+        "OWNER-button-display-1222.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -181,12 +186,13 @@
       }
     },
     "web/public/js/accounts.js": {
-      "sha256": "89f513608cc71c1a3fc60cd2dbe38624ac0193149d95d9da7c8189c46acb914a",
+      "sha256": "f4eafe6d1c4e5b0bbb595cb8dbe283726e629bc47aff9275f7b149e4fadbad4c",
       "approved": [
         "r3_final_decision",
         "SCOPE-credit-low-fix3-0313.md",
         "SCOPE-credit-low-fix4-0313.md",
-        "SCOPE-0.31.23.md"
+        "SCOPE-0.31.23.md",
+        "SCOPE-vr-auth-rescue-hang-1222.md"
       ]
     },
     "web/public/js/approval-layout0281.js": {
@@ -209,10 +215,11 @@
       ]
     },
     "web/public/js/authrescue.js": {
-      "sha256": "d37ef2f082b3f30c2e8afd3f6e738c18c726c590a967ac9dda239da411fecc28",
+      "sha256": "96f76fbd96dfd1826d797d716f09d378aeacfe6fe88c01d2bea8dc58b4c9887a",
       "approved": [
         "r3_final_decision",
-        "INCOMING-0312-mcp-auth-hosted-1206.md"
+        "INCOMING-0312-mcp-auth-hosted-1206.md",
+        "SCOPE-vr-auth-rescue-hang-1222.md"
       ],
       "propagation": {
         "baseline_sha256": "0b7ee2e04f555660570036a4479dbc716235ae933bfd683f66187665ccde676a",
@@ -252,7 +259,7 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "0c2e9a079c81e9d781684e634bc89c4ef8de05fff5ea08789df784227f399b6d",
+      "sha256": "1ff85836f344dba47ba829f482293035429d08ed1a55962ec68a6a94e7922c97",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -298,7 +305,10 @@
         "INCOMING-resume-session-stale-1216.md",
         "SCOPE-vr-file-limits-1219.md",
         "REPORT-vr-0324-release-1220.md",
-        "REPORT-vr-033-zero-intercept-1221g.md"
+        "REPORT-vr-033-zero-intercept-1221g.md",
+        "SCOPE-vr-auth-rescue-hang-1222.md",
+        "OWNER-button-display-1222.md",
+        "SCOPE-vr-0332-integ3-1223.md"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -312,7 +322,7 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "423f3f3806f66caac0e1448539a72e66f1f301e1449eae16b4f294901369d1ae",
+      "sha256": "88165c822d7b7c5a0c35056cd7690881730aa3b9d9baf603dd6a2fe12cd6ad8f",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -358,7 +368,10 @@
         "INCOMING-resume-session-stale-1216.md",
         "SCOPE-vr-file-limits-1219.md",
         "REPORT-vr-0324-release-1220.md",
-        "REPORT-vr-033-zero-intercept-1221g.md"
+        "REPORT-vr-033-zero-intercept-1221g.md",
+        "SCOPE-vr-auth-rescue-hang-1222.md",
+        "OWNER-button-display-1222.md",
+        "SCOPE-vr-0332-integ3-1223.md"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -372,7 +385,7 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "025ae204db478443435cdb29998be967972393e4d583daa680ff9f5b8176e307",
+      "sha256": "e7775736c092f89c4c0388599c07d075043bcdfc10bf8f4b4cb68fbdc2567869",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -418,7 +431,10 @@
         "INCOMING-resume-session-stale-1216.md",
         "SCOPE-vr-file-limits-1219.md",
         "REPORT-vr-0324-release-1220.md",
-        "REPORT-vr-033-zero-intercept-1221g.md"
+        "REPORT-vr-033-zero-intercept-1221g.md",
+        "SCOPE-vr-auth-rescue-hang-1222.md",
+        "OWNER-button-display-1222.md",
+        "SCOPE-vr-0332-integ3-1223.md"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -432,7 +448,7 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "cca21101c7341de6f283c12b55332124aff001c9424a60397c923c25e3fdc237",
+      "sha256": "80a41998e67e0171c19edbb95d24e9b92f5b1861a2f6bd88d971517f0da33a65",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -478,7 +494,10 @@
         "INCOMING-resume-session-stale-1216.md",
         "SCOPE-vr-file-limits-1219.md",
         "REPORT-vr-0324-release-1220.md",
-        "REPORT-vr-033-zero-intercept-1221g.md"
+        "REPORT-vr-033-zero-intercept-1221g.md",
+        "SCOPE-vr-auth-rescue-hang-1222.md",
+        "OWNER-button-display-1222.md",
+        "SCOPE-vr-0332-integ3-1223.md"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",
@@ -498,7 +517,7 @@
       ]
     },
     "web/public/js/api.js": {
-      "sha256": "690aa76b563229fa7a5578143903e852f53e43b99aa0ab43926fe705da34809f",
+      "sha256": "dd5d7718bd3eb551d330aaf06f9abd9a062953d31ebcc5a076b3558e78c319c6",
       "approved": [
         "r3_final_decision",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
@@ -507,7 +526,8 @@
         "INCOMING-0388-ticket-IUrh-1201.md",
         "INCOMING-phone-weak-signal-reconnect-1203.md",
         "INCOMING-0311-compact-while-busy-1204.md",
-        "SCOPE-0.31.23.md"
+        "SCOPE-0.31.23.md",
+        "SCOPE-vr-0332-integ3-1223.md"
       ]
     },
     "web/public/js/authcard.js": {
@@ -528,12 +548,13 @@
       }
     },
     "web/public/js/elevate.js": {
-      "sha256": "2a12303d999e2cff1b1ad7c8ad47b7e535c305389c58c89b1342d1344588f8de",
+      "sha256": "7214de4a459472f87be8f8f61eb03d84b58e0d3157b4c69b1c49965ad65583e2",
       "approved": [
         "r3_final_decision",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "INCOMING-0388-ticket-IUrh-1201.md",
-        "SCOPE-0.31.17.md"
+        "SCOPE-0.31.17.md",
+        "SCOPE-vr-0332-integ3-1223.md"
       ],
       "propagation": {
         "baseline_sha256": "db966770efcd337fbf2b0e014ee384926240215940101b6ece29676add9844ef",
@@ -576,12 +597,13 @@
       ]
     },
     "web/public/js/rescue.js": {
-      "sha256": "cda38faf14d17bd31556a2f386039e11de89d74d25a16843f43d294d71aaf70f",
+      "sha256": "72d47928c3886f8e560dbd66f3f0727314690406677fbee225d5d92fff25829d",
       "approved": [
         "r3_final_decision",
         "APPROVAL-0386-integrate-1201.md",
         "INCOMING-0311-work-root-phone-fix-1205.md",
-        "INCOMING-0311-compact-while-busy-1204.md"
+        "INCOMING-0311-compact-while-busy-1204.md",
+        "OWNER-button-display-1222.md"
       ]
     },
     "web/public/js/rvpair.js": {
@@ -591,7 +613,7 @@
       ]
     },
     "web/public/js/settings.js": {
-      "sha256": "b3dca20c7bc844ad842b98f300bde9cb6254cc6058f82c9c6d540d073d28d540",
+      "sha256": "b444e1981a660def645b0beaf8a77f9a4c6e67189ed05edf91125fc5e13936ae",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "r3_final_decision",
@@ -604,13 +626,16 @@
         "INCOMING-0390-ticket-XSyV-switch-on-401-1203.md",
         "INCOMING-0312-isolation-default-off-1205.md",
         "REPORT-vr-r0103-web-reconnect-1211.md",
-        "REPORT-vr-0324-release-1220.md"
+        "REPORT-vr-0324-release-1220.md",
+        "OWNER-button-display-1222.md",
+        "SCOPE-vr-0332-integ3-1223.md"
       ]
     },
     "web/public/js/t.js": {
-      "sha256": "cd531baf23e338c8b822bed210d0163de5e7e18b29f38add5ca5c74e404a933a",
+      "sha256": "b839f946fe7d1f0bf6b9d49c2b75df577ac57422034f7d534683dec83cf6c748",
       "approved": [
-        "r3_final_decision"
+        "r3_final_decision",
+        "OWNER-button-display-1222.md"
       ]
     },
     "web/public/js/ui.js": {

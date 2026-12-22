@@ -15,6 +15,8 @@ const web=await startWebServer({port:0}),fake=await startFakeHost(),B=await laun
 const rgbOf=c=>{const m=/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/.exec(c);return m?m.slice(1,4).map(v=>+v*255):c.match(/[\d.]+/g).slice(0,3).map(Number)};
 // the digit is var(--state) itself in every state (no color-mix); P564: always on the Lotion disc (p563.mjs checks the disc)
 const badgeIs=(badge,name,state)=>{const w=rgbOf(state);return rgbOf(badge).every((v,i)=>Math.abs(v-w[i])<=1.5)};
+// the outline the notice really paints: '0px', or width style colour offset
+const outlineOf=`(()=>{const c=getComputedStyle(document.querySelector('#toast'));return parseFloat(c.outlineWidth)?[c.outlineWidth,c.outlineStyle,c.outlineColor,c.outlineOffset].join(' '):'0px'})()`;
 const states={idle:['idle',''],working:['working',''],waiting:['waiting','permission'],question:['waiting','question'],offline:['unknown','']};
 try{for(const scheme of ['light','dark']){
  fake.reset();fake.st.prefs={appearance:{language:'zh',theme:scheme},voice:{speak_replies:false,wake_enabled:false},agent:{session_mode:'shared'}};
@@ -39,10 +41,20 @@ try{for(const scheme of ['light','dark']){
  if(phase==='after'){
  // All centred formats, including short circles, long squares and the saved alias, have no ring.
  for(const kind of ['info','progress','confirm','success','warn','error'])for(const shape of ['circle','square','mail-saved']){
- const style=await evaluate(p,`(()=>{p535ui.notify({kind:'${kind}',text:'完成',shape:'${shape==='mail-saved'?'circle':shape}',ms:60000});const n=document.querySelector('#toast');if('${shape}'==='mail-saved'){n.classList.remove('circle');n.classList.add('mail-saved')}const c=getComputedStyle(n);return {ring:c.boxShadow,border:c.borderTopWidth,outline:c.outlineWidth,background:c.backgroundColor,icon:getComputedStyle(n.querySelector('.nt-ico')).stroke}})()`);
- assert.equal(style.ring,'none',kind+'/'+shape);assert.equal(style.border,'0px');assert.equal(style.outline,'0px');assert.equal(style.background,'rgb(44, 43, 38)');
+ const style=await evaluate(p,`(()=>{p535ui.notify({kind:'${kind}',text:'完成',shape:'${shape==='mail-saved'?'circle':shape}',ms:60000});const n=document.querySelector('#toast');if('${shape}'==='mail-saved'){n.classList.remove('circle');n.classList.add('mail-saved')}const c=getComputedStyle(n);return {ring:c.boxShadow,border:c.borderTopWidth,background:c.backgroundColor,icon:getComputedStyle(n.querySelector('.nt-ico')).stroke}})()`);
+ assert.equal(style.ring,'none',kind+'/'+shape);assert.equal(style.border,'0px');assert.equal(style.background,'rgb(44, 43, 38)');
+ // #490 (public/js/surface-outline.js, .toast.aj-surface-outline): "never an outline" is out of date. The last state above is
+ // offline, so the page now shows the Noir 「会话没接上」 card (#session-help) in the centre, and a Noir notice on top of it must
+ // carry the 2px emerald line inside its edge. The same shapes on the plain page still have none (checked right after).
+ await waitFor(p,`${outlineOf}==='2px solid rgb(98, 152, 135) -2px'`);
  const semantic={success:'rgb(98, 152, 135)',warn:'rgb(217, 119, 87)',error:'rgb(217, 119, 87)'};
  assert.equal(style.icon,semantic[kind]||evidence.at(-1).state);
+ }
+ await fake.send({t:'status',s:'idle',kind:'',agent:'claude',name:'Agent J'});
+ await waitFor(p,`document.body.dataset.status==='idle'&&document.getElementById('session-help').hidden`);
+ for(const kind of ['info','progress','confirm','success','warn','error'])for(const shape of ['circle','square','mail-saved']){
+ await evaluate(p,`(()=>{p535ui.notify({kind:'${kind}',text:'完成',shape:'${shape==='mail-saved'?'circle':shape}',ms:60000});if('${shape}'==='mail-saved'){const n=document.querySelector('#toast');n.classList.remove('circle');n.classList.add('mail-saved')}})()`);
+ await sleep(60);assert.equal(await evaluate(p,outlineOf),'0px',kind+'/'+shape+' on the plain page: no outline');
  }
  // An already visible notice follows custom colours without being reopened.
  await evaluate(p,`(async()=>{document.body.dataset.status='idle';document.body.dataset.conn='on';(await import('./js/theme.js')).applyTheme({t:'theme',v:1,id:'custom',colors:{state:{idle:'#ffe292',working:'#71bbde',waiting:'#ebc9b7',question:'#cacadb',offline:'#858585'}}})})()`);
@@ -69,7 +81,8 @@ try{for(const scheme of ['light','dark']){
  let signedReset=false;
  fake.st.onApp=async(c,m,send)=>{if(m.t!=='reset')return false;signedReset=await fake.verifyControl(c,'reset',m,{what:'connection'});await send({t:'reset_done',r:m.r,flow:'reset',ok:true,step:1,text:'ok'});return true;};
  await fake.addTurn({k:'cmd',text:'/update'},language==='zh'?'后台连接有问题；点一键修复。':'Host connection failed. Tap Repair.','done',{cmd:'update',kind:'error',ok:false,open:'upgrade_repair'});
- await waitFor(p,`!!document.querySelector('#cmdx [data-open="upgrade_repair"]')`);
+ // Wait for this language's own page: the previous card stays on screen until the new turn and the lazily loaded locale arrive.
+ await waitFor(p,`document.getElementById('words').textContent.includes(${JSON.stringify(language==='zh'?'后台连接有问题':'Host connection failed')})&&document.querySelector('#cmdx [data-open="upgrade_repair"]')?.textContent===${JSON.stringify(language==='zh'?'一键修复':'Repair')}`);
  assert.equal(await evaluate(p,`document.querySelector('#cmdx [data-open="upgrade_repair"]').textContent`),language==='zh'?'一键修复':'Repair');
  await evaluate(p,`document.querySelector('#cmdx [data-open="upgrade_repair"]').click()`);
  for(let i=0;i<100&&!signedReset;i++)await sleep(20);

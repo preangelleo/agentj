@@ -82,4 +82,4 @@ export function applyStatic(root = document) {
 }
 const subs = [];
 export function onLang(fn) { subs.push(fn); }
-if (window.AJLang) window.AJLang.onChange(() => { for (const f of subs) { try { f(); } catch { /* one bad listener must not stop the rest */ } } });
+if (globalThis.window?.AJLang) window.AJLang.onChange(() => { for (const f of subs) { try { f(); } catch { /* one bad listener must not stop the rest */ } } });

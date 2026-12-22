@@ -117,7 +117,9 @@ class Heal(Fixture):
         self.assertIn("又接上了，新会话 " + new[:8], self.host.notices[-1])
         self.assertEqual(self.host.statuses[-1], "idle")
 
-    async def test_multiple_scoped_owner_sessions_choose_most_recent(self):
+    async def test_two_equally_likely_sessions_ask_once_then_the_announced_one_wins(self):
+        # Name kept for the parity test id (p147-shared-session-reconnect). ARCHITECTURE "Shared adapter owns recovery":
+        # ambiguous exact-cwd sessions pick the newest updatedAt, without a question.
         dead = "99999999-1111-1111-1111-111111111111"
         one, two = self.session("a", 100), self.session("b", 200)
         a = shared.SharedClaudeAgent(self.host, {**self.cfg, "shared_session_id": dead})

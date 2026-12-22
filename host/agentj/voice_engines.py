@@ -39,7 +39,7 @@ import subprocess
 import sys
 import time
 
-from . import preferences as p
+from . import owner_tool, preferences as p
 
 ENGINES = ("phone", "system", "local", "elevenlabs", "openai", "volcengine")
 CLOUD = ("elevenlabs", "openai", "volcengine")
@@ -239,7 +239,7 @@ def local_models(hw: dict) -> list[dict]:
     out = []
     mem = hw.get("available_mib") or hw.get("memory_mib") or 0
     for m in LOCAL_MODELS:
-        path = next((shutil.which(b) for b in m["bins"] if shutil.which(b)), None)
+        path = next((e for b in m["bins"] if (e := owner_tool.command(b))), None)
         gpu_ok = hw["gpu"].get("kind") == "nvidia" and (hw["gpu"].get("memory_mib") or 0) >= 6000
         if m["gpu"]:
             ok, why = gpu_ok, ("" if gpu_ok else "needs an NVIDIA GPU with ≥ 6 GB")
@@ -280,7 +280,7 @@ def engines(st, prefs=None) -> dict:
     t = p.get(prefs, "voice.tts") or {}
     names = sorted(set(KEY_ENV.values()) | ({t.get("key_env")} if t.get("key_env") else set()))
     keys = key_status(st, names)
-    host_os = shutil.which("say") or shutil.which("espeak-ng")
+    host_os = shutil.which("say") or owner_tool.which("espeak-ng")
     locals_ = local_models(hw)
     rows = [
         {"id": "phone", "available": True, "cost": "free", "spoken_default": False,

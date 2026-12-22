@@ -17,15 +17,17 @@ def unchanged(rec, fd):
     s = os.fstat(fd)
     return (stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid()
             and (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
-            == (rec['dev'], rec['ino'], rec['bytes'], rec['mtime'], rec['ctime']))
+            == (rec['dev'], rec['ino'], rec.get('source_bytes', rec['bytes']), rec['mtime'], rec['ctime']))
 
 
 def source(rec, index=None):
+    """A record with 'offset' / 'source_bytes' is one numbered piece of a larger file, still pinned to the whole file."""
     fd = media.open_rel(rec['root'], rec['parts'])
     try:
         if not unchanged(rec, fd):
             raise media.Gone('changed')
-        data = None if index is None else os.pread(fd, cipher.CHUNK, index * cipher.CHUNK)
+        data = None if index is None else os.pread(
+            fd, min(cipher.CHUNK, rec['bytes'] - index * cipher.CHUNK), rec.get('offset', 0) + index * cipher.CHUNK)
         if not unchanged(rec, fd) or (index is not None and len(data) != min(cipher.CHUNK, rec['bytes'] - index * cipher.CHUNK)):
             raise media.Gone('changed')
         return data
